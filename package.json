@@ -1,0 +1,11 @@
+{
+  "name": "@taicode/common",
+  "version": "1.0.8",
+  "description": "",
+  "private": false,
+  "workspaces": [
+    "packages/base",
+    "packages/web",
+    "packages/server"
+  ]
+}

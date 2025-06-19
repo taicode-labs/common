@@ -1,0 +1,19 @@
+{
+  "name": "@taicode/common-web",
+  "version": "1.0.0",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "author": "",
+  "license": "ISC",
+  "description": "",
+  "devDependencies": {
+    "vitest": "^3.2.4"
+  },
+  "peerDependencies": {
+    "mobx": "^6.13.7",
+    "react": "^18.2.0",
+    "@types/react": "^19.1.8"
+  }
+}
