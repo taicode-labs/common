@@ -1,11 +1,32 @@
 {
   "name": "@taicode/common-base",
-  "version": "1.0.0",
-  "main": "index.js",
-  "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
-  },
-  "author": "",
+  "version": "1.1.2",
+  "author": "Alain",
   "license": "ISC",
-  "description": ""
+  "description": "",
+  "main": "./output/index.js",
+  "types": "./output/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./output/index.d.ts",
+      "import": "./output/index.js",
+      "require": "./output/index.js"
+    },
+    "./*": {
+      "types": "./output/*/index.d.ts",
+      "import": "./output/*/index.js",
+      "require": "./output/*/index.js"
+    }
+  },
+  "scripts": {
+    "test": "vitest run",
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsc -p tsconfig.json --watch"
+  },
+  "files": [
+    "output"
+  ],
+  "devDependencies": {
+    "vitest": "^3.2.4"
+  }
 }
