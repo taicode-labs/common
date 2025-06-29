@@ -1,6 +1,25 @@
 import { describe, it, expect } from 'vitest'
 import { UserError, SystemError, UnknownError } from './error'
 
+declare module './error' {
+  interface UserErrorTypes {
+    VALIDATION_ERROR: unknown
+    TEST_ERROR: unknown
+    USER_ERROR: unknown
+    REQUIRED_FIELD: unknown
+    INVALID_FORMAT: unknown
+    OUT_OF_RANGE: unknown
+  }
+  
+  interface SystemErrorTypes {
+    DATABASE_ERROR: unknown
+    NETWORK_ERROR: unknown
+    FILE_ERROR: unknown
+    TEST_ERROR: unknown
+    SYSTEM_ERROR: unknown
+  }
+}
+
 describe('UserError', () => {
   describe('constructor', () => {
     it('应该正确创建UserError实例', () => {

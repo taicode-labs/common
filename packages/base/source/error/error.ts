@@ -73,25 +73,25 @@ type SystemErrorContext<T extends string> = T extends keyof SystemErrorTypes
   : ErrorContext
 
 /** 用户可见的错误 */
-export class UserError<T extends string = UserErrorType> extends Error {
+export class UserError<T extends UserErrorType = UserErrorType> extends Error {
   constructor(public type: T, public message: string = '', public context?: UserErrorContext<T>) {
     super(message, context)
     this.name = 'UserError'
   }
 
-  static is<T extends string = UserErrorType>(error: unknown): error is UserError<T> {
+  static is<T extends UserErrorType = UserErrorType>(error: unknown): error is UserError<T> {
     return error instanceof UserError
   }
 }
 
 /** 系统错误 */
-export class SystemError<T extends string = SystemErrorType> extends Error {
+export class SystemError<T extends SystemErrorType = SystemErrorType> extends Error {
   constructor(public type: T, public message: string = '', public context?: SystemErrorContext<T>) {
     super(message, context)
     this.name = 'SystemError'
   }
 
-  static is<T extends string = SystemErrorType>(error: unknown): error is SystemError<T> {
+  static is<T extends SystemErrorType = SystemErrorType>(error: unknown): error is SystemError<T> {
     return error instanceof SystemError
   }
 }
