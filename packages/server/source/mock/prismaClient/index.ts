@@ -1,0 +1,1 @@
+export { mockPrismaClient } from './prismaClient'

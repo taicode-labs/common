@@ -1,7 +1,46 @@
 {
   "name": "@taicode/common-server",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "Alain",
   "license": "ISC",
-  "description": ""
+  "description": "",
+  "main": "./output/index.js",
+  "types": "./output/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./output/index.d.ts",
+      "import": "./output/index.js",
+      "require": "./output/index.js"
+    },
+    "./mock": {
+      "types": "./output/mock/index.d.ts",
+      "import": "./output/mock/index.js",
+      "require": "./output/mock/index.js"
+    },
+    "./mock/*": {
+      "types": "./output/mock/*/index.d.ts",
+      "import": "./output/mock/*/index.js",
+      "require": "./output/mock/*/index.js"
+    },
+    "./*": {
+      "types": "./output/*/index.d.ts",
+      "import": "./output/*/index.js",
+      "require": "./output/*/index.js"
+    }
+  },
+  "scripts": {
+    "test": "vitest run",
+    "build": "tsc -p tsconfig.json",
+    "prepublishOnly": "npm run build",
+    "dev": "tsc -p tsconfig.json --watch"
+  },
+  "files": [
+    "output"
+  ],
+  "devDependencies": {
+    "vitest": "^3.2.4"
+  },
+  "optionalDependencies": {
+    "@prisma/client": ">=4.20.0"
+  }
 }
