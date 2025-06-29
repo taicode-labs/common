@@ -29,7 +29,19 @@
  *   value: 'invalid-email',
  *   rule: 'email-format'
  * })
+ * // 或者省略 message，直接使用 type 作为消息
+ * const userError2 = new UserError('validation-failed', undefined, { 
+ *   field: 'email', 
+ *   value: 'invalid-email',
+ *   rule: 'email-format'
+ * })
  * const systemError = new SystemError('database-error', '数据库连接失败', { 
+ *   table: 'users', 
+ *   query: 'SELECT * FROM users',
+ *   operation: 'select'
+ * })
+ * // 或者省略 message
+ * const systemError2 = new SystemError('database-error', undefined, { 
  *   table: 'users', 
  *   query: 'SELECT * FROM users',
  *   operation: 'select'
@@ -62,7 +74,7 @@ type SystemErrorContext<T extends string> = T extends keyof SystemErrorTypes
 
 /** 用户可见的错误 */
 export class UserError<T extends string = UserErrorType> extends Error {
-  constructor(public type: T, public message: string, public context?: UserErrorContext<T>) {
+  constructor(public type: T, public message: string = '', public context?: UserErrorContext<T>) {
     super(message, context)
     this.name = 'UserError'
   }
@@ -74,7 +86,7 @@ export class UserError<T extends string = UserErrorType> extends Error {
 
 /** 系统错误 */
 export class SystemError<T extends string = SystemErrorType> extends Error {
-  constructor(public type: T, public message: string, public context?: SystemErrorContext<T>) {
+  constructor(public type: T, public message: string = '', public context?: SystemErrorContext<T>) {
     super(message, context)
     this.name = 'SystemError'
   }

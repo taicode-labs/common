@@ -15,6 +15,39 @@ describe('UserError', () => {
       expect(error.message).toBe(message)
     })
 
+    it('应该在未提供message时使用空字符串作为默认message', () => {
+      const type = 'VALIDATION_ERROR'
+      const error = new UserError(type)
+
+      expect(error).toBeInstanceOf(Error)
+      expect(error).toBeInstanceOf(UserError)
+      expect(error.name).toBe('UserError')
+      expect(error.type).toBe(type)
+      expect(error.message).toBe('')
+    })
+
+    it('应该在提供undefined message时使用空字符串作为默认message', () => {
+      const type = 'VALIDATION_ERROR'
+      const error = new UserError(type, undefined)
+
+      expect(error).toBeInstanceOf(Error)
+      expect(error).toBeInstanceOf(UserError)
+      expect(error.name).toBe('UserError')
+      expect(error.type).toBe(type)
+      expect(error.message).toBe('')
+    })
+
+    it('应该在提供空字符串message时保持空字符串', () => {
+      const type = 'VALIDATION_ERROR'
+      const error = new UserError(type, '')
+
+      expect(error).toBeInstanceOf(Error)
+      expect(error).toBeInstanceOf(UserError)
+      expect(error.name).toBe('UserError')
+      expect(error.type).toBe(type)
+      expect(error.message).toBe('')
+    })
+
     it('应该支持ErrorOptions参数', () => {
       const type = 'VALIDATION_ERROR'
       const message = '输入验证失败'
@@ -22,6 +55,15 @@ describe('UserError', () => {
       const error = new UserError(type, message, { cause })
 
       expect(error.cause).toBe(cause)
+    })
+
+    it('应该支持ErrorOptions参数且message为可选', () => {
+      const type = 'VALIDATION_ERROR'
+      const cause = new Error('原始错误')
+      const error = new UserError(type, undefined, { cause })
+
+      expect(error.cause).toBe(cause)
+      expect(error.message).toBe('')
     })
 
     it('应该正确设置错误堆栈信息', () => {
@@ -100,6 +142,39 @@ describe('SystemError', () => {
       expect(error.message).toBe(message)
     })
 
+    it('应该在未提供message时使用空字符串作为默认message', () => {
+      const type = 'DATABASE_ERROR'
+      const error = new SystemError(type)
+
+      expect(error).toBeInstanceOf(Error)
+      expect(error).toBeInstanceOf(SystemError)
+      expect(error.name).toBe('SystemError')
+      expect(error.type).toBe(type)
+      expect(error.message).toBe('')
+    })
+
+    it('应该在提供undefined message时使用空字符串作为默认message', () => {
+      const type = 'DATABASE_ERROR'
+      const error = new SystemError(type, undefined)
+
+      expect(error).toBeInstanceOf(Error)
+      expect(error).toBeInstanceOf(SystemError)
+      expect(error.name).toBe('SystemError')
+      expect(error.type).toBe(type)
+      expect(error.message).toBe('')
+    })
+
+    it('应该在提供空字符串message时保持空字符串', () => {
+      const type = 'DATABASE_ERROR'
+      const error = new SystemError(type, '')
+
+      expect(error).toBeInstanceOf(Error)
+      expect(error).toBeInstanceOf(SystemError)
+      expect(error.name).toBe('SystemError')
+      expect(error.type).toBe(type)
+      expect(error.message).toBe('')
+    })
+
     it('应该支持ErrorOptions参数', () => {
       const type = 'NETWORK_ERROR'
       const message = '网络请求失败'
@@ -107,6 +182,15 @@ describe('SystemError', () => {
       const error = new SystemError(type, message, { cause })
 
       expect(error.cause).toBe(cause)
+    })
+
+    it('应该支持ErrorOptions参数且message为可选', () => {
+      const type = 'NETWORK_ERROR'
+      const cause = new Error('连接超时')
+      const error = new SystemError(type, undefined, { cause })
+
+      expect(error.cause).toBe(cause)
+      expect(error.message).toBe('')
     })
 
     it('应该正确设置错误堆栈信息', () => {
