@@ -1,1 +1,1 @@
-export { UserError, SystemError, UnknownError } from './error'
+export { UserError, SystemError, UnknownError, UserErrorTypes, SystemErrorTypes } from './error'
