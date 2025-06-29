@@ -1,42 +1,49 @@
 /**
  * 错误类型模块
- * 
+ * key 为错误的类型
+ * value 为错误的上下文类型
+ * 错误的上下文可以帮助系统更好的理解和处理错误
+ * 一般存放的是错误发生时的关键信息，例如请求的路径，参数等等
+ * 输入错误时输入的字段信息，校验规则等等
  * 可以通过模块声明合并来定义全局错误类型：
  * 
  * @example
  * ```typescript
  * declare module '@taicode/common-base/error' {
  *   interface UserErrorTypes {
- *     'validation-failed': { field?: string; value?: unknown }
- *     'permission-denied': { resource?: string; action?: string }
- *     'not-found': { id?: string; type?: string }
+ *     'validation-failed': { field?: string; value?: unknown; rule?: string }
+ *     'permission-denied': { resource?: string; action?: string; userId?: string }
+ *     'not-found': { id?: string; type?: string; query?: Record<string, unknown> }
  *   }
  *   
  *   interface SystemErrorTypes {
- *     'database-error': { query?: string; table?: string }
- *     'network-error': { url?: string; status?: number }
- *     'service-unavailable': { service?: string; retryAfter?: number }
+ *     'database-error': { query?: string; table?: string; operation?: string }
+ *     'network-error': { url?: string; method?: string; status?: number }
+ *     'service-unavailable': { service?: string; endpoint?: string; retryAfter?: number }
  *   }
  * }
  * 
  * // 然后可以这样使用：
- * const userError = new UserError('validation-failed', '输入参数无效', { 
+ * const userError = new UserError('validation-failed', '邮箱格式无效', { 
  *   field: 'email', 
- *   value: 'invalid-email' 
+ *   value: 'invalid-email',
+ *   rule: 'email-format'
  * })
  * const systemError = new SystemError('database-error', '数据库连接失败', { 
  *   table: 'users', 
- *   query: 'SELECT * FROM users' 
+ *   query: 'SELECT * FROM users',
+ *   operation: 'select'
  * })
  * ```
  */
 
-interface ErrorOptions {
+interface ErrorContext {
+  /** 导致此错误的原因，通常是另一个错误或异常 */
   cause?: unknown
 }
 
 // 全局错误类型接口，可以通过模块声明合并来扩展
-// 这里的接口的 value 类型用于定义特定错误类型的额外选项，extends ErrorOptions
+// 这里的接口的 value 类型用于定义特定错误类型的上下文信息，extends ErrorContext
 export interface UserErrorTypes {}
 export interface SystemErrorTypes {}
 
@@ -44,19 +51,19 @@ export interface SystemErrorTypes {}
 type UserErrorType = keyof UserErrorTypes extends never ? string : Extract<keyof UserErrorTypes, string>
 type SystemErrorType = keyof SystemErrorTypes extends never ? string : Extract<keyof SystemErrorTypes, string>
 
-// 获取特定错误类型的选项类型
-type UserErrorOptions<T extends string> = T extends keyof UserErrorTypes 
-  ? UserErrorTypes[T] & ErrorOptions 
-  : ErrorOptions
+// 获取特定错误类型的上下文类型
+type UserErrorContext<T extends string> = T extends keyof UserErrorTypes
+  ? UserErrorTypes[T] & ErrorContext
+  : ErrorContext
 
-type SystemErrorOptions<T extends string> = T extends keyof SystemErrorTypes 
-  ? SystemErrorTypes[T] & ErrorOptions 
-  : ErrorOptions
+type SystemErrorContext<T extends string> = T extends keyof SystemErrorTypes
+  ? SystemErrorTypes[T] & ErrorContext
+  : ErrorContext
 
 /** 用户可见的错误 */
 export class UserError<T extends string = UserErrorType> extends Error {
-  constructor(public type: T, public message: string, options?: UserErrorOptions<T>) {
-    super(message, options)
+  constructor(public type: T, public message: string, public context?: UserErrorContext<T>) {
+    super(message, context)
     this.name = 'UserError'
   }
 
@@ -67,8 +74,8 @@ export class UserError<T extends string = UserErrorType> extends Error {
 
 /** 系统错误 */
 export class SystemError<T extends string = SystemErrorType> extends Error {
-  constructor(public type: T, public message: string, options?: SystemErrorOptions<T>) {
-    super(message, options)
+  constructor(public type: T, public message: string, public context?: SystemErrorContext<T>) {
+    super(message, context)
     this.name = 'SystemError'
   }
 
@@ -78,8 +85,8 @@ export class SystemError<T extends string = SystemErrorType> extends Error {
 }
 
 export class UnknownError extends Error {
-  constructor(message: string, options?: ErrorOptions) {
-    super(message, options)
+  constructor(message: string, public context?: ErrorContext) {
+    super(message, context)
     this.name = 'UnknownError'
   }
 
