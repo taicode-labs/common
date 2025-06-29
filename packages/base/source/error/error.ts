@@ -60,15 +60,15 @@ export interface UserErrorTypes {}
 export interface SystemErrorTypes {}
 
 // 提取错误类型的联合类型，确保只提取 string 类型的 key
-type UserErrorType = keyof UserErrorTypes extends never ? string : Extract<keyof UserErrorTypes, string>
-type SystemErrorType = keyof SystemErrorTypes extends never ? string : Extract<keyof SystemErrorTypes, string>
+export type UserErrorType = keyof UserErrorTypes extends never ? string : Extract<keyof UserErrorTypes, string>
+export type SystemErrorType = keyof SystemErrorTypes extends never ? string : Extract<keyof SystemErrorTypes, string>
 
 // 获取特定错误类型的上下文类型
-type UserErrorContext<T extends string> = T extends keyof UserErrorTypes
+export type UserErrorContext<T extends string> = T extends keyof UserErrorTypes
   ? UserErrorTypes[T] & ErrorContext
   : ErrorContext
 
-type SystemErrorContext<T extends string> = T extends keyof SystemErrorTypes
+export type SystemErrorContext<T extends string> = T extends keyof SystemErrorTypes
   ? SystemErrorTypes[T] & ErrorContext
   : ErrorContext
 
