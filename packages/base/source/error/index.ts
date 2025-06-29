@@ -3,5 +3,9 @@ export {
   SystemError, 
   UnknownError, 
   UserErrorTypes, 
-  SystemErrorTypes
+  SystemErrorTypes,
+  UserErrorType,
+  SystemErrorType,
+  UserErrorContext,
+  SystemErrorContext
 } from './error'
