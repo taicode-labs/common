@@ -7,6 +7,15 @@ export * from './event-emitter'
 // === 日志系统 ===
 export * from './logger'
 
+// === 错误处理 ===
+export * from './error'
+
+// === 服务管理 ===
+export * from './service'
+
+// === 缓存系统 ===
+export * from './lru-cache'
+
 // === 基础工具 ===
 export * from './string'
 export * from './color'
