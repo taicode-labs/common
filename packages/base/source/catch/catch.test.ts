@@ -466,4 +466,35 @@ describe('catchIt', () => {
       expect(error).toBeUndefined()
     })
   })
+
+  describe('类型判断优化', () => {
+    it('应该支持联合类型的类型判断', async () => {
+      // 成功情况的类型判断
+      const successResult = await catchIt(Promise.resolve('success'))
+      if (successResult[1] === undefined) {
+        // 在这个分支中，TypeScript 应该能够推断出 successResult[0] 是 string 类型
+        expect(typeof successResult[0]).toBe('string')
+        expect(successResult[0]).toBe('success')
+      }
+
+      // 失败情况的类型判断
+      const failureResult = await catchIt(Promise.reject(new Error('failed')))
+      if (failureResult[0] === undefined) {
+        // 在这个分支中，TypeScript 应该能够推断出 failureResult[1] 是 unknown 类型
+        expect(failureResult[1]).toBeInstanceOf(Error)
+        expect((failureResult[1] as Error).message).toBe('failed')
+      }
+    })
+
+    it('应该支持函数的类型判断', async () => {
+      const fn = () => 42
+      const result = await catchIt(fn)
+      
+      if (result[1] === undefined) {
+        // 成功情况下，result[0] 应该是 number 类型
+        expect(typeof result[0]).toBe('number')
+        expect(result[0]).toBe(42)
+      }
+    })
+  })
 })
