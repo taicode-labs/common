@@ -338,4 +338,132 @@ describe('catchIt', () => {
       expect(jsonError).toBeInstanceOf(SyntaxError)
     })
   })
+
+  describe('处理 PromiseLike 对象', () => {
+    it('应该正确处理自定义的 PromiseLike 对象', async () => {
+      // 创建自定义的 PromiseLike 对象
+      const customPromiseLike = {
+        then<TResult1 = string, TResult2 = never>(
+          onfulfilled?: ((value: string) => TResult1 | PromiseLike<TResult1>) | null | undefined,
+          onrejected?: ((reason: any) => TResult2 | PromiseLike<TResult2>) | null | undefined
+        ): PromiseLike<TResult1 | TResult2> {
+          try {
+            const result = onfulfilled?.('custom promise result')
+            return Promise.resolve(result as TResult1)
+          } catch (error) {
+            return onrejected ? Promise.resolve(onrejected(error)) : Promise.reject(error)
+          }
+        }
+      }
+      
+      const [result, error] = await catchIt(customPromiseLike)
+      
+      expect(result).toBe('custom promise result')
+      expect(error).toBeUndefined()
+    })
+
+    it('应该正确处理失败的 PromiseLike 对象', async () => {
+      const customError = new Error('custom promise error')
+      const failingPromiseLike = {
+        then<TResult1 = never, TResult2 = never>(
+          onfulfilled?: ((value: never) => TResult1 | PromiseLike<TResult1>) | null | undefined,
+          onrejected?: ((reason: any) => TResult2 | PromiseLike<TResult2>) | null | undefined
+        ): PromiseLike<TResult1 | TResult2> {
+          if (onrejected) {
+            return Promise.resolve(onrejected(customError))
+          }
+          return Promise.reject(customError)
+        }
+      }
+      
+      const [result, error] = await catchIt(failingPromiseLike)
+      
+      expect(result).toBeUndefined()
+      expect(error).toBe(customError)
+    })
+
+    it('应该正确处理返回 PromiseLike 的函数', async () => {
+      const customPromiseLike = {
+        then<TResult1 = number, TResult2 = never>(
+          onfulfilled?: ((value: number) => TResult1 | PromiseLike<TResult1>) | null | undefined,
+          onrejected?: ((reason: any) => TResult2 | PromiseLike<TResult2>) | null | undefined
+        ): PromiseLike<TResult1 | TResult2> {
+          try {
+            const result = onfulfilled?.(42)
+            return Promise.resolve(result as TResult1)
+          } catch (error) {
+            return onrejected ? Promise.resolve(onrejected(error)) : Promise.reject(error)
+          }
+        }
+      }
+      
+      const fn = () => customPromiseLike
+      const [result, error] = await catchIt(fn)
+      
+      expect(result).toBe(42)
+      expect(error).toBeUndefined()
+    })
+
+    it('应该正确处理第三方库的 PromiseLike 对象', async () => {
+      // 模拟第三方库的 PromiseLike 实现 (如 jQuery.Deferred, Bluebird 等)
+      class CustomPromise<T> {
+        private value!: T
+        private isResolved: boolean = false
+        private isRejected: boolean = false
+        private rejectionReason: any
+
+        constructor(executor: (resolve: (value: T) => void, reject: (reason: any) => void) => void) {
+          const resolve = (value: T) => {
+            this.value = value
+            this.isResolved = true
+          }
+          
+          const reject = (reason: any) => {
+            this.rejectionReason = reason
+            this.isRejected = true
+          }
+          
+          try {
+            executor(resolve, reject)
+          } catch (error) {
+            reject(error)
+          }
+        }
+
+        then<TResult1 = T, TResult2 = never>(
+          onfulfilled?: ((value: T) => TResult1 | PromiseLike<TResult1>) | null | undefined,
+          onrejected?: ((reason: any) => TResult2 | PromiseLike<TResult2>) | null | undefined
+        ): PromiseLike<TResult1 | TResult2> {
+          if (this.isResolved && onfulfilled) {
+            try {
+              const result = onfulfilled(this.value)
+              return Promise.resolve(result)
+            } catch (error) {
+              return Promise.reject(error)
+            }
+          } else if (this.isRejected && onrejected) {
+            try {
+              const result = onrejected(this.rejectionReason)
+              return Promise.resolve(result)
+            } catch (error) {
+              return Promise.reject(error)
+            }
+          } else if (this.isRejected) {
+            return Promise.reject(this.rejectionReason)
+          }
+          
+          return Promise.resolve(this.value as unknown as TResult1)
+        }
+      }
+      
+      const customPromise = new CustomPromise<string>((resolve) => {
+        resolve('third party promise')
+      })
+      
+      const [result, error] = await catchIt(customPromise)
+      
+      expect(result).toBe('third party promise')
+      expect(error).toBeUndefined()
+    })
+  })
 })
