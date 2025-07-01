@@ -71,4 +71,26 @@ export class SideCache<T> {
 
     return funcReturn
   }
+
+  @action.bound
+  public clear(key?: unknown): void {
+    if (key === undefined) {
+      // 清除所有缓存
+      this.cache = {}
+      this.emptyFlag = true
+      this.currentKey = undefined
+    } else {
+      // 清除指定 key 的缓存
+      const keyStringify = JSON.stringify(key) ?? 'undefined'
+      const newCache = { ...this.cache }
+      delete newCache[keyStringify]
+      this.cache = newCache
+      
+      // 如果清除的是当前 key，需要重置状态
+      if (this.currentKey === keyStringify) {
+        this.emptyFlag = Object.keys(this.cache).length === 0
+        this.currentKey = undefined
+      }
+    }
+  }
 }

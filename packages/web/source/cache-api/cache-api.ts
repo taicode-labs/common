@@ -7,13 +7,16 @@ type ApiFunc<P extends unknown[], R = unknown> = (...args: P) => Promise<R>
 
 export class CacheApi<P extends unknown[], R> {
   private cache = new SideCache<R>()
+  
+  // 记录最近一次调用的参数
+  private lastArgs: P | undefined
 
   // 记录当前正在进行的请求数量
   @observable
   private accessor pendingRequests = 0
 
   constructor(private func: ApiFunc<P, R>) {
-    this.send = this.send.bind(this)
+    this.call = this.call.bind(this)
   }
 
   @computed
@@ -32,7 +35,10 @@ export class CacheApi<P extends unknown[], R> {
   }
 
   @action.bound
-  async send(...args: P): Promise<R> {
+  async call(...args: P): Promise<R> {
+    // 记录最近一次调用的参数
+    this.lastArgs = args
+    
     // 增加待处理请求计数
     this.pendingRequests++
     
@@ -50,5 +56,24 @@ export class CacheApi<P extends unknown[], R> {
     }
     
     return result.value
+  }
+
+  /**
+   * 使用最近一次的参数刷新数据
+   * @param force 强制刷新，清除缓存
+   */
+  @action.bound
+  async refresh(force: boolean = false): Promise<R> {
+    if (this.lastArgs === undefined) {
+      throw new Error('没有可用的参数来刷新数据，请先调用 call 方法')
+    }
+
+    if (force) {
+      // 强制刷新，先清除缓存
+      this.cache.clear(this.lastArgs)
+    }
+
+    // 重新调用最近一次的参数
+    return await this.call(...this.lastArgs)
   }
 }

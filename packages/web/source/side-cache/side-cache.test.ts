@@ -224,4 +224,120 @@ describe('SideCache', () => {
       }
     })
   })
+
+  describe('clear 方法', () => {
+    it('应该能够清除指定 key 的缓存', () => {
+      const mockFunc = vi.fn(() => 'test-result')
+      const key = 'test-key'
+
+      // 先添加缓存
+      cache.handle(key, mockFunc)
+      expect(cache.empty).toBe(false)
+      expect(cache.value).toBe('test-result')
+
+      // 清除指定 key 的缓存
+      cache.clear(key)
+      expect(cache.empty).toBe(true)
+      expect(cache.value).toBe(undefined)
+    })
+
+    it('应该能够清除当前激活的缓存', () => {
+      const mockFunc = vi.fn(() => 'active-result')
+      const key = 'active-key'
+
+      cache.handle(key, mockFunc)
+      expect(cache.value).toBe('active-result')
+
+      // 清除当前激活的 key
+      cache.clear(key)
+      expect(cache.value).toBe(undefined)
+      expect(cache.empty).toBe(true)
+    })
+
+    it('应该能够清除所有缓存', () => {
+      const mockFunc1 = vi.fn(() => 'result1')
+      const mockFunc2 = vi.fn(() => 'result2')
+
+      // 添加多个缓存
+      cache.handle('key1', mockFunc1)
+      cache.handle('key2', mockFunc2)
+      expect(cache.value).toBe('result2')
+      expect(cache.empty).toBe(false)
+
+      // 清除所有缓存
+      cache.clear()
+      expect(cache.value).toBe(undefined)
+      expect(cache.empty).toBe(true)
+    })
+
+    it('应该能够清除非当前激活的缓存而不影响当前状态', () => {
+      const mockFunc1 = vi.fn(() => 'result1')
+      const mockFunc2 = vi.fn(() => 'result2')
+
+      // 添加两个缓存
+      cache.handle('key1', mockFunc1)
+      cache.handle('key2', mockFunc2)
+      expect(cache.value).toBe('result2') // 当前激活的是 key2
+
+      // 清除非当前激活的 key1
+      cache.clear('key1')
+      expect(cache.value).toBe('result2') // 当前值不变
+      expect(cache.empty).toBe(false) // 仍有缓存存在
+    })
+
+    it('应该正确处理清除不存在的 key', () => {
+      const mockFunc = vi.fn(() => 'test-result')
+      cache.handle('existing-key', mockFunc)
+
+      // 清除不存在的 key 不应该影响现有缓存
+      cache.clear('non-existing-key')
+      expect(cache.value).toBe('test-result')
+      expect(cache.empty).toBe(false)
+    })
+
+    it('应该正确处理复杂对象作为 key', () => {
+      const complexKey = { id: 1, data: { nested: 'value' } }
+      const mockFunc = vi.fn(() => 'complex-result')
+
+      // 使用复杂对象作为 key
+      cache.handle(complexKey, mockFunc)
+      expect(cache.value).toBe('complex-result')
+
+      // 清除复杂对象 key
+      cache.clear(complexKey)
+      expect(cache.value).toBe(undefined)
+      expect(cache.empty).toBe(true)
+    })
+
+    it('应该正确处理 undefined 作为 key', () => {
+      const mockFunc = vi.fn(() => 'undefined-key-result')
+
+      // 使用 undefined 作为 key
+      cache.handle(undefined, mockFunc)
+      expect(cache.value).toBe('undefined-key-result')
+
+      // 清除 undefined key
+      cache.clear(undefined)
+      expect(cache.value).toBe(undefined)
+      expect(cache.empty).toBe(true)
+    })
+
+    it('应该在 MobX action 中正确更新状态', () => {
+      const mockFunc = vi.fn(() => 'action-result')
+      const key = 'action-key'
+
+      runInAction(() => {
+        cache.handle(key, mockFunc)
+      })
+
+      expect(cache.value).toBe('action-result')
+
+      runInAction(() => {
+        cache.clear(key)
+      })
+
+      expect(cache.value).toBe(undefined)
+      expect(cache.empty).toBe(true)
+    })
+  })
 })

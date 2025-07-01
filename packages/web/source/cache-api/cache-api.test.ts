@@ -31,7 +31,7 @@ describe('CacheApi', () => {
     })
 
     it('应该正确绑定 send 方法', () => {
-      const { send } = cacheApi
+      const { call: send } = cacheApi
       expect(typeof send).toBe('function')
     })
   })
@@ -45,7 +45,7 @@ describe('CacheApi', () => {
       const expectedResult = 'test-result'
       mockApiFunc.mockResolvedValue(expectedResult)
 
-      await cacheApi.send('param1', 123)
+      await cacheApi.call('param1', 123)
 
       expect(cacheApi.value).toBe(expectedResult)
     })
@@ -55,11 +55,11 @@ describe('CacheApi', () => {
       const result2 = 'result-2'
 
       mockApiFunc.mockResolvedValueOnce(result1)
-      await cacheApi.send('param1', 123)
+      await cacheApi.call('param1', 123)
       expect(cacheApi.value).toBe(result1)
 
       mockApiFunc.mockResolvedValueOnce(result2)
-      await cacheApi.send('param2', 456)
+      await cacheApi.call('param2', 456)
       expect(cacheApi.value).toBe(result2)
     })
   })
@@ -72,7 +72,7 @@ describe('CacheApi', () => {
     it('成功调用后应该返回 false', async () => {
       mockApiFunc.mockResolvedValue('test-result')
 
-      await cacheApi.send('param1', 123)
+      await cacheApi.call('param1', 123)
 
       expect(cacheApi.empty).toBe(false)
     })
@@ -82,7 +82,7 @@ describe('CacheApi', () => {
       mockApiFunc.mockRejectedValue(error)
 
       try {
-        await cacheApi.send('param1', 123)
+        await cacheApi.call('param1', 123)
       } catch (e) {
         // 忽略错误
       }
@@ -103,7 +103,7 @@ describe('CacheApi', () => {
       const expectedResult = 'api-result'
       mockApiFunc.mockResolvedValue(expectedResult)
 
-      const result = await cacheApi.send('test', 42)
+      const result = await cacheApi.call('test', 42)
 
       expect(mockApiFunc).toHaveBeenCalledTimes(1)
       expect(mockApiFunc).toHaveBeenCalledWith('test', 42)
@@ -114,7 +114,7 @@ describe('CacheApi', () => {
       const params: [string, number] = ['hello', 999]
       mockApiFunc.mockResolvedValue('success')
 
-      await cacheApi.send(...params)
+      await cacheApi.call(...params)
 
       expect(mockApiFunc).toHaveBeenCalledWith(...params)
     })
@@ -123,7 +123,7 @@ describe('CacheApi', () => {
       const expectedResult = { data: 'test', status: 'ok' }
       mockApiFunc.mockResolvedValue(expectedResult)
 
-      const result = await cacheApi.send('param', 1)
+      const result = await cacheApi.call('param', 1)
 
       expect(result).toEqual(expectedResult)
     })
@@ -132,7 +132,7 @@ describe('CacheApi', () => {
       const error = new Error('API Error')
       mockApiFunc.mockRejectedValue(error)
 
-      await expect(cacheApi.send('param', 1)).rejects.toThrow('API Error')
+      await expect(cacheApi.call('param', 1)).rejects.toThrow('API Error')
     })
   })
 
@@ -142,12 +142,12 @@ describe('CacheApi', () => {
       mockApiFunc.mockResolvedValue(result)
 
       // 第一次调用
-      const firstResult = await cacheApi.send('same', 123)
+      const firstResult = await cacheApi.call('same', 123)
       expect(firstResult).toBe(result)
       expect(cacheApi.value).toBe(result)
 
       // 第二次调用相同参数，应该从缓存返回
-      const secondResult = await cacheApi.send('same', 123)
+      const secondResult = await cacheApi.call('same', 123)
       expect(secondResult).toBe(result)
       expect(cacheApi.value).toBe(result)
 
@@ -159,8 +159,8 @@ describe('CacheApi', () => {
       mockApiFunc.mockResolvedValueOnce('result1')
       mockApiFunc.mockResolvedValueOnce('result2')
 
-      await cacheApi.send('param1', 1)
-      await cacheApi.send('param2', 2)
+      await cacheApi.call('param1', 1)
+      await cacheApi.call('param2', 2)
 
       expect(mockApiFunc).toHaveBeenCalledTimes(2)
       expect(mockApiFunc).toHaveBeenNthCalledWith(1, 'param1', 1)
@@ -171,10 +171,10 @@ describe('CacheApi', () => {
       mockApiFunc.mockResolvedValueOnce('value1')
       mockApiFunc.mockResolvedValueOnce('value2')
 
-      await cacheApi.send('key1', 1)
+      await cacheApi.call('key1', 1)
       expect(cacheApi.value).toBe('value1')
 
-      await cacheApi.send('key2', 2)
+      await cacheApi.call('key2', 2)
       expect(cacheApi.value).toBe('value2')
     })
   })
@@ -188,9 +188,9 @@ describe('CacheApi', () => {
       })
 
       const [result1, result2, result3] = await Promise.all([
-        cacheApi.send('param1', 1),
-        cacheApi.send('param2', 2),
-        cacheApi.send('param3', 3)
+        cacheApi.call('param1', 1),
+        cacheApi.call('param2', 2),
+        cacheApi.call('param3', 3)
       ])
 
       expect(result1).toMatch(/result-param1-\d/)
@@ -207,7 +207,7 @@ describe('CacheApi', () => {
       })
 
       // 开始异步操作，此时 value 应该还是之前的值
-      const promise = cacheApi.send('test', 1)
+      const promise = cacheApi.call('test', 1)
 
       // 等待一小段时间，但还没完成
       await new Promise(resolve => setTimeout(resolve, delay / 2))
@@ -223,7 +223,7 @@ describe('CacheApi', () => {
     it('应该处理 null 返回值', async () => {
       mockApiFunc.mockResolvedValue(null)
 
-      const result = await cacheApi.send('test', 1)
+      const result = await cacheApi.call('test', 1)
       expect(result).toBeNull()
       expect(cacheApi.value).toBeNull()
     })
@@ -231,7 +231,7 @@ describe('CacheApi', () => {
     it('应该处理 undefined 返回值', async () => {
       mockApiFunc.mockResolvedValue(undefined)
 
-      const result = await cacheApi.send('test', 1)
+      const result = await cacheApi.call('test', 1)
       expect(result).toBeUndefined()
       expect(cacheApi.value).toBeUndefined()
     })
@@ -244,7 +244,7 @@ describe('CacheApi', () => {
       // 创建一个接受复杂参数的 CacheApi
       const complexCacheApi = new CacheApi<[typeof complexParam], string>(complexMockFunc)
 
-      const result = await complexCacheApi.send(complexParam)
+      const result = await complexCacheApi.call(complexParam)
       expect(result).toBe('complex-result')
       expect(complexMockFunc).toHaveBeenCalledWith(complexParam)
     })
@@ -252,7 +252,7 @@ describe('CacheApi', () => {
     it('should handle no parameters', async () => {
       const noParamApi = new CacheApi<[], string>(() => Promise.resolve('no-param-result'))
 
-      const result = await noParamApi.send()
+      const result = await noParamApi.call()
       expect(result).toBe('no-param-result')
     })
   })
@@ -284,7 +284,7 @@ describe('CacheApi', () => {
       })
 
       mockApiFunc.mockResolvedValue('new-value')
-      await cacheApi.send('test', 1)
+      await cacheApi.call('test', 1)
 
       // 清理
       if (typeof disposer === 'function') {
@@ -305,7 +305,7 @@ describe('CacheApi', () => {
       })
 
       // 正确的调用
-      expect(() => typedApi.send('test', 42, true)).not.toThrow()
+      expect(() => typedApi.call('test', 42, true)).not.toThrow()
 
       // 以下调用在 TypeScript 中会产生编译错误（在运行时测试中跳过）
       // typedApi.send('test', 'wrong-type', true)  // 第二个参数应该是 number
@@ -326,7 +326,7 @@ describe('CacheApi', () => {
       mockApiFunc.mockReturnValue(promise)
 
       // 开始请求
-      const sendPromise = cacheApi.send('test', 1)
+      const sendPromise = cacheApi.call('test', 1)
 
       // 此时应该是 loading 状态
       expect(cacheApi.loading).toBe(true)
@@ -344,7 +344,7 @@ describe('CacheApi', () => {
       mockApiFunc.mockRejectedValue(error)
 
       try {
-        await cacheApi.send('test', 1)
+        await cacheApi.call('test', 1)
       } catch (e) {
         // 忽略错误
       }
@@ -362,9 +362,9 @@ describe('CacheApi', () => {
       })
 
       // 启动三个并发请求
-      const promise1 = cacheApi.send('req1', 1)
-      const promise2 = cacheApi.send('req2', 2)
-      const promise3 = cacheApi.send('req3', 3)
+      const promise1 = cacheApi.call('req1', 1)
+      const promise2 = cacheApi.call('req2', 2)
+      const promise3 = cacheApi.call('req3', 3)
 
       // 此时应该有三个请求正在进行，loading 为 true
       expect(cacheApi.loading).toBe(true)
@@ -408,8 +408,8 @@ describe('CacheApi', () => {
       })
 
       // 启动两个请求，一个成功一个失败
-      const successPromise = cacheApi.send('success', 1)
-      const errorPromise = cacheApi.send('error', 2)
+      const successPromise = cacheApi.call('success', 1)
+      const errorPromise = cacheApi.call('error', 2)
 
       expect(cacheApi.loading).toBe(true)
 
@@ -437,6 +437,143 @@ describe('CacheApi', () => {
       expect(descriptor).toBeDefined()
       expect(descriptor?.get).toBeDefined()
       expect(descriptor?.set).toBeUndefined()
+    })
+  })
+
+  describe('refresh 方法', () => {
+    it('应该在没有调用过 call 时抛出错误', async () => {
+      await expect(cacheApi.refresh()).rejects.toThrow('没有可用的参数来刷新数据，请先调用 call 方法')
+    })
+
+    it('应该使用最近一次的参数重新调用 API', async () => {
+      const expectedResult1 = 'first-result'
+      const expectedResult2 = 'refreshed-result'
+      
+      mockApiFunc.mockResolvedValueOnce(expectedResult1)
+      mockApiFunc.mockResolvedValueOnce(expectedResult2)
+
+      // 第一次调用
+      await cacheApi.call('param1', 123)
+      expect(cacheApi.value).toBe(expectedResult1)
+      expect(mockApiFunc).toHaveBeenCalledTimes(1)
+      expect(mockApiFunc).toHaveBeenCalledWith('param1', 123)
+
+      // 刷新
+      const refreshResult = await cacheApi.refresh()
+      expect(refreshResult).toBe(expectedResult2)
+      expect(cacheApi.value).toBe(expectedResult2)
+      expect(mockApiFunc).toHaveBeenCalledTimes(2)
+      expect(mockApiFunc).toHaveBeenNthCalledWith(2, 'param1', 123)
+    })
+
+    it('应该在多次调用后使用最新的参数进行刷新', async () => {
+      mockApiFunc.mockResolvedValue('result')
+
+      // 第一次调用
+      await cacheApi.call('param1', 123)
+      
+      // 第二次调用，参数不同
+      await cacheApi.call('param2', 456)
+      
+      // 刷新应该使用最新的参数
+      await cacheApi.refresh()
+      
+      expect(mockApiFunc).toHaveBeenCalledTimes(3)
+      expect(mockApiFunc).toHaveBeenNthCalledWith(3, 'param2', 456)
+    })
+
+    it('应该在 force=false 时正常刷新（默认行为）', async () => {
+      const result1 = 'cached-result'
+      const result2 = 'refreshed-result'
+      
+      mockApiFunc.mockResolvedValueOnce(result1)
+      mockApiFunc.mockResolvedValueOnce(result2)
+
+      await cacheApi.call('test', 1)
+      const refreshResult = await cacheApi.refresh(false)
+      
+      expect(refreshResult).toBe(result2)
+      expect(mockApiFunc).toHaveBeenCalledTimes(2)
+    })
+
+    it('应该在 force=true 时强制刷新并清除缓存', async () => {
+      const result1 = 'cached-result'
+      const result2 = 'force-refreshed-result'
+      
+      mockApiFunc.mockResolvedValueOnce(result1)
+      mockApiFunc.mockResolvedValueOnce(result2)
+
+      await cacheApi.call('test', 1)
+      const refreshResult = await cacheApi.refresh(true)
+      
+      expect(refreshResult).toBe(result2)
+      expect(mockApiFunc).toHaveBeenCalledTimes(2)
+    })
+
+    it('应该正确处理刷新时的异常', async () => {
+      const error = new Error('Refresh failed')
+      
+      mockApiFunc.mockResolvedValueOnce('initial-result')
+      mockApiFunc.mockRejectedValueOnce(error)
+
+      // 第一次调用成功
+      await cacheApi.call('test', 1)
+      expect(cacheApi.value).toBe('initial-result')
+
+      // 刷新时失败
+      await expect(cacheApi.refresh()).rejects.toThrow('Refresh failed')
+      
+      // 值应该保持不变
+      expect(cacheApi.value).toBe('initial-result')
+    })
+
+    it('应该在刷新期间正确更新 loading 状态', async () => {
+      let resolveFn: (value: string) => void
+      const promise = new Promise<string>((resolve) => {
+        resolveFn = resolve
+      })
+      
+      mockApiFunc.mockResolvedValueOnce('initial')
+      mockApiFunc.mockReturnValueOnce(promise)
+
+      // 初始调用
+      await cacheApi.call('test', 1)
+      expect(cacheApi.loading).toBe(false)
+
+      // 开始刷新
+      const refreshPromise = cacheApi.refresh()
+      expect(cacheApi.loading).toBe(true)
+
+      // 完成刷新
+      resolveFn!('refreshed')
+      await refreshPromise
+      expect(cacheApi.loading).toBe(false)
+    })
+
+    it('应该正确处理复杂参数的刷新', async () => {
+      const complexParam = { id: 1, data: { nested: 'value' } }
+      const complexMockFunc = vi.fn<[typeof complexParam], Promise<string>>()
+      complexMockFunc.mockResolvedValue('complex-result')
+
+      const complexCacheApi = new CacheApi<[typeof complexParam], string>(complexMockFunc)
+
+      await complexCacheApi.call(complexParam)
+      await complexCacheApi.refresh()
+
+      expect(complexMockFunc).toHaveBeenCalledTimes(2)
+      expect(complexMockFunc).toHaveBeenNthCalledWith(2, complexParam)
+    })
+
+    it('应该支持无参数函数的刷新', async () => {
+      const noParamMockFunc = vi.fn<[], Promise<string>>()
+      noParamMockFunc.mockResolvedValue('no-param-result')
+
+      const noParamCacheApi = new CacheApi<[], string>(noParamMockFunc)
+
+      await noParamCacheApi.call()
+      await noParamCacheApi.refresh()
+
+      expect(noParamMockFunc).toHaveBeenCalledTimes(2)
     })
   })
 })
