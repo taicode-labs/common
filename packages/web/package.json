@@ -1,6 +1,6 @@
 {
   "name": "@taicode/common-web",
-  "version": "1.1.4",
+  "version": "1.1.5",
   "author": "Alain",
   "license": "ISC",
   "description": "",
@@ -9,6 +9,11 @@
       "types": "./output/*/index.d.ts",
       "import": "./output/*/index.js",
       "require": "./output/*/index.js"
+    },
+    "./catalyst/*": {
+      "types": "./output/catalyst/*.d.ts",
+      "import": "./output/catalyst/*.js",
+      "require": "./output/catalyst/*.js"
     }
   },
   "files": [
