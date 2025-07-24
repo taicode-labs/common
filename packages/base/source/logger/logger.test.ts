@@ -20,25 +20,56 @@ describe('Logger', () => {
   it('应该默认记录 info 及以上级别', () => {
     const print = vi.fn();
     const logger = new Logger({ print });
+    logger.trace('trace');
     logger.debug('debug');
     logger.info('info');
     logger.warn('warn');
     logger.error('error');
+    logger.fatal('fatal');
+    expect(print).not.toHaveBeenCalledWith('trace', 'trace');
     expect(print).not.toHaveBeenCalledWith('debug', 'debug');
     expect(print).toHaveBeenCalledWith('info', 'info');
     expect(print).toHaveBeenCalledWith('warn', 'warn');
     expect(print).toHaveBeenCalledWith('error', 'error');
+    expect(print).toHaveBeenCalledWith('fatal', 'fatal');
   });
 
   it('应该遵守日志级别', () => {
     const print = vi.fn();
     const logger = new Logger({ level: 'warn', print });
+    logger.trace('trace');
+    logger.debug('debug');
     logger.info('info');
     logger.warn('warn');
     logger.error('error');
+    logger.fatal('fatal');
+    expect(print).not.toHaveBeenCalledWith('trace', 'trace');
+    expect(print).not.toHaveBeenCalledWith('debug', 'debug');
     expect(print).not.toHaveBeenCalledWith('info', 'info');
     expect(print).toHaveBeenCalledWith('warn', 'warn');
     expect(print).toHaveBeenCalledWith('error', 'error');
+    expect(print).toHaveBeenCalledWith('fatal', 'fatal');
+  });
+
+  it('应该支持 trace 级别日志', () => {
+    const print = vi.fn();
+    const logger = new Logger({ level: 'trace', print });
+    logger.trace('trace message');
+    expect(print).toHaveBeenCalledWith('trace', 'trace message');
+  });
+
+  it('应该支持 fatal 级别日志', () => {
+    const print = vi.fn();
+    const logger = new Logger({ level: 'fatal', print });
+    logger.fatal('fatal error');
+    expect(print).toHaveBeenCalledWith('fatal', 'fatal error');
+  });
+
+  it('silent 方法应该是无操作函数', () => {
+    const print = vi.fn();
+    const logger = new Logger({ print });
+    logger.silent();
+    expect(print).not.toHaveBeenCalled();
   });
 
   it('应该允许自定义处理器', () => {
@@ -287,5 +318,92 @@ describe('向后兼容性测试', () => {
     const records = (transport as MemoryTransport).getRecords();
     expect(records).toHaveLength(1);
     expect(records[0].args).toEqual(['测试向后兼容性']);
+  });
+});
+
+describe('Pino 兼容性测试', () => {
+  it('应该支持 child 方法创建子 logger', () => {
+    const print = vi.fn();
+    const logger = new Logger({ print });
+    
+    const child = logger.child({ requestId: '123' });
+    
+    expect(child).toBeInstanceOf(Logger);
+    expect(child.level).toBe(logger.level);
+    
+    child.info('child log');
+    expect(print).toHaveBeenCalledWith('info', 'child log');
+  });
+
+  it('child logger 应该继承父 logger 的配置', () => {
+    const print = vi.fn();
+    const parent = new Logger({ level: 'warn', print });
+    
+    const child = parent.child();
+    
+    expect(child.level).toBe('warn');
+    
+    child.info('info message');
+    child.warn('warn message');
+    
+    expect(print).not.toHaveBeenCalledWith('info', 'info message');
+    expect(print).toHaveBeenCalledWith('warn', 'warn message');
+  });
+
+  it('child logger 可以有自己的配置选项', () => {
+    const parentPrint = vi.fn();
+    const childPrint = vi.fn();
+    
+    const parent = new Logger({ level: 'info', print: parentPrint });
+    const child = parent.child({}, { level: 'debug', print: childPrint });
+    
+    expect(child.level).toBe('debug');
+    
+    child.debug('debug message');
+    
+    expect(parentPrint).not.toHaveBeenCalled();
+    expect(childPrint).toHaveBeenCalledWith('debug', 'debug message');
+  });
+
+  it('应该支持 level 属性的 getter 和 setter', () => {
+    const logger = new Logger();
+    
+    expect(logger.level).toBe('info'); // 默认级别
+    
+    logger.level = 'debug';
+    expect(logger.level).toBe('debug');
+    
+    logger.level = 'error';
+    expect(logger.level).toBe('error');
+  });
+
+  it('level 变更应该影响日志输出', () => {
+    const print = vi.fn();
+    const logger = new Logger({ print });
+    
+    logger.level = 'error';
+    
+    logger.info('info message');
+    logger.error('error message');
+    
+    expect(print).not.toHaveBeenCalledWith('info', 'info message');
+    expect(print).toHaveBeenCalledWith('error', 'error message');
+  });
+
+  it('应该包含所有 Pino 兼容的方法', () => {
+    const logger = new Logger();
+    
+    // 检查所有必需的方法是否存在
+    expect(typeof logger.trace).toBe('function');
+    expect(typeof logger.debug).toBe('function');
+    expect(typeof logger.info).toBe('function');
+    expect(typeof logger.warn).toBe('function');
+    expect(typeof logger.error).toBe('function');
+    expect(typeof logger.fatal).toBe('function');
+    expect(typeof logger.silent).toBe('function');
+    expect(typeof logger.child).toBe('function');
+    
+    // 检查 level 属性
+    expect(typeof logger.level).toBe('string');
   });
 });

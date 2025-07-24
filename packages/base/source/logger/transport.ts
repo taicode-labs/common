@@ -77,7 +77,7 @@ export class MemoryTransport implements LogTransport {
   public enabled: boolean = true;
 
   private cache: RingCache<LogRecord>
-  private static readonly LOG_LEVELS: LogLevel[] = ['debug', 'info', 'warn', 'error'];
+  private static readonly LOG_LEVELS: LogLevel[] = ['trace', 'debug', 'info', 'warn', 'error', 'fatal'];
 
   constructor(options: MemoryTransportOptions = {}) {
     this.level = options.level

@@ -2,7 +2,7 @@
 import { DefaultLogFormatter, defaultLogFormatter, LogFormatter } from './formatter'
 import { LogTransport, LogRecord } from './transport'
 
-export type LogLevel = 'debug' | 'info' | 'warn' | 'error'
+export type LogLevel = 'trace' | 'debug' | 'info' | 'warn' | 'error' | 'fatal'
 
 export interface LoggerOptions {
   level?: LogLevel
@@ -15,13 +15,13 @@ export interface LoggerOptions {
 }
 
 export class Logger {
-  private level: LogLevel
+  private _level: LogLevel
   private transports: LogTransport[]
   private formatter: LogFormatter
   private print?: (level: LogLevel, ...args: any[]) => void
 
   constructor(options: LoggerOptions = {}) {
-    this.level = options.level || 'info'
+    this._level = options.level || 'info'
     this.formatter = options.formatter || defaultLogFormatter
     this.transports = options.transports || []
     this.print = options.print
@@ -34,13 +34,33 @@ export class Logger {
 
   private defaultPrint(level: LogLevel, ...args: any[]) {
     const prefix = `[${level.toUpperCase()}]`;
+    // 映射 pino 兼容的 level 到 console 方法
+    let consoleMethod: (...args: any[]) => void;
+    switch (level) {
+      case 'trace':
+      case 'debug':
+        consoleMethod = console.debug || console.log;
+        break;
+      case 'info':
+        consoleMethod = console.info || console.log;
+        break;
+      case 'warn':
+        consoleMethod = console.warn || console.log;
+        break;
+      case 'error':
+      case 'fatal':
+        consoleMethod = console.error || console.log;
+        break;
+      default:
+        consoleMethod = console.log;
+    }
     // eslint-disable-next-line no-console
-    (console[level] || console.log)(prefix, ...args)
+    consoleMethod(prefix, ...args)
   }
 
   private shouldLog(level: LogLevel): boolean {
-    const order: LogLevel[] = ['debug', 'info', 'warn', 'error']
-    return order.indexOf(level) >= order.indexOf(this.level)
+    const order: LogLevel[] = ['trace', 'debug', 'info', 'warn', 'error', 'fatal']
+    return order.indexOf(level) >= order.indexOf(this._level)
   }
 
   /**
@@ -86,6 +106,13 @@ export class Logger {
     this.print(level, ...formattedArgs)
   }
 
+  trace(...args: any[]) {
+    if (this.shouldLog('trace')) {
+      this.logToTransports('trace', args)
+      this.logToPrint('trace', args)
+    }
+  }
+
   debug(...args: any[]) {
     if (this.shouldLog('debug')) {
       this.logToTransports('debug', args)
@@ -112,6 +139,17 @@ export class Logger {
       this.logToTransports('error', args)
       this.logToPrint('error', args)
     }
+  }
+
+  fatal(...args: any[]) {
+    if (this.shouldLog('fatal')) {
+      this.logToTransports('fatal', args)
+      this.logToPrint('fatal', args)
+    }
+  }
+
+  silent() {
+    // Pino 兼容的 silent 方法 - 无操作
   }
 
   /**
@@ -144,6 +182,39 @@ export class Logger {
       .filter(Boolean) as Promise<void>[]
 
     await Promise.all(closePromises)
+  }
+
+  /**
+   * Pino 兼容的 child 方法
+   * 创建一个共享配置的子 logger
+   */
+  child(bindings?: Record<string, any>, options?: Partial<LoggerOptions>): Logger {
+    // 合并选项，子 logger 继承父 logger 的配置
+    const childOptions: LoggerOptions = {
+      level: options?.level || this._level,
+      transports: options?.transports || this.transports,
+      formatter: options?.formatter || this.formatter,
+      print: options?.print || this.print
+    }
+
+    const childLogger = new Logger(childOptions)
+    
+    // 如果提供了 bindings，我们可以在这里处理
+    // 目前的实现中，bindings 主要用于标识，不直接影响日志输出
+    // 在更完整的实现中，这些 bindings 会被添加到每个日志条目中
+    
+    return childLogger
+  }
+
+  /**
+   * Pino 兼容的 level getter/setter
+   */
+  get level(): LogLevel {
+    return this._level
+  }
+
+  set level(newLevel: LogLevel) {
+    this._level = newLevel
   }
 }
 
