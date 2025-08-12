@@ -1,1 +1,0 @@
-export { mockFunction } from './function'

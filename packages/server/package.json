@@ -37,10 +37,10 @@
   "files": [
     "output"
   ],
+  "peerDependencies": {
+    "@taicode/common-base": "^1.7.0"
+  },
   "devDependencies": {
     "vitest": "^3.2.4"
-  },
-  "optionalDependencies": {
-    "@prisma/client": ">=4.20.0"
   }
 }

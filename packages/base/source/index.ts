@@ -15,6 +15,10 @@ export * from './service'
 
 // === 缓存系统 ===
 export * from './lru-cache'
+export * from './ring-cache'
+
+// === 数据管理 ===
+export * from './batching-buffer'
 
 // === 基础工具 ===
 export * from './string'
