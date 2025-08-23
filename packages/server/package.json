@@ -1,6 +1,6 @@
 {
   "name": "@taicode/common-server",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "author": "Alain",
   "license": "ISC",
   "description": "",
@@ -11,16 +11,6 @@
       "types": "./output/index.d.ts",
       "import": "./output/index.js",
       "require": "./output/index.js"
-    },
-    "./mock": {
-      "types": "./output/mock/index.d.ts",
-      "import": "./output/mock/index.js",
-      "require": "./output/mock/index.js"
-    },
-    "./mock/*": {
-      "types": "./output/mock/*/index.d.ts",
-      "import": "./output/mock/*/index.js",
-      "require": "./output/mock/*/index.js"
     },
     "./*": {
       "types": "./output/*/index.d.ts",
@@ -38,6 +28,8 @@
     "output"
   ],
   "peerDependencies": {
+    "zod": "^4.1.0",
+    "fastify": "^5.5.0",
     "@taicode/common-base": "^1.7.0"
   },
   "devDependencies": {

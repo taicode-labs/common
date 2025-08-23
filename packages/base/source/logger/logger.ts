@@ -1,6 +1,6 @@
 // 基础 Logger 实现，支持简单的日志输出和扩展能力
-import { DefaultLogFormatter, defaultLogFormatter, LogFormatter } from './formatter'
 import { LogTransport, LogRecord } from './transport'
+import { defaultLogFormatter, LogFormatter } from './formatter'
 
 export type LogLevel = 'trace' | 'debug' | 'info' | 'warn' | 'error' | 'fatal'
 
@@ -16,8 +16,8 @@ export interface LoggerOptions {
 
 export class Logger {
   private _level: LogLevel
-  private transports: LogTransport[]
   private formatter: LogFormatter
+  private transports: LogTransport[]
   private print?: (level: LogLevel, ...args: any[]) => void
 
   constructor(options: LoggerOptions = {}) {
@@ -176,7 +176,7 @@ export class Logger {
   /**
    * 关闭所有 LogTransports
    */
-  async close(): Promise<void> {
+  async closeTransports(): Promise<void> {
     const closePromises = this.transports
       .map(transport => transport.close?.())
       .filter(Boolean) as Promise<void>[]

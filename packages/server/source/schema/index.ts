@@ -1,0 +1,112 @@
+import { z, ZodEnum, ZodType } from 'zod'
+
+/**
+ * 分页查询参数 Schema
+ * 用于定义分页查询时的页面大小和页面索引
+ * @private
+ */
+function _pagingSchema() {
+  return z.object({
+    size: z.number().max(100).describe('每页数据量，最大100条'),
+    index: z.number().min(1).describe('页面索引，从1开始')
+  })
+}
+
+/**
+ * 排序查询参数 Schema
+ * 用于定义排序条件，支持多字段排序
+ * @private
+ * @param t - 排序字段的枚举类型
+ */
+function _sortSchema<T extends ZodEnum>(t: T) {
+  return z.array(z.object({
+    key: t.describe('排序字段'),
+    order: z.enum(['ASC', 'DESC']).describe('排序方向：ASC-升序，DESC-降序')
+  }))
+}
+
+/**
+ * 查询结果 Schema
+ * 用于定义分页查询的返回结果结构
+ * @param t - 数据项的类型
+ * @returns 包含总数和数据列表的 Schema
+ */
+export function queryResultSchema<T extends ZodType>(t: T) {
+  return z.object({
+    total: z.number().describe('数据总数'),
+    list: z.array(t).describe('数据列表')
+  })
+}
+
+/**
+ * 列表结果 Schema
+ * 用于定义列表查询的返回结果结构（与 queryResultSchema 功能相同）
+ * @param t - 数据项的类型
+ * @returns 包含总数和数据列表的 Schema
+ */
+export function listResultSchema<T extends ZodType>(t: T) {
+  return z.object({
+    total: z.number().describe('数据总数'),
+    list: z.array(t).describe('数据列表')
+  })
+}
+
+/**
+ * 标准查询请求体 Schema
+ * 用于定义包含过滤条件、分页参数和排序条件的查询请求
+ * @param f - 过滤条件的类型
+ * @param e - 排序字段的枚举类型（可选）
+ * @returns 查询请求体的 Schema
+ */
+export function queryBodySchema<F extends ZodType, E extends ZodEnum>(f: F, e?: E) {
+  return z.object({
+    filter: f.describe('过滤条件'),
+    paging: _pagingSchema().describe('分页参数'),
+    sort: e ? _sortSchema(e).describe('排序条件') : z.undefined(),
+  })
+}
+
+/**
+ * 范围查询请求体 Schema
+ * 用于定义包含过滤条件、时间范围和排序条件的查询请求（不包含分页）
+ * @param f - 过滤条件的类型
+ * @param e - 排序字段的枚举类型（可选）
+ * @returns 范围查询请求体的 Schema
+ */
+export function rangeQueryBodySchema<F extends ZodType, E extends ZodEnum>(f: F, e?: E) {
+  return z.object({
+    filter: f.describe('过滤条件'),
+    sort: e ? _sortSchema(e).describe('排序条件') : z.undefined(),
+    range: z.tuple([z.iso.datetime(), z.iso.datetime()]).describe('时间范围，格式为 [开始时间, 结束时间]'),
+  })
+}
+
+/**
+ * 模糊查询请求体 Schema
+ * 用于定义包含模糊搜索关键词、时间范围和排序条件的查询请求
+ * @param f - 过滤条件的类型（此处为字符串类型，用作搜索关键词）
+ * @param e - 排序字段的枚举类型（可选）
+ * @returns 模糊查询请求体的 Schema
+ */
+export function fuzzQueryBodySchema<F extends ZodType, E extends ZodEnum>(f: F, e?: E) {
+  return z.object({
+    filter: z.string().min(1).max(50).describe('模糊搜索关键词，长度1-50字符'),
+    sort: e ? _sortSchema(e).describe('排序条件') : z.undefined(),
+    range: z.tuple([z.iso.datetime(), z.iso.datetime()]).describe('时间范围，格式为 [开始时间, 结束时间]'),
+  })
+}
+
+/**
+ * 标准响应 Schema
+ * 用于定义统一的 API 响应结构
+ * @param t - 响应数据的类型
+ * @param s - 状态码的枚举类型
+ * @returns 标准响应的 Schema
+ */
+export function responseSchema<T extends ZodType, S extends ZodEnum>(t: T, s: S) {
+  return z.object({
+    data: t.describe('响应数据'),
+    status: s.describe('响应状态码'),
+    message: z.string().describe('响应消息'),
+  })
+}

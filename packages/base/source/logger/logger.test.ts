@@ -300,7 +300,7 @@ describe('Logger Transport 集成', () => {
     };
 
     const logger = new Logger({ transports: [transport1, transport2] });
-    await logger.close();
+    await logger.closeTransports();
 
     expect(mockClose1).toHaveBeenCalled();
     expect(mockClose2).toHaveBeenCalled();
