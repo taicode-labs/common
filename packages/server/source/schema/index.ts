@@ -1,3 +1,4 @@
+import { FastifySchema } from 'fastify'
 import { z, ZodEnum, ZodType } from 'zod'
 
 /**
@@ -120,7 +121,7 @@ export function responseSchema<T extends ZodType, S extends ZodEnum, E extends Z
   }
 }
 
-interface RouterSchema {
+interface RouterSchema extends FastifySchema {
   tags: string[]
   summary: string
   operationId: string
