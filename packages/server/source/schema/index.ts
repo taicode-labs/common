@@ -97,16 +97,45 @@ export function fuzzQueryBodySchema<F extends ZodType, E extends ZodEnum>(f: F, 
 }
 
 /**
- * 标准响应 Schema
+ * 标准响应数据内容 Schema
  * 用于定义统一的 API 响应结构
  * @param t - 响应数据的类型
  * @param s - 状态码的枚举类型
  * @returns 标准响应的 Schema
  */
-export function responseSchema<T extends ZodType, S extends ZodEnum>(t: T, s: S) {
+export function responseDataSchema<T extends ZodType, S extends ZodEnum>(t: T, s: S) {
   return z.object({
     data: t.describe('响应数据'),
     status: s.describe('响应状态码'),
     message: z.string().describe('响应消息'),
   })
+}
+
+export function responseSchema<T extends ZodType, S extends ZodEnum, E extends ZodEnum>(t: T, u: S, e: E) {
+  return {
+    '200': responseDataSchema(t, z.enum(['SUCCESS'])),
+    '400': responseDataSchema(z.null(), u),
+    '500': responseDataSchema(z.null(), e),
+  }
+}
+
+interface RouterSchema {
+  tags: string[]
+  summary: string
+  operationId: string
+  description: string
+}
+
+export function routerSchema<T extends RouterSchema>(schema: T & RouterSchema): T & RouterSchema {
+  // 验证必需字段
+  if (!schema.operationId) {
+    throw new Error('routerSchema requires operationId')
+  }
+
+  // 如果没有提供 tags，设置默认值
+  if (!schema.tags) {
+    schema.tags = ['默认']
+  }
+
+  return { ...schema }
 }
