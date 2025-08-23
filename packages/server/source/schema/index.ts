@@ -91,10 +91,11 @@ export function rangeQueryBodySchema<F extends ZodType, E extends ZodEnum>(f: F,
 export function fuzzQueryBodySchema<F extends ZodType, E extends ZodEnum>(f: F, e?: E) {
   return z.object({
     filter: f.describe('模糊搜索关键词，长度1-50字符'),
+    paging: _pagingSchema().describe('分页参数'),
     sort: e ? _sortSchema(e).describe('排序条件') : z.undefined(),
-    range: z.tuple([z.iso.datetime(), z.iso.datetime()]).describe('时间范围，格式为 [开始时间, 结束时间]'),
   })
 }
+
 
 /**
  * 标准响应数据内容 Schema
