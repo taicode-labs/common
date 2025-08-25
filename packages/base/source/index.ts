@@ -14,6 +14,7 @@ export * from './error'
 export * from './service'
 
 // === 缓存系统 ===
+export * from './ttl-cache'
 export * from './lru-cache'
 export * from './ring-cache'
 
