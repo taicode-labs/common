@@ -31,3 +31,5 @@ export * from './catch'
 // === 函数增强 ===
 export * from './debounce'
 export * from './throttle'
+
+export * from './flow-queue'
