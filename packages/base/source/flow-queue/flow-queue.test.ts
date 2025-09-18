@@ -282,29 +282,125 @@ describe('FlowQueue', () => {
   })
 
   describe('并发处理', () => {
-    it('应该防止并发处理', async () => {
+    it('应该支持配置的并发数量', async () => {
       const inputs: TestInput[] = [
         { id: 1, data: 'test1' },
-        { id: 2, data: 'test2' }
+        { id: 2, data: 'test2' },
+        { id: 3, data: 'test3' },
+        { id: 4, data: 'test4' }
       ]
 
-      // 模拟较慢的处理器
+      let processingCount = 0
+      let maxConcurrentProcessing = 0
+
+      // 模拟较慢的处理器，用来测试并发
       mockProcessor = vi.fn().mockImplementation(async (input: TestInput) => {
-        await new Promise(resolve => setTimeout(resolve, 30))
+        processingCount++
+        maxConcurrentProcessing = Math.max(maxConcurrentProcessing, processingCount)
+        
+        await new Promise(resolve => setTimeout(resolve, 50))
+        
+        processingCount--
         return { id: input.id, result: `processed_${input.data}`, timestamp: Date.now() }
       })
 
+      // 创建支持 3 个并发的队列
+      flowQueue = new FlowQueue({ 
+        retry: { maxRetries: 3 },
+        concurrency: 3
+      }, mockProcessor)
+
+      // 添加所有输入
+      flowQueue.input(...inputs)
+      flowQueue.closeInput()
+
+      await flowQueue.awaitCompletion()
+
+      // 验证结果
+      expect(mockProcessor).toHaveBeenCalledTimes(4)
+      expect(flowQueue.successOutputs.size).toBe(4)
+      expect(maxConcurrentProcessing).toBe(3) // 应该达到配置的并发数
+    })
+
+    it('默认应该使用并发数 1（顺序处理）', async () => {
+      const inputs: TestInput[] = [
+        { id: 1, data: 'test1' },
+        { id: 2, data: 'test2' },
+        { id: 3, data: 'test3' }
+      ]
+
+      let processingCount = 0
+      let maxConcurrentProcessing = 0
+      const processingOrder: number[] = []
+
+      mockProcessor = vi.fn().mockImplementation(async (input: TestInput) => {
+        processingCount++
+        maxConcurrentProcessing = Math.max(maxConcurrentProcessing, processingCount)
+        processingOrder.push(input.id)
+        
+        await new Promise(resolve => setTimeout(resolve, 30))
+        
+        processingCount--
+        return { id: input.id, result: `processed_${input.data}`, timestamp: Date.now() }
+      })
+
+      // 使用默认配置（并发数应该为 1）
       flowQueue = new FlowQueue({ retry: { maxRetries: 3 } }, mockProcessor)
 
-      // 快速添加两个输入
-      flowQueue.input(inputs[0])
-      flowQueue.input(inputs[1])
+      flowQueue.input(...inputs)
+      flowQueue.closeInput()
 
-      await new Promise(resolve => setTimeout(resolve, 100))
+      await flowQueue.awaitCompletion()
 
-      // 应该按顺序处理
-      expect(mockProcessor).toHaveBeenCalledTimes(2)
-      expect(flowQueue['processedInputs'].length).toBe(2)
+      // 验证顺序处理
+      expect(maxConcurrentProcessing).toBe(1)
+      expect(processingOrder).toEqual([1, 2, 3]) // 应该按顺序处理
+    })
+
+    it('应该在达到并发限制时等待', async () => {
+      const inputs: TestInput[] = [
+        { id: 1, data: 'test1' },
+        { id: 2, data: 'test2' },
+        { id: 3, data: 'test3' },
+        { id: 4, data: 'test4' },
+        { id: 5, data: 'test5' }
+      ]
+
+      let activeProcessing = 0
+      let maxActiveProcessing = 0
+      const processStartTimes: number[] = []
+
+      mockProcessor = vi.fn().mockImplementation(async (input: TestInput) => {
+        processStartTimes.push(Date.now())
+        activeProcessing++
+        maxActiveProcessing = Math.max(maxActiveProcessing, activeProcessing)
+        
+        await new Promise(resolve => setTimeout(resolve, 80))
+        
+        activeProcessing--
+        return { id: input.id, result: `processed_${input.data}`, timestamp: Date.now() }
+      })
+
+      // 创建并发数为 2 的队列
+      flowQueue = new FlowQueue({ 
+        retry: { maxRetries: 3 },
+        concurrency: 2
+      }, mockProcessor)
+
+      const startTime = Date.now()
+      flowQueue.input(...inputs)
+      flowQueue.closeInput()
+
+      await flowQueue.awaitCompletion()
+
+      // 验证并发限制生效
+      expect(maxActiveProcessing).toBe(2)
+      expect(flowQueue.successOutputs.size).toBe(5)
+      
+      // 验证第3个任务等待了前面任务完成
+      // 由于并发数为2，第3个任务应该在第一批任务完成后才开始
+      const totalTime = Date.now() - startTime
+      expect(totalTime).toBeGreaterThan(150) // 至少需要两轮处理
     })
   })
 
@@ -930,7 +1026,7 @@ describe('FlowQueue', () => {
         expect(flowQueue['processedInputs'].length).toBe(0)
         expect(flowQueue.successOutputs.size).toBe(0)
         expect(flowQueue['retryCount'].size).toBe(0)
-        expect(flowQueue['isProcessing']).toBe(false)
+        expect(flowQueue['processingCount']).toBe(0)
         expect(flowQueue['isInputClosed']).toBe(false)
         expect(flowQueue['completionPromise']).toBe(null)
         expect(flowQueue['completionResolve']).toBe(null)
@@ -1361,6 +1457,136 @@ describe('FlowQueue', () => {
         const output = firstQueue.successOutputs.get(input) as TestOutput
         expect(output.result).toBe(`processed_${input.data}`)
       })
+    })
+  })
+
+  describe('链式调用', () => {
+    it('应该支持 input 方法的链式调用', async () => {
+      const inputs: TestInput[] = [
+        { id: 1, data: 'test1' },
+        { id: 2, data: 'test2' },
+        { id: 3, data: 'test3' }
+      ]
+
+      mockProcessor = vi.fn().mockImplementation(async (input: TestInput) => {
+        return { id: input.id, result: `processed_${input.data}`, timestamp: Date.now() }
+      })
+
+      flowQueue = new FlowQueue({ retry: { maxRetries: 3 } }, mockProcessor)
+
+      // 测试链式调用并验证返回值
+      const returnValue = flowQueue
+        .input(inputs[0])
+        .input(inputs[1], inputs[2])
+
+      expect(returnValue).toBe(flowQueue) // 验证返回的是同一个实例
+
+      flowQueue.closeInput()
+      await flowQueue.awaitCompletion()
+
+      expect(flowQueue.successOutputs.size).toBe(3)
+    })
+
+    it('应该支持 closeInput 方法的链式调用', async () => {
+      const testInput: TestInput = { id: 1, data: 'test' }
+
+      mockProcessor = vi.fn().mockImplementation(async (input: TestInput) => {
+        return { id: input.id, result: `processed_${input.data}`, timestamp: Date.now() }
+      })
+
+      flowQueue = new FlowQueue({ retry: { maxRetries: 3 } }, mockProcessor)
+
+      // 测试链式调用
+      const returnValue = flowQueue
+        .input(testInput)
+        .closeInput()
+
+      expect(returnValue).toBe(flowQueue)
+
+      await flowQueue.awaitCompletion()
+      expect(flowQueue.successOutputs.size).toBe(1)
+    })
+
+    it('应该支持 reset 方法的链式调用', async () => {
+      const firstInput: TestInput = { id: 1, data: 'first' }
+      const secondInput: TestInput = { id: 2, data: 'second' }
+
+      mockProcessor = vi.fn().mockImplementation(async (input: TestInput) => {
+        return { id: input.id, result: `processed_${input.data}`, timestamp: Date.now() }
+      })
+
+      flowQueue = new FlowQueue({ retry: { maxRetries: 3 } }, mockProcessor)
+
+      // 第一轮处理
+      flowQueue.input(firstInput)
+      flowQueue.closeInput()
+      await flowQueue.awaitCompletion()
+
+      expect(flowQueue.successOutputs.size).toBe(1)
+
+      // 测试链式调用重置并开始新处理
+      const returnValue = flowQueue
+        .reset()
+        .input(secondInput)
+        .closeInput()
+
+      expect(returnValue).toBe(flowQueue)
+
+      await flowQueue.awaitCompletion()
+      expect(flowQueue.successOutputs.size).toBe(1)
+      expect(flowQueue.successOutputs.get(secondInput)?.result).toBe('processed_second')
+    })
+
+    it('应该支持 cancel 方法的链式调用', async () => {
+      const testInputs: TestInput[] = [
+        { id: 1, data: 'test1' },
+        { id: 2, data: 'test2' }
+      ]
+
+      flowQueue.input(...testInputs)
+
+      // 测试链式调用
+      const returnValue = flowQueue.cancel()
+
+      expect(returnValue).toBe(flowQueue)
+      expect(flowQueue['pendingInputs'].length).toBe(0)
+      
+      // 等待异步完成状态更新
+      await new Promise(resolve => setTimeout(resolve, 10))
+      expect(flowQueue.isCompleted).toBe(true)
+    })
+
+    it('应该支持完整的链式调用流程', async () => {
+      const inputs: TestInput[] = [
+        { id: 1, data: 'test1' },
+        { id: 2, data: 'test2' },
+        { id: 3, data: 'test3' }
+      ]
+
+      mockProcessor = vi.fn().mockImplementation(async (input: TestInput) => {
+        return { id: input.id, result: `processed_${input.data}`, timestamp: Date.now() }
+      })
+
+      flowQueue = new FlowQueue({ retry: { maxRetries: 3 } }, mockProcessor)
+
+      // 测试完整的链式调用流程
+      await flowQueue
+        .input(inputs[0], inputs[1])
+        .input(inputs[2])
+        .closeInput()
+        .awaitCompletion()
+
+      expect(flowQueue.successOutputs.size).toBe(3)
+      expect(mockProcessor).toHaveBeenCalledTimes(3)
+
+      // 测试重置后的链式调用
+      await flowQueue
+        .reset()
+        .input(inputs[0])
+        .closeInput()
+        .awaitCompletion()
+
+      expect(flowQueue.successOutputs.size).toBe(1)
     })
   })
 })

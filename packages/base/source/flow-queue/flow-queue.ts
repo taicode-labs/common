@@ -75,6 +75,8 @@
  * - **流量控制**：可配置任务间延迟，避免资源竞争
  * - **状态追踪**：清晰的成功/失败状态管理
  * - **背压处理**：避免内存溢出的队列管理
+ * - **并发控制**：支持配置并发处理数量，默认为 1
+ * - **链式调用**：支持流畅的链式 API 调用
  */
 
 import { catchIt } from '../catch'
@@ -191,6 +193,7 @@ export type FlowQueueDelayConfig = {
 export type FlowQueueOptions = {
   retry?: FlowQueueRetryConfig     // 重试配置
   delay?: FlowQueueDelayConfig     // 任务间延迟配置
+  concurrency?: number             // 并发数量，默认为 1
 }
 
 /**
@@ -207,7 +210,8 @@ export type FlowQueueOptions = {
  * const queue = new FlowQueue<InputType, OutputType>(
  *   {
  *     retry: { strategy: 'exponential', baseDelay: 1000, maxRetries: 3 },
- *     delay: { base: 100, jitter: true }
+ *     delay: { base: 100, jitter: true },
+ *     concurrency: 3 // 支持 3 个并发处理
  *   },
  *   async (input) => {
  *     // 处理逻辑
@@ -215,13 +219,25 @@ export type FlowQueueOptions = {
  *   }
  * );
  * 
- * // 添加输入并监听输出
+ * // 传统方式
  * queue.input(data1, data2, data3);
  * queue.onGenerate(result => console.log('处理完成:', result));
- * 
- * // 等待所有处理完成
  * queue.closeInput();
  * await queue.awaitCompletion();
+ * 
+ * // 链式调用方式
+ * await queue
+ *   .input(data1, data2)
+ *   .input(data3)
+ *   .closeInput()
+ *   .awaitCompletion();
+ * 
+ * // 重置并重新开始
+ * await queue
+ *   .reset()
+ *   .input(newData1, newData2)
+ *   .closeInput()
+ *   .awaitCompletion();
  * ```
  */
 export class FlowQueue<I extends FlowQueueInput, O extends FlowQueueOutput> {
@@ -231,7 +247,7 @@ export class FlowQueue<I extends FlowQueueInput, O extends FlowQueueOutput> {
   public successOutputs: Map<I, O> = new Map()
   public erroredOutputs: Map<I, unknown> = new Map()
 
-  private isProcessing = false // 防止并发处理
+  private processingCount = 0 // 当前正在处理的任务数量
   private retryCount: Map<I, number> = new Map() // 记录每个输入的重试次数
 
   private onGenerates: Map<string, FlowQueueOnGenerate<O>> = new Map()
@@ -250,14 +266,16 @@ export class FlowQueue<I extends FlowQueueInput, O extends FlowQueueOutput> {
    * - 可以在处理过程中通过 this.input() 动态添加新任务
    * - 支持异步处理，避免阻塞主线程
    * - 失败时会根据重试策略自动重试
+   * - 支持并发处理，默认并发数为 1
    * 
    * @example
    * ```typescript
-   * // 处理嵌套文件结构的示例
+   * // 处理嵌套文件结构的示例（单线程）
    * const fileQueue = new FlowQueue<FileNode, ProcessedFile>(
    *   {
    *     retry: { strategy: 'exponential', baseDelay: 1000, maxRetries: 3 },
-   *     delay: { base: 100, jitter: true }
+   *     delay: { base: 100, jitter: true },
+   *     concurrency: 1 // 默认值，可省略
    *   },
    *   async (node) => {
    *     try {
@@ -274,6 +292,17 @@ export class FlowQueue<I extends FlowQueueInput, O extends FlowQueueOutput> {
    *     }
    *   }
    * );
+   * 
+   * // 并发处理示例
+   * const concurrentQueue = new FlowQueue<Task, Result>(
+   *   {
+   *     concurrency: 5, // 同时处理 5 个任务
+   *     retry: { strategy: 'exponential', baseDelay: 1000, maxRetries: 3 }
+   *   },
+   *   async (task) => {
+   *     return await processTask(task);
+   *   }
+   * );
    * ```
    */
   constructor(private options: FlowQueueOptions, private processor: FlowQueueProcessor<I, O>) {
@@ -287,6 +316,9 @@ export class FlowQueue<I extends FlowQueueInput, O extends FlowQueueOutput> {
     this.options.delay.base = this.options.delay.base ?? 0
     this.options.delay.jitter = this.options.delay.jitter ?? false
     this.options.delay.jitterRange = this.options.delay.jitterRange ?? 0.1
+
+    // 设置并发配置默认值
+    this.options.concurrency = this.options.concurrency ?? 1
   }
 
   /**
@@ -371,9 +403,16 @@ export class FlowQueue<I extends FlowQueueInput, O extends FlowQueueOutput> {
    * 调度下一个处理任务
    */
   private scheduleNextProcessing(): void {
-    if (this.pendingInputs.length > 0) {
+    // 启动尽可能多的处理任务，直到达到并发限制
+    const tasksToStart = Math.min(
+      this.pendingInputs.length,
+      this.options.concurrency! - this.processingCount
+    )
+    
+    for (let i = 0; i < tasksToStart; i++) {
       // 计算任务间延迟
       const taskDelay = this.calculateTaskDelay()
+      
       if (taskDelay > 0) {
         // 有延迟，使用 setTimeout
         setTimeout(() => this.processFlow(), taskDelay)
@@ -381,10 +420,10 @@ export class FlowQueue<I extends FlowQueueInput, O extends FlowQueueOutput> {
         // 无延迟，使用 setTimeout(0) 避免调用栈过深
         setTimeout(() => this.processFlow(), 0)
       }
-    } else {
-      // 没有更多待处理的输入，检查是否已标记为完成
-      this.checkAndTriggerCompletion()
     }
+    
+    // 检查是否已标记为完成
+    this.checkAndTriggerCompletion()
   }
 
   /**
@@ -394,11 +433,13 @@ export class FlowQueue<I extends FlowQueueInput, O extends FlowQueueOutput> {
     this.pendingInputs.unshift(input)
 
     if (delayTime <= 0) {
-      // 立即重试
-      setTimeout(() => this.processFlow(), 0)
+      // 立即重试，启动调度
+      this.scheduleNextProcessing()
     } else {
       // 延迟重试
-      setTimeout(() => this.processFlow(), delayTime)
+      setTimeout(() => {
+        this.scheduleNextProcessing()
+      }, delayTime)
     }
   }
 
@@ -407,7 +448,7 @@ export class FlowQueue<I extends FlowQueueInput, O extends FlowQueueOutput> {
    */
   private async checkAndTriggerCompletion() {
     await delay(0) // 确保在当前执行栈完成后再检查
-    if (this.isInputClosed && this.pendingInputs.length === 0 && !this.isProcessing && this.completionResolve) {
+    if (this.isInputClosed && this.pendingInputs.length === 0 && this.processingCount === 0 && this.completionResolve) {
       this.completionResolve()
       this.completionResolve = null
     }
@@ -420,22 +461,22 @@ export class FlowQueue<I extends FlowQueueInput, O extends FlowQueueOutput> {
    * 可以设置失败的重试次数，如果超过最大重试次数则不再重试
    */
   private async processFlow() {
-    // 如果正在处理或没有待处理的输入，直接返回
-    if (this.isProcessing || this.pendingInputs.length === 0) {
-      // 检查是否已标记为完成且没有待处理的输入
+    // 检查并发限制
+    if (this.processingCount >= this.options.concurrency!) {
+      return
+    }
+
+    // 取出第一个待处理的输入
+    const input = this.pendingInputs.shift()
+    if (!input) {
       this.checkAndTriggerCompletion()
       return
     }
 
-    this.isProcessing = true
+    // 增加处理计数
+    this.processingCount++
 
-    const processResult = await catchIt(async () => {
-      // 取出第一个待处理的输入
-      const input = this.pendingInputs.shift()
-      if (!input) {
-        return
-      }
-
+    try {
       // 获取当前输入的重试次数
       const currentRetries = this.retryCount.get(input) || 0
 
@@ -453,9 +494,6 @@ export class FlowQueue<I extends FlowQueueInput, O extends FlowQueueOutput> {
           this.erroredOutputs.set(input, result.error)
           this.processedInputs.push(input)
           this.retryCount.delete(input)
-
-          // 处理完当前输入后，继续处理下一个（如果有的话）
-          this.scheduleNextProcessing()
         }
       } else {
         // 处理成功，存储结果
@@ -468,20 +506,16 @@ export class FlowQueue<I extends FlowQueueInput, O extends FlowQueueOutput> {
 
         // 通知所有注册的回调
         await this.notifyOnGenerates(result.value)
-
-        // 处理完当前输入后，继续处理下一个（如果有的话）
-        this.scheduleNextProcessing()
       }
-    })
+    } catch (error) {
+      console.error('Error in processFlow:', error)
+    } finally {
+      // 减少正在处理的任务计数
+      this.processingCount--
 
-    // 处理 processFlow 中的错误
-    if (processResult.isError()) {
-      console.error('Error in processFlow:', processResult.error)
+      // 处理完当前输入后，尝试启动更多处理任务
+      this.scheduleNextProcessing()
     }
-
-    // 确保在任何情况下都重置 isProcessing 状态
-    this.isProcessing = false
-    this.checkAndTriggerCompletion()
   }
 
   /**
@@ -503,8 +537,10 @@ export class FlowQueue<I extends FlowQueueInput, O extends FlowQueueOutput> {
    * - 在 processor 函数内部可以动态添加新的输入
    * - 避免了深度递归调用栈
    * - 支持批量添加多个输入
+   * - 支持链式调用
    * 
    * @param inputs 要处理的输入数据
+   * @returns 返回 FlowQueue 实例以支持链式调用
    * 
    * @example
    * ```typescript
@@ -519,12 +555,19 @@ export class FlowQueue<I extends FlowQueueInput, O extends FlowQueueOutput> {
    *   
    *   return result;
    * };
+   * 
+   * // 链式调用示例
+   * queue
+   *   .input(data1, data2)
+   *   .input(data3)
+   *   .closeInput();
    * ```
    */
-  input(...inputs: I[]) {
-    if (this.isInputClosed) return
+  input(...inputs: I[]): FlowQueue<I, O> {
+    if (this.isInputClosed) return this
     this.pendingInputs.push(...inputs)
     this.processFlow()
+    return this
   }
 
   /**
@@ -560,7 +603,7 @@ export class FlowQueue<I extends FlowQueueInput, O extends FlowQueueOutput> {
    * 只读标记，代表是否当前已经 closeInput 并且所有输入都已经处理完毕
    */
   get isCompleted(): boolean {
-    return this.isInputClosed && this.pendingInputs.length === 0 && !this.isProcessing
+    return this.isInputClosed && this.pendingInputs.length === 0 && this.processingCount === 0
   }
 
   /**
@@ -570,8 +613,11 @@ export class FlowQueue<I extends FlowQueueInput, O extends FlowQueueOutput> {
    * - 队列将不再接受新的输入
    * - 当所有现有输入处理完成后，队列将进入完成状态
    * - 可以通过 awaitCompletion() 等待所有处理完成
+   * - 支持链式调用
    * 
    * 在深度循环解耦场景中，这是控制处理边界的重要方法。
+   * 
+   * @returns 返回 FlowQueue 实例以支持链式调用
    * 
    * @example
    * ```typescript
@@ -584,12 +630,19 @@ export class FlowQueue<I extends FlowQueueInput, O extends FlowQueueOutput> {
    * // 等待所有处理完成
    * await queue.awaitCompletion();
    * console.log('所有数据处理完成');
+   * 
+   * // 链式调用示例
+   * await queue
+   *   .input(data1, data2)
+   *   .closeInput()
+   *   .awaitCompletion();
    * ```
    */
-  closeInput(): void {
+  closeInput(): FlowQueue<I, O> {
     this.isInputClosed = true
     // 使用统一的完成检查方法
     this.checkAndTriggerCompletion()
+    return this
   }
 
   /**
@@ -621,8 +674,8 @@ export class FlowQueue<I extends FlowQueueInput, O extends FlowQueueOutput> {
       return this.completionPromise
     }
 
-    // 如果已经标记为输入关闭且没有待处理的输入，立即返回 resolved Promise
-    if (this.isInputClosed && this.pendingInputs.length === 0 && !this.isProcessing) {
+    // 如果已经标记为输入关闭且没有待处理的输入和正在处理的任务，立即返回 resolved Promise
+    if (this.isInputClosed && this.pendingInputs.length === 0 && this.processingCount === 0) {
       console.log('所有输入已处理完毕')
       return Promise.resolve()
     }
@@ -640,8 +693,19 @@ export class FlowQueue<I extends FlowQueueInput, O extends FlowQueueOutput> {
 
   /**
    * 移除尚未处理的输入并调用 closeInput
+   * 
+   * @returns 返回 FlowQueue 实例以支持链式调用
+   * 
+   * @example
+   * ```typescript
+   * // 链式调用示例
+   * queue
+   *   .input(data1, data2)
+   *   .cancel()
+   *   .reset();
+   * ```
    */
-  cancel(): void {
+  cancel(): FlowQueue<I, O> {
     // 清除所有待处理的输入
     this.pendingInputs.length = 0
 
@@ -650,14 +714,26 @@ export class FlowQueue<I extends FlowQueueInput, O extends FlowQueueOutput> {
 
     // 标记输入已关闭
     this.closeInput()
+    return this
   }
 
   /**
    * 重置 FlowQueue 到初始状态
    * 清空所有数据，包括待处理、已处理、输出、重试计数等
    * 重置后可以重新开始处理
+   * 
+   * @returns 返回 FlowQueue 实例以支持链式调用
+   * 
+   * @example
+   * ```typescript
+   * // 链式调用示例
+   * queue
+   *   .reset()
+   *   .input(newData1, newData2)
+   *   .closeInput();
+   * ```
    */
-  reset(): void {
+  reset(): FlowQueue<I, O> {
     // 清空所有队列和状态
     this.successOutputs.clear()
     this.erroredOutputs.clear()
@@ -666,7 +742,7 @@ export class FlowQueue<I extends FlowQueueInput, O extends FlowQueueOutput> {
     this.processedInputs.length = 0
 
     // 重置处理状态
-    this.isProcessing = false
+    this.processingCount = 0
     this.isInputClosed = false
 
     // 重置完成状态
@@ -676,6 +752,7 @@ export class FlowQueue<I extends FlowQueueInput, O extends FlowQueueOutput> {
     }
 
     this.completionPromise = null
+    return this
   }
 
   /**
