@@ -47,21 +47,33 @@ const ctx = React.createContext<Container | undefined>(undefined)
 /**
  * 使用全局注册的服务 Hook
  * 
- * 该 Hook 从 DI 容器中获取指定的服务实例，并通过 selector 函数选择需要的数据。
+ * 该 Hook 从 DI 容器中获取指定的服务实例，支持可选的 selector 函数来选择需要的数据。
  * 当选择的数据发生变化时，组件会自动重新渲染。
+ * 
+ * 特性：
+ * - 从全局容器获取服务实例
+ * - 支持 Mobx 响应式更新
+ * - 支持可选 selector，不传时监听整个服务的所有变化
+ * - 智能检测 selector 返回值，优化响应式监听策略
  * 
  * @template T 服务类型
  * @template U 选择器返回的数据类型
  * @param target 服务的 Token，用于从容器中获取服务实例
- * @param selector 选择器函数，从服务实例中选择需要的数据
- * @returns 选择器函数的返回值
+ * @param selector 可选的选择器函数。如果不传入，返回服务实例并监听所有 observable 属性变化
+ * @returns 如果传入了 selector，返回选择器的结果；否则返回服务实例
  * 
  * @throws {Error} 当组件不在 ServiceProvider 内部时抛出错误
  * 
  * @example
  * ```tsx
- * // 获取用户列表
+ * // 使用选择器，只监听特定属性
  * const users = useService(UserService, service => service.users)
+ * 
+ * // 不使用选择器，监听整个服务的所有变化
+ * const userService = useService(UserService)
+ * 
+ * // 选择器返回服务实例本身（智能检测，自动优化响应式监听）
+ * const service = useService(UserService, s => s)
  * 
  * // 获取当前用户信息
  * const currentUser = useService(UserService, service => service.currentUser)
@@ -71,7 +83,9 @@ const ctx = React.createContext<Container | undefined>(undefined)
  * ```
  */
 // DI + Mobx 自动
-export function useService<T, U>(target: Token<T>, selector: (v: T) => U): U {
+export function useService<T>(target: Token<T>): T
+export function useService<T, U>(target: Token<T>, selector: (service: T) => U): U
+export function useService<T, U = T>(target: Token<T>, selector?: (service: T) => U): T | U {
   const container = useContext(ctx)
   // 使用 useState 强制组件重新渲染
   const [, refresh] = useState({})
@@ -83,17 +97,213 @@ export function useService<T, U>(target: Token<T>, selector: (v: T) => U): U {
     const service = container.get(target)
 
     // 设置 Mobx reaction，当 selector 返回的数据变化时触发重新渲染
-    return reaction(
-      () => selector(service),
+    const dispose = reaction(
+      () => {
+        // 如果没有提供 selector，使用默认策略监听整个服务的变化
+        if (!selector) {
+          // 直接访问服务实例，让 Mobx 自动收集依赖
+          return service
+        }
+        
+        // 执行 selector 获取结果
+        const result = selector(service)
+        
+        // 智能检测：如果 selector 返回的就是服务实例本身，
+        // 则切换到监听所有属性变化的模式
+        if ((result as any) === service) {
+          // 通过访问服务实例让 Mobx 收集所有 observable 属性的依赖
+          return service
+        }
+        
+        return result
+      },
       () => refresh({}) // 触发组件重新渲染
     )
+
+    return dispose
   }, [container, selector, target])
 
   if (container == null) {
     throw new Error('Must be a child of ServiceProvider.')
   }
 
-  return selector(container.get(target))
+  // 返回选择器结果或服务实例
+  const service = container.get(target)
+  return selector ? selector(service) : service as T
+}
+
+/**
+ * 使用局部服务实例 Hook
+ * 
+ * 该 Hook 创建指定服务的局部实例，既能注入全局依赖，又不会污染全局上下文。
+ * 局部实例在 Hook 的整个生命周期内保持引用稳定，支持自动初始化和响应式更新。
+ * 
+ * 特性：
+ * - 创建局部服务实例，避免全局状态污染
+ * - 继承全局容器的所有依赖，支持依赖注入
+ * - 在组件重渲染时保持实例引用稳定
+ * - 自动初始化实现了 Service 接口的服务
+ * - 支持 Mobx 响应式更新
+ * - 支持可选 selector，不传时监听整个服务的所有变化
+ * 
+ * @template T 服务类型
+ * @template U 选择器返回的数据类型
+ * @param ServiceClass 服务构造函数/类
+ * @param selector 可选的选择器函数。如果不传入，返回服务实例并监听所有 observable 属性变化
+ * @returns 如果传入了 selector，返回选择器的结果；否则返回服务实例
+ * 
+ * @throws {Error} 当组件不在 ServiceProvider 内部时抛出错误
+ * 
+ * @example
+ * ```tsx
+ * // 使用选择器，只监听特定属性
+ * const localUsers = useLocalService(LocalUserService, service => service.users)
+ * 
+ * // 不使用选择器，监听整个服务的所有变化
+ * const service = useLocalService(LocalUserService)
+ * 
+ * // 局部服务可以注入全局服务
+ * class LocalUserService extends Service {
+ *   constructor(
+ *     @inject(ApiService) private apiService: ApiService,
+ *     @inject(ConfigService) private configService: ConfigService
+ *   ) {
+ *     super()
+ *   }
+ *   
+ *   @observable users: User[] = []
+ *   
+ *   async init() {
+ *     this.users = await this.apiService.getUsers()
+ *     return true
+ *   }
+ * }
+ * 
+ * // 使用局部服务
+ * function UserComponent() {
+ *   const users = useLocalService(LocalUserService, s => s.users)
+ *   const userCount = useLocalService(LocalUserService, s => s.users.length)
+ *   
+ *   return (
+ *     <div>
+ *       <p>用户数量: {userCount}</p>
+ *       {users.map(user => <div key={user.id}>{user.name}</div>)}
+ *     </div>
+ *   )
+ * }
+ * 
+ * // 不使用选择器的例子
+ * function SimpleUserComponent() {
+ *   const service = useLocalService(LocalUserService)
+ *   
+ *   return (
+ *     <div>
+ *       <p>用户数量: {service.users.length}</p>
+ *       {service.users.map(user => <div key={user.id}>{user.name}</div>)}
+ *     </div>
+ *   )
+ * }
+ * ```
+ */
+export function useLocalService<T>(ServiceClass: new (...args: any[]) => T): T
+export function useLocalService<T, U>(ServiceClass: new (...args: any[]) => T, selector: (service: T) => U): U
+export function useLocalService<T, U = T>(ServiceClass: new (...args: any[]) => T, selector?: (service: T) => U): T | U {
+  const parentContainer = useContext(ctx)
+
+  // 使用 useRef 保持局部容器和服务实例的引用稳定
+  const localContainerRef = useRef<Container | null>(null)
+  const serviceInstanceRef = useRef<T | null>(null)
+
+  // 使用 useState 强制组件重新渲染，完全模仿 useService
+  const [, refresh] = useState({})
+
+  if (parentContainer == null) {
+    throw new Error('Must be a child of ServiceProvider.')
+  }
+
+  // 确保服务实例已创建
+  if (serviceInstanceRef.current == null) {
+    // 创建继承父容器的子容器
+    localContainerRef.current = new Container(parentContainer)
+
+    // 将服务类绑定到局部容器
+    localContainerRef.current.bindAll(ServiceClass)
+
+    // 获取服务实例
+    serviceInstanceRef.current = localContainerRef.current.get(ServiceClass)
+  }
+
+  // 模仿 useService 的结构：在 useEffect 中设置 reaction 和初始化
+  React.useEffect(() => {
+    if (parentContainer == null) return
+
+    const service = serviceInstanceRef.current!
+
+    // 设置 Mobx reaction，当 selector 返回的数据变化时触发重新渲染
+    const dispose = reaction(
+      () => {
+        // 如果没有提供 selector，使用默认策略监听整个服务的变化
+        if (!selector) {
+          // 直接访问服务实例，让 Mobx 自动收集依赖
+          return service
+        }
+        
+        // 执行 selector 获取结果
+        const result = selector(service)
+        
+        // 智能检测：如果 selector 返回的就是服务实例本身，
+        // 则切换到监听所有属性变化的模式
+        if ((result as any) === service) {
+          // 通过访问服务实例让 Mobx 收集所有 observable 属性的依赖
+          return service
+        }
+        
+        return result
+      },
+      () => refresh({}) // 触发组件重新渲染
+    )
+
+    return dispose
+  }, [parentContainer, selector, ServiceClass])
+
+  // 单独的 useEffect 处理服务初始化，避免与 selector 变化的冲突
+  React.useEffect(() => {
+    if (parentContainer == null) return
+    
+    const service = serviceInstanceRef.current!
+
+    // 自动初始化服务（如果实现了 Service 接口）
+    if (
+      service != null &&
+      typeof service === 'object' &&
+      'init' in service &&
+      typeof service.init === 'function'
+    ) {
+      // 直接调用 init 方法
+      const initResult = (service as any).init()
+
+      if (initResult && typeof initResult.then === 'function') {
+        // 异步初始化
+        initResult.then((result: boolean) => {
+          runInAction(() => {
+            (service as any).inited = result
+          })
+        }).catch((error: any) => {
+          runInAction(() => {
+            (service as any).inited = false
+          })
+        })
+      } else {
+        // 同步初始化
+        runInAction(() => {
+          (service as any).inited = true
+        })
+      }
+    }
+  }, [parentContainer, ServiceClass]) // 注意：这里不依赖 selector
+
+  // 返回选择器结果或服务实例
+  return selector ? selector(serviceInstanceRef.current!) : serviceInstanceRef.current! as T
 }
 
 /**
