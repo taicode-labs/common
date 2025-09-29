@@ -34,7 +34,7 @@
  */
 
 import { reaction, runInAction } from 'mobx'
-import { catchIt, Service } from '@taicode/common-base'
+import { Service } from '@taicode/common-base'
 import { Token, Container, Provider } from '@needle-di/core'
 import React, { useContext, useEffect, useMemo, useState, useRef } from 'react'
 
@@ -43,6 +43,61 @@ import React, { useContext, useEffect, useMemo, useState, useRef } from 'react'
  * 通过上下文在组件树中共享依赖注入容器
  */
 const ctx = React.createContext<Container | undefined>(undefined)
+
+const INIT_RETURN_ERROR_MESSAGE = 'Service init must return a boolean value.'
+
+class InvalidInitReturnError extends Error {
+  constructor() {
+    super(INIT_RETURN_ERROR_MESSAGE)
+    this.name = 'InvalidInitReturnError'
+  }
+}
+
+function setServiceInited(target: unknown, value: boolean) {
+  runInAction(() => {
+    if (target != null && typeof target === 'object') {
+      (target as { inited?: boolean }).inited = value
+    }
+  })
+}
+
+function applyInitResult(target: unknown, result: unknown) {
+  if (typeof result === 'boolean') {
+    setServiceInited(target, result)
+    return
+  }
+
+  setServiceInited(target, false)
+  throw new InvalidInitReturnError()
+}
+
+async function initializeServiceInstance(target: unknown) {
+  if (
+    target == null ||
+    typeof target !== 'object' ||
+    !('init' in target) ||
+    typeof (target as { init?: unknown }).init !== 'function'
+  ) {
+    return
+  }
+
+  const service = target as { init: () => unknown; inited?: boolean }
+
+  if (service.inited === true) {
+    return
+  }
+
+  try {
+    const result = await service.init()
+    applyInitResult(service, result)
+  } catch (error) {
+    if (error instanceof InvalidInitReturnError) {
+      throw error
+    }
+
+    setServiceInited(service, false)
+  }
+}
 
 /**
  * 使用全局注册的服务 Hook
@@ -216,6 +271,7 @@ export function useLocalService<T, U = T>(ServiceClass: new (...args: any[]) => 
 
   // 使用 useState 强制组件重新渲染，完全模仿 useService
   const [, refresh] = useState({})
+  const [initError, setInitError] = useState<Error | null>(null)
 
   if (parentContainer == null) {
     throw new Error('Must be a child of ServiceProvider.')
@@ -269,38 +325,26 @@ export function useLocalService<T, U = T>(ServiceClass: new (...args: any[]) => 
   // 单独的 useEffect 处理服务初始化，避免与 selector 变化的冲突
   React.useEffect(() => {
     if (parentContainer == null) return
-    
+
+    let disposed = false
+    setInitError(prev => (prev === null ? prev : null))
+
     const service = serviceInstanceRef.current!
 
-    // 自动初始化服务（如果实现了 Service 接口）
-    if (
-      service != null &&
-      typeof service === 'object' &&
-      'init' in service &&
-      typeof service.init === 'function'
-    ) {
-      // 直接调用 init 方法
-      const initResult = (service as any).init()
-
-      if (initResult && typeof initResult.then === 'function') {
-        // 异步初始化
-        initResult.then((result: boolean) => {
-          runInAction(() => {
-            (service as any).inited = result
-          })
-        }).catch((error: any) => {
-          runInAction(() => {
-            (service as any).inited = false
-          })
-        })
-      } else {
-        // 同步初始化
-        runInAction(() => {
-          (service as any).inited = true
-        })
+    initializeServiceInstance(service).catch((error) => {
+      if (error instanceof InvalidInitReturnError && !disposed) {
+        setInitError(error)
       }
+    })
+
+    return () => {
+      disposed = true
     }
   }, [parentContainer, ServiceClass]) // 注意：这里不依赖 selector
+
+  if (initError) {
+    throw initError
+  }
 
   // 返回选择器结果或服务实例
   return selector ? selector(serviceInstanceRef.current!) : serviceInstanceRef.current! as T
@@ -398,35 +442,44 @@ export function ServiceProvider(props: ServiceProviderProps) {
 function InitService(props: ServiceProviderProps) {
   const { services, children } = props
   const container = useContext(ctx)
+  const [initError, setInitError] = React.useState<Error | null>(null)
 
   useEffect(() => {
     if (container == null) return
     if (services.length == 0) return
 
-    // 异步初始化所有服务
-    (async () => {
-      const initPromises = services.map(async (service) => {
-        // 尝试从容器中获取服务实例（可选的，避免未注册时报错）
-        const instance = container.get(service as Token<Service>, { optional: true })
+    let disposed = false
+    setInitError(prev => (prev === null ? prev : null))
 
-        if (instance != null && typeof instance === 'object') {
-          // 检查实例是否实现了 Service 接口
-          if ('init' in instance && typeof instance.init === 'function') {
-            // 检查是否已经初始化
-            if (instance.inited == false) {
-              // 安全地调用 init 方法，捕获可能的异常
-              const result = await catchIt(() => instance.init())
-              // 使用 runInAction 确保状态更新被 Mobx 正确跟踪
-              runInAction(() => instance.inited = !result.isError())
-            }
+    // 异步初始化所有服务
+    const initPromises = services.map(async (service) => {
+      // 尝试从容器中获取服务实例（可选的，避免未注册时报错）
+      const instance = container.get(service as Token<Service>, { optional: true })
+
+      if (instance != null && typeof instance === 'object') {
+        // 检查实例是否实现了 Service 接口
+        if ('init' in instance && typeof instance.init === 'function') {
+          if (instance.inited !== true) {
+            await initializeServiceInstance(instance).catch((error) => {
+              if (error instanceof InvalidInitReturnError && !disposed) {
+                setInitError(error)
+              }
+            })
           }
         }
-      })
+      }
+    })
 
-      // 等待所有服务初始化完成
-      await Promise.all(initPromises)
-    })()
+    void Promise.all(initPromises)
+
+    return () => {
+      disposed = true
+    }
   }, [container, services])
+
+  if (initError) {
+    throw initError
+  }
 
   return children
 }

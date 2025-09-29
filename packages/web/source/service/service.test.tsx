@@ -6,6 +6,26 @@ import { observable, makeObservable, runInAction, action } from 'mobx'
 import { inject } from '@needle-di/core'
 import { useService, useLocalService, ServiceProvider } from './service'
 
+class TestErrorBoundary extends React.Component<{ onError: (error: Error) => void; children: React.ReactNode }, { error: Error | null }> {
+  override state = { error: null as Error | null }
+
+  static getDerivedStateFromError(error: Error) {
+    return { error }
+  }
+
+  override componentDidCatch(error: Error) {
+    this.props.onError(error)
+  }
+
+  override render() {
+    if (this.state.error) {
+      return null
+    }
+
+    return this.props.children
+  }
+}
+
 // 创建测试用的服务类
 class TestService extends Service {
   @observable accessor count = 0
@@ -216,6 +236,92 @@ describe('service integration', () => {
       expect(result.current.count).toBe(0)
       expect(result.current.value).toBe('initial')
     })
+
+    it('在未提供 selector 时应该返回完整服务实例并响应更新', async () => {
+      const TestProvider = createTestProvider([TestService])
+
+      const { result } = renderHook(
+        () => useService(TestService),
+        { wrapper: TestProvider }
+      )
+
+      const firstInstance = result.current
+      expect(firstInstance.count).toBe(0)
+
+      act(() => {
+        firstInstance.increment()
+      })
+
+      await waitFor(() => {
+        expect(result.current.count).toBe(1)
+      })
+
+      expect(result.current).toBe(firstInstance)
+    })
+
+    it('当 selector 返回服务实例时应该退化为监听全部属性', async () => {
+      const TestProvider = createTestProvider([TestService])
+
+      const { result } = renderHook(
+        () => ({
+          serviceViaSelector: useService(TestService, service => service),
+          counter: useService(TestService, service => service.count)
+        }),
+        { wrapper: TestProvider }
+      )
+
+      const initialServiceRef = result.current.serviceViaSelector
+      expect(initialServiceRef.count).toBe(0)
+
+      act(() => {
+        initialServiceRef.increment()
+      })
+
+      await waitFor(() => {
+        expect(result.current.counter).toBe(1)
+        expect(result.current.serviceViaSelector.count).toBe(1)
+      })
+
+      expect(result.current.serviceViaSelector).toBe(initialServiceRef)
+    })
+
+    it('useService 的 selector 应该能够响应其他服务的 observable 变化', async () => {
+      const TestProvider = createTestProvider([TestService, AnotherService])
+
+      const { result } = renderHook(
+        () => {
+          const globalService = useService(TestService, service => service)
+          const anotherSelection = useService(AnotherService, service => ({
+            service,
+            combined: `${service.value}-${globalService.count}`
+          }))
+
+          return {
+            globalService,
+            anotherSelection
+          }
+        },
+        { wrapper: TestProvider }
+      )
+
+      expect(result.current.anotherSelection.combined).toBe('initial-0')
+
+      act(() => {
+        result.current.anotherSelection.service.setValue('changed')
+      })
+
+      await waitFor(() => {
+        expect(result.current.anotherSelection.combined).toBe('changed-0')
+      })
+
+      act(() => {
+        result.current.globalService.increment()
+      })
+
+      await waitFor(() => {
+        expect(result.current.anotherSelection.combined).toBe('changed-1')
+      })
+    })
   })
 
   describe('ServiceProvider', () => {
@@ -318,6 +424,158 @@ describe('service integration', () => {
       await waitFor(() => {
         expect(result.current).toBe(false) // 因为初始化失败，inited 应该保持 false
       })
+    })
+
+    it('在服务已初始化时不会重复调用 init', async () => {
+      const initSpy = vi.fn(async () => true)
+
+      class PreInitedService extends Service {
+        @observable accessor inited = true
+
+        constructor() {
+          super()
+          makeObservable(this)
+        }
+
+        init = initSpy
+      }
+
+      const TestProvider = createTestProvider([PreInitedService])
+
+      const { result } = renderHook(
+        () => useService(PreInitedService, service => ({
+          inited: service.inited,
+          service
+        })),
+        { wrapper: TestProvider }
+      )
+
+      await waitFor(() => {
+        expect(result.current.inited).toBe(true)
+      })
+
+      expect(initSpy).not.toHaveBeenCalled()
+    })
+
+    it('应该正确处理同步 init 的服务', async () => {
+      class SyncInitService {
+        @observable accessor inited = false
+        @observable accessor value = 'pending'
+
+        constructor() {
+          makeObservable(this)
+        }
+
+        init() {
+          runInAction(() => {
+            this.value = 'ready'
+            this.inited = true
+          })
+
+          return true
+        }
+      }
+
+      const TestProvider = createTestProvider([SyncInitService])
+
+      const { result } = renderHook(
+        () => useService(SyncInitService, service => ({
+          inited: service.inited,
+          value: service.value
+        })),
+        { wrapper: TestProvider }
+      )
+
+      await waitFor(() => {
+        expect(result.current.inited).toBe(true)
+        expect(result.current.value).toBe('ready')
+      })
+    })
+
+    it('应该为多个服务分别调用 init', async () => {
+      const firstInit = vi.fn(async () => true)
+      const secondInit = vi.fn(async () => true)
+
+      class FirstInitService extends Service {
+        @observable accessor inited = false
+
+        constructor() {
+          super()
+          makeObservable(this)
+        }
+
+        init = firstInit
+      }
+
+      class SecondInitService extends Service {
+        @observable accessor inited = false
+
+        constructor() {
+          super()
+          makeObservable(this)
+        }
+
+        init = secondInit
+      }
+
+      const TestProvider = createTestProvider([FirstInitService, SecondInitService])
+
+      const { result } = renderHook(
+        () => ({
+          firstInited: useService(FirstInitService, service => service.inited),
+          secondInited: useService(SecondInitService, service => service.inited)
+        }),
+        { wrapper: TestProvider }
+      )
+
+      await waitFor(() => {
+        expect(result.current.firstInited).toBe(true)
+        expect(result.current.secondInited).toBe(true)
+      })
+
+      expect(firstInit).toHaveBeenCalledTimes(1)
+      expect(secondInit).toHaveBeenCalledTimes(1)
+    })
+
+    it('在 init 返回非布尔值时应该抛出错误', async () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+      class InvalidReturnService extends Service {
+        @observable accessor inited = false
+
+        constructor() {
+          super()
+          makeObservable(this)
+        }
+
+        async init(): Promise<boolean> {
+          return 'invalid' as unknown as boolean
+        }
+      }
+
+      const TestProvider = createTestProvider([InvalidReturnService])
+      const capturedErrors: Error[] = []
+
+      const Wrapper: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+        <TestErrorBoundary onError={error => capturedErrors.push(error)}>
+          <TestProvider>{children}</TestProvider>
+        </TestErrorBoundary>
+      )
+
+      try {
+        renderHook(
+          () => useService(InvalidReturnService, service => service.inited),
+          { wrapper: Wrapper }
+        )
+
+        await waitFor(() => {
+          expect(capturedErrors[0]).toBeInstanceOf(Error)
+        })
+
+        expect(capturedErrors[0]?.message).toBe('Service init must return a boolean value.')
+      } finally {
+        errorSpy.mockRestore()
+      }
     })
   })
 
@@ -574,6 +832,47 @@ describe('service integration', () => {
       })
     })
 
+    it('在 init 返回非布尔值时应该抛出错误', async () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+      class InvalidReturnLocalService extends Service {
+        @observable accessor inited = false
+
+        constructor() {
+          super()
+          makeObservable(this)
+        }
+
+        async init(): Promise<boolean> {
+          return 'invalid' as unknown as boolean
+        }
+      }
+
+      const TestProvider = createTestProvider([TestService])
+      const capturedErrors: Error[] = []
+
+      const Wrapper: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+        <TestErrorBoundary onError={error => capturedErrors.push(error)}>
+          <TestProvider>{children}</TestProvider>
+        </TestErrorBoundary>
+      )
+
+      try {
+        renderHook(
+          () => useLocalService(InvalidReturnLocalService, service => service.inited),
+          { wrapper: Wrapper }
+        )
+
+        await waitFor(() => {
+          expect(capturedErrors[0]).toBeInstanceOf(Error)
+        })
+
+        expect(capturedErrors[0]?.message).toBe('Service init must return a boolean value.')
+      } finally {
+        errorSpy.mockRestore()
+      }
+    })
+
     it('应该能够处理没有实现 Service 接口的局部服务', async () => {
       const TestProvider = createTestProvider([TestService])
 
@@ -740,6 +1039,234 @@ describe('service integration', () => {
       expect(result2.current.localService.counter).toBe(2)
       expect(result2.current.localService.data).toBe('local2-changed')
     })
+
+    it('当 selector 返回服务实例时应该退化为监听全部属性', async () => {
+      const TestProvider = createTestProvider([TestService])
+
+      const { result } = renderHook(
+        () => useLocalService(LocalService, service => service),
+        { wrapper: TestProvider }
+      )
+
+      const firstInstance = result.current
+      expect(firstInstance.counter).toBe(0)
+
+      act(() => {
+        firstInstance.increment()
+      })
+
+      await waitFor(() => {
+        expect(result.current.counter).toBe(1)
+      })
+
+      expect(result.current).toBe(firstInstance)
+    })
+
+    it('应该在卸载后重新创建新的服务实例', async () => {
+      const TestProvider = createTestProvider([TestService])
+
+      const { result, unmount } = renderHook(
+        () => useLocalService(LocalService, service => service),
+        { wrapper: TestProvider }
+      )
+
+      const firstInstance = result.current
+
+      await waitFor(() => {
+        expect(firstInstance.inited).toBe(true)
+      })
+
+      unmount()
+
+      const { result: result2 } = renderHook(
+        () => useLocalService(LocalService, service => service),
+        { wrapper: TestProvider }
+      )
+
+      await waitFor(() => {
+        expect(result2.current.inited).toBe(true)
+      })
+
+      expect(result2.current).not.toBe(firstInstance)
+    })
+
+    it('应该只在首次挂载时调用一次 init', async () => {
+      const initSpy = vi.fn(async () => true)
+
+      class InitOnceLocalService extends Service {
+        @observable accessor inited = false
+
+        constructor() {
+          super()
+          makeObservable(this)
+        }
+
+        init = initSpy
+      }
+
+      const TestProvider = createTestProvider([TestService])
+
+      const { result, rerender } = renderHook(
+        () => useLocalService(InitOnceLocalService, service => service.inited),
+        { wrapper: TestProvider }
+      )
+
+      await waitFor(() => {
+        expect(result.current).toBe(true)
+      })
+
+      rerender()
+
+      await waitFor(() => {
+        expect(result.current).toBe(true)
+      })
+
+      expect(initSpy).toHaveBeenCalledTimes(1)
+    })
+
+    it('在同一组件中混用全局与局部的同类服务时应该保持状态独立', async () => {
+      const TestProvider = createTestProvider([TestService])
+
+      const { result } = renderHook(
+        () => ({
+          global: useService(TestService, service => ({
+            service,
+            count: service.count,
+            users: [...service.users]
+          })),
+          local: useLocalService(TestService, service => ({
+            service,
+            count: service.count,
+            users: [...service.users]
+          }))
+        }),
+        { wrapper: TestProvider }
+      )
+
+      await waitFor(() => {
+        expect(result.current.global.users).toEqual(['Alice', 'Bob'])
+        expect(result.current.local.users).toEqual(['Alice', 'Bob'])
+      })
+
+      expect(result.current.global.service).not.toBe(result.current.local.service)
+
+      act(() => {
+        result.current.global.service.increment()
+        result.current.global.service.addUser('GlobalCharlie')
+      })
+
+      await waitFor(() => {
+        expect(result.current.global.count).toBe(1)
+        expect(result.current.global.users).toEqual(['Alice', 'Bob', 'GlobalCharlie'])
+      })
+
+      expect(result.current.local.count).toBe(0)
+      expect(result.current.local.users).toEqual(['Alice', 'Bob'])
+
+      act(() => {
+        result.current.local.service.increment()
+        result.current.local.service.addUser('LocalCharlie')
+      })
+
+      await waitFor(() => {
+        expect(result.current.local.count).toBe(1)
+        expect(result.current.local.users).toEqual(['Alice', 'Bob', 'LocalCharlie'])
+      })
+
+      expect(result.current.global.count).toBe(1)
+      expect(result.current.global.users).toEqual(['Alice', 'Bob', 'GlobalCharlie'])
+    })
+
+    it('同一服务在全局与局部同时使用时应该分别初始化', async () => {
+      const initSpy = vi.fn(async function (this: InitSpyService) {
+        runInAction(() => {
+          this.inited = true
+        })
+        return true
+      })
+
+      class InitSpyService extends Service {
+        @observable accessor inited = false
+
+        constructor() {
+          super()
+          makeObservable(this)
+        }
+
+        init = initSpy
+      }
+
+      const TestProvider = createTestProvider([InitSpyService])
+
+      const { result } = renderHook(
+        () => ({
+          global: useService(InitSpyService, service => ({
+            service,
+            inited: service.inited
+          })),
+          local: useLocalService(InitSpyService, service => ({
+            service,
+            inited: service.inited
+          }))
+        }),
+        { wrapper: TestProvider }
+      )
+
+      await waitFor(() => {
+        expect(result.current.global.inited).toBe(true)
+        expect(result.current.local.inited).toBe(true)
+      })
+
+      expect(result.current.global.service).not.toBe(result.current.local.service)
+      expect(initSpy).toHaveBeenCalledTimes(2)
+
+      const instances = initSpy.mock.instances as unknown as InitSpyService[]
+      expect(new Set(instances).size).toBe(2)
+      instances.forEach(instance => {
+        expect(instance.inited).toBe(true)
+      })
+    })
+
+    it('useLocalService 的 selector 应该能够响应全局服务的 observable 变化', async () => {
+      const TestProvider = createTestProvider([TestService])
+
+      const { result } = renderHook(
+        () => {
+          const globalService = useService(TestService, service => service)
+          const localSelection = useLocalService(LocalService, service => ({
+            service,
+            combined: `${service.counter}-${globalService.count}`
+          }))
+
+          return {
+            globalService,
+            localSelection
+          }
+        },
+        { wrapper: TestProvider }
+      )
+
+      await waitFor(() => {
+        expect(result.current.localSelection.service.inited).toBe(true)
+      })
+      expect(result.current.localSelection.combined).toBe('0-0')
+
+      act(() => {
+        result.current.globalService.increment()
+      })
+
+      await waitFor(() => {
+        expect(result.current.localSelection.combined).toBe('0-1')
+      })
+
+      act(() => {
+        result.current.localSelection.service.increment()
+      })
+
+      await waitFor(() => {
+        expect(result.current.localSelection.combined).toBe('1-1')
+      })
+    })
   })
 
   describe('useLocalService 可选 selector 功能', () => {
@@ -850,6 +1377,40 @@ describe('service integration', () => {
       await waitFor(() => {
         expect(result.current.counter).toBe(1)
         expect(result.current.data).toBe('changed')
+      })
+    })
+
+    it('应该正确处理同步 init 的局部服务', async () => {
+      const TestProvider = createTestProvider([TestService])
+
+      class SyncInitLocalService {
+        @observable accessor inited = false
+        @observable accessor value = 'pending'
+
+        constructor() {
+          makeObservable(this)
+        }
+
+        init() {
+          runInAction(() => {
+            this.value = 'ready'
+            this.inited = true
+          })
+          return true
+        }
+      }
+
+      const { result } = renderHook(
+        () => useLocalService(SyncInitLocalService, service => ({
+          inited: service.inited,
+          value: service.value
+        })),
+        { wrapper: TestProvider }
+      )
+
+      await waitFor(() => {
+        expect(result.current.inited).toBe(true)
+        expect(result.current.value).toBe('ready')
       })
     })
   })
