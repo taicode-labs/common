@@ -1,1 +1,1 @@
-export { useService, ServiceProvider } from './service'
+export { useService, useLocalService, ServiceProvider } from './service'
