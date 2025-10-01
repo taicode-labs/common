@@ -60,7 +60,7 @@ export function queryResultSchema<T extends ZodType>(t: T) {
  * @returns 列表查询参数的 Schema
  */
 export function listParamsSchema() {
-  return z.undefined();
+  return z.undefined().nullable();
 }
 
 /**
