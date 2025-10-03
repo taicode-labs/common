@@ -4,12 +4,15 @@
   "description": "",
   "private": false,
   "devDependencies": {
-    "typescript": "^5.8.3",
-    "@changesets/cli": "^2.29.5"
+    "@changesets/cli": "^2.29.5",
+    "typescript": "^5.8.3"
   },
   "workspaces": [
     "packages/web",
     "packages/base",
     "packages/server"
-  ]
+  ],
+  "dependencies": {
+    "react-toastify": "^11.0.5"
+  }
 }
