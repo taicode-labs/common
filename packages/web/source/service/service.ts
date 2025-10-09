@@ -100,13 +100,18 @@ async function initializeServiceInstance(target: unknown) {
 }
 
 /**
- * 使用全局注册的服务 Hook
+ * 使用服务 Hook
  * 
  * 该 Hook 从 DI 容器中获取指定的服务实例，支持可选的 selector 函数来选择需要的数据。
  * 当选择的数据发生变化时，组件会自动重新渲染。
  * 
+ * 该 Hook 可以获取三种类型的服务：
+ * 1. 全局服务：通过 ServiceProvider 类注入的服务
+ * 2. 值注入服务：通过 ServiceProvider 值注入（{ provide, useValue }）的服务实例
+ * 3. 父级容器中的任何服务：支持多层嵌套的 ServiceProvider
+ * 
  * 特性：
- * - 从全局容器获取服务实例
+ * - 从容器获取服务实例
  * - 支持 Mobx 响应式更新
  * - 支持可选 selector，不传时监听整个服务的所有变化
  * - 智能检测 selector 返回值，优化响应式监听策略
@@ -121,19 +126,49 @@ async function initializeServiceInstance(target: unknown) {
  * 
  * @example
  * ```tsx
- * // 使用选择器，只监听特定属性
+ * // 场景 1: 使用全局服务（类注入）
+ * // App.tsx
+ * <ServiceProvider services={[UserService]}>
+ *   <UserList />
+ * </ServiceProvider>
+ * 
+ * // UserList.tsx
  * const users = useService(UserService, service => service.users)
+ * const userService = useService(UserService) // 监听整个服务的所有变化
  * 
- * // 不使用选择器，监听整个服务的所有变化
- * const userService = useService(UserService)
+ * // 场景 2: 使用值注入的共享服务实例
+ * // UserPage.tsx
+ * function UserPage() {
+ *   const localService = useMemo(() => {
+ *     const service = new LocalUserService()
+ *     service.init()
+ *     return service
+ *   }, [])
+ *   
+ *   return (
+ *     <ServiceProvider services={[
+ *       { provide: LocalUserService, useValue: localService }
+ *     ]}>
+ *       <UserList />
+ *       <UserDetail />
+ *     </ServiceProvider>
+ *   )
+ * }
  * 
- * // 选择器返回服务实例本身（智能检测，自动优化响应式监听）
- * const service = useService(UserService, s => s)
+ * // UserList.tsx 和 UserDetail.tsx 共享同一个 localService 实例
+ * function UserList() {
+ *   const users = useService(LocalUserService, s => s.users)
+ *   return <div>{users.length} users</div>
+ * }
  * 
- * // 获取当前用户信息
+ * function UserDetail() {
+ *   const service = useService(LocalUserService)
+ *   return <div>{service.currentUser?.name}</div>
+ * }
+ * 
+ * // 场景 3: 其他 selector 使用方式
+ * const service = useService(UserService, s => s) // 智能检测，自动优化响应式监听
  * const currentUser = useService(UserService, service => service.currentUser)
- * 
- * // 获取用户数量
  * const userCount = useService(UserService, service => service.users.length)
  * ```
  */
@@ -354,7 +389,12 @@ export function useLocalService<T, U = T>(ServiceClass: new (...args: any[]) => 
  * ServiceProvider 组件的属性接口
  */
 interface ServiceProviderProps {
-  /** 要注册到容器中的服务提供者数组 */
+  /** 
+   * 要注册到容器中的服务提供者数组
+   * 支持两种注入方式：
+   * 1. 类注入：直接传入服务类，ServiceProvider 会自动实例化并初始化
+   * 2. 值注入：传入 { provide: Token, useValue: instance }，直接注入已有实例
+   */
   services: Provider<unknown>[]
   /** 子组件 */
   children: React.ReactNode
@@ -369,12 +409,14 @@ interface ServiceProviderProps {
  * 特性：
  * - 自动复用父级容器，避免重复创建
  * - 支持容器层级结构，子容器可以覆盖父容器的服务
- * - 自动初始化实现了 Service 接口的服务
+ * - 支持两种注入方式：类注入和值注入
+ * - 自动初始化实现了 Service 接口的服务（仅限类注入）
  * 
  * @param props 组件属性
  * 
  * @example
  * ```tsx
+ * // 方式 1: 类注入 - 自动实例化和初始化
  * function App() {
  *   return (
  *     <ServiceProvider services={[UserService, ProductService]}>
@@ -388,11 +430,53 @@ interface ServiceProviderProps {
  *   )
  * }
  * 
- * // 嵌套服务提供者
+ * // 方式 2: 值注入 - 在多个组件间共享局部服务实例
  * function UserPage() {
+ *   // 创建局部服务实例
+ *   const localUserService = useMemo(() => {
+ *     const service = new LocalUserService()
+ *     service.init() // 手动初始化
+ *     return service
+ *   }, [])
+ *   
  *   return (
- *     <ServiceProvider services={[LocalUserService]}>
+ *     <ServiceProvider 
+ *       services={[
+ *         { provide: LocalUserService, useValue: localUserService }
+ *       ]}
+ *     >
  *       <UserList />
+ *       <UserDetail />
+ *     </ServiceProvider>
+ *   )
+ * }
+ * 
+ * // UserList 和 UserDetail 共享同一个 localUserService 实例
+ * function UserList() {
+ *   const users = useService(LocalUserService, s => s.users)
+ *   return <div>{users.length} users</div>
+ * }
+ * 
+ * function UserDetail() {
+ *   const service = useService(LocalUserService)
+ *   return <div>{service.currentUser?.name}</div>
+ * }
+ * 
+ * // 方式 3: 混合使用类注入和值注入
+ * function App() {
+ *   const configService = useMemo(() => {
+ *     const config = new ConfigService()
+ *     config.loadConfig() // 预配置
+ *     return config
+ *   }, [])
+ *   
+ *   return (
+ *     <ServiceProvider services={[
+ *       UserService,  // 类注入 - 自动实例化和初始化
+ *       ApiService,   // 类注入
+ *       { provide: ConfigService, useValue: configService }  // 值注入 - 使用预配置的实例
+ *     ]}>
+ *       <Router />
  *     </ServiceProvider>
  *   )
  * }
@@ -407,9 +491,13 @@ export function ServiceProvider(props: ServiceProviderProps) {
   // 创建子容器，复用父容器的服务配置
   const container = useMemo(() => {
     const currentContainer = new Container(parentContainer)
-    const typed = services as [Provider<unknown>]
-    currentContainer.bindAll(...typed) // 批量绑定服务到容器
-    // bindAll 要求参数必须是元组类型
+    
+    // 直接绑定所有服务（包括类注入和值注入）
+    // needle-di 的 bind 方法可以处理所有类型的 Provider
+    services.forEach(service => {
+      currentContainer.bind(service)
+    })
+    
     return currentContainer
   }, [parentContainer, services])
 
@@ -432,10 +520,15 @@ export function ServiceProvider(props: ServiceProviderProps) {
  * 它会在组件挂载时检查每个服务是否需要初始化，并调用其 init 方法。
  * 
  * 初始化流程：
- * 1. 从容器中获取服务实例
- * 2. 检查服务是否实现了 Service 接口（有 init 方法）
- * 3. 检查服务是否已经初始化（inited 属性）
- * 4. 如果未初始化，则调用 init 方法并更新状态
+ * 1. 跳过值注入的服务（它们应该在传入前已经初始化）
+ * 2. 从容器中获取服务实例（仅类注入的服务）
+ * 3. 检查服务是否实现了 Service 接口（有 init 方法）
+ * 4. 检查服务是否已经初始化（inited 属性）
+ * 5. 如果未初始化，则调用 init 方法并更新状态
+ * 
+ * 注意：
+ * - 值注入的服务需要在传入前手动初始化
+ * - 只有类注入的服务会自动调用 init 方法
  * 
  * @param props 组件属性，与 ServiceProviderProps 相同
  */
@@ -453,6 +546,11 @@ function InitService(props: ServiceProviderProps) {
 
     // 异步初始化所有服务
     const initPromises = services.map(async (service) => {
+      // 跳过值注入的服务（它们应该在传入前已经初始化）
+      if (service != null && typeof service === 'object' && 'provide' in service && 'useValue' in service) {
+        return
+      }
+      
       // 尝试从容器中获取服务实例（可选的，避免未注册时报错）
       const instance = container.get(service as Token<Service>, { optional: true })
 
