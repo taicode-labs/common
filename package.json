@@ -10,7 +10,8 @@
   "workspaces": [
     "packages/web",
     "packages/base",
-    "packages/server"
+    "packages/server",
+    "playground"
   ],
   "dependencies": {
     "react-toastify": "^11.0.5"

@@ -3,7 +3,6 @@ import { ToastContainer, toast as baseToast } from 'react-toastify'
 import { SystemError, UserError, SystemErrorType, UserErrorType } from '@taicode/common-base'
 
 import 'react-toastify/dist/ReactToastify.css'
-import './style.css'
 
 interface ToastCatcherProps {
   defaultMessage?: string
