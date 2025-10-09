@@ -8,13 +8,15 @@
     "dev": "tsx server/index.ts",
     "build": "npm run build:client && npm run build:server",
     "build:client": "vite build --outDir dist/client --ssrManifest",
-    "build:server": "vite build --outDir dist/server --ssr pages/entry-server.tsx",
+    "build:server": "vite build --outDir dist/server --ssr pages/index.server.tsx",
     "preview": "cross-env NODE_ENV=production tsx server/index.ts"
   },
   "dependencies": {
+    "@heroicons/react": "^2.2.0",
     "@taicode/common-base": "*",
     "@taicode/common-web": "*",
     "@tailwindcss/vite": "^4.1.14",
+    "@tanstack/react-router": "^1.132.47",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },
@@ -22,6 +24,8 @@
     "@fastify/middie": "^9.0.2",
     "@fastify/static": "^8.0.2",
     "@tailwindcss/postcss": "^4.0.0",
+    "@tanstack/router-devtools": "^1.132.51",
+    "@tanstack/router-vite-plugin": "^1.132.51",
     "@types/node": "^22.10.2",
     "@types/react": "^18.3.18",
     "@types/react-dom": "^18.3.5",

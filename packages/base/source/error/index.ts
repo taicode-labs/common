@@ -1,7 +1,10 @@
 export { 
   UserError, 
   SystemError, 
-  UnknownError, 
+  UnknownError
+} from './error'
+
+export type {
   UserErrorTypes, 
   SystemErrorTypes,
   UserErrorType,

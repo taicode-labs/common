@@ -14,34 +14,48 @@ interface ToastCatcherProps {
 export function Toaster(props: ToastCatcherProps) {
   const addEventListened = useRef(false)
   const { messages = {}, defaultMessage } = props
-
-  const sendError = useCallback((error: UserErrorType | SystemErrorType) => {
-    baseToast.success(<Toast type='success' error={error} />)
-  }, [])
-
-  const sendSuccess = useCallback((error: UserErrorType | SystemErrorType) => {
-    baseToast.error(<Toast type='error' error={error} />)
-  }, [])
+  const handledErrors = useRef(new WeakSet<Error>())
 
   useEffect(() => {
     if (addEventListened.current) return
 
     const errorHandler = (event: ErrorEvent) => {
       const errorObject = event.error
-      if (SystemError.is(errorObject) || UserError.is(errorObject)) {
+      
+      // 检查是否已经处理过这个错误对象
+      if (errorObject && handledErrors.current.has(errorObject)) {
         event.preventDefault()
         event.stopPropagation()
-        sendError(errorObject.type)
+        return
+      }
+
+      if (SystemError.is(errorObject) || UserError.is(errorObject)) {
+        console.error('Caught error:', errorObject)
+        // 标记此错误已处理
+        handledErrors.current.add(errorObject)
+        event.preventDefault()
+        event.stopPropagation()
+        Toaster.error(messages[errorObject.type] || defaultMessage)
       }
     }
 
     const unhandledRejectionHandler = (event: PromiseRejectionEvent) => {
       const errorObject = event.reason
 
-      if (SystemError.is(errorObject) || UserError.is(errorObject)) {
+      // 检查是否已经处理过这个错误对象
+      if (errorObject && handledErrors.current.has(errorObject)) {
         event.preventDefault()
         event.stopPropagation()
-        sendError(errorObject.type)
+        return
+      }
+
+      if (SystemError.is(errorObject) || UserError.is(errorObject)) {
+        console.error('Caught error:', errorObject)
+        // 标记此错误已处理
+        handledErrors.current.add(errorObject)
+        event.preventDefault()
+        event.stopPropagation()
+        Toaster.error(messages[errorObject.type] || defaultMessage)
       }
     }
 
@@ -53,6 +67,7 @@ export function Toaster(props: ToastCatcherProps) {
       window.removeEventListener('error', errorHandler, true)
       window.removeEventListener('unhandledrejection', unhandledRejectionHandler, true)
       addEventListened.current = false
+      handledErrors.current = new WeakSet<Error>()
     }
   }, [])
 
@@ -68,6 +83,7 @@ export function Toaster(props: ToastCatcherProps) {
     </>
   )
 
+
   function ErrorIcon() {
     return (
       <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="size-6 text-red-500">
@@ -76,24 +92,36 @@ export function Toaster(props: ToastCatcherProps) {
     )
   }
 
-
-  function SuccessIcon() {
+  function ErrorToast(props: React.PropsWithChildren<{ error: UserErrorType | SystemErrorType }>) {
     return (
-      <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="size-6 text-green-500">
-        <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75 11.25 15 15 9.75M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
-      </svg>
-
-    )
-  }
-
-  function Toast(props: React.PropsWithChildren<{ type: 'error' | 'success', error: UserErrorType | SystemErrorType }>) {
-    const { type, error } = props
-    return (
-      <div className="flex items-center w-full p-4 space-x-4 rtl:space-x-reverse text-gray-500 bg-white divide-x rtl:divide-x-reverse divide-gray-200 rounded-lg shadow dark:text-gray-400 dark:divide-gray-700 dark:bg-gray-800" role="alert">
-        {props.type === 'error' && (<ErrorIcon />)}
-        {props.type === 'success' && (<SuccessIcon />)}
-        <div className="ps-4 text-sm font-normal">{messages[error] || defaultMessage}</div>
+      <div className="flex items-center space-x-3" role="alert">
+        <ErrorIcon />
+        <div className="text-sm font-medium text-gray-900 dark:text-gray-100">{}</div>
       </div>
     )
   }
+}
+
+type Toaster = {
+  info: (content: React.ReactNode) => void
+  error: (content: React.ReactNode) => void
+  success: (content: React.ReactNode) => void
+  warning: (content: React.ReactNode) => void
+} & typeof Toaster
+
+
+Toaster.info = (content: React.ReactNode) => {
+  baseToast.info(content)
+}
+
+Toaster.error = (content: React.ReactNode) => {
+  baseToast.error(content)
+}
+
+Toaster.success = (content: React.ReactNode) => {
+  baseToast.success(content)
+}
+
+Toaster.warning = (content: React.ReactNode) => {
+  baseToast.warning(content)
 }
