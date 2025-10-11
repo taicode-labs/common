@@ -576,4 +576,217 @@ describe('CacheApi', () => {
       expect(noParamMockFunc).toHaveBeenCalledTimes(2)
     })
   })
+
+  describe('reset 方法', () => {
+    it('应该清除所有缓存数据', async () => {
+      mockApiFunc.mockResolvedValue('test-result')
+
+      // 先调用 API 产生缓存
+      await cacheApi.call('param1', 123)
+      expect(cacheApi.value).toBe('test-result')
+      expect(cacheApi.empty).toBe(false)
+
+      // 重置
+      await cacheApi.reset()
+
+      // 验证缓存被清除
+      expect(cacheApi.value).toBeUndefined()
+      expect(cacheApi.empty).toBe(true)
+    })
+
+    it('应该清除 lastArgs 参数记录', async () => {
+      mockApiFunc.mockResolvedValue('test-result')
+
+      // 先调用 API
+      await cacheApi.call('param1', 123)
+
+      // 重置
+      await cacheApi.reset()
+
+      // 尝试刷新应该抛出错误，因为 lastArgs 已被清除
+      await expect(cacheApi.refresh()).rejects.toThrow('没有可用的参数来刷新数据，请先调用 call 方法')
+    })
+
+    it('应该在没有任何调用时也能正常重置', async () => {
+      // 直接重置，不应该抛出错误
+      await expect(cacheApi.reset()).resolves.toBeUndefined()
+
+      // 验证状态
+      expect(cacheApi.value).toBeUndefined()
+      expect(cacheApi.empty).toBe(true)
+      expect(cacheApi.loading).toBe(false)
+    })
+
+    it('应该等待所有进行中的请求完成后再重置', async () => {
+      let resolveFn: (value: string) => void
+      const promise = new Promise<string>((resolve) => {
+        resolveFn = resolve
+      })
+      mockApiFunc.mockReturnValue(promise)
+
+      // 启动一个异步请求
+      const callPromise = cacheApi.call('test', 1)
+      expect(cacheApi.loading).toBe(true)
+
+      // 开始重置（应该等待请求完成）
+      const resetPromise = cacheApi.reset()
+
+      // 此时请求还在进行中，缓存应该还有值
+      await new Promise(resolve => setTimeout(resolve, 10))
+      
+      // 完成请求
+      resolveFn!('result')
+      await callPromise
+
+      // 等待重置完成
+      await resetPromise
+
+      // 验证重置后的状态
+      expect(cacheApi.value).toBeUndefined()
+      expect(cacheApi.empty).toBe(true)
+      expect(cacheApi.loading).toBe(false)
+    })
+
+    it('应该等待多个并发请求都完成后再重置', async () => {
+      const resolvers: Array<(value: string) => void> = []
+
+      mockApiFunc.mockImplementation((param: string) => {
+        return new Promise<string>((resolve) => {
+          resolvers.push((value) => resolve(`${param}-${value}`))
+        })
+      })
+
+      // 启动三个并发请求
+      const promise1 = cacheApi.call('req1', 1)
+      const promise2 = cacheApi.call('req2', 2)
+      const promise3 = cacheApi.call('req3', 3)
+
+      expect(cacheApi.loading).toBe(true)
+
+      // 开始重置
+      const resetPromise = cacheApi.reset()
+
+      // 等待一下
+      await new Promise(resolve => setTimeout(resolve, 10))
+
+      // 依次完成所有请求
+      resolvers[0]('result1')
+      await promise1
+
+      resolvers[1]('result2')
+      await promise2
+
+      resolvers[2]('result3')
+      await promise3
+
+      // 等待重置完成
+      await resetPromise
+
+      // 验证重置后的状态
+      expect(cacheApi.value).toBeUndefined()
+      expect(cacheApi.empty).toBe(true)
+      expect(cacheApi.loading).toBe(false)
+    })
+
+    it('应该在请求失败后也能正常重置', async () => {
+      const error = new Error('API Error')
+      mockApiFunc.mockRejectedValue(error)
+
+      // 调用失败的请求
+      try {
+        await cacheApi.call('test', 1)
+      } catch (e) {
+        // 忽略错误
+      }
+
+      // 重置应该成功
+      await expect(cacheApi.reset()).resolves.toBeUndefined()
+
+      // 验证状态
+      expect(cacheApi.value).toBeUndefined()
+      expect(cacheApi.empty).toBe(true)
+      expect(cacheApi.loading).toBe(false)
+    })
+
+    it('重置后应该能够正常调用新的请求', async () => {
+      mockApiFunc.mockResolvedValueOnce('first-result')
+      mockApiFunc.mockResolvedValueOnce('second-result')
+
+      // 第一次调用
+      await cacheApi.call('param1', 123)
+      expect(cacheApi.value).toBe('first-result')
+
+      // 重置
+      await cacheApi.reset()
+      expect(cacheApi.value).toBeUndefined()
+
+      // 重置后再次调用
+      await cacheApi.call('param2', 456)
+      expect(cacheApi.value).toBe('second-result')
+      expect(cacheApi.empty).toBe(false)
+    })
+
+    it('重置后 refresh 应该需要先调用 call', async () => {
+      mockApiFunc.mockResolvedValue('test-result')
+
+      // 先调用并刷新
+      await cacheApi.call('test', 1)
+      await cacheApi.refresh()
+
+      // 重置
+      await cacheApi.reset()
+
+      // 重置后 refresh 应该抛出错误
+      await expect(cacheApi.refresh()).rejects.toThrow('没有可用的参数来刷新数据，请先调用 call 方法')
+    })
+
+    it('应该正确处理重置期间的 loading 状态', async () => {
+      let resolveFn: (value: string) => void
+      const promise = new Promise<string>((resolve) => {
+        resolveFn = resolve
+      })
+      mockApiFunc.mockReturnValue(promise)
+
+      // 启动请求
+      const callPromise = cacheApi.call('test', 1)
+      expect(cacheApi.loading).toBe(true)
+
+      // 启动重置（会等待请求完成）
+      const resetPromise = cacheApi.reset()
+
+      // loading 应该还是 true
+      expect(cacheApi.loading).toBe(true)
+
+      // 完成请求
+      resolveFn!('result')
+      await callPromise
+
+      // loading 变为 false
+      expect(cacheApi.loading).toBe(false)
+
+      // 等待重置完成
+      await resetPromise
+
+      // 重置后 loading 应该仍然是 false
+      expect(cacheApi.loading).toBe(false)
+    })
+
+    it('应该清除所有缓存的 key', async () => {
+      mockApiFunc.mockResolvedValue('result')
+
+      // 调用多次产生多个缓存
+      await cacheApi.call('param1', 1)
+      await cacheApi.call('param2', 2)
+      await cacheApi.call('param3', 3)
+
+      expect(cacheApi.empty).toBe(false)
+
+      // 重置
+      await cacheApi.reset()
+
+      // 验证所有缓存都被清除
+      expect(cacheApi.empty).toBe(true)
+      expect(cacheApi.value).toBeUndefined()
+    })
+  })
 })
