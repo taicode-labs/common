@@ -30,11 +30,14 @@
   "peerDependencies": {
     "@taicode/common-base": ">=1.1.0",
     "@needle-di/core": ">=1.0.0",
+    "@heroicons/react": "^2.2.0",
+    "mobx-react-lite": "^4.1.1",
     "@types/react": ">=18",
     "mobx": ">=6",
     "react": ">=18"
   },
   "dependencies": {
+    "@heroicons/react": "^2.2.0",
     "@headlessui/react": "^2.2.4",
     "framer-motion": "^12.19.2",
     "clsx": "^2.1.1"
@@ -45,8 +48,9 @@
     "jsdom": "^23.0.0",
     "vitest": "^1.0.0",
     "@vitest/ui": "^1.0.0",
-    "@needle-di/core": "^1.0.0",
     "@types/react": "^18.0.0",
+    "@needle-di/core": "^1.0.0",
+    "mobx-react-lite": "^4.1.1",
     "mobx": "^6.0.0",
     "react": "^18.0.0"
   }

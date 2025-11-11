@@ -12,13 +12,16 @@ import {
 import { Text } from '@taicode/common-web/catalyst/text'
 import { Heading } from '@taicode/common-web/catalyst/heading'
 import { Divider } from '@taicode/common-web/catalyst/divider'
-import { HomeIcon, BellAlertIcon } from '@heroicons/react/20/solid'
+import { HomeIcon, BellAlertIcon, ArrowRightOnRectangleIcon } from '@heroicons/react/20/solid'
 
 // 导入页面组件
 import { HomePage } from './home'
 
 // Toaster 示例
 import { ToasterDemo } from './toaster/ToasterDemo'
+
+// Signin 示例
+import { SigninDemo } from './signin/SigninDemo'
 
 // 定义导航项类型
 interface NavItem {
@@ -127,18 +130,11 @@ export function DemoBox({ title, children, className = '' }: DemoBoxProps) {
   )
 }
 
-// 定义导航结构
+// 导航菜单配置
 const navigationItems: NavItem[] = [
-  {
-    id: 'home',
-    label: '首页',
-    icon: <HomeIcon className="w-5 h-5" />,
-  },
-  {
-    id: 'toaster',
-    label: 'Toaster',
-    icon: <BellAlertIcon className="w-5 h-5" />,
-  },
+  { id: 'home', label: '首页', icon: <HomeIcon /> },
+  { id: 'toaster', label: 'Toaster 提示', icon: <BellAlertIcon /> },
+  { id: 'signin', label: 'Signin 登录', icon: <ArrowRightOnRectangleIcon /> },
 ]
 
 export function App() {
@@ -152,6 +148,9 @@ export function App() {
       
       case 'toaster':
         return <ToasterDemo />
+      
+      case 'signin':
+        return <SigninDemo />
       
       default:
         return <HomePage />

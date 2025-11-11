@@ -1,0 +1,446 @@
+import React from 'react'
+import { observer } from 'mobx-react-lite'
+import { motion, AnimatePresence } from 'framer-motion'
+import {
+  ArrowPathIcon,
+  CheckCircleIcon,
+  XCircleIcon,
+  ExclamationTriangleIcon,
+  ClockIcon,
+  XMarkIcon
+} from '@heroicons/react/24/outline'
+
+import { Dialog, DialogBody, DialogTitle } from '../catalyst/dialog'
+import { Button } from '../catalyst/button'
+
+import { SigninService } from './service'
+import type { SigninApi } from './types'
+import { SigninContext } from './context'
+
+/**
+ * 登录弹窗文案配置
+ */
+export interface SigninDialogTexts {
+  /** 打开登录页标题 */
+  openingTitle?: string
+  /** 等待登录标题 */
+  waitingTitle?: string
+  /** 登录成功标题 */
+  successTitle?: string
+  /** 登录失败标题 */
+  errorTitle?: string
+  /** 登录已取消标题 */
+  cancelledTitle?: string
+  /** 票据已过期标题 */
+  expiredTitle?: string
+  /** 正在打开登录窗口描述 */
+  openingDescription?: string
+  /** 请在新窗口中完成登录描述 */
+  waitingDescription?: string
+  /** 登录成功描述 */
+  successDescription?: string
+  /** 登录成功后此窗口将自动关闭提示 */
+  waitingHint?: string
+  /** 登录过程中出现错误描述 */
+  errorDescription?: string
+  /** 登录已被取消描述 */
+  cancelledDescription?: string
+  /** 票据已过期描述 */
+  expiredDescription?: string
+  /** 重新打开登录窗口按钮文字 */
+  reopenButton?: string
+  /** 重新登录按钮文字 */
+  retryButton?: string
+  /** 取消按钮文字 */
+  cancelButton?: string
+  /** 关闭按钮文字 */
+  closeButton?: string
+}
+
+/**
+ * 默认文案
+ */
+const defaultTexts: Required<SigninDialogTexts> = {
+  openingTitle: '正在打开登录页',
+  waitingTitle: '等待登录',
+  successTitle: '登录成功',
+  errorTitle: '登录失败',
+  cancelledTitle: '登录已取消',
+  expiredTitle: '登录已过期',
+  openingDescription: '正在为您打开登录窗口...',
+  waitingDescription: '请在新窗口中完成登录',
+  successDescription: '登录成功！正在跳转...',
+  waitingHint: '登录成功后此窗口将自动关闭',
+  errorDescription: '登录过程中出现错误',
+  cancelledDescription: '您已取消本次登录',
+  expiredDescription: '登录票据已过期，请重新登录',
+  reopenButton: '重新打开登录窗口',
+  retryButton: '重新登录',
+  cancelButton: '取消',
+  closeButton: '关闭'
+}
+
+/**
+ * 登录状态弹窗组件
+ */
+interface SigninDialogProps {
+  service: SigninService
+  texts: Required<SigninDialogTexts>
+}
+
+const SigninDialog = observer((props: SigninDialogProps) => {
+  const { service, texts } = props
+
+  // 禁止关闭弹窗，防止用户误操作
+  const preventClose = () => {
+    // 不执行任何操作，阻止关闭
+  }
+
+  // 重新打开登录窗口
+  const handleReopenWindow = () => {
+    if (service.signinUrl) {
+      openSigninWindow(service.signinUrl)
+    }
+  }
+
+  // 取消登录
+  const handleCancel = () => {
+    service.cancel()
+  }
+
+  // 关闭弹窗
+  const handleClose = () => {
+    service.closeDialog()
+  }
+
+  // 重新开始登录
+  const handleRetry = async () => {
+    const url = await service.start()
+    if (url) {
+      openSigninWindow(url)
+    }
+  }
+
+  /**
+   * 打开登录窗口
+   */
+  const openSigninWindow = (url: string) => {
+    window.open(url, '_blank')
+  }
+
+  /**
+   * Opening 状态 - 正在打开登录窗口
+   */
+  const OpeningState = () => (
+    <motion.div
+      key="opening"
+      initial={{ opacity: 0, scale: 0.9 }}
+      animate={{ opacity: 1, scale: 1 }}
+      exit={{ opacity: 0, scale: 0.9 }}
+      transition={{ duration: 0.2 }}
+      className="flex flex-col items-center gap-4"
+    >
+      <div className="relative flex items-center justify-center mb-8">
+        {/* 外圈旋转环 */}
+        <motion.div
+          className="absolute size-16 rounded-full border-4 border-transparent border-t-emerald-600 border-r-emerald-600"
+          animate={{ rotate: 360 }}
+          transition={{ duration: 1, repeat: Infinity, ease: 'linear' }}
+        />
+        {/* 内圈反向旋转环 */}
+        <motion.div
+          className="absolute size-12 rounded-full border-4 border-transparent border-b-emerald-400 border-l-emerald-400"
+          animate={{ rotate: -360 }}
+          transition={{ duration: 1.5, repeat: Infinity, ease: 'linear' }}
+        />
+        {/* 中心脉冲点 */}
+        <motion.div
+          className="size-3 rounded-full bg-emerald-600"
+          animate={{ 
+            scale: [1, 1.2, 1],
+            opacity: [1, 0.7, 1]
+          }}
+          transition={{ duration: 1, repeat: Infinity }}
+        />
+      </div>
+      <motion.p
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ delay: 0.1 }}
+        className="text-base font-semibold text-slate-900 dark:text-slate-100"
+      >
+        {texts.openingDescription}
+      </motion.p>
+      <motion.div
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.2 }}
+        className="mt-2 flex gap-2"
+      >
+        <Button color="emerald" onClick={handleReopenWindow}>
+          {texts.reopenButton}
+        </Button>
+        <Button outline onClick={handleCancel}>
+          {texts.cancelButton}
+        </Button>
+      </motion.div>
+    </motion.div>
+  )
+
+  /**
+   * Waiting 状态 - 等待用户登录
+   */
+  const WaitingState = () => (
+    <motion.div
+      key="waiting"
+      initial={{ opacity: 0, scale: 0.9 }}
+      animate={{ opacity: 1, scale: 1 }}
+      exit={{ opacity: 0, scale: 0.9 }}
+      transition={{ duration: 0.2 }}
+      className="flex flex-col items-center gap-4"
+    >
+      <div className="relative mb-2">
+        <motion.div
+          className="size-16 rounded-full border-4 border-emerald-200 dark:border-emerald-900"
+          animate={{ scale: [1, 1.1, 1] }}
+          transition={{ duration: 2, repeat: Infinity }}
+        />
+        <motion.div
+          className="absolute inset-0 size-16 rounded-full border-4 border-emerald-400"
+          animate={{ scale: [1, 1.3, 1], opacity: [0.75, 0, 0.75] }}
+          transition={{ duration: 2, repeat: Infinity }}
+        />
+        <motion.svg
+          className="absolute inset-0 m-auto size-8 text-emerald-600"
+          fill="none"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+          initial={{ scale: 0 }}
+          animate={{ scale: 1 }}
+          transition={{ delay: 0.1 }}
+        >
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+        </motion.svg>
+      </div>
+      <p className="text-base font-semibold text-slate-900 dark:text-slate-100">
+        {texts.waitingDescription}
+      </p>
+      <p className="text-xs text-slate-500 dark:text-slate-500">
+        {texts.waitingHint}
+      </p>
+      <div className="mt-2 flex gap-2">
+        <Button color="emerald" onClick={handleReopenWindow}>
+          {texts.reopenButton}
+        </Button>
+        <Button outline onClick={handleCancel}>
+          {texts.cancelButton}
+        </Button>
+      </div>
+    </motion.div>
+  )
+
+  /**
+   * Success 状态 - 登录成功
+   */
+  const SuccessState = () => (
+    <motion.div
+      key="success"
+      initial={{ opacity: 0, scale: 0.5 }}
+      animate={{ opacity: 1, scale: 1 }}
+      exit={{ opacity: 0, scale: 0.5 }}
+      transition={{ duration: 0.3, type: 'spring' }}
+      className="flex flex-col items-center gap-4"
+    >
+      <motion.div
+        className="mb-2"
+        initial={{ scale: 0 }}
+        animate={{ scale: 1 }}
+        transition={{ delay: 0.1, type: 'spring', stiffness: 200 }}
+      >
+        <CheckCircleIcon className="size-16 text-emerald-600 dark:text-emerald-400" />
+      </motion.div>
+      <motion.p
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.2 }}
+        className="text-base font-semibold text-emerald-600 dark:text-emerald-400"
+      >
+        {texts.successDescription}
+      </motion.p>
+    </motion.div>
+  )
+
+  /**
+   * Error 状态 - 登录失败
+   */
+  const ErrorState = () => (
+    <motion.div
+      key="error"
+      initial={{ opacity: 0, scale: 0.9 }}
+      animate={{ opacity: 1, scale: 1 }}
+      exit={{ opacity: 0, scale: 0.9 }}
+      transition={{ duration: 0.2 }}
+      className="flex flex-col items-center gap-4"
+    >
+      <motion.div
+        className="mb-2"
+        initial={{ scale: 0 }}
+        animate={{ scale: 1, rotate: [0, -10, 10, -10, 0] }}
+        transition={{ scale: { delay: 0.1 }, rotate: { delay: 0.2, duration: 0.5 } }}
+      >
+        <XCircleIcon className="size-16 text-red-600 dark:text-red-400" />
+      </motion.div>
+      <p className="text-base font-semibold text-red-600 dark:text-red-400">
+        {service.errorMessage || texts.errorDescription}
+      </p>
+      <div className="mt-2 flex gap-2">
+        <Button color="emerald" onClick={handleRetry}>
+          {texts.retryButton}
+        </Button>
+        <Button outline onClick={handleClose}>
+          {texts.closeButton}
+        </Button>
+      </div>
+    </motion.div>
+  )
+
+  /**
+   * Cancelled 状态 - 用户取消登录
+   */
+  const CancelledState = () => (
+    <motion.div
+      key="cancelled"
+      initial={{ opacity: 0, scale: 0.9 }}
+      animate={{ opacity: 1, scale: 1 }}
+      exit={{ opacity: 0, scale: 0.9 }}
+      transition={{ duration: 0.2 }}
+      className="flex flex-col items-center gap-4"
+    >
+      <motion.div
+        className="mb-2"
+        initial={{ scale: 0 }}
+        animate={{ scale: 1 }}
+        transition={{ delay: 0.1, type: 'spring' }}
+      >
+        <ExclamationTriangleIcon className="size-16 text-amber-600 dark:text-amber-400" />
+      </motion.div>
+      <p className="text-base font-semibold text-amber-600 dark:text-amber-400">
+        {texts.cancelledDescription}
+      </p>
+      <div className="mt-2 flex gap-2">
+        <Button color="emerald" onClick={handleRetry}>
+          {texts.retryButton}
+        </Button>
+        <Button outline onClick={handleClose}>
+          {texts.closeButton}
+        </Button>
+      </div>
+    </motion.div>
+  )
+
+  /**
+   * Expired 状态 - 票据过期
+   */
+  const ExpiredState = () => (
+    <motion.div
+      key="expired"
+      initial={{ opacity: 0, scale: 0.9 }}
+      animate={{ opacity: 1, scale: 1 }}
+      exit={{ opacity: 0, scale: 0.9 }}
+      transition={{ duration: 0.2 }}
+      className="flex flex-col items-center gap-4"
+    >
+      <motion.div
+        className="mb-2"
+        initial={{ scale: 0 }}
+        animate={{ scale: 1 }}
+        transition={{ delay: 0.1, type: 'spring' }}
+      >
+        <ClockIcon className="size-16 text-orange-600 dark:text-orange-400" />
+      </motion.div>
+      <p className="text-base font-semibold text-orange-600 dark:text-orange-400">
+        {texts.expiredDescription}
+      </p>
+      <div className="mt-2 flex gap-2">
+        <Button color="emerald" onClick={handleRetry}>
+          {texts.retryButton}
+        </Button>
+        <Button outline onClick={handleClose}>
+          {texts.closeButton}
+        </Button>
+      </div>
+    </motion.div>
+  )
+
+  return (
+    <Dialog open={service.isDialogOpen} onClose={preventClose}>
+      <DialogBody>
+        <div className="flex flex-col items-center justify-center py-8">
+          <AnimatePresence mode="wait">
+            {service.dialogStatus === 'opening' && <OpeningState />}
+            {service.dialogStatus === 'waiting' && <WaitingState />}
+            {service.dialogStatus === 'success' && <SuccessState />}
+            {service.dialogStatus === 'error' && <ErrorState />}
+            {service.dialogStatus === 'cancelled' && <CancelledState />}
+            {service.dialogStatus === 'expired' && <ExpiredState />}
+          </AnimatePresence>
+        </div>
+      </DialogBody>
+    </Dialog>
+  )
+})
+
+/**
+ * 登录弹窗 Provider
+ * 提供登录方法给子组件使用
+ */
+interface SigninDialogProviderProps {
+  children: React.ReactNode
+  /** API 配置，用于适配不同的认证系统 */
+  apis: SigninApi
+  /** 文案配置，用于 i18n */
+  texts?: SigninDialogTexts
+}
+
+export const SigninDialogProvider = observer((props: SigninDialogProviderProps) => {
+  const { children, apis: apiConfig, texts: customTexts } = props
+
+  // 创建服务实例，使用 useRef 保持引用稳定
+  const signinService = React.useRef<SigninService>()
+  if (!signinService.current) {
+    signinService.current = new SigninService(apiConfig)
+  }
+
+  // 组件卸载时清理
+  React.useEffect(() => {
+    return () => signinService.current?.dispose()
+  }, [])
+
+  // 合并默认文案和自定义文案
+  const texts = React.useMemo(() => ({
+    ...defaultTexts,
+    ...customTexts
+  }), [customTexts])
+
+  const handleSignin = React.useCallback(async () => {
+    const url = await signinService.current?.start()
+    if (url) {
+      window.open(url, '_blank')
+    }
+  }, [])
+
+  const contextValue = React.useMemo(() => ({
+    signin: handleSignin
+  }), [handleSignin])
+
+  return (
+    <SigninContext.Provider value={contextValue}>
+      {children}
+      {signinService.current && <SigninDialog service={signinService.current} texts={texts} />}
+    </SigninContext.Provider>
+  )
+})
+
+// 导出类型定义
+export type { SigninApi, SigninApiError, ApplySigninResult, CheckStatusResult, SigninStatus } from './types'
+export { useSignin as useSignin } from './context'
