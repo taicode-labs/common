@@ -1,4 +1,4 @@
-import { computed, observable, runInAction } from 'mobx'
+import { computed, observable, runInAction, reaction } from 'mobx'
 import { Service, debounce, Disposer } from '@taicode/common-base'
 
 import type { SigninApi, ApplySigninResult, CheckStatusResult, SigninStatus } from './types'
@@ -362,7 +362,6 @@ export class SigninService extends Service {
       this.dialogStatus = 'opening'
       this.errorMessage = ''
     })
-    this.saveState()
 
     try {
       // 调用外部提供的申请票据方法
@@ -387,7 +386,6 @@ export class SigninService extends Service {
         this.ticket = ticket
         this.dialogStatus = 'waiting'
       })
-      this.saveState()
 
       // 开始轮询
       this.watchTicketStatus()
@@ -444,6 +442,24 @@ export class SigninService extends Service {
   @debounce(100)
   public async init(): Promise<boolean> {
     this.disposer.addDisposer(() => this.cleanup())
+    
+    // 监听状态变化并自动保存
+    this.disposer.addDisposer(
+      reaction(
+        () => ({
+          ticket: this.ticket,
+          dialogStatus: this.dialogStatus,
+          errorMessage: this.errorMessage
+        }),
+        () => {
+          // 只在有活跃票据或等待状态时保存
+          if (this.ticket || this.dialogStatus !== 'idle') {
+            this.saveState()
+          }
+        },
+        { delay: 100 } // 防抖，避免过于频繁的保存
+      )
+    )
     
     // 尝试恢复持久化状态
     const restored = this.restoreState()

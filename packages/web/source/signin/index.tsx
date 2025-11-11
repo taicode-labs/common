@@ -2,20 +2,19 @@ import React from 'react'
 import { observer } from 'mobx-react-lite'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
-  ArrowPathIcon,
   CheckCircleIcon,
   XCircleIcon,
   ExclamationTriangleIcon,
-  ClockIcon,
-  XMarkIcon
+  ClockIcon
 } from '@heroicons/react/24/outline'
 
-import { Dialog, DialogBody, DialogTitle } from '../catalyst/dialog'
+import { Dialog, DialogBody } from '../catalyst/dialog'
 import { Button } from '../catalyst/button'
 
 import { SigninService } from './service'
 import type { SigninApi } from './types'
 import { SigninContext } from './context'
+import { ServiceProvider } from '../service'
 
 /**
  * 登录弹窗文案配置
@@ -156,7 +155,7 @@ const SigninDialog = observer((props: SigninDialogProps) => {
         {/* 中心脉冲点 */}
         <motion.div
           className="size-3 rounded-full bg-emerald-600"
-          animate={{ 
+          animate={{
             scale: [1, 1.2, 1],
             opacity: [1, 0.7, 1]
           }}
@@ -409,12 +408,8 @@ export const SigninDialogProvider = observer((props: SigninDialogProviderProps) 
   const signinService = React.useRef<SigninService>()
   if (!signinService.current) {
     signinService.current = new SigninService(apiConfig)
+    signinService.current.init()
   }
-
-  // 组件卸载时清理
-  React.useEffect(() => {
-    return () => signinService.current?.dispose()
-  }, [])
 
   // 合并默认文案和自定义文案
   const texts = React.useMemo(() => ({
@@ -435,8 +430,10 @@ export const SigninDialogProvider = observer((props: SigninDialogProviderProps) 
 
   return (
     <SigninContext.Provider value={contextValue}>
-      {children}
-      {signinService.current && <SigninDialog service={signinService.current} texts={texts} />}
+      <ServiceProvider services={[{ provide: SigninService, useValue: signinService.current! }]}>
+        {children}
+        {signinService.current && <SigninDialog service={signinService.current} texts={texts} />}
+      </ServiceProvider>
     </SigninContext.Provider>
   )
 })
