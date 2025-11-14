@@ -1,6 +1,6 @@
 {
   "name": "@taicode/common-web",
-  "version": "1.1.18",
+  "version": "1.1.19",
   "author": "Alain",
   "license": "ISC",
   "description": "",
@@ -37,6 +37,7 @@
     "react": ">=18"
   },
   "dependencies": {
+    "react-toastify": "^11.0.5",
     "@heroicons/react": "^2.2.0",
     "@headlessui/react": "^2.2.4",
     "framer-motion": "^12.19.2",
