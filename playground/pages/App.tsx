@@ -23,6 +23,9 @@ import { ToasterDemo } from './toaster/ToasterDemo'
 // Signin 示例
 import { SigninDemo } from './signin/SigninDemo'
 
+// LoadingButton 示例
+import { LoadingButtonDemo } from './loading-button/LoadingButtonDemo'
+
 // 定义导航项类型
 interface NavItem {
   id: string
@@ -135,6 +138,7 @@ const navigationItems: NavItem[] = [
   { id: 'home', label: '首页', icon: <HomeIcon /> },
   { id: 'toaster', label: 'Toaster 提示', icon: <BellAlertIcon /> },
   { id: 'signin', label: 'Signin 登录', icon: <ArrowRightOnRectangleIcon /> },
+  { id: 'loading-button', label: 'LoadingButton 按钮', icon: <BellAlertIcon /> },
 ]
 
 export function App() {
@@ -151,6 +155,9 @@ export function App() {
       
       case 'signin':
         return <SigninDemo />
+      
+      case 'loading-button':
+        return <LoadingButtonDemo />
       
       default:
         return <HomePage />

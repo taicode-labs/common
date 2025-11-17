@@ -7,7 +7,7 @@
 - 🔄 **自动加载状态**: 自动检测并处理 onClick 中的异步操作
 - 🎨 **完全兼容**: 继承 Button 的所有样式和属性
 - 🚫 **自动禁用**: 加载中自动禁用按钮，防止重复提交
-- ✨ **自定义文案**: 支持自定义加载中的显示文本
+- ✨ **加载图标**: 加载时在按钮末尾自动显示旋转图标
 - 🎯 **类型安全**: 完整的 TypeScript 类型支持
 
 ## 快速开始
@@ -23,54 +23,17 @@ function MyComponent() {
   }
 
   return (
-    <LoadingButton onClick={handleSave}>
+    <LoadingButton color="blue" onClick={handleSave}>
       保存
     </LoadingButton>
   )
 }
 ```
 
-### 自定义加载文本
-
-```tsx
-<LoadingButton 
-  onClick={handleSave}
-  loadingText="正在保存..."
->
-  保存
-</LoadingButton>
-```
-
-### 自定义加载内容（支持图标）
-
-```tsx
-import { ArrowPathIcon } from '@heroicons/react/24/outline'
-
-<LoadingButton 
-  onClick={handleSave}
-  loadingText={
-    <>
-      <ArrowPathIcon className="size-4 animate-spin" />
-      保存中...
-    </>
-  }
->
-  保存
-</LoadingButton>
-```
-
-### 加载时不禁用按钮
-
-某些场景下，你可能希望在加载时仍然允许用户交互：
-
-```tsx
-<LoadingButton 
-  onClick={handleSave}
-  disableOnLoading={false}
->
-  保存
-</LoadingButton>
-```
+点击按钮后，如果 `onClick` 返回 Promise，组件会自动：
+- 在按钮末尾显示旋转的 loading 图标
+- 禁用按钮，防止重复点击
+- 等待异步操作完成后恢复状态
 
 ### 使用不同的颜色
 
@@ -93,12 +56,17 @@ import { ArrowPathIcon } from '@heroicons/react/24/outline'
 ### 使用不同的样式
 
 ```tsx
-{/* 轮廓样式 */}
+{/* Solid 样式（默认） */}
+<LoadingButton color="emerald" onClick={handleSave}>
+  保存
+</LoadingButton>
+
+{/* Outline 样式 */}
 <LoadingButton outline onClick={handleSave}>
   保存
 </LoadingButton>
 
-{/* 简单样式 */}
+{/* Plain 样式 */}
 <LoadingButton plain onClick={handleSave}>
   保存
 </LoadingButton>
@@ -150,15 +118,7 @@ function LoginForm() {
 
 ### LoadingButton Props
 
-继承所有 Button 组件的属性，额外提供以下属性：
-
-| 属性 | 类型 | 默认值 | 说明 |
-|------|------|--------|------|
-| loadingText | `React.ReactNode` | `'加载中...'` | 加载时显示的内容 |
-| disableOnLoading | `boolean` | `true` | 加载时是否禁用按钮 |
-| onClick | `(event) => void \| Promise<void>` | - | 点击事件处理函数，支持异步 |
-
-### 继承的 Button 属性
+完全继承 Button 组件的所有属性，无额外属性。
 
 | 属性 | 类型 | 说明 |
 |------|------|------|
@@ -168,6 +128,7 @@ function LoginForm() {
 | disabled | `boolean` | 是否禁用按钮 |
 | className | `string` | 自定义 CSS 类名 |
 | children | `React.ReactNode` | 按钮内容 |
+| onClick | `(event) => void \| Promise<void>` | 点击事件处理函数，支持异步 |
 
 #### 可用颜色
 
@@ -177,14 +138,14 @@ function LoginForm() {
 
 1. **检测异步操作**: 组件会检查 `onClick` 返回值是否为 `Promise`
 2. **设置加载状态**: 如果是异步操作，自动设置 `isLoading` 为 `true`
-3. **显示加载内容**: 将按钮内容替换为 `loadingText`
-4. **禁用按钮**: 如果 `disableOnLoading` 为 `true`（默认），禁用按钮
+3. **显示加载图标**: 在按钮内容末尾添加旋转的 loading 图标
+4. **禁用按钮**: 自动禁用按钮，防止重复点击
 5. **恢复状态**: 异步操作完成后，恢复按钮原始状态
 
 ## 注意事项
 
 - 同步的 `onClick` 不会触发加载状态
-- 加载状态期间，即使 `disableOnLoading={false}`，重复点击也不会触发新的请求
+- 加载状态期间，重复点击不会触发新的请求
 - 异步操作中抛出的错误会被重新抛出，需要在 `onClick` 中自行处理
 - 支持所有原生按钮属性和 Button 组件的自定义属性
 
@@ -200,7 +161,6 @@ function LoginForm() {
 
 ```tsx
 import { LoadingButton } from '@taicode/common-web/loading-button'
-import { ArrowPathIcon } from '@heroicons/react/24/outline'
 import { useState } from 'react'
 
 function UserProfile() {
@@ -247,25 +207,11 @@ function UserProfile() {
       />
       
       <div className="flex gap-2">
-        <LoadingButton 
-          color="blue" 
-          onClick={handleSave}
-          loadingText={
-            <>
-              <ArrowPathIcon className="size-4 animate-spin" />
-              保存中...
-            </>
-          }
-        >
+        <LoadingButton color="blue" onClick={handleSave}>
           保存更改
         </LoadingButton>
         
-        <LoadingButton 
-          color="red" 
-          outline
-          onClick={handleDelete}
-          loadingText="删除中..."
-        >
+        <LoadingButton color="red" outline onClick={handleDelete}>
           删除账户
         </LoadingButton>
       </div>

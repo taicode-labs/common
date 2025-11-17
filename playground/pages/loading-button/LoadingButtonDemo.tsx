@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { LoadingButton } from '../loading-button'
+import { LoadingButton } from '@taicode/common-web/loading-button'
 
 /**
  * LoadingButton 组件演示
@@ -37,8 +37,8 @@ export function LoadingButtonDemo() {
     <div className="space-y-8 p-8">
       <div>
         <h2 className="text-2xl font-bold mb-4">LoadingButton 组件演示</h2>
-        <p className="text-gray-600 mb-4">
-          演示如何使用 LoadingButton 组件处理异步操作
+        <p className="text-gray-600 dark:text-gray-300 mb-4">
+          演示如何使用 LoadingButton 组件处理异步操作，加载时自动在按钮末尾显示 loading 图标
         </p>
       </div>
 
@@ -85,48 +85,6 @@ export function LoadingButtonDemo() {
         </div>
       </section>
 
-      {/* 自定义加载文本 */}
-      <section className="space-y-4">
-        <h3 className="text-lg font-semibold">自定义加载文本</h3>
-        <div className="flex gap-3 flex-wrap">
-          <LoadingButton 
-            color="blue" 
-            onClick={handleSave}
-            loadingText="正在保存数据..."
-          >
-            自定义文本
-          </LoadingButton>
-          
-          <LoadingButton 
-            color="purple" 
-            onClick={handleSave}
-            loadingText={
-              <span className="flex items-center gap-2">
-                <svg className="animate-spin h-4 w-4" viewBox="0 0 24 24">
-                  <circle 
-                    className="opacity-25" 
-                    cx="12" 
-                    cy="12" 
-                    r="10" 
-                    stroke="currentColor" 
-                    strokeWidth="4"
-                    fill="none"
-                  />
-                  <path 
-                    className="opacity-75" 
-                    fill="currentColor" 
-                    d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                  />
-                </svg>
-                处理中
-              </span>
-            }
-          >
-            自定义图标
-          </LoadingButton>
-        </div>
-      </section>
-
       {/* 不同颜色 */}
       <section className="space-y-4">
         <h3 className="text-lg font-semibold">颜色选项</h3>
@@ -148,24 +106,6 @@ export function LoadingButtonDemo() {
           <LoadingButton color="fuchsia" onClick={handleSave}>Fuchsia</LoadingButton>
           <LoadingButton color="pink" onClick={handleSave}>Pink</LoadingButton>
           <LoadingButton color="rose" onClick={handleSave}>Rose</LoadingButton>
-        </div>
-      </section>
-
-      {/* 禁用状态 */}
-      <section className="space-y-4">
-        <h3 className="text-lg font-semibold">禁用状态</h3>
-        <div className="flex gap-3 flex-wrap">
-          <LoadingButton color="blue" disabled onClick={handleSave}>
-            禁用按钮
-          </LoadingButton>
-          
-          <LoadingButton 
-            color="green" 
-            onClick={handleSave}
-            disableOnLoading={false}
-          >
-            加载时不禁用
-          </LoadingButton>
         </div>
       </section>
     </div>
