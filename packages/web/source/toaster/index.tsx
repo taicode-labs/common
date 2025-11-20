@@ -1,13 +1,13 @@
-import React, { useCallback, useEffect, useRef } from 'react'
+import React, { useEffect, useRef } from 'react'
 import { ToastContainer, toast as baseToast } from 'react-toastify'
-import { SystemError, UserError, SystemErrorType, UserErrorType } from '@taicode/common-base'
+import { SystemError, UserError } from '@taicode/common-base'
 
 import 'react-toastify/dist/ReactToastify.css'
 
 interface ToastCatcherProps {
   defaultMessage?: string
   children: React.ReactNode
-  messages: Partial<Record<UserErrorType | SystemErrorType, string>>
+  messages: Partial<Record<string, string>>
 }
 
 /** 自动捕获和处理异步错误，无法识别的错误会保持原样 */
@@ -82,24 +82,6 @@ export function Toaster(props: ToastCatcherProps) {
       />
     </>
   )
-
-
-  function ErrorIcon() {
-    return (
-      <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="size-6 text-red-500">
-        <path strokeLinecap="round" strokeLinejoin="round" d="m9.75 9.75 4.5 4.5m0-4.5-4.5 4.5M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
-      </svg>
-    )
-  }
-
-  function ErrorToast(props: React.PropsWithChildren<{ error: UserErrorType | SystemErrorType }>) {
-    return (
-      <div className="flex items-center space-x-3" role="alert">
-        <ErrorIcon />
-        <div className="text-sm font-medium text-gray-900 dark:text-gray-100">{}</div>
-      </div>
-    )
-  }
 }
 
 type Toaster = {
@@ -108,7 +90,6 @@ type Toaster = {
   success: (content: React.ReactNode) => void
   warning: (content: React.ReactNode) => void
 } & typeof Toaster
-
 
 Toaster.info = (content: React.ReactNode) => {
   baseToast.info(content)

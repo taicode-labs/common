@@ -2,7 +2,7 @@
  * 格式化器配置模块
  * 提供各种类型数据的格式化功能
  */
-import { UserError, SystemError, UnknownError } from '../error'
+import { UserError, SystemError } from '../error'
 
 export interface FormatterConfig {
   /** 错误对象格式化器 */
@@ -115,10 +115,6 @@ export class DefaultLogFormatter implements LogFormatter {
       return this.formatSystemError(error, opts)
     }
 
-    if (UnknownError.is(error)) {
-      return this.formatUnknownError(error, opts)
-    }
-
     if (error instanceof Error) {
       return this.formatGenericError(error, opts)
     }
@@ -146,23 +142,6 @@ export class DefaultLogFormatter implements LogFormatter {
   private formatSystemError(error: SystemError, opts: Required<ErrorFormatterOptions>): string {
     const lines = [
       this.colorize(`⚠️ System Error [${error.type}]`, 'yellow', opts.useColors),
-      `Message: ${error.message}`,
-    ]
-
-    if (opts.showContext && error.context) {
-      lines.push(`Context: ${this.formatContext(error.context)}`)
-    }
-
-    if (opts.showStack && error.stack) {
-      lines.push(`Stack: ${error.stack}`)
-    }
-
-    return lines.join('\n  ')
-  }
-
-  private formatUnknownError(error: UnknownError, opts: Required<ErrorFormatterOptions>): string {
-    const lines = [
-      this.colorize('❓ Unknown Error', 'magenta', opts.useColors),
       `Message: ${error.message}`,
     ]
 

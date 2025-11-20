@@ -16,6 +16,17 @@ import type { SigninApi } from './types'
 import { SigninContext } from './context'
 import { ServiceProvider } from '../service'
 
+export { useSignin } from './context'
+
+// 导出类型定义
+export type {
+  SigninApi,
+  SigninStatus,
+  SigninApiError,
+  ApplySigninResult,
+  CheckStatusResult,
+} from './types'
+
 /**
  * 登录弹窗文案配置
  */
@@ -437,7 +448,3 @@ export const SigninDialogProvider = observer((props: SigninDialogProviderProps) 
     </SigninContext.Provider>
   )
 })
-
-// 导出类型定义
-export type { SigninApi, SigninApiError, ApplySigninResult, CheckStatusResult, SigninStatus } from './types'
-export { useSignin as useSignin } from './context'

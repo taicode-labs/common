@@ -13,16 +13,16 @@ import {
 
 export function ToasterDemo() {
   const handleThrowUserError = () => {
-    throw new UserError('network-error', '网络连接失败')
+    throw new UserError('NETWORK_ERROR', undefined, '网络连接失败')
   }
 
   const handleThrowSystemError = () => {
-    throw new SystemError('internal-server-error', '服务器内部错误')
+    throw new SystemError('INTERNAL_SERVER_ERROR', undefined, '服务器内部错误')
   }
 
   const handleAsyncError = async () => {
     await new Promise(resolve => setTimeout(resolve, 1000))
-    throw new UserError('validation-error', '数据验证失败')
+    throw new UserError('VALIDATION_ERROR', undefined, '数据验证失败')
   }
 
   const handleShowInfo = () => {
@@ -46,9 +46,9 @@ export function ToasterDemo() {
   return (
     <Toaster
       messages={{
-        'network-error': '网络连接失败,请检查您的网络设置',
-        'validation-error': '输入数据验证失败,请检查您的输入',
-        'internal-server-error': '服务器内部错误,请稍后重试',
+        'NETWORK_ERROR': '网络连接失败,请检查您的网络设置',
+        'VALIDATION_ERROR': '输入数据验证失败,请检查您的输入',
+        'INTERNAL_SERVER_ERROR': '服务器内部错误,请稍后重试',
       }}
       defaultMessage="发生了一个错误"
     >

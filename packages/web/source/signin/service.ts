@@ -207,14 +207,14 @@ export class SigninService extends Service {
         this.dialogStatus = 'success'
       })
       this.clearPersistedState()
-      
+
       // 显示成功状态一段时间
       await new Promise(resolve => setTimeout(resolve, this.config.successDisplayDuration))
-      
+
       if (this.apiConfig.onSuccess) {
         await this.apiConfig.onSuccess(token)
       }
-      
+
       runInAction(() => {
         this.dialogStatus = 'idle'
         this.errorMessage = ''
@@ -230,9 +230,9 @@ export class SigninService extends Service {
    */
   private async watchTicketStatus() {
     if (!this.ticket || this.isPolling) return
-    
+
     this.isPolling = true
-    
+
     const poll = async () => {
       if (!this.ticket || !this.isPolling) {
         this.stopPolling()
@@ -249,7 +249,7 @@ export class SigninService extends Service {
 
         // 调用外部提供的检查方法
         const result = await this.apiConfig.checkStatus(this.ticket.ticket)
-        
+
         // 检查是否有错误
         if (result.isError()) {
           console.error('Check ticket failed:', result.error)
@@ -276,13 +276,13 @@ export class SigninService extends Service {
 
           case 'Cancelled':
             this.stopPolling()
-            
+
             runInAction(() => {
               this.dialogStatus = 'cancelled'
               this.ticket = null
             })
             this.clearPersistedState()
-            
+
             // 调用 onCancel 回调
             if (this.apiConfig.onCancel) {
               try {
@@ -291,7 +291,7 @@ export class SigninService extends Service {
                 console.error('Cancel handler error:', error)
               }
             }
-            
+
             // 显示取消状态后自动关闭
             setTimeout(() => {
               if (this.dialogStatus === 'cancelled') {
@@ -307,7 +307,7 @@ export class SigninService extends Service {
               this.ticket = null
             })
             this.clearPersistedState()
-            
+
             // 显示过期状态后自动关闭
             setTimeout(() => {
               if (this.dialogStatus === 'expired') {
@@ -341,7 +341,7 @@ export class SigninService extends Service {
    */
   private scheduleNextPoll(pollFn: () => Promise<void>) {
     if (!this.isPolling) return
-    
+
     this.pollingTimer = setTimeout(() => {
       pollFn()
     }, this.config.pollInterval)
@@ -366,7 +366,7 @@ export class SigninService extends Service {
     try {
       // 调用外部提供的申请票据方法
       const result = await this.apiConfig.applySignin()
-      
+
       // 检查是否有错误
       if (result.isError()) {
         this.setError(result.error.message || 'Failed to get signin ticket')
@@ -389,7 +389,7 @@ export class SigninService extends Service {
 
       // 开始轮询
       this.watchTicketStatus()
-      
+
       return this.signinUrl
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown error'
@@ -417,7 +417,7 @@ export class SigninService extends Service {
   @debounce(100)
   async cancel() {
     this.stopPolling()
-    
+
     // 调用 onCancel 回调
     if (this.apiConfig.onCancel) {
       try {
@@ -426,7 +426,7 @@ export class SigninService extends Service {
         console.error('Cancel handler error:', error)
       }
     }
-    
+
     this.clearPersistedState()
     runInAction(() => {
       this.ticket = null
@@ -442,31 +442,28 @@ export class SigninService extends Service {
   @debounce(100)
   public async init(): Promise<boolean> {
     this.disposer.addDisposer(() => this.cleanup())
-    
+
     // 监听状态变化并自动保存
-    this.disposer.addDisposer(
-      reaction(
-        () => ({
-          ticket: this.ticket,
-          dialogStatus: this.dialogStatus,
-          errorMessage: this.errorMessage
-        }),
-        () => {
-          // 只在有活跃票据或等待状态时保存
-          if (this.ticket || this.dialogStatus !== 'idle') {
-            this.saveState()
-          }
-        },
-        { delay: 100 } // 防抖，避免过于频繁的保存
-      )
-    )
-    
+    this.disposer.addDisposer(reaction(
+      () => ({
+        ticket: this.ticket,
+        dialogStatus: this.dialogStatus,
+        errorMessage: this.errorMessage
+      }),
+      () => {
+        // 只在有活跃票据或等待状态时保存
+        if (this.ticket || this.dialogStatus !== 'idle') {
+          this.saveState()
+        }
+      },
+      { delay: 100 }))
+
     // 尝试恢复持久化状态
     const restored = this.restoreState()
     if (restored) {
       console.log('Signin state restored from localStorage')
     }
-    
+
     return true
   }
 

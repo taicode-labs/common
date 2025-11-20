@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { SidebarLayout } from '@taicode/common-web/catalyst/sidebar-layout'
 import { Navbar, NavbarSection, NavbarSpacer } from '@taicode/common-web/catalyst/navbar'
-import { 
+import {
   Sidebar,
   SidebarBody,
   SidebarSection,
@@ -45,10 +45,10 @@ function Navigation({ items, activeId, onNavigate }: NavigationProps) {
   return (
     <Sidebar>
       <SidebarBody>
-        {items.map((item) => (
-          <SidebarSection key={item.id}>
-            {item.children ? (
-              <>
+        {items.map((item) => {
+          if (item.children) {
+            return (
+              <SidebarSection key={item.id}>
                 <SidebarHeading>{item.label}</SidebarHeading>
                 {item.children.map((child) => (
                   <SidebarItem
@@ -59,18 +59,24 @@ function Navigation({ items, activeId, onNavigate }: NavigationProps) {
                     <SidebarLabel>{child.label}</SidebarLabel>
                   </SidebarItem>
                 ))}
-              </>
-            ) : (
-              <SidebarItem
-                current={activeId === item.id}
-                onClick={() => onNavigate(item.id)}
-              >
-                {item.icon}
-                <SidebarLabel>{item.label}</SidebarLabel>
-              </SidebarItem>
-            )}
-          </SidebarSection>
-        ))}
+              </SidebarSection>
+            )
+          }
+          return (
+            <SidebarItem
+              key={item.id}
+              current={activeId === item.id}
+              onClick={() => onNavigate(item.id)}
+            >
+              <SidebarLabel>
+                <div className="flex items-center gap-2">
+                  {item.icon}
+                  <span>{item.label}</span>
+                </div>
+              </SidebarLabel>
+            </SidebarItem>
+          )
+        })}
       </SidebarBody>
     </Sidebar>
   )
@@ -149,16 +155,16 @@ export function App() {
     switch (activePage) {
       case 'home':
         return <HomePage />
-      
+
       case 'toaster':
         return <ToasterDemo />
-      
+
       case 'signin':
         return <SigninDemo />
-      
+
       case 'loading-button':
         return <LoadingButtonDemo />
-      
+
       default:
         return <HomePage />
     }

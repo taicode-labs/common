@@ -1,19 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { DefaultLogFormatter } from './formatter';
-import { UserError, SystemError, UnknownError } from '../error';
-
-// 为测试声明特定的错误类型
-declare module '../error' {
-  interface UserErrorTypes {
-    'validation-failed': { field?: string; value?: unknown; rule?: string }
-    'test-error': { field?: string }
-  }
-  
-  interface SystemErrorTypes {
-    'database-error': { query?: string; table?: string; operation?: string }
-    'network-error': { url?: string; method?: string; status?: number }
-  }
-}
+import { UserError, SystemError } from '../error';
 
 describe('DefaultLogFormatter', () => {
   let formatter: DefaultLogFormatter;
@@ -158,11 +145,11 @@ describe('DefaultLogFormatter', () => {
   describe('错误格式化', () => {
     describe('UserError 格式化', () => {
       it('应该格式化带有完整信息的 UserError', () => {
-        const error = new UserError('validation-failed', '验证失败', {
+        const error = new UserError('validation-failed', {
           field: 'email',
           value: 'invalid-email',
           rule: 'email-format'
-        });
+        }, '验证失败');
 
         const result = formatter.format(error);
         
@@ -174,7 +161,7 @@ describe('DefaultLogFormatter', () => {
 
       it('应该在禁用颜色时不包含 ANSI 代码', () => {
         const formatterWithoutColors = new DefaultLogFormatter({}, { useColors: false });
-        const error = new UserError('test-error', '测试错误');
+        const error = new UserError('test-error', undefined, '测试错误');
 
         const result = formatterWithoutColors.format(error);
         
@@ -185,7 +172,7 @@ describe('DefaultLogFormatter', () => {
 
       it('应该在禁用堆栈时不显示堆栈信息', () => {
         const formatterWithoutStack = new DefaultLogFormatter({}, { showStack: false });
-        const error = new UserError('test-error', '测试错误');
+        const error = new UserError('test-error', undefined, '测试错误');
 
         const result = formatterWithoutStack.format(error);
         
@@ -195,7 +182,7 @@ describe('DefaultLogFormatter', () => {
 
       it('应该在禁用上下文时不显示上下文信息', () => {
         const formatterWithoutContext = new DefaultLogFormatter({}, { showContext: false });
-        const error = new UserError('test-error', '测试错误', { field: 'test' });
+        const error = new UserError('test-error', { field: 'test' }, '测试错误');
 
         const result = formatterWithoutContext.format(error);
         
@@ -206,11 +193,11 @@ describe('DefaultLogFormatter', () => {
 
     describe('SystemError 格式化', () => {
       it('应该格式化带有完整信息的 SystemError', () => {
-        const error = new SystemError('database-error', '数据库连接失败', {
+        const error = new SystemError('database-error', {
           table: 'users',
           query: 'SELECT * FROM users',
           operation: 'select'
-        });
+        }, '数据库连接失败');
 
         const result = formatter.format(error);
         
@@ -222,37 +209,12 @@ describe('DefaultLogFormatter', () => {
 
       it('应该在禁用颜色时不包含 ANSI 代码', () => {
         const formatterWithoutColors = new DefaultLogFormatter({}, { useColors: false });
-        const error = new SystemError('network-error', '网络错误');
+        const error = new SystemError('network-error', undefined, '网络错误');
 
         const result = formatterWithoutColors.format(error);
         
         expect(result).not.toContain('\x1b[');
         expect(result).toContain('⚠️ System Error [network-error]');
-      });
-    });
-
-    describe('UnknownError 格式化', () => {
-      it('应该格式化带有完整信息的 UnknownError', () => {
-        const error = new UnknownError('未知错误', {
-          cause: 'something went wrong'
-        });
-
-        const result = formatter.format(error);
-        
-        expect(result).toContain('❓ Unknown Error');
-        expect(result).toContain('Message: 未知错误');
-        expect(result).toContain('Context:');
-        expect(result).toContain('Stack:');
-      });
-
-      it('应该在禁用颜色时不包含 ANSI 代码', () => {
-        const formatterWithoutColors = new DefaultLogFormatter({}, { useColors: false });
-        const error = new UnknownError('测试未知错误');
-
-        const result = formatterWithoutColors.format(error);
-        
-        expect(result).not.toContain('\x1b[');
-        expect(result).toContain('❓ Unknown Error');
       });
     });
 
@@ -373,7 +335,7 @@ describe('DefaultLogFormatter', () => {
         useColors: false
       });
 
-      const error = new UserError('test-error', '测试错误', { field: 'test' });
+      const error = new UserError('test-error', { field: 'test' }, '测试错误');
       const result = minimalistFormatter.format(error);
 
       expect(result).not.toContain('Stack:');
@@ -390,7 +352,7 @@ describe('DefaultLogFormatter', () => {
         useColors: false
       });
 
-      const error = new SystemError('database-error', '数据库错误', { table: 'users' });
+      const error = new SystemError('database-error', { table: 'users' }, '数据库错误');
       const result = stackOnlyFormatter.format(error);
 
       expect(result).toContain('Stack:');

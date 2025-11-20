@@ -1,108 +1,150 @@
 /**
  * 错误类型模块
- * key 为错误的类型
- * value 为错误的上下文类型
- * 错误的上下文可以帮助系统更好的理解和处理错误
- * 一般存放的是错误发生时的关键信息，例如请求的路径，参数等等
- * 输入错误时输入的字段信息，校验规则等等
- * 可以通过模块声明合并来定义全局错误类型：
+ * 
+ * 提供两种错误类型：
+ * - UserError: 用户可见的错误（如验证失败、权限不足等）
+ * - SystemError: 系统内部错误（如数据库错误、网络错误等）
+ * 
+ * **错误类型命名规范**：推荐使用全大写、下划线分割的风格（如 `VALIDATION_FAILED`）
  * 
  * @example
  * ```typescript
- * declare module '@taicode/common-base/error' {
- *   interface UserErrorTypes {
- *     'validation-failed': { field?: string; value?: unknown; rule?: string }
- *     'permission-denied': { resource?: string; action?: string; userId?: string }
- *     'not-found': { id?: string; type?: string; query?: Record<string, unknown> }
- *   }
- *   
- *   interface SystemErrorTypes {
- *     'database-error': { query?: string; table?: string; operation?: string }
- *     'network-error': { url?: string; method?: string; status?: number }
- *     'service-unavailable': { service?: string; endpoint?: string; retryAfter?: number }
- *   }
- * }
+ * // 1. 使用 define 方法定义类型安全的错误类
+ * const MyUserError = UserError.define({
+ *   'VALIDATION_FAILED': {} as { field?: string; value?: unknown },
+ *   'PERMISSION_DENIED': {} as { resource?: string; action?: string },
+ *   'NOT_FOUND': {} as { id?: string; type?: string }
+ * })
  * 
- * // 然后可以这样使用：
- * const userError = new UserError('validation-failed', '邮箱格式无效', { 
- *   field: 'email', 
- *   value: 'invalid-email',
- *   rule: 'email-format'
- * })
- * // 或者省略 message，直接使用 type 作为消息
- * const userError2 = new UserError('validation-failed', undefined, { 
- *   field: 'email', 
- *   value: 'invalid-email',
- *   rule: 'email-format'
- * })
- * const systemError = new SystemError('database-error', '数据库连接失败', { 
- *   table: 'users', 
- *   query: 'SELECT * FROM users',
- *   operation: 'select'
- * })
- * // 或者省略 message
- * const systemError2 = new SystemError('database-error', undefined, { 
- *   table: 'users', 
- *   query: 'SELECT * FROM users',
- *   operation: 'select'
- * })
+ * // type 会被自动推导和限制
+ * const error = new MyUserError('VALIDATION_FAILED', {
+ *   field: 'email',
+ *   value: 'invalid@'
+ * }, '验证失败')
+ * 
+ * // 获取所有定义的错误类型
+ * console.log(MyUserError.types) // ['VALIDATION_FAILED', 'PERMISSION_DENIED', 'NOT_FOUND']
+ * 
+ * // 2. 直接使用基础错误类
+ * const error2 = new UserError('CUSTOM_ERROR', undefined, '自定义错误')
+ * const error3 = new SystemError('DATABASE_ERROR', undefined, '数据库错误')
+ * 
+ * // 3. 使用类型守卫检查错误
+ * if (MyUserError.is(error)) {
+ *   console.log(error.type, error.context)
+ * }
  * ```
  */
 
-interface ErrorContext {
-  /** 导致此错误的原因，通常是另一个错误或异常 */
+/**
+ * 错误上下文接口
+ * 可以通过交叉类型扩展自定义属性
+ */
+export interface ErrorContext {
+  /** 导致此错误的原因 */
   cause?: unknown
+  /** 允许扩展其他属性 */
+  [key: string]: unknown
 }
 
-// 全局错误类型接口，可以通过模块声明合并来扩展
-// 这里的接口的 value 类型用于定义特定错误类型的上下文信息，extends ErrorContext
-export interface UserErrorTypes {}
-export interface SystemErrorTypes {}
-
-// 提取错误类型的联合类型，确保只提取 string 类型的 key
-export type UserErrorType = keyof UserErrorTypes extends never ? string : Extract<keyof UserErrorTypes, string>
-export type SystemErrorType = keyof SystemErrorTypes extends never ? string : Extract<keyof SystemErrorTypes, string>
-
-// 获取特定错误类型的上下文类型
-export type UserErrorContext<T extends string> = T extends keyof UserErrorTypes
-  ? UserErrorTypes[T] & ErrorContext
-  : ErrorContext
-
-export type SystemErrorContext<T extends string> = T extends keyof SystemErrorTypes
-  ? SystemErrorTypes[T] & ErrorContext
-  : ErrorContext
-
-/** 用户可见的错误 */
-export class UserError<T extends UserErrorType = UserErrorType> extends Error {
-  constructor(public type: T, public message: string = '', public context?: UserErrorContext<T>) {
+/**
+ * 用户可见的错误
+ * 用于表示用户操作导致的错误，如验证失败、权限不足等
+ */
+export class UserError<T extends string = string> extends Error {
+  constructor(
+    public type: T,
+    public context?: ErrorContext,
+    public message: string = ''
+  ) {
     super(message, context)
     this.name = 'UserError'
   }
 
-  static is<T extends UserErrorType = UserErrorType>(error: unknown): error is UserError<T> {
+  static is<T extends string = string>(error: unknown): error is UserError<T> {
     return error instanceof UserError
+  }
+
+  /**
+   * 定义一个绑定了特定错误类型的 UserError 类
+   * @param errorTypes 错误类型定义对象，key 为错误类型，value 为上下文类型
+   * @returns 返回绑定了特定类型的 UserError 类
+   */
+  static define<Types extends Record<string, ErrorContext>>(errorTypes: Types) {
+    type BoundType = Extract<keyof Types, string>
+
+    return class BoundUserError extends Error {
+      public readonly type: BoundType
+      public readonly context?: Types[BoundType]
+
+      /** 获取所有定义的错误类型 */
+      static readonly types = Object.keys(errorTypes) as BoundType[]
+
+      constructor(
+        type: BoundType,
+        context?: Types[BoundType],
+        message: string = ''
+      ) {
+        super(message, context)
+        this.name = 'UserError'
+        this.type = type
+        this.context = context
+      }
+
+      static is(error: unknown): error is BoundUserError {
+        return error instanceof BoundUserError
+      }
+    }
   }
 }
 
-/** 系统错误 */
-export class SystemError<T extends SystemErrorType = SystemErrorType> extends Error {
-  constructor(public type: T, public message: string = '', public context?: SystemErrorContext<T>) {
+/**
+ * 系统内部错误
+ * 用于表示系统层面的错误，如数据库错误、网络错误等
+ */
+export class SystemError<T extends string = string> extends Error {
+  constructor(
+    public type: T,
+    public context?: ErrorContext,
+    public message: string = ''
+  ) {
     super(message, context)
     this.name = 'SystemError'
   }
 
-  static is<T extends SystemErrorType = SystemErrorType>(error: unknown): error is SystemError<T> {
+  static is<T extends string = string>(error: unknown): error is SystemError<T> {
     return error instanceof SystemError
   }
-}
 
-export class UnknownError extends Error {
-  constructor(message: string, public context?: ErrorContext) {
-    super(message, context)
-    this.name = 'UnknownError'
-  }
+  /**
+   * 定义一个绑定了特定错误类型的 SystemError 类
+   * @param errorTypes 错误类型定义对象，key 为错误类型，value 为上下文类型
+   * @returns 返回绑定了特定类型的 SystemError 类
+   */
+  static define<Types extends Record<string, ErrorContext>>(errorTypes: Types) {
+    type BoundType = Extract<keyof Types, string>
 
-  static is(error: unknown): error is UnknownError {
-    return error instanceof UnknownError
+    return class BoundSystemError extends Error {
+      public readonly type: BoundType
+      public readonly context?: Types[BoundType]
+
+      /** 获取所有定义的错误类型 */
+      static readonly types = Object.keys(errorTypes) as BoundType[]
+
+      constructor(
+        type: BoundType,
+        context?: Types[BoundType],
+        message: string = ''
+      ) {
+        super(message, context)
+        this.name = 'SystemError'
+        this.type = type
+        this.context = context
+      }
+
+      static is(error: unknown): error is BoundSystemError {
+        return error instanceof BoundSystemError
+      }
+    }
   }
 }

@@ -1,20 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import { Logger } from './logger';
 import { DefaultLogFormatter } from './formatter';
-import { UserError, SystemError, UnknownError } from '../error';
+import { UserError, SystemError } from '../error';
 import { MemoryTransport, LogTransport } from './transport'; // 测试向后兼容性
-
-// 为测试声明特定的错误类型
-declare module '../error' {
-  interface UserErrorTypes {
-    'validation-failed': { field?: string; value?: unknown; rule?: string }
-    'test-error': { field?: string }
-  }
-  
-  interface SystemErrorTypes {
-    'database-error': { query?: string; table?: string; operation?: string }
-  }
-}
 
 describe('Logger', () => {
   it('应该默认记录 info 及以上级别', () => {
@@ -86,11 +74,11 @@ describe('Logger 错误处理', () => {
     const mockPrint = vi.fn();
     const logger = new Logger({ print: mockPrint });
 
-    const userError = new UserError('validation-failed', '邮箱格式无效', {
+    const userError = new UserError('validation-failed', {
       field: 'email',
       value: 'invalid-email',
       rule: 'email-format'
-    });
+    }, '邮箱格式无效');
 
     logger.error('测试用户错误:', userError);
 
@@ -102,30 +90,16 @@ describe('Logger 错误处理', () => {
     const mockPrint = vi.fn();
     const logger = new Logger({ print: mockPrint });
 
-    const systemError = new SystemError('database-error', '数据库连接失败', {
+    const systemError = new SystemError('database-error', {
       table: 'users',
       query: 'SELECT * FROM users',
       operation: 'select'
-    });
+    }, '数据库连接失败');
 
     logger.error('测试系统错误:', systemError);
 
     expect(mockPrint).toHaveBeenCalledWith('error', '测试系统错误:', expect.stringContaining('⚠️ System Error [database-error]'));
     expect(mockPrint).toHaveBeenCalledWith('error', '测试系统错误:', expect.stringContaining('数据库连接失败'));
-  });
-
-  it('应该正确格式化 UnknownError', () => {
-    const mockPrint = vi.fn();
-    const logger = new Logger({ print: mockPrint });
-
-    const unknownError = new UnknownError('未知错误', {
-      cause: 'something went wrong'
-    });
-
-    logger.error('测试未知错误:', unknownError);
-
-    expect(mockPrint).toHaveBeenCalledWith('error', '测试未知错误:', expect.stringContaining('❓ Unknown Error'));
-    expect(mockPrint).toHaveBeenCalledWith('error', '测试未知错误:', expect.stringContaining('未知错误'));
   });
 
   it('应该正确格式化普通 Error', () => {
@@ -173,7 +147,7 @@ describe('Logger 错误处理', () => {
       formatter: customFormatter
     });
 
-    const userError = new UserError('test-error', '测试错误', { field: 'test' });
+    const userError = new UserError('test-error', { field: 'test' }, '测试错误');
 
     logger.error(userError);
 
