@@ -28,12 +28,15 @@
     "output"
   ],
   "peerDependencies": {
-    "zod": "^4.1.0",
+    "@taicode/common-base": "^1.7.0",
     "fastify": "^5.5.0",
-    "@taicode/common-base": "^1.7.0"
+    "redis": "^4.7.0",
+    "zod": "^4.1.0"
   },
   "devDependencies": {
+    "@types/node": "^22.10.2",
     "fastify": "^5.5.0",
+    "redis": "^4.7.1",
     "vitest": "^3.2.4",
     "zod": "^4.1.0"
   }
