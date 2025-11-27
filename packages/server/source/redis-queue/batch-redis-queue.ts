@@ -51,9 +51,9 @@ export class BatchRedisQueue<T extends TaskData = TaskData> {
   private redis: RedisClientType | null = null
   private consumerInterval: NodeJS.Timeout | null = null
   private recoveryInterval: NodeJS.Timeout | null = null
-  private processingBatches = 0 // 当前正在处理的批次数
+  private processingTasks = 0 // 当前正在处理的批次数
 
-  private readonly config: Required<Omit<BatchTaskQueueConfig<T>, 'handler'>>
+  private readonly config: Required<Omit<BatchTaskQueueConfig<string, T>, 'handler'>>
   private readonly handler: BatchTaskHandler<T>
 
   // 不同状态队列的键名
@@ -62,7 +62,7 @@ export class BatchRedisQueue<T extends TaskData = TaskData> {
   private readonly processingQueue: string
   private readonly completedQueue: string
 
-  constructor(config: BatchTaskQueueConfig<T>) {
+  constructor(config: BatchTaskQueueConfig<string, T>) {
     // 验证必填参数
     if (!config.redisUrl) {
       throw new Error('[BatchTaskQueue] redisUrl is required')
@@ -363,7 +363,7 @@ export class BatchRedisQueue<T extends TaskData = TaskData> {
    * 批量处理任务
    */
   private async processBatch(taskIds: string[]): Promise<void> {
-    this.processingBatches++
+    this.processingTasks++
     try {
       // 获取所有任务
       const tasks = await Promise.all(taskIds.map(id => this.getTask(id)))
@@ -452,7 +452,7 @@ export class BatchRedisQueue<T extends TaskData = TaskData> {
         }
       }
     } finally {
-      this.processingBatches--
+      this.processingTasks--
     }
   }
 
@@ -546,7 +546,7 @@ export class BatchRedisQueue<T extends TaskData = TaskData> {
     this.consumerInterval = setInterval(async () => {
       try {
         // 检查是否有正在处理的批次（批量队列通常不需要并发控制，一次处理一批）
-        if (this.processingBatches > 0) {
+        if (this.processingTasks > 0) {
           return
         }
 

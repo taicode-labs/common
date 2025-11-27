@@ -50,7 +50,7 @@ export class RedisQueue<T extends TaskData = TaskData> {
   private recoveryInterval: NodeJS.Timeout | null = null
   private processingTasks = 0 // 当前正在处理的任务数
 
-  private readonly config: Required<Omit<TaskQueueConfig<T>, 'handler'>>
+  private readonly config: Required<Omit<TaskQueueConfig<string, T>, 'handler'>>
   private readonly handler: TaskHandler<T>
 
   // 不同状态队列的键名
@@ -59,7 +59,7 @@ export class RedisQueue<T extends TaskData = TaskData> {
   private readonly processingQueue: string
   private readonly completedQueue: string
 
-  constructor(config: TaskQueueConfig<T>) {
+  constructor(config: TaskQueueConfig<string, T>) {
     // 验证必填参数
     if (!config.redisUrl) {
       throw new Error('[TaskQueue] redisUrl is required')

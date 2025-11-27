@@ -21,7 +21,7 @@ describe('RedisQueue', () => {
 
   const createQueue = <T extends Record<string, unknown>>(
     handler: (data: T) => Promise<import('@taicode/common-base').CatchResult<void, string>>,
-    options?: Partial<Omit<import('./types').TaskQueueConfig<T>, 'redisUrl' | 'queueKey' | 'handler'>>
+    options?: Partial<Omit<import('./types').TaskQueueConfig<string, T>, 'redisUrl' | 'queueKey' | 'handler'>>
   ) => {
     const uniqueKey = `test:queue:${Date.now()}:${Math.random()}`
     const queue = new RedisQueue<T>({
