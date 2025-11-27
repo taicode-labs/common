@@ -235,7 +235,7 @@ describe('BatchRedisQueue', () => {
         redisUrl: REDIS_URL,
         queueKey: `test-batch-delay-${Date.now()}`,
         batchSize: 3,
-        delay: 2000,
+        processingDelay: 2000,
       })
 
       await queue.connect()
@@ -343,5 +343,176 @@ describe('BatchRedisQueue', () => {
 
       queue.disconnect()
     }, 10000) // 增加超时到 10 秒
+  })
+
+  describe('并发安全性', () => {
+    it('多个批量队列实例应该能安全地处理任务', async () => {
+      const queueKey = `test-batch-concurrent-${Date.now()}`
+      
+      const queue1 = new BatchRedisQueue({
+        redisUrl: REDIS_URL,
+        queueKey,
+        batchSize: 5,
+      })
+      
+      const queue2 = new BatchRedisQueue({
+        redisUrl: REDIS_URL,
+        queueKey,
+        batchSize: 5,
+      })
+
+      await queue1.connect()
+      await queue2.connect()
+
+      let totalProcessed = 0
+      const handler = async (dataList: { value: number }[]) => {
+        totalProcessed += dataList.length
+        await new Promise(resolve => setTimeout(resolve, 100))
+        return catchIt(() => {}) as Promise<import('@taicode/common-base').CatchResult<void, string>>
+      }
+
+      queue1.handle<{ value: number }>('concurrent-batch', handler)
+      queue2.handle<{ value: number }>('concurrent-batch', handler)
+
+      // 添加 20 个任务
+      await queue1.enqueue('concurrent-batch', Array.from({ length: 20 }, (_, i) => ({ value: i })))
+
+      // 等待处理
+      await new Promise(resolve => setTimeout(resolve, 3000))
+
+      // 所有任务都应该被处理一次
+      expect(totalProcessed).toBe(20)
+
+      queue1.disconnect()
+      queue2.disconnect()
+    })
+  })
+
+  describe('批量数据边界测试', () => {
+    it('应该能够处理包含大量数据的批次', async () => {
+      const queue = new BatchRedisQueue({
+        redisUrl: REDIS_URL,
+        queueKey: `test-large-batch-data-${Date.now()}`,
+        batchSize: 10,
+      })
+
+      await queue.connect()
+
+      let receivedBatch = false
+      queue.handle('large-data-batch', async (dataList: { content: string }[]) => {
+        expect(dataList.length).toBe(10)
+        dataList.forEach(data => {
+          expect(data.content.length).toBe(1000)
+        })
+        receivedBatch = true
+        return catchIt(() => {})
+      })
+
+      // 每个任务 1KB,10 个任务共 10KB
+      await queue.enqueue('large-data-batch', Array.from({ length: 10 }, () => ({
+        content: 'x'.repeat(1000)
+      })))
+
+      await new Promise(resolve => setTimeout(resolve, 2000))
+
+      expect(receivedBatch).toBe(true)
+
+      queue.disconnect()
+    })
+  })
+
+  describe('批量错误处理边界测试', () => {
+    it('批量处理失败应该重试所有任务', async () => {
+      const queue = new BatchRedisQueue({
+        redisUrl: REDIS_URL,
+        queueKey: `test-batch-retry-${Date.now()}`,
+        batchSize: 3,
+        maxRetries: 2,
+      })
+
+      await queue.connect()
+
+      let attemptCount = 0
+      queue.handle('batch-retry', async (dataList: { value: number }[]) => {
+        attemptCount++
+        if (attemptCount < 2) {
+          throw new Error('Batch processing failed')
+        }
+        return catchIt(() => {})
+      })
+
+      await queue.enqueue('batch-retry', [{ value: 1 }, { value: 2 }, { value: 3 }])
+
+      await new Promise(resolve => setTimeout(resolve, 3000))
+
+      // 第一次失败,第二次成功
+      expect(attemptCount).toBe(2)
+
+      const stats = await queue.statistics()
+      expect(stats.completed).toBe(3)
+      expect(stats.failed).toBe(0)
+
+      queue.disconnect()
+    })
+
+    it('批量处理超过最大重试次数应该标记为失败', async () => {
+      const queue = new BatchRedisQueue({
+        redisUrl: REDIS_URL,
+        queueKey: `test-batch-max-retry-${Date.now()}`,
+        batchSize: 3,
+        maxRetries: 1,
+      })
+
+      await queue.connect()
+
+      let attemptCount = 0
+      queue.handle('batch-max-retry', async () => {
+        attemptCount++
+        throw new Error('Always fails')
+      })
+
+      await queue.enqueue('batch-max-retry', [{ value: 1 }, { value: 2 }, { value: 3 }])
+
+      await new Promise(resolve => setTimeout(resolve, 3000))
+
+      // 初始 + 1 次重试 = 2 次
+      expect(attemptCount).toBe(2)
+
+      const stats = await queue.statistics()
+      expect(stats.failed).toBe(3)
+      expect(stats.completed).toBe(0)
+
+      queue.disconnect()
+    })
+  })
+
+  describe('批量延迟处理边界测试', () => {
+    it('延迟时间为 0 的批量任务应该立即处理', async () => {
+      const queue = new BatchRedisQueue({
+        redisUrl: REDIS_URL,
+        queueKey: `test-batch-zero-delay-${Date.now()}`,
+        batchSize: 5,
+        processingDelay: 0,
+      })
+
+      await queue.connect()
+
+      const startTime = Date.now()
+      let processTime = 0
+
+      queue.handle('zero-delay-batch', async () => {
+        processTime = Date.now() - startTime
+        return catchIt(() => {})
+      })
+
+      await queue.enqueue('zero-delay-batch', Array.from({ length: 5 }, (_, i) => ({ value: i })))
+      await new Promise(resolve => setTimeout(resolve, 2000))
+
+      // 应该在 2 秒内处理
+      expect(processTime).toBeGreaterThan(0)
+      expect(processTime).toBeLessThan(2000)
+
+      queue.disconnect()
+    })
   })
 })

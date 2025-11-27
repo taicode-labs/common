@@ -1,21 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { createClient, RedisClientType } from 'redis'
-import { catchIt, CatchResult } from '@taicode/common-base'
-import type { Status, TaskData, Task, TaskHandler, QueueStats } from './types'
 
-/**
- * 任务队列配置
- */
-export interface TaskQueueConfig {
-  redisUrl: string // Redis 连接 URL，必填
-  queueKey: string // 队列键名，必填且至少 6 个字符
-  maxTTL?: number // 任务在 Redis 中的存活时间（秒），默认 24 小时
-  maxRetries?: number // 最大重试次数，默认 3 次
-  concurrency?: number // 并发处理任务数，默认 1
-  consumerInterval?: number // 消费者轮询间隔（毫秒），默认 1000ms
-  delay?: number // 任务入队后延迟处理时间（毫秒），默认 0（立即处理）。设置延迟可增强幂等性去重效果
-  processingTimeout?: number // 任务处理超时时间（毫秒），超过此时间的任务将被重试或标记为失败，默认 60000ms (60秒)
-}
+import { catchIt } from '@taicode/common-base'
+import type { TaskQueueConfig, Status, TaskData, Task, TaskHandler, QueueStats } from './types'
 
 /**
  * 通用任务队列类
@@ -81,11 +68,11 @@ export class RedisQueue {
     this.config = {
       queueKey: config.queueKey,
       redisUrl: config.redisUrl,
-      maxTTL: config.maxTTL || 86400, // 24 hours
+      cleanupDelay: config.cleanupDelay || 86400, // 24 hours
       maxRetries: config.maxRetries || 3,
       concurrency: config.concurrency || 1,
       consumerInterval: config.consumerInterval || 1000,
-      delay: config.delay || 0, // 默认不延迟
+      processingDelay: config.processingDelay || 0, // 默认立即执行
       processingTimeout: config.processingTimeout || 60000, // 60 seconds
     }
 
@@ -163,21 +150,31 @@ export class RedisQueue {
     const dataList = Array.isArray(data) ? data : [data]
     const taskIds: string[] = []
 
+    // 使用 Lua 脚本确保幂等入队的原子性
+    const enqueueScript = `
+      local taskKey = KEYS[1]
+      local pendingQueue = KEYS[2]
+      local taskData = ARGV[1]
+      local ttl = tonumber(ARGV[2])
+      local taskId = ARGV[3]
+      
+      -- 检查任务是否已存在
+      local exists = redis.call('EXISTS', taskKey)
+      if exists == 1 then
+        return 0  -- 任务已存在,跳过
+      end
+      
+      -- 原子化操作: 创建任务 + 推入队列
+      redis.call('SETEX', taskKey, ttl, taskData)
+      redis.call('RPUSH', pendingQueue, taskId)
+      return 1  -- 成功创建
+    `
+
     for (const item of dataList) {
       // 检查 data 中是否包含自定义 id
       const customId = item.id
       const taskId = customId ? `${type}:${customId}` : `${type}:${randomUUID()}`
       const taskKey = `${this.config.queueKey}:task:${taskId}`
-
-      // 如果指定了自定义 ID,检查任务是否已存在
-      if (customId) {
-        const existingTask = await this.redis.get(taskKey)
-        if (existingTask) {
-          console.log(`[TaskQueue] Task already exists, skipping: ${taskId}`)
-          taskIds.push(taskId)
-          continue
-        }
-      }
 
       const task: Task<T> = {
         id: taskId,
@@ -187,17 +184,22 @@ export class RedisQueue {
         maxRetries: this.config.maxRetries,
         createdTime: new Date().toISOString(),
         status: 'pending',
-        ...(this.config.delay > 0 && { delayUntil: Date.now() + this.config.delay }),
+        ...(this.config.processingDelay > 0 && { delayUntil: Date.now() + this.config.processingDelay }),
       }
 
-      // 保存任务详情
-      await this.redis.setEx(taskKey, this.config.maxTTL, JSON.stringify(task))
+      // 使用 Lua 脚本原子化入队
+      const result = await this.redis.eval(enqueueScript, {
+        keys: [taskKey, this.pendingQueue],
+        arguments: [JSON.stringify(task), this.config.cleanupDelay.toString(), taskId],
+      })
 
-      // 推入 pending 队列
-      await this.redis.rPush(this.pendingQueue, task.id)
-
-      console.log(`[TaskQueue] Enqueued task: ${task.type} (${task.id})`)
-      taskIds.push(task.id)
+      if (result === 0) {
+        console.log(`[TaskQueue] Task already exists, skipping: ${taskId}`)
+      } else {
+        console.log(`[TaskQueue] Enqueued task: ${task.type} (${task.id})`)
+      }
+      
+      taskIds.push(taskId)
     }
 
     // 返回单个 ID 或 ID 数组
@@ -243,11 +245,11 @@ export class RedisQueue {
       `
       await this.redis.eval(script, {
         keys: [taskKey, oldQueue, newQueue],
-        arguments: [this.config.maxTTL.toString(), JSON.stringify(task), taskId],
+        arguments: [this.config.cleanupDelay.toString(), JSON.stringify(task), taskId],
       })
     } else {
       // 只更新任务数据
-      await this.redis.setEx(taskKey, this.config.maxTTL, JSON.stringify(task))
+      await this.redis.setEx(taskKey, this.config.cleanupDelay, JSON.stringify(task))
     }
   }
 
@@ -311,7 +313,7 @@ export class RedisQueue {
             `
             await this.redis.eval(script, {
               keys: [taskKey, this.processingQueue, this.pendingQueue],
-              arguments: [this.config.maxTTL.toString(), JSON.stringify(task), taskId],
+              arguments: [this.config.cleanupDelay.toString(), JSON.stringify(task), taskId],
             })
             console.log(`[TaskQueue] Task ${taskId} will retry (${task.retryCount}/${task.maxRetries})`)
           } else {
@@ -328,7 +330,7 @@ export class RedisQueue {
             `
             await this.redis.eval(script, {
               keys: [taskKey, this.processingQueue, this.failedQueue],
-              arguments: [this.config.maxTTL.toString(), JSON.stringify(task), taskId],
+              arguments: [this.config.cleanupDelay.toString(), JSON.stringify(task), taskId],
             })
             console.error(`[TaskQueue] Task ${taskId} failed after timeout`)
           }
@@ -357,17 +359,10 @@ export class RedisQueue {
         return
       }
 
+      // 任务应该是 pending 状态(Lua 脚本已确保延迟检查)
       if (task.status !== 'pending') {
-        console.log(`[TaskQueue] Task ${taskId} is not pending (status: ${task.status}), marking as failed`)
+        console.log(`[TaskQueue] Task ${taskId} has invalid status (${task.status}), marking as failed`)
         await this.applyStatus(taskId, task.status, 'failed')
-        return
-      }
-
-      // 检查是否达到延迟时间
-      if (task.delayUntil && Date.now() < task.delayUntil) {
-        // 还未到达延迟时间，放回队列
-        await this.redis!.rPush(this.pendingQueue, taskId)
-        console.log(`[TaskQueue] Task ${taskId} delayed until ${new Date(task.delayUntil).toISOString()}`)
         return
       }
 
@@ -379,13 +374,12 @@ export class RedisQueue {
       }
 
       try {
-        // 更新状态为处理中
-        await this.applyStatus(taskId, 'pending', 'processing')
-        
-        // 设置开始处理时间
+        // 任务已在 processing 队列中(由 Lua 脚本完成),只需更新状态和开始时间
+        task.status = 'processing'
         task.processingStartTime = Date.now()
+        
         const taskKey = `${this.config.queueKey}:task:${taskId}`
-        await this.redis!.setEx(taskKey, this.config.maxTTL, JSON.stringify(task))
+        await this.redis!.setEx(taskKey, this.config.cleanupDelay, JSON.stringify(task))
 
         // 执行任务处理器
         await handler(task.data)
@@ -412,7 +406,7 @@ export class RedisQueue {
           `
           await this.redis!.eval(script, {
             keys: [taskKey, this.processingQueue, this.pendingQueue],
-            arguments: [this.config.maxTTL.toString(), JSON.stringify(task), taskId],
+            arguments: [this.config.cleanupDelay.toString(), JSON.stringify(task), taskId],
           })
           console.log(`[TaskQueue] Task ${taskId} will retry (${task.retryCount}/${task.maxRetries})`)
         } else {
@@ -429,7 +423,7 @@ export class RedisQueue {
           `
           await this.redis!.eval(script, {
             keys: [taskKey, this.processingQueue, this.failedQueue],
-            arguments: [this.config.maxTTL.toString(), JSON.stringify(task), taskId],
+            arguments: [this.config.cleanupDelay.toString(), JSON.stringify(task), taskId],
           })
           console.error(`[TaskQueue] Task ${taskId} failed after ${task.maxRetries} retries`)
         }
@@ -484,6 +478,48 @@ export class RedisQueue {
     this.consumerRunning = true
     console.log(`[TaskQueue] Consumer started with concurrency: ${this.config.concurrency}`)
 
+    // Lua 脚本: 原子化从 pending 取出任务并移到 processing(只取已到延迟时间的任务)
+    const popAndMoveScript = `
+      local pendingQueue = KEYS[1]
+      local processingQueue = KEYS[2]
+      local queueKeyPrefix = KEYS[3]
+      local count = tonumber(ARGV[1])
+      local currentTime = tonumber(ARGV[2])
+      
+      local taskIds = {}
+      local checkedCount = 0
+      local maxCheck = count * 3  -- 最多检查 count*3 个任务,避免无限循环
+      
+      while #taskIds < count and checkedCount < maxCheck do
+        local taskId = redis.call('LPOP', pendingQueue)
+        if not taskId then
+          break
+        end
+        
+        checkedCount = checkedCount + 1
+        
+        -- 获取任务详情检查延迟时间
+        local taskKey = queueKeyPrefix .. ':task:' .. taskId
+        local taskData = redis.call('GET', taskKey)
+        
+        if taskData then
+          local task = cjson.decode(taskData)
+          local delayUntil = task.delayUntil
+          
+          -- 如果没有延迟或已到延迟时间,则移到 processing
+          if not delayUntil or delayUntil <= currentTime then
+            redis.call('RPUSH', processingQueue, taskId)
+            table.insert(taskIds, taskId)
+          else
+            -- 未到延迟时间,放回队列尾部
+            redis.call('RPUSH', pendingQueue, taskId)
+          end
+        end
+      end
+      
+      return taskIds
+    `
+
     this.consumerInterval = setInterval(async () => {
       try {
         // 检查当前是否有可用的并发槽位
@@ -492,16 +528,11 @@ export class RedisQueue {
           return // 已达到并发限制，等待下一次轮询
         }
 
-        // 批量取出多个任务（最多取 availableSlots 个）
-        const taskIds: string[] = []
-        for (let i = 0; i < availableSlots; i++) {
-          const taskId = await this.redis!.lPop(this.pendingQueue)
-          if (taskId) {
-            taskIds.push(taskId)
-          } else {
-            break // 队列为空
-          }
-        }
+        // 使用 Lua 脚本原子化取出任务并移到 processing 队列
+        const taskIds = await this.redis!.eval(popAndMoveScript, {
+          keys: [this.pendingQueue, this.processingQueue, this.config.queueKey],
+          arguments: [availableSlots.toString(), Date.now().toString()],
+        }) as string[]
 
         // 并发处理所有任务（不等待完成）
         taskIds.forEach(taskId => {
@@ -564,12 +595,20 @@ export class RedisQueue {
    */
   async clear(): Promise<void> {
     if (!this.redis) return
-    await Promise.all([
-      this.redis.del(this.failedQueue),
-      this.redis.del(this.pendingQueue),
-      this.redis.del(this.completedQueue),
-      this.redis.del(this.processingQueue),
-    ])
+    
+    // 使用 Lua 脚本原子化清空所有队列
+    const clearScript = `
+      redis.call('DEL', KEYS[1])
+      redis.call('DEL', KEYS[2])
+      redis.call('DEL', KEYS[3])
+      redis.call('DEL', KEYS[4])
+      return 1
+    `
+    
+    await this.redis.eval(clearScript, {
+      keys: [this.failedQueue, this.pendingQueue, this.completedQueue, this.processingQueue],
+      arguments: [],
+    })
   }
 
   /**

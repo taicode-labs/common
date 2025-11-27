@@ -679,7 +679,7 @@ describe('RedisQueue', () => {
       const queue = new RedisQueue({
         redisUrl: REDIS_URL,
         queueKey: `test-delay-${Date.now()}`,
-        delay: 2000, // 延迟 2 秒处理
+        processingDelay: 2000, // 延迟 2 秒处理
       })
 
       await queue.connect()
@@ -715,8 +715,8 @@ describe('RedisQueue', () => {
     it('延迟处理应该能增强幂等性去重效果', async () => {
       const queue = new RedisQueue({
         redisUrl: REDIS_URL,
-        queueKey: `test-delay-idempotent-${Date.now()}`,
-        delay: 1500, // 延迟 1.5 秒处理
+        queueKey: `test-delay-mix-${Date.now()}`,
+        processingDelay: 1500, // 延迟 1.5 秒处理
       })
 
       await queue.connect()
@@ -777,6 +777,292 @@ describe('RedisQueue', () => {
       const stats = await queue.statistics()
       // 由于任务状态不是 pending,应该被标记为失败
       expect(stats.failed).toBeGreaterThanOrEqual(0)
+
+      queue.disconnect()
+    })
+  })
+
+  describe('并发安全性', () => {
+    it('多个队列实例应该能安全地处理相同的任务', async () => {
+      const queueKey = `test-concurrent-instances-${Date.now()}`
+      
+      const queue1 = new RedisQueue({
+        redisUrl: REDIS_URL,
+        queueKey,
+        consumerInterval: 50,
+      })
+      
+      const queue2 = new RedisQueue({
+        redisUrl: REDIS_URL,
+        queueKey,
+        consumerInterval: 50,
+      })
+
+      await queue1.connect()
+      await queue2.connect()
+
+      let processCount = 0
+      const processedIds = new Set<string>()
+
+      const handler = async (data: { value: number }) => {
+        processCount++
+        processedIds.add(`${data.value}`)
+        await new Promise(resolve => setTimeout(resolve, 100)) // 模拟处理时间
+        return catchIt(() => {}) as Promise<import('@taicode/common-base').CatchResult<void, string>>
+      }
+
+      queue1.handle<{ value: number }>('concurrent-task', handler)
+      queue2.handle<{ value: number }>('concurrent-task', handler)
+
+      // 添加 10 个任务
+      await queue1.enqueue('concurrent-task', Array.from({ length: 10 }, (_, i) => ({ value: i })))
+
+      // 等待所有任务处理完成
+      await new Promise(resolve => setTimeout(resolve, 3000))
+
+      // 每个任务应该只被处理一次
+      expect(processCount).toBe(10)
+      expect(processedIds.size).toBe(10)
+
+      queue1.disconnect()
+      queue2.disconnect()
+    })
+
+    it('幂等性入队应该在并发场景下工作正常', async () => {
+      const queueKey = `test-concurrent-enqueue-${Date.now()}`
+      
+      const queue1 = new RedisQueue({
+        redisUrl: REDIS_URL,
+        queueKey,
+      })
+      
+      const queue2 = new RedisQueue({
+        redisUrl: REDIS_URL,
+        queueKey,
+      })
+
+      await queue1.connect()
+      await queue2.connect()
+
+      let processCount = 0
+      const handler = async (_data: { id?: string; value: number }) => {
+        processCount++
+        return catchIt(() => {}) as Promise<import('@taicode/common-base').CatchResult<void, string>>
+      }
+
+      queue1.handle<{ id?: string; value: number }>('idempotent-concurrent', handler)
+      queue2.handle<{ id?: string; value: number }>('idempotent-concurrent', handler)
+
+      // 两个实例同时入队相同 ID 的任务
+      await Promise.all([
+        queue1.enqueue('idempotent-concurrent', { id: 'same-id', value: 1 }),
+        queue2.enqueue('idempotent-concurrent', { id: 'same-id', value: 2 }),
+        queue1.enqueue('idempotent-concurrent', { id: 'same-id', value: 3 }),
+        queue2.enqueue('idempotent-concurrent', { id: 'same-id', value: 4 }),
+      ])
+
+      // 等待处理
+      await new Promise(resolve => setTimeout(resolve, 1500))
+
+      // 应该只处理一次
+      expect(processCount).toBe(1)
+
+      queue1.disconnect()
+      queue2.disconnect()
+    })
+  })
+
+  describe('数据边界测试', () => {
+    it('应该能够处理大数据量的任务', async () => {
+      const queue = new RedisQueue({
+        redisUrl: REDIS_URL,
+        queueKey: `test-large-data-${Date.now()}`,
+      })
+
+      await queue.connect()
+
+      let processed = false
+      const largeData = {
+        id: 'large',
+        content: 'x'.repeat(10000), // 10KB 数据
+        array: Array.from({ length: 100 }, (_, i) => ({ index: i, value: `item-${i}` })),
+      }
+
+      queue.handle('large-data-task', async (data: typeof largeData) => {
+        expect(data.content.length).toBe(10000)
+        expect(data.array.length).toBe(100)
+        processed = true
+        return catchIt(() => {})
+      })
+
+      await queue.enqueue('large-data-task', largeData)
+      await new Promise(resolve => setTimeout(resolve, 1500))
+
+      expect(processed).toBe(true)
+
+      queue.disconnect()
+    })
+  })
+
+  describe('恢复机制边界测试', () => {
+    it('应该在达到最大重试次数后停止重试', async () => {
+      const queueKey = `test-max-retries-${Date.now()}`
+      
+      const queue = new RedisQueue({
+        redisUrl: REDIS_URL,
+        queueKey,
+        processingTimeout: 500,
+        maxRetries: 2,
+      })
+
+      await queue.connect()
+
+      let attemptCount = 0
+      queue.handle('retry-limit', async () => {
+        attemptCount++
+        // 永远失败
+        throw new Error('Always fails')
+      })
+
+      await queue.enqueue('retry-limit', { test: true })
+
+      // 等待所有重试完成
+      await new Promise(resolve => setTimeout(resolve, 4000))
+
+      // 应该至少尝试 1 次,最多 3 次(初始 + 2 次重试)
+      expect(attemptCount).toBeGreaterThanOrEqual(1)
+      expect(attemptCount).toBeLessThanOrEqual(3)
+
+      queue.disconnect()
+    })
+  })
+
+  describe('延迟任务边界测试', () => {
+    it('延迟时间为 0 应该立即处理', async () => {
+      const queue = new RedisQueue({
+        redisUrl: REDIS_URL,
+        queueKey: `test-zero-delay-${Date.now()}`,
+        processingDelay: 0,
+      })
+
+      await queue.connect()
+
+      const startTime = Date.now()
+      let processTime = 0
+
+      queue.handle('zero-delay', async () => {
+        processTime = Date.now() - startTime
+        return catchIt(() => {})
+      })
+
+      await queue.enqueue('zero-delay', { test: true })
+      await new Promise(resolve => setTimeout(resolve, 500))
+
+      // 应该在 500ms 内处理(立即处理)
+      expect(processTime).toBeLessThan(500)
+
+      queue.disconnect()
+    })
+
+    it('应该按延迟顺序处理任务', async () => {
+      const queue = new RedisQueue({
+        redisUrl: REDIS_URL,
+        queueKey: `test-delay-order-${Date.now()}`,
+        consumerInterval: 100,
+      })
+
+      await queue.connect()
+
+      const processedOrder: string[] = []
+      const processTimes: number[] = []
+      const startTime = Date.now()
+
+      queue.handle<{ id: string; value: number }>('delay-order', async (data) => {
+        processedOrder.push(data.id)
+        processTimes.push(Date.now() - startTime)
+        return catchIt(() => {})
+      })
+
+      // 入队时手动设置不同的延迟时间
+      const task1Id = await queue.enqueue('delay-order', { id: '1', value: 1 })
+      const task2Id = await queue.enqueue('delay-order', { id: '2', value: 2 })
+      const task3Id = await queue.enqueue('delay-order', { id: '3', value: 3 })
+
+      // 手动修改任务的 delayUntil
+      const now = Date.now()
+      const redis = await import('redis')
+      const client = redis.createClient({ url: REDIS_URL })
+      await client.connect()
+
+      const task1 = await queue.getTask(task1Id as string)
+      const task2 = await queue.getTask(task2Id as string)
+      const task3 = await queue.getTask(task3Id as string)
+
+      if (task1 && task2 && task3) {
+        task1.delayUntil = now + 2000 // 2 秒后
+        task2.delayUntil = now + 500  // 0.5 秒后
+        task3.delayUntil = now + 1000 // 1 秒后
+
+        const queueKey = queue['config'].queueKey
+        await client.setEx(`${queueKey}:task:${task1Id}`, 3600, JSON.stringify(task1))
+        await client.setEx(`${queueKey}:task:${task2Id}`, 3600, JSON.stringify(task2))
+        await client.setEx(`${queueKey}:task:${task3Id}`, 3600, JSON.stringify(task3))
+      }
+
+      await client.disconnect()
+
+      // 等待所有任务处理完成
+      await new Promise(resolve => setTimeout(resolve, 3500))
+
+      // 应该按延迟顺序处理: 2 -> 3 -> 1
+      expect(processedOrder).toEqual(['2', '3', '1'])
+      // 验证处理时间也符合预期
+      expect(processTimes[0]).toBeGreaterThanOrEqual(400)
+      expect(processTimes[1]).toBeGreaterThanOrEqual(900)
+      expect(processTimes[2]).toBeGreaterThanOrEqual(1900)
+
+      queue.disconnect()
+    }, 10000)
+  })
+
+  describe('清空队列操作', () => {
+    it('清空队列应该删除所有状态的任务', async () => {
+      const queue = new RedisQueue({
+        redisUrl: REDIS_URL,
+        queueKey: `test-clear-all-${Date.now()}`,
+      })
+
+      await queue.connect()
+
+      // 添加不同状态的任务
+      queue.handle('clear-test', async (data: { shouldFail: boolean }) => {
+        if (data.shouldFail) {
+          throw new Error('Intentional failure')
+        }
+        return catchIt(() => {})
+      })
+
+      await queue.enqueue('clear-test', [
+        { shouldFail: false },
+        { shouldFail: false },
+        { shouldFail: true },
+      ])
+
+      // 等待部分处理
+      await new Promise(resolve => setTimeout(resolve, 1000))
+
+      const statsBefore = await queue.statistics()
+      const totalBefore = statsBefore.pending + statsBefore.processing + statsBefore.completed + statsBefore.failed
+      expect(totalBefore).toBeGreaterThan(0)
+
+      // 清空队列
+      await queue.clear()
+
+      const statsAfter = await queue.statistics()
+      expect(statsAfter.pending).toBe(0)
+      expect(statsAfter.processing).toBe(0)
+      expect(statsAfter.completed).toBe(0)
+      expect(statsAfter.failed).toBe(0)
 
       queue.disconnect()
     })

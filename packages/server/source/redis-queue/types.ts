@@ -34,6 +34,27 @@ export interface QueueStats {
 }
 
 /**
+ * 任务队列配置
+ */
+export interface TaskQueueConfig {
+  redisUrl: string // Redis 连接 URL,必填
+  queueKey: string // 队列键名,必填且至少 6 个字符
+  maxRetries?: number // 最大重试次数,默认 3 次
+  concurrency?: number // 并发处理任务数,默认 1
+  cleanupDelay?: number // 任务数据保留时间(秒),超过此时间任务数据将被 Redis 自动清理,默认 86400 秒(24 小时)
+  processingDelay?: number // 任务入队后的延迟执行时间(毫秒),默认 0(立即执行)。设置延迟可增强幂等性去重效果,适用于短时间内可能重复提交的场景
+  consumerInterval?: number // 消费者轮询间隔(毫秒),默认 1000ms
+  processingTimeout?: number // 任务处理超时时间(毫秒),超过此时间的任务将被重试或标记为失败,默认 60000ms (60秒)
+}
+
+/**
+ * 批量任务队列配置
+ */
+export interface BatchTaskQueueConfig extends  TaskQueueConfig {
+  batchSize?: number // 每批处理的任务数量，默认 10
+}
+
+/**
  * 任务处理器函数
  */
 export type TaskHandler<T extends TaskData = TaskData> = (data: T) => Promise<import('@taicode/common-base').CatchResult<void, string>>
