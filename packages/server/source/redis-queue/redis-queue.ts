@@ -5,7 +5,7 @@ import { catchIt } from '@taicode/common-base'
 import type { TaskQueueConfig, Status, TaskData, Task, TaskHandler, QueueStats } from './types'
 
 /**
- * 通用任务队列类
+ * 通用任务队列类（泛型）
  * 
  * 提供基于 Redis 的任务队列功能，支持：
  * - 任务入队和持久化
@@ -13,39 +13,45 @@ import type { TaskQueueConfig, Status, TaskData, Task, TaskHandler, QueueStats }
  * - 任务状态追踪
  * - 分布式消费
  * 
+ * @template T 任务数据类型
+ * 
  * @example
  * ```ts
- * const queue = new RedisQueue({
- *   redisUrl: 'redis://localhost:6379',
- *   queueKey: 'my-queue',
- *   concurrency: 5, // 并发处理 5 个任务
- * })
+ * interface EmailTask {
+ *   to: string
+ *   subject: string
+ * }
  * 
- * // 注册任务处理器
- * queue.handle('send-email', async (data) => {
- *   await sendEmail(data.to, data.subject)
+ * const queue = new RedisQueue<EmailTask>({
+ *   redisUrl: 'redis://localhost:6379',
+ *   queueKey: 'email-queue',
+ *   concurrency: 5,
+ *   handler: async (data) => {
+ *     await sendEmail(data.to, data.subject)
+ *     return catchIt(() => {})
+ *   }
  * })
  * 
  * // 连接 Redis（自动启动消费者）
  * await queue.connect()
  * 
  * // 入队任务（自动开始处理）
- * await queue.enqueue('send-email', { to: 'user@example.com', subject: 'Hello' })
+ * await queue.enqueue({ to: 'user@example.com', subject: 'Hello' })
  * 
  * // 获取队列统计信息（O(1) 时间复杂度）
  * const stats = await queue.statistics()
  * console.log(stats) // { pending: 5, processing: 2, completed: 2, failed: 1 }
  * ```
  */
-export class RedisQueue {
+export class RedisQueue<T extends TaskData = TaskData> {
   private consumerRunning = false
   private redis: RedisClientType | null = null
   private consumerInterval: NodeJS.Timeout | null = null
   private recoveryInterval: NodeJS.Timeout | null = null
   private processingTasks = 0 // 当前正在处理的任务数
 
-  private readonly config: Required<TaskQueueConfig>
-  private readonly handlers = new Map<string, TaskHandler>()
+  private readonly config: Required<Omit<TaskQueueConfig<T>, 'handler'>>
+  private readonly handler: TaskHandler<T>
 
   // 不同状态队列的键名
   private readonly failedQueue: string
@@ -53,7 +59,7 @@ export class RedisQueue {
   private readonly processingQueue: string
   private readonly completedQueue: string
 
-  constructor(config: TaskQueueConfig) {
+  constructor(config: TaskQueueConfig<T>) {
     // 验证必填参数
     if (!config.redisUrl) {
       throw new Error('[TaskQueue] redisUrl is required')
@@ -64,7 +70,11 @@ export class RedisQueue {
     if (config.queueKey.length < 6) {
       throw new Error('[TaskQueue] queueKey must be at least 6 characters long')
     }
+    if (!config.handler) {
+      throw new Error('[TaskQueue] handler is required')
+    }
 
+    this.handler = config.handler
     this.config = {
       queueKey: config.queueKey,
       redisUrl: config.redisUrl,
@@ -119,28 +129,20 @@ export class RedisQueue {
   }
 
   /**
-   * 注册任务处理器
-   */
-  handle<T extends TaskData = TaskData>(type: string, handler: TaskHandler<T>): void {
-    this.handlers.set(type, handler as TaskHandler)
-  }
-
-  /**
    * 将任务推入队列(支持单个或批量)
-   * @param type 任务类型
    * @param data 任务数据(单个或数组)。可以在 data 中包含 `id` 字段来实现幂等性
    * 
    * @example
    * // 普通任务,自动生成 ID
-   * await queue.enqueue('send-email', { to: 'user@example.com' })
+   * await queue.enqueue({ to: 'user@example.com' })
    * 
    * // 幂等任务,手动指定 ID,重复提交会被忽略
-   * await queue.enqueue('send-email', { id: 'email-123', to: 'user@example.com' })
-   * await queue.enqueue('send-email', { id: 'email-123', to: 'user@example.com' }) // 会被跳过
+   * await queue.enqueue({ id: 'email-123', to: 'user@example.com' })
+   * await queue.enqueue({ id: 'email-123', to: 'user@example.com' }) // 会被跳过
    */
-  async enqueue<T extends TaskData = TaskData>(type: string, data: T[]): Promise<string[]>
-  async enqueue<T extends TaskData = TaskData>(type: string, data: T): Promise<string>
-  async enqueue<T extends TaskData = TaskData>(type: string, data: T | T[]): Promise<string | string[]> {
+  async enqueue(data: T[]): Promise<string[]>
+  async enqueue(data: T): Promise<string>
+  async enqueue(data: T | T[]): Promise<string | string[]> {
     if (!this.redis) {
       console.warn('[TaskQueue] Redis not available, skipping task enqueue')
       return Array.isArray(data) ? [] : ''
@@ -173,12 +175,11 @@ export class RedisQueue {
     for (const item of dataList) {
       // 检查 data 中是否包含自定义 id
       const customId = item.id
-      const taskId = customId ? `${type}:${customId}` : `${type}:${randomUUID()}`
+      const taskId = customId || randomUUID()
       const taskKey = `${this.config.queueKey}:task:${taskId}`
 
       const task: Task<T> = {
         id: taskId,
-        type,
         data: item,
         retryCount: 0,
         maxRetries: this.config.maxRetries,
@@ -196,7 +197,7 @@ export class RedisQueue {
       if (result === 0) {
         console.log(`[TaskQueue] Task already exists, skipping: ${taskId}`)
       } else {
-        console.log(`[TaskQueue] Enqueued task: ${task.type} (${task.id})`)
+        console.log(`[TaskQueue] Enqueued task: ${task.id}`)
       }
       
       taskIds.push(taskId)
@@ -209,7 +210,7 @@ export class RedisQueue {
   /**
    * 获取任务详情
    */
-  async getTask(taskId: string): Promise<Task | null> {
+  async getTask(taskId: string): Promise<Task<T> | null> {
     if (!this.redis) return null
 
     const taskKey = `${this.config.queueKey}:task:${taskId}`
@@ -217,7 +218,7 @@ export class RedisQueue {
 
     if (!taskData) return null
 
-    return JSON.parse(taskData) as Task
+    return JSON.parse(taskData) as Task<T>
   }
 
   /**
@@ -366,13 +367,6 @@ export class RedisQueue {
         return
       }
 
-      const handler = this.handlers.get(task.type)
-      if (!handler) {
-        console.error(`[TaskQueue] No handler registered for task type: ${task.type}`)
-        await this.applyStatus(taskId, 'pending', 'failed')
-        return
-      }
-
       try {
         // 任务已在 processing 队列中(由 Lua 脚本完成),只需更新状态和开始时间
         task.status = 'processing'
@@ -382,7 +376,7 @@ export class RedisQueue {
         await this.redis!.setEx(taskKey, this.config.cleanupDelay, JSON.stringify(task))
 
         // 执行任务处理器
-        await handler(task.data)
+        await this.handler(task.data)
 
         // 更新状态为完成
         await this.applyStatus(taskId, 'processing', 'completed')

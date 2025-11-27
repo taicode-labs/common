@@ -4,10 +4,8 @@ import { createClient, RedisClientType } from 'redis'
 import { catchIt } from '@taicode/common-base'
 import type { BatchTaskQueueConfig, Status, TaskData, Task, BatchTaskHandler, QueueStats } from './types'
 
-
-
 /**
- * 批量任务队列类
+ * 批量任务队列类（泛型）
  * 
  * 提供基于 Redis 的批量任务队列功能，支持：
  * - 批量处理任务（每次处理多条）
@@ -16,24 +14,29 @@ import type { BatchTaskQueueConfig, Status, TaskData, Task, BatchTaskHandler, Qu
  * - 任务状态追踪
  * - 分布式消费
  * 
+ * @template T 任务数据类型
+ * 
  * @example
  * ```ts
- * const queue = new BatchRedisQueue({
- *   redisUrl: 'redis://localhost:6379',
- *   queueKey: 'my-batch-queue',
- *   batchSize: 50, // 每次批量处理 50 个任务
- * })
+ * interface EmailTask {
+ *   to: string
+ * }
  * 
- * // 注册批量任务处理器
- * queue.handle('send-emails', async (dataList) => {
- *   await sendEmailsBatch(dataList.map(d => d.to))
+ * const queue = new BatchRedisQueue<EmailTask>({
+ *   redisUrl: 'redis://localhost:6379',
+ *   queueKey: 'email-batch-queue',
+ *   batchSize: 50,
+ *   handler: async (dataList) => {
+ *     await sendEmailsBatch(dataList.map(d => d.to))
+ *     return catchIt(() => {})
+ *   }
  * })
  * 
  * // 连接 Redis（自动启动消费者）
  * await queue.connect()
  * 
  * // 入队任务（自动开始处理）
- * await queue.enqueue('send-emails', [
+ * await queue.enqueue([
  *   { to: 'user1@example.com' },
  *   { to: 'user2@example.com' },
  * ])
@@ -43,15 +46,15 @@ import type { BatchTaskQueueConfig, Status, TaskData, Task, BatchTaskHandler, Qu
  * console.log(stats) // { pending: 100, processing: 50, completed: 200, failed: 5 }
  * ```
  */
-export class BatchRedisQueue {
+export class BatchRedisQueue<T extends TaskData = TaskData> {
   private consumerRunning = false
   private redis: RedisClientType | null = null
   private consumerInterval: NodeJS.Timeout | null = null
   private recoveryInterval: NodeJS.Timeout | null = null
   private processingBatches = 0 // 当前正在处理的批次数
 
-  private readonly config: Required<BatchTaskQueueConfig>
-  private readonly handlers = new Map<string, BatchTaskHandler>()
+  private readonly config: Required<Omit<BatchTaskQueueConfig<T>, 'handler'>>
+  private readonly handler: BatchTaskHandler<T>
 
   // 不同状态队列的键名
   private readonly failedQueue: string
@@ -59,7 +62,7 @@ export class BatchRedisQueue {
   private readonly processingQueue: string
   private readonly completedQueue: string
 
-  constructor(config: BatchTaskQueueConfig) {
+  constructor(config: BatchTaskQueueConfig<T>) {
     // 验证必填参数
     if (!config.redisUrl) {
       throw new Error('[BatchTaskQueue] redisUrl is required')
@@ -70,7 +73,11 @@ export class BatchRedisQueue {
     if (config.queueKey.length < 6) {
       throw new Error('[BatchTaskQueue] queueKey must be at least 6 characters long')
     }
+    if (!config.handler) {
+      throw new Error('[BatchTaskQueue] handler is required')
+    }
 
+    this.handler = config.handler
     this.config = {
       queueKey: config.queueKey,
       redisUrl: config.redisUrl,
@@ -126,28 +133,20 @@ export class BatchRedisQueue {
   }
 
   /**
-   * 注册批量任务处理器
-   */
-  handle<T extends TaskData = TaskData>(type: string, handler: BatchTaskHandler<T>): void {
-    this.handlers.set(type, handler as BatchTaskHandler)
-  }
-
-  /**
    * 将任务推入队列(支持单个或批量)
-   * @param type 任务类型
    * @param data 任务数据(单个或数组)。可以在 data 中包含 `id` 字段来实现幂等性
    * 
    * @example
    * // 普通任务,自动生成 ID
-   * await queue.enqueue('send-email', { to: 'user@example.com' })
+   * await queue.enqueue({ to: 'user@example.com' })
    * 
    * // 幂等任务,手动指定 ID,重复提交会被忽略
-   * await queue.enqueue('send-email', { id: 'email-123', to: 'user@example.com' })
-   * await queue.enqueue('send-email', { id: 'email-123', to: 'user@example.com' }) // 会被跳过
+   * await queue.enqueue({ id: 'email-123', to: 'user@example.com' })
+   * await queue.enqueue({ id: 'email-123', to: 'user@example.com' }) // 会被跳过
    */
-  async enqueue<T extends TaskData = TaskData>(type: string, data: T[]): Promise<string[]>
-  async enqueue<T extends TaskData = TaskData>(type: string, data: T): Promise<string>
-  async enqueue<T extends TaskData = TaskData>(type: string, data: T | T[]): Promise<string | string[]> {
+  async enqueue(data: T[]): Promise<string[]>
+  async enqueue(data: T): Promise<string>
+  async enqueue(data: T | T[]): Promise<string | string[]> {
     if (!this.redis) {
       console.warn('[BatchTaskQueue] Redis not available, skipping task enqueue')
       return Array.isArray(data) ? [] : ''
@@ -180,12 +179,11 @@ export class BatchRedisQueue {
     for (const item of dataList) {
       // 检查 data 中是否包含自定义 id
       const customId = item.id
-      const taskId = customId ? `${type}:${customId}` : `${type}:${randomUUID()}`
+      const taskId = customId || randomUUID()
       const taskKey = `${this.config.queueKey}:task:${taskId}`
 
       const task: Task<T> = {
         id: taskId,
-        type,
         data: item,
         retryCount: 0,
         maxRetries: this.config.maxRetries,
@@ -203,7 +201,7 @@ export class BatchRedisQueue {
       if (result === 0) {
         console.log(`[BatchTaskQueue] Task already exists, skipping: ${taskId}`)
       } else {
-        console.log(`[BatchTaskQueue] Enqueued task: ${task.type} (${task.id})`)
+        console.log(`[BatchTaskQueue] Enqueued task: ${task.id}`)
       }
       
       taskIds.push(taskId)
@@ -216,7 +214,7 @@ export class BatchRedisQueue {
   /**
    * 获取任务详情
    */
-  async getTask(taskId: string): Promise<Task | null> {
+  async getTask(taskId: string): Promise<Task<T> | null> {
     if (!this.redis) return null
 
     const taskKey = `${this.config.queueKey}:task:${taskId}`
@@ -224,7 +222,7 @@ export class BatchRedisQueue {
 
     if (!taskData) return null
 
-    return JSON.parse(taskData) as Task
+    return JSON.parse(taskData) as Task<T>
   }
 
   /**
@@ -369,15 +367,15 @@ export class BatchRedisQueue {
     try {
       // 获取所有任务
       const tasks = await Promise.all(taskIds.map(id => this.getTask(id)))
-      const validTasks = tasks.filter((task): task is Task => task !== null)
+      const validTasks = tasks.filter((task): task is Task<T> => task !== null)
 
       if (validTasks.length === 0) {
         console.warn(`[BatchTaskQueue] No valid tasks found in batch`)
         return
       }
 
-      // 按类型分组任务
-      const tasksByType = new Map<string, Task[]>()
+      // 过滤出有效的待处理任务
+      const tasksToProcess: Task<T>[] = []
       for (const task of validTasks) {
         // 检查状态
         if (task.status !== 'pending') {
@@ -385,81 +383,71 @@ export class BatchRedisQueue {
           await this.applyStatus(task.id, task.status, 'failed')
           continue
         }
-
-        const typeTasks = tasksByType.get(task.type) || []
-        typeTasks.push(task)
-        tasksByType.set(task.type, typeTasks)
+        tasksToProcess.push(task)
       }
 
-      // 按类型批量处理任务
-      for (const [type, typeTasks] of tasksByType) {
-        const handler = this.handlers.get(type)
-        if (!handler) {
-          console.error(`[BatchTaskQueue] No handler registered for task type: ${type}`)
-          // 将这批任务标记为失败
-          await this.applyStatusBatch(typeTasks.map(t => t.id), 'pending', 'failed')
-          continue
-        }
+      if (tasksToProcess.length === 0) {
+        return
+      }
 
-        try {
-          // 任务已在 processing 队列中(由 Lua 脚本完成),只需更新状态和开始时间
-          const taskIdList = typeTasks.map(t => t.id)
-          const now = Date.now()
-          await Promise.all(typeTasks.map(task => {
-            task.status = 'processing'
-            task.processingStartTime = now
+      try {
+        // 任务已在 processing 队列中(由 Lua 脚本完成),只需更新状态和开始时间
+        const taskIdList = tasksToProcess.map(t => t.id)
+        const now = Date.now()
+        await Promise.all(tasksToProcess.map(task => {
+          task.status = 'processing'
+          task.processingStartTime = now
+          const taskKey = `${this.config.queueKey}:task:${task.id}`
+          return this.redis!.setEx(taskKey, this.config.cleanupDelay, JSON.stringify(task))
+        }))
+
+        // 执行批量任务处理器
+        const dataList = tasksToProcess.map(t => t.data)
+        await this.handler(dataList)
+
+        // 更新状态为完成
+        await this.applyStatusBatch(taskIdList, 'processing', 'completed')
+        console.log(`[BatchTaskQueue] Batch completed: ${tasksToProcess.length} tasks`)
+      } catch (error) {
+        console.error(`[BatchTaskQueue] Batch failed`, error)
+
+        // 检查每个任务是否需要重试
+        for (const task of tasksToProcess) {
+          if (task.retryCount < task.maxRetries) {
+            task.retryCount++
+            task.status = 'pending'
+            task.processingStartTime = undefined
+
             const taskKey = `${this.config.queueKey}:task:${task.id}`
-            return this.redis!.setEx(taskKey, this.config.cleanupDelay, JSON.stringify(task))
-          }))
+            // 使用 Lua 脚本确保原子性
+            const script = `
+              redis.call('SETEX', KEYS[1], ARGV[1], ARGV[2])
+              redis.call('LREM', KEYS[2], 0, ARGV[3])
+              redis.call('RPUSH', KEYS[3], ARGV[3])
+              return 1
+            `
+            await this.redis!.eval(script, {
+              keys: [taskKey, this.processingQueue, this.pendingQueue],
+              arguments: [this.config.cleanupDelay.toString(), JSON.stringify(task), task.id],
+            })
+            console.log(`[BatchTaskQueue] Task ${task.id} will retry (${task.retryCount}/${task.maxRetries})`)
+          } else {
+            task.status = 'failed'
+            task.processingStartTime = undefined
 
-          // 执行批量任务处理器
-          const dataList = typeTasks.map(t => t.data)
-          await handler(dataList)
-
-          // 更新状态为完成
-          await this.applyStatusBatch(taskIdList, 'processing', 'completed')
-          console.log(`[BatchTaskQueue] Batch completed: ${type} (${typeTasks.length} tasks)`)
-        } catch (error) {
-          console.error(`[BatchTaskQueue] Batch failed: ${type}`, error)
-
-          // 检查每个任务是否需要重试
-          for (const task of typeTasks) {
-            if (task.retryCount < task.maxRetries) {
-              task.retryCount++
-              task.status = 'pending'
-              task.processingStartTime = undefined
-
-              const taskKey = `${this.config.queueKey}:task:${task.id}`
-              // 使用 Lua 脚本确保原子性
-              const script = `
-                redis.call('SETEX', KEYS[1], ARGV[1], ARGV[2])
-                redis.call('LREM', KEYS[2], 0, ARGV[3])
-                redis.call('RPUSH', KEYS[3], ARGV[3])
-                return 1
-              `
-              await this.redis!.eval(script, {
-                keys: [taskKey, this.processingQueue, this.pendingQueue],
-                arguments: [this.config.cleanupDelay.toString(), JSON.stringify(task), task.id],
-              })
-              console.log(`[BatchTaskQueue] Task ${task.id} will retry (${task.retryCount}/${task.maxRetries})`)
-            } else {
-              task.status = 'failed'
-              task.processingStartTime = undefined
-
-              const taskKey = `${this.config.queueKey}:task:${task.id}`
-              // 使用 Lua 脚本确保原子性
-              const script = `
-                redis.call('SETEX', KEYS[1], ARGV[1], ARGV[2])
-                redis.call('LREM', KEYS[2], 0, ARGV[3])
-                redis.call('RPUSH', KEYS[3], ARGV[3])
-                return 1
-              `
-              await this.redis!.eval(script, {
-                keys: [taskKey, this.processingQueue, this.failedQueue],
-                arguments: [this.config.cleanupDelay.toString(), JSON.stringify(task), task.id],
-              })
-              console.error(`[BatchTaskQueue] Task ${task.id} failed after ${task.maxRetries} retries`)
-            }
+            const taskKey = `${this.config.queueKey}:task:${task.id}`
+            // 使用 Lua 脚本确保原子性
+            const script = `
+              redis.call('SETEX', KEYS[1], ARGV[1], ARGV[2])
+              redis.call('LREM', KEYS[2], 0, ARGV[3])
+              redis.call('RPUSH', KEYS[3], ARGV[3])
+              return 1
+            `
+            await this.redis!.eval(script, {
+              keys: [taskKey, this.processingQueue, this.failedQueue],
+              arguments: [this.config.cleanupDelay.toString(), JSON.stringify(task), task.id],
+            })
+            console.error(`[BatchTaskQueue] Task ${task.id} failed after ${task.maxRetries} retries`)
           }
         }
       }
