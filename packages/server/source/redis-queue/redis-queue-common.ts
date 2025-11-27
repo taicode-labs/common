@@ -7,6 +7,7 @@ import type { Status, TaskData, Task } from './types'
  */
 export abstract class RedisQueueCommon<T extends TaskData = TaskData> {
   protected redis: RedisClientType | null = null
+  protected isExternalRedis: boolean = false // 是否使用外部传入的 Redis 客户端
 
   // 不同状态队列的键名
   protected readonly failedQueue: string
@@ -15,17 +16,21 @@ export abstract class RedisQueueCommon<T extends TaskData = TaskData> {
   protected readonly completedQueue: string
 
   protected readonly queueKey: string
-  protected readonly redisUrl: string
+  protected readonly redisUrl?: string
   protected readonly cleanupDelay: number
 
   constructor(config: {
-    redisUrl: string
+    redisUrl?: string
+    redisClient?: RedisClientType
     queueKey: string
     cleanupDelay?: number
   }) {
     // 验证必填参数
-    if (!config.redisUrl) {
-      throw new Error('[RedisQueue] redisUrl is required')
+    if (!config.redisUrl && !config.redisClient) {
+      throw new Error('[RedisQueue] Either redisUrl or redisClient is required')
+    }
+    if (config.redisUrl && config.redisClient) {
+      throw new Error('[RedisQueue] Cannot specify both redisUrl and redisClient')
     }
     if (!config.queueKey) {
       throw new Error('[RedisQueue] queueKey is required')
@@ -44,12 +49,19 @@ export abstract class RedisQueueCommon<T extends TaskData = TaskData> {
     this.completedQueue = `${config.queueKey}:completed`
     this.processingQueue = `${config.queueKey}:processing`
 
-    this.redis = createClient({ url: this.redisUrl })
-
-    // 添加错误处理
-    this.redis.on('error', (err) => {
-      console.error(`[${this.getLogPrefix()}] Redis Client Error:`, err)
-    })
+    // 使用外部客户端或创建新客户端
+    if (config.redisClient) {
+      this.redis = config.redisClient
+      this.isExternalRedis = true
+    } else {
+      this.redis = createClient({ url: this.redisUrl! })
+      this.isExternalRedis = false
+      
+      // 添加错误处理
+      this.redis.on('error', (err) => {
+        console.error(`[${this.getLogPrefix()}] Redis Client Error:`, err)
+      })
+    }
   }
 
   /**
@@ -73,6 +85,11 @@ export abstract class RedisQueueCommon<T extends TaskData = TaskData> {
    * 断开 Redis 连接
    */
   disconnect(): void {
+    // 如果是外部传入的客户端,不主动断开连接
+    if (this.isExternalRedis) {
+      return
+    }
+    
     if (this.redis && this.redis.isOpen) {
       this.redis.disconnect().catch((error) => {
         console.error(`[${this.getLogPrefix()}] Failed to disconnect:`, error)

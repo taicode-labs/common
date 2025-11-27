@@ -314,13 +314,13 @@ describe('RedisQueueCommon', () => {
   })
 
   describe('构造函数参数验证', () => {
-    it('应该拒绝空的 redisUrl', () => {
+    it('应该拒绝空的 redisUrl 和 redisClient', () => {
       expect(() => {
         new TestRedisQueueCommon({
           redisUrl: '',
           queueKey: 'test-queue',
         })
-      }).toThrow('redisUrl is required')
+      }).toThrow('Either redisUrl or redisClient is required')
     })
 
     it('应该拒绝空的 queueKey', () => {

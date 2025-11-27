@@ -43,7 +43,14 @@ export class RedisQueueConsumer<T extends TaskData = TaskData> {
   private recoveryInterval: NodeJS.Timeout | null = null
   private processingTasks = 0 // 当前正在处理的任务数
 
-  private readonly config: Required<RedisQueueConsumerConfig<string, T>>
+  private readonly config: Omit<RedisQueueConsumerConfig<string, T>, 'handler'> & {
+    handler: TaskHandler<T>
+    maxRetries: number
+    concurrency: number
+    consumerInterval: number
+    processingTimeout: number
+    cleanupDelay: number
+  }
 
   // 不同状态队列的键名
   private readonly failedQueue: string
@@ -53,8 +60,11 @@ export class RedisQueueConsumer<T extends TaskData = TaskData> {
 
   constructor(config: RedisQueueConsumerConfig<string, T>) {
     // 验证必填参数
-    if (!config.redisUrl) {
-      throw new Error('[RedisQueueConsumer] redisUrl is required')
+    if (!config.redisUrl && !config.redisClient) {
+      throw new Error('[RedisQueueConsumer] Either redisUrl or redisClient is required')
+    }
+    if (config.redisUrl && config.redisClient) {
+      throw new Error('[RedisQueueConsumer] Cannot specify both redisUrl and redisClient')
     }
     if (!config.queueKey) {
       throw new Error('[RedisQueueConsumer] queueKey is required')
@@ -69,6 +79,7 @@ export class RedisQueueConsumer<T extends TaskData = TaskData> {
     this.config = {
       queueKey: config.queueKey,
       redisUrl: config.redisUrl,
+      redisClient: config.redisClient,
       handler: config.handler,
       cleanupDelay: config.cleanupDelay ?? 86400, // 24 hours
       maxRetries: config.maxRetries ?? 3,
@@ -83,12 +94,16 @@ export class RedisQueueConsumer<T extends TaskData = TaskData> {
     this.completedQueue = `${config.queueKey}:completed`
     this.processingQueue = `${config.queueKey}:processing`
 
-    this.redis = createClient({ url: this.config.redisUrl })
-
-    // 添加错误处理
-    this.redis.on('error', (err) => {
-      console.error('[RedisQueueConsumer] Redis Client Error:', err)
-    })
+    // 使用外部客户端或创建新客户端
+    if (config.redisClient) {
+      this.redis = config.redisClient
+    } else {
+      this.redis = createClient({ url: this.config.redisUrl! })
+      // 添加错误处理
+      this.redis.on('error', (err) => {
+        console.error('[RedisQueueConsumer] Redis Client Error:', err)
+      })
+    }
   }
 
   /**

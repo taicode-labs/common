@@ -36,7 +36,8 @@ export interface QueueStats {
  * 队列生产者配置
  */
 export interface RedisQueueProviderConfig<K extends string = string, T extends TaskData = TaskData> {
-  redisUrl: string // Redis 连接 URL,必填
+  redisUrl?: string // Redis 连接 URL,与 redisClient 二选一
+  redisClient?: import('redis').RedisClientType // 外部 Redis 客户端实例,与 redisUrl 二选一
   queueKey: K // 队列键名,必填且至少 6 个字符
   cleanupDelay?: number // 任务数据保留时间(秒),超过此时间任务数据将被 Redis 自动清理,默认 86400 秒(24 小时)
   processingDelay?: number // 任务入队后的延迟执行时间(毫秒),默认 0(立即执行)。设置延迟可增强幂等性去重效果,适用于短时间内可能重复提交的场景
@@ -46,7 +47,8 @@ export interface RedisQueueProviderConfig<K extends string = string, T extends T
  * 队列消费者配置
  */
 export interface RedisQueueConsumerConfig<K extends string = string, T extends TaskData = TaskData> {
-  redisUrl: string // Redis 连接 URL,必填
+  redisUrl?: string // Redis 连接 URL,与 redisClient 二选一
+  redisClient?: import('redis').RedisClientType // 外部 Redis 客户端实例,与 redisUrl 二选一
   queueKey: K // 队列键名,必填且至少 6 个字符
   handler: TaskHandler<T> // 任务处理器函数,必填
   maxRetries?: number // 最大重试次数,默认 3 次
@@ -67,7 +69,8 @@ export interface TaskQueueConfig<K extends string = string, T extends TaskData =
  * 批量消费者配置
  */
 export interface BatchConsumerConfig<K extends string = string, T extends TaskData = TaskData> {
-  redisUrl: string // Redis 连接 URL,必填
+  redisUrl?: string // Redis 连接 URL,与 redisClient 二选一
+  redisClient?: import('redis').RedisClientType // 外部 Redis 客户端实例,与 redisUrl 二选一
   queueKey: K // 队列键名,必填且至少 6 个字符
   handler: BatchTaskHandler<T> // 批量任务处理器函数,必填
   batchSize?: number // 每批处理的任务数量，默认 10

@@ -50,7 +50,14 @@ export class RedisQueue<T extends TaskData = TaskData> {
   private recoveryInterval: NodeJS.Timeout | null = null
   private processingTasks = 0 // 当前正在处理的任务数
 
-  private readonly config: Required<Omit<TaskQueueConfig<string, T>, 'handler'>>
+  private readonly config: Omit<TaskQueueConfig<string, T>, 'handler'> & {
+    cleanupDelay: number
+    maxRetries: number
+    concurrency: number
+    consumerInterval: number
+    processingDelay: number
+    processingTimeout: number
+  }
   private readonly handler: TaskHandler<T>
 
   // 不同状态队列的键名
@@ -61,8 +68,11 @@ export class RedisQueue<T extends TaskData = TaskData> {
 
   constructor(config: TaskQueueConfig<string, T>) {
     // 验证必填参数
-    if (!config.redisUrl) {
-      throw new Error('[TaskQueue] redisUrl is required')
+    if (!config.redisUrl && !config.redisClient) {
+      throw new Error('[TaskQueue] Either redisUrl or redisClient is required')
+    }
+    if (config.redisUrl && config.redisClient) {
+      throw new Error('[TaskQueue] Cannot specify both redisUrl and redisClient')
     }
     if (!config.queueKey) {
       throw new Error('[TaskQueue] queueKey is required')
@@ -78,6 +88,7 @@ export class RedisQueue<T extends TaskData = TaskData> {
     this.config = {
       queueKey: config.queueKey,
       redisUrl: config.redisUrl,
+      redisClient: config.redisClient,
       cleanupDelay: config.cleanupDelay || 86400, // 24 hours
       maxRetries: config.maxRetries || 3,
       concurrency: config.concurrency || 1,
@@ -92,12 +103,16 @@ export class RedisQueue<T extends TaskData = TaskData> {
     this.completedQueue = `${config.queueKey}:completed`
     this.processingQueue = `${config.queueKey}:processing`
 
-    this.redis = createClient({ url: this.config.redisUrl })
-
-    // 添加错误处理
-    this.redis.on('error', (err) => {
-      console.error('[TaskQueue] Redis Client Error:', err)
-    })
+    // 使用外部客户端或创建新客户端
+    if (config.redisClient) {
+      this.redis = config.redisClient
+    } else {
+      this.redis = createClient({ url: this.config.redisUrl! })
+      // 添加错误处理
+      this.redis.on('error', (err) => {
+        console.error('[TaskQueue] Redis Client Error:', err)
+      })
+    }
   }
 
   /**

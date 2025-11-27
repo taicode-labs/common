@@ -32,6 +32,7 @@ export class RedisQueueProvider<T extends TaskData = TaskData> extends RedisQueu
   constructor(config: RedisQueueProviderConfig<string, T>) {
     super({
       redisUrl: config.redisUrl,
+      redisClient: config.redisClient,
       queueKey: config.queueKey,
       cleanupDelay: config.cleanupDelay,
     })

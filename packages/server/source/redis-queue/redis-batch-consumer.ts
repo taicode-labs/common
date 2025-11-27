@@ -42,7 +42,15 @@ export class RedisBatchConsumer<T extends TaskData = TaskData> {
   private recoveryInterval: NodeJS.Timeout | null = null
   private processingBatches = 0 // 当前正在处理的批次数
 
-  private readonly config: Required<BatchConsumerConfig<string, T>>
+  private readonly config: Omit<BatchConsumerConfig<string, T>, 'handler'> & {
+    handler: BatchTaskHandler<T>
+    batchSize: number
+    maxRetries: number
+    concurrency: number
+    cleanupDelay: number
+    consumerInterval: number
+    processingTimeout: number
+  }
 
   // 不同状态队列的键名
   private readonly failedQueue: string
@@ -52,8 +60,11 @@ export class RedisBatchConsumer<T extends TaskData = TaskData> {
 
   constructor(config: BatchConsumerConfig<string, T>) {
     // 验证必填参数
-    if (!config.redisUrl) {
-      throw new Error('[RedisBatchConsumer] redisUrl is required')
+    if (!config.redisUrl && !config.redisClient) {
+      throw new Error('[RedisBatchConsumer] Either redisUrl or redisClient is required')
+    }
+    if (config.redisUrl && config.redisClient) {
+      throw new Error('[RedisBatchConsumer] Cannot specify both redisUrl and redisClient')
     }
     if (!config.queueKey) {
       throw new Error('[RedisBatchConsumer] queueKey is required')
@@ -69,6 +80,7 @@ export class RedisBatchConsumer<T extends TaskData = TaskData> {
       handler: config.handler,
       queueKey: config.queueKey,
       redisUrl: config.redisUrl,
+      redisClient: config.redisClient,
       batchSize: config.batchSize ?? 10,
       maxRetries: config.maxRetries ?? 3,
       concurrency: config.concurrency ?? 1,
@@ -83,12 +95,16 @@ export class RedisBatchConsumer<T extends TaskData = TaskData> {
     this.completedQueue = `${config.queueKey}:completed`
     this.processingQueue = `${config.queueKey}:processing`
 
-    this.redis = createClient({ url: this.config.redisUrl })
-
-    // 添加错误处理
-    this.redis.on('error', (err) => {
-      console.error('[RedisBatchConsumer] Redis Client Error:', err)
-    })
+    // 使用外部客户端或创建新客户端
+    if (config.redisClient) {
+      this.redis = config.redisClient
+    } else {
+      this.redis = createClient({ url: this.config.redisUrl! })
+      // 添加错误处理
+      this.redis.on('error', (err) => {
+        console.error('[RedisBatchConsumer] Redis Client Error:', err)
+      })
+    }
   }
 
   /**
