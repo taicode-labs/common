@@ -1,7 +1,7 @@
 import { createClient, RedisClientType } from 'redis'
 
 import { catchIt } from '@taicode/common-base'
-import type { RedisQueueConsumerConfig, Status, TaskData, Task, QueueStats } from './types'
+import type { RedisQueueConsumerConfig, TaskHandler, Status, TaskData, Task, QueueStats } from './types'
 
 /**
  * Redis 队列消费者

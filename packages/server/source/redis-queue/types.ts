@@ -59,11 +59,9 @@ export interface RedisQueueConsumerConfig<K extends string = string, T extends T
 }
 
 /**
- * 任务队列配置(同时支持生产和消费)
+ * 任务处理器函数
  */
-export interface TaskQueueConfig<K extends string = string, T extends TaskData = TaskData> extends RedisQueueConsumerConfig<K, T> {
-  processingDelay?: number // 任务入队后的延迟执行时间(毫秒),默认 0(立即执行)。设置延迟可增强幂等性去重效果,适用于短时间内可能重复提交的场景
-}
+export type TaskHandler<T extends TaskData = TaskData> = (data: T) => Promise<import('@taicode/common-base').CatchResult<unknown, string>>
 
 /**
  * 批量消费者配置
@@ -80,18 +78,6 @@ export interface BatchConsumerConfig<K extends string = string, T extends TaskDa
   consumerInterval?: number // 消费者轮询间隔(毫秒),默认 1000ms
   processingTimeout?: number // 批次处理超时时间(毫秒),超过此时间的批次将被重试或标记为失败,默认 60000ms (60秒)
 }
-
-/**
- * 批量任务队列配置(同时支持生产和消费)
- */
-export interface BatchTaskQueueConfig<K extends string = string, T extends TaskData = TaskData> extends BatchConsumerConfig<K, T> {
-  processingDelay?: number // 任务入队后的延迟执行时间(毫秒),默认 0(立即执行)。设置延迟可增强幂等性去重效果,适用于短时间内可能重复提交的场景
-}
-
-/**
- * 任务处理器函数
- */
-export type TaskHandler<T extends TaskData = TaskData> = (data: T) => Promise<import('@taicode/common-base').CatchResult<unknown, string>>
 
 /**
  * 批量任务处理器函数
