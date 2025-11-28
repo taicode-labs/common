@@ -240,4 +240,70 @@ describe('RedisQueueConsumer', () => {
       expect(processTime).toBeGreaterThan(0)
     })
   })
+
+  describe('超时恢复', () => {
+    it('超时的任务应该直接标记为失败', { timeout: 15000 }, async () => {
+      let processCount = 0
+      const { provider, consumer } = createQueue<{ value: number }>(
+        async () => {
+          processCount++
+          // 模拟处理卡住，永远不完成 (但超时机制会检测到)
+          await new Promise(resolve => setTimeout(resolve, 20000))
+          return catchIt(() => {})
+        },
+        {
+          processingTimeout: 500, // 500ms 超时
+          consumerInterval: 100,
+        }
+      )
+
+      await provider.connect()
+      await consumer.connect()
+
+      await provider.enqueue({ value: 1 })
+
+      // 等待任务被处理和超时恢复 (需要等待至少2个恢复周期: 10秒)
+      await new Promise(resolve => setTimeout(resolve, 12000))
+
+      const stats = await consumer.statistics()
+      
+      // 超时后直接标记为失败,不应该重试
+      expect(stats.failed).toBe(1)
+      expect(stats.pending).toBe(0)
+      expect(stats.processing).toBe(0)
+      expect(stats.completed).toBe(0)
+      
+      // 应该只处理一次,不会重试
+      expect(processCount).toBe(1)
+    })
+
+    it('未超时的失败任务应该正常重试', async () => {
+      let attemptCount = 0
+      const { provider, consumer } = createQueue<{ value: number }>(
+        async () => {
+          attemptCount++
+          throw new Error('Task failed')
+        },
+        {
+          maxRetries: 3,
+          processingTimeout: 5000, // 5秒超时,足够长不会触发
+          consumerInterval: 100,
+        }
+      )
+
+      await provider.connect()
+      await consumer.connect()
+
+      await provider.enqueue({ value: 1 })
+
+      // 等待所有重试完成
+      await new Promise(resolve => setTimeout(resolve, 3000))
+
+      const stats = await consumer.statistics()
+      
+      // 应该重试 3 次后失败
+      expect(stats.failed).toBe(1)
+      expect(attemptCount).toBe(4) // 初始 1 次 + 3 次重试
+    })
+  })
 })

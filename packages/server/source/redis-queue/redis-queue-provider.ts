@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 
 import { RedisQueueCommon } from './redis-queue-common'
 import type { RedisQueueProviderConfig, TaskData, Task, QueueStats } from './types'
-import type { InferTaskData } from './registry'
+import type { InferRedisQueueTaskData } from './registry'
 
 /**
  * Redis 队列生产者
@@ -69,33 +69,13 @@ export class RedisQueueProvider<T extends TaskData = TaskData> extends RedisQueu
     // 统一处理为数组
     const dataList = Array.isArray(data) ? data : [data]
     const taskIds: string[] = []
+    const tasks: Task<T>[] = []
 
-    // 使用 Lua 脚本确保幂等入队的原子性
-    const enqueueScript = `
-      local taskKey = KEYS[1]
-      local pendingQueue = KEYS[2]
-      local taskData = ARGV[1]
-      local ttl = tonumber(ARGV[2])
-      local taskId = ARGV[3]
-      
-      -- 检查任务是否已存在
-      local exists = redis.call('EXISTS', taskKey)
-      if exists == 1 then
-        return 0  -- 任务已存在,跳过
-      end
-      
-      -- 原子化操作: 创建任务 + 推入队列
-      redis.call('SETEX', taskKey, ttl, taskData)
-      redis.call('RPUSH', pendingQueue, taskId)
-      return 1  -- 成功创建
-    `
-
+    // 准备任务数据
     for (const item of dataList) {
-      // 检查 data 中是否包含自定义 id
       const customId = item.id
       const taskId = customId || randomUUID()
-      const taskKey = `${this.queueKey}:task:${taskId}`
-
+      
       const task: Task<T> = {
         id: taskId,
         data: item,
@@ -105,20 +85,55 @@ export class RedisQueueProvider<T extends TaskData = TaskData> extends RedisQueu
         status: 'pending',
         ...(this.processingDelay > 0 && { delayUntil: Date.now() + this.processingDelay }),
       }
-
-      // 使用 Lua 脚本原子化入队
-      const result = await this.redis.eval(enqueueScript, {
-        keys: [taskKey, this.pendingQueue],
-        arguments: [JSON.stringify(task), this.cleanupDelay.toString(), taskId],
-      })
-
-      if (result === 0) {
-        console.log(`[RedisQueueProvider] Task already exists, skipping: ${taskId}`)
-      } else {
-        console.log(`[RedisQueueProvider] Enqueued task: ${task.id}`)
-      }
       
       taskIds.push(taskId)
+      tasks.push(task)
+    }
+
+    // 使用 Lua 脚本批量原子化入队
+    const batchEnqueueScript = `
+      local pendingQueue = KEYS[1]
+      local ttl = tonumber(ARGV[1])
+      local queueKeyPrefix = ARGV[2]
+      local successCount = 0
+      
+      -- ARGV[3], ARGV[5], ARGV[7]... 是 taskId
+      -- ARGV[4], ARGV[6], ARGV[8]... 是 taskData
+      for i = 3, #ARGV, 2 do
+        local taskId = ARGV[i]
+        local taskData = ARGV[i + 1]
+        local taskKey = queueKeyPrefix .. ':task:' .. taskId
+        
+        -- 检查任务是否已存在
+        local exists = redis.call('EXISTS', taskKey)
+        if exists == 0 then
+          -- 原子化操作: 创建任务 + 推入队列
+          redis.call('SETEX', taskKey, ttl, taskData)
+          redis.call('RPUSH', pendingQueue, taskId)
+          successCount = successCount + 1
+        end
+      end
+      
+      return successCount
+    `
+
+    // 构建参数数组
+    const args: string[] = [this.cleanupDelay.toString(), this.queueKey]
+    for (let i = 0; i < tasks.length; i++) {
+      args.push(taskIds[i])
+      args.push(JSON.stringify(tasks[i]))
+    }
+
+    const successCount = await this.redis.eval(batchEnqueueScript, {
+      keys: [this.pendingQueue],
+      arguments: args,
+    }) as number
+
+    if (successCount < tasks.length) {
+      console.log(`[RedisQueueProvider] ${tasks.length - successCount} tasks already exist, skipped`)
+    }
+    if (successCount > 0) {
+      console.log(`[RedisQueueProvider] Enqueued ${successCount} tasks`)
     }
 
     // 返回单个 ID 或 ID 数组
@@ -159,33 +174,57 @@ export class RedisQueueProvider<T extends TaskData = TaskData> extends RedisQueu
 
   /**
    * 清空所有队列和任务数据
+   * 使用 Lua 脚本确保原子性
    */
   async clear(): Promise<void> {
     if (!this.redis) return
 
-    // 获取所有队列中的任务 ID
-    const [pendingIds, processingIds, completedIds, failedIds] = await Promise.all([
-      this.redis.lRange(this.pendingQueue, 0, -1),
-      this.redis.lRange(this.processingQueue, 0, -1),
-      this.redis.lRange(this.completedQueue, 0, -1),
-      this.redis.lRange(this.failedQueue, 0, -1),
-    ])
+    // 使用 Lua 脚本原子化清空队列和任务
+    const clearScript = `
+      local queueKeyPrefix = ARGV[1]
+      local pendingQueue = KEYS[1]
+      local processingQueue = KEYS[2]
+      local completedQueue = KEYS[3]
+      local failedQueue = KEYS[4]
+      
+      -- 获取所有队列中的任务 ID
+      local allTaskIds = {}
+      local pendingIds = redis.call('LRANGE', pendingQueue, 0, -1)
+      local processingIds = redis.call('LRANGE', processingQueue, 0, -1)
+      local completedIds = redis.call('LRANGE', completedQueue, 0, -1)
+      local failedIds = redis.call('LRANGE', failedQueue, 0, -1)
+      
+      -- 合并所有任务 ID
+      for _, id in ipairs(pendingIds) do table.insert(allTaskIds, id) end
+      for _, id in ipairs(processingIds) do table.insert(allTaskIds, id) end
+      for _, id in ipairs(completedIds) do table.insert(allTaskIds, id) end
+      for _, id in ipairs(failedIds) do table.insert(allTaskIds, id) end
+      
+      -- 删除所有任务数据
+      for _, taskId in ipairs(allTaskIds) do
+        local taskKey = queueKeyPrefix .. ':task:' .. taskId
+        redis.call('DEL', taskKey)
+      end
+      
+      -- 删除所有队列
+      redis.call('DEL', pendingQueue, processingQueue, completedQueue, failedQueue)
+      
+      return #allTaskIds
+    `
 
-    const allTaskIds = [...pendingIds, ...processingIds, ...completedIds, ...failedIds]
+    const deletedCount = await this.redis.eval(clearScript, {
+      keys: [
+        this.pendingQueue,
+        this.processingQueue,
+        this.completedQueue,
+        this.failedQueue,
+      ],
+      arguments: [this.queueKey],
+    }) as number
 
-    // 删除所有任务数据
-    const taskKeys = allTaskIds.map(id => `${this.queueKey}:task:${id}`)
-    if (taskKeys.length > 0) {
-      await this.redis.del(taskKeys)
+    if (deletedCount > 0) {
+      console.log(`[RedisQueueProvider] Cleared ${deletedCount} tasks`)
     }
-
-    // 删除所有队列
-    await this.redis.del([
-      this.pendingQueue,
-      this.processingQueue,
-      this.completedQueue,
-      this.failedQueue,
-    ])
   }
 
 }

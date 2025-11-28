@@ -1,8 +1,10 @@
+// 核心类导出
 export { RedisQueueProvider } from './redis-queue-provider'
 export { RedisQueueConsumer } from './redis-queue-consumer'
 export { RedisBatchConsumer } from './redis-batch-consumer'
-export { RedisQueueCommon } from './redis-queue-common'
 
+// 核心配置类型导出
 export type { RedisQueueProviderConfig, RedisQueueConsumerConfig, BatchConsumerConfig } from './types'
-export type { Status, TaskData, Task, TaskHandler, BatchTaskHandler, QueueStats } from './types'
-export type { QueueRegistry, RegisteredQueueKey, QueueTaskData, SafeQueueKey, InferTaskData } from './registry'
+
+// 必要的基础类型(用于泛型约束)
+export type { TaskData } from './types'

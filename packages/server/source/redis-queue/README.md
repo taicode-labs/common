@@ -261,7 +261,7 @@ A: 不会。任务存储在 Redis 中,重启后仍然保留。
 A: 使用 `id` 字段实现幂等性,相同 id 的任务只会入队一次。
 
 **Q: Consumer 崩溃后任务怎么办?**  
-A: 有超时恢复机制,超时的任务会自动重试或标记为失败。
+A: 有超时恢复机制,超时的任务会被直接标记为失败。非超时的失败任务会根据 maxRetries 自动重试。
 
 **Q: 如何水平扩展?**  
 A: 启动多个 Consumer 实例,它们会自动协同工作,分担任务。
@@ -589,14 +589,14 @@ const consumer = new RedisQueueConsumer({
 
 ### 超时恢复
 
-系统自动检测超时任务并重试:
+系统自动检测超时任务并标记为失败：
 
 ```typescript
 const consumer = new RedisQueueConsumer({
   queueKey: 'tasks',
   processingTimeout: 30000, // 30 秒超时
   handler: async (data) => {
-    // 如果处理超过 30 秒,会被标记为超时并重试
+    // 如果处理超过 30 秒,会被直接标记为失败
     await longRunningTask(data)
     return catchIt(() => {})
   }

@@ -196,7 +196,8 @@ export class RedisQueueConsumer<T extends TaskData = TaskData> {
 
   /**
    * 恢复超时的任务
-   * 检查 processing 队列中的任务，将超时的任务重试或标记为失败
+   * 检查 processing 队列中的任务，将超时的任务直接标记为失败
+   * 使用 Lua 脚本批量处理以提高性能和原子性
    */
   private async recoverStalledTasks(): Promise<void> {
     if (!this.redis) return
@@ -207,68 +208,66 @@ export class RedisQueueConsumer<T extends TaskData = TaskData> {
         return
       }
 
-      const now = Date.now()
-      let recoveredCount = 0
+      // 使用 Lua 脚本批量恢复超时任务
+      const batchRecoveryScript = `
+        local processingQueue = KEYS[1]
+        local pendingQueue = KEYS[2]
+        local failedQueue = KEYS[3]
+        local queueKeyPrefix = ARGV[1]
+        local ttl = tonumber(ARGV[2])
+        local processingTimeout = tonumber(ARGV[3])
+        local now = tonumber(ARGV[4])
+        
+        local retryCount = 0
+        local failedCount = 0
+        local cleanupCount = 0
+        
+        -- ARGV[5], ARGV[6], ARGV[7]... 是 taskId
+        for i = 5, #ARGV do
+          local taskId = ARGV[i]
+          local taskKey = queueKeyPrefix .. ':task:' .. taskId
+          local taskData = redis.call('GET', taskKey)
+          
+          if not taskData then
+            -- 任务不存在，从队列中清理
+            redis.call('LREM', processingQueue, 0, taskId)
+            cleanupCount = cleanupCount + 1
+          else
+            local task = cjson.decode(taskData)
+            local processingTime = now - (task.processingStartTime or now)
+            
+            -- 检查是否超时
+            if processingTime > processingTimeout then
+              -- 超时直接标记为失败
+              task.status = 'failed'
+              task.processingStartTime = nil
+              
+              redis.call('SETEX', taskKey, ttl, cjson.encode(task))
+              redis.call('LREM', processingQueue, 0, taskId)
+              redis.call('RPUSH', failedQueue, taskId)
+              failedCount = failedCount + 1
+            end
+          end
+        end
+        
+        return {retryCount, failedCount, cleanupCount}
+      `
 
-      for (const taskId of processingTaskIds) {
-        const task = await this.getTask(taskId)
-        if (!task) {
-          // 任务不存在，从队列中移除
-          await this.redis.lRem(this.processingQueue, 0, taskId)
-          continue
-        }
+      const result = await this.redis.eval(batchRecoveryScript, {
+        keys: [this.processingQueue, this.pendingQueue, this.failedQueue],
+        arguments: [
+          this.config.queueKey,
+          this.config.cleanupDelay.toString(),
+          this.config.processingTimeout.toString(),
+          Date.now().toString(),
+          ...processingTaskIds,
+        ],
+      }) as number[]
 
-        // 检查是否超时
-        const processingTime = now - (task.processingStartTime || now)
-        if (processingTime > this.config.processingTimeout) {
-          console.log(`[RedisQueueConsumer] Task timeout: ${taskId} (processing time: ${processingTime}ms)`)
+      const [retryCount, failedCount, cleanupCount] = result
 
-          const taskKey = `${this.config.queueKey}:task:${taskId}`
-
-          // 检查是否还可以重试
-          if (task.retryCount < task.maxRetries) {
-            // 重试：放回 pending 队列
-            task.status = 'pending'
-            task.retryCount++
-            task.processingStartTime = undefined
-
-            // 使用 Lua 脚本确保原子性
-            const script = `
-              redis.call('SETEX', KEYS[1], ARGV[1], ARGV[2])
-              redis.call('LREM', KEYS[2], 0, ARGV[3])
-              redis.call('RPUSH', KEYS[3], ARGV[3])
-              return 1
-            `
-            await this.redis.eval(script, {
-              keys: [taskKey, this.processingQueue, this.pendingQueue],
-              arguments: [this.config.cleanupDelay.toString(), JSON.stringify(task), taskId],
-            })
-            console.log(`[RedisQueueConsumer] Task ${taskId} will retry (${task.retryCount}/${task.maxRetries})`)
-          } else {
-            // 已达到最大重试次数，标记为失败
-            task.status = 'failed'
-            task.processingStartTime = undefined
-
-            // 使用 Lua 脚本确保原子性
-            const script = `
-              redis.call('SETEX', KEYS[1], ARGV[1], ARGV[2])
-              redis.call('LREM', KEYS[2], 0, ARGV[3])
-              redis.call('RPUSH', KEYS[3], ARGV[3])
-              return 1
-            `
-            await this.redis.eval(script, {
-              keys: [taskKey, this.processingQueue, this.failedQueue],
-              arguments: [this.config.cleanupDelay.toString(), JSON.stringify(task), taskId],
-            })
-            console.error(`[RedisQueueConsumer] Task ${taskId} failed after timeout`)
-          }
-
-          recoveredCount++
-        }
-      }
-
-      if (recoveredCount > 0) {
-        console.log(`[RedisQueueConsumer] Recovered ${recoveredCount} timeout tasks`)
+      if (failedCount > 0 || cleanupCount > 0) {
+        console.log(`[RedisQueueConsumer] Recovered tasks - timeout failed: ${failedCount}, cleaned: ${cleanupCount}`)
       }
     } catch (error) {
       console.error('[RedisQueueConsumer] Failed to recover stalled tasks:', error)

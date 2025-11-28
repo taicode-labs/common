@@ -1,5 +1,5 @@
 import { createClient, RedisClientType } from 'redis'
-import type { Status, TaskData, Task } from './types'
+import type { Status, TaskData, Task, RedisQueueCommonConfig } from './types'
 
 /**
  * Redis 队列基础类
@@ -9,22 +9,17 @@ export abstract class RedisQueueCommon<T extends TaskData = TaskData> {
   protected redis: RedisClientType | null = null
   protected isExternalRedis: boolean = false // 是否使用外部传入的 Redis 客户端
 
+  protected readonly queueKey: string
+  protected readonly redisUrl?: string
+  protected readonly cleanupDelay: number
+
   // 不同状态队列的键名
   protected readonly failedQueue: string
   protected readonly pendingQueue: string
   protected readonly processingQueue: string
   protected readonly completedQueue: string
 
-  protected readonly queueKey: string
-  protected readonly redisUrl?: string
-  protected readonly cleanupDelay: number
-
-  constructor(config: {
-    redisUrl?: string
-    redisClient?: RedisClientType
-    queueKey: string
-    cleanupDelay?: number
-  }) {
+  constructor(config: RedisQueueCommonConfig) {
     // 验证必填参数
     if (!config.redisUrl && !config.redisClient) {
       throw new Error('[RedisQueue] Either redisUrl or redisClient is required')
@@ -56,7 +51,7 @@ export abstract class RedisQueueCommon<T extends TaskData = TaskData> {
     } else {
       this.redis = createClient({ url: this.redisUrl! })
       this.isExternalRedis = false
-      
+
       // 添加错误处理
       this.redis.on('error', (err) => {
         console.error(`[${this.getLogPrefix()}] Redis Client Error:`, err)
@@ -89,7 +84,7 @@ export abstract class RedisQueueCommon<T extends TaskData = TaskData> {
     if (this.isExternalRedis) {
       return
     }
-    
+
     if (this.redis && this.redis.isOpen) {
       this.redis.disconnect().catch((error) => {
         console.error(`[${this.getLogPrefix()}] Failed to disconnect:`, error)
@@ -142,9 +137,16 @@ export abstract class RedisQueueCommon<T extends TaskData = TaskData> {
     if (oldQueue !== newQueue) {
       // 使用 Lua 脚本确保原子性：更新任务 + 移动队列
       const script = `
-        redis.call('SETEX', KEYS[1], ARGV[1], ARGV[2])
-        redis.call('LREM', KEYS[2], 0, ARGV[3])
-        redis.call('RPUSH', KEYS[3], ARGV[3])
+        local taskKey = KEYS[1]
+        local oldQueue = KEYS[2]
+        local newQueue = KEYS[3]
+        local ttl = tonumber(ARGV[1])
+        local taskData = ARGV[2]
+        local taskId = ARGV[3]
+        
+        redis.call('SETEX', taskKey, ttl, taskData)
+        redis.call('LREM', oldQueue, 0, taskId)
+        redis.call('RPUSH', newQueue, taskId)
         return 1
       `
       await this.redis.eval(script, {
@@ -155,6 +157,63 @@ export abstract class RedisQueueCommon<T extends TaskData = TaskData> {
       // 只更新任务数据
       await this.redis.setEx(taskKey, this.cleanupDelay, JSON.stringify(task))
     }
+  }
+
+  /**
+   * 批量更新任务状态（使用 Lua 脚本保证原子性）
+   * 注意: 此方法会在 Lua 脚本中读取任务数据,不需要提前获取
+   */
+  protected async applyStatusBatch(taskIds: string[], oldStatus: Status, newStatus: Status): Promise<number> {
+    if (!this.redis || !this.redis.isOpen || taskIds.length === 0) return 0
+
+    const oldQueue = this.getQueueByStatus(oldStatus)
+    const newQueue = this.getQueueByStatus(newStatus)
+
+    // 使用 Lua 脚本批量更新状态并移动队列
+    const batchUpdateScript = `
+      local oldQueue = KEYS[1]
+      local newQueue = KEYS[2]
+      local queueKeyPrefix = ARGV[1]
+      local ttl = tonumber(ARGV[2])
+      local newStatus = ARGV[3]
+      local updatedCount = 0
+      
+      -- ARGV[4], ARGV[5], ARGV[6]... 是 taskId
+      for i = 4, #ARGV do
+        local taskId = ARGV[i]
+        local taskKey = queueKeyPrefix .. ':task:' .. taskId
+        local existingData = redis.call('GET', taskKey)
+        
+        if existingData then
+          -- 读取现有任务并更新状态
+          local task = cjson.decode(existingData)
+          task.status = newStatus
+          redis.call('SETEX', taskKey, ttl, cjson.encode(task))
+          
+          -- 如果队列不同,移动任务
+          if oldQueue ~= newQueue then
+            redis.call('LREM', oldQueue, 0, taskId)
+            redis.call('RPUSH', newQueue, taskId)
+          end
+          
+          updatedCount = updatedCount + 1
+        end
+      end
+      
+      return updatedCount
+    `
+
+    const result = await this.redis.eval(batchUpdateScript, {
+      keys: [oldQueue, newQueue],
+      arguments: [
+        this.queueKey,
+        this.cleanupDelay.toString(),
+        newStatus,
+        ...taskIds,
+      ],
+    }) as number
+
+    return result
   }
 
   /**

@@ -34,7 +34,7 @@
  * 通过 interface 合并机制，允许在项目中扩展队列定义
  */
 // eslint-disable-next-line @typescript-eslint/no-empty-interface
-export interface QueueRegistry {
+export interface RedisQueueRegistry {
   // 用户在项目中通过 declare module 扩展此接口
   // 示例:
   // 'email-queue': EmailTaskData
@@ -44,21 +44,21 @@ export interface QueueRegistry {
 /**
  * 从注册表中提取队列键类型
  */
-export type RegisteredQueueKey = keyof QueueRegistry
+export type RegisteredRedisQueueKey = keyof RedisQueueRegistry
 
 /**
  * 根据队列键获取对应的任务数据类型
  */
-export type QueueTaskData<K extends RegisteredQueueKey> = QueueRegistry[K]
+export type RedisQueueTaskData<K extends RegisteredRedisQueueKey> = RedisQueueRegistry[K]
 
 /**
  * 类型安全的队列键
  * 如果注册表为空，允许使用任意字符串；否则只允许注册的键
  */
-export type SafeQueueKey<K extends string = string> = 
-  RegisteredQueueKey extends never 
+export type SafeRedisQueueKey<K extends string = string> = 
+  RegisteredRedisQueueKey extends never 
     ? K 
-    : K extends RegisteredQueueKey 
+    : K extends RegisteredRedisQueueKey 
       ? K 
       : never
 
@@ -68,9 +68,9 @@ export type SafeQueueKey<K extends string = string> =
  * - 如果键在注册表中，使用注册表中的类型
  * - 否则使用泛型参数 T
  */
-export type InferTaskData<
+export type InferRedisQueueTaskData<
   K extends string,
   T extends Record<string, unknown> = Record<string, unknown>
-> = K extends RegisteredQueueKey 
-  ? QueueTaskData<K> 
+> = K extends RegisteredRedisQueueKey 
+  ? RedisQueueTaskData<K> 
   : T
