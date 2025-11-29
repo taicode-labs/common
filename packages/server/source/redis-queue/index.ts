@@ -11,3 +11,6 @@ export type { TaskData } from './types'
 
 // 队列注册表接口(供用户扩展)
 export type { RedisQueueRegistry } from './types'
+
+// 测试辅助函数导出
+export * as test from './test-helpers'
