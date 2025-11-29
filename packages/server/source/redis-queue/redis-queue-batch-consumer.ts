@@ -11,13 +11,8 @@ import type { BatchConsumerConfig, BatchTaskHandler, Task, QueueStats, RedisQueu
  * 
  * @example
  * ```ts
- * interface EmailTask {
- *   to: string
- * }
- * 
- * const consumer = new RedisBatchConsumer<EmailTask>({
+ * const consumer = new RedisQueueBatchConsumer('email-queue', {
  *   redisUrl: 'redis://localhost:6379',
- *   queueKey: 'email-queue',
  *   batchSize: 50,
  *   handler: async (dataList) => {
  *     await sendEmailsBatch(dataList.map(d => d.to))
@@ -34,13 +29,14 @@ import type { BatchConsumerConfig, BatchTaskHandler, Task, QueueStats, RedisQueu
  * consumer.disconnect()
  * ```
  */
-export class RedisBatchConsumer<K extends keyof RedisQueueRegistry> extends RedisQueueCommon {
+export class RedisQueueBatchConsumer<K extends keyof RedisQueueRegistry> extends RedisQueueCommon {
   private consumerRunning = false
   private consumerInterval: NodeJS.Timeout | null = null
   private recoveryInterval: NodeJS.Timeout | null = null
   private processingBatches = 0 // 当前正在处理的批次数
+  private processingPromises = new Set<Promise<void>>() // 跟踪所有正在处理的批次
 
-  private readonly config: Omit<BatchConsumerConfig<K>, 'handler'> & {
+  private readonly config: {
     handler: BatchTaskHandler<RedisQueueRegistry[K]>
     batchSize: number
     maxRetries: number
@@ -49,25 +45,21 @@ export class RedisBatchConsumer<K extends keyof RedisQueueRegistry> extends Redi
     processingTimeout: number
   }
 
-  constructor(config: BatchConsumerConfig<K>) {
+  constructor(queueKey: K, config: BatchConsumerConfig<K>) {
     // 验证必填参数
     if (!config.handler) {
-      throw new Error('[RedisBatchConsumer] handler is required')
+      throw new Error('[RedisQueueBatchConsumer] handler is required')
     }
 
     // 调用父类构造函数
-    super({
+    super(queueKey, {
       redisUrl: config.redisUrl,
       redisClient: config.redisClient,
-      queueKey: config.queueKey,
       cleanupDelay: config.cleanupDelay ?? 86400,
     })
 
     this.config = {
       handler: config.handler,
-      queueKey: config.queueKey,
-      redisUrl: config.redisUrl,
-      redisClient: config.redisClient,
       batchSize: config.batchSize ?? 10,
       maxRetries: config.maxRetries ?? 3,
       concurrency: config.concurrency ?? 1,
@@ -77,7 +69,7 @@ export class RedisBatchConsumer<K extends keyof RedisQueueRegistry> extends Redi
   }
 
   protected getLogPrefix(): string {
-    return 'RedisBatchConsumer'
+    return 'RedisQueueBatchConsumer'
   }
 
   /**
@@ -92,10 +84,21 @@ export class RedisBatchConsumer<K extends keyof RedisQueueRegistry> extends Redi
 
   /**
    * 断开 Redis 连接并停止消费者
+   * 会等待所有正在处理的批次完成后再断开连接
    */
-  disconnect(): void {
+  async disconnect(): Promise<void> {
+    // 先停止消费者和恢复机制，不再接受新任务
     this.stopConsumer()
     this.stopRecovery()
+    
+    // 等待所有正在处理的批次完成
+    if (this.processingPromises.size > 0) {
+      console.log(`[RedisQueueBatchConsumer] Waiting for ${this.processingPromises.size} batches to complete...`)
+      await Promise.allSettled(this.processingPromises)
+      console.log(`[RedisQueueBatchConsumer] All batches completed`)
+    }
+    
+    // 最后断开 Redis 连接
     super.disconnect()
   }
 
@@ -104,94 +107,109 @@ export class RedisBatchConsumer<K extends keyof RedisQueueRegistry> extends Redi
    */
   private async processBatch(taskIds: string[]): Promise<void> {
     this.processingBatches++
-    try {
-      // 获取所有任务
-      const tasks = await Promise.all(taskIds.map(id => this.getTask(id)))
-      const validTasks = tasks.filter((task): task is Task<RedisQueueRegistry[K]> => task !== null)
-
-      if (validTasks.length === 0) {
-        console.warn(`[RedisBatchConsumer] No valid tasks found in batch`)
-        return
-      }
-
-      // 过滤出有效的待处理任务
-      const tasksToProcess: Task<RedisQueueRegistry[K]>[] = []
-      for (const task of validTasks) {
-        // 检查状态
-        if (task.status !== 'pending') {
-          console.log(`[RedisBatchConsumer] Task ${task.id} has invalid status (${task.status}), marking as failed`)
-          await this.applyStatus(task.id, task.status, 'failed')
-          continue
-        }
-        tasksToProcess.push(task)
-      }
-
-      if (tasksToProcess.length === 0) {
-        return
-      }
-
+    
+    // 创建一个 Promise 来跟踪这个批次的处理过程
+    const batchPromise = (async () => {
       try {
-        // 任务已在 processing 队列中(由 Lua 脚本完成),只需更新状态和开始时间
-        const taskIdList = tasksToProcess.map(t => t.id)
-        const now = Date.now()
-        await Promise.all(tasksToProcess.map(task => {
-          task.status = 'processing'
-          task.processingStartTime = now
-          const taskKey = `${this.queueKey}:task:${task.id}`
-          return this.redis!.setEx(taskKey, this.cleanupDelay, JSON.stringify(task))
-        }))
+        // 获取所有任务
+        const tasks = await Promise.all(taskIds.map(id => this.getTask(id)))
+        const validTasks = tasks.filter((task): task is Task<RedisQueueRegistry[K]> => task !== null)
 
-        // 批量处理所有任务
-        const dataList = tasksToProcess.map(t => t.data)
-        await this.config.handler(dataList)
+        if (validTasks.length === 0) {
+          console.warn(`[RedisQueueBatchConsumer] No valid tasks found in batch`)
+          return
+        }
 
-        // 批量更新状态为完成
-        const updatedCount = await this.applyStatusBatch(taskIdList, 'processing', 'completed')
-        console.log(`[RedisBatchConsumer] Batch completed: ${updatedCount} tasks`)
-      } catch (error) {
-        console.error(`[RedisBatchConsumer] Batch failed:`, error)
+        // 过滤出有效的待处理任务
+        const tasksToProcess: Task<RedisQueueRegistry[K]>[] = []
+        for (const task of validTasks) {
+          // 检查状态
+          if (task.status !== 'pending') {
+            console.log(`[RedisQueueBatchConsumer] Task ${task.id} has invalid status (${task.status}), marking as failed`)
+            await this.applyStatus(task.id, task.status, 'failed')
+            continue
+          }
+          tasksToProcess.push(task)
+        }
 
-        // 批量重试或失败
-        for (const task of tasksToProcess) {
-          if (task.retryCount < task.maxRetries) {
-            task.retryCount++
-            task.status = 'pending'
-            task.processingStartTime = undefined
+        if (tasksToProcess.length === 0) {
+          return
+        }
 
+        try {
+          // 任务已在 processing 队列中(由 Lua 脚本完成),只需更新状态和开始时间
+          const taskIdList = tasksToProcess.map(t => t.id)
+          const now = Date.now()
+          await Promise.all(tasksToProcess.map(task => {
+            task.status = 'processing'
+            task.processingStartTime = now
             const taskKey = `${this.queueKey}:task:${task.id}`
-            const script = `
-              redis.call('SETEX', KEYS[1], ARGV[1], ARGV[2])
-              redis.call('LREM', KEYS[2], 0, ARGV[3])
-              redis.call('RPUSH', KEYS[3], ARGV[3])
-              return 1
-            `
-            await this.redis!.eval(script, {
-              keys: [taskKey, this.processingQueue, this.pendingQueue],
-              arguments: [this.cleanupDelay.toString(), JSON.stringify(task), task.id],
-            })
-            console.log(`[RedisBatchConsumer] Task ${task.id} will retry (${task.retryCount}/${task.maxRetries})`)
-          } else {
-            task.status = 'failed'
-            task.processingStartTime = undefined
+            return this.redis!.setEx(taskKey, this.cleanupDelay, JSON.stringify(task))
+          }))
 
-            const taskKey = `${this.queueKey}:task:${task.id}`
-            const script = `
-              redis.call('SETEX', KEYS[1], ARGV[1], ARGV[2])
-              redis.call('LREM', KEYS[2], 0, ARGV[3])
-              redis.call('RPUSH', KEYS[3], ARGV[3])
-              return 1
-            `
-            await this.redis!.eval(script, {
-              keys: [taskKey, this.processingQueue, this.failedQueue],
-              arguments: [this.cleanupDelay.toString(), JSON.stringify(task), task.id],
-            })
-            console.error(`[RedisBatchConsumer] Task ${task.id} failed after ${task.maxRetries} retries`)
+          // 批量处理所有任务
+          const dataList = tasksToProcess.map(t => t.data)
+          await this.config.handler(dataList)
+
+          // 批量更新状态为完成
+          const updatedCount = await this.applyStatusBatch(taskIdList, 'processing', 'completed')
+          console.log(`[RedisQueueBatchConsumer] Batch completed: ${updatedCount} tasks`)
+        } catch (error) {
+          console.error(`[RedisQueueBatchConsumer] Batch failed:`, error)
+
+          // 批量重试或失败
+          for (const task of tasksToProcess) {
+            if (task.retryCount < task.maxRetries) {
+              task.retryCount++
+              task.status = 'pending'
+              task.processingStartTime = undefined
+
+              const taskKey = `${this.queueKey}:task:${task.id}`
+              const script = `
+                redis.call('SETEX', KEYS[1], ARGV[1], ARGV[2])
+                redis.call('LREM', KEYS[2], 0, ARGV[3])
+                redis.call('RPUSH', KEYS[3], ARGV[3])
+                return 1
+              `
+              await this.redis!.eval(script, {
+                keys: [taskKey, this.processingQueue, this.pendingQueue],
+                arguments: [this.cleanupDelay.toString(), JSON.stringify(task), task.id],
+              })
+              console.log(`[RedisQueueBatchConsumer] Task ${task.id} will retry (${task.retryCount}/${task.maxRetries})`)
+            } else {
+              task.status = 'failed'
+              task.processingStartTime = undefined
+
+              const taskKey = `${this.queueKey}:task:${task.id}`
+              const script = `
+                redis.call('SETEX', KEYS[1], ARGV[1], ARGV[2])
+                redis.call('LREM', KEYS[2], 0, ARGV[3])
+                redis.call('RPUSH', KEYS[3], ARGV[3])
+                return 1
+              `
+              await this.redis!.eval(script, {
+                keys: [taskKey, this.processingQueue, this.failedQueue],
+                arguments: [this.cleanupDelay.toString(), JSON.stringify(task), task.id],
+              })
+              console.error(`[RedisQueueBatchConsumer] Task ${task.id} failed after ${task.maxRetries} retries`)
+            }
           }
         }
+      } finally {
+        this.processingBatches--
       }
-    } finally {
-      this.processingBatches--
-    }
+    })()
+    
+    // 将批次 Promise 添加到集合中
+    this.processingPromises.add(batchPromise)
+    
+    // 批次完成后从集合中移除
+    batchPromise.finally(() => {
+      this.processingPromises.delete(batchPromise)
+    })
+    
+    // 返回批次 Promise
+    return batchPromise
   }
 
   /**
@@ -204,17 +222,17 @@ export class RedisBatchConsumer<K extends keyof RedisQueueRegistry> extends Redi
 
     // 立即执行一次恢复
     this.recoverStalled(this.config.processingTimeout).catch(error => {
-      console.error('[RedisBatchConsumer] Initial recovery error:', error)
+      console.error('[RedisQueueBatchConsumer] Initial recovery error:', error)
     })
 
     // 定期检查（每 10 秒检查一次）
     this.recoveryInterval = setInterval(() => {
       this.recoverStalled(this.config.processingTimeout).catch(error => {
-        console.error('[RedisBatchConsumer] Recovery error:', error)
+        console.error('[RedisQueueBatchConsumer] Recovery error:', error)
       })
     }, 10000)
 
-    console.log('[RedisBatchConsumer] Recovery mechanism started')
+    console.log('[RedisQueueBatchConsumer] Recovery mechanism started')
   }
 
   /**
@@ -224,7 +242,7 @@ export class RedisBatchConsumer<K extends keyof RedisQueueRegistry> extends Redi
     if (this.recoveryInterval) {
       clearInterval(this.recoveryInterval)
       this.recoveryInterval = null
-      console.log('[RedisBatchConsumer] Recovery mechanism stopped')
+      console.log('[RedisQueueBatchConsumer] Recovery mechanism stopped')
     }
   }
 
@@ -237,7 +255,7 @@ export class RedisBatchConsumer<K extends keyof RedisQueueRegistry> extends Redi
     }
 
     this.consumerRunning = true
-    console.log(`[RedisBatchConsumer] Consumer started with batchSize: ${this.config.batchSize}, concurrency: ${this.config.concurrency}`)
+    console.log(`[RedisQueueBatchConsumer] Consumer started with batchSize: ${this.config.batchSize}, concurrency: ${this.config.concurrency}`)
 
     // Lua 脚本: 批量原子化从 pending 取出任务并移到 processing
     const popAndMoveBatchScript = `
@@ -295,11 +313,11 @@ export class RedisBatchConsumer<K extends keyof RedisQueueRegistry> extends Redi
         if (taskIds.length > 0) {
           // 处理这批任务（不等待完成）
           this.processBatch(taskIds).catch(error => {
-            console.error(`[RedisBatchConsumer] Unhandled error in processBatch:`, error)
+            console.error(`[RedisQueueBatchConsumer] Unhandled error in processBatch:`, error)
           })
         }
       } catch (error) {
-        console.error('[RedisBatchConsumer] Consumer error:', error)
+        console.error('[RedisQueueBatchConsumer] Consumer error:', error)
       }
     }, this.config.consumerInterval)
   }
@@ -313,7 +331,7 @@ export class RedisBatchConsumer<K extends keyof RedisQueueRegistry> extends Redi
       this.consumerInterval = null
     }
     this.consumerRunning = false
-    console.log('[RedisBatchConsumer] Consumer stopped')
+    console.log('[RedisQueueBatchConsumer] Consumer stopped')
   }
 
   /**

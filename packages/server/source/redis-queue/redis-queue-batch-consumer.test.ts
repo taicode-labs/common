@@ -1,32 +1,49 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import { catchIt, type CatchResult } from '@taicode/common-base'
 import { RedisQueueProvider } from './redis-queue-provider'
-import { RedisBatchConsumer } from './redis-batch-consumer'
+import { RedisQueueBatchConsumer } from './redis-queue-batch-consumer'
 import type { TaskData, BatchConsumerConfig, RedisQueueRegistry } from './types'
+import { dispatchQueueTask, waitQueueCompletion, clearQueue, getQueueTasks } from './test-helpers'
 
-// 为测试注册队列类型 - 使用 string 索引签名允许任意键
+// 为测试定义专用类型
+type TestTaskData = {
+  id?: string
+  value?: number | string
+  test?: boolean | string
+  index?: number
+  payload?: string
+  order?: number
+  taskId?: number
+  message?: string
+  name?: string
+  shouldFail?: boolean
+  step?: number
+  real?: boolean
+  nested?: { value: number }
+  example?: string
+  data?: any // 用于大数据测试
+}
+
+// 为测试注册队列类型
 declare module './types' {
   interface RedisQueueRegistry {
-    'test-queue': Record<string, any>
+    [key: `test:batch:${string}`]: TestTaskData
   }
 }
 
 const REDIS_URL = process.env.REDIS_URL || 'redis://localhost:6379'
 
-describe('RedisBatchConsumer', () => {
-  const providers: RedisQueueProvider<any>[] = []
-  const consumers: RedisBatchConsumer<any>[] = []
+describe('RedisQueueBatchConsumer', () => {
+  type QueueKey = keyof RedisQueueRegistry
+  const providers: RedisQueueProvider<QueueKey>[] = []
+  const consumers: RedisQueueBatchConsumer<QueueKey>[] = []
 
   afterEach(async () => {
     for (const consumer of consumers) {
-      consumer.disconnect()
+      await clearQueue(consumer)
+      await consumer.disconnect()
     }
     for (const provider of providers) {
-      try {
-        await provider.clear()
-      } catch (error) {
-        // 忽略清理错误
-      }
       provider.disconnect()
     }
     providers.length = 0
@@ -34,19 +51,17 @@ describe('RedisBatchConsumer', () => {
   })
 
   const createQueue = (
-    handler: (dataList: TaskData[]) => Promise<CatchResult<unknown, string>>,
-    options?: Partial<Omit<BatchConsumerConfig<any>, 'redisUrl' | 'queueKey' | 'handler'>>
+    handler: (dataList: TestTaskData[]) => Promise<CatchResult<void, string>>,
+    options?: Partial<Omit<BatchConsumerConfig<QueueKey>, 'redisUrl' | 'queueKey' | 'handler'>>
   ) => {
     const uniqueKey = `test:batch:${Date.now()}:${Math.random()}` as keyof RedisQueueRegistry
     
-    const provider = new RedisQueueProvider({
+    const provider = new RedisQueueProvider(uniqueKey, {
       redisUrl: REDIS_URL,
-      queueKey: uniqueKey,
     })
     
-    const consumer = new RedisBatchConsumer({
+    const consumer = new RedisQueueBatchConsumer(uniqueKey, {
       redisUrl: REDIS_URL,
-      queueKey: uniqueKey,
       consumerInterval: 100,
       maxRetries: 2,
       batchSize: 10,
@@ -105,6 +120,33 @@ describe('RedisBatchConsumer', () => {
       expect(stats.completed).toBe(5)
     })
 
+    it('应该能够使用 dispatchQueueTask 立即处理批量任务', async () => {
+      const processedBatches: TestTaskData[][] = []
+      const { provider, consumer } = createQueue(async (dataList) => {
+        processedBatches.push([...dataList])
+        return catchIt(() => {})
+      }, { batchSize: 3 })
+      
+      await provider.connect()
+      await consumer.connect()
+
+      const taskIds = await provider.enqueue([
+        { value: 1 }, { value: 2 }, { value: 3 },
+        { value: 4 }, { value: 5 },
+      ])
+      
+      // 使用 dispatchQueueTask 立即处理任务
+      await dispatchQueueTask(consumer, taskIds as string[])
+
+      // 应该有 2 个批次（3+2）
+      expect(processedBatches).toHaveLength(2)
+      expect(processedBatches[0]).toHaveLength(3)
+      expect(processedBatches[1]).toHaveLength(2)
+      
+      const stats = await consumer.statistics()
+      expect(stats.completed).toBe(5)
+    })
+
     it('应该能处理大批量任务', async () => {
       let totalProcessed = 0
       const { provider, consumer } = createQueue(async (dataList) => {
@@ -120,6 +162,55 @@ describe('RedisBatchConsumer', () => {
       await new Promise(resolve => setTimeout(resolve, 3000))
 
       expect(totalProcessed).toBe(200)
+    })
+
+    it('应该能够使用 waitQueueCompletion 等待批量处理完成', async () => {
+      const processedBatches: number[] = []
+      const { provider, consumer } = createQueue(async (dataList) => {
+        processedBatches.push(dataList.length)
+        await new Promise(resolve => setTimeout(resolve, 100))
+        return catchIt(() => {})
+      }, { batchSize: 5 })
+      
+      await provider.connect()
+      await consumer.connect()
+
+      await provider.enqueue(Array.from({ length: 15 }, (_, i) => ({ index: i })))
+      
+      // 等待所有任务完成
+      await waitQueueCompletion(
+        consumer,
+        stats => stats.pending === 0 && stats.processing === 0 && stats.completed === 15
+      )
+
+      // 应该有 3 个批次
+      expect(processedBatches).toHaveLength(3)
+      expect(processedBatches).toEqual([5, 5, 5])
+    })
+
+    it('应该能够使用 getQueueTasks 获取批量任务详情', async () => {
+      const { provider, consumer } = createQueue(async () => {
+        // 模拟失败
+        throw new Error('Batch failed')
+      }, { batchSize: 3, maxRetries: 0 })
+      
+      await provider.connect()
+      await consumer.connect()
+
+      const taskIds = await provider.enqueue([
+        { name: 'task1' }, { name: 'task2' }, { name: 'task3' }
+      ])
+      
+      // 立即处理
+      await dispatchQueueTask(consumer, taskIds as string[])
+      
+      // 等待一下确保任务处理完成
+      await new Promise(resolve => setTimeout(resolve, 100))
+      
+      // 获取失败任务
+      const failedTasks = await getQueueTasks(provider, 'failed')
+      expect(failedTasks.length).toBeGreaterThan(0)
+      expect(failedTasks.every(t => t.status === 'failed')).toBe(true)
     })
   })
 
@@ -138,6 +229,44 @@ describe('RedisBatchConsumer', () => {
 
       const stats = await consumer.statistics()
       expect(stats.failed).toBe(2)
+    })
+
+    it('disconnect 应该等待正在处理的批次完成', async () => {
+      const processedBatches: number[][] = []
+      let processingBatch: number[] | null = null
+      
+      const { provider, consumer } = createQueue(async (dataList) => {
+        processingBatch = dataList.map(d => d.index || 0)
+        await new Promise(resolve => setTimeout(resolve, 500)) // 模拟长时间处理
+        processedBatches.push(dataList.map(d => d.index || 0))
+        processingBatch = null
+        return catchIt(() => {})
+      }, { batchSize: 2 })
+
+      await provider.connect()
+      await consumer.connect()
+      
+      // 添加一批任务
+      await provider.enqueue([{ index: 1 }, { index: 2 }])
+      
+      // 等待批次开始处理
+      await new Promise(resolve => setTimeout(resolve, 200))
+      expect(processingBatch).toEqual([1, 2])
+      expect(processedBatches).toHaveLength(0)
+      
+      // 调用 disconnect，应该等待批次完成
+      const disconnectPromise = consumer.disconnect()
+      
+      // 此时批次应该还在处理中
+      expect(processingBatch).toEqual([1, 2])
+      
+      // 等待 disconnect 完成
+      await disconnectPromise
+      
+      // disconnect 完成后，批次应该已经处理完成
+      expect(processingBatch).toBe(null)
+      expect(processedBatches).toHaveLength(1)
+      expect(processedBatches[0]).toEqual([1, 2])
     })
   })
 
@@ -186,26 +315,23 @@ describe('RedisBatchConsumer', () => {
       let consumer2Count = 0
       const uniqueKey = `test:batch:concurrent:${Date.now()}:${Math.random()}` as keyof RedisQueueRegistry
 
-      const provider = new RedisQueueProvider({
+      const provider = new RedisQueueProvider(uniqueKey, {
         redisUrl: REDIS_URL,
-        queueKey: uniqueKey,
       })
 
-      const consumer1 = new RedisBatchConsumer({
+      const consumer1 = new RedisQueueBatchConsumer(uniqueKey, {
         redisUrl: REDIS_URL,
-        queueKey: uniqueKey,
         batchSize: 5,
-        handler: async (dataList) => {
+        handler: async (dataList: TestTaskData[]) => {
           consumer1Count += dataList.length
           return catchIt(() => {})
         },
       })
 
-      const consumer2 = new RedisBatchConsumer({
+      const consumer2 = new RedisQueueBatchConsumer(uniqueKey, {
         redisUrl: REDIS_URL,
-        queueKey: uniqueKey,
         batchSize: 5,
-        handler: async (dataList) => {
+        handler: async (dataList: TestTaskData[]) => {
           consumer2Count += dataList.length
           return catchIt(() => {})
         },
@@ -252,7 +378,7 @@ describe('RedisBatchConsumer', () => {
 
   describe('数据边界', () => {
     it('应该能处理较大的数据', async () => {
-      let receivedData: any[] = []
+      let receivedData: TestTaskData[] = []
       const { provider, consumer } = createQueue(async (dataList) => {
         receivedData = dataList
         return catchIt(() => {})

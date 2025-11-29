@@ -19,7 +19,7 @@ export abstract class RedisQueueCommon {
   protected readonly processingQueue: string
   protected readonly completedQueue: string
 
-  constructor(config: RedisQueueCommonConfig) {
+  constructor(queueKey: string, config: RedisQueueCommonConfig = {}) {
     // 验证必填参数
     if (!config.redisUrl && !config.redisClient) {
       throw new Error('[RedisQueue] Either redisUrl or redisClient is required')
@@ -27,22 +27,22 @@ export abstract class RedisQueueCommon {
     if (config.redisUrl && config.redisClient) {
       throw new Error('[RedisQueue] Cannot specify both redisUrl and redisClient')
     }
-    if (!config.queueKey) {
+    if (!queueKey) {
       throw new Error('[RedisQueue] queueKey is required')
     }
-    if (config.queueKey.length < 6) {
+    if (queueKey.length < 6) {
       throw new Error('[RedisQueue] queueKey must be at least 6 characters long')
     }
 
     this.redisUrl = config.redisUrl
-    this.queueKey = config.queueKey
+    this.queueKey = queueKey
     this.cleanupDelay = config.cleanupDelay ?? 86400 // 24 hours
 
     // 初始化不同状态队列的键名
-    this.failedQueue = `${config.queueKey}:failed`
-    this.pendingQueue = `${config.queueKey}:pending`
-    this.completedQueue = `${config.queueKey}:completed`
-    this.processingQueue = `${config.queueKey}:processing`
+    this.failedQueue = `${queueKey}:failed`
+    this.pendingQueue = `${queueKey}:pending`
+    this.completedQueue = `${queueKey}:completed`
+    this.processingQueue = `${queueKey}:processing`
 
     // 使用外部客户端或创建新客户端
     if (config.redisClient) {

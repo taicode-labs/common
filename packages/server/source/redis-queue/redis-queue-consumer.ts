@@ -11,14 +11,8 @@ import type { RedisQueueConsumerConfig, TaskHandler, RedisQueueRegistry, Task, S
  * 
  * @example
  * ```ts
- * interface EmailTask {
- *   to: string
- *   subject: string
- * }
- * 
- * const consumer = new RedisQueueConsumer<EmailTask>({
+ * const consumer = new RedisQueueConsumer('email-queue', {
  *   redisUrl: 'redis://localhost:6379',
- *   queueKey: 'email-queue',
  *   concurrency: 5,
  *   handler: async (data) => {
  *     await sendEmail(data.to, data.subject)
@@ -40,12 +34,10 @@ export class RedisQueueConsumer<K extends keyof RedisQueueRegistry> extends Redi
   private consumerInterval: NodeJS.Timeout | null = null
   private recoveryInterval: NodeJS.Timeout | null = null
   private processingTasks = 0 // 当前正在处理的任务数
+  private processingPromises = new Set<Promise<void>>() // 跟踪所有正在处理的任务
 
   private readonly config: {
     handler: TaskHandler<RedisQueueRegistry[K]>
-    queueKey: K
-    redisUrl?: string
-    redisClient?: any
     maxRetries: number
     concurrency: number
     consumerInterval: number
@@ -53,25 +45,21 @@ export class RedisQueueConsumer<K extends keyof RedisQueueRegistry> extends Redi
     cleanupDelay: number
   }
 
-  constructor(config: RedisQueueConsumerConfig<K>) {
+  constructor(queueKey: K, config: RedisQueueConsumerConfig<K>) {
     // 验证必填参数
     if (!config.handler) {
       throw new Error('[RedisQueueConsumer] handler is required')
     }
 
     // 调用父类构造函数
-    super({
+    super(queueKey, {
       redisUrl: config.redisUrl,
       redisClient: config.redisClient,
-      queueKey: config.queueKey,
       cleanupDelay: config.cleanupDelay ?? 86400,
     })
 
     this.config = {
       handler: config.handler,
-      queueKey: config.queueKey,
-      redisUrl: config.redisUrl,
-      redisClient: config.redisClient,
       maxRetries: config.maxRetries ?? 3,
       concurrency: config.concurrency ?? 1,
       consumerInterval: config.consumerInterval ?? 1000,
@@ -96,10 +84,21 @@ export class RedisQueueConsumer<K extends keyof RedisQueueRegistry> extends Redi
 
   /**
    * 断开 Redis 连接并停止消费者
+   * 会等待所有正在处理的任务完成后再断开连接
    */
-  disconnect(): void {
+  async disconnect(): Promise<void> {
+    // 先停止消费者和恢复机制，不再接受新任务
     this.stopConsumer()
     this.stopRecovery()
+    
+    // 等待所有正在处理的任务完成
+    if (this.processingPromises.size > 0) {
+      console.log(`[RedisQueueConsumer] Waiting for ${this.processingPromises.size} tasks to complete...`)
+      await Promise.allSettled(this.processingPromises)
+      console.log(`[RedisQueueConsumer] All tasks completed`)
+    }
+    
+    // 最后断开 Redis 连接
     super.disconnect()
   }
 
@@ -108,44 +107,47 @@ export class RedisQueueConsumer<K extends keyof RedisQueueRegistry> extends Redi
    */
   private async processTask(taskId: string): Promise<void> {
     this.processingTasks++
-    try {
-      const task = await this.getTask(taskId)
-      if (!task) {
-        console.warn(`[RedisQueueConsumer] Task not found: ${taskId}`)
-        return
-      }
-
-      // 任务应该是 pending 状态(Lua 脚本已确保延迟检查)
-      if (task.status !== 'pending') {
-        console.log(`[RedisQueueConsumer] Task ${taskId} has invalid status (${task.status}), marking as failed`)
-        await this.applyStatus(taskId, task.status, 'failed')
-        return
-      }
-
+    
+    // 创建一个 Promise 来跟踪这个任务的处理过程
+    const taskPromise = (async () => {
       try {
-        // 任务已在 processing 队列中(由 Lua 脚本完成),只需更新状态和开始时间
-        task.status = 'processing'
-        task.processingStartTime = Date.now()
-        
-        const taskKey = `${this.config.queueKey}:task:${taskId}`
-        await this.redis!.setEx(taskKey, this.config.cleanupDelay, JSON.stringify(task))
+        const task = await this.getTask(taskId)
+        if (!task) {
+          console.warn(`[RedisQueueConsumer] Task not found: ${taskId}`)
+          return
+        }
 
-        // 执行任务处理器
-        await this.config.handler(task.data as RedisQueueRegistry[K])
+        // 任务应该是 pending 状态(Lua 脚本已确保延迟检查)
+        if (task.status !== 'pending') {
+          console.log(`[RedisQueueConsumer] Task ${taskId} has invalid status (${task.status}), marking as failed`)
+          await this.applyStatus(taskId, task.status, 'failed')
+          return
+        }
 
-        // 更新状态为完成
-        await this.applyStatus(taskId, 'processing', 'completed')
-        console.log(`[RedisQueueConsumer] Task completed: ${taskId}`)
-      } catch (error) {
-        console.error(`[RedisQueueConsumer] Task failed: ${taskId}`, error)
+        try {
+          // 任务已在 processing 队列中(由 Lua 脚本完成),只需更新状态和开始时间
+          task.status = 'processing'
+          task.processingStartTime = Date.now()
+          
+          const taskKey = `${this.queueKey}:task:${taskId}`
+          await this.redis!.setEx(taskKey, this.config.cleanupDelay, JSON.stringify(task))
 
-        // 检查是否需要重试
-        if (task.retryCount < task.maxRetries) {
+          // 执行任务处理器
+          await this.config.handler(task.data as RedisQueueRegistry[K])
+
+          // 更新状态为完成
+          await this.applyStatus(taskId, 'processing', 'completed')
+          console.log(`[RedisQueueConsumer] Task completed: ${taskId}`)
+        } catch (error) {
+          console.error(`[RedisQueueConsumer] Task failed: ${taskId}`, error)
+
+          // 检查是否需要重试
+          if (task.retryCount < task.maxRetries) {
           task.retryCount++
           task.status = 'pending'
           task.processingStartTime = undefined
 
-          const taskKey = `${this.config.queueKey}:task:${taskId}`
+          const taskKey = `${this.queueKey}:task:${taskId}`
           // 使用 Lua 脚本确保原子性
           const script = `
             redis.call('SETEX', KEYS[1], ARGV[1], ARGV[2])
@@ -162,7 +164,7 @@ export class RedisQueueConsumer<K extends keyof RedisQueueRegistry> extends Redi
           task.status = 'failed'
           task.processingStartTime = undefined
 
-          const taskKey = `${this.config.queueKey}:task:${taskId}`
+          const taskKey = `${this.queueKey}:task:${taskId}`
           // 使用 Lua 脚本确保原子性
           const script = `
             redis.call('SETEX', KEYS[1], ARGV[1], ARGV[2])
@@ -177,9 +179,21 @@ export class RedisQueueConsumer<K extends keyof RedisQueueRegistry> extends Redi
           console.error(`[RedisQueueConsumer] Task ${taskId} failed after ${task.maxRetries} retries`)
         }
       }
-    } finally {
-      this.processingTasks--
-    }
+      } finally {
+        this.processingTasks--
+      }
+    })()
+    
+    // 将任务 Promise 添加到集合中
+    this.processingPromises.add(taskPromise)
+    
+    // 任务完成后从集合中移除
+    taskPromise.finally(() => {
+      this.processingPromises.delete(taskPromise)
+    })
+    
+    // 返回任务 Promise
+    return taskPromise
   }
 
   /**
@@ -279,7 +293,7 @@ export class RedisQueueConsumer<K extends keyof RedisQueueRegistry> extends Redi
 
         // 使用 Lua 脚本原子化取出任务并移到 processing 队列
         const taskIds = await this.redis!.eval(popAndMoveScript, {
-          keys: [this.pendingQueue, this.processingQueue, this.config.queueKey],
+          keys: [this.pendingQueue, this.processingQueue, this.queueKey],
           arguments: [availableSlots.toString(), Date.now().toString()],
         }) as string[]
 

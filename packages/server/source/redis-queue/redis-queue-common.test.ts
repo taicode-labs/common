@@ -64,10 +64,7 @@ describe('RedisQueueCommon', () => {
   const queueKey = `test:common:${Date.now()}:${Math.random()}` as keyof RedisQueueRegistry
 
   beforeEach(async () => {
-    instance = new TestRedisQueueCommon({
-      redisUrl: REDIS_URL,
-      queueKey,
-      cleanupDelay: 3600,
+    instance = new TestRedisQueueCommon(queueKey, { redisUrl: REDIS_URL, cleanupDelay: 3600,
     })
     await instance.connect()
   })
@@ -294,40 +291,25 @@ describe('RedisQueueCommon', () => {
   describe('队列键名验证', () => {
     it('应该拒绝长度小于6的 queueKey', () => {
       expect(() => {
-        new TestRedisQueueCommon({
-          redisUrl: REDIS_URL,
-          queueKey: 'short',
-          cleanupDelay: 3600,
-        })
+        new TestRedisQueueCommon('short', { redisUrl: REDIS_URL, cleanupDelay: 3600 })
       }).toThrow('queueKey must be at least 6 characters long')
     })
 
     it('应该接受长度大于等于6的 queueKey', () => {
       expect(() => {
-        new TestRedisQueueCommon({
-          redisUrl: REDIS_URL,
-          queueKey: 'valid-key',
-          cleanupDelay: 3600,
-        })
+        new TestRedisQueueCommon('valid-key', { redisUrl: REDIS_URL, cleanupDelay: 3600 })
       }).not.toThrow()
     })
   })
 
   describe('cleanupDelay 配置', () => {
     it('应该使用默认的 cleanupDelay', () => {
-      const defaultInstance = new TestRedisQueueCommon({
-        redisUrl: REDIS_URL,
-        queueKey: 'test-default',
-      })
+      const defaultInstance = new TestRedisQueueCommon('test-default', { redisUrl: REDIS_URL })
       expect(defaultInstance['cleanupDelay']).toBe(86400) // 默认 24 小时
     })
 
     it('应该使用自定义的 cleanupDelay', () => {
-      const customInstance = new TestRedisQueueCommon({
-        redisUrl: REDIS_URL,
-        queueKey: 'test-custom',
-        cleanupDelay: 7200,
-      })
+      const customInstance = new TestRedisQueueCommon('test-custom', { redisUrl: REDIS_URL, cleanupDelay: 7200 })
       expect(customInstance['cleanupDelay']).toBe(7200)
     })
   })
@@ -335,27 +317,18 @@ describe('RedisQueueCommon', () => {
   describe('构造函数参数验证', () => {
     it('应该拒绝空的 redisUrl 和 redisClient', () => {
       expect(() => {
-        new TestRedisQueueCommon({
-          redisUrl: '',
-          queueKey: 'test-queue',
-        })
+        new TestRedisQueueCommon('test-queue', { redisUrl: '' })
       }).toThrow('Either redisUrl or redisClient is required')
     })
 
     it('应该拒绝空的 queueKey', () => {
       expect(() => {
-        new TestRedisQueueCommon({
-          redisUrl: REDIS_URL,
-          queueKey: '',
-        })
+        new TestRedisQueueCommon('', { redisUrl: REDIS_URL })
       }).toThrow('queueKey is required')
     })
 
     it('应该正确初始化所有队列键名', () => {
-      const testQueue = new TestRedisQueueCommon({
-        redisUrl: REDIS_URL,
-        queueKey: 'my-queue',
-      })
+      const testQueue = new TestRedisQueueCommon('my-queue', { redisUrl: REDIS_URL })
       const config = testQueue.getConfig()
 
       expect(config.pendingQueue).toBe('my-queue:pending')
@@ -376,9 +349,8 @@ describe('RedisQueueCommon', () => {
       instance.disconnect()
       await new Promise(resolve => setTimeout(resolve, 100))
       
-      const newInstance = new TestRedisQueueCommon({
+      const newInstance = new TestRedisQueueCommon(`test:reconnect:${Date.now()}`, {
         redisUrl: REDIS_URL,
-        queueKey: `test:reconnect:${Date.now()}`,
       })
       await newInstance.connect()
       expect(newInstance.getRedisClient()?.isOpen).toBe(true)
@@ -389,10 +361,7 @@ describe('RedisQueueCommon', () => {
       const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
       
       // 创建一个带有错误的实例
-      const errorInstance = new TestRedisQueueCommon({
-        redisUrl: REDIS_URL,
-        queueKey: 'test-error',
-      })
+      const errorInstance = new TestRedisQueueCommon('test-error', { redisUrl: REDIS_URL })
 
       // 模拟 Redis 错误
       const redis = errorInstance.getRedisClient()
@@ -564,7 +533,7 @@ describe('RedisQueueCommon', () => {
 
       // 添加任务到各个队列
       for (const [status, count] of Object.entries(counts)) {
-        const queueName = instance.testGetQueueByStatus(status as any)
+        const queueName = instance.testGetQueueByStatus(status as 'pending' | 'processing' | 'completed' | 'failed')
         const taskIds = Array.from({ length: count }, (_, i) => `task-${status}-${i}`)
         if (taskIds.length > 0) {
           await instance.getRedisClient()?.rPush(queueName, taskIds)
@@ -675,7 +644,9 @@ describe('RedisQueueCommon', () => {
       const retrieved = await instance.testGetTask(taskId)
 
       expect(retrieved).toEqual(task)
-      expect((retrieved?.data as any).items.length).toBe(1000)
+      if (retrieved && 'items' in retrieved.data) {
+        expect(retrieved.data.items.length).toBe(1000)
+      }
     })
 
     it('应该快速执行统计查询', async () => {
@@ -697,10 +668,7 @@ describe('RedisQueueCommon', () => {
     it.skip('应该优雅处理连接失败', async () => {
       const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
       
-      const badInstance = new TestRedisQueueCommon({
-        redisUrl: 'redis://invalid-host:9999',
-        queueKey: 'test-bad',
-      })
+      const badInstance = new TestRedisQueueCommon('test-bad', { redisUrl: 'redis://invalid-host:9999' })
 
       // 设置超时时间更短,并立即尝试连接
       await expect(badInstance.connect()).rejects.toThrow()
@@ -747,15 +715,9 @@ describe('RedisQueueCommon', () => {
     })
 
     it('应该为不同的 queueKey 生成不同的队列名', () => {
-      const instance1 = new TestRedisQueueCommon({
-        redisUrl: REDIS_URL,
-        queueKey: 'queue-one',
-      })
+      const instance1 = new TestRedisQueueCommon('queue-one', { redisUrl: REDIS_URL })
 
-      const instance2 = new TestRedisQueueCommon({
-        redisUrl: REDIS_URL,
-        queueKey: 'queue-two',
-      })
+      const instance2 = new TestRedisQueueCommon('queue-two', { redisUrl: REDIS_URL })
 
       const config1 = instance1.getConfig()
       const config2 = instance2.getConfig()

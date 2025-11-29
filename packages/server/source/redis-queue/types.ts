@@ -35,7 +35,6 @@ import type { RedisClientType } from 'redis'
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type
 export interface RedisQueueRegistry {
   // 用户通过 declare module 扩展此接口
-  'test': { example: string }
 }
 
 /**
@@ -78,7 +77,6 @@ export interface QueueStats {
 export interface RedisQueueCommonConfig {
   redisUrl?: string // Redis 连接 URL,与 redisClient 二选一
   redisClient?: RedisClientType // 外部 Redis 客户端实例,与 redisUrl 二选一
-  queueKey: keyof RedisQueueRegistry // 队列键名,必填且至少 6 个字符
   cleanupDelay?: number // 任务数据保留时间(秒),超过此时间任务数据将被 Redis 自动清理,默认 86400 秒(24 小时)
 }
 
@@ -88,7 +86,6 @@ export interface RedisQueueCommonConfig {
 export interface RedisQueueProviderConfig<K extends keyof RedisQueueRegistry = keyof RedisQueueRegistry> {
   redisUrl?: string // Redis 连接 URL,与 redisClient 二选一
   redisClient?: RedisClientType // 外部 Redis 客户端实例,与 redisUrl 二选一
-  queueKey: K // 队列键名,必填且至少 6 个字符。如果注册了类型,只能使用注册的键
   cleanupDelay?: number // 任务数据保留时间(秒),超过此时间任务数据将被 Redis 自动清理,默认 86400 秒(24 小时)
   processingDelay?: number // 任务入队后的延迟执行时间(毫秒),默认 0(立即执行)。设置延迟可增强幂等性去重效果,适用于短时间内可能重复提交的场景
 }
@@ -99,7 +96,6 @@ export interface RedisQueueProviderConfig<K extends keyof RedisQueueRegistry = k
 export interface RedisQueueConsumerConfig<K extends keyof RedisQueueRegistry> {
   redisUrl?: string // Redis 连接 URL,与 redisClient 二选一
   redisClient?: RedisClientType // 外部 Redis 客户端实例,与 redisUrl 二选一
-  queueKey: K // 队列键名,必填且至少 6 个字符。如果注册了类型,只能使用注册的键
   handler: TaskHandler<RedisQueueRegistry[K]> // 任务处理器函数,必填。参数类型根据 queueKey 自动推断
   maxRetries?: number // 最大重试次数,默认 3 次
   concurrency?: number // 并发处理任务数,默认 1
@@ -119,7 +115,6 @@ export type TaskHandler<T extends TaskData = TaskData> = (data: T) => Promise<Ca
 export interface BatchConsumerConfig< K extends keyof RedisQueueRegistry> {
   redisUrl?: string // Redis 连接 URL,与 redisClient 二选一
   redisClient?: RedisClientType // 外部 Redis 客户端实例,与 redisUrl 二选一
-  queueKey: K // 队列键名,必填且至少 6 个字符。如果注册了类型,只能使用注册的键
   handler: BatchTaskHandler<RedisQueueRegistry[K]> // 批量任务处理器函数,必填。参数类型根据 queueKey 自动推断
   batchSize?: number // 每批处理的任务数量,默认 10
   maxRetries?: number // 最大重试次数,默认 3 次

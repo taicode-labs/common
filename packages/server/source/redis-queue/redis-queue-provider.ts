@@ -13,8 +13,8 @@ import type { RedisQueueRegistry, RedisQueueProviderConfig, Task, QueueStats } f
  * @example
  * ```ts
  * // 注册类型后使用
- * const provider = new RedisQueueProvider({
- *   queueKey: 'email-queue', // 只能使用注册的键
+ * const provider = new RedisQueueProvider('email-queue', {
+ *   redisUrl: 'redis://localhost:6379'
  * })
  * 
  * await provider.enqueue({
@@ -27,11 +27,10 @@ import type { RedisQueueRegistry, RedisQueueProviderConfig, Task, QueueStats } f
 export class RedisQueueProvider<K extends keyof RedisQueueRegistry> extends RedisQueueCommon {
   private readonly processingDelay: number
 
-  constructor(config: RedisQueueProviderConfig<K>) {
-    super({
+  constructor(queueKey: K, config: RedisQueueProviderConfig<K> = {}) {
+    super(queueKey, {
       redisUrl: config.redisUrl,
       redisClient: config.redisClient,
-      queueKey: config.queueKey,
       cleanupDelay: config.cleanupDelay,
     })
 
@@ -56,8 +55,8 @@ export class RedisQueueProvider<K extends keyof RedisQueueRegistry> extends Redi
    * await provider.enqueue({ id: 'email-123', to: 'user@example.com' })
    * await provider.enqueue({ id: 'email-123', to: 'user@example.com' }) // 会被跳过
    */
+  async enqueue(data: RedisQueueRegistry[K][]): Promise<string[]>
   async enqueue(data: RedisQueueRegistry[K]): Promise<string>
-  async enqueue(data: RedisQueueRegistry[K]): Promise<string[]>
   async enqueue(data: RedisQueueRegistry[K] | RedisQueueRegistry[K][]): Promise<string | string[]> {
     if (!this.redis) {
       console.warn('[RedisQueueProvider] Redis not available, skipping task enqueue')
@@ -72,6 +71,15 @@ export class RedisQueueProvider<K extends keyof RedisQueueRegistry> extends Redi
     // 准备任务数据
     for (const item of dataList) {
       const customId = (item as { id?: string }).id
+      
+      // 严格检查 id 类型,只接受 string
+      if (customId !== undefined && typeof customId !== 'string') {
+        throw new TypeError(
+          `[RedisQueueProvider] Task id must be a string, got ${typeof customId}. ` +
+          `Please use string type for task id field.`
+        )
+      }
+      
       const taskId = customId || randomUUID()
 
       const task: Task<RedisQueueRegistry[K]> = {
@@ -115,7 +123,7 @@ export class RedisQueueProvider<K extends keyof RedisQueueRegistry> extends Redi
       return successCount
     `
 
-    // 构建参数数组
+    // 构建参数数组 - Redis 要求所有参数都是字符串
     const args: string[] = [this.cleanupDelay.toString(), this.queueKey]
     for (let i = 0; i < tasks.length; i++) {
       args.push(taskIds[i])

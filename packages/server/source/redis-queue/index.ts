@@ -1,7 +1,7 @@
 // 核心类导出
 export { RedisQueueProvider } from './redis-queue-provider'
 export { RedisQueueConsumer } from './redis-queue-consumer'
-export { RedisBatchConsumer } from './redis-batch-consumer'
+export { RedisQueueBatchConsumer } from './redis-queue-batch-consumer'
 
 // 核心配置类型导出
 export type { RedisQueueProviderConfig, RedisQueueConsumerConfig, BatchConsumerConfig } from './types'

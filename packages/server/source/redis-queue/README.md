@@ -107,9 +107,9 @@ await consumer.connect() // 自动开始消费
 ### 步骤 3: 批量处理 (BatchConsumer)
 
 ```typescript
-import { RedisBatchConsumer } from '@taicode/common-server'
+import { RedisQueueBatchConsumer } from '@taicode/common-server'
 
-const consumer = new RedisBatchConsumer({
+const consumer = new RedisQueueBatchConsumer({
   redisUrl: 'redis://localhost:6379',
   queueKey: 'email-queue',
   batchSize: 100, // 每次处理 100 个任务
@@ -226,7 +226,7 @@ await exportProvider.enqueue({
 })
 
 // Worker 服务 - 批量导出
-const exportConsumer = new RedisBatchConsumer({
+const exportConsumer = new RedisQueueBatchConsumer({
   queueKey: 'export-queue',
   batchSize: 50,
   handler: async (tasks) => {
@@ -345,7 +345,7 @@ setInterval(async () => {
 对于大量同类任务,使用 BatchConsumer:
 
 ```typescript
-const batchConsumer = new RedisBatchConsumer({
+const batchConsumer = new RedisQueueBatchConsumer({
   queueKey: 'email:send',
   batchSize: 100,  // 每批 100 封邮件
   handler: async (dataList) => {
@@ -410,7 +410,7 @@ A: 可以直接使用动态字符串作为 queueKey,类型系统会回退到 `Ta
 | `statistics()` | 获取统计信息 |
 | `health()` | 健康检查 |
 
-### RedisBatchConsumer
+### RedisQueueBatchConsumer
 
 批量消费者,每次处理多个任务。
 
