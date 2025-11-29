@@ -4,7 +4,6 @@
   "description": "",
   "private": false,
   "devDependencies": {
-    "@changesets/cli": "^2.29.5",
     "typescript": "^5.8.3"
   },
   "workspaces": [
@@ -12,8 +11,5 @@
     "packages/base",
     "packages/server",
     "playground"
-  ],
-  "dependencies": {
-    "react-toastify": "^11.0.5"
-  }
+  ]
 }

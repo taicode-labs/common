@@ -1,48 +1,67 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { RedisQueueCommon } from './redis-queue-common'
-import type { TaskData, Task, QueueStats } from './types'
+import type { TaskData, Task, QueueStats, RedisQueueRegistry } from './types'
 
 const REDIS_URL = process.env.REDIS_URL || 'redis://localhost:6379'
 
+// 扩展 RedisQueueRegistry 来注册测试队列
+declare module './types' {
+  interface RedisQueueRegistry {
+    'test-queue': Record<string, any>
+    'test-queue-error': Record<string, any>
+    'short': Record<string, any>
+    'valid-key': Record<string, any>
+    'test-default': Record<string, any>
+    'test-custom': Record<string, any>
+    '': Record<string, any>
+    'my-queue': Record<string, any>
+    'test-error': Record<string, any>
+    'test-bad': Record<string, any>
+    'queue-one': Record<string, any>
+    'queue-two': Record<string, any>
+    [key: `test:reconnect:${number}`]: Record<string, any>
+  }
+}
+
 // 创建一个具体的测试类来测试抽象基类
-class TestRedisQueueCommon<T extends TaskData = TaskData> extends RedisQueueCommon<T> {
+class TestRedisQueueCommon extends RedisQueueCommon {
   protected getLogPrefix(): string {
     return 'TestRedisQueue'
   }
 
   // 暴露 protected 方法用于测试
   public testGetTask(taskId: string) {
-    return this['getTask'](taskId)
+    return this.getTask(taskId)
   }
 
   public testGetQueueByStatus(status: 'pending' | 'processing' | 'completed' | 'failed') {
-    return this['getQueueByStatus'](status)
+    return this.getQueueByStatus(status)
   }
 
   public async testApplyStatus(taskId: string, oldStatus: 'pending' | 'processing' | 'completed' | 'failed', newStatus: 'pending' | 'processing' | 'completed' | 'failed') {
-    return this['applyStatus'](taskId, oldStatus, newStatus)
+    return this.applyStatus(taskId, oldStatus, newStatus)
   }
 
   public getRedisClient() {
-    return this['redis']
+    return this.redis
   }
 
   public getConfig() {
     return {
-      queueKey: this['queueKey'],
-      redisUrl: this['redisUrl'],
-      cleanupDelay: this['cleanupDelay'],
-      pendingQueue: this['pendingQueue'],
-      processingQueue: this['processingQueue'],
-      completedQueue: this['completedQueue'],
-      failedQueue: this['failedQueue'],
+      queueKey: this.queueKey,
+      redisUrl: this.redisUrl,
+      cleanupDelay: this.cleanupDelay,
+      pendingQueue: this.pendingQueue,
+      processingQueue: this.processingQueue,
+      completedQueue: this.completedQueue,
+      failedQueue: this.failedQueue,
     }
   }
 }
 
 describe('RedisQueueCommon', () => {
   let instance: TestRedisQueueCommon
-  const queueKey = `test:common:${Date.now()}:${Math.random()}`
+  const queueKey = `test:common:${Date.now()}:${Math.random()}` as keyof RedisQueueRegistry
 
   beforeEach(async () => {
     instance = new TestRedisQueueCommon({

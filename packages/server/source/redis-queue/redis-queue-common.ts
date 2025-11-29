@@ -246,4 +246,89 @@ export abstract class RedisQueueCommon {
       return false
     }
   }
+
+  /**
+   * 恢复超时的任务
+   * 检查 processing 队列中的任务，将超时的任务直接标记为失败
+   * 使用 Lua 脚本批量处理以提高性能和原子性
+   * 
+   * @param processingTimeout 处理超时时间（毫秒）
+   * @returns 恢复的任务统计 {timeoutFailed: number, cleaned: number}
+   */
+  protected async recoverStalled(processingTimeout: number): Promise<{ timeoutFailed: number; cleaned: number }> {
+    if (!this.redis || !this.redis.isOpen) {
+      return { timeoutFailed: 0, cleaned: 0 }
+    }
+
+    try {
+      const processingTaskIds = await this.redis.lRange(this.processingQueue, 0, -1)
+      if (processingTaskIds.length === 0) {
+        return { timeoutFailed: 0, cleaned: 0 }
+      }
+
+      // 使用 Lua 脚本批量恢复超时任务
+      const batchRecoveryScript = `
+        local processingQueue = KEYS[1]
+        local pendingQueue = KEYS[2]
+        local failedQueue = KEYS[3]
+        local queueKeyPrefix = ARGV[1]
+        local ttl = tonumber(ARGV[2])
+        local processingTimeout = tonumber(ARGV[3])
+        local now = tonumber(ARGV[4])
+        
+        local retryCount = 0
+        local failedCount = 0
+        local cleanupCount = 0
+        
+        -- ARGV[5], ARGV[6], ARGV[7]... 是 taskId
+        for i = 5, #ARGV do
+          local taskId = ARGV[i]
+          local taskKey = queueKeyPrefix .. ':task:' .. taskId
+          local taskData = redis.call('GET', taskKey)
+          
+          if not taskData then
+            -- 任务不存在，从队列中清理
+            redis.call('LREM', processingQueue, 0, taskId)
+            cleanupCount = cleanupCount + 1
+          else
+            local task = cjson.decode(taskData)
+            local processingTime = now - (task.processingStartTime or now)
+            
+            -- 检查是否超时
+            if processingTime > processingTimeout then
+              -- 超时直接标记为失败
+              task.status = 'failed'
+              task.processingStartTime = nil
+              
+              redis.call('SETEX', taskKey, ttl, cjson.encode(task))
+              redis.call('LREM', processingQueue, 0, taskId)
+              redis.call('RPUSH', failedQueue, taskId)
+              failedCount = failedCount + 1
+            end
+          end
+        end
+        
+        return {retryCount, failedCount, cleanupCount}
+      `
+
+      const result = await this.redis.eval(batchRecoveryScript, {
+        keys: [this.processingQueue, this.pendingQueue, this.failedQueue],
+        arguments: [
+          this.queueKey,
+          this.cleanupDelay.toString(),
+          processingTimeout.toString(),
+          Date.now().toString(),
+          ...processingTaskIds,
+        ],
+      }) as number[]
+
+      const [, failedCount, cleanupCount] = result
+
+      return { timeoutFailed: failedCount, cleaned: cleanupCount }
+    } catch (error) {
+      const logPrefix = this.getLogPrefix()
+      console.error(`[${logPrefix}] Failed to recover stalled tasks:`, error)
+      return { timeoutFailed: 0, cleaned: 0 }
+    }
+  }
 }

@@ -1,7 +1,6 @@
-import { createClient, RedisClientType } from 'redis'
-
 import { catchIt } from '@taicode/common-base'
-import type { RedisQueueConsumerConfig, TaskHandler, Status, TaskData, Task, QueueStats, InferTaskData, QueueKey } from './types'
+import { RedisQueueCommon } from './redis-queue-common'
+import type { RedisQueueConsumerConfig, TaskHandler, RedisQueueRegistry, Task, Status, QueueStats } from './types'
 
 /**
  * Redis 队列消费者
@@ -36,15 +35,17 @@ import type { RedisQueueConsumerConfig, TaskHandler, Status, TaskData, Task, Que
  * consumer.disconnect()
  * ```
  */
-export class RedisQueueConsumer<K extends string = string> {
+export class RedisQueueConsumer<K extends keyof RedisQueueRegistry> extends RedisQueueCommon {
   private consumerRunning = false
-  private redis: RedisClientType | null = null
   private consumerInterval: NodeJS.Timeout | null = null
   private recoveryInterval: NodeJS.Timeout | null = null
   private processingTasks = 0 // 当前正在处理的任务数
 
-  private readonly config: Omit<RedisQueueConsumerConfig<K>, 'handler'> & {
-    handler: TaskHandler<InferTaskData<K>>
+  private readonly config: {
+    handler: TaskHandler<RedisQueueRegistry[K]>
+    queueKey: K
+    redisUrl?: string
+    redisClient?: any
     maxRetries: number
     concurrency: number
     consumerInterval: number
@@ -52,73 +53,45 @@ export class RedisQueueConsumer<K extends string = string> {
     cleanupDelay: number
   }
 
-  // 不同状态队列的键名
-  private readonly failedQueue: string
-  private readonly pendingQueue: string
-  private readonly processingQueue: string
-  private readonly completedQueue: string
-
   constructor(config: RedisQueueConsumerConfig<K>) {
     // 验证必填参数
-    if (!config.redisUrl && !config.redisClient) {
-      throw new Error('[RedisQueueConsumer] Either redisUrl or redisClient is required')
-    }
-    if (config.redisUrl && config.redisClient) {
-      throw new Error('[RedisQueueConsumer] Cannot specify both redisUrl and redisClient')
-    }
-    if (!config.queueKey) {
-      throw new Error('[RedisQueueConsumer] queueKey is required')
-    }
-    if (typeof config.queueKey === 'string' && config.queueKey.length < 6) {
-      throw new Error('[RedisQueueConsumer] queueKey must be at least 6 characters long')
-    }
     if (!config.handler) {
       throw new Error('[RedisQueueConsumer] handler is required')
     }
 
+    // 调用父类构造函数
+    super({
+      redisUrl: config.redisUrl,
+      redisClient: config.redisClient,
+      queueKey: config.queueKey,
+      cleanupDelay: config.cleanupDelay ?? 86400,
+    })
+
     this.config = {
+      handler: config.handler,
       queueKey: config.queueKey,
       redisUrl: config.redisUrl,
       redisClient: config.redisClient,
-      handler: config.handler,
-      cleanupDelay: config.cleanupDelay ?? 86400, // 24 hours
       maxRetries: config.maxRetries ?? 3,
       concurrency: config.concurrency ?? 1,
       consumerInterval: config.consumerInterval ?? 1000,
-      processingTimeout: config.processingTimeout ?? 60000, // 60 seconds
+      processingTimeout: config.processingTimeout ?? 60000,
+      cleanupDelay: config.cleanupDelay ?? 86400,
     }
+  }
 
-    // 初始化不同状态队列的键名
-    this.failedQueue = `${config.queueKey}:failed`
-    this.pendingQueue = `${config.queueKey}:pending`
-    this.completedQueue = `${config.queueKey}:completed`
-    this.processingQueue = `${config.queueKey}:processing`
-
-    // 使用外部客户端或创建新客户端
-    if (config.redisClient) {
-      this.redis = config.redisClient
-    } else {
-      this.redis = createClient({ url: this.config.redisUrl! })
-      // 添加错误处理
-      this.redis.on('error', (err) => {
-        console.error('[RedisQueueConsumer] Redis Client Error:', err)
-      })
-    }
+  protected getLogPrefix(): string {
+    return 'RedisQueueConsumer'
   }
 
   /**
    * 连接 Redis 并自动启动消费者
    */
   async connect(): Promise<void> {
-    if (this.redis && !this.redis.isOpen) {
-      await this.redis.connect().catch((error) => {
-        console.error('[RedisQueueConsumer] Failed to connect to Redis:', error)
-        throw error
-      })
-      // 连接成功后启动消费者和恢复机制
-      this.startConsumer()
-      this.startRecovery()
-    }
+    await super.connect()
+    // 连接成功后启动消费者和恢复机制
+    this.startConsumer()
+    this.startRecovery()
   }
 
   /**
@@ -127,151 +100,7 @@ export class RedisQueueConsumer<K extends string = string> {
   disconnect(): void {
     this.stopConsumer()
     this.stopRecovery()
-    if (this.redis && this.redis.isOpen) {
-      this.redis.disconnect().catch((error) => {
-        console.error('[RedisQueueConsumer] Failed to disconnect:', error)
-      })
-    }
-  }
-
-  /**
-   * 获取任务详情
-   */
-  private async getTask(taskId: string): Promise<Task<InferTaskData<K>> | null> {
-    if (!this.redis) return null
-
-    const taskKey = `${this.config.queueKey}:task:${taskId}`
-    const taskData = await this.redis.get(taskKey)
-
-    if (!taskData) return null
-
-    return JSON.parse(taskData) as Task<InferTaskData<K>>
-  }
-
-  /**
-   * 更新任务状态并移动到对应队列（原子操作）
-   */
-  private async applyStatus(taskId: string, oldStatus: Status, newStatus: Status): Promise<void> {
-    if (!this.redis) return
-
-    const task = await this.getTask(taskId)
-    if (!task) return
-
-    task.status = newStatus
-
-    const taskKey = `${this.config.queueKey}:task:${taskId}`
-    const oldQueue = this.getQueueByStatus(oldStatus)
-    const newQueue = this.getQueueByStatus(newStatus)
-
-    if (oldQueue !== newQueue) {
-      // 使用 Lua 脚本确保原子性：更新任务 + 移动队列
-      const script = `
-        redis.call('SETEX', KEYS[1], ARGV[1], ARGV[2])
-        redis.call('LREM', KEYS[2], 0, ARGV[3])
-        redis.call('RPUSH', KEYS[3], ARGV[3])
-        return 1
-      `
-      await this.redis.eval(script, {
-        keys: [taskKey, oldQueue, newQueue],
-        arguments: [this.config.cleanupDelay.toString(), JSON.stringify(task), taskId],
-      })
-    } else {
-      // 只更新任务数据
-      await this.redis.setEx(taskKey, this.config.cleanupDelay, JSON.stringify(task))
-    }
-  }
-
-  /**
-   * 根据状态获取对应的队列键
-   */
-  private getQueueByStatus(status: Status): string {
-    switch (status) {
-      case 'pending': return this.pendingQueue
-      case 'processing': return this.processingQueue
-      case 'completed': return this.completedQueue
-      case 'failed': return this.failedQueue
-      default: return this.pendingQueue
-    }
-  }
-
-  /**
-   * 恢复超时的任务
-   * 检查 processing 队列中的任务，将超时的任务直接标记为失败
-   * 使用 Lua 脚本批量处理以提高性能和原子性
-   */
-  private async recoverStalledTasks(): Promise<void> {
-    if (!this.redis) return
-
-    try {
-      const processingTaskIds = await this.redis.lRange(this.processingQueue, 0, -1)
-      if (processingTaskIds.length === 0) {
-        return
-      }
-
-      // 使用 Lua 脚本批量恢复超时任务
-      const batchRecoveryScript = `
-        local processingQueue = KEYS[1]
-        local pendingQueue = KEYS[2]
-        local failedQueue = KEYS[3]
-        local queueKeyPrefix = ARGV[1]
-        local ttl = tonumber(ARGV[2])
-        local processingTimeout = tonumber(ARGV[3])
-        local now = tonumber(ARGV[4])
-        
-        local retryCount = 0
-        local failedCount = 0
-        local cleanupCount = 0
-        
-        -- ARGV[5], ARGV[6], ARGV[7]... 是 taskId
-        for i = 5, #ARGV do
-          local taskId = ARGV[i]
-          local taskKey = queueKeyPrefix .. ':task:' .. taskId
-          local taskData = redis.call('GET', taskKey)
-          
-          if not taskData then
-            -- 任务不存在，从队列中清理
-            redis.call('LREM', processingQueue, 0, taskId)
-            cleanupCount = cleanupCount + 1
-          else
-            local task = cjson.decode(taskData)
-            local processingTime = now - (task.processingStartTime or now)
-            
-            -- 检查是否超时
-            if processingTime > processingTimeout then
-              -- 超时直接标记为失败
-              task.status = 'failed'
-              task.processingStartTime = nil
-              
-              redis.call('SETEX', taskKey, ttl, cjson.encode(task))
-              redis.call('LREM', processingQueue, 0, taskId)
-              redis.call('RPUSH', failedQueue, taskId)
-              failedCount = failedCount + 1
-            end
-          end
-        end
-        
-        return {retryCount, failedCount, cleanupCount}
-      `
-
-      const result = await this.redis.eval(batchRecoveryScript, {
-        keys: [this.processingQueue, this.pendingQueue, this.failedQueue],
-        arguments: [
-          this.config.queueKey,
-          this.config.cleanupDelay.toString(),
-          this.config.processingTimeout.toString(),
-          Date.now().toString(),
-          ...processingTaskIds,
-        ],
-      }) as number[]
-
-      const [retryCount, failedCount, cleanupCount] = result
-
-      if (failedCount > 0 || cleanupCount > 0) {
-        console.log(`[RedisQueueConsumer] Recovered tasks - timeout failed: ${failedCount}, cleaned: ${cleanupCount}`)
-      }
-    } catch (error) {
-      console.error('[RedisQueueConsumer] Failed to recover stalled tasks:', error)
-    }
+    super.disconnect()
   }
 
   /**
@@ -302,7 +131,7 @@ export class RedisQueueConsumer<K extends string = string> {
         await this.redis!.setEx(taskKey, this.config.cleanupDelay, JSON.stringify(task))
 
         // 执行任务处理器
-        await this.config.handler(task.data)
+        await this.config.handler(task.data as RedisQueueRegistry[K])
 
         // 更新状态为完成
         await this.applyStatus(taskId, 'processing', 'completed')
@@ -362,13 +191,13 @@ export class RedisQueueConsumer<K extends string = string> {
     }
 
     // 立即执行一次恢复
-    this.recoverStalledTasks().catch(error => {
+    this.recoverStalled(this.config.processingTimeout).catch(error => {
       console.error('[RedisQueueConsumer] Initial recovery error:', error)
     })
 
     // 定期检查（每 10 秒检查一次）
     this.recoveryInterval = setInterval(() => {
-      this.recoverStalledTasks().catch(error => {
+      this.recoverStalled(this.config.processingTimeout).catch(error => {
         console.error('[RedisQueueConsumer] Recovery error:', error)
       })
     }, 10000)

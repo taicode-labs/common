@@ -100,66 +100,6 @@ export class RedisBatchConsumer<K extends keyof RedisQueueRegistry> extends Redi
   }
 
   /**
-   * 恢复超时的任务
-   * 检查 processing 队列中的任务，将超时的任务直接标记为失败
-   */
-  private async recoverStalledTasks(): Promise<void> {
-    if (!this.redis) return
-
-    try {
-      const processingTaskIds = await this.redis.lRange(this.processingQueue, 0, -1)
-      if (processingTaskIds.length === 0) {
-        return
-      }
-
-      const now = Date.now()
-      let recoveredCount = 0
-
-      for (const taskId of processingTaskIds) {
-        const task = await this.getTask(taskId)
-        if (!task) {
-          // 任务不存在，从队列中移除
-          await this.redis.lRem(this.processingQueue, 0, taskId)
-          continue
-        }
-
-        // 检查是否超时
-        const processingTime = now - (task.processingStartTime || now)
-        if (processingTime > this.config.processingTimeout) {
-          console.log(`[RedisBatchConsumer] Task timeout: ${taskId} (processing time: ${processingTime}ms)`)
-
-          const taskKey = `${this.queueKey}:task:${taskId}`
-
-          // 超时直接标记为失败
-          task.status = 'failed'
-          task.processingStartTime = undefined
-
-          // 使用 Lua 脚本确保原子性
-          const script = `
-            redis.call('SETEX', KEYS[1], ARGV[1], ARGV[2])
-            redis.call('LREM', KEYS[2], 0, ARGV[3])
-            redis.call('RPUSH', KEYS[3], ARGV[3])
-            return 1
-          `
-          await this.redis.eval(script, {
-            keys: [taskKey, this.processingQueue, this.failedQueue],
-            arguments: [this.cleanupDelay.toString(), JSON.stringify(task), taskId],
-          })
-          console.error(`[RedisBatchConsumer] Task ${taskId} failed after timeout`)
-
-          recoveredCount++
-        }
-      }
-
-      if (recoveredCount > 0) {
-        console.log(`[RedisBatchConsumer] Recovered ${recoveredCount} timeout tasks`)
-      }
-    } catch (error) {
-      console.error('[RedisBatchConsumer] Failed to recover stalled tasks:', error)
-    }
-  }
-
-  /**
    * 批量处理任务
    */
   private async processBatch(taskIds: string[]): Promise<void> {
@@ -263,13 +203,13 @@ export class RedisBatchConsumer<K extends keyof RedisQueueRegistry> extends Redi
     }
 
     // 立即执行一次恢复
-    this.recoverStalledTasks().catch(error => {
+    this.recoverStalled(this.config.processingTimeout).catch(error => {
       console.error('[RedisBatchConsumer] Initial recovery error:', error)
     })
 
     // 定期检查（每 10 秒检查一次）
     this.recoveryInterval = setInterval(() => {
-      this.recoverStalledTasks().catch(error => {
+      this.recoverStalled(this.config.processingTimeout).catch(error => {
         console.error('[RedisBatchConsumer] Recovery error:', error)
       })
     }, 10000)
