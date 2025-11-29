@@ -1,4 +1,4 @@
-name: Npm publish
+name: Release & Publish to NPM
 
 on:
   release:
@@ -6,15 +6,75 @@ on:
 
 jobs:
   publish:
+    name: Publish to NPM
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write  # 用于 NPM provenance
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
-          node-version: lts/*
-          registry-url: https://registry.npmjs.org/
-      - run: npm ci
-      - run: npm run build
-      - run: npm publish --access public
+          node-version: 'lts/*'
+          registry-url: 'https://registry.npmjs.org/'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: Determine package to publish
+        id: determine-package
+        run: |
+          TAG_NAME="${{ github.event.release.tag_name }}"
+          echo "Tag: $TAG_NAME"
+          
+          if [[ $TAG_NAME == base-v* ]]; then
+            echo "package=base" >> $GITHUB_OUTPUT
+            echo "package_name=@taicode/common-base" >> $GITHUB_OUTPUT
+          elif [[ $TAG_NAME == web-v* ]]; then
+            echo "package=web" >> $GITHUB_OUTPUT
+            echo "package_name=@taicode/common-web" >> $GITHUB_OUTPUT
+          elif [[ $TAG_NAME == server-v* ]]; then
+            echo "package=server" >> $GITHUB_OUTPUT
+            echo "package_name=@taicode/common-server" >> $GITHUB_OUTPUT
+          else
+            echo "Error: Invalid tag format: $TAG_NAME"
+            echo "Expected format: base-vX.Y.Z, web-vX.Y.Z, or server-vX.Y.Z"
+            exit 1
+          fi
+
+      - name: Build package
+        run: |
+          cd packages/${{ steps.determine-package.outputs.package }}
+          npm run build
+
+      - name: Check version consistency
+        run: |
+          cd packages/${{ steps.determine-package.outputs.package }}
+          TAG_NAME="${{ github.event.release.tag_name }}"
+          # 移除包前缀，获取版本号（如 base-v1.0.0 -> 1.0.0）
+          TAG_VERSION=${TAG_NAME#*-v}
+          # 如果没有包前缀（如 v1.0.0），直接移除 v
+          if [[ $TAG_VERSION == $TAG_NAME ]]; then
+            TAG_VERSION=${TAG_NAME#v}
+          fi
+          
+          PKG_VERSION=$(node -p "require('./package.json').version")
+          
+          echo "Tag version: $TAG_VERSION"
+          echo "Package version: $PKG_VERSION"
+          
+          if [[ "$TAG_VERSION" != "$PKG_VERSION" ]]; then
+            echo "Error: Tag version ($TAG_VERSION) does not match package.json version ($PKG_VERSION)"
+            exit 1
+          fi
+
+      - name: Publish to NPM
+        run: |
+          cd packages/${{ steps.determine-package.outputs.package }}
+          npm publish --access public --provenance
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

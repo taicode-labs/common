@@ -126,9 +126,31 @@ TAG_NAME="$PACKAGE-v$VERSION"
 git tag "$TAG_NAME"
 
 # 推送到远程
-echo -e "${GREEN}[6/6]${NC} 推送到远程仓库..."
+echo -e "${GREEN}[6/7]${NC} 推送到远程仓库..."
 git push origin "$CURRENT_BRANCH"
 git push origin "$TAG_NAME"
+
+# 创建 GitHub Release
+echo -e "${GREEN}[7/7]${NC} 创建 GitHub Release..."
+if command -v gh &> /dev/null; then
+  gh release create "$TAG_NAME" \
+    --title "$PACKAGE_NAME $VERSION" \
+    --notes "发布 $PACKAGE_NAME 版本 $VERSION
+
+## 变更内容
+请查看提交历史获取详细变更。
+
+## 安装
+\`\`\`bash
+npm install $PACKAGE_NAME@$VERSION
+\`\`\`" \
+    --latest
+  
+  echo -e "${GREEN}GitHub Release 创建成功${NC}"
+else
+  echo -e "${YELLOW}警告: 未找到 gh 命令，跳过 Release 创建${NC}"
+  echo -e "${YELLOW}请手动在 GitHub 上创建 Release: https://github.com/taicode-labs/common/releases/new?tag=$TAG_NAME${NC}"
+fi
 
 echo ""
 echo -e "${GREEN}========================================${NC}"
@@ -139,6 +161,12 @@ echo -e "包名: ${YELLOW}$PACKAGE_NAME${NC}"
 echo -e "版本: ${YELLOW}v$VERSION${NC}"
 echo -e "标签: ${YELLOW}$TAG_NAME${NC}"
 echo ""
-echo -e "GitHub Actions 将自动发布到 NPM"
-echo -e "查看进度: https://github.com/taicode-labs/common/actions"
+if command -v gh &> /dev/null; then
+  echo -e "GitHub Release 已创建，Actions 将自动发布到 NPM"
+  echo -e "查看 Release: https://github.com/taicode-labs/common/releases/tag/$TAG_NAME"
+else
+  echo -e "请在 GitHub 上创建 Release 以触发自动发布"
+  echo -e "创建 Release: https://github.com/taicode-labs/common/releases/new?tag=$TAG_NAME"
+fi
+echo -e "查看 Actions 进度: https://github.com/taicode-labs/common/actions"
 echo ""

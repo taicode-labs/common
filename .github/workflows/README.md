@@ -25,7 +25,9 @@
 ## 2. Release & Publish to NPM (`npm-publish.yml`)
 
 **触发条件：**
-推送符合以下格式的 Git 标签：
+创建 GitHub Release 时自动触发
+
+**支持的 Release Tag 格式：**
 
 - `base-v*.*.*` - 发布 @taicode/common-base
 - `web-v*.*.*` - 发布 @taicode/common-web
@@ -33,39 +35,34 @@
 
 **工作流程：**
 
-1. 根据 tag 名称自动识别要发布的包
+1. 根据 Release tag 名称自动识别要发布的包
 2. 安装依赖并构建包
 3. 验证 tag 版本与 package.json 版本一致
 4. 发布到 NPM（带 provenance）
-5. 创建 GitHub Release
 
-**使用示例：**
+**使用方式：**
+
+使用 `./scripts/release.sh` 脚本自动创建 Release 并触发发布：
 
 ```bash
 # 发布 @taicode/common-base v1.7.6
-cd packages/base
-# 更新 package.json 中的版本为 1.7.6
-git add package.json
-git commit -m "chore(base): 发布版本 1.7.6"
-git tag base-v1.7.6
-git push origin main --tags
+./scripts/release.sh base 1.7.6
 
 # 发布 @taicode/common-web v1.2.0
-cd packages/web
-# 更新 package.json 中的版本为 1.2.0
-git add package.json
-git commit -m "chore(web): 发布版本 1.2.0"
-git tag web-v1.2.0
-git push origin main --tags
+./scripts/release.sh web 1.2.0
 
 # 发布 @taicode/common-server v1.1.0
-cd packages/server
-# 更新 package.json 中的版本为 1.1.0
-git add package.json
-git commit -m "chore(server): 发布版本 1.1.0"
-git tag server-v1.1.0
-git push origin main --tags
+./scripts/release.sh server 1.1.0
 ```
+
+或者手动在 GitHub 上创建 Release：
+
+1. 访问仓库的 Releases 页面
+2. 点击 "Create a new release"
+3. 选择或创建标签，格式如 `base-v1.7.6`
+4. 填写 Release 标题和描述
+5. 点击 "Publish release"
+6. GitHub Actions 自动触发发布流程
 
 ## 配置要求
 
