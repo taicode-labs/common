@@ -1,7 +1,15 @@
 import { describe, it, expect, afterEach } from 'vitest'
-import { catchIt } from '@taicode/common-base'
+import { catchIt, type CatchResult } from '@taicode/common-base'
 import { RedisQueueProvider } from './redis-queue-provider'
 import { RedisBatchConsumer } from './redis-batch-consumer'
+import type { TaskData, BatchConsumerConfig, RedisQueueRegistry } from './types'
+
+// 为测试注册队列类型 - 使用 string 索引签名允许任意键
+declare module './types' {
+  interface RedisQueueRegistry {
+    'test-queue': Record<string, any>
+  }
+}
 
 const REDIS_URL = process.env.REDIS_URL || 'redis://localhost:6379'
 
@@ -25,18 +33,18 @@ describe('RedisBatchConsumer', () => {
     consumers.length = 0
   })
 
-  const createQueue = <T extends import('./types').TaskData>(
-    handler: (dataList: T[]) => Promise<import('@taicode/common-base').CatchResult<void, string>>,
-    options?: Partial<Omit<import('./types').BatchConsumerConfig<string, T>, 'redisUrl' | 'queueKey' | 'handler'>>
+  const createQueue = (
+    handler: (dataList: TaskData[]) => Promise<CatchResult<unknown, string>>,
+    options?: Partial<Omit<BatchConsumerConfig<any>, 'redisUrl' | 'queueKey' | 'handler'>>
   ) => {
-    const uniqueKey = `test:batch:${Date.now()}:${Math.random()}`
+    const uniqueKey = `test:batch:${Date.now()}:${Math.random()}` as keyof RedisQueueRegistry
     
-    const provider = new RedisQueueProvider<T>({
+    const provider = new RedisQueueProvider({
       redisUrl: REDIS_URL,
       queueKey: uniqueKey,
     })
     
-    const consumer = new RedisBatchConsumer<T>({
+    const consumer = new RedisBatchConsumer({
       redisUrl: REDIS_URL,
       queueKey: uniqueKey,
       consumerInterval: 100,
@@ -61,7 +69,7 @@ describe('RedisBatchConsumer', () => {
 
     it('连接后应该自动启动消费者', async () => {
       let processed = false
-      const { provider, consumer } = createQueue<{ test: boolean }>(async () => {
+      const { provider, consumer } = createQueue(async () => {
         processed = true
         return catchIt(() => {})
       })
@@ -78,7 +86,7 @@ describe('RedisBatchConsumer', () => {
   describe('批量处理', () => {
     it('应该批量处理任务', async () => {
       let batchSize = 0
-      const { provider, consumer } = createQueue<{ value: number }>(async (dataList) => {
+      const { provider, consumer } = createQueue(async (dataList) => {
         batchSize = dataList.length
         return catchIt(() => {})
       }, { batchSize: 5 })
@@ -99,7 +107,7 @@ describe('RedisBatchConsumer', () => {
 
     it('应该能处理大批量任务', async () => {
       let totalProcessed = 0
-      const { provider, consumer } = createQueue<{ value: number }>(async (dataList) => {
+      const { provider, consumer } = createQueue(async (dataList) => {
         totalProcessed += dataList.length
         return catchIt(() => {})
       }, { batchSize: 50 })
@@ -118,7 +126,7 @@ describe('RedisBatchConsumer', () => {
   describe('重试机制', () => {
     it('失败的批次应该重试', async () => {
       let attemptCount = 0
-      const { provider, consumer } = createQueue<{ value: number }>(async () => {
+      const { provider, consumer } = createQueue(async () => {
         attemptCount++
         throw new Error('Batch failed')
       }, { batchSize: 2, maxRetries: 1 })
@@ -136,7 +144,7 @@ describe('RedisBatchConsumer', () => {
   describe('幂等性', () => {
     it('应该支持在 data 中指定 id 来实现幂等性', async () => {
       let processCount = 0
-      const { provider, consumer } = createQueue<{ id?: string; value: number }>(async (dataList) => {
+      const { provider, consumer } = createQueue(async (dataList) => {
         processCount += dataList.length
         return catchIt(() => {})
       }, { batchSize: 10 })
@@ -157,7 +165,7 @@ describe('RedisBatchConsumer', () => {
       const startTime = Date.now()
       let processTime = 0
 
-      const { provider, consumer } = createQueue<{ test: boolean }>(async () => {
+      const { provider, consumer } = createQueue(async () => {
         processTime = Date.now() - startTime
         return catchIt(() => {})
       })
@@ -176,14 +184,14 @@ describe('RedisBatchConsumer', () => {
     it('多个消费者实例应该能协同工作', async () => {
       let consumer1Count = 0
       let consumer2Count = 0
-      const uniqueKey = `test:batch:concurrent:${Date.now()}:${Math.random()}`
+      const uniqueKey = `test:batch:concurrent:${Date.now()}:${Math.random()}` as keyof RedisQueueRegistry
 
-      const provider = new RedisQueueProvider<{ value: number }>({
+      const provider = new RedisQueueProvider({
         redisUrl: REDIS_URL,
         queueKey: uniqueKey,
       })
 
-      const consumer1 = new RedisBatchConsumer<{ value: number }>({
+      const consumer1 = new RedisBatchConsumer({
         redisUrl: REDIS_URL,
         queueKey: uniqueKey,
         batchSize: 5,
@@ -193,7 +201,7 @@ describe('RedisBatchConsumer', () => {
         },
       })
 
-      const consumer2 = new RedisBatchConsumer<{ value: number }>({
+      const consumer2 = new RedisBatchConsumer({
         redisUrl: REDIS_URL,
         queueKey: uniqueKey,
         batchSize: 5,
@@ -223,7 +231,7 @@ describe('RedisBatchConsumer', () => {
 
   describe('队列统计', () => {
     it('应该正确返回队列统计信息', async () => {
-      const { provider, consumer } = createQueue<{ value: number }>(async () => {
+      const { provider, consumer } = createQueue(async () => {
         await new Promise(resolve => setTimeout(resolve, 100))
         return catchIt(() => {})
       })
@@ -245,7 +253,7 @@ describe('RedisBatchConsumer', () => {
   describe('数据边界', () => {
     it('应该能处理较大的数据', async () => {
       let receivedData: any[] = []
-      const { provider, consumer } = createQueue<{ data: string }>(async (dataList) => {
+      const { provider, consumer } = createQueue(async (dataList) => {
         receivedData = dataList
         return catchIt(() => {})
       }, { batchSize: 5 })
@@ -265,7 +273,7 @@ describe('RedisBatchConsumer', () => {
   describe('超时恢复', () => {
     it('超时的任务应该直接标记为失败', { timeout: 15000 }, async () => {
       let processCount = 0
-      const { provider, consumer } = createQueue<{ value: number }>(
+      const { provider, consumer } = createQueue(
         async (dataList) => {
           processCount++
           // 模拟处理卡住，永远不完成 (但超时机制会检测到)
@@ -301,7 +309,7 @@ describe('RedisBatchConsumer', () => {
 
     it('未超时的失败任务应该正常重试', async () => {
       let attemptCount = 0
-      const { provider, consumer } = createQueue<{ value: number }>(
+      const { provider, consumer } = createQueue(
         async () => {
           attemptCount++
           throw new Error('Task failed')

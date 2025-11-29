@@ -1,35 +1,33 @@
 import { randomUUID } from 'node:crypto'
 
 import { RedisQueueCommon } from './redis-queue-common'
-import type { RedisQueueProviderConfig, TaskData, Task, QueueStats } from './types'
-import type { InferRedisQueueTaskData } from './registry'
+import type { RedisQueueRegistry, RedisQueueProviderConfig, Task, QueueStats } from './types'
 
 /**
  * Redis 队列生产者
  * 
  * 只负责任务的入队和队列管理,不包含消费逻辑
  * 
- * @template T 任务数据类型
+ * @template K 队列键类型
  * 
  * @example
  * ```ts
- * // 使用类型注册表
- * const provider = new RedisQueueProvider<'email-queue'>({
- *   redisUrl: 'redis://localhost:6379',
- *   queueKey: 'email-queue',
+ * // 注册类型后使用
+ * const provider = new RedisQueueProvider({
+ *   queueKey: 'email-queue', // 只能使用注册的键
  * })
  * 
- * // 或直接指定类型
- * const provider = new RedisQueueProvider<EmailTask>({
- *   redisUrl: 'redis://localhost:6379',
- *   queueKey: 'email-queue',
+ * await provider.enqueue({
+ *   to: 'user@example.com', // 类型自动推断
+ *   subject: 'Hello',
+ *   body: 'World'
  * })
  * ```
  */
-export class RedisQueueProvider<T extends TaskData = TaskData> extends RedisQueueCommon<T> {
+export class RedisQueueProvider<K extends keyof RedisQueueRegistry> extends RedisQueueCommon {
   private readonly processingDelay: number
 
-  constructor(config: RedisQueueProviderConfig<string, T>) {
+  constructor(config: RedisQueueProviderConfig<K>) {
     super({
       redisUrl: config.redisUrl,
       redisClient: config.redisClient,
@@ -58,9 +56,9 @@ export class RedisQueueProvider<T extends TaskData = TaskData> extends RedisQueu
    * await provider.enqueue({ id: 'email-123', to: 'user@example.com' })
    * await provider.enqueue({ id: 'email-123', to: 'user@example.com' }) // 会被跳过
    */
-  async enqueue(data: T[]): Promise<string[]>
-  async enqueue(data: T): Promise<string>
-  async enqueue(data: T | T[]): Promise<string | string[]> {
+  async enqueue(data: RedisQueueRegistry[K]): Promise<string>
+  async enqueue(data: RedisQueueRegistry[K]): Promise<string[]>
+  async enqueue(data: RedisQueueRegistry[K] | RedisQueueRegistry[K][]): Promise<string | string[]> {
     if (!this.redis) {
       console.warn('[RedisQueueProvider] Redis not available, skipping task enqueue')
       return Array.isArray(data) ? [] : ''
@@ -69,14 +67,14 @@ export class RedisQueueProvider<T extends TaskData = TaskData> extends RedisQueu
     // 统一处理为数组
     const dataList = Array.isArray(data) ? data : [data]
     const taskIds: string[] = []
-    const tasks: Task<T>[] = []
+    const tasks: Task<RedisQueueRegistry[K]>[] = []
 
     // 准备任务数据
     for (const item of dataList) {
-      const customId = item.id
+      const customId = (item as { id?: string }).id
       const taskId = customId || randomUUID()
-      
-      const task: Task<T> = {
+
+      const task: Task<RedisQueueRegistry[K]> = {
         id: taskId,
         data: item,
         retryCount: 0,
@@ -85,7 +83,7 @@ export class RedisQueueProvider<T extends TaskData = TaskData> extends RedisQueu
         status: 'pending',
         ...(this.processingDelay > 0 && { delayUntil: Date.now() + this.processingDelay }),
       }
-      
+
       taskIds.push(taskId)
       tasks.push(task)
     }
@@ -143,7 +141,7 @@ export class RedisQueueProvider<T extends TaskData = TaskData> extends RedisQueu
   /**
    * 获取任务详情
    */
-  async getTask(taskId: string): Promise<Task<T> | null> {
+  async getTask(taskId: string): Promise<Task<RedisQueueRegistry[K]> | null> {
     if (!this.redis) return null
 
     const taskKey = `${this.queueKey}:task:${taskId}`
@@ -151,7 +149,7 @@ export class RedisQueueProvider<T extends TaskData = TaskData> extends RedisQueu
 
     if (!taskData) return null
 
-    return JSON.parse(taskData) as Task<T>
+    return JSON.parse(taskData) as Task<RedisQueueRegistry[K]>
   }
 
   /**

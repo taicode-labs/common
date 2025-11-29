@@ -1,13 +1,13 @@
 import { catchIt } from '@taicode/common-base'
 import { RedisQueueCommon } from './redis-queue-common'
-import type { BatchConsumerConfig, BatchTaskHandler, Status, TaskData, Task, QueueStats } from './types'
+import type { BatchConsumerConfig, BatchTaskHandler, Task, QueueStats, RedisQueueRegistry } from './types'
 
 /**
  * Redis 批量队列消费者
  * 
  * 批量消费任务,每次处理多条
  * 
- * @template T 任务数据类型
+ * @template K 队列键名类型
  * 
  * @example
  * ```ts
@@ -34,14 +34,14 @@ import type { BatchConsumerConfig, BatchTaskHandler, Status, TaskData, Task, Que
  * consumer.disconnect()
  * ```
  */
-export class RedisBatchConsumer<T extends TaskData = TaskData> extends RedisQueueCommon<T> {
+export class RedisBatchConsumer<K extends keyof RedisQueueRegistry> extends RedisQueueCommon {
   private consumerRunning = false
   private consumerInterval: NodeJS.Timeout | null = null
   private recoveryInterval: NodeJS.Timeout | null = null
   private processingBatches = 0 // 当前正在处理的批次数
 
-  private readonly config: Omit<BatchConsumerConfig<string, T>, 'handler'> & {
-    handler: BatchTaskHandler<T>
+  private readonly config: Omit<BatchConsumerConfig<K>, 'handler'> & {
+    handler: BatchTaskHandler<RedisQueueRegistry[K]>
     batchSize: number
     maxRetries: number
     concurrency: number
@@ -49,7 +49,7 @@ export class RedisBatchConsumer<T extends TaskData = TaskData> extends RedisQueu
     processingTimeout: number
   }
 
-  constructor(config: BatchConsumerConfig<string, T>) {
+  constructor(config: BatchConsumerConfig<K>) {
     // 验证必填参数
     if (!config.handler) {
       throw new Error('[RedisBatchConsumer] handler is required')
@@ -167,7 +167,7 @@ export class RedisBatchConsumer<T extends TaskData = TaskData> extends RedisQueu
     try {
       // 获取所有任务
       const tasks = await Promise.all(taskIds.map(id => this.getTask(id)))
-      const validTasks = tasks.filter((task): task is Task<T> => task !== null)
+      const validTasks = tasks.filter((task): task is Task<RedisQueueRegistry[K]> => task !== null)
 
       if (validTasks.length === 0) {
         console.warn(`[RedisBatchConsumer] No valid tasks found in batch`)
@@ -175,7 +175,7 @@ export class RedisBatchConsumer<T extends TaskData = TaskData> extends RedisQueu
       }
 
       // 过滤出有效的待处理任务
-      const tasksToProcess: Task<T>[] = []
+      const tasksToProcess: Task<RedisQueueRegistry[K]>[] = []
       for (const task of validTasks) {
         // 检查状态
         if (task.status !== 'pending') {

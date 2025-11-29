@@ -1,14 +1,14 @@
 import { createClient, RedisClientType } from 'redis'
 
 import { catchIt } from '@taicode/common-base'
-import type { RedisQueueConsumerConfig, TaskHandler, Status, TaskData, Task, QueueStats } from './types'
+import type { RedisQueueConsumerConfig, TaskHandler, Status, TaskData, Task, QueueStats, InferTaskData, QueueKey } from './types'
 
 /**
  * Redis 队列消费者
  * 
  * 只负责消费任务,不包含入队逻辑
  * 
- * @template T 任务数据类型
+ * @template K 队列键名类型
  * 
  * @example
  * ```ts
@@ -36,15 +36,15 @@ import type { RedisQueueConsumerConfig, TaskHandler, Status, TaskData, Task, Que
  * consumer.disconnect()
  * ```
  */
-export class RedisQueueConsumer<T extends TaskData = TaskData> {
+export class RedisQueueConsumer<K extends string = string> {
   private consumerRunning = false
   private redis: RedisClientType | null = null
   private consumerInterval: NodeJS.Timeout | null = null
   private recoveryInterval: NodeJS.Timeout | null = null
   private processingTasks = 0 // 当前正在处理的任务数
 
-  private readonly config: Omit<RedisQueueConsumerConfig<string, T>, 'handler'> & {
-    handler: TaskHandler<T>
+  private readonly config: Omit<RedisQueueConsumerConfig<K>, 'handler'> & {
+    handler: TaskHandler<InferTaskData<K>>
     maxRetries: number
     concurrency: number
     consumerInterval: number
@@ -58,7 +58,7 @@ export class RedisQueueConsumer<T extends TaskData = TaskData> {
   private readonly processingQueue: string
   private readonly completedQueue: string
 
-  constructor(config: RedisQueueConsumerConfig<string, T>) {
+  constructor(config: RedisQueueConsumerConfig<K>) {
     // 验证必填参数
     if (!config.redisUrl && !config.redisClient) {
       throw new Error('[RedisQueueConsumer] Either redisUrl or redisClient is required')
@@ -137,7 +137,7 @@ export class RedisQueueConsumer<T extends TaskData = TaskData> {
   /**
    * 获取任务详情
    */
-  private async getTask(taskId: string): Promise<Task<T> | null> {
+  private async getTask(taskId: string): Promise<Task<InferTaskData<K>> | null> {
     if (!this.redis) return null
 
     const taskKey = `${this.config.queueKey}:task:${taskId}`
@@ -145,7 +145,7 @@ export class RedisQueueConsumer<T extends TaskData = TaskData> {
 
     if (!taskData) return null
 
-    return JSON.parse(taskData) as Task<T>
+    return JSON.parse(taskData) as Task<InferTaskData<K>>
   }
 
   /**

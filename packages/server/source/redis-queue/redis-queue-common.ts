@@ -5,7 +5,7 @@ import type { Status, TaskData, Task, RedisQueueCommonConfig } from './types'
  * Redis 队列基础类
  * 封装 Provider 和 Consumer 的公共逻辑
  */
-export abstract class RedisQueueCommon<T extends TaskData = TaskData> {
+export abstract class RedisQueueCommon {
   protected redis: RedisClientType | null = null
   protected isExternalRedis: boolean = false // 是否使用外部传入的 Redis 客户端
 
@@ -95,7 +95,7 @@ export abstract class RedisQueueCommon<T extends TaskData = TaskData> {
   /**
    * 获取任务详情
    */
-  protected async getTask(taskId: string): Promise<Task<T> | null> {
+  protected async getTask(taskId: string): Promise<Task | null> {
     if (!this.redis || !this.redis.isOpen) return null
 
     const taskKey = `${this.queueKey}:task:${taskId}`
@@ -103,7 +103,7 @@ export abstract class RedisQueueCommon<T extends TaskData = TaskData> {
 
     if (!taskData) return null
 
-    return JSON.parse(taskData) as Task<T>
+    return JSON.parse(taskData) as Task
   }
 
   /**

@@ -1,7 +1,15 @@
 import { describe, it, expect, afterEach } from 'vitest'
-import { catchIt } from '@taicode/common-base'
+import { catchIt, type CatchResult } from '@taicode/common-base'
 import { RedisQueueProvider } from './redis-queue-provider'
 import { RedisQueueConsumer } from './redis-queue-consumer'
+import type { TaskData, RedisQueueConsumerConfig, RedisQueueRegistry } from './types'
+
+// 为测试注册队列类型 - 使用 string 索引签名允许任意键
+declare module './types' {
+  interface RedisQueueRegistry {
+    'test-queue': Record<string, any>
+  }
+}
 
 const REDIS_URL = process.env.REDIS_URL || 'redis://localhost:6379'
 
@@ -25,18 +33,18 @@ describe('RedisQueueConsumer', () => {
     consumers.length = 0
   })
 
-  const createQueue = <T extends import('./types').TaskData>(
-    handler: (data: T) => Promise<import('@taicode/common-base').CatchResult<void, string>>,
-    options?: Partial<Omit<import('./types').RedisQueueConsumerConfig<string, T>, 'redisUrl' | 'queueKey' | 'handler'>>
+  const createQueue = (
+    handler: (data: TaskData) => Promise<CatchResult<void, string>>,
+    options?: Partial<Omit<RedisQueueConsumerConfig<any>, 'redisUrl' | 'queueKey' | 'handler'>>
   ) => {
-    const uniqueKey = `test:queue:${Date.now()}:${Math.random()}`
+    const uniqueKey = `test:queue:${Date.now()}:${Math.random()}` as keyof RedisQueueRegistry
     
-    const provider = new RedisQueueProvider<T>({
+    const provider = new RedisQueueProvider({
       redisUrl: REDIS_URL,
       queueKey: uniqueKey,
     })
     
-    const consumer = new RedisQueueConsumer<T>({
+    const consumer = new RedisQueueConsumer({
       redisUrl: REDIS_URL,
       queueKey: uniqueKey,
       consumerInterval: 100,
@@ -60,7 +68,7 @@ describe('RedisQueueConsumer', () => {
 
     it('连接后应该自动启动消费者', async () => {
       let processed = false
-      const { provider, consumer } = createQueue<{ test: boolean }>(async () => {
+      const { provider, consumer } = createQueue(async () => {
         processed = true
         return catchIt(() => {})
       })
@@ -77,7 +85,7 @@ describe('RedisQueueConsumer', () => {
   describe('任务处理', () => {
     it('应该成功处理任务', async () => {
       const processedData: any[] = []
-      const { provider, consumer } = createQueue<{ value: string }>(async (data) => {
+      const { provider, consumer } = createQueue(async (data) => {
         processedData.push(data)
         return catchIt(() => {})
       })
@@ -97,8 +105,8 @@ describe('RedisQueueConsumer', () => {
 
     it('应该按 FIFO 顺序处理任务', async () => {
       const processOrder: number[] = []
-      const { provider, consumer } = createQueue<{ order: number }>(async (data) => {
-        processOrder.push(data.order)
+      const { provider, consumer } = createQueue(async (data) => {
+        processOrder.push((data as any).order)
         return catchIt(() => {})
       })
       
@@ -115,7 +123,7 @@ describe('RedisQueueConsumer', () => {
   describe('重试机制', () => {
     it('失败的任务应该自动重试', async () => {
       let attemptCount = 0
-      const { provider, consumer } = createQueue<{ test: number }>(async () => {
+      const { provider, consumer } = createQueue(async () => {
         attemptCount++
         throw new Error('Task failed')
       }, { maxRetries: 2 })
@@ -137,7 +145,7 @@ describe('RedisQueueConsumer', () => {
   describe('消费者管理', () => {
     it('断开连接后消费者应该停止', async () => {
       let processCount = 0
-      const { provider, consumer } = createQueue<{ test: number }>(async () => {
+      const { provider, consumer } = createQueue(async () => {
         processCount++
         return catchIt(() => {})
       })
@@ -159,7 +167,7 @@ describe('RedisQueueConsumer', () => {
 
   describe('队列统计', () => {
     it('应该正确返回队列统计信息', async () => {
-      const { provider, consumer } = createQueue<{ data: number }>(async () => {
+      const { provider, consumer } = createQueue(async () => {
         await new Promise(resolve => setTimeout(resolve, 100))
         return catchIt(() => {})
       })
@@ -180,10 +188,10 @@ describe('RedisQueueConsumer', () => {
       const processing: number[] = []
       const completed: number[] = []
 
-      const { provider, consumer } = createQueue<{ taskId: number }>(async (data) => {
-        processing.push(data.taskId)
+      const { provider, consumer } = createQueue(async (data) => {
+        processing.push((data as any).taskId)
         await new Promise(resolve => setTimeout(resolve, 200))
-        completed.push(data.taskId)
+        completed.push((data as any).taskId)
         return catchIt(() => {})
       }, { concurrency: 3 })
 
@@ -204,7 +212,7 @@ describe('RedisQueueConsumer', () => {
   describe('幂等性', () => {
     it('应该支持在 data 中指定 id 来实现幂等性', async () => {
       let processCount = 0
-      const { provider, consumer } = createQueue<{ id?: string; value: number }>(async () => {
+      const { provider, consumer } = createQueue(async () => {
         processCount++
         return catchIt(() => {})
       })
@@ -226,7 +234,7 @@ describe('RedisQueueConsumer', () => {
       const startTime = Date.now()
       let processTime = 0
 
-      const { provider, consumer } = createQueue<{ test: boolean }>(async () => {
+      const { provider, consumer } = createQueue(async () => {
         processTime = Date.now() - startTime
         return catchIt(() => {})
       })
@@ -244,7 +252,7 @@ describe('RedisQueueConsumer', () => {
   describe('超时恢复', () => {
     it('超时的任务应该直接标记为失败', { timeout: 15000 }, async () => {
       let processCount = 0
-      const { provider, consumer } = createQueue<{ value: number }>(
+      const { provider, consumer } = createQueue(
         async () => {
           processCount++
           // 模拟处理卡住，永远不完成 (但超时机制会检测到)
@@ -279,7 +287,7 @@ describe('RedisQueueConsumer', () => {
 
     it('未超时的失败任务应该正常重试', async () => {
       let attemptCount = 0
-      const { provider, consumer } = createQueue<{ value: number }>(
+      const { provider, consumer } = createQueue(
         async () => {
           attemptCount++
           throw new Error('Task failed')

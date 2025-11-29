@@ -1,5 +1,13 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import { RedisQueueProvider } from './redis-queue-provider'
+import type { RedisQueueProviderConfig, RedisQueueRegistry } from './types'
+
+// 为测试注册队列类型 - 使用 string 索引签名允许任意键
+declare module './types' {
+  interface RedisQueueRegistry {
+    'test-queue': Record<string, any>
+  }
+}
 
 const REDIS_URL = process.env.REDIS_URL || 'redis://localhost:6379'
 
@@ -18,13 +26,13 @@ describe('RedisQueueProvider', () => {
     providers.length = 0
   })
 
-  const createProvider = <T extends import('./types').TaskData = import('./types').TaskData>(
-    options?: Partial<Omit<import('./types').RedisQueueProviderConfig<string, T>, 'redisUrl' | 'queueKey'>>
+  const createProvider = (
+    options?: Partial<Omit<RedisQueueProviderConfig<any>, 'redisUrl' | 'queueKey'>>
   ) => {
     const uniqueKey = `test:provider:${Date.now()}:${Math.random()}`
-    const provider = new RedisQueueProvider<T>({
+    const provider = new RedisQueueProvider({
       redisUrl: REDIS_URL,
-      queueKey: uniqueKey,
+      queueKey: uniqueKey as keyof RedisQueueRegistry,
       ...options,
     })
     providers.push(provider)
@@ -42,7 +50,7 @@ describe('RedisQueueProvider', () => {
 
   describe('任务入队', () => {
     it('应该成功将任务推入队列', async () => {
-      const provider = createProvider<{ foo: string }>()
+      const provider = createProvider()
       await provider.connect()
       
       const taskId = await provider.enqueue({ foo: 'bar' })
@@ -53,7 +61,7 @@ describe('RedisQueueProvider', () => {
     })
 
     it('应该能够批量入队任务', async () => {
-      const provider = createProvider<{ value: number }>()
+      const provider = createProvider()
       await provider.connect()
       
       const taskIds = await provider.enqueue([
@@ -69,10 +77,10 @@ describe('RedisQueueProvider', () => {
     })
 
     it('入队的任务应该包含正确的元数据', async () => {
-      const provider = createProvider<{ test: string; number: number }>()
+      const provider = createProvider()
       await provider.connect()
       
-      const taskId = await provider.enqueue({ test: 'data', number: 42 }) as string
+      const taskId = await provider.enqueue({ test: 'data', number: 42 })
       const task = await provider.getTask(taskId)
 
       expect(task).toBeTruthy()
@@ -85,7 +93,7 @@ describe('RedisQueueProvider', () => {
 
   describe('队列操作', () => {
     it('应该正确返回队列统计信息', async () => {
-      const provider = createProvider<{ test: string }>()
+      const provider = createProvider()
       await provider.connect()
 
       await provider.enqueue([
@@ -102,7 +110,7 @@ describe('RedisQueueProvider', () => {
     })
 
     it('应该能够清空队列', async () => {
-      const provider = createProvider<{ data: number }>()
+      const provider = createProvider()
       await provider.connect()
 
       await provider.enqueue([{ data: 1 }, { data: 2 }])
@@ -115,7 +123,7 @@ describe('RedisQueueProvider', () => {
 
   describe('幂等性', () => {
     it('应该支持在 data 中指定 id 来实现幂等性', async () => {
-      const provider = createProvider<{ id?: string; value: number }>()
+      const provider = createProvider()
       await provider.connect()
 
       await provider.enqueue({ id: 'unique-1', value: 1 })
@@ -129,7 +137,7 @@ describe('RedisQueueProvider', () => {
 
   describe('延迟处理', () => {
     it('应该支持延迟入队任务', async () => {
-      const provider = createProvider<{ test: boolean }>({ processingDelay: 2000 })
+      const provider = createProvider({ processingDelay: 2000 })
       await provider.connect()
 
       const taskId = await provider.enqueue({ test: true }) as string

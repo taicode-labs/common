@@ -8,3 +8,6 @@ export type { RedisQueueProviderConfig, RedisQueueConsumerConfig, BatchConsumerC
 
 // 必要的基础类型(用于泛型约束)
 export type { TaskData } from './types'
+
+// 队列注册表接口(供用户扩展)
+export type { RedisQueueRegistry } from './types'
