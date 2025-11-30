@@ -35,7 +35,7 @@ const REDIS_URL = process.env.REDIS_URL || "redis://localhost:6379";
 
 describe("RedisQueueProvider", () => {
   type QueueKey = keyof RedisQueueRegistry
-  const providers: RedisQueueProvider<QueueKey>[] = [];
+  const providers: RedisQueueProvider<RedisQueueRegistry, QueueKey>[] = [];
 
   afterEach(async () => {
     for (const provider of providers) {
@@ -47,7 +47,7 @@ describe("RedisQueueProvider", () => {
 
   const createProvider = (
     options?: Partial<
-      Omit<RedisQueueProviderConfig<QueueKey>, "redisUrl" | "queueKey">
+      Omit<RedisQueueProviderConfig, "redisUrl" | "queueKey">
     >
   ) => {
     const uniqueKey =

@@ -39,8 +39,11 @@ import type { RedisQueueRegistry, Task } from './types'
  * })
  * ```
  */
-export async function dispatchQueueTask<K extends keyof RedisQueueRegistry>(
-  consumer: RedisQueueConsumer<K> | RedisQueueBatchConsumer<K>,
+export async function dispatchQueueTask<
+  R extends Record<string, any> = RedisQueueRegistry,
+  K extends keyof R & string = keyof R & string
+>(
+  consumer: RedisQueueConsumer<R, K> | RedisQueueBatchConsumer<R, K>,
   taskIds: string[]
 ): Promise<void> {
   if (taskIds.length === 0) {
@@ -156,8 +159,11 @@ export async function dispatchQueueTask<K extends keyof RedisQueueRegistry>(
  * await waitQueueCompletion(provider, stats => stats.completed >= 10, { timeout: 5000 })
  * ```
  */
-export async function waitQueueCompletion<K extends keyof RedisQueueRegistry>(
-  instance: RedisQueueProvider<K> | RedisQueueConsumer<K> | RedisQueueBatchConsumer<K>,
+export async function waitQueueCompletion<
+  R extends Record<string, any> = RedisQueueRegistry,
+  K extends keyof R & string = keyof R & string
+>(
+  instance: RedisQueueProvider<R, K> | RedisQueueConsumer<R, K> | RedisQueueBatchConsumer<R, K>,
   predicate: (stats: { pending: number; processing: number; completed: number; failed: number }) => boolean,
   options: { timeout?: number; interval?: number } = {}
 ): Promise<void> {
@@ -202,8 +208,11 @@ export async function waitQueueCompletion<K extends keyof RedisQueueRegistry>(
  * })
  * ```
  */
-export async function clearQueue<K extends keyof RedisQueueRegistry>(
-  instance: RedisQueueProvider<K> | RedisQueueConsumer<K> | RedisQueueBatchConsumer<K>
+export async function clearQueue<
+  R extends Record<string, any> = RedisQueueRegistry,
+  K extends keyof R & string = keyof R & string
+>(
+  instance: RedisQueueProvider<R, K> | RedisQueueConsumer<R, K> | RedisQueueBatchConsumer<R, K>
 ): Promise<void> {
   // 访问 protected 属性需要类型断言
   const redis = (instance as any).redis
@@ -239,10 +248,13 @@ export async function clearQueue<K extends keyof RedisQueueRegistry>(
  * expect(failedTasks[0].data).toMatchObject({ id: 123 })
  * ```
  */
-export async function getQueueTasks<K extends keyof RedisQueueRegistry>(
-  provider: RedisQueueProvider<K>,
+export async function getQueueTasks<
+  R extends Record<string, any> = RedisQueueRegistry,
+  K extends keyof R & string = keyof R & string
+>(
+  provider: RedisQueueProvider<R, K>,
   status?: 'pending' | 'processing' | 'completed' | 'failed'
-): Promise<Task<RedisQueueRegistry[K]>[]> {
+): Promise<Task<R[K]>[]> {
   // @ts-ignore
   const redis = provider.redis
   // @ts-ignore
@@ -253,7 +265,7 @@ export async function getQueueTasks<K extends keyof RedisQueueRegistry>(
   }
 
   const queueName = status ? `${queueKey}:${status}` : null
-  const tasks: Task<RedisQueueRegistry[K]>[] = []
+  const tasks: Task<R[K]>[] = []
 
   if (queueName) {
     // 获取特定状态队列中的所有任务 ID

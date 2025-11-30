@@ -35,8 +35,8 @@ const REDIS_URL = process.env.REDIS_URL || 'redis://localhost:6379'
 
 describe('RedisQueueConsumer', () => {
   type QueueKey = keyof RedisQueueRegistry
-  const providers: RedisQueueProvider<QueueKey>[] = []
-  const consumers: RedisQueueConsumer<QueueKey>[] = []
+  const providers: RedisQueueProvider<RedisQueueRegistry, QueueKey>[] = []
+  const consumers: RedisQueueConsumer<RedisQueueRegistry, QueueKey>[] = []
 
   afterEach(async () => {
     for (const consumer of consumers) {
@@ -52,7 +52,7 @@ describe('RedisQueueConsumer', () => {
 
   const createQueue = (
     handler: (data: TestTaskData) => Promise<CatchResult<void, string>>,
-    options?: Partial<Omit<RedisQueueConsumerConfig<QueueKey>, 'redisUrl' | 'queueKey' | 'handler'>>
+    options?: Partial<Omit<RedisQueueConsumerConfig<TestTaskData>, 'redisUrl' | 'queueKey' | 'handler'>>
   ) => {
     const uniqueKey = `test:queue:${Date.now()}:${Math.random()}` as keyof RedisQueueRegistry
     

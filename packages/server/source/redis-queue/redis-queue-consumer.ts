@@ -7,10 +7,12 @@ import type { RedisQueueConsumerConfig, TaskHandler, RedisQueueRegistry, Task, S
  * 
  * 只负责消费任务,不包含入队逻辑
  * 
+ * @template R Registry 类型,默认为 RedisQueueRegistry
  * @template K 队列键名类型
  * 
  * @example
  * ```ts
+ * // 方式 1: 使用默认 RedisQueueRegistry
  * const consumer = new RedisQueueConsumer('email-queue', {
  *   redisUrl: 'redis://localhost:6379',
  *   concurrency: 5,
@@ -19,6 +21,22 @@ import type { RedisQueueConsumerConfig, TaskHandler, RedisQueueRegistry, Task, S
  *     return catchIt(() => {})
  *   }
  * })
+ * 
+ * // 方式 2: 使用自定义 Registry
+ * interface MyRegistry {
+ *   'order-queue': { orderId: string; amount: number }
+ * }
+ * 
+ * const consumer = new RedisQueueConsumer<MyRegistry, 'order-queue'>(
+ *   'order-queue',
+ *   {
+ *     redisUrl: 'redis://localhost:6379',
+ *     handler: async (data) => {
+ *       console.log(data.orderId, data.amount)
+ *       return catchIt(() => {})
+ *     }
+ *   }
+ * )
  * 
  * await consumer.connect() // 自动开始消费
  * 
@@ -29,7 +47,10 @@ import type { RedisQueueConsumerConfig, TaskHandler, RedisQueueRegistry, Task, S
  * consumer.disconnect()
  * ```
  */
-export class RedisQueueConsumer<K extends keyof RedisQueueRegistry> extends RedisQueueCommon {
+export class RedisQueueConsumer<
+  R extends Record<string, any> = RedisQueueRegistry,
+  K extends keyof R & string = keyof R & string
+> extends RedisQueueCommon {
   private consumerRunning = false
   private consumerInterval: NodeJS.Timeout | null = null
   private recoveryInterval: NodeJS.Timeout | null = null
@@ -37,7 +58,7 @@ export class RedisQueueConsumer<K extends keyof RedisQueueRegistry> extends Redi
   private processingPromises = new Set<Promise<void>>() // 跟踪所有正在处理的任务
 
   private readonly config: {
-    handler: TaskHandler<RedisQueueRegistry[K]>
+    handler: TaskHandler<R[K]>
     maxRetries: number
     concurrency: number
     consumerInterval: number
@@ -45,7 +66,7 @@ export class RedisQueueConsumer<K extends keyof RedisQueueRegistry> extends Redi
     cleanupDelay: number
   }
 
-  constructor(queueKey: K, config: RedisQueueConsumerConfig<K>) {
+  constructor(queueKey: K, config: RedisQueueConsumerConfig<R[K]>) {
     // 验证必填参数
     if (!config.handler) {
       throw new Error('[RedisQueueConsumer] handler is required')
@@ -133,7 +154,7 @@ export class RedisQueueConsumer<K extends keyof RedisQueueRegistry> extends Redi
           await this.redis!.setEx(taskKey, this.config.cleanupDelay, JSON.stringify(task))
 
           // 执行任务处理器
-          await this.config.handler(task.data as RedisQueueRegistry[K])
+          await this.config.handler(task.data as R[K])
 
           // 更新状态为完成
           await this.applyStatus(taskId, 'processing', 'completed')

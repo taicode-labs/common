@@ -7,10 +7,12 @@ import type { BatchConsumerConfig, BatchTaskHandler, Task, QueueStats, RedisQueu
  * 
  * 批量消费任务,每次处理多条
  * 
+ * @template R Registry 类型,默认为 RedisQueueRegistry
  * @template K 队列键名类型
  * 
  * @example
  * ```ts
+ * // 方式 1: 使用默认 RedisQueueRegistry
  * const consumer = new RedisQueueBatchConsumer('email-queue', {
  *   redisUrl: 'redis://localhost:6379',
  *   batchSize: 50,
@@ -19,6 +21,24 @@ import type { BatchConsumerConfig, BatchTaskHandler, Task, QueueStats, RedisQueu
  *     return catchIt(() => {})
  *   }
  * })
+ * 
+ * // 方式 2: 使用自定义 Registry
+ * interface MyRegistry {
+ *   'order-queue': { orderId: string; amount: number }
+ * }
+ * 
+ * const consumer = new RedisQueueBatchConsumer<MyRegistry, 'order-queue'>(
+ *   'order-queue',
+ *   {
+ *     redisUrl: 'redis://localhost:6379',
+ *     batchSize: 50,
+ *     handler: async (dataList) => {
+ *       const total = dataList.reduce((sum, d) => sum + d.amount, 0)
+ *       console.log('Total amount:', total)
+ *       return catchIt(() => {})
+ *     }
+ *   }
+ * )
  * 
  * await consumer.connect() // 自动开始消费
  * 
@@ -29,7 +49,10 @@ import type { BatchConsumerConfig, BatchTaskHandler, Task, QueueStats, RedisQueu
  * consumer.disconnect()
  * ```
  */
-export class RedisQueueBatchConsumer<K extends keyof RedisQueueRegistry> extends RedisQueueCommon {
+export class RedisQueueBatchConsumer<
+  R extends Record<string, any> = RedisQueueRegistry,
+  K extends keyof R & string = keyof R & string
+> extends RedisQueueCommon {
   private consumerRunning = false
   private consumerInterval: NodeJS.Timeout | null = null
   private recoveryInterval: NodeJS.Timeout | null = null
@@ -37,7 +60,7 @@ export class RedisQueueBatchConsumer<K extends keyof RedisQueueRegistry> extends
   private processingPromises = new Set<Promise<void>>() // 跟踪所有正在处理的批次
 
   private readonly config: {
-    handler: BatchTaskHandler<RedisQueueRegistry[K]>
+    handler: BatchTaskHandler<R[K]>
     batchSize: number
     maxRetries: number
     concurrency: number
@@ -45,7 +68,7 @@ export class RedisQueueBatchConsumer<K extends keyof RedisQueueRegistry> extends
     processingTimeout: number
   }
 
-  constructor(queueKey: K, config: BatchConsumerConfig<K>) {
+  constructor(queueKey: K, config: BatchConsumerConfig<R[K]>) {
     // 验证必填参数
     if (!config.handler) {
       throw new Error('[RedisQueueBatchConsumer] handler is required')
@@ -113,7 +136,7 @@ export class RedisQueueBatchConsumer<K extends keyof RedisQueueRegistry> extends
       try {
         // 获取所有任务
         const tasks = await Promise.all(taskIds.map(id => this.getTask(id)))
-        const validTasks = tasks.filter((task): task is Task<RedisQueueRegistry[K]> => task !== null)
+        const validTasks = tasks.filter((task): task is Task<R[K]> => task !== null)
 
         if (validTasks.length === 0) {
           console.warn(`[RedisQueueBatchConsumer] No valid tasks found in batch`)
@@ -121,7 +144,7 @@ export class RedisQueueBatchConsumer<K extends keyof RedisQueueRegistry> extends
         }
 
         // 过滤出有效的待处理任务
-        const tasksToProcess: Task<RedisQueueRegistry[K]>[] = []
+        const tasksToProcess: Task<R[K]>[] = []
         for (const task of validTasks) {
           // 检查状态
           if (task.status !== 'pending') {

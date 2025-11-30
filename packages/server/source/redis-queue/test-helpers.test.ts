@@ -56,8 +56,8 @@ describe('Redis Queue Test Helpers', () => {
 
   describe('RedisQueueConsumer.dispatch', () => {
     type QueueKey = keyof RedisQueueRegistry
-    let provider: RedisQueueProvider<QueueKey>
-    let consumer: RedisQueueConsumer<QueueKey>
+    let provider: RedisQueueProvider<RedisQueueRegistry, QueueKey>
+    let consumer: RedisQueueConsumer<RedisQueueRegistry, QueueKey>
     let queueKey: QueueKey
     const processedTasks: TestTaskData[] = []
 
@@ -167,8 +167,8 @@ describe('Redis Queue Test Helpers', () => {
 
   describe('RedisQueueBatchConsumer.dispatch', () => {
     type QueueKey = keyof RedisQueueRegistry
-    let provider: RedisQueueProvider<QueueKey>
-    let consumer: RedisQueueBatchConsumer<QueueKey>
+    let provider: RedisQueueProvider<RedisQueueRegistry, QueueKey>
+    let consumer: RedisQueueBatchConsumer<RedisQueueRegistry, QueueKey>
     let queueKey: QueueKey
     const processedBatches: TestTaskData[][] = []
 
@@ -327,8 +327,9 @@ describe('Redis Queue Test Helpers', () => {
   })
 
   describe('waitQueueCompletion', () => {
-    let provider: RedisQueueProvider<any>
-    let consumer: RedisQueueConsumer<any>
+    type QueueKey = keyof RedisQueueRegistry
+    let provider: RedisQueueProvider<RedisQueueRegistry, QueueKey>
+    let consumer: RedisQueueConsumer<RedisQueueRegistry, QueueKey>
 
     beforeEach(async () => {
       const queueKey = `test:wait:${Date.now()}:${Math.random().toString(36).slice(2, 9)}` as keyof RedisQueueRegistry
@@ -416,8 +417,9 @@ describe('Redis Queue Test Helpers', () => {
   })
 
   describe('clearQueue', () => {
-    let provider: RedisQueueProvider<any>
-    let consumer: RedisQueueConsumer<any>
+    type QueueKey = keyof RedisQueueRegistry
+    let provider: RedisQueueProvider<RedisQueueRegistry, QueueKey>
+    let consumer: RedisQueueConsumer<RedisQueueRegistry, QueueKey>
 
     beforeEach(async () => {
       const queueKey = `test:clear:${Date.now()}:${Math.random().toString(36).slice(2, 9)}` as keyof RedisQueueRegistry
@@ -492,8 +494,9 @@ describe('Redis Queue Test Helpers', () => {
   })
 
   describe('getQueueTasks', () => {
-    let provider: RedisQueueProvider<any>
-    let consumer: RedisQueueConsumer<any>
+    type QueueKey = keyof RedisQueueRegistry
+    let provider: RedisQueueProvider<RedisQueueRegistry, QueueKey>
+    let consumer: RedisQueueConsumer<RedisQueueRegistry, QueueKey>
 
     beforeEach(async () => {
       const queueKey = `test:get:${Date.now()}:${Math.random().toString(36).slice(2, 9)}` as keyof RedisQueueRegistry
@@ -604,8 +607,8 @@ describe('Redis Queue Test Helpers', () => {
 
   describe('dispatchQueueTask', () => {
     type QueueKey = keyof RedisQueueRegistry
-    let provider: RedisQueueProvider<QueueKey>
-    let consumer: RedisQueueConsumer<QueueKey>
+    let provider: RedisQueueProvider<RedisQueueRegistry, QueueKey>
+    let consumer: RedisQueueConsumer<RedisQueueRegistry, QueueKey>
     let queueKey: QueueKey
     const processedTasks: TestTaskData[] = []
 
