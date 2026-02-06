@@ -48,6 +48,23 @@ export interface ErrorContext {
 }
 
 /**
+ * 用于标识 UserError 实例的品牌标记
+ * 使用 Symbol.for 确保跨模块/编译后仍可正确识别
+ */
+const USER_ERROR_BRAND = Symbol.for('@taicode/common/UserError')
+
+/**
+ * 用于标识 SystemError 实例的品牌标记
+ * 使用 Symbol.for 确保跨模块/编译后仍可正确识别
+ */
+const SYSTEM_ERROR_BRAND = Symbol.for('@taicode/common/SystemError')
+
+/** 品牌标记检查辅助函数 */
+function hasBrand(value: unknown, brand: symbol): boolean {
+  return typeof value === 'object' && value !== null && (value as Record<symbol, unknown>)[brand] === true
+}
+
+/**
  * 用户可见的错误
  * 用于表示用户操作导致的错误，如验证失败、权限不足等
  */
@@ -59,10 +76,11 @@ export class UserError<T extends string = string> extends Error {
   ) {
     super(message, context)
     this.name = 'UserError'
+    Object.defineProperty(this, USER_ERROR_BRAND, { value: true })
   }
 
   static is<T extends string = string>(error: unknown): error is UserError<T> {
-    return error instanceof UserError
+    return hasBrand(error, USER_ERROR_BRAND)
   }
 
   /**
@@ -72,6 +90,7 @@ export class UserError<T extends string = string> extends Error {
    */
   static define<Types extends Record<string, ErrorContext>>(errorTypes: Types) {
     type BoundType = Extract<keyof Types, string>
+    const BOUND_BRAND = Symbol()
 
     return class BoundUserError extends Error {
       public readonly type: BoundType
@@ -89,10 +108,12 @@ export class UserError<T extends string = string> extends Error {
         this.name = 'UserError'
         this.type = type
         this.context = context
+        Object.defineProperty(this, USER_ERROR_BRAND, { value: true })
+        Object.defineProperty(this, BOUND_BRAND, { value: true })
       }
 
       static is(error: unknown): error is BoundUserError {
-        return error instanceof BoundUserError
+        return hasBrand(error, BOUND_BRAND)
       }
     }
   }
@@ -110,10 +131,11 @@ export class SystemError<T extends string = string> extends Error {
   ) {
     super(message, context)
     this.name = 'SystemError'
+    Object.defineProperty(this, SYSTEM_ERROR_BRAND, { value: true })
   }
 
   static is<T extends string = string>(error: unknown): error is SystemError<T> {
-    return error instanceof SystemError
+    return hasBrand(error, SYSTEM_ERROR_BRAND)
   }
 
   /**
@@ -123,6 +145,7 @@ export class SystemError<T extends string = string> extends Error {
    */
   static define<Types extends Record<string, ErrorContext>>(errorTypes: Types) {
     type BoundType = Extract<keyof Types, string>
+    const BOUND_BRAND = Symbol()
 
     return class BoundSystemError extends Error {
       public readonly type: BoundType
@@ -140,10 +163,12 @@ export class SystemError<T extends string = string> extends Error {
         this.name = 'SystemError'
         this.type = type
         this.context = context
+        Object.defineProperty(this, SYSTEM_ERROR_BRAND, { value: true })
+        Object.defineProperty(this, BOUND_BRAND, { value: true })
       }
 
       static is(error: unknown): error is BoundSystemError {
-        return error instanceof BoundSystemError
+        return hasBrand(error, BOUND_BRAND)
       }
     }
   }

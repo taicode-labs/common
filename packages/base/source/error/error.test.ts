@@ -102,6 +102,19 @@ describe('UserError', () => {
         expect(error.name).toBe('UserError')
       }
     })
+
+    it('在原型链丢失的情况下仍能通过品牌标记正确识别', () => {
+      const error = new UserError('TEST_ERROR', undefined, '测试错误')
+      // 模拟编译/序列化后原型链丢失的情况
+      const plainObj = Object.create(null)
+      Object.assign(plainObj, error)
+      // 手动复制品牌标记（Symbol.for 在不同模块实例中指向同一个 Symbol）
+      const brand = Symbol.for('@taicode/common/UserError')
+      Object.defineProperty(plainObj, brand, { value: true })
+
+      expect(plainObj instanceof UserError).toBe(false) // instanceof 失效
+      expect(UserError.is(plainObj)).toBe(true) // 品牌标记仍然有效
+    })
   })
 
   describe('继承行为', () => {
@@ -227,6 +240,18 @@ describe('SystemError', () => {
         expect(error.name).toBe('SystemError')
       }
     })
+
+    it('在原型链丢失的情况下仍能通过品牌标记正确识别', () => {
+      const error = new SystemError('TEST_ERROR', undefined, '测试错误')
+      // 模拟编译/序列化后原型链丢失的情况
+      const plainObj = Object.create(null)
+      Object.assign(plainObj, error)
+      const brand = Symbol.for('@taicode/common/SystemError')
+      Object.defineProperty(plainObj, brand, { value: true })
+
+      expect(plainObj instanceof SystemError).toBe(false) // instanceof 失效
+      expect(SystemError.is(plainObj)).toBe(true) // 品牌标记仍然有效
+    })
   })
 
   describe('继承行为', () => {
@@ -270,6 +295,26 @@ describe('错误类型区分', () => {
 
     expect(userError instanceof Error).toBe(true)
     expect(systemError instanceof Error).toBe(true)
+  })
+
+  it('define 创建的 BoundError 也能被基类 is 方法识别', () => {
+    const MyUserError = UserError.define({
+      'test': {} as { msg?: string }
+    })
+    const MySystemError = SystemError.define({
+      'test': {} as { msg?: string }
+    })
+
+    const userError = new MyUserError('test', { msg: 'hello' }, '测试')
+    const systemError = new MySystemError('test', { msg: 'world' }, '测试')
+
+    // 基类的 is 方法应该能识别 define 创建的子类实例
+    expect(UserError.is(userError)).toBe(true)
+    expect(SystemError.is(systemError)).toBe(true)
+
+    // 但不会互相匹配
+    expect(UserError.is(systemError)).toBe(false)
+    expect(SystemError.is(userError)).toBe(false)
   })
 })
 
