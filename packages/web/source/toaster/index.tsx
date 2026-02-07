@@ -1,8 +1,6 @@
 import React, { useEffect, useRef } from 'react'
-import { ToastContainer, toast as baseToast } from 'react-toastify'
+import { toast, Toaster as SonnerToaster } from 'sonner'
 import { SystemError, UserError } from '@taicode/common-base'
-
-import 'react-toastify/dist/ReactToastify.css'
 
 interface ToastCatcherProps {
   defaultMessage?: string
@@ -74,12 +72,7 @@ export function Toaster(props: ToastCatcherProps) {
   return (
     <>
       {props.children}
-      <ToastContainer
-        newestOnTop
-        hideProgressBar
-        closeButton={false}
-        position="top-center"
-      />
+      <SonnerToaster position="top-center" closeButton />
     </>
   )
 }
@@ -92,17 +85,17 @@ type Toaster = {
 } & typeof Toaster
 
 Toaster.info = (content: React.ReactNode) => {
-  baseToast.info(content)
+  toast.info(content)
 }
 
 Toaster.error = (content: React.ReactNode) => {
-  baseToast.error(content)
+  toast.error(content)
 }
 
 Toaster.success = (content: React.ReactNode) => {
-  baseToast.success(content)
+  toast.success(content)
 }
 
 Toaster.warning = (content: React.ReactNode) => {
-  baseToast.warning(content)
+  toast.warning(content)
 }
