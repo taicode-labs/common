@@ -1,10 +1,12 @@
 {
   "name": "@taicode/common",
-  "version": "1.0.9",
+  "version": "3.0.1",
   "description": "",
   "private": false,
   "devDependencies": {
-    "typescript": "^5.8.3"
+    "diff-sequences": "^29.6.3",
+    "typescript": "^5.8.3",
+    "yocto-queue": "^1.2.2"
   },
   "workspaces": [
     "packages/web",

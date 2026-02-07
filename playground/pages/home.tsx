@@ -1,6 +1,5 @@
 import { PageHeader, Section, DemoBox } from './App'
-import { Text } from '@taicode/common-web/catalyst/text'
-import { Button } from '@taicode/common-web/catalyst/button'
+import { Button } from '@/components/ui/button'
 
 export function HomePage() {
   return (
@@ -15,12 +14,12 @@ export function HomePage() {
         description="探索和测试各种 UI 组件、Hooks 和工具函数"
       >
         <DemoBox>
-          <Text>
+          <p className="text-zinc-700 dark:text-zinc-300">
             <strong>@taicode/common-web</strong> 是一个功能丰富的 React 组件库,包含:
-          </Text>
+          </p>
           <ul className="list-disc list-inside space-y-2 text-zinc-700 dark:text-zinc-300">
             <li>
-              <strong>Catalyst UI 组件</strong> - 29 个精心设计的 UI 组件,基于 Headless UI 和 Tailwind CSS
+              <strong>shadcn/ui 组件</strong> - 基于 Radix UI 和 Tailwind CSS 的现代化组件库
             </li>
             <li>
               <strong>React Hooks</strong> - 实用的自定义 Hooks,如 useObserver
@@ -40,9 +39,9 @@ export function HomePage() {
 
       <Section title="快速开始">
         <DemoBox title="如何使用">
-          <Text className="mb-4">
+          <p className="mb-4 text-zinc-700 dark:text-zinc-300">
             使用左侧导航栏浏览不同的组件和功能。每个页面都包含:
-          </Text>
+          </p>
           <ul className="list-disc list-inside space-y-2 text-zinc-700 dark:text-zinc-300">
             <li>实时交互演示</li>
             <li>可复制的代码示例</li>
@@ -50,7 +49,7 @@ export function HomePage() {
             <li>最佳实践建议</li>
           </ul>
           <div className="mt-6">
-            <Button href="#" color="blue">
+            <Button>
               开始探索
             </Button>
           </div>

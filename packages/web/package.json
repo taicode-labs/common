@@ -1,6 +1,6 @@
 {
   "name": "@taicode/common-web",
-  "version": "1.1.21",
+  "version": "3.0.1",
   "author": "Alain",
   "license": "ISC",
   "description": "",
@@ -28,31 +28,37 @@
     "dev": "tsc -p tsconfig.json --watch"
   },
   "peerDependencies": {
-    "@taicode/common-base": ">=1.1.0",
-    "@needle-di/core": ">=1.0.0",
     "@heroicons/react": "^2.2.0",
-    "mobx-react-lite": "^4.1.1",
+    "@needle-di/core": ">=1.0.0",
+    "@taicode/common-base": ">=1.1.0",
     "@types/react": ">=18",
     "mobx": ">=6",
+    "mobx-react-lite": "^4.1.1",
     "react": ">=18"
   },
   "dependencies": {
-    "react-toastify": "^11.0.5",
-    "@heroicons/react": "^2.2.0",
     "@headlessui/react": "^2.2.4",
+    "@heroicons/react": "^2.2.0",
+    "@radix-ui/react-dialog": "^1.1.15",
+    "@radix-ui/react-slot": "^1.2.4",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
     "framer-motion": "^12.19.2",
-    "clsx": "^2.1.1"
+    "react-toastify": "^11.0.5",
+    "tailwind-merge": "^3.4.0"
   },
   "devDependencies": {
-    "@testing-library/react": "^14.0.0",
-    "@testing-library/jest-dom": "^6.1.0",
-    "jsdom": "^23.0.0",
-    "vitest": "^1.0.0",
-    "@vitest/ui": "^1.0.0",
-    "@types/react": "^18.0.0",
     "@needle-di/core": "^1.0.0",
-    "mobx-react-lite": "^4.1.1",
+    "@testing-library/jest-dom": "^6.1.0",
+    "@testing-library/react": "^14.0.0",
+    "@types/react": "^18.0.0",
+    "@vitest/ui": "^1.0.0",
+    "execa": "^8.0.1",
+    "jsdom": "^23.0.0",
     "mobx": "^6.0.0",
-    "react": "^18.0.0"
+    "mobx-react-lite": "^4.1.1",
+    "react": "^18.0.0",
+    "type-detect": "^4.1.0",
+    "vitest": "^1.0.0"
   }
 }

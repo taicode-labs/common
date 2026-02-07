@@ -12,6 +12,10 @@ export default defineConfig({
   },
   resolve: {
     alias: {
+      // shadcn 路径别名
+      '@': path.resolve(__dirname, './'),
+      '@/lib': path.resolve(__dirname, './lib'),
+      '@/components': path.resolve(__dirname, './components'),
       // 将 packages 依赖指向源码目录,而不是构建产物
       '@taicode/common-web': path.resolve(__dirname, '../packages/web/source'),
       '@taicode/common-base': path.resolve(__dirname, '../packages/base/source'),

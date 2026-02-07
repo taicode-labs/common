@@ -1,15 +1,13 @@
 import React from 'react'
 import { observer } from 'mobx-react-lite'
 import { motion, AnimatePresence } from 'framer-motion'
+import * as DialogPrimitive from '@radix-ui/react-dialog'
 import {
   CheckCircleIcon,
   XCircleIcon,
   ExclamationTriangleIcon,
   ClockIcon
 } from '@heroicons/react/24/outline'
-
-import { Dialog, DialogBody } from '../catalyst/dialog'
-import { Button } from '../catalyst/button'
 
 import { SigninService } from './service'
 import type { SigninApi } from './types'
@@ -88,6 +86,26 @@ const defaultTexts: Required<SigninDialogTexts> = {
   retryButton: '重新登录',
   cancelButton: '取消',
   closeButton: '关闭'
+}
+
+/**
+ * 简单的按钮组件
+ */
+interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
+  variant?: 'primary' | 'outline'
+}
+
+const Button = ({ variant = 'primary', className = '', children, ...props }: ButtonProps): React.ReactElement => {
+  const baseStyles = 'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-[var(--radius)] text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 h-10 px-4 py-2'
+  const variantStyles = variant === 'primary'
+    ? 'bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90'
+    : 'border border-[var(--input)] bg-[var(--background)] hover:bg-[var(--accent)] hover:text-[var(--accent-foreground)]'
+  
+  return (
+    <button className={`${baseStyles} ${variantStyles} ${className}`} {...props}>
+      {children}
+    </button>
+  )
 }
 
 /**
@@ -177,7 +195,7 @@ const SigninDialog = observer((props: SigninDialogProps) => {
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={{ delay: 0.1 }}
-        className="text-base font-semibold text-slate-900 dark:text-slate-100"
+        className="text-base font-semibold text-[var(--foreground)]"
       >
         {texts.openingDescription}
       </motion.p>
@@ -187,10 +205,10 @@ const SigninDialog = observer((props: SigninDialogProps) => {
         transition={{ delay: 0.2 }}
         className="mt-2 flex gap-2"
       >
-        <Button color="emerald" onClick={handleReopenWindow}>
+        <Button variant="primary" onClick={handleReopenWindow}>
           {texts.reopenButton}
         </Button>
-        <Button outline onClick={handleCancel}>
+        <Button variant="outline" onClick={handleCancel}>
           {texts.cancelButton}
         </Button>
       </motion.div>
@@ -232,17 +250,17 @@ const SigninDialog = observer((props: SigninDialogProps) => {
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
         </motion.svg>
       </div>
-      <p className="text-base font-semibold text-slate-900 dark:text-slate-100">
+      <p className="text-base font-semibold text-[var(--foreground)]">
         {texts.waitingDescription}
       </p>
-      <p className="text-xs text-slate-500 dark:text-slate-500">
+      <p className="text-xs text-[var(--muted-foreground)]">
         {texts.waitingHint}
       </p>
       <div className="mt-2 flex gap-2">
-        <Button color="emerald" onClick={handleReopenWindow}>
+        <Button variant="primary" onClick={handleReopenWindow}>
           {texts.reopenButton}
         </Button>
-        <Button outline onClick={handleCancel}>
+        <Button variant="outline" onClick={handleCancel}>
           {texts.cancelButton}
         </Button>
       </div>
@@ -273,7 +291,7 @@ const SigninDialog = observer((props: SigninDialogProps) => {
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: 0.2 }}
-        className="text-base font-semibold text-emerald-600 dark:text-emerald-400"
+        className="text-base font-semibold text-[var(--primary)]"
       >
         {texts.successDescription}
       </motion.p>
@@ -300,14 +318,14 @@ const SigninDialog = observer((props: SigninDialogProps) => {
       >
         <XCircleIcon className="size-16 text-red-600 dark:text-red-400" />
       </motion.div>
-      <p className="text-base font-semibold text-red-600 dark:text-red-400">
+      <p className="text-base font-semibold text-[var(--destructive)]">
         {service.errorMessage || texts.errorDescription}
       </p>
       <div className="mt-2 flex gap-2">
-        <Button color="emerald" onClick={handleRetry}>
+        <Button variant="primary" onClick={handleRetry}>
           {texts.retryButton}
         </Button>
-        <Button outline onClick={handleClose}>
+        <Button variant="outline" onClick={handleClose}>
           {texts.closeButton}
         </Button>
       </div>
@@ -334,14 +352,14 @@ const SigninDialog = observer((props: SigninDialogProps) => {
       >
         <ExclamationTriangleIcon className="size-16 text-amber-600 dark:text-amber-400" />
       </motion.div>
-      <p className="text-base font-semibold text-amber-600 dark:text-amber-400">
+      <p className="text-base font-semibold text-[var(--muted-foreground)]">
         {texts.cancelledDescription}
       </p>
       <div className="mt-2 flex gap-2">
-        <Button color="emerald" onClick={handleRetry}>
+        <Button variant="primary" onClick={handleRetry}>
           {texts.retryButton}
         </Button>
-        <Button outline onClick={handleClose}>
+        <Button variant="outline" onClick={handleClose}>
           {texts.closeButton}
         </Button>
       </div>
@@ -368,14 +386,14 @@ const SigninDialog = observer((props: SigninDialogProps) => {
       >
         <ClockIcon className="size-16 text-orange-600 dark:text-orange-400" />
       </motion.div>
-      <p className="text-base font-semibold text-orange-600 dark:text-orange-400">
+      <p className="text-base font-semibold text-[var(--muted-foreground)]">
         {texts.expiredDescription}
       </p>
       <div className="mt-2 flex gap-2">
-        <Button color="emerald" onClick={handleRetry}>
+        <Button variant="primary" onClick={handleRetry}>
           {texts.retryButton}
         </Button>
-        <Button outline onClick={handleClose}>
+        <Button variant="outline" onClick={handleClose}>
           {texts.closeButton}
         </Button>
       </div>
@@ -383,20 +401,25 @@ const SigninDialog = observer((props: SigninDialogProps) => {
   )
 
   return (
-    <Dialog open={service.isDialogOpen} onClose={preventClose}>
-      <DialogBody>
-        <div className="flex flex-col items-center justify-center py-8">
-          <AnimatePresence mode="wait">
-            {service.dialogStatus === 'opening' && <OpeningState />}
-            {service.dialogStatus === 'waiting' && <WaitingState />}
-            {service.dialogStatus === 'success' && <SuccessState />}
-            {service.dialogStatus === 'error' && <ErrorState />}
-            {service.dialogStatus === 'cancelled' && <CancelledState />}
-            {service.dialogStatus === 'expired' && <ExpiredState />}
-          </AnimatePresence>
-        </div>
-      </DialogBody>
-    </Dialog>
+    <DialogPrimitive.Root open={service.isDialogOpen} onOpenChange={(open: boolean) => !open && preventClose()}>
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/80 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0" />
+        <DialogPrimitive.Content
+          className="fixed left-[50%] top-[50%] z-50 w-full max-w-md translate-x-[-50%] translate-y-[-50%] border border-[var(--border)] bg-[var(--background)] p-6 shadow-lg duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%] data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%] rounded-[var(--radius)]"
+        >
+          <div className="flex flex-col items-center justify-center py-8">
+            <AnimatePresence mode="wait">
+              {service.dialogStatus === 'opening' && <OpeningState />}
+              {service.dialogStatus === 'waiting' && <WaitingState />}
+              {service.dialogStatus === 'success' && <SuccessState />}
+              {service.dialogStatus === 'error' && <ErrorState />}
+              {service.dialogStatus === 'cancelled' && <CancelledState />}
+              {service.dialogStatus === 'expired' && <ExpiredState />}
+            </AnimatePresence>
+          </div>
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
   )
 })
 

@@ -451,9 +451,11 @@ export class SigninService extends Service {
         errorMessage: this.errorMessage
       }),
       () => {
-        // 只在有活跃票据或等待状态时保存
-        if (this.ticket || this.dialogStatus !== 'idle') {
+        // 只在需要恢复的状态时保存（等待或打开中且有有效票据）
+        if (this.ticket && (this.dialogStatus === 'waiting' || this.dialogStatus === 'opening')) {
           this.saveState()
+        } else {
+          this.clearPersistedState()
         }
       },
       { delay: 100 }))

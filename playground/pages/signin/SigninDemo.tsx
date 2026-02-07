@@ -122,15 +122,15 @@ function SettingsPanel({ config, onChange }: {
   onChange: (config: MockConfig) => void 
 }) {
   return (
-    <div className="rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900">
-      <h3 className="mb-4 text-lg font-semibold text-slate-900 dark:text-slate-100">
+    <div className="rounded-[var(--radius)] border border-border bg-card p-4">
+      <h3 className="mb-4 text-lg font-semibold text-card-foreground">
         模拟设置
       </h3>
 
       <div className="space-y-4">
         {/* 申请票据延迟 */}
         <div>
-          <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">
+          <label className="block text-sm font-medium text-muted-foreground">
             申请票据延迟: {config.applyDelay}ms
           </label>
           <input
@@ -146,7 +146,7 @@ function SettingsPanel({ config, onChange }: {
 
         {/* 检查状态延迟 */}
         <div>
-          <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">
+          <label className="block text-sm font-medium text-muted-foreground">
             检查状态延迟: {config.checkDelay}ms
           </label>
           <input
@@ -162,7 +162,7 @@ function SettingsPanel({ config, onChange }: {
 
         {/* 自动成功延迟 */}
         <div>
-          <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">
+          <label className="block text-sm font-medium text-muted-foreground">
             自动成功延迟: {config.autoSuccessDelay > 0 ? `${config.autoSuccessDelay}ms` : '禁用'}
           </label>
           <input
@@ -185,7 +185,7 @@ function SettingsPanel({ config, onChange }: {
             onChange={(e) => onChange({ ...config, shouldFail: e.target.checked })}
             className="size-4"
           />
-          <label htmlFor="shouldFail" className="text-sm font-medium text-slate-700 dark:text-slate-300">
+          <label htmlFor="shouldFail" className="text-sm font-medium text-muted-foreground">
             模拟申请票据失败
           </label>
         </div>
@@ -199,7 +199,7 @@ function SettingsPanel({ config, onChange }: {
             onChange={(e) => onChange({ ...config, shouldCancel: e.target.checked })}
             className="size-4"
           />
-          <label htmlFor="shouldCancel" className="text-sm font-medium text-slate-700 dark:text-slate-300">
+          <label htmlFor="shouldCancel" className="text-sm font-medium text-muted-foreground">
             模拟用户取消登录 (2秒后)
           </label>
         </div>
@@ -207,7 +207,7 @@ function SettingsPanel({ config, onChange }: {
         {/* 重置按钮 */}
         <button
           onClick={() => onChange(defaultConfig)}
-          className="w-full rounded-lg bg-slate-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-slate-700"
+          className="w-full rounded-[var(--radius)] bg-accent px-4 py-2 text-sm font-medium text-accent-foreground transition hover:opacity-90"
         >
           重置为默认值
         </button>
@@ -225,7 +225,7 @@ function LoginButton() {
   return (
     <button
       onClick={signin}
-      className="rounded-lg bg-emerald-600 px-6 py-3 text-base font-medium text-white shadow-sm transition hover:bg-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:ring-offset-2"
+      className="rounded-[var(--radius)] bg-primary px-6 py-3 text-base font-medium text-primary-foreground shadow-sm transition hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
     >
       点击登录
     </button>
@@ -243,26 +243,26 @@ export function SigninDemo() {
   const signinApi = React.useMemo(() => createMockSigninApi(config), [config])
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 to-slate-100 p-8 dark:from-slate-900 dark:to-slate-800">
+    <div className="min-h-screen bg-gradient-to-br from-background to-muted p-8">
       <div className="mx-auto max-w-4xl">
         {/* 标题 */}
         <div className="mb-8 text-center">
-          <h1 className="mb-2 text-4xl font-bold text-slate-900 dark:text-slate-100">
+          <h1 className="mb-2 text-4xl font-bold text-foreground">
             Signin Dialog 演示
           </h1>
-          <p className="text-slate-600 dark:text-slate-400">
+          <p className="text-muted-foreground">
             点击下方按钮触发登录流程，所有 API 调用都是模拟的
           </p>
         </div>
 
         <div className="grid gap-6 md:grid-cols-2">
           {/* 左侧：演示区域 */}
-          <div className="flex flex-col items-center justify-center rounded-lg border border-slate-200 bg-white p-8 dark:border-slate-700 dark:bg-slate-900">
+          <div className="flex flex-col items-center justify-center rounded-[var(--radius)] border border-border bg-card p-8">
             <SigninDialogProvider apis={signinApi}>
               <div className="flex flex-col items-center gap-6">
-                <div className="rounded-full bg-emerald-100 p-6 dark:bg-emerald-900/30">
+                <div className="rounded-full bg-primary/10 p-6">
                   <svg 
-                    className="size-16 text-emerald-600 dark:text-emerald-400" 
+                    className="size-16 text-primary" 
                     fill="none" 
                     viewBox="0 0 24 24" 
                     stroke="currentColor"
@@ -278,7 +278,7 @@ export function SigninDemo() {
 
                 <LoginButton />
 
-                <div className="mt-4 text-center text-sm text-slate-500 dark:text-slate-400">
+                <div className="mt-4 text-center text-sm text-muted-foreground">
                   <p>提示：</p>
                   <p>• 登录窗口会在新标签页打开（模拟）</p>
                   <p>• 根据右侧设置自动完成或取消</p>
@@ -293,7 +293,7 @@ export function SigninDemo() {
             <div className="mb-4 flex items-center justify-between">
               <button
                 onClick={() => setShowSettings(!showSettings)}
-                className="flex items-center gap-2 text-sm font-medium text-slate-700 hover:text-slate-900 dark:text-slate-300 dark:hover:text-slate-100"
+                className="flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground"
               >
                 <svg 
                   className={`size-5 transition-transform ${showSettings ? 'rotate-90' : ''}`}
@@ -310,9 +310,9 @@ export function SigninDemo() {
             {showSettings && <SettingsPanel config={config} onChange={setConfig} />}
 
             {/* 当前状态显示 */}
-            <div className="mt-6 rounded-lg border border-blue-200 bg-blue-50 p-4 dark:border-blue-800 dark:bg-blue-900/30">
-              <h4 className="mb-2 font-medium text-blue-900 dark:text-blue-100">当前模拟状态</h4>
-              <div className="space-y-1 text-sm text-blue-700 dark:text-blue-300">
+            <div className="mt-6 rounded-[var(--radius)] border border-primary/20 bg-primary/5 p-4">
+              <h4 className="mb-2 font-medium text-foreground">当前模拟状态</h4>
+              <div className="space-y-1 text-sm text-muted-foreground">
                 <p>• 票据ID: {mockTicket?.ticket || '未创建'}</p>
                 <p>• 登录状态: {mockStatus}</p>
                 <p>• Token: {mockToken || '未生成'}</p>
@@ -322,12 +322,12 @@ export function SigninDemo() {
         </div>
 
         {/* 代码示例 */}
-        <div className="mt-8 rounded-lg border border-slate-200 bg-white p-6 dark:border-slate-700 dark:bg-slate-900">
-          <h3 className="mb-4 text-lg font-semibold text-slate-900 dark:text-slate-100">
+        <div className="mt-8 rounded-[var(--radius)] border border-border bg-card p-6">
+          <h3 className="mb-4 text-lg font-semibold text-card-foreground">
             使用示例
           </h3>
-          <pre className="overflow-x-auto rounded bg-slate-100 p-4 text-sm dark:bg-slate-800">
-            <code className="text-slate-800 dark:text-slate-200">{`import { SigninDialogProvider, useSignin } from '@taicode/common-web/signin'
+          <pre className="overflow-x-auto rounded-[var(--radius)] bg-muted p-4 text-sm">
+            <code className="text-foreground">{`import { SigninDialogProvider, useSignin } from '@taicode/common-web/signin'
 
 // 1. 实现 API 配置
 const signinApi: SigninApi = {
