@@ -88,19 +88,16 @@ export const LoadingButton = forwardRef<HTMLButtonElement, PolymorphicProps<Elem
     const loading = externalLoading ?? internalLoading
 
     const handleClick = useCallback(
-      async (event: React.MouseEvent<HTMLButtonElement>) => {
+      (event: React.MouseEvent<HTMLButtonElement>) => {
         if (!onClick || loading || disabled) return
 
         const result = onClick(event)
 
-        // 如果返回 Promise，自动管理 loading 状态
+        // 如果返回 Promise，自动管理 loading 状态，但不捕获异常
+        // 让异常自然传播，由 Toaster 等全局错误处理机制捕获
         if (result && typeof result.then === 'function') {
           setInternalLoading(true)
-          try {
-            await result
-          } finally {
-            setInternalLoading(false)
-          }
+          result.finally(() => setInternalLoading(false))
         }
       },
       [onClick, loading, disabled]
