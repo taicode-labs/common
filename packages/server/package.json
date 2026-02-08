@@ -4,18 +4,17 @@
   "author": "Alain",
   "license": "ISC",
   "description": "",
+  "type": "module",
   "main": "./output/index.js",
   "types": "./output/index.d.ts",
   "exports": {
     ".": {
       "types": "./output/index.d.ts",
-      "import": "./output/index.js",
-      "require": "./output/index.js"
+      "default": "./output/index.js"
     },
     "./*": {
       "types": "./output/*/index.d.ts",
-      "import": "./output/*/index.js",
-      "require": "./output/*/index.js"
+      "default": "./output/*/index.js"
     }
   },
   "scripts": {

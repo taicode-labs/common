@@ -2,6 +2,7 @@
   "name": "@taicode/common",
   "version": "3.0.1",
   "description": "",
+  "type": "module",
   "private": false,
   "devDependencies": {
     "diff-sequences": "^29.6.3",

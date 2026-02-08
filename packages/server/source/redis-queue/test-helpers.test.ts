@@ -9,7 +9,7 @@ import {
   clearQueue,
   getQueueTasks,
 } from './test-helpers'
-import { RedisQueueRegistry } from './types'
+import type { RedisQueueRegistry } from './types'
 
 // 为测试定义专用类型
 type TestTaskData = {

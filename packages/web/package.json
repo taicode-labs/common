@@ -4,16 +4,15 @@
   "author": "Alain",
   "license": "ISC",
   "description": "",
+  "type": "module",
   "exports": {
     "./*": {
       "types": "./output/*/index.d.ts",
-      "import": "./output/*/index.js",
-      "require": "./output/*/index.js"
+      "default": "./output/*/index.js"
     },
     "./catalyst/*": {
       "types": "./output/catalyst/*.d.ts",
-      "import": "./output/catalyst/*.js",
-      "require": "./output/catalyst/*.js"
+      "default": "./output/catalyst/*.js"
     }
   },
   "files": [

@@ -35,7 +35,7 @@
 
 import { reaction, runInAction } from 'mobx'
 import { Service } from '@taicode/common-base'
-import { Token, Container, Provider } from '@needle-di/core'
+import { type Token, Container, type Provider } from '@needle-di/core'
 import React, { useContext, useEffect, useMemo, useState, useRef } from 'react'
 
 /**

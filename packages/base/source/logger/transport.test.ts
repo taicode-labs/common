@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { MemoryTransport, LogRecord, LogTransport } from './transport';
+import { MemoryTransport, type LogRecord, type LogTransport } from './transport';
 import type { LogLevel } from './logger';
 
 // 创建一个测试用的 Transport 实现
