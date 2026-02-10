@@ -461,10 +461,7 @@ export class SigninService extends Service {
       { delay: 100 }))
 
     // 尝试恢复持久化状态
-    const restored = this.restoreState()
-    if (restored) {
-      console.log('Signin state restored from localStorage')
-    }
+    this.restoreState()
 
     return true
   }
