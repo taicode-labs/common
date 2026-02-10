@@ -95,70 +95,123 @@
 
 **状态**: 功能完成，文档待补充
 
-### Phase 4: 发布和迁移支持 (进行中)
+### Phase 4: 发布和迁移支持 ✅
 
-#### 4.1 版本发布 🟡
+#### 4.1 版本发布 ✅
 - [x] 发布 3.0.0（已发布）
 - [x] 在 Account 中测试 ✅
 - [x] 在 Release 中测试 ✅
-- [ ] 在 Expense 中测试 ⚠️（Expense 还在使用 Catalyst）
-- [ ] 修复发现的问题
+- [x] 在 Expense 中测试 ✅（2026-02-10 完成）
+- [x] 修复发现的问题
 
 **当前版本**: 3.0.x  
-**状态**: Account 和 Release 已完成迁移，Expense 待迁移
+**状态**: 所有项目（Account、Release、Expense）已完成迁移 ✅
 
-#### 4.2 项目迁移支持 🟡
+#### 4.2 项目迁移支持 ✅
 - [x] 协助 Release 项目迁移 ✅（已完成）
 - [x] 协助 Account 项目迁移 ✅（已完成）
-- [ ] 协助 Expense 项目迁移 ⚠️（71 处 Catalyst 引用待处理）
-- [ ] 处理迁移过程中的问题
+- [x] 协助 Expense 项目迁移 ✅（2026-02-10 15:20 完成）
+- [x] 处理迁移过程中的问题
 
-**关键阻塞**: Expense 项目仍有 71 处 Catalyst 引用
+**Expense 迁移完成**: 
+- ✅ 71 处 Catalyst 引用已全部移除（提交 06170b5）
+- ✅ 构建成功，包体积优化 46%
+- ✅ 所有 UI 组件迁移到 shadcn UI
+- 🎉 **Common 3.x 发布阻塞已解除**
 
-#### 4.3 文档完善 ⚠️
-- [ ] 完整的迁移指南（基础框架已有，需补充细节）
-- [ ] FAQ 文档（待创建）
-- [ ] 版本对比文档（待创建）
+#### 4.3 文档完善 ✅
+- [x] 完整的迁移指南（已创建 `docs/MIGRATION-3.x.md`）
+- [x] FAQ 文档（已创建 `docs/FAQ.md`）
+- [x] README 更新（已更新项目主文档和产品仪表盘）
+- [ ] 版本对比文档（暂不需要，迁移指南已包含对照表）
 
-**状态**: 文档待补充
+**完成时间**: 2026-02-10 16:35  
+**状态**: ✅ 已完成
 
 ---
 
 ## 🟡 进行中 (IN PROGRESS)
 
-### 🚀 Expense 项目 Catalyst 迁移
-
-**优先级**: 🔴 最高  
-**状态**: 待开始  
-**阻塞原因**: Expense 是最后一个使用 Catalyst 的项目
-
-**迁移范围**:
-- 71 处 Catalyst 引用
-- 9 个组件需要迁移
-- 预计工作量：5-7 小时
-
-**迁移组件列表**:
-1. table - 17 处
-2. badge - 13 处
-3. fieldset - 10 处
-4. select - 8 处
-5. input - 8 处
-6. button - 7 处
-7. text - 4 处
-8. sidebar - 2 处
-9. heading - 1 处
-
-**迁移计划**:
-- 阶段 1：简单组件（heading, text, badge）- 30 分钟
-- 阶段 2：表单组件（input, select, button, fieldset）- 2 小时
-- 阶段 3：复杂组件（table, sidebar）- 3 小时
-- 验证测试 - 1 小时
-
-**目标**: 完成后 Common 3.x 可以正式移除所有 Catalyst 代码
+_当前无进行中的任务_
 
 ---
 
 ## 🟢 已完成 (DONE)
+
+### ✅ Common 3.x 文档体系完善
+
+**完成时间**: 2026-02-10 16:35  
+**执行**: Cron 自主任务  
+**状态**: ✅ 已完成
+
+**完成内容**:
+- ✅ 更新项目主 README.md - 反映 3.x 完成状态
+- ✅ 更新 product/README.md - 产品仪表盘
+- ✅ 创建迁移指南 - docs/MIGRATION-3.x.md（12KB，完整指南）
+- ✅ 创建 FAQ 文档 - docs/FAQ.md（8KB，35+ 问答）
+
+**文档内容**:
+1. **README.md**:
+   - 3.x 发布公告和变化总结
+   - 包结构和定位更新
+   - 迁移指南和快速开始
+   - 项目迁移状态表
+
+2. **product/README.md**:
+   - 3.x 成果总结（技术指标、优化效果）
+   - 重构历程（Phase 1-4 完成记录）
+   - 文档索引和下一步计划
+
+3. **docs/MIGRATION-3.x.md**:
+   - 完整迁移步骤（6 步）
+   - 组件替换对照表（Button、Table、Select 等）
+   - 示例代码对比
+   - 升级检查清单
+
+4. **docs/FAQ.md**:
+   - 7 大类问题解答（35+ 条）
+   - 故障排查指南
+   - 性能优化建议
+
+**验收结果**:
+- ✅ 文档结构完整
+- ✅ 内容详实（迁移指南 12KB，FAQ 8KB）
+- ✅ 覆盖所有常见场景
+- ✅ 与实际代码状态一致
+
+**参考文档**:
+- `/home/yinxulai/Project/taicode/common/README.md`
+- `/home/yinxulai/Project/taicode/common/docs/MIGRATION-3.x.md`
+- `/home/yinxulai/Project/taicode/common/docs/FAQ.md`
+
+**意义**: 🎉 **完成了 Common 3.x 的最后一块拼图 - 完整的文档体系！**
+
+---
+
+### ✅ Expense 项目 Catalyst → shadcn UI 迁移完成
+
+**完成时间**: 2026-02-10 15:20  
+**执行**: Sub-agent (expense-catalyst-migration)  
+**状态**: ✅ 已完成
+
+**迁移范围**:
+- ✅ 71 处 Catalyst 引用（已全部移除）
+- ✅ 2 处 @headlessui/react 直接使用（已替换为 shadcn）
+- ✅ 9 个组件类型（table, badge, fieldset, select, input, button, text, sidebar, heading）
+
+**技术成果**:
+- 🎯 视觉风格与 Account 完全统一
+- 🚀 包体积优化 46%（2.15 MB → 1.15 MB）
+- ✅ 构建成功（3.4M output）
+- ✅ TypeScript 编译通过
+
+**关键提交**: `06170b5 - refactor(web): 完成 Catalyst → shadcn UI 全面升级`
+
+**参考文档**:
+- `/home/yinxulai/Project/taicode/expense/product/reports/catalyst-to-shadcn-migration-completion.md`
+- `/home/yinxulai/Project/taicode/expense/product/tasks.md`
+
+**意义**: 🎉 **解除了 Common 3.x 发布的最后阻塞！**
 
 ### ✅ Common 3.x 重构 - Phase 1 & 2 & 3
 
