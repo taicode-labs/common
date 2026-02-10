@@ -8,6 +8,38 @@ _当前无待办任务 - 所有 Phase 1-4 任务已完成_ ✅
 
 ## 🟢 已完成 (DONE)
 
+### 2026-02-11: Avatar 工具函数提取到 Common ✅
+**完成时间**: 2026-02-11 03:40  
+**执行方式**: Cron 自主任务  
+**总工期**: ~40 分钟
+
+**任务目标**: 发现三个项目中存在重复的 `utils/avatar.ts` 文件，提取到 Common 避免重复
+
+**完成内容**:
+- ✅ 创建 `packages/web/source/avatar/index.ts` 模块（73 行）
+- ✅ 导出 3 个函数：`sha256`, `getGravatarUrl`, `getUserAvatarUrl`
+- ✅ 更新 Account 项目导入（2 处）
+- ✅ 更新 Release 项目导入（1 处）
+- ✅ 更新 Expense 项目导入（2 处）
+- ✅ 删除 3 个重复文件（共 219 行代码）
+
+**技术成果**:
+- 🎯 消除 219 行重复代码
+- ✅ 统一维护单一实现
+- ✅ 零额外依赖（Web Crypto API）
+- ✅ 完整的 TypeScript 类型支持
+
+**验证结果**:
+- ✅ Account 构建成功（27.34s）
+- ✅ Common 构建成功
+- ⏳ Release/Expense 待发布 3.0.2 后验证
+
+**产出文档**: `reports/2026-02-11-avatar-utils-extraction.md`
+
+**下一步**: 发布 Common 3.0.2，更新所有项目依赖
+
+---
+
 ### Common 3.x 完整重构历程
 
 #### Phase 1: 分析和规划 (Week 1)
