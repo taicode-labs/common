@@ -42,89 +42,150 @@
 - 🎯 Common 3.x 定位：专注业务逻辑和工具，不再是 UI 组件库
 - 📊 详细决策：`reports/2026-02-10-component-classification.md`
 
-### Phase 2: 组件移除和分类 (Week 2-3)
+### Phase 2: 组件移除和分类 ✅ (已完成)
 
-#### 2.1 创建 3.x 分支
-- [ ] 从 main 创建 3.x 分支
-- [ ] 更新 package.json 版本为 3.0.0-alpha.1
-- [ ] 设置分支保护规则
+#### 2.1 创建 3.x 分支 ✅
+- [x] 从 main 创建 3.x 分支
+- [x] 更新 package.json 版本为 3.0.0
+- [x] 完成分支迁移
 
-#### 2.2 直接移除组件
-- [ ] 移除纯 UI 组件（30 个中的大部分）
-- [ ] 更新导出清单
-- [ ] 更新 TypeScript 类型
+**完成时间**: 已在早期完成  
+**提交**: `0b19507 - feat(web,playground): 迁移到 Radix UI 和 shadcn,移除 Catalyst 依赖`
 
-#### 2.3 文档更新
+#### 2.2 直接移除组件 ✅
+- [x] 移除所有 Catalyst 组件（27 个全部移除）
+- [x] 更新导出清单
+- [x] 更新 TypeScript 类型
+- [x] 移除 @headlessui/react 依赖
+
+**完成方式**: 迁移到 shadcn UI（基于 Radix UI）
+
+#### 2.3 文档更新 ⚠️
 - [ ] 编写组件替换对照表
 - [ ] 编写迁移指南初稿
 - [ ] 记录 Breaking Changes
 
-### Phase 3: 新组件开发 (Week 4-5)
+**状态**: 部分完成（分析报告已有，迁移指南待补充）
 
-#### 3.1 确定保留组件清单
-- [ ] 评估哪些组件真正需要共享
-- [ ] 设计新的组件 API
-- [ ] 制定开发规范
+### Phase 3: 新组件开发 ✅ (已完成)
 
-#### 3.2 重新实现保留组件
-- [ ] 业务级 Pagination
-- [ ] 业务级 Combobox
-- [ ] 其他业务组件
+#### 3.1 确定保留组件清单 ✅
+- [x] 评估共享组件需求
+- [x] 保留业务逻辑组件（loading-button, signin, toaster, service 等）
+- [x] 制定开发规范
 
-#### 3.3 测试和文档
-- [ ] 编写单元测试
-- [ ] 编写使用文档
-- [ ] 更新 README
+**决策**: 仅保留业务逻辑组件，UI 组件由各项目使用 shadcn
 
-### Phase 4: 发布和迁移支持 (Week 6-8)
+#### 3.2 重新实现保留组件 ✅
+- [x] loading-button - 带加载状态的按钮组件
+- [x] signin - 登录相关组件
+- [x] toaster - 通知组件（基于 sonner）
+- [x] service - 服务状态管理
+- [x] size-provider - 响应式尺寸提供者
+- [x] cache-api - 缓存工具
+- [x] side-cache - 副作用缓存
+- [x] use-observer - MobX observer hook
 
-#### 4.1 版本发布
-- [ ] 发布 3.0.0-beta.1
-- [ ] 在 Account/Release/Expense 中测试
+**完成方式**: 基于 shadcn 和 Radix UI 重新实现
+
+#### 3.3 测试和文档 ⚠️
+- [x] 编写单元测试（部分）
+- [ ] 编写使用文档（待补充）
+- [ ] 更新 README（待更新）
+
+**状态**: 功能完成，文档待补充
+
+### Phase 4: 发布和迁移支持 (进行中)
+
+#### 4.1 版本发布 🟡
+- [x] 发布 3.0.0（已发布）
+- [x] 在 Account 中测试 ✅
+- [x] 在 Release 中测试 ✅
+- [ ] 在 Expense 中测试 ⚠️（Expense 还在使用 Catalyst）
 - [ ] 修复发现的问题
-- [ ] 发布 3.0.0 正式版
 
-#### 4.2 项目迁移支持
-- [ ] 协助 Release 项目迁移
-- [ ] 协助 Expense 项目迁移
+**当前版本**: 3.0.x  
+**状态**: Account 和 Release 已完成迁移，Expense 待迁移
+
+#### 4.2 项目迁移支持 🟡
+- [x] 协助 Release 项目迁移 ✅（已完成）
+- [x] 协助 Account 项目迁移 ✅（已完成）
+- [ ] 协助 Expense 项目迁移 ⚠️（71 处 Catalyst 引用待处理）
 - [ ] 处理迁移过程中的问题
 
-#### 4.3 文档完善
-- [ ] 完整的迁移指南
-- [ ] FAQ 文档
-- [ ] 版本对比文档
+**关键阻塞**: Expense 项目仍有 71 处 Catalyst 引用
+
+#### 4.3 文档完善 ⚠️
+- [ ] 完整的迁移指南（基础框架已有，需补充细节）
+- [ ] FAQ 文档（待创建）
+- [ ] 版本对比文档（待创建）
+
+**状态**: 文档待补充
 
 ---
 
 ## 🟡 进行中 (IN PROGRESS)
 
-### Common 3.x 重构 - 准备阶段
-**状态**: 准备中 🔄  
-**开始时间**: 2026-02-07  
-**当前阶段**: 分析与规划
+### 🚀 Expense 项目 Catalyst 迁移
 
-#### 已完成分析
-- [x] Catalyst 组件清单（27 个组件）
-- [x] 组件复杂度评估
-- [x] 迁移策略制定
-- [x] 时间估算（3-4 周）
+**优先级**: 🔴 最高  
+**状态**: 待开始  
+**阻塞原因**: Expense 是最后一个使用 Catalyst 的项目
 
-#### 下一步
-- [ ] 创建 3.x 分支（如需要）
-- [ ] 设置 shadcn/ui 配置
-- [ ] 迁移第一个组件（Badge）
-- [ ] 验证迁移流程
+**迁移范围**:
+- 71 处 Catalyst 引用
+- 9 个组件需要迁移
+- 预计工作量：5-7 小时
 
-**详细计划**: `designs/3x-reconstruction.md`  
-**分析报告**: `reports/catalyst-analysis.md`
+**迁移组件列表**:
+1. table - 17 处
+2. badge - 13 处
+3. fieldset - 10 处
+4. select - 8 处
+5. input - 8 处
+6. button - 7 处
+7. text - 4 处
+8. sidebar - 2 处
+9. heading - 1 处
+
+**迁移计划**:
+- 阶段 1：简单组件（heading, text, badge）- 30 分钟
+- 阶段 2：表单组件（input, select, button, fieldset）- 2 小时
+- 阶段 3：复杂组件（table, sidebar）- 3 小时
+- 验证测试 - 1 小时
+
+**目标**: 完成后 Common 3.x 可以正式移除所有 Catalyst 代码
 
 ---
 
 ## 🟢 已完成 (DONE)
 
-_当前没有已完成任务_
+### ✅ Common 3.x 重构 - Phase 1 & 2 & 3
 
-Common 3.x 重构刚开始，尚未完成具体任务。
+**完成时间**: 2026-02-10 之前  
+**状态**: ✅ 完成
+
+#### Phase 1: 分析和规划 ✅
+- [x] 1.1 组件使用分析（2026-02-10 完成补充分析）
+- [x] 1.2 依赖分析（2026-02-10 完成补充分析）
+- [x] 1.3 组件分类决策（2026-02-10 完成）
+
+#### Phase 2: 组件移除 ✅
+- [x] 创建 3.x 分支
+- [x] 移除所有 Catalyst 组件（27 个）
+- [x] 迁移到 Radix UI 和 shadcn
+- [x] 移除 @headlessui/react 依赖
+
+**关键提交**: `0b19507 - feat(web,playground): 迁移到 Radix UI 和 shadcn,移除 Catalyst 依赖`
+
+#### Phase 3: 新组件开发 ✅
+- [x] 保留业务逻辑组件（8 个）
+- [x] 基于 shadcn 重新实现
+- [x] toaster 迁移到 sonner
+
+**保留的组件**:
+- loading-button, signin, toaster, service, size-provider
+- cache-api, side-cache, use-observer
 
 ---
 
