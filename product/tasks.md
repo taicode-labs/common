@@ -8,6 +8,36 @@ _当前无待办任务 - 所有 Phase 1-4 任务已完成_ ✅
 
 ## 🟢 已完成 (DONE)
 
+### 2026-02-11: React Hooks 导入优化 ✅
+**完成时间**: 2026-02-11 08:41  
+**执行方式**: Cron 自主任务  
+**总工期**: 约 5 分钟
+
+**任务目标**: 优化 Common 包中的 React Hooks 导入方式，统一代码风格
+
+**完成内容**:
+- ✅ 优化 4 个文件的 React Hooks 导入
+- ✅ 15 处 Hook 使用优化（useState、useEffect、useContext 等）
+- ✅ 与 Account、Release、Expense 项目风格统一
+- ✅ 符合 React 官方最佳实践
+
+**优化文件**:
+1. `packages/web/source/signin/index.tsx` - 3 处优化
+2. `packages/web/source/signin/context.ts` - 2 处优化
+3. `packages/web/source/use-observer/use-observer.ts` - 2 处优化
+4. `packages/web/source/service/service.ts` - 8 处优化
+
+**验证结果**:
+- ✅ TypeScript 编译成功
+- ✅ 零编译错误
+- ✅ 代码风格统一
+
+**产出文档**: `reports/2026-02-11-react-hooks-optimization.md`
+
+**提交记录**: (待提交)
+
+---
+
 ### 2026-02-11: Avatar 工具函数提取到 Common ✅
 **完成时间**: 2026-02-11 03:40  
 **执行方式**: Cron 自主任务  

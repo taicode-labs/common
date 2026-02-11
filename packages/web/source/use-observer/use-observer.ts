@@ -1,12 +1,12 @@
 import { reaction } from 'mobx'
-import React, { useState } from 'react'
+import { useState, useEffect } from 'react'
 
 export function useObserver<T>(initialValue: T): T
 export function useObserver<T, U>(initialValue: T, selector: (v: T) => U): U
 export function useObserver<T, U>(initialValue: T, selector?: (v: T) => U): U | T {
   const [, refresh] = useState({})
 
-  React.useEffect(() => {
+  useEffect(() => {
     if (initialValue == null) return
     if (selector == null) return
     return reaction(

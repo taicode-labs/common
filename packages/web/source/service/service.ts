@@ -36,7 +36,7 @@
 import { reaction, runInAction } from 'mobx'
 import { Service } from '@taicode/common-base'
 import { type Token, Container, type Provider } from '@needle-di/core'
-import React, { useContext, useEffect, useMemo, useState, useRef } from 'react'
+import React, { useContext, useEffect, useMemo, useState, useRef, createElement } from 'react'
 
 /**
  * React Context 用于传递 DI 容器实例
@@ -180,7 +180,7 @@ export function useService<T, U = T>(target: Token<T>, selector?: (service: T) =
   // 使用 useState 强制组件重新渲染
   const [, refresh] = useState({})
 
-  React.useEffect(() => {
+  useEffect(() => {
     if (container == null) return
 
     // 从容器中获取服务实例
@@ -325,7 +325,7 @@ export function useLocalService<T, U = T>(ServiceClass: new (...args: any[]) => 
   }
 
   // 模仿 useService 的结构：在 useEffect 中设置 reaction 和初始化
-  React.useEffect(() => {
+  useEffect(() => {
     if (parentContainer == null) return
 
     const service = serviceInstanceRef.current!
@@ -358,7 +358,7 @@ export function useLocalService<T, U = T>(ServiceClass: new (...args: any[]) => 
   }, [parentContainer, selector, ServiceClass])
 
   // 单独的 useEffect 处理服务初始化，避免与 selector 变化的冲突
-  React.useEffect(() => {
+  useEffect(() => {
     if (parentContainer == null) return
 
     let disposed = false
@@ -501,13 +501,13 @@ export function ServiceProvider(props: ServiceProviderProps) {
     return currentContainer
   }, [parentContainer, services])
 
-  // 使用 React.createElement 避免将文件改为 .tsx
-  const init = React.createElement(
+  // 使用 createElement 避免将文件改为 .tsx
+  const init = createElement(
     InitService,
     { services, children }
   )
 
-  return React.createElement(
+  return createElement(
     ctx.Provider,
     { value: container, children: container ? init : null }
   )
@@ -535,7 +535,7 @@ export function ServiceProvider(props: ServiceProviderProps) {
 function InitService(props: ServiceProviderProps) {
   const { services, children } = props
   const container = useContext(ctx)
-  const [initError, setInitError] = React.useState<Error | null>(null)
+  const [initError, setInitError] = useState<Error | null>(null)
 
   useEffect(() => {
     if (container == null) return

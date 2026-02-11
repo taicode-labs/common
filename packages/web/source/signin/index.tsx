@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useRef, useMemo, useCallback } from 'react'
 import { observer } from 'mobx-react-lite'
 import { motion, AnimatePresence } from 'framer-motion'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
@@ -439,26 +439,26 @@ export const SigninDialogProvider = observer((props: SigninDialogProviderProps) 
   const { children, apis: apiConfig, texts: customTexts } = props
 
   // 创建服务实例，使用 useRef 保持引用稳定
-  const signinService = React.useRef<SigninService>()
+  const signinService = useRef<SigninService>()
   if (!signinService.current) {
     signinService.current = new SigninService(apiConfig)
     signinService.current.init()
   }
 
   // 合并默认文案和自定义文案
-  const texts = React.useMemo(() => ({
+  const texts = useMemo(() => ({
     ...defaultTexts,
     ...customTexts
   }), [customTexts])
 
-  const handleSignin = React.useCallback(async () => {
+  const handleSignin = useCallback(async () => {
     const url = await signinService.current?.start()
     if (url) {
       window.open(url, '_blank')
     }
   }, [])
 
-  const contextValue = React.useMemo(() => ({
+  const contextValue = useMemo(() => ({
     signin: handleSignin
   }), [handleSignin])
 
