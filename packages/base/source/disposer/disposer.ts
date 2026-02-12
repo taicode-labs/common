@@ -1,3 +1,5 @@
+import { logger } from '../logger'
+
 export class Disposer {
   private cleanupFunctions: (() => unknown)[] = [];
 
@@ -12,7 +14,7 @@ export class Disposer {
       try {
         cleanupFn()
       } catch (error) {
-        console.error('Error during cleanup:', error)
+        logger.error('Error during cleanup:', error)
       }
     }
     this.cleanupFunctions = [] // 清空清理函数列表

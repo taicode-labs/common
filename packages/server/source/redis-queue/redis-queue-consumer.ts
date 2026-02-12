@@ -1,4 +1,5 @@
 import { catchIt } from '@taicode/common-base'
+import { logger } from '@taicode/common-base'
 import { RedisQueueCommon } from './redis-queue-common'
 import type { RedisQueueConsumerConfig, TaskHandler, RedisQueueRegistry, Task, Status, QueueStats } from './types'
 
@@ -32,7 +33,7 @@ import type { RedisQueueConsumerConfig, TaskHandler, RedisQueueRegistry, Task, S
  *   {
  *     redisUrl: 'redis://localhost:6379',
  *     handler: async (data) => {
- *       console.log(data.orderId, data.amount)
+ *       logger.info(data.orderId, data.amount)
  *       return catchIt(() => {})
  *     }
  *   }
@@ -114,9 +115,9 @@ export class RedisQueueConsumer<
     
     // 等待所有正在处理的任务完成
     if (this.processingPromises.size > 0) {
-      console.log(`[RedisQueueConsumer] Waiting for ${this.processingPromises.size} tasks to complete...`)
+      logger.info(`[RedisQueueConsumer] Waiting for ${this.processingPromises.size} tasks to complete...`)
       await Promise.allSettled(this.processingPromises)
-      console.log(`[RedisQueueConsumer] All tasks completed`)
+      logger.info(`[RedisQueueConsumer] All tasks completed`)
     }
     
     // 最后断开 Redis 连接
@@ -134,13 +135,13 @@ export class RedisQueueConsumer<
       try {
         const task = await this.getTask(taskId)
         if (!task) {
-          console.warn(`[RedisQueueConsumer] Task not found: ${taskId}`)
+          logger.warn(`[RedisQueueConsumer] Task not found: ${taskId}`)
           return
         }
 
         // 任务应该是 pending 状态(Lua 脚本已确保延迟检查)
         if (task.status !== 'pending') {
-          console.log(`[RedisQueueConsumer] Task ${taskId} has invalid status (${task.status}), marking as failed`)
+          logger.info(`[RedisQueueConsumer] Task ${taskId} has invalid status (${task.status}), marking as failed`)
           await this.applyStatus(taskId, task.status, 'failed')
           return
         }
@@ -158,9 +159,9 @@ export class RedisQueueConsumer<
 
           // 更新状态为完成
           await this.applyStatus(taskId, 'processing', 'completed')
-          console.log(`[RedisQueueConsumer] Task completed: ${taskId}`)
+          logger.info(`[RedisQueueConsumer] Task completed: ${taskId}`)
         } catch (error) {
-          console.error(`[RedisQueueConsumer] Task failed: ${taskId}`, error)
+          logger.error(`[RedisQueueConsumer] Task failed: ${taskId}`, error)
 
           // 检查是否需要重试
           if (task.retryCount < task.maxRetries) {
@@ -180,7 +181,7 @@ export class RedisQueueConsumer<
             keys: [taskKey, this.processingQueue, this.pendingQueue],
             arguments: [this.config.cleanupDelay.toString(), JSON.stringify(task), taskId],
           })
-          console.log(`[RedisQueueConsumer] Task ${taskId} will retry (${task.retryCount}/${task.maxRetries})`)
+          logger.info(`[RedisQueueConsumer] Task ${taskId} will retry (${task.retryCount}/${task.maxRetries})`)
         } else {
           task.status = 'failed'
           task.processingStartTime = undefined
@@ -197,7 +198,7 @@ export class RedisQueueConsumer<
             keys: [taskKey, this.processingQueue, this.failedQueue],
             arguments: [this.config.cleanupDelay.toString(), JSON.stringify(task), taskId],
           })
-          console.error(`[RedisQueueConsumer] Task ${taskId} failed after ${task.maxRetries} retries`)
+          logger.error(`[RedisQueueConsumer] Task ${taskId} failed after ${task.maxRetries} retries`)
         }
       }
       } finally {
@@ -227,17 +228,17 @@ export class RedisQueueConsumer<
 
     // 立即执行一次恢复
     this.recoverStalled(this.config.processingTimeout).catch(error => {
-      console.error('[RedisQueueConsumer] Initial recovery error:', error)
+      logger.error('[RedisQueueConsumer] Initial recovery error:', error)
     })
 
     // 定期检查（每 10 秒检查一次）
     this.recoveryInterval = setInterval(() => {
       this.recoverStalled(this.config.processingTimeout).catch(error => {
-        console.error('[RedisQueueConsumer] Recovery error:', error)
+        logger.error('[RedisQueueConsumer] Recovery error:', error)
       })
     }, 10000)
 
-    console.log('[RedisQueueConsumer] Recovery mechanism started')
+    logger.info('[RedisQueueConsumer] Recovery mechanism started')
   }
 
   /**
@@ -247,7 +248,7 @@ export class RedisQueueConsumer<
     if (this.recoveryInterval) {
       clearInterval(this.recoveryInterval)
       this.recoveryInterval = null
-      console.log('[RedisQueueConsumer] Recovery mechanism stopped')
+      logger.info('[RedisQueueConsumer] Recovery mechanism stopped')
     }
   }
 
@@ -260,7 +261,7 @@ export class RedisQueueConsumer<
     }
 
     this.consumerRunning = true
-    console.log(`[RedisQueueConsumer] Consumer started with concurrency: ${this.config.concurrency}`)
+    logger.info(`[RedisQueueConsumer] Consumer started with concurrency: ${this.config.concurrency}`)
 
     // Lua 脚本: 原子化从 pending 取出任务并移到 processing(只取已到延迟时间的任务)
     const popAndMoveScript = `
@@ -321,11 +322,11 @@ export class RedisQueueConsumer<
         // 并发处理所有任务（不等待完成）
         taskIds.forEach(taskId => {
           this.processTask(taskId).catch(error => {
-            console.error(`[RedisQueueConsumer] Unhandled error in processTask: ${taskId}`, error)
+            logger.error(`[RedisQueueConsumer] Unhandled error in processTask: ${taskId}`, error)
           })
         })
       } catch (error) {
-        console.error('[RedisQueueConsumer] Consumer error:', error)
+        logger.error('[RedisQueueConsumer] Consumer error:', error)
       }
     }, this.config.consumerInterval)
   }
@@ -339,7 +340,7 @@ export class RedisQueueConsumer<
       this.consumerInterval = null
     }
     this.consumerRunning = false
-    console.log('[RedisQueueConsumer] Consumer stopped')
+    logger.info('[RedisQueueConsumer] Consumer stopped')
   }
 
   /**

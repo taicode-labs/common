@@ -80,6 +80,7 @@
  */
 
 import { catchIt } from '../catch'
+import { logger } from '../logger'
 
 function delay(arg0: number) {
   return new Promise<void>(resolve => setTimeout(() => resolve(), arg0))
@@ -508,7 +509,7 @@ export class FlowQueue<I extends FlowQueueInput, O extends FlowQueueOutput> {
         await this.notifyOnGenerates(result.value)
       }
     } catch (error) {
-      console.error('Error in processFlow:', error)
+      logger.error('Error in processFlow:', error)
     } finally {
       // 减少正在处理的任务计数
       this.processingCount--
@@ -525,7 +526,7 @@ export class FlowQueue<I extends FlowQueueInput, O extends FlowQueueOutput> {
     for (const callback of this.onGenerates.values()) {
       const result = await catchIt(() => callback(output))
       if (result.isError()) {
-        console.error('Error in onGenerate callback:', result.error)
+        logger.error('Error in onGenerate callback:', result.error)
       }
     }
   }

@@ -1,4 +1,5 @@
 import { catchIt } from '@taicode/common-base'
+import { logger } from '@taicode/common-base'
 import { RedisQueueCommon } from './redis-queue-common'
 import type { BatchConsumerConfig, BatchTaskHandler, Task, QueueStats, RedisQueueRegistry } from './types'
 
@@ -34,7 +35,7 @@ import type { BatchConsumerConfig, BatchTaskHandler, Task, QueueStats, RedisQueu
  *     batchSize: 50,
  *     handler: async (dataList) => {
  *       const total = dataList.reduce((sum, d) => sum + d.amount, 0)
- *       console.log('Total amount:', total)
+ *       logger.info('Total amount:', total)
  *       return catchIt(() => {})
  *     }
  *   }
@@ -116,9 +117,9 @@ export class RedisQueueBatchConsumer<
     
     // 等待所有正在处理的批次完成
     if (this.processingPromises.size > 0) {
-      console.log(`[RedisQueueBatchConsumer] Waiting for ${this.processingPromises.size} batches to complete...`)
+      logger.info(`[RedisQueueBatchConsumer] Waiting for ${this.processingPromises.size} batches to complete...`)
       await Promise.allSettled(this.processingPromises)
-      console.log(`[RedisQueueBatchConsumer] All batches completed`)
+      logger.info(`[RedisQueueBatchConsumer] All batches completed`)
     }
     
     // 最后断开 Redis 连接
@@ -139,7 +140,7 @@ export class RedisQueueBatchConsumer<
         const validTasks = tasks.filter((task): task is Task<R[K]> => task !== null)
 
         if (validTasks.length === 0) {
-          console.warn(`[RedisQueueBatchConsumer] No valid tasks found in batch`)
+          logger.warn(`[RedisQueueBatchConsumer] No valid tasks found in batch`)
           return
         }
 
@@ -148,7 +149,7 @@ export class RedisQueueBatchConsumer<
         for (const task of validTasks) {
           // 检查状态
           if (task.status !== 'pending') {
-            console.log(`[RedisQueueBatchConsumer] Task ${task.id} has invalid status (${task.status}), marking as failed`)
+            logger.info(`[RedisQueueBatchConsumer] Task ${task.id} has invalid status (${task.status}), marking as failed`)
             await this.applyStatus(task.id, task.status, 'failed')
             continue
           }
@@ -176,9 +177,9 @@ export class RedisQueueBatchConsumer<
 
           // 批量更新状态为完成
           const updatedCount = await this.applyStatusBatch(taskIdList, 'processing', 'completed')
-          console.log(`[RedisQueueBatchConsumer] Batch completed: ${updatedCount} tasks`)
+          logger.info(`[RedisQueueBatchConsumer] Batch completed: ${updatedCount} tasks`)
         } catch (error) {
-          console.error(`[RedisQueueBatchConsumer] Batch failed:`, error)
+          logger.error(`[RedisQueueBatchConsumer] Batch failed:`, error)
 
           // 批量重试或失败
           for (const task of tasksToProcess) {
@@ -198,7 +199,7 @@ export class RedisQueueBatchConsumer<
                 keys: [taskKey, this.processingQueue, this.pendingQueue],
                 arguments: [this.cleanupDelay.toString(), JSON.stringify(task), task.id],
               })
-              console.log(`[RedisQueueBatchConsumer] Task ${task.id} will retry (${task.retryCount}/${task.maxRetries})`)
+              logger.info(`[RedisQueueBatchConsumer] Task ${task.id} will retry (${task.retryCount}/${task.maxRetries})`)
             } else {
               task.status = 'failed'
               task.processingStartTime = undefined
@@ -214,7 +215,7 @@ export class RedisQueueBatchConsumer<
                 keys: [taskKey, this.processingQueue, this.failedQueue],
                 arguments: [this.cleanupDelay.toString(), JSON.stringify(task), task.id],
               })
-              console.error(`[RedisQueueBatchConsumer] Task ${task.id} failed after ${task.maxRetries} retries`)
+              logger.error(`[RedisQueueBatchConsumer] Task ${task.id} failed after ${task.maxRetries} retries`)
             }
           }
         }
@@ -245,17 +246,17 @@ export class RedisQueueBatchConsumer<
 
     // 立即执行一次恢复
     this.recoverStalled(this.config.processingTimeout).catch(error => {
-      console.error('[RedisQueueBatchConsumer] Initial recovery error:', error)
+      logger.error('[RedisQueueBatchConsumer] Initial recovery error:', error)
     })
 
     // 定期检查（每 10 秒检查一次）
     this.recoveryInterval = setInterval(() => {
       this.recoverStalled(this.config.processingTimeout).catch(error => {
-        console.error('[RedisQueueBatchConsumer] Recovery error:', error)
+        logger.error('[RedisQueueBatchConsumer] Recovery error:', error)
       })
     }, 10000)
 
-    console.log('[RedisQueueBatchConsumer] Recovery mechanism started')
+    logger.info('[RedisQueueBatchConsumer] Recovery mechanism started')
   }
 
   /**
@@ -265,7 +266,7 @@ export class RedisQueueBatchConsumer<
     if (this.recoveryInterval) {
       clearInterval(this.recoveryInterval)
       this.recoveryInterval = null
-      console.log('[RedisQueueBatchConsumer] Recovery mechanism stopped')
+      logger.info('[RedisQueueBatchConsumer] Recovery mechanism stopped')
     }
   }
 
@@ -278,7 +279,7 @@ export class RedisQueueBatchConsumer<
     }
 
     this.consumerRunning = true
-    console.log(`[RedisQueueBatchConsumer] Consumer started with batchSize: ${this.config.batchSize}, concurrency: ${this.config.concurrency}`)
+    logger.info(`[RedisQueueBatchConsumer] Consumer started with batchSize: ${this.config.batchSize}, concurrency: ${this.config.concurrency}`)
 
     // Lua 脚本: 批量原子化从 pending 取出任务并移到 processing
     const popAndMoveBatchScript = `
@@ -336,11 +337,11 @@ export class RedisQueueBatchConsumer<
         if (taskIds.length > 0) {
           // 处理这批任务（不等待完成）
           this.processBatch(taskIds).catch(error => {
-            console.error(`[RedisQueueBatchConsumer] Unhandled error in processBatch:`, error)
+            logger.error(`[RedisQueueBatchConsumer] Unhandled error in processBatch:`, error)
           })
         }
       } catch (error) {
-        console.error('[RedisQueueBatchConsumer] Consumer error:', error)
+        logger.error('[RedisQueueBatchConsumer] Consumer error:', error)
       }
     }, this.config.consumerInterval)
   }
@@ -354,7 +355,7 @@ export class RedisQueueBatchConsumer<
       this.consumerInterval = null
     }
     this.consumerRunning = false
-    console.log('[RedisQueueBatchConsumer] Consumer stopped')
+    logger.info('[RedisQueueBatchConsumer] Consumer stopped')
   }
 
   /**
