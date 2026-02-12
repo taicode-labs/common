@@ -8,6 +8,63 @@ _当前无待办任务 - 所有 Phase 1-4 任务已完成_ ✅
 
 ## 🟢 已完成 (DONE)
 
+### 2026-02-11: FlowQueue 调试日志清理 ✅
+**完成时间**: 2026-02-11 23:59  
+**执行方式**: Cron 自主任务  
+**总工期**: 约 3 分钟
+
+**任务目标**: 清理 FlowQueue 模块中的调试日志
+
+**问题发现**:
+- ❌ `packages/base/source/flow-queue/flow-queue.ts:679` 包含调试日志
+- ❌ `packages/base/source/flow-queue/flow-queue.ts:686` 包含调试日志
+- ✅ 其他 console 使用都是合理的（JSDoc 注释、Logger 模块）
+
+**完成内容**:
+- ✅ 移除 2 处 `console.log('所有输入已处理完毕')` 调试日志
+- ✅ 保留所有合理的 console 使用（文档示例、错误处理）
+
+**验证结果**:
+- ✅ 代码修改完成
+- ✅ TypeScript 语法正确
+
+**产出文档**: `memory/2026-02-11.md`
+
+**提交记录**: (待提交)
+
+---
+
+### 2026-02-11: 调试日志清理 (color.ts) ✅
+**完成时间**: 2026-02-11 21:44  
+**执行方式**: Cron 自主任务  
+**总工期**: 约 3 分钟
+
+**任务目标**: 清理 Common 项目中遗留的调试日志
+
+**问题发现**:
+- ❌ `packages/base/source/color/color.ts:23` 包含调试日志
+- ✅ 其他 95 处 console 使用都是合理的（JSDoc 注释、Logger 模块、错误处理）
+
+**完成内容**:
+- ✅ 移除 `color.ts` 中的 `console.log('normalizedOffset', offset, normalizedOffset)`
+- ✅ 保留所有合理的 console 使用（JSDoc 示例、Logger 模块、错误处理）
+
+**console 使用分析**:
+- ✅ 74 处 - JSDoc 注释中的示例代码
+- ✅ 5 处 - Logger 模块（logger.ts）
+- ✅ 16 处 - 错误处理（console.error/warn）
+- ❌ 1 处 - 调试日志（color.ts）→ **已移除**
+
+**验证结果**:
+- ✅ 代码修改完成
+- ✅ TypeScript 语法正确
+
+**产出文档**: `memory/2026-02-11.md`
+
+**提交记录**: (待提交)
+
+---
+
 ### 2026-02-11: React Hooks 导入优化 ✅
 **完成时间**: 2026-02-11 08:41  
 **执行方式**: Cron 自主任务  

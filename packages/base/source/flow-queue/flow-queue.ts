@@ -676,14 +676,12 @@ export class FlowQueue<I extends FlowQueueInput, O extends FlowQueueOutput> {
 
     // 如果已经标记为输入关闭且没有待处理的输入和正在处理的任务，立即返回 resolved Promise
     if (this.isInputClosed && this.pendingInputs.length === 0 && this.processingCount === 0) {
-      console.log('所有输入已处理完毕')
       return Promise.resolve()
     }
 
     // 创建新的 Promise
     this.completionPromise = new Promise<void>((resolve) => {
       this.completionResolve = () => {
-        console.log('所有输入已处理完毕')
         resolve()
       }
     })
