@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { MemoryTransport, type LogRecord, type LogTransport } from './transport';
-import type { LogLevel } from './logger';
+import { MemoryTransport, type LogRecord, type LogTransport } from './transport.js';
+import type { LogLevel } from './logger.js';
 
 // 创建一个测试用的 Transport 实现
 class TestTransport implements LogTransport {

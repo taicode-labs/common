@@ -9,12 +9,12 @@ import {
   ClockIcon
 } from '@heroicons/react/24/outline'
 
-import { SigninService } from './service'
-import type { SigninApi } from './types'
-import { SigninContext } from './context'
-import { ServiceProvider } from '../service'
+import { SigninService } from './service.js'
+import type { SigninApi } from './types.js'
+import { SigninContext } from './context.js'
+import { ServiceProvider } from '../service/index.js'
 
-export { useSignin } from './context'
+export { useSignin } from './context.js'
 
 // 导出类型定义
 export type {
@@ -23,7 +23,7 @@ export type {
   SigninApiError,
   ApplySigninResult,
   CheckStatusResult,
-} from './types'
+} from './types.js'
 
 /**
  * 登录弹窗文案配置

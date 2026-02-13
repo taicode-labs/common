@@ -1,8 +1,8 @@
 export { 
   UserError, 
   SystemError
-} from './error'
+} from './error.js'
 
 export type {
   ErrorContext
-} from './error'
+} from './error.js'

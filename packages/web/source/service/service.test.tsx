@@ -4,7 +4,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, renderHook, waitFor } from '@testing-library/react'
 import { observable, makeObservable, runInAction, action } from 'mobx'
 import { inject } from '@needle-di/core'
-import { useService, useLocalService, ServiceProvider } from './service'
+import { useService, useLocalService, ServiceProvider } from './service.js'
 
 class TestErrorBoundary extends React.Component<{ onError: (error: Error) => void; children: React.ReactNode }, { error: Error | null }> {
   override state = { error: null as Error | null }

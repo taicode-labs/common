@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { objectMerge } from './object'
+import { objectMerge } from './object.js'
 
 describe('merge 函数', () => {
   it('应该合并两个简单对象', () => {

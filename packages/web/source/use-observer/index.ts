@@ -1,1 +1,1 @@
-export { useObserver } from './use-observer'
+export { useObserver } from './use-observer.js'

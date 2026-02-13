@@ -1,2 +1,2 @@
-export { BatchingBuffer } from './batching-buffer'
-export type { BatchingBufferOptions } from './batching-buffer'
+export { BatchingBuffer } from './batching-buffer.js'
+export type { BatchingBufferOptions } from './batching-buffer.js'

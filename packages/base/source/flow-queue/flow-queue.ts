@@ -79,8 +79,8 @@
  * - **链式调用**：支持流畅的链式 API 调用
  */
 
-import { catchIt } from '../catch'
-import { logger } from '../logger'
+import { catchIt } from '../catch/index.js'
+import { logger } from '../logger/index.js'
 
 function delay(arg0: number) {
   return new Promise<void>(resolve => setTimeout(() => resolve(), arg0))

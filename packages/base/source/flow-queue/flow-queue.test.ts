@@ -1,11 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { FlowQueue } from './flow-queue'
+import { FlowQueue } from './flow-queue.js'
 import type {
   FlowQueueOptions,
   FlowQueueProcessor,
   FlowQueueRetryStrategy,
   FlowQueueRetryConfig
-} from './flow-queue'
+} from './flow-queue.js'
 
 // 定义测试用的基础类型（测试文件内部使用）
 interface FlowQueueInput {}

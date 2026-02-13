@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { Disposer } from './disposer'
+import { Disposer } from './disposer.js'
 
 describe('Disposer', () => {
   let disposer: Disposer

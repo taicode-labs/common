@@ -1,10 +1,13 @@
 {
   "name": "@taicode/common-base",
-  "version": "3.0.1",
+  "version": "3.1.0",
   "author": "Alain",
   "license": "ISC",
   "description": "",
   "type": "module",
+  "engines": {
+    "node": ">=16.0.0"
+  },
   "main": "./output/index.js",
   "types": "./output/index.d.ts",
   "exports": {

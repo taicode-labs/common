@@ -2,7 +2,7 @@
  * RingCache 测试文件
  */
 import { describe, it, expect, beforeEach } from 'vitest'
-import { RingCache } from './ring-cache'
+import { RingCache } from './ring-cache.js'
 
 describe('RingCache', () => {
   let cache: RingCache<string>

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { EventEmitter } from './event-emitter'
+import { EventEmitter } from './event-emitter.js'
 
 // 定义测试用的事件类型
 interface TestEvents {

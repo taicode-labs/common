@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import { observable, action } from 'mobx'
-import { useObserver } from './use-observer'
+import { useObserver } from './use-observer.js'
 
 describe('useObserver', () => {
   it('应该返回初始值当没有selector时', () => {

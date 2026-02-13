@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { debounce, debounceFn } from './debounce'
+import { debounce, debounceFn } from './debounce.js'
 
 describe('debounce', () => {
   beforeEach(() => {

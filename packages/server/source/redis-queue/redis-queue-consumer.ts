@@ -1,7 +1,7 @@
 import { catchIt } from '@taicode/common-base'
 import { logger } from '@taicode/common-base'
-import { RedisQueueCommon } from './redis-queue-common'
-import type { RedisQueueConsumerConfig, TaskHandler, RedisQueueRegistry, Task, Status, QueueStats } from './types'
+import { RedisQueueCommon } from './redis-queue-common.js'
+import type { RedisQueueConsumerConfig, TaskHandler, RedisQueueRegistry, Task, Status, QueueStats } from './types.js'
 
 /**
  * Redis 队列消费者

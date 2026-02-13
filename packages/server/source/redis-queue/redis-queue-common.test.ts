@@ -1,11 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { RedisQueueCommon } from './redis-queue-common'
-import type { TaskData, Task, QueueStats, RedisQueueRegistry } from './types'
+import { RedisQueueCommon } from './redis-queue-common.js'
+import type { TaskData, Task, QueueStats, RedisQueueRegistry } from './types.js'
 
 const REDIS_URL = process.env.REDIS_URL || 'redis://localhost:6379'
 
 // 扩展 RedisQueueRegistry 来注册测试队列
-declare module './types' {
+declare module './types.js' {
   interface RedisQueueRegistry {
     'test-queue': Record<string, any>
     'test-queue-error': Record<string, any>

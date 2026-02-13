@@ -1,7 +1,7 @@
 import { computed, observable, runInAction, reaction } from 'mobx'
 import { Service, debounce, Disposer } from '@taicode/common-base'
 
-import type { SigninApi, ApplySigninResult, CheckStatusResult, SigninStatus } from './types'
+import type { SigninApi, ApplySigninResult, CheckStatusResult, SigninStatus } from './types.js'
 
 export type SigninDialogStatus = 'idle' | 'opening' | 'waiting' | 'success' | 'error' | 'cancelled' | 'expired'
 

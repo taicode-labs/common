@@ -1,1 +1,1 @@
-export { SideCache } from './side-cache'
+export { SideCache } from './side-cache.js'

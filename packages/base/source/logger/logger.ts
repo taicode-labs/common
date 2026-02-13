@@ -1,6 +1,6 @@
 // 基础 Logger 实现，支持简单的日志输出和扩展能力
-import type { LogTransport, LogRecord } from './transport'
-import { defaultLogFormatter, type LogFormatter } from './formatter'
+import type { LogTransport, LogRecord } from './transport.js'
+import { defaultLogFormatter, type LogFormatter } from './formatter.js'
 
 export type LogLevel = 'trace' | 'debug' | 'info' | 'warn' | 'error' | 'fatal'
 
