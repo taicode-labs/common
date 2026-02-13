@@ -27,9 +27,6 @@
   "files": [
     "output"
   ],
-  "dependencies": {
-    "lru-cache": "^11.2.6"
-  },
   "devDependencies": {
     "vitest": "^3.2.4",
     "mobx": "^6.0.0"
