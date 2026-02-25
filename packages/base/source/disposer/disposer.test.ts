@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { Disposer } from './disposer.js'
+import { logger } from '../logger/index.js'
 
 describe('Disposer', () => {
   let disposer: Disposer
@@ -89,8 +90,8 @@ describe('Disposer', () => {
       })
       const workingFn2 = vi.fn()
       
-      // 模拟 console.error
-      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      // 模拟 logger.error
+      const loggerErrorSpy = vi.spyOn(logger, 'error').mockImplementation(() => {})
       
       disposer.addDisposer(workingFn1)
       disposer.addDisposer(errorFn)
@@ -107,9 +108,9 @@ describe('Disposer', () => {
       expect(workingFn2).toHaveBeenCalled()
 
       // 错误应该被记录
-      expect(consoleSpy).toHaveBeenCalledWith('Error during cleanup:', expect.any(Error))
+      expect(loggerErrorSpy).toHaveBeenCalledWith('Error during cleanup:', expect.any(Error))
       
-      consoleSpy.mockRestore()
+      loggerErrorSpy.mockRestore()
     })
 
     it('应该在执行后清空清理函数列表', () => {
@@ -222,7 +223,7 @@ describe('Disposer', () => {
 
   describe('错误处理', () => {
     it('应该捕获并记录同步错误', () => {
-      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const loggerErrorSpy = vi.spyOn(logger, 'error').mockImplementation(() => {})
       const error = new Error('Sync error')
       
       disposer.addDisposer(() => {
@@ -231,12 +232,12 @@ describe('Disposer', () => {
 
       disposer.dispose()
 
-      expect(consoleSpy).toHaveBeenCalledWith('Error during cleanup:', error)
-      consoleSpy.mockRestore()
+      expect(loggerErrorSpy).toHaveBeenCalledWith('Error during cleanup:', error)
+      loggerErrorSpy.mockRestore()
     })
 
     it('应该处理不同类型的错误', () => {
-      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const loggerErrorSpy = vi.spyOn(logger, 'error').mockImplementation(() => {})
       
       disposer.addDisposer(() => {
         throw new TypeError('Type error')
@@ -250,8 +251,8 @@ describe('Disposer', () => {
 
       disposer.dispose()
 
-      expect(consoleSpy).toHaveBeenCalledTimes(3)
-      consoleSpy.mockRestore()
+      expect(loggerErrorSpy).toHaveBeenCalledTimes(3)
+      loggerErrorSpy.mockRestore()
     })
   })
 })
