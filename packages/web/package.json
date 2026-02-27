@@ -12,10 +12,6 @@
     "./*": {
       "types": "./output/*/index.d.ts",
       "default": "./output/*/index.js"
-    },
-    "./catalyst/*": {
-      "types": "./output/catalyst/*.d.ts",
-      "default": "./output/catalyst/*.js"
     }
   },
   "files": [
