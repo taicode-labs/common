@@ -41,12 +41,12 @@
     "@radix-ui/react-slot": "^1.2.4",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
-    "framer-motion": "^12.19.2",
+    "framer-motion": "^12.34.3",
     "sonner": "^1.7.1",
-    "tailwind-merge": "^3.4.0"
+    "tailwind-merge": "^3.5.0"
   },
   "devDependencies": {
-    "@needle-di/core": "^1.0.0",
+    "@needle-di/core": "^1.1.1",
     "@testing-library/jest-dom": "^6.1.0",
     "@testing-library/react": "^14.0.0",
     "@types/react": "^18.0.0",
