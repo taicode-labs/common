@@ -10,15 +10,11 @@ This file is maintained by Projitive MCP. If editing manually, please keep the M
 - roadmapRefs: ROADMAP-0001
 - links:
   - ./reports/2026-02-27-common-health-check.md
-## TASK-0002 | IN_PROGRESS | 更新 common 项目依赖到最新版本（2026-02-27）
+## TASK-0002 | DONE | 更新 common 项目依赖到最新版本（2026-02-27）
 - owner: ai-copilot
-- summary: 更新 common 项目的 base、web、server 和 playground 包的依赖到最新版本。根据健康检查报告，有 1+11+3=15 个包可更新。暂跳过 major 版本更新（如 vitest 4.x、@types/react 19.x、React 19、Vite 7 等）以避免兼容性问题，只更新 minor/patch 版本。
-- updatedAt: 2026-02-27T13:44:26.567Z
+- summary: 成功完成 common 项目依赖更新！更新了 base、web、server 和 playground 包的依赖到最新版本，所有 minor/patch 版本更新都已完成，暂跳过 major 版本更新以避免兼容性问题。使用 --legacy-peer-deps 解决了依赖冲突，所有包 TypeScript 编译通过，base 包 389 个测试全部通过。代码已提交到本地 Git 仓库。
+- updatedAt: 2026-02-27T13:48:45.281Z
 - roadmapRefs: ROADMAP-0001
 - links:
-  - ./reports/2026-02-27-common-health-check.md
-  - ../base/package.json
-  - ../web/package.json
-  - ../server/package.json
-  - ../playground/package.json
+  - ./reports/2026-02-27-task-0002-dependency-update.md
 <!-- PROJITIVE:TASKS:END -->
