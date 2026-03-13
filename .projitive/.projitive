@@ -1,0 +1,52 @@
+{
+  "schema": "projitive-json-store",
+  "tasks": [
+    {
+      "id": "TASK-0001",
+      "title": "Bootstrap governance workspace",
+      "status": "DONE",
+      "owner": "openclaw",
+      "summary": "Create initial governance artifacts and confirm task execution loop.",
+      "updatedAt": "2026-03-13T16:46:11.991Z",
+      "links": [
+        "https://github.com/taicode/common"
+      ],
+      "roadmapRefs": [
+        "ROADMAP-0001"
+      ],
+      "recordVersion": 3
+    }
+  ],
+  "roadmaps": [
+    {
+      "id": "ROADMAP-0001",
+      "title": "Bootstrap governance baseline",
+      "status": "active",
+      "time": "2026-Q1",
+      "updatedAt": "2026-03-13T16:37:19.138Z",
+      "recordVersion": 1
+    }
+  ],
+  "meta": {
+    "tasks_version": 3,
+    "roadmaps_version": 1,
+    "store_schema_version": 3
+  },
+  "view_state": {
+    "tasks_markdown": {
+      "name": "tasks_markdown",
+      "dirty": false,
+      "lastSourceVersion": 3,
+      "lastBuiltAt": "2026-03-13T16:58:39.482Z",
+      "recordVersion": 7
+    },
+    "roadmaps_markdown": {
+      "name": "roadmaps_markdown",
+      "dirty": true,
+      "lastSourceVersion": 0,
+      "lastBuiltAt": "",
+      "recordVersion": 2
+    }
+  },
+  "migration_history": []
+}
