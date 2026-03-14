@@ -4,12 +4,12 @@
     {
       "id": "TASK-0002",
       "title": "更新 common 项目依赖到最新版本（2026-02-27）",
-      "status": "IN_PROGRESS",
+      "status": "DONE",
       "owner": "ai-copilot",
       "summary": "更新 common 项目的 base、web、server 和 playground 包的依赖到最新版本。根据健康检查报告，有 1+11+3=15 个包可更新。暂跳过 major 版本更新（如 vitest 4.x、@types/react 19.x、React 19、Vite 7 等）以避免兼容性问题，只更新 minor/patch 版本。",
-      "updatedAt": "2026-02-27T13:44:26.567Z",
+      "updatedAt": "2026-03-14T02:36:39.997Z",
       "links": [
-        "./reports/2026-02-27-common-health-check.md",
+        "reports/2026-02-27-common-health-check.md",
         "../base/package.json",
         "../web/package.json",
         "../server/package.json",
@@ -18,7 +18,7 @@
       "roadmapRefs": [
         "ROADMAP-0001"
       ],
-      "recordVersion": 1
+      "recordVersion": 2
     },
     {
       "id": "TASK-0001",
@@ -47,7 +47,7 @@
     }
   ],
   "meta": {
-    "tasks_version": 2,
+    "tasks_version": 3,
     "roadmaps_version": 1,
     "store_schema_version": 3
   },
@@ -55,9 +55,9 @@
     "tasks_markdown": {
       "name": "tasks_markdown",
       "dirty": false,
-      "lastSourceVersion": 2,
-      "lastBuiltAt": "2026-03-14T01:37:11.673Z",
-      "recordVersion": 13
+      "lastSourceVersion": 3,
+      "lastBuiltAt": "2026-03-14T02:36:48.237Z",
+      "recordVersion": 17
     },
     "roadmaps_markdown": {
       "name": "roadmaps_markdown",
