@@ -1,20 +1,24 @@
+type CleanupFunction = () => unknown | Promise<unknown>
+
 export class Disposer {
-  private cleanupFunctions: (() => unknown)[] = [];
+  private cleanupFunctions: CleanupFunction[] = []
 
   // 添加清理函数
-  addDisposer(cleanupFn: () => unknown): void {
+  addDisposer(cleanupFn: CleanupFunction): void {
     this.cleanupFunctions.push(cleanupFn)
   }
 
   // 执行所有清理函数
-  dispose(): void {
-    for (const cleanupFn of this.cleanupFunctions) {
+  async dispose(): Promise<void> {
+    const cleanupFunctions = this.cleanupFunctions
+    this.cleanupFunctions = []
+
+    for (const cleanupFn of cleanupFunctions) {
       try {
-        cleanupFn()
+        await cleanupFn()
       } catch (error) {
         console.error('Error during cleanup:', error)
       }
     }
-    this.cleanupFunctions = [] // 清空清理函数列表
   }
 }
