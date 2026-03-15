@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { UserError, SystemError } from './error'
+import { UserError, SystemError } from './error.js'
 
 describe('UserError', () => {
   describe('constructor', () => {

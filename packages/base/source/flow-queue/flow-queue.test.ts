@@ -1,11 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { FlowQueue } from './flow-queue'
+import { FlowQueue } from './flow-queue.js'
+import { logger } from '../logger/index.js'
 import type {
   FlowQueueOptions,
   FlowQueueProcessor,
   FlowQueueRetryStrategy,
   FlowQueueRetryConfig
-} from './flow-queue'
+} from './flow-queue.js'
 
 // 定义测试用的基础类型（测试文件内部使用）
 interface FlowQueueInput {}
@@ -245,8 +246,8 @@ describe('FlowQueue', () => {
       })
       const normalCallback = vi.fn()
 
-      // Mock console.error 来验证错误被正确记录
-      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      // Mock logger.error 来验证错误被正确记录
+      const loggerErrorSpy = vi.spyOn(logger, 'error').mockImplementation(() => {})
 
       mockProcessor = vi.fn().mockResolvedValue(expectedOutput)
       flowQueue = new FlowQueue({ retry: { maxRetries: 3 } }, mockProcessor)
@@ -260,9 +261,9 @@ describe('FlowQueue', () => {
 
       expect(faultyCallback).toHaveBeenCalled()
       expect(normalCallback).toHaveBeenCalledWith(expectedOutput)
-      expect(consoleErrorSpy).toHaveBeenCalledWith('Error in onGenerate callback:', expect.any(Error))
+      expect(loggerErrorSpy).toHaveBeenCalledWith('Error in onGenerate callback:', expect.any(Error))
 
-      consoleErrorSpy.mockRestore()
+      loggerErrorSpy.mockRestore()
     })
 
     it('失败的处理不应该触发回调', async () => {

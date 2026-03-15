@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { TtlCache } from './ttl-cache'
+import { TtlCache } from './ttl-cache.js'
 
 describe('TtlCache', () => {
   let cache: TtlCache<string>

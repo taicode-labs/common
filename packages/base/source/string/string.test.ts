@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { randomString } from './string'
+import { randomString } from './string.js'
 
 describe('randomString 函数', () => {
   beforeEach(() => {

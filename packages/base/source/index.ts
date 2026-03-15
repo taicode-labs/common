@@ -1,35 +1,35 @@
 // === 资源管理 ===
-export * from './disposer'
+export * from './disposer/index.js'
 
 // === 事件系统 ===
-export * from './event-emitter'
+export * from './event-emitter/index.js'
 
 // === 日志系统 ===
-export * from './logger'
+export * from './logger/index.js'
 
 // === 错误处理 ===
-export * from './error'
+export * from './error/index.js'
 
 // === 服务管理 ===
-export * from './service'
+export * from './service/index.js'
 
 // === 缓存系统 ===
-export * from './ttl-cache'
-export * from './lru-cache'
-export * from './ring-cache'
+export * from './ttl-cache/index.js'
+export * from './lru-cache/index.js'
+export * from './ring-cache/index.js'
 
 // === 数据管理 ===
-export * from './batching-buffer'
+export * from './batching-buffer/index.js'
 
 // === 基础工具 ===
-export * from './string'
-export * from './color'
-export * from './object'
-export * from './number'
-export * from './catch'
+export * from './string/index.js'
+export * from './color/index.js'
+export * from './object/index.js'
+export * from './number/index.js'
+export * from './catch/index.js'
 
 // === 函数增强 ===
-export * from './debounce'
-export * from './throttle'
+export * from './debounce/index.js'
+export * from './throttle/index.js'
 
-export * from './flow-queue'
+export * from './flow-queue/index.js'

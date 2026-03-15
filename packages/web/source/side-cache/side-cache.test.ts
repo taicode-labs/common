@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { runInAction } from 'mobx'
-import { SideCache } from './side-cache'
+import { SideCache } from './side-cache.js'
 
 describe('SideCache', () => {
   let cache: SideCache<any>

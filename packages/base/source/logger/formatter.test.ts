@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { DefaultLogFormatter } from './formatter';
-import { UserError, SystemError } from '../error';
+import { DefaultLogFormatter } from './formatter.js';
+import { UserError, SystemError } from '../error/index.js';
 
 describe('DefaultLogFormatter', () => {
   let formatter: DefaultLogFormatter;

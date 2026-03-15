@@ -1,1 +1,1 @@
-export * from './disposer'
+export * from './disposer.js'

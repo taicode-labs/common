@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { BatchingBuffer } from './batching-buffer'
+import { BatchingBuffer } from './batching-buffer.js'
 
 describe('BatchingBuffer', () => {
   let batchProcessor: ReturnType<typeof vi.fn>

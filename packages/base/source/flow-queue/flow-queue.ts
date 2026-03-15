@@ -79,7 +79,8 @@
  * - **链式调用**：支持流畅的链式 API 调用
  */
 
-import { catchIt } from '../catch'
+import { catchIt } from '../catch/index.js'
+import { logger } from '../logger/index.js'
 
 function delay(arg0: number) {
   return new Promise<void>(resolve => setTimeout(() => resolve(), arg0))
@@ -508,7 +509,7 @@ export class FlowQueue<I extends FlowQueueInput, O extends FlowQueueOutput> {
         await this.notifyOnGenerates(result.value)
       }
     } catch (error) {
-      console.error('Error in processFlow:', error)
+      logger.error('Error in processFlow:', error)
     } finally {
       // 减少正在处理的任务计数
       this.processingCount--
@@ -525,7 +526,7 @@ export class FlowQueue<I extends FlowQueueInput, O extends FlowQueueOutput> {
     for (const callback of this.onGenerates.values()) {
       const result = await catchIt(() => callback(output))
       if (result.isError()) {
-        console.error('Error in onGenerate callback:', result.error)
+        logger.error('Error in onGenerate callback:', result.error)
       }
     }
   }
@@ -676,14 +677,12 @@ export class FlowQueue<I extends FlowQueueInput, O extends FlowQueueOutput> {
 
     // 如果已经标记为输入关闭且没有待处理的输入和正在处理的任务，立即返回 resolved Promise
     if (this.isInputClosed && this.pendingInputs.length === 0 && this.processingCount === 0) {
-      console.log('所有输入已处理完毕')
       return Promise.resolve()
     }
 
     // 创建新的 Promise
     this.completionPromise = new Promise<void>((resolve) => {
       this.completionResolve = () => {
-        console.log('所有输入已处理完毕')
         resolve()
       }
     })

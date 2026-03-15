@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useRef, useMemo, useCallback } from 'react'
 import { observer } from 'mobx-react-lite'
 import { motion, AnimatePresence } from 'framer-motion'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
@@ -9,12 +9,12 @@ import {
   ClockIcon
 } from '@heroicons/react/24/outline'
 
-import { SigninService } from './service'
-import type { SigninApi } from './types'
-import { SigninContext } from './context'
-import { ServiceProvider } from '../service'
+import { SigninService } from './service.js'
+import type { SigninApi } from './types.js'
+import { SigninContext } from './context.js'
+import { ServiceProvider } from '../service/index.js'
 
-export { useSignin } from './context'
+export { useSignin } from './context.js'
 
 // 导出类型定义
 export type {
@@ -23,7 +23,7 @@ export type {
   SigninApiError,
   ApplySigninResult,
   CheckStatusResult,
-} from './types'
+} from './types.js'
 
 /**
  * 登录弹窗文案配置
@@ -439,26 +439,26 @@ export const SigninDialogProvider = observer((props: SigninDialogProviderProps) 
   const { children, apis: apiConfig, texts: customTexts } = props
 
   // 创建服务实例，使用 useRef 保持引用稳定
-  const signinService = React.useRef<SigninService>()
+  const signinService = useRef<SigninService>()
   if (!signinService.current) {
     signinService.current = new SigninService(apiConfig)
     signinService.current.init()
   }
 
   // 合并默认文案和自定义文案
-  const texts = React.useMemo(() => ({
+  const texts = useMemo(() => ({
     ...defaultTexts,
     ...customTexts
   }), [customTexts])
 
-  const handleSignin = React.useCallback(async () => {
+  const handleSignin = useCallback(async () => {
     const url = await signinService.current?.start()
     if (url) {
       window.open(url, '_blank')
     }
   }, [])
 
-  const contextValue = React.useMemo(() => ({
+  const contextValue = useMemo(() => ({
     signin: handleSignin
   }), [handleSignin])
 

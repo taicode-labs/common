@@ -1,7 +1,7 @@
 import { action, computed, observable, when } from 'mobx'
 import { catchIt } from '@taicode/common-base'
 
-import { SideCache } from '../side-cache'
+import { SideCache } from '../side-cache/index.js'
 
 type ApiFunc<P extends unknown[], R = unknown> = (...args: P) => Promise<R>
 

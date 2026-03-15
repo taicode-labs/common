@@ -1,3 +1,5 @@
+import { logger } from '../logger/index.js'
+
 type CleanupFunction = () => unknown | Promise<unknown>
 
 export class Disposer {
@@ -17,7 +19,7 @@ export class Disposer {
       try {
         await cleanupFn()
       } catch (error) {
-        console.error('Error during cleanup:', error)
+        logger.error('Error during cleanup:', error)
       }
     }
   }

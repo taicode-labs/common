@@ -1,4 +1,4 @@
-import React from 'react'
+import { useState, useMemo } from 'react'
 import { SigninDialogProvider, useSignin } from '@taicode/common-web/signin'
 import type { SigninApi, ApplySigninResult, CheckStatusResult, SigninStatus } from '@taicode/common-web/signin'
 import { catchIt } from '@taicode/common-base'
@@ -236,11 +236,11 @@ function LoginButton() {
  * Signin 演示页面
  */
 export function SigninDemo() {
-  const [config, setConfig] = React.useState<MockConfig>(defaultConfig)
-  const [showSettings, setShowSettings] = React.useState(true)
+  const [config, setConfig] = useState<MockConfig>(defaultConfig)
+  const [showSettings, setShowSettings] = useState(true)
 
   // 创建 API 实例（当配置变化时重新创建）
-  const signinApi = React.useMemo(() => createMockSigninApi(config), [config])
+  const signinApi = useMemo(() => createMockSigninApi(config), [config])
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-background to-muted p-8">

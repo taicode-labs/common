@@ -1,1 +1,1 @@
-export * from './catch'
+export * from './catch.js'

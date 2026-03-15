@@ -1,7 +1,7 @@
-import type { RedisQueueBatchConsumer } from './redis-queue-batch-consumer'
-import { RedisQueueConsumer } from './redis-queue-consumer'
-import type { RedisQueueProvider } from './redis-queue-provider'
-import type { RedisQueueRegistry, Task } from './types'
+import type { RedisQueueBatchConsumer } from './redis-queue-batch-consumer.js'
+import { RedisQueueConsumer } from './redis-queue-consumer.js'
+import type { RedisQueueProvider } from './redis-queue-provider.js'
+import type { RedisQueueRegistry, Task } from './types.js'
 
 /**
  * 测试辅助函数：立即派发任务到消费者

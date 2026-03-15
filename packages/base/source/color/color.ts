@@ -20,7 +20,6 @@ export function getRandomColor(seed: SeedValue) {
 
   return (offset: SeedValue, range: number = 360) => {
     const normalizedOffset = normalizeSeed(offset)
-    console.log('normalizedOffset', offset, normalizedOffset)
 
     const finalHue = (hue + normalizedOffset) % range
     return `hsl(${finalHue}, ${saturation}%, ${lightness}%)`

@@ -1,10 +1,13 @@
 {
   "name": "@taicode/common-server",
-  "version": "3.0.1",
+  "version": "3.1.0",
   "author": "Alain",
   "license": "ISC",
   "description": "",
   "type": "module",
+  "engines": {
+    "node": ">=16.0.0"
+  },
   "main": "./output/index.js",
   "types": "./output/index.d.ts",
   "exports": {
@@ -27,16 +30,16 @@
     "output"
   ],
   "peerDependencies": {
-    "@taicode/common-base": "^3.0.1",
+    "@taicode/common-base": "^3.1.0",
     "fastify": "^5.5.0",
-    "redis": "^5.10.0",
+    "redis": "^5.11.0",
     "zod": "^4.1.0"
   },
   "devDependencies": {
-    "@types/node": "^22.10.2",
-    "fastify": "^5.5.0",
-    "redis": "^5.10.0",
+    "@types/node": "^22.19.13",
+    "fastify": "^5.7.4",
+    "redis": "^5.11.0",
     "vitest": "^3.2.4",
-    "zod": "^4.1.0"
+    "zod": "^4.3.6"
   }
 }

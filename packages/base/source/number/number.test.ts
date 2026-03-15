@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { bigintToNumber } from './number'
+import { bigintToNumber } from './number.js'
 
 describe('bigintToNumber 函数', () => {
   it('应该将小的 bigint 转换为 number', () => {

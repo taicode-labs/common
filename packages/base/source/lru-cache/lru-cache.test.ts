@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { LruCache } from './lru-cache'
+import { LruCache } from './lru-cache.js'
 
 describe('LruCache', () => {
   describe('构造函数', () => {

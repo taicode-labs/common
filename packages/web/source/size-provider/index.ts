@@ -1,1 +1,1 @@
-export { SizeProvider } from './size-provider'
+export { SizeProvider } from './size-provider.js'

@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
-import { LoadingButton } from './index'
+import { LoadingButton } from './index.js'
 
 describe('LoadingButton', () => {
   describe('基础功能', () => {

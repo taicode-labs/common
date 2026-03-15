@@ -2,7 +2,7 @@
  * 格式化器配置模块
  * 提供各种类型数据的格式化功能
  */
-import { UserError, SystemError } from '../error'
+import { UserError, SystemError } from '../error/index.js'
 
 export interface FormatterConfig {
   /** 错误对象格式化器 */
