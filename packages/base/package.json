@@ -1,6 +1,6 @@
 {
   "name": "@taicode/common-base",
-  "version": "3.1.0",
+  "version": "3.1.1",
   "author": "Alain",
   "license": "ISC",
   "description": "",
@@ -22,9 +22,9 @@
   },
   "scripts": {
     "test": "vitest run",
-    "build": "tsc -p tsconfig.json",
+    "build": "node ../../node_modules/typescript/bin/tsc -p tsconfig.json",
     "prepublishOnly": "npm run build",
-    "dev": "tsc -p tsconfig.json --watch"
+    "dev": "node ../../node_modules/typescript/bin/tsc -p tsconfig.json --watch"
   },
   "files": [
     "output"

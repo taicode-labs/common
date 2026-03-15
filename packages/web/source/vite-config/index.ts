@@ -20,7 +20,7 @@ export interface CommonViteConfigOptions {
   /** 项目特定的代理配置 */
   proxy?: ServerOptions['proxy']
   /** 项目特定的 manualChunks 配置 */
-  manualChunks?: BuildOptions['rollupOptions']['output']['manualChunks']
+  manualChunks?: Record<string, string[]> | ((id: string) => string | void)
   /** PWA 配置覆盖 */
   pwaOptions?: Parameters<typeof VitePWA>[0]
   /** 预热文件 */
@@ -136,8 +136,7 @@ export function createCommonViteConfig(options: CommonViteConfigOptions) {
           plugins: [
             ['@babel/plugin-proposal-decorators', { version: '2023-11' }]
           ]
-        },
-        fastRefresh: isDev,
+        }
       }),
       tailwindcss(),
       tsconfigPaths(),
