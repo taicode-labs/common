@@ -1,15 +1,15 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { catchIt } from '@taicode/common-base'
-import { RedisQueueProvider } from './redis-queue-provider'
-import { RedisQueueConsumer } from './redis-queue-consumer'
-import { RedisQueueBatchConsumer } from './redis-queue-batch-consumer'
+import { RedisQueueProvider } from './redis-queue-provider.js'
+import { RedisQueueConsumer } from './redis-queue-consumer.js'
+import { RedisQueueBatchConsumer } from './redis-queue-batch-consumer.js'
 import {
   dispatchQueueTask,
   waitQueueCompletion,
   clearQueue,
   getQueueTasks,
-} from './test-helpers'
-import { RedisQueueRegistry } from './types'
+} from './test-helpers.js'
+import type { RedisQueueRegistry } from './types.js'
 
 // 为测试定义专用类型
 type TestTaskData = {
@@ -33,7 +33,7 @@ type TestTaskData = {
 }
 
 // 扩展 RedisQueueRegistry 以支持测试队列
-declare module './types' {
+declare module './types.js' {
   interface RedisQueueRegistry {
     [key: `test:${string}`]: TestTaskData
   }

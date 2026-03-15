@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { getRandomColor, getRandomColors, interpolateColors } from './color'
+import { getRandomColor, getRandomColors, interpolateColors } from './color.js'
 
 describe('getRandomColor 函数', () => {
   // Mock console.log to avoid noise in tests

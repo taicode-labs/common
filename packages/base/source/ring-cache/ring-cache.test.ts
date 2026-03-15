@@ -2,7 +2,7 @@
  * RingCache 测试文件
  */
 import { describe, it, expect, beforeEach } from 'vitest'
-import { RingCache } from './ring-cache'
+import { RingCache } from './ring-cache.js'
 
 describe('RingCache', () => {
   let cache: RingCache<string>
@@ -95,10 +95,11 @@ describe('RingCache', () => {
     })
 
     it('应该支持时间范围搜索', () => {
-      const now = new Date()
-      const future = new Date(now.getTime() + 1000)
-      
-      const results = cache.getByTimeRange(now, future)
+      const entries = cache.getAll()
+      const start = new Date(entries[0].timestamp.getTime() - 1)
+      const end = new Date(entries[entries.length - 1].timestamp.getTime() + 1)
+
+      const results = cache.getByTimeRange(start, end)
       expect(results.length).toBe(3)
     })
   })

@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { SigninService } from './service'
-import type { SigninApi, ApplySigninResult, CheckStatusResult } from './types'
+import { SigninService } from './service.js'
+import type { SigninApi, ApplySigninResult, CheckStatusResult } from './types.js'
 
 // Mock localStorage
 const localStorageMock = (() => {
@@ -192,8 +192,10 @@ describe('SigninService', () => {
       // 等待状态保存
       await new Promise(resolve => setTimeout(resolve, 150))
       
-      // 模拟页面刷新 - 销毁旧服务
+      // 模拟页面刷新 - 保存 localStorage（浏览器刷新时不会调用 dispose，但会保留 localStorage）
+      const savedData = localStorageMock.getItem('__signin_service_state__')
       service.dispose()
+      localStorageMock.setItem('__signin_service_state__', savedData!)
 
       // 创建新服务实例（模拟页面重新加载）
       const newService = new SigninService(mockApi, {
@@ -223,8 +225,10 @@ describe('SigninService', () => {
       
       expect(service.isDialogOpen).toBe(true)
       
-      // 模拟页面刷新
+      // 模拟页面刷新 - 保存 localStorage（浏览器刷新时不会调用 dispose，但会保留 localStorage）
+      const savedData = localStorageMock.getItem('__signin_service_state__')
       service.dispose()
+      localStorageMock.setItem('__signin_service_state__', savedData!)
 
       // 创建新服务实例
       const newService = new SigninService(mockApi)

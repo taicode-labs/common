@@ -23,7 +23,9 @@
     /* Path mapping */
     "baseUrl": ".",
     "paths": {
-      "@/*": ["./pages/*"],
+      "@/*": ["./*"],
+      "@/lib/*": ["./lib/*"],
+      "@/components/*": ["./components/*"],
       "@taicode/common-base": ["../packages/base/source"],
       "@taicode/common-base/*": ["../packages/base/source/*"],
       "@taicode/common-web": ["../packages/web/source"],

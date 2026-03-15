@@ -1,5 +1,5 @@
 import clsx from 'clsx'
-import React, { useRef, useState, useEffect, ReactNode } from 'react'
+import React, { useRef, useState, useEffect, type ReactNode } from 'react'
 
 interface SizeProviderProps {
   className?: string

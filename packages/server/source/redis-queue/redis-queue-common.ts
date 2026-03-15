@@ -1,5 +1,6 @@
-import { createClient, RedisClientType } from 'redis'
-import type { Status, TaskData, Task, RedisQueueCommonConfig } from './types'
+import { createClient, type RedisClientType } from 'redis'
+import { logger } from '@taicode/common-base'
+import type { Status, TaskData, Task, RedisQueueCommonConfig } from './types.js'
 
 /**
  * Redis 队列基础类
@@ -54,7 +55,7 @@ export abstract class RedisQueueCommon {
 
       // 添加错误处理
       this.redis.on('error', (err) => {
-        console.error(`[${this.getLogPrefix()}] Redis Client Error:`, err)
+        logger.error(`[${this.getLogPrefix()}] Redis Client Error:`, err)
       })
     }
   }
@@ -70,7 +71,7 @@ export abstract class RedisQueueCommon {
   async connect(): Promise<void> {
     if (this.redis && !this.redis.isOpen) {
       await this.redis.connect().catch((error) => {
-        console.error(`[${this.getLogPrefix()}] Failed to connect to Redis:`, error)
+        logger.error(`[${this.getLogPrefix()}] Failed to connect to Redis:`, error)
         throw error
       })
     }
@@ -87,7 +88,7 @@ export abstract class RedisQueueCommon {
 
     if (this.redis && this.redis.isOpen) {
       this.redis.disconnect().catch((error) => {
-        console.error(`[${this.getLogPrefix()}] Failed to disconnect:`, error)
+        logger.error(`[${this.getLogPrefix()}] Failed to disconnect:`, error)
       })
     }
   }
@@ -327,7 +328,7 @@ export abstract class RedisQueueCommon {
       return { timeoutFailed: failedCount, cleaned: cleanupCount }
     } catch (error) {
       const logPrefix = this.getLogPrefix()
-      console.error(`[${logPrefix}] Failed to recover stalled tasks:`, error)
+      logger.error(`[${logPrefix}] Failed to recover stalled tasks:`, error)
       return { timeoutFailed: 0, cleaned: 0 }
     }
   }

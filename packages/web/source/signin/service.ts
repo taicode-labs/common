@@ -1,7 +1,7 @@
 import { computed, observable, runInAction, reaction } from 'mobx'
 import { Service, debounce, Disposer } from '@taicode/common-base'
 
-import type { SigninApi, ApplySigninResult, CheckStatusResult, SigninStatus } from './types'
+import type { SigninApi, ApplySigninResult, CheckStatusResult, SigninStatus } from './types.js'
 
 export type SigninDialogStatus = 'idle' | 'opening' | 'waiting' | 'success' | 'error' | 'cancelled' | 'expired'
 
@@ -451,18 +451,17 @@ export class SigninService extends Service {
         errorMessage: this.errorMessage
       }),
       () => {
-        // 只在有活跃票据或等待状态时保存
-        if (this.ticket || this.dialogStatus !== 'idle') {
+        // 只在需要恢复的状态时保存（等待或打开中且有有效票据）
+        if (this.ticket && (this.dialogStatus === 'waiting' || this.dialogStatus === 'opening')) {
           this.saveState()
+        } else {
+          this.clearPersistedState()
         }
       },
       { delay: 100 }))
 
     // 尝试恢复持久化状态
-    const restored = this.restoreState()
-    if (restored) {
-      console.log('Signin state restored from localStorage')
-    }
+    this.restoreState()
 
     return true
   }

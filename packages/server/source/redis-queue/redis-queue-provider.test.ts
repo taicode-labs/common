@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach } from "vitest";
-import { RedisQueueProvider } from "./redis-queue-provider";
-import type { RedisQueueProviderConfig, RedisQueueRegistry } from "./types";
-import { clearQueue, getQueueTasks } from "./test-helpers";
+import { RedisQueueProvider } from "./redis-queue-provider.js";
+import type { RedisQueueProviderConfig, RedisQueueRegistry } from "./types.js";
+import { clearQueue, getQueueTasks } from "./test-helpers.js";
 
 // 为测试定义专用类型
 type TestTaskData = {
@@ -25,7 +25,7 @@ type TestTaskData = {
 }
 
 // 为测试注册队列类型
-declare module "./types" {
+declare module "./types.js" {
   interface RedisQueueRegistry {
     [key: `test:provider:${string}`]: TestTaskData
   }

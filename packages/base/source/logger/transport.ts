@@ -2,8 +2,8 @@
  * LogTransport 抽象接口和实现
  * LogTransport 负责处理和存储结构化的日志数据
  */
-import type { LogLevel } from './logger'
-import { RingCache } from '../ring-cache'
+import type { LogLevel } from './logger.js'
+import { RingCache } from '../ring-cache/index.js'
 
 /**
  * 日志记录接口

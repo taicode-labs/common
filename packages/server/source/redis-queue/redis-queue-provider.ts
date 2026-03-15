@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 
-import { RedisQueueCommon } from './redis-queue-common'
-import type { RedisQueueRegistry, RedisQueueProviderConfig, Task, QueueStats } from './types'
+import { logger } from '@taicode/common-base'
+import { RedisQueueCommon } from './redis-queue-common.js'
+import type { RedisQueueRegistry, RedisQueueProviderConfig, Task, QueueStats } from './types.js'
 
 /**
  * Redis 队列生产者
@@ -75,7 +76,7 @@ export class RedisQueueProvider<
   async enqueue(data: R[K]): Promise<string>
   async enqueue(data: R[K] | R[K][]): Promise<string | string[]> {
     if (!this.redis) {
-      console.warn('[RedisQueueProvider] Redis not available, skipping task enqueue')
+      logger.warn('[RedisQueueProvider] Redis not available, skipping task enqueue')
       return Array.isArray(data) ? [] : ''
     }
 
@@ -152,10 +153,10 @@ export class RedisQueueProvider<
     }) as number
 
     if (successCount < tasks.length) {
-      console.log(`[RedisQueueProvider] ${tasks.length - successCount} tasks already exist, skipped`)
+      logger.info(`[RedisQueueProvider] ${tasks.length - successCount} tasks already exist, skipped`)
     }
     if (successCount > 0) {
-      console.log(`[RedisQueueProvider] Enqueued ${successCount} tasks`)
+      logger.info(`[RedisQueueProvider] Enqueued ${successCount} tasks`)
     }
 
     // 返回单个 ID 或 ID 数组
@@ -245,7 +246,7 @@ export class RedisQueueProvider<
     }) as number
 
     if (deletedCount > 0) {
-      console.log(`[RedisQueueProvider] Cleared ${deletedCount} tasks`)
+      logger.info(`[RedisQueueProvider] Cleared ${deletedCount} tasks`)
     }
   }
 

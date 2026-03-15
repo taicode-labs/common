@@ -1,18 +1,26 @@
 # LoadingButton 组件
 
-自动处理异步操作加载状态的按钮组件，基于 Catalyst Button 构建。
+通用的 Loading Button 组件，支持任意第三方组件，自动处理异步操作的加载状态。
 
-## 功能特性
+## 特性
 
-- 🔄 **自动加载状态**: 自动检测并处理 onClick 中的异步操作
-- 🎨 **完全兼容**: 继承 Button 的所有样式和属性
-- 🚫 **自动禁用**: 加载中自动禁用按钮，防止重复提交
-- ✨ **加载图标**: 加载时在按钮末尾自动显示旋转图标
-- 🎯 **类型安全**: 完整的 TypeScript 类型支持
+- ✅ **自动 Loading 检测**: 自动识别 async/await 操作并显示 loading 状态
+- ✅ **多态组件支持**: 通过 `as` prop 支持任意按钮组件
+- ✅ **完全可定制**: 自定义 loading 图标、文本和样式
+- ✅ **TypeScript 支持**: 完整的类型推导和类型安全
+- ✅ **shadcn 风格**: 使用 CSS 变量，易于主题定制
 
-## 快速开始
+## 安装
 
-### 基础用法
+```bash
+npm install @taicode/common-web
+```
+
+## 基础用法
+
+### 自动 Loading
+
+组件会自动检测 `onClick` 返回的 Promise，在异步操作期间显示 loading 状态：
 
 ```tsx
 import { LoadingButton } from '@taicode/common-web/loading-button'
@@ -23,199 +31,307 @@ function MyComponent() {
   }
 
   return (
-    <LoadingButton color="blue" onClick={handleSave}>
+    <LoadingButton onClick={handleSave}>
       保存
     </LoadingButton>
   )
 }
 ```
 
-点击按钮后，如果 `onClick` 返回 Promise，组件会自动：
-- 在按钮末尾显示旋转的 loading 图标
-- 禁用按钮，防止重复点击
-- 等待异步操作完成后恢复状态
+### 使用自定义组件 (as prop)
 
-### 使用不同的颜色
-
-完全支持 Button 组件的所有颜色选项：
+通过 `as` 参数支持任意按钮组件，保持原组件的样式和功能：
 
 ```tsx
-<LoadingButton color="blue" onClick={handleSubmit}>
-  提交
-</LoadingButton>
+import { LoadingButton } from '@taicode/common-web/loading-button'
+import { Button } from '@/components/ui/button' // 你的按钮组件
 
-<LoadingButton color="red" onClick={handleDelete}>
-  删除
-</LoadingButton>
-
-<LoadingButton color="green" onClick={handleConfirm}>
-  确认
-</LoadingButton>
-```
-
-### 使用不同的样式
-
-```tsx
-{/* Solid 样式（默认） */}
-<LoadingButton color="emerald" onClick={handleSave}>
-  保存
-</LoadingButton>
-
-{/* Outline 样式 */}
-<LoadingButton outline onClick={handleSave}>
-  保存
-</LoadingButton>
-
-{/* Plain 样式 */}
-<LoadingButton plain onClick={handleSave}>
-  保存
-</LoadingButton>
-```
-
-### 错误处理
-
-异步操作抛出的错误会被重新抛出，你需要自己处理：
-
-```tsx
-const handleSave = async () => {
-  try {
-    await fetch('/api/save', { method: 'POST' })
-    // 成功处理
-  } catch (error) {
-    // 错误处理
-    console.error('保存失败', error)
-  }
+function MyComponent() {
+  return (
+    <LoadingButton as={Button} onClick={async () => await save()}>
+      保存
+    </LoadingButton>
+  )
 }
-
-<LoadingButton onClick={handleSave}>
-  保存
-</LoadingButton>
 ```
 
-### 配合表单使用
+### 手动控制 Loading
+
+通过 `loading` prop 手动控制加载状态：
 
 ```tsx
-function LoginForm() {
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    // 提交表单数据
-    await loginUser(formData)
+import { LoadingButton } from '@taicode/common-web/loading-button'
+
+function MyComponent() {
+  const [loading, setLoading] = useState(false)
+
+  const handleClick = () => {
+    setLoading(true)
+    // ... your logic
+    setLoading(false)
   }
 
   return (
-    <form onSubmit={handleSubmit}>
-      <input type="email" />
-      <input type="password" />
-      <LoadingButton type="submit" color="blue">
-        登录
-      </LoadingButton>
-    </form>
+    <LoadingButton loading={loading} onClick={handleClick}>
+      提交
+    </LoadingButton>
   )
 }
+```
+
+### 自定义 Loading 显示
+
+自定义 loading 图标和文本：
+
+```tsx
+<LoadingButton
+  loadingIcon={<MySpinner />}
+  loadingText="处理中..."
+  onClick={async () => await process()}
+>
+  处理数据
+</LoadingButton>
+```
+
+## 更多示例
+
+### 使用不同的 HTML 元素
+
+```tsx
+<LoadingButton
+  as="a"
+  href="#"
+  onClick={async () => await download()}
+>
+  下载文件
+</LoadingButton>
+```
+
+### 表单提交
+
+```tsx
+<form onSubmit={(e) => e.preventDefault()}>
+  <LoadingButton type="submit" onClick={async () => await submitForm()}>
+    提交表单
+  </LoadingButton>
+</form>
+```
+
+### 带确认的删除操作
+
+```tsx
+<LoadingButton
+  onClick={async () => {
+    if (confirm('确定要删除吗？')) {
+      await deleteItem()
+    }
+  }}
+  className="bg-destructive text-destructive-foreground"
+>
+  删除
+</LoadingButton>
+```
+
+### 与第三方 UI 库集成
+
+#### 使用 Radix UI
+
+```tsx
+import * as Dialog from '@radix-ui/react-dialog'
+import { LoadingButton } from '@taicode/common-web/loading-button'
+
+<Dialog.Root>
+  <Dialog.Trigger asChild>
+    <LoadingButton>打开对话框</LoadingButton>
+  </Dialog.Trigger>
+</Dialog.Root>
+```
+
+#### 使用 Chakra UI
+
+```tsx
+import { Button as ChakraButton } from '@chakra-ui/react'
+import { LoadingButton } from '@taicode/common-web/loading-button'
+
+<LoadingButton
+  as={ChakraButton}
+  colorScheme="blue"
+  onClick={async () => await save()}
+>
+  保存
+</LoadingButton>
+```
+
+#### 使用 Material-UI
+
+```tsx
+import { Button as MuiButton } from '@mui/material'
+import { LoadingButton } from '@taicode/common-web/loading-button'
+
+<LoadingButton
+  as={MuiButton}
+  variant="contained"
+  color="primary"
+  onClick={async () => await save()}
+>
+  保存
+</LoadingButton>
 ```
 
 ## API 参考
 
-### LoadingButton Props
+### Props
 
-完全继承 Button 组件的所有属性，无额外属性。
+| 属性 | 类型 | 默认值 | 说明 |
+|------|------|--------|------|
+| `as` | `ElementType` | `"button"` | 要渲染的组件类型 |
+| `loading` | `boolean` | `auto` | 手动控制 loading 状态，不传则自动检测 |
+| `loadingText` | `string` | `children` | loading 时显示的文本 |
+| `loadingIcon` | `ReactNode` | 默认 spinner | 自定义 loading 图标 |
+| `onClick` | `(e) => void \| Promise<void>` | - | 点击处理函数，支持同步和异步 |
+| `disabled` | `boolean` | `false` | 是否禁用按钮 |
+| `className` | `string` | `""` | 自定义类名 |
+| ...rest | - | - | 其他 props 会传递给底层组件 |
 
-| 属性 | 类型 | 说明 |
-|------|------|------|
-| color | `ButtonColor` | 按钮颜色主题 |
-| outline | `boolean` | 是否使用轮廓样式 |
-| plain | `boolean` | 是否使用简单样式 |
-| disabled | `boolean` | 是否禁用按钮 |
-| className | `string` | 自定义 CSS 类名 |
-| children | `React.ReactNode` | 按钮内容 |
-| onClick | `(event) => void \| Promise<void>` | 点击事件处理函数，支持异步 |
+### 默认样式
 
-#### 可用颜色
+当不使用 `as` prop 时（即使用默认 button），组件会应用以下 shadcn 风格样式：
 
-`dark/zinc` | `light` | `dark/white` | `dark` | `white` | `zinc` | `indigo` | `cyan` | `red` | `orange` | `amber` | `yellow` | `lime` | `green` | `emerald` | `teal` | `sky` | `blue` | `violet` | `purple` | `fuchsia` | `pink` | `rose`
+- 使用 `--primary` 和 `--primary-foreground` CSS 变量
+- 使用 `--radius` 圆角变量
+- 使用 `--ring` focus 环变量
+- loading 和 disabled 状态有对应的视觉反馈
 
-## 工作原理
+### 样式定制
 
-1. **检测异步操作**: 组件会检查 `onClick` 返回值是否为 `Promise`
-2. **设置加载状态**: 如果是异步操作，自动设置 `isLoading` 为 `true`
-3. **显示加载图标**: 在按钮内容末尾添加旋转的 loading 图标
-4. **禁用按钮**: 自动禁用按钮，防止重复点击
-5. **恢复状态**: 异步操作完成后，恢复按钮原始状态
+在全局 CSS 中定义 shadcn 变量：
+
+```css
+:root {
+  --radius: 0.625rem;
+  --primary: oklch(0.205 0 0);
+  --primary-foreground: oklch(0.985 0 0);
+  --ring: oklch(0.708 0 0);
+}
+```
+
+或者通过 className 完全自定义：
+
+```tsx
+<LoadingButton
+  className="rounded-lg bg-blue-600 px-4 py-2 text-white hover:bg-blue-700"
+  onClick={async () => await save()}
+>
+  自定义样式
+</LoadingButton>
+```
+
+## TypeScript 支持
+
+组件完全支持 TypeScript，会根据 `as` prop 正确推导类型：
+
+```tsx
+// 使用默认 button，获得 ButtonHTMLAttributes
+<LoadingButton onClick={(e) => console.log(e.currentTarget)} />
+
+// 使用 anchor，获得 AnchorHTMLAttributes
+<LoadingButton as="a" href="#" target="_blank" />
+
+// 使用自定义组件，获得该组件的 props
+<LoadingButton as={CustomButton} customProp="value" />
+```
 
 ## 注意事项
 
-- 同步的 `onClick` 不会触发加载状态
-- 加载状态期间，重复点击不会触发新的请求
-- 异步操作中抛出的错误会被重新抛出，需要在 `onClick` 中自行处理
-- 支持所有原生按钮属性和 Button 组件的自定义属性
+1. **异步检测**: 组件通过检测 `onClick` 返回值是否为 Promise 来自动管理 loading 状态
+2. **禁用冒泡**: loading 期间会阻止点击事件，防止重复提交
+3. **错误处理**: 异步操作失败不会影响 loading 状态重置
+4. **TypeScript**: 强烈建议使用 TypeScript 以获得完整的类型安全
 
-## 使用场景
+## 最佳实践
 
-1. **表单提交**: 防止用户重复提交表单
-2. **数据保存**: 保存数据时显示加载状态
-3. **删除确认**: 删除操作时的加载反馈
-4. **API 调用**: 任何需要等待的异步操作
-5. **文件上传**: 上传文件时的状态展示
-
-## 完整示例
+### 1. 异步操作使用 async/await
 
 ```tsx
-import { LoadingButton } from '@taicode/common-web/loading-button'
-import { useState } from 'react'
+// ✅ 推荐
+<LoadingButton onClick={async () => {
+  await api.save()
+}}>保存</LoadingButton>
 
-function UserProfile() {
-  const [userData, setUserData] = useState({ name: '', email: '' })
-
-  const handleSave = async () => {
-    try {
-      const response = await fetch('/api/user', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(userData)
-      })
-      
-      if (!response.ok) {
-        throw new Error('保存失败')
-      }
-      
-      alert('保存成功！')
-    } catch (error) {
-      alert('保存失败: ' + error.message)
-    }
-  }
-
-  const handleDelete = async () => {
-    if (!confirm('确定要删除账户吗？')) {
-      return
-    }
-    
-    await fetch('/api/user', { method: 'DELETE' })
-    // 跳转到登出页面
-  }
-
-  return (
-    <div className="space-y-4">
-      <input
-        type="text"
-        value={userData.name}
-        onChange={(e) => setUserData({ ...userData, name: e.target.value })}
-      />
-      <input
-        type="email"
-        value={userData.email}
-        onChange={(e) => setUserData({ ...userData, email: e.target.value })}
-      />
-      
-      <div className="flex gap-2">
-        <LoadingButton color="blue" onClick={handleSave}>
-          保存更改
-        </LoadingButton>
-        
-        <LoadingButton color="red" outline onClick={handleDelete}>
-          删除账户
-        </LoadingButton>
-      </div>
-    </div>
-  )
-}
+// ❌ 不推荐（loading 状态不会自动管理）
+<LoadingButton onClick={() => {
+  api.save() // 没有 await
+}}>保存</LoadingButton>
 ```
+
+### 2. 错误处理
+
+```tsx
+<LoadingButton onClick={async () => {
+  try {
+    await api.save()
+    toast.success('保存成功')
+  } catch (error) {
+    toast.error('保存失败')
+    // error 会导致 loading 状态自动重置
+  }
+}}>保存</LoadingButton>
+```
+
+### 3. 条件渲染
+
+```tsx
+<LoadingButton
+  onClick={async () => {
+    if (!validate()) return // 不会触发 loading
+    await save()            // 只有实际执行异步操作时才 loading
+  }}
+>
+  保存
+</LoadingButton>
+```
+
+### 4. 与状态管理配合
+
+```tsx
+// 结合 React Query
+const mutation = useMutation(saveData)
+
+<LoadingButton
+  loading={mutation.isPending}
+  onClick={() => mutation.mutate()}
+>
+  保存
+</LoadingButton>
+```
+
+## 迁移指南
+
+### 从旧版本迁移
+
+如果你之前使用的是带 `color` 和 `outline` 等样式 props 的版本，新版本更加灵活：
+
+```tsx
+// 旧版本
+<LoadingButton color="blue" outline onClick={handleSave}>
+  保存
+</LoadingButton>
+
+// 新版本 - 使用 className
+<LoadingButton
+  className="border-2 border-primary bg-transparent text-primary hover:bg-primary hover:text-primary-foreground"
+  onClick={handleSave}
+>
+  保存
+</LoadingButton>
+
+// 或者使用自定义组件
+<LoadingButton as={YourOutlineButton} onClick={handleSave}>
+  保存
+</LoadingButton>
+```
+
+## 相关链接
+
+- [Playground 演示](../../../playground/pages/loading-button/LoadingButtonDemo.tsx)
+- [源代码](./index.tsx)

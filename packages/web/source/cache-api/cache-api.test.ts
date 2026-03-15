@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { runInAction, configure } from 'mobx'
-import { CacheApi } from './cache-api'
+import { CacheApi } from './cache-api.js'
 
 // 配置 MobX 在测试环境中的行为
 configure({

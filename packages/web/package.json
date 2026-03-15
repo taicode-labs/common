@@ -1,19 +1,17 @@
 {
   "name": "@taicode/common-web",
-  "version": "1.1.21",
+  "version": "3.1.0",
   "author": "Alain",
   "license": "ISC",
   "description": "",
+  "type": "module",
+  "engines": {
+    "node": ">=16.0.0"
+  },
   "exports": {
     "./*": {
       "types": "./output/*/index.d.ts",
-      "import": "./output/*/index.js",
-      "require": "./output/*/index.js"
-    },
-    "./catalyst/*": {
-      "types": "./output/catalyst/*.d.ts",
-      "import": "./output/catalyst/*.js",
-      "require": "./output/catalyst/*.js"
+      "default": "./output/*/index.js"
     }
   },
   "files": [
@@ -28,31 +26,37 @@
     "dev": "tsc -p tsconfig.json --watch"
   },
   "peerDependencies": {
-    "@taicode/common-base": ">=1.1.0",
-    "@needle-di/core": ">=1.0.0",
     "@heroicons/react": "^2.2.0",
-    "mobx-react-lite": "^4.1.1",
+    "@needle-di/core": ">=1.0.0",
+    "@taicode/common-base": "^3.1.0",
     "@types/react": ">=18",
     "mobx": ">=6",
+    "mobx-react-lite": "^4.1.1",
     "react": ">=18"
   },
   "dependencies": {
-    "react-toastify": "^11.0.5",
+    "@headlessui/react": "^2.2.9",
     "@heroicons/react": "^2.2.0",
-    "@headlessui/react": "^2.2.4",
-    "framer-motion": "^12.19.2",
-    "clsx": "^2.1.1"
+    "@radix-ui/react-dialog": "^1.1.15",
+    "@radix-ui/react-slot": "^1.2.4",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "framer-motion": "^12.34.3",
+    "sonner": "^1.7.4",
+    "tailwind-merge": "^3.5.0"
   },
   "devDependencies": {
-    "@testing-library/react": "^14.0.0",
-    "@testing-library/jest-dom": "^6.1.0",
-    "jsdom": "^23.0.0",
-    "vitest": "^1.0.0",
-    "@vitest/ui": "^1.0.0",
-    "@types/react": "^18.0.0",
-    "@needle-di/core": "^1.0.0",
+    "@needle-di/core": "^1.1.1",
+    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/react": "^14.3.1",
+    "@types/react": "^18.3.28",
+    "@vitest/ui": "^1.6.1",
+    "execa": "^8.0.1",
+    "jsdom": "^23.2.0",
+    "mobx": "^6.15.0",
     "mobx-react-lite": "^4.1.1",
-    "mobx": "^6.0.0",
-    "react": "^18.0.0"
+    "react": "^18.3.1",
+    "type-detect": "^4.1.0",
+    "vitest": "^1.6.1"
   }
 }

@@ -1,8 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
-import { Logger } from './logger';
-import { DefaultLogFormatter } from './formatter';
-import { UserError, SystemError } from '../error';
-import { MemoryTransport, LogTransport } from './transport'; // 测试向后兼容性
+import { Logger } from './logger.js';
+import { DefaultLogFormatter } from './formatter.js';
+import { UserError, SystemError } from '../error/index.js';
+import { MemoryTransport, type LogTransport } from './transport.js'; // 测试向后兼容性
 
 describe('Logger', () => {
   it('应该默认记录 info 及以上级别', () => {

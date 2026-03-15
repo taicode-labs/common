@@ -1,4 +1,4 @@
-import { FastifySchema } from 'fastify'
+import type { FastifySchema } from 'fastify'
 import { z, ZodEnum, ZodType } from 'zod'
 
 /**

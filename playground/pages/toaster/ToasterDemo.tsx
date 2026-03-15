@@ -1,5 +1,5 @@
 import { PageHeader, Section, DemoBox } from '../App'
-import { Button } from '@taicode/common-web/catalyst/button'
+import { LoadingButton } from '@taicode/common-web/loading-button'
 import { Toaster } from '@taicode/common-web/toaster'
 import { SystemError, UserError } from '@taicode/common-base/error'
 import {
@@ -66,27 +66,27 @@ export function ToasterDemo() {
                   点击下面的按钮显示不同类型的通知:
                 </p>
                 <div className="flex flex-wrap gap-4">
-                  <Button
-                    color="blue"
+                  <LoadingButton
                     onClick={handleShowInfo}
+                    className="bg-blue-600 hover:bg-blue-700"
                   >
                     <InformationCircleIcon className="w-4 h-4" />
                     信息通知
-                  </Button>
-                  <Button
-                    color="green"
+                  </LoadingButton>
+                  <LoadingButton
                     onClick={handleShowSuccess}
+                    className="bg-green-600 hover:bg-green-700"
                   >
                     <CheckCircleIcon className="w-4 h-4" />
                     成功通知
-                  </Button>
-                  <Button
-                    color="yellow"
+                  </LoadingButton>
+                  <LoadingButton
                     onClick={handleShowWarning}
+                    className="bg-yellow-600 hover:bg-yellow-700"
                   >
                     <ExclamationCircleIcon className="w-4 h-4" />
                     警告通知
-                  </Button>
+                  </LoadingButton>
                 </div>
               </div>
             </div>
@@ -101,27 +101,27 @@ export function ToasterDemo() {
                   点击下面的按钮触发不同类型的错误:
                 </p>
                 <div className="flex flex-wrap gap-4">
-                  <Button
-                    color="red"
+                  <LoadingButton
                     onClick={handleThrowUserError}
+                    className="bg-red-600 hover:bg-red-700"
                   >
                     <WifiIcon className="w-4 h-4" />
                     触发用户错误 (网络)
-                  </Button>
-                  <Button
-                    color="red"
+                  </LoadingButton>
+                  <LoadingButton
                     onClick={handleThrowSystemError}
+                    className="bg-red-600 hover:bg-red-700"
                   >
                     <ExclamationTriangleIcon className="w-4 h-4" />
                     触发系统错误
-                  </Button>
-                  <Button
-                    color="red"
+                  </LoadingButton>
+                  <LoadingButton
                     onClick={handleAsyncError}
+                    className="bg-red-600 hover:bg-red-700"
                   >
                     <ClockIcon className="w-4 h-4" />
                     触发异步错误
-                  </Button>
+                  </LoadingButton>
                 </div>
               </div>
             </div>

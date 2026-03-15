@@ -1,1 +1,1 @@
-export { CacheApi } from './cache-api'
+export { CacheApi } from './cache-api.js'

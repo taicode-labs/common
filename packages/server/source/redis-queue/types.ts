@@ -1,4 +1,4 @@
-import { CatchResult } from '@taicode/common-base'
+import type { CatchResult } from '@taicode/common-base'
 import type { RedisClientType } from 'redis'
 
 /**

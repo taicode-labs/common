@@ -80,8 +80,109 @@
 5. 继续之前的登录流程
 ```
 
-
 这意味着即使用户在登录页面停留很久，或者中途切换到其他应用，返回后登录流程仍会继续，无需重新开始。
+
+## 样式配置
+
+组件使用 shadcn 标准的 CSS 变量系统,确保与 shadcn/ui 组件库风格一致。在使用前,需要在项目中配置这些变量。
+
+### CSS 变量定义
+
+在您的全局 CSS 文件中添加以下变量定义:
+
+```css
+@layer base {
+  :root {
+    --radius: 0.625rem;
+    --background: oklch(1 0 0);
+    --foreground: oklch(0.145 0 0);
+    --card: oklch(1 0 0);
+    --card-foreground: oklch(0.145 0 0);
+    --popover: oklch(1 0 0);
+    --popover-foreground: oklch(0.145 0 0);
+    --primary: oklch(0.205 0 0);
+    --primary-foreground: oklch(0.985 0 0);
+    --secondary: oklch(0.97 0 0);
+    --secondary-foreground: oklch(0.205 0 0);
+    --muted: oklch(0.97 0 0);
+    --muted-foreground: oklch(0.556 0 0);
+    --accent: oklch(0.97 0 0);
+    --accent-foreground: oklch(0.205 0 0);
+    --destructive: oklch(0.577 0.245 27.325);
+    --destructive-foreground: oklch(0.985 0 0);
+    --border: oklch(0.922 0 0);
+    --input: oklch(0.922 0 0);
+    --ring: oklch(0.708 0 0);
+  }
+  
+  .dark {
+    --background: oklch(0.145 0 0);
+    --foreground: oklch(0.985 0 0);
+    --card: oklch(0.205 0 0);
+    --card-foreground: oklch(0.985 0 0);
+    --popover: oklch(0.269 0 0);
+    --popover-foreground: oklch(0.985 0 0);
+    --primary: oklch(0.922 0 0);
+    --primary-foreground: oklch(0.205 0 0);
+    --secondary: oklch(0.269 0 0);
+    --secondary-foreground: oklch(0.985 0 0);
+    --muted: oklch(0.269 0 0);
+    --muted-foreground: oklch(0.708 0 0);
+    --accent: oklch(0.371 0 0);
+    --accent-foreground: oklch(0.985 0 0);
+    --destructive: oklch(0.704 0.191 22.216);
+    --destructive-foreground: oklch(0.985 0 0);
+    --border: oklch(1 0 0 / 10%);
+    --input: oklch(1 0 0 / 15%);
+    --ring: oklch(0.556 0 0);
+  }
+}
+```
+
+### 自定义主题
+
+您可以根据品牌设计修改这些变量:
+
+#### 修改主题色
+
+```css
+:root {
+  /* 改为蓝色主题 */
+  --primary: oklch(0.5 0.2 250); /* 蓝色 */
+  --primary-foreground: oklch(0.985 0 0);
+}
+```
+
+#### 修改圆角
+
+```css
+:root {
+  --radius: 0.75rem; /* 更圆润的圆角 */
+}
+```
+
+#### 修改边框颜色
+
+```css
+:root {
+  --border: oklch(0.91 0 0); /* 更淡的边框 */
+  --input: oklch(0.91 0 0);
+}
+```
+
+### 颜色应用
+
+组件中各颜色变量的使用场景:
+
+- **primary**: 登录按钮背景色
+- **primary-foreground**: 登录按钮文字颜色
+- **foreground**: 标题文字颜色
+- **muted-foreground**: 描述文字颜色
+- **destructive**: 错误状态图标和文字颜色
+- **border**: 对话框边框颜色
+- **background**: 对话框背景色
+- **accent**: 次要按钮背景色
+- **accent-foreground**: 次要按钮文字颜色
 
 ## 快速开始
 

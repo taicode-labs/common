@@ -1,82 +1,148 @@
-import React, { forwardRef, useState } from 'react'
-import { Button, type ButtonProps } from '../catalyst/button'
-import { catchIt } from '@taicode/common-base'
+import React, { useState, useCallback, forwardRef, type ComponentPropsWithoutRef, type ElementType } from 'react'
+
+function isPromiseLike<T>(value: unknown): value is PromiseLike<T> {
+  return value != null && typeof value === 'object' && 'then' in value && typeof value.then === 'function'
+}
 
 /**
- * LoadingButton 组件属性类型
- * 继承 Button 的所有属性，自动处理 onClick 的异步状态
+ * Loading 指示器组件
  */
-export type LoadingButtonProps = ButtonProps
-
-function isPromiseLike<T>(value: any): value is PromiseLike<T> {
-  return value != null && typeof value.then === 'function'
+function LoadingSpinner({ className = '' }: { className?: string }) {
+  return (
+    <svg
+      className={`animate-spin ${className}`}
+      xmlns="http://www.w3.org/2000/svg"
+      fill="none"
+      viewBox="0 0 24 24"
+    >
+      <circle
+        className="opacity-25"
+        cx="12"
+        cy="12"
+        r="10"
+        stroke="currentColor"
+        strokeWidth="4"
+      />
+      <path
+        className="opacity-75"
+        fill="currentColor"
+        d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+      />
+    </svg>
+  )
 }
+
+/**
+ * 多态组件的 Props 类型
+ */
+type PolymorphicProps<T extends ElementType> = {
+  as?: T
+  loading?: boolean
+  loadingText?: string
+  loadingIcon?: React.ReactNode
+  onClick?: (event: React.MouseEvent<HTMLButtonElement>) => void | Promise<void>
+  disabled?: boolean
+  children?: React.ReactNode
+} & Omit<ComponentPropsWithoutRef<T>, 'as' | 'loading' | 'loadingText' | 'loadingIcon' | 'onClick'>
 
 /**
  * LoadingButton 组件
  * 
- * 自动处理 onClick 异步操作的加载状态，在按钮末尾显示 loading 图标
+ * 支持任意组件作为基础按钮，在异步操作时自动显示 loading 状态
  * 
  * @example
  * ```tsx
- * <LoadingButton
- *   color="blue"
- *   onClick={async () => {
- *     await saveData()
- *   }}
- * >
+ * // 使用默认 button
+ * <LoadingButton onClick={async () => await save()}>
+ *   保存
+ * </LoadingButton>
+ * 
+ * // 使用自定义组件
+ * <LoadingButton as={MyButton} onClick={async () => await save()}>
+ *   保存
+ * </LoadingButton>
+ * 
+ * // 自定义 loading 图标
+ * <LoadingButton loadingIcon={<MySpinner />} onClick={async () => await save()}>
+ *   保存
+ * </LoadingButton>
+ * 
+ * // 手动控制 loading 状态
+ * <LoadingButton loading={isLoading}>
  *   保存
  * </LoadingButton>
  * ```
  */
-export const LoadingButton = forwardRef<HTMLElement, LoadingButtonProps>(function LoadingButton(
-  { children, onClick, ...props },
-  ref
-) {
-  const [isLoading, setIsLoading] = useState(false)
+export const LoadingButton = forwardRef<HTMLButtonElement, PolymorphicProps<ElementType>>(
+  function LoadingButton(
+    {
+      as,
+      loading: externalLoading,
+      loadingText,
+      loadingIcon,
+      onClick,
+      disabled,
+      children,
+      className = '',
+      ...props
+    },
+    ref
+  ) {
+    const [internalLoading, setInternalLoading] = useState(false)
+    const loading = externalLoading ?? internalLoading
 
-  const handleClick = async (event: React.MouseEvent<HTMLButtonElement> | React.MouseEvent<HTMLAnchorElement>) => {
-    if (!onClick || isLoading) return
+    const handleClick = useCallback(
+      (event: React.MouseEvent<HTMLButtonElement>) => {
+        if (!onClick || loading || disabled) return
 
-    const result = onClick(event as any) as any
+        const result = onClick(event)
 
-    // 检查是否是 Promise
-    if (isPromiseLike(result)) {
-      setIsLoading(true)
-      const catchResult = await catchIt(result)
-      setIsLoading(false)
-      // 错误由调用方处理
-      if (catchResult.isError()) {
-        throw catchResult.error
-      }
-    }
+        // 如果返回 Promise-like，自动管理 loading 状态，但不捕获异常
+        // 使用 then 而不是 finally，因为 PromiseLike 不保证有 finally 方法
+        // 在 rejected 回调中重新抛出，让异常传播到全局错误处理机制（如 Toaster）
+        if (isPromiseLike(result)) {
+          setInternalLoading(true)
+          result.then(
+            () => setInternalLoading(false),
+            (error) => {
+              setInternalLoading(false)
+              throw error
+            }
+          )
+        }
+      },
+      [onClick, loading, disabled]
+    )
+
+    // 使用 as prop 或默认 button
+    const Component = as || 'button'
+
+    // 默认 button 样式（仅当使用默认 button 时应用）
+    const defaultButtonClass = !as
+      ? 'inline-flex items-center justify-center gap-2 rounded-[var(--radius)] bg-[var(--primary)] px-4 py-2 text-sm font-medium text-[var(--primary-foreground)] shadow-sm transition-opacity hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-[var(--ring)] focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed'
+      : ''
+
+    const finalClassName = `${defaultButtonClass} ${className}`.trim()
+
+    return (
+      <Component
+        ref={ref}
+        onClick={handleClick}
+        disabled={disabled || loading}
+        className={finalClassName}
+        {...props}
+      >
+        {loading ? (
+          <>
+            {loadingIcon || <LoadingSpinner className="size-4" />}
+            {loadingText || children}
+          </>
+        ) : (
+          children
+        )}
+      </Component>
+    )
   }
+)
 
-  return (
-    <Button
-      {...props}
-      ref={ref}
-      onClick={handleClick as any}
-      disabled={isLoading}
-    >
-      {children}
-      {isLoading && (
-        <svg data-slot="icon" className="animate-spin" viewBox="0 0 24 24" fill="none">
-          <circle 
-            className="opacity-25" 
-            cx="12" 
-            cy="12" 
-            r="10" 
-            stroke="currentColor" 
-            strokeWidth="4"
-          />
-          <path 
-            className="opacity-75" 
-            fill="currentColor" 
-            d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-          />
-        </svg>
-      )}
-    </Button>
-  )
-})
+LoadingButton.displayName = 'LoadingButton'
