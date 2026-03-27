@@ -38,7 +38,7 @@
     {
       "id": "TASK-0003",
       "title": "Initialize project architecture document",
-      "status": "TODO",
+      "status": "DONE",
       "owner": "unassigned",
       "summary": "Establish system context, boundaries, modules, and integration flows in designs/core/architecture.md.",
       "updatedAt": "2026-03-26T16:27:25.083Z",
@@ -48,12 +48,13 @@
       "roadmapRefs": [
         "ROADMAP-0001"
       ],
-      "recordVersion": 1
+      "recordVersion": 1,
+      "message": "文档内容已充实，包含实际架构/代码规范/UI规范"
     },
     {
       "id": "TASK-0004",
       "title": "Initialize code style document",
-      "status": "TODO",
+      "status": "DONE",
       "owner": "unassigned",
       "summary": "Capture naming, structure, testing, and review conventions in designs/core/code-style.md.",
       "updatedAt": "2026-03-26T16:27:25.085Z",
@@ -63,12 +64,13 @@
       "roadmapRefs": [
         "ROADMAP-0001"
       ],
-      "recordVersion": 1
+      "recordVersion": 1,
+      "message": "文档内容已充实，包含实际架构/代码规范/UI规范"
     },
     {
       "id": "TASK-0005",
       "title": "Initialize UI style document",
-      "status": "TODO",
+      "status": "DONE",
       "owner": "unassigned",
       "summary": "Capture visual language, tokens, accessibility, and interaction rules in designs/core/ui-style.md.",
       "updatedAt": "2026-03-26T16:27:25.086Z",
@@ -78,7 +80,8 @@
       "roadmapRefs": [
         "ROADMAP-0001"
       ],
-      "recordVersion": 1
+      "recordVersion": 1,
+      "message": "文档内容已充实，包含实际架构/代码规范/UI规范"
     }
   ],
   "roadmaps": [
