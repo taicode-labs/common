@@ -19,8 +19,8 @@ export interface CommonViteConfigOptions {
   isBuild: boolean
   /** 项目特定的代理配置 */
   proxy?: ServerOptions['proxy']
-  /** 项目特定的 manualChunks 配置 */
-  manualChunks?: BuildOptions['rollupOptions']['output']['manualChunks']
+  /** manualChunks 配置 */
+  manualChunks?: BuildOptions['rollupOptions'] extends { output?: { manualChunks?: infer M } } ? M : undefined
   /** PWA 配置覆盖 */
   pwaOptions?: Parameters<typeof VitePWA>[0]
   /** 预热文件 */
@@ -35,7 +35,8 @@ export interface CommonViteConfigOptions {
  * 创建通用的 Vite 构建配置
  * 减少各个项目的配置重复
  */
-export function createCommonViteConfig(options: CommonViteConfigOptions) {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function createCommonViteConfig(options: CommonViteConfigOptions): any {
   const {
     port = 5173,
     apiBaseUrl = 'http://localhost:8428',
@@ -137,7 +138,6 @@ export function createCommonViteConfig(options: CommonViteConfigOptions) {
             ['@babel/plugin-proposal-decorators', { version: '2023-11' }]
           ]
         },
-        fastRefresh: isDev,
       }),
       tailwindcss(),
       tsconfigPaths(),
