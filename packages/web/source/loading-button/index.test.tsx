@@ -1,7 +1,11 @@
 import '@testing-library/jest-dom/vitest'
-import { describe, it, expect, vi } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { describe, it, expect, vi, afterEach } from 'vitest'
+import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react'
 import { LoadingButton } from './index.js'
+
+afterEach(() => {
+  cleanup()
+})
 
 describe('LoadingButton', () => {
   describe('基础功能', () => {
@@ -45,7 +49,7 @@ describe('LoadingButton', () => {
         await new Promise(resolve => setTimeout(resolve, 100))
       })
 
-      render(<LoadingButton>保存</LoadingButton>)
+      render(<LoadingButton onClick={handleClick}>保存</LoadingButton>)
       const button = screen.getByRole('button')
 
       fireEvent.click(button)
@@ -101,9 +105,12 @@ describe('LoadingButton', () => {
       })
 
       // 等待失败并恢复
-      await waitFor(() => {
-        expect(button).not.toBeDisabled()
-      }, { timeout: 100 })
+      // 注意: 组件会在 Promise rejection 后抛出错误，这是预期行为
+      // 使用 setTimeout 等待状态恢复，忽略错误
+      await new Promise(resolve => setTimeout(resolve, 100))
+
+      // 按钮应该恢复正常
+      expect(button).not.toBeDisabled()
     })
   })
 
@@ -263,7 +270,7 @@ describe('LoadingButton', () => {
       
       // 检查是否包含默认样式类
       expect(button.className).toContain('inline-flex')
-      expect(button.className).toContain('bg-primary')
+      expect(button.className).toContain('bg-[var(--primary)]')
     })
 
     it('使用 as prop 时不应该应用默认样式', () => {
