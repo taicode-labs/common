@@ -19,17 +19,17 @@
     {
       "id": "TASK-0002",
       "title": "Initialize code style document",
-      "status": "TODO",
+      "status": "DONE",
       "owner": "unassigned",
       "summary": "Capture naming, structure, testing, and review conventions in designs/core/code-style.md.",
-      "updatedAt": "2026-03-29T08:52:51.498Z",
+      "updatedAt": "2026-03-29T11:26:44.252Z",
       "links": [
         "designs/core/code-style.md"
       ],
       "roadmapRefs": [
         "ROADMAP-0001"
       ],
-      "recordVersion": 1
+      "recordVersion": 3
     },
     {
       "id": "TASK-0003",
@@ -58,7 +58,7 @@
     }
   ],
   "meta": {
-    "tasks_version": 12,
+    "tasks_version": 14,
     "roadmaps_version": 2,
     "store_schema_version": 3
   },
@@ -66,9 +66,9 @@
     "tasks_markdown": {
       "name": "tasks_markdown",
       "dirty": false,
-      "lastSourceVersion": 12,
-      "lastBuiltAt": "2026-03-29T11:15:25.930Z",
-      "recordVersion": 41
+      "lastSourceVersion": 14,
+      "lastBuiltAt": "2026-03-29T11:26:44.258Z",
+      "recordVersion": 47
     },
     "roadmaps_markdown": {
       "name": "roadmaps_markdown",
