@@ -9,11 +9,11 @@
 ## Agent Guidance
 {{guidance}}
 
+## Lint Suggestions
+{{suggestions}}
+
 ## Next Call
 {{next_call}}
-
-## Raw Response
-{{content}}
 
 ## Common Tool Guides To Read First
 - ./CLAUDE.md

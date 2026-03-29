@@ -2,46 +2,12 @@
   "schema": "projitive-json-store",
   "tasks": [
     {
-      "id": "TASK-0002",
-      "title": "更新 common 项目依赖到最新版本（2026-02-27）",
-      "status": "DONE",
-      "owner": "ai-copilot",
-      "summary": "更新 common 项目的 base、web、server 和 playground 包的依赖到最新版本。根据健康检查报告，有 1+11+3=15 个包可更新。暂跳过 major 版本更新（如 vitest 4.x、@types/react 19.x、React 19、Vite 7 等）以避免兼容性问题，只更新 minor/patch 版本。",
-      "updatedAt": "2026-03-14T02:36:39.997Z",
-      "links": [
-        "reports/2026-02-27-common-health-check.md",
-        "../base/package.json",
-        "../web/package.json",
-        "../server/package.json",
-        "../playground/package.json"
-      ],
-      "roadmapRefs": [
-        "ROADMAP-0001"
-      ],
-      "recordVersion": 2
-    },
-    {
       "id": "TASK-0001",
-      "title": "Bootstrap governance workspace",
-      "status": "DONE",
-      "owner": "openclaw",
-      "summary": "Create initial governance artifacts and confirm task execution loop.",
-      "updatedAt": "2026-03-13T16:46:11.991Z",
-      "links": [
-        "https://github.com/taicode/common"
-      ],
-      "roadmapRefs": [
-        "ROADMAP-0001"
-      ],
-      "recordVersion": 3
-    },
-    {
-      "id": "TASK-0003",
       "title": "Initialize project architecture document",
-      "status": "DONE",
+      "status": "TODO",
       "owner": "unassigned",
       "summary": "Establish system context, boundaries, modules, and integration flows in designs/core/architecture.md.",
-      "updatedAt": "2026-03-26T16:27:25.083Z",
+      "updatedAt": "2026-03-29T08:52:51.498Z",
       "links": [
         "designs/core/architecture.md"
       ],
@@ -51,12 +17,12 @@
       "recordVersion": 1
     },
     {
-      "id": "TASK-0004",
+      "id": "TASK-0002",
       "title": "Initialize code style document",
-      "status": "DONE",
+      "status": "TODO",
       "owner": "unassigned",
       "summary": "Capture naming, structure, testing, and review conventions in designs/core/code-style.md.",
-      "updatedAt": "2026-03-26T16:27:25.085Z",
+      "updatedAt": "2026-03-29T08:52:51.498Z",
       "links": [
         "designs/core/code-style.md"
       ],
@@ -66,12 +32,12 @@
       "recordVersion": 1
     },
     {
-      "id": "TASK-0005",
+      "id": "TASK-0003",
       "title": "Initialize UI style document",
-      "status": "DONE",
+      "status": "TODO",
       "owner": "unassigned",
       "summary": "Capture visual language, tokens, accessibility, and interaction rules in designs/core/ui-style.md.",
-      "updatedAt": "2026-03-26T16:27:25.086Z",
+      "updatedAt": "2026-03-29T08:52:51.498Z",
       "links": [
         "designs/core/ui-style.md"
       ],
@@ -84,32 +50,32 @@
   "roadmaps": [
     {
       "id": "ROADMAP-0001",
-      "title": "Bootstrap governance baseline",
+      "title": "Bootstrap governance and core docs baseline",
       "status": "active",
       "time": "2026-Q1",
-      "updatedAt": "2026-03-13T16:37:19.138Z",
+      "updatedAt": "2026-03-29T08:52:51.498Z",
       "recordVersion": 1
     }
   ],
   "meta": {
-    "tasks_version": 6,
-    "roadmaps_version": 1,
+    "tasks_version": 10,
+    "roadmaps_version": 2,
     "store_schema_version": 3
   },
   "view_state": {
     "tasks_markdown": {
       "name": "tasks_markdown",
-      "dirty": false,
-      "lastSourceVersion": 6,
-      "lastBuiltAt": "2026-03-27T12:46:29.869Z",
-      "recordVersion": 24
+      "dirty": true,
+      "lastSourceVersion": 9,
+      "lastBuiltAt": "2026-03-28T03:29:00.760Z",
+      "recordVersion": 34
     },
     "roadmaps_markdown": {
       "name": "roadmaps_markdown",
-      "dirty": false,
+      "dirty": true,
       "lastSourceVersion": 1,
       "lastBuiltAt": "2026-03-14T01:37:11.681Z",
-      "recordVersion": 6
+      "recordVersion": 7
     }
   },
   "migration_history": []
