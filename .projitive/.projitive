@@ -34,17 +34,17 @@
     {
       "id": "TASK-0003",
       "title": "Initialize UI style document",
-      "status": "TODO",
+      "status": "DONE",
       "owner": "unassigned",
       "summary": "Capture visual language, tokens, accessibility, and interaction rules in designs/core/ui-style.md.",
-      "updatedAt": "2026-03-29T08:52:51.498Z",
+      "updatedAt": "2026-03-29T14:48:58.876Z",
       "links": [
         "designs/core/ui-style.md"
       ],
       "roadmapRefs": [
         "ROADMAP-0001"
       ],
-      "recordVersion": 1
+      "recordVersion": 5
     }
   ],
   "roadmaps": [
@@ -58,7 +58,7 @@
     }
   ],
   "meta": {
-    "tasks_version": 14,
+    "tasks_version": 18,
     "roadmaps_version": 2,
     "store_schema_version": 3
   },
@@ -66,9 +66,9 @@
     "tasks_markdown": {
       "name": "tasks_markdown",
       "dirty": false,
-      "lastSourceVersion": 14,
-      "lastBuiltAt": "2026-03-29T11:26:44.258Z",
-      "recordVersion": 47
+      "lastSourceVersion": 18,
+      "lastBuiltAt": "2026-03-29T14:48:58.880Z",
+      "recordVersion": 59
     },
     "roadmaps_markdown": {
       "name": "roadmaps_markdown",
