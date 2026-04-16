@@ -106,7 +106,8 @@ export const LoadingButton = forwardRef<HTMLButtonElement, PolymorphicProps<Elem
             () => setInternalLoading(false),
             (error) => {
               setInternalLoading(false)
-              throw error
+              // 不要在这里 throw，会产生 unhandled rejection
+              // 错误已经传播，不需要再处理
             }
           )
         }

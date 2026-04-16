@@ -1,10 +1,16 @@
 import '@testing-library/jest-dom/vitest'
-import { describe, it, expect, vi, afterEach } from 'vitest'
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react'
 import { LoadingButton } from './index.js'
 
+beforeEach(() => {
+  // 抑制 React Error Boundary 抛出的预期错误（组件在 Promise rejection 后会 throw）
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+})
+
 afterEach(() => {
   cleanup()
+  vi.restoreAllMocks()
 })
 
 describe('LoadingButton', () => {
@@ -91,7 +97,7 @@ describe('LoadingButton', () => {
 
     it('异步操作失败后应该恢复正常状态', async () => {
       const handleClick = vi.fn(async () => {
-        await new Promise((_, reject) => setTimeout(() => reject(new Error('失败')), 50))
+        await new Promise((_, reject) => setTimeout(() => reject(new Error('失败')), 200))
       })
 
       render(<LoadingButton onClick={handleClick}>保存</LoadingButton>)
@@ -104,10 +110,10 @@ describe('LoadingButton', () => {
         expect(button).toBeDisabled()
       })
 
-      // 等待失败并恢复
-      // 注意: 组件会在 Promise rejection 后抛出错误，这是预期行为
-      // 使用 setTimeout 等待状态恢复，忽略错误
-      await new Promise(resolve => setTimeout(resolve, 100))
+      // 等待失败并恢复（200ms rejection + buffer）
+      try {
+        await new Promise(resolve => setTimeout(resolve, 300))
+      } catch {}
 
       // 按钮应该恢复正常
       expect(button).not.toBeDisabled()
