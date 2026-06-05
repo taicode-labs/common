@@ -109,15 +109,15 @@
     {
       "id": "TASK-0008",
       "title": "Common 定期健康检查 2026-06-05 0126",
-      "status": "IN_PROGRESS",
+      "status": "DONE",
       "owner": "",
       "summary": "健康检查报告：所有项目状态正常，工作区清洁，无待处理任务。",
-      "updatedAt": "2026-06-05T02:29:36.436Z",
+      "updatedAt": "2026-06-05T02:29:48.603Z",
       "links": [],
       "roadmapRefs": [
         "ROADMAP-0001"
       ],
-      "recordVersion": 2
+      "recordVersion": 3
     }
   ],
   "roadmaps": [
@@ -131,7 +131,7 @@
     }
   ],
   "meta": {
-    "tasks_version": 14,
+    "tasks_version": 15,
     "roadmaps_version": 2,
     "store_schema_version": 3
   },
@@ -139,9 +139,9 @@
     "tasks_markdown": {
       "name": "tasks_markdown",
       "dirty": false,
-      "lastSourceVersion": 14,
-      "lastBuiltAt": "2026-06-05T02:29:36.441Z",
-      "recordVersion": 48
+      "lastSourceVersion": 15,
+      "lastBuiltAt": "2026-06-05T02:29:48.609Z",
+      "recordVersion": 51
     },
     "roadmaps_markdown": {
       "name": "roadmaps_markdown",
