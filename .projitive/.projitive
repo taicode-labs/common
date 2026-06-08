@@ -142,6 +142,19 @@
         "ROADMAP-0001"
       ],
       "recordVersion": 3
+    },
+    {
+      "id": "TASK-0011",
+      "title": "Common 项目定期健康检查 2026-06-08",
+      "status": "DONE",
+      "owner": "",
+      "summary": "全面健康检查：lint/build/治理状态",
+      "updatedAt": "2026-06-08T01:06:29.769Z",
+      "links": [],
+      "roadmapRefs": [
+        "ROADMAP-0001"
+      ],
+      "recordVersion": 3
     }
   ],
   "roadmaps": [
@@ -155,7 +168,7 @@
     }
   ],
   "meta": {
-    "tasks_version": 21,
+    "tasks_version": 24,
     "roadmaps_version": 2,
     "store_schema_version": 3
   },
@@ -163,9 +176,9 @@
     "tasks_markdown": {
       "name": "tasks_markdown",
       "dirty": false,
-      "lastSourceVersion": 21,
-      "lastBuiltAt": "2026-06-07T23:55:18.512Z",
-      "recordVersion": 69
+      "lastSourceVersion": 24,
+      "lastBuiltAt": "2026-06-08T01:06:29.774Z",
+      "recordVersion": 78
     },
     "roadmaps_markdown": {
       "name": "roadmaps_markdown",
