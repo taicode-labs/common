@@ -155,6 +155,17 @@
         "ROADMAP-0001"
       ],
       "recordVersion": 3
+    },
+    {
+      "id": "TASK-0012",
+      "title": "open-trade 定期健康检查 2026-06-08",
+      "status": "DONE",
+      "owner": "cron-auto-task",
+      "summary": "执行定期健康检查：扫描所有 12 个项目治理状态、运行 lint/build 检查、验证 git 状态。结果：811任务全部 DONE、lint全部通过、build 正常。",
+      "updatedAt": "2026-06-08T09:38:07.354Z",
+      "links": [],
+      "roadmapRefs": [],
+      "recordVersion": 3
     }
   ],
   "roadmaps": [
@@ -168,7 +179,7 @@
     }
   ],
   "meta": {
-    "tasks_version": 24,
+    "tasks_version": 27,
     "roadmaps_version": 2,
     "store_schema_version": 3
   },
@@ -176,9 +187,9 @@
     "tasks_markdown": {
       "name": "tasks_markdown",
       "dirty": false,
-      "lastSourceVersion": 24,
-      "lastBuiltAt": "2026-06-08T01:06:29.774Z",
-      "recordVersion": 78
+      "lastSourceVersion": 27,
+      "lastBuiltAt": "2026-06-08T09:38:07.360Z",
+      "recordVersion": 87
     },
     "roadmaps_markdown": {
       "name": "roadmaps_markdown",
