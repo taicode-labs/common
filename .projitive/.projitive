@@ -166,6 +166,19 @@
       "links": [],
       "roadmapRefs": [],
       "recordVersion": 3
+    },
+    {
+      "id": "TASK-0013",
+      "title": "Common 项目定期健康检查 2026-06-09",
+      "status": "DONE",
+      "owner": "",
+      "summary": "全面健康检查：lint/build/治理状态。813个任务全部DONE，所有路线图已完成，2项治理同步（airx TASK-0100 + common执行报告）。",
+      "updatedAt": "2026-06-08T23:35:55.630Z",
+      "links": [],
+      "roadmapRefs": [
+        "ROADMAP-0001"
+      ],
+      "recordVersion": 3
     }
   ],
   "roadmaps": [
@@ -179,7 +192,7 @@
     }
   ],
   "meta": {
-    "tasks_version": 27,
+    "tasks_version": 30,
     "roadmaps_version": 2,
     "store_schema_version": 3
   },
@@ -187,9 +200,9 @@
     "tasks_markdown": {
       "name": "tasks_markdown",
       "dirty": false,
-      "lastSourceVersion": 27,
-      "lastBuiltAt": "2026-06-08T09:38:07.360Z",
-      "recordVersion": 87
+      "lastSourceVersion": 30,
+      "lastBuiltAt": "2026-06-08T23:35:55.637Z",
+      "recordVersion": 96
     },
     "roadmaps_markdown": {
       "name": "roadmaps_markdown",
