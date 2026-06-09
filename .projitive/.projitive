@@ -203,6 +203,19 @@
         "ROADMAP-0001"
       ],
       "recordVersion": 4
+    },
+    {
+      "id": "TASK-0016",
+      "title": "Common 定期健康检查 2026-06-10",
+      "status": "TODO",
+      "owner": "",
+      "summary": "定期健康检查：验证 base 包测试通过、构建成功、依赖正常、Git 同步状态正常。2",
+      "updatedAt": "2026-06-09T19:06:24.481Z",
+      "links": [],
+      "roadmapRefs": [
+        "ROADMAP-0001"
+      ],
+      "recordVersion": 1
     }
   ],
   "roadmaps": [
@@ -216,7 +229,7 @@
     }
   ],
   "meta": {
-    "tasks_version": 37,
+    "tasks_version": 38,
     "roadmaps_version": 2,
     "store_schema_version": 3
   },
@@ -224,9 +237,9 @@
     "tasks_markdown": {
       "name": "tasks_markdown",
       "dirty": false,
-      "lastSourceVersion": 37,
-      "lastBuiltAt": "2026-06-09T09:18:33.104Z",
-      "recordVersion": 117
+      "lastSourceVersion": 38,
+      "lastBuiltAt": "2026-06-09T19:06:24.486Z",
+      "recordVersion": 120
     },
     "roadmaps_markdown": {
       "name": "roadmaps_markdown",
