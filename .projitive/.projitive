@@ -190,6 +190,19 @@
       "links": [],
       "roadmapRefs": [],
       "recordVersion": 3
+    },
+    {
+      "id": "TASK-0015",
+      "title": "Common定期健康检查 2026-06-09 1715",
+      "status": "DONE",
+      "owner": "",
+      "summary": "Common 项目定期健康检查 - 所有系统正常",
+      "updatedAt": "2026-06-09T09:18:33.099Z",
+      "links": [],
+      "roadmapRefs": [
+        "ROADMAP-0001"
+      ],
+      "recordVersion": 4
     }
   ],
   "roadmaps": [
@@ -203,7 +216,7 @@
     }
   ],
   "meta": {
-    "tasks_version": 33,
+    "tasks_version": 37,
     "roadmaps_version": 2,
     "store_schema_version": 3
   },
@@ -211,9 +224,9 @@
     "tasks_markdown": {
       "name": "tasks_markdown",
       "dirty": false,
-      "lastSourceVersion": 33,
-      "lastBuiltAt": "2026-06-09T01:47:32.638Z",
-      "recordVersion": 105
+      "lastSourceVersion": 37,
+      "lastBuiltAt": "2026-06-09T09:18:33.104Z",
+      "recordVersion": 117
     },
     "roadmaps_markdown": {
       "name": "roadmaps_markdown",
