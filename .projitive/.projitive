@@ -179,6 +179,17 @@
         "ROADMAP-0001"
       ],
       "recordVersion": 3
+    },
+    {
+      "id": "TASK-0014",
+      "title": "Common 定期健康检查 2026-06-09",
+      "status": "DONE",
+      "owner": "ai-copilot",
+      "summary": "执行全面健康检查：1) 代码 lint 和测试状态；2) Git 同步状态；3) 最新代码变更摘要；4) 识别潜在问题或待处理项",
+      "updatedAt": "2026-06-09T01:47:32.633Z",
+      "links": [],
+      "roadmapRefs": [],
+      "recordVersion": 3
     }
   ],
   "roadmaps": [
@@ -192,7 +203,7 @@
     }
   ],
   "meta": {
-    "tasks_version": 30,
+    "tasks_version": 33,
     "roadmaps_version": 2,
     "store_schema_version": 3
   },
@@ -200,9 +211,9 @@
     "tasks_markdown": {
       "name": "tasks_markdown",
       "dirty": false,
-      "lastSourceVersion": 30,
-      "lastBuiltAt": "2026-06-08T23:35:55.637Z",
-      "recordVersion": 96
+      "lastSourceVersion": 33,
+      "lastBuiltAt": "2026-06-09T01:47:32.638Z",
+      "recordVersion": 105
     },
     "roadmaps_markdown": {
       "name": "roadmaps_markdown",
