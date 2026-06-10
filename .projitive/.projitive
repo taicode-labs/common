@@ -216,6 +216,19 @@
         "ROADMAP-0001"
       ],
       "recordVersion": 3
+    },
+    {
+      "id": "TASK-0017",
+      "title": "Common 定期健康检查 2026-06-10 1825",
+      "status": "DONE",
+      "owner": "",
+      "summary": "全面检查 common3.x 系统状态：构建、测试、Git同步。全12 个项目 0 可执行任务，构建验证全部通过。",
+      "updatedAt": "2026-06-10T10:34:23.395Z",
+      "links": [],
+      "roadmapRefs": [
+        "ROADMAP-0001"
+      ],
+      "recordVersion": 3
     }
   ],
   "roadmaps": [
@@ -229,7 +242,7 @@
     }
   ],
   "meta": {
-    "tasks_version": 40,
+    "tasks_version": 43,
     "roadmaps_version": 2,
     "store_schema_version": 3
   },
@@ -237,9 +250,9 @@
     "tasks_markdown": {
       "name": "tasks_markdown",
       "dirty": false,
-      "lastSourceVersion": 40,
-      "lastBuiltAt": "2026-06-09T19:07:28.542Z",
-      "recordVersion": 126
+      "lastSourceVersion": 43,
+      "lastBuiltAt": "2026-06-10T10:34:23.401Z",
+      "recordVersion": 135
     },
     "roadmaps_markdown": {
       "name": "roadmaps_markdown",
