@@ -272,15 +272,15 @@
     {
       "id": "TASK-0021",
       "title": "Common 定期健康检查 2026-06-13 0511",
-      "status": "TODO",
+      "status": "DONE",
       "owner": "ai-copilot",
-      "summary": "定期健康检查：构建验证、测试通过、任务系统状态确认",
-      "updatedAt": "2026-06-12T21:13:43.606Z",
+      "summary": "Health check completed. Build successful, 391 tests passed, 12 projects all healthy with 0 actionable tasks.",
+      "updatedAt": "2026-06-12T22:03:56.218Z",
       "links": [],
       "roadmapRefs": [
         "ROADMAP-0001"
       ],
-      "recordVersion": 3
+      "recordVersion": 5
     }
   ],
   "roadmaps": [
@@ -294,7 +294,7 @@
     }
   ],
   "meta": {
-    "tasks_version": 55,
+    "tasks_version": 57,
     "roadmaps_version": 2,
     "store_schema_version": 3
   },
@@ -302,9 +302,9 @@
     "tasks_markdown": {
       "name": "tasks_markdown",
       "dirty": false,
-      "lastSourceVersion": 55,
-      "lastBuiltAt": "2026-06-12T21:13:43.612Z",
-      "recordVersion": 171
+      "lastSourceVersion": 57,
+      "lastBuiltAt": "2026-06-12T22:03:56.225Z",
+      "recordVersion": 177
     },
     "roadmaps_markdown": {
       "name": "roadmaps_markdown",
