@@ -281,6 +281,36 @@
         "ROADMAP-0001"
       ],
       "recordVersion": 5
+    },
+    {
+      "id": "TASK-0022",
+      "title": "Phase 1.1: Catalyst 组件实际使用频率分析",
+      "status": "DONE",
+      "owner": "",
+      "summary": "统计 Release/Expense/Account 三个项目对 Catalyst 组件的实际使用情况，生成使用频率报告。基于初步分析，Catalyst 组件可能已几乎不被使用（非 Catalyst 模块如 service/toaster 使用量超过 200 次）。",
+      "updatedAt": "2026-06-14T00:15:48.765Z",
+      "links": [],
+      "roadmapRefs": [
+        "ROADMAP-0001"
+      ],
+      "recordVersion": 3
+    },
+    {
+      "id": "TASK-0023",
+      "title": "移除 common-web 中未使用的 @headlessui/react 依赖",
+      "status": "DONE",
+      "owner": "",
+      "summary": "根据 TASK-0022 分析，@headlessui/react 在 common packages/web 中作为依赖声明但无任何 source import，是 Catalyst 遗留依赖。可安全移除以减少包体积。",
+      "updatedAt": "2026-06-14T03:39:21.680Z",
+      "links": [
+        "designs/research/TASK-0023.implementation-research.md",
+        "packages/web/package.json",
+        "c26d5f2"
+      ],
+      "roadmapRefs": [
+        "ROADMAP-0001"
+      ],
+      "recordVersion": 3
     }
   ],
   "roadmaps": [
@@ -294,7 +324,7 @@
     }
   ],
   "meta": {
-    "tasks_version": 57,
+    "tasks_version": 63,
     "roadmaps_version": 2,
     "store_schema_version": 3
   },
@@ -302,9 +332,9 @@
     "tasks_markdown": {
       "name": "tasks_markdown",
       "dirty": false,
-      "lastSourceVersion": 57,
-      "lastBuiltAt": "2026-06-12T22:03:56.225Z",
-      "recordVersion": 177
+      "lastSourceVersion": 63,
+      "lastBuiltAt": "2026-06-14T03:39:21.686Z",
+      "recordVersion": 195
     },
     "roadmaps_markdown": {
       "name": "roadmaps_markdown",
