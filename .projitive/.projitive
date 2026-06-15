@@ -328,15 +328,28 @@
     {
       "id": "TASK-0025",
       "title": "Common 定期健康检查 2026-06-15",
-      "status": "IN_PROGRESS",
+      "status": "DONE",
       "owner": "",
       "summary": "定期健康检查：依赖版本、构建状态、代码质量、架构文档完整性检查。上次检查：2026-06-10 18:25",
-      "updatedAt": "2026-06-15T03:19:44.893Z",
+      "updatedAt": "2026-06-15T03:20:37.012Z",
       "links": [],
       "roadmapRefs": [
         "ROADMAP-0001"
       ],
-      "recordVersion": 2
+      "recordVersion": 3
+    },
+    {
+      "id": "TASK-0026",
+      "title": "Common 定期健康检查 2026-06-15 夜间",
+      "status": "DONE",
+      "owner": "",
+      "summary": "Health check 2026-06-15 23:09: all 12 projects healthy, 0 actionable tasks, lint+tsc pass, git sync complete (airouter 3.x + open-trade master pushed). No TODO/FIXME in source.",
+      "updatedAt": "2026-06-15T15:13:51.572Z",
+      "links": [],
+      "roadmapRefs": [
+        "ROADMAP-0001"
+      ],
+      "recordVersion": 3
     }
   ],
   "roadmaps": [
@@ -350,7 +363,7 @@
     }
   ],
   "meta": {
-    "tasks_version": 68,
+    "tasks_version": 72,
     "roadmaps_version": 2,
     "store_schema_version": 3
   },
@@ -358,9 +371,9 @@
     "tasks_markdown": {
       "name": "tasks_markdown",
       "dirty": false,
-      "lastSourceVersion": 68,
-      "lastBuiltAt": "2026-06-15T03:19:44.899Z",
-      "recordVersion": 210
+      "lastSourceVersion": 72,
+      "lastBuiltAt": "2026-06-15T15:13:51.577Z",
+      "recordVersion": 222
     },
     "roadmaps_markdown": {
       "name": "roadmaps_markdown",
