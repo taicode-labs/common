@@ -95,5 +95,8 @@
   },
   "include": [
     "source"
+  ],
+  "exclude": [
+    "source/vite-config"
   ]
 }

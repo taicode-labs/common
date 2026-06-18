@@ -8,11 +8,5 @@
     "diff-sequences": "^29.6.3",
     "typescript": "^5.9.3",
     "yocto-queue": "^1.2.2"
-  },
-  "workspaces": [
-    "packages/web",
-    "packages/base",
-    "packages/server",
-    "playground"
-  ]
+  }
 }
