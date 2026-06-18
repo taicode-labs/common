@@ -367,15 +367,15 @@
     {
       "id": "TASK-0028",
       "title": "修复 common 项目 pnpm workspace 配置",
-      "status": "TODO",
+      "status": "DONE",
       "owner": "",
       "summary": "common 项目使用 npm workspaces 格式（package.json 中的 workspaces 字段），但构建环境使用 pnpm。pnpm 不支持该格式，导致 tsc 等 devDependencies 无法被 workspace  packages 正确访问，构建失败。需要创建 pnpm-workspace.yaml 文件。",
-      "updatedAt": "2026-06-18T14:55:11.014Z",
+      "updatedAt": "2026-06-18T14:58:33.424Z",
       "links": [],
       "roadmapRefs": [
         "ROADMAP-0001"
       ],
-      "recordVersion": 1
+      "recordVersion": 3
     }
   ],
   "roadmaps": [
@@ -389,7 +389,7 @@
     }
   ],
   "meta": {
-    "tasks_version": 76,
+    "tasks_version": 78,
     "roadmaps_version": 2,
     "store_schema_version": 3
   },
@@ -397,9 +397,9 @@
     "tasks_markdown": {
       "name": "tasks_markdown",
       "dirty": false,
-      "lastSourceVersion": 76,
-      "lastBuiltAt": "2026-06-18T14:55:11.025Z",
-      "recordVersion": 234
+      "lastSourceVersion": 78,
+      "lastBuiltAt": "2026-06-18T14:58:33.441Z",
+      "recordVersion": 240
     },
     "roadmaps_markdown": {
       "name": "roadmaps_markdown",
