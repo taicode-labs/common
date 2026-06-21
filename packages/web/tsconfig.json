@@ -97,6 +97,8 @@
     "source"
   ],
   "exclude": [
-    "source/vite-config"
+    "source/vite-config",
+    "source/**/*.test.ts",
+    "source/**/*.test.tsx"
   ]
 }
