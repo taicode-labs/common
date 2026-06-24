@@ -1,5 +1,8 @@
-import '@testing-library/jest-dom/vitest'
+// Import jest-dom matchers and extend vitest's expect manually
+import * as matchers from '@testing-library/jest-dom/matchers'
 import { cleanup } from '@testing-library/react'
-import { afterEach } from 'vitest'
+import { expect, afterEach } from 'vitest'
+
+expect.extend(matchers)
 
 afterEach(cleanup)
