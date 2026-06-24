@@ -415,6 +415,19 @@
         "ROADMAP-0001"
       ],
       "recordVersion": 3
+    },
+    {
+      "id": "TASK-0032",
+      "title": "Fix common-web test regression",
+      "status": "DONE",
+      "owner": "",
+      "summary": "Test regression fixed: 14/159 tests failing. Root cause was @testing-library/jest-dom/vitest import using wrong vitest version due to pnpm workspace deduplication. Fixed by manually extending vitest expect with jest-dom matchers. All 159 tests now passing.",
+      "updatedAt": "2026-06-24T18:36:19.277Z",
+      "links": [],
+      "roadmapRefs": [
+        "ROADMAP-0001"
+      ],
+      "recordVersion": 3
     }
   ],
   "roadmaps": [
@@ -428,7 +441,7 @@
     }
   ],
   "meta": {
-    "tasks_version": 87,
+    "tasks_version": 90,
     "roadmaps_version": 2,
     "store_schema_version": 3
   },
@@ -436,9 +449,9 @@
     "tasks_markdown": {
       "name": "tasks_markdown",
       "dirty": false,
-      "lastSourceVersion": 87,
-      "lastBuiltAt": "2026-06-22T01:10:12.283Z",
-      "recordVersion": 267
+      "lastSourceVersion": 90,
+      "lastBuiltAt": "2026-06-24T18:36:19.284Z",
+      "recordVersion": 276
     },
     "roadmaps_markdown": {
       "name": "roadmaps_markdown",
