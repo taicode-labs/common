@@ -458,15 +458,15 @@
     {
       "id": "TASK-0035",
       "title": "common 定期健康检查 2026-06-29 1144",
-      "status": "TODO",
+      "status": "DONE",
       "owner": "cron-auto-task",
       "summary": "健康检查完成：12 个项目扫描，0 个待办任务，所有系统正常（Lint✅ Build✅）",
-      "updatedAt": "2026-06-29T03:56:13.358Z",
+      "updatedAt": "2026-06-29T04:59:44.569Z",
       "links": [],
       "roadmapRefs": [
         "ROADMAP-0001"
       ],
-      "recordVersion": 3
+      "recordVersion": 5
     }
   ],
   "roadmaps": [
@@ -480,7 +480,7 @@
     }
   ],
   "meta": {
-    "tasks_version": 99,
+    "tasks_version": 101,
     "roadmaps_version": 2,
     "store_schema_version": 3
   },
@@ -488,9 +488,9 @@
     "tasks_markdown": {
       "name": "tasks_markdown",
       "dirty": false,
-      "lastSourceVersion": 99,
-      "lastBuiltAt": "2026-06-29T03:56:13.364Z",
-      "recordVersion": 303
+      "lastSourceVersion": 101,
+      "lastBuiltAt": "2026-06-29T04:59:44.577Z",
+      "recordVersion": 309
     },
     "roadmaps_markdown": {
       "name": "roadmaps_markdown",
