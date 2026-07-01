@@ -480,6 +480,19 @@
         "ROADMAP-0001"
       ],
       "recordVersion": 3
+    },
+    {
+      "id": "TASK-0037",
+      "title": "Common 项目健康检查 2026-07-02",
+      "status": "DONE",
+      "owner": "",
+      "summary": "定期健康检查：base 包 391 测试通过✅，web 包 159 测试通过✅，server 包 120 测试通过✅，无 TODO/FIXME，治理状态正常，无待执行任务。清理了 airouter 项目孤立报告文件。",
+      "updatedAt": "2026-07-01T17:31:33.964Z",
+      "links": [],
+      "roadmapRefs": [
+        "ROADMAP-0001"
+      ],
+      "recordVersion": 3
     }
   ],
   "roadmaps": [
@@ -493,7 +506,7 @@
     }
   ],
   "meta": {
-    "tasks_version": 104,
+    "tasks_version": 107,
     "roadmaps_version": 2,
     "store_schema_version": 3
   },
@@ -501,9 +514,9 @@
     "tasks_markdown": {
       "name": "tasks_markdown",
       "dirty": false,
-      "lastSourceVersion": 104,
-      "lastBuiltAt": "2026-07-01T01:03:55.570Z",
-      "recordVersion": 318
+      "lastSourceVersion": 107,
+      "lastBuiltAt": "2026-07-01T17:31:33.974Z",
+      "recordVersion": 327
     },
     "roadmaps_markdown": {
       "name": "roadmaps_markdown",
