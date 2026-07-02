@@ -497,15 +497,15 @@
     {
       "id": "TASK-0038",
       "title": "common 项目健康检查 2026-07-02",
-      "status": "IN_PROGRESS",
+      "status": "DONE",
       "owner": "",
       "summary": "全项目健康检查 - 验证系统状态与 lint",
-      "updatedAt": "2026-07-02T09:43:33.552Z",
+      "updatedAt": "2026-07-02T09:43:50.140Z",
       "links": [],
       "roadmapRefs": [
         "ROADMAP-0001"
       ],
-      "recordVersion": 2
+      "recordVersion": 3
     }
   ],
   "roadmaps": [
@@ -519,7 +519,7 @@
     }
   ],
   "meta": {
-    "tasks_version": 109,
+    "tasks_version": 110,
     "roadmaps_version": 2,
     "store_schema_version": 3
   },
@@ -527,9 +527,9 @@
     "tasks_markdown": {
       "name": "tasks_markdown",
       "dirty": false,
-      "lastSourceVersion": 109,
-      "lastBuiltAt": "2026-07-02T09:43:33.562Z",
-      "recordVersion": 333
+      "lastSourceVersion": 110,
+      "lastBuiltAt": "2026-07-02T09:43:50.154Z",
+      "recordVersion": 336
     },
     "roadmaps_markdown": {
       "name": "roadmaps_markdown",
