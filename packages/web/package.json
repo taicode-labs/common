@@ -1,6 +1,6 @@
 {
   "name": "@taicode/common-web",
-  "version": "3.1.0",
+  "version": "3.1.1",
   "author": "Alain",
   "license": "ISC",
   "description": "",
@@ -9,13 +9,15 @@
     "node": ">=16.0.0"
   },
   "exports": {
+    "./tokens.css": "./source/tokens.css",
     "./*": {
       "types": "./output/*/index.d.ts",
       "default": "./output/*/index.js"
     }
   },
   "files": [
-    "output"
+    "output",
+    "source/tokens.css"
   ],
   "scripts": {
     "test": "vitest",

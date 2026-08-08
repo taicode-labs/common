@@ -4,6 +4,9 @@
   "description": "",
   "type": "module",
   "private": false,
+  "scripts": {
+    "tag_npm": "./scripts/tag_npm.sh"
+  },
   "devDependencies": {
     "diff-sequences": "^29.6.3",
     "eslint": "^9.0.0",
