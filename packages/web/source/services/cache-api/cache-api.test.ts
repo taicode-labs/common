@@ -12,7 +12,7 @@ configure({
 })
 
 describe('CacheApi', () => {
-  let mockApiFunc: ReturnType<typeof vi.fn<any[], Promise<unknown>>>
+  let mockApiFunc: ReturnType<typeof vi.fn<(...args: any[]) => Promise<unknown>>>
   let cacheApi: CacheApi<any[], unknown>
 
   beforeEach(() => {
@@ -238,7 +238,7 @@ describe('CacheApi', () => {
 
     it('应该处理复杂对象参数', async () => {
       const complexParam = { nested: { value: 'test' }, array: [1, 2, 3] }
-      const complexMockFunc = vi.fn<[typeof complexParam], Promise<string>>()
+      const complexMockFunc = vi.fn<(param: typeof complexParam) => Promise<string>>()
       complexMockFunc.mockResolvedValue('complex-result')
 
       // 创建一个接受复杂参数的 CacheApi
@@ -552,7 +552,7 @@ describe('CacheApi', () => {
 
     it('应该正确处理复杂参数的刷新', async () => {
       const complexParam = { id: 1, data: { nested: 'value' } }
-      const complexMockFunc = vi.fn<[typeof complexParam], Promise<string>>()
+      const complexMockFunc = vi.fn<(param: typeof complexParam) => Promise<string>>()
       complexMockFunc.mockResolvedValue('complex-result')
 
       const complexCacheApi = new CacheApi<[typeof complexParam], string>(complexMockFunc)
@@ -565,7 +565,7 @@ describe('CacheApi', () => {
     })
 
     it('应该支持无参数函数的刷新', async () => {
-      const noParamMockFunc = vi.fn<[], Promise<string>>()
+      const noParamMockFunc = vi.fn<() => Promise<string>>()
       noParamMockFunc.mockResolvedValue('no-param-result')
 
       const noParamCacheApi = new CacheApi<[], string>(noParamMockFunc)

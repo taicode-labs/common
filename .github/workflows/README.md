@@ -22,10 +22,12 @@
    - 在 lint 和 test 通过后执行
    - 并行构建三个包，确保构建成功
 
+所有任务均使用 pnpm 和 `pnpm-lock.yaml` 安装依赖。
+
 ## 2. Release & Publish to NPM (`npm-publish.yml`)
 
 **触发条件：**
-创建 GitHub Release 时自动触发
+发布 GitHub Release 时自动触发。Push 到 `main` 不会直接发布 NPM 包。
 
 **支持的 Release Tag 格式：**
 
@@ -66,20 +68,16 @@
 
 ## 配置要求
 
-### NPM Token
+### NPM Trusted Publishing
 
-需要在 GitHub 仓库设置中配置 `NPM_TOKEN` secret：
+发布使用 GitHub Actions OIDC，不需要配置 `NPM_TOKEN`。需要分别在 NPM 包设置中添加 Trusted Publisher：
 
-1. 访问 [npm.com](https://www.npmjs.com/)
-2. 进入 Account Settings -> Access Tokens
-3. 创建一个 **Automation** 类型的 token（推荐）或 **Publish** 类型
-4. 复制 token
-5. 在 GitHub 仓库中：
-   - Settings -> Secrets and variables -> Actions
-   - 点击 "New repository secret"
-   - Name: `NPM_TOKEN`
-   - Value: 粘贴你的 NPM token
-   - 点击 "Add secret"
+1. 访问 [npm.com](https://www.npmjs.com/) 对应包的 Settings -> Trusted Publisher
+2. Provider 选择 GitHub Actions
+3. Organization or user 填写 `taicode-labs`
+4. Repository 填写 `common`
+5. Workflow filename 填写 `npm-publish.yml`
+6. 对 `@taicode/common-base`、`@taicode/common-web`、`@taicode/common-server` 分别配置
 
 ### 权限设置
 
@@ -113,10 +111,9 @@
    git push origin main --tags
    ```
 
-4. **自动执行**
-   - GitHub Actions 自动触发
-   - 构建并发布到 NPM
-   - 创建 GitHub Release
+4. **创建 GitHub Release**
+   - 使用该标签发布 GitHub Release
+   - GitHub Actions 在 Release 发布后构建并发布到 NPM
 
 ### 手动发布（不推荐）
 
@@ -139,7 +136,7 @@ npm publish --access public
 
 ### 发布失败
 
-1. 检查 NPM_TOKEN 是否正确配置
+1. 检查对应 NPM 包的 Trusted Publisher 是否绑定 `taicode-labs/common` 和 `npm-publish.yml`
 2. 验证 tag 版本与 package.json 版本是否一致
 3. 确认包名在 NPM 上是否可用或你有发布权限
 4. 查看 Actions 日志获取详细错误信息

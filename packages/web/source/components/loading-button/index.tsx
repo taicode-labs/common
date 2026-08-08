@@ -97,17 +97,13 @@ export const LoadingButton = forwardRef<HTMLButtonElement, PolymorphicProps<Elem
 
         const result = onClick(event)
 
-        // 如果返回 Promise-like，自动管理 loading 状态，但不捕获异常
+        // 如果返回 Promise-like，自动管理 loading 状态
         // 使用 then 而不是 finally，因为 PromiseLike 不保证有 finally 方法
-        // 在 rejected 回调中重新抛出，让异常传播到全局错误处理机制（如 Toaster）
         if (isPromiseLike(result)) {
           setInternalLoading(true)
           result.then(
             () => setInternalLoading(false),
-            (error) => {
-              setInternalLoading(false)
-              throw error
-            }
+            () => setInternalLoading(false)
           )
         }
       },

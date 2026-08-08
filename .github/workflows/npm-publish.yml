@@ -10,20 +10,28 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      id-token: write  # 用于 NPM provenance
+      id-token: write
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 'lts/*'
           registry-url: 'https://registry.npmjs.org/'
-          cache: 'npm'
+          cache: 'pnpm'
 
       - name: Install dependencies
-        run: npm ci --legacy-peer-deps
+        run: pnpm install --frozen-lockfile
+
+      - name: Update npm
+        run: npm install --global npm@latest
 
       - name: Determine package to publish
         id: determine-package
@@ -47,9 +55,7 @@ jobs:
           fi
 
       - name: Build package
-        run: |
-          cd packages/${{ steps.determine-package.outputs.package }}
-          npm run build
+        run: pnpm --dir packages/${{ steps.determine-package.outputs.package }} build
 
       - name: Check version consistency
         run: |
@@ -73,8 +79,5 @@ jobs:
           fi
 
       - name: Publish to NPM
-        run: |
-          cd packages/${{ steps.determine-package.outputs.package }}
-          npm publish --access public --provenance
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        working-directory: packages/${{ steps.determine-package.outputs.package }}
+        run: npm publish --access public --provenance

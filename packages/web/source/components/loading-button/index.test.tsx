@@ -45,7 +45,7 @@ describe('LoadingButton', () => {
         await new Promise(resolve => setTimeout(resolve, 100))
       })
 
-      render(<LoadingButton>保存</LoadingButton>)
+      render(<LoadingButton onClick={handleClick}>保存</LoadingButton>)
       const button = screen.getByRole('button')
 
       fireEvent.click(button)
@@ -263,7 +263,7 @@ describe('LoadingButton', () => {
       
       // 检查是否包含默认样式类
       expect(button.className).toContain('inline-flex')
-      expect(button.className).toContain('bg-primary')
+      expect(button.className).toContain('bg-[var(--primary)]')
     })
 
     it('使用 as prop 时不应该应用默认样式', () => {
@@ -271,7 +271,7 @@ describe('LoadingButton', () => {
       const link = screen.getByText('链接')
       
       // 不应该包含默认 button 样式
-      expect(link.className).not.toContain('bg-primary')
+      expect(link.className).not.toContain('bg-[var(--primary)]')
     })
   })
 })
