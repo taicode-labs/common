@@ -1,6 +1,6 @@
 {
   "name": "@taicode/common-web",
-  "version": "3.1.1",
+  "version": "3.2.0",
   "author": "Alain",
   "license": "ISC",
   "description": "",
@@ -9,15 +9,83 @@
     "node": ">=16.0.0"
   },
   "exports": {
-    "./tokens.css": "./source/tokens.css",
-    "./*": {
-      "types": "./output/*/index.d.ts",
-      "default": "./output/*/index.js"
+    "./tokens.css": "./tokens.css",
+    "./ui": {
+      "types": "./output/components/ui/index.d.ts",
+      "default": "./output/components/ui/index.js"
+    },
+    "./service": {
+      "types": "./output/services/service/index.d.ts",
+      "default": "./output/services/service/index.js"
+    },
+    "./toaster": {
+      "types": "./output/components/toaster/index.d.ts",
+      "default": "./output/components/toaster/index.js"
+    },
+    "./loading-button": {
+      "types": "./output/components/loading-button/index.d.ts",
+      "default": "./output/components/loading-button/index.js"
+    },
+    "./size-provider": {
+      "types": "./output/components/size-provider/index.d.ts",
+      "default": "./output/components/size-provider/index.js"
+    },
+    "./use-loading": {
+      "types": "./output/hooks/use-loading/index.d.ts",
+      "default": "./output/hooks/use-loading/index.js"
+    },
+    "./use-observer": {
+      "types": "./output/hooks/use-observer/index.d.ts",
+      "default": "./output/hooks/use-observer/index.js"
+    },
+    "./cn": {
+      "types": "./output/utils/cn/index.d.ts",
+      "default": "./output/utils/cn/index.js"
+    },
+    "./cache-api": {
+      "types": "./output/services/cache-api/index.d.ts",
+      "default": "./output/services/cache-api/index.js"
+    },
+    "./side-cache": {
+      "types": "./output/services/side-cache/index.d.ts",
+      "default": "./output/services/side-cache/index.js"
+    },
+    "./signin": {
+      "types": "./output/features/signin/index.d.ts",
+      "default": "./output/features/signin/index.js"
+    },
+    "./vite-config": {
+      "types": "./output/vite-config/index.d.ts",
+      "default": "./output/vite-config/index.js"
+    },
+    "./features/*": {
+      "types": "./output/features/*/index.d.ts",
+      "default": "./output/features/*/index.js"
+    },
+    "./components/*": {
+      "types": "./output/components/*/index.d.ts",
+      "default": "./output/components/*/index.js"
+    },
+    "./hooks/*": {
+      "types": "./output/hooks/*/index.d.ts",
+      "default": "./output/hooks/*/index.js"
+    },
+    "./services/*": {
+      "types": "./output/services/*/index.d.ts",
+      "default": "./output/services/*/index.js"
+    },
+    "./utils/*": {
+      "types": "./output/utils/*/index.d.ts",
+      "default": "./output/utils/*/index.js"
+    },
+    "./layout/*": {
+      "types": "./output/layout/*/index.d.ts",
+      "default": "./output/layout/*/index.js"
     }
   },
   "files": [
     "output",
-    "source/tokens.css"
+    "tokens.css"
   ],
   "scripts": {
     "test": "vitest",
@@ -25,11 +93,12 @@
     "test:run": "vitest run",
     "prepublishOnly": "npm run build",
     "build": "node ../../node_modules/typescript/bin/tsc -p tsconfig.json",
-    "dev": "node ../../node_modules/typescript/bin/tsc -p tsconfig.json --watch"
+    "dev": "node ../../node_modules/typescript/bin/tsc -p tsconfig.json --watch",
+    "pack:local": "pnpm build && mkdir -p ../../.local-packages && pnpm pack --pack-destination ../../.local-packages"
   },
   "peerDependencies": {
-    "@heroicons/react": "^2.2.0",
     "@needle-di/core": ">=1.0.0",
+    "@heroicons/react": "^2.2.0",
     "@taicode/common-base": "^3.1.0",
     "@types/react": ">=18",
     "mobx": ">=6",
@@ -43,9 +112,15 @@
     "@radix-ui/react-slot": "^1.2.4",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
+    "cmdk": "^1.1.1",
     "framer-motion": "^12.34.3",
+    "jsoneditor": "^10.4.2",
+    "lucide-react": "^0.468.0",
+    "radix-ui": "^1.4.3",
+    "react-hook-form": "^7.71.2",
     "sonner": "^1.7.4",
-    "tailwind-merge": "^3.5.0"
+    "tailwind-merge": "^3.5.0",
+    "web-vitals": "^5.1.0"
   },
   "devDependencies": {
     "@babel/plugin-proposal-decorators": "^7.28.0",
@@ -54,6 +129,7 @@
     "@testing-library/react": "^14.3.1",
     "@types/react": "^18.3.28",
     "@tailwindcss/vite": "^4.1.13",
+    "@types/jsoneditor": "^9.9.6",
     "@vitejs/plugin-react": "^4.7.0",
     "@vitest/ui": "^1.6.1",
     "execa": "^8.0.1",

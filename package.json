@@ -1,11 +1,12 @@
 {
   "name": "@taicode/common",
-  "version": "3.1.0",
+  "version": "3.2.0",
   "description": "",
   "type": "module",
   "private": false,
   "scripts": {
-    "tag_npm": "./scripts/tag_npm.sh"
+    "tag_npm": "./scripts/tag_npm.sh",
+    "test:packages": "pnpm --filter @taicode/common-base test && pnpm --filter @taicode/common-web test:run && pnpm --filter @taicode/common-server test"
   },
   "devDependencies": {
     "diff-sequences": "^29.6.3",

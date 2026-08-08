@@ -1,0 +1,4 @@
+packages:
+  - packages/base
+  - packages/web
+  - packages/server
