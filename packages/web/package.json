@@ -9,7 +9,7 @@
     "node": ">=16.0.0"
   },
   "exports": {
-    "./tokens.css": "./tokens.css",
+    "./styles.css": "./styles.css",
     "./ui": {
       "types": "./output/components/index.d.ts",
       "default": "./output/components/index.js"
@@ -89,7 +89,7 @@
   },
   "files": [
     "output",
-    "tokens.css"
+    "styles.css"
   ],
   "scripts": {
     "test": "vitest",
