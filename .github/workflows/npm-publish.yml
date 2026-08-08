@@ -54,5 +54,5 @@ jobs:
       - name: Publish to NPM
         run: |
           for PACKAGE in base web server; do
-            npm publish "./packages/$PACKAGE" --access public --provenance
+            npm publish "./packages/$PACKAGE" --access public
           done

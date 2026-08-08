@@ -35,7 +35,7 @@
 
 1. 安装依赖
 2. 验证 tag 版本与三个包的 `package.json` 版本一致
-3. 按 base、web、server 的顺序发布三个包到 NPM（带 provenance）
+3. 按 base、web、server 的顺序发布三个包到 NPM
 
 **使用方式：**
 
@@ -107,7 +107,7 @@ GitHub Actions 在 Release 发布后通过 OIDC 发布三个包。
 
 1. **版本一致性**：tag 版本必须与三个包的 `package.json` 版本完全一致，否则发布会失败
 2. **统一发布**：三个包使用同一版本号，通过一个 Release 一起发布
-3. **NPM Provenance**：发布时会自动添加 provenance 信息，提高包的可信度
+3. **私有仓库**：NPM 不支持为私有 GitHub 仓库发布 provenance，因此 workflow 不传 `--provenance`
 4. **测试覆盖**：确保在发布前所有测试都通过
 
 ## 问题排查
