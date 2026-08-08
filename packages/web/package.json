@@ -11,8 +11,8 @@
   "exports": {
     "./tokens.css": "./tokens.css",
     "./ui": {
-      "types": "./output/components/ui/index.d.ts",
-      "default": "./output/components/ui/index.js"
+      "types": "./output/components/index.d.ts",
+      "default": "./output/components/index.js"
     },
     "./service": {
       "types": "./output/services/service/index.d.ts",

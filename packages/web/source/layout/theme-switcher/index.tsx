@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { Moon, Sun } from 'lucide-react'
 
-import { Button } from '../../components/ui/button.js'
+import { Button } from '../../components/button.js'
 
 type Theme = 'light' | 'dark'
 

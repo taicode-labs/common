@@ -1,5 +1,5 @@
 import { ArrowLeftIcon } from 'lucide-react'
-import { Button } from '../../components/ui/button.js'
+import { Button } from '../../components/button.js'
 
 type PageBackButtonProps = {
   label?: string

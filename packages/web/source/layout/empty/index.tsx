@@ -1,6 +1,6 @@
 import type React from 'react'
 
-import { Button } from '../../components/ui/button.js'
+import { Button } from '../../components/button.js'
 import { LoaderCircleIcon, PlusIcon } from 'lucide-react'
 
 interface EmptyProps {

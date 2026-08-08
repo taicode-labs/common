@@ -2,7 +2,7 @@ import React, { useCallback, useContext, useRef, useState } from 'react'
 import { useForm } from 'react-hook-form'
 
 import { LoadingButton } from '../../components/loading-button/index.js'
-import { Button } from '../../components/ui/button.js'
+import { Button } from '../../components/button.js'
 import {
   Dialog,
   DialogContent,
@@ -10,8 +10,8 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '../../components/ui/dialog.js'
-import { Input } from '../../components/ui/input.js'
+} from '../../components/dialog.js'
+import { Input } from '../../components/input.js'
 
 type InputConfirmContextType = {
   resolve: (value: string) => Promise<unknown>
