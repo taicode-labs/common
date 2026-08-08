@@ -316,15 +316,15 @@ Playground 是一个基于 Vite 的 SSR 项目，展示了如何在实际项目�
 
 ## 📝 版本管理
 
-本项目各子包独立进行版本管理和发布。每个包都有自己的版本号，可以独立更新。
+本项目三个子包使用统一版本号，通过一个 GitHub Release 一起发布。
 
 ### 当前版本
 
 | 包 | 版本 | 状态 |
 |---|------|------|
-| common-base | 1.x | ✅ 稳定 |
-| common-web | 3.x | ✅ 稳定（移除 Catalyst） |
-| common-server | 1.x | ✅ 稳定 |
+| common-base | 3.x | 稳定 |
+| common-web | 3.x | 稳定 |
+| common-server | 3.x | 稳定 |
 
 ### 发布流程
 
@@ -333,44 +333,22 @@ Playground 是一个基于 Vite 的 SSR 项目，展示了如何在实际项目�
 项目提供了自动化发布脚本，简化发布流程：
 
 ```bash
-# 发布 @taicode/common-base
-./scripts/release.sh base 1.7.6
-
-# 发布 @taicode/common-web
-./scripts/release.sh web 3.0.0
-
-# 发布 @taicode/common-server
-./scripts/release.sh server 1.1.0
+# 一次发布三个包
+./scripts/release.sh 3.2.0
 ```
 
 脚本会自动：
 
-1. 更新 package.json 版本号
-2. 运行测试
-3. 构建包
-4. 提交更改
-5. 创建 Git 标签
-6. 推送到远程仓库
-7. 触发 GitHub Actions 自动发布到 NPM
+1. 检查三个包版本号一致
+2. 检查当前提交已推送到 `main`
+3. 创建 `vX.Y.Z` GitHub Release
+4. 触发 GitHub Actions，通过 OIDC 发布三个包到 NPM
 
 #### 方法 2: 手动发布
 
 ```bash
-# 1. 进入要发布的包目录
-cd packages/web
-
-# 2. 确保代码已构建且测试通过
-npm run build
-npm test
-
-# 3. 更新版本号
-npm version major  # 3.0.0 (Breaking Change)
-
-# 4. 提交并创建标签
-git add package.json
-git commit -m "chore(web): 发布版本 3.0.0 - 移除 Catalyst"
-git tag web-v3.0.0
-git push origin 3.x --tags
+# 使用统一版本创建 GitHub Release
+gh release create v3.2.0 --target main --title "Common 3.2.0" --generate-notes
 ```
 
 ### 版本号规范
@@ -386,7 +364,7 @@ git push origin 3.x --tags
 本项目使用 GitHub Actions 实现 CI/CD：
 
 - **Lint & Test**: 自动运行代码检查和测试（每次 push 和 PR）
-- **自动发布**: 推送版本标签后自动发布到 NPM
+- **自动发布**: 发布 `vX.Y.Z` GitHub Release 后自动发布三个 NPM 包
 
 详细说明请参考 [GitHub Actions 工作流文档](./.github/workflows/README.md)。
 

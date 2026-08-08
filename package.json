@@ -5,7 +5,7 @@
   "type": "module",
   "private": false,
   "scripts": {
-    "tag_npm": "./scripts/tag_npm.sh",
+    "release": "./scripts/release.sh",
     "test:packages": "pnpm --filter @taicode/common-base test && pnpm --filter @taicode/common-web test:run && pnpm --filter @taicode/common-server test"
   },
   "devDependencies": {

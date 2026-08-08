@@ -33,51 +33,26 @@ jobs:
       - name: Update npm
         run: npm install --global npm@latest
 
-      - name: Determine package to publish
-        id: determine-package
-        run: |
-          TAG_NAME="${{ github.event.release.tag_name }}"
-          echo "Tag: $TAG_NAME"
-          
-          if [[ $TAG_NAME == base-v* ]]; then
-            echo "package=base" >> $GITHUB_OUTPUT
-            echo "package_name=@taicode/common-base" >> $GITHUB_OUTPUT
-          elif [[ $TAG_NAME == web-v* ]]; then
-            echo "package=web" >> $GITHUB_OUTPUT
-            echo "package_name=@taicode/common-web" >> $GITHUB_OUTPUT
-          elif [[ $TAG_NAME == server-v* ]]; then
-            echo "package=server" >> $GITHUB_OUTPUT
-            echo "package_name=@taicode/common-server" >> $GITHUB_OUTPUT
-          else
-            echo "Error: Invalid tag format: $TAG_NAME"
-            echo "Expected format: base-vX.Y.Z, web-vX.Y.Z, or server-vX.Y.Z"
-            exit 1
-          fi
-
-      - name: Build package
-        run: pnpm --dir packages/${{ steps.determine-package.outputs.package }} build
-
       - name: Check version consistency
         run: |
-          cd packages/${{ steps.determine-package.outputs.package }}
           TAG_NAME="${{ github.event.release.tag_name }}"
-          # 移除包前缀，获取版本号（如 base-v1.0.0 -> 1.0.0）
-          TAG_VERSION=${TAG_NAME#*-v}
-          # 如果没有包前缀（如 v1.0.0），直接移除 v
-          if [[ $TAG_VERSION == $TAG_NAME ]]; then
-            TAG_VERSION=${TAG_NAME#v}
-          fi
-          
-          PKG_VERSION=$(node -p "require('./package.json').version")
-          
-          echo "Tag version: $TAG_VERSION"
-          echo "Package version: $PKG_VERSION"
-          
-          if [[ "$TAG_VERSION" != "$PKG_VERSION" ]]; then
-            echo "Error: Tag version ($TAG_VERSION) does not match package.json version ($PKG_VERSION)"
+          if [[ ! "$TAG_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Error: Invalid tag format: $TAG_NAME"
+            echo "Expected format: vX.Y.Z"
             exit 1
           fi
+          TAG_VERSION=${TAG_NAME#v}
+
+          for PACKAGE in base web server; do
+            PACKAGE_VERSION=$(node -p "require('./packages/$PACKAGE/package.json').version")
+            if [[ "$TAG_VERSION" != "$PACKAGE_VERSION" ]]; then
+              echo "Error: Tag version ($TAG_VERSION) does not match packages/$PACKAGE/package.json ($PACKAGE_VERSION)"
+              exit 1
+            fi
+          done
 
       - name: Publish to NPM
-        working-directory: packages/${{ steps.determine-package.outputs.package }}
-        run: npm publish --access public --provenance
+        run: |
+          for PACKAGE in base web server; do
+            npm publish "./packages/$PACKAGE" --access public --provenance
+          done
