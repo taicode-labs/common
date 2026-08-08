@@ -1,6 +1,6 @@
 import * as React from "react"
 
-import { cn } from "../utils/cn/index.js"
+import { mergeClassNames } from "../utils/merge-class-names/index.js"
 import { ChevronDownIcon } from "lucide-react"
 
 type NativeSelectProps = Omit<React.ComponentProps<"select">, "size"> & {
@@ -15,7 +15,7 @@ function NativeSelect(params: NativeSelectProps) {
 } = params
   return (
     <div
-      className={cn(
+      className={mergeClassNames(
         "group/native-select relative w-fit has-[select:disabled]:opacity-50",
         className
       )}
@@ -46,7 +46,7 @@ function NativeSelectOptGroup(params: React.ComponentProps<"optgroup">) {
   return (
     <optgroup
       data-slot="native-select-optgroup"
-      className={cn(className)}
+      className={mergeClassNames(className)}
       {...props}
     />
   )

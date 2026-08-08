@@ -2,7 +2,7 @@ import { forwardRef, type ButtonHTMLAttributes } from 'react'
 import { Slot } from '@radix-ui/react-slot'
 import { cva, type VariantProps } from 'class-variance-authority'
 
-import { cn } from '../utils/cn/index.js'
+import { mergeClassNames } from '../utils/merge-class-names/index.js'
 
 const buttonVariants = cva(
   'inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50',
@@ -38,7 +38,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   ref,
 ) {
   const Component = asChild ? Slot : 'button'
-  return <Component ref={ref} className={cn(buttonVariants({ variant, size, className }))} {...props} />
+  return <Component ref={ref} className={mergeClassNames(buttonVariants({ variant, size, className }))} {...props} />
 })
 
 Button.displayName = 'Button'

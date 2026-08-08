@@ -14,7 +14,7 @@ import {
 import { buttonVariants } from '../../components/button.js'
 import type { VariantProps } from 'class-variance-authority'
 
-import { cn } from '../../utils/cn/index.js'
+import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 
 interface ConfirmDialogProps {
   /** 是否打开对话框 */
@@ -72,7 +72,7 @@ export function ConfirmDialog(params: ConfirmDialogProps) {
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle className={cn(variant === 'destructive' && 'flex items-center gap-2')}>
+          <AlertDialogTitle className={mergeClassNames(variant === 'destructive' && 'flex items-center gap-2')}>
             {variant === 'destructive' && <AlertTriangle className="size-5 text-destructive" />}
             {title}
           </AlertDialogTitle>
@@ -90,7 +90,7 @@ export function ConfirmDialog(params: ConfirmDialogProps) {
             {cancelText}
           </AlertDialogCancel>
           <AlertDialogAction
-            className={cn(
+            className={mergeClassNames(
               buttonVariants({ variant }),
               loading && 'opacity-50 cursor-not-allowed'
             )}

@@ -2,7 +2,7 @@ import * as React from "react"
 import { cva, type VariantProps } from "class-variance-authority"
 import { Slot } from "radix-ui"
 
-import { cn } from "../utils/cn/index.js"
+import { mergeClassNames } from "../utils/merge-class-names/index.js"
 import { Separator } from "./separator.js"
 
 type ItemParams = { asChild?: boolean }
@@ -13,7 +13,7 @@ function ItemGroup(params: React.ComponentProps<"div">) {
     <div
       role="list"
       data-slot="item-group"
-      className={cn(
+      className={mergeClassNames(
         "gap-4 has-[[data-size=sm]]:gap-2.5 has-[[data-size=xs]]:gap-2 group/item-group flex w-full flex-col",
         className
       )}
@@ -31,7 +31,7 @@ function ItemSeparator(params: React.ComponentProps<typeof Separator>) {
     <Separator
       data-slot="item-separator"
       orientation="horizontal"
-      className={cn("my-2", className)}
+      className={mergeClassNames("my-2", className)}
       {...props}
     />
   )
@@ -74,7 +74,7 @@ function Item(params: React.ComponentProps<"div"> &
       data-slot="item"
       data-variant={variant}
       data-size={size}
-      className={cn(itemVariants({ variant, size, className }))}
+      className={mergeClassNames(itemVariants({ variant, size, className }))}
       {...props}
     />
   )
@@ -106,7 +106,7 @@ function ItemMedia(params: React.ComponentProps<"div"> & VariantProps<typeof ite
     <div
       data-slot="item-media"
       data-variant={variant}
-      className={cn(itemMediaVariants({ variant, className }))}
+      className={mergeClassNames(itemMediaVariants({ variant, className }))}
       {...props}
     />
   )
@@ -117,7 +117,7 @@ function ItemContent(params: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="item-content"
-      className={cn(
+      className={mergeClassNames(
         "gap-1 group-data-[size=xs]/item:gap-0 flex flex-1 flex-col [&+[data-slot=item-content]]:flex-none",
         className
       )}
@@ -131,7 +131,7 @@ function ItemTitle(params: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="item-title"
-      className={cn(
+      className={mergeClassNames(
         "gap-2 text-sm leading-snug font-medium underline-offset-4 line-clamp-1 flex w-fit items-center",
         className
       )}
@@ -145,7 +145,7 @@ function ItemDescription(params: React.ComponentProps<"p">) {
   return (
     <p
       data-slot="item-description"
-      className={cn(
+      className={mergeClassNames(
         "text-muted-foreground text-left text-sm leading-normal group-data-[size=xs]/item:text-xs [&>a:hover]:text-primary line-clamp-2 font-normal [&>a]:underline [&>a]:underline-offset-4",
         className
       )}
@@ -159,7 +159,7 @@ function ItemActions(params: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="item-actions"
-      className={cn("gap-2 flex items-center", className)}
+      className={mergeClassNames("gap-2 flex items-center", className)}
       {...props}
     />
   )
@@ -170,7 +170,7 @@ function ItemHeader(params: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="item-header"
-      className={cn(
+      className={mergeClassNames(
         "gap-2 flex basis-full items-center justify-between",
         className
       )}
@@ -184,7 +184,7 @@ function ItemFooter(params: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="item-footer"
-      className={cn(
+      className={mergeClassNames(
         "gap-2 flex basis-full items-center justify-between",
         className
       )}

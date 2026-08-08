@@ -3,7 +3,7 @@
 import * as React from "react"
 import { Progress as ProgressPrimitive } from "radix-ui"
 
-import { cn } from "../utils/cn/index.js"
+import { mergeClassNames } from "../utils/merge-class-names/index.js"
 
 function Progress(params: React.ComponentProps<typeof ProgressPrimitive.Root>) {
   const {
@@ -14,7 +14,7 @@ function Progress(params: React.ComponentProps<typeof ProgressPrimitive.Root>) {
   return (
     <ProgressPrimitive.Root
       data-slot="progress"
-      className={cn(
+      className={mergeClassNames(
         "bg-muted h-1.5 rounded-full relative flex w-full items-center overflow-x-hidden",
         className
       )}

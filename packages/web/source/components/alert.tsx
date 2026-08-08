@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { cva, type VariantProps } from 'class-variance-authority'
 
-import { cn } from '../utils/cn/index.js'
+import { mergeClassNames } from '../utils/merge-class-names/index.js'
 
 const alertVariants = cva('grid gap-0.5 rounded-lg border px-4 py-3 text-left text-sm has-data-[slot=alert-action]:relative has-data-[slot=alert-action]:pr-18 has-[>svg]:grid-cols-[auto_1fr] has-[>svg]:gap-x-2.5 *:[svg]:row-span-2 *:[svg]:translate-y-0.5 *:[svg]:text-current *:[svg:not([class*="size-"])]:size-4 w-full relative group/alert', {
   variants: {
@@ -12,22 +12,22 @@ const alertVariants = cva('grid gap-0.5 rounded-lg border px-4 py-3 text-left te
 
 function Alert(params: React.ComponentProps<'div'> & VariantProps<typeof alertVariants>) {
   const { className, variant, ...props } = params
-  return <div data-slot="alert" role="alert" className={cn(alertVariants({ variant }), className)} {...props} />
+  return <div data-slot="alert" role="alert" className={mergeClassNames(alertVariants({ variant }), className)} {...props} />
 }
 
 function AlertTitle(params: React.ComponentProps<'div'>) {
   const { className, ...props } = params
-  return <div data-slot="alert-title" className={cn('font-medium group-has-[>svg]/alert:col-start-2 [&_a]:hover:text-foreground [&_a]:underline [&_a]:underline-offset-3', className)} {...props} />
+  return <div data-slot="alert-title" className={mergeClassNames('font-medium group-has-[>svg]/alert:col-start-2 [&_a]:hover:text-foreground [&_a]:underline [&_a]:underline-offset-3', className)} {...props} />
 }
 
 function AlertDescription(params: React.ComponentProps<'div'>) {
   const { className, ...props } = params
-  return <div data-slot="alert-description" className={cn('text-muted-foreground text-sm text-balance md:text-pretty [&_p:not(:last-child)]:mb-4 [&_a]:hover:text-foreground [&_a]:underline [&_a]:underline-offset-3', className)} {...props} />
+  return <div data-slot="alert-description" className={mergeClassNames('text-muted-foreground text-sm text-balance md:text-pretty [&_p:not(:last-child)]:mb-4 [&_a]:hover:text-foreground [&_a]:underline [&_a]:underline-offset-3', className)} {...props} />
 }
 
 function AlertAction(params: React.ComponentProps<'div'>) {
   const { className, ...props } = params
-  return <div data-slot="alert-action" className={cn('absolute top-2.5 right-3', className)} {...props} />
+  return <div data-slot="alert-action" className={mergeClassNames('absolute top-2.5 right-3', className)} {...props} />
 }
 
 export { Alert, AlertTitle, AlertDescription, AlertAction }

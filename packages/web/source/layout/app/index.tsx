@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 
-import { cn } from '../../utils/cn/index.js'
+import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 
 export interface AppLayoutProps {
   header?: ReactNode
@@ -17,7 +17,7 @@ export function AppLayout(props: AppLayoutProps) {
   return (
     <div className="flex min-h-dvh min-w-0 flex-col bg-background">
       {header}
-      <main className={cn('min-w-0 flex-1', contentClassName)}>{children}</main>
+      <main className={mergeClassNames('min-w-0 flex-1', contentClassName)}>{children}</main>
       {footer && <div className="border-t border-border bg-transparent">{footer}</div>}
       {mobileNavigation}
     </div>
@@ -54,21 +54,21 @@ export function AppNavigation(props: AppNavigationProps) {
   }, [variant])
 
   return (
-    <header className={cn(
+    <header className={mergeClassNames(
       'sticky top-0 z-50 transition-all duration-300',
       variant === 'standard' ? 'border-b border-border/70 bg-background/90 backdrop-blur-xl' : 'py-3 md:py-4'
     )}>
-      <div className={cn(
+      <div className={mergeClassNames(
         'w-full px-4 sm:px-6 lg:px-8',
         variant === 'standard' && 'mx-auto max-w-6xl'
       )}>
         <nav
           aria-label="Global"
-          className={cn(
+          className={mergeClassNames(
             'hidden items-center justify-between gap-5 transition-all duration-300 lg:flex',
             variant === 'standard'
               ? 'h-16'
-              : cn(
+              : mergeClassNames(
                   'rounded-full border px-6 py-3 shadow-sm backdrop-blur',
                   isScrolled
                     ? 'border-border/10 bg-background/60 shadow-xl backdrop-blur-2xl'
@@ -81,7 +81,7 @@ export function AppNavigation(props: AppNavigationProps) {
           <div className="hidden lg:flex lg:flex-1 lg:items-center lg:justify-end lg:gap-3">{actions}</div>
         </nav>
 
-        <div className={cn(
+        <div className={mergeClassNames(
           'flex items-center justify-between gap-4 lg:hidden',
           variant === 'standard'
             ? 'h-14'
@@ -109,7 +109,7 @@ export function AppMobileNavigation(props: AppMobileNavigationProps) {
       className="fixed inset-x-0 bottom-0 z-50 border-t border-border/70 bg-background/90 backdrop-blur-xl lg:hidden"
       aria-label={label}
     >
-      <div className={cn('mx-auto grid max-w-lg grid-cols-4 px-2 pb-[max(0.375rem,env(safe-area-inset-bottom))] pt-1.5', className)}>
+      <div className={mergeClassNames('mx-auto grid max-w-lg grid-cols-4 px-2 pb-[max(0.375rem,env(safe-area-inset-bottom))] pt-1.5', className)}>
         {children}
       </div>
     </nav>
@@ -129,7 +129,7 @@ export function AppContent(props: AppContentProps) {
   const { title, description, back, toolbar, children, className } = props
 
   return (
-    <div className={cn('mx-auto w-full max-w-6xl min-w-0 px-4 py-6 sm:px-6 md:py-10 lg:px-8', className)}>
+    <div className={mergeClassNames('mx-auto w-full max-w-6xl min-w-0 px-4 py-6 sm:px-6 md:py-10 lg:px-8', className)}>
       {(back || title || description || toolbar) && (
         <div className="mb-8 space-y-3 border-b pb-5">
           {back}

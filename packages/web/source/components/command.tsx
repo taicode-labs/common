@@ -1,7 +1,7 @@
 import * as React from "react"
 import { Command as CommandPrimitive } from "cmdk"
 
-import { cn } from "../utils/cn/index.js"
+import { mergeClassNames } from "../utils/merge-class-names/index.js"
 import {
   Dialog,
   DialogContent,
@@ -30,7 +30,7 @@ function Command(params: React.ComponentProps<typeof CommandPrimitive>) {
   return (
     <CommandPrimitive
       data-slot="command"
-      className={cn(
+      className={mergeClassNames(
         "bg-popover text-popover-foreground rounded-xl! p-1 flex size-full flex-col overflow-hidden",
         className
       )}
@@ -55,7 +55,7 @@ function CommandDialog(params: React.ComponentProps<typeof Dialog> & CommandDial
         <DialogDescription>{description}</DialogDescription>
       </DialogHeader>
       <DialogContent
-        className={cn(
+        className={mergeClassNames(
           "rounded-xl! top-1/3 translate-y-0 overflow-hidden p-0",
           className
         )}
@@ -77,7 +77,7 @@ function CommandInput(params: React.ComponentProps<typeof CommandPrimitive.Input
       <InputGroup className="bg-input/30 border-input/30 h-8! rounded-lg! shadow-none! *:data-[slot=input-group-addon]:pl-2!">
         <CommandPrimitive.Input
           data-slot="command-input"
-          className={cn(
+          className={mergeClassNames(
             "w-full text-sm outline-hidden disabled:cursor-not-allowed disabled:opacity-50",
             className
           )}
@@ -99,7 +99,7 @@ function CommandList(params: React.ComponentProps<typeof CommandPrimitive.List>)
   return (
     <CommandPrimitive.List
       data-slot="command-list"
-      className={cn(
+      className={mergeClassNames(
         "no-scrollbar max-h-72 scroll-py-1 outline-none overflow-x-hidden overflow-y-auto",
         className
       )}
@@ -116,7 +116,7 @@ function CommandEmpty(params: React.ComponentProps<typeof CommandPrimitive.Empty
   return (
     <CommandPrimitive.Empty
       data-slot="command-empty"
-      className={cn("py-6 text-center text-sm", className)}
+      className={mergeClassNames("py-6 text-center text-sm", className)}
       {...props}
     />
   )
@@ -130,7 +130,7 @@ function CommandGroup(params: React.ComponentProps<typeof CommandPrimitive.Group
   return (
     <CommandPrimitive.Group
       data-slot="command-group"
-      className={cn("text-foreground [&_[cmdk-group-heading]]:text-muted-foreground overflow-hidden p-1 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-medium", className)}
+      className={mergeClassNames("text-foreground [&_[cmdk-group-heading]]:text-muted-foreground overflow-hidden p-1 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-medium", className)}
       {...props}
     />
   )
@@ -144,7 +144,7 @@ function CommandSeparator(params: React.ComponentProps<typeof CommandPrimitive.S
   return (
     <CommandPrimitive.Separator
       data-slot="command-separator"
-      className={cn("bg-border -mx-1 h-px w-auto", className)}
+      className={mergeClassNames("bg-border -mx-1 h-px w-auto", className)}
       {...props}
     />
   )
@@ -159,7 +159,7 @@ function CommandItem(params: React.ComponentProps<typeof CommandPrimitive.Item>)
   return (
     <CommandPrimitive.Item
       data-slot="command-item"
-      className={cn(
+      className={mergeClassNames(
         "data-selected:bg-muted data-selected:text-foreground data-selected:**:[svg]:text-foreground relative flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-hidden select-none [&_svg:not([class*='size-'])]:size-4 [[data-slot=dialog-content]_&]:rounded-lg! group/command-item data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0",
         className
       )}
@@ -179,7 +179,7 @@ function CommandShortcut(params: React.ComponentProps<"span">) {
   return (
     <span
       data-slot="command-shortcut"
-      className={cn("text-muted-foreground group-data-selected/command-item:text-foreground ml-auto text-xs tracking-widest", className)}
+      className={mergeClassNames("text-muted-foreground group-data-selected/command-item:text-foreground ml-auto text-xs tracking-widest", className)}
       {...props}
     />
   )

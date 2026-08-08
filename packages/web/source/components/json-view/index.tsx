@@ -3,7 +3,7 @@ import 'jsoneditor/dist/jsoneditor.css'
 import JSONEditor from 'jsoneditor'
 import { observer } from 'mobx-react-lite'
 import { useEffect, useRef } from 'react'
-import { cn } from '../../utils/cn/index.js'
+import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 
 type JSONEditorOptions = import('jsoneditor').JSONEditorOptions
 
@@ -69,5 +69,5 @@ export const JsonView = observer((props: JsonViewProps) => {
     }
   }, [value])
 
-  return <div ref={containerRef} className={cn('h-96 w-full', className)} />
+  return <div ref={containerRef} className={mergeClassNames('h-96 w-full', className)} />
 })

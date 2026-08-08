@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { Dialog as DialogPrimitive } from 'radix-ui'
 
-import { cn } from '../utils/cn/index.js'
+import { mergeClassNames } from '../utils/merge-class-names/index.js'
 import { Button } from './button.js'
 import { XIcon } from 'lucide-react'
 
@@ -49,7 +49,7 @@ function DialogOverlay(params: React.ComponentProps<typeof DialogPrimitive.Overl
   return (
     <DialogPrimitive.Overlay
       data-slot="dialog-overlay"
-      className={cn('data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 bg-black/10 duration-100 supports-backdrop-filter:backdrop-blur-xs fixed inset-0 isolate z-50', className)}
+      className={mergeClassNames('data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 bg-black/10 duration-100 supports-backdrop-filter:backdrop-blur-xs fixed inset-0 isolate z-50', className)}
       {...props}
     />
   )
@@ -67,7 +67,7 @@ function DialogContent(params: React.ComponentProps<typeof DialogPrimitive.Conte
       <DialogOverlay />
       <DialogPrimitive.Content
         data-slot="dialog-content"
-        className={cn(
+        className={mergeClassNames(
           'bg-background data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 data-closed:zoom-out-95 data-open:zoom-in-95 ring-foreground/10 grid max-w-[calc(100%-2rem)] gap-6 rounded-xl p-6 text-sm ring-1 duration-100 sm:max-w-md fixed top-1/2 left-1/2 z-50 w-full -translate-x-1/2 -translate-y-1/2 outline-none',
           className
         )}
@@ -93,7 +93,7 @@ function DialogHeader(params: React.ComponentProps<'div'>) {
   return (
     <div
       data-slot="dialog-header"
-      className={cn('gap-2 flex flex-col', className)}
+      className={mergeClassNames('gap-2 flex flex-col', className)}
       {...props}
     />
   )
@@ -109,7 +109,7 @@ function DialogFooter(params: React.ComponentProps<'div'> & DialogFooterParams) 
   return (
     <div
       data-slot="dialog-footer"
-      className={cn(
+      className={mergeClassNames(
         'gap-2 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end',
         className
       )}
@@ -133,7 +133,7 @@ function DialogTitle(params: React.ComponentProps<typeof DialogPrimitive.Title>)
   return (
     <DialogPrimitive.Title
       data-slot="dialog-title"
-      className={cn('leading-none font-medium', className)}
+      className={mergeClassNames('leading-none font-medium', className)}
       {...props}
     />
   )
@@ -147,7 +147,7 @@ function DialogDescription(params: React.ComponentProps<typeof DialogPrimitive.D
   return (
     <DialogPrimitive.Description
       data-slot="dialog-description"
-      className={cn('text-muted-foreground *:[a]:hover:text-foreground text-sm *:[a]:underline *:[a]:underline-offset-3', className)}
+      className={mergeClassNames('text-muted-foreground *:[a]:hover:text-foreground text-sm *:[a]:underline *:[a]:underline-offset-3', className)}
       {...props}
     />
   )

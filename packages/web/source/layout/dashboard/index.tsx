@@ -2,7 +2,7 @@ import type { ComponentProps, ReactNode } from 'react'
 import { ArrowLeftIcon, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, RefreshCwIcon, RotateCcwIcon, SearchIcon } from 'lucide-react'
 
 import { Button } from '../../components/button.js'
-import { cn } from '../../utils/cn/index.js'
+import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 
 export interface DashboardLayoutProps {
   sidebar?: ReactNode
@@ -38,7 +38,7 @@ export interface DashboardContentProps {
 export function DashboardMain(props: ComponentProps<'div'>) {
   const { className, ...rest } = props
 
-  return <div className={cn('w-full min-w-0 px-4 lg:px-6', className)} {...rest} />
+  return <div className={mergeClassNames('w-full min-w-0 px-4 lg:px-6', className)} {...rest} />
 }
 
 export function DashboardContent(props: DashboardContentProps) {
