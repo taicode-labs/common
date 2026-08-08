@@ -21,6 +21,7 @@ export interface CatchSuccess<T> {
  */
 export interface CatchFailure<E> {
   error: E
+  context: unknown
 }
 
 /**
