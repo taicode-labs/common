@@ -78,6 +78,10 @@
       "types": "./output/utils/*/index.d.ts",
       "default": "./output/utils/*/index.js"
     },
+    "./layout": {
+      "types": "./output/layout/index.d.ts",
+      "default": "./output/layout/index.js"
+    },
     "./layout/*": {
       "types": "./output/layout/*/index.d.ts",
       "default": "./output/layout/*/index.js"

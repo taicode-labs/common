@@ -1,6 +1,6 @@
 import type { HTMLAttributes, ReactNode } from 'react'
 
-import { cn } from '../utils/cn/index.js'
+import { cn } from '../../utils/cn/index.js'
 
 export interface PageShellProps extends HTMLAttributes<HTMLElement> {
   maxWidth?: '2xl' | '4xl' | '6xl' | '7xl' | 'full'
