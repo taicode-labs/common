@@ -102,7 +102,10 @@ const Button = ({ variant = 'primary', className = '', children, ...props }: But
     : 'border border-[var(--input)] bg-[var(--background)] hover:bg-[var(--accent)] hover:text-[var(--accent-foreground)]'
   
   return (
-    <button className={`${baseStyles} ${variantStyles} ${className}`} {...props}>
+    <button
+      className={`${baseStyles} ${variantStyles} ${className}`}
+      {...props}
+    >
       {children}
     </button>
   )
@@ -118,6 +121,7 @@ interface SigninDialogProps {
 
 const SigninDialog = observer((props: SigninDialogProps) => {
   const { service, texts } = props
+  const title = texts[`${service.dialogStatus}Title` as keyof SigninDialogTexts] ?? texts.waitingTitle
 
   // 禁止关闭弹窗，防止用户误操作
   const preventClose = () => {
@@ -227,19 +231,19 @@ const SigninDialog = observer((props: SigninDialogProps) => {
       transition={{ duration: 0.2 }}
       className="flex flex-col items-center gap-4"
     >
-      <div className="relative mb-2">
+      <div className="relative mb-2 size-16">
         <motion.div
           className="size-16 rounded-full border-4 border-emerald-200 dark:border-emerald-900"
           animate={{ scale: [1, 1.1, 1] }}
           transition={{ duration: 2, repeat: Infinity }}
         />
         <motion.div
-          className="absolute inset-0 size-16 rounded-full border-4 border-emerald-400"
+          className="absolute inset-0 rounded-full border-4 border-emerald-400"
           animate={{ scale: [1, 1.3, 1], opacity: [0.75, 0, 0.75] }}
           transition={{ duration: 2, repeat: Infinity }}
         />
         <motion.svg
-          className="absolute inset-0 m-auto size-8 text-emerald-600"
+          className="absolute left-1/2 top-1/2 size-8 -translate-x-1/2 -translate-y-1/2 text-emerald-600"
           fill="none"
           viewBox="0 0 24 24"
           stroke="currentColor"
@@ -403,10 +407,16 @@ const SigninDialog = observer((props: SigninDialogProps) => {
   return (
     <DialogPrimitive.Root open={service.isDialogOpen} onOpenChange={(open: boolean) => !open && preventClose()}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/80 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0" />
+        <DialogPrimitive.Overlay
+          className="fixed inset-0 z-50 bg-black/80 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0"
+        />
         <DialogPrimitive.Content
-          className="fixed left-[50%] top-[50%] z-50 w-full max-w-md translate-x-[-50%] translate-y-[-50%] border border-[var(--border)] bg-[var(--background)] p-6 shadow-lg duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%] data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%] rounded-[var(--radius)]"
+          aria-describedby={undefined}
+          className="fixed left-[50%] top-[50%] z-50 w-[calc(100%-2rem)] max-w-md translate-x-[-50%] translate-y-[-50%] rounded-[var(--radius)] border border-[var(--border)] bg-[var(--background)] p-6 text-[var(--foreground)] shadow-lg duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%] data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%]"
         >
+          <DialogPrimitive.Title className="sr-only">
+            {title}
+          </DialogPrimitive.Title>
           <div className="flex flex-col items-center justify-center py-8">
             <AnimatePresence mode="wait">
               {service.dialogStatus === 'opening' && <OpeningState />}
