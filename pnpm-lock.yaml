@@ -4028,7 +4028,7 @@ packages:
     resolution: {integrity: sha512-UXSH262CSZY1tfu3G3Secr6uGLCFVPMhIqHjlgCUtCCcgihYc/xKs9djMTMUOb2j1mVSeU8EU6NWc/iQKU6Gfg==}
     engines: {node: '>= 0.4'}
 
-  stringify-object@3.3.0:
+  stringify-object@3.3.1:
     resolution: {integrity: sha512-rHqiFh1elqCQ9WPLIC8I0Q/g/wj5J1eMkyoiD6eoQApWHP0FtlK7rqnhmabL5VUY9JQCcqwwvlOaSuutekgyrw==}
     engines: {node: '>=4'}
 
@@ -8699,7 +8699,7 @@ snapshots:
       define-properties: 1.2.1
       es-object-atoms: 1.1.2
 
-  stringify-object@3.3.0:
+  stringify-object@3.3.1:
     dependencies:
       get-own-enumerable-property-symbols: 3.0.2
       is-obj: 1.0.1
@@ -9143,7 +9143,7 @@ snapshots:
       pretty-bytes: 5.6.0
       rollup: 4.62.4
       source-map: 0.8.0
-      stringify-object: 3.3.0
+      stringify-object: 3.3.1
       strip-comments: 2.0.1
       tempy: 0.6.0
       upath: 1.2.0

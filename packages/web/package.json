@@ -1,6 +1,6 @@
 {
   "name": "@taicode/common-web",
-  "version": "3.3.0",
+  "version": "3.3.1",
   "author": "Alain",
   "license": "ISC",
   "description": "",
@@ -13,10 +13,6 @@
     "./components": {
       "types": "./output/components/index.d.ts",
       "default": "./output/components/index.js"
-    },
-    "./vite-config": {
-      "types": "./output/vite-config/index.d.ts",
-      "default": "./output/vite-config/index.js"
     },
     "./features/*": {
       "types": "./output/features/*/index.d.ts",
