@@ -1,27 +1,79 @@
-import { forwardRef, type HTMLAttributes } from 'react'
+import * as React from 'react'
 
 import { mergeClassNames } from '../utils/merge-class-names/index.js'
 
-export const Card = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement>>(function Card({ className, ...props }, ref) {
-  return <div ref={ref} className={mergeClassNames('rounded-lg border bg-card text-card-foreground shadow-sm', className)} {...props} />
-})
+type CardParams = { size?: 'default' | 'sm' }
 
-export function CardHeader({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={mergeClassNames('flex flex-col space-y-1.5 p-6', className)} {...props} />
+function Card(params: React.ComponentProps<'div'> & CardParams) {
+  const { className, size = 'default', ...props } = params
+  return (
+    <div
+      data-slot="card"
+      data-size={size}
+      className={mergeClassNames(
+        'ring-foreground/10 bg-card text-card-foreground gap-6 overflow-hidden rounded-xl py-6 text-sm shadow-xs ring-1 has-[>img:first-child]:pt-0 data-[size=sm]:gap-4 data-[size=sm]:py-4 *:[img:first-child]:rounded-t-xl *:[img:last-child]:rounded-b-xl group/card flex flex-col',
+        className,
+      )}
+      {...props}
+    />
+  )
 }
 
-export function CardTitle({ className, ...props }: HTMLAttributes<HTMLHeadingElement>) {
-  return <h3 className={mergeClassNames('font-semibold leading-none tracking-tight', className)} {...props} />
+function CardHeader(params: React.ComponentProps<'div'>) {
+  const { className, ...props } = params
+  return (
+    <div
+      data-slot="card-header"
+      className={mergeClassNames(
+        'gap-1 rounded-t-xl px-6 group-data-[size=sm]/card:px-4 [.border-b]:pb-6 group-data-[size=sm]/card:[.border-b]:pb-4 group/card-header @container/card-header grid auto-rows-min items-start has-data-[slot=card-action]:grid-cols-[1fr_auto] has-data-[slot=card-description]:grid-rows-[auto_auto]',
+        className,
+      )}
+      {...props}
+    />
+  )
 }
 
-export function CardDescription({ className, ...props }: HTMLAttributes<HTMLParagraphElement>) {
-  return <p className={mergeClassNames('text-sm text-muted-foreground', className)} {...props} />
+function CardTitle(params: React.ComponentProps<'div'>) {
+  const { className, ...props } = params
+  return (
+    <div
+      data-slot="card-title"
+      className={mergeClassNames('text-base leading-normal font-medium group-data-[size=sm]/card:text-sm', className)}
+      {...props}
+    />
+  )
 }
 
-export function CardContent({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={mergeClassNames('p-6 pt-0', className)} {...props} />
+function CardDescription(params: React.ComponentProps<'div'>) {
+  const { className, ...props } = params
+  return <div data-slot="card-description" className={mergeClassNames('text-muted-foreground text-sm', className)} {...props} />
 }
 
-export function CardFooter({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={mergeClassNames('flex items-center p-6 pt-0', className)} {...props} />
+function CardAction(params: React.ComponentProps<'div'>) {
+  const { className, ...props } = params
+  return (
+    <div
+      data-slot="card-action"
+      className={mergeClassNames('col-start-2 row-span-2 row-start-1 self-start justify-self-end', className)}
+      {...props}
+    />
+  )
 }
+
+function CardContent(params: React.ComponentProps<'div'>) {
+  const { className, ...props } = params
+  return <div data-slot="card-content" className={mergeClassNames('px-6 group-data-[size=sm]/card:px-4', className)} {...props} />
+}
+
+function CardFooter(params: React.ComponentProps<'div'>) {
+  const { className, ...props } = params
+  return (
+    <div
+      data-slot="card-footer"
+      className={mergeClassNames('px-6 pb-6 group-data-[size=sm]/card:pb-4 flex items-center [.border-t]:pt-6 group-data-[size=sm]/card:[.border-t]:pt-4', className)}
+      {...props}
+    />
+  )
+}
+
+export { Card, CardHeader, CardFooter, CardTitle, CardDescription, CardAction, CardContent }

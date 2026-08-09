@@ -1,16 +1,22 @@
-import { forwardRef, type HTMLAttributes } from 'react'
+import * as React from 'react'
+import { Separator as SeparatorPrimitive } from 'radix-ui'
 
 import { mergeClassNames } from '../utils/merge-class-names/index.js'
 
-export interface SeparatorProps extends HTMLAttributes<HTMLDivElement> {
-  orientation?: 'horizontal' | 'vertical'
+function Separator(params: React.ComponentProps<typeof SeparatorPrimitive.Root>) {
+  const { className, orientation = 'horizontal', decorative = true, ...props } = params
+  return (
+    <SeparatorPrimitive.Root
+      data-slot="separator"
+      decorative={decorative}
+      orientation={orientation}
+      className={mergeClassNames(
+        'bg-border shrink-0 data-[orientation=horizontal]:h-px data-[orientation=horizontal]:w-full data-[orientation=vertical]:w-px data-[orientation=vertical]:self-stretch',
+        className,
+      )}
+      {...props}
+    />
+  )
 }
 
-export const Separator = forwardRef<HTMLDivElement, SeparatorProps>(function Separator(
-  { className, orientation = 'horizontal', ...props },
-  ref,
-) {
-  return <div ref={ref} role="separator" aria-orientation={orientation} className={mergeClassNames('shrink-0 bg-border', orientation === 'horizontal' ? 'h-px w-full' : 'h-full w-px', className)} {...props} />
-})
-
-Separator.displayName = 'Separator'
+export { Separator }

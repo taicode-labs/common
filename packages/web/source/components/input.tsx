@@ -1,22 +1,20 @@
-import { forwardRef, type InputHTMLAttributes } from 'react'
+import * as React from 'react'
 
 import { mergeClassNames } from '../utils/merge-class-names/index.js'
 
-export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(function Input(
-  { className, type = 'text', ...props },
-  ref,
-) {
+function Input(params: React.ComponentProps<'input'>) {
+  const { className, type, ...props } = params
   return (
     <input
-      ref={ref}
       type={type}
+      data-slot="input"
       className={mergeClassNames(
-        'flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs outline-none transition-colors placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50',
+        'dark:bg-input/30 border-input focus-visible:border-ring aria-invalid:border-destructive dark:aria-invalid:border-destructive/50 h-9 rounded-md border bg-transparent px-2.5 py-1 text-base transition-colors file:h-7 file:text-sm file:font-medium md:text-sm file:text-foreground placeholder:text-muted-foreground w-full min-w-0 outline-none file:inline-flex file:border-0 file:bg-transparent disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50',
         className,
       )}
       {...props}
     />
   )
-})
+}
 
-Input.displayName = 'Input'
+export { Input }
