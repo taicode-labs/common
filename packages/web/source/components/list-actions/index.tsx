@@ -1,6 +1,6 @@
 import { RefreshCwIcon, RotateCcwIcon, SearchIcon } from 'lucide-react'
 
-import { Button } from '../../components/button.js'
+import { Button } from '../button.js'
 
 type RefreshButtonProps = {
   onClick: () => void
