@@ -1,7 +1,8 @@
-import type { ComponentProps, ReactNode } from 'react'
+import type { CSSProperties, ComponentProps, ReactNode } from 'react'
 import { ArrowLeftIcon, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, RefreshCwIcon, RotateCcwIcon, SearchIcon } from 'lucide-react'
 
 import { Button } from '../../components/button.js'
+import { SidebarInset, SidebarProvider } from '../../components/sidebar.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 
 export interface DashboardLayoutProps {
@@ -26,6 +27,40 @@ export function DashboardLayout(props: DashboardLayoutProps) {
   )
 }
 
+export interface DashboardShellProps {
+  sidebar: ReactNode
+  header?: ReactNode
+  children: ReactNode
+  sidebarWidth?: number
+  headerHeight?: number
+  className?: string
+}
+
+/**
+ * DashboardShell — 带 SidebarProvider 的完整 Dashboard 布局壳
+ * 包含响应式侧边栏 + 内容区，开箱即用
+ */
+export function DashboardShell(props: DashboardShellProps) {
+  const { sidebar, header, children, sidebarWidth = 60, headerHeight = 12, className } = props
+
+  const style = {
+    '--sidebar-width': `calc(var(--spacing) * ${sidebarWidth})`,
+    '--header-height': `calc(var(--spacing) * ${headerHeight})`,
+  } as CSSProperties
+
+  return (
+    <SidebarProvider style={style}>
+      {sidebar}
+      <SidebarInset className={mergeClassNames('min-w-0', className)}>
+        {header}
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <div className="@container/main flex min-w-0 flex-1 flex-col gap-2">{children}</div>
+        </div>
+      </SidebarInset>
+    </SidebarProvider>
+  )
+}
+
 export interface DashboardContentProps {
   title: ReactNode
   description?: ReactNode
@@ -33,6 +68,11 @@ export interface DashboardContentProps {
   toolbar?: ReactNode
   filters?: ReactNode
   children: ReactNode
+  /**
+   * 渲染隐藏的假输入框，防止浏览器自动填充
+   * 适用于包含表单的页面
+   */
+  antiAutoFill?: boolean
 }
 
 export function DashboardMain(props: ComponentProps<'div'>) {
@@ -42,7 +82,7 @@ export function DashboardMain(props: ComponentProps<'div'>) {
 }
 
 export function DashboardContent(props: DashboardContentProps) {
-  const { title, description, back, toolbar, filters, children } = props
+  const { title, description, back, toolbar, filters, children, antiAutoFill = false } = props
 
   return (
     <div className="flex min-w-0 flex-col gap-4 pb-4 pt-3 md:gap-6 md:py-6">
@@ -62,6 +102,12 @@ export function DashboardContent(props: DashboardContentProps) {
         {filters && <div className="flex flex-col gap-4">{filters}</div>}
       </div>
       <DashboardMain className="space-y-4 md:space-y-6">{children}</DashboardMain>
+      {antiAutoFill && (
+        <>
+          <input type="text" name="fake-username" autoComplete="off" tabIndex={-1} style={{ position: 'absolute', top: -1000, left: -1000 }} />
+          <input type="password" name="fake-password" autoComplete="new-password" tabIndex={-1} style={{ position: 'absolute', top: -1000, left: -1000 }} />
+        </>
+      )}
     </div>
   )
 }
