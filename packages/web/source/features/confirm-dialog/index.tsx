@@ -45,6 +45,8 @@ interface ConfirmDialogProps {
   onConfirmValueChange?: (value: string) => void
   /** 确认短语输入标签模板 */
   confirmPhraseLabel?: (phrase: string) => string
+  /** 加载中按钮文本 */
+  loadingText?: string
 }
 
 /**
@@ -66,6 +68,7 @@ export function ConfirmDialog(params: ConfirmDialogProps) {
     confirmValue = '',
     onConfirmValueChange,
     confirmPhraseLabel = (phrase) => `Type "${phrase}" to confirm`,
+    loadingText = 'Processing...',
   } = params
   const phraseValid = !confirmPhrase || confirmValue === confirmPhrase
   return (
@@ -102,7 +105,7 @@ export function ConfirmDialog(params: ConfirmDialogProps) {
             }}
             disabled={loading || !phraseValid}
           >
-            {loading ? 'Processing...' : confirmText}
+            {loading ? loadingText : confirmText}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

@@ -23,7 +23,7 @@ type InputForm = {
 
 const InputConfirmContext = React.createContext<InputConfirmContextType | null>(null)
 
-interface InputConfirmProviderProps extends React.PropsWithChildren {
+export interface InputConfirmProviderProps extends React.PropsWithChildren {
   /**
    * 标题文案
    */
