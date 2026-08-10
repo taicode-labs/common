@@ -33,8 +33,8 @@ importers:
   packages/server:
     dependencies:
       '@taicode/common-base':
-        specifier: ^3.1.0
-        version: 3.1.1
+        specifier: ^3.7.4
+        version: 3.7.4
     devDependencies:
       '@types/node':
         specifier: ^22.19.13
@@ -67,8 +67,8 @@ importers:
         specifier: ^1.2.4
         version: 1.3.3(@types/react@18.3.31)(react@18.3.1)
       '@taicode/common-base':
-        specifier: ^3.1.0
-        version: 3.1.1
+        specifier: ^3.7.4
+        version: 3.7.4
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1
@@ -2135,8 +2135,8 @@ packages:
     resolution: {integrity: sha512-r5bClKrcIusDoo049dSL8CawnHR6mRdDwhlQuIgZRNty68q0x8k3Lf1BtPAMxRf/GgnHBnIO4ujd3+GQdLWzxQ==}
     engines: {node: '>=16.0.0'}
 
-  '@taicode/common-base@3.1.1':
-    resolution: {integrity: sha512-VOBnKNl2WIpxbWLk1ccdxgqnO5vAr0oaZNNLf+9zI3PfaxRjcpS9erx4uUSCs7DLKQLvKBVuo2ekuS413fdsfg==}
+  '@taicode/common-base@3.7.4':
+    resolution: {integrity: sha512-4QchU6Cb/bQfJHZR/PB9XWY7IgQKWC+mgSH+xL6ZCGHR0FangOtHfZoixqBymT3xFoBi9El0InPZTl7kNeflZw==}
     engines: {node: '>=16.0.0'}
 
   '@tailwindcss/node@4.3.3':
@@ -7514,7 +7514,7 @@ snapshots:
 
   '@tabby_ai/hijri-converter@1.0.5': {}
 
-  '@taicode/common-base@3.1.1': {}
+  '@taicode/common-base@3.7.4': {}
 
   '@tailwindcss/node@4.3.3':
     dependencies:
