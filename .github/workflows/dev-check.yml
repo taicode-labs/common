@@ -32,6 +32,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Build workspace dependencies
+        run: pnpm --dir packages/base build
+
       - name: Run TypeScript type check
         run: |
           pnpm --dir packages/base exec tsc --noEmit
@@ -77,6 +80,9 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Build workspace dependencies
+        run: pnpm --dir packages/base build
 
       - name: Run tests - ${{ matrix.package }}
         run: pnpm --dir packages/${{ matrix.package }} ${{ matrix.script }}
