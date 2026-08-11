@@ -17,8 +17,6 @@ jobs:
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v6
-        with:
-          version: 9
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
@@ -29,6 +27,14 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Restore Turbo cache
+        uses: actions/cache@v6
+        with:
+          path: .turbo
+          key: turbo-${{ runner.os }}-publish-${{ github.sha }}
+          restore-keys: |
+            turbo-${{ runner.os }}-publish-
 
       - name: Update npm
         run: npm install --global npm@latest
@@ -52,10 +58,7 @@ jobs:
           done
 
       - name: Build packages
-        run: |
-          for PACKAGE in base web server skills; do
-            pnpm --dir "./packages/$PACKAGE" build
-          done
+        run: pnpm turbo run build
 
       - name: Publish to NPM
         run: |

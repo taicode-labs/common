@@ -4,13 +4,18 @@
   "description": "",
   "type": "module",
   "private": false,
+  "packageManager": "pnpm@9.6.0",
   "scripts": {
+    "build": "turbo run build",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test:ci",
     "release": "./scripts/release.sh",
-    "test:packages": "pnpm --filter @taicode/common-base test && pnpm --filter @taicode/common-web test:run && pnpm --filter @taicode/common-server test"
+    "test:packages": "turbo run test:ci"
   },
   "devDependencies": {
     "diff-sequences": "^29.6.3",
     "eslint": "^9.0.0",
+    "turbo": "^2.10.9",
     "typescript": "^5.9.3",
     "yocto-queue": "^1.2.2"
   },

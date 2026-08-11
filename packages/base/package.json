@@ -22,6 +22,8 @@
   },
   "scripts": {
     "test": "vitest run",
+    "test:ci": "vitest run",
+    "typecheck": "tsc --noEmit",
     "build": "node ../../node_modules/typescript/bin/tsc -p tsconfig.json",
     "prepublishOnly": "npm run build",
     "dev": "node ../../node_modules/typescript/bin/tsc -p tsconfig.json --watch"

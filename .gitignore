@@ -40,6 +40,7 @@ build/Release
 
 # Dependency directories
 node_modules/
+.turbo/
 jspm_packages/
 
 # Snowpack dependency directory (https://snowpack.dev/)
@@ -129,3 +130,6 @@ dist
 .yarn/install-state.gz
 .pnp.*
 **/output/*
+
+# Turborepo
+.turbo
