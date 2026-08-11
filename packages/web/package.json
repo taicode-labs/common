@@ -1,6 +1,6 @@
 {
   "name": "@taicode/common-web",
-  "version": "3.7.4",
+  "version": "3.7.5",
   "author": "Alain",
   "license": "ISC",
   "description": "",
@@ -59,7 +59,7 @@
   "peerDependencies": {
     "@heroicons/react": "^2.2.0",
     "@needle-di/core": ">=1.0.0",
-    "@taicode/common-base": "^3.7.4",
+    "@taicode/common-base": "workspace:^",
     "@types/react": ">=18",
     "mobx": ">=6",
     "mobx-react-lite": "^4.1.1",

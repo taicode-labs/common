@@ -1,6 +1,6 @@
 {
   "name": "@taicode/common-server",
-  "version": "3.7.4",
+  "version": "3.7.5",
   "author": "Alain",
   "license": "ISC",
   "description": "",
@@ -30,7 +30,7 @@
     "output"
   ],
   "peerDependencies": {
-    "@taicode/common-base": "^3.7.4",
+    "@taicode/common-base": "workspace:^",
     "fastify": "^5.5.0",
     "redis": "^5.11.0",
     "zod": "^4.1.0"

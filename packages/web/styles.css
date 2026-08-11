@@ -1,5 +1,7 @@
 @import "shadcn/tailwind.css";
 
+@source "./output";
+
 @custom-variant dark (&:is(.dark *));
 
 :root {
