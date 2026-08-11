@@ -54,5 +54,6 @@ jobs:
       - name: Publish to NPM
         run: |
           for PACKAGE in base web server; do
-            npm publish "./packages/$PACKAGE" --access public
+            TARBALL=$(pnpm --dir "./packages/$PACKAGE" pack --pack-destination "$RUNNER_TEMP")
+            npm publish "$TARBALL" --access public
           done
