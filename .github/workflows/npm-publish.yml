@@ -51,6 +51,12 @@ jobs:
             fi
           done
 
+      - name: Build packages
+        run: |
+          for PACKAGE in base web server; do
+            pnpm --dir "./packages/$PACKAGE" build
+          done
+
       - name: Publish to NPM
         run: |
           for PACKAGE in base web server; do
