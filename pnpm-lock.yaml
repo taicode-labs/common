@@ -52,6 +52,8 @@ importers:
         specifier: ^4.3.6
         version: 4.4.3
 
+  packages/skills: {}
+
   packages/web:
     dependencies:
       '@headlessui/react':

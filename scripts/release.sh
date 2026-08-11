@@ -21,7 +21,7 @@ if [[ -n "$(git status --short)" ]]; then
   exit 1
 fi
 
-for package_name in base web server; do
+for package_name in base web server skills; do
   package_version=$(node -p "require('./packages/$package_name/package.json').version")
   if [[ "$package_version" != "$version" ]]; then
     echo "Error: packages/$package_name/package.json is $package_version, expected $version"

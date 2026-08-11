@@ -87,7 +87,7 @@ jobs:
     needs: [lint, test]
     strategy:
       matrix:
-        package: [base, web, server]
+        package: [base, web, server, skills]
     steps:
       - name: Checkout code
         uses: actions/checkout@v4

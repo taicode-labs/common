@@ -1,0 +1,24 @@
+{
+  "name": "@taicode/skills",
+  "version": "3.7.9",
+  "description": "taicode-labs Agent Skills for project-scoped development workflows",
+  "type": "module",
+  "license": "ISC",
+  "bin": {
+    "taicode-skills": "./bin/taicode-skills.js"
+  },
+  "files": [
+    "README.md",
+    "bin",
+    "server-development",
+    "web-development",
+    "common-development",
+    "deployment-development"
+  ],
+  "scripts": {
+    "build": "node ./bin/taicode-skills.js check"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

@@ -43,7 +43,7 @@ jobs:
           fi
           TAG_VERSION=${TAG_NAME#v}
 
-          for PACKAGE in base web server; do
+          for PACKAGE in base web server skills; do
             PACKAGE_VERSION=$(node -p "require('./packages/$PACKAGE/package.json').version")
             if [[ "$TAG_VERSION" != "$PACKAGE_VERSION" ]]; then
               echo "Error: Tag version ($TAG_VERSION) does not match packages/$PACKAGE/package.json ($PACKAGE_VERSION)"
@@ -53,15 +53,18 @@ jobs:
 
       - name: Build packages
         run: |
-          for PACKAGE in base web server; do
+          for PACKAGE in base web server skills; do
             pnpm --dir "./packages/$PACKAGE" build
           done
 
       - name: Publish to NPM
         run: |
-          for PACKAGE in base web server; do
+          for PACKAGE in base web server skills; do
             PACKAGE_VERSION=$(node -p "require('./packages/$PACKAGE/package.json').version")
-            TARBALL="$RUNNER_TEMP/taicode-common-$PACKAGE-$PACKAGE_VERSION.tgz"
+            PACKAGE_NAME=$(node -p "require('./packages/$PACKAGE/package.json').name")
+            TARBALL_NAME=${PACKAGE_NAME#@}
+            TARBALL_NAME=${TARBALL_NAME//\//-}
+            TARBALL="$RUNNER_TEMP/$TARBALL_NAME-$PACKAGE_VERSION.tgz"
             pnpm --dir "./packages/$PACKAGE" pack --pack-destination "$RUNNER_TEMP" >/dev/null
             npm publish "$TARBALL" --access public
           done

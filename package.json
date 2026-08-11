@@ -18,6 +18,7 @@
     "packages/web",
     "packages/base",
     "packages/server",
+    "packages/skills",
     "playground"
   ]
 }
