@@ -54,6 +54,8 @@ jobs:
       - name: Publish to NPM
         run: |
           for PACKAGE in base web server; do
-            TARBALL=$(pnpm --dir "./packages/$PACKAGE" pack --pack-destination "$RUNNER_TEMP")
+            PACKAGE_VERSION=$(node -p "require('./packages/$PACKAGE/package.json').version")
+            TARBALL="$RUNNER_TEMP/taicode-common-$PACKAGE-$PACKAGE_VERSION.tgz"
+            pnpm --dir "./packages/$PACKAGE" pack --pack-destination "$RUNNER_TEMP" >/dev/null
             npm publish "$TARBALL" --access public
           done
