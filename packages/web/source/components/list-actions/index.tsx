@@ -1,4 +1,4 @@
-import { RefreshCwIcon, RotateCcwIcon, SearchIcon } from 'lucide-react'
+import { RefreshCwIcon, XIcon, SearchIcon } from 'lucide-react'
 
 import { Button } from '../button.js'
 
@@ -28,7 +28,7 @@ export function ResetButton(props: ResetButtonProps) {
 
   return (
     <Button onClick={onClick} variant="outline" size="icon" className="size-9" aria-label={label} title={label}>
-      <RotateCcwIcon className="size-4" />
+      <XIcon className="size-4" />
     </Button>
   )
 }
@@ -44,7 +44,7 @@ type FilterActionsProps = {
 }
 
 export function FilterActions(props: FilterActionsProps) {
-  const { onApply, onReset, onRefresh, loading = false, applyLabel = 'Filter', resetLabel = 'Reset', refreshLabel = 'Refresh' } = props
+  const { onApply, onReset, onRefresh, loading = false, applyLabel = '应用筛选', resetLabel = '重置', refreshLabel = '刷新' } = props
 
   return (
     <div className="flex shrink-0 items-center gap-2">
