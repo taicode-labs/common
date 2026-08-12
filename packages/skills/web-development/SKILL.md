@@ -22,6 +22,36 @@ argument-hint: 'Describe the web page, route, component, or client change to imp
 
 不要手工编辑 `clients/**/*.gen.ts`、OpenAPI JSON 或其他生成物；修改后端契约后重新生成。
 
+## Monorepo 集成与 API 同步规则
+
+在 `taicode-labs` 的 monorepo 中，前端通常是 `web/` workspace，后端是 `server/` workspace。推荐按以下顺序协作：
+
+```text
+后端 Prisma/Router/Zod
+  -> Swagger/OpenAPI
+  -> server/build/openapi-gen.ts
+  -> web/build/api-gen.ts
+  -> web/source/clients/<service>
+```
+
+前端交付必须遵守：
+
+- 先读取现有 route、layout、权限和状态模式，再新增页面或表单。
+- 页面的数据状态、空状态、错误状态和权限状态必须完整覆盖，不只靠前端隐藏按钮掩盖后端授权问题。
+- 使用 `catchIt`、Service 层和统一的 toast/错误映射处理异步请求；不要在 Service 层直接调用 UI 反馈。
+- 若项目使用 shadcn/ui、CommandPalette、AppSidebar、ServiceProvider 等全局方案，应先查现有实现再扩展，不自创一套完全不同的模式。
+- 如果 API 契约变更，必须同步更新 `operationId`/path、生成 client、类型使用、权限展示和测试；不能只改 UI 表单。
+
+## 编码细节优先级
+
+前端不是只靠组件拼接，而是要把状态、权限、请求、错误和国际化边界一起处理好。关键实现要求：
+
+- 页面状态要区分首次加载、空数据、错误、无权限、提交中和成功恢复。
+- Service 层只做请求编排和错误传播；Toast、Dialog、导航属于组件层。
+- `catchIt` 要与 `Service`、`Toaster` 和 `URL Search Params` 一起使用，而不是零散 try/catch。
+- 设计系统 token、layout 与 shadcn 组件应复用已有方案，不靠硬编码样式和独立设计方式。
+- 表单、权限和 route guard 必须保持和后端契约一致，不能只在前端隐藏按钮。
+
 ## 决策流
 
 - 新页面：先定义 route 输入、权限层级、数据状态和空/错/加载状态，再拆组件。

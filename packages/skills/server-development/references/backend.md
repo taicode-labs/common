@@ -11,6 +11,44 @@
 - `operationId` 是 OpenAPI 和生成 SDK 的一部分；若项目以它作为权限或审计标识，新增或修改时还必须评估授权影响，并加载 [`api-contract.md`](./api-contract.md)。
 - 先寻找同模块的 `router.ts`、`schema.ts`、`service.ts`，保持局部命名和依赖注入风格。
 
+### 具体编码规则
+
+#### API 设计
+
+- 产品 API 默认使用 `POST`，读取、创建、更新、删除和领域动作都通过 path 和 `operationId` 表达真实行为。
+- `GET` 只用于健康检查、OAuth callback、浏览器直接访问的公开入口；禁止把普通 CRUD 用 GET 包装。
+- 路径命名优先使用 `/<resource>/<action>` 和 `/<resource>/<resourceId>/<action>`，资源名使用 `kebab-case`，动态参数使用具体名称，例如 `:userId`、`:roleId` 而不是泛化的 `:id`。
+- `operationId` 推荐结构为 `<verb><scope><resource><qualifier?>`，例如 `listSpecifyUser`、`getCurrentUserProfile`、`batchSuspendSpecifyUser`。
+- 列表查询和过滤条件必须落在 query 或 body 中，不能把分页/过滤条件硬编码进 path。
+
+#### Schema 与错误
+
+- 请求与响应字段务必由 Zod schema 显式定义，且需要说明默认值、枚举、时区、可空值和分页上限。
+- 错误响应要保持稳定的机器可读 code；message 只能提示人类理解，不要让调用方依赖自然语言。
+- 统一字段：列表接口显式返回 `items`、`page`/`cursor`、`total` 等语义；不要让同一字段在不同接口表达不同含义。
+- 资源不存在、权限失败、状态冲突、限流、依赖失败都要映射为稳定的错误类别，不要在业务代码中直接抛出原始 `Error`。
+
+#### 代码分层
+
+```ts
+// router: 协议适配
+export const createUserRoute = async (request, reply) => {
+  const ctx = createRequestContext(request)
+  const payload = request.body
+  const result = await userService.createUser(ctx, payload)
+  return reply.send(result)
+}
+
+// service: 业务规则与事务
+export async function createUser(ctx: RequestContext, payload: CreateUserInput) {
+  // 参数校验 + 权限校验 + 事务 + DB 写入
+}
+```
+
+- router 只接收请求、调用 service 和返回格式化响应，不能塞入业务判断。
+- service 承担领域逻辑、事务、权限和资源归属判断。
+- 数据访问层集中在 Prisma 查询、锁、事务和外部 client 封装；不要在 router 中直接写 SQL 或调用数据库。
+
 ## Service 与错误
 
 领域判断、事务和数据库操作放在 service 边界，不把复杂业务逻辑堆进 router。复用 common-base 的错误类型和项目现有错误码；不要用随意的 `new Error('...')` 替代结构化错误。
@@ -68,6 +106,26 @@ router -> schema/context -> service -> repository/Prisma -> external client -> s
 - 同一项目的 service 方法保持稳定签名；如果采用 context-first，则统一为 `serviceMethod(ctx, ...)`，context 不应作为可有可无的尾部参数。
 - 使用 `ctx.log.level({ structuredData }, 'message')` 记录结构化字段，不用字符串插值拼接标识，不重复手工写入 logger 已绑定的 request id。错误日志保留原始 error 对象或安全字段，禁止记录 token、密码、密钥、完整连接串和未脱敏业务数据。
 
+### Logger 与 RequestContext 实战规则
+
+```ts
+export async function getUserProfile(ctx: RequestContext, userId: string) {
+  ctx.log.info({ userId }, 'load user profile')
+
+  const user = await prisma.user.findUnique({ where: { id: userId } })
+  if (!user) {
+    throw new NotFoundError('user.not_found', { userId })
+  }
+
+  return { id: user.id, username: user.username }
+}
+```
+
+- 错误日志要保留 `requestId`、`userId`、`resourceId` 等必要上下文，不堆叠字符串。
+- 日志级别只用于真实风险：`info` 用于正常业务事件，`warn` 用于可恢复异常，`error` 仅用于必须关注的失败。
+- `RequestContext` 统一放在 service 方法第一个参数，避免请求对象在深层调用里串联。
+- 不要把密码、session token、鉴权 header、数据库 DSN 或完整外部调用参数写进日志。
+
 ## 动态系统配置
 
 - 环境变量用于启动必需、部署相关且不适合在线修改的配置；需要运行时修改的业务配置可存入数据库，但必须有 schema、默认策略和明确所有者。
@@ -102,6 +160,26 @@ router -> schema/context -> service -> repository/Prisma -> external client -> s
 错误至少区分参数无效、未认证、无权限、资源不存在、状态冲突、限流/配额、依赖不可用和内部未知错误。每类错误都应有：稳定 code、HTTP 映射、是否可重试、日志级别、是否需要审计以及是否允许向客户端暴露细节。
 
 不要通过错误消息判断流程，也不要把堆栈、SQL、上游 token 或内部 host 放入响应。日志应携带可关联的 request id 和必要的资源标识，但对用户、密钥和金额等敏感值做脱敏。
+
+### 错误处理与 `catchIt` 实践
+
+```ts
+import { catchIt } from '@taicode/common-base/catch'
+
+const result = await catchIt(userService.createUser(ctx, payload))
+if (result.isError()) {
+  return reply.code(result.error.httpStatus ?? 500).send({
+    code: result.error.code,
+    message: result.error.message,
+  })
+}
+
+return reply.send(result.value)
+```
+
+- `catchIt` 用于捕获异步错误并保留结构化 error 信息。
+- router 只负责把结构化错误映射到 HTTP response，不要把底层异常直接胡乱串给客户端。
+- service 层抛出领域错误，route 层负责识别和翻译，不在业务层混杂 HTTP 语义。
 
 ## 后端完成标准
 

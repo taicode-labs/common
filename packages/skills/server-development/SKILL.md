@@ -20,6 +20,47 @@ argument-hint: 'Describe the project, workspace, feature, or code slice to imple
 4. 先搜索目标项目和已安装依赖中的现有抽象；只有现有能力不适用时才新增抽象。
 5. 修改 API、Schema、Prisma 或生成链路后，执行对应的生成和窄范围验证。
 
+## Monorepo 工作流与协作约定
+
+在 `taicode-labs` 的项目中，后端通常与 `web`、`deploy`、`scripts` 共享一个根 monorepo。优先遵循以下结构和脚本：
+
+```text
+project/
+  package.json
+  server/
+  web/
+  deploy/
+  scripts/
+```
+
+常见根脚本逻辑：
+
+```bash
+pnpm run dev         # 同时启动后端与前端
+pnpm test            # 运行全部 workspace 测试
+pnpm run lint        # 统一代码检查
+pnpm run build       # 构建所有项目
+pnpm run dev:server  # 仅启动后端
+pnpm run build:server
+```
+
+核心协作原则：
+
+- 服务端先定义资源、权限和 schema，再决定 service 与 repository 责任。
+- API 变化必须同步更新 OpenAPI/contract、生成 client、前端调用方和权限判断；不保留长期兼容路由。
+- 共享依赖优先使用项目已有的 `@taicode/common-base`、`@taicode/common-server`、`@taicode/auth-sdk` 等公共包，不创建重复的“业务工具箱”。
+- 数据库、运行时配置和迁移必须通过项目实际脚本执行，生产环境决不能将 destructive reset 作为普通启动流程。
+
+## 编码细节优先级
+
+这类项目的核心价值不在泛泛的架构名词，而在具体编码习惯是否稳定、可检验和跨项目复用。优先遵循：
+
+- 路由仅做认证上下文、参数校验和响应适配；业务判断必须进入 service。
+- `operationId`、path、权限和 API response 要统一，生成 client 后不能再手工维护。
+- 数据库、事务、配置和权限要通过项目现有抽象和脚本驱动，不要在 handler 中临时插入私有逻辑。
+- 错误码必须稳定，日志必须结构化，敏感信息必须脱敏。
+- 测试覆盖正常路径、权限拒绝、状态冲突和依赖失败等边界条件。
+
 ## 决策流
 
 - 新功能：先确定资源边界和用例，再确定 schema、授权、事务和持久化责任。

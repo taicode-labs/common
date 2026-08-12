@@ -16,6 +16,44 @@
 
 目录名称和 workspace 工具可以按项目需要调整。公共能力应通过稳定的包边界和 exports 暴露，不复制源码；是否使用某个包管理器、任务编排器或部署目录，应由项目的实际约束决定。
 
+## Monorepo 与 Workspace 约定
+
+在 `taicode-labs` 的工程实践中，多个应用通常使用根目录 `package.json` + `pnpm-workspace.yaml` + `server/web/deploy/scripts` 的方式管理协作。典型结构如下：
+
+```text
+<project>/
+  package.json
+  pnpm-workspace.yaml
+  server/
+  web/
+  deploy/
+  scripts/
+  .github/
+```
+
+根脚本负责统一协调：
+
+```bash
+pnpm run dev        # 同时启动核心应用
+pnpm test           # 运行所有 workspace 测试
+pnpm run lint       # 统一检查
+pnpm run build      # 构建所有 workspace
+```
+
+推荐按项目实际情况实现：
+
+- `server` 负责 Fastify + Prisma + OpenAPI 等后端能力。
+- `web` 负责 React + Vite + 生成 client 的前端能力。
+- `deploy` 负责 Helm / Docker / runtime 配置与发布模板。
+- `scripts` 提供初始化、生成和环境准备步骤。
+
+跨 workspace 协作时，优先遵循：
+
+1. 共用能力通过稳定包边界或 workspace 依赖暴露，不直接复制源码。
+2. 后端和前端之间通过 OpenAPI/Schema 生成链路同步，而不是手工维护两份不一致的契约。
+3. 版本与配置由目标项目实际 `package.json` 和 workspace scripts 决定；不要把其他仓库的端口、环境名或 API 前缀强行固定为全局规则。
+4. 统一脚本只负责协作入口，不能替代具体 workspace 的实现细节。
+
 ## Server 边界
 
 ```text

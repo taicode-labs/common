@@ -26,6 +26,64 @@
 - 表格和操作区必须在窄屏下可用。行内操作按钮避免触发行点击，危险操作与普通操作分隔并明确影响范围。
 - 复用应用壳、页面容器和导航布局，子页面不重复嵌套顶层 layout。复杂 JSX 优先拆成语义化子组件或 render helper，禁止嵌套三元表达式掩盖状态分支；不以固定行数作为唯一拆分标准。
 
+### 实战编码约束
+
+#### 组件与函数设计
+
+- 永远不要在函数签名上对 props 进行无意义解构；把 `props` 保留为稳定对象可降低重构成本，也更利于可选值和默认值管理。
+- 如果页面逻辑复杂，优先拆成 `renderHeader()`、`renderTable()`、`renderEmptyState()` 等显式方法，而不是在一个巨型 `return` 中塞入大量条件分支。
+- 不要把表格操作按钮放在会触发行点击的元素中；危险动作必须显式隔离、分层和确认。
+- 组件尽量以语义化子组件、render helper 和 hook 组织，而不是写成“长函数 + 许多条件判断”的单体组件。
+
+#### 状态管理与交互
+
+```ts
+const [search, setSearch] = useState('')
+const filters = useMemo(() => ({ keyword: search }), [search])
+
+const result = await catchIt(service.refresh(filters))
+if (result.isError()) {
+  // 仅在组件层处理 toast / error handling
+}
+```
+
+- service 层只负责请求编排、状态更新和错误抛出，不直接调用 Toast / Dialog。
+- UI 层根据交互场景决定展示成功提示、错误提示、重试入口或字段纠正。
+- 提交按钮必须在请求期间防重复提交；危险操作需要确认和清晰影响范围。
+- URL 中的搜索、分页、筛选条件应尽量可分享和可恢复，避免只存在本地 state。
+
+#### 样式与可访问性
+
+- 使用语义化 token，不要硬编码颜色来代表状态，例如 success、warning、danger 必须来自项目设计系统 token。
+- 图标按钮必须提供 `aria-label` 或可见文本；表单错误要关联字段，弹窗要接管焦点和关闭后恢复焦点。
+- 表格、表单和操作区必须保证窄屏和键盘操作可用；移动端优先时要重新设计操作列。
+- 复杂页面优先遵循项目已有 layout（DashboardLayout / LandingLayout / SignLayout），避免重复堆叠顶层结构。
+
+#### `catchIt`、Service 与 Toaster 的边界
+
+```ts
+// Service 层
+export class UserService {
+  async refreshUsers() {
+    const result = await catchIt(api.listUsers())
+    if (result.isError()) throw result.error
+    return result.value
+  }
+}
+
+// Component 层
+try {
+  await userService.refreshUsers()
+  toaster.success('用户列表已刷新')
+} catch (error) {
+  toaster.error(getErrorMessage(error))
+}
+```
+
+- `catchIt` 用于捕获异步错误，保留结构化错误对象。
+- Service 层只抛 error，不强行调用 toast。
+- Toaster / Dialog / 导航由组件层负责，根据交互上下文决定展示方式。
+
 ## 页面实施流程
 
 新增页面或复杂交互时，先写清楚状态模型，再组织组件：
