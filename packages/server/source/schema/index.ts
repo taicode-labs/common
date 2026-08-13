@@ -37,7 +37,7 @@ export function queryParamsSchema<F extends ZodType, E extends ZodEnum>(f: F, e?
   return z.object({
     filter: f.describe('过滤条件'),
     paging: _pagingSchema().describe('分页参数'),
-    sort: e ? _sortSchema(e).describe('排序条件') : z.undefined(),
+    sort: e ? _sortSchema(e).describe('排序条件') : z.undefined().optional().describe('排序条件'),
   })
 }
 
@@ -86,7 +86,7 @@ export function listResultSchema<T extends ZodType>(t: T) {
 export function rangeQueryParamsSchema<F extends ZodType, E extends ZodEnum>(f: F, e?: E) {
   return z.object({
     filter: f.describe('过滤条件'),
-    sort: e ? _sortSchema(e).describe('排序条件') : z.undefined(),
+    sort: e ? _sortSchema(e).describe('排序条件') : z.undefined().optional().describe('排序条件'),
     range: z.tuple([z.iso.datetime(), z.iso.datetime()]).describe('时间范围，格式为 [开始时间, 结束时间]'),
   })
 }
@@ -143,7 +143,7 @@ export function fuzzQueryParamsSchema<F extends ZodType, E extends ZodEnum>(f: F
   return z.object({
     filter: f.describe('模糊搜索关键词，长度1-50字符'),
     paging: _pagingSchema().describe('分页参数'),
-    sort: e ? _sortSchema(e).describe('排序条件') : z.undefined(),
+    sort: e ? _sortSchema(e).describe('排序条件') : z.undefined().optional().describe('排序条件'),
   })
 }
 
