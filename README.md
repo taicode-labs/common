@@ -2,7 +2,7 @@
 
 一个基于 TypeScript 的现代化工具库集合，采用 Monorepo 架构管理，为不同运行环境提供开箱即用的工具函数和组件。
 
-> **📣 3.x 版本已发布！** 移除了所有 Catalyst 依赖，统一使用 shadcn UI。查看 [迁移指南](./docs/MIGRATION-3.x.md)。
+> **📣 3.x 版本已发布！** 移除了所有 Catalyst 依赖，统一使用 shadcn UI。共享包边界见 [Common 产品设计](./product/README.md)。
 
 ## 🎯 项目定位
 
@@ -58,7 +58,7 @@
 - **Web API 封装**: CacheAPI, SideCache
 - **服务封装**: Service 状态管理
 
-**UI 组件推荐**：使用 [shadcn/ui](https://ui.shadcn.com/)，参考 [迁移指南](./docs/MIGRATION-3.x.md)
+**UI 组件推荐**：使用 [shadcn/ui](https://ui.shadcn.com/)。共享库的包职责见 [Common 产品设计](./product/features/package-boundaries.md)。
 
 #### @taicode/common-server
 
@@ -188,7 +188,7 @@ npx shadcn@latest init
 # 3. 根据迁移指南替换组件
 ```
 
-**详细迁移指南**：[MIGRATION-3.x.md](./docs/MIGRATION-3.x.md)
+**产品与包边界文档**：[product/](./product/)
 
 ## 🛠️ 开发
 
@@ -372,10 +372,8 @@ gh release create v3.2.0 --target main --title "Common 3.2.0" --generate-notes
 
 ### 主要文档
 
-- [迁移指南](./docs/MIGRATION-3.x.md) - 从 2.x 迁移到 3.x
-- [常见问题](./docs/FAQ.md) - FAQ 和疑难解答
-- [3.x 重构计划](./product/designs/3x-reconstruction.md) - 重构设计文档
-- [Catalyst 依赖分析](./product/reports/2026-02-10-catalyst-dependency-analysis.md) - 技术分析
+- [Common 产品设计](./product/README.md) - 共享库边界与演进路径
+- [包边界](./product/features/package-boundaries.md) - base、server、web 和 skills 的职责
 
 ### API 文档
 
