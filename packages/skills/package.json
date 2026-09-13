@@ -1,6 +1,6 @@
 {
   "name": "@taicode/skills",
-  "version": "3.7.11",
+  "version": "3.7.12",
   "description": "taicode-labs Agent Skills for project-scoped development workflows",
   "type": "module",
   "license": "ISC",
