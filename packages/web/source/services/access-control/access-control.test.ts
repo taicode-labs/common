@@ -2,7 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import { configure } from 'mobx'
 
 import { AccessControl, createAccessKey } from './access-control.js'
-import type { AccessEffect, AccessSnapshot } from './access-control.js'
+import type { AccessDecision, AccessEffect } from './access-control.js'
 
 configure({
   enforceActions: 'never',
@@ -14,11 +14,8 @@ configure({
 
 type Item = [service: string, operation: string, effect: AccessEffect]
 
-function createSnapshot(items: Item[], admin: boolean = false): AccessSnapshot {
-  return {
-    admin,
-    list: items.map(([service, operation, effect]) => ({ service, operation, effect })),
-  }
+function createSnapshot(items: Item[]): AccessDecision[] {
+  return items.map(([service, operation, effect]) => ({ service, operation, effect }))
 }
 
 function createDeferred<T>() {
@@ -47,7 +44,7 @@ describe('AccessControl', () => {
     it('不给出确定结论，区分「未知」与「拒绝」', async () => {
       const control = new AccessControl({ loader: async () => createSnapshot([]) })
 
-      expect(control.ready).toBe(false)
+      expect(control.inited).toBe(false)
       expect(control.size).toBe(0)
       expect(control.effect('expense', 'queryDetail')).toBeNull()
       expect(control.can('expense', 'queryDetail')).toBe(false)
@@ -63,7 +60,7 @@ describe('AccessControl', () => {
 
       await control.load()
 
-      expect(control.ready).toBe(true)
+      expect(control.inited).toBe(true)
       expect(control.size).toBe(1)
       expect(control.can('expense', 'queryDetail')).toBe(true)
       expect(control.effect('expense', 'queryDetail')).toBe('Allow')
@@ -128,20 +125,6 @@ describe('AccessControl', () => {
     })
   })
 
-  describe('管理员', () => {
-    it('admin 为 true 时全部操作视为允许', async () => {
-      const control = new AccessControl({
-        loader: async () => createSnapshot([], true),
-      })
-
-      await control.load()
-
-      expect(control.ready).toBe(true)
-      expect(control.can('anything', 'whatever')).toBe(true)
-      expect(control.canAnyInService('anything')).toBe(true)
-    })
-  })
-
   describe('缓存与并发', () => {
     it('有效期内的重复调用不会再次请求', async () => {
       const loader = vi.fn(async () => createSnapshot([['expense', 'queryDetail', 'Allow']]))
@@ -177,7 +160,7 @@ describe('AccessControl', () => {
     })
 
     it('并发调用共享同一个在途请求', async () => {
-      const deferred = createDeferred<AccessSnapshot>()
+      const deferred = createDeferred<AccessDecision[]>()
       const loader = vi.fn(() => deferred.promise)
       const control = new AccessControl({ loader })
 
@@ -221,14 +204,14 @@ describe('AccessControl', () => {
       await control.load()
       control.reset()
 
-      expect(control.ready).toBe(false)
+      expect(control.inited).toBe(false)
       expect(control.size).toBe(0)
       expect(control.effect('expense', 'queryDetail')).toBeNull()
       expect(control.canAnyInService('expense')).toBe(false)
     })
 
     it('丢弃 reset 之前发起的在途响应', async () => {
-      const deferred = createDeferred<AccessSnapshot>()
+      const deferred = createDeferred<AccessDecision[]>()
       const control = new AccessControl({ loader: () => deferred.promise })
 
       const pending = control.load()
@@ -237,7 +220,7 @@ describe('AccessControl', () => {
       await pending
 
       // 迟到的响应属于上一个身份，不能写回
-      expect(control.ready).toBe(false)
+      expect(control.inited).toBe(false)
       expect(control.size).toBe(0)
     })
 

@@ -3,7 +3,6 @@ export type {
   AccessControlOptions,
   AccessDecision,
   AccessEffect,
-  AccessSnapshot,
   AccessSnapshotLoader,
 } from './access-control.js'
 
