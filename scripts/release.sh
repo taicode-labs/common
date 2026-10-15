@@ -21,7 +21,8 @@ if [[ -n "$(git status --short)" ]]; then
   exit 1
 fi
 
-for package_name in base web server skills; do
+# 只校验公开包；packages/skills 是工作区内部知识资产，不发布到 NPM。
+for package_name in base web server; do
   package_version=$(node -p "require('./packages/$package_name/package.json').version")
   if [[ "$package_version" != "$version" ]]; then
     echo "Error: packages/$package_name/package.json is $package_version, expected $version"
@@ -51,4 +52,4 @@ gh release create "$tag_name" \
   --title "Common $version" \
   --generate-notes
 
-echo "Release $tag_name created. GitHub Actions will publish all packages."
+echo "Release $tag_name created. GitHub Actions will publish the public packages."

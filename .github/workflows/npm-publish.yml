@@ -49,7 +49,9 @@ jobs:
           fi
           TAG_VERSION=${TAG_NAME#v}
 
-          for PACKAGE in base web server skills; do
+          # packages/skills 是工作区内部的知识资产包（不发布到 NPM），
+          # 因此不参与版本一致性校验。
+          for PACKAGE in base web server; do
             PACKAGE_VERSION=$(node -p "require('./packages/$PACKAGE/package.json').version")
             if [[ "$TAG_VERSION" != "$PACKAGE_VERSION" ]]; then
               echo "Error: Tag version ($TAG_VERSION) does not match packages/$PACKAGE/package.json ($PACKAGE_VERSION)"
@@ -58,11 +60,12 @@ jobs:
           done
 
       - name: Build packages
-        run: pnpm turbo run build
+        run: pnpm turbo run build --filter=@taicode/common-base --filter=@taicode/common-web --filter=@taicode/common-server
 
       - name: Publish to NPM
         run: |
-          for PACKAGE in base web server skills; do
+          # 只发布运行时包；@taicode/skills 不在发布范围内。
+          for PACKAGE in base web server; do
             PACKAGE_VERSION=$(node -p "require('./packages/$PACKAGE/package.json').version")
             PACKAGE_NAME=$(node -p "require('./packages/$PACKAGE/package.json').name")
             TARBALL_NAME=${PACKAGE_NAME#@}

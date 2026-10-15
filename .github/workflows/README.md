@@ -15,14 +15,16 @@
    - 对 `packages/base`、`packages/web`、`packages/server` 执行 `tsc --noEmit`
    
 2. **Unit Tests** - 单元测试
-   - 并行运行四个包的检查
-   - 使用 matrix 策略分别检查 base、web、server、skills
+   - 使用 matrix 策略分别检查 base、web、server
    
 3. **Build Check** - 构建检查
    - 在 lint 和 test 通过后执行
-   - 并行构建四个包，确保构建成功
+   - 并行构建 base、web、server、skills，确保构建成功
 
 所有任务均使用 pnpm 和 `pnpm-lock.yaml` 安装依赖。
+
+> `packages/skills` 是工作区内部的知识资产包（已标记 `private`），
+> 只参与构建检查，**不发布到 NPM**。
 
 ## 2. Release & Publish to NPM (`npm-publish.yml`)
 
@@ -34,15 +36,18 @@
 **工作流程：**
 
 1. 安装依赖
-2. 验证 tag 版本与四个包的 `package.json` 版本一致
-3. 按 base、web、server、skills 的顺序发布四个包到 NPM
+2. 验证 tag 版本与 base、web、server 三个包的 `package.json` 版本一致
+3. 按 base、web、server 的顺序发布三个包到 NPM
+
+> `@taicode/skills` 不在发布范围内：它是工作区内部知识资产，
+> 无计划作为 public 包发布。
 
 **使用方式：**
 
 使用 `./scripts/release.sh` 脚本自动创建 Release 并触发发布：
 
 ```bash
-# 一次发布四个包的 v3.2.0
+# 一次发布三个包的 v3.2.0
 ./scripts/release.sh 3.2.0
 ```
 
@@ -66,7 +71,7 @@
 3. Organization or user 填写 `taicode-labs`
 4. Repository 填写 `common`
 5. Workflow filename 填写 `npm-publish.yml`
-6. 对 `@taicode/common-base`、`@taicode/common-web`、`@taicode/common-server`、`@taicode/skills` 分别配置
+6. 对 `@taicode/common-base`、`@taicode/common-web`、`@taicode/common-server` 分别配置
 
 ### 权限设置
 
@@ -79,7 +84,7 @@
 
 ### 自动发布流程
 
-1. **统一更新四个包的版本号**
+1. **统一更新三个公开包的版本号**
 
    ```bash
    pnpm version 3.2.0 --no-git-tag-version --filter @taicode/common-base
@@ -101,12 +106,12 @@
    ./scripts/release.sh 3.2.0
    ```
 
-GitHub Actions 在 Release 发布后通过 OIDC 发布四个包。
+GitHub Actions 在 Release 发布后通过 OIDC 发布三个包。
 
 ## 注意事项
 
-1. **版本一致性**：tag 版本必须与四个包的 `package.json` 版本完全一致，否则发布会失败
-2. **统一发布**：四个包使用同一版本号，通过一个 Release 一起发布
+1. **版本一致性**：tag 版本必须与三个公开包的 `package.json` 版本完全一致，否则发布会失败
+2. **统一发布**：三个公开包使用同一版本号，通过一个 Release 一起发布（`packages/skills` 不参与）
 3. **私有仓库**：NPM 不支持为私有 GitHub 仓库发布 provenance，因此 workflow 不传 `--provenance`
 4. **测试覆盖**：确保在发布前所有测试都通过
 
