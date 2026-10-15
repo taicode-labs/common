@@ -41,6 +41,10 @@
 
 > `@taicode/skills` 不在发布范围内：它是工作区内部知识资产，
 > 无计划作为 public 包发布。
+>
+> 若日后需要发布，需三处同步：移除 `packages/skills/package.json` 的
+> `"private": true`、把 `skills` 加回 `npm-publish.yml` 的两个循环与
+> `scripts/release.sh` 的校验循环，并在 npm 上配置对应 Trusted Publisher。
 
 **使用方式：**
 
