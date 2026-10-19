@@ -64,6 +64,9 @@ export function DashboardShell(props: DashboardShellProps) {
 export interface DashboardContentProps {
   title: ReactNode
   description?: ReactNode
+  /**
+   * @deprecated 页头的返回入口与面包屑重复，新页面不要再传。保留字段仅为兼容存量调用。
+   */
   back?: ReactNode
   toolbar?: ReactNode
   filters?: ReactNode
@@ -85,21 +88,22 @@ export function DashboardContent(props: DashboardContentProps) {
   const { title, description, back, toolbar, filters, children, antiAutoFill = false } = props
 
   return (
-    <div className="flex min-w-0 flex-col gap-4 pb-4 pt-3 md:gap-5 md:py-5">
-      <div className="flex flex-col gap-3 border-b px-4 pb-4 lg:px-6">
+    <div className="flex min-w-0 flex-col gap-4 pb-4 md:gap-5">
+      {/* 页头只承担「这一页是什么」：标题 + 一行说明 + 操作。导航交给面包屑，这里不再放返回入口 */}
+      <div className="flex flex-col gap-2.5 border-b px-4 py-3 lg:px-6">
         {back}
-        <div className="flex min-w-0 items-start justify-between gap-3">
+        <div className="flex min-w-0 items-center justify-between gap-3">
           <div className="min-w-0 flex-1">
-            <h1 className="text-lg font-semibold leading-6 tracking-tight md:text-xl">{title}</h1>
+            <h1 className="truncate text-base font-semibold leading-6 tracking-tight">{title}</h1>
             {description && (
-              <p className="mt-1 line-clamp-2 text-[13px] leading-5 text-muted-foreground">
+              <p className="mt-0.5 line-clamp-2 text-[13px] leading-5 text-muted-foreground">
                 {description}
               </p>
             )}
           </div>
-          {toolbar && <div className="flex min-h-9 shrink-0 items-center justify-end gap-2">{toolbar}</div>}
+          {toolbar && <div className="flex min-h-8 shrink-0 items-center justify-end gap-2">{toolbar}</div>}
         </div>
-        {filters && <div className="flex flex-col gap-4">{filters}</div>}
+        {filters && <div className="flex flex-col gap-2">{filters}</div>}
       </div>
       <DashboardMain className="space-y-4 md:space-y-5">{children}</DashboardMain>
       {antiAutoFill && (
