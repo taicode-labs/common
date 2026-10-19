@@ -24,6 +24,9 @@ const columnClasses = {
  * 每一格各自带淡灰底、格与格之间留 8px：一整块连续灰底会把四五个读数压成一块色块，
  * 读数多了以后既分不清归属，也没法单独悬停。灰底块之间的空隙就是分列线。
  *
+ * 灰底用的是**不透明的 `bg-muted`**，不是 `bg-muted/40`：亮色下页面与卡片同为纯白，
+ * 半透明的淡灰叠在白卡上只剩 1% 差别，读数会与卡面糊成一片。
+ *
  * 列数跟着容器宽度走而不是视口宽度：同一个组件放在整页（约 1100px）里是四列，
  * 放在侧栏卡片（约 300px）里自动退成两列，调用方不用为窄场景再写一遍断点。
  */
@@ -86,7 +89,7 @@ function Stat(params: StatParams) {
 
   if (onClick === undefined) {
     return (
-      <div data-slot="stat" className={mergeClassNames('min-w-0 rounded-md bg-muted/50 px-3 py-2.5', className)}>
+      <div data-slot="stat" className={mergeClassNames('min-w-0 rounded-md bg-muted px-3 py-2.5', className)}>
         {content}
       </div>
     )
@@ -97,7 +100,7 @@ function Stat(params: StatParams) {
       type="button"
       data-slot="stat"
       onClick={onClick}
-      className={mergeClassNames('min-w-0 rounded-md bg-muted/50 px-3 py-2.5 text-left transition-colors hover:bg-muted/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40', className)}
+      className={mergeClassNames('min-w-0 rounded-md bg-muted px-3 py-2.5 text-left transition-colors hover:bg-foreground/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40', className)}
     >
       {content}
     </button>
