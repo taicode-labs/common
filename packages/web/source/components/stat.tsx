@@ -18,8 +18,8 @@ const columnClasses = {
 /**
  * 指标组
  *
- * 指标不是模块，是一组读数，因此不套卡片：每格里只有标签与数字，没有边框、阴影、图标。
- * 页面里需要突出的数字都收敛到这里，卡片留给真正需要被单独点击的内容。
+ * 指标不是模块，是一组读数，因此不套卡片：每格只有淡灰底、标签、数字与可选图标，
+ * 没有描边与阴影。页面里需要突出的数字都收敛到这里，卡片留给真正需要被单独点击的内容。
  *
  * 每一格各自带淡灰底、格与格之间留 8px：一整块连续灰底会把四五个读数压成一块色块，
  * 读数多了以后既分不清归属，也没法单独悬停。灰底块之间的空隙就是分列线。
@@ -43,6 +43,13 @@ type StatParams = {
   value: React.ReactNode
   /** 读数口径或次要读数；完整内容留在 title 里 */
   hint?: string
+  /**
+   * 指标图标
+   *
+   * 一排灰块并排时，只有标签和数字的话每个块的形状完全一样，扫视时分不清谁是谁；
+   * 图标签头那一行给出形状差异，读数本身保持纯数字不被装饰打断。
+   */
+  icon?: React.ComponentType<{ className?: string }>
   tone?: 'default' | 'warning' | 'success'
   /** 提供后整格可点击（例如「访问凭证」直接打开凭证抽屉） */
   onClick?: () => void
@@ -60,12 +67,16 @@ const toneClasses = {
  *
  * 三行结构固定：标签（11px 灰）→ 数字（18px 等宽）→ 口径（11px 更淡的灰）。
  * 数字用等宽字体并对齐数位，多行读数并排时小数点才会落在同一列。
+ * 图标只出现在标签行，跟着标签一起当「这一格是什么」的指引，不参与数字排版。
  */
 function Stat(params: StatParams) {
-  const { label, value, hint, tone = 'default', onClick, className } = params
+  const { label, value, hint, icon: Icon, tone = 'default', onClick, className } = params
   const content = (
     <>
-      <span className="block truncate text-[11px] leading-4 text-muted-foreground">{label}</span>
+      <span className="flex min-w-0 items-center gap-1.5">
+        {Icon !== undefined && <Icon className="size-3.5 shrink-0 text-muted-foreground" />}
+        <span className="block truncate text-[11px] leading-4 text-muted-foreground">{label}</span>
+      </span>
       <span className={mergeClassNames('mt-0.5 block truncate font-mono text-lg leading-6 font-medium tracking-tight tabular-nums', toneClasses[tone])}>
         {value}
       </span>
