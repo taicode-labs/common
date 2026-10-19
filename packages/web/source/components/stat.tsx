@@ -1,0 +1,96 @@
+import * as React from 'react'
+
+import { mergeClassNames } from '../utils/merge-class-names/index.js'
+
+type StatGroupParams = {
+  /** 指标列数上限；实际列数按容器宽度取，窄卡片里不会强行撑开 */
+  columns?: 2 | 3 | 4
+  className?: string
+  children: React.ReactNode
+}
+
+const columnClasses = {
+  2: 'grid-cols-2',
+  3: 'grid-cols-2 @md:grid-cols-3',
+  4: 'grid-cols-2 @md:grid-cols-3 @xl:grid-cols-4',
+} as const
+
+/**
+ * 指标组
+ *
+ * 指标不是模块，是一组读数，因此不套卡片：每格里只有标签与数字，没有边框、阴影、图标。
+ * 页面里需要突出的数字都收敛到这里，卡片留给真正需要被单独点击的内容。
+ *
+ * 每一格各自带淡灰底、格与格之间留 8px：一整块连续灰底会把四五个读数压成一块色块，
+ * 读数多了以后既分不清归属，也没法单独悬停。灰底块之间的空隙就是分列线。
+ *
+ * 列数跟着容器宽度走而不是视口宽度：同一个组件放在整页（约 1100px）里是四列，
+ * 放在侧栏卡片（约 300px）里自动退成两列，调用方不用为窄场景再写一遍断点。
+ */
+function StatGroup(params: StatGroupParams) {
+  const { className, columns = 4, children } = params
+  return (
+    <div data-slot="stat-group" className="@container">
+      <div className={mergeClassNames('grid gap-2', columnClasses[columns], className)}>
+        {children}
+      </div>
+    </div>
+  )
+}
+
+type StatParams = {
+  label: React.ReactNode
+  value: React.ReactNode
+  /** 读数口径或次要读数；完整内容留在 title 里 */
+  hint?: string
+  tone?: 'default' | 'warning' | 'success'
+  /** 提供后整格可点击（例如「访问凭证」直接打开凭证抽屉） */
+  onClick?: () => void
+  className?: string
+}
+
+const toneClasses = {
+  default: 'text-foreground',
+  warning: 'text-amber-600 dark:text-amber-400',
+  success: 'text-emerald-600 dark:text-emerald-400',
+} as const
+
+/**
+ * 单个读数
+ *
+ * 三行结构固定：标签（11px 灰）→ 数字（18px 等宽）→ 口径（11px 更淡的灰）。
+ * 数字用等宽字体并对齐数位，多行读数并排时小数点才会落在同一列。
+ */
+function Stat(params: StatParams) {
+  const { label, value, hint, tone = 'default', onClick, className } = params
+  const content = (
+    <>
+      <span className="block truncate text-[11px] leading-4 text-muted-foreground">{label}</span>
+      <span className={mergeClassNames('mt-0.5 block truncate font-mono text-lg leading-6 font-medium tracking-tight tabular-nums', toneClasses[tone])}>
+        {value}
+      </span>
+      {hint !== undefined && <span className="mt-0.5 block truncate text-[11px] leading-4 text-muted-foreground" title={hint}>{hint}</span>}
+    </>
+  )
+
+  if (onClick === undefined) {
+    return (
+      <div data-slot="stat" className={mergeClassNames('min-w-0 rounded-md bg-muted/50 px-3 py-2.5', className)}>
+        {content}
+      </div>
+    )
+  }
+
+  return (
+    <button
+      type="button"
+      data-slot="stat"
+      onClick={onClick}
+      className={mergeClassNames('min-w-0 rounded-md bg-muted/50 px-3 py-2.5 text-left transition-colors hover:bg-muted/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40', className)}
+    >
+      {content}
+    </button>
+  )
+}
+
+export { Stat, StatGroup }

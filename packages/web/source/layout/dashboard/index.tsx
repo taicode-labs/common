@@ -85,14 +85,14 @@ export function DashboardContent(props: DashboardContentProps) {
   const { title, description, back, toolbar, filters, children, antiAutoFill = false } = props
 
   return (
-    <div className="flex min-w-0 flex-col gap-4 pb-4 pt-3 md:gap-6 md:py-6">
+    <div className="flex min-w-0 flex-col gap-4 pb-4 pt-3 md:gap-5 md:py-5">
       <div className="flex flex-col gap-3 border-b px-4 pb-4 lg:px-6">
         {back}
         <div className="flex min-w-0 items-start justify-between gap-3">
           <div className="min-w-0 flex-1">
-            <h1 className="text-xl font-semibold leading-7 md:text-2xl">{title}</h1>
+            <h1 className="text-lg font-semibold leading-6 tracking-tight md:text-xl">{title}</h1>
             {description && (
-              <p className="mt-0.5 line-clamp-2 text-xs leading-5 text-muted-foreground sm:text-sm md:mt-1">
+              <p className="mt-1 line-clamp-2 text-[13px] leading-5 text-muted-foreground">
                 {description}
               </p>
             )}
@@ -101,7 +101,7 @@ export function DashboardContent(props: DashboardContentProps) {
         </div>
         {filters && <div className="flex flex-col gap-4">{filters}</div>}
       </div>
-      <DashboardMain className="space-y-4 md:space-y-6">{children}</DashboardMain>
+      <DashboardMain className="space-y-4 md:space-y-5">{children}</DashboardMain>
       {antiAutoFill && (
         <>
           <input type="text" name="fake-username" autoComplete="off" tabIndex={-1} style={{ position: 'absolute', top: -1000, left: -1000 }} />

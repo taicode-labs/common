@@ -8,7 +8,7 @@ function Table(params: React.ComponentProps<"table">) {
     <div data-slot="table-container" className="relative w-full overflow-x-auto">
       <table
         data-slot="table"
-        className={mergeClassNames("w-full caption-bottom text-sm", className)}
+        className={mergeClassNames("w-full caption-bottom text-[13px]", className)}
         {...props}
       />
     </div>
@@ -53,7 +53,7 @@ function TableRow(params: React.ComponentProps<"tr">) {
   return (
     <tr
       data-slot="table-row"
-      className={mergeClassNames("hover:bg-muted/50 data-[state=selected]:bg-muted border-b transition-colors", className)}
+      className={mergeClassNames("hover:bg-muted/40 data-[state=selected]:bg-muted border-b transition-colors", className)}
       {...props}
     />
   )
@@ -64,7 +64,7 @@ function TableHead(params: React.ComponentProps<"th">) {
   return (
     <th
       data-slot="table-head"
-      className={mergeClassNames("text-foreground h-10 px-2 text-left align-middle font-medium whitespace-nowrap [&:has([role=checkbox])]:pr-0", className)}
+      className={mergeClassNames("text-muted-foreground h-9 px-2 text-left align-middle text-[11px] font-medium tracking-wide whitespace-nowrap [&:has([role=checkbox])]:pr-0", className)}
       {...props}
     />
   )
@@ -75,7 +75,7 @@ function TableCell(params: React.ComponentProps<"td">) {
   return (
     <td
       data-slot="table-cell"
-      className={mergeClassNames("p-2 align-middle whitespace-nowrap [&:has([role=checkbox])]:pr-0", className)}
+      className={mergeClassNames("px-2 py-2.5 align-middle text-[13px] whitespace-nowrap [&:has([role=checkbox])]:pr-0", className)}
       {...props}
     />
   )

@@ -16,6 +16,7 @@ Common 是跨项目共享的 TypeScript 工具库集合，不承载具体业务�
 ## 文档索引
 
 - [包边界](./features/package-boundaries.md)
+- [Web 设计语言](./features/web-design-language.md)
 - [调研](./research/README.md)
 - [路线图](./roadmaps/README.md)
 - [执行计划](./plans/README.md)
