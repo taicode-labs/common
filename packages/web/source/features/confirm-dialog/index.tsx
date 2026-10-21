@@ -93,10 +93,7 @@ export function ConfirmDialog(params: ConfirmDialogProps) {
             {cancelText}
           </AlertDialogCancel>
           <AlertDialogAction
-            className={mergeClassNames(
-              buttonVariants({ variant }),
-              loading && 'opacity-50 cursor-not-allowed'
-            )}
+            className={mergeClassNames(buttonVariants({ variant }))}
             onClick={(e: MouseEvent<HTMLButtonElement>) => {
               e.preventDefault()
               if (!loading) {
