@@ -1,10 +1,12 @@
-# 服务框架重设计（v2.2）：定义 / 启动 / 出文档，三件事分开
+# 服务框架重设计（v2.3）：定义 / 启动 / 出文档，三件事分开
 
 > 前置：`../create-server/design.md`（v1）+ `../create-server/research/{A,B,C,D}.md` + 本目录 **`research/{E,F,G,H}.md`**（v2.2 并入仓库，见 §11）。
 > 本文**不重复**调研结论，只引用；所有 `file:line` 证据沿用 v1 §2 与八份调研（A–D + E–H）。
 > 四个业务仓 + `observai` **全程只读**。
 >
 > **修订（v2.2）**：本版在 v2.1（`origin/main@90954e6`）基础上按 D1–D20 修订，逐条落在 §1.3 / §2 / §3.1 / §3.2 / §3.4 / §4.1 / §5 / §6.1–§6.3 / §7 / §9 / §10 / §11；修订明细见 PR 描述。核心：新增原则 **D4（配置分层）**、内部步序 **`createServices` 前置到 `registerMiddleware` 之前**、**`cors` 默认收回为「未配置即放行」**、**`globalConfig` 从请求中间件降为生命周期机制 + 生成 typed accessor**、**调研 E–H 并入仓库**。已采纳方向（三入口 API、`defineConfig`+`preset`、内置中间件工厂表 + 固定顺序、统一 `ctx`、7→6 步关闭序）逐条不动。
+>
+> **修订（v2.3）**：本版在 v2.2（`origin/main@80aa927`）基础上按 **L1–L7** 修订（**可观测性**：请求日志 / 错误日志 / `reqId` 串联），逐条落在 §3.1 / §3.2 / §3.4 / §4.1 / §5 / §5.2 / §5.9 / §5.10 / §7 / §9 / §10 / §11.2；修订明细见 PR 描述。核心：**`createFastify` 内置 logger（不再由 `debug` 关闭）+ 新增 env `LOG_LEVEL`**、**新增 `genReqId`（统一 `reqId` 契约）**、**请求日志分级 + 错误日志统一**、**`reqId` 跨服务透传（`x-request-id`）**。已定稿结论（v2.2 的 D1–D20）逐条不动。
 >
 > **修订（v2.1）**：在 v2（`origin/main@b6df099`）基础上按 G1–G10 修订，逐条落在 §1.1 / §1.3 / §3.1 / §3.2 / §4.2 / §5.3 / §6.1–§6.5 / §8.1 / §10；已采纳方向逐条不动。
 
@@ -132,6 +134,7 @@ export const {
     TEST_DATABASE_URL: preset.optionalPostgres({ deriveTest: 'DATABASE_URL' }),   // v2.2（D7）：可派生
     REDIS_URL: preset.optionalUrl(),
     REDIS_KEY_PREFIX: preset.string('account'),
+    LOG_LEVEL: preset.logLevel(),   // v2.3（L1）：日志级别；默认 info（ENV=test→warn、ENV=development→debug）
   },
 
   /** 全局配置（数据库 SystemConfig 表）声明：key + 值 schema + 刷新策略 */
@@ -177,11 +180,12 @@ export type Config = typeof config
 | env 分层 | `.env.dev` < `.env` < `.env.local`，**外部进程注入最高** | `app/env.ts:35-42`；notice / release `load-env.ts` md5 相同（`4f5c6dd323c868a00a94ba8f0c06409a`）；account 已薄转发至 common；expense 缺失（D-E1） |
 | 解析器 | `dotenv`（多行值 / 引号转义 / `export` 前缀语义与现状逐字一致） | v1 决策 10-4 |
 | 端口 | 只读 `API_PORT`，**绝不回退 `PORT`**，默认 `8427` | `account/config/config.ts:20-33`（`PORT` 属 nginx） |
-| `debug` | 由 `ENV === 'development'` **派生**，不单独声明 | 四家一致 |
+| `debug` | 由 `ENV === 'development'` **派生**，不单独声明；**v2.3（L1）：`debug` 不再控制日志开关**（保留该标志仅为兼容；日志始终开启，级别由 `LOG_LEVEL` 决定） | 四家一致；**行为变更**列入 §10 迁移注意 |
+| `LOG_LEVEL`（v2.3 / L1 新增） | `preset.logLevel()`：默认 `info`；`ENV=test` → `warn`；`ENV=development` → `debug` | 修「生产 `logger: false` → 请求/错误日志为 0」（§0 证据 1） |
 | 未配置 `REDIS_URL` | 返回 `undefined`（**不提供默认值**，退化为进程内缓存） | `account/config/config.ts:85-88` 的注释理由 |
 | 未配置 `DATABASE_URL` | 回退到**声明里的默认值**；无默认值时**在消费该配置时**（`loadPostgresConfig()` / `globalConfig` 首次读取 / `startServer()`）抛出聚合错误（不再用占位串静默成功） | 修正：现状占位串掩盖了构建期与运行期配置缺失（D-E14 / D-N9） |
 
-> `preset` 是一组轻量 schema 构造器（`port` / `string` / `bool` / `env` / `url` / `optionalUrl` / `postgres` / `optionalPostgres` / `passthrough` / `optionalGroup` / `discriminatedBy` / `booleanishTrue`），基于 `zod`。解析失败在**消费该配置时**（`loadPostgresConfig()` / `globalConfig` 首次读取 / `startServer()`）抛出聚合错误（列出所有缺失/非法项），不是运行到一半才炸。
+> `preset` 是一组轻量 schema 构造器（`port` / `string` / `bool` / `env` / `url` / `optionalUrl` / `postgres` / `optionalPostgres` / `passthrough` / `optionalGroup` / `discriminatedBy` / `booleanishTrue` / `logLevel`），基于 `zod`。解析失败在**消费该配置时**（`loadPostgresConfig()` / `globalConfig` 首次读取 / `startServer()`）抛出聚合错误（列出所有缺失/非法项），不是运行到一半才炸。
 
 **预设集拆分：`serverConfig()` + `corsConfig()`（v2.2 / D7）**：只有 `server` / `cors` 两个 key 是五家通用的（调研 F）——
 
@@ -356,6 +360,12 @@ export interface ServerConfig<Db, S, C extends ConfigShape> {
   routers: (ctx: RouterContext<Db, S, C>) => void | Promise<void>
   onReady?: (ctx: ReadyContext<Db, S, C>) => void | Promise<void>
 
+  // ── 可观测性（v2.3 / L1 / L2）───────────────────────────────
+  /** 日志：省略 = 框架内置 pino（level 取 `LOG_LEVEL`）；`false` = 真正关闭（逃生口）；见 §5.10 */
+  logging?: { level?: string; redact?: string[]; serializers?: Record<string, unknown> } | false
+  /** 请求 ID：入站 `header` 存在且非空 → 复用；否则 `generator()`。默认 `{ header: 'x-request-id', trustInbound: true, generator: randomUUID }` */
+  requestId?: { header?: string; trustInbound?: boolean; generator?: () => string }
+
   // ── escape hatch（L3，极少用）───────────────────────────────
   /** createFastify 之后立即执行：自定义 Fastify 选项 / 替换 instance */
   configure?: (app: FastifyInstance) => void
@@ -470,6 +480,14 @@ export function generateOpenApi<Db, S, C extends ConfigShape>(
 
 > 兜底：若将来出现无法惰性化的例外，`generateOpenApi` 注入的是**抛错代理**——任何真实使用立即失败（不静默、不返回假值）。
 
+**`createFastify` 的内建可观测性（v2.3 / L1 / L2）**：
+
+- **logger 始终注入，不再由 `debug` 开关**：`createFastify` **总是**建 pino logger（`level` 取 `LOG_LEVEL`，`redact` / `serializers` 取 `ServerConfig.logging`）；**`debug` 不再控制日志开关**（§3.1）。要真正关闭用 `logging: false`（逃生口）。
+- **默认 `redact`**：`req.headers.authorization`、`req.headers.cookie`、`res.headers["set-cookie"]`、`*.token`、`*.password`、`*.secretKey`、`*.secretValue`。
+- **`genReqId`**：入站 `requestId.header`（默认 `x-request-id`）存在且非空 → 复用；否则 `requestId.generator()`（默认 `randomUUID`）→ 写入 `request.id`。`trustInbound: false` 时忽略入站头、一律自生成。
+- **契约**：日志字段统一用 **`reqId`**（与 Fastify 内建一致）；现状的 `requestId` 键在迁移中改名（§7）。
+- 该能力属 **prepare 阶段**（第 1 步 `createFastify`），**不受入口 / `mode` 影响**（§3.4）；请求 / 错误日志的产出见 §5.10 / §5.2。
+
 ### 3.3 三层 API（明确谁用哪层）
 
 | 层 | 内容 | 谁用 | 频率 |
@@ -509,6 +527,7 @@ v1 里 `mode` 承担三件事，v2 把它们**拆开归位**，于是参数本�
 | step（v2.2 新序） | `startServer` | `generateOpenApi` |
 |---|:---:|:---:|
 | `createFastify` / `setupCompilers` | ✅ | ✅ |
+| `createFastify` 内置 logger / `genReqId`（v2.3，prepare 阶段，不受 `mode` 影响） | ✅ | ✅ |
 | `database.createClient`（构造但**不建连**） | ✅ | ✅ |
 | `createRedis` | ✅ | ❌ |
 | `initGlobalConfig`（`await`）/ `clients`（= `clients` hook） | ✅ | ❌ |
@@ -520,6 +539,8 @@ v1 里 `mode` 承担三件事，v2 把它们**拆开归位**，于是参数本�
 | `onReady` / `listen` / signal | ✅ | ❌ |
 
 > 这也兑现了 v1 决策 10-3 遗留的 P2 承诺：出 spec 不需要真连 Redis 与 globalConfig。
+>
+> **v2.3（L1 / L2）**：`createFastify` 的内置 logger 与 `genReqId` 属 **prepare 阶段**（第 1 步 `createFastify`），**不受 `mode` / 入口影响**——上表两列均为 ✅，两个入口（`startServer` / `generateOpenApi`）都照常装上。
 
 ---
 
@@ -538,6 +559,7 @@ export const { config, loadPostgresConfig, databaseUrl, testDatabaseUrl, globalC
     TEST_DATABASE_URL: preset.optionalPostgres({ deriveTest: 'DATABASE_URL' }),
     REDIS_URL: preset.optionalUrl(),
     REDIS_KEY_PREFIX: preset.string('release'),
+    LOG_LEVEL: preset.logLevel(),   // v2.3（L1）
   },
   globalConfig: { keys: { server: preset.serverConfig(), cors: preset.corsConfig(), account: preset.passthrough(), storage: preset.passthrough() } },
 })
@@ -666,6 +688,8 @@ schema → response → cors → cookie → openapi → context → auth → rat
 - `cookie` 早于 `auth`（auth 读 cookie）；
 - `auth` 早于 `rateLimit`（限流键依赖 `request.user`）。
 
+> **v2.3（L3）**：请求 / 错误日志（§5.10）**不是请求中间件**——它没有工厂、不进 `MIDDLEWARE_ORDER` / `DEFAULT_MIDDLEWARE`，由 `createFastify` 内置（logger / `genReqId`，§3.2）+ `onResponse` / `onError` 钩子实现。故本节中间件清单与注册顺序**不新增 logging 项**。
+
 ### 5.1 `schema`（zod compiler）
 
 ```ts
@@ -692,12 +716,13 @@ createResponseMiddleware(opts?: {
 
 | | |
 |---|---|
-| 默认 | ① 成功 `createSuccessResponse` / 错误 `createErrorResponse`；② `setNotFoundHandler` → 404 + `SystemError('NOT_IMPLEMENTED')`；③ `setErrorHandler` 分支序：`UserError.is()` → 400 / `SystemError.is()` → 500 / zod 校验错 → 400 / 响应序列化错 → 500 / `database.classifyError()` → 500 / 未知 → 500 |
+| 默认 | ① 成功 `createSuccessResponse` / 错误 `createErrorResponse`；② `setNotFoundHandler` → 404 + `SystemError('NOT_IMPLEMENTED')`，并落 **`warn`** 日志（v2.3 / L4：404 常见，不刷 `error`）；③ `setErrorHandler` 分支序：`UserError.is()` → 400 / `SystemError.is()` → 500 / zod 校验错 → 400 / 响应序列化错 → 500 / `database.classifyError()` → 500 / 未知 → 500 |
+| 默认 | **错误日志分级（v2.3 / L4）**：`setErrorHandler` **每条错误都落**结构化日志 `{ reqId, method, url, statusCode, err }`（键名用 `reqId`，§7）；`UserError` / zod 校验错 → **`warn`**；`SystemError` / Prisma（`database.classifyError()`）/ 未知 → **`error`**（**带 stack**） |
 | 默认 | **`mapStatus` 不传 = 禁用**：不按 `error.type` 细分状态码（v1 §6 红线，前端依赖「业务错误 = 400」） |
 | 传参 | `messages`（业务文案表，落在各服务）、`mapStatus`（需要 429/404 时才传） |
 | 关闭 | `middleware.response = false` |
 | 合并来源 | 五份 `plugins/response.ts`（176～202 行）+ `helpers/response` |
-| 修正 | 修 `release` D-R1（404 破坏信封）；统一 `data: null`、错误码字面量、message 兜底表（D-C8）；`requestId` 只进日志（v1 §6） |
+| 修正 | 修 `release` D-R1（404 破坏信封）；统一 `data: null`、错误码字面量、message 兜底表（D-C8）；**删 `release` 的 `'用户错误'` 特殊文案，统一 message 常量（v2.3 / L4）**；`requestId` 只进日志（v1 §6） |
 
 ### 5.3 `cors`
 
@@ -865,6 +890,8 @@ createAuthMiddleware(opts?: {
 - **expense 缺未匹配路由跳过**（`expense/plugins/auth.ts:224-232`）：会把 404 变 500（D15-3）；
 - **release 的 skip 语义**（`NoLoginRequired && !serviceUrl`）由 `skip` **显式表达**，不依赖默认值（调研 H B2 / D16）。
 
+**reqId 跨服务透传（v2.3 / L5）**：auth 内置的 account 客户端（以及各仓 `clients` 钩子里的出站客户端 interceptor）**必须带上当前 `reqId` 作为 `x-request-id`** → 与 §3.2 的 `requestId.trustInbound` 配对，实现跨服务串联。这是**新增行为**，属 §10 M2 / M3 范围。
+
 **account 专用**：`createProviderAuthMiddleware({ check })` — 它不校验下游，负责签发。带 `check` 就必填，因为没有默认实现可给。
 
 ```ts
@@ -889,6 +916,18 @@ createProviderAuthMiddleware(opts: {
 - `accessControls` 约定不变（`'NoLoginRequired' | 'IgnorePermission' | 'RequiredSecurityCode'`），`/reference` 与 `docPath` 自动带 `NoLoginRequired`（修 D-C4）。
 
 **消除的重复**：`notice`（最完整，349 行）、`expense`（270 行）、`release`（346 行）→ **0 行**；`observai` 的 `plugins/auth/` 同步收敛。
+
+### 5.10 `logging`（请求 / 错误日志，**不是请求中间件**）
+
+> **v2.3（L3）**：本小节**没有工厂函数**，也**不进 `MIDDLEWARE_ORDER` / `DEFAULT_MIDDLEWARE`**——它属 `createFastify` 内置能力（logger + `genReqId`，§3.2）外加两个 Fastify 钩子，是 **core** 而不是请求中间件（故 §5 的中间件清单与注册顺序**不新增**此项）。
+
+| | |
+|---|---|
+| 请求日志 | **依赖 Fastify 内建**：保持 `disableRequestLogging: false`（默认）→ 自动输出 `incoming request`（含 `reqId` / `method` / `url`）与 `request completed`（含 `reqId` / `statusCode` / `responseTime`） |
+| 分级 | `onResponse`：`statusCode >= 500` → **`error`**；`>= 400` → **`warn`**（内建按 level 只输出一条，分级由框架补） |
+| 失败 | `onError`：`log.error({ reqId, method, url, err }, 'request failed')` |
+| 开关 | **始终开启**（§3.1：不再由 `debug` 关闭）；级别取 `LOG_LEVEL`；真正关闭用 `ServerConfig.logging: false` |
+| 不做 | **不**自定义 access log 格式去替换内建（避免重复输出）；要自定义走 `ServerConfig.logging.serializers`（§3.2） |
 
 ---
 
@@ -1022,6 +1061,7 @@ export function createEmailProcessor(deps): EmailProcessor & Disposable { /* ...
 | 错误码字面量 | `INVALID_TOKEN` / `SECURITY_CODE_REQUIRED` / `NOT_IMPLEMENTED` 等不得重命名 |
 | 服务名 | `account` / `expense` / `notice` / `release` / `observai`（权限注册键） |
 | 请求 ID | 只进日志，**不进响应体也不进 header** |
+| 请求日志字段 | **日志中必须存在 `reqId` 字段**（键名统一 `reqId`，替代历史 `requestId`）；与上一行并存——仍**不进响应体 / header**（v2.3 / L6） |
 | 错误判定 | `UserError.is()`（`Symbol.for`），**不用 `instanceof`** |
 | Prisma | **生成的 client 不得从 common 引用**；各仓经 `database` 模块参数注入 |
 | 权限点 | permission code 留在各服务，common 只提供机制 |
@@ -1076,6 +1116,7 @@ packages/server/source/
     define-config.ts         # env / postgres / globalConfig 声明式解析
     preset.ts                # 轻量 schema 构造器
     context.ts               # 统一 ctx 类型
+    logging.ts               # v2.3（L1/L3）：createFastify 内置 logger（level 取 LOG_LEVEL、redact）+ genReqId + onResponse/onError 分级
     types.ts
     types/fastify.d.ts       # v2.2（D14）：declare module 'fastify'（request.user/token/id、accessControls）；各仓删自建声明
     steps.ts                 # 内部步骤名（不导出）
@@ -1123,6 +1164,8 @@ createPrismaDatabaseModule({
 > 用户原则：**不为兼容冗余设计**。`modules` 装配、`PENDING_MODULES`、`extraPlugins` **不做兼容别名**，直接改。
 
 **每阶段前置条件（v2.2 / D5）**：迁移前**人工核对目标环境 `systemConfig.cors` 行**（`cors` 从此开始读配置，属部署侧信息，调研 C 未能在仓内 grep 到 seed/migration）。
+
+**迁移注意（v2.3 / L1）**：`createFastify` 从此**始终**注入 logger（不再由 `debug` 关闭）→ **生产环境会开始输出请求 / 错误日志**（此前 `logger: false`，日志为 0）。迁移前需确认各环境**日志采集 / 轮转**并就位，并注入新增 env `LOG_LEVEL`（默认 `info`）。如需临时静默，用 `ServerConfig.logging: false`（逃生口），**不要**去改 `debug`。
 
 **首个落点 `release`（v2.2 / D19）**：调研 H 列出的 6 个 P0 都是**设计缺口**——已分别由 **D2**（`createServices` 前置）、**D9**（skip 可读 ctx + 统一默认 skip）、**D10**（`ServiceContext.globalConfig`）、**D11**（`defineConfig` 返回连接串）、**D14**（fastify 类型增强归 common）解决，**不是无法克服**。
 
@@ -1197,3 +1240,5 @@ createPrismaDatabaseModule({
 - **调研 F 的 U1–U8**：① release `account` 扁平形状能否数据迁移；② 是否存在 `ENV=staging`；③ `subscribe` 时机；④ `GLOBAL_CONFIG_REFRESH_MS` 是否保留可配；⑤ observai `getPostgresSchema` 缺省是否 bug；⑥ `STORAGE_*` 是否进 env 声明；⑦ account 的 `admin/ldap/email/githubOAuth` 是否自管；⑧ D-A2 关联项。
 - **调研 H 的 B6**：**account SDK 去留**——内置 auth 客户端 vs 保留自生成 SDK，**决定 19,271 行**代码走向。
 - **调研 C 的部署侧未知项**：各环境 `systemConfig.cors` 行、`serverUrl` 真值、生产是否注入 `REDIS_URL`。
+- **D-REDLINE（v2.3 / L7）**：是否把 `reqId` **回吐到响应 header（`x-request-id`）**以方便前端 / 客服排查？**默认否**（守 §7 红线：请求 ID 不进响应体也不进 header）。若改为「是」，**必须同步改 §7**（新增契约行 + 撤销「不进 header」）。
+- **traceId / OpenTelemetry（v2.3 / L7）**：**本版只做 `reqId`**，暂不引入 traceId / OTel 集成。
