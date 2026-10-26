@@ -147,7 +147,7 @@
 | 模块名 | 职责 | 落位槽位 |
 |---|---|---|
 | `env` | `loadEnvFiles()` 分层加载（独立导出，在骨架之前） | 骨架之前 |
-| `database` | 数据层端口，**默认 Prisma 实现**（§3.3） | 3、5、6、§5-7 |
+| `database` | 数据层端口，**默认 Prisma 实现**（§3.3） | 3、§5-7（第 5/6 步归调用方，见决策 10-1） |
 | `redis` | Redis 客户端 + `dispose` | 4、§5-6 |
 | `context` | 请求级日志（复用 `context/createContext`） | 7 |
 | `response` | 成功 + 错误 + 404 信封 | 7 |
@@ -164,13 +164,15 @@
 | 写法 | 语义 |
 |---|---|
 | 未在 `modules` 出现 | 注册**默认实现** |
-| `modules: { database: false }` | **不注册**该模块；其占用的步骤**整段跳过**（例：`database:false` ⇒ 跳过第 3/5/6 步与 §5-7） |
+| `modules: { database: false }` | **不注册**该模块；其占用的步骤**整段跳过**（例：`database:false` ⇒ 跳过第 3 步与 §5-7；第 5/6 步归调用方，不受影响） |
 | `modules: { database: MyDatabaseModule }` | **整体覆盖**：契约相同（同名、同贡献面）即可换实现 |
 | 未知模块名（不在十项内） | **装配期报错**：`Unknown module "xxx". Allowed: env, database, redis, context, response, cors, schema, rate-limit, auth, openapi` |
 | 重复注册（同键两次 / 覆盖体 `name` 与键不符） | **装配期报错**：`Module "xxx" registered twice` / `Module key "xxx" != module.name "yyy"` |
 | `dependsOn` 指向被跳过的模块 | **装配期报错**：`Module "xxx" depends on "yyy" which is disabled` |
 
 > 报错发生在 `defineServer()` **装配阶段**（返回 promise resolve 之前），不拖到 `listen` 才炸。
+>
+> **P1 过渡规则（决策 10-1）**：封闭集合内尚无默认实现的模块（`context` / `response` / `cors` / `schema` / `rate-limit` / `auth` / `openapi`）**必须由调用方显式写 `false`**（或直接提供一个同名的整体覆盖实现），否则装配期报错 `Module "xxx" is not implemented until P3; pass false to opt out`。静默 no-op 会让调用方少注册插件却启动成功——报错比静默安全。P2/P3/P4 每落地一个模块，就从这份名单里删一个名字。
 
 ### 3.3 数据层 `database` 模块
 
@@ -227,7 +229,7 @@ export interface ErrorFactories {
   SystemError: SystemErrorFactory
 }
 
-export interface DefineServerOptions<S = unknown> {
+export interface DefineServerOptions<Db = unknown, S = unknown> {
   // ── 身份 / 品牌（有意差异，必填）─────────────────────────
   serviceName: string                 // 'account' | 'expense' | 'notice' | 'release'
   title: string                       // openapi info.title
@@ -263,15 +265,15 @@ export interface DefineServerOptions<S = unknown> {
   // createCache 已删除：common 3.7.12 自带 `redis-cache`（`RedisCache` + `createRedisClient`），
   // 各服务直接消费该模块，不再由 defineServer 注入缓存实现（见 §2.4）。
   // 请求级日志同理复用 `context/createContext`。
-  initGlobalConfig?: (db: unknown, opts: { redisUrl?: string; channelPrefix?: string }) => void
+  initGlobalConfig?: (db: Db, opts: { redisUrl?: string; channelPrefix?: string }) => void
   onGlobalConfigChange?: (globalConfig: unknown) => void
-  initClients: (ctx: { db: unknown; redis?: RedisLike; globalConfig: unknown }) => Promise<void>
+  initClients: (ctx: { db: Db; redis?: RedisLike; globalConfig: unknown }) => Promise<void>
   extraPlugins?: FastifyPluginAsync[]
-  createServices: (ctx: { db: unknown; redis?: RedisLike; globalConfig: unknown }) => S
+  createServices: (ctx: { db: Db; redis?: RedisLike; globalConfig: unknown }) => S
   initServices?: (ctx: { services: S }) => Promise<void>
-  backgroundWorkers?: (ctx: { db: unknown; redis?: RedisLike; services: S; disposer: Disposer }) => Promise<void>
+  backgroundWorkers?: (ctx: { db: Db; redis?: RedisLike; services: S; disposer: Disposer }) => Promise<void>
   registerRouters: (app: FastifyInstance, ctx: { services: S }) => Promise<void>
-  afterInit?: (ctx: { db: unknown; services: S }) => Promise<(() => Promise<void>) | void>
+  afterInit?: (ctx: { db: Db; services: S }) => Promise<(() => Promise<void>) | void>
   afterReady?: (ctx: { app: FastifyInstance; services: S }) => Promise<void>
   beforeShutdown?: () => Promise<void>
   disposeServices?: (ctx: { services: S }) => Promise<void>
@@ -279,7 +281,7 @@ export interface DefineServerOptions<S = unknown> {
 }
 
 /** 返回原生 Fastify 实例（未包裹）。mode='openapi-build' 时不 listen，由调用方读 app.swagger() */
-export function defineServer<S = unknown>(options: DefineServerOptions<S>): Promise<ServerInstance>
+export function defineServer<Db = unknown, S = unknown>(options: DefineServerOptions<Db, S>): Promise<ServerInstance>
 
 /** env 加载单独导出（不塞进 defineServer）；默认 .env.dev < .env < .env.local，外部注入优先 */
 export function loadEnvFiles(extraPaths?: string[]): void
@@ -293,6 +295,7 @@ export function loadEnvFiles(extraPaths?: string[]): void
 - 权限注册所需的 `serviceName` 是注册键的一部分（`account|expense|notice|release`），各服务自带（B §5.2）。
 - **模块化**是本设计的核心形态：不需要的模块可 `false` 跳过，需要换实现的模块可整体覆盖（§3.1–§3.2）；数据层 `database` 模块**默认 Prisma 实现**，非 Prisma 栈整块替换（§3.3、调研 D）。
 - 生成 client（各仓 `@prisma/generated/*`）**不可从 common 引用**，由各仓经 `database` 模块参数注入；错误分类用各仓自己那份命名空间（决策 #8/#9）。`mapDatabaseError` **不再是顶层 hook**，已内化为 `database.classifyError`。
+- **`Db` 由 `modules.database` 推断（决策 10-2）**：签名是 `defineServer<Db = unknown, S = unknown>(options: DefineServerOptions<Db, S>)`，`Db` 取自 `database` 模块 `createClient` 的返回类型；因此调用方 `createServices` 里的 `ctx.db` 直接就是各仓 client 类型，**不需要** `as PrismaClient` 强转。
 
 ---
 
@@ -307,8 +310,8 @@ export function loadEnvFiles(extraPaths?: string[]): void
 |---|---|---|---|---|
 | 1 | `createFastify` | `Fastify({ logger: config.debug, trustProxy: true })` | — | C §7.1 |
 | 2 | `setupCompilers` | 默认 zod（`setValidatorCompiler` + `setSerializerCompiler`）；可被 hook 覆盖 | — | account `plugins/schema.ts:8-11` |
-| 3 | `database.createClient` | 默认 Prisma 实现：`new PrismaClient` with `loadPostgresConfig()`（生成的 client 由**模块参数**注入） | openapi-build | C §7.1、§3.3 |
-| 4 | `createRedis`（可选） | 返回 `{ client, dispose }` 或 `undefined` | openapi-build | expense `app.ts:385` |
+| 3 | `database.createClient` | 默认 Prisma 实现：`new PrismaClient` with `loadPostgresConfig()`（生成的 client 由**模块参数**注入） | openapi-build（**P1 不跳过，沿用四家现状；P2 起跳过 — 决策 10-3**） | C §7.1、§3.3 |
+| 4 | `createRedis`（可选） | 返回 `{ client, dispose }` 或 `undefined` | openapi-build（**P1 不跳过 — 决策 10-3**） | expense `app.ts:385` |
 | 5 | `initGlobalConfig(db, {redisUrl, channelPrefix})` | **仅 `!openapi-build`；必须先于第 6 步** | openapi-build | C §2.2-1 |
 | 6 | `initClients({db, redis, globalConfig})` | **仅 `!openapi-build`；强依赖第 5 步** | openapi-build | C §2.2-1 |
 | 7 | `registerCorePlugins` | `cors` / `openapi({ serverUrl })` / `response` + `extraPlugins` | —（含 openapi-build，保证 `.swagger()` 完整） | C §7.5 |
@@ -380,6 +383,8 @@ export function loadEnvFiles(extraPaths?: string[]): void
 ### 4.3 `openapi-build` 统一语义（决策 #4）
 
 固定：`isOpenapiBuild ⇒ 跳过 [3,4,5,6,9,10,14,15] 与一切连库/连 Redis 的动作，但仍注册 [7,8,11] 以保证 app.swagger() 完整`（C §7.5）。
+
+> **P1 例外（决策 10-3）**：P1 的 `defineServer()` 在 `openapi-build` 模式下**不跳过第 3/4 步**（沿用四家现状——它们都建了懒连接的 Prisma client，且 `createServices(db)` 依赖它），跳过集合仅为 `[5,6,9,10,14,15]`；第 3/4 步的跳过留 P2 统一切到本节。
 
 - account 额外跳过 GitHub OAuth 路由（`app.ts:189`）→ 统一为「路由自判」或 hook 开关。
 - release 需补 `'test'` 的 `isTestMode` 判定（对齐 expense/notice 的 `app.ts:373/148`）。
@@ -531,6 +536,7 @@ export function loadEnvFiles(extraPaths?: string[]): void
 - **验收方式**：notice 与 account 用 `defineServer()` 替换 `app.ts` 后，`pnpm test` 全绿 + 启动/关闭日志与现状逐步骤一致；openapi-build 产物不变。
 - **试点仓**：**notice**（最小、资源少）→ **account**。
 - **依赖**：需先确认发布基线（§10-1）。
+- **P1 落地决策（已拍板，对应提案 §10）**：**10-1** `database` 只占第 3 步 + §5-7（第 5/6 步归调用方）；封闭集合内无默认实现的模块（`context`/`response`/`cors`/`schema`/`rate-limit`/`auth`/`openapi`）须由调用方显式 `false`。**10-2** 签名 `defineServer<Db = unknown, S = unknown>(options: DefineServerOptions<Db, S>)`，`Db` 由 `database` 模块 `createClient` 返回类型推断，调用方不写 `as PrismaClient`。**10-3** `openapi-build` 在 P1 不跳过第 3/4 步（沿用现状），P2 再切 §4.3。
 
 ### P2 — `openapi-build` 与 openapi 生成
 
@@ -594,6 +600,8 @@ export function loadEnvFiles(extraPaths?: string[]): void
 ---
 
 ## 10. 待确认事项（三份报告合并）
+
+> **P1 三项落地决策已拍板**（详 §8 P1 节）：10-1 `database` 只占第 3 步 + §5-7，无默认实现的模块须显式 `false`；10-2 `Db` 由 `database` 模块推断；10-3 `openapi-build` 在 P1 不跳过第 3/4 步。
 
 | # | 待确认 | 来源 |
 |---|---|---|
