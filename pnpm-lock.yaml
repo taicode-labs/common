@@ -55,6 +55,10 @@ importers:
         version: 3.2.7(@types/node@22.20.1)(@vitest/ui@3.2.7)(jiti@2.7.0)(jsdom@23.2.0)(lightningcss@1.32.0)(terser@5.49.2)
 
   packages/server:
+    dependencies:
+      dotenv:
+        specifier: ^17.3.1
+        version: 17.4.2
     devDependencies:
       '@eslint/js':
         specifier: ^9.39.3
