@@ -1,7 +1,7 @@
 export { defineServer } from './define-server.js'
 export { loadEnvFiles, ENV_FILE_LAYERS } from './env.js'
 export { createPrismaDatabaseModule } from './database.js'
-export { createEnvModule, createDatabaseModule, createRedisModule, createDefaultModules } from './default-modules.js'
+export { createEnvModule, createRedisModule, createDefaultModules } from './default-modules.js'
 export { MODULE_NAMES, PENDING_MODULES } from './module.js'
 export { STEP_ORDER, SKIP_BY_MODE } from './steps.js'
 export { SHUTDOWN_ORDER } from './shutdown.js'
@@ -47,6 +47,8 @@ export type {
   PrismaErrorConstructors,
   PrismaOperationKey,
   PrismaOperationLabels,
+  PendingModuleName,
+  PendingModuleStage,
 } from './module.js'
 export type { ResolvedModules } from './assemble.js'
 export type { StepName } from './steps.js'

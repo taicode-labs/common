@@ -1,4 +1,4 @@
-import type { DatabaseModule, ModuleName, ServerModule } from './module.js'
+import type { ModuleName, ServerModule } from './module.js'
 
 /**
  * 默认 `env` 模块（P1 空实现）。
@@ -10,23 +10,7 @@ export function createEnvModule(): ServerModule {
 }
 
 /**
- * 默认 `database` 模块（P1 空实现：不建连）。
- *
- * common 无法引用各仓生成的 Prisma client（决策 #8），所以连接实现必须由调用方经
- * `modules: { database: createPrismaDatabaseModule({ PrismaClient, PrismaNamespace }) }` 注入；
- * 若确实不需要数据层，请显式 `modules: { database: false }`。
- */
-export function createDatabaseModule(): DatabaseModule {
-  return {
-    name: 'database',
-    createClient: () => undefined,
-    classifyError: () => null,
-    dispose: async () => undefined,
-  }
-}
-
-/**
- * 默认 `redis` 模块（P1 透传）。
+ * P1 默认 `redis` 模块（透传）。
  *
  * 骨架只持有 `createRedis()` 返回的 `{ client, dispose }`；未传 `createRedis` 时第 4 步空转
  * （notice 即是此形态）。
@@ -45,11 +29,16 @@ export function createRedisModule(): ServerModule {
   }
 }
 
-/** P1 真有默认实现的三个模块（`env` / `database` / `redis`） */
+/**
+ * P1 有默认实现的模块（`env` / `redis`）。
+ *
+ * ⚠️ 故意不含 `database`：common 无法引用各仓生成的 Prisma client（决策 #8），给个「不建连」的
+ * 空实现会埋下静默无 DB 的雷，因此 `database` 必须由调用方**显式**给出
+ * `createPrismaDatabaseModule({ ... })` 或 `false`（装配期强制，见 `assemble.ts`）。
+ */
 export function createDefaultModules(): Partial<Record<ModuleName, ServerModule>> {
   return {
     env: createEnvModule(),
-    database: createDatabaseModule(),
     redis: createRedisModule(),
   }
 }

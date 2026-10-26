@@ -24,20 +24,26 @@ export const MODULE_NAMES = [
 export type ModuleName = (typeof MODULE_NAMES)[number]
 
 /**
- * P1 尚未提供默认实现的模块（design §3.1 十项里除 `env` / `database` / `redis` 之外的七个）。
+ * P1 尚未提供默认实现的模块 → 各自的落地阶段（design §3.1 十项里除 `env` / `database` / `redis`
+ * 之外的七个）。阶段号取自 `proposals/P1-boot-shutdown.md`：`openapi` 在 P2、`auth` 在 P4、其余在 P3。
  *
  * P1 过渡规则（design §3.2 + 提案 §3.3）：这些名字**必须由调用方显式写 `false`**（或直接提供
- * 一个同名的整体覆盖实现），否则装配期报错 —— 静默 no-op 会让调用方少注册插件却启动成功。
+ * 一个同名的整体覆盖实现），否则装配期按**真实阶段号**报错 —— 静默 no-op 会让调用方少注册插件
+ * 却启动成功。
  */
-export const PENDING_MODULES = [
-  'context',
-  'response',
-  'cors',
-  'schema',
-  'rate-limit',
-  'auth',
-  'openapi',
-] as const
+export const PENDING_MODULES = {
+  context: 'P3',
+  response: 'P3',
+  cors: 'P3',
+  schema: 'P3',
+  'rate-limit': 'P3',
+  auth: 'P4',
+  openapi: 'P2',
+} as const
+
+export type PendingModuleName = keyof typeof PENDING_MODULES
+
+export type PendingModuleStage = (typeof PENDING_MODULES)[PendingModuleName]
 
 /** 模块契约：可贡献「初始化步骤实现 / Fastify 插件 / 生命周期 hook / 关闭逻辑」四类东西（design §3.1） */
 export interface ServerModule {

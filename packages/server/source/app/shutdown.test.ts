@@ -15,6 +15,7 @@ const P1_OPT_OUT = {
   'rate-limit': false,
   auth: false,
   openapi: false,
+  database: false,
 } as const
 
 const DUMMY_ERRORS: ErrorFactories = {

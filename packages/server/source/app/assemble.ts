@@ -91,10 +91,16 @@ function assertDependencies(provided: AssemblyRecord): void {
 }
 
 function assertPendingProvided(provided: AssemblyRecord): void {
-  for (const name of PENDING_MODULES) {
-    if (provided[name] === undefined) {
-      throw new Error(`Module "${name}" is not implemented until P3; pass false to opt out`)
+  for (const [name, stage] of Object.entries(PENDING_MODULES)) {
+    if (provided[name as ModuleName] === undefined) {
+      throw new Error(`Module "${name}" is not implemented until ${stage}; pass false to opt out`)
     }
+  }
+}
+
+function assertDatabaseProvided(provided: AssemblyRecord): void {
+  if (provided.database === undefined) {
+    throw new Error('Module "database" requires createPrismaDatabaseModule({...}) or false')
   }
 }
 
@@ -121,6 +127,7 @@ function resolveModules(provided: AssemblyRecord): ResolvedModules {
 
   const order = MODULE_NAMES.filter((name) => byName[name] !== undefined)
   const candidate = byName.database as DatabaseModule | undefined
+  // `database` 已由 `assertDatabaseProvided` 强制显式：走到这里要么是 `DatabaseModule`，要么是 `false`
   const database = typeof candidate?.createClient === 'function' ? candidate : undefined
   return { order, byName, disabled, database }
 }
@@ -129,7 +136,7 @@ function resolveModules(provided: AssemblyRecord): ResolvedModules {
  * 装配期校验 + 槽位解析（design §3.2）。
  *
  * 报错**发生在 `defineServer()` 装配阶段**（返回 promise resolve 之前），不拖到 `listen` 才炸。
- * 校验顺序：未知名 → 重复 / 键名不符 → 依赖被跳过 → P1 未实现模块未显式 false。
+ * 校验顺序：未知名 → 重复 / 键名不符 → 依赖被跳过 / 依赖环 → 未实现模块未显式 false → database 未提供。
  */
 export function assembleModules(assembly?: ModuleAssembly): ResolvedModules {
   const provided = (assembly ?? {}) as AssemblyRecord
@@ -137,5 +144,6 @@ export function assembleModules(assembly?: ModuleAssembly): ResolvedModules {
   assertNamesMatch(provided)
   assertDependencies(provided)
   assertPendingProvided(provided)
+  assertDatabaseProvided(provided)
   return resolveModules(provided)
 }

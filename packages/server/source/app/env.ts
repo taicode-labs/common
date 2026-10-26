@@ -1,5 +1,4 @@
-import { readFileSync } from 'node:fs'
-import { parseEnv } from 'node:util'
+import { config } from 'dotenv'
 
 /**
  * 默认 env 文件分层（低 → 高优先级，后者覆盖前者）：
@@ -9,7 +8,11 @@ import { parseEnv } from 'node:util'
  *   .env.local 本机更高优先级覆盖（已被 gitignore）
  *
  * 真实环境变量（进程/容器注入）优先级最高，任何 .env 文件都不会覆盖它们 —— 这条保证让 CI、
- * helm、`docker run -e` 等显式注入始终生效。
+ * helm、`docker run -e` 等显式注入始终生效，也避免测试探针
+ * （`check-test-database-isolation`）注入的连接串被仓库里的默认值顶掉。
+ *
+ * 解析器与 account / expense / notice / release 四家现状保持一致，统一使用 `dotenv`，
+ * 以保证多行值、引号/转义、`export` 前缀等细节语义完全等价（design §6：与现状逐字一致）。
  */
 export const ENV_FILE_LAYERS = ['.env.dev', '.env', '.env.local'] as const
 
@@ -21,15 +24,6 @@ const EXTERNAL_ENV = new Map(
   Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined),
 )
 
-function readLayer(path: string): string | undefined {
-  try {
-    return readFileSync(path, 'utf8')
-  } catch {
-    // 文件缺失是最常见的正常情况（例如未提交 .env.local），直接跳过
-    return undefined
-  }
-}
-
 /**
  * 按分层顺序加载 env 文件（design 决策 #5：独立导出，不塞进 `defineServer`）。
  *
@@ -40,18 +34,8 @@ function readLayer(path: string): string | undefined {
 export function loadEnvFiles(extraLayers: readonly string[] = []): void {
   const layers = [...ENV_FILE_LAYERS, ...extraLayers]
   layers.forEach((path, index) => {
-    const content = readLayer(path)
-    if (content === undefined) {
-      return
-    }
-    const parsed = parseEnv(content)
-    for (const [key, value] of Object.entries(parsed)) {
-      // 第一层不覆盖已有值，后续层逐层覆盖前一层
-      if (index === 0 && process.env[key] !== undefined) {
-        continue
-      }
-      process.env[key] = value
-    }
+    // 第一层不覆盖已有值，后续层逐层覆盖前一层
+    config({ path, override: index > 0 })
   })
 
   for (const [key, value] of EXTERNAL_ENV) {

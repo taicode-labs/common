@@ -4,7 +4,18 @@ import { join } from 'node:path'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const ENV_KEYS = ['LAYER', 'OVERRIDE', 'ONLY_DEV', 'ONLY_ENV', 'ONLY_LOCAL', 'EXTERNAL_ONLY']
+const ENV_KEYS = [
+  'LAYER',
+  'OVERRIDE',
+  'ONLY_DEV',
+  'ONLY_ENV',
+  'ONLY_LOCAL',
+  'EXTERNAL_ONLY',
+  'EXPORTED',
+  'QUOTED',
+  'MULTI',
+  'HASHED',
+]
 
 describe('loadEnvFiles', () => {
   let previousCwd: string
@@ -61,5 +72,26 @@ describe('loadEnvFiles', () => {
 
     expect(() => loadEnvFiles()).not.toThrow()
     expect(process.env.ONLY_DEV).toBe('dev')
+  })
+
+  it('dotenv 语义：export 前缀 / 引号 / 转义 / 多行 / 行尾注释（与四家现状逐字一致）', async () => {
+    writeFileSync(
+      join(directory, '.env.local'),
+      [
+        'export EXPORTED=1',
+        'QUOTED="a b"',
+        'MULTI="line1\\nline2"',
+        'HASHED=value # 行尾注释',
+      ].join('\n'),
+    )
+    vi.resetModules()
+    const { loadEnvFiles } = await import('./env.js')
+
+    loadEnvFiles()
+
+    expect(process.env.EXPORTED).toBe('1')
+    expect(process.env.QUOTED).toBe('a b')
+    expect(process.env.MULTI).toBe('line1\nline2')
+    expect(process.env.HASHED).toBe('value')
   })
 })

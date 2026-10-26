@@ -16,6 +16,7 @@ const P1_OPT_OUT = {
   'rate-limit': false,
   auth: false,
   openapi: false,
+  database: false,
 } as const
 
 const DUMMY_ERRORS: ErrorFactories = {
@@ -125,9 +126,53 @@ describe('defineServer 装配期校验', () => {
       'rate-limit': false,
       auth: false,
       openapi: false,
+      database: false,
     }
     await expect(defineServer(createBaseOptions({ modules }))).rejects.toThrow(
       'Module "response" is not implemented until P3; pass false to opt out',
+    )
+  })
+
+  it('过渡期报错按真实阶段号：openapi = P2、auth = P4', async () => {
+    const modulesWithoutOpenapi: ModuleAssembly = {
+      context: false,
+      response: false,
+      cors: false,
+      schema: false,
+      'rate-limit': false,
+      auth: false,
+      database: false,
+    }
+    await expect(defineServer(createBaseOptions({ modules: modulesWithoutOpenapi }))).rejects.toThrow(
+      'Module "openapi" is not implemented until P2; pass false to opt out',
+    )
+
+    const modulesWithoutAuth: ModuleAssembly = {
+      context: false,
+      response: false,
+      cors: false,
+      schema: false,
+      'rate-limit': false,
+      openapi: false,
+      database: false,
+    }
+    await expect(defineServer(createBaseOptions({ modules: modulesWithoutAuth }))).rejects.toThrow(
+      'Module "auth" is not implemented until P4; pass false to opt out',
+    )
+  })
+
+  it('未显式提供 database 报错（提示需 createPrismaDatabaseModule({...}) 或 false）', async () => {
+    const modules: ModuleAssembly = {
+      context: false,
+      response: false,
+      cors: false,
+      schema: false,
+      'rate-limit': false,
+      auth: false,
+      openapi: false,
+    }
+    await expect(defineServer(createBaseOptions({ modules }))).rejects.toThrow(
+      'Module "database" requires createPrismaDatabaseModule({...}) or false',
     )
   })
 
