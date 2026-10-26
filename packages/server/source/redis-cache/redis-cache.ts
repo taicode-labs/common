@@ -228,11 +228,7 @@ export class RedisCache {
    * 这是鉴权链路上最容易被打穿的场景：热点用户缓存刚失效，
    * 同一瞬间几十个请求同时涌入。
    */
-  public async getOrSet<T>(
-    key: string,
-    loader: () => Promise<T>,
-    ttlSeconds?: number,
-  ): Promise<T> {
+  public async getOrSet<T>(key: string, loader: () => Promise<T>, ttlSeconds?: number): Promise<T> {
     const cacheKey = this.buildKey(key)
 
     const local = this.getLocal<T>(cacheKey)
@@ -358,11 +354,13 @@ export class RedisCache {
  * - 连接超时受限，避免 Redis 不可达时启动流程被拖住；
  * - 重连采用固定上限的退避，避免无意义的密集重试。
  */
-export function createRedisClient(options: {
+export interface CreateRedisClientOptions {
   url: string
   logPrefix?: string
   connectTimeoutMs?: number
-}): RedisClientType {
+}
+
+export function createRedisClient(options: CreateRedisClientOptions): RedisClientType {
   const logPrefix = options.logPrefix ?? 'Redis'
 
   const client = createClient({

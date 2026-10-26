@@ -27,7 +27,7 @@ type TestTaskData = {
   nested?: { value: number }
   example?: string // 支持默认的 test 队列类型
   payload?: string
-  data?: any // 用于大数据测试或通用数据
+  data?: unknown // 用于大数据测试或通用数据
   foo?: string
   number?: number
 }
@@ -48,11 +48,6 @@ const REDIS_URL = process.env.REDIS_URL || 'redis://localhost:6379'
  */
 describe('Redis Queue Test Helpers', () => {
   // 每次运行使用唯一的队列名,避免测试间干扰
-  let testQueueKey: keyof RedisQueueRegistry
-
-  beforeEach(() => {
-    testQueueKey = `test:helpers:${Date.now()}:${Math.random().toString(36).slice(2, 9)}` as keyof RedisQueueRegistry
-  })
 
   describe('RedisQueueConsumer.dispatch', () => {
     type QueueKey = keyof RedisQueueRegistry
@@ -256,12 +251,9 @@ describe('Redis Queue Test Helpers', () => {
     })
 
     it('应该处理批量任务失败', async () => {
-      let attemptCount = 0
-      
       const failingConsumer = new RedisQueueBatchConsumer(queueKey, { redisUrl: REDIS_URL, batchSize: 2,
         maxRetries: 0, // 不重试
-        handler: async (dataList) => {
-          attemptCount++
+        handler: async () => {
           throw new Error('Batch processing failed')
         },
       })
@@ -336,7 +328,7 @@ describe('Redis Queue Test Helpers', () => {
 
       provider = new RedisQueueProvider(queueKey, { redisUrl: REDIS_URL })
 
-      consumer = new RedisQueueConsumer(queueKey, { redisUrl: REDIS_URL, handler: async (data) => catchIt(() => {}),
+      consumer = new RedisQueueConsumer(queueKey, { redisUrl: REDIS_URL, handler: async () => catchIt(() => {}),
       })
 
       await provider.connect()
@@ -351,11 +343,11 @@ describe('Redis Queue Test Helpers', () => {
 
     it('应该等待队列完成所有任务', async () => {
       // 添加任务
-      const taskIds = (await provider.enqueue([
+      await provider.enqueue([
         { id: '1' },
         { id: '2' },
         { id: '3' },
-      ])) as unknown as string[]
+      ])
 
       // consumer.connect() 已经启动了轮询，等待所有任务完成
       await waitQueueCompletion(
@@ -383,10 +375,10 @@ describe('Redis Queue Test Helpers', () => {
     })
 
     it('应该支持自定义检查间隔', async () => {
-      const taskIds = (await provider.enqueue([
+      await provider.enqueue([
         { id: '1' },
         { id: '2' },
-      ])) as unknown as string[]
+      ])
 
       const startTime = Date.now()
       
@@ -426,7 +418,7 @@ describe('Redis Queue Test Helpers', () => {
 
       provider = new RedisQueueProvider(queueKey, { redisUrl: REDIS_URL })
 
-      consumer = new RedisQueueConsumer(queueKey, { redisUrl: REDIS_URL, handler: async (data) => catchIt(() => {}),
+      consumer = new RedisQueueConsumer(queueKey, { redisUrl: REDIS_URL, handler: async () => catchIt(() => {}),
       })
 
       await provider.connect()

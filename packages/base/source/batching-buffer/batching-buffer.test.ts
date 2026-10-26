@@ -267,7 +267,6 @@ describe('BatchingBuffer', () => {
     })
 
     it('应该正确报告距离上次刷新的时间', async () => {
-      const startTime = Date.now()
       buffer.add(1)
       
       vi.advanceTimersByTime(500)

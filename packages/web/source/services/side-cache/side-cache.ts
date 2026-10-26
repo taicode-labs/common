@@ -5,8 +5,8 @@ interface CacheValue<T> {
   createTime: string
 }
 
-function isPromiseLike<T>(value: any): value is PromiseLike<T> {
-  return value != null && typeof value.then === 'function'
+function isPromiseLike<T>(value: unknown): value is PromiseLike<T> {
+  return value != null && typeof value === 'object' && 'then' in value && typeof value.then === 'function'
 }
 
 export class SideCache<T> {

@@ -2,8 +2,8 @@ import { describe, it, expect, afterEach } from 'vitest'
 import { catchIt, type CatchResult } from '@taicode/common-base'
 import { RedisQueueProvider } from './redis-queue-provider.js'
 import { RedisQueueBatchConsumer } from './redis-queue-batch-consumer.js'
-import type { TaskData, BatchConsumerConfig, RedisQueueRegistry } from './types.js'
 import { dispatchQueueTask, waitQueueCompletion, clearQueue, getQueueTasks } from './test-helpers.js'
+import type { BatchConsumerConfig, RedisQueueRegistry } from './types.js'
 
 // 为测试定义专用类型
 type TestTaskData = {
@@ -21,7 +21,7 @@ type TestTaskData = {
   real?: boolean
   nested?: { value: number }
   example?: string
-  data?: any // 用于大数据测试
+  data?: unknown // 用于大数据测试
 }
 
 // 为测试注册队列类型
@@ -50,10 +50,7 @@ describe('RedisQueueBatchConsumer', () => {
     consumers.length = 0
   })
 
-  const createQueue = (
-    handler: (dataList: TestTaskData[]) => Promise<CatchResult<void, string>>,
-    options?: Partial<Omit<BatchConsumerConfig<TestTaskData>, 'redisUrl' | 'queueKey' | 'handler'>>
-  ) => {
+  const createQueue = (handler: (dataList: TestTaskData[]) => Promise<CatchResult<void, string>>, options?: Partial<Omit<BatchConsumerConfig<TestTaskData>, 'redisUrl' | 'queueKey' | 'handler'>>) => {
     const uniqueKey = `test:batch:${Date.now()}:${Math.random()}` as keyof RedisQueueRegistry
     
     const provider = new RedisQueueProvider(uniqueKey, {
@@ -216,9 +213,7 @@ describe('RedisQueueBatchConsumer', () => {
 
   describe('重试机制', () => {
     it('失败的批次应该重试', async () => {
-      let attemptCount = 0
       const { provider, consumer } = createQueue(async () => {
-        attemptCount++
         throw new Error('Batch failed')
       }, { batchSize: 2, maxRetries: 1 })
 
@@ -400,7 +395,7 @@ describe('RedisQueueBatchConsumer', () => {
     it('超时的任务应该直接标记为失败', { timeout: 15000 }, async () => {
       let processCount = 0
       const { provider, consumer } = createQueue(
-        async (dataList) => {
+        async () => {
           processCount++
           // 模拟处理卡住，永远不完成 (但超时机制会检测到)
           await new Promise(resolve => setTimeout(resolve, 20000))

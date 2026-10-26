@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 
 import { logger } from '@taicode/common-base'
 import { RedisQueueCommon } from './redis-queue-common.js'
-import type { RedisQueueRegistry, RedisQueueProviderConfig, Task, QueueStats } from './types.js'
+import type { AnyRegistry, RedisQueueRegistry, RedisQueueProviderConfig, Task, QueueStats } from './types.js'
 
 /**
  * Redis 队列生产者
@@ -39,7 +39,7 @@ import type { RedisQueueRegistry, RedisQueueProviderConfig, Task, QueueStats } f
  * ```
  */
 export class RedisQueueProvider<
-  R extends Record<string, any> = RedisQueueRegistry,
+  R extends AnyRegistry = RedisQueueRegistry,
   K extends keyof R & string = keyof R & string
 > extends RedisQueueCommon {
   private readonly processingDelay: number
@@ -93,7 +93,7 @@ export class RedisQueueProvider<
       if (customId !== undefined && typeof customId !== 'string') {
         throw new TypeError(
           `[RedisQueueProvider] Task id must be a string, got ${typeof customId}. ` +
-          `Please use string type for task id field.`
+          'Please use string type for task id field.'
         )
       }
       

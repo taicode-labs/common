@@ -1,6 +1,6 @@
 // 基础 Logger 实现，支持简单的日志输出和扩展能力
-import type { LogTransport, LogRecord } from './transport.js'
 import { defaultLogFormatter, type LogFormatter } from './formatter.js'
+import type { LogTransport, LogRecord } from './transport.js'
 
 export type LogLevel = 'trace' | 'debug' | 'info' | 'warn' | 'error' | 'fatal'
 
@@ -11,14 +11,14 @@ export interface LoggerOptions {
   /** 格式化器实例 */
   formatter?: LogFormatter
   /** 传统的 print 函数，用于向后兼容 */
-  print?: (level: LogLevel, ...args: any[]) => void
+  print?: (level: LogLevel, ...args: unknown[]) => void
 }
 
 export class Logger {
   private _level: LogLevel
   private formatter: LogFormatter
   private transports: LogTransport[]
-  private print?: (level: LogLevel, ...args: any[]) => void
+  private print?: (level: LogLevel, ...args: unknown[]) => void
 
   constructor(options: LoggerOptions = {}) {
     this._level = options.level || 'info'
@@ -32,29 +32,28 @@ export class Logger {
     }
   }
 
-  private defaultPrint(level: LogLevel, ...args: any[]) {
-    const prefix = `[${level.toUpperCase()}]`;
+  private defaultPrint(level: LogLevel, ...args: unknown[]) {
+    const prefix = `[${level.toUpperCase()}]`
     // 映射 pino 兼容的 level 到 console 方法
-    let consoleMethod: (...args: any[]) => void;
+    let consoleMethod: (...args: unknown[]) => void
     switch (level) {
       case 'trace':
       case 'debug':
-        consoleMethod = console.debug || console.log;
-        break;
+        consoleMethod = console.debug || console.log
+        break
       case 'info':
-        consoleMethod = console.info || console.log;
-        break;
+        consoleMethod = console.info || console.log
+        break
       case 'warn':
-        consoleMethod = console.warn || console.log;
-        break;
+        consoleMethod = console.warn || console.log
+        break
       case 'error':
       case 'fatal':
-        consoleMethod = console.error || console.log;
-        break;
+        consoleMethod = console.error || console.log
+        break
       default:
-        consoleMethod = console.log;
+        consoleMethod = console.log
     }
-    // eslint-disable-next-line no-console
     consoleMethod(prefix, ...args)
   }
 
@@ -66,7 +65,7 @@ export class Logger {
   /**
    * 记录日志到所有 transports
    */
-  private logToTransports(level: LogLevel, args: any[]): void {
+  private logToTransports(level: LogLevel, args: unknown[]): void {
     if (this.transports.length === 0) {
       return
     }
@@ -96,7 +95,7 @@ export class Logger {
   /**
    * 使用传统 print 方式记录日志（向后兼容）
    */
-  private logToPrint(level: LogLevel, args: any[]): void {
+  private logToPrint(level: LogLevel, args: unknown[]): void {
     if (!this.print) {
       return
     }
@@ -106,42 +105,42 @@ export class Logger {
     this.print(level, ...formattedArgs)
   }
 
-  trace(...args: any[]) {
+  trace(...args: unknown[]) {
     if (this.shouldLog('trace')) {
       this.logToTransports('trace', args)
       this.logToPrint('trace', args)
     }
   }
 
-  debug(...args: any[]) {
+  debug(...args: unknown[]) {
     if (this.shouldLog('debug')) {
       this.logToTransports('debug', args)
       this.logToPrint('debug', args)
     }
   }
 
-  info(...args: any[]) {
+  info(...args: unknown[]) {
     if (this.shouldLog('info')) {
       this.logToTransports('info', args)
       this.logToPrint('info', args)
     }
   }
 
-  warn(...args: any[]) {
+  warn(...args: unknown[]) {
     if (this.shouldLog('warn')) {
       this.logToTransports('warn', args)
       this.logToPrint('warn', args)
     }
   }
 
-  error(...args: any[]) {
+  error(...args: unknown[]) {
     if (this.shouldLog('error')) {
       this.logToTransports('error', args)
       this.logToPrint('error', args)
     }
   }
 
-  fatal(...args: any[]) {
+  fatal(...args: unknown[]) {
     if (this.shouldLog('fatal')) {
       this.logToTransports('fatal', args)
       this.logToPrint('fatal', args)
@@ -188,7 +187,7 @@ export class Logger {
    * Pino 兼容的 child 方法
    * 创建一个共享配置的子 logger
    */
-  child(bindings?: Record<string, any>, options?: Partial<LoggerOptions>): Logger {
+  child(bindings?: Record<string, unknown>, options?: Partial<LoggerOptions>): Logger {
     // 合并选项，子 logger 继承父 logger 的配置
     const childOptions: LoggerOptions = {
       level: options?.level || this._level,
@@ -198,11 +197,9 @@ export class Logger {
     }
 
     const childLogger = new Logger(childOptions)
-    
     // 如果提供了 bindings，我们可以在这里处理
     // 目前的实现中，bindings 主要用于标识，不直接影响日志输出
     // 在更完整的实现中，这些 bindings 会被添加到每个日志条目中
-    
     return childLogger
   }
 

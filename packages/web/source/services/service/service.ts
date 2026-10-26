@@ -34,13 +34,12 @@
  */
 
 import { reaction, runInAction } from 'mobx'
-import { Service } from '@taicode/common-base'
-import React, { useContext, useEffect, useMemo, useState, useRef, createElement } from 'react'
+import React, { useContext, useEffect, useMemo, useState, createElement } from 'react'
 
 /**
  * 服务类构造函数类型
  */
-type ServiceClass<T = unknown> = new (...args: any[]) => T
+type ServiceClass<T = unknown> = new (...args: never[]) => T
 
 /**
  * 服务提供者条目：
@@ -192,7 +191,7 @@ export function useService<T, U = T>(target: ServiceClass<T>, selector?: (servic
 
         const result = selector(service)
 
-        if ((result as any) === service) {
+        if ((result as unknown) === service) {
           return service
         }
 
@@ -238,7 +237,11 @@ export function useLocalService<T, U>(ServiceClass: ServiceClass<T>, selector: (
 export function useLocalService<T, U = T>(ServiceClass: ServiceClass<T>, selector?: (service: T) => U): T | U {
   const parentRegistry = useContext(ctx)
 
-  const serviceInstanceRef = useRef<T | null>(null)
+  // 局部实例在整个 Hook 生命周期内保持引用稳定：用 useState 懒初始化，仅在首次渲染创建一次。
+  const [serviceInstance] = useState<T>(() => {
+    const localRegistry = new ServiceRegistry(parentRegistry)
+    return localRegistry.createLocal(ServiceClass)
+  })
 
   const [, refresh] = useState({})
   const [initError, setInitError] = useState<Error | null>(null)
@@ -247,15 +250,10 @@ export function useLocalService<T, U = T>(ServiceClass: ServiceClass<T>, selecto
     throw new Error('Must be a child of ServiceProvider.')
   }
 
-  if (serviceInstanceRef.current == null) {
-    const localRegistry = new ServiceRegistry(parentRegistry)
-    serviceInstanceRef.current = localRegistry.createLocal(ServiceClass)
-  }
-
   useEffect(() => {
     if (parentRegistry == null) return
 
-    const service = serviceInstanceRef.current!
+    const service = serviceInstance
 
     const dispose = reaction(
       () => {
@@ -265,7 +263,7 @@ export function useLocalService<T, U = T>(ServiceClass: ServiceClass<T>, selecto
 
         const result = selector(service)
 
-        if ((result as any) === service) {
+        if ((result as unknown) === service) {
           return service
         }
 
@@ -275,15 +273,14 @@ export function useLocalService<T, U = T>(ServiceClass: ServiceClass<T>, selecto
     )
 
     return dispose
-  }, [parentRegistry, selector, ServiceClass])
+  }, [parentRegistry, selector, ServiceClass, serviceInstance])
 
   useEffect(() => {
     if (parentRegistry == null) return
 
     let disposed = false
-    setInitError(prev => (prev === null ? prev : null))
 
-    const service = serviceInstanceRef.current!
+    const service = serviceInstance
 
     initializeServiceInstance(service).catch((error) => {
       if (error instanceof InvalidInitReturnError && !disposed) {
@@ -294,13 +291,13 @@ export function useLocalService<T, U = T>(ServiceClass: ServiceClass<T>, selecto
     return () => {
       disposed = true
     }
-  }, [parentRegistry, ServiceClass])
+  }, [parentRegistry, ServiceClass, serviceInstance])
 
   if (initError) {
     throw initError
   }
 
-  return selector ? selector(serviceInstanceRef.current!) : serviceInstanceRef.current! as T
+  return selector ? selector(serviceInstance) : serviceInstance as T
 }
 
 /**
@@ -377,7 +374,6 @@ function InitService(props: ServiceProviderProps) {
     if (services.length == 0) return
 
     let disposed = false
-    setInitError(prev => (prev === null ? prev : null))
 
     const initPromises = services.map(async (service) => {
       if (service != null && typeof service === 'object' && 'provide' in service && 'useValue' in service) {

@@ -9,25 +9,37 @@ type ChartContainerParams = {
   children: React.ComponentProps<typeof RechartsPrimitive.ResponsiveContainer>['children']
 }
 
+/** Recharts 传给 tooltip/legend 的载荷项（仅声明本组件实际读取的字段） */
+type ChartPayloadItem = {
+  dataKey?: string | number
+  name?: string | number
+  type?: string
+  value?: number | string
+  color?: string
+  payload?: { fill?: string }
+}
+
 type ChartLegendContentParams = {
   className?: string
   hideIcon?: boolean
-  payload?: any[]
+  payload?: ChartPayloadItem[]
   verticalAlign?: 'top' | 'bottom'
   nameKey?: string
 }
 
 type ChartTooltipContentParams = {
   active?: boolean
-  payload?: any[]
+  payload?: ChartPayloadItem[]
   className?: string
   indicator?: 'line' | 'dot' | 'dashed'
   hideLabel?: boolean
   hideIndicator?: boolean
   label?: string | number
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- 这些是 recharts 透传给消费者的回调；参数类型若收窄为具体类型会拒绝消费者传入的更窄回调
   labelFormatter?: (value: any, payload: any[]) => React.ReactNode
   labelClassName?: string
-  formatter?: (value: any, name: string, item: any, index: number, payload: any) => React.ReactNode
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- 同上：recharts Formatter 的透传签名，固定为宽松类型以兼容消费方回调
+  formatter?: (value: any, name: string | number, item: any, index: number, payload: any) => React.ReactNode
   color?: string
   nameKey?: string
   labelKey?: string
@@ -172,7 +184,7 @@ function ChartTooltipContent(params: ChartTooltipContentParams & React.Component
           .map((item, index) => {
             const key = `${nameKey || item.name || item.dataKey || 'value'}`
             const itemConfig = getPayloadConfigFromPayload(config, item, key)
-            const indicatorColor = color || item.payload.fill || item.color
+            const indicatorColor = color || item.payload?.fill || item.color
 
             return (
               <div

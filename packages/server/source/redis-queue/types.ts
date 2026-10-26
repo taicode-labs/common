@@ -68,8 +68,18 @@ export interface RedisQueueRegistry {
 export type Status = 'pending' | 'processing' | 'completed' | 'failed'
 
 /**
+ * Registry 泛型约束：接受任意以字符串为键的对象类型（含 interface / declare module 扩展）。
+ *
+ * 这里必须用 `any`：`Record<string, unknown>` 会拒绝没有显式索引签名的 interface，
+ * 而注册表正是通过 interface / declare module 扩展的，改成 unknown 属破坏性变更。
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- Record<string, unknown> 会拒绝 interface 注册表，属破坏性变更
+export type AnyRegistry = Record<string, any>
+
+/**
  * 任务数据类型,支持可选的 id 字段用于幂等性
  */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- 队列载荷是任意 JSON；改为 unknown 会要求消费方 interface 显式声明索引签名，属破坏性变更
 export type TaskData = { id?: string; [key: string]: any }
 
 /**

@@ -1,7 +1,6 @@
-import { catchIt } from '@taicode/common-base'
-import { logger } from '@taicode/common-base'
+import { catchIt , logger } from '@taicode/common-base'
 import { RedisQueueCommon } from './redis-queue-common.js'
-import type { BatchConsumerConfig, BatchTaskHandler, Task, QueueStats, RedisQueueRegistry } from './types.js'
+import type { AnyRegistry, BatchConsumerConfig, BatchTaskHandler, Task, QueueStats, RedisQueueRegistry } from './types.js'
 
 /**
  * Redis 批量队列消费者
@@ -51,7 +50,7 @@ import type { BatchConsumerConfig, BatchTaskHandler, Task, QueueStats, RedisQueu
  * ```
  */
 export class RedisQueueBatchConsumer<
-  R extends Record<string, any> = RedisQueueRegistry,
+  R extends AnyRegistry = RedisQueueRegistry,
   K extends keyof R & string = keyof R & string
 > extends RedisQueueCommon {
   private consumerRunning = false
@@ -119,7 +118,7 @@ export class RedisQueueBatchConsumer<
     if (this.processingPromises.size > 0) {
       logger.info(`[RedisQueueBatchConsumer] Waiting for ${this.processingPromises.size} batches to complete...`)
       await Promise.allSettled(this.processingPromises)
-      logger.info(`[RedisQueueBatchConsumer] All batches completed`)
+      logger.info('[RedisQueueBatchConsumer] All batches completed')
     }
     
     // 最后断开 Redis 连接
@@ -140,7 +139,7 @@ export class RedisQueueBatchConsumer<
         const validTasks = tasks.filter((task): task is Task<R[K]> => task !== null)
 
         if (validTasks.length === 0) {
-          logger.warn(`[RedisQueueBatchConsumer] No valid tasks found in batch`)
+          logger.warn('[RedisQueueBatchConsumer] No valid tasks found in batch')
           return
         }
 
@@ -179,7 +178,7 @@ export class RedisQueueBatchConsumer<
           const updatedCount = await this.applyStatusBatch(taskIdList, 'processing', 'completed')
           logger.info(`[RedisQueueBatchConsumer] Batch completed: ${updatedCount} tasks`)
         } catch (error) {
-          logger.error(`[RedisQueueBatchConsumer] Batch failed:`, error)
+          logger.error('[RedisQueueBatchConsumer] Batch failed:', error)
 
           // 批量重试或失败
           for (const task of tasksToProcess) {
@@ -337,7 +336,7 @@ export class RedisQueueBatchConsumer<
         if (taskIds.length > 0) {
           // 处理这批任务（不等待完成）
           this.processBatch(taskIds).catch(error => {
-            logger.error(`[RedisQueueBatchConsumer] Unhandled error in processBatch:`, error)
+            logger.error('[RedisQueueBatchConsumer] Unhandled error in processBatch:', error)
           })
         }
       } catch (error) {

@@ -205,10 +205,10 @@ describe('throttle', () => {
 
     it('应该处理带参数的方法', () => {
       class TestClass {
-        lastArgs: any[] = []
+        lastArgs: unknown[] = []
         
         @throttle(100)
-        saveArgs(...args: any[]) {
+        saveArgs(...args: unknown[]) {
           this.lastArgs = args
           return args.length
         }

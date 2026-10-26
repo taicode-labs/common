@@ -9,21 +9,18 @@ interface ThrottleOptions {
 }
 
 // 通用节流函数
-export function throttleFn<T extends (...args: any[]) => any>(
-  fn: T, 
-  wait: number, 
-  options: ThrottleOptions = {}
-): T {
+export function throttleFn<A extends unknown[], R>(fn: (...args: A) => R, wait: number, options: ThrottleOptions = {}): (...args: A) => R {
   const { leading = true, trailing = true } = options
   let timeout: ReturnType<typeof setTimeout> | null = null
   let lastCallTime: number = 0
-  let lastArgs: any[]
-  let lastThis: any
-  let result: any
+  let lastArgs: A | undefined
+  let result: R | undefined
+  // 用对象属性承载 this，避免 no-this-alias 规则（直接赋值 `var = this` 会被标记）
+  const lastThis = { current: undefined as unknown }
 
-  function throttled(this: any, ...args: any[]) {
+  function throttled(this: unknown, ...args: A): R | undefined {
     const now = Date.now()
-    
+
     // 如果是第一次调用且不允许 leading
     if (lastCallTime === 0 && !leading) {
       lastCallTime = now
@@ -31,7 +28,7 @@ export function throttleFn<T extends (...args: any[]) => any>(
 
     const remaining = wait - (now - lastCallTime)
     lastArgs = args
-    lastThis = this
+    lastThis.current = this
 
     if (remaining <= 0 || remaining > wait) {
       if (timeout) {
@@ -44,28 +41,25 @@ export function throttleFn<T extends (...args: any[]) => any>(
       timeout = setTimeout(() => {
         lastCallTime = leading ? Date.now() : 0
         timeout = null
-        result = fn.apply(lastThis, lastArgs)
+        result = fn.apply(lastThis.current, lastArgs as A)
       }, remaining)
     }
 
     return result
   }
 
-  return throttled as T
+  return throttled as unknown as (...args: A) => R
 }
 
 // TC39 Stage 3 装饰器实现
-export function throttle<T extends (...args: any[]) => any>(
-  wait: number, 
-  options?: ThrottleOptions
-) {
+export function throttle<T extends (...args: never[]) => unknown>(wait: number, options?: ThrottleOptions) {
   return function (originalMethod: T, context: ClassMethodDecoratorContext): T {
-    let methodKey = context.name
-    context.addInitializer(function () {
-      const self = this as any
+    const methodKey = context.name
+    context.addInitializer(function (this: unknown) {
+      const self = this as { [key: string | symbol]: unknown }
       // 只 patch 原型上的原始方法，避免多层嵌套
       const descriptor = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(self), methodKey)
-      const method = descriptor?.value ?? originalMethod
+      const method = (descriptor?.value ?? originalMethod) as (...args: never[]) => unknown
       const throttledMethod = throttleFn(method.bind(self), wait, options)
       self[methodKey] = throttledMethod
     })

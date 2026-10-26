@@ -20,8 +20,8 @@ export class LruCache<T> {
     this.cache = new Map<string, LruNode<T>>()
     
     // 创建虚拟头尾节点
-    this.head = { key: '', value: null as any, prev: null, next: null }
-    this.tail = { key: '', value: null as any, prev: null, next: null }
+    this.head = { key: '', value: null as unknown as T, prev: null, next: null }
+    this.tail = { key: '', value: null as unknown as T, prev: null, next: null }
     this.head.next = this.tail
     this.tail.prev = this.head
   }

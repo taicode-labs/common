@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import { observable, action } from 'mobx'
 import { useObserver } from './use-observer.js'
@@ -55,8 +55,9 @@ describe('useObserver', () => {
     })
     
     type StoreType = typeof store
-    const selector = (store: StoreType) => 
-      store.users.filter((user: { id: number; name: string; active: boolean }) => user.active).map((user: { id: number; name: string; active: boolean }) => user.name)
+    type UserItem = { id: number; name: string; active: boolean }
+    const selector = (store: StoreType) =>
+      store.users.filter((user: UserItem) => user.active).map((user: UserItem) => user.name)
     
     const { result } = renderHook(() => useObserver(store, selector))
     
@@ -100,7 +101,7 @@ describe('useObserver', () => {
 
   it('应该在selector为null时返回原值', () => {
     const initialValue = { data: '测试数据' }
-    const { result } = renderHook(() => useObserver(initialValue, null as any))
+    const { result } = renderHook(() => useObserver(initialValue, null as unknown as (v: typeof initialValue) => unknown))
     
     expect(result.current).toBe(initialValue)
   })

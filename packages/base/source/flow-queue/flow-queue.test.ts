@@ -1,21 +1,19 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { FlowQueue } from './flow-queue.js'
 import { logger } from '../logger/index.js'
 import type {
-  FlowQueueOptions,
   FlowQueueProcessor,
-  FlowQueueRetryStrategy,
   FlowQueueRetryConfig
 } from './flow-queue.js'
 
 // 定义测试用的基础类型（测试文件内部使用）
-interface FlowQueueInput {}
-interface FlowQueueOutput {}
+type FlowQueueInput = Record<never, never>
+type FlowQueueOutput = Record<never, never>
 
 // 为了兼容测试代码，创建类型别名
 type FlowProcessor<I extends FlowQueueInput, O extends FlowQueueOutput> = FlowQueueProcessor<I, O>
 type RetryConfig = FlowQueueRetryConfig
-type FlowOptions = FlowQueueOptions
+type PriorityOutput = { id: number; finalResult: string; processedAt: number }
 
 // 定义测试用的类型
 interface TestInput extends FlowQueueInput {
@@ -483,7 +481,6 @@ describe('FlowQueue', () => {
         delay: { base: 100 } // 100ms 延迟
       }, mockProcessor)
 
-      const startTime = Date.now()
       flowQueue.input(...inputs)
 
       await new Promise(resolve => setTimeout(resolve, 300))
@@ -1310,8 +1307,8 @@ describe('FlowQueue', () => {
       })
 
       firstQueue = new FlowQueue<TestInput, TestOutput>({ retry: { maxRetries: 2 } }, firstProcessor)
-      const highPriorityQueue = new FlowQueue<TestOutput, any>({ retry: { maxRetries: 2 } }, secondProcessor)
-      const lowPriorityQueue = new FlowQueue<TestOutput, any>({ retry: { maxRetries: 2 } }, lowPriorityProcessor)      // 根据结果条件分发
+      const highPriorityQueue = new FlowQueue<TestOutput, PriorityOutput>({ retry: { maxRetries: 2 } }, secondProcessor)
+      const lowPriorityQueue = new FlowQueue<TestOutput, PriorityOutput>({ retry: { maxRetries: 2 } }, lowPriorityProcessor)      // 根据结果条件分发
       firstQueue.onGenerate((output: TestOutput) => {
         if (output.result.includes('high')) {
           highPriorityQueue.input(output)
@@ -1407,8 +1404,8 @@ describe('FlowQueue', () => {
       await new Promise(resolve => setTimeout(resolve, 50))
 
       // 验证处理被中断 - 由于异步操作的时序不确定性，我们只验证处理确实被中断了
-      const firstCallCount = (firstProcessor as any).mock.calls.length
-      const secondCallCount = (secondProcessor as any).mock.calls.length
+      const firstCallCount = vi.mocked(firstProcessor).mock.calls.length
+      const secondCallCount = vi.mocked(secondProcessor).mock.calls.length
 
       // 主要验证：处理次数应该少于总输入数，说明确实被取消了
       expect(firstCallCount).toBeLessThan(inputs.length)

@@ -154,10 +154,10 @@ describe('debounce', () => {
 
     it('应该处理带参数的方法', async () => {
       class TestClass {
-        lastArgs: any[] = []
+        lastArgs: unknown[] = []
         
         @debounce(100)
-        async saveArgs(...args: any[]) {
+        async saveArgs(...args: unknown[]) {
           this.lastArgs = args
           return args
         }

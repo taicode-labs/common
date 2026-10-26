@@ -9,6 +9,10 @@
       "dependsOn": ["^build"],
       "outputs": []
     },
+    "lint": {
+      "dependsOn": ["^build"],
+      "outputs": []
+    },
     "test:ci": {
       "dependsOn": ["^build"],
       "outputs": []

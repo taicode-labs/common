@@ -258,7 +258,7 @@ describe('TtlCache', () => {
     })
 
     it('应该处理 undefined 值', () => {
-      cache.set('key1', undefined as any)
+      cache.set('key1', undefined as unknown as string)
       expect(cache.get('key1')).toBeUndefined()
       expect(cache.has('key1')).toBe(true) // 值虽然是 undefined，但键存在
     })

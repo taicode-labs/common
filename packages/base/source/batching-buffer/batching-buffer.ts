@@ -73,7 +73,7 @@ export interface BatchingBufferOptions<T> {
  */
 export class BatchingBuffer<T> {
   private buffer: T[] = []
-  private timer: any | null = null
+  private timer: ReturnType<typeof setTimeout> | null = null
   private isDestroyed: boolean = false
   private lastFlushTime: number = Date.now()
   private readonly batchProcessor?: (items: T[]) => Promise<void> | void
