@@ -1,8 +1,10 @@
-# 服务框架重设计（v2）：定义 / 启动 / 出文档，三件事分开
+# 服务框架重设计（v2.1）：定义 / 启动 / 出文档，三件事分开
 
 > 前置：`../create-server/design.md`（v1）+ `../create-server/research/{A,B,C,D}.md`。
 > 本文**不重复**调研结论，只引用；所有 `file:line` 证据沿用 v1 §2 与四份调研。
 > 四个业务仓 + `observai` **全程只读**。
+>
+> **修订（v2.1）**：本版在 v2（`origin/main@b6df099`）基础上按 G1–G10 修订，逐条落在 §1.1 / §1.3 / §3.1 / §3.2 / §4.2 / §5.3 / §6.1–§6.5 / §8.1 / §10；修订明细见 PR 描述。已采纳方向（三入口 API、`defineConfig`+`preset`、内置中间件工厂表 + 固定顺序、统一 `ctx`、7→6 步关闭序、§7 契约）逐条不动。
 
 ---
 
@@ -39,6 +41,8 @@ extraPlugins: [createCors(), createCookie(), createOpenapi(), createResponseHand
 | `let bootApp: FastifyInstance \| null` 在步骤 2 捕获，供 `afterInit` 打日志 | 每个 hook 收到的上下文**签名都不一样**，拿不到统一的东西 |
 | `signal: false` + `index.ts` 里重写一份信号处理 | 内置信号处理与既有 `index.ts` 的语义不完全一致 |
 
+> 注：`app.ts`（**293 行**）是 **v1 薄壳**（PR #73 后改用 `@taicode/common-server/app` 的 `defineServer()`）；上面这些 `modules: {...false}` / `setupCompilers` / `extraPlugins` 正是薄壳为了在 v1 下注册自有插件而必须写的「联邦税」。原实现（自己编排 Fastify 生命周期）完整保留在同目录 `app.legacy.ts`（**217 行**），**未删除**，`index.ts` 的 import 换回 `'./app.legacy'` 即可回退。
+
 ### 1.2 根本问题
 
 | # | v1 的问题 | 后果 |
@@ -52,6 +56,25 @@ extraPlugins: [createCors(), createCookie(), createOpenapi(), createResponseHand
 | P-7 | **`mode` 是泄漏的施工开关**：`'openapi-build'` / `'test'` 本质是「跳过哪些内部步骤」，却要求每个 `createApp(options)` 透传一次，`build/openapi-gen.ts` 还得伪造 `{mode:'openapi-build'}` 去骗工厂函数 | 「怎么跑」和「跑什么」耦合在同一个参数里；openapi 生成被当成可选模式而非能力 |
 
 **结论**：v1 把「框架自身的施工进度」和「服务的领域配置」混在同一个 API 里。v2 要把前者彻底收进框架内部。
+
+---
+
+### 1.3 战略定位：v2 必须在 v1 扩散前落地
+
+v1（`@taicode/common-server` `3.8.0`）当前**只有 `account` 一个消费者**，且只是 **P1 薄壳**（§1.1）；`release` / `notice` / `expense` / `observai` 仍停在 `3.7.x`，**均未迁 v1**。
+
+| 仓 | 依赖的 `@taicode/common-server` | 是否已迁 v1 |
+|---|---|---|
+| `account` | `^3.8.0` | ✅（薄壳） |
+| `expense` | `^3.7.11` | ❌ |
+| `notice` | `^3.7.11` | ❌ |
+| `release` | `^3.7.11` | ❌ |
+| `observai` | `^3.7.13` | ❌ |
+
+因此：
+
+- **若先铺 v1 再上 v2 = 重复劳动**（四家要迁两次）。目标**直接定 v2**：v1 的模块层**不铺开**，`account` 从薄壳直迁 v2（回退靠既有 `app.legacy.ts`）。
+- 版本口径建议：v2 落地为 common **`4.0.0`**（breaking：`modules` / `mode` / `extraPlugins` 移除）。
 
 ---
 
@@ -115,11 +138,17 @@ export const { config, loadPostgresConfig, loadTestPostgresConfig, globalConfig 
 export type Config = typeof config
 ```
 
+**`defineConfig()` 的边界（写死）**：它**只做两件事**——① 登记声明（`env` / `globalConfig` 的 schema、默认值、刷新策略）；② 加载 env 文件（`loadEnvFiles()`）。**不做必填校验、不建连、不推导连接串**。
+
+必填 / 合法性校验一律发生在**消费点**：`loadPostgresConfig()` / `loadTestPostgresConfig()` / `globalConfig` 首次读取 / `startServer()`。原因是 `build/openapi-gen.ts` 会 `import` `server.ts` → 触发 `defineConfig`；若此刻做必填校验，无 prod `DATABASE_URL` 的 CI / Docker 会直接炸。
+
+> **红线**：**`generateOpenApi` 全程不得要求 `DATABASE_URL` / `REDIS_URL` 有效**（与 CI / Docker 无 prod 配置一致；结构性保证见 §3.2 规则 A/B）。
+
 **`defineConfig` 内部自动完成**（各仓现在手写的全部内容）：
 
 | 现状（各仓手写） | v2 |
 |---|---|
-| `load-env.ts`（8 行 × 4 份，expense 直接漏了 → D-E1） | 导入 `defineConfig` 时**自动**执行 `loadEnvFiles()` |
+| `load-env.ts`（account 8 行**薄转发**至 common / **expense 缺失**（D-E1 成立）/ notice 39 行 / release 39 行，notice 与 release md5 相同） | 导入 `defineConfig` 时**自动**执行 `loadEnvFiles()` |
 | `loadConfig()`、`getPortFromEnv()`、`DEFAULT_INTERNAL_PORT` | `env` 声明生成 |
 | `resolveDatabaseUrl()` / `resolveTestDatabaseUrl()` / `getPostgresSchema()` / `setPostgresSchema()` / `loadPostgresConfigFromConnectionString()`（约 70 行） | `preset.postgres()` + `loadPostgresConfig()` 生成 |
 | `resolveRedisUrl()` / `resolveCachePrefix()` | `env` 声明生成 |
@@ -130,14 +159,17 @@ export type Config = typeof config
 
 | 行为 | 固化值 | 依据 |
 |---|---|---|
-| env 分层 | `.env.dev` < `.env` < `.env.local`，**外部进程注入最高** | `app/env.ts:35-42`；四家 `load-env.ts` md5 相同 |
+| env 分层 | `.env.dev` < `.env` < `.env.local`，**外部进程注入最高** | `app/env.ts:35-42`；notice / release `load-env.ts` md5 相同（`4f5c6dd323c868a00a94ba8f0c06409a`）；account 已薄转发至 common；expense 缺失（D-E1） |
 | 解析器 | `dotenv`（多行值 / 引号转义 / `export` 前缀语义与现状逐字一致） | v1 决策 10-4 |
 | 端口 | 只读 `API_PORT`，**绝不回退 `PORT`**，默认 `8427` | `account/config/config.ts:20-33`（`PORT` 属 nginx） |
 | `debug` | 由 `ENV === 'development'` **派生**，不单独声明 | 四家一致 |
 | 未配置 `REDIS_URL` | 返回 `undefined`（**不提供默认值**，退化为进程内缓存） | `account/config/config.ts:85-88` 的注释理由 |
-| 未配置 `DATABASE_URL` | 回退到**声明里的默认值**；无默认值时**启动即报错**（不再用占位串静默成功） | 修正：现状占位串掩盖了构建期与运行期配置缺失（D-E14 / D-N9） |
+| 未配置 `DATABASE_URL` | 回退到**声明里的默认值**；无默认值时**在消费该配置时**（`loadPostgresConfig()` / `globalConfig` 首次读取 / `startServer()`）抛出聚合错误（不再用占位串静默成功） | 修正：现状占位串掩盖了构建期与运行期配置缺失（D-E14 / D-N9） |
 
-> `preset` 是一组轻量 schema 构造器（`port` / `string` / `bool` / `enum` / `url` / `optionalUrl` / `postgres` / `optionalPostgres` / `passthrough`），基于 `zod`（已是 peerDependency）。解析失败在**启动时**抛出聚合错误（列出所有缺失/非法项），不是运行到一半才炸。
+> `preset` 是一组轻量 schema 构造器（`port` / `string` / `bool` / `enum` / `url` / `optionalUrl` / `postgres` / `optionalPostgres` / `passthrough`），基于 `zod`。解析失败在**消费该配置时**（`loadPostgresConfig()` / `globalConfig` 首次读取 / `startServer()`）抛出聚合错误（列出所有缺失/非法项），不是运行到一半才炸。
+>
+> **`zod` 的依赖口径（决策：升为 `dependencies`）**：`common-server` 现状把 `zod` 放在 `peerDependencies`（`^4.1.0`）+ devDependencies；但 `preset` 会在**运行期** `import { z } from 'zod'`，这是**框架自身的运行期能力**，不该让消费者承担版本对齐。故建议**升为 `dependencies`**。四家业务仓现状各自声明 `zod ^4.3.6`（`account` / `expense` / `notice` / `release` / `observai` 一致），升为 `dependencies` 后消费者无需再为框架的 schema 能力单独对齐版本。
+> 若坚持 peer，则必须写明「`zod` 是硬前置，消费者必装」，并接受上述版本对齐负担。
 
 ### 3.2 `defineServer()` / `startServer()` / `generateOpenApi()` —— 定义、启动、出文档
 
@@ -267,6 +299,15 @@ export interface ServerConfig<Db, S, C extends ConfigShape> {
    */
   middleware?: Partial<Record<MiddlewareName, false | Middleware>>
 
+  // ── 外链客户端（可选；内部步序 = `initGlobalConfig`（await）之后、`createServices` 之前）──
+  /**
+   * 外链客户端初始化（interceptor 注册 / 下游 SDK 配置）；返回 disposer 则进关闭序第 4 步。
+   *
+   * 只做「注册 interceptor + 应用配置」，实现留在各仓 `clients/index.ts`（现状 `initClients`）。
+   * 红线：**生成的 SDK / Prisma client 不进 common**（沿用 §7）；框架不持有任何下游 client 类型。
+   */
+  clients?: (ctx: ClientsContext<Db, C>) => void | DisposerFn | Promise<void | DisposerFn>
+
   // ── 业务（`services` 与 `routers` 必填，其余可选）──────────────
   /** 返回的每个值只要带 `dispose()`，框架会在关闭序自动调用（无需手写清理） */
   services: (ctx: ServiceContext<Db, C>) => S
@@ -277,7 +318,6 @@ export interface ServerConfig<Db, S, C extends ConfigShape> {
   workers?: (ctx: WorkerContext<Db, S, C>) => void | Promise<void>
   routers: (ctx: RouterContext<Db, S, C>) => void | Promise<void>
   onReady?: (ctx: ReadyContext<Db, S, C>) => void | Promise<void>
-  onShutdown?: (ctx: ShutdownContext) => void | Promise<void>
 
   // ── escape hatch（L3，极少用）───────────────────────────────
   /** createFastify 之后立即执行：自定义 Fastify 选项 / 替换 instance */
@@ -374,8 +414,8 @@ export const DEFAULT_MIDDLEWARE = {
  * 与 startServer 共用同一份 Server，框架内部自己决定跳过什么：
  *   跑    createFastify / schema 中间件 / database.createClient（惰性，不建连）
  *         / services / routers / ready
- *   跳过  redis 连接 / globalConfig 加载 / initClients / initServices / workers
- *         / onReady / listen / 信号处理
+ *   跳过  redis 连接 / globalConfig 加载 / initClients（= `clients` hook）
+ *         / initServices / workers / onReady / listen / 信号处理
  *
  * 不做「ENV=xxx 时偷偷切模式」这种隐式魔法——要不要出 spec 由**调用哪个函数**决定。
  */
@@ -383,6 +423,13 @@ export function generateOpenApi<Db, S, C extends ConfigShape>(
   server: Server<Db, S, C>,
 ): Promise<OpenApiDocument>
 ```
+
+**出 spec 的 cache / redis 语义（写死）**：`ServiceContext` 含 `cache: RedisCache`，而 `generateOpenApi` 跳过 `createRedis`（§6.1 / §3.4）。为让「出 spec 不需要真连 Redis」**结构性成立**，定两条规则：
+
+- **规则 A（惰性包装）**：`redis` / `cache` **一律是惰性包装**——构造时不建连、不 ping，首次真正使用时才建连。因此 `generateOpenApi` **照常注入** `redis` / `cache`（不特殊处理、不置 `undefined`），spec 生成路径上不触发任何连接。
+- **规则 B（硬约束）**：`services` / `routers` / `clients` 的**工厂函数不得在构造期查库、连 Redis、发网络请求**；任何需要真实连接的初始化**一律**放 `initServices` / `workers` / `onReady`。违反此约束会在 `generateOpenApi` **立刻暴露**（而不是静默产出坏 spec）。
+
+> 兜底：若将来出现无法惰性化的例外，`generateOpenApi` 注入的是**抛错代理**——任何真实使用立即失败（不静默、不返回假值）。
 
 ### 3.3 三层 API（明确谁用哪层）
 
@@ -424,7 +471,7 @@ v1 里 `mode` 承担三件事，v2 把它们**拆开归位**，于是参数本�
 |---|:---:|:---:|
 | `createFastify` / `setupCompilers` / `registerMiddleware` | ✅ | ✅ |
 | `database.createClient`（构造但**不建连**） | ✅ | ✅ |
-| `createRedis` / `initGlobalConfig` / `initClients` | ✅ | ❌ |
+| `createRedis` / `initGlobalConfig` / `initClients`（= `clients` hook） | ✅ | ❌ |
 | `services` / `initServices` / `workers` | ✅ | `services` ✅，其余 ❌ |
 | `routers` | ✅ | ✅ |
 | `ready` | ✅ | ✅ |
@@ -508,7 +555,7 @@ export const server = defineServer({
   database: createPrismaDatabaseModule({ PrismaClient, PrismaNamespace: Prisma, adapter: prismaPgAdapter }),
   errors: { UserError, SystemError },
   middleware: {
-    cors: createCorsMiddleware({ originsFrom: 'globalConfig.cors' }),   // 默认行为，写出来只是为了表达意图
+    // cors 用默认行为（默认即读 `globalConfig.cors`）——不再需要写出来表达意图
     rateLimit: createRateLimitMiddleware({ defaultLimit: { max: 300, windowMs: 60_000 } }),
   },
   services: ({ db, cache }) => createServices(db, cache),
@@ -612,9 +659,10 @@ createResponseMiddleware(opts?: {
 createCorsMiddleware(opts?: {
   origins?: string[] | '*'          // 不传 → 读 globalConfig.cors → 同源
   credentials?: boolean
-  originsFrom?: 'globalConfig.cors' // 显式声明读配置（可读）
 }): Middleware
 ```
+
+> 默认行为就是**读 `globalConfig.cors`**，因此不提供「声明读取来源」的字符串 selector（如 `originsFrom`）——它等于默认值、属噪声；**只有要改变来源时才传 `origins`**。
 
 | | |
 |---|---|
@@ -773,6 +821,8 @@ compose:  initGlobalConfig → initClients → registerMiddleware → createServ
 activate: onClose → ready → onReady → listen(+signal)
 ```
 
+> 第 6 步 `initClients` 在 v2.1 升为**使用者可见钩子** `clients`（§3.2）：各仓现状的 `initClients` 逻辑（注册 interceptor / 配置下游 SDK）正是它。执行时机不变——`initGlobalConfig`（已 `await`）之后、`createServices` 之前；`generateOpenApi` 跳过它。
+
 改动（相对 v1 的 15 步）：
 
 | # | 改动 | 原因 |
@@ -788,18 +838,24 @@ activate: onClose → ready → onReady → listen(+signal)
 | 序 | hook | `ctx` 可见字段 | 必填 |
 |---|---|---|---|
 | 1 | `configure(app)` | `app` | 否 |
-| 2 | `services(ctx)` | `app, log, config, db, redis, cache` | **是** |
-| 3 | `initServices(ctx)` | + `services, globalConfig` | 否 |
-| 4 | `workers(ctx)` | + `disposer` | 否（`runWorkers: false` 时跳过） |
-| 5 | `routers(ctx)` | 同上 | **是** |
-| 6 | `onReady(ctx)` | 同上 | 否（`listen: false` 时跳过） |
-| 7 | `onShutdown(ctx)` | 同上 | 否 |
+| 2 | `clients(ctx)` | `app, log, config, db, redis, cache, globalConfig` | 否（`generateOpenApi` 时跳过） |
+| 3 | `services(ctx)` | `app, log, config, db, redis, cache` | **是** |
+| 4 | `initServices(ctx)` | + `services, globalConfig` | 否 |
+| 5 | `workers(ctx)` | + `disposer` | 否（`runWorkers: false` 时跳过） |
+| 6 | `routers(ctx)` | 同上 | **是** |
+| 7 | `onReady(ctx)` | 同上 | 否（`listen: false` 时跳过） |
 
 `configure` 虽然排第 1，但它的执行时机是 **`registerMiddleware` 之后**：内置中间件先装好，`configure` 里的自定义注册才能安全地复用它们装饰出来的东西。
+
+`clients` 同理：它列在 `configure` 之后、`services` 之前，但实际执行在内部第 6 步（`initClients`）——`initGlobalConfig`（已 `await`）之后、`registerMiddleware` / `configure` / `createServices` 之前，对齐现状 `initGlobalConfig → initClients → registerMiddleware → createServices`。因此 `clients(ctx)` 能拿到 `globalConfig`，但拿不到 `services`。
 
 `signal` 不再是独立开关：只有 `listen: true` 时才装信号处理（不 listen 的进程本来也不需要优雅退出信号）。
 
 `initServices` 返回函数 ⇒ 自动 `disposer.addDisposer(fn)`，进关闭序第 1 步（修 D-A6 LDAP 泄漏不再依赖人记得）。
+
+> **关闭机制收敛为两套**：`services[].dispose()`（第 3 步，释放资源）与 `initServices` 返回的 disposer（第 1 步，停止生产）。何时用哪套一句话：**先停生产（第 1 步：timer / consumer / worker），再释放资源（第 3 步：连接 / client）**。
+>
+> **`onShutdown` 已删除**：其场景已被 `services.dispose()` / `initServices` 返回的 disposer / 关闭序 6 步覆盖，无独立用例。要整体覆盖关闭流程用 `startServer(server, { shutdown })`（L3 逃生）。
 
 ### 6.3 统一 `ctx` 定义
 
@@ -814,6 +870,7 @@ export interface BaseContext<Db, C extends ConfigShape> {
   disposer: Disposer
 }
 
+export type ClientsContext<Db, C extends ConfigShape> = BaseContext<Db, C> & { globalConfig: GlobalConfigApi }
 export type ServiceContext<Db, C> = BaseContext<Db, C>
 export type InitServicesContext<Db, S, C> = BaseContext<Db, C> & { services: S; globalConfig: GlobalConfigApi }
 export type WorkerContext<Db, S, C> = InitServicesContext<Db, S, C>
@@ -831,7 +888,7 @@ export type ShutdownContext = BaseContext<unknown, ConfigShape> & { services: un
 | 1 | `stopProducers` | `disposer.dispose()`（cron / queue consumer / emailProcessor / LDAP / 限流定时器 / `initServices` 返回的 disposer） |
 | 2 | `unsubscribeConfig` | `globalConfig.subscribe` 的回调全部退订 + 失效通道退订 + 停刷新定时器 |
 | 3 | `disposeServices` | 自动扫描 `services` 的每个值，凡有 `dispose()` 就调用（**按创建逆序**，`Promise.allSettled`） |
-| 4 | `disposeClients` | 外链客户端 interceptor 清理（`clients/index.ts` 的 `resetExternalClients`） |
+| 4 | `disposeClients` | 调 `clients` 钩子返回的 disposer（若有）+ 框架已知的 interceptor 复位点（各仓 `clients` 实现里的 `resetExternalClients`） |
 | 5 | `disposeRedis` | `redis.dispose()` / `cache.dispose()` —— **晚于一切消费者**（修 D-E6） |
 | 6 | `disposeDb` | `db.$disconnect()` |
 
@@ -839,7 +896,7 @@ export type ShutdownContext = BaseContext<unknown, ConfigShape> & { services: un
 
 ### 6.5 `services` 的自动 dispose
 
-现状：service 工厂返回的对象里有 `emailProcessor`、`ldapServerService` 这类**持有运行时资源**的东西，但工厂返回类型只是普通对象，框架没法知道谁需要关。于是每个仓都在 `onShutdown` / `disposer` 里**手工重复收集**一遍。
+现状：service 工厂返回的对象里有 `emailProcessor`、`ldapServerService` 这类**持有运行时资源**的东西，但工厂返回类型只是普通对象，框架没法知道谁需要关。于是每个仓都在关闭逻辑里（`disposer` / 自行编排的 `onShutdown`）**手工重复收集**一遍。
 
 v2 定一条**约定优于配置**的规则：
 
@@ -896,13 +953,24 @@ export function createEmailProcessor(deps): EmailProcessor & Disposable { /* ...
 | hook 签名 4 种 | 统一 `(ctx)` | — |
 | `initGlobalConfig` 同步槽位 | `await` | 修 `globalConfigReady` 补丁 |
 | `extraPlugins`（顶层） | **删除** | 内置中间件恒先于业务插件；特殊场景单独设计（§11-3） |
-| 服务无生命周期约定 | `services` 返回值中的 `dispose()` 被框架自动调用 | 不需要在 `onShutdown` 里手写一遍收集逻辑（见 §6.5） |
+| 服务无生命周期约定 | `services` 返回值中的 `dispose()` 被框架自动调用 | 不需要在应用层手写一遍收集逻辑（见 §6.5） |
 | `signal` | 删除 | 由 `listen` 派生（不 listen 就不装信号） |
 | `setupCompilers` | 删除 | `schema` 内置；要换就 `middleware: { schema: createSchemaMiddleware({ compilers }) }` |
 | `createRedis` | 删除 | `redis` 内置；要换就在 `defineConfig` 里给 redis 实现 |
 | `afterInit` / `afterReady` / `initServices` / `backgroundWorkers` 四件 | `initServices` / `workers` / `onReady` | 语义合并；`initServices` 可返回 disposer |
 | `mode` 参数 | **删除** | 见 §3.4 |
 | `defineServer()` 一个函数干到底（定义 + 启动） | `defineServer()`（定义，返回 `Server`）+ `startServer()`（启动） | 「跳过什么」不再由参数声明，而由**调用哪个函数**决定 |
+
+### 8.1 对 v1 已记录决策的取代与保留
+
+本节**取代** v1 决策 10-1 的模块级约定；其内核保留——`database` 必须显式给 module 或 `false`，不得静默缺失。
+
+| v1 决策 | v2.1 处置 |
+|---|---|
+| **10-1**（`database` 只占第 3 步；无默认实现的模块须显式 `false`，`PENDING_MODULES` 报错） | **取代**：模块层整体移除（`MODULE_NAMES` / `PENDING_MODULES` / `assemble.ts`，约 250 行）；**内核保留**——`database` 仍必须显式给 module 或 `false`，不得静默缺失 |
+| **10-2**（`defineServer<Db, S>`，`Db` 由模块推断，禁 `as PrismaClient`） | **保留** |
+| **10-3**（openapi 出 spec 不连 Redis / globalConfig） | **保留**，并由 §3.2（规则 A/B）/ §6.1 兑现（P2 承诺） |
+| **决策 #8**（common 可依赖 Prisma 类型，生成 client 不得引用） | **保留** |
 
 ---
 
@@ -963,10 +1031,17 @@ createPrismaDatabaseModule({
 
 | 阶段 | 内容 | 验收 |
 |---|---|---|
-| **M0** | common 落地 `defineConfig` / `preset` / `middleware/*` / 统一 `ctx`；删除 `module.ts` 装配层、`assemble.ts`、`PENDING_MODULES`；把 `defineServer` 拆成 `defineServer`（定义）+ `startServer`（启动）+ `generateOpenApi`（出文档） | common 单测全绿；`release` 先迁（它最落后，作为风险探针） |
-| **M1** | `release` + `notice` 迁移（纯下游，只用默认 `createAuthMiddleware()`） | 两仓 `server.ts` ≤ 30 行；`plugins/{response,openapi,cors,schema,cookie,auth}.ts` 与 `config/{config,load-env,global-config}.ts` 删除；openapi 产物 `diff` 只有预期差异（`servers`/`version` 修正） |
-| **M2** | `expense` + `observai` 迁移（有 11 queue consumer / 10 cron / gateway 协议插件，走 L2/L3） | 后台 worker 启停计数不变；cron 停止不报错 |
-| **M3** | `account` 迁移（`auth: createProviderAuthMiddleware({ check })`） | 登录/API Key/安全码/LDAP/GitHub OAuth 全链路回归；`server.ts` ≤ 40 行 |
+| **M0** | common 落地 `defineConfig` / `preset` / `middleware/*` / 统一 `ctx`；删除 `module.ts` 装配层、`assemble.ts`、`PENDING_MODULES`；把 `defineServer` 拆成 `defineServer`（定义）+ `startServer`（启动）+ `generateOpenApi`（出文档） | common 单测全绿；`release` 先迁（它最落后，作为风险探针）；**测试用例数不减少、全绿** |
+| **M1** | `release` + `notice` 迁移（纯下游，只用默认 `createAuthMiddleware()`） | 两仓 `server.ts` ≤ 30 行；`plugins/{response,openapi,cors,schema,cookie,auth}.ts` 与 `config/{config,load-env,global-config}.ts` 删除；openapi 产物 `diff` 只有预期差异（`servers`/`version` 修正）；**测试用例数不减少、全绿** |
+| **M2** | `expense` + `observai` 迁移（有 11 queue consumer / 10 cron / gateway 协议插件，走 L2/L3） | 后台 worker 启停计数不变；cron 停止不报错；**测试用例数不减少、全绿** |
+| **M3** | `account` 迁移（`auth: createProviderAuthMiddleware({ check })`） | 登录/API Key/安全码/LDAP/GitHub OAuth 全链路回归；`server.ts` ≤ 40 行；**测试用例数不减少、全绿** |
+
+**测试基础设施改造（随迁移同步）**：
+
+- 四家的 `config.mock.ts`（`account` / `expense` / `notice` / `release`）随 `defineConfig` 改造：mock 落点从 `config/index.ts` 移到 `defineConfig` 的 `env` 声明。
+- `global-config` 相关测试随内置实现改造：`account/config/global-config.test.ts`（唯一持有该测试的仓）与 `release/config/global-config.mock.ts` 一并重写为消费 `globalConfig` 的 `keys` 声明。
+- `createApp({ mode: 'test' })` 调用点全部改为 `startServer(server, { listen: false, runWorkers: false })`：`expense/packages/server/source/app.test.ts` ×2（第 53 / 134 行）、`notice/packages/server/source/plugins/auth.test.ts` 的 `createAuth({ mode: 'test' })` ×2（第 56 / 77 行）等。
+- 每阶段验收统一加一条：**测试用例数不减少、全绿**。
 
 **回退**：`account/app.legacy.ts` 保留到 M3 验收通过，`index.ts` 的 `if (!app.server.listening)` 守卫对两版都成立（v1 已做）。其他仓不保留 legacy（已过 P1 稳期）。
 
