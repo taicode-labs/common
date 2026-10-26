@@ -17,9 +17,19 @@
     "deployment-development"
   ],
   "scripts": {
-    "build": "node ./bin/taicode-skills.js check"
+    "build": "node ./bin/taicode-skills.js check",
+    "lint": "eslint ."
   },
   "engines": {
     "node": ">=18.0.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.3",
+    "@yinxulai/eslint-plugin-peculiar": "^1.0.6",
+    "eslint": "^9.39.3",
+    "eslint-import-resolver-typescript": "^4.4.4",
+    "eslint-plugin-import": "^2.32.0",
+    "globals": "^16.5.0",
+    "typescript-eslint": "^8.56.1"
   }
 }

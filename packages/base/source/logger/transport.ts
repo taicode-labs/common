@@ -2,8 +2,8 @@
  * LogTransport 抽象接口和实现
  * LogTransport 负责处理和存储结构化的日志数据
  */
-import type { LogLevel } from './logger.js'
 import { RingCache } from '../ring-cache/index.js'
+import type { LogLevel } from './logger.js'
 
 /**
  * 日志记录接口
@@ -72,12 +72,12 @@ export interface MemoryLogEntry extends LogRecord {
  * 使用RingCache实现高效的FIFO行为
  */
 export class MemoryTransport implements LogTransport {
-  public readonly name: string = 'memory';
+  public readonly name: string = 'memory'
   public level?: LogLevel
-  public enabled: boolean = true;
+  public enabled: boolean = true
 
   private cache: RingCache<LogRecord>
-  private static readonly LOG_LEVELS: LogLevel[] = ['trace', 'debug', 'info', 'warn', 'error', 'fatal'];
+  private static readonly LOG_LEVELS: LogLevel[] = ['trace', 'debug', 'info', 'warn', 'error', 'fatal']
 
   constructor(options: MemoryTransportOptions = {}) {
     this.level = options.level

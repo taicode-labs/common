@@ -4,9 +4,9 @@
 export function objectMerge<T extends object>(target: T, ...rest: Partial<T>[]): T {
     for (const source of rest) {
         for (const key in source) {
-            if (source.hasOwnProperty(key)) {
+            if (Object.prototype.hasOwnProperty.call(source, key)) {
                 if (typeof source[key] === 'object' && source[key] !== null && !Array.isArray(source[key])) {
-                    if (!target.hasOwnProperty(key)) {
+                    if (!Object.prototype.hasOwnProperty.call(target, key)) {
                         (target as any)[key] = {}
                     }
                     objectMerge((target as any)[key], (source as any)[key])

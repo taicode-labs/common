@@ -1,6 +1,6 @@
 // 基础 Logger 实现，支持简单的日志输出和扩展能力
-import type { LogTransport, LogRecord } from './transport.js'
 import { defaultLogFormatter, type LogFormatter } from './formatter.js'
+import type { LogTransport, LogRecord } from './transport.js'
 
 export type LogLevel = 'trace' | 'debug' | 'info' | 'warn' | 'error' | 'fatal'
 
@@ -33,28 +33,27 @@ export class Logger {
   }
 
   private defaultPrint(level: LogLevel, ...args: any[]) {
-    const prefix = `[${level.toUpperCase()}]`;
+    const prefix = `[${level.toUpperCase()}]`
     // 映射 pino 兼容的 level 到 console 方法
-    let consoleMethod: (...args: any[]) => void;
+    let consoleMethod: (...args: any[]) => void
     switch (level) {
       case 'trace':
       case 'debug':
-        consoleMethod = console.debug || console.log;
-        break;
+        consoleMethod = console.debug || console.log
+        break
       case 'info':
-        consoleMethod = console.info || console.log;
-        break;
+        consoleMethod = console.info || console.log
+        break
       case 'warn':
-        consoleMethod = console.warn || console.log;
-        break;
+        consoleMethod = console.warn || console.log
+        break
       case 'error':
       case 'fatal':
-        consoleMethod = console.error || console.log;
-        break;
+        consoleMethod = console.error || console.log
+        break
       default:
-        consoleMethod = console.log;
+        consoleMethod = console.log
     }
-    // eslint-disable-next-line no-console
     consoleMethod(prefix, ...args)
   }
 
@@ -198,11 +197,9 @@ export class Logger {
     }
 
     const childLogger = new Logger(childOptions)
-    
     // 如果提供了 bindings，我们可以在这里处理
     // 目前的实现中，bindings 主要用于标识，不直接影响日志输出
     // 在更完整的实现中，这些 bindings 会被添加到每个日志条目中
-    
     return childLogger
   }
 

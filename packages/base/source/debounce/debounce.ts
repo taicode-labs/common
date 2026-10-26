@@ -4,10 +4,7 @@
  */
 
 // 通用防抖函数
-export function debounceFn<T extends (...args: any[]) => any>(
-  fn: T,
-  wait: number
-): T {
+export function debounceFn<T extends (...args: any[]) => any>(fn: T, wait: number): T {
   let timeout: ReturnType<typeof setTimeout> | null = null
 
   function debounced(this: any, ...args: any[]) {

@@ -1,7 +1,7 @@
-import type { RedisQueueBatchConsumer } from './redis-queue-batch-consumer.js'
 import { RedisQueueConsumer } from './redis-queue-consumer.js'
+import type { RedisQueueBatchConsumer } from './redis-queue-batch-consumer.js'
 import type { RedisQueueProvider } from './redis-queue-provider.js'
-import type { RedisQueueRegistry, Task } from './types.js'
+import type { QueueStats, RedisQueueRegistry, Task } from './types.js'
 
 /**
  * 测试辅助函数：立即派发任务到消费者
@@ -42,10 +42,7 @@ import type { RedisQueueRegistry, Task } from './types.js'
 export async function dispatchQueueTask<
   R extends Record<string, any> = RedisQueueRegistry,
   K extends keyof R & string = keyof R & string
->(
-  consumer: RedisQueueConsumer<R, K> | RedisQueueBatchConsumer<R, K>,
-  taskIds: string[]
-): Promise<void> {
+>(consumer: RedisQueueConsumer<R, K> | RedisQueueBatchConsumer<R, K>, taskIds: string[]): Promise<void> {
   if (taskIds.length === 0) {
     return
   }
@@ -85,7 +82,7 @@ export async function dispatchQueueTask<
 
   // 持续处理直到所有任务完成或失败
   let remainingTasks = [...taskIds]
-  let maxAttempts = 100 // 防止无限循环
+  const maxAttempts = 100 // 防止无限循环
   let attempts = 0
 
   while (remainingTasks.length > 0 && attempts < maxAttempts) {
@@ -159,14 +156,15 @@ export async function dispatchQueueTask<
  * await waitQueueCompletion(provider, stats => stats.completed >= 10, { timeout: 5000 })
  * ```
  */
+export interface WaitQueueCompletionOptions {
+  timeout?: number
+  interval?: number
+}
+
 export async function waitQueueCompletion<
   R extends Record<string, any> = RedisQueueRegistry,
   K extends keyof R & string = keyof R & string
->(
-  instance: RedisQueueProvider<R, K> | RedisQueueConsumer<R, K> | RedisQueueBatchConsumer<R, K>,
-  predicate: (stats: { pending: number; processing: number; completed: number; failed: number }) => boolean,
-  options: { timeout?: number; interval?: number } = {}
-): Promise<void> {
+>(instance: RedisQueueProvider<R, K> | RedisQueueConsumer<R, K> | RedisQueueBatchConsumer<R, K>, predicate: (stats: QueueStats) => boolean, options: WaitQueueCompletionOptions = {}): Promise<void> {
   const timeout = options.timeout ?? 10000 // 默认 10 秒超时
   const interval = options.interval ?? 100 // 默认 100ms 检查间隔
   const startTime = Date.now()
@@ -251,10 +249,7 @@ export async function clearQueue<
 export async function getQueueTasks<
   R extends Record<string, any> = RedisQueueRegistry,
   K extends keyof R & string = keyof R & string
->(
-  provider: RedisQueueProvider<R, K>,
-  status?: 'pending' | 'processing' | 'completed' | 'failed'
-): Promise<Task<R[K]>[]> {
+>(provider: RedisQueueProvider<R, K>, status?: 'pending' | 'processing' | 'completed' | 'failed'): Promise<Task<R[K]>[]> {
   // @ts-ignore
   const redis = provider.redis
   // @ts-ignore

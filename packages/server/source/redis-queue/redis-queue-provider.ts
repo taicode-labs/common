@@ -93,7 +93,7 @@ export class RedisQueueProvider<
       if (customId !== undefined && typeof customId !== 'string') {
         throw new TypeError(
           `[RedisQueueProvider] Task id must be a string, got ${typeof customId}. ` +
-          `Please use string type for task id field.`
+          'Please use string type for task id field.'
         )
       }
       

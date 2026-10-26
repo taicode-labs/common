@@ -4,10 +4,14 @@ function isPromiseLike<T>(value: unknown): value is PromiseLike<T> {
   return value != null && typeof value === 'object' && 'then' in value && typeof value.then === 'function'
 }
 
+type LoadingSpinnerParams = { className?: string }
+
 /**
  * Loading 指示器组件
  */
-function LoadingSpinner({ className = '' }: { className?: string }) {
+function LoadingSpinner(params: LoadingSpinnerParams) {
+  const { className = '' } = params
+
   return (
     <svg
       className={`animate-spin ${className}`}
@@ -74,8 +78,8 @@ type PolymorphicProps<T extends ElementType> = {
  * ```
  */
 export const LoadingButton = forwardRef<HTMLButtonElement, PolymorphicProps<ElementType>>(
-  function LoadingButton(
-    {
+  function LoadingButton(params, ref) {
+    const {
       as,
       loading: externalLoading,
       loadingText,
@@ -85,9 +89,8 @@ export const LoadingButton = forwardRef<HTMLButtonElement, PolymorphicProps<Elem
       children,
       className = '',
       ...props
-    },
-    ref
-  ) {
+    } = params
+
     const [internalLoading, setInternalLoading] = useState(false)
     const loading = externalLoading ?? internalLoading
 

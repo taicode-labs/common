@@ -1,5 +1,4 @@
-import { catchIt } from '@taicode/common-base'
-import { logger } from '@taicode/common-base'
+import { catchIt , logger } from '@taicode/common-base'
 import { RedisQueueCommon } from './redis-queue-common.js'
 import type { RedisQueueConsumerConfig, TaskHandler, RedisQueueRegistry, Task, Status, QueueStats } from './types.js'
 
@@ -117,7 +116,7 @@ export class RedisQueueConsumer<
     if (this.processingPromises.size > 0) {
       logger.info(`[RedisQueueConsumer] Waiting for ${this.processingPromises.size} tasks to complete...`)
       await Promise.allSettled(this.processingPromises)
-      logger.info(`[RedisQueueConsumer] All tasks completed`)
+      logger.info('[RedisQueueConsumer] All tasks completed')
     }
     
     // 最后断开 Redis 连接

@@ -12,7 +12,7 @@ on:
 
 jobs:
   lint:
-    name: Lint Check
+    name: Lint & Typecheck
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
@@ -38,8 +38,14 @@ jobs:
           restore-keys: |
             turbo-${{ runner.os }}-${{ github.job }}-
 
-      - name: Run TypeScript type check
-        run: pnpm turbo run typecheck --filter=@taicode/common-base --filter=@taicode/common-web --filter=@taicode/common-server
+      - name: Run ESLint
+        run: pnpm turbo run lint
+
+      # base / server 的 lint 脚本是 `eslint && tsc --noEmit`，本身已经包含类型检查；
+      # web 的 lint 脚本只跑 `eslint .`（对齐 console 约定），所以这里只补跑 web 的 tsc。
+      # 这样既能覆盖全部包的 typecheck，又不会把 base / server 的 tsc 跑两遍。
+      - name: Run TypeScript type check (web)
+        run: pnpm turbo run typecheck --filter=@taicode/common-web
 
   test:
     name: Unit Tests

@@ -342,13 +342,14 @@ export class FlowQueue<I extends FlowQueueInput, O extends FlowQueueOutput> {
         }
         break
 
-      case 'exponential':
+      case 'exponential': {
         const multiplier = retryConfig.multiplier ?? 2
         delay = retryConfig.baseDelay * Math.pow(multiplier, retryCount)
         if (retryConfig.maxDelay) {
           delay = Math.min(delay, retryConfig.maxDelay)
         }
         break
+      }
 
       case 'linear':
         delay = retryConfig.baseDelay * (retryCount + 1)
@@ -357,13 +358,14 @@ export class FlowQueue<I extends FlowQueueInput, O extends FlowQueueOutput> {
         }
         break
 
-      case 'custom':
+      case 'custom': {
         const baseDelay = retryConfig.baseDelay ?? 1000
         delay = retryConfig.customDelayFn(retryCount, baseDelay)
         if (retryConfig.maxDelay) {
           delay = Math.min(delay, retryConfig.maxDelay)
         }
         break
+      }
 
       default:
         delay = 0

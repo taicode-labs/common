@@ -2,8 +2,8 @@ import { describe, it, expect, afterEach } from 'vitest'
 import { catchIt, type CatchResult } from '@taicode/common-base'
 import { RedisQueueProvider } from './redis-queue-provider.js'
 import { RedisQueueConsumer } from './redis-queue-consumer.js'
-import type { TaskData, RedisQueueConsumerConfig, RedisQueueRegistry } from './types.js'
 import { dispatchQueueTask, waitQueueCompletion, clearQueue, getQueueTasks } from './test-helpers.js'
+import type { TaskData, RedisQueueConsumerConfig, RedisQueueRegistry } from './types.js'
 
 // 为测试定义专用类型
 type TestTaskData = {
@@ -50,10 +50,7 @@ describe('RedisQueueConsumer', () => {
     consumers.length = 0
   })
 
-  const createQueue = (
-    handler: (data: TestTaskData) => Promise<CatchResult<void, string>>,
-    options?: Partial<Omit<RedisQueueConsumerConfig<TestTaskData>, 'redisUrl' | 'queueKey' | 'handler'>>
-  ) => {
+  const createQueue = (handler: (data: TestTaskData) => Promise<CatchResult<void, string>>, options?: Partial<Omit<RedisQueueConsumerConfig<TestTaskData>, 'redisUrl' | 'queueKey' | 'handler'>>) => {
     const uniqueKey = `test:queue:${Date.now()}:${Math.random()}` as keyof RedisQueueRegistry
     
     const provider = new RedisQueueProvider(uniqueKey, {

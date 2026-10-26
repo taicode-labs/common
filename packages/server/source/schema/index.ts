@@ -1,5 +1,5 @@
-import type { FastifySchema } from 'fastify'
 import { z, ZodEnum, ZodType } from 'zod'
+import type { FastifySchema } from 'fastify'
 
 /**
  * 分页查询参数 Schema
@@ -60,7 +60,7 @@ export function queryResultSchema<T extends ZodType>(t: T) {
  * @returns 列表查询参数的 Schema
  */
 export function listParamsSchema() {
-  return z.undefined().nullable();
+  return z.undefined().nullable()
 }
 
 /**

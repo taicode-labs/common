@@ -55,8 +55,9 @@ describe('useObserver', () => {
     })
     
     type StoreType = typeof store
-    const selector = (store: StoreType) => 
-      store.users.filter((user: { id: number; name: string; active: boolean }) => user.active).map((user: { id: number; name: string; active: boolean }) => user.name)
+    type UserItem = { id: number; name: string; active: boolean }
+    const selector = (store: StoreType) =>
+      store.users.filter((user: UserItem) => user.active).map((user: UserItem) => user.name)
     
     const { result } = renderHook(() => useObserver(store, selector))
     
