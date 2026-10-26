@@ -168,6 +168,16 @@ export async function createApp(options: CreateAppOptions = {}) {
 - **可回退**：旧实现原样另存 `source/app.legacy.ts`（不被任何文件 import，仅作回退样本，保留一个发布周期）。回退 = `app.ts` 改回 `export { createApp } from './app.legacy.js'`，**单文件、单 commit、无需数据迁移**。
 - **建议不加 env 开关**（如 `SERVER_BOOT=legacy`）：defineServer 返回原生 Fastify，双路径同时存在只会让「顺序」重新分叉，与 P1 的目的相反。若评审要求灰度，再加只读开关。
 
+**切换伪代码（草案）**：
+
+```ts
+// notice/source/app.ts（新）—— 默认走薄壳
+export { createThinApp as createApp } from './app.thin.js';
+// notice/source/app.legacy.ts（新增）：现状 createApp 全文，**不被任何文件 import**（仅回退样本，@deprecated 保留一周期）
+// 回退 = 把上面那行改为 `export { createApp } from './app.legacy.js'`（单文件、单 commit、无迁移）
+// 不加 env 灰度开关（SERVER_BOOT=legacy）：双路径并存会让「顺序」重新分叉，与 P1 目的相反
+```
+
 ### 6.2 具体替换清单（notice，PR 2）
 
 | 文件 | 动作 |
@@ -235,3 +245,143 @@ export async function createApp(options: CreateAppOptions = {}) {
 
 **10-3（openapi-build 是否在 P1 就跳过第 3 步）** design §4.3 写「跳过 [3,4,5,6,9,10,14,15]」，但四家现状**都建了（懒连接的）Prisma client**，且 `createServices(db)` 依赖它。P1 若照 §4.3 跳第 3 步，`createServices` 会收到 `undefined`（产物预期仍不变，但多一条运行时假设）。
 → 请选：(a) P1 沿用现状跳过集合（不跳 3/4），P2 统一切到 §4.3 —— **推荐，风险最低、验收最硬**；(b) P1 直接按 §4.3，并补 `createServices` 无 db 构造的断言。
+
+---
+
+## 11. 附：示例伪代码（**草案 / draft**）
+
+> **已定**（逐字搬 design）：模块契约字段、装配报错文案、15 步 / 7 步次序（§3.1/§3.2/§4.1/§5）。**待 §10 拍板**：`§10-1`=`database` 占哪几步（本例按「只占 3 与 §5-7」示意）；`§10-2`=`Db` 泛型（本例用 `defineServer<Db, S>`）；`§10-3`=openapi-build 是否跳过第 3 步。与 design 不一致处只在 §11.8 标注，**不自行定案**。
+
+### 11.1 调用方视角：notice 怎么调 `defineServer`
+
+```ts
+// notice/packages/server/source/app.ts —— 草案
+import { PrismaClient } from '@prisma/generated/client';   // 各仓自己那份，common 不引用
+import { defineServer } from '@taicode/common-server/app';
+// P1 过渡（§3.3，待 §10-1(b)）：无实现的 5 个模块须显式 false，否则装配期报错
+const p1OptOut = { response: false, cors: false, 'rate-limit': false, auth: false, openapi: false } as const;
+// ① 默认用法：不写 / 少写 modules ⇒ 十项全走 common 默认实现（§3.2 第一行；P2 起完整可用）
+export async function createApp(options: CreateAppOptions = {}) {
+  return defineServer<PrismaClient, ReturnType<typeof createServices>>({   // 泛型写法见 §10-2
+    serviceName: 'notice', title: 'Notice', description: '…', mode: options.mode,
+    config, errors: { UserError, SystemError }, messages,
+    modules: p1OptOut,                         // 「省略 modules」才是 P2 形态
+    initClients: ({ db, redis, globalConfig }) => noticeInitClients(),
+    createServices: ({ db }) => createServices(db as PrismaClient),
+    registerRouters,
+    afterReady: ({ services }) => services.emailProcessor.start().catch(/* … */), // 第 14 步（notice 有意差异）
+    serverOptions: { port: config.port },
+  });
+}
+// ② 跳过：database:false ⇒ §3.2「其占用步骤整段跳过」（第 3 步 + §5-7 空转）；代价：createServices 的 db === undefined ⇒ 调用方须自证不碰数据层（不能出现 Prisma）
+//    defineServer<undefined, S>({ …①…, modules: { ...p1OptOut, database: false } })
+// ③ 覆盖：契约相同（name + 四贡献面）即可整体替换（§3.2），要求 module.name === key；形状见 §11.3
+//    modules: { database: myDatabaseModule }
+```
+
+### 11.2 模块契约类型草案（**已定**：§3.1）
+
+```ts
+type ModuleName = 'env' | 'database' | 'redis' | 'context' | 'response' | 'cors' | 'schema' | 'rate-limit' | 'auth' | 'openapi';
+type ModuleAssembly = Partial<Record<ModuleName, false | ServerModule>>;
+interface ServerModule {                         // §3.1：四贡献面 + name + dependsOn（名字是封闭集合）
+  name: ModuleName;
+  steps?: Partial<StepImplementations>;          // §4.1 的 15 步既定槽位，不得新增/重排
+  plugins?: FastifyPluginAsync[];                // 第 7 步 registerCorePlugins
+  hooks?: Partial<ServerHooks>;                  // §4.2 表
+  shutdown?: Partial<ShutdownImplementations>;   // §5 的 7 步
+  dependsOn?: ModuleName[];
+}
+```
+
+### 11.3 `database` port + 默认 Prisma 实现草案（端口已定 §3.3；默认实现 P3 落地 §1.2，此处只示意写法）
+
+```ts
+interface DatabaseModule<Db = unknown> {
+  name: 'database';
+  createClient(p: { config: ConfigModule; postgresConfig: unknown }): Db | Promise<Db>;  // 步骤 3
+  classifyError(error: unknown): SystemError | null;   // 命中→DATABASE_ERROR；未命中→null
+  dispose?(db: Db): Promise<void>;                     // §5-7
+}
+// PrismaNamespace = 各仓生成的那份（5 个 Ctor，跨包 instanceof 不可靠，决策 #9）；operationLabels? 可选覆盖标签
+function createPrismaDatabaseModule({ PrismaClient, PrismaNamespace: P, operationLabels: L = {} }: { PrismaClient: new (...a: any[]) => unknown; PrismaNamespace: PrismaErrorCtors; operationLabels?: PrismaOperationLabels }): DatabaseModule {
+  return {
+    name: 'database',
+    createClient: ({ postgresConfig }) => new PrismaClient(/* … PrismaPg(postgresConfig) … */),
+    classifyError(error) {
+      const hit = (Ctor: Function, label: string) => (error instanceof Ctor ? label : null);
+      const label =                                  // 用「传入的命名空间」判 instanceof
+        hit(P.PrismaClientKnownRequestError, L.known ?? '已知请求错误') ??
+        hit(P.PrismaClientUnknownRequestError, L.unknown ?? '未知请求错误') ??
+        hit(P.PrismaClientValidationError, L.validation ?? '参数校验错误') ??
+        hit(P.PrismaClientInitializationError, L.initialization ?? '初始化错误') ??
+        hit(P.PrismaClientRustPanicError, L.rustPanic ?? '引擎崩溃');
+      return label ? new SystemError('DATABASE_ERROR', { operation: label }, label) : null;   // 未命中 → UNKNOWN_ERROR（P3）
+    },
+    dispose: (db: any) => db.$disconnect(),
+  };
+}
+```
+
+### 11.4 非 Prisma 数据层替换示例（drizzle；**仅示意 port 形状**）
+
+```ts
+// §3.3 边界 3：非 Prisma 栈 = 整块替换，而非把 Prisma 从 common 剔干净
+const drizzleModule: DatabaseModule<DrizzleDb> = {
+  name: 'database',                             // 名字必须仍是 'database'，否则键名不符报错
+  createClient: () => drizzle(sql, { schema }), // 步骤 3
+  classifyError: () => null,                    // 返回 null ⇒ 走 UNKNOWN_ERROR
+  dispose: async (db) => { await db.$client.end(); },   // §5-7
+};
+```
+
+### 11.5 15 步装配伪代码（骨架次序**写死**在数组里）
+
+```ts
+const STEP_ORDER = ['createFastify', 'setupCompilers', 'database.createClient', 'createRedis',
+  'initGlobalConfig', 'initClients', 'registerCorePlugins', 'createServices', 'initServices',
+  'backgroundWorkers', 'registerRouters', 'onClose', 'ready', 'afterReady', 'listen'] as const;
+async function defineServer<Db, S>(options: DefineServerOptions<Db, S>) {
+  const modules = assemble(options.modules);    // 未知名 / 重复 / 键名不符 ⇒ 抛（§3.2）
+  assertDependencies(modules);                  // dependsOn 指向 false ⇒ 抛（loadEnvFiles 不在 15 步内，须先调）
+  const app = Fastify({ logger: options.config.debug, trustProxy: true });   // 1
+  for (const step of STEP_ORDER) {
+    if (shouldSkip(step, options.mode)) continue;  // §4.3 openapi-build 跳 [3,4,5,6,9,10,14,15]（P1 是否跳 3/4 见 §10-3）
+    await runStep(step, { app, modules, options });  // 找对应模块贡献；**没有就空转，不报错**
+  }
+  return app;                                   // 原生 FastifyInstance（不包 fastify-plugin，决策 #3）
+}
+```
+
+### 11.6 关闭 7 步 + 信号接入位置（**已定**：§5）
+
+```ts
+const SHUTDOWN_ORDER = ['stopProducers', 'unsubscribeConfig', 'disposeConfig', 'disposeServices',
+  'disposeClients', 'disposeRedis', 'disposeDb'] as const;     // §5 次序，写死
+async function shutdown(signal: string) {
+  const errors: unknown[] = [];
+  if (options.beforeShutdown) errors.push(...await tryStep(options.beforeShutdown));  // 7 步**之前**
+  for (const step of SHUTDOWN_ORDER) {
+    try { await runShutdownStep(step, handles); }
+    catch (e) { errors.push(e); }               // 记录后继续：避免「config 报错导致 DB 没关」
+  }
+  if (errors.length) reportAggregated(errors);  // 聚合上报，不吞第一个错误
+}
+app.addHook('onClose', () => shutdown('onClose'));   // 第 12 步接入
+// signal.ts（第 15 步尾部；§10-3：默认内置，可 signal:false 关掉 —— 与 §4.1 第 15 步一致）：
+//   SIGTERM/SIGINT/uncaughtException/unhandledRejection ⇒ closeAndExit() = app.close() → exit(0/1)
+```
+
+### 11.7 装配期报错样例（文案**逐字**对齐 §3.2）
+
+```ts
+defineServer({ modules: { foo: false } });   // → Unknown module "foo". Allowed: env, database, redis, context, response, cors, schema, rate-limit, auth, openapi
+defineServer({ modules: { database: a, database: b } });   // → Module "database" registered twice
+defineServer({ modules: { database: { name: 'redis' /* … */ } } });   // → Module key "database" != module.name "redis"
+defineServer({ modules: { database: false, redis: { name: 'redis', dependsOn: ['database'] } } });   // → Module "redis" depends on "database" which is disabled
+defineServer({ modules: { response: false /* 其余 4 个未显式 false */ } });   // → Module "cors" is not implemented until P3; pass false to opt out
+```
+
+### 11.8 与 design 的**待确认不一致**（只标注，不自行定案）
+
+- `database` 落位：design §3.1 写「3、5、6、§5-7」，§4.2 却把第 5/6 步归**调用方**；本例按 §10-1 建议「只占 3 与 §5-7」示意。`env` / `Db` 泛型 / openapi-build 第 3 步分别见 §10-1、§10-2、§10-3，本例均按「待拍板」处理。
