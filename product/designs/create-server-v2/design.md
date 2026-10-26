@@ -954,6 +954,12 @@ export function createEmailProcessor(deps): EmailProcessor & Disposable { /* ...
 | `initGlobalConfig` 同步槽位 | `await` | 修 `globalConfigReady` 补丁 |
 | `extraPlugins`（顶层） | **删除** | 内置中间件恒先于业务插件；特殊场景单独设计（§11-3） |
 | 服务无生命周期约定 | `services` 返回值中的 `dispose()` 被框架自动调用 | 不需要在应用层手写一遍收集逻辑（见 §6.5） |
+| `signal` | 删除 | 由 `listen` 派生（不 listen 就不装信号） |
+| `setupCompilers` | 删除 | `schema` 内置；要换就 `middleware: { schema: createSchemaMiddleware({ compilers }) }` |
+| `createRedis` | 删除 | `redis` 内置；要换就在 `defineConfig` 里给 redis 实现 |
+| `afterInit` / `afterReady` / `initServices` / `backgroundWorkers` 四件 | `initServices` / `workers` / `onReady` | 语义合并；`initServices` 可返回 disposer |
+| `mode` 参数 | **删除** | 见 §3.4 |
+| `defineServer()` 一个函数干到底（定义 + 启动） | `defineServer()`（定义，返回 `Server`）+ `startServer()`（启动） | 「跳过什么」不再由参数声明，而由**调用哪个函数**决定 |
 
 ### 8.1 对 v1 已记录决策的取代与保留
 
@@ -965,12 +971,6 @@ export function createEmailProcessor(deps): EmailProcessor & Disposable { /* ...
 | **10-2**（`defineServer<Db, S>`，`Db` 由模块推断，禁 `as PrismaClient`） | **保留** |
 | **10-3**（openapi 出 spec 不连 Redis / globalConfig） | **保留**，并由 §3.2（规则 A/B）/ §6.1 兑现（P2 承诺） |
 | **决策 #8**（common 可依赖 Prisma 类型，生成 client 不得引用） | **保留** |
-| `signal` | 删除 | 由 `listen` 派生（不 listen 就不装信号） |
-| `setupCompilers` | 删除 | `schema` 内置；要换就 `middleware: { schema: createSchemaMiddleware({ compilers }) }` |
-| `createRedis` | 删除 | `redis` 内置；要换就在 `defineConfig` 里给 redis 实现 |
-| `afterInit` / `afterReady` / `initServices` / `backgroundWorkers` 四件 | `initServices` / `workers` / `onReady` | 语义合并；`initServices` 可返回 disposer |
-| `mode` 参数 | **删除** | 见 §3.4 |
-| `defineServer()` 一个函数干到底（定义 + 启动） | `defineServer()`（定义，返回 `Server`）+ `startServer()`（启动） | 「跳过什么」不再由参数声明，而由**调用哪个函数**决定 |
 
 ---
 
