@@ -50,7 +50,10 @@ describe('RedisQueueBatchConsumer', () => {
     consumers.length = 0
   })
 
-  const createQueue = (handler: (dataList: TestTaskData[]) => Promise<CatchResult<void, string>>, options?: Partial<Omit<BatchConsumerConfig<TestTaskData>, 'redisUrl' | 'queueKey' | 'handler'>>) => {
+  const createQueue = (
+    handler: (dataList: TestTaskData[]) => Promise<CatchResult<void, string>>,
+    options?: Partial<Omit<BatchConsumerConfig<TestTaskData>, 'redisUrl' | 'queueKey' | 'handler'>>
+  ) => {
     const uniqueKey = `test:batch:${Date.now()}:${Math.random()}` as keyof RedisQueueRegistry
     
     const provider = new RedisQueueProvider(uniqueKey, {

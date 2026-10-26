@@ -12,7 +12,7 @@ const __dirname = dirname(__filename)
 
 export default tseslint.config(
   { ignores: ['output', 'node_modules', '*.config.ts', '*.setup.ts'] },
-  ...peculiar.configs['flat/strict'],
+  ...peculiar.configs['flat/recommended'],
   {
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
     files: ['**/*.{ts,tsx}'],

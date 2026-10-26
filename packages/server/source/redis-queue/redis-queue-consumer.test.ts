@@ -50,7 +50,10 @@ describe('RedisQueueConsumer', () => {
     consumers.length = 0
   })
 
-  const createQueue = (handler: (data: TestTaskData) => Promise<CatchResult<void, string>>, options?: Partial<Omit<RedisQueueConsumerConfig<TestTaskData>, 'redisUrl' | 'queueKey' | 'handler'>>) => {
+  const createQueue = (
+    handler: (data: TestTaskData) => Promise<CatchResult<void, string>>,
+    options?: Partial<Omit<RedisQueueConsumerConfig<TestTaskData>, 'redisUrl' | 'queueKey' | 'handler'>>
+  ) => {
     const uniqueKey = `test:queue:${Date.now()}:${Math.random()}` as keyof RedisQueueRegistry
     
     const provider = new RedisQueueProvider(uniqueKey, {

@@ -138,13 +138,9 @@ class PlainClass {
   }
 }
 
-type TestProviderParams = { children: React.ReactNode }
-
 // 创建测试用的 Provider 组件
 function createTestProvider(services: any[]) {
-  return function TestProvider(params: TestProviderParams) {
-    const { children } = params
-
+  return function TestProvider({ children }: { children: React.ReactNode }) {
     return (
       <ServiceProvider services={services}>
         {children}

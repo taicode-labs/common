@@ -16,9 +16,7 @@ interface RoutePendingIndicatorProps {
  * })
  * ```
  */
-export function RoutePendingIndicator(params: RoutePendingIndicatorProps) {
-  const { label = 'Loading' } = params
-
+export function RoutePendingIndicator({ label = 'Loading' }: RoutePendingIndicatorProps) {
   return (
     <div
       role="progressbar"

@@ -2,8 +2,6 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { MemoryTransport, type LogRecord, type LogTransport } from './transport.js'
 import type { LogLevel } from './logger.js'
 
-type TestTransportOptions = { level?: LogLevel; enabled?: boolean }
-
 // 创建一个测试用的 Transport 实现
 class TestTransport implements LogTransport {
   public readonly name: string
@@ -13,7 +11,7 @@ class TestTransport implements LogTransport {
 
   private static readonly LOG_LEVELS: LogLevel[] = ['debug', 'info', 'warn', 'error']
 
-  constructor(name: string = 'test', options: TestTransportOptions = {}) {
+  constructor(name: string = 'test', options: { level?: LogLevel; enabled?: boolean } = {}) {
     this.name = name
     this.level = options.level
     this.enabled = options.enabled ?? true

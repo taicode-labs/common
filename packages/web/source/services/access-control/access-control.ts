@@ -25,9 +25,6 @@ import { catchIt } from '@taicode/common-base'
 /** 权限判定结果，与服务端 PermissionEffect 一致 */
 export type AccessEffect = 'Allow' | 'Deny' | 'AllowWithApiKey'
 
-/** 权限 key：判定一项操作所需的最小信息（service + operation） */
-export type AccessKey = { service: string; operation: string }
-
 export type AccessDecision = {
   service: string
   operation: string
@@ -136,7 +133,7 @@ export class AccessControl {
   }
 
   /** 给定的一组操作中是否至少允许一个 */
-  public canAny(keys: AccessKey[]): boolean {
+  public canAny(keys: Array<{ service: string; operation: string }>): boolean {
     return keys.some(key => this.can(key.service, key.operation))
   }
 

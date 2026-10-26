@@ -69,7 +69,11 @@ function hasBrand(value: unknown, brand: symbol): boolean {
  * 用于表示用户操作导致的错误，如验证失败、权限不足等
  */
 export class UserError<T extends string = string> extends Error {
-  constructor(public type: T, public context?: ErrorContext, public message: string = '') {
+  constructor(
+    public type: T,
+    public context?: ErrorContext,
+    public message: string = ''
+  ) {
     super(message, context)
     this.name = 'UserError'
     Object.defineProperty(this, USER_ERROR_BRAND, { value: true })
@@ -95,7 +99,11 @@ export class UserError<T extends string = string> extends Error {
       /** 获取所有定义的错误类型 */
       static readonly types = Object.keys(errorTypes) as BoundType[]
 
-      constructor(type: BoundType, context?: Types[BoundType], message: string = '') {
+      constructor(
+        type: BoundType,
+        context?: Types[BoundType],
+        message: string = ''
+      ) {
         super(message, context)
         this.name = 'UserError'
         this.type = type
@@ -116,7 +124,11 @@ export class UserError<T extends string = string> extends Error {
  * 用于表示系统层面的错误，如数据库错误、网络错误等
  */
 export class SystemError<T extends string = string> extends Error {
-  constructor(public type: T, public context?: ErrorContext, public message: string = '') {
+  constructor(
+    public type: T,
+    public context?: ErrorContext,
+    public message: string = ''
+  ) {
     super(message, context)
     this.name = 'SystemError'
     Object.defineProperty(this, SYSTEM_ERROR_BRAND, { value: true })
@@ -142,7 +154,11 @@ export class SystemError<T extends string = string> extends Error {
       /** 获取所有定义的错误类型 */
       static readonly types = Object.keys(errorTypes) as BoundType[]
 
-      constructor(type: BoundType, context?: Types[BoundType], message: string = '') {
+      constructor(
+        type: BoundType,
+        context?: Types[BoundType],
+        message: string = ''
+      ) {
         super(message, context)
         this.name = 'SystemError'
         this.type = type

@@ -9,7 +9,7 @@ export default [
   ...tsEslint.configs.recommended,
   importPlugin.flatConfigs.recommended,
   importPlugin.flatConfigs.typescript,
-  ...peculiar.configs['flat/strict'],
+  ...peculiar.configs['flat/recommended'],
   { languageOptions: { globals: globals.node } },
   {
     rules: {

@@ -9,7 +9,11 @@ interface ThrottleOptions {
 }
 
 // 通用节流函数
-export function throttleFn<T extends (...args: any[]) => any>(fn: T, wait: number, options: ThrottleOptions = {}): T {
+export function throttleFn<T extends (...args: any[]) => any>(
+  fn: T, 
+  wait: number, 
+  options: ThrottleOptions = {}
+): T {
   const { leading = true, trailing = true } = options
   let timeout: ReturnType<typeof setTimeout> | null = null
   let lastCallTime: number = 0
@@ -51,7 +55,10 @@ export function throttleFn<T extends (...args: any[]) => any>(fn: T, wait: numbe
 }
 
 // TC39 Stage 3 装饰器实现
-export function throttle<T extends (...args: any[]) => any>(wait: number, options?: ThrottleOptions) {
+export function throttle<T extends (...args: any[]) => any>(
+  wait: number, 
+  options?: ThrottleOptions
+) {
   return function (originalMethod: T, context: ClassMethodDecoratorContext): T {
     const methodKey = context.name
     context.addInitializer(function () {

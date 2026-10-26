@@ -8,7 +8,10 @@ export class RateLimiter {
     this.store = options.store || new MemoryRateLimitStore()
   }
 
-  async checkLimit(key: string, config: RateLimitConfig): Promise<RateLimitResult> {
+  async checkLimit(
+    key: string,
+    config: RateLimitConfig
+  ): Promise<RateLimitResult> {
     const now = new Date()
     const windowStart = new Date(now.getTime())
     const windowEnd = new Date(now.getTime() + config.window * 1000)
@@ -55,7 +58,10 @@ export class RateLimiter {
   /**
    * 检查多个限流键，取最严格的限制
    */
-  async checkMultiLimit(keys: string[], config: RateLimitConfig): Promise<RateLimitResult> {
+  async checkMultiLimit(
+    keys: string[],
+    config: RateLimitConfig
+  ): Promise<RateLimitResult> {
     let strictestResult: RateLimitResult | null = null
 
     for (const key of keys) {
