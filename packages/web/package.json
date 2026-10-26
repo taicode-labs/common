@@ -98,7 +98,7 @@
     "@types/jsoneditor": "^9.9.6",
     "@types/react": "^18.3.28",
     "@vitejs/plugin-react": "^4.7.0",
-    "@vitest/ui": "^3.2.7",
+    "@vitest/ui": "^4.1.9",
     "execa": "^8.0.1",
     "jsdom": "^23.2.0",
     "mobx": "^6.15.0",
@@ -106,11 +106,11 @@
     "react": "^18.3.1",
     "rollup-plugin-visualizer": "^5.14.0",
     "type-detect": "^4.1.0",
-    "vite": "^5.4.20",
+    "vite": "^6.4.3",
     "vite-plugin-i18next-loader": "^3.0.1",
     "vite-plugin-pwa": "^0.21.2",
     "vite-plugin-svgr": "^4.5.0",
     "vite-tsconfig-paths": "^5.1.4",
-    "vitest": "^3.2.7"
+    "vitest": "^4.1.9"
   }
 }
