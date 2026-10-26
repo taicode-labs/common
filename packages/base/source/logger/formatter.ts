@@ -10,13 +10,13 @@ export interface FormatterConfig {
   /** 日期格式化器 */
   date?: (date: Date) => string
   /** 对象格式化器 */
-  object?: (obj: any) => string
+  object?: (obj: object) => string
   /** 数组格式化器 */
-  array?: (arr: any[]) => string
+  array?: (arr: unknown[]) => string
   /** 函数格式化器 */
-  function?: (fn: Function) => string
+  function?: (fn: (...args: never[]) => unknown) => string
   /** 其他类型格式化器 */
-  other?: (value: any) => string
+  other?: (value: unknown) => string
 }
 
 /**
@@ -25,9 +25,9 @@ export interface FormatterConfig {
  */
 export interface LogFormatter {
   /** 格式化单个参数 */
-  format(arg: any): string
+  format(arg: unknown): string
   /** 格式化参数数组 */
-  formatArguments(args: any[]): string[]
+  formatArguments(args: unknown[]): string[]
 }
 
 export interface ErrorFormatterOptions {
@@ -66,7 +66,7 @@ export class DefaultLogFormatter implements LogFormatter {
   /**
    * 格式化单个参数
    */
-  format(arg: any): string {
+  format(arg: unknown): string {
     if (arg instanceof Error) {
       return this.formatError(arg, this.errorOptions)
     }
@@ -80,7 +80,7 @@ export class DefaultLogFormatter implements LogFormatter {
     }
 
     if (typeof arg === 'function') {
-      return this.config.function(arg)
+      return this.config.function(arg as (...args: never[]) => unknown)
     }
 
     if (typeof arg === 'object' && arg !== null) {
@@ -93,7 +93,7 @@ export class DefaultLogFormatter implements LogFormatter {
   /**
    * 格式化参数数组
    */
-  formatArguments(args: any[]): string[] {
+  formatArguments(args: unknown[]): string[] {
     return args.map(arg => this.format(arg))
   }
 
@@ -165,7 +165,7 @@ export class DefaultLogFormatter implements LogFormatter {
     // 处理额外的错误属性
     const additionalProps = Object.getOwnPropertyNames(error)
       .filter(prop => !['name', 'message', 'stack'].includes(prop))
-      .map(prop => `${prop}: ${this.formatSimple((error as any)[prop])}`)
+      .map(prop => `${prop}: ${this.formatSimple((error as unknown as Record<string, unknown>)[prop])}`)
       .filter(Boolean)
 
     if (additionalProps.length > 0) {
@@ -183,7 +183,7 @@ export class DefaultLogFormatter implements LogFormatter {
     return `Unknown Error: ${this.formatOther(value)}`
   }
 
-  private formatContext(context: any): string {
+  private formatContext(context: unknown): string {
     if (!context || typeof context !== 'object') {
       return String(context)
     }
@@ -214,7 +214,7 @@ export class DefaultLogFormatter implements LogFormatter {
     return date.toISOString()
   }
 
-  private formatObject(obj: any): string {
+  private formatObject(obj: unknown): string {
     if (obj === null) return 'null'
     if (obj === undefined) return 'undefined'
 
@@ -225,7 +225,7 @@ export class DefaultLogFormatter implements LogFormatter {
     }
   }
 
-  private formatArray(arr: any[]): string {
+  private formatArray(arr: unknown[]): string {
     try {
       return JSON.stringify(arr, null, 2)
     } catch {
@@ -233,11 +233,11 @@ export class DefaultLogFormatter implements LogFormatter {
     }
   }
 
-  private formatFunction(fn: Function): string {
+  private formatFunction(fn: (...args: never[]) => unknown): string {
     return `[Function: ${fn.name || 'anonymous'}]`
   }
 
-  private formatSimple(value: any): string {
+  private formatSimple(value: unknown): string {
     if (value === null) return 'null'
     if (value === undefined) return 'undefined'
     if (typeof value === 'string') return value
@@ -248,7 +248,7 @@ export class DefaultLogFormatter implements LogFormatter {
     return String(value)
   }
 
-  private formatOther(value: any): string {
+  private formatOther(value: unknown): string {
     if (value === null) return '[null]'
     if (value === undefined) return '[undefined]'
     if (typeof value === 'string') return value // 字符串保持原样，不添加类型标识

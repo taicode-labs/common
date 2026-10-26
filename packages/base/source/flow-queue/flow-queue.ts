@@ -86,8 +86,8 @@ function delay(arg0: number) {
   return new Promise<void>(resolve => setTimeout(() => resolve(), arg0))
 }
 
-type FlowQueueInput = {}
-type FlowQueueOutput = {}
+type FlowQueueInput = Record<never, never>
+type FlowQueueOutput = Record<never, never>
 export type FlowQueueOnGenerate<T> = (item: T) => void
 export type FlowQueueProcessor<I extends FlowQueueInput = FlowQueueInput, O extends FlowQueueOutput = FlowQueueOutput> = (input: I) => Promise<O>
 

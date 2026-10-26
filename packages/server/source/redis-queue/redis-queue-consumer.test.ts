@@ -3,7 +3,7 @@ import { catchIt, type CatchResult } from '@taicode/common-base'
 import { RedisQueueProvider } from './redis-queue-provider.js'
 import { RedisQueueConsumer } from './redis-queue-consumer.js'
 import { dispatchQueueTask, waitQueueCompletion, clearQueue, getQueueTasks } from './test-helpers.js'
-import type { TaskData, RedisQueueConsumerConfig, RedisQueueRegistry } from './types.js'
+import type { RedisQueueConsumerConfig, RedisQueueRegistry } from './types.js'
 
 // 为测试定义专用类型
 type TestTaskData = {
@@ -21,7 +21,7 @@ type TestTaskData = {
   real?: boolean
   nested?: { value: number }
   example?: string
-  data?: any // 用于大数据测试
+  data?: unknown // 用于大数据测试
 }
 
 // 为测试注册队列类型
@@ -50,10 +50,7 @@ describe('RedisQueueConsumer', () => {
     consumers.length = 0
   })
 
-  const createQueue = (
-    handler: (data: TestTaskData) => Promise<CatchResult<void, string>>,
-    options?: Partial<Omit<RedisQueueConsumerConfig<TestTaskData>, 'redisUrl' | 'queueKey' | 'handler'>>
-  ) => {
+  const createQueue = (handler: (data: TestTaskData) => Promise<CatchResult<void, string>>, options?: Partial<Omit<RedisQueueConsumerConfig<TestTaskData>, 'redisUrl' | 'queueKey' | 'handler'>>) => {
     const uniqueKey = `test:queue:${Date.now()}:${Math.random()}` as keyof RedisQueueRegistry
     
     const provider = new RedisQueueProvider(uniqueKey, {
@@ -213,7 +210,7 @@ describe('RedisQueueConsumer', () => {
       await provider.connect()
       await consumer.connect()
 
-      const taskId = await provider.enqueue({ test: 1 })
+      await provider.enqueue({ test: 1 })
       await new Promise(resolve => setTimeout(resolve, 3000))
 
       // 最多 1 次初始 + 2 次重试 = 3 次,但允许恢复机制导致的额外尝试

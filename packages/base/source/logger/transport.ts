@@ -15,9 +15,9 @@ export interface LogRecord {
   /** 时间戳 */
   timestamp: Date
   /** 原始参数数组 */
-  args: any[]
+  args: unknown[]
   /** 可选的附加元数据 */
-  metadata?: Record<string, any>
+  metadata?: Record<string, unknown>
 }
 
 /**

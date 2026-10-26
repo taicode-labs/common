@@ -1,6 +1,6 @@
 import { catchIt , logger } from '@taicode/common-base'
 import { RedisQueueCommon } from './redis-queue-common.js'
-import type { RedisQueueConsumerConfig, TaskHandler, RedisQueueRegistry, Task, Status, QueueStats } from './types.js'
+import type { AnyRegistry, RedisQueueConsumerConfig, TaskHandler, RedisQueueRegistry, QueueStats } from './types.js'
 
 /**
  * Redis 队列消费者
@@ -48,7 +48,7 @@ import type { RedisQueueConsumerConfig, TaskHandler, RedisQueueRegistry, Task, S
  * ```
  */
 export class RedisQueueConsumer<
-  R extends Record<string, any> = RedisQueueRegistry,
+  R extends AnyRegistry = RedisQueueRegistry,
   K extends keyof R & string = keyof R & string
 > extends RedisQueueCommon {
   private consumerRunning = false

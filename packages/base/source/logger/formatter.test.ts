@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach } from 'vitest'
 import { DefaultLogFormatter } from './formatter.js'
 import { UserError, SystemError } from '../error/index.js'
 
@@ -76,7 +76,7 @@ describe('DefaultLogFormatter', () => {
     })
 
     it('应该处理循环引用对象', () => {
-      const obj: any = { name: '测试' }
+      const obj: { name: string; self?: unknown } = { name: '测试' }
       obj.self = obj
       
       const result = formatter.format(obj)
@@ -86,7 +86,7 @@ describe('DefaultLogFormatter', () => {
 
     it('应该支持自定义对象格式化器', () => {
       const customFormatter = new DefaultLogFormatter({
-        object: (obj: any) => `Custom: ${JSON.stringify(obj)}`
+        object: (obj: object) => `Custom: ${JSON.stringify(obj)}`
       })
       
       const obj = { name: '测试' }
@@ -103,14 +103,14 @@ describe('DefaultLogFormatter', () => {
     })
 
     it('应该格式化空数组', () => {
-      const arr: any[] = []
+      const arr: unknown[] = []
       const result = formatter.format(arr)
       expect(result).toBe('[]')
     })
 
     it('应该支持自定义数组格式化器', () => {
       const customFormatter = new DefaultLogFormatter({
-        array: (arr: any[]) => `Array[${arr.length}]: ${arr.join(', ')}`
+        array: (arr: unknown[]) => `Array[${arr.length}]: ${arr.join(', ')}`
       })
       
       const arr = [1, 2, 3]
@@ -133,7 +133,7 @@ describe('DefaultLogFormatter', () => {
 
     it('应该支持自定义函数格式化器', () => {
       const customFormatter = new DefaultLogFormatter({
-        function: (fn: Function) => `Custom Function: ${fn.name || 'unnamed'}`
+        function: (fn: (...args: never[]) => unknown) => `Custom Function: ${fn.name || 'unnamed'}`
       })
       
       function namedFunction() {}
@@ -230,7 +230,7 @@ describe('DefaultLogFormatter', () => {
       })
 
       it('应该格式化带有额外属性的 Error', () => {
-        const error = new Error('测试错误') as any
+        const error = new Error('测试错误') as Error & { code?: string; statusCode?: number }
         error.code = 'TEST_ERROR'
         error.statusCode = 500
 

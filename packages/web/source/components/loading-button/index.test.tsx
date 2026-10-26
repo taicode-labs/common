@@ -184,7 +184,7 @@ describe('LoadingButton', () => {
 
   describe('多态组件 (as prop)', () => {
     it('应该渲染为自定义组件', () => {
-      const CustomButton = ({ children, ...props }: any) => (
+      const CustomButton = ({ children, ...props }: import('react').ComponentProps<'button'>) => (
         <button data-testid="custom-button" {...props}>
           {children}
         </button>

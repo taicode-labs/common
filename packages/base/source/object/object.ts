@@ -2,16 +2,20 @@
  * 递归合并对象，只针对对象类型的属性进行合并，其他类型后者覆盖前者
  */
 export function objectMerge<T extends object>(target: T, ...rest: Partial<T>[]): T {
+    const targetRecord = target as Record<string, unknown>
+
     for (const source of rest) {
-        for (const key in source) {
-            if (Object.prototype.hasOwnProperty.call(source, key)) {
-                if (typeof source[key] === 'object' && source[key] !== null && !Array.isArray(source[key])) {
-                    if (!Object.prototype.hasOwnProperty.call(target, key)) {
-                        (target as any)[key] = {}
+        const sourceRecord = source as Record<string, unknown>
+        for (const key in sourceRecord) {
+            if (Object.prototype.hasOwnProperty.call(sourceRecord, key)) {
+                const sourceValue = sourceRecord[key]
+                if (typeof sourceValue === 'object' && sourceValue !== null && !Array.isArray(sourceValue)) {
+                    if (!Object.prototype.hasOwnProperty.call(targetRecord, key)) {
+                        targetRecord[key] = {}
                     }
-                    objectMerge((target as any)[key], (source as any)[key])
+                    objectMerge(targetRecord[key] as Record<string, unknown>, sourceValue as Record<string, unknown>)
                 } else {
-                    (target as any)[key] = source[key]
+                    targetRecord[key] = sourceValue
                 }
             }
         }

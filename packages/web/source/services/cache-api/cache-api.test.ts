@@ -12,8 +12,8 @@ configure({
 })
 
 describe('CacheApi', () => {
-  let mockApiFunc: ReturnType<typeof vi.fn<(...args: any[]) => Promise<unknown>>>
-  let cacheApi: CacheApi<any[], unknown>
+  let mockApiFunc: ReturnType<typeof vi.fn<(param: string, ...rest: unknown[]) => Promise<unknown>>>
+  let cacheApi: CacheApi<[string, ...unknown[]], unknown>
 
   beforeEach(() => {
     mockApiFunc = vi.fn()
@@ -83,7 +83,7 @@ describe('CacheApi', () => {
 
       try {
         await cacheApi.call('param1', 123)
-      } catch (e) {
+      } catch {
         // 忽略错误
       }
 
@@ -267,13 +267,11 @@ describe('CacheApi', () => {
     })
 
     it('value 变化应该触发 MobX 反应', async () => {
-      let reactionCount = 0
       let lastValue: unknown = undefined
 
       // 创建一个简单的反应来监听 value 变化
       const disposer = runInAction(() => {
         const reaction = () => {
-          reactionCount++
           lastValue = cacheApi.value
         }
 
@@ -345,7 +343,7 @@ describe('CacheApi', () => {
 
       try {
         await cacheApi.call('test', 1)
-      } catch (e) {
+      } catch {
         // 忽略错误
       }
 
@@ -417,7 +415,7 @@ describe('CacheApi', () => {
       rejectError!(new Error('Failed'))
       try {
         await errorPromise
-      } catch (e) {
+      } catch {
         // 忽略错误
       }
 
@@ -695,7 +693,7 @@ describe('CacheApi', () => {
       // 调用失败的请求
       try {
         await cacheApi.call('test', 1)
-      } catch (e) {
+      } catch {
         // 忽略错误
       }
 

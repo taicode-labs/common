@@ -1,25 +1,28 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { RedisQueueCommon } from './redis-queue-common.js'
-import type { TaskData, Task, QueueStats, RedisQueueRegistry } from './types.js'
+import type { TaskData, Task, RedisQueueRegistry } from './types.js'
 
 const REDIS_URL = process.env.REDIS_URL || 'redis://localhost:6379'
+
+// 测试队列载荷类型（使用 unknown 而非 any，避免 no-explicit-any）
+type TestQueueData = { id?: string; [key: string]: unknown }
 
 // 扩展 RedisQueueRegistry 来注册测试队列
 declare module './types.js' {
   interface RedisQueueRegistry {
-    'test-queue': Record<string, any>
-    'test-queue-error': Record<string, any>
-    'short': Record<string, any>
-    'valid-key': Record<string, any>
-    'test-default': Record<string, any>
-    'test-custom': Record<string, any>
-    '': Record<string, any>
-    'my-queue': Record<string, any>
-    'test-error': Record<string, any>
-    'test-bad': Record<string, any>
-    'queue-one': Record<string, any>
-    'queue-two': Record<string, any>
-    [key: `test:reconnect:${number}`]: Record<string, any>
+    'test-queue': TestQueueData
+    'test-queue-error': TestQueueData
+    'short': TestQueueData
+    'valid-key': TestQueueData
+    'test-default': TestQueueData
+    'test-custom': TestQueueData
+    '': TestQueueData
+    'my-queue': TestQueueData
+    'test-error': TestQueueData
+    'test-bad': TestQueueData
+    'queue-one': TestQueueData
+    'queue-two': TestQueueData
+    [key: `test:reconnect:${number}`]: TestQueueData
   }
 }
 

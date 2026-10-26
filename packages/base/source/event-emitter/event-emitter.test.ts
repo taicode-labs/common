@@ -139,8 +139,6 @@ describe('EventEmitter', () => {
     })
 
     it('应该创建监听器数组的副本以避免并发修改问题', () => {
-      const listeners: Array<() => void> = []
-      
       // 创建一个监听器，它会在执行时移除自己
       const selfRemovingListener = () => {
         emitter.off('data-update', selfRemovingListener)

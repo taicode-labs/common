@@ -21,7 +21,7 @@ type TestTaskData = {
   example?: string
   foo?: string
   number?: number
-  data?: any // 用于大数据测试或通用数据
+  data?: unknown // 用于大数据测试或通用数据
 }
 
 // 为测试注册队列类型
@@ -178,22 +178,22 @@ describe('RedisQueueProvider', () => {
 
       // 尝试传入数字类型的 id,应该抛出 TypeError
       await expect(async () => {
-        await provider.enqueue({ id: 123 as any, value: 'test' })
+        await provider.enqueue({ id: 123 as unknown as string, value: 'test' })
       }).rejects.toThrow(TypeError)
 
       await expect(async () => {
-        await provider.enqueue({ id: 123 as any, value: 'test' })
+        await provider.enqueue({ id: 123 as unknown as string, value: 'test' })
       }).rejects.toThrow(/must be a string/)
 
       // 尝试传入布尔类型的 id,应该抛出 TypeError
       await expect(async () => {
-        await provider.enqueue({ id: true as any, value: 'test' })
+        await provider.enqueue({ id: true as unknown as string, value: 'test' })
       }).rejects.toThrow(TypeError)
 
       // 尝试传入对象类型的 id,应该抛出 TypeError
       await expect(async () => {
         await provider.enqueue({
-          id: { nested: 'value' } as any,
+          id: { nested: 'value' } as unknown as string,
           value: 'test',
         })
       }).rejects.toThrow(TypeError)

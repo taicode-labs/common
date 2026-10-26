@@ -299,7 +299,7 @@ describe('LruCache', () => {
 
     it('应该能用作API响应缓存', () => {
       interface ApiResponse {
-        data: any[]
+        data: unknown[]
         timestamp: number
       }
 

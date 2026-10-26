@@ -61,8 +61,8 @@ describe('Logger', () => {
   })
 
   it('应该允许自定义处理器', () => {
-    const logs: any[] = []
-    const print = (level: string, ...args: any[]) => logs.push([level, ...args])
+    const logs: unknown[] = []
+    const print = (level: string, ...args: unknown[]) => logs.push([level, ...args])
     const logger = new Logger({ print })
     logger.error('err', 123)
     expect(logs).toContainEqual(['error', 'err', '123'])

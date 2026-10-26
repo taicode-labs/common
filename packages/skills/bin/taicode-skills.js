@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { cp, readdir, realpath, stat } from 'node:fs/promises'
+import { cp, realpath, stat } from 'node:fs/promises'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 

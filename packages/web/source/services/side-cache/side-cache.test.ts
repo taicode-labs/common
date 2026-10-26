@@ -3,10 +3,10 @@ import { runInAction } from 'mobx'
 import { SideCache } from './side-cache.js'
 
 describe('SideCache', () => {
-  let cache: SideCache<any>
+  let cache: SideCache<unknown>
 
   beforeEach(() => {
-    cache = new SideCache<any>()
+    cache = new SideCache<unknown>()
   })
 
   describe('初始状态', () => {
@@ -154,7 +154,7 @@ describe('SideCache', () => {
       const afterTime = new Date().toISOString()
 
       // 访问私有属性进行测试（仅用于测试目的）
-      const cacheData = (cache as any).cache
+      const cacheData = (cache as unknown as { cache: Record<string, { data: unknown; createTime: string }> }).cache
       const cachedItem = cacheData[JSON.stringify(key)]
       
       expect(cachedItem).toBeDefined()
@@ -205,9 +205,9 @@ describe('SideCache', () => {
 
   describe('类型检查', () => {
     it('应该正确识别 Promise-like 对象', async () => {
-      let thenCallback: any
-      const promiseLike: any = {
-        then: vi.fn((callback: any) => {
+      let thenCallback: ((value: unknown) => void) | undefined
+      const promiseLike: Record<string, unknown> = {
+        then: vi.fn((callback: (value: unknown) => void) => {
           thenCallback = callback
           return promiseLike
         })

@@ -55,7 +55,7 @@ export interface TtlCacheStats {
  */
 export class TtlCache<T> {
   private cache: Map<string, TtlCacheEntry<T>>
-  private cleanupTimer?: any
+  private cleanupTimer?: ReturnType<typeof setInterval>
   private readonly options: Required<TtlCacheOptions>
   private stats: TtlCacheStats
 

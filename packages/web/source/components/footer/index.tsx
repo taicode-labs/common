@@ -26,13 +26,9 @@ export interface FooterProps {
  * />
  * ```
  */
-export function Footer({
-  copyright,
-  contactEmail,
-  contactText,
-  className,
-  children,
-}: FooterProps) {
+export function Footer(params: FooterProps) {
+  const { copyright, contactEmail, contactText, className, children } = params
+
   return (
     <footer className={mergeClassNames('border-t border-border', className)}>
       <div className="mx-auto max-w-7xl px-6 py-8 lg:px-8">

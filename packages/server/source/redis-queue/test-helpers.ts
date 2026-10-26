@@ -1,7 +1,41 @@
 import { RedisQueueConsumer } from './redis-queue-consumer.js'
 import type { RedisQueueBatchConsumer } from './redis-queue-batch-consumer.js'
 import type { RedisQueueProvider } from './redis-queue-provider.js'
-import type { RedisQueueRegistry, Task } from './types.js'
+import type { AnyRegistry, QueueStats, RedisQueueRegistry, Task } from './types.js'
+
+/**
+ * 测试辅助函数内部访问 protected 成员时使用的最小 Redis 客户端形状。
+ * 通过结构化类型断言替代 `any` 与 `@ts-ignore`。
+ */
+type RedisLike = {
+  isOpen: boolean
+  eval(script: string, options: { keys: string[]; arguments: string[] }): Promise<unknown>
+  keys(pattern: string): Promise<string[]>
+  del(keys: string[]): Promise<number>
+  get(key: string): Promise<string | null>
+  lRange(key: string, start: number, stop: number): Promise<string[]>
+}
+
+/** Consumer 内部成员（protected/private）的结构化视图 */
+type QueueConsumerInternals = {
+  redis: RedisLike | null
+  pendingQueue: string
+  processingQueue: string
+  getTask(taskId: string): Promise<{ status: string } | null>
+  processTask(taskId: string): Promise<void>
+}
+
+/** BatchConsumer 内部成员（private）的结构化视图 */
+type QueueBatchConsumerInternals = {
+  config?: { batchSize?: number }
+  processBatch(taskIds: string[]): Promise<void>
+}
+
+/** Provider/Consumer 内部成员（protected）的结构化视图 */
+type QueueInstanceInternals = {
+  redis: RedisLike | null
+  queueKey: string
+}
 
 /**
  * 测试辅助函数：立即派发任务到消费者
@@ -39,25 +73,14 @@ import type { RedisQueueRegistry, Task } from './types.js'
  * })
  * ```
  */
-export async function dispatchQueueTask<
-  R extends Record<string, any> = RedisQueueRegistry,
-  K extends keyof R & string = keyof R & string
->(
-  consumer: RedisQueueConsumer<R, K> | RedisQueueBatchConsumer<R, K>,
-  taskIds: string[]
-): Promise<void> {
+export async function dispatchQueueTask<R extends AnyRegistry = RedisQueueRegistry, K extends keyof R & string = keyof R & string>(consumer: RedisQueueConsumer<R, K> | RedisQueueBatchConsumer<R, K>, taskIds: string[]): Promise<void> {
   if (taskIds.length === 0) {
     return
   }
 
-  // @ts-ignore - 访问 protected 属性用于测试
-  const redis = consumer.redis
-  // @ts-ignore
-  const queueKey = consumer.queueKey
-  // @ts-ignore
-  const pendingQueue = consumer.pendingQueue
-  // @ts-ignore
-  const processingQueue = consumer.processingQueue
+  // 访问 protected 成员用于测试：通过结构化类型断言，避免 @ts-ignore
+  const internals = consumer as unknown as QueueConsumerInternals
+  const { redis, pendingQueue, processingQueue } = internals
 
   if (!redis || !redis.isOpen) {
     throw new Error('Redis client is not connected')
@@ -101,25 +124,22 @@ export async function dispatchQueueTask<
     if (consumer instanceof RedisQueueConsumer) {
       // RedisQueueConsumer: 逐个处理任务
       const promises = remainingTasks.map(taskId =>
-        // @ts-ignore
-        consumer.processTask(taskId).catch(() => {
+        internals.processTask(taskId).catch(() => {
           // 忽略错误,让 consumer 内部处理
         })
       )
       await Promise.all(promises)
     } else {
       // RedisQueueBatchConsumer: 按照 consumer 的 batchSize 分批处理任务
-      // @ts-ignore
-      const batchConsumer = consumer as any
+      const batchConsumer = consumer as unknown as QueueBatchConsumerInternals
       const batchSize = batchConsumer.config?.batchSize || 10
 
       // 分批处理任务
       for (let i = 0; i < remainingTasks.length; i += batchSize) {
         const batch = remainingTasks.slice(i, i + batchSize)
         try {
-          // @ts-ignore
           await batchConsumer.processBatch(batch)
-        } catch (error) {
+        } catch {
           // 批次处理失败是正常的,consumer 会处理重试逻辑
         }
       }
@@ -131,8 +151,7 @@ export async function dispatchQueueTask<
     // 检查还有哪些任务在 pending 队列中(需要重试)
     const stillPending: string[] = []
     for (const taskId of remainingTasks) {
-      // @ts-ignore
-      const task = await consumer.getTask(taskId)
+      const task = await internals.getTask(taskId)
       if (task && task.status === 'pending') {
         stillPending.push(taskId)
       }
@@ -140,6 +159,12 @@ export async function dispatchQueueTask<
 
     remainingTasks = stillPending
   }
+}
+
+/** `waitQueueCompletion` 的配置项 */
+export interface WaitQueueCompletionOptions {
+  timeout?: number
+  interval?: number
 }
 
 /**
@@ -159,14 +184,7 @@ export async function dispatchQueueTask<
  * await waitQueueCompletion(provider, stats => stats.completed >= 10, { timeout: 5000 })
  * ```
  */
-export async function waitQueueCompletion<
-  R extends Record<string, any> = RedisQueueRegistry,
-  K extends keyof R & string = keyof R & string
->(
-  instance: RedisQueueProvider<R, K> | RedisQueueConsumer<R, K> | RedisQueueBatchConsumer<R, K>,
-  predicate: (stats: { pending: number; processing: number; completed: number; failed: number }) => boolean,
-  options: { timeout?: number; interval?: number } = {}
-): Promise<void> {
+export async function waitQueueCompletion<R extends AnyRegistry = RedisQueueRegistry, K extends keyof R & string = keyof R & string>(instance: RedisQueueProvider<R, K> | RedisQueueConsumer<R, K> | RedisQueueBatchConsumer<R, K>, predicate: (stats: QueueStats) => boolean, options: WaitQueueCompletionOptions = {}): Promise<void> {
   const timeout = options.timeout ?? 10000 // 默认 10 秒超时
   const interval = options.interval ?? 100 // 默认 100ms 检查间隔
   const startTime = Date.now()
@@ -208,15 +226,9 @@ export async function waitQueueCompletion<
  * })
  * ```
  */
-export async function clearQueue<
-  R extends Record<string, any> = RedisQueueRegistry,
-  K extends keyof R & string = keyof R & string
->(
-  instance: RedisQueueProvider<R, K> | RedisQueueConsumer<R, K> | RedisQueueBatchConsumer<R, K>
-): Promise<void> {
+export async function clearQueue<R extends AnyRegistry = RedisQueueRegistry, K extends keyof R & string = keyof R & string>(instance: RedisQueueProvider<R, K> | RedisQueueConsumer<R, K> | RedisQueueBatchConsumer<R, K>): Promise<void> {
   // 访问 protected 属性需要类型断言
-  const redis = (instance as any).redis
-  const queueKey = (instance as any).queueKey
+  const { redis, queueKey } = instance as unknown as QueueInstanceInternals
 
   if (!redis || !redis.isOpen) {
     return
@@ -248,17 +260,8 @@ export async function clearQueue<
  * expect(failedTasks[0].data).toMatchObject({ id: 123 })
  * ```
  */
-export async function getQueueTasks<
-  R extends Record<string, any> = RedisQueueRegistry,
-  K extends keyof R & string = keyof R & string
->(
-  provider: RedisQueueProvider<R, K>,
-  status?: 'pending' | 'processing' | 'completed' | 'failed'
-): Promise<Task<R[K]>[]> {
-  // @ts-ignore
-  const redis = provider.redis
-  // @ts-ignore
-  const queueKey = provider.queueKey
+export async function getQueueTasks<R extends AnyRegistry = RedisQueueRegistry, K extends keyof R & string = keyof R & string>(provider: RedisQueueProvider<R, K>, status?: 'pending' | 'processing' | 'completed' | 'failed'): Promise<Task<R[K]>[]> {
+  const { redis, queueKey } = provider as unknown as QueueInstanceInternals
 
   if (!redis || !redis.isOpen) {
     return []
