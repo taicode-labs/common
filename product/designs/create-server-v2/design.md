@@ -1,4 +1,4 @@
-# 服务框架重设计（v2.3）：定义 / 启动 / 出文档，三件事分开
+# 服务框架重设计（v2.4）：定义 / 启动 / 出文档，三件事分开
 
 > 前置：`../create-server/design.md`（v1）+ `../create-server/research/{A,B,C,D}.md` + 本目录 **`research/{E,F,G,H}.md`**（v2.2 并入仓库，见 §11）。
 > 本文**不重复**调研结论，只引用；所有 `file:line` 证据沿用 v1 §2 与八份调研（A–D + E–H）。
@@ -6,7 +6,9 @@
 >
 > **修订（v2.2）**：本版在 v2.1（`origin/main@90954e6`）基础上按 D1–D20 修订，逐条落在 §1.3 / §2 / §3.1 / §3.2 / §3.4 / §4.1 / §5 / §6.1–§6.3 / §7 / §9 / §10 / §11；修订明细见 PR 描述。核心：新增原则 **D4（配置分层）**、内部步序 **`createServices` 前置到 `registerMiddleware` 之前**、**`cors` 默认收回为「未配置即放行」**、**`globalConfig` 从请求中间件降为生命周期机制 + 生成 typed accessor**、**调研 E–H 并入仓库**。已采纳方向（三入口 API、`defineConfig`+`preset`、内置中间件工厂表 + 固定顺序、统一 `ctx`、7→6 步关闭序）逐条不动。
 >
-> **修订（v2.3）**：本版在 v2.2（`origin/main@80aa927`）基础上按 **L1–L7** 修订（**可观测性**：请求日志 / 错误日志 / `reqId` 串联），逐条落在 §3.1 / §3.2 / §3.4 / §4.1 / §5 / §5.2 / §5.9 / §5.10 / §7 / §9 / §10 / §11.2；修订明细见 PR 描述。核心：**`createFastify` 内置 logger（不再由 `debug` 关闭）+ 新增 env `LOG_LEVEL`**、**新增 `genReqId`（统一 `reqId` 契约）**、**请求日志分级 + 错误日志统一**、**`reqId` 跨服务透传（`x-request-id`）**。已定稿结论（v2.2 的 D1–D20）逐条不动。
+> **修订（v2.3）**：本版在 v2.2（`origin/main@80aa927`）基础上按 **L1–L7** 修订（**可观测性**：请求日志 / 错误日志 / `requestId` 串联），逐条落在 §3.1 / §3.2 / §3.4 / §4.1 / §5 / §5.2 / §5.9 / §5.10 / §7 / §9 / §10 / §11.2；修订明细见 PR 描述。核心：**`createFastify` 内置 logger（不再由 `debug` 关闭）+ 新增 env `LOG_LEVEL`**、**新增 `genReqId`（统一 `requestId` 契约）**、**请求日志分级 + 错误日志统一**、**`requestId` 跨服务透传（`x-request-id`）**。已定稿结论（v2.2 的 D1–D20）逐条不动。
+>
+> **修订（v2.4）**：本版在 v2.3（`origin/main@b73715c`）基础上按 **R1–R6** 修订，逐条落在 §2 / §3.1 / §3.2 / §4.1 / §5.2 / §5.8 / §5.9 / §5.10 / §7 / §9 / §10 / §11.2；修订明细见 PR 描述。核心：**请求 ID 字段名全篇改为全拼 `requestId`（新增原则 D5：命名不用缩写）**、**D-REDLINE 裁定为「是」——请求 ID 进日志 + 进响应 header `x-request-id`（不进响应体）**、**account SDK 去掉（服务端）——框架内置 auth HTTP 客户端为默认实现、各仓删除 `clients/account`、配置形状归一**。已定稿结论（三入口 API、`defineConfig`+`preset`、内置中间件工厂表 + 固定顺序、统一 `ctx`、6 步关闭序、v2.2 的 D1–D20、v2.3 的 L1–L6）逐条不动。
 >
 > **修订（v2.1）**：在 v2（`origin/main@b6df099`）基础上按 G1–G10 修订，逐条落在 §1.1 / §1.3 / §3.1 / §3.2 / §4.2 / §5.3 / §6.1–§6.5 / §8.1 / §10；已采纳方向逐条不动。
 
@@ -82,7 +84,7 @@ v1（`@taicode/common-server` `3.8.0`）当前**只有 `account` 一个消费者
 
 ---
 
-## 2. 设计原则（四条）
+## 2. 设计原则（五条）
 
 | # | 原则 | 落地方式 |
 |---|---|---|
@@ -90,11 +92,14 @@ v1（`@taicode/common-server` `3.8.0`）当前**只有 `account` 一个消费者
 | **D2** | **单一 `ctx`，全 hook 统一签名** | 所有生命周期 hook 都是 `(ctx) => ...`，`ctx` 是同一个对象的分阶段视图。加依赖不改签名 |
 | **D3** | **声明式配置，不是命令式装配** | `defineConfig({ env, globalConfig })` 用 schema 声明「我要哪些环境变量、哪些全局配置项」，env 加载 / 解析 / 校验 / Prisma 连接串解析 / 全局配置刷新全部自动生成 |
 | **D4** | **配置分层：env 管「怎么连」，DB 管「怎么跑」** | ① **基础设施连接（Postgres / Redis / 监听端口）只走 env**（`defineConfig({ env })`），**不进 DB**；② **业务运行配置统一从 DB 加载**（`SystemConfig` 单表 + 统一刷新/重试/失效 + 统一 typed accessor）；③ **`db` / `redis` / `cache` 同时注入中间件与 service**，中间件还能拿到 `services` |
+| **D5** | **命名不用缩写** | 标识符一律**全拼**（`requestId`、`database`、`configuration`、`service`…）；HTTP header 用 kebab-case 全拼（`x-request-id`）。**禁止自造缩写**（把全拼词截短的驼峰短名，以及 `cfg` / `mgr` / `svc` / `repo` 等）。例外：第三方既定名（`pino`、`jsonc` 等）不改 |
 
 一句话：**v1 让每个服务「组装一个服务器」；v2 让每个服务「声明一个服务」。**
 
 > **D4（v2.2 新增）**：一句话——`env` 只描述「**这个进程连什么**」，DB 描述「**这个服务怎么运行**」。
 > 依据：五家 `config/global-config.ts` **都没有** `getConfig(key)`（调研 F）——把 `globalConfig` 当**请求中间件**是**层次混淆**；它属于**生命周期步骤**（内部步 5 `initGlobalConfig` + 关闭步 2 `unsubscribeConfig`），不是请求中间件。配置经 `defineConfig({ globalConfig })` 声明 + 框架生成的 typed accessor 消费（见 §5.8）。
+>
+> **D5（v2.4 / R1 新增）**：一句话——**能写全拼就写全拼**。标识符（类型 / 字段 / 变量 / 常量）与 HTTP header 一律全拼；缩写只允许「第三方既定名」。本文档 / 代码 / 日志 / header 中的请求 ID 统一为 **`requestId`**（header `x-request-id`），**全篇不再出现缩写形式**。
 
 ---
 
@@ -191,6 +196,7 @@ export type Config = typeof config
 
 - `preset.serverConfig()`、`preset.corsConfig()` —— 通用预设（**取代** v2.1 的 `preset.systemConfig()`）；
 - `account` 账号配置**不预设**：它有**两种互不兼容形状**（expense / notice 嵌套 `public.serviceUrl` + `private.*`；release 扁平 `serviceUrl` + `accessKey` + `secretKey`）→ 各仓用 `preset.passthrough()` 自声明。
+- **v2.4（R3）更新**：上一条被取代——account 配置形状**归一**为 `{ enabled, serviceUrl, accessKey, secretKey }`，改由**新加入预设集**的 `preset.accountService()` 统一提供，各仓迁移数据形状。详见 §5.9。
 
 **新增 env 原语 4 个（v2.2 / D7）**：
 
@@ -363,7 +369,11 @@ export interface ServerConfig<Db, S, C extends ConfigShape> {
   // ── 可观测性（v2.3 / L1 / L2）───────────────────────────────
   /** 日志：省略 = 框架内置 pino（level 取 `LOG_LEVEL`）；`false` = 真正关闭（逃生口）；见 §5.10 */
   logging?: { level?: string; redact?: string[]; serializers?: Record<string, unknown> } | false
-  /** 请求 ID：入站 `header` 存在且非空 → 复用；否则 `generator()`。默认 `{ header: 'x-request-id', trustInbound: true, generator: randomUUID }` */
+  /**
+   * 请求 ID：入站 `header` 存在且非空 → 复用；否则 `generator()`。
+   * 默认 `{ header: 'x-request-id', trustInbound: true, generator: randomUUID }`。
+   * v2.4（R2）：**响应统一回吐 `reply.header('x-request-id', request.id)`**（进日志 + 进响应 header；不进响应体，§7）。
+   */
   requestId?: { header?: string; trustInbound?: boolean; generator?: () => string }
 
   // ── escape hatch（L3，极少用）───────────────────────────────
@@ -485,7 +495,8 @@ export function generateOpenApi<Db, S, C extends ConfigShape>(
 - **logger 始终注入，不再由 `debug` 开关**：`createFastify` **总是**建 pino logger（`level` 取 `LOG_LEVEL`，`redact` / `serializers` 取 `ServerConfig.logging`）；**`debug` 不再控制日志开关**（§3.1）。要真正关闭用 `logging: false`（逃生口）。
 - **默认 `redact`**：`req.headers.authorization`、`req.headers.cookie`、`res.headers["set-cookie"]`、`*.token`、`*.password`、`*.secretKey`、`*.secretValue`。
 - **`genReqId`**：入站 `requestId.header`（默认 `x-request-id`）存在且非空 → 复用；否则 `requestId.generator()`（默认 `randomUUID`）→ 写入 `request.id`。`trustInbound: false` 时忽略入站头、一律自生成。
-- **契约**：日志字段统一用 **`reqId`**（与 Fastify 内建一致）；现状的 `requestId` 键在迁移中改名（§7）。
+- **契约（v2.4 / R1）**：日志字段统一用**全拼** **`requestId`**（不用缩写，§2 D5）；现状各仓的 `requestId` 键**保持原名**（v2.4 不再改名，§7）。
+- **响应回吐（v2.4 / R2）**：每个响应统一 `reply.header('x-request-id', request.id)`——请求 ID **进日志 + 进响应 header**，**不进响应体**（§7）。
 - 该能力属 **prepare 阶段**（第 1 步 `createFastify`），**不受入口 / `mode` 影响**（§3.4）；请求 / 错误日志的产出见 §5.10 / §5.2。
 
 ### 3.3 三层 API（明确谁用哪层）
@@ -561,7 +572,7 @@ export const { config, loadPostgresConfig, databaseUrl, testDatabaseUrl, globalC
     REDIS_KEY_PREFIX: preset.string('release'),
     LOG_LEVEL: preset.logLevel(),   // v2.3（L1）
   },
-  globalConfig: { keys: { server: preset.serverConfig(), cors: preset.corsConfig(), account: preset.passthrough(), storage: preset.passthrough() } },
+  globalConfig: { keys: { server: preset.serverConfig(), cors: preset.corsConfig(), account: preset.accountService(), storage: preset.passthrough() } },
 })
 
 // packages/server/source/server.ts   ← 只有定义
@@ -717,12 +728,12 @@ createResponseMiddleware(opts?: {
 | | |
 |---|---|
 | 默认 | ① 成功 `createSuccessResponse` / 错误 `createErrorResponse`；② `setNotFoundHandler` → 404 + `SystemError('NOT_IMPLEMENTED')`，并落 **`warn`** 日志（v2.3 / L4：404 常见，不刷 `error`）；③ `setErrorHandler` 分支序：`UserError.is()` → 400 / `SystemError.is()` → 500 / zod 校验错 → 400 / 响应序列化错 → 500 / `database.classifyError()` → 500 / 未知 → 500 |
-| 默认 | **错误日志分级（v2.3 / L4）**：`setErrorHandler` **每条错误都落**结构化日志 `{ reqId, method, url, statusCode, err }`（键名用 `reqId`，§7）；`UserError` / zod 校验错 → **`warn`**；`SystemError` / Prisma（`database.classifyError()`）/ 未知 → **`error`**（**带 stack**） |
+| 默认 | **错误日志分级（v2.3 / L4）**：`setErrorHandler` **每条错误都落**结构化日志 `{ requestId, method, url, statusCode, err }`（键名用 `requestId`，§7）；`UserError` / zod 校验错 → **`warn`**；`SystemError` / Prisma（`database.classifyError()`）/ 未知 → **`error`**（**带 stack**） |
 | 默认 | **`mapStatus` 不传 = 禁用**：不按 `error.type` 细分状态码（v1 §6 红线，前端依赖「业务错误 = 400」） |
 | 传参 | `messages`（业务文案表，落在各服务）、`mapStatus`（需要 429/404 时才传） |
 | 关闭 | `middleware.response = false` |
 | 合并来源 | 五份 `plugins/response.ts`（176～202 行）+ `helpers/response` |
-| 修正 | 修 `release` D-R1（404 破坏信封）；统一 `data: null`、错误码字面量、message 兜底表（D-C8）；**删 `release` 的 `'用户错误'` 特殊文案，统一 message 常量（v2.3 / L4）**；`requestId` 只进日志（v1 §6） |
+| 修正 | 修 `release` D-R1（404 破坏信封）；统一 `data: null`、错误码字面量、message 兜底表（D-C8）；**删 `release` 的 `'用户错误'` 特殊文案，统一 message 常量（v2.3 / L4）**；`requestId` **进日志 + 进响应 header `x-request-id`**（v2.4 / R2；**不进响应体**） |
 
 ### 5.3 `cors`
 
@@ -836,7 +847,7 @@ globalConfig: {
   keys: {
     server: preset.serverConfig(),     // 通用预设（D7）
     cors:   preset.corsConfig(),       // 通用预设（D7）
-    account: preset.passthrough(),     // account 形状不预设（两种互不兼容形状，D7）
+    account: preset.accountService(),  // v2.4（R3）：形状归一为 { enabled, serviceUrl, accessKey, secretKey }
     // ...
   },
   refreshIntervalMs: 60_000,
@@ -869,11 +880,13 @@ globalConfig: {
 
 ```ts
 createAuthMiddleware(opts?: {
-  /** 默认：内置 HTTP 客户端调 account（见 §11-2）；传入即整体替换 */
+  /** 默认：框架内置 account HTTP 客户端（见下方「account SDK 去掉」）；传入即整体替换 */
   verify?: (input: VerifyInput & { ctx: MiddlewareContext }) => Promise<VerifyResult>
   cookieNames?: string[]                                  // 默认读 globalConfig.server.cookieNames
   registerPermissions?: boolean                           // 默认 true（onReady 推送 operationId）
   skip?: (request: FastifyRequest, ctx: MiddlewareContext) => boolean   // v2.2（D9）：加 ctx，可读 runtime 上下文
+  /** v2.4（R3）：覆盖框架默认错误映射（**默认无** = 用框架一套）；仅自家错误码需特殊归类时传 */
+  mapError?: (error: unknown) => UserError | SystemError
 }): Middleware
 ```
 
@@ -890,7 +903,28 @@ createAuthMiddleware(opts?: {
 - **expense 缺未匹配路由跳过**（`expense/plugins/auth.ts:224-232`）：会把 404 变 500（D15-3）；
 - **release 的 skip 语义**（`NoLoginRequired && !serviceUrl`）由 `skip` **显式表达**，不依赖默认值（调研 H B2 / D16）。
 
-**reqId 跨服务透传（v2.3 / L5）**：auth 内置的 account 客户端（以及各仓 `clients` 钩子里的出站客户端 interceptor）**必须带上当前 `reqId` 作为 `x-request-id`** → 与 §3.2 的 `requestId.trustInbound` 配对，实现跨服务串联。这是**新增行为**，属 §10 M2 / M3 范围。
+**account SDK 去掉（服务端）——框架内置 auth HTTP 客户端（v2.4 / R3）**：
+
+> **证据（已实测）**：`expense` / `notice` / `release` 的 `packages/server/source/clients/account`（**17,205 / 19,241 / 19,233 行**，三家同形、各 16 个文件）**仅**被以下位置引用，**无业务代码使用**：
+> - `plugins/auth.ts`（`gatewayVerify` + `registerPermissionOperation`）
+> - `clients/index.ts`（account interceptor / `baseUrl` / 凭证装配）
+> - `test/app.ts`、`plugins/auth.test.ts`
+> - `build/openapi-gen.ts`（仅 generator 的 `output: 'source/clients/account'` 输出路径，非使用）
+>
+> → **删除安全**。
+
+- **默认实现内置**：`createAuthMiddleware()` 不再依赖各仓生成的 SDK，而是**框架内置 account HTTP 客户端**——直接发 `POST /gateway/verify` + `POST /permission/operation/register` 并做**信封解析**（`{ status, message, data }`）。各仓因此**删除服务端生成的 account SDK**（`packages/server/source/clients/account`）。
+- **配置形状归一**：现状 **4 种**形状（expense / notice 嵌套 `public.serviceUrl` + `private.secretKey/secretValue`；release 扁平 `serviceUrl` + `accessKey` + `secretKey`；observai 走 env）→ 统一为 **`globalConfig.account = { enabled, serviceUrl, accessKey, secretKey }`**，由 **`preset.accountService()`** 提供；各仓迁移到该形状（**取代** §3.1 里「account 形状不预设」的旧结论——归一后可预设）。
+- **错误映射统一**：框架一套——`INVALID_TOKEN` / `AUTH_FAILED` / `SECURITY_CODE_REQUIRED` / `PROHIBITED_BY_PERMISSION` / `USER_SUSPENDED` → `UserError`；其余（含不可达 / 非 JSON / 无 error body）→ `SystemError`。各仓可用 `mapError` 覆盖（**默认无**）。
+- **provider 侧注入**：`account` 用 `createProviderAuthMiddleware({ check })`，`check` 经 **`MiddlewareContext.services`** 拿 8 个 service + cache（v2.2 的 D2/D3 已解）。
+
+**边界**：
+
+- **console 侧生成的 account SDK 不动**（`packages/*/console/source/clients/account/**`，前端 API 客户端）；
+- `observai` 服务端本就是**手写**客户端（`packages/core/source/clients/account/index.ts`）→ **收敛为框架内置实现**；
+- `account` 仓自身**没有**该 SDK（它是提供方），不受影响。
+
+**requestId 跨服务透传（v2.3 / L5）**：auth 内置的 account 客户端（以及各仓 `clients` 钩子里的出站客户端 interceptor）**必须带上当前 `requestId` 作为 `x-request-id`** → 与 §3.2 的 `requestId.trustInbound` 配对，实现跨服务串联。这是**新增行为**，属 §10 M2 / M3 范围。
 
 **account 专用**：`createProviderAuthMiddleware({ check })` — 它不校验下游，负责签发。带 `check` 就必填，因为没有默认实现可给。
 
@@ -923,9 +957,9 @@ createProviderAuthMiddleware(opts: {
 
 | | |
 |---|---|
-| 请求日志 | **依赖 Fastify 内建**：保持 `disableRequestLogging: false`（默认）→ 自动输出 `incoming request`（含 `reqId` / `method` / `url`）与 `request completed`（含 `reqId` / `statusCode` / `responseTime`） |
+| 请求日志 | **依赖 Fastify 内建**：保持 `disableRequestLogging: false`（默认）→ 自动输出 `incoming request`（含 `requestId` / `method` / `url`）与 `request completed`（含 `requestId` / `statusCode` / `responseTime`） |
 | 分级 | `onResponse`：`statusCode >= 500` → **`error`**；`>= 400` → **`warn`**（内建按 level 只输出一条，分级由框架补） |
-| 失败 | `onError`：`log.error({ reqId, method, url, err }, 'request failed')` |
+| 失败 | `onError`：`log.error({ requestId, method, url, err }, 'request failed')` |
 | 开关 | **始终开启**（§3.1：不再由 `debug` 关闭）；级别取 `LOG_LEVEL`；真正关闭用 `ServerConfig.logging: false` |
 | 不做 | **不**自定义 access log 格式去替换内建（避免重复输出）；要自定义走 `ServerConfig.logging.serializers`（§3.2） |
 
@@ -1051,7 +1085,7 @@ export function createEmailProcessor(deps): EmailProcessor & Disposable { /* ...
 
 ---
 
-## 7. 不可动契约（沿用 v1 §6，逐条不变）
+## 7. 不可动契约（沿用 v1 §6；**v2.4 / R2 起「请求 ID」行按裁定更新**，其余逐条不变）
 
 | 契约 | 内容 |
 |---|---|
@@ -1060,8 +1094,8 @@ export function createEmailProcessor(deps): EmailProcessor & Disposable { /* ...
 | 文档路径 | `/reference`、`/reference/openapi.json` |
 | 错误码字面量 | `INVALID_TOKEN` / `SECURITY_CODE_REQUIRED` / `NOT_IMPLEMENTED` 等不得重命名 |
 | 服务名 | `account` / `expense` / `notice` / `release` / `observai`（权限注册键） |
-| 请求 ID | 只进日志，**不进响应体也不进 header** |
-| 请求日志字段 | **日志中必须存在 `reqId` 字段**（键名统一 `reqId`，替代历史 `requestId`）；与上一行并存——仍**不进响应体 / header**（v2.3 / L6） |
+| 请求 ID | **进日志 + 进响应 header `x-request-id`**；**不进响应体** |
+| 请求日志字段 | **日志中必须存在 `requestId` 字段**（键名统一为**全拼** `requestId`，§2 D5）；与上一行并存——请求 ID **进响应 header、不进响应体**（v2.4 / R2） |
 | 错误判定 | `UserError.is()`（`Symbol.for`），**不用 `instanceof`** |
 | Prisma | **生成的 client 不得从 common 引用**；各仓经 `database` 模块参数注入 |
 | 权限点 | permission code 留在各服务，common 只提供机制 |
@@ -1137,6 +1171,7 @@ packages/server/source/
       auth/
         index.ts              # createAuthMiddleware（默认：下游校验）/ createProviderAuthMiddleware
         gateway.ts            # 下游 verify 实现（4/5 服务用这个）
+        account-client.ts     # v2.4（R3）：框架内置 account HTTP 客户端（POST /gateway/verify + /permission/operation/register + 信封解析）；取代各仓生成的 SDK
         provider.ts           # account 骨架（需传 check）
     global-config/            # v2.2（D4/D8）：全局配置生命周期机制（非中间件）
       index.ts                # initGlobalConfig / refreshGlobalConfig / subscribe
@@ -1146,6 +1181,8 @@ packages/server/source/
     *.test.ts
   context/  schema/  redis-cache/  redis-queue/  rate-limiter/   # 既有能力不动
 ```
+
+> **v2.4（R3 / R6）**：**各仓删除** `packages/server/source/clients/account/**`（expense **17,205** 行 / notice **19,241** 行 / release **19,233** 行；无业务代码引用，证据见 §5.9），改由框架侧内置 `app/middleware/auth/account-client.ts` 承担；各仓 `clients/index.ts` **去掉 account interceptor**（`baseUrl` / 凭证装配 / `resetExternalClients` 里的 account 复位点）。**`account` 仓无该目录**（提供方）；**`observai` 手写客户端收敛**；**console 侧** `packages/*/console/source/clients/account/**` **保留不动**。
 
 `definePrismaAdapter` 简化为一个函数（替代 v1 的 `createClientArgs`）：
 
@@ -1167,14 +1204,16 @@ createPrismaDatabaseModule({
 
 **迁移注意（v2.3 / L1）**：`createFastify` 从此**始终**注入 logger（不再由 `debug` 关闭）→ **生产环境会开始输出请求 / 错误日志**（此前 `logger: false`，日志为 0）。迁移前需确认各环境**日志采集 / 轮转**并就位，并注入新增 env `LOG_LEVEL`（默认 `info`）。如需临时静默，用 `ServerConfig.logging: false`（逃生口），**不要**去改 `debug`。
 
+**迁移注意（v2.4 / R3）**：各仓服务端生成的 account SDK 删除后，account 调用改由**框架内置 HTTP 客户端**（默认实现）承担——**对 account 的 verify / register 请求体与响应解析逐字不变**，仅传输实现变化；account 配置形状**归一**为 `globalConfig.account = { enabled, serviceUrl, accessKey, secretKey }`（`preset.accountService()`），需各仓迁移 `global-config` 数据形状。**console 侧 SDK 不动**（前端 API 客户端）。**删除后必须 `tsc` + 测试全绿。**
+
 **首个落点 `release`（v2.2 / D19）**：调研 H 列出的 6 个 P0 都是**设计缺口**——已分别由 **D2**（`createServices` 前置）、**D9**（skip 可读 ctx + 统一默认 skip）、**D10**（`ServiceContext.globalConfig`）、**D11**（`defineConfig` 返回连接串）、**D14**（fastify 类型增强归 common）解决，**不是无法克服**。
 
 | 阶段 | 内容 | 验收 |
 |---|---|---|
 | **M0** | common 落地 `defineConfig` / `preset` / `middleware/*` / 统一 `ctx`；删除 `module.ts` 装配层、`assemble.ts`、`PENDING_MODULES`；把 `defineServer` 拆成 `defineServer` + `startServer` + `generateOpenApi`；**按 §10.1 先修现状 bug（尤其 `GLOBAL_CONFIG_REFRESH_MS` 的 `NaN` 与启动静默，D15）**；落地 D11（`databaseUrl`/`testDatabaseUrl`）、D12（`.env.test.local`）、D13（工具进程 env）、D14（fastify 类型增强） | common 单测全绿；`release` 先迁（最落后，作为风险探针）；**测试用例数不减少、全绿** |
-| **M1** | `release` + `notice` 迁移（纯下游，只用默认 `createAuthMiddleware()`） | 两仓 `server.ts` ≤ 30 行；`plugins/{response,openapi,cors,schema,cookie,auth}.ts` 与 `config/{config,load-env,global-config}.ts` 删除；openapi 产物 `diff` 只有预期差异（`servers`/`version` 修正）；**测试用例数不减少、全绿** |
-| **M2** | `expense` + `observai` 迁移（有 11 queue consumer / 10 cron / gateway 协议插件，走 L2/L3） | 后台 worker 启停计数不变；cron 停止不报错；**测试用例数不减少、全绿** |
-| **M3** | `account` 迁移（`auth: createProviderAuthMiddleware({ check })`） | 登录/API Key/安全码/LDAP/GitHub OAuth 全链路回归；`server.ts` ≤ 40 行；**测试用例数不减少、全绿** |
+| **M1** | `release` + `notice` 迁移（纯下游，只用默认 `createAuthMiddleware()`）；**删除 `packages/server/source/clients/account`**（release 净减 **19,233** 行 / notice 净减 **19,241** 行）+ 改 `clients/index.ts`（去掉 account interceptor）+ 改 `test/app.ts`（去掉生成类型 import） | 两仓 `server.ts` ≤ 30 行；`plugins/{response,openapi,cors,schema,cookie,auth}.ts` 与 `config/{config,load-env,global-config}.ts` 删除；**删除后 `tsc` + 测试全绿**；**auth 行为不变**（对 account 的 verify / register 请求体与响应解析**逐字不变**，仅传输由框架内置实现承担）；openapi 产物 `diff` 只有预期差异（`servers`/`version` 修正）；**测试用例数不减少、全绿** |
+| **M2** | `expense` + `observai` 迁移（有 11 queue consumer / 10 cron / gateway 协议插件，走 L2/L3）；**删除 `expense/packages/server/source/clients/account`**（净减 **17,205** 行）+ 改 `clients/index.ts` + 改 `test/app.ts` / `plugins/auth.test.ts`；**`observai` 手写客户端**（`packages/core/source/clients/account/index.ts`）**收敛为框架内置实现** | 后台 worker 启停计数不变；cron 停止不报错；**删除后 `tsc` + 测试全绿**；**auth 行为不变**（verify / register 请求体与响应解析**逐字不变**）；**测试用例数不减少、全绿** |
+| **M3** | `account` 迁移（`auth: createProviderAuthMiddleware({ check })`）；`account` 仓**无** `packages/server/source/clients/account`（它是提供方，**不受 R3 删除影响**）→ **无删除任务**，只需确认框架内置 account HTTP 客户端接管全部下游 verify / register 传输（§5.9） | 登录/API Key/安全码/LDAP/GitHub OAuth 全链路回归；`server.ts` ≤ 40 行；**`tsc` + 测试全绿**；**auth 行为不变**；**测试用例数不减少、全绿** |
 
 ### 10.1 现状 bug 清单（v2.2 新增，先修；D15）
 
@@ -1228,17 +1267,17 @@ createPrismaDatabaseModule({
 
 | v2.1「待确认」 | 裁定 |
 |---|---|
-| §11-1：是否为 `server` / `cors` / `account` 提供通用预设集？ | **已裁定（D7）**：只提供 `preset.serverConfig()` + `preset.corsConfig()` 两个通用预设（五家通用的仅此两 key，调研 F）；`account` 有**两种互不兼容形状**，**不预设**，用 `passthrough()` 自声明。 |
+| §11-1：是否为 `server` / `cors` / `account` 提供通用预设集？ | **已裁定（D7）**：只提供 `preset.serverConfig()` + `preset.corsConfig()` 两个通用预设（五家通用的仅此两 key，调研 F）；`account` 有**两种互不兼容形状**，**不预设**，用 `passthrough()` 自声明。**（v2.4 / R3 更新：account 形状归一 → 改由 `preset.accountService()` 提供，通用预设共三个；见 §5.9。）** |
 | §11-2：`createAuthMiddleware()` 的内置 account 客户端？ | **已裁定（D9 / 调研 E）**：内置 HTTP **传输 + 信封解析**作为默认值，`createAuthMiddleware({ verify })` 整体覆盖；**配置读取（4 种形状）与错误码映射（4 套）必须参数化**；`VerifyInput` / `VerifyResult` 补判别联合（调研 E Q2）；`MiddlewareContext` 增 `services` 解决 account 的 8-service 时序问题（D2/D3）。 |
 | §11-3：`observai` 的 gateway 协议插件？ | **已裁定**：**不纳入本框架**——场景特殊需求，在本仓内部自行注册（可借 `configure(app)` 拿实例），不为它给公共 API 加 `plugins` 参数。 |
 | §11-4：`generateOpenApi` 是否需要产物校验？ | **已裁定**：**不进框架**，由 M1 脚本一次性验证（对比上一次产物，只允许 info/servers 有差异）。 |
 
 ### 11.2 待人工拍板（部署侧 / 数据侧，仓内无法证实）
 
-以下**只能在部署环境 / 数据侧**证实，仓内只读无法定论，列出供拍板：
+以下**只能在部署环境 / 数据侧**证实，仓内只读无法定论，列出供拍板（**v2.4：其中「account SDK 去留」与「D-REDLINE」两项已裁定，见下**）：
 
 - **调研 F 的 U1–U8**：① release `account` 扁平形状能否数据迁移；② 是否存在 `ENV=staging`；③ `subscribe` 时机；④ `GLOBAL_CONFIG_REFRESH_MS` 是否保留可配；⑤ observai `getPostgresSchema` 缺省是否 bug；⑥ `STORAGE_*` 是否进 env 声明；⑦ account 的 `admin/ldap/email/githubOAuth` 是否自管；⑧ D-A2 关联项。
-- **调研 H 的 B6**：**account SDK 去留**——内置 auth 客户端 vs 保留自生成 SDK，**决定 19,271 行**代码走向。
+- **调研 H 的 B6 → 已裁定（v2.4 / R3）：去掉**——**删除各仓服务端生成的 account SDK**（expense 17,205 行 / notice 19,241 行 / release 19,233 行），由**框架内置 auth HTTP 客户端**（`createAuthMiddleware()` 默认实现）承担；**console 侧 SDK 不动**，**observai 手写客户端收敛**，`account` 仓本身无该 SDK。证据与细节见 §5.9。
 - **调研 C 的部署侧未知项**：各环境 `systemConfig.cors` 行、`serverUrl` 真值、生产是否注入 `REDIS_URL`。
-- **D-REDLINE（v2.3 / L7）**：是否把 `reqId` **回吐到响应 header（`x-request-id`）**以方便前端 / 客服排查？**默认否**（守 §7 红线：请求 ID 不进响应体也不进 header）。若改为「是」，**必须同步改 §7**（新增契约行 + 撤销「不进 header」）。
-- **traceId / OpenTelemetry（v2.3 / L7）**：**本版只做 `reqId`**，暂不引入 traceId / OTel 集成。
+- **D-REDLINE（v2.3 / L7）→ 已裁定（v2.4 / R2）：是**——`requestId` **回吐到响应 header（`x-request-id`）**以方便前端 / 客服排查；§7 契约已同步更新（「请求 ID」行 = 进日志 + 进响应 header；**不进响应体**），并由 §3.2 `ServerConfig.requestId` 契约 + `reply.header('x-request-id', request.id)` 落地。
+- **traceId / OpenTelemetry（v2.3 / L7）**：**本版只做 `requestId`**，暂不引入 traceId / OTel 集成。
