@@ -66,6 +66,8 @@
 
 ## 3. Q2 —— `verify` 签名是否够用？
 
+> 注记（补充）：以下 §5.9 及其行号针对旧稿 `create-server-v2/design.md`，已随多轮改稿漂移而**失效**；现行 `design.md` §5.2 / §5.2.1 已补齐 `AuthVerifyInput` / `AuthVerifyResult` 等契约，故「`VerifyInput` 悬空引用」一条已随之消解。本文其余内容按原样保留。
+
 design §5.9 的原始声明（design.md:770-780）：
 
 ```ts

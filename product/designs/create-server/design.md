@@ -423,6 +423,10 @@ core = `schema` / `response` / `cookie` / `openapi` / `logging`（+ 既有 `requ
 | `createProviderAuthMiddleware` | `{ check; cookieNames?; skip? }`（`check` **必填**） | account 专用：只装骨架（cookie 解析 / `decorateRequest` / `accessControls` 约定 / 错误码映射），真实校验全由 `check` 注入 |
 | `createRateLimitMiddleware` | `{ store?: 'redis' \| 'memory'; defaultLimit?: { max; windowMs } }` | 路由级限流 + Redis store（未配 Redis 自动降级 memory + warn）；`TOO_MANY_REQUESTS` 仍映射 **400**。**不在默认预设内**，要装就显式放进数组 |
 
+> ⚠️ **待裁定**：`createProviderAuthMiddleware` / `ProviderAuthMiddlewareOptions` 在上表中列出，但实现里**不存在**（`packages/server/source/app/` 无该导出）；疑与 `createAuthMiddleware({ verify })` 功能重复（后者已可整体替换校验实现）。保留（补实现）还是从设计删除，待裁定（§10-15）。
+>
+> `auth` 各字段契约（`AuthVerifyInput` / `AuthVerifyResult` / `AuthSkip` / `AccountIntegrationConfig` / `AuthMiddlewareOptions`）见 §5.2.1。
+
 **默认预设**（省略 `middlewares` 时使用）：
 
 ```ts
@@ -438,6 +442,68 @@ export function defaultMiddlewares<Database, Config>(ctx: ServiceContext<Databas
 - 预设顺序 `cors → context → auth` 只是**预设内容**，不是框架常量：可 `...defaultMiddlewares(ctx)` 后替换 / 插入 / 删除任意项。
 - `rateLimit` **不在**预设内（唯一一个默认不装的项）。
 - **相对顺序**：`response` / `cookie`（均 core）由框架内置序自动早于中间件单元；**仅剩一条需调用方自行保证**：`auth` 早于 `rateLimit`（限流键依赖 `request.user`）。
+
+#### 5.2.1 `auth` 契约（逐字对齐 `source/app/middleware/auth.ts`）
+
+下列类型均由 `@taicode/common-server/app` 以 `export type` 直接导出，字段名 / 可选性与实现原文一致。
+
+```ts
+/** 传给 `verify` 的校验入参（不含 `service`，由中间件补齐，见下） */
+export interface AuthVerifyInput {
+  token?: string
+  apiKey?: string
+  operation?: string
+  resource?: Record<string, unknown>
+  accessControls?: string[]
+}
+
+/** `verify` 的返回：只回填 `request.user` / `request.token` 两个装饰位 */
+export interface AuthVerifyResult {
+  user?: unknown
+  token?: unknown
+}
+
+/** 自定义跳过条件：返回 `true` 即放行（`undefined` 与 `false` 同义） */
+export type AuthSkip = (
+  request: FastifyRequest,
+  ctx: MiddlewareContext<unknown, unknown>,
+) => boolean | undefined
+
+/** `ctx.readConfig('account')` 的形状（框架内置 account HTTP 客户端目前只消费 `serviceUrl`） */
+export interface AccountIntegrationConfig {
+  enabled?: boolean
+  serviceUrl?: string
+  accessKey?: string
+  secretKey?: string
+}
+
+export interface AuthMiddlewareOptions<Database = unknown, Config = unknown> {
+  /** 整体替换校验实现（缺省走框架内置 account HTTP 客户端） */
+  verify?: (
+    input: AuthVerifyInput & { service: string },
+    ctx: MiddlewareContext<Database, Config>,
+  ) => Promise<AuthVerifyResult>
+  /** 读取 token 的 cookie 名（缺省现读 `ctx.readConfig('server').cookieNames`） */
+  cookieNames?: string[]
+  /** 是否在 `startServer` 的 `onReady` 阶段向 account 自注册权限操作（默认 `true`） */
+  registerPermissions?: boolean
+  /** 跳过条件（返回 true 即放行）；缺省为框架默认 skip 集合 */
+  skip?: AuthSkip
+  /** 错误映射（缺省：非 `UserError` / `SystemError` 一律 → `SystemError('EXTERNAL_SERVICE_ERROR')`） */
+  mapError?: (error: unknown) => Error
+}
+```
+
+**请求期语义（逐条对齐实现）**：
+
+- **凭证提取顺序**：`Authorization: Bearer <token>` → `Authorization: apikey-<key>` → 依次尝试 `cookieNames` 中的 cookie（取首个非空值）；三者皆无 → `UserError('INVALID_TOKEN', '缺少访问凭证')`。
+- **`cookieNames` 缺省**：未传或传空数组时，请求期现读 `ctx.readConfig('server').cookieNames`；仍为空则回落 `['token']`。
+- **`operation` / `accessControls`**：由中间件自动填入，取自匹配路由的 `request.routeOptions.url` 与 `request.routeOptions.config.accessControls`，调用方无需传。
+- **`service`**：中间件自动补为 `ctx.service`，故 `verify` 的实际入参是 `AuthVerifyInput & { service: string }`。
+- **默认 `skip`**（`defaultAuthSkip`，同属公共导出）：`OPTIONS` → 未匹配路由（无 `routeOptions.url`）→ `docPath` 前缀 → 路由配置含 `NoLoginRequired` → account 未配置 `serviceUrl`，任一命中即放行。
+- **默认 `verify`**（框架内置 account HTTP 客户端）：`POST ${account.serviceUrl}/gateway/verify`，体 `{ token, apiKey, service, operation, resource, accessControls }`；成功判定 = HTTP ok **且** 信封 `status === 'SUCCESS'`，否则抛 `UserError(status ?? 'AUTH_FAILED', message)`；成功时 `request.user = result.user`、`request.token = result.token`（默认实现回填 `data.token ?? 入参 token`）。
+- **`mapError` 缺省**：`UserError` / `SystemError` 原样抛出，其余（网络失败 / 非 JSON / 未知异常）→ `SystemError('EXTERNAL_SERVICE_ERROR', { cause })`。
+- **`registerPermissions`**：跳过条件与「失败不致命」见上表 `createAuthMiddleware` 行与 §10-11。
 
 ### 5.3 装配期守卫：单元不得声明依赖（框架内置，不可关闭）
 
@@ -597,7 +663,7 @@ activate: onClose → ready → onReady → listen(+ signal)
 
 ## 10. 决策记录
 
-> 本轮全部裁定完毕，无悬而未决项；实现期新出现的问题另开记录。
+> 本轮原有裁定均已完成，无遗留未决项；实现期新出现的问题另开记录（§10-15 为**待裁定**）。
 
 1. **`service` 身份放哪（已裁定）**：放 `defineServer` **顶层字段**，**不进** `loadConfig` 返回值。理由：权限注册键 / cache 前缀 / 失效通道前缀 / 日志标签均**非 env 派生**，且 `generateOpenApi` **不调 `loadConfig`** 也需用到（§3.2 签名已为顶层）。`defineServer` 不提供第二处声明。
 2. **刷新参数（已裁定）**：重试次数 / 间隔与 Redis 失效通道由**框架固定默认**，`defineServer` **不提供**覆盖面（与「core 无参数面」同一口径，§3.1 / §5.1）；配置变更**无周期轮询**（§10-13）。
@@ -623,3 +689,5 @@ activate: onClose → ready → onReady → listen(+ signal)
 13. **配置变更改由 Redis 失效通道主动触发（已裁定，删除 60 秒轮询）**：删除 `config-maintenance.ts` 的 `setInterval` 周期刷新与 `CONFIG_REFRESH_INTERVAL_MS`（及其仅服务于轮询的参数 / 类型 / 死代码）。**保留**：`readConfig(key)`「每次现读最新快照」语义不变；**Redis 失效通道订阅**（`CONFIG_INVALIDATION_CHANNEL_SUFFIX` → 收到失效后重新加载配置并通知 `onConfigChange` 监听者）；启动期 `loadConfigWithRetry`（3 次 / 500ms 退避）不变。设计口径：**配置变更由 Redis 失效通道主动触发；无周期轮询**（§3.1 / §7.3）。
 
 14. **删除 `messages`（已裁定）**：见 §10-6。`ServerConfig.messages` 与其下游（core `response` 的码 → 文案映射）一并删除；错误只给稳定**码**，文案归前端 / i18n，框架不再承载 `messages`。
+
+15. **`createProviderAuthMiddleware` 存废（待裁定）**：§3.2 示例与 §5.2 表格中的 `createProviderAuthMiddleware({ check; cookieNames?; skip? })` / `ProviderAuthMiddlewareOptions` 在实现中**不存在**（`packages/server/source/app/` 无该导出，`app/index.ts` 亦未导出）。疑与 `createAuthMiddleware({ verify })` 功能重复——后者已可**整体替换校验实现**（`verify(input, ctx) => Promise<AuthVerifyResult>`，§5.2.1），无需另立一套骨架。**待阿来拍板**：保留（按设计补实现）还是从设计中删除。本轮仅标注，不改代码、不删描述。
