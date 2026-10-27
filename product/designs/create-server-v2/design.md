@@ -1,4 +1,4 @@
-# 服务框架重设计（v2.4）：定义 / 启动 / 出文档，三件事分开
+# 服务框架重设计（v2.5）：定义 / 启动 / 出文档，三件事分开
 
 > 前置：`../create-server/design.md`（v1）+ `../create-server/research/{A,B,C,D}.md` + 本目录 **`research/{E,F,G,H}.md`**（v2.2 并入仓库，见 §11）。
 > 本文**不重复**调研结论，只引用；所有 `file:line` 证据沿用 v1 §2 与八份调研（A–D + E–H）。
@@ -9,6 +9,8 @@
 > **修订（v2.3）**：本版在 v2.2（`origin/main@80aa927`）基础上按 **L1–L7** 修订（**可观测性**：请求日志 / 错误日志 / `requestId` 串联），逐条落在 §3.1 / §3.2 / §3.4 / §4.1 / §5 / §5.2 / §5.9 / §5.10 / §7 / §9 / §10 / §11.2；修订明细见 PR 描述。核心：**`createFastify` 内置 logger（不再由 `debug` 关闭）+ 新增 env `LOG_LEVEL`**、**新增 `genReqId`（统一 `requestId` 契约）**、**请求日志分级 + 错误日志统一**、**`requestId` 跨服务透传（`x-request-id`）**。已定稿结论（v2.2 的 D1–D20）逐条不动。
 >
 > **修订（v2.4）**：本版在 v2.3（`origin/main@b73715c`）基础上按 **R1–R6** 修订，逐条落在 §2 / §3.1 / §3.2 / §4.1 / §5.2 / §5.8 / §5.9 / §5.10 / §7 / §9 / §10 / §11.2；修订明细见 PR 描述。核心：**请求 ID 字段名全篇改为全拼 `requestId`（新增原则 D5：命名不用缩写）**、**D-REDLINE 裁定为「是」——请求 ID 进日志 + 进响应 header `x-request-id`（不进响应体）**、**account SDK 去掉（服务端）——框架内置 auth HTTP 客户端为默认实现、各仓删除 `clients/account`、配置形状归一**。已定稿结论（三入口 API、`defineConfig`+`preset`、内置中间件工厂表 + 固定顺序、统一 `ctx`、6 步关闭序、v2.2 的 D1–D20、v2.3 的 L1–L6）逐条不动。
+>
+> **修订（v2.5）**：本版在 v2.4（`origin/main@7d4b7d9`）基础上按 **T1–T4** 修订，逐条落在 §2 / §3.2 / §4.3 / §5 / §5.1–§5.10 / §6.1–§6.5 / §8 / §9 / §10 / §11.3；修订明细见 PR 描述。核心：**统一生命周期单元 `LifecycleUnit`（可选 `init()` / `dispose()`）**——**`services` 的每个值可选实现它**（启动按声明序 `await init()`、关闭按逆序 `await dispose()`），**`middleware` 改为与 `services` 同构的构建函数（`(ctx) => MiddlewareUnit`，单元提供 `plugin` + 可选 `init()`/`dispose()`）**；**删除 `ServerConfig.initServices` 与 `disposeServices`**；compose 按「先构建 `services` → 再构建 `middleware` → 注册各 `plugin` → 统一 `init`（services 先、middleware 后）」执行，关闭时**统一逆序 `dispose`**（middleware → services）。已定稿结论（三入口 API、`defineConfig`+`preset`、内置中间件工厂表 + 固定顺序、统一 `ctx`、关闭序框架级步骤、v2.2 的 D1–D20、v2.3 的 L1–L6、v2.4 的 R1–R6）逐条不动。
 >
 > **修订（v2.1）**：在 v2（`origin/main@b6df099`）基础上按 G1–G10 修订，逐条落在 §1.1 / §1.3 / §3.1 / §3.2 / §4.2 / §5.3 / §6.1–§6.5 / §8.1 / §10；已采纳方向逐条不动。
 
@@ -260,14 +262,19 @@ export const server = defineServer({
   messages: ACCOUNT_ERROR_MESSAGES,           // 可选：业务文案表
 
   // ── 中间件：省略 = 默认；这里只覆盖 account 实际要改的两项 ─────────
+  // v2.5（T2）：每一项都是「(ctx) => MiddlewareUnit」构建函数（与 `services` 同构）；
+  //             它在 compose 阶段被调用，捕获的 ctx 里已有 db / cache / services / globalConfig / config / log。
   middleware: {
     auth: createProviderAuthMiddleware({ check: authorize }),   // account 是签发方，不校下游
     rateLimit: createRateLimitMiddleware({ defaultLimit: { max: 600, windowMs: 60_000 } }),
   },
 
-  // ── 业务（实现者只需写这四个）───────────────────────────
+  // ── 业务（实现者只需写这三个）───────────────────────────
+  /**
+   * 返回的每个值**可选实现 `LifecycleUnit`**：框架按声明序 `await init()`（启动）、
+   * 按逆序 `await dispose()`（关闭），无需在应用层手写收集逻辑（§6.1 / §6.5）。
+   */
   services: (ctx) => createServices(ctx.db, ctx.cache),
-  initServices: async (ctx) => { /* 常驻内存 service 初始化 */ },
   routers: (ctx) => { /* 注册路由 */ },
   onReady: async (ctx) => { /* ready 之后的动作 */ },
 })
@@ -342,9 +349,10 @@ export interface ServerConfig<Db, S, C extends ConfigShape> {
   /**
    * 省略某个 key → 用该中间件的默认行为
    * 写 `false`    → 不装
-   * 写工厂返回值 → 替换实现（工厂参数不传就是默认值）
+   * 写构建函数   → 替换实现（v2.5 / T2：与 `services` 同构——接收 ctx、返回 `MiddlewareUnit`；
+   *                工厂参数不传就是默认值）
    */
-  middleware?: Partial<Record<MiddlewareName, false | Middleware>>
+  middleware?: Partial<Record<MiddlewareName, false | MiddlewareBuilder>>
 
   // ── 外链客户端（可选；内部步序 = `initGlobalConfig`（await）之后、`createServices` 之前）──
   /**
@@ -356,12 +364,12 @@ export interface ServerConfig<Db, S, C extends ConfigShape> {
   clients?: (ctx: ClientsContext<Db, C>) => void | DisposerFn | Promise<void | DisposerFn>
 
   // ── 业务（`services` 与 `routers` 必填，其余可选）──────────────
-  /** 返回的每个值只要带 `dispose()`，框架会在关闭序自动调用（无需手写清理） */
+  /**
+   * 返回的每个值**可选实现 `LifecycleUnit`**（`init()` / `dispose()`）：
+   * 框架按声明序 `await init()`（启动）、按逆序 `await dispose()`（关闭），无需手写收集（§6.1 / §6.5）。
+   * v2.5（T1）：删除 v2.4 的 `initServices` / `disposeServices`——初始化 + 回收并入统一单元模型。
+   */
   services: (ctx: ServiceContext<Db, C>) => S
-  /** 是否自动扫描 `services` 上的 `dispose()`；默认 true（§6.5） */
-  disposeServices?: boolean
-  /** 返回的函数自动进关闭序第 1 步（用于服务内部启动的常驻资源） */
-  initServices?: (ctx: InitServicesContext<Db, S, C>) => void | DisposerFn | Promise<void | DisposerFn>
   workers?: (ctx: WorkerContext<Db, S, C>) => void | Promise<void>
   routers: (ctx: RouterContext<Db, S, C>) => void | Promise<void>
   onReady?: (ctx: ReadyContext<Db, S, C>) => void | Promise<void>
@@ -410,23 +418,30 @@ export function startServer<Db, S, C extends ConfigShape>(
   options?: StartServerOptions,
 ): Promise<FastifyInstance>   // ← 原生实例，不包 fastify-plugin、不返回包装对象
 
-/** 关闭时会被框架自动调用的服务（§6.5） */
-export interface Disposable {
-  dispose(): void | Promise<void>
+/** 统一生命周期单元（v2.5 / T1）：`services` 的每个值、每个中间件单元都可选实现它 */
+export interface LifecycleUnit {
+  init?(): void | Promise<void>      // 启动：框架按声明序逐个 await（services 先、middleware 后）
+  dispose?(): void | Promise<void>   // 关闭：框架按逆序逐个 await（middleware 先、services 后）
 }
 
 export type DisposerFn = () => void | Promise<void>
 
-// ── 中间件：全部是工厂函数，参数可省略 ─────────────────────────
+// ── 中间件：每一项都是「(ctx) => MiddlewareUnit」构建函数，与 `services` 同构（v2.5 / T2）
 export type MiddlewareName =
   | 'schema' | 'response' | 'cors' | 'cookie' | 'openapi'
   | 'context' | 'auth'
   | 'rateLimit'                     // 唯一一个默认不装的
 // v2.2（D4）：`globalConfig` 不再是中间件——它由框架在内部步 5 / 关闭步 2 执行，见 §5.8
 
-export type Middleware = FastifyPluginAsync<MiddlewareContext>
+/** 中间件构建产物：一个提交给 Fastify 的插件 + 可选生命周期（与 `services` 的值同构） */
+export interface MiddlewareUnit extends LifecycleUnit {
+  plugin: FastifyPluginAsync
+}
 
-/** 框架注册中间件时注入的运行时上下文（工厂拿不到 db/redis，靠这里） */
+/** 中间件构建函数：接收 ctx（含 db / cache / services / globalConfig / config / log），返回单元 */
+export type MiddlewareBuilder = (ctx: MiddlewareContext) => MiddlewareUnit
+
+/** 构建中间件单元时注入的运行时上下文（构建期已有 db/redis/services） */
 export interface MiddlewareContext {
   config: ResolvedConfig<ConfigShape>
   log: LoggerLike
@@ -438,33 +453,34 @@ export interface MiddlewareContext {
   services: unknown               // v2.2（D2/D3）：运行期已建（createServices 在 registerMiddleware 之前）
 }
 
-// 全部返回 Middleware；不传参数 == 默认行为
-export function createSchemaMiddleware(opts?: SchemaMiddlewareOptions): Middleware
-export function createResponseMiddleware(opts?: ResponseMiddlewareOptions): Middleware
-export function createCorsMiddleware(opts?: CorsMiddlewareOptions): Middleware
-export function createCookieMiddleware(opts?: CookieMiddlewareOptions): Middleware
-export function createOpenApiMiddleware(opts?: OpenApiMiddlewareOptions): Middleware
-export function createContextMiddleware(opts?: ContextMiddlewareOptions): Middleware
-export function createRateLimitMiddleware(opts?: RateLimitMiddlewareOptions): Middleware
+// v2.5（T2）：工厂返回构建函数（不是 plugin 本体）；不传参数 == 默认行为
+export function createSchemaMiddleware(opts?: SchemaMiddlewareOptions): MiddlewareBuilder
+export function createResponseMiddleware(opts?: ResponseMiddlewareOptions): MiddlewareBuilder
+export function createCorsMiddleware(opts?: CorsMiddlewareOptions): MiddlewareBuilder
+export function createCookieMiddleware(opts?: CookieMiddlewareOptions): MiddlewareBuilder
+export function createOpenApiMiddleware(opts?: OpenApiMiddlewareOptions): MiddlewareBuilder
+export function createContextMiddleware(opts?: ContextMiddlewareOptions): MiddlewareBuilder
+export function createRateLimitMiddleware(opts?: RateLimitMiddlewareOptions): MiddlewareBuilder
 // v2.2（D4）：globalConfig 的中间件工厂已删除——它是生命周期机制，不是请求中间件；见 §5.8
 
 /** 默认鉴权：校验下游 token（expense / notice / release / observai 用） */
-export function createAuthMiddleware(opts?: AuthMiddlewareOptions): Middleware
+export function createAuthMiddleware(opts?: AuthMiddlewareOptions): MiddlewareBuilder
 /** account 专用：只装骨架，真实校验由 `check` 注入 */
-export function createProviderAuthMiddleware(opts: ProviderAuthMiddlewareOptions): Middleware
+export function createProviderAuthMiddleware(opts: ProviderAuthMiddlewareOptions): MiddlewareBuilder
 
 /**
  * 「省略 key 时用什么」——这是框架唯一的一张默认表，不是调用方的义务。
+ * v2.5（T2）：表的值是**构建函数**（`ctx → MiddlewareUnit`）——即「零参工厂调用的结果」。
  * 表里没写的名字（rateLimit）不装。想装就显式写。
  */
 export const DEFAULT_MIDDLEWARE = {
-  schema:       createSchemaMiddleware,
-  response:     createResponseMiddleware,
-  cors:         createCorsMiddleware,
-  cookie:       createCookieMiddleware,
-  openapi:      createOpenApiMiddleware,
-  context:      createContextMiddleware,
-  auth:         createAuthMiddleware,
+  schema:       createSchemaMiddleware(),
+  response:     createResponseMiddleware(),
+  cors:         createCorsMiddleware(),
+  cookie:       createCookieMiddleware(),
+  openapi:      createOpenApiMiddleware(),
+  context:      createContextMiddleware(),
+  auth:         createAuthMiddleware(),
 } as const
 
 /**
@@ -474,7 +490,7 @@ export const DEFAULT_MIDDLEWARE = {
  *   跑    createFastify / schema 中间件 / database.createClient（惰性，不建连）
  *         / createServices / registerMiddleware / routers / ready
  *   跳过  redis 连接 / globalConfig 加载 / initClients（= `clients` hook）
- *         / initServices / workers / onReady / listen / 信号处理
+ *         / initLifecycleUnits（统一 init） / workers / onReady / listen / 信号处理
  *
  * 不做「ENV=xxx 时偷偷切模式」这种隐式魔法——要不要出 spec 由**调用哪个函数**决定。
  */
@@ -486,7 +502,7 @@ export function generateOpenApi<Db, S, C extends ConfigShape>(
 **出 spec 的 cache / redis 语义（写死）**：`ServiceContext` 含 `cache: RedisCache`，而 `generateOpenApi` 跳过 `createRedis`（§6.1 / §3.4）。为让「出 spec 不需要真连 Redis」**结构性成立**，定两条规则：
 
 - **规则 A（惰性包装）**：`redis` / `cache` **一律是惰性包装**——构造时不建连、不 ping，首次真正使用时才建连。因此 `generateOpenApi` **照常注入** `redis` / `cache`（不特殊处理、不置 `undefined`），spec 生成路径上不触发任何连接。
-- **规则 B（硬约束）**：`services` / `routers` / `clients` 的**工厂函数不得在构造期查库、连 Redis、发网络请求**；任何需要真实连接的初始化**一律**放 `initServices` / `workers` / `onReady`。违反此约束会在 `generateOpenApi` **立刻暴露**（而不是静默产出坏 spec）。
+- **规则 B（硬约束）**：`services` / `routers` / `clients` 的**工厂函数**与 `middleware` 的**构建函数**不得在构建期查库、连 Redis、发网络请求；任何需要真实连接的初始化**一律**放 service 的 `init()` / `workers` / `onReady`。违反此约束会在 `generateOpenApi` **立刻暴露**（而不是静默产出坏 spec）。
 
 > 兜底：若将来出现无法惰性化的例外，`generateOpenApi` 注入的是**抛错代理**——任何真实使用立即失败（不静默、不返回假值）。
 
@@ -509,7 +525,7 @@ export function generateOpenApi<Db, S, C extends ConfigShape>(
 
 **模块（`ServerModule`）从公共 API 中彻底删除**——它降级为框架内部实现细节。`MODULE_NAMES` / `PENDING_MODULES` / `ModuleAssembly` / `assemble.ts` 的拓扑校验代码全部移除（约 250 行）。
 
-> **命名与形态说明**：`middleware` 的每一项都是**工厂函数返回的 Fastify plugin**，不是配置对象。
+> **命名与形态说明**：`middleware` 的每一项都是**工厂函数返回的构建函数**（`(ctx) => MiddlewareUnit`，与 `services` 同构；单元里的 `plugin` 提交给 Fastify），不是配置对象。
 >
 > - 为什么不是配置对象（`{ auth: { strategy: 'provider' } }`）：那要求框架预先知道每个中间件接受哪些字段，等于把中间件的参数 schema 固化进框架；每加一个选项都要改两处（中间件 + 框架类型）。
 > - 工厂函数把默认值放进**函数签名的默认参数**里：`createAuthMiddleware()` 就是完整可用行为，改行为就传参。加选项不动框架。
@@ -544,7 +560,7 @@ v1 里 `mode` 承担三件事，v2 把它们**拆开归位**，于是参数本�
 | `initGlobalConfig`（`await`）/ `clients`（= `clients` hook） | ✅ | ❌ |
 | `createServices` | ✅ | ✅ |
 | `registerMiddleware`（+ `configure`） | ✅ | ✅ |
-| `initServices` / `workers` | ✅ | ❌ |
+| `initLifecycleUnits`（统一 init） / `workers` | ✅ | ❌ |
 | `routers` | ✅ | ✅ |
 | `ready` | ✅ | ✅ |
 | `onReady` / `listen` / signal | ✅ | ❌ |
@@ -585,7 +601,7 @@ export const server = defineServer({
   config,
   database: createPrismaDatabaseModule({ PrismaClient, PrismaNamespace: Prisma, adapter: prismaPgAdapter }),
   errors: { UserError, SystemError },
-  services: ({ db, cache }) => createServices(db, cache),
+  services: ({ db, cache }) => createServices(db, cache),   // 服务值可选实现 LifecycleUnit（§6.5）
   routers: ({ app, services }) => {
     app.register(createProductRouter(services))
     app.register(createReleaseRouter(services))
@@ -638,8 +654,7 @@ export const server = defineServer({
     // cors 用默认行为（默认即读 `globalConfig.cors`）——不再需要写出来表达意图
     rateLimit: createRateLimitMiddleware({ defaultLimit: { max: 300, windowMs: 60_000 } }),
   },
-  services: ({ db, cache }) => createServices(db, cache),
-  onReady: async ({ services }) => { services.emailProcessor.start() },
+  services: ({ db, cache }) => createServices(db, cache),   // emailProcessor 实现 LifecycleUnit：init() 启动消费（§6.5）
   routers: ({ app, services }) => { /* 15 个 router */ },
 })
 ```
@@ -659,11 +674,7 @@ export const server = defineServer({
     auth: createProviderAuthMiddleware({ check: authorize }),
     rateLimit: createRateLimitMiddleware({ defaultLimit: { max: 600, windowMs: 60_000 } }),
   },
-  services: ({ db, cache }) => createServices(db, cache),
-  initServices: async ({ db, services }) => {
-    // LDAP server 启停：返回的 disposer 自动进关闭序第 1 步（修 D-A6）
-    return async () => { await ldapServerService.stop() }
-  },
+  services: ({ db, cache }) => createServices(db, cache),   // ldapServerService 实现 LifecycleUnit：init() 启、dispose() 停（修 D-A6）
   routers: ({ app, services }) => { /* 20 个 router */ },
 })
 ```
@@ -674,19 +685,20 @@ export const server = defineServer({
 
 ## 5. 内置中间件清单
 
-每个中间件都是一个**工厂函数**：
+每个中间件都是一个**工厂函数**，返回一个与 `services` **同构**的**构建函数** `(ctx) => MiddlewareUnit`（v2.5 / T2）：
 
-- 不写 key → 框架用 `DEFAULT_MIDDLEWARE` 里对应工厂的**零参数**结果；
+- 不写 key → 框架用 `DEFAULT_MIDDLEWARE` 里对应构建函数的**零参数工厂**结果；
 - `middleware.x = false` → 不装；
 - `middleware.x = createXxxMiddleware({ ... })` → 传参覆盖默认值（**参数不传就是默认**）。
 
 > 不用「名字 + 配置对象」的映射表，因为那需要框架预先知道每个中间件接受什么形状的参数，等于把中间件的配置 schema 固定进框架。工厂函数把「默认值就在函数签名里」，加参数不动框架。
 
-**工厂在 `server.ts` 顶层调用，此时 db / redis / globalConfig 都还不存在。** 所以：
+**构建函数在 compose 阶段被调用**：`server.ts` 顶层只做「工厂 → 构建函数」的调用（此时还不拿 db）；框架在 compose 阶段依次构建 `services` → `middleware`，因此**构建期的 `ctx` 里已有 `db` / `cache` / `services` / `globalConfig` / `config` / `log`**（v2.5 / T2）：
 
-- 工厂参数只能是**策略与行为**（`verify` / `check` / `origins` / `defaultLimit`），**不能是 `db`**；
-- 返回的 plugin 在注册期才收到 `MiddlewareContext`（里面才有 `db` / `cache` / `globalConfig` / `services`；v2.2（D2/D3）：`createServices` 已前置到 `registerMiddleware` 之前）；
-- 这也是为什么 `createProviderAuthMiddleware({ check })` 里的 `check` 签名是 `(input) => ...`，`input` 自带 `ctx`（见 §5.9）。
+- 工厂参数只能是**策略与行为**（`verify` / `check` / `origins` / `defaultLimit`）——它们在 `server.ts` 顶层就已知；
+- 构建函数**本身收到 `ctx`**，可读 `ctx.db` / `ctx.cache` / `ctx.services` / `ctx.globalConfig` 后再决定行为（不再只能靠注册期注入的上下文）；
+- 单元里的 `plugin` 提交给 Fastify；`init()` / `dispose()` 与 `services` 走**同一条统一生命周期**（构建序见 §6.1、关闭序见 §6.4）；
+- `createProviderAuthMiddleware({ check })` 的 `check` 仍自带 `ctx`（见 §5.9）——工厂参数与构建期 `ctx` 是两层，互不取代。
 
 **注册顺序**（内部固定常量 `MIDDLEWARE_ORDER`，与 `middleware` 对象的 key 书写顺序无关）：
 
@@ -704,7 +716,7 @@ schema → response → cors → cookie → openapi → context → auth → rat
 ### 5.1 `schema`（zod compiler）
 
 ```ts
-createSchemaMiddleware(opts?: { compilers?: { validator?, serializer? } }): Middleware
+createSchemaMiddleware(opts?: { compilers?: { validator?, serializer? } }): MiddlewareBuilder
 ```
 
 | | |
@@ -722,7 +734,7 @@ createResponseMiddleware(opts?: {
   messages?: Record<string, string>
   mapStatus?: (error) => number        // 默认不提供 = 禁用
   envelope?: { success?, error? }      // 极少用
-}): Middleware
+}): MiddlewareBuilder
 ```
 
 | | |
@@ -741,7 +753,7 @@ createResponseMiddleware(opts?: {
 createCorsMiddleware(opts?: {
   origins?: string[] | '*'          // 不传 → 读 globalConfig.cors；未配置 → 放行任意源
   credentials?: boolean
-}): Middleware
+}): MiddlewareBuilder
 ```
 
 > 默认行为就是**读 `globalConfig.cors`**，因此不提供「声明读取来源」的字符串 selector（如 `originsFrom`）——它等于默认值、属噪声；**只有要改变来源时才传 `origins`**。
@@ -766,7 +778,7 @@ createCookieMiddleware(opts?: {
   domainFrom?: 'globalConfig.server.domain'
   sameSite?: 'lax' | 'strict' | 'none'   // 默认 'lax'（修 D-A2）
   secure?: boolean                        // 默认 ENV === 'production'
-}): Middleware
+}): MiddlewareBuilder
 ```
 
 | | |
@@ -785,7 +797,7 @@ createOpenApiMiddleware(opts?: {
   specVersion?: '3.0.3' | '3.1.0'   // 默认 '3.0.3'
   servers?: { url: string }[]       // 默认 [{ url: '/' }]（构建期不依赖 env/DB）
   transform?: (doc: OpenApiDocument) => OpenApiDocument   // v2.2（D6）：逐级 $ref 修复（observai schemaRegistry）
-}): Middleware
+}): MiddlewareBuilder
 ```
 
 | | |
@@ -809,7 +821,7 @@ createOpenApiMiddleware(opts?: {
 ### 5.6 `context`（请求级上下文）
 
 ```ts
-createContextMiddleware(opts?: { decorateAs?: string }): Middleware   // 默认 'ctx'
+createContextMiddleware(opts?: { decorateAs?: string }): MiddlewareBuilder   // 默认 'ctx'
 ```
 
 | | |
@@ -824,7 +836,7 @@ createContextMiddleware(opts?: { decorateAs?: string }): Middleware   // 默认 
 createRateLimitMiddleware(opts?: {
   store?: 'redis' | 'memory'         // 默认 'redis'（未配 Redis 时自动降级 memory + warn）
   defaultLimit?: { max: number, windowMs: number }
-}): Middleware
+}): MiddlewareBuilder
 ```
 
 | | |
@@ -840,6 +852,8 @@ createRateLimitMiddleware(opts?: {
 ### 5.8 `globalConfig`（全局配置：**生命周期机制，不是中间件**）
 
 > **v2.2（D4）**：`globalConfig` **不是请求中间件**——它是**生命周期步骤**（内部步 5 `initGlobalConfig` + 关闭步 2 `unsubscribeConfig`）。把 `globalConfig` 当中间件是**层次混淆**：`getConfig(key)` 在五家 `config/global-config.ts` 里**都不存在**（调研 F），它属于另一层。因此**该中间件工厂已删除**，`MiddlewareName` 不再含 `globalConfig`。配置经 `defineConfig({ globalConfig })` 声明 + 框架生成的 typed accessor 消费（D4）。
+>
+> **v2.5（T1/T2）**：`globalConfig` 同样**不是 `LifecycleUnit` 单元**——它由框架在 compose 内部步 5 加载，**早于** `services` / `middleware` 的构建，因此中间件的构建函数可在 `ctx.globalConfig` 直接读到已加载的配置（§5 头部）。
 
 ```ts
 // defineConfig 里的声明形态（不是中间件参数）
@@ -887,7 +901,7 @@ createAuthMiddleware(opts?: {
   skip?: (request: FastifyRequest, ctx: MiddlewareContext) => boolean   // v2.2（D9）：加 ctx，可读 runtime 上下文
   /** v2.4（R3）：覆盖框架默认错误映射（**默认无** = 用框架一套）；仅自家错误码需特殊归类时传 */
   mapError?: (error: unknown) => UserError | SystemError
-}): Middleware
+}): MiddlewareBuilder
 ```
 
 | | |
@@ -934,7 +948,7 @@ createProviderAuthMiddleware(opts: {
   check: (input: { ctx: MiddlewareContext; request: FastifyRequest }) => Promise<AuthResult>
   cookieNames?: string[]
   skip?: (request: FastifyRequest, ctx: MiddlewareContext) => boolean   // v2.2（D9）
-}): Middleware
+}): MiddlewareBuilder
 ```
 
 | | |
@@ -972,7 +986,7 @@ createProviderAuthMiddleware(opts: {
 ```text
 prepare:  createFastify → setupCompilers → database.createClient → createRedis
 compose:  initGlobalConfig（await）→ clients → createServices → registerMiddleware(+configure)
-          → initServices → workers → routers
+          → initLifecycleUnits（统一 init：services 先 → middleware 后）→ workers → routers
 activate: onClose → ready → onReady → listen(+signal)
 ```
 
@@ -988,6 +1002,7 @@ activate: onClose → ready → onReady → listen(+signal)
 | 4 | `registerCorePlugins` 拆成 `registerMiddleware` + `configure`（内部两步，同一序号区间） | 保证内置中间件先于 `configure` 中的自定义注册 |
 | 5 | `disposeConfig` 合并进 `unsubscribeConfig` | 两者永远成对出现，拆开只会让调用方漏一个（D-N2） |
 | 6 | **`createServices` 提到 `registerMiddleware` 之前**（v2.2 / D2） | ① account 的 auth 中间件需要 **8 个 service + cache**（调研 E §4）；② 用户要求「中间件也可能访问 db/redis」。`services` 先建、中间件后注册后，中间件即可通过 `ctx.services` 访问（`ctx` 定义见 §6.3） |
+| 7 | compose 第 9 步由 `initServices` 改为 **`initLifecycleUnits`**（v2.5 / T1/T3）：按声明序 `await` 各 service 的 `init()`，再按注册序 `await` 各中间件单元的 `init()` | 初始化 + 回收收敛为**同一个** `LifecycleUnit`；删除 `initServices` / `disposeServices`（§6.5）；`init` 序为 **services 先、middleware 后**（auth 等中间件依赖 services，§3.2 D2） |
 
 ### 6.2 使用者可见的 hook 序
 
@@ -996,10 +1011,11 @@ activate: onClose → ready → onReady → listen(+signal)
 | 1 | `configure(app)` | `app` | 否 |
 | 2 | `clients(ctx)` | `app, log, config, db, redis, cache, globalConfig` | 否（`generateOpenApi` 时跳过） |
 | 3 | `services(ctx)` | `app, log, config, db, redis, cache, globalConfig` | **是** |
-| 4 | `initServices(ctx)` | + `services, globalConfig` | 否 |
-| 5 | `workers(ctx)` | + `disposer` | 否（`runWorkers: false` 时跳过） |
-| 6 | `routers(ctx)` | 同上 | **是** |
-| 7 | `onReady(ctx)` | 同上 | 否（`listen: false` 时跳过） |
+| 4 | `workers(ctx)` | + `services, globalConfig, disposer` | 否（`runWorkers: false` 时跳过） |
+| 5 | `routers(ctx)` | 同上 | **是** |
+| 6 | `onReady(ctx)` | 同上 | 否（`listen: false` 时跳过） |
+
+> **v2.5（T1）**：原第 4 行 `initServices(ctx)` **已删除**（v2.4 及以前为 `initServices`）——服务的初始化改由 `services` 返回值的 `init()` 承担，无需独立 hook。`init()` / `dispose()` **不是**「使用者可见 hook」，而是**框架在 compose 后统一 await 的单元方法**（§6.1 / §6.5），故不出现在本表。
 
 `configure` 虽然排第 1，但它的执行时机是 **`registerMiddleware` 之后**：内置中间件先装好，`configure` 里的自定义注册才能安全地复用它们装饰出来的东西。
 
@@ -1009,11 +1025,11 @@ activate: onClose → ready → onReady → listen(+signal)
 
 `signal` 不再是独立开关：只有 `listen: true` 时才装信号处理（不 listen 的进程本来也不需要优雅退出信号）。
 
-`initServices` 返回函数 ⇒ 自动 `disposer.addDisposer(fn)`，进关闭序第 1 步（修 D-A6 LDAP 泄漏不再依赖人记得）。
+**服务的初始化 / 回收不再需要独立 hook（v2.5 / T1）**：`services` 每个值实现 `LifecycleUnit` 的 `init()` / `dispose()` 即可；框架按声明序 `await init()`（compose 第 9 步 `initLifecycleUnits`）、按逆序 `await dispose()`（关闭步 3）。原「`initServices` 返回 disposer → `disposer.addDisposer` → 关闭步 1」的机制**已删除**：持有常驻资源（timer / consumer / client）直接放进 service 的 `dispose()`（修 D-A6 LDAP 泄漏不再依赖人记得）。
 
-> **关闭机制收敛为两套**：`services[].dispose()`（第 3 步，释放资源）与 `initServices` 返回的 disposer（第 1 步，停止生产）。何时用哪套一句话：**先停生产（第 1 步：timer / consumer / worker），再释放资源（第 3 步：连接 / client）**。
+> **关闭机制统一为一个模型（v2.5 / T1）**：`services` 的值与中间件单元都实现 `LifecycleUnit`——**同一个 `dispose()` 兼担「停止生产 + 释放资源」**（单元内部自行编排 teardown）；关闭步 3 按**逆序**（middleware → services）逐个 `await dispose()`。原「第 3 步 `services.dispose()`：释放资源」与「`initServices` 返回的 disposer：停生产」两套机制中后者**已删除**；`workers` 经 `ctx.disposer` 注册的生产者仍走关闭步 1（§6.4）。
 >
-> **旧的独立关闭钩子已删除**：其场景已被 `services.dispose()` / `initServices` 返回的 disposer / 关闭序 6 步覆盖，无独立用例。要整体覆盖关闭流程用 `startServer(server, { shutdown })`（L3 逃生）。
+> **旧的独立关闭钩子已删除**：其场景已被 `LifecycleUnit.dispose()` / 关闭序 6 步覆盖，无独立用例。要整体覆盖关闭流程用 `startServer(server, { shutdown })`（L3 逃生）。
 
 ### 6.3 统一 `ctx` 定义
 
@@ -1032,56 +1048,60 @@ export type ClientsContext<Db, C extends ConfigShape> = BaseContext<Db, C> & { g
 // v2.2（D10）：ServiceContext 增加 globalConfig；但 services/routers/clients 工厂
 //   不得在构造期查库 / 连 Redis（规则 B 不动），「可以」读 globalConfig。
 export type ServiceContext<Db, C extends ConfigShape> = BaseContext<Db, C> & { globalConfig: GlobalConfigApi }
-export type InitServicesContext<Db, S, C> = BaseContext<Db, C> & { services: S; globalConfig: GlobalConfigApi }
-export type WorkerContext<Db, S, C> = InitServicesContext<Db, S, C>
-export type RouterContext<Db, S, C> = InitServicesContext<Db, S, C>
-export type ReadyContext<Db, S, C> = InitServicesContext<Db, S, C>
+// v2.5（T1）：InitServicesContext 因 initServices 删除而更名为 ServicesContext（ctx 含已建 services）
+export type ServicesContext<Db, S, C> = BaseContext<Db, C> & { services: S; globalConfig: GlobalConfigApi }
+export type WorkerContext<Db, S, C> = ServicesContext<Db, S, C>
+export type RouterContext<Db, S, C> = ServicesContext<Db, S, C>
+export type ReadyContext<Db, S, C> = ServicesContext<Db, S, C>
 export type ShutdownContext = BaseContext<unknown, ConfigShape> & { services: unknown; globalConfig: GlobalConfigApi }
 ```
 
 **关键点**：`ctx.log` 从第 1 步起就可用（`createFastify` 后即为 `app.log`），**不需要** `bootApp` 捕获（P-4 根因）。
 
 > **v2.2（D2/D10）**：`services` 在 `registerMiddleware` **之前**创建（新序：`initGlobalConfig → clients → createServices → registerMiddleware`），故中间件可通过 `MiddlewareContext.services` 访问（§3.2）；`ServiceContext` 同时拿到 `globalConfig`（D10）。构造期限制不变：`services` / `routers` / `clients` 工厂不得查库 / 连 Redis（规则 B）。
+>
+> **v2.5（T1/T2）**：`MiddlewareContext`（构建中间件单元用）与 `ServicesContext` 共享 `BaseContext`，均含 `services`（`createServices` 前置）与 `globalConfig`；`ServiceContext`（构建 services 用）不含 `services` 自身。
 
 ### 6.4 关闭序（7 步 → 6 步）
 
 | # | 步 | 内容 |
 |---|---|---|
-| 1 | `stopProducers` | `disposer.dispose()`（cron / queue consumer / emailProcessor / LDAP / 限流定时器 / `initServices` 返回的 disposer） |
+| 1 | `stopProducers` | `disposer.dispose()`——`workers` 经 `ctx.disposer` 注册的常驻生产者停止（cron / queue consumer / 常驻定时器） |
 | 2 | `unsubscribeConfig` | `globalConfig.subscribe` 的回调全部退订 + 失效通道退订 + 停刷新定时器 |
-| 3 | `disposeServices` | 自动扫描 `services` 的每个值，凡有 `dispose()` 就调用（**按创建逆序**，`Promise.allSettled`） |
+| 3 | `disposeLifecycleUnits` | **统一逆序 dispose 生命周期单元**：中间件单元（`MIDDLEWARE_ORDER` 逆序 → `unit.dispose()`）→ `services`（声明序逆序 → `service.dispose()`）；每步 `Promise.allSettled`，失败记日志、不阻断后续（**吸收原「第 3 步 `disposeServices`」，并覆盖中间件单元**） |
 | 4 | `disposeClients` | 调 `clients` 钩子返回的 disposer（若有）+ 框架已知的 interceptor 复位点（各仓 `clients` 实现里的 `resetExternalClients`） |
 | 5 | `disposeRedis` | `redis.dispose()` / `cache.dispose()` —— **晚于一切消费者**（修 D-E6） |
 | 6 | `disposeDb` | `db.$disconnect()` |
 
 单步抛错记录后继续，最后聚合上报（v1 已定）。
 
-### 6.5 `services` 的自动 dispose
+### 6.5 `services` / 中间件的统一生命周期（`LifecycleUnit`）
 
-现状：service 工厂返回的对象里有 `emailProcessor`、`ldapServerService` 这类**持有运行时资源**的东西，但工厂返回类型只是普通对象，框架没法知道谁需要关。于是每个仓都在关闭逻辑里（`disposer` / 自行编排的关闭钩子）**手工重复收集**一遍。
+现状：service 工厂返回的对象里有 `emailProcessor`、`ldapServerService` 这类**持有运行时资源**的东西，但工厂返回类型只是普通对象，框架没法知道谁需要初始化 / 关闭。于是每个仓都在启动逻辑里手写一遍初始化、又在关闭逻辑里（`disposer` / 自行编排的关闭钩子）**手工重复收集**一遍。
 
-v2 定一条**约定优于配置**的规则：
+v2.5（T1）把「初始化 + 回收」收敛为**同一个**约定优于配置的规则：
 
 ```ts
-/** 只要形如这样，就被框架接管 */
-export interface Disposable {
-  dispose(): void | Promise<void>
+/** 统一生命周期单元（§3.2）：可选实现 init() / dispose() */
+export interface LifecycleUnit {
+  init?(): void | Promise<void>
+  dispose?(): void | Promise<void>
 }
 ```
 
-- `services(ctx)` 返回对象，框架遍历**自身可枚举属性**，检查 `typeof value.dispose === 'function'`；
-- 命中的在关闭序第 3 步调用，**按创建顺序的逆序**，`Promise.allSettled` 收集（一个失败不影响其他）；
-- `dispose()` 的失败会记日志并计入聚合错误，但**不阻断**后续 redis / db 关闭；
-- `initServices` 返回的函数走 `disposer`（第 1 步），与 `services` 的 `dispose()` 分属两个时机：前者是**停止生产**（停 timer / 停消费），后者是**释放资源**（关连接 / 关客户端）。**先停生产，再释放资源**这个顺序不能反。
+- `services(ctx)` 返回对象，值**可选**实现 `LifecycleUnit`；框架遍历**自身可枚举属性**，检查 `typeof value.init / value.dispose === 'function'`；
+- **启动**：按 `services` 声明序对每个值 `await value.init?.()`（compose 第 9 步 `initLifecycleUnits`，§6.1）；
+- **关闭**：按**声明逆序** `await value.dispose?.()`（关闭步 3，`Promise.allSettled` 收集，失败记日志、不阻断 redis / db 关闭）；
+- **中间件单元用同一接口**（§5 / §6.4）：`MiddlewareUnit` 的 `init()` / `dispose()` 与 service 一视同仁——`init()` 在 services 之后、`dispose()` 在关闭步 3 的**最前**（middleware 后建先关）。
 
 ```ts
-// 各仓只需保证服务对象自带 dispose()，无需在 app 层写任何清理代码
-export function createEmailProcessor(deps): EmailProcessor & Disposable { /* ... */ }
+// 各仓只需保证服务对象自带 init() / dispose()，无需在 app 层写任何启动 / 清理代码
+export function createEmailProcessor(deps): EmailProcessor & LifecycleUnit { /* init() 启、dispose() 停 */ }
 ```
 
 **边界**：不递归进嵌套对象（`services.a.b.dispose()` 不认），不识别 `Symbol.dispose`（保持单一约定）；数组里元素带 `dispose()` 也不认。理由：递归匹配会让「谁被关了」变得不可预测，而 services 是一层扁平对象，这个约束成本极低。
 
-**可选严格模式**：`defineServer({ ...config, disposeServices: false })` 关掉自动扫描（给「同名 `dispose` 但不是生命周期方法」的罕见场景兜底）；默认 `true`。（它属于关闭流程而不是请求中间件，所以不进 `middleware`。）
+**已删除（v2.5 / T1）**：`initServices`（初始化 hook）与 `disposeServices`（关闭自动扫描开关）**均删除**——初始化 + 回收并入 `LifecycleUnit`。原「第 1 步 stop-producers / 第 3 步 dispose-resources」的两套机制收敛为**关闭步 3 的统一逆序 dispose**（单元内部自行编排「先停生产、再释放资源」）。
 
 ---
 
@@ -1108,7 +1128,7 @@ export function createEmailProcessor(deps): EmailProcessor & Disposable { /* ...
 
 | v1 | v2 | 说明 |
 |---|---|---|
-| `modules: { x: false \| module }` | `middleware: { x: createXxxMiddleware(...) }` | 装配器 → 工厂函数产物；`ServerModule` 的 4 个贡献面从公共 API 移除；不再有「名字 → 配置对象」的映射 |
+| `modules: { x: false \| module }` | `middleware: { x: createXxxMiddleware(...) }`（构建函数 `(ctx) => MiddlewareUnit`） | 装配器 → 工厂函数产物；`ServerModule` 的 4 个贡献面从公共 API 移除；不再有「名字 → 配置对象」的映射；v2.5（T2）：构建函数接收 ctx，与 `services` 同构 |
 | `MODULE_NAMES` + `PENDING_MODULES` + `assemble.ts` 拓扑校验（约 250 行） | **删除** | 「未实现模块必须写 false」的错误机制整体不存在了 |
 | `serviceName` | 从 `config.service` 取 | 一处声明 |
 | `config: ConfigModule` 手写 | `defineConfig({ env, globalConfig })` 生成 | 5 份 `config/*` 收敛为声明 |
@@ -1117,11 +1137,11 @@ export function createEmailProcessor(deps): EmailProcessor & Disposable { /* ...
 | hook 签名 4 种 | 统一 `(ctx)` | — |
 | `initGlobalConfig` 同步槽位 | `await` | 修 `globalConfigReady` 补丁 |
 | `extraPlugins`（顶层） | **删除** | 内置中间件恒先于业务插件；特殊场景单独设计（§11-3） |
-| 服务无生命周期约定 | `services` 返回值中的 `dispose()` 被框架自动调用 | 不需要在应用层手写一遍收集逻辑（见 §6.5） |
+| 服务无生命周期约定 | `services` 返回值可选实现 `LifecycleUnit`（`init()` + `dispose()`），框架统一按序调用 | 初始化 + 回收同一模型；不需要在应用层手写收集逻辑（见 §6.5） |
 | `signal` | 删除 | 由 `listen` 派生（不 listen 就不装信号） |
 | `setupCompilers` | 删除 | `schema` 内置；要换就 `middleware: { schema: createSchemaMiddleware({ compilers }) }` |
 | `createRedis` | 删除 | `redis` 内置；要换就在 `defineConfig` 里给 redis 实现 |
-| `afterInit` / `afterReady` / `initServices` / `backgroundWorkers` 四件 | `initServices` / `workers` / `onReady` | 语义合并；`initServices` 可返回 disposer |
+| `afterInit` / `afterReady` / `initServices` / `backgroundWorkers` 四件 | `workers` / `onReady`（+ `LifecycleUnit` 的 `init()` / `dispose()`） | 语义合并；服务的初始化 + 回收改由 `LifecycleUnit` 承担（v2.5 删 `initServices`） |
 | `mode` 参数 | **删除** | 见 §3.4 |
 | `defineServer()` 一个函数干到底（定义 + 启动） | `defineServer()`（定义，返回 `Server`）+ `startServer()`（启动） | 「跳过什么」不再由参数声明，而由**调用哪个函数**决定 |
 
@@ -1145,7 +1165,7 @@ packages/server/source/
   app/
     index.ts                 # 唯一入口：defineServer / startServer / generateOpenApi / defineConfig / preset / 类型
     define-server.ts         # defineServer：纯定义（不建连）
-    start-server.ts          # startServer：15 步编排（v2.2 序：… → createServices → registerMiddleware …）+ 关闭序
+    start-server.ts          # startServer：15 步编排（序：… → createServices → registerMiddleware → initLifecycleUnits …）+ 关闭序（统一逆序 dispose）
     openapi-gen.ts           # generateOpenApi：共享注册代码，跳过运行期步骤
     define-config.ts         # env / postgres / globalConfig 声明式解析
     preset.ts                # 轻量 schema 构造器
@@ -1158,8 +1178,8 @@ packages/server/source/
     signal.ts
     database.ts              # createPrismaDatabaseModule（adapter 简化为函数）
     middleware/               # 内置中间件：每个文件导出一个 createXxxMiddleware 工厂
-      index.ts                # 汇总导出 + DEFAULT_MIDDLEWARE 默认表 + 固定注册顺序
-      types.ts                # Middleware / MiddlewareContext / 各 Options 类型
+      index.ts                # 汇总导出 + DEFAULT_MIDDLEWARE 默认表（ctx→unit 构建函数）+ 固定注册顺序（MIDDLEWARE_ORDER）
+      types.ts                # MiddlewareUnit / MiddlewareBuilder / MiddlewareContext / 各 Options 类型
       schema.ts               # createSchemaMiddleware
       response.ts             # createResponseMiddleware
       cors.ts                 # createCorsMiddleware
@@ -1177,7 +1197,7 @@ packages/server/source/
       index.ts                # initGlobalConfig / refreshGlobalConfig / subscribe
       accessors.ts            # 由 keys 声明生成的 typed accessor
       invalidation.ts         # Redis Pub/Sub
-    services-dispose.ts       # 扫描 services 的 dispose()（§6.5，属关闭流程，不是中间件）
+    lifecycle.ts              # 统一生命周期单元调度：compose 统一 init（services → middleware）/ 关闭逆序 dispose（§6.1 / §6.4 / §6.5）
     *.test.ts
   context/  schema/  redis-cache/  redis-queue/  rate-limiter/   # 既有能力不动
 ```
@@ -1205,6 +1225,8 @@ createPrismaDatabaseModule({
 **迁移注意（v2.3 / L1）**：`createFastify` 从此**始终**注入 logger（不再由 `debug` 关闭）→ **生产环境会开始输出请求 / 错误日志**（此前 `logger: false`，日志为 0）。迁移前需确认各环境**日志采集 / 轮转**并就位，并注入新增 env `LOG_LEVEL`（默认 `info`）。如需临时静默，用 `ServerConfig.logging: false`（逃生口），**不要**去改 `debug`。
 
 **迁移注意（v2.4 / R3）**：各仓服务端生成的 account SDK 删除后，account 调用改由**框架内置 HTTP 客户端**（默认实现）承担——**对 account 的 verify / register 请求体与响应解析逐字不变**，仅传输实现变化；account 配置形状**归一**为 `globalConfig.account = { enabled, serviceUrl, accessKey, secretKey }`（`preset.accountService()`），需各仓迁移 `global-config` 数据形状。**console 侧 SDK 不动**（前端 API 客户端）。**删除后必须 `tsc` + 测试全绿。**
+
+**迁移注意（v2.5 / T1/T2）**：`ServerConfig` 删除 `initServices` 与 `disposeServices`——各仓的「服务初始化」逻辑改由 **service 的 `init()`** 承担、「回收」逻辑改由 **`dispose()`** 承担（`LifecycleUnit`，§6.5）；`middleware` 的每一项从「工厂返回 plugin」改为「工厂返回**构建函数** `(ctx) => MiddlewareUnit`」（调用点写法不变，但返回类型与语义变了）——若各仓有**自定义**中间件工厂，需按新模型返回 `{ plugin, init?, dispose? }`。**三个示例（§4.1–§4.3）已同步。**
 
 **首个落点 `release`（v2.2 / D19）**：调研 H 列出的 6 个 P0 都是**设计缺口**——已分别由 **D2**（`createServices` 前置）、**D9**（skip 可读 ctx + 统一默认 skip）、**D10**（`ServiceContext.globalConfig`）、**D11**（`defineConfig` 返回连接串）、**D14**（fastify 类型增强归 common）解决，**不是无法克服**。
 
@@ -1281,3 +1303,11 @@ createPrismaDatabaseModule({
 - **调研 C 的部署侧未知项**：各环境 `systemConfig.cors` 行、`serverUrl` 真值、生产是否注入 `REDIS_URL`。
 - **D-REDLINE（v2.3 / L7）→ 已裁定（v2.4 / R2）：是**——`requestId` **回吐到响应 header（`x-request-id`）**以方便前端 / 客服排查；§7 契约已同步更新（「请求 ID」行 = 进日志 + 进响应 header；**不进响应体**），并由 §3.2 `ServerConfig.requestId` 契约 + `reply.header('x-request-id', request.id)` 落地。
 - **traceId / OpenTelemetry（v2.3 / L7）**：**本版只做 `requestId`**，暂不引入 traceId / OTel 集成。
+
+### 11.3 已裁定（v2.5）
+
+| 问题 | 裁定 |
+|---|---|
+| T1：`services` 的初始化 / 回收接口？ | **已裁定**：统一 `LifecycleUnit`（可选 `init()` / `dispose()`）。启动按声明序 `await init()`、关闭按逆序 `await dispose()`；**删除** `initServices` 与 `disposeServices`（§3.2 / §6.1 / §6.5）。 |
+| T2：`middleware` 是否与 `services` 同构？ | **已裁定**：是——`middleware` 每项改为接收 `ctx` 的**构建函数** `(ctx) => MiddlewareUnit`（单元提供 `plugin` + 可选 `init()` / `dispose()`）；`DEFAULT_MIDDLEWARE` 相应改为 `ctx → unit` 表；省略 / `false` 语义不变（§5 / §6.1 / §6.4）。 |
+| T3：统一 init / dispose 的步序？ | **已裁定**：compose 先构建 `services`、再构建 `middleware` 并注册各 `plugin`，随后**统一 init**（services 先、middleware 后）；关闭时**统一逆序 dispose**（middleware → services）（§6.1 / §6.4）。 |
