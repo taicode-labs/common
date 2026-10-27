@@ -27,20 +27,20 @@ export function readConfigValue(ctx: ReadConfigCarrier, key: string): unknown {
   return (ctx.readConfig as unknown as (key: string) => unknown)(key)
 }
 
-export interface MiddlewareAdapter<Database, Config> {
-  register(app: FastifyInstance, ctx: ServiceContext<Database, Config>): void | Promise<void>
+export interface MiddlewareAdapter<Setup, Config> {
+  register(app: FastifyInstance, ctx: ServiceContext<Setup, Config>): void | Promise<void>
 }
 
 /** 给内置单元挂上框架适配器（不可枚举，不进入公共契约） */
-export function attachAdapter<Database, Config, Unit extends object>(unit: Unit, adapter: MiddlewareAdapter<Database, Config>): Unit {
+export function attachAdapter<Setup, Config, Unit extends object>(unit: Unit, adapter: MiddlewareAdapter<Setup, Config>): Unit {
   Object.defineProperty(unit, MIDDLEWARE_ADAPTER, { value: adapter, enumerable: false })
   return unit
 }
 
-export function readAdapter<Database, Config>(
+export function readAdapter<Setup, Config>(
   unit: object,
-): MiddlewareAdapter<Database, Config> | undefined {
+): MiddlewareAdapter<Setup, Config> | undefined {
   return (unit as unknown as Record<symbol, unknown>)[MIDDLEWARE_ADAPTER] as
-    | MiddlewareAdapter<Database, Config>
+    | MiddlewareAdapter<Setup, Config>
     | undefined
 }

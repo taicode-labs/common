@@ -1,7 +1,6 @@
 import type { Disposer } from '@taicode/common-base'
 import type { FastifyInstance } from 'fastify'
 
-import type { RedisCache } from '../redis-cache/index.js'
 import type { ConfigEnv } from './env.js'
 import type { SystemError } from './errors.js'
 
@@ -12,7 +11,10 @@ import type { SystemError } from './errors.js'
  * `BaseContext` / `ServiceContext`（services 构造期）/ `MiddlewareContext`
  * （去掉 `app`）→ `ServicesContext` → `ShutdownContext`。全部 hook 都是 `(ctx) => ...`（D2）。
  *
- * 命名全拼（D5）：`database`（非 `db`）、类型参数 `Database` / `Services` / `Config`。
+ * **`setup` 统一引导块**：`server.setup(ctx)` 返回的资源包（`Setup`）经 `Live<Setup>` 交叉派生，
+ * 类型安全地贴到后续每个阶段的 `ctx`。`database` / `clients` 字段已删除 —— 资源由 `setup` 产出。
+ *
+ * 命名全拼（D5）：`database`（非 `db`）、类型参数 `Setup` / `Services` / `Config`。
  */
 
 // ────────────────────────────────────────────────────────────
@@ -38,7 +40,7 @@ export interface RedisHandle {
   dispose: () => void | Promise<void>
 }
 
-/** 一次性的清理函数（如 `clients` 钩子返回值） */
+/** 一次性的清理函数（历史上曾是 `clients` 钩子返回值；保留导出以兼容既有实现） */
 export type DisposerFunction = () => void | Promise<void>
 
 /**
@@ -70,28 +72,41 @@ export interface LifecycleUnit extends NamedUnit {
 // ────────────────────────────────────────────────────────────
 
 /**
- * `loadConfig(ctx)` 的入参视图（设计 §3.1 ② / §6 / D9）。
+ * `setup(ctx)` 的入参（设计：setup 统一引导块）。
  *
- * 只含**配置尚未就绪时确实存在的字段**：`log` / `env` / `service` / `database` / `redis?` /
- * `cache` / `disposer`。**不含** `config`（正在加载）、`services`（尚未构造）、`app` —— 故
- * `loadConfig` 不能依赖它们（D9）。
+ * 只含**引导期确实存在**的框架设施：`log` / `env` / `service` / `disposer`。
+ * 资源由 `setup` 自己构造（构造但不建连，规则 A），返回的资源包会被贴到后续每个阶段的 `ctx`。
+ *
+ * ⚠️ 约束（写进文档）：**`setup` 的返回值必须显式标注返回类型**，否则资源实现的回调参数
+ * 会吃隐式 `any`（推断退化）。
  */
-export interface ConfigContext<Database> {
+export interface SetupContext {
   log: LoggerLike
   /** 框架在配置前固定加载的 env（`ENV` / `API_PORT` / `LOG_LEVEL`） */
   env: ConfigEnv
   /** 权限注册键 / cache 前缀 / 失效通道前缀 / 日志标签 */
   service: string
-  /** 框架在配置前从 env 引导构造 */
-  database: Database
-  /** 惰性包装（规则 A） */
-  redis?: RedisHandle
-  cache: RedisCache
   disposer: Disposer
 }
 
-/** 配置已就绪后的基础视图 */
-export interface BaseContext<Database, Config> {
+/**
+ * 剔掉值为 `false` 的键（编译期静态开关）。
+ *
+ * 资源包里写 `cache: false` 表示**静态关闭**：`Live<Setup>` 里该键**不存在**，访问直接编译失败；
+ * 而 `cache: Cache | undefined`（显式可选）表示**运行时缺省**：键存在，类型为 `Cache | undefined`。
+ */
+export type Live<T> = { [K in keyof T as T[K] extends false ? never : K]: T[K] }
+
+/**
+ * `loadConfig(ctx)` 的入参视图（设计 §3.1 ② / §6 / D9）。
+ *
+ * `SetupContext` + 资源包（`Live<Setup>`）。**不含** `config`（正在加载）、`services`（尚未构造）、
+ * `app` —— 故 `loadConfig` 不能依赖它们（D9）。
+ */
+export type ConfigContext<Setup> = SetupContext & Live<Setup>
+
+/** 配置已就绪后的基础视图：资源包（`Live<Setup>`）+ 框架设施 */
+export type BaseContext<Setup, Config> = Live<Setup> & {
   app: FastifyInstance
   log: LoggerLike
   /** 权限注册键 / cache 前缀 / 失效通道前缀 / 日志标签（非 env 派生） */
@@ -106,17 +121,13 @@ export interface BaseContext<Database, Config> {
    * 故任何单元**不得在构造期读配置**（规则 B），需在请求期 / `init()` 之后按需现读。
    */
   readConfig<Key extends keyof Config>(key: Key): Config[Key]
-  database: Database
-  /** 惰性包装（规则 A） */
-  redis?: RedisHandle
-  cache: RedisCache
   disposer: Disposer
   /** 订阅刷新（用于派生状态重建 / 客户端重建等**副作用**）；读值一律走 `readConfig` */
   onConfigChange(listener: (next: Config) => void): () => void
 }
 
 /** `services` 与 `middlewares` 共用**同一个** ctx 类型（设计 §6） */
-export type ServiceContext<Database, Config> = BaseContext<Database, Config> & {
+export type ServiceContext<Setup, Config> = BaseContext<Setup, Config> & {
   /** 取 `ServerConfig.version`（openapi 用） */
   version: string
   /** 阶段相关：services 构造期未就绪；middlewares 构造期 = 已建 services */
@@ -124,10 +135,10 @@ export type ServiceContext<Database, Config> = BaseContext<Database, Config> & {
 }
 
 /** 中间件侧投影：与 services 共用同一 ctx 实例，仅去掉 `app`（设计 §4.2 / D6） */
-export type MiddlewareContext<Database, Config> = Omit<ServiceContext<Database, Config>, 'app'>
+export type MiddlewareContext<Setup, Config> = Omit<ServiceContext<Setup, Config>, 'app'>
 
-/** `workers` / `routers` / `onReady` 的强类型 services 视图；`clients` 阶段 services 尚未构造，用 `BaseContext` */
-export type ServicesContext<Database, Services, Config> = BaseContext<Database, Config> & {
+/** `workers` / `routers` / `onReady` 的强类型 services 视图 */
+export type ServicesContext<Setup, Services, Config> = BaseContext<Setup, Config> & {
   services: Services
 }
 
@@ -166,18 +177,18 @@ export interface ReplyView {
  * **一等公民地拥有 `name`**（用于日志跟踪 / 报错定位），且**不得声明 `dependsOn`** ——
  * 顺序语义只有数组序。
  */
-export interface MiddlewareUnit<Database = unknown, Config = unknown> extends NamedUnit {
-  handle(input: MiddlewareInput<Database, Config>, next: NextFunction): void | Promise<void>
+export interface MiddlewareUnit<Setup = unknown, Config = unknown> extends NamedUnit {
+  handle(input: MiddlewareInput<Setup, Config>, next: NextFunction): void | Promise<void>
   /** 启动：框架按数组序逐个 await */
   init?(): void | Promise<void>
   /** 关闭：框架按数组逆序逐个 await */
   dispose?(): void | Promise<void>
 }
 
-export interface MiddlewareInput<Database, Config> {
+export interface MiddlewareInput<Setup, Config> {
   request: RequestView
   reply: ReplyView
-  ctx: MiddlewareContext<Database, Config>
+  ctx: MiddlewareContext<Setup, Config>
 }
 
 // ────────────────────────────────────────────────────────────
@@ -214,7 +225,7 @@ export interface DatabaseModule<Database> {
 // ────────────────────────────────────────────────────────────
 
 /** `defineServer()` 入参（设计 §3.2 完整签名） */
-export interface ServerConfig<Database, Services, Config> {
+export interface ServerConfig<Setup, Services, Config> {
   // ── 身份（没有 mode）────────────────────────────────────────
   /** 权限注册键 / cache 前缀 / 失效通道前缀 / 日志标签；**非 env 派生** */
   service: string
@@ -223,25 +234,28 @@ export interface ServerConfig<Database, Services, Config> {
   /** 必填：应用版本号，用于 openapi `info.version` 与权限操作自注册；建议由各服务从自身 package.json 读入；不得从 env / DB 推导 */
   version: string
 
-  // ── 配置（唯一需要提供的配置方法）──────────────────────────
-  loadConfig: (ctx: ConfigContext<Database>) => Config | Promise<Config>
+  // ── 统一引导块（取代 database / clients）───────────────────
+  /**
+   * 构造资源包（`database` / `redis` / `cache` / 外链客户端 …），框架把它贴到后续每个阶段的 `ctx`。
+   *
+   * - **构造但不建连**（规则 A）：`generateOpenApi` 路径也会执行；
+   * - 值若实现 `LifecycleUnit`（`init` / `dispose`）→ 纳入统一生命周期（声明序 init / 逆序 dispose）；
+   * - 值为 `false` → 编译期静态关闭（该键在 `ctx` 上不存在）；缺省资源写成 `T | undefined`；
+   * - ⚠️ 返回值**必须显式标注返回类型**，否则资源实现的回调参数吃隐式 `any`。
+   */
+  setup: (ctx: SetupContext) => Setup | Promise<Setup>
 
-  // ── 数据层（必填，或 false）─────────────────────────────────
-  database: DatabaseModule<Database> | false
+  // ── 配置（唯一需要提供的配置方法）──────────────────────────
+  loadConfig: (ctx: ConfigContext<Setup>) => Config | Promise<Config>
 
   // ── 装配：标准中间件单元（有序数组；省略 = 默认预设）────────
-  middlewares?: (ctx: ServiceContext<Database, Config>) => MiddlewareUnit<Database, Config>[]
-
-  // ── 外链客户端（执行在 initConfig 之后、createServices 之前）─
-  clients?: (
-    ctx: BaseContext<Database, Config>,
-  ) => void | DisposerFunction | Promise<void | DisposerFunction>
+  middlewares?: (ctx: ServiceContext<Setup, Config>) => MiddlewareUnit<Setup, Config>[]
 
   // ── 业务（services 与 routers 必填，其余可选）───────────────
-  services: (ctx: ServiceContext<Database, Config>) => Services
-  workers?: (ctx: ServicesContext<Database, Services, Config>) => void | Promise<void>
-  routers: (ctx: ServicesContext<Database, Services, Config>) => void | Promise<void>
-  onReady?: (ctx: ServicesContext<Database, Services, Config>) => void | Promise<void>
+  services: (ctx: ServiceContext<Setup, Config>) => Services
+  workers?: (ctx: ServicesContext<Setup, Services, Config>) => void | Promise<void>
+  routers: (ctx: ServicesContext<Setup, Services, Config>) => void | Promise<void>
+  onReady?: (ctx: ServicesContext<Setup, Services, Config>) => void | Promise<void>
 
   // ── listen 覆盖（极少用）────────────────────────────────────
   /** 默认 '0.0.0.0' */
@@ -251,7 +265,7 @@ export interface ServerConfig<Database, Services, Config> {
 }
 
 /** 纯定义产物：同一份定义可同时喂给「启动」与「出 spec」 */
-export type Server<Database, Services, Config> = ServerConfig<Database, Services, Config> & {
+export type Server<Setup, Services, Config> = ServerConfig<Setup, Services, Config> & {
   readonly __brand: 'taicode.server'
 }
 

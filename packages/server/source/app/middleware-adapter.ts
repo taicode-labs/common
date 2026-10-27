@@ -13,7 +13,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
  */
 
 /** 标准单元（无框架适配器）→ `preValidation` 钩子（设计 §4.2 适配） */
-function createStandardUnitHook<Database, Config>(unit: MiddlewareUnit<Database, Config>, ctx: ServiceContext<Database, Config>) {
+function createStandardUnitHook<Setup, Config>(unit: MiddlewareUnit<Setup, Config>, ctx: ServiceContext<Setup, Config>) {
   return async (request: FastifyRequest, reply: FastifyReply): Promise<unknown> => {
     let nextCalled = false
     let releaseNext: (() => void) | undefined
@@ -82,9 +82,9 @@ function createReplyView(reply: FastifyReply): ReplyView {
 }
 
 /** 注册中间件：内置单元走框架适配，自定义标准单元走 `preValidation`（设计 §4.2） */
-export async function registerMiddlewares<Database, Config>(app: FastifyInstance, middlewares: readonly MiddlewareUnit<Database, Config>[], ctx: ServiceContext<Database, Config>): Promise<void> {
+export async function registerMiddlewares<Setup, Config>(app: FastifyInstance, middlewares: readonly MiddlewareUnit<Setup, Config>[], ctx: ServiceContext<Setup, Config>): Promise<void> {
   for (const [index, unit] of middlewares.entries()) {
-    const adapter = readAdapter<Database, Config>(unit)
+    const adapter = readAdapter<Setup, Config>(unit)
     if (adapter) {
       await adapter.register(app, ctx)
     } else {

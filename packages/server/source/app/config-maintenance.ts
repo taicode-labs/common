@@ -22,7 +22,7 @@ function delay(ms: number): Promise<void> {
 }
 
 /** 启动加载 + 固定 3×500ms 重试（设计 §3.1 ②） */
-export async function loadConfigWithRetry<Database, Services, Config>(server: Server<Database, Services, Config>, ctx: Parameters<Server<Database, Services, Config>['loadConfig']>[0], log: ServiceContext<Database, Config>['log']): Promise<Config> {
+export async function loadConfigWithRetry<Setup, Services, Config>(server: Server<Setup, Services, Config>, ctx: Parameters<Server<Setup, Services, Config>['loadConfig']>[0], log: ServiceContext<Setup, Config>['log']): Promise<Config> {
   let lastError: unknown
   for (let attempt = 1; attempt <= CONFIG_LOAD_RETRY_COUNT; attempt += 1) {
     try {
@@ -39,12 +39,12 @@ export async function loadConfigWithRetry<Database, Services, Config>(server: Se
 }
 
 /** `startConfigMaintenance` 入参（参数签名内联对象类型已按 lint 规则外提） */
-interface StartConfigMaintenanceParams<Database, Services, Config> {
+interface StartConfigMaintenanceParams<Setup, Services, Config> {
   enabled: boolean
-  server: Server<Database, Services, Config>
+  server: Server<Setup, Services, Config>
   configStore: ConfigStore<Config>
-  configContext: Parameters<Server<Database, Services, Config>['loadConfig']>[0]
-  log: ServiceContext<Database, Config>['log']
+  configContext: Parameters<Server<Setup, Services, Config>['loadConfig']>[0]
+  log: ServiceContext<Setup, Config>['log']
   redisClient?: unknown
 }
 
@@ -52,7 +52,7 @@ interface StartConfigMaintenanceParams<Database, Services, Config> {
  * 配置维护：**Redis 失效通道**（收到失效 → 重新加载配置并通知 `onConfigChange` 监听者；
  * 设计 §3.1 ② / §7.3 第 2 步）。无周期轮询。
  */
-export function startConfigMaintenance<Database, Services, Config>(params: StartConfigMaintenanceParams<Database, Services, Config>): () => Promise<void> {
+export function startConfigMaintenance<Setup, Services, Config>(params: StartConfigMaintenanceParams<Setup, Services, Config>): () => Promise<void> {
   if (!params.enabled) {
     return async () => {
       params.configStore.clear()

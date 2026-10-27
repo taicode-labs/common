@@ -13,10 +13,10 @@ export const SERVER_BRAND = 'taicode.server'
  * 启动是另一个函数（`startServer`）的事——同一份定义可同时喂给「启动」与「出 spec」
  * （`generateOpenApi`）。这也是 `mode` 消失的原因：跳过集由两个入口各自内部固定。
  */
-export function defineServer<Database, Services, Config>(
-  config: ServerConfig<Database, Services, Config>,
-): Server<Database, Services, Config> {
-  const server: Server<Database, Services, Config> = {
+export function defineServer<Setup, Services, Config>(
+  config: ServerConfig<Setup, Services, Config>,
+): Server<Setup, Services, Config> {
+  const server: Server<Setup, Services, Config> = {
     ...config,
     __brand: SERVER_BRAND,
   }
@@ -39,7 +39,7 @@ export function isServer(value: unknown): value is Server<unknown, unknown, unkn
  * - 返回**原生 `FastifyInstance`**：不包 `fastify-plugin`、不返回包装对象（设计 §8「返回值」红线）。
  * - `listen` / `runWorkers` 默认 `NODE_ENV !== 'test'`（测试不监听、不起后台 worker）。
  */
-export async function startServer<Database, Services, Config>(server: Server<Database, Services, Config>, options: StartServerOptions = {}): Promise<FastifyInstance> {
+export async function startServer<Setup, Services, Config>(server: Server<Setup, Services, Config>, options: StartServerOptions = {}): Promise<FastifyInstance> {
   const env = loadRuntimeEnvFiles()
   const isTest = process.env.NODE_ENV === 'test'
 
@@ -61,8 +61,8 @@ export async function startServer<Database, Services, Config>(server: Server<Dat
  * **红线**（设计 §3.2 / §8）：全程**不得要求配置有效** —— 不 `await loadConfig()`、不要求
  * `DATABASE_URL` / `REDIS_URL` 有效；结构性保证见规则 A（惰性包装）/ B（工厂期不连库）。
  */
-export async function generateOpenApi<Database, Services, Config>(
-  server: Server<Database, Services, Config>,
+export async function generateOpenApi<Setup, Services, Config>(
+  server: Server<Setup, Services, Config>,
 ): Promise<OpenApiDocument> {
   // 不加载 .env 文件、不读配置（设计 §3.2 规则 A/B）
   const env = resolveConfigEnv()

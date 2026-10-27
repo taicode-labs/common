@@ -2,14 +2,14 @@ import { SystemError } from './errors.js'
 
 import type { Disposer } from '@taicode/common-base'
 import type { FastifyInstance } from 'fastify'
-import type { RedisCache } from '../redis-cache/index.js'
 import type { ConfigEnv } from './env.js'
 import type {
   BaseContext,
   ConfigContext,
+  Live,
   LoggerLike,
-  RedisHandle,
   ServiceContext,
+  SetupContext,
   ShutdownContext,
 } from './types.js'
 
@@ -92,13 +92,12 @@ function isSameConfig(previous: unknown, next: unknown): boolean {
   }
 }
 
-export interface ServiceContextRefs<Config> {
+export interface ServiceContextRefs<Setup, Config> {
   app: FastifyInstance
   log: LoggerLike
   service: string
-  database: unknown
-  redis?: RedisHandle
-  cache: RedisCache
+  /** `setup(ctx)` 返回的资源包（已贴到每个阶段的 ctx 上） */
+  setup: Live<Setup>
   disposer: Disposer
   version: string
   configStore: ConfigStore<Config>
@@ -107,17 +106,16 @@ export interface ServiceContextRefs<Config> {
 }
 
 /** 构造 `middlewares` / `services` / `routers` / `onReady` 共用的 `ServiceContext` */
-export function createServiceContext<Database, Config>(
-  refs: ServiceContextRefs<Config>,
-): ServiceContext<Database, Config> {
+export function createServiceContext<Setup, Config>(
+  refs: ServiceContextRefs<Setup, Config>,
+): ServiceContext<Setup, Config> {
   const ctx = {
+    // 资源包先展开；框架字段后写 → 碰撞时框架字段胜出
+    ...refs.setup,
     app: refs.app,
     log: refs.log,
     service: refs.service,
     readConfig: <Key extends keyof Config>(key: Key): Config[Key] => refs.configStore.read(key),
-    database: refs.database as Database,
-    redis: refs.redis,
-    cache: refs.cache,
     disposer: refs.disposer,
     version: refs.version,
     get services() {
@@ -125,29 +123,45 @@ export function createServiceContext<Database, Config>(
     },
     onConfigChange: (listener: (next: Config) => void) => refs.configStore.subscribe(listener),
   }
-  return ctx as ServiceContext<Database, Config>
+  return ctx as ServiceContext<Setup, Config>
 }
 
-/** `createConfigContext` 入参（参数签名内联对象类型已按 lint 规则外提） */
-export interface ConfigContextParams<Database> {
+/** `SetupContext` 运行时构造入参 */
+export interface SetupContextParams {
   log: LoggerLike
   env: ConfigEnv
   service: string
-  database: Database
-  redis?: RedisHandle
-  cache: RedisCache
   disposer: Disposer
 }
 
-/** 构造 `loadConfig(ctx)` 的入参视图（设计 §3.1 ② / §6）：**不含** `config` / `services` / `app` */
-export function createConfigContext<Database>(params: ConfigContextParams<Database>): ConfigContext<Database> {
+/** 构造 `setup(ctx)` 的入参视图：只含引导期确实存在的框架设施 */
+export function createSetupContext(params: SetupContextParams): SetupContext {
   return {
     log: params.log,
     env: params.env,
     service: params.service,
-    database: params.database,
-    redis: params.redis,
-    cache: params.cache,
+    disposer: params.disposer,
+  }
+}
+
+/** `createConfigContext` 入参（参数签名内联对象类型已按 lint 规则外提） */
+export interface ConfigContextParams<Setup> {
+  log: LoggerLike
+  env: ConfigEnv
+  service: string
+  /** `setup(ctx)` 返回的资源包 */
+  setup: Live<Setup>
+  disposer: Disposer
+}
+
+/** 构造 `loadConfig(ctx)` 的入参视图（设计 §3.1 ② / §6）：**不含** `config` / `services` / `app` */
+export function createConfigContext<Setup>(params: ConfigContextParams<Setup>): ConfigContext<Setup> {
+  return {
+    // 资源包先展开；框架字段后写 → 碰撞时框架字段胜出
+    ...params.setup,
+    log: params.log,
+    env: params.env,
+    service: params.service,
     disposer: params.disposer,
   }
 }

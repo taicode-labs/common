@@ -154,7 +154,7 @@ async function runLifecycleUnit(params: LifecycleLogContext, stage: string, unit
  * 单元级失败已在 `runLifecycleUnit` 内 `log.error`（带 service / unit / stage / phase）；
  * 此处仅保证单步不阻断后续。
  */
-export async function disposeLifecycleUnits<Database, Config>(services: Record<string, unknown> | undefined, middlewares: readonly MiddlewareUnit<Database, Config>[], log: LoggerLike, service: string): Promise<void> {
+export async function disposeLifecycleUnits<Setup, Config>(services: Record<string, unknown> | undefined, middlewares: readonly MiddlewareUnit<Setup, Config>[], log: LoggerLike, service: string): Promise<void> {
   const steps = buildDisposeOrder({ services, middlewares, log, service })
   for (const step of steps) {
     try {
