@@ -47,8 +47,12 @@ export {
 // ── 装配期依赖校验（设计 §4.1 / §5.3；框架内置，公开以便测试与诊断）──
 export {
   validateLifecycleDependencies,
+  serviceUnitName,
+  middlewareUnitName,
   SERVICES_STAGE,
   MIDDLEWARES_STAGE,
+  LIFECYCLE_PHASE_INIT,
+  LIFECYCLE_PHASE_DISPOSE,
 } from './lifecycle.js'
 
 // ── 内部步序常量（用于测试断言与诊断）───────────────────────────
@@ -72,6 +76,7 @@ export type {
   StartServerOptions,
   OpenApiDocument,
   // 生命周期单元
+  NamedUnit,
   LifecycleUnit,
   // 标准中间件契约
   MiddlewareUnit,
@@ -98,6 +103,7 @@ export type {
   DisposerFunction,
 } from './types.js'
 export type { LifecycleValidation, ValidateLifecycleParams } from './lifecycle.js'
+export type { LifecyclePhase, LifecycleLogContext, LifecycleUnitLogFields } from './lifecycle.js'
 export type { ShutdownStepName, ShutdownHandles } from './shutdown.js'
 export type {
   PrismaDatabaseModuleParams,

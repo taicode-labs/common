@@ -1,6 +1,6 @@
 import { LifecycleDependencyError } from './errors.js'
 
-import type { LifecycleUnit } from './types.js'
+import type { LifecycleUnit, LoggerLike } from './types.js'
 
 /**
  * 装配期依赖校验（设计 §4.1 / §5.3 / D8）。
@@ -15,6 +15,32 @@ import type { LifecycleUnit } from './types.js'
 
 export const SERVICES_STAGE = 'services'
 export const MIDDLEWARES_STAGE = 'middlewares'
+
+/** 生命周期相位（逐单元日志字段 `phase`） */
+export const LIFECYCLE_PHASE_INIT = 'init'
+export const LIFECYCLE_PHASE_DISPOSE = 'dispose'
+export type LifecyclePhase = typeof LIFECYCLE_PHASE_INIT | typeof LIFECYCLE_PHASE_DISPOSE
+
+/**
+ * 逐单元生命周期日志上下文（设计 §7.1）。
+ *
+ * `log` / `service` 缺省时**不打日志**（纯单测可直接调用生命周期函数，不注入假 logger）。
+ * 字段名固定为全拼（D5）：`service` + `unit` + `stage` + `phase`。
+ */
+export interface LifecycleLogContext {
+  /** 日志标签（`defineServer({ service })`）；缺省时退路名字失去前缀 */
+  service?: string
+  /** 记录型 logger（`ctx.log`）；缺省 = 不打日志 */
+  log?: LoggerLike
+}
+
+/** 逐单元日志字段（全拼，D5）：`unit` = 有效名字，`stage` ∈ `services` / `middlewares` */
+export interface LifecycleUnitLogFields {
+  service: string
+  unit: string
+  stage: string
+  phase: LifecyclePhase
+}
 
 interface ServiceEntry {
   /** 对象键（`ctx.services` 的取值键，恒等于工厂返回对象的键） */
@@ -33,6 +59,24 @@ function readName(value: unknown, fallback: string): string {
     return value.name
   }
   return fallback
+}
+
+/**
+ * `services` 有效名字（设计 §4.1 确定性退路）：`unit.name ?? 对象键`。
+ *
+ * 单一口径：依赖校验、报错定位、逐单元日志（§7.1）均用它。
+ */
+export function serviceUnitName(unit: unknown, key: string): string {
+  return readName(unit, key)
+}
+
+/**
+ * `middlewares` 有效名字（设计 §4.1 确定性退路）：`unit.name ?? '<service>:middleware[<index>]'`。
+ *
+ * 单一口径：依赖校验、报错定位、注册 / init / dispose 日志（§4.2 / §7.1）均用它。
+ */
+export function middlewareUnitName(service: string, unit: unknown, index: number): string {
+  return readName(unit, `${service}:middleware[${index}]`)
 }
 
 function readDependsOn(value: unknown): string[] {
@@ -57,7 +101,7 @@ function collectServiceEntries(service: string, services: Record<string, unknown
 
   for (const key of keys) {
     const value = (services ?? {})[key]
-    const name = readName(value, key)
+    const name = serviceUnitName(value, key)
     const previous = seen.get(name)
     if (previous !== undefined) {
       throw new LifecycleDependencyError(
@@ -171,7 +215,7 @@ export function validateLifecycleDependencies(params: ValidateLifecycleParams): 
   // ① middlewares：数组即顺序，不得声明 dependsOn
   const middlewareNames: string[] = []
   middlewares.forEach((unit, index) => {
-    const name = readName(unit, `${service}:middleware[${index}]`)
+    const name = middlewareUnitName(service, unit, index)
     if ((unit.dependsOn?.length ?? 0) > 0) {
       throw new LifecycleDependencyError(
         describe(
@@ -243,7 +287,7 @@ export function validateLifecycleDependencies(params: ValidateLifecycleParams): 
 }
 
 /** `initLifecycleUnits` 入参（参数签名内联对象类型已按 lint 规则外提） */
-export interface InitLifecycleUnitsParams {
+export interface InitLifecycleUnitsParams extends LifecycleLogContext {
   services?: Record<string, unknown>
   serviceOrder: readonly string[]
   middlewares: readonly LifecycleUnit[]
@@ -251,13 +295,16 @@ export interface InitLifecycleUnitsParams {
 
 /**
  * 启动序（设计 §4.1）：`services` 按依赖**稳定拓扑序** → `middlewares` 按数组序；逐项 `await init?.()`。
+ *
+ * 逐单元打日志（设计 §7.1）：开始 / 完成 `debug`，失败 `error`（带 `service` + `unit` + `stage` + `phase`）。
  */
 export async function initLifecycleUnits(params: InitLifecycleUnitsParams): Promise<void> {
   for (const key of params.serviceOrder) {
-    await callInit(params.services?.[key])
+    const unit = params.services?.[key]
+    await runLifecycleUnit(params, SERVICES_STAGE, serviceUnitName(unit, key), unit, LIFECYCLE_PHASE_INIT)
   }
-  for (const unit of params.middlewares) {
-    await callInit(unit)
+  for (const [index, unit] of params.middlewares.entries()) {
+    await runLifecycleUnit(params, MIDDLEWARES_STAGE, middlewareUnitName(params.service ?? '', unit, index), unit, LIFECYCLE_PHASE_INIT)
   }
 }
 
@@ -268,7 +315,7 @@ async function callInit(unit: unknown): Promise<void> {
 }
 
 /** `buildDisposeOrder` 入参（参数签名内联对象类型已按 lint 规则外提） */
-export interface BuildDisposeOrderParams {
+export interface BuildDisposeOrderParams extends LifecycleLogContext {
   services?: Record<string, unknown>
   serviceOrder: readonly string[]
   middlewares: readonly LifecycleUnit[]
@@ -277,14 +324,18 @@ export interface BuildDisposeOrderParams {
 /**
  * 关闭序（设计 §7.3）：`middlewares` 按数组**逆序** → `services` 按拓扑序**逆序**；
  * 每步 `Promise.allSettled` 语义（失败记日志、不阻断后续）由调用方聚合。
+ *
+ * 逐单元打日志（设计 §7.1）：开始 / 完成 `debug`，失败 `error`（带 `service` + `unit` + `stage` + `phase`）。
  */
 export function buildDisposeOrder(params: BuildDisposeOrderParams): Array<() => void | Promise<void>> {
   const steps: Array<() => void | Promise<void>> = []
-  for (const unit of [...params.middlewares].reverse()) {
-    steps.push(() => callDispose(unit))
+  const indexed = params.middlewares.map((unit, index) => ({ unit, index }))
+  for (const { unit, index } of [...indexed].reverse()) {
+    steps.push(() => runLifecycleUnit(params, MIDDLEWARES_STAGE, middlewareUnitName(params.service ?? '', unit, index), unit, LIFECYCLE_PHASE_DISPOSE))
   }
   for (const key of [...params.serviceOrder].reverse()) {
-    steps.push(() => callDispose(params.services?.[key]))
+    const unit = params.services?.[key]
+    steps.push(() => runLifecycleUnit(params, SERVICES_STAGE, serviceUnitName(unit, key), unit, LIFECYCLE_PHASE_DISPOSE))
   }
   return steps
 }
@@ -292,5 +343,30 @@ export function buildDisposeOrder(params: BuildDisposeOrderParams): Array<() => 
 async function callDispose(unit: unknown): Promise<void> {
   if (isObject(unit) && typeof unit.dispose === 'function') {
     await (unit.dispose as () => void | Promise<void>)()
+  }
+}
+
+async function callUnitLifecycle(phase: LifecyclePhase, unit: unknown): Promise<void> {
+  if (phase === LIFECYCLE_PHASE_INIT) {
+    await callInit(unit)
+    return
+  }
+  await callDispose(unit)
+}
+
+/**
+ * 执行单个生命周期单元（init / dispose），并打逐单元日志（设计 §7.1）。
+ *
+ * 失败时 `error` 后**重新抛出**：调用方（`startServer` 直接冒泡；关闭流程逐步骤聚合）自行决定后续。
+ */
+async function runLifecycleUnit(params: LifecycleLogContext, stage: string, unit: string, value: unknown, phase: LifecyclePhase): Promise<void> {
+  const fields: LifecycleUnitLogFields = { service: params.service ?? '', unit, stage, phase }
+  params.log?.debug(fields, `[lifecycle] ${phase} "${unit}" start`)
+  try {
+    await callUnitLifecycle(phase, value)
+    params.log?.debug(fields, `[lifecycle] ${phase} "${unit}" done`)
+  } catch (error) {
+    params.log?.error({ ...fields, error }, `[lifecycle] ${phase} "${unit}" failed`)
+    throw error
   }
 }

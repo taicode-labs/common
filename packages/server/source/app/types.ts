@@ -43,14 +43,23 @@ export interface RedisHandle {
 export type DisposerFunction = () => void | Promise<void>
 
 /**
- * 统一生命周期单元（设计 §4.1）。
+ * 带可选名字的单元基类（设计 §4.1 / D8）。
  *
- * `name` / `dependsOn` **只用于依赖校验与错误定位**，不改变 `middlewares` 的数组注册序。
- * `dependsOn` **仅对 `services` 生效**（在中间件上写会装配期报错）。
+ * `name` 为**可选**：用于**依赖校验 / 错误定位 / 日志跟踪**（§4.1 / §7.1），不改变任何注册 / 启动顺序。
+ * 缺省时框架用**确定性退路**：`services` 用对象键、`middlewares` 用 `<service>:middleware[index]`。
  */
-export interface LifecycleUnit {
-  /** 可选：仅用于依赖校验与错误定位；缺省时 `services` 用对象键、`middlewares` 用 `<service>:middleware[index]` */
+export interface NamedUnit {
+  /** 可选：依赖校验 / 错误定位 / 日志跟踪；缺省时按集合类型走退路名字 */
   name?: string
+}
+
+/**
+ * 统一生命周期单元（设计 §4.1）——**`services` 语义**。
+ *
+ * `dependsOn` **仅对 `services` 生效**（同一集合内其它单元的有效名字）；中间件单元
+ * `MiddlewareUnit` **类型层面不暴露 `dependsOn`**，在中间件上写会装配期 fail-fast（§4.2）。
+ */
+export interface LifecycleUnit extends NamedUnit {
   /** 可选（仅 services 生效）：同一集合内其它单元的有效名字 */
   dependsOn?: string[]
   /** 启动：框架按顺序逐个 await */
@@ -162,9 +171,17 @@ export interface ReplyView {
 /**
  * 中间件单元（设计 §4.2）：与 services 的值同构，是**标准接口**（不含任何框架内部类型），
  * 由框架内部适配为框架钩子。
+ *
+ * **一等公民地拥有 `name`**（用于日志跟踪 / 报错定位），但**类型层面不暴露 `dependsOn`** ——
+ * 中间件的依赖关系就是数组顺序（依赖图只对 `services` 建）；甩 JS / `as any` 绕过类型在中间件上
+ * 写 `dependsOn` 仍会被装配期守卫 fail-fast（§4.1 / §5.3）。
  */
-export interface MiddlewareUnit<Database = unknown, Config = unknown> extends LifecycleUnit {
+export interface MiddlewareUnit<Database = unknown, Config = unknown> extends NamedUnit {
   handle(input: MiddlewareInput<Database, Config>, next: NextFunction): void | Promise<void>
+  /** 启动：框架按数组序逐个 await */
+  init?(): void | Promise<void>
+  /** 关闭：框架按数组逆序逐个 await */
+  dispose?(): void | Promise<void>
 }
 
 export interface MiddlewareInput<Database, Config> {

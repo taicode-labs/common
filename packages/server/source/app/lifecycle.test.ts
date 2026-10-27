@@ -317,6 +317,9 @@ describe('startServer 集成：init / close 的拓扑与逆序', () => {
   })
 
   it('中间件声明 dependsOn → startServer fail-fast（不进入 listen）', async () => {
+    // 故意的类型违约：`MiddlewareUnit` 已不暴露 `dependsOn`，这里用 `as` 绕过（等于「甩 JS」），
+    // 运行期守卫仍必须 fail-fast（设计 §4.2 / §5.3）。
+    const misusedMiddleware = { name: 'm', dependsOn: ['x'], handle: () => Promise.resolve() }
     const server = defineServer({
       service: 'lifecycle-fail-fast',
       title: 'Lifecycle Fail Fast',
@@ -324,7 +327,7 @@ describe('startServer 集成：init / close 的拓扑与逆序', () => {
       database: false,
       loadConfig: () => ({}),
       services: () => ({}),
-      middlewares: () => [{ name: 'm', dependsOn: ['x'], handle: (_input, next) => next() }],
+      middlewares: () => [misusedMiddleware as unknown as MiddlewareUnit],
       routers: () => undefined,
     })
 

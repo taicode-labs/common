@@ -5,7 +5,7 @@ import { createFastify, registerCore } from './core/index.js'
 import { DEFAULT_VERSION } from './core/openapi.js'
 import { readAdapter } from './middleware/internal.js'
 import { defaultMiddlewares } from './middleware/default.js'
-import { buildDisposeOrder, initLifecycleUnits, validateLifecycleDependencies } from './lifecycle.js'
+import { buildDisposeOrder, initLifecycleUnits, MIDDLEWARES_STAGE, middlewareUnitName, validateLifecycleDependencies } from './lifecycle.js'
 import { createRedisBootstrap } from './redis.js'
 import { runShutdown } from './shutdown.js'
 import { attachSignalHandlers } from './signal.js'
@@ -171,24 +171,29 @@ function createReplyView(reply: FastifyReply): ReplyView {
 
 /** 注册中间件：内置单元走框架适配，自定义标准单元走 `preValidation`（设计 §4.2） */
 async function registerMiddlewares<Database, Config>(app: FastifyInstance, middlewares: readonly MiddlewareUnit<Database, Config>[], ctx: ServiceContext<Database, Config>): Promise<void> {
-  for (const unit of middlewares) {
+  for (const [index, unit] of middlewares.entries()) {
     const adapter = readAdapter<Database, Config>(unit)
     if (adapter) {
       await adapter.register(app, ctx)
-      continue
+    } else {
+      app.addHook('preValidation', createStandardUnitHook(unit, ctx))
     }
-    app.addHook('preValidation', createStandardUnitHook(unit, ctx))
+    // 逐单元注册日志（设计 §4.2 / §7.1）：字段全拼（D5）；有效名字退路 `<service>:middleware[index]`
+    ctx.log.debug(
+      { service: ctx.service, unit: middlewareUnitName(ctx.service, unit, index), stage: MIDDLEWARES_STAGE },
+      '[middleware] registered',
+    )
   }
 }
 
 /** 关闭步 `disposeLifecycleUnits`（设计 §7.3 第 3 步）：中间件数组逆序 → services 拓扑序逆序 */
-async function disposeLifecycleUnits<Database, Config>(services: Record<string, unknown> | undefined, validation: LifecycleValidation, middlewares: readonly MiddlewareUnit<Database, Config>[], log: ServiceContext<Database, Config>['log']): Promise<void> {
-  const steps = buildDisposeOrder({ services, serviceOrder: validation.serviceOrder, middlewares })
+async function disposeLifecycleUnits<Database, Config>(services: Record<string, unknown> | undefined, validation: LifecycleValidation, middlewares: readonly MiddlewareUnit<Database, Config>[], log: ServiceContext<Database, Config>['log'], service: string): Promise<void> {
+  const steps = buildDisposeOrder({ services, serviceOrder: validation.serviceOrder, middlewares, log, service })
   for (const step of steps) {
     try {
       await step()
-    } catch (error) {
-      log.error({ error }, '[shutdown] lifecycle unit dispose failed')
+    } catch {
+      // 单元级 `runLifecycleUnit` 已 log.error（带 service / unit / stage / phase）；此处仅保证不阻断后续
     }
   }
 }
@@ -360,6 +365,8 @@ export async function bootServer<Database, Services, Config>(input: BootInput<Da
   // ⑥ initLifecycleUnits + workers（仅 startServer）
   if (isStart) {
     await initLifecycleUnits({
+      service: server.service,
+      log,
       services: servicesRef.current as Record<string, unknown>,
       serviceOrder: validation.serviceOrder,
       middlewares,
@@ -399,7 +406,7 @@ export async function bootServer<Database, Services, Config>(input: BootInput<Da
         stopProducers: () => disposer.dispose(),
         unsubscribeConfig: () => stopConfigMaintenance(),
         disposeLifecycleUnits: () =>
-          disposeLifecycleUnits(servicesRef.current as Record<string, unknown>, validation, middlewares, log),
+          disposeLifecycleUnits(servicesRef.current as Record<string, unknown>, validation, middlewares, log, server.service),
         disposeClients: () => clientsDisposer?.(),
         disposeRedis: async () => {
           await redisBootstrap.redis?.dispose()
