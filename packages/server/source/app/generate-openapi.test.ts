@@ -53,6 +53,7 @@ describe('generateOpenApi（设计 §3.2 红线）', () => {
 
     const spec = (await generateOpenApi(server)) as unknown as OpenApiSpecShape
 
+    expect(spec.info?.version).toBe('1.2.3')
     expect(loadConfigCalls).toBe(0)
     expect(fakeDatabase.calls.createClient).toBe(1)
     expect(spec.openapi).toBe('3.0.3')
@@ -68,6 +69,7 @@ describe('generateOpenApi（设计 §3.2 红线）', () => {
       service: 'openapi-skip-set',
       title: 'OpenAPI Skip Set',
       description: 'skip set',
+      version: '1.0.0',
       database: false,
       loadConfig: () => ({}),
       clients: () => {
@@ -102,11 +104,12 @@ describe('generateOpenApi（设计 §3.2 红线）', () => {
     expect(calls).toEqual(['services', 'routers'])
   })
 
-  it('version 缺省为 0.0.0', async () => {
+  it('version 原样进入 spec（必填，无默认值）', async () => {
     const server = defineServer({
       service: 'openapi-default-version',
       title: 'Default Version',
       description: 'default version',
+      version: '2.3.4',
       database: false,
       loadConfig: () => ({}),
       services: () => ({}),
@@ -115,7 +118,7 @@ describe('generateOpenApi（设计 §3.2 红线）', () => {
 
     const spec = (await generateOpenApi(server)) as unknown as OpenApiSpecShape
 
-    expect(spec.info?.version).toBe('0.0.0')
+    expect(spec.info?.version).toBe('2.3.4')
   })
 
   it('REDIS_URL 存在时仍不建连（惰性包装，规则 A）', async () => {
@@ -125,6 +128,7 @@ describe('generateOpenApi（设计 §3.2 红线）', () => {
         service: 'openapi-redis-lazy',
         title: 'Redis Lazy',
         description: 'redis lazy',
+        version: '1.0.0',
         database: false,
         loadConfig: () => ({}),
         services: () => ({}),
@@ -147,6 +151,7 @@ describe('startServer 与 generateOpenApi 共用同一份定义', () => {
       service: 'openapi-shared-definition',
       title: 'Shared Definition',
       description: 'shared definition',
+      version: '1.0.0',
       database: false,
       loadConfig: () => {
         loadConfigCalls += 1

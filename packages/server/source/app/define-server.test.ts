@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 
 import { defineServer, isServer, SERVER_BRAND } from './define-server.js'
 
+import type { ServerConfig } from './types.js'
+
 /**
  * `defineServer()`（设计 §3.2）——**纯定义**：产出一个 `Server` 对象，不建连、不起服务。
  *
@@ -15,6 +17,7 @@ describe('defineServer 纯定义（设计 §3.2）', () => {
       service: 'define-server-test',
       title: 'Define Server Test',
       description: 'define server test',
+      version: '1.0.0',
       database: false as const,
       loadConfig: () => {
         loadConfigCalls += 1
@@ -39,6 +42,7 @@ describe('defineServer 纯定义（设计 §3.2）', () => {
       service: 'is-server-test',
       title: 'Is Server Test',
       description: 'is server test',
+      version: '1.0.0',
       database: false,
       loadConfig: () => ({}),
       services: () => ({}),
@@ -49,5 +53,23 @@ describe('defineServer 纯定义（设计 §3.2）', () => {
     expect(isServer({ __brand: 'other' })).toBe(false)
     expect(isServer(null)).toBe(false)
     expect(isServer('taicode.server')).toBe(false)
+  })
+
+  it('version 必填：缺 version 时 TypeScript 编译失败（无默认值）', () => {
+    // 纯类型约束：这里只靠 `tsc --noEmit` 校验。若 `version` 又变回可选，
+    // `@ts-expect-error` 会因「未使用」而报错，测试反而变红。
+    const build = (): ServerConfig<unknown, unknown, unknown> =>
+      // @ts-expect-error 缺少必填 version
+      ({
+        service: 'missing-version',
+        title: 'Missing Version',
+        description: '缺 version 必须编译失败',
+        database: false,
+        loadConfig: () => ({}),
+        services: () => ({}),
+        routers: () => undefined,
+      })
+
+    expect(build).toBeTypeOf('function')
   })
 })

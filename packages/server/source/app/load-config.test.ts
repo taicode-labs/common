@@ -38,6 +38,7 @@ describe('loadConfig 的 ConfigContext（设计 §3.1 ② / §6 / D9）', () => 
       service: 'load-config-test',
       title: 'Load Config Test',
       description: 'load config contract',
+      version: '1.0.0',
       database,
       loadConfig: (ctx) => {
         captured.push(ctx)
@@ -72,6 +73,7 @@ describe('loadConfig 的 ConfigContext（设计 §3.1 ② / §6 / D9）', () => 
       service: 'load-config-db',
       title: 'Load Config DB',
       description: 'load config from database',
+      version: '1.0.0',
       database,
       loadConfig: async (ctx) => ({ domain: await ctx.database.get('server.domain') }),
       services: () => ({}),
@@ -96,6 +98,7 @@ describe('loadConfig 的 ConfigContext（设计 §3.1 ② / §6 / D9）', () => 
       service: 'load-config-redline',
       title: 'Load Config Red Line',
       description: 'generateOpenApi must not call loadConfig',
+      version: '1.0.0',
       database,
       loadConfig: () => {
         calls += 1

@@ -25,6 +25,7 @@ function createErrorContractServer() {
     service: 'error-contract',
     title: 'Error Contract',
     description: 'error contract',
+    version: '1.0.0',
     database: false,
     messages: { DATABASE_UNAVAILABLE: '库不可用' },
     loadConfig: () => ({}),

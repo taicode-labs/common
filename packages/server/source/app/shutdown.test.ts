@@ -94,6 +94,7 @@ describe('关闭流程集成（设计 §7.3）', () => {
       service: 'shutdown-integration',
       title: 'Shutdown Integration',
       description: 'shutdown integration',
+      version: '1.0.0',
       database,
       loadConfig: () => ({}),
       clients: () => () => {
@@ -127,6 +128,7 @@ describe('关闭流程集成（设计 §7.3）', () => {
       service: 'shutdown-override',
       title: 'Shutdown Override',
       description: 'shutdown override',
+      version: '1.0.0',
       database: false,
       loadConfig: () => ({}),
       services: () => ({

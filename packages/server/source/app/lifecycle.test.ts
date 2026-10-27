@@ -254,6 +254,7 @@ describe('startServer 集成：init / close 的拓扑与逆序', () => {
       service: 'lifecycle-integration',
       title: 'Lifecycle Integration',
       description: 'lifecycle integration',
+      version: '1.0.0',
       database: false,
       loadConfig: () => ({}),
       services: () => ({
@@ -324,6 +325,7 @@ describe('startServer 集成：init / close 的拓扑与逆序', () => {
       service: 'lifecycle-fail-fast',
       title: 'Lifecycle Fail Fast',
       description: 'middleware dependsOn must fail fast',
+      version: '1.0.0',
       database: false,
       loadConfig: () => ({}),
       services: () => ({}),
@@ -341,6 +343,7 @@ describe('startServer 集成：init / close 的拓扑与逆序', () => {
       service: 'lifecycle-cycle',
       title: 'Lifecycle Cycle',
       description: 'services cycle must fail fast',
+      version: '1.0.0',
       database: false,
       loadConfig: () => ({}),
       services: () => ({
@@ -360,6 +363,7 @@ describe('startServer 集成：init / close 的拓扑与逆序', () => {
       service: 'lifecycle-init-error',
       title: 'Lifecycle Init Error',
       description: 'init error must reject',
+      version: '1.0.0',
       database: false,
       loadConfig: () => ({}),
       services: () => ({

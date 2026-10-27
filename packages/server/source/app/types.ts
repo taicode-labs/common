@@ -230,8 +230,8 @@ export interface ServerConfig<Database, Services, Config> {
   service: string
   title: string
   description: string
-  /** 默认 '0.0.0'；不得从 env / DB 推导 */
-  version?: string
+  /** 必填：应用版本号，用于 openapi `info.version` 与权限操作自注册；建议由各服务从自身 package.json 读入；不得从 env / DB 推导 */
+  version: string
 
   // ── 配置（唯一需要提供的配置方法）──────────────────────────
   loadConfig: (ctx: ConfigContext<Database>) => Config | Promise<Config>

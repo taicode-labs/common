@@ -210,6 +210,7 @@ describe('startServer 真路径：注册 / init / dispose 逐单元日志（设�
       service: 'logging-svc',
       title: 'Logging Service',
       description: '逐单元日志',
+      version: '1.0.0',
       database: false,
       loadConfig: () => ({}),
       services: () => ({

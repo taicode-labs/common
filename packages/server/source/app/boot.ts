@@ -2,7 +2,6 @@ import { Disposer } from '@taicode/common-base'
 
 import { ConfigStore, createConfigContext, createServiceContext, createShutdownContext } from './context.js'
 import { createFastify, registerCore } from './core/index.js'
-import { DEFAULT_VERSION } from './core/openapi.js'
 import { readAdapter } from './middleware/internal.js'
 import { defaultMiddlewares } from './middleware/default.js'
 import { buildDisposeOrder, initLifecycleUnits, MIDDLEWARES_STAGE, middlewareUnitName, validateLifecycleDependencies } from './lifecycle.js'
@@ -297,7 +296,7 @@ export async function bootServer<Database, Services, Config>(input: BootInput<Da
     env,
     title: server.title,
     description: server.description,
-    version: server.version ?? DEFAULT_VERSION,
+    version: server.version,
     messages: server.messages,
     database: databaseModule,
     readConfig: (key: string): unknown => configStore.read(key as never),
@@ -319,7 +318,7 @@ export async function bootServer<Database, Services, Config>(input: BootInput<Da
     redis: redisBootstrap.redis,
     cache: redisBootstrap.cache,
     disposer,
-    version: server.version ?? DEFAULT_VERSION,
+    version: server.version,
     configStore,
     servicesRef,
   })

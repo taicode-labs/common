@@ -39,6 +39,7 @@ describe('数组序即注册序（设计 §4.2）', () => {
       service: 'middleware-order',
       title: 'Middleware Order',
       description: 'middleware order',
+      version: '1.0.0',
       database: false,
       loadConfig: () => ({}),
       services: () => ({}),
@@ -64,6 +65,7 @@ describe('数组序即注册序（设计 §4.2）', () => {
       service: 'middleware-view',
       title: 'Middleware View',
       description: 'middleware view',
+      version: '1.0.0',
       database: false,
       loadConfig: () => ({}),
       services: (ctx) => {
@@ -108,6 +110,7 @@ describe('数组序即注册序（设计 §4.2）', () => {
       service: 'middleware-terminate',
       title: 'Middleware Terminate',
       description: 'middleware terminate',
+      version: '1.0.0',
       database: false,
       loadConfig: () => ({}),
       services: () => ({}),

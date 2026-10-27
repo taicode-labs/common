@@ -12,7 +12,7 @@ export { createFastify } from './fastify.js'
 export { registerSchema } from './schema.js'
 export { registerCookie, resolveCookieNames, resolveCookieDomain } from './cookie.js'
 export { registerResponse, createSuccessResponse, createErrorResponse } from './response.js'
-export { registerOpenApi, DEFAULT_VERSION, DOC_ROUTE_PREFIX, DOC_SPEC_ROUTE } from './openapi.js'
+export { registerOpenApi, DOC_ROUTE_PREFIX, DOC_SPEC_ROUTE } from './openapi.js'
 export { registerRequestId, REQUEST_ID_HEADER, REQUEST_ID_LOG_LABEL } from './request-id.js'
 export { createLoggerOptions, LOG_REDACT_PATHS } from './logging.js'
 
