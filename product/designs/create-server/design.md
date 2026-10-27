@@ -18,7 +18,7 @@
 1. `account/packages/server/source/app.ts`（293 行）里约 70 行是纯「联邦税」：`modules: { cors: false, auth: false, schema: false, context: false, openapi: false, response: false, 'rate-limit': false }` + `setupCompilers` + `extraPlugins` —— 框架的施工进度被写进了调用方配置。
 2. `response` / `openapi` / `cors` / `schema` 四个插件在 5 仓各有一份近同构实现（约 195 / 50 / 9 / 11 行 × 5）；`release` 的 404 破坏信封、错误响应 schema 过期都是这类漂移的产物。
 3. 配置加载未固化：各仓手写 `config/global-config.ts`（294～415 行/仓）与 `config/config.ts`；`load-env.ts` 三仓 md5 相同、`expense` 缺失；`channelPrefix` 写死 `'account'`。
-4. hook 上下文碎片化：`createServices({db,redis,globalConfig})` / `initServices({services})` / `backgroundWorkers({db,redis,services,disposer})` / `afterInit({db,redis,globalConfig,services})` 四处签名各不相同 —— 加一个依赖就是破坏性变更。
+4. hook 上下文碎片化：`createServices({database,redis,globalConfig})` / `initServices({services})` / `backgroundWorkers({database,redis,services,disposer})` / `afterInit({database,redis,globalConfig,services})` 四处签名各不相同 —— 加一个依赖就是破坏性变更。
 5. 关闭序不齐：`expense` 把 `redis.disconnect()` 排在 queue consumer 之前（consumer 共享同一 client）；`account` 的 `onClose` 漏 `ldapServerService.stop()`（LDAP 资源泄漏）。
 
 **根因**：把「框架自身如何组织」和「服务如何配置」混在同一个 API 里。`modules` / `mode` / `extraPlugins` 都是这一混淆的产物。本设计要把前者彻底收进框架内部。
@@ -31,13 +31,13 @@
 |---|---|---|
 | **D1** | 默认就在函数里，不在配置里 | 每个横切能力都是一个工厂函数，**零参数调用即完整可用**（`createAuthMiddleware()`）。不存在「框架没做完，所以你必须写 `false`」这种状态 |
 | **D2** | 单一 `ctx`，全 hook 统一签名 | 所有 hook 都是 `(ctx) => ...`，`ctx` 是同一对象的分阶段视图。加依赖不改签名 |
-| **D3** | 配置只给一个方法 | `defineServer` 只要求 `loadConfig: (ctx: ConfigContext<Db>) => C`；env 由框架按固定约定加载，`loadConfig` 的调用、周期刷新、失效与关闭全部由框架管理；`ctx`（`ConfigContext`）是**配置尚未就绪时的可见视图**，已含 `db` / `redis` / `cache`（§3.1 / §6） |
+| **D3** | 配置只给一个方法 | `defineServer` 只要求 `loadConfig: (ctx: ConfigContext<Database>) => Config`；env 由框架按固定约定加载，`loadConfig` 的调用、周期刷新、失效与关闭全部由框架管理；`ctx`（`ConfigContext`）是**配置尚未就绪时的可见视图**，已含 `database` / `redis` / `cache`（§3.1 / §6） |
 | **D4** | 配置分层：env 管「怎么连」，DB 管「怎么跑」 | 基础设施连接（Postgres / Redis / 端口）只走 env；业务运行配置统一从 DB（`SystemConfig`）加载 |
-| **D5** | 命名不用缩写 | 标识符全拼（`requestId` / `database` / `configuration`）；HTTP header 用 kebab-case 全拼（`x-request-id`）。仅第三方既定名（`pino` / `jsonc`）例外 |
+| **D5** | 命名不用缩写 | 标识符全拼（`requestId` / `database` / `configuration`）；HTTP header 用 kebab-case 全拼（`x-request-id`）。仅第三方既定名（`pino` / `jsonc`）例外；类型参数同样适用（如 `Database` / `Services` / `Config`） |
 | **D6** | 公共契约不接触框架类型 | 中间件单元按**标准接口**实现（`handle` + `init`/`dispose`），由框架内部适配为框架钩子；任何必须依赖框架内部能力的装配归 **core**（§5），且 core 只放框架集成能力（`schema` / `response` / `cookie` / `openapi` / `logging`）、**锁定不可替换与修改** |
 | **D7** | 错误契约强制，不可配置 | 框架直接提供并导出 `UserError` / `SystemError`，业务必须抛出二者；状态码映射（`UserError`→400 / `SystemError`→500）与信封由框架固定，不存在错误类工厂或状态码映射配置 |
 | **D8** | 依赖声明化，校验放在装配期 | 生命周期单元可声明可选 `name` / `dependsOn`；框架在**单元构造完成之后、任何 `init()` 之前**对 `services` 建依赖图（稳定拓扑排序 + 环检测 + 缺目标检测），违规 **fail-fast** 并指出涉及的 `name`。`name` / `dependsOn` **只用于依赖与错误定位**，不改变 `middlewares` 的数组注册序（§4.1 / §7.1） |
-| **D9** | 配置前资源从 env 引导，业务配置可来自数据库 | `DATABASE_URL` / `REDIS_URL` 等连接串由**框架在配置前**直接读 env（固定约定），用于构造 `db` / `redis`，**不**取自 `loadConfig` 返回值；`loadConfig` 只产出**业务配置值**（可读 env，亦可经 `ctx.db` 读库），其入参 `ConfigContext` 已含 `db` / `redis` / `cache`，避免「配置需 db、db 需配置」的循环依赖（§3.1 / §6） |
+| **D9** | 配置前资源从 env 引导，业务配置可来自数据库 | `DATABASE_URL` / `REDIS_URL` 等连接串由**框架在配置前**直接读 env（固定约定），用于构造 `database` / `redis`，**不**取自 `loadConfig` 返回值；`loadConfig` 只产出**业务配置值**（可读 env，亦可经 `ctx.database` 读库），其入参 `ConfigContext` 已含 `database` / `redis` / `cache`，避免「配置需 database、database 需配置」的循环依赖（§3.1 / §6） |
 
 一句话：**旧设计让每个服务「组装一个服务器」；本设计让每个服务「声明一个服务」。**
 
@@ -71,9 +71,9 @@
 | `debug` | 由 `ENV === 'development'` 派生；**不再控制日志开关**（日志始终开启，级别取 `LOG_LEVEL`，默认 `info`） |
 | 工具进程 | `vitest.config.ts` / `scripts/*.ts` 等**构建工具进程**不受 `startServer` 覆盖，须显式调用框架导出的 `loadEnvFiles()` |
 
-**② config：用户只提供 `loadConfig`**。业务运行配置（原 `globalConfig`）统一由 `defineServer` 的 `loadConfig: (ctx: ConfigContext<Db>) => C | Promise<C>` 提供；框架负责调用、**周期刷新（重载）+ Redis 失效通道**、启动重试，并把结果作为 `ctx.config` 供消费（§6）。入参 `ctx` 是**配置尚未就绪时的可见视图**（`ConfigContext`：`log` / `env` / `service` / `db` / `redis?` / `cache` / `disposer`），**不含** `config` / `services` / `app`；函数内可直接读 `process.env`（env 已由框架加载好），也可经 `ctx.db` 读库。
+**② config：用户只提供 `loadConfig`**。业务运行配置（原 `globalConfig`）统一由 `defineServer` 的 `loadConfig: (ctx: ConfigContext<Database>) => Config | Promise<Config>` 提供；框架负责调用、**周期刷新（重载）+ Redis 失效通道**、启动重试，并把结果作为 `ctx.config` 供消费（§6）。入参 `ctx` 是**配置尚未就绪时的可见视图**（`ConfigContext`：`log` / `env` / `service` / `database` / `redis?` / `cache` / `disposer`），**不含** `config` / `services` / `app`；函数内可直接读 `process.env`（env 已由框架加载好），也可经 `ctx.database` 读库。
 
-**连接串在配置前由框架引导**：`DATABASE_URL` / `REDIS_URL`（及等价连接参数）由框架在**配置前**直接读 env（固定约定），用于构造 `db` / `redis`，**不**取自 `loadConfig` 返回值；故 `loadConfig` 的 `ctx` 已含构造好的 `db` / `redis` / `cache`，既不循环依赖，又能让业务配置从 DB 加载（D9）。
+**连接串在配置前由框架引导**：`DATABASE_URL` / `REDIS_URL`（及等价连接参数）由框架在**配置前**直接读 env（固定约定），用于构造 `database` / `redis`，**不**取自 `loadConfig` 返回值；故 `loadConfig` 的 `ctx` 已含构造好的 `database` / `redis` / `cache`，既不循环依赖，又能让业务配置从 DB 加载（D9）。
 
 **③ 各仓现在手写、本设计不再需要的内容**：
 
@@ -83,7 +83,7 @@
 | `getPortFromEnv()` / `DEFAULT_INTERNAL_PORT` | 固定读取 `API_PORT`（不回退 `PORT`） |
 | `resolveDatabaseUrl()` 等约 70 行连接串解析 | 收敛进**数据层单元**（`database` 模块 / `createRedis`）：从 env 读 `DATABASE_URL` / `REDIS_URL`，在**配置前**引导；`loadConfig` 只管业务配置值 |
 | `resolveRedisUrl()` / `resolveCachePrefix()` | 连接串同上（`createRedis` 从 env 读）；`cache` 前缀改由 `service` 提供（§3.2） |
-| `global-config.ts`（294～415 行/仓） | 由 `loadConfig()` 返回值 `C` 取代；各服务只留专属值 schema（文件不删） |
+| `global-config.ts`（294～415 行/仓） | 由 `loadConfig()` 返回值 `Config` 取代；各服务只留专属值 schema（文件不删） |
 | `config/index.ts` 的 `export const config = loadConfig()` | `defineServer({ loadConfig })` |
 
 > **红线**：`generateOpenApi` 全程**不得要求配置有效**——不 `await loadConfig()`、不要求 `DATABASE_URL` / `REDIS_URL` 有效（与 CI / Docker 无 prod 配置一致；结构性保证见 §3.2 规则 A / B）。
@@ -94,7 +94,7 @@
 
 | 函数 | 做什么 | 返回 |
 |---|---|---|
-| `defineServer(config)` | **纯定义**，不建连、不起服务，只把配置包成 `Server` | `Server<Db, S, C>` |
+| `defineServer(config)` | **纯定义**，不建连、不起服务，只把配置包成 `Server` | `Server<Database, Services, Config>` |
 | `startServer(server, options?)` | 真正跑起来：建连接、装装配、listen、装信号 | `Promise<FastifyInstance>` |
 | `generateOpenApi(server)` | 只出 spec，跑到能拿到 schema 就停 | `Promise<OpenApiDocument>` |
 
@@ -110,7 +110,7 @@ export const server = defineServer({
   title: 'Taicode Account Service',
   description: 'Basic account services',
   version: pkg.version,                       // 默认 '0.0.0'；不得从 env / DB 推导
-  loadConfig: (ctx) => ({                     // 唯一需要提供的配置方法；ctx: ConfigContext<Db>（env 已加载、db/redis 已构造）
+  loadConfig: (ctx) => ({                     // 唯一需要提供的配置方法；ctx: ConfigContext<Database>（env 已加载、database/redis 已构造）
     server: { domain: process.env.SERVER_DOMAIN },
     cors: { origins: [] },
     account: { enabled: true, serviceUrl: process.env.ACCOUNT_SERVICE_URL },
@@ -130,7 +130,7 @@ export const server = defineServer({
     createRateLimitMiddleware({ defaultLimit: { max: 600, windowMs: 60_000 } }),
   ],
 
-  services: (ctx) => createServices(ctx.db, ctx.cache),
+  services: (ctx) => createServices(ctx.database, ctx.cache),
   routers: (ctx) => { /* 注册路由 */ },
   onReady: async (ctx) => { /* ready 之后的动作 */ },
 })
@@ -161,39 +161,39 @@ await writeFile(join(outputDir, 'openapi.json'), JSON.stringify(spec, null, 2))
 // source/routers/*.ts —— 路由内抛出错误（不再在 ServerConfig 配置）
 import { UserError, SystemError } from '@taicode/common-server/app'
 throw new UserError('INVALID_TOKEN', 'token 无效')          // → 400
-throw new SystemError('DATABASE_UNAVAILABLE', 'db 不可用')  // → 500
+throw new SystemError('DATABASE_UNAVAILABLE', '数据库不可用')  // → 500
 ```
 
 **完整签名**：
 
 ```ts
-export interface ServerConfig<Db, S, C> {
+export interface ServerConfig<Database, Services, Config> {
   // ── 身份（没有 mode）────────────────────────────────────────
   service: string                                   // 权限注册键 / cache 前缀 / 失效通道前缀 / 日志标签；非 env 派生
   title: string
   description: string
   version?: string                                  // 默认 '0.0.0'
 
-  // ── 配置（唯一需要提供的配置方法；env 已加载、db 已构造，§3.1 / §6）──
-  loadConfig: (ctx: ConfigContext<Db>) => C | Promise<C>
+  // ── 配置（唯一需要提供的配置方法；env 已加载、database 已构造，§3.1 / §6）──
+  loadConfig: (ctx: ConfigContext<Database>) => Config | Promise<Config>
 
   // ── 数据层（必填，或 false）─────────────────────────────────
-  database: DatabaseModule<Db> | false
+  database: DatabaseModule<Database> | false
 
   // ── 错误文案表（数据输入：码 → 文案；不影响信封与状态码，§5.1 / §10-6）──
   messages?: Record<string, string>
 
   // ── 装配：标准中间件单元（有序数组；省略 = 默认预设）────────
-  middlewares?: (ctx: ServiceContext<Db, C>) => MiddlewareUnit[]
+  middlewares?: (ctx: ServiceContext<Database, Config>) => MiddlewareUnit[]
 
   // ── 外链客户端（可选；执行在 initConfig（await）之后、createServices 之前）──
-  clients?: (ctx: ClientsContext<Db, C>) => void | DisposerFn | Promise<void | DisposerFn>
+  clients?: (ctx: ClientsContext<Database, Config>) => void | DisposerFn | Promise<void | DisposerFn>
 
   // ── 业务（services 与 routers 必填，其余可选）───────────────
-  services: (ctx: ServiceContext<Db, C>) => S
-  workers?: (ctx: WorkerContext<Db, S, C>) => void | Promise<void>
-  routers: (ctx: RouterContext<Db, S, C>) => void | Promise<void>
-  onReady?: (ctx: ReadyContext<Db, S, C>) => void | Promise<void>
+  services: (ctx: ServiceContext<Database, Config>) => Services
+  workers?: (ctx: WorkerContext<Database, Services, Config>) => void | Promise<void>
+  routers: (ctx: RouterContext<Database, Services, Config>) => void | Promise<void>
+  onReady?: (ctx: ReadyContext<Database, Services, Config>) => void | Promise<void>
 
   // ── escape hatch（极少用）───────────────────────────────────
   configure?: (app: FastifyInstance) => void        // createFastify 之后、业务注册前执行
@@ -201,7 +201,7 @@ export interface ServerConfig<Db, S, C> {
   port?: number                                     // 默认 env.API_PORT
 }
 
-export type Server<Db, S, C> = ServerConfig<Db, S, C> & { readonly __brand: 'taicode.server' }
+export type Server<Database, Services, Config> = ServerConfig<Database, Services, Config> & { readonly __brand: 'taicode.server' }
 
 export interface StartServerOptions {
   listen?: boolean                                     // 是否 listen + 装信号；默认 NODE_ENV !== 'test'
@@ -209,18 +209,18 @@ export interface StartServerOptions {
   shutdown?: (ctx: ShutdownContext) => Promise<void>   // 整体覆盖关闭流程
 }
 
-export function defineServer<Db, S, C>(
-  config: ServerConfig<Db, S, C>,
-): Server<Db, S, C>
+export function defineServer<Database, Services, Config>(
+  config: ServerConfig<Database, Services, Config>,
+): Server<Database, Services, Config>
 
 /** 返回原生实例：不包 fastify-plugin、不返回包装对象 */
-export function startServer<Db, S, C>(
-  server: Server<Db, S, C>,
+export function startServer<Database, Services, Config>(
+  server: Server<Database, Services, Config>,
   options?: StartServerOptions,
 ): Promise<FastifyInstance>
 
-export function generateOpenApi<Db, S, C>(
-  server: Server<Db, S, C>,
+export function generateOpenApi<Database, Services, Config>(
+  server: Server<Database, Services, Config>,
 ): Promise<OpenApiDocument>
 ```
 
@@ -296,7 +296,7 @@ export interface LifecycleUnit {
 ### 4.2 `middlewares`：有序数组 + 标准接口
 
 ```ts
-middlewares?: (ctx: ServiceContext<Db, C>) => MiddlewareUnit[]
+middlewares?: (ctx: ServiceContext<Database, Config>) => MiddlewareUnit[]
 ```
 
 - 返回**有序数组**，框架**严格按数组顺序**注册每一项：**没有键、没有枚举、没有内置相对顺序魔法**。顺序完全由调用方决定。
@@ -329,17 +329,17 @@ export interface ReplyView {
 
 /** 中间件单元：与 services 的值同构；是标准接口，由框架内部适配为框架钩子 */
 export interface MiddlewareUnit extends LifecycleUnit {
-  handle(input: MiddlewareInput<Db, C>, next: NextFunction): void | Promise<void>
+  handle(input: MiddlewareInput<Database, Config>, next: NextFunction): void | Promise<void>
 }
 
-export interface MiddlewareInput<Db, C> {
+export interface MiddlewareInput<Database, Config> {
   request: RequestView
   reply: ReplyView
-  ctx: MiddlewareContext<Db, C>
+  ctx: MiddlewareContext<Database, Config>
 }
 
 /** 与 services 共用**同一个** ctx 实例；中间件侧只给去掉 `app` 的投影 */
-export type MiddlewareContext<Db, C> = Omit<ServiceContext<Db, C>, 'app'>
+export type MiddlewareContext<Database, Config> = Omit<ServiceContext<Database, Config>, 'app'>
 ```
 
 - **适配**：框架把每个单元的 `handle` 注册为框架的对应阶段钩子（默认 `preValidation`），并桥接 `next`；`handle` 返回而不调用 `next` 即**终止链**（由框架收尾响应）。
@@ -359,7 +359,7 @@ export function createProviderAuthMiddleware(opts: ProviderAuthMiddlewareOptions
 ### 4.3 `services`
 
 ```ts
-services: (ctx: ServiceContext<Db, C>) => S
+services: (ctx: ServiceContext<Database, Config>) => Services
 ```
 
 - 返回一个扁平对象；**每个值可选实现 `LifecycleUnit`**，无需在应用层手写收集。**对象键即该单元的有效名字**（§4.1）：`dependsOn` 引用同一对象内其它键（或显式 `name`），框架按依赖拓扑序 `init()`、逆序 `dispose()`。
@@ -411,7 +411,7 @@ core = `schema` / `response` / `cookie` / `openapi` / `logging`（+ 既有 `requ
 **默认预设**（省略 `middlewares` 时使用）：
 
 ```ts
-export function defaultMiddlewares<Db, C>(ctx: ServiceContext<Db, C>): MiddlewareUnit[] {
+export function defaultMiddlewares<Database, Config>(ctx: ServiceContext<Database, Config>): MiddlewareUnit[] {
   return [
     createCorsMiddleware(),        // 默认读 config.cors
     createContextMiddleware(),
@@ -444,48 +444,48 @@ export interface ConfigEnv {
 }
 
 /** loadConfig 阶段视图：**配置尚未就绪时确实存在的字段**（不含 `config` / `services` / `app`） */
-export interface ConfigContext<Db> {
+export interface ConfigContext<Database> {
   log: LoggerLike
   env: ConfigEnv                       // 已由框架加载；如 ENV / API_PORT / LOG_LEVEL
   service: string                      // 权限注册键 / cache 前缀 / 失效通道前缀 / 日志标签
-  db: Db                               // 由框架在配置前从 env 引导构造
+  database: Database                   // 由框架在配置前从 env 引导构造
   redis?: RedisHandle                  // 惰性包装（规则 A）
   cache: RedisCache
   disposer: Disposer
 }
 
-export interface BaseContext<Db, C> {
+export interface BaseContext<Database, Config> {
   app: FastifyInstance
   log: LoggerLike
-  config: C                            // 当前配置快照（= 最近一次 loadConfig() 的返回值）
-  db: Db
+  config: Config                       // 当前配置快照（= 最近一次 loadConfig() 的返回值）
+  database: Database
   redis?: RedisHandle                  // 惰性包装（规则 A）
   cache: RedisCache
   disposer: Disposer
-  onConfigChange(listener: (next: C) => void): () => void   // 订阅刷新；关闭步 unsubscribeConfig 统一退订
+  onConfigChange(listener: (next: Config) => void): () => void   // 订阅刷新；关闭步 unsubscribeConfig 统一退订
 }
 
 /** clients 阶段视图：services 尚未构造 */
-export type ClientsContext<Db, C> = BaseContext<Db, C>
+export type ClientsContext<Database, Config> = BaseContext<Database, Config>
 
 /** services 与 middlewares 共用**同一个** ctx 类型 */
-export type ServiceContext<Db, C> = BaseContext<Db, C> & {
+export type ServiceContext<Database, Config> = BaseContext<Database, Config> & {
   version: string                      // 取 ServerConfig.version（openapi 用）
   services: unknown                    // 阶段相关：services 构造期未就绪；middlewares 构造期 = 已建 services
 }
 
 /** 中间件侧投影：与 services 共用同一 ctx 实例，仅去掉 `app` */
-export type MiddlewareContext<Db, C> = Omit<ServiceContext<Db, C>, 'app'>
+export type MiddlewareContext<Database, Config> = Omit<ServiceContext<Database, Config>, 'app'>
 
 /** workers / routers / onReady 的强类型 services 视图 */
-export type ServicesContext<Db, S, C> = BaseContext<Db, C> & { services: S }
-export type WorkerContext<Db, S, C> = ServicesContext<Db, S, C>
-export type RouterContext<Db, S, C> = ServicesContext<Db, S, C>
-export type ReadyContext<Db, S, C> = ServicesContext<Db, S, C>
+export type ServicesContext<Database, Services, Config> = BaseContext<Database, Config> & { services: Services }
+export type WorkerContext<Database, Services, Config> = ServicesContext<Database, Services, Config>
+export type RouterContext<Database, Services, Config> = ServicesContext<Database, Services, Config>
+export type ReadyContext<Database, Services, Config> = ServicesContext<Database, Services, Config>
 export type ShutdownContext = BaseContext<unknown, unknown> & { services: unknown }
 ```
 
-- `ConfigContext` 是 `loadConfig(ctx)` 的入参视图：**配置前确实存在的字段**（`log` / `env` / `service` / `db` / `redis?` / `cache` / `disposer`）。**不含** `config`（正在加载）、`services`（尚未构造）、`app`——故 `loadConfig` 不能依赖它们（§3.1 / D9）。
+- `ConfigContext` 是 `loadConfig(ctx)` 的入参视图：**配置前确实存在的字段**（`log` / `env` / `service` / `database` / `redis?` / `cache` / `disposer`）。**不含** `config`（正在加载）、`services`（尚未构造）、`app`——故 `loadConfig` 不能依赖它们（§3.1 / D9）。
 - `ctx.log` 从第 1 步起即可用（`createFastify` 后即 `app.log`），无需捕获实例。
 - `ctx` 是**同一个对象的分阶段视图**：`services` 构造期 `ctx.services` 未就绪；`middlewares` 构造期（`createServices` 之后）已就绪 → 中间件可读 `ctx.services`。
 - `ctx.app` 只出现在服务侧类型；中间件侧类型 `MiddlewareContext` = `Omit<ServiceContext, 'app'>`（满足 D6）。
@@ -509,8 +509,8 @@ activate: onClose → ready → onReady → listen(+ signal)
 
 要点：
 
-- `initConfig` 是 **`await`** 的异步步骤：`await ctx.loadConfig(ConfigContext)` + 启动刷新（修「配置加载同步槽位」的历史补丁）。其 `ConfigContext` 由 `prepare` 的 `createFastify(+ core)` / `database.createClient` / `createRedis` **之后**的上下文投影而来；`database.createClient` / `createRedis` 均排在 `initConfig` **之前**，连接串由框架从 env 引导，故 `loadConfig` 的 `ctx` 已含 `db` / `redis` / `cache`（§3.1 / §6 / D9）。
-- **`createServices` 前置到 `registerMiddleware` 之前**：① account 的 auth 需要 8 个 service + cache；② 用户要求「中间件也可能访问 db / cache / services」。故中间件可经 `ctx.services` 访问。
+- `initConfig` 是 **`await`** 的异步步骤：`await ctx.loadConfig(ConfigContext)` + 启动刷新（修「配置加载同步槽位」的历史补丁）。其 `ConfigContext` 由 `prepare` 的 `createFastify(+ core)` / `database.createClient` / `createRedis` **之后**的上下文投影而来；`database.createClient` / `createRedis` 均排在 `initConfig` **之前**，连接串由框架从 env 引导，故 `loadConfig` 的 `ctx` 已含 `database` / `redis` / `cache`（§3.1 / §6 / D9）。
+- **`createServices` 前置到 `registerMiddleware` 之前**：① account 的 auth 需要 8 个 service + cache；② 用户要求「中间件也可能访问 database / cache / services」。故中间件可经 `ctx.services` 访问。
 - `registerMiddleware`：先把 `middlewares(ctx)` 构造为有序数组，再**严格按数组序**注册每项（无键、无顺序常量、无「内置 / 自定义」之分）。
 - `configure` 虽在 hook 序中排第 1，实际执行在 `registerMiddleware` **之后**：内置装配先就位，自定义注册才能安全复用其装饰。
 - `validateLifecycleDependencies` 排在 `registerMiddleware` 之后、`initLifecycleUnits` 之前：此时 `services` 的值与 `middlewares` 的数组都已存在，才能一次性给出「哪个集合、哪些名字」的错误；它只读结构、不建连（§4.1 / §5.3）。
@@ -521,7 +521,7 @@ activate: onClose → ready → onReady → listen(+ signal)
 | 序 | hook | `ctx` 可见字段 | 必填 |
 |---|---|---|---|
 | 1 | `configure(app)` | `app` | 否 |
-| 2 | `clients(ctx)` | `app, log, config, db, redis, cache` | 否（出 spec 时跳过） |
+| 2 | `clients(ctx)` | `app, log, config, database, redis, cache` | 否（出 spec 时跳过） |
 | 3 | `services(ctx)` | 同 `clients` | **是** |
 | 4 | `workers(ctx)` | + `services, disposer` | 否 |
 | 5 | `routers(ctx)` | 同上 | **是** |
@@ -539,7 +539,7 @@ activate: onClose → ready → onReady → listen(+ signal)
 | 3 | `disposeLifecycleUnits` | **统一逆序 dispose**：中间件单元（数组逆序）→ `services`（拓扑序逆序；未声明 `dependsOn` 时即声明逆序）；每步 `Promise.allSettled`，失败记日志、不阻断后续 |
 | 4 | `disposeClients` | `clients` 钩子返回的 disposer + interceptor 复位点 |
 | 5 | `disposeRedis` | `redis.dispose()` / `cache.dispose()` —— **晚于一切消费者** |
-| 6 | `disposeDb` | `db.$disconnect()` |
+| 6 | `disposeDatabase` | `database.$disconnect()` |
 
 单步抛错记录后继续，最后聚合上报。
 
@@ -594,4 +594,4 @@ activate: onClose → ready → onReady → listen(+ signal)
 4. **core 与标准中间件的分层（已裁定）**：core 锁 `schema` / `response` / `cookie` / `openapi` / `logging`（+ `requestId`），**禁止替换与修改**；`cors` / `context` / `auth` / `rateLimit` 作为标准中间件单元，**可替换**；错误类型**强制**（`UserError` / `SystemError`，不可配置）。—— 本次已按此定稿（§5）。
 5. **core 是否完全不留参数（已裁定）**：保持删除 `CoreOptions`，core **完全不留参数面**——`openapi` 的 `docPath` / `specVersion` / `servers` / `transform`、`requestId` 的 `header` / `trustInbound` / `generator`、`logging` 开关等一律**不下位**，全部固化；用户如确需变更，走既有逃生口 `configure`（§3.2）。
 6. **错误文案表的位置（已裁定）**：保留 `ServerConfig.messages`（纯数据字段，码 → 文案，不碰信封 / 状态码）。曾考虑模块自带文案（如 `UserError` 构造时带文案），未采用。
-7. **`loadConfig` 接收 `ConfigContext<Db>`（已裁定）**：`ServerConfig.loadConfig` 签名为 `(ctx: ConfigContext<Db>) => C | Promise<C>`；`ConfigContext` 是配置尚未就绪时的可见视图（`log` / `env` / `service` / `db` / `redis?` / `cache` / `disposer`，**不含** `config` / `services` / `app`），使业务配置**可从数据库加载**。`db` / `redis` 的连接串由**框架在配置前从 env 引导**（`DATABASE_URL` / `REDIS_URL`，固定约定），**不**取自 `loadConfig` 返回值，避免「配置需 db、db 需配置」的循环依赖（§3.1 / §6 / D9）。
+7. **`loadConfig` 接收 `ConfigContext<Database>`（已裁定）**：`ServerConfig.loadConfig` 签名为 `(ctx: ConfigContext<Database>) => Config | Promise<Config>`；`ConfigContext` 是配置尚未就绪时的可见视图（`log` / `env` / `service` / `database` / `redis?` / `cache` / `disposer`，**不含** `config` / `services` / `app`），使业务配置**可从数据库加载**。`database` / `redis` 的连接串由**框架在配置前从 env 引导**（`DATABASE_URL` / `REDIS_URL`，固定约定），**不**取自 `loadConfig` 返回值，避免「配置需 database、database 需配置」的循环依赖（§3.1 / §6 / D9）。
