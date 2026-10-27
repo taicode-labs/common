@@ -234,7 +234,7 @@ export function generateOpenApi<Database, Services, Config>(
 |---|:---:|:---:|
 | `createFastify`（含内置 logger / `requestId`）+ core 装配 | ✅ | ✅ |
 | `database.createClient`（构造但**不建连**） | ✅ | ✅ |
-| `createRedis` | ✅ | ❌ |
+| `createRedis`（惰性包装，均不建连，规则 A） | ✅ | ✅ |
 | `initConfig`（await）+ `clients` | ✅ | ❌ |
 | `createServices` | ✅ | ✅ |
 | `registerMiddleware`（标准中间件，+ `configure`） | ✅ | ✅ |
@@ -245,8 +245,9 @@ export function generateOpenApi<Database, Services, Config>(
 
 **出 spec 的 cache / redis 语义（写死）**：两条规则让「出 spec 不需要真连 Redis」**结构性成立**——
 
-- **规则 A（惰性包装）**：`redis` / `cache` 一律是惰性包装，构造时不建连、不 ping，首次真正使用才建连；故 `generateOpenApi` 照常注入它们，spec 路径不触发任何连接。
+- **规则 A（惰性包装）**：`redis` / `cache` 一律是惰性包装，构造时不建连、不 ping，首次真正使用才建连；故 **`startServer` 与 `generateOpenApi` 两个入口都构造该包装，均不建连**，spec 路径不触发任何连接。
 - **规则 B（硬约束）**：`services` / `routers` / `clients` 的**工厂函数**与 `middlewares`（**数组构造**）不得在构造期查库 / 连 Redis / 发网络请求；一切需要真实连接的初始化放 service 的 `init()` / `workers` / `onReady`。违反会在 `generateOpenApi` **立刻暴露**。
+- **规则 B 补充（`ctx.config` 在出 spec 路径无值）**：`generateOpenApi` 不调 `loadConfig`，因此该路径下 `ctx.config` **运行期无值**；任何单元（含 core）都不得在**构造期**依赖 `ctx.config`，需要时按需**惰性读取**、缺失即视为未配置（与规则 B 一致）。
 
 ### 3.3 三层 API
 
@@ -343,6 +344,7 @@ export type MiddlewareContext<Database, Config> = Omit<ServiceContext<Database, 
 ```
 
 - **适配**：框架把每个单元的 `handle` 注册为框架的对应阶段钩子（默认 `preValidation`），并桥接 `next`；`handle` 返回而不调用 `next` 即**终止链**（由框架收尾响应）。
+- **内置单元 vs 自定义单元**：内置标准单元（`cors` / `context`）内部可绑定到框架阶段（`cors` 走全局插件、`context` 走 `decorateRequest`），由**框架内部适配器**负责；自定义单元走通用 `handle` → 默认阶段钩子路径。适配器**不进公共契约**。
 - **不暴露框架类型**：公共契约里不出现 `FastifyInstance` / `FastifyRequest` / `FastifyPluginAsync`；需要框架内部能力的装配一律归 core（§5）。
 - **`opts` 只承载策略与行为**（`verify` / `check` / `origins` / `defaultLimit`），它们在 `server.ts` 顶层即已知；需要运行时数据的单元在**注册期**从框架注入的 `ctx` 读取。
 
@@ -457,6 +459,7 @@ export interface ConfigContext<Database> {
 export interface BaseContext<Database, Config> {
   app: FastifyInstance
   log: LoggerLike
+  service: string                      // 权限注册键 / cache 前缀 / 失效通道前缀 / 日志标签（中间件与服务均需）
   config: Config                       // 当前配置快照（= 最近一次 loadConfig() 的返回值）
   database: Database
   redis?: RedisHandle                  // 惰性包装（规则 A）
@@ -491,6 +494,7 @@ export type ShutdownContext = BaseContext<unknown, unknown> & { services: unknow
 - `ctx.app` 只出现在服务侧类型；中间件侧类型 `MiddlewareContext` = `Omit<ServiceContext, 'app'>`（满足 D6）。
 - `ctx.services` 的**键恒等于 `services` 工厂返回对象的键**：`name` 只影响依赖图与报错里的展示名，不改键名（避免运行期取值错位）。
 - `ctx.config` 是**当前快照**：框架完成 `loadConfig` / 刷新后，读取 `ctx.config` 即得新值；需要感知变更的消费点用 `ctx.onConfigChange(listener)` 订阅（返回的退订函数在关闭步 `unsubscribeConfig` 统一调用，§7.3）。
+- `generateOpenApi` **不调 `loadConfig`**，故该路径下 `ctx.config` **运行期无值**：任何单元不得在**构造期**读取 `ctx.config`（与规则 B 一致），core 亦按需**惰性读取**、缺失即视为未配置。
 - 构造期限制（规则 B）：`services` / `routers` / `clients` / `middlewares` 不得在构造期查库 / 连 Redis。
 
 ---
@@ -595,3 +599,4 @@ activate: onClose → ready → onReady → listen(+ signal)
 5. **core 是否完全不留参数（已裁定）**：保持删除 `CoreOptions`，core **完全不留参数面**——`openapi` 的 `docPath` / `specVersion` / `servers` / `transform`、`requestId` 的 `header` / `trustInbound` / `generator`、`logging` 开关等一律**不下位**，全部固化；用户如确需变更，走既有逃生口 `configure`（§3.2）。
 6. **错误文案表的位置（已裁定）**：保留 `ServerConfig.messages`（纯数据字段，码 → 文案，不碰信封 / 状态码）。曾考虑模块自带文案（如 `UserError` 构造时带文案），未采用。
 7. **`loadConfig` 接收 `ConfigContext<Database>`（已裁定）**：`ServerConfig.loadConfig` 签名为 `(ctx: ConfigContext<Database>) => Config | Promise<Config>`；`ConfigContext` 是配置尚未就绪时的可见视图（`log` / `env` / `service` / `database` / `redis?` / `cache` / `disposer`，**不含** `config` / `services` / `app`），使业务配置**可从数据库加载**。`database` / `redis` 的连接串由**框架在配置前从 env 引导**（`DATABASE_URL` / `REDIS_URL`，固定约定），**不**取自 `loadConfig` 返回值，避免「配置需 database、database 需配置」的循环依赖（§3.1 / §6 / D9）。
+8. **实现裁定（差异定稿）**：实现期发现 5 处「实现 vs 设计」差异，本轮统一定稿（能对齐设计的改代码，属实现细节的写回设计稿）——① **空白 `x-request-id` 归一**：入站 header 经 `trim` 后为空视为缺失、重新 `randomUUID`，非空则 `trim` 后复用，且入口 `request.id`、日志字段 `requestId`、响应 header 回吐三者一致（§5.1）；② **内置单元适配器**：内置标准单元（`cors` / `context`）经**框架内部适配器**绑定到框架阶段，适配器不进公共契约（§4.2）；③ **`BaseContext` 补 `service`**（§6）；④ **`createRedis` 两个入口都构造惰性包装、均不建连**（§3.2 跳过集表 / 规则 A）；⑤ **`generateOpenApi` 不调 `loadConfig`**，该路径 `ctx.config` 运行期无值、任何单元不得在构造期读取（§3.2 / §6）。
