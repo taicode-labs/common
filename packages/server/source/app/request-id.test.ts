@@ -23,7 +23,7 @@ function createRequestIdServer() {
     title: 'Request Id Test',
     description: 'request id contract',
     version: '1.0.0',
-    database: false,
+    setup: () => ({}),
     loadConfig: () => ({}),
     services: () => ({}),
     routers: (ctx) => {
@@ -40,7 +40,7 @@ async function startBindingApp() {
     title: 'Request Id Normalize',
     description: 'request id normalization',
     version: '1.0.0',
-    database: false,
+    setup: () => ({}),
     loadConfig: () => ({}),
     services: () => ({}),
     routers: (ctx) => {
@@ -129,7 +129,7 @@ describe('requestId（设计 §5.1 / §8）', () => {
       title: 'Request Id Integration',
       description: 'request id integration',
       version: '1.0.0',
-      database: false,
+      setup: () => ({}),
       loadConfig: () => ({}),
       services: () => ({}),
       routers: (ctx) => {

@@ -3,8 +3,11 @@ import { z } from 'zod'
 
 import { defineServer, generateOpenApi, startServer } from './entries.js'
 import { SystemError, UserError } from './errors.js'
+import { createCache, createRedis } from './redis.js'
 import { createFakeDatabaseModule } from './test-support.js'
 
+import type { RedisCache } from '../redis-cache/index.js'
+import type { LifecycleUnit, RedisHandle } from './types.js'
 import type { FastifyInstance, FastifyPluginAsync, FastifySchema } from 'fastify'
 
 /**
@@ -44,6 +47,15 @@ interface SmokeConfiguration {
 
 interface SmokeDatabaseClient {
   readSystemConfiguration(): Promise<SmokeConfiguration>
+}
+
+/** `setup(ctx)` 返回的资源包（显式标注，避免资源实现的回调参数吃隐式 any） */
+interface SmokeSetup {
+  database: SmokeDatabaseClient
+  redis: RedisHandle | undefined
+  cache: RedisCache
+  /** 数据层释放：资源包里实现 `LifecycleUnit` 的项随统一生命周期逆序 dispose */
+  databaseLifecycle: LifecycleUnit
 }
 
 interface SmokeState {
@@ -99,7 +111,21 @@ describe('端到端冒烟：defineServer → startServer → inject → generate
         title: 'Smoke Service',
         description: '端到端冒烟用的最小服务',
         version: '1.4.0',
-        database: fakeDatabase,
+        setup: (ctx): SmokeSetup => {
+          const redis = createRedis(ctx)
+          const database = fakeDatabase.createClient({ log: ctx.log, env: ctx.env }) as SmokeDatabaseClient
+          return {
+            // 构造但不建连（规则 A）；出 spec 路径也会构造
+            database,
+            redis,
+            cache: createCache(ctx, redis),
+            // 关闭时释放连接（框架按「setup → services → middlewares」的逆序统一 dispose）
+            databaseLifecycle: {
+              name: 'database',
+              dispose: () => fakeDatabase.dispose?.(database),
+            },
+          }
+        },
         // 省略 `middlewares` = 默认预设 [cors, context, auth]（设计 §5.2）
         loadConfig: async (ctx) => {
           state.loadConfigCalls += 1
@@ -272,7 +298,7 @@ describe('端到端冒烟：defineServer → startServer → inject → generate
       title: 'Smoke Plugin',
       description: '非预置原生插件注册（configure 已删除后的替代路径）',
       version: '1.0.0',
-      database: false,
+      setup: () => ({}),
       loadConfig: () => ({}),
       services: () => ({}),
       routers: (ctx) => {

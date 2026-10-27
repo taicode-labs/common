@@ -91,7 +91,7 @@ describe('ctx.readConfig（设计 §3.1 ② / §6）', () => {
       title: 'Read Config Invalidation',
       description: 'redis invalidation channel drives config reload',
       version: '1.0.0',
-      database: false,
+      setup: () => ({}),
       loadConfig: () => current,
       services: () => ({}),
       routers: () => undefined,
@@ -148,7 +148,7 @@ describe('ctx.readConfig（设计 §3.1 ② / §6）', () => {
       title: 'Read Config OpenApi',
       description: 'readConfig is unavailable on the spec path',
       version: '1.0.0',
-      database: false,
+      setup: () => ({}),
       loadConfig: () => ({ siteName: 'spec', port: 1 }),
       services: () => ({}),
       routers: (ctx) => {

@@ -67,7 +67,7 @@ function createServer(configuration: TestConfiguration, authOptions?: AuthMiddle
     title: 'Widgets Service',
     description: '权限自注册测试用最小服务',
     version: '2.3.4',
-    database: false,
+    setup: () => ({}),
     loadConfig: () => configuration,
     // 默认预设去掉 auth，换上带选项的 auth（设计 §5.2 预设只是内容）
     middlewares: (ctx) => [...defaultMiddlewares(ctx).slice(0, -1), createAuthMiddleware(authOptions)],

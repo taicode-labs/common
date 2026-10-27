@@ -13,12 +13,16 @@ import type { ServerConfig } from './types.js'
 describe('defineServer 纯定义（设计 §3.2）', () => {
   it('返回带品牌字段的 Server，并原样保留配置', () => {
     let loadConfigCalls = 0
+    let setupCalls = 0
     const config = {
       service: 'define-server-test',
       title: 'Define Server Test',
       description: 'define server test',
       version: '1.0.0',
-      database: false as const,
+      setup: () => {
+        setupCalls += 1
+        return {}
+      },
       loadConfig: () => {
         loadConfigCalls += 1
         return { enabled: true }
@@ -33,7 +37,8 @@ describe('defineServer 纯定义（设计 §3.2）', () => {
     expect(server).toMatchObject({ service: 'define-server-test', title: 'Define Server Test' })
     expect(server.services).toBe(config.services)
     expect(server.routers).toBe(config.routers)
-    // 纯定义：不调用 loadConfig
+    // 纯定义：不调用 setup / loadConfig
+    expect(setupCalls).toBe(0)
     expect(loadConfigCalls).toBe(0)
   })
 
@@ -43,7 +48,7 @@ describe('defineServer 纯定义（设计 §3.2）', () => {
       title: 'Is Server Test',
       description: 'is server test',
       version: '1.0.0',
-      database: false,
+      setup: () => ({}),
       loadConfig: () => ({}),
       services: () => ({}),
       routers: () => undefined,
@@ -64,7 +69,7 @@ describe('defineServer 纯定义（设计 §3.2）', () => {
         service: 'missing-version',
         title: 'Missing Version',
         description: '缺 version 必须编译失败',
-        database: false,
+        setup: () => ({}),
         loadConfig: () => ({}),
         services: () => ({}),
         routers: () => undefined,

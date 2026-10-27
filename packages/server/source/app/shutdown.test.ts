@@ -4,13 +4,16 @@ import { defineServer, startServer } from './entries.js'
 import { runShutdown, SHUTDOWN_ORDER } from './shutdown.js'
 
 import type { ShutdownHandles, ShutdownStepName } from './shutdown.js'
-import type { DatabaseModule } from './types.js'
+import type { LifecycleUnit } from './types.js'
 
 /**
- * 关闭流程（设计 §7.3，固定 6 步）。
+ * 关闭流程（设计 §7.3，固定三步）。
  *
- * 顺序写死在数组里：`stopProducers` → `unsubscribeConfig` → `disposeLifecycleUnits`
- * → `disposeClients` → `disposeRedis` → `disposeDatabase`；单步失败记录后**继续**，最后聚合上报。
+ * `setup` 统一引导块上线后，框架不再持有 Redis / 数据库 / 外链客户端：资源在资源包里，
+ * 凡实现 `LifecycleUnit` 的项随 `disposeLifecycleUnits` 逆序释放（**setup 资源包最后**）。
+ *
+ * 顺序写死在数组里：`stopProducers` → `unsubscribeConfig` → `disposeLifecycleUnits`；
+ * 单步失败记录后**继续**，最后聚合上报。
  */
 
 interface LogEntry {
@@ -34,21 +37,15 @@ function createRecordingHandles(record: string[], throwOn?: ShutdownStepName): S
     stopProducers: step('stopProducers'),
     unsubscribeConfig: step('unsubscribeConfig'),
     disposeLifecycleUnits: step('disposeLifecycleUnits'),
-    disposeClients: step('disposeClients'),
-    disposeRedis: step('disposeRedis'),
-    disposeDatabase: step('disposeDatabase'),
   }
 }
 
 describe('SHUTDOWN_ORDER（设计 §7.3）', () => {
-  it('固定 6 步且顺序不可变', () => {
+  it('固定三步且顺序不可变', () => {
     expect(SHUTDOWN_ORDER).toEqual([
       'stopProducers',
       'unsubscribeConfig',
       'disposeLifecycleUnits',
-      'disposeClients',
-      'disposeRedis',
-      'disposeDatabase',
     ])
   })
 })
@@ -79,26 +76,23 @@ describe('runShutdown', () => {
 })
 
 describe('关闭流程集成（设计 §7.3）', () => {
-  it('默认 6 步按序执行：disposer → lifecycle 逆序 → clients → database', async () => {
+  it('默认三步按序执行：disposer → lifecycle 逆序（setup 资源包最后释放）', async () => {
     const calls: string[] = []
-    const database: DatabaseModule<unknown> = {
-      createClient: () => ({}),
-      classifyError: () => null,
-      dispose: () => {
-        calls.push('disposeDatabase')
-      },
-    }
 
     const server = defineServer({
       service: 'shutdown-integration',
       title: 'Shutdown Integration',
       description: 'shutdown integration',
       version: '1.0.0',
-      database,
+      // 资源包里的 LifecycleUnit：dispose 发生在 services / middlewares 之后
+      setup: (): { database: LifecycleUnit } => ({
+        database: {
+          dispose: () => {
+            calls.push('disposeDatabase')
+          },
+        },
+      }),
       loadConfig: () => ({}),
-      clients: () => () => {
-        calls.push('disposeClients')
-      },
       services: (ctx) => {
         ctx.disposer.addDisposer(() => {
           calls.push('stopProducers')
@@ -118,7 +112,7 @@ describe('关闭流程集成（设计 §7.3）', () => {
     const app = await startServer(server, { listen: false, runWorkers: false })
     await app.close()
 
-    expect(calls).toEqual(['stopProducers', 'disposeLifecycleUnits', 'disposeClients', 'disposeDatabase'])
+    expect(calls).toEqual(['stopProducers', 'disposeLifecycleUnits', 'disposeDatabase'])
   })
 
   it('StartServerOptions.shutdown 整体覆盖默认关闭流程', async () => {
@@ -128,7 +122,7 @@ describe('关闭流程集成（设计 §7.3）', () => {
       title: 'Shutdown Override',
       description: 'shutdown override',
       version: '1.0.0',
-      database: false,
+      setup: () => ({}),
       loadConfig: () => ({}),
       services: () => ({
         a: {

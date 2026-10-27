@@ -39,7 +39,7 @@ describe('数组序即注册序（设计 §4.2）', () => {
       title: 'Middleware Order',
       description: 'middleware order',
       version: '1.0.0',
-      database: false,
+      setup: () => ({}),
       loadConfig: () => ({}),
       services: () => ({}),
       middlewares: () => [makeUnit('third'), makeUnit('first'), makeUnit('second')],
@@ -65,7 +65,7 @@ describe('数组序即注册序（设计 §4.2）', () => {
       title: 'Middleware View',
       description: 'middleware view',
       version: '1.0.0',
-      database: false,
+      setup: () => ({}),
       loadConfig: () => ({}),
       services: (ctx) => {
         servicesCtx = ctx
@@ -110,7 +110,7 @@ describe('数组序即注册序（设计 §4.2）', () => {
       title: 'Middleware Terminate',
       description: 'middleware terminate',
       version: '1.0.0',
-      database: false,
+      setup: () => ({}),
       loadConfig: () => ({}),
       services: () => ({}),
       middlewares: () => [

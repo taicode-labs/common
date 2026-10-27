@@ -114,7 +114,7 @@ describe('startServer 集成：声明序 / 逆序 dispose', () => {
       title: 'Lifecycle Integration',
       description: 'lifecycle integration',
       version: '1.0.0',
-      database: false,
+      setup: () => ({}),
       loadConfig: () => ({}),
       services: () => ({
         ledger: {
@@ -191,7 +191,7 @@ describe('startServer 集成：声明序 / 逆序 dispose', () => {
       title: 'Lifecycle Init Error',
       description: 'init error must reject',
       version: '1.0.0',
-      database: false,
+      setup: () => ({}),
       loadConfig: () => ({}),
       services: () => ({
         broken: {

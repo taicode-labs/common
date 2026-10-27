@@ -76,14 +76,18 @@ export interface InitLifecycleUnitsParams extends LifecycleLogContext {
   middlewares: readonly LifecycleUnit[]
 }
 
+/** 资源包 / 单元组里值为 `false` 的项 = 编译期静态关闭：不参与生命周期 */
+function liveEntries(group: Record<string, unknown> | undefined): Array<[string, unknown]> {
+  return Object.entries(group ?? {}).filter(([, value]) => value !== false)
+}
+
 /**
  * 启动序（设计 §4.1）：`setup` 资源包 → `services`（对象声明序）→ `middlewares`（数组序）；逐项 `await init?.()`。
  *
  * 逐单元打日志（设计 §7.1）：开始 / 完成 `debug`，失败 `error`（带 `service` + `unit` + `stage` + `phase`）。
  */
 export async function initLifecycleUnits(params: InitLifecycleUnitsParams): Promise<void> {
-  for (const key of Object.keys(params.setup ?? {})) {
-    const unit = params.setup?.[key]
+  for (const [key, unit] of liveEntries(params.setup)) {
     await runLifecycleUnit(params, SETUP_STAGE, serviceUnitName(unit, key), unit, LIFECYCLE_PHASE_INIT)
   }
   for (const key of Object.keys(params.services ?? {})) {
@@ -125,8 +129,7 @@ export function buildDisposeOrder(params: BuildDisposeOrderParams): Array<() => 
     const unit = params.services?.[key]
     steps.push(() => runLifecycleUnit(params, SERVICES_STAGE, serviceUnitName(unit, key), unit, LIFECYCLE_PHASE_DISPOSE))
   }
-  for (const key of Object.keys(params.setup ?? {}).reverse()) {
-    const unit = params.setup?.[key]
+  for (const [key, unit] of liveEntries(params.setup).reverse()) {
     steps.push(() => runLifecycleUnit(params, SETUP_STAGE, serviceUnitName(unit, key), unit, LIFECYCLE_PHASE_DISPOSE))
   }
   return steps

@@ -1,19 +1,28 @@
 import { describe, expect, it } from 'vitest'
 
 import { defineServer, generateOpenApi, startServer } from './entries.js'
+import { createCache, createRedis } from './redis.js'
 
-import type { ConfigContext, DatabaseModule } from './types.js'
+import type { RedisCache } from '../redis-cache/index.js'
+import type { ConfigContext, RedisHandle, SetupContext } from './types.js'
 
 /**
  * `loadConfig(ctx)` 入参契约（设计 §3.1 ② / §6 / D9）。
  *
- * `ConfigContext` 是**配置尚未就绪时的可见视图**：`log` / `env` / `service` / `database` / `redis?` /
- * `cache` / `disposer`。**不含** `config`（正在加载）/ `services`（尚未构造）/ `app`；
- * 连接串由框架在配置前从 env 引导，故 `ctx.database` 已可用，业务配置**可从库中读**。
+ * `ConfigContext` 是**配置尚未就绪时的可见视图**：`SetupContext`（`log` / `env` / `service` /
+ * `disposer`）+ `setup(ctx)` 返回的资源包（`Live<Setup>`）。**不含** `config`（正在加载）/
+ * `services`（尚未构造）/ `app`；资源由 `setup` 在配置前构造，故 `ctx.database` 已可用，
+ * 业务配置**可从库中读**。
  */
 
 interface FakeDatabase {
   get(key: string): Promise<string | undefined>
+}
+
+interface LoadConfigSetup {
+  database: FakeDatabase
+  redis: RedisHandle | undefined
+  cache: RedisCache
 }
 
 const rows: Record<string, string> = { 'server.domain': 'example.com' }
@@ -22,22 +31,23 @@ const fakeDatabase: FakeDatabase = {
   get: (key) => Promise.resolve(rows[key]),
 }
 
-const database: DatabaseModule<FakeDatabase> = {
-  createClient: () => fakeDatabase,
-  classifyError: () => null,
+/** 资源包：数据库 + 惰性 Redis/cache（`REDIS_URL` 缺失时 `redis` 为 `undefined`） */
+function createSetup(ctx: SetupContext): LoadConfigSetup {
+  const redis = createRedis(ctx)
+  return { database: fakeDatabase, redis, cache: createCache(ctx, redis) }
 }
 
 describe('loadConfig 的 ConfigContext（设计 §3.1 ② / §6 / D9）', () => {
   it('入参含 log/env/service/database/cache/disposer，且不含 config/services/app', async () => {
     delete process.env.REDIS_URL
-    const captured: ConfigContext<FakeDatabase>[] = []
+    const captured: ConfigContext<LoadConfigSetup>[] = []
 
     const server = defineServer({
       service: 'load-config-test',
       title: 'Load Config Test',
       description: 'load config contract',
       version: '1.0.0',
-      database,
+      setup: createSetup,
       loadConfig: (ctx) => {
         captured.push(ctx)
         return { domain: 'example.com' }
@@ -72,7 +82,7 @@ describe('loadConfig 的 ConfigContext（设计 §3.1 ② / §6 / D9）', () => 
       title: 'Load Config DB',
       description: 'load config from database',
       version: '1.0.0',
-      database,
+      setup: createSetup,
       loadConfig: async (ctx) => ({ domain: await ctx.database.get('server.domain') }),
       services: () => ({}),
       routers: (ctx) => {
@@ -97,7 +107,7 @@ describe('loadConfig 的 ConfigContext（设计 §3.1 ② / §6 / D9）', () => 
       title: 'Load Config Red Line',
       description: 'generateOpenApi must not call loadConfig',
       version: '1.0.0',
-      database,
+      setup: createSetup,
       loadConfig: () => {
         calls += 1
         return {}

@@ -105,13 +105,28 @@ export interface ServiceContextRefs<Setup, Config> {
   servicesRef: { current: unknown }
 }
 
+/**
+ * 运行时镜像 `Live<T>`：剔除值为 `false` 的键（编译期静态关闭）。
+ *
+ * 资源包里写 `telemetry: false` 时，`ctx` 上**既没有**这个键的类型，也**没有**它的运行时值。
+ */
+export function liveResources(setup: object): Record<string, unknown> {
+  const result: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(setup)) {
+    if (value !== false) {
+      result[key] = value
+    }
+  }
+  return result
+}
+
 /** 构造 `middlewares` / `services` / `routers` / `onReady` 共用的 `ServiceContext` */
 export function createServiceContext<Setup, Config>(
   refs: ServiceContextRefs<Setup, Config>,
 ): ServiceContext<Setup, Config> {
   const ctx = {
     // 资源包先展开；框架字段后写 → 碰撞时框架字段胜出
-    ...refs.setup,
+    ...liveResources(refs.setup),
     app: refs.app,
     log: refs.log,
     service: refs.service,
@@ -158,12 +173,12 @@ export interface ConfigContextParams<Setup> {
 export function createConfigContext<Setup>(params: ConfigContextParams<Setup>): ConfigContext<Setup> {
   return {
     // 资源包先展开；框架字段后写 → 碰撞时框架字段胜出
-    ...params.setup,
+    ...liveResources(params.setup),
     log: params.log,
     env: params.env,
     service: params.service,
     disposer: params.disposer,
-  }
+  } as ConfigContext<Setup>
 }
 
 /** `createShutdownContext` 入参（参数签名内联对象类型已按 lint 规则外提） */

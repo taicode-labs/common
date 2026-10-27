@@ -25,7 +25,7 @@ function createErrorContractServer() {
     title: 'Error Contract',
     description: 'error contract',
     version: '1.0.0',
-    database: false,
+    setup: () => ({}),
     loadConfig: () => ({}),
     services: () => ({}),
     routers: (ctx) => {

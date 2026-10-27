@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 
 import { defineServer, generateOpenApi, startServer } from './entries.js'
+import { createRedis } from './redis.js'
 import { createFakeDatabaseModule } from './test-support.js'
 
 import type { FastifySchema } from 'fastify'
@@ -38,7 +39,10 @@ describe('generateOpenApi（设计 §3.2 红线）', () => {
       title: 'OpenAPI Test',
       description: 'openapi description',
       version: '1.2.3',
-      database: fakeDatabase,
+      setup: (ctx) => {
+        fakeDatabase.createClient({ log: ctx.log, env: ctx.env })
+        return {}
+      },
       loadConfig: () => {
         loadConfigCalls += 1
         return {}
@@ -61,21 +65,18 @@ describe('generateOpenApi（设计 §3.2 红线）', () => {
     expect(Object.keys(spec.components?.securitySchemes ?? {})).toContain('bearerAuth')
   })
 
-  it('跳过集：不跑 clients / initLifecycleUnits / workers / onReady（但跑 services 与 routers）', async () => {
+  it('跳过集：不跑 initLifecycleUnits / workers / onReady（但跑 setup / services 与 routers）', async () => {
     const calls: string[] = []
     const server = defineServer({
       service: 'openapi-skip-set',
       title: 'OpenAPI Skip Set',
       description: 'skip set',
       version: '1.0.0',
-      database: false,
-      loadConfig: () => ({}),
-      clients: () => {
-        calls.push('clients')
-        return () => {
-          calls.push('clients-dispose')
-        }
+      setup: () => {
+        calls.push('setup')
+        return {}
       },
+      loadConfig: () => ({}),
       services: () => {
         calls.push('services')
         return {
@@ -99,7 +100,7 @@ describe('generateOpenApi（设计 §3.2 红线）', () => {
 
     await generateOpenApi(server)
 
-    expect(calls).toEqual(['services', 'routers'])
+    expect(calls).toEqual(['setup', 'services', 'routers'])
   })
 
   it('version 原样进入 spec（必填，无默认值）', async () => {
@@ -108,7 +109,7 @@ describe('generateOpenApi（设计 §3.2 红线）', () => {
       title: 'Default Version',
       description: 'default version',
       version: '2.3.4',
-      database: false,
+      setup: () => ({}),
       loadConfig: () => ({}),
       services: () => ({}),
       routers: () => undefined,
@@ -127,7 +128,8 @@ describe('generateOpenApi（设计 §3.2 红线）', () => {
         title: 'Redis Lazy',
         description: 'redis lazy',
         version: '1.0.0',
-        database: false,
+        // setup 里照常构造 Redis 句柄（惰性包装：不建连、不 ping）
+        setup: (ctx): { redis: ReturnType<typeof createRedis> } => ({ redis: createRedis(ctx) }),
         loadConfig: () => ({}),
         services: () => ({}),
         routers: () => undefined,
@@ -150,7 +152,7 @@ describe('startServer 与 generateOpenApi 共用同一份定义', () => {
       title: 'Shared Definition',
       description: 'shared definition',
       version: '1.0.0',
-      database: false,
+      setup: () => ({}),
       loadConfig: () => {
         loadConfigCalls += 1
         return {}
