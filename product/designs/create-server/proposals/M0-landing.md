@@ -57,12 +57,12 @@ common（已就绪，发布版本）
 | # | 动作 | 具体 |
 |---|---|---|
 | 1 | **删手写装配** | 删除 `source/app.ts` 里的 `createApp()` 全流程（`Fastify()` 构造、`loadPostgresConfig` → `PrismaPg` → `PrismaClient`、`setValidatorCompiler` / `setSerializerCompiler`、插件逐个 `register`、`createServices` 收集、`registerRouters` 调用、`onClose` 清理、`listen`）。迁移期可先另存 `source/app.legacy.ts`（仅回退样本，不被任何文件 import），一个发布周期后删除 |
-| 2 | **新增 `source/server.ts`** | 只写 `defineServer({...})`：`service` / `title` / `description` / `version`（**必填**，从自身 `package.json` 读入；缺失将编译失败）/ `loadConfig` / `database` / `messages` / `services` / `workers`（如有）/ `routers` / `onReady`（如有）。目标 ≤ 30–40 行（design §9） |
+| 2 | **新增 `source/server.ts`** | 只写 `defineServer({...})`：`service` / `title` / `description` / `version`（**必填**，从自身 `package.json` 读入；缺失将编译失败）/ `loadConfig` / `database` / `services` / `workers`（如有）/ `routers` / `onReady`（如有）。目标 ≤ 30–40 行（design §9） |
 | 3 | **改写 `source/index.ts`** | 收缩为 `startServer(server).catch(...)`；删除自建 `app.listen` 与 `process.on('SIGTERM' / 'SIGINT' / 'uncaughtException' / 'unhandledRejection')`（框架在 `listen: true` 时统一装） |
 | 4 | **删 `config/load-env.ts`** | `startServer` 固定加载 `.env.dev < .env < .env.local`（`ENV=test` 追加 `.env.test.local`）；仓内不再有第二份 env 加载实现 |
-| 5 | **`config/global-config.ts` 收敛** | `initGlobalConfig` / `disposeGlobalConfig` / 周期刷新 / Redis 失效通道全部交给框架；文件只保留**服务专属值 schema**（不删文件，design §3.1 ③） |
+| 5 | **`config/global-config.ts` 收敛** | `initGlobalConfig` / `disposeGlobalConfig` / 配置重载（**由 Redis 失效通道主动触发，无周期轮询**）/ 失效订阅全部交给框架；文件只保留**服务专属值 schema**（不删文件，design §3.1 ③ / §10-13） |
 | 6 | **删 `config/index.ts` 的 `export const config = loadConfig()`** | 配置改为 `defineServer({ loadConfig })` 的返回值；运行期消费配置一律走 `ctx.readConfig(key)`（**每次现读，不得缓存返回值**），模块级单例读取点全部改为 `ctx` 访问 / 入参传递（design §6 / §10-10） |
-| 7 | **删 `source/plugins/*`** | `cors` / `cookie` / `openapi` / `response` / `schema` / `rate-limit` 收归 core 或标准中间件（design §5.1 / §5.2）；`auth` 改为 `createAuthMiddleware()`（account 改为 `createProviderAuthMiddleware({ check })`）；业务文案表改走 `ServerConfig.messages`（纯数据：码 → 文案）。**同时删除自写的 `extractPermissionOperations` 与对 account SDK `registerPermissionOperation` 的调用**（权限操作自注册改由 `createAuthMiddleware` 内置，design §5.2 / §10-11；`release` / `notice` / `observai` 各有一份） |
+| 7 | **删 `source/plugins/*`** | `cors` / `cookie` / `openapi` / `response` / `schema` / `rate-limit` 收归 core 或标准中间件（design §5.1 / §5.2）；`auth` 改为 `createAuthMiddleware()`（account 改为 `createProviderAuthMiddleware({ check })`）；错误只给稳定**码**，文案归前端 / i18n（design §10-6，框架不再承载 `messages`）。**同时删除自写的 `extractPermissionOperations` 与对 account SDK `registerPermissionOperation` 的调用**（权限操作自注册改由 `createAuthMiddleware` 内置，design §5.2 / §10-11；`release` / `notice` / `observai` 各有一份） |
 | 8 | **`source/errors.ts` 改造** | 业务错误统一用框架导出的 `UserError` / `SystemError`；删除本地 `mapStatus` / 错误类工厂（design §5.1 / D7） |
 | 9 | **`prisma.config.ts`** | 改用 `import { loadEnvFiles } from '@taicode/common-server/app'` + `loadEnvFiles()`（替换各仓本地 `load-env` / `dotenv/config`） |
 | 10 | **`vitest.config.ts`** | 同上（`loadEnvFiles(['.env.test.local'])`）；构建工具进程必须显式加载（design §3.1 ①「工具进程」） |

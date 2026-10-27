@@ -31,12 +31,12 @@
 |---|---|---|
 | **D1** | 默认就在函数里，不在配置里 | 每个横切能力都是一个工厂函数，**零参数调用即完整可用**（`createAuthMiddleware()`）。不存在「框架没做完，所以你必须写 `false`」这种状态 |
 | **D2** | 单一 `ctx`，全 hook 统一签名 | 所有 hook 都是 `(ctx) => ...`，`ctx` 是同一对象的分阶段视图。加依赖不改签名 |
-| **D3** | 配置只给一个方法 | `defineServer` 只要求 `loadConfig: (ctx: ConfigContext<Database>) => Config`；env 由框架按固定约定加载，`loadConfig` 的调用、周期刷新、失效与关闭全部由框架管理；`ctx`（`ConfigContext`）是**配置尚未就绪时的可见视图**，已含 `database` / `redis` / `cache`（§3.1 / §6） |
+| **D3** | 配置只给一个方法 | `defineServer` 只要求 `loadConfig: (ctx: ConfigContext<Database>) => Config`；env 由框架按固定约定加载，`loadConfig` 的加载、失效（**由 Redis 失效通道主动触发，无周期轮询**）与关闭全部由框架管理；`ctx`（`ConfigContext`）是**配置尚未就绪时的可见视图**，已含 `database` / `redis` / `cache`（§3.1 / §6） |
 | **D4** | 配置分层：env 管「怎么连」，数据库管「怎么跑」 | 基础设施连接（Postgres / Redis / 端口）只走 env；业务运行配置统一从数据库（`SystemConfig`）加载 |
 | **D5** | 命名不用缩写 | 标识符全拼（`requestId` / `database` / `configuration`）；HTTP header 用 kebab-case 全拼（`x-request-id`）。仅第三方既定名（`pino` / `jsonc`）例外；类型参数同样适用（如 `Database` / `Services` / `Config`） |
 | **D6** | 公共契约不接触框架类型 | 中间件单元按**标准接口**实现（`handle` + `init`/`dispose`），由框架内部适配为框架钩子；任何必须依赖框架内部能力的装配归 **core**（§5），且 core 只放框架集成能力（`schema` / `response` / `cookie` / `openapi` / `logging`）、**锁定不可替换与修改** |
 | **D7** | 错误契约强制，不可配置 | 框架直接提供并导出 `UserError` / `SystemError`，业务必须抛出二者；状态码映射（`UserError`→400 / `SystemError`→500）与信封由框架固定，不存在错误类工厂或状态码映射配置 |
-| **D8** | 依赖声明化，校验放在装配期 | 生命周期单元可声明可选 `name` / `dependsOn`；框架在**单元构造完成之后、任何 `init()` 之前**对 `services` 建依赖图（稳定拓扑排序 + 环检测 + 缺目标检测），违规 **fail-fast** 并指出涉及的 `name`。`name` 用于**依赖校验 / 错误定位 / 日志跟踪**（§4.1 / §7.1），`dependsOn` 仅参与依赖图；二者都不改变 `middlewares` 的数组注册序 |
+| **D8** | services 禁止相互依赖，顺序由声明决定 | 生命周期单元只声明可选 `name`（**无 `dependsOn`**）；`services` **不得相互依赖**，顺序语义只有「按对象声明序 `init`、倒序 `dispose`」（`middlewares` 按数组序）。框架在**单元构造完成之后、任何 `init()` 之前**做装配期守卫：任一单元带非空 `dependsOn` 即 **fail-fast**（`SystemError('SERVICE_DEPENDENCY_NOT_ALLOWED')`）；`name` 只用于**错误定位 / 日志跟踪**（§4.1 / §7.1） |
 | **D9** | 配置前资源从 env 引导，业务配置可来自数据库 | `DATABASE_URL` / `REDIS_URL` 等连接串由**框架在配置前**直接读 env（固定约定），用于构造 `database` / `redis`，**不**取自 `loadConfig` 返回值；`loadConfig` 只产出**业务配置值**（可读 env，亦可经 `ctx.database` 读库），其入参 `ConfigContext` 已含 `database` / `redis` / `cache`，避免「配置需 database、database 需配置」的循环依赖（§3.1 / §6） |
 
 一句话：**旧设计让每个服务「组装一个服务器」；本设计让每个服务「声明一个服务」。**
@@ -49,7 +49,7 @@
 
 1. `defineServer()` / `startServer()` / `generateOpenApi()`（定义 / 启动 / 出文档）
 2. `createXxxMiddleware()`（**标准**中间件工厂，只在要改默认行为时出现）
-3. `UserError` / `SystemError`（**错误类型**，框架导出；业务抛出二者，§5.1）；`LifecycleDependencyError`（仅装配期由框架抛出，业务不构造，§4.1）
+3. `UserError` / `SystemError`（**错误类型**，框架导出；业务抛出二者，§5.1）；装配期守卫错误码 `SERVICE_DEPENDENCY_NOT_ALLOWED`（仅装配期由框架以 `SystemError` 抛出，业务不构造，§5.1 / §5.3）
 4. `loadEnvFiles()`（工具进程显式加载 env；仅 `vitest.config.ts` / `scripts/*.ts` 这类构建工具进程需要）
 
 配置层不再是独立 API：**env 由框架固定加载**，业务配置由 `defineServer({ loadConfig })` 里的一个方法提供（§3.1）。
@@ -71,7 +71,7 @@
 | `debug` | 由 `ENV === 'development'` 派生；**不再控制日志开关**（日志始终开启，级别取 `LOG_LEVEL`，默认 `info`） |
 | 工具进程 | `vitest.config.ts` / `scripts/*.ts` 等**构建工具进程**不受 `startServer` 覆盖，须显式调用框架导出的 `loadEnvFiles()` |
 
-**② config：用户只提供 `loadConfig`**。业务运行配置（原 `globalConfig`）统一由 `defineServer` 的 `loadConfig: (ctx: ConfigContext<Database>) => Config | Promise<Config>` 提供；框架负责调用、**周期刷新（重载）+ Redis 失效通道**、启动重试，并把结果经 **`ctx.readConfig(key)`** 供消费（§6）。**快照会过时**（周期刷新 / Redis 失效都在改它），因此消费点**必须每次调用访问器**，不得把结果缓存到局部变量 / 服务字段。入参 `ctx` 是**配置尚未就绪时的可见视图**（`ConfigContext`：`log` / `env` / `service` / `database` / `redis?` / `cache` / `disposer`），**不含** `config` / `readConfig` / `services` / `app`；函数内可直接读 `process.env`（env 已由框架加载好），也可经 `ctx.database` 读库。
+**② config：用户只提供 `loadConfig`**。业务运行配置（原 `globalConfig`）统一由 `defineServer` 的 `loadConfig: (ctx: ConfigContext<Database>) => Config | Promise<Config>` 提供；框架负责调用、**由 Redis 失效通道主动触发的重载**、启动重试，并把结果经 **`ctx.readConfig(key)`** 供消费（§6）。**快照会过时**（失效通道触发的重载会改写它），因此消费点**必须每次调用访问器**，不得把结果缓存到局部变量 / 服务字段。入参 `ctx` 是**配置尚未就绪时的可见视图**（`ConfigContext`：`log` / `env` / `service` / `database` / `redis?` / `cache` / `disposer`），**不含** `config` / `readConfig` / `services` / `app`；函数内可直接读 `process.env`（env 已由框架加载好），也可经 `ctx.database` 读库。
 
 **连接串在配置前由框架引导**：`DATABASE_URL` / `REDIS_URL`（及等价连接参数）由框架在**配置前**直接读 env（固定约定），用于构造 `database` / `redis`，**不**取自 `loadConfig` 返回值；故 `loadConfig` 的 `ctx` 已含构造好的 `database` / `redis` / `cache`，既不循环依赖，又能让业务配置从 数据库 加载（D9）。
 
@@ -88,7 +88,7 @@
 
 > **红线**：`generateOpenApi` 全程**不得要求配置有效**——不 `await loadConfig()`、不要求 `DATABASE_URL` / `REDIS_URL` 有效（与 CI / Docker 无 prod 配置一致；结构性保证见 §3.2 规则 A / B）。
 
-刷新参数（周期 / 重试 / Redis 失效开关）由**框架固定默认**，`defineServer` **不提供**覆盖面（与「core 无参数面」同一口径，已裁定见 §10-2）。
+重试参数与 Redis 失效通道由**框架固定默认**（配置变更**无周期轮询**，见 §10-13），`defineServer` **不提供**覆盖面（与「core 无参数面」同一口径，已裁定见 §10-2）。
 
 ### 3.2 `defineServer()` / `startServer()` / `generateOpenApi()`
 
@@ -120,7 +120,6 @@ export const server = defineServer({
     PrismaNamespace: Prisma,
     adapter: (pg) => new PrismaPg(pg, { schema: pg.schema }),
   }),
-  messages: ACCOUNT_ERROR_MESSAGES,           // 错误文案表：纯数据（码 → 文案），不改信封 / 状态码
 
   // 中间件：有序数组，框架严格按返回顺序注册（省略 = 默认预设 defaultMiddlewares(ctx)）
   // account 是签发方，不校下游：去掉预设里的 auth，改用 provider 骨架再追加 rateLimit。
@@ -184,9 +183,6 @@ export interface ServerConfig<Database, Services, Config> {
   // ── 数据层（必填，或 false）─────────────────────────────────
   database: DatabaseModule<Database> | false
 
-  // ── 错误文案表（数据输入：码 → 文案；不影响信封与状态码，§5.1 / §10-6）──
-  messages?: Record<string, string>
-
   // ── 装配：标准中间件单元（有序数组；省略 = 默认预设）────────
   middlewares?: (ctx: ServiceContext<Database, Config>) => MiddlewareUnit[]
 
@@ -243,8 +239,8 @@ export function generateOpenApi<Database, Services, Config>(
 | `initConfig`（await）+ `clients` | ✅ | ❌ |
 | `createServices` | ✅ | ✅ |
 | `registerMiddleware`（标准中间件） | ✅ | ✅ |
-| `validateLifecycleDependencies`（依赖图 / 拓扑 / 环检测，§4.1） | ✅ | ✅ |
-| `initLifecycleUnits`（统一 init，services 拓扑序 → middlewares 数组序）+ `workers` | ✅ | ❌ |
+| `assertNoUnitDependencies`（装配期守卫：单元不得声明 `dependsOn`，§4.1 / §5.3） | ✅ | ✅ |
+| `initLifecycleUnits`（统一 init，services 声明序 → middlewares 数组序）+ `workers` | ✅ | ❌ |
 | `routers` / `ready` | ✅ | ✅ |
 | `onReady` / `listen` / signal | ✅ | ❌ |
 
@@ -273,20 +269,19 @@ export function generateOpenApi<Database, Services, Config>(
 ### 4.1 统一生命周期单元（`LifecycleUnit`）
 
 ```ts
-/** 带可选名字的单元基类：名字用于依赖校验 / 错误定位 / 日志跟踪 */
+/** 带可选名字的单元基类：名字用于错误定位 / 日志跟踪 */
 export interface NamedUnit {
-  name?: string                       // 可选：依赖校验 / 错误定位 / 日志跟踪，不影响注册 / 启动顺序
+  name?: string                       // 可选：错误定位 / 日志跟踪，不影响注册 / 启动顺序
 }
 
-/** services 单元：NamedUnit + dependsOn + init/dispose */
+/** services 单元：NamedUnit + init/dispose（不得声明 dependsOn） */
 export interface LifecycleUnit extends NamedUnit {
-  dependsOn?: string[]                // 可选（仅 services 生效）：同一 services 内其它单元的有效名字
-  init?(): void | Promise<void>       // 启动：框架按顺序逐个 await
-  dispose?(): void | Promise<void>    // 关闭：框架按逆序逐个 await
+  init?(): void | Promise<void>       // 启动：框架按声明序逐个 await
+  dispose?(): void | Promise<void>    // 关闭：框架按声明逆序逐个 await
 }
 ```
 
-**能力分级（类型层面，§4.2）**：`LifecycleUnit`（`services` 语义）带 `dependsOn`；**`MiddlewareUnit` 只继承 `NamedUnit`（仅 `name`）、不暴露 `dependsOn`** —— 中间件是一等公民地拥有名字，但依赖关系只能是数组顺序；甩 JS / `as any` 绕过类型在中间件上写 `dependsOn` 仍会被**装配期守卫 fail-fast**。
+**能力分级（类型层面，§4.2）**：`LifecycleUnit` 与 `MiddlewareUnit` 都只继承 `NamedUnit`（仅 `name`），**都不暴露 `dependsOn`** —— `services` 之间不得相互依赖，顺序语义只有「对象声明序 / 数组序」；甩 JS / `as any` 绕过类型写 `dependsOn` 会被**装配期守卫 fail-fast**（§5.3）。
 
 **有效名字（确定性退路，不要求用户命名）**：
 
@@ -295,15 +290,11 @@ export interface LifecycleUnit extends NamedUnit {
 | `services` | `unit.name ?? 对象键` | 对象键在 JS 对象内天然唯一，默认零配置可用 |
 | `middlewares` | `unit.name ?? '<service>:middleware[<index>]'` | 数组无键，退路用「服务名 + 序号」 |
 
-同一声明内有效名字重复 → 同样 fail-fast（否则 `dependsOn` 有歧义）。
+**顺序与守卫规则**：
 
-**校验与排序规则**：
-
-- **名字用途**：`name` 用于**依赖校验 / 错误定位 / 日志跟踪**（§7.1）；有效名字同时出现在报错与逐单元日志里，只影响展示与日志，不变任何注册 / 启动顺序。
-- **依赖图只对 `services` 建**。`middlewares` 的顺序已由数组显式表达，且注册序必须严格等于数组序（§4.2）；若再允许 `dependsOn`，就会出现两个真相源。**在 `middlewares` 单元上写 `dependsOn` → 装配期报错**，提示改用数组顺序表达依赖。
-- **启动序**：`services` 按依赖**稳定拓扑序**（同层保持声明序；都未声明 `dependsOn` 时即声明序）→ `middlewares` 按数组序；每项 `await unit.init?.()`。
-- **关闭序**：`middlewares` 按数组逆序 → `services` 按拓扑序**逆序**（未声明依赖时即声明逆序）；每步 `Promise.allSettled`，失败记日志、不阻断后续。
-- **违规即 fail-fast**：缺目标（`dependsOn` 指向本集合内不存在的名字，或指向中间件）、自依赖、成环、名字重复 → 抛框架导出的 `LifecycleDependencyError`（`code: 'LIFECYCLE_DEPENDENCY_INVALID'`），`message` 固定包含 `service`、阶段名、涉及的全部有效名字；成环时附环路路径（`a → b → c → a`）。**不可关闭、不可跳过**。
+- **名字用途**：`name` 用于**报错定位 / 日志跟踪**（§7.1）；有效名字同时出现在报错与逐单元日志里，只影响展示与日志，不变任何注册 / 启动顺序。
+- **顺序只由声明决定**：`services` 按**对象声明序** `init()`、**倒序** `dispose()`；`middlewares` 按**数组序** `init()`、**逆序** `dispose()`（§4.2 注册序亦严格等于数组序）。`name` 与顺序无关。
+- **不得声明依赖**：`services` 之间**不得相互依赖**——`dependsOn` 已从契约与类型中移除（D8）。任一单元带非空 `dependsOn`（含甩 JS / `as any`）→ 装配期守卫 **fail-fast**，抛 `SystemError('SERVICE_DEPENDENCY_NOT_ALLOWED')`，见 §5.3。
 - **边界**：不递归进嵌套对象、不识别 `Symbol.dispose`、数组元素自带的 `dispose()` 不认——保持单一约定，让「谁被关了」可预测。持有常驻资源（timer / consumer / client）直接放进 `dispose()`。
 - 不再有 `initServices` / `disposeServices` 独立 hook：初始化 + 回收收敛为同一个模型。
 
@@ -317,7 +308,7 @@ middlewares?: (ctx: ServiceContext<Database, Config>) => MiddlewareUnit[]
 - 省略 `middlewares` → 框架调用**默认预设** `defaultMiddlewares(ctx)`（§5.2）。
 - 跳过某一项 = 自建数组时不放进它；换实现 = 把对应 `createXxxMiddleware(...)` 放到数组对应位置。**不再有每键 `false` 语义**。
 - 数组在 compose 阶段（`createServices` 之后）构造，构造期 `ctx.services` 已就绪。
-- **`dependsOn` 不适用于中间件**：中间件的依赖关系就是数组顺序（`auth` 早于 `rateLimit` 等）；**类型层面 `MiddlewareUnit` 不暴露 `dependsOn`**（它只继承 `NamedUnit`，§4.1），写了（含甩 JS / `as any`）会在装配期 fail-fast（§4.1）。**中间件可声明 `name`，用于日志定位**（注册 / init / dispose 逐单元日志，§7.1）；**建议给自定义中间件命名，内置四个已自带（`cors` / `context` / `auth` / `rateLimit`）**；不命名时走退路 `<service>:middleware[index]`。
+- **单元一律不得声明 `dependsOn`**：中间件的依赖关系就是数组顺序（`auth` 早于 `rateLimit` 等）；**类型层面 `MiddlewareUnit` 不暴露 `dependsOn`**（它只继承 `NamedUnit`，§4.1），写了（含甩 JS / `as any`）会被装配期守卫 fail-fast（§5.3）——与 `services` 同一条规则、同一个实现。**中间件可声明 `name`，用于日志定位**（注册 / init / dispose 逐单元日志，§7.1）；**建议给自定义中间件命名，内置四个已自带（`cors` / `context` / `auth` / `rateLimit`）**；不命名时走退路 `<service>:middleware[index]`。
 
 **标准接口（公共契约，不含任何框架内部类型）**：
 
@@ -342,7 +333,7 @@ export interface ReplyView {
 }
 
 /** 中间件单元：与 services 的值同构；是标准接口，由框架内部适配为框架钩子 */
-export interface MiddlewareUnit extends NamedUnit {   // 只带 `name`，类型层不暴露 `dependsOn`
+export interface MiddlewareUnit extends NamedUnit {   // 只带 `name`，不得声明 `dependsOn`
   handle(input: MiddlewareInput<Database, Config>, next: NextFunction): void | Promise<void>
   init?(): void | Promise<void>
   dispose?(): void | Promise<void>
@@ -379,7 +370,7 @@ export function createProviderAuthMiddleware(opts: ProviderAuthMiddlewareOptions
 services: (ctx: ServiceContext<Database, Config>) => Services
 ```
 
-- 返回一个扁平对象；**每个值可选实现 `LifecycleUnit`**，无需在应用层手写收集。**对象键即该单元的有效名字**（§4.1）：`dependsOn` 引用同一对象内其它键（或显式 `name`），框架按依赖拓扑序 `init()`、逆序 `dispose()`。
+- 返回一个扁平对象；**每个值可选实现 `LifecycleUnit`**，无需在应用层手写收集。**对象键即该单元的有效名字**（§4.1）；框架按**对象声明序** `init()`、**倒序** `dispose()`。`services` 之间**不得相互依赖**（`dependsOn` 已移除，§4.1 / §5.3）。
 - 框架只遍历自身可枚举属性，检查 `typeof value.init / value.dispose === 'function'`。
 
 ```ts
@@ -394,7 +385,7 @@ export function createEmailProcessor(deps): EmailProcessor & LifecycleUnit { /* 
 
 - **必须依赖框架内部能力**的装配归 **core**：`schema` / `response` / `cookie` / `openapi` / `logging`（+ `requestId`）。它们是**框架集成能力**，用户**既不能替换也不能修改**——需要的值由框架自身从 env（如 `LOG_LEVEL`）与 `ctx.readConfig(key)`（如 cookie 经 `readConfig('server')` 取 domain 来源）**现读数据**，不暴露成用户选项。信封与错误 / 404 映射由 `response` 决定，因错误类型已被强制（§5.1），故 `response` 无需可替换。
 - **能用标准接口表达**的能力才作为**标准中间件单元**暴露：`cors` / `context` / `auth` / `rateLimit`——放进 `middlewares` 数组，顺序自定。
-- **生命周期依赖校验**不属 core 插件集，但同样是**框架内部行为**：不可替换、不可关闭，时机与报错见 §5.3。
+- **装配期守卫（禁止单元声明依赖）**不属 core 插件集，但同样是**框架内部行为**：不可替换、不可关闭，时机与报错见 §5.3。
 
 ### 5.1 core（内置装配，锁定）
 
@@ -403,13 +394,20 @@ core = `schema` / `response` / `cookie` / `openapi` / `logging`（+ 既有 `requ
 | core 项 | 框架固定行为 |
 |---|---|
 | `schema` | `fastify-type-provider-zod` 的 validator / serializer compiler；响应 schema 由框架统一生成（修 `release` 错误响应 schema 过期） |
-| `response` | 信封 `{ status, message, data }`（错误时 `data: null`，`status` 放错误码字符串）；`setNotFoundHandler` → 404 + `NOT_IMPLEMENTED`（落 `warn`）；`setErrorHandler` 固定分支：`UserError.is()`→400 / `SystemError.is()`→500 / zod→400 / serde→500 / Prisma→500 / 未知→500。错误日志分级：`UserError` / zod → `warn`，其余 → `error`（带 stack）。**用户不可替换**；文案表 `ServerConfig.messages` 仅做码→文案映射（§3.2 / §10-6），不改信封与状态码 |
+| `response` | 信封 `{ status, message, data }`（错误时 `data: null`，`status` 放错误码字符串）；`setNotFoundHandler` → 404 + `NOT_IMPLEMENTED`（落 `warn`）；`setErrorHandler` 固定分支：`UserError.is()`→400 / `SystemError.is()`→500 / zod→400 / serde→500 / Prisma→500 / 未知→500。错误日志分级：`UserError` / zod → `warn`，其余 → `error`（带 stack）。**用户不可替换**；错误只给稳定**码**，文案不归框架（§10-6），不改信封与状态码 |
 | `openapi` | `@fastify/swagger` + `@scalar/fastify-api-reference`；`/reference` 与 `/reference/openapi.json`；`servers: [{ url: '/' }]`（构建期不依赖 env / 数据库）；`version` 取 `ServerConfig.version`（必填，无默认）；`securitySchemes.bearerAuth`；`onListen` 打印实际地址；逐级 `$ref` 修复由框架内置 |
 | `cookie` | `@fastify/cookie`；cookie 名 / domain 经 `ctx.readConfig('server')` **请求期现读**（不得缓存，刷新后即生效）；显式设 `sameSite`（默认 `lax`）与 `secure`（默认 `ENV === 'production'`）；注册在 `auth` 之前（框架内置序），故 `auth` 读 cookie 无需用户保证 |
 | `logging` | `createFastify` **总是**建 pino logger（level 取 `LOG_LEVEL`，默认 `info`）；默认 `redact`：`authorization` / `cookie` / `set-cookie` / `*.token` / `*.password` / `*.secretKey` / `*.secretValue`；请求 / 错误日志分级。**始终开启**（原 `logging: false` 开关随 `CoreOptions` 一并删除），不再由 `debug` 控制 |
 | `requestId` | 入站 header（固定 `x-request-id`）存在且非空 → 复用，否则用 `randomUUID` 写入 `request.id`；**响应统一回吐 `reply.header('x-request-id', request.id)`**（进日志 + 进响应 header，**不进响应体**，§8）；出站客户端须带同一 `x-request-id` 实现跨服务串联 |
 
 **错误类型强制**：`UserError` / `SystemError` 由框架直接提供并导出，业务**必须**抛出二者；响应映射固定（`UserError`→400、`SystemError`→500）。`ServerConfig.errors` 与 `mapStatus` **已删除**，错误类型与状态码不可配置。
+
+**框架自身的错误码**（`status` 字段取值，稳定不重命名）：
+
+| 码 | 类型 | 触发 |
+|---|---|---|
+| `CONFIG_UNAVAILABLE` | `SystemError` | 配置未就绪时调用 `readConfig(key)`（§3.2 / §6） |
+| `SERVICE_DEPENDENCY_NOT_ALLOWED` | `SystemError` | 装配期守卫：单元声明了已移除的 `dependsOn`（§5.3） |
 
 > `zod` 为框架**运行期 `dependencies`**：core 的 `schema`（`fastify-type-provider-zod`）在运行期 `import { z } from 'zod'`，属框架自身运行期能力，不应让每个消费者自行对齐版本。
 
@@ -441,12 +439,13 @@ export function defaultMiddlewares<Database, Config>(ctx: ServiceContext<Databas
 - `rateLimit` **不在**预设内（唯一一个默认不装的项）。
 - **相对顺序**：`response` / `cookie`（均 core）由框架内置序自动早于中间件单元；**仅剩一条需调用方自行保证**：`auth` 早于 `rateLimit`（限流键依赖 `request.user`）。
 
-### 5.3 装配期依赖校验（框架内置，不可关闭）
+### 5.3 装配期守卫：单元不得声明依赖（框架内置，不可关闭）
 
-- **对象**：`services` 一个集合（建图 + 稳定拓扑排序 + 环 / 缺目标 / 重名检测）；`middlewares` 只校验一条「不得声明 `dependsOn`」。
+- **规则**：`services` 之间**不得相互依赖**；`middlewares` 也**不得声明 `dependsOn`** —— 同一条规则、同一个实现 `assertNoUnitDependencies`。`dependsOn` 已从类型与契约中移除（D8），顺序语义只有「声明序 / 数组序」。
+- **对象**：遍历两个集合的全部单元，若任一单元带有**非空 `dependsOn` 属性**（类型层挡不住的甩 JS / `as any`）→ **fail-fast**。
 - **时机**：两个集合**都已构造完成、第一个 `init()` 之前**；`startServer` 与 `generateOpenApi` 都执行，且不建连、不查库（符合规则 B）。
 - **失败即终止**：`startServer` 在 `listen` 之前抛出（不会先起服务再报错）；`generateOpenApi` 在返回 spec 之前抛出。
-- **报错内容固定**：`service`、阶段名、涉及的有效名字列表、环路路径（成环时）、以及「中间件请用数组序」的修正提示。
+- **报错内容固定**：抛 `SystemError('SERVICE_DEPENDENCY_NOT_ALLOWED')`，`message` 含 `service`、阶段名、单元有效名字，并明确写出「**services 不允许相互依赖；`dependsOn` 已移除，顺序按声明顺序决定**」。
 
 ---
 
@@ -503,8 +502,8 @@ export type ShutdownContext = BaseContext<unknown, unknown> & { services: unknow
 - `ctx` 是**同一个对象的分阶段视图**：`services` 构造期 `ctx.services` 未就绪；`middlewares` 构造期（`createServices` 之后）已就绪 → 中间件可读 `ctx.services`。
 - `ctx.app` 只出现在服务侧类型；中间件侧类型 `MiddlewareContext` = `Omit<ServiceContext, 'app'>`（满足 D6）。
 - 阶段视图只保留 5 个名字（+ `ShutdownContext`）：`ConfigContext` / `BaseContext` / `ServiceContext` / `MiddlewareContext` / `ServicesContext`。`clients` 用 `BaseContext`（services 尚未构造）；`workers` / `routers` / `onReady` 用 `ServicesContext`（强类型 services 视图）；不再保留 `ClientsContext` / `WorkerContext` / `RouterContext` / `ReadyContext` 这类纯别名。
-- `ctx.services` 的**键恒等于 `services` 工厂返回对象的键**：`name` 只影响依赖图、报错里的展示名与逐单元日志（§7.1），不改键名（避免运行期取值错位）。
-- 配置**不以快照字段暴露**：`BaseContext` 只有访问器 `readConfig<Key extends keyof Config>(key): Config[Key]`——**每次调用都现读最新快照**（框架完成 `loadConfig` / 周期刷新 / Redis 失效后立即生效）；**不得缓存返回值**（把结果存进局部变量 / 服务字段会拿到陈值）。需要感知变更、重建**派生状态 / 客户端**等**副作用**时，用 `ctx.onConfigChange(listener)` 订阅（退订函数在关闭步 `unsubscribeConfig` 统一调用，§7.3）——但**读值仍一律走 `readConfig`**。
+- `ctx.services` 的**键恒等于 `services` 工厂返回对象的键**：`name` 只影响报错里的展示名与逐单元日志（§7.1），不改键名（避免运行期取值错位）。
+- 配置**不以快照字段暴露**：`BaseContext` 只有访问器 `readConfig<Key extends keyof Config>(key): Config[Key]`——**每次调用都现读最新快照**（框架完成 `loadConfig` / Redis 失效通道触发的重载后立即生效）；**不得缓存返回值**（把结果存进局部变量 / 服务字段会拿到陈值）。需要感知变更、重建**派生状态 / 客户端**等**副作用**时，用 `ctx.onConfigChange(listener)` 订阅（退订函数在关闭步 `unsubscribeConfig` 统一调用，§7.3）——但**读值仍一律走 `readConfig`**。
 - `generateOpenApi` **不调 `loadConfig`**，故该路径下 `ctx.readConfig(key)` **一律抛 `SystemError('CONFIG_UNAVAILABLE')`**：任何单元不得在**构造期**读取配置（与规则 B 一致），需在请求期 / `init()` 之后现读。spec 路径无请求，正常不会触发。
 - 构造期限制（规则 B）：`services` / `routers` / `clients` / `middlewares` 不得在构造期查库 / 连 Redis。
 
@@ -518,7 +517,7 @@ export type ShutdownContext = BaseContext<unknown, unknown> & { services: unknow
 prepare:  createFastify(+ 内置 logger/requestId) → core 装配(schema→cookie→response→openapi)
           → database.createClient → createRedis
 compose:  initConfig(await) → clients → createServices → registerMiddleware
-          → validateLifecycleDependencies → initLifecycleUnits(services 拓扑序 → middlewares 数组序) → workers → routers
+          → assertNoUnitDependencies → initLifecycleUnits(services 声明序 → middlewares 数组序) → workers → routers
 activate: onClose → ready → onReady → listen(+ signal)
 ```
 
@@ -527,10 +526,10 @@ activate: onClose → ready → onReady → listen(+ signal)
 - `initConfig` 是 **`await`** 的异步步骤：`await ctx.loadConfig(ConfigContext)` + 启动刷新（修「配置加载同步槽位」的历史补丁）。其 `ConfigContext` 由 `prepare` 的 `createFastify(+ core)` / `database.createClient` / `createRedis` **之后**的上下文投影而来；`database.createClient` / `createRedis` 均排在 `initConfig` **之前**，连接串由框架从 env 引导，故 `loadConfig` 的 `ctx` 已含 `database` / `redis` / `cache`（§3.1 / §6 / D9）。
 - **`createServices` 前置到 `registerMiddleware` 之前**：① account 的 auth 需要 8 个 service + cache；② 用户要求「中间件也可能访问 database / cache / services」。故中间件可经 `ctx.services` 访问。
 - `registerMiddleware`：先把 `middlewares(ctx)` 构造为有序数组，再**严格按数组序**注册每项（无键、无顺序常量、无「内置 / 自定义」之分）。
-- `validateLifecycleDependencies` 排在 `registerMiddleware` 之后、`initLifecycleUnits` 之前：此时 `services` 的值与 `middlewares` 的数组都已存在，才能一次性给出「哪个集合、哪些名字」的错误；它只读结构、不建连（§4.1 / §5.3）。
+- `assertNoUnitDependencies` 排在 `registerMiddleware` 之后、`initLifecycleUnits` 之前：此时 `services` 的值与 `middlewares` 的数组都已存在，才能一次性给出「哪个集合、哪个单元」的错误；它只读结构、不建连（§4.1 / §5.3）。
 - **逐单元日志**：框架在**中间件注册**（每个单元注册后一条 `debug`，字段 `{ service, unit, stage: 'middlewares' }`）与**生命周期 `init` / `dispose`**（逐单元 `debug` 开始 / 完成，失败 `error`，字段 `{ service, unit, stage, phase }`）**按单元打日志**；`unit` = 有效名字（§4.1 退路），`stage` ∈ `middlewares` / `services`，`phase` ∈ `init` / `dispose`（全拼，D5）。逐单元用 `debug` 以避免启动日志爆炸，失败一律 `error`。
 - `disposeConfig` 合并进 `unsubscribeConfig`（两者永远成对）。
-- **实现文件划分**（框架内部，不进公共面）：`boot.ts` = 编排（`resolvePort` / `bootServer` + `BOOT_PHASE_*` / `DEFAULT_HOST`）；`middleware-adapter.ts` = 标准中间件单元 → 框架钩子的适配与注册（`createStandardUnitHook` / `registerMiddlewares`）；`config-maintenance.ts` = 启动加载重试 + 周期刷新 + Redis 失效通道；`lifecycle.ts` = 依赖校验与 init / dispose 序（含关闭步 `disposeLifecycleUnits`）。
+- **实现文件划分**（框架内部，不进公共面）：`boot.ts` = 编排（`resolvePort` / `bootServer` + `BOOT_PHASE_*` / `DEFAULT_HOST`）；`middleware-adapter.ts` = 标准中间件单元 → 框架钩子的适配与注册（`createStandardUnitHook` / `registerMiddlewares`）；`config-maintenance.ts` = 启动加载重试 + Redis 失效通道（无周期轮询）；`lifecycle.ts` = 装配期守卫与 init / dispose 序（含关闭步 `disposeLifecycleUnits`）。
 
 ### 7.2 使用者可见 hook
 
@@ -550,8 +549,8 @@ activate: onClose → ready → onReady → listen(+ signal)
 | # | 步 | 内容 |
 |---|---|---|
 | 1 | `stopProducers` | `disposer.dispose()` —— `workers` 经 `ctx.disposer` 注册的常驻生产者停止（cron / queue consumer / 常驻定时器） |
-| 2 | `unsubscribeConfig` | `config` 订阅回调（`ctx.onConfigChange` 的退订函数）退订 + 失效通道退订 + 停刷新定时器 |
-| 3 | `disposeLifecycleUnits` | **统一逆序 dispose**：中间件单元（数组逆序）→ `services`（拓扑序逆序；未声明 `dependsOn` 时即声明逆序）；逐单元 `debug`（开始 / 完成）+ 失败 `error`（带 `service` + `unit`，§7.1）；每步 `Promise.allSettled`，失败不阻断后续 |
+| 2 | `unsubscribeConfig` | `config` 订阅回调（`ctx.onConfigChange` 的退订函数）退订 + 失效通道退订（无刷新定时器） |
+| 3 | `disposeLifecycleUnits` | **统一逆序 dispose**：中间件单元（数组逆序）→ `services`（**对象声明序逆序**）；逐单元 `debug`（开始 / 完成）+ 失败 `error`（带 `service` + `unit`，§7.1）；每步 `Promise.allSettled`，失败不阻断后续 |
 | 4 | `disposeClients` | `clients` 钩子返回的 disposer + interceptor 复位点 |
 | 5 | `disposeRedis` | `redis.dispose()` / `cache.dispose()` —— **晚于一切消费者** |
 | 6 | `disposeDatabase` | `database.$disconnect()` |
@@ -582,7 +581,7 @@ activate: onClose → ready → onReady → listen(+ signal)
 
 一步到位，**不保留兼容层**（`modules` / `PENDING_MODULES` / `extraPlugins` 不做别名）。
 
-- **通用改造**：每仓在 `source/server.ts` 写 `defineServer`（含 `service` + `loadConfig`，目标 ≤ 30–40 行）+ `source/index.ts`（`startServer`）+ `build/openapi-gen.ts`（`generateOpenApi`）。删除 `plugins/{response,openapi,cors,schema,cookie,auth}.ts` 与 `config/{config,load-env,global-config}.ts`（`response` 收回 core（§5.1）、业务文案表改走 `ServerConfig.messages` 数据字段；业务配置全部收敛进 `loadConfig()`，只留服务专属值 schema）。错误抛出统一改为框架导出的 `UserError` / `SystemError`。
+- **通用改造**：每仓在 `source/server.ts` 写 `defineServer`（含 `service` + `loadConfig`，目标 ≤ 30–40 行）+ `source/index.ts`（`startServer`）+ `build/openapi-gen.ts`（`generateOpenApi`）。删除 `plugins/{response,openapi,cors,schema,cookie,auth}.ts` 与 `config/{config,load-env,global-config}.ts`（`response` 收回 core（§5.1）；业务配置全部收敛进 `loadConfig()`，只留服务专属值 schema）。错误抛出统一改为框架导出的 `UserError` / `SystemError`。
 - **权限操作自注册收归框架（§5.2 / §10-11）**：删除各仓自写的 `extractPermissionOperations` 与对 account SDK `registerPermissionOperation` 的调用（`release` / `notice` / `observai` 各有一份；`expense` 同理），改由 `createAuthMiddleware` 内置（`registerPermissions` 默认 `true`）。account 自身因无 `serviceUrl` 自动跳过。
 - **`account`**：`auth` 用 `createProviderAuthMiddleware({ check })`，原鉴权逻辑整体搬进 `check`。本仓是提供方，无下游 SDK 删除任务。
 - **`release` / `notice` / `expense`**：删除服务端生成的 account SDK（`packages/server/source/clients/account`）；改 `clients/index.ts`（去 account interceptor）与 `test/app.ts`。`console` 侧 SDK 不动；`observai` 手写客户端收敛为框架内置实现。
@@ -601,20 +600,26 @@ activate: onClose → ready → onReady → listen(+ signal)
 > 本轮全部裁定完毕，无悬而未决项；实现期新出现的问题另开记录。
 
 1. **`service` 身份放哪（已裁定）**：放 `defineServer` **顶层字段**，**不进** `loadConfig` 返回值。理由：权限注册键 / cache 前缀 / 失效通道前缀 / 日志标签均**非 env 派生**，且 `generateOpenApi` **不调 `loadConfig`** 也需用到（§3.2 签名已为顶层）。`defineServer` 不提供第二处声明。
-2. **刷新参数（已裁定）**：周期 / 重试 / Redis 失效开关由**框架固定默认**，`defineServer` **不提供**覆盖面（与「core 无参数面」同一口径，§3.1 / §5.1）。
-3. **init / shutdown 阶段间依赖校验（已裁定：做框架层拓扑校验）**：
-   - `LifecycleUnit` 增加**可选** `name?: string` 与 `dependsOn?: string[]`（§4.1）。
-   - **只对 `services` 建图**：稳定拓扑排序（同层按声明序）+ 环检测 + 缺目标 / 自依赖 / 重名检测；校验时机在两个集合构造完成后、第一个 `init()` 之前（§5.3 / §7.1）；`startServer` 在 `listen` 前、`generateOpenApi` 在返回 spec 前 **fail-fast**，报错列出 `service`、阶段名、涉及的有效名字与环路路径。
-   - **未命名单元有确定性退路**：`services` 用对象键，`middlewares` 用 `<service>:middleware[index]`；**不要求用户命名**。
-   - **与「无 Named 中间件」调和**：`name` 用于**依赖校验 / 错误定位 / 日志跟踪**（§7.1 / §10-12），`dependsOn` 仅参与依赖图；`middlewares` 的**注册序仍严格等于数组序**，且中间件上声明 `dependsOn` 直接报错（§4.2）。
+2. **刷新参数（已裁定）**：重试次数 / 间隔与 Redis 失效通道由**框架固定默认**，`defineServer` **不提供**覆盖面（与「core 无参数面」同一口径，§3.1 / §5.1）；配置变更**无周期轮询**（§10-13）。
+3. **`services` 禁止相互依赖（已裁定，改写原「依赖声明化」）**：
+   - **事实前提**：我们的 service **不允许相互依赖**。故 `LifecycleUnit` **删除 `dependsOn`**，只保留 `name`（继承 `NamedUnit`）+ `init?()` + `dispose?()`（§4.1）。
+   - **顺序语义只有一条**：按**对象声明序** `init`、**倒序** `dispose`（`middlewares` 按数组序 / 逆序）；不再有拓扑排序、环检测、缺目标 / 自依赖 / 重名校验，`validateLifecycleDependencies` 与 `LifecycleDependencyError`（`LIFECYCLE_DEPENDENCY_INVALID`）一并删除。
+   - **保留极简守卫**（不能静默忽略）：`assertNoUnitDependencies` 遍历单元，发现任一单元带**非空 `dependsOn` 属性**即装配期 fail-fast（§5.3）。`services` 与 `middlewares` 走**同一条规则、同一个实现**（中间件本来就不允许 `dependsOn`）。
+   - **错误类型**：不引入专用错误类，用现有 `SystemError`（错误码 `SERVICE_DEPENDENCY_NOT_ALLOWED`，§5.1 错误码表）；提示语直白写「services 不允许相互依赖；`dependsOn` 已移除，顺序按声明顺序决定」。
+   - **守卫时机不变**：两个集合构造完成后、第一个 `init()` 之前；`startServer` 在 `listen` 前、`generateOpenApi` 在返回 spec 前 **fail-fast**。
+   - **未命名单元仍走确定性退路**：`services` 用对象键，`middlewares` 用 `<service>:middleware[index]`；`name` 只用于报错定位 / 日志跟踪（§7.1 / §10-12）。
 4. **core 与标准中间件的分层（已裁定）**：core 锁 `schema` / `response` / `cookie` / `openapi` / `logging`（+ `requestId`），**禁止替换与修改**；`cors` / `context` / `auth` / `rateLimit` 作为标准中间件单元，**可替换**；错误类型**强制**（`UserError` / `SystemError`，不可配置）。—— 本次已按此定稿（§5）。
 5. **core 是否完全不留参数（已裁定）**：保持删除 `CoreOptions`，core **完全不留参数面**——`openapi` 的 `docPath` / `specVersion` / `servers` / `transform`、`requestId` 的 `header` / `trustInbound` / `generator`、`logging` 开关等一律**不下位**，全部固化；core **也不提供逃生口**，用户如确需变更，只能在框架层新增能力（§3.1 / §5.1）。
-6. **错误文案表的位置（已裁定）**：保留 `ServerConfig.messages`（纯数据字段，码 → 文案，不碰信封 / 状态码）。曾考虑模块自带文案（如 `UserError` 构造时带文案），未采用。
+6. **错误只给稳定码，框架不承载文案（已裁定，删除 `messages`）**：**错误只给稳定码**（`status` 放错误码字符串），**文案归前端 / i18n**；框架**不再承载 `messages`**（`ServerConfig.messages` 已删除）。曾考虑保留 `messages`（纯数据字段，码 → 文案，不碰信封 / 状态码），现删除：文案不该由每个服务各写一份、也不该由框架承担。错误信封的 `message` 仅在错误自带 `message` 时透出，否则回落框架兜底文案。
 7. **`loadConfig` 接收 `ConfigContext<Database>`（已裁定）**：`ServerConfig.loadConfig` 签名为 `(ctx: ConfigContext<Database>) => Config | Promise<Config>`；`ConfigContext` 是配置尚未就绪时的可见视图（`log` / `env` / `service` / `database` / `redis?` / `cache` / `disposer`，**不含** `config` / `services` / `app`），使业务配置**可从数据库加载**。`database` / `redis` 的连接串由**框架在配置前从 env 引导**（`DATABASE_URL` / `REDIS_URL`，固定约定），**不**取自 `loadConfig` 返回值，避免「配置需 database、database 需配置」的循环依赖（§3.1 / §6 / D9）。
 8. **实现裁定（差异定稿）**：实现期发现 5 处「实现 vs 设计」差异，本轮统一定稿（能对齐设计的改代码，属实现细节的写回设计稿）——① **空白 `x-request-id` 归一**：入站 header 经 `trim` 后为空视为缺失、重新 `randomUUID`，非空则 `trim` 后复用，且入口 `request.id`、日志字段 `requestId`、响应 header 回吐三者一致（§5.1）；② **内置单元适配器**：内置标准单元（`cors` / `context`）经**框架内部适配器**绑定到框架阶段，适配器不进公共契约（§4.2）；③ **`BaseContext` 补 `service`**（§6）；④ **`createRedis` 两个入口都构造惰性包装、均不建连**（§3.2 跳过集表 / 规则 A）；⑤ **`generateOpenApi` 不调 `loadConfig`**，该路径 `ctx.readConfig(key)` 抛 `CONFIG_UNAVAILABLE`、任何单元不得在构造期读取（§3.2 / §6）。
 9. **`configure` 已删除（已裁定）**：公共契约不再提供 `configure(app)` 逃生口（§3.2 签名、§3.3 L3、§7.2 hook 表均已移除）。替代路径：需要非预置挂载单元（如 `@fastify/websocket`）时，在 `routers(ctx)` 里用 `ctx.app.register(...)` 自行注册。注意 `routers` 在 `workers` 之后执行，故插件的装饰器必须在与路由**同一个 `routers` 函数内**先注册，**不能跨阶段依赖**（`middlewares` / `services` / `workers` 均排在 `routers` 之前，无法安全复用该装饰）。
-10. **配置消费统一走 `readConfig(key)`（已裁定）**：`BaseContext` **删除** `config: Config` 快照字段，改为访问器 `readConfig<Key extends keyof Config>(key): Config[Key]`——**每次调用都现读最新快照，不得缓存返回值**。理由：配置由框架**周期刷新 + Redis 失效通道**持续改写，任何「构造时把配置拷到局部变量」的写法都会拿到**陈值**；访问器让消费点在配置变化时立即取到新值。`ctx.onConfigChange(listener)` **保留**，但**仅用于副作用**（派生状态重建 / 客户端重建等），**读值一律走 `readConfig`**。`ConfigContext`（`loadConfig` 入参）**不**加 `readConfig`（此时配置尚未就绪）。**出 spec 路径**（`generateOpenApi` 不调 `loadConfig`）下 `readConfig` 一律抛 `SystemError('CONFIG_UNAVAILABLE')`，故任何单元不得在构造期读配置（规则 B）；`cors` 的 origins 因此改为**请求期现读**（未配置时首个请求 warn 一次），`cookie` 的 domain / 名称仍为请求期惰性现读（§6 / §3.2 / §5.2）。
+10. **配置消费统一走 `readConfig(key)`（已裁定）**：`BaseContext` **删除** `config: Config` 快照字段，改为访问器 `readConfig<Key extends keyof Config>(key): Config[Key]`——**每次调用都现读最新快照，不得缓存返回值**。理由：配置由框架经 **Redis 失效通道主动触发的重载**持续改写，任何「构造时把配置拷到局部变量」的写法都会拿到**陈值**；访问器让消费点在配置变化时立即取到新值。`ctx.onConfigChange(listener)` **保留**，但**仅用于副作用**（派生状态重建 / 客户端重建等），**读值一律走 `readConfig`**。`ConfigContext`（`loadConfig` 入参）**不**加 `readConfig`（此时配置尚未就绪）。**出 spec 路径**（`generateOpenApi` 不调 `loadConfig`）下 `readConfig` 一律抛 `SystemError('CONFIG_UNAVAILABLE')`，故任何单元不得在构造期读配置（规则 B）；`cors` 的 origins 因此改为**请求期现读**（未配置时首个请求 warn 一次），`cookie` 的 domain / 名称仍为请求期惰性现读（§6 / §3.2 / §5.2）。
 
 11. **权限操作自注册内置（已裁定）**：`createAuthMiddleware` 新增 `registerPermissions?: boolean`（**默认 `true`**），在 `startServer` 的 `onReady` 阶段由**框架内置 account HTTP 客户端**向 `${account.serviceUrl}/permission/operation/register` 提交本次启动可见的操作目录，体 `{ service, version, operations }`（`service` = `ctx.service`，`version` = `ServerConfig.version`）。`extractPermissionOperations` 一并内置（`source/app/permission-operations.ts`，**不进公共面**）。**跳过**：显式 `registerPermissions: false`；`ctx.readConfig('account')` 无 `serviceUrl`（自然排除 account 自身）；出 spec 路径（`generateOpenApi` 不调 `loadConfig`）。成功判定与 `/gateway/verify` 同口径（HTTP ok **且** 信封 `status === 'SUCCESS'`）；**失败不致命**（`log.error` 后继续启动）。理由：§5.2 早已写明「默认实现为框架内置 account HTTP 客户端（`POST /gateway/verify` + `/permission/operation/register`）」，实现此前只做了 verify，权限自注册缺位，各仓重复自写提取与注册调用、口径易漂移。**`version` 必填**：`ServerConfig.version` 为必填字段，删除 `DEFAULT_VERSION`；权限注册与 openapi 均直接取该值。
 
-12. **中间件名字正式化 + 逐单元日志（已裁定）**：① **类型层面**拆出 `NamedUnit { name?: string }`——`LifecycleUnit extends NamedUnit`（另带 `dependsOn`），**`MiddlewareUnit` 只继承 `NamedUnit`、不暴露 `dependsOn`**（中间件依赖只能是数组顺序，§4.1 / §4.2）；**运行期守卫保留**（甩 JS / `as any` 仍装配期 fail-fast）。② **逐单元日志**：中间件**注册**每个单元一条 `debug`；生命周期 **init / dispose** 逐单元 `debug`（开始 / 完成），失败 `error`；字段名固定为全拼（D5）`{ service, unit, stage }`（init / dispose 另加 `phase: 'init' | 'dispose'`），`unit` = 有效名字、`stage` ∈ `middlewares` / `services`。理由：用户要「middleware 也允许有自己的名字，这样日志容易跟踪」——`name` 此前只在报错里用，注册与整套生命周期没有逐单元日志，名字没起到跟踪作用；逐单元用 `debug` 以避免启动日志爆炸，失败一律 `error`。
+12. **中间件名字正式化 + 逐单元日志（已裁定）**：① **类型层面**拆出 `NamedUnit { name?: string }`——`LifecycleUnit` 与 `MiddlewareUnit` 都只继承 `NamedUnit`、**都不暴露 `dependsOn`**（任何单元都不得声明依赖，§4.1 / §4.2 / §5.3）；**运行期守卫保留**（甩 JS / `as any` 仍装配期 fail-fast）。② **逐单元日志**：中间件**注册**每个单元一条 `debug`；生命周期 **init / dispose** 逐单元 `debug`（开始 / 完成），失败 `error`；字段名固定为全拼（D5）`{ service, unit, stage }`（init / dispose 另加 `phase: 'init' | 'dispose'`），`unit` = 有效名字、`stage` ∈ `middlewares` / `services`。理由：用户要「middleware 也允许有自己的名字，这样日志容易跟踪」——`name` 此前只在报错里用，注册与整套生命周期没有逐单元日志，名字没起到跟踪作用；逐单元用 `debug` 以避免启动日志爆炸，失败一律 `error`。
+
+13. **配置变更改由 Redis 失效通道主动触发（已裁定，删除 60 秒轮询）**：删除 `config-maintenance.ts` 的 `setInterval` 周期刷新与 `CONFIG_REFRESH_INTERVAL_MS`（及其仅服务于轮询的参数 / 类型 / 死代码）。**保留**：`readConfig(key)`「每次现读最新快照」语义不变；**Redis 失效通道订阅**（`CONFIG_INVALIDATION_CHANNEL_SUFFIX` → 收到失效后重新加载配置并通知 `onConfigChange` 监听者）；启动期 `loadConfigWithRetry`（3 次 / 500ms 退避）不变。设计口径：**配置变更由 Redis 失效通道主动触发；无周期轮询**（§3.1 / §7.3）。
+
+14. **删除 `messages`（已裁定）**：见 §10-6。`ServerConfig.messages` 与其下游（core `response` 的码 → 文案映射）一并删除；错误只给稳定**码**，文案归前端 / i18n，框架不再承载 `messages`。
