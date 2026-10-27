@@ -79,6 +79,13 @@ export interface LifecycleUnit extends NamedUnit {
  *
  * ⚠️ 约束（写进文档）：**`setup` 的返回值必须显式标注返回类型**，否则资源实现的回调参数
  * 会吃隐式 `any`（推断退化）。
+ *
+ * ⚠️ 资源包键名**不得与框架字段同名**（`app` / `log` / `service` / `env` / `disposer` /
+ * `readConfig` / `onConfigChange` / `version` / `services`）：类型上交叉成 `never`，运行时框架字段胜出。
+ *
+ * 两个**约定键**（框架据此接线，命名需遵守）：
+ * - `redis`（`createRedis(ctx)` 的返回值）→ 用作配置失效通道客户端；
+ * - 资源包里任一提供 `classifyError` 的值 → 用作响应层数据层错误分类。
  */
 export interface SetupContext {
   log: LoggerLike
