@@ -14,7 +14,7 @@
 > 本提案中以下各项已被否决 / 废弃：
 >
 > - **`ServerModule` 与 `modules` 装配入口**（含 `ModuleName` 封闭集合、`ModuleAssembly`、未知名 / 重复 / `name` 与键不符校验、「槽位合并」语义）：已从公共 API 彻底删除。需要非预置挂载单元时改用 `routers(ctx)` + `ctx.app.register(...)`。见 `design.md` §3.3 / §9。
-> - **`ServerModule.dependsOn` 与拓扑 / 依赖校验**（`assemble.assertDependencies`、`Module "x" depends on "y" which is disabled`）：`services` 之间不得相互依赖，`dependsOn` 已从类型与契约移除；装配期只保留 `assertNoUnitDependencies` 守卫（`SystemError('SERVICE_DEPENDENCY_NOT_ALLOWED')`）。见 `design.md` §4.1 / §5.3 / §10-3。
+> - **`ServerModule.dependsOn` 与拓扑 / 依赖校验**（`assemble.assertDependencies`、`Module "x" depends on "y" which is disabled`）：`services` 之间不得相互依赖，`dependsOn` 已从类型与契约移除；顺序只由声明序 / 数组序决定。见 `design.md` §4.1 / §10-3。
 > - **`messages`**（`ServerConfig.messages` 码 → 文案表）：已删除，错误只给稳定**码**，文案归前端 / i18n。见 `design.md` §10-6 / §10-14。
 > - **`errors: { UserError, SystemError }` 配置项与 `mapStatus`**：已删除，错误类型强制、状态码映射固定（`UserError`→400 / `SystemError`→500）。见 `design.md` §5.1 / D7。
 > - **`ServerConfig` 旧签名**（`serviceName` / `config` / `mode` / `extraPlugins` / `afterReady` / `messages` / `errors` 等）：与现行 §3.2 签名不一致；现行签名为 `service` / `title` / `description` / `version`（**必填、无默认**）/ `loadConfig` / `database` / `middlewares` / `clients` / `services` / `workers` / `routers` / `onReady` / `host` / `port`。见 `design.md` §3.2。

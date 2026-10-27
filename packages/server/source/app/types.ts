@@ -56,8 +56,7 @@ export interface NamedUnit {
  * 统一生命周期单元（设计 §4.1）——**`services` 语义**。
  *
  * **`services` 之间不得相互依赖**：`dependsOn` 已从契约中移除（D8）。顺序语义只有一条：
- * 按**对象声明序** `init`、**倒序** `dispose`；甩 JS / `as any` 写 `dependsOn` 会被装配期
- * 守卫 fail-fast（§5.3）。
+ * 按**对象声明序** `init`、**倒序** `dispose`。
  */
 export interface LifecycleUnit extends NamedUnit {
   /** 启动：框架按声明序逐个 await */
@@ -165,8 +164,7 @@ export interface ReplyView {
  * 由框架内部适配为框架钩子。
  *
  * **一等公民地拥有 `name`**（用于日志跟踪 / 报错定位），且**不得声明 `dependsOn`** ——
- * 顺序语义只有数组序；甩 JS / `as any` 绕过类型写 `dependsOn` 会被装配期守卫 fail-fast
- * （§4.1 / §5.3）。
+ * 顺序语义只有数组序。
  */
 export interface MiddlewareUnit<Database = unknown, Config = unknown> extends NamedUnit {
   handle(input: MiddlewareInput<Database, Config>, next: NextFunction): void | Promise<void>

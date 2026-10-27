@@ -4,13 +4,8 @@ import { loadConfigWithRetry, startConfigMaintenance } from './config-maintenanc
 import { ConfigStore, createConfigContext, createServiceContext, createShutdownContext } from './context.js'
 import { createFastify, registerCore } from './core/index.js'
 import {
-  assertNoUnitDependencies,
   disposeLifecycleUnits,
   initLifecycleUnits,
-  MIDDLEWARES_STAGE,
-  middlewareUnitName,
-  SERVICES_STAGE,
-  serviceUnitName,
 } from './lifecycle.js'
 import { registerMiddlewares } from './middleware-adapter.js'
 import { defaultMiddlewares } from './middleware/index.js'
@@ -139,20 +134,8 @@ export async function bootServer<Database, Services, Config>(input: BootInput<Da
   const middlewares = (server.middlewares ?? defaultMiddlewares)(ctx)
   await registerMiddlewares(app, middlewares, ctx)
 
-  // ⑤ 装配期守卫（registerMiddleware 之后、第一个 init() 之前，设计 §5.3）
+  // ⑤ initLifecycleUnits + workers（仅 startServer）
   const serviceUnits = servicesRef.current as Record<string, unknown>
-  assertNoUnitDependencies({
-    service: server.service,
-    stage: SERVICES_STAGE,
-    units: Object.entries(serviceUnits).map(([key, value]) => ({ name: serviceUnitName(value, key), unit: value })),
-  })
-  assertNoUnitDependencies({
-    service: server.service,
-    stage: MIDDLEWARES_STAGE,
-    units: middlewares.map((unit, index) => ({ name: middlewareUnitName(server.service, unit, index), unit })),
-  })
-
-  // ⑥ initLifecycleUnits + workers（仅 startServer）
   if (isStart) {
     await initLifecycleUnits({
       service: server.service,
@@ -165,7 +148,7 @@ export async function bootServer<Database, Services, Config>(input: BootInput<Da
     }
   }
 
-  // ⑦ routers（两个入口都执行）
+  // ⑥ routers（两个入口都执行）
   await server.routers(ctx as unknown as ServicesContext<Database, Services, Config>)
 
   // 配置维护（Redis 失效通道；仅 startServer）
@@ -213,10 +196,10 @@ export async function bootServer<Database, Services, Config>(input: BootInput<Da
 
   app.addHook('onClose', () => runShutdownFlow())
 
-  // ⑧ ready（两个入口都执行）
+  // ⑦ ready（两个入口都执行）
   await app.ready()
 
-  // ⑨ onReady / listen / signal（仅 startServer）
+  // ⑧ onReady / listen / signal（仅 startServer）
   if (isStart) {
     await server.onReady?.(ctx as unknown as ServicesContext<Database, Services, Config>)
     if (input.listen) {

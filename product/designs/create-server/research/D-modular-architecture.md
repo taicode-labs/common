@@ -7,7 +7,7 @@
 > 四个服务仓**全程只读**，本次未改动任何服务仓文件。
 > ⚠️ 本文**替代**早前作废的中间稿（`D-database-hook.md`，主张「`mapDatabaseError` 唯一形态 / 否掉传递 Prisma 命名空间」）。**那版结论已被用户否决**，勿再引用；本目录不再保留该文件名。
 
-> 注：**本提案已被否决，整篇仅作否决理由的调研记录。** 其中的「模块化装配」提议（`ServerModule` / `modules` / 依赖拓扑校验）未被采纳：现行设计已删除 `ServerModule`，改为 `middlewares` 有序数组 + `services` 对象，装配期只保留 `SERVICE_DEPENDENCY_NOT_ALLOWED` 守卫（`../design.md` §3.3 / §4 / §5.3）。下文只保留四仓现状的**事实对比**与支撑「否决」的判断依据，**不再提供任何可直接照着实现的规格**。
+> 注：**本提案已被否决，整篇仅作否决理由的调研记录。** 其中的「模块化装配」提议（`ServerModule` / `modules` / 依赖拓扑校验）未被采纳：现行设计已删除 `ServerModule`，改为 `middlewares` 有序数组 + `services` 对象（`../design.md` §3.3 / §4）。下文只保留四仓现状的**事实对比**与支撑「否决」的判断依据，**不再提供任何可直接照着实现的规格**。
 
 ---
 
@@ -60,6 +60,6 @@
 ### 2.2 否决结论与替代
 
 - **装配入口删除**：模块注册表（封闭模块名集合、装配期未知名 / 重复 / 键名不符校验、「槽位合并」语义）从公共 API 彻底删除；需要非预置挂载单元时改用 `routers(ctx)` + `ctx.app.register(...)`（`../design.md` §3.3）。
-- **依赖校验删除**：`services` 之间不得相互依赖，依赖声明已从类型与契约移除；装配期只保留 `assertNoUnitDependencies` 守卫（`SystemError('SERVICE_DEPENDENCY_NOT_ALLOWED')`），顺序只由声明序 / 数组序决定（`../design.md` §4.1 / §5.3 / §10-3）。
+- **依赖校验删除**：`services` 之间不得相互依赖，依赖声明已从类型与契约移除；顺序只由声明序 / 数组序决定（`../design.md` §4.1 / §10-3）。
 - **替代形态**：`middlewares` 有序数组 + `services` 对象（`../design.md` §4 / §5）。
 - **不依赖被删概念的结论（仍有效）**：① common 可以依赖 Prisma 类型，但**各仓生成的 client 不得从 common 引用**，须由各仓经**数据层端口**注入；② Prisma 错误分类须用**各仓自己那份命名空间**（跨包 `instanceof` 不可靠，design 决策 #9）；③ 非 Prisma 栈靠**整体替换数据层**达成，而不是把 Prisma 从 common 里剔干净。数据层端口的具体形态以 `../design.md` §3.2 为准。

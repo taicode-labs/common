@@ -1,16 +1,10 @@
-import { SERVICE_DEPENDENCY_NOT_ALLOWED, SystemError } from './errors.js'
-
 import type { LifecycleUnit, LoggerLike, MiddlewareUnit } from './types.js'
 
 /**
- * 装配期守卫与生命周期序（设计 §4.1 / §5.3 / D8）。
+ * 生命周期序（设计 §4.1 / D8）。
  *
  * - **`services` 之间不得相互依赖**：`dependsOn` 已从契约与类型中移除。
  * - 顺序语义只有一条：**按对象声明序 `init`、倒序 `dispose`**（`middlewares` 按数组序）。
- * - **装配期守卫**：类型层删了字段，但甩 JS / `as any` 仍会在装配期被 `assertNoUnitDependencies`
- *   fail-fast（抛 `SystemError('SERVICE_DEPENDENCY_NOT_ALLOWED')`，提示语直白）。
- * - 时机：两个集合都已构造完成、第一个 `init()` 之前；`startServer` / `generateOpenApi` 都执行，
- *   且不建连、不查库。
  */
 
 export const SERVICES_STAGE = 'services'
@@ -56,7 +50,7 @@ function readName(value: unknown, fallback: string): string {
 /**
  * `services` 有效名字（设计 §4.1 确定性退路）：`unit.name ?? 对象键`。
  *
- * 单一口径：装配期守卫报错定位、逐单元日志（§7.1）均用它。
+ * 单一口径：逐单元日志（§7.1）均用它。
  */
 export function serviceUnitName(unit: unknown, key: string): string {
   return readName(unit, key)
@@ -65,64 +59,10 @@ export function serviceUnitName(unit: unknown, key: string): string {
 /**
  * `middlewares` 有效名字（设计 §4.1 确定性退路）：`unit.name ?? '<service>:middleware[<index>]'`。
  *
- * 单一口径：装配期守卫报错定位、注册 / init / dispose 日志（§4.2 / §7.1）均用它。
+ * 单一口径：注册 / init / dispose 日志（§4.2 / §7.1）均用它。
  */
 export function middlewareUnitName(service: string, unit: unknown, index: number): string {
   return readName(unit, `${service}:middleware[${index}]`)
-}
-
-/**
- * 单元是否声明了**非空** `dependsOn`。
- *
- * 类型层已删除该字段；此处是运行期兜底，专为甩 JS / `as any` 而设。
- */
-function declaresDependencies(unit: unknown): boolean {
-  if (!isObject(unit)) {
-    return false
-  }
-  const dependsOn = unit.dependsOn
-  if (dependsOn === undefined || dependsOn === null) {
-    return false
-  }
-  if (Array.isArray(dependsOn)) {
-    return dependsOn.length > 0
-  }
-  return true
-}
-
-/** `assertNoUnitDependencies` 遍历用的「有效名字 + 单元值」对 */
-export interface NamedUnitEntry {
-  name: string
-  unit: unknown
-}
-
-/** `assertNoUnitDependencies` 入参（参数签名内联对象类型已按 lint 规则外提） */
-export interface AssertNoUnitDependenciesParams {
-  service: string
-  stage: string
-  units: readonly NamedUnitEntry[]
-}
-
-/**
- * 装配期守卫（设计 §5.1 / §5.3）：**`services` 不允许相互依赖**。
- *
- * 类型层面已删 `dependsOn`（对象字面量多写会 TS 报错），但甩 JS / `as any` 仍会走到这里——
- * 任一单元带有非空 `dependsOn` 属性即 **fail-fast**。
- *
- * `services` 与 `middlewares` 走**同一条规则、同一个实现**（中间件本来就不允许 `dependsOn`）：
- * 顺序语义只有「声明序（数组序）」，没有第二个真相源。
- */
-export function assertNoUnitDependencies(params: AssertNoUnitDependenciesParams): void {
-  for (const entry of params.units) {
-    if (declaresDependencies(entry.unit)) {
-      throw new SystemError(
-        SERVICE_DEPENDENCY_NOT_ALLOWED,
-        undefined,
-        `[${params.service}] ${params.stage}: unit "${entry.name}" 声明了 "dependsOn"；`
-          + 'services 不允许相互依赖；`dependsOn` 已移除，顺序按声明顺序决定',
-      )
-    }
-  }
 }
 
 /** `initLifecycleUnits` 入参（参数签名内联对象类型已按 lint 规则外提） */
