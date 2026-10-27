@@ -7,6 +7,22 @@
 
 ---
 
+> ## ⛔ 已废弃（历史提案）
+>
+> **本文档为历史提案，已被 `../design.md` 取代，仅作演进记录，不得作为实现依据。** 正文保留原貌；与现行设计冲突处，一律以 `design.md` 为准。
+>
+> 本提案中以下各项已被否决 / 废弃：
+>
+> - **`ServerModule` 与 `modules` 装配入口**（含 `ModuleName` 封闭集合、`ModuleAssembly`、未知名 / 重复 / `name` 与键不符校验、「槽位合并」语义）：已从公共 API 彻底删除。需要非预置挂载单元时改用 `routers(ctx)` + `ctx.app.register(...)`。见 `design.md` §3.3 / §9。
+> - **`ServerModule.dependsOn` 与拓扑 / 依赖校验**（`assemble.assertDependencies`、`Module "x" depends on "y" which is disabled`）：`services` 之间不得相互依赖，`dependsOn` 已从类型与契约移除；装配期只保留 `assertNoUnitDependencies` 守卫（`SystemError('SERVICE_DEPENDENCY_NOT_ALLOWED')`）。见 `design.md` §4.1 / §5.3 / §10-3。
+> - **`messages`**（`ServerConfig.messages` 码 → 文案表）：已删除，错误只给稳定**码**，文案归前端 / i18n。见 `design.md` §10-6 / §10-14。
+> - **`errors: { UserError, SystemError }` 配置项与 `mapStatus`**：已删除，错误类型强制、状态码映射固定（`UserError`→400 / `SystemError`→500）。见 `design.md` §5.1 / D7。
+> - **`ServerConfig` 旧签名**（`serviceName` / `config` / `mode` / `extraPlugins` / `afterReady` / `messages` / `errors` 等）：与现行 §3.2 签名不一致；现行签名为 `service` / `title` / `description` / `version`（**必填、无默认**）/ `loadConfig` / `database` / `middlewares` / `clients` / `services` / `workers` / `routers` / `onReady` / `host` / `port`。见 `design.md` §3.2。
+> - **15 步骨架 + 模块槽位 + 7 步关闭**：现行为 §7.1 的 prepare / compose / activate 三段与 §7.3 的 6 步关闭序，不再有模块槽位与「槽位覆盖」语义。见 `design.md` §7。
+> - **`initGlobalConfig` / `globalConfig` / `disposeConfig` 作为框架槽位**：现行配置改为 `loadConfig` + `ctx.readConfig(key)`，配置变更由 Redis 失效通道主动触发（无周期轮询）。见 `design.md` §3.1 / §6 / §10-13。
+
+---
+
 ## 1. 目标与范围
 
 **P1 = 只搬「机制」，不搬「内核」。** 把四家 `createApp()` 里同构的**初始化次序、关闭次序、信号处理、env 分层加载**抽进 `@taicode/common-server/app`，让「顺序」只有一份，让「差异」变成槽位。

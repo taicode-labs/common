@@ -535,7 +535,7 @@ activate: onClose → ready → onReady → listen(+ signal)
 
 | 序 | hook | `ctx` 可见字段 | 必填 |
 |---|---|---|---|
-| 1 | `clients(ctx)` | `app, log, config, database, redis, cache` | 否（出 spec 时跳过） |
+| 1 | `clients(ctx)` | `app, log, service, readConfig, database, redis, cache` | 否（出 spec 时跳过） |
 | 2 | `services(ctx)` | 同 `clients` | **是** |
 | 3 | `workers(ctx)` | + `services, disposer` | 否 |
 | 4 | `routers(ctx)` | 同上 | **是** |

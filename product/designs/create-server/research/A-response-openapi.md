@@ -213,6 +213,8 @@ O2 的产物证据：`release/packages/console/build/openapi.json:4` = `"version
 | `database?` | **不能直接 `import { Prisma } from '@prisma/generated/client'`**：四家都是各仓生成的 client（各自 `tsconfig` alias）。要么传 `Prisma` 命名空间，要么提供 `mapDatabaseError(error): SystemError \| null` | 这是把 `response.ts` 搬进 common 的最大硬阻塞（**已定**：design §3.3 采用 `database` 模块——默认 Prisma 实现 + 生成 client 经**模块参数**注入） |
 | `mapStatus?` | 可选，默认不启用（全部 UserError→400） | 保留未来 429/404 的能力，但**现在不要改**，否则客户端契约破裂 |
 
+> 注：本表多数参数项最终未采纳——`errors` / `messages` / `mapStatus` 已删除；`openapi`（`serverUrl` / `openapiVersion` / `docPath`）与 `log` 随 core 锁定不再参数化；`version` 必填、无默认。现行设计见 `../design.md` §3.2 / §5.1 / §10-6 / §10-14。
+
 ### 4.3 必须留在各服务（不能进 common）
 
 - `errors.ts` 的错误码定义与 `context` 形状（公共 API 的一部分，前端按码分支）。

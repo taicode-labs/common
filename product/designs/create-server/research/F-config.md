@@ -45,6 +45,8 @@
 | `GLOBAL_CONFIG_REFRESH_MS` | `60000` | 否 | `Number(...)`，**无合法性校验** | `config/global-config.ts:47` |
 
 > ⚠️ **发现（未在设计中记录）**：`GLOBAL_CONFIG_REFRESH_MS` 若被设成非数字（如 `60s`），`Number()` 得 `NaN`，`setInterval(fn, NaN)` 会被 Node 当作 `1ms` → **每毫秒查一次库**。`preset.port()`/number 类 schema 会顺手修掉它，但这是行为变更，需在迁移说明里写明。
+>
+> 注：本项最终未采纳——`GLOBAL_CONFIG_REFRESH_MS` 与周期刷新已随 60 秒轮询一并删除，配置变更改由 Redis 失效通道主动触发（`../design.md` §10-13），不再有 `setInterval` 刷新。
 
 ### 1.2 expense
 

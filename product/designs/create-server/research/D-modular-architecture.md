@@ -7,6 +7,8 @@
 > 四个服务仓**全程只读**，本次未改动任何服务仓文件。
 > ⚠️ 本文**替代**早前作废的中间稿（`D-database-hook.md`，主张「`mapDatabaseError` 唯一形态 / 否掉传递 Prisma 命名空间」）。**那版结论已被用户否决**，勿再引用；本目录不再保留该文件名。
 
+> 注：本文的「模块化装配」提案（`ServerModule` / `modules` / `dependsOn` 拓扑校验）最终未采纳——现行设计已删除 `ServerModule`，改为 `middlewares` 有序数组 + `services` 对象，装配期只保留 `SERVICE_DEPENDENCY_NOT_ALLOWED` 守卫（`../design.md` §3.3 / §4 / §5.3）；本文 §5 的 `database` 端口与 `createPrismaDatabaseModule` 已被采纳（`../design.md` §3.2）。
+
 ---
 
 ## 1. 结论（先行）

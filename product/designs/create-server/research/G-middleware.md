@@ -51,6 +51,8 @@
 | `openapi` | ✅ | ❌ **不能零参** | 装 | 必须传 `version`（pkg.version）+ observai 需 transform 扩展点 |
 | `rate-limit` | ✅（去重 D-A1 成立） | ✅ | **不装** | 需把 account 的 plugin 粘合层搬进 common |
 
+> 注：`response` 最终收回 core 并**锁定不可替换**（`../design.md` §5.1）；本文关于「把 `response` 做成可替换中间件 / 暴露 `messages`、`mapStatus` 参数」的建议均未采纳，`messages` / `mapStatus` 已删除（`../design.md` §10-6 / §10-14）。
+
 ---
 
 ## 2. `response`：五家信封/错误处理/404 逐条 diff
@@ -84,6 +86,8 @@
 - 默认：信封（§7 契约 `{status,message,data}`；错误 `data:null`）+ 404（`NOT_IMPLEMENTED`，**采纳 expense 的 message 文案**）+ errorHandler 六分支。
 - **opts 暴露**：`messages`（各服务文案表，落 `helpers/response`）、`mapStatus`（默认**不传 = 禁用**，契约 §7 红线）、`envelope`（极少用）。
 - `database.classifyError()` 由注册期 `MiddlewareContext` 提供，**替换掉 R-5 的 Prisma import**。
+
+> 注：`opts` 里的 `messages` / `mapStatus` 均已删除，`response` 不可替换（`../design.md` §5.1 / §10-6 / §10-14）。
 
 ---
 
