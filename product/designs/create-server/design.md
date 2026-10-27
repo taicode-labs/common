@@ -536,5 +536,5 @@ activate: onClose → ready → onReady → listen(+ signal)
 2. **刷新参数是否开放配置**：周期 / 重试 / Redis 失效开关，是框架固定默认还是允许 `defineServer` 覆盖。—— 倾向：**先固定默认**，需要时再加。
 3. **init / shutdown 阶段间依赖是否做框架层拓扑校验**（用户已答「需要」，机制待定）：是否给单元加可选 `dependsOn` + 可选 `name`，框架做拓扑排序 / 环检测并 fail-fast。—— 待用户拍。
 4. **core 与标准中间件的分层（已裁定）**：core 锁 `schema` / `response` / `cookie` / `openapi` / `logging`（+ `requestId`），**禁止替换与修改**；`cors` / `context` / `auth` / `rateLimit` 作为标准中间件单元，**可替换**；错误类型**强制**（`UserError` / `SystemError`，不可配置）。—— 本次已按此定稿（§5）。
-5. **core 是否完全不留参数**：本次已删除 `CoreOptions`（`openapi` 的 `docPath` 这类极个别参数随之下线）。是否需要把这类极个别参数复位为可选项？—— 待用户拍。
-6. **错误文案表的位置**：`ServerConfig.messages`（本稿取此，纯数据字段、不碰信封 / 状态码）vs 由错误类型自带（如 `UserError` 构造时带文案）。—— 待用户拍。
+5. **core 是否完全不留参数（已裁定）**：保持删除 `CoreOptions`，core **完全不留参数面**——`openapi` 的 `docPath` / `specVersion` / `servers` / `transform`、`requestId` 的 `header` / `trustInbound` / `generator`、`logging` 开关等一律**不下位**，全部固化；用户如确需变更，走既有逃生口 `configure`（§3.2）。
+6. **错误文案表的位置（已裁定）**：保留 `ServerConfig.messages`（纯数据字段，码 → 文案，不碰信封 / 状态码）。曾考虑模块自带文案（如 `UserError` 构造时带文案），未采用。
