@@ -57,7 +57,7 @@ common（已就绪，发布版本）
 | # | 动作 | 具体 |
 |---|---|---|
 | 1 | **删手写装配** | 删除 `source/app.ts` 里的 `createApp()` 全流程（`Fastify()` 构造、`loadPostgresConfig` → `PrismaPg` → `PrismaClient`、`setValidatorCompiler` / `setSerializerCompiler`、插件逐个 `register`、`createServices` 收集、`registerRouters` 调用、`onClose` 清理、`listen`）。迁移期可先另存 `source/app.legacy.ts`（仅回退样本，不被任何文件 import），一个发布周期后删除 |
-| 2 | **新增 `source/server.ts`** | 只写 `defineServer({...})`：`service` / `title` / `description` / `version`（取 `package.json`）/ `loadConfig` / `database` / `messages` / `services` / `workers`（如有）/ `routers` / `onReady`（如有）。目标 ≤ 30–40 行（design §9） |
+| 2 | **新增 `source/server.ts`** | 只写 `defineServer({...})`：`service` / `title` / `description` / `version`（**必填**，从自身 `package.json` 读入；缺失将编译失败）/ `loadConfig` / `database` / `messages` / `services` / `workers`（如有）/ `routers` / `onReady`（如有）。目标 ≤ 30–40 行（design §9） |
 | 3 | **改写 `source/index.ts`** | 收缩为 `startServer(server).catch(...)`；删除自建 `app.listen` 与 `process.on('SIGTERM' / 'SIGINT' / 'uncaughtException' / 'unhandledRejection')`（框架在 `listen: true` 时统一装） |
 | 4 | **删 `config/load-env.ts`** | `startServer` 固定加载 `.env.dev < .env < .env.local`（`ENV=test` 追加 `.env.test.local`）；仓内不再有第二份 env 加载实现 |
 | 5 | **`config/global-config.ts` 收敛** | `initGlobalConfig` / `disposeGlobalConfig` / 周期刷新 / Redis 失效通道全部交给框架；文件只保留**服务专属值 schema**（不删文件，design §3.1 ③） |
@@ -88,7 +88,7 @@ common（已就绪，发布版本）
 - `source/index.ts`：`startServer(server)`（框架装信号）。
 - `createAuth({ mode })` → `createAuthMiddleware({ skip })`：把「公开路由 + `NoLoginRequired`」显式写进 `skip`，不依赖默认值（design §9 release 特例）。
 - 删除 `plugins/{auth,cors,openapi,response}.ts`、`config/{config,load-env,index,global-config}.ts` 里的机制部分；`clients/account` 删除（改用框架内置 account HTTP 客户端）。
-- **删自写权限提取 / 注册**：`plugins/auth.ts` 里的 `extractPermissionOperations` 与 `registerPermissionOperation` 调用一并删除（改由 `createAuthMiddleware` 在 `onReady` 自注册，`service: 'release'` / `version` 取自 `defineServer`，design §5.2 / §10-11）。
+- **删自写权限提取 / 注册**：`plugins/auth.ts` 里的 `extractPermissionOperations` 与 `registerPermissionOperation` 调用一并删除（改由 `createAuthMiddleware` 在 `onReady` 自注册，`service: 'release'` / `version` 取自 `defineServer`，必填不可省——各服务**必须**在 `defineServer` 提供 `version`（从自身 `package.json` 读入），缺失将编译失败；design §5.2 / §10-11）。
 - `mode: 'test'` → `startServer(server, { listen: false, runWorkers: false })`；`mode: 'openapi-build'` → `generateOpenApi(server)`。
 
 #### account（签发方）

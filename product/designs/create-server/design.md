@@ -109,7 +109,7 @@ export const server = defineServer({
   service: 'account',                         // 权限注册键 / cache 前缀 / 失效通道前缀 / 日志标签（非 env 派生）
   title: 'Taicode Account Service',
   description: 'Basic account services',
-  version: pkg.version,                       // 默认 '0.0.0'；不得从 env / 数据库推导
+  version: pkg.version,                       // 必填；openapi + 权限注册用；建议从 package.json 读入；不得从 env / 数据库推导
   loadConfig: (ctx) => ({                     // 唯一需要提供的配置方法；ctx: ConfigContext<Database>（env 已加载、database/redis 已构造）
     server: { domain: process.env.SERVER_DOMAIN },
     cors: { origins: [] },
@@ -176,7 +176,7 @@ export interface ServerConfig<Database, Services, Config> {
   service: string                                   // 权限注册键 / cache 前缀 / 失效通道前缀 / 日志标签；非 env 派生
   title: string
   description: string
-  version?: string                                  // 默认 '0.0.0'
+  version: string                                   // 必填；openapi + 权限注册用；建议从 package.json 读入；不得从 env / 数据库推导
 
   // ── 配置（唯一需要提供的配置方法；env 已加载、database 已构造，§3.1 / §6）──
   loadConfig: (ctx: ConfigContext<Database>) => Config | Promise<Config>
@@ -226,6 +226,8 @@ export function generateOpenApi<Database, Services, Config>(
   server: Server<Database, Services, Config>,
 ): Promise<OpenApiDocument>
 ```
+
+**无默认值**：框架不再提供 `DEFAULT_VERSION` 兜底，缺 `version` 直接编译失败（`version` 必填、无默认）。
 
 > **错误契约（不再配置）**：框架导出 `UserError` / `SystemError`，业务**必须**抛出二者；状态码映射由框架固定（`UserError`→400、`SystemError`→500），无 `errors` 配置项、无 `mapStatus`（§5.1 / §8）。
 
@@ -402,7 +404,7 @@ core = `schema` / `response` / `cookie` / `openapi` / `logging`（+ 既有 `requ
 |---|---|
 | `schema` | `fastify-type-provider-zod` 的 validator / serializer compiler；响应 schema 由框架统一生成（修 `release` 错误响应 schema 过期） |
 | `response` | 信封 `{ status, message, data }`（错误时 `data: null`，`status` 放错误码字符串）；`setNotFoundHandler` → 404 + `NOT_IMPLEMENTED`（落 `warn`）；`setErrorHandler` 固定分支：`UserError.is()`→400 / `SystemError.is()`→500 / zod→400 / serde→500 / Prisma→500 / 未知→500。错误日志分级：`UserError` / zod → `warn`，其余 → `error`（带 stack）。**用户不可替换**；文案表 `ServerConfig.messages` 仅做码→文案映射（§3.2 / §10-6），不改信封与状态码 |
-| `openapi` | `@fastify/swagger` + `@scalar/fastify-api-reference`；`/reference` 与 `/reference/openapi.json`；`servers: [{ url: '/' }]`（构建期不依赖 env / 数据库）；`version` 取 `ServerConfig.version`；`securitySchemes.bearerAuth`；`onListen` 打印实际地址；逐级 `$ref` 修复由框架内置 |
+| `openapi` | `@fastify/swagger` + `@scalar/fastify-api-reference`；`/reference` 与 `/reference/openapi.json`；`servers: [{ url: '/' }]`（构建期不依赖 env / 数据库）；`version` 取 `ServerConfig.version`（必填，无默认）；`securitySchemes.bearerAuth`；`onListen` 打印实际地址；逐级 `$ref` 修复由框架内置 |
 | `cookie` | `@fastify/cookie`；cookie 名 / domain 经 `ctx.readConfig('server')` **请求期现读**（不得缓存，刷新后即生效）；显式设 `sameSite`（默认 `lax`）与 `secure`（默认 `ENV === 'production'`）；注册在 `auth` 之前（框架内置序），故 `auth` 读 cookie 无需用户保证 |
 | `logging` | `createFastify` **总是**建 pino logger（level 取 `LOG_LEVEL`，默认 `info`）；默认 `redact`：`authorization` / `cookie` / `set-cookie` / `*.token` / `*.password` / `*.secretKey` / `*.secretValue`；请求 / 错误日志分级。**始终开启**（原 `logging: false` 开关随 `CoreOptions` 一并删除），不再由 `debug` 控制 |
 | `requestId` | 入站 header（固定 `x-request-id`）存在且非空 → 复用，否则用 `randomUUID` 写入 `request.id`；**响应统一回吐 `reply.header('x-request-id', request.id)`**（进日志 + 进响应 header，**不进响应体**，§8）；出站客户端须带同一 `x-request-id` 实现跨服务串联 |
@@ -419,7 +421,7 @@ core = `schema` / `response` / `cookie` / `openapi` / `logging`（+ 既有 `requ
 |---|---|---|
 | `createCorsMiddleware` | `{ origins?: string[] \| '*'; credentials?: boolean }` | 不传 → **每次请求现读** `ctx.readConfig('cors')`（配置刷新后立即生效，不得缓存）；**未配置即放行任意源 + 首次请求 warn 一次**（对齐现状四家；构造期不读配置，规则 B）；迁移前须核对各环境 `cors` 行 |
 | `createContextMiddleware` | `{ decorateAs?: string }`（默认 `'ctx'`） | `decorateRequest('ctx', ...)`，消费既有 `context/createContext` |
-| `createAuthMiddleware` | `{ verify?; cookieNames?; registerPermissions?; skip?; mapError? }` | 校验下游 token（4/5 服务用）。默认 `skip`：`OPTIONS` → 未匹配路由 → `NoLoginRequired` → `docPath` → account 未配置 `serviceUrl` 时放行。默认 `verify` 为**框架内置 account HTTP 客户端**（`POST /gateway/verify` + 信封解析），可经 `verify` 整体替换。`registerPermissions` **默认 `true`**：`startServer` 的 `onReady` 阶段用内置 `extractPermissionOperations(app.swagger())` 提取操作（模块 `source/app/permission-operations.ts`，框架内置，**不进公共面**），非空则 `POST ${account.serviceUrl}/permission/operation/register`，体 `{ service, version, operations }`（`service` = `ctx.service`，`version` = `ServerConfig.version`，默认 `0.0.0`）；成功判定与 `/gateway/verify` 同口径（HTTP ok **且** 信封 `status === 'SUCCESS'`）。**跳过**：`registerPermissions === false`；`ctx.readConfig('account')` 无 `serviceUrl`（自然排除 account 自身）；出 spec 路径（`generateOpenApi` 不调 `loadConfig`，配置不可用）。**失败不致命**：`log.error` 后继续启动，不中断 `startServer` |
+| `createAuthMiddleware` | `{ verify?; cookieNames?; registerPermissions?; skip?; mapError? }` | 校验下游 token（4/5 服务用）。默认 `skip`：`OPTIONS` → 未匹配路由 → `NoLoginRequired` → `docPath` → account 未配置 `serviceUrl` 时放行。默认 `verify` 为**框架内置 account HTTP 客户端**（`POST /gateway/verify` + 信封解析），可经 `verify` 整体替换。`registerPermissions` **默认 `true`**：`startServer` 的 `onReady` 阶段用内置 `extractPermissionOperations(app.swagger())` 提取操作（模块 `source/app/permission-operations.ts`，框架内置，**不进公共面**），非空则 `POST ${account.serviceUrl}/permission/operation/register`，体 `{ service, version, operations }`（`service` = `ctx.service`，`version` = `ServerConfig.version`，**必填，不再有 `'0.0.0'` 默认值**）；成功判定与 `/gateway/verify` 同口径（HTTP ok **且** 信封 `status === 'SUCCESS'`）。**跳过**：`registerPermissions === false`；`ctx.readConfig('account')` 无 `serviceUrl`（自然排除 account 自身）；出 spec 路径（`generateOpenApi` 不调 `loadConfig`，配置不可用）。**失败不致命**：`log.error` 后继续启动，不中断 `startServer` |
 | `createProviderAuthMiddleware` | `{ check; cookieNames?; skip? }`（`check` **必填**） | account 专用：只装骨架（cookie 解析 / `decorateRequest` / `accessControls` 约定 / 错误码映射），真实校验全由 `check` 注入 |
 | `createRateLimitMiddleware` | `{ store?: 'redis' \| 'memory'; defaultLimit?: { max; windowMs } }` | 路由级限流 + Redis store（未配 Redis 自动降级 memory + warn）；`TOO_MANY_REQUESTS` 仍映射 **400**。**不在默认预设内**，要装就显式放进数组 |
 
@@ -487,7 +489,7 @@ export type ClientsContext<Database, Config> = BaseContext<Database, Config>
 
 /** services 与 middlewares 共用**同一个** ctx 类型 */
 export type ServiceContext<Database, Config> = BaseContext<Database, Config> & {
-  version: string                      // 取 ServerConfig.version（openapi 用）
+  version: string                      // 取 ServerConfig.version（必填，无默认；openapi 用）
   services: unknown                    // 阶段相关：services 构造期未就绪；middlewares 构造期 = 已建 services
 }
 
@@ -617,6 +619,6 @@ activate: onClose → ready → onReady → listen(+ signal)
 9. **`configure` 已删除（已裁定）**：公共契约不再提供 `configure(app)` 逃生口（§3.2 签名、§3.3 L3、§7.2 hook 表均已移除）。替代路径：需要非预置挂载单元（如 `@fastify/websocket`）时，在 `routers(ctx)` 里用 `ctx.app.register(...)` 自行注册。注意 `routers` 在 `workers` 之后执行，故插件的装饰器必须在与路由**同一个 `routers` 函数内**先注册，**不能跨阶段依赖**（`middlewares` / `services` / `workers` 均排在 `routers` 之前，无法安全复用该装饰）。
 10. **配置消费统一走 `readConfig(key)`（已裁定）**：`BaseContext` **删除** `config: Config` 快照字段，改为访问器 `readConfig<Key extends keyof Config>(key): Config[Key]`——**每次调用都现读最新快照，不得缓存返回值**。理由：配置由框架**周期刷新 + Redis 失效通道**持续改写，任何「构造时把配置拷到局部变量」的写法都会拿到**陈值**；访问器让消费点在配置变化时立即取到新值。`ctx.onConfigChange(listener)` **保留**，但**仅用于副作用**（派生状态重建 / 客户端重建等），**读值一律走 `readConfig`**。`ConfigContext`（`loadConfig` 入参）**不**加 `readConfig`（此时配置尚未就绪）。**出 spec 路径**（`generateOpenApi` 不调 `loadConfig`）下 `readConfig` 一律抛 `SystemError('CONFIG_UNAVAILABLE')`，故任何单元不得在构造期读配置（规则 B）；`cors` 的 origins 因此改为**请求期现读**（未配置时首个请求 warn 一次），`cookie` 的 domain / 名称仍为请求期惰性现读（§6 / §3.2 / §5.2）。
 
-11. **权限操作自注册内置（已裁定）**：`createAuthMiddleware` 新增 `registerPermissions?: boolean`（**默认 `true`**），在 `startServer` 的 `onReady` 阶段由**框架内置 account HTTP 客户端**向 `${account.serviceUrl}/permission/operation/register` 提交本次启动可见的操作目录，体 `{ service, version, operations }`（`service` = `ctx.service`，`version` = `ServerConfig.version`，默认 `0.0.0`）。`extractPermissionOperations` 一并内置（`source/app/permission-operations.ts`，**不进公共面**）。**跳过**：显式 `registerPermissions: false`；`ctx.readConfig('account')` 无 `serviceUrl`（自然排除 account 自身）；出 spec 路径（`generateOpenApi` 不调 `loadConfig`）。成功判定与 `/gateway/verify` 同口径（HTTP ok **且** 信封 `status === 'SUCCESS'`）；**失败不致命**（`log.error` 后继续启动）。理由：§5.2 早已写明「默认实现为框架内置 account HTTP 客户端（`POST /gateway/verify` + `/permission/operation/register`）」，实现此前只做了 verify，权限自注册缺位，各仓重复自写提取与注册调用、口径易漂移。
+11. **权限操作自注册内置（已裁定）**：`createAuthMiddleware` 新增 `registerPermissions?: boolean`（**默认 `true`**），在 `startServer` 的 `onReady` 阶段由**框架内置 account HTTP 客户端**向 `${account.serviceUrl}/permission/operation/register` 提交本次启动可见的操作目录，体 `{ service, version, operations }`（`service` = `ctx.service`，`version` = `ServerConfig.version`）。`extractPermissionOperations` 一并内置（`source/app/permission-operations.ts`，**不进公共面**）。**跳过**：显式 `registerPermissions: false`；`ctx.readConfig('account')` 无 `serviceUrl`（自然排除 account 自身）；出 spec 路径（`generateOpenApi` 不调 `loadConfig`）。成功判定与 `/gateway/verify` 同口径（HTTP ok **且** 信封 `status === 'SUCCESS'`）；**失败不致命**（`log.error` 后继续启动）。理由：§5.2 早已写明「默认实现为框架内置 account HTTP 客户端（`POST /gateway/verify` + `/permission/operation/register`）」，实现此前只做了 verify，权限自注册缺位，各仓重复自写提取与注册调用、口径易漂移。**`version` 必填**：`ServerConfig.version` 为必填字段，删除 `DEFAULT_VERSION`；权限注册与 openapi 均直接取该值。
 
 12. **中间件名字正式化 + 逐单元日志（已裁定）**：① **类型层面**拆出 `NamedUnit { name?: string }`——`LifecycleUnit extends NamedUnit`（另带 `dependsOn`），**`MiddlewareUnit` 只继承 `NamedUnit`、不暴露 `dependsOn`**（中间件依赖只能是数组顺序，§4.1 / §4.2）；**运行期守卫保留**（甩 JS / `as any` 仍装配期 fail-fast）。② **逐单元日志**：中间件**注册**每个单元一条 `debug`；生命周期 **init / dispose** 逐单元 `debug`（开始 / 完成），失败 `error`；字段名固定为全拼（D5）`{ service, unit, stage }`（init / dispose 另加 `phase: 'init' | 'dispose'`），`unit` = 有效名字、`stage` ∈ `middlewares` / `services`。理由：用户要「middleware 也允许有自己的名字，这样日志容易跟踪」——`name` 此前只在报错里用，注册与整套生命周期没有逐单元日志，名字没起到跟踪作用；逐单元用 `debug` 以避免启动日志爆炸，失败一律 `error`。
