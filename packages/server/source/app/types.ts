@@ -231,9 +231,7 @@ export interface ServerConfig<Database, Services, Config> {
   routers: (ctx: RouterContext<Database, Services, Config>) => void | Promise<void>
   onReady?: (ctx: ReadyContext<Database, Services, Config>) => void | Promise<void>
 
-  // ── escape hatch（极少用）───────────────────────────────────
-  /** `createFastify` 之后、业务注册前执行（实为 `registerMiddleware` 之后） */
-  configure?: (app: FastifyInstance) => void
+  // ── listen 覆盖（极少用）────────────────────────────────────
   /** 默认 '0.0.0.0' */
   host?: string
   /** 默认 env.API_PORT */

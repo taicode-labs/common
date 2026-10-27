@@ -195,8 +195,7 @@ export interface ServerConfig<Database, Services, Config> {
   routers: (ctx: RouterContext<Database, Services, Config>) => void | Promise<void>
   onReady?: (ctx: ReadyContext<Database, Services, Config>) => void | Promise<void>
 
-  // ── escape hatch（极少用）───────────────────────────────────
-  configure?: (app: FastifyInstance) => void        // createFastify 之后、业务注册前执行
+  // ── listen 覆盖（极少用）────────────────────────────────────
   host?: string                                     // 默认 '0.0.0.0'
   port?: number                                     // 默认 env.API_PORT
 }
@@ -237,7 +236,7 @@ export function generateOpenApi<Database, Services, Config>(
 | `createRedis`（惰性包装，均不建连，规则 A） | ✅ | ✅ |
 | `initConfig`（await）+ `clients` | ✅ | ❌ |
 | `createServices` | ✅ | ✅ |
-| `registerMiddleware`（标准中间件，+ `configure`） | ✅ | ✅ |
+| `registerMiddleware`（标准中间件） | ✅ | ✅ |
 | `validateLifecycleDependencies`（依赖图 / 拓扑 / 环检测，§4.1） | ✅ | ✅ |
 | `initLifecycleUnits`（统一 init，services 拓扑序 → middlewares 数组序）+ `workers` | ✅ | ❌ |
 | `routers` / `ready` | ✅ | ✅ |
@@ -255,9 +254,9 @@ export function generateOpenApi<Database, Services, Config>(
 |---|---|---|
 | **L1** | `defineServer({ service, loadConfig, database, services, routers })` + `startServer(server)` | 所有服务（5/5） |
 | **L2** | `middlewares: (ctx) => [ ...defaultMiddlewares(ctx), createRateLimitMiddleware({ ... }) ]`（换实现 = 把对应 `createXxxMiddleware(...)` 放到数组对应位置） | 需要改默认行为的服务 |
-| **L3** | `configure` / `startServer(server, { listen, runWorkers, shutdown })` | 逃生用 |
+| **L3** | `startServer(server, { listen, runWorkers, shutdown })` | 逃生用 |
 
-**模块（`ServerModule`）从公共 API 彻底删除**——`MODULE_NAMES` / `PENDING_MODULES` / `assemble.ts` 拓扑校验（约 250 行）全部移除。顶层 `plugins` 参数不提供：需要非预置挂载单元时，仓内用 `configure(app)` 自行注册。
+**模块（`ServerModule`）从公共 API 彻底删除**——`MODULE_NAMES` / `PENDING_MODULES` / `assemble.ts` 拓扑校验（约 250 行）全部移除。顶层 `plugins` 参数不提供：需要非预置挂载单元时，仓内在 `routers(ctx)` 里用 `ctx.app.register(...)` 自行注册。
 
 ---
 
@@ -506,7 +505,7 @@ export type ShutdownContext = BaseContext<unknown, unknown> & { services: unknow
 ```text
 prepare:  createFastify(+ 内置 logger/requestId) → core 装配(schema→cookie→response→openapi)
           → database.createClient → createRedis
-compose:  initConfig(await) → clients → createServices → registerMiddleware(+ configure)
+compose:  initConfig(await) → clients → createServices → registerMiddleware
           → validateLifecycleDependencies → initLifecycleUnits(services 拓扑序 → middlewares 数组序) → workers → routers
 activate: onClose → ready → onReady → listen(+ signal)
 ```
@@ -516,7 +515,6 @@ activate: onClose → ready → onReady → listen(+ signal)
 - `initConfig` 是 **`await`** 的异步步骤：`await ctx.loadConfig(ConfigContext)` + 启动刷新（修「配置加载同步槽位」的历史补丁）。其 `ConfigContext` 由 `prepare` 的 `createFastify(+ core)` / `database.createClient` / `createRedis` **之后**的上下文投影而来；`database.createClient` / `createRedis` 均排在 `initConfig` **之前**，连接串由框架从 env 引导，故 `loadConfig` 的 `ctx` 已含 `database` / `redis` / `cache`（§3.1 / §6 / D9）。
 - **`createServices` 前置到 `registerMiddleware` 之前**：① account 的 auth 需要 8 个 service + cache；② 用户要求「中间件也可能访问 database / cache / services」。故中间件可经 `ctx.services` 访问。
 - `registerMiddleware`：先把 `middlewares(ctx)` 构造为有序数组，再**严格按数组序**注册每项（无键、无顺序常量、无「内置 / 自定义」之分）。
-- `configure` 虽在 hook 序中排第 1，实际执行在 `registerMiddleware` **之后**：内置装配先就位，自定义注册才能安全复用其装饰。
 - `validateLifecycleDependencies` 排在 `registerMiddleware` 之后、`initLifecycleUnits` 之前：此时 `services` 的值与 `middlewares` 的数组都已存在，才能一次性给出「哪个集合、哪些名字」的错误；它只读结构、不建连（§4.1 / §5.3）。
 - `disposeConfig` 合并进 `unsubscribeConfig`（两者永远成对）。
 
@@ -524,12 +522,11 @@ activate: onClose → ready → onReady → listen(+ signal)
 
 | 序 | hook | `ctx` 可见字段 | 必填 |
 |---|---|---|---|
-| 1 | `configure(app)` | `app` | 否 |
-| 2 | `clients(ctx)` | `app, log, config, database, redis, cache` | 否（出 spec 时跳过） |
-| 3 | `services(ctx)` | 同 `clients` | **是** |
-| 4 | `workers(ctx)` | + `services, disposer` | 否 |
-| 5 | `routers(ctx)` | 同上 | **是** |
-| 6 | `onReady(ctx)` | 同上 | 否 |
+| 1 | `clients(ctx)` | `app, log, config, database, redis, cache` | 否（出 spec 时跳过） |
+| 2 | `services(ctx)` | 同 `clients` | **是** |
+| 3 | `workers(ctx)` | + `services, disposer` | 否 |
+| 4 | `routers(ctx)` | 同上 | **是** |
+| 5 | `onReady(ctx)` | 同上 | 否 |
 
 > `middlewares` **不是**使用者可见 hook——它是 `ServerConfig.middlewares(ctx)`，在 compose 阶段构造为有序数组。`init()` / `dispose()` 也不是 hook，而是框架统一 await 的单元方法。
 > `signal` 不是独立开关：仅 `listen: true` 时装信号处理。
@@ -596,7 +593,8 @@ activate: onClose → ready → onReady → listen(+ signal)
    - **未命名单元有确定性退路**：`services` 用对象键，`middlewares` 用 `<service>:middleware[index]`；**不要求用户命名**。
    - **与「无 Named 中间件」调和**：`name` / `dependsOn` **仅用于依赖与错误定位**；`middlewares` 的**注册序仍严格等于数组序**，且中间件上声明 `dependsOn` 直接报错（§4.2）。
 4. **core 与标准中间件的分层（已裁定）**：core 锁 `schema` / `response` / `cookie` / `openapi` / `logging`（+ `requestId`），**禁止替换与修改**；`cors` / `context` / `auth` / `rateLimit` 作为标准中间件单元，**可替换**；错误类型**强制**（`UserError` / `SystemError`，不可配置）。—— 本次已按此定稿（§5）。
-5. **core 是否完全不留参数（已裁定）**：保持删除 `CoreOptions`，core **完全不留参数面**——`openapi` 的 `docPath` / `specVersion` / `servers` / `transform`、`requestId` 的 `header` / `trustInbound` / `generator`、`logging` 开关等一律**不下位**，全部固化；用户如确需变更，走既有逃生口 `configure`（§3.2）。
+5. **core 是否完全不留参数（已裁定）**：保持删除 `CoreOptions`，core **完全不留参数面**——`openapi` 的 `docPath` / `specVersion` / `servers` / `transform`、`requestId` 的 `header` / `trustInbound` / `generator`、`logging` 开关等一律**不下位**，全部固化；core **也不提供逃生口**，用户如确需变更，只能在框架层新增能力（§3.1 / §5.1）。
 6. **错误文案表的位置（已裁定）**：保留 `ServerConfig.messages`（纯数据字段，码 → 文案，不碰信封 / 状态码）。曾考虑模块自带文案（如 `UserError` 构造时带文案），未采用。
 7. **`loadConfig` 接收 `ConfigContext<Database>`（已裁定）**：`ServerConfig.loadConfig` 签名为 `(ctx: ConfigContext<Database>) => Config | Promise<Config>`；`ConfigContext` 是配置尚未就绪时的可见视图（`log` / `env` / `service` / `database` / `redis?` / `cache` / `disposer`，**不含** `config` / `services` / `app`），使业务配置**可从数据库加载**。`database` / `redis` 的连接串由**框架在配置前从 env 引导**（`DATABASE_URL` / `REDIS_URL`，固定约定），**不**取自 `loadConfig` 返回值，避免「配置需 database、database 需配置」的循环依赖（§3.1 / §6 / D9）。
 8. **实现裁定（差异定稿）**：实现期发现 5 处「实现 vs 设计」差异，本轮统一定稿（能对齐设计的改代码，属实现细节的写回设计稿）——① **空白 `x-request-id` 归一**：入站 header 经 `trim` 后为空视为缺失、重新 `randomUUID`，非空则 `trim` 后复用，且入口 `request.id`、日志字段 `requestId`、响应 header 回吐三者一致（§5.1）；② **内置单元适配器**：内置标准单元（`cors` / `context`）经**框架内部适配器**绑定到框架阶段，适配器不进公共契约（§4.2）；③ **`BaseContext` 补 `service`**（§6）；④ **`createRedis` 两个入口都构造惰性包装、均不建连**（§3.2 跳过集表 / 规则 A）；⑤ **`generateOpenApi` 不调 `loadConfig`**，该路径 `ctx.config` 运行期无值、任何单元不得在构造期读取（§3.2 / §6）。
+9. **`configure` 已删除（已裁定）**：公共契约不再提供 `configure(app)` 逃生口（§3.2 签名、§3.3 L3、§7.2 hook 表均已移除）。替代路径：需要非预置挂载单元（如 `@fastify/websocket`）时，在 `routers(ctx)` 里用 `ctx.app.register(...)` 自行注册。注意 `routers` 在 `workers` 之后执行，故插件的装饰器必须在与路由**同一个 `routers` 函数内**先注册，**不能跨阶段依赖**（`middlewares` / `services` / `workers` 均排在 `routers` 之前，无法安全复用该装饰）。

@@ -7,7 +7,20 @@ import { generateOpenApi } from './generate-openapi.js'
 import { startServer } from './start-server.js'
 import { createFakeDatabaseModule } from './test-support.js'
 
-import type { FastifySchema } from 'fastify'
+import type { FastifyInstance, FastifyPluginAsync, FastifySchema } from 'fastify'
+
+/**
+ * 自带的小插件：一个装饰器 + 一条用它的路由（非预置挂载单元的最小形态）。
+ *
+ * 用于证明「`configure` 删除后，非预置原生插件仍可在 `routers(ctx)` 里经
+ * `ctx.app.register(...)` 注册并生效」（design §3.3 / §10-9）。
+ */
+const smokeDecoratorPlugin: FastifyPluginAsync = async (app) => {
+  app.decorate('smokeDecorator', (): string => 'smoke-decorated')
+  app.get('/plugin/decorated', () => ({
+    value: (app as FastifyInstance & { smokeDecorator: () => string }).smokeDecorator(),
+  }))
+}
 
 /**
  * 端到端冒烟（设计 §3.2 / §6 / §7）：**真实装配路径**，不依赖任何外部服务。
@@ -243,6 +256,36 @@ describe('端到端冒烟：defineServer → startServer → inject → generate
       } else {
         process.env.REDIS_URL = previousRedisUrl
       }
+    }
+  })
+
+  it('非预置原生插件可在 routers(ctx) 里经 ctx.app.register() 注册并生效', async () => {
+    const server = defineServer({
+      service: 'smoke-plugin',
+      title: 'Smoke Plugin',
+      description: '非预置原生插件注册（configure 已删除后的替代路径）',
+      version: '1.0.0',
+      database: false,
+      loadConfig: () => ({}),
+      services: () => ({}),
+      routers: (ctx) => {
+        ctx.app.register(smokeDecoratorPlugin)
+      },
+    })
+
+    const app = await startServer(server, { listen: false, runWorkers: false })
+
+    try {
+      // 插件内的装饰器与路由都在同一 `routers` 阶段注册，随 `ready()` 生效
+      const response = await app.inject({ method: 'GET', url: '/plugin/decorated' })
+      expect(response.statusCode).toBe(200)
+      expect(response.json()).toEqual({
+        status: 'SUCCESS',
+        message: 'ok',
+        data: { value: 'smoke-decorated' },
+      })
+    } finally {
+      await app.close()
     }
   })
 })

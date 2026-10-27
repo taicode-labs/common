@@ -68,7 +68,7 @@ common（已就绪，发布版本）
 | 11 | **`source/test/global-setup.ts`** | 同上；`test/prisma.ts` / `test/setup.ts` 保持职责不变，只换 env 来源 |
 | 12 | **测试 `config.mock.ts` 改注入** | 不再 mock 模块级 `config` 单例，改为「测试里构造一个 `defineServer({ loadConfig: () => mockConfig })`」或直接注入返回 mock 的 `loadConfig`；`createApp({ mode: 'test' })` 全部改为 `startServer(server, { listen: false, runWorkers: false })` |
 | 13 | **`build/openapi-gen.ts`** | 改为 `generateOpenApi(server)` + 写文件；删除 `createApp({ mode: 'openapi-build' })` |
-| 14 | **`@fastify/websocket` / 自建 logger 等非预置能力** | 只能走 `routers(ctx)` 里 `ctx.app.register(...)` 或 `configure(app)`（design §3.3 L3）；core 不提供插件面 |
+| 14 | **`@fastify/websocket` / 自建 logger 等非预置能力** | 只能走 `routers(ctx)` 里 `ctx.app.register(...)`（design §3.3 L3；`configure` 已删除）；core 不提供插件面 |
 | 15 | **依赖版本** | `@taicode/common-server` 升到 common 新版本；删除因收编而不再直接使用的依赖（`@fastify/cors` / `@fastify/cookie` / `@fastify/swagger` / `@scalar/fastify-api-reference` / `fastify-type-provider-zod`，以各仓实际引用为准） |
 
 ### 3.2 逐仓差异（实测）
@@ -111,7 +111,7 @@ common（已就绪，发布版本）
 
 #### open-trade（特例集中，最后做）
 
-- `@fastify/websocket`：**非预置插件**，在 `routers(ctx)` 里 `ctx.app.register(websocket)`（必须在 `/ws/stream` 路由注册之前）或用 `configure(app)`；框架不提供插件面（design §3.3）。
+- `@fastify/websocket`：**非预置插件**，在 `routers(ctx)` 里 `ctx.app.register(websocket)`（必须在 `/ws/stream` 路由注册之前，且与路由在**同一个 `routers` 函数内**）；框架不提供插件面，`configure` 已删除（design §3.3 / §10-9）。
 - 路由 `prefix`：`ctx.app.register(router, { prefix: '/api/webhooks' })` 原样保留；`defineServer` 不管 prefix，`generateOpenApi` 产出的路径必须与迁移前一致（§5 逐条比对）。
 - 自定义 logger（`plugins/logger.ts`：Error / P&L 序列化器、request child logger 注入）：core `logging` **固定不可改**（design §5.1），迁移后这些自定义序列化器**不再生效**。处置见 §4-3（建议保留为业务侧独立 logger 模块，或接受字段变化并在 PR 描述列出）。
 - `config/load-env.ts` 原本就不存在（`config/config.ts` 直接用 `dotenv`，`prisma.config.ts` 用 `dotenv/config`，`vitest.config.ts` 用 `config()`）：三处统一改用 `loadEnvFiles()`。
@@ -175,7 +175,7 @@ common（已就绪，发布版本）
 
 ## 7. 待定项（需阿来拍板）
 
-1. **`configure` 去留**：design §3.2 / §3.3 保留为 L3 逃生口（`createFastify` 之后、业务注册前执行）。本提案按「保留」写（open-trade 的 websocket / 自建注册需要它）；若决定删除，open-trade 只能全部塞进 `routers(ctx)`，可接受但可读性下降。**未拍板。**
+1. **`configure` 去留（已拍板：删除）**：已裁定从公共契约删除 `configure(app)` 逃生口（design §3.2 / §3.3 / §10-9）。open-trade 的 websocket / 自建注册全部改走 `routers(ctx)` 里 `ctx.app.register(...)`，与 `/ws/stream` 路由在**同一个 `routers` 函数内**注册。**已拍板。**
 2. **5 仓清单是否含 `observai`**：design §9 写的是 account / expense / notice / release / observai；本次任务给的是 account / expense / notice / release / open-trade。本提案按任务清单执行（不含 observai），observai 是否另起一轮待确认（§8-1）。
 3. **open-trade 自定义 logger 的处置**：接受字段变化，还是保留业务侧 logger 模块（§4-3）。**未拍板。**
 4. **`release` 是否为唯一探针**：若希望更早暴露「provider auth」路径，可把 account 提前到 release 之后立即做（本提案已如此安排），但 account 体量 293 行 + LDAP，风险高于 release；是否接受这层额外风险待确认。

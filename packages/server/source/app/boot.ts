@@ -34,7 +34,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
  * ```text
  * prepare:  createFastify(+ 内置 logger/requestId) → core 装配(schema→cookie→response→openapi)
  *           → database.createClient → createRedis
- * compose:  initConfig(await) → clients → createServices → registerMiddleware(+ configure)
+ * compose:  initConfig(await) → clients → createServices → registerMiddleware
  *           → validateLifecycleDependencies → initLifecycleUnits(services 拓扑序 → middlewares 数组序)
  *           → workers → routers
  * activate: onClose → ready → onReady → listen(+ signal)
@@ -169,7 +169,7 @@ function createReplyView(reply: FastifyReply): ReplyView {
   return view
 }
 
-/** 注册中间件（+ `configure`）：内置单元走框架适配，自定义标准单元走 `preValidation`（设计 §4.2） */
+/** 注册中间件：内置单元走框架适配，自定义标准单元走 `preValidation`（设计 §4.2） */
 async function registerMiddlewares<Database, Config>(app: FastifyInstance, middlewares: readonly MiddlewareUnit<Database, Config>[], ctx: ServiceContext<Database, Config>): Promise<void> {
   for (const unit of middlewares) {
     const adapter = readAdapter<Database, Config>(unit)
@@ -346,10 +346,9 @@ export async function bootServer<Database, Services, Config>(input: BootInput<Da
   // ③ createServices（两个入口都执行）
   servicesRef.current = server.services(ctx)
 
-  // ④ registerMiddleware（+ configure）
+  // ④ registerMiddleware
   const middlewares = (server.middlewares ?? defaultMiddlewares)(ctx)
   await registerMiddlewares(app, middlewares, ctx)
-  server.configure?.(app)
 
   // ⑤ validateLifecycleDependencies（registerMiddleware 之后、第一个 init() 之前）
   const validation = validateLifecycleDependencies({
