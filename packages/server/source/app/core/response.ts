@@ -1,0 +1,126 @@
+import { hasZodFastifySchemaValidationErrors, isResponseSerializationError } from 'fastify-type-provider-zod'
+
+import { SystemError, UserError } from '../errors.js'
+
+import type { DatabaseModule } from '../types.js'
+import type { FastifyInstance } from 'fastify'
+
+/**
+ * core `response`（设计 §5.1 / §8，错误契约 D7）——**框架内置、锁定、不可替换/修改**。
+ *
+ * - 成功信封 `{ status: 'SUCCESS', message: 'ok', data }`（由 `preSerialization` 统一包裹）。
+ * - 错误信封 `{ status: <错误码字符串>, message, data: null }`。
+ * - `setErrorHandler` 固定分支：`UserError`→400 / `SystemError`→500 / zod→400 / serde→500 /
+ *   Prisma（`database.classifyError`）→500 / 未知→500；**禁止按 `error.type` 细分**。
+ * - `setNotFoundHandler` → 404 + `NOT_IMPLEMENTED`（落 `warn`，文案对齐 expense/notice）。
+ * - 错误日志分级：`UserError` / zod → `warn`，其余 → `error`（带 stack）。
+ * - 文案表 `messages` 仅做码→文案映射，不改信封与状态码（设计 §10-6）。
+ */
+
+export const SUCCESS_STATUS = 'SUCCESS'
+export const NOT_IMPLEMENTED_STATUS = 'NOT_IMPLEMENTED'
+export const INVALID_INPUT_STATUS = 'INVALID_INPUT'
+export const SERIALIZATION_ERROR_STATUS = 'RESPONSE_SERIALIZATION_ERROR'
+export const UNKNOWN_ERROR_STATUS = 'UNKNOWN_ERROR'
+
+/** 通用兜底文案（仅在既无 `error.message`、也无文案表命中时使用） */
+export const DEFAULT_USER_MESSAGE = '请求失败'
+export const DEFAULT_SYSTEM_MESSAGE = '系统错误'
+
+export interface ResponseEnvelope<T> {
+  status: string
+  message: string
+  data: T
+}
+
+export function createSuccessResponse<T>(data: T): ResponseEnvelope<T> {
+  return { status: SUCCESS_STATUS, message: 'ok', data }
+}
+
+export function createErrorResponse(status: string, message: string): ResponseEnvelope<null> {
+  return { status, message, data: null }
+}
+
+function isEnvelope(payload: unknown): boolean {
+  return (
+    typeof payload === 'object' &&
+    payload !== null &&
+    typeof (payload as { status?: unknown }).status === 'string' &&
+    typeof (payload as { message?: unknown }).message === 'string' &&
+    'data' in (payload as Record<string, unknown>)
+  )
+}
+
+function resolveMessage(error: { message?: string; type: string }, messages?: Record<string, string>): string {
+  const explicit = typeof error.message === 'string' ? error.message : ''
+  return explicit || messages?.[error.type] || DEFAULT_SYSTEM_MESSAGE
+}
+
+export interface ResponseCoreOptions<Database> {
+  /** 错误文案表（码 → 文案） */
+  messages?: Record<string, string>
+  /** Prisma / 数据层错误分类（`database` 模块提供；`false` 时缺失） */
+  database?: DatabaseModule<Database>
+}
+
+export function registerResponse<Database>(
+  app: FastifyInstance,
+  options: ResponseCoreOptions<Database>,
+): void {
+  // 成功信封：统一包裹非信封载荷（错误 / 404 已自带信封，不会被二次包裹）
+  app.addHook('preSerialization', (_request, _reply, payload, done) => {
+    if (payload === undefined || payload === null || isEnvelope(payload)) {
+      done(null, payload)
+      return
+    }
+    done(null, createSuccessResponse(payload))
+  })
+
+  app.setNotFoundHandler((request, reply) => {
+    request.log.warn({ url: request.url }, '[response] route not found')
+    return reply
+      .code(404)
+      .send(createErrorResponse(NOT_IMPLEMENTED_STATUS, `接口不存在：${request.method} ${request.url}`))
+  })
+
+  app.setErrorHandler((error, request, reply) => {
+    // ① UserError → 400
+    if (UserError.is(error)) {
+      request.log.warn({ err: error }, '[response] user error')
+      return reply.code(400).send(createErrorResponse(error.type, resolveMessage(error, options.messages)))
+    }
+
+    // ② SystemError → 500
+    if (SystemError.is(error)) {
+      request.log.error({ err: error }, '[response] system error')
+      return reply.code(500).send(createErrorResponse(error.type, resolveMessage(error, options.messages)))
+    }
+
+    // ③ zod 校验失败 → 400
+    if (hasZodFastifySchemaValidationErrors(error)) {
+      request.log.warn({ err: error }, '[response] zod validation error')
+      return reply.code(400).send(createErrorResponse(INVALID_INPUT_STATUS, error.message))
+    }
+
+    // ④ 响应序列化失败 → 500
+    if (isResponseSerializationError(error)) {
+      request.log.error({ err: error }, '[response] response serialization error')
+      return reply.code(500).send(createErrorResponse(SERIALIZATION_ERROR_STATUS, error.message))
+    }
+
+    // ⑤ 数据层（Prisma 等）分类 → 500
+    const databaseError = options.database?.classifyError(error)
+    if (databaseError) {
+      request.log.error({ err: error }, '[response] database error')
+      return reply
+        .code(500)
+        .send(createErrorResponse(databaseError.type, resolveMessage(databaseError, options.messages)))
+    }
+
+    // ⑥ 未知 → 500
+    request.log.error({ err: error }, '[response] unknown error')
+    const cause = error as { message?: unknown }
+    const message = typeof cause.message === 'string' && cause.message ? cause.message : DEFAULT_SYSTEM_MESSAGE
+    return reply.code(500).send(createErrorResponse(UNKNOWN_ERROR_STATUS, message))
+  })
+}

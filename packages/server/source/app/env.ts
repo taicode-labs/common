@@ -11,10 +11,16 @@ import { config } from 'dotenv'
  * helm、`docker run -e` 等显式注入始终生效，也避免测试探针
  * （`check-test-database-isolation`）注入的连接串被仓库里的默认值顶掉。
  *
- * 解析器与 account / expense / notice / release 四家现状保持一致，统一使用 `dotenv`，
- * 以保证多行值、引号/转义、`export` 前缀等细节语义完全等价（design §6：与现状逐字一致）。
+ * 解析器与四家现状保持一致，统一使用 `dotenv`，以保证多行值、引号/转义、`export` 前缀等
+ * 细节语义完全等价（设计 §3.1 ①：与现状逐字一致）。
  */
 export const ENV_FILE_LAYERS = ['.env.dev', '.env', '.env.local'] as const
+
+/** `ENV=test` 时追加的最高层（设计 §3.1 ①） */
+export const TEST_ENV_FILE_LAYER = '.env.test.local'
+
+/** `LOG_LEVEL` 未设置时的默认级别（设计 §3.1 ① / §5.1 `logging`） */
+export const DEFAULT_LOG_LEVEL = 'info'
 
 /**
  * 首次 import 时的真实环境变量快照（此时还没有任何 .env 文件被加载）。
@@ -25,9 +31,10 @@ const EXTERNAL_ENV = new Map(
 )
 
 /**
- * 按分层顺序加载 env 文件（design 决策 #5：独立导出，不塞进 `defineServer`）。
+ * 按分层顺序加载 env 文件（设计 §3.1 ①）。
  *
- * 必须在任何 `config` 读取之前调用；测试 / 脚本同样复用本函数。
+ * `startServer` 内部会**固定调用**本函数；工具进程（`vitest.config.ts` / `scripts/*.ts`）不在
+ * `startServer` 覆盖范围内，须自行显式调用本函数。
  *
  * @param extraLayers 追加在最高优先级的额外层，例如测试配置传 `['.env.test.local']`
  */
@@ -41,4 +48,42 @@ export function loadEnvFiles(extraLayers: readonly string[] = []): void {
   for (const [key, value] of EXTERNAL_ENV) {
     process.env[key] = value
   }
+}
+
+/**
+ * 框架在配置前固定加载的 env（设计 §6）。
+ *
+ * 只读三项固定约定值：`ENV` / `API_PORT` / `LOG_LEVEL`；`debug` 由 `ENV === 'development'`
+ * 派生；**绝不回退 `PORT`**（`PORT` 属 nginx）。
+ */
+export interface ConfigEnv {
+  /** 运行环境标记；`debug` 由 `ENV === 'development'` 派生（设计 §3.1 ①） */
+  ENV: string
+  /** 监听端口；**只读 `API_PORT`，绝不回退 `PORT`**（设计 §3.1 ①） */
+  API_PORT: string
+  /** 日志级别；默认 `info`（设计 §3.1 ①） */
+  LOG_LEVEL: string
+}
+
+/** 读取固定 env（不加载文件）；`startServer` 会先 `loadRuntimeEnvFiles()` 再调用本函数 */
+export function resolveConfigEnv(): ConfigEnv {
+  return {
+    ENV: process.env.ENV ?? '',
+    API_PORT: process.env.API_PORT ?? '',
+    LOG_LEVEL: process.env.LOG_LEVEL ?? DEFAULT_LOG_LEVEL,
+  }
+}
+
+/**
+ * `startServer` 最早阶段的固定 env 加载（设计 §3.1 ①）：
+ * `.env.dev < .env < .env.local`（外部注入最高），`ENV=test` 时再追加 `.env.test.local`。
+ *
+ * 注意 `generateOpenApi` **不**调用本函数（它不要求配置有效，设计 §3.2 规则 A/B）。
+ */
+export function loadRuntimeEnvFiles(): ConfigEnv {
+  loadEnvFiles()
+  if ((process.env.ENV ?? '') === 'test') {
+    loadEnvFiles([TEST_ENV_FILE_LAYER])
+  }
+  return resolveConfigEnv()
 }
