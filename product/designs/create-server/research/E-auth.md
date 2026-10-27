@@ -12,7 +12,7 @@
 |---|---|
 | **Q1** 四家下游调的是否同一端点？ | **是同一端点**（`POST /gateway/verify`、`POST /permission/operation/register`），**请求/响应 JSON 形状一致**，但**客户端传输层与配置字段名不一致**。抽一个内置客户端**技术上可行**，但必须把「配置读取」和「错误码映射」拆出去给各仓。 |
 | **Q2** `createAuthMiddleware({ verify })` 的 `verify` 签名是否够用？ | **不够 / 文档欠定义**。`VerifyInput`、`VerifyResult` 在 design.md 里**从未定义**（只被引用一次）；调用点漏了 `token/apiKey`，返回类型漏了 `id`，且无法表达「account 不可达 / 非 JSON / 4xx 无 error body」这类**系统错误与用户错误的区分**。 |
-| **Q3** `createProviderAuthMiddleware({ check })` 能否承载 account 全部逻辑？ | **部分能、前提是错的**。GitHub OAuth 与 LDAP **根本不在 auth 中间件里**（它们是普通路由）；`check` 的入参 `ctx` 是 `MiddlewareContext`，**不含 `services`**，而 account 的 gateway.verify 需要 8 个 service + cache —— 存在**闭包/时序**问题。 |
+| **Q3** 工厂式 auth 单元（`createProviderAuthMiddleware({ check })`，**已从设计中删除，见 §10-15**）能否承载 account 全部逻辑？ | **不能承载 → 已否决，工厂已删除**；改用 `createAuthMiddleware({ verify })` 整体替换校验实现。原「部分能、前提是错的」的**坑点清单保留**（那正是选 `verify` 而不是另立骨架的理由）：GitHub OAuth 与 LDAP **根本不在 auth 中间件里**（它们是普通路由）；`check` 的入参 `ctx` 是 `MiddlewareContext`，**不含 `services`**，而 account 的 gateway.verify 需要 8 个 service + cache —— 存在**闭包/时序**问题。 |
 | **Q4** 有没有『无法默认化』的行为？ | **有**，见 §5：account 多域名 cookie 写入、release 的 skip 条件与错误分支缺失、notice 的 `SYSTEM_NOT_INITIALIZED` 前置拦截、observai 的 `skipAuth`/服务凭证签名/本地缓存。 |
 
 ---
@@ -86,9 +86,11 @@ verify?: (input: VerifyInput & { ctx: MiddlewareContext }) => Promise<VerifyResu
 
 ---
 
-## 4. Q3 —— `check` 入参能否承载 account 全部逻辑？
+## 4. Q3 —— 工厂式 auth 单元能否承载 account 全部逻辑？
 
-design §5.9（design.md:789-793）：
+> 注：本节讨论的工厂式 auth 单元（即原 `createProviderAuthMiddleware({ check })`）**已从设计中删除（§10-15）**；下列分析作为「为何改用 `createAuthMiddleware({ verify })` 整体替换校验实现、而不是另立一套骨架」的论据保留。现行做法：account 在 `middlewares` 里用 `createAuthMiddleware({ verify })`。
+
+design §5.9（旧稿 `design.md:789-793`，行号已失效，仅存论点）：
 
 ```ts
 check: (input: { ctx: MiddlewareContext; request: FastifyRequest }) => Promise<AuthResult>
@@ -102,11 +104,13 @@ check: (input: { ctx: MiddlewareContext; request: FastifyRequest }) => Promise<A
    `plugins/auth/auth.ts` 全程只做 `gateway.verify`（token/API Key/安全码/权限）——**没有** OAuth/LDAP 分支。所以「`check` 要含 GitHub OAuth、LDAP 分支」的命题**不成立**：这些应随 `routers` 走，不进 `check`。
 2. **API Key / 安全码 / 权限确实在 gateway.verify 内**（`helpers/gateway/gateway.ts`：`parseApiKey` :184、`verifySecurityCode` :284、`verifyPermission` :263），可由 `check` 覆盖。
 3. **`ctx` 不含 `services`**：`MiddlewareContext`（design.md:372-378）= `{config, log, db, redis?, cache, globalConfig}`，**没有 services**。account 的 `createAuth` 需要 8 个 service + cache（`plugins/auth/auth.ts:19-29`；装配处 `app.ts:250-254` `createAuth({...serviceMap, cache, mode})`）。
-4. **闭包/时序冲突**：工厂 `createProviderAuthMiddleware({check})` 在 `server.ts` **顶层**调用（design §5:601 明确「工厂在顶层调用，db/redis/globalConfig 都还不存在」）。而 account 的 services 是在 `services: (ctx)=>S` **运行时回调**里创建的（design.md:313-314）。顶层 `check` 闭包**抓不到** services；若改成在 `check` 内部现建 services，则与框架的 `services` 生命周期/单例冲突（重复建、dispose 归属混乱）。
+4. **闭包/时序冲突**：工厂式 auth 单元在 `server.ts` **顶层**调用（design §5:601 明确「工厂在顶层调用，db/redis/globalConfig 都还不存在」）。而 account 的 services 是在 `services: (ctx)=>S` **运行时回调**里创建的（design.md:313-314）。顶层 `check` 闭包**抓不到** services；若改成在 `check` 内部现建 services，则与框架的 `services` 生命周期/单例冲突（重复建、dispose 归属混乱）。**该工厂（`createProviderAuthMiddleware({ check })`）已从设计中删除（§10-15）**；现行做法是在 `middlewares` 里用 `createAuthMiddleware({ verify })` 整体替换校验实现——`verify` 在中间件注册期即可拿到框架注入的 `ctx`，需要运行时数据的单元在注册期从 `ctx` 读取，上述闭包/时序冲突随之消解。
 
 **结论**：`check` 入参**不能**直接承载 account 全部逻辑。需要二者之一：
 - `MiddlewareContext` 增加 `services`（或 `check` 收到 `InitServicesContext` 形状），**或**
 - 明确「account 自己用 `services` 钩子建 gateway，`check` 通过闭包共享同一实例」并规定工厂/服务的构造次序。
+
+> 裁定（现行口径）：上述工厂及其 `check` 入参**已从设计中删除（§10-15）**，上面两种补法均**不采纳**。account 改用 `createAuthMiddleware({ verify })` 整体替换校验实现（`../design.md` §5.2.1）；本节的坑点清单仅用于说明「为何不另立骨架」。
 
 ---
 

@@ -15,7 +15,7 @@
 |---|---|---|---|
 | `response.ts` | **expense**（202 行） | 404 也走 `createErrorResponse` 且带可读 message（`expense/.../response.ts:14-20`）；5 类 Prisma 错误分支齐全、标签统一；配套 `helpers/response` 有错误消息兜底表 + 单测（`expense/.../helpers/response/index.ts:114-118`、`index.test.ts`） | 四家语义差异只有 4 处，约 95% 代码同构 |
 | `openapi.ts` | **account**（50 行） | `servers` 用相对 URL `/`（`account/.../openapi.ts:22-27`），**构建期和运行期都不依赖环境变量/DB**，产物是 `"url": "/"`（`account/packages/console/build/openapi.json:32710`）；其余三家产物都是 `http://localhost:3000` | 另外三家属于同一类缺陷（见 §2.2 O1），不是三种设计 |
-| `helpers/response`（错误体） | **expense** | 唯一有 `message || ERROR_MESSAGES[type] || 通用兜底`（`:117`） | account/notice 完全无兜底，release 无兜底且另有 schema 冲突 |
+| `helpers/response`（错误体） | **expense** | 唯一有 `message \|\| ERROR_MESSAGES[type] \|\| 通用兜底`（`:117`） | account/notice 完全无兜底，release 无兜底且另有 schema 冲突 |
 | `plugins/schema.ts`（compiler） | **account** | 唯一抽成独立可测插件（`plugins/schema.ts:8-11`，注册在 `app.ts:109`）；其余三家在 `app.ts` 内联两行（expense `389-390`、notice `163-164`、release `60-61`），**语义等价** | 纯结构性欠债，行为无差 |
 
 **结论**：没有一个仓是两项都最好。**response 基线取 expense，openapi 基线取 account**；release 两项都不能当基线（见 §3）。
@@ -203,7 +203,6 @@ O2 的产物证据：`release/packages/console/build/openapi.json:4` = `"version
 | Hook | 形态建议 | 解决哪个坑 |
 |---|---|---|
 | `errors: { UserError, SystemError }` | 传服务 `define()` 出来的类 | 错误码必须分服务。**注意**：`define()` 返回的是 `class extends Error`，不是 `UserError` 的子类（`common/packages/base/source/error/error.ts`），所以 common 内部必须用 `UserError.is()`（`Symbol.for` 品牌）而不是 `instanceof` |
-| `messages?: Record<string, string>` / `resolveMessage(type, ctx, explicit)` | 每服务一张表；common 提供 `explicit \|\| map \|\| generic` 兜底 | L5（account/notice/release 空 message） |
 | `version` | 显式传入，默认 `pkg.version`；**不要**从 env/DB 推导 | L4（release 版本号错） |
 | `serverUrl: string \| (() => string \| null)` | 默认 `'/'`；函数在**注册时**求值（此时运行期配置已就绪） | L3（build 期 localhost） |
 | `title` / `description` | 必填 | 四家都硬编码自己的服务名 |
@@ -211,9 +210,8 @@ O2 的产物证据：`release/packages/console/build/openapi.json:4` = `"version
 | `docPath?` | 默认 `'/reference'` | 目前四家一致，留口子即可 |
 | `log?` | 默认 `app.log`，可注入 common-base `logger` | O4（release 用 `console.info`） |
 | `database?` | **不能直接 `import { Prisma } from '@prisma/generated/client'`**：四家都是各仓生成的 client（各自 `tsconfig` alias）。要么传 `Prisma` 命名空间，要么提供 `mapDatabaseError(error): SystemError \| null` | 这是把 `response.ts` 搬进 common 的最大硬阻塞（**已定**：design §3.3 采用 `database` 模块——默认 Prisma 实现 + 生成 client 经**模块参数**注入） |
-| `mapStatus?` | 可选，默认不启用（全部 UserError→400） | 保留未来 429/404 的能力，但**现在不要改**，否则客户端契约破裂 |
 
-> 注：本表多数参数项最终未采纳——`errors` / `messages` / `mapStatus` 已删除；`openapi`（`serverUrl` / `openapiVersion` / `docPath`）与 `log` 随 core 锁定不再参数化；`version` 必填、无默认。现行设计见 `../design.md` §3.2 / §5.1 / §10-6 / §10-14。
+> 注：**本表所列参数多数最终未采纳**——`errors` / `messages` / `mapStatus` **已删除**；`openapi`（`serverUrl` / `openapiVersion` / `docPath`）与 `log` 随 core 锁定**不再参数化**（无参数面）；仅 `version`（必填、无默认）、`title` / `description`（必填）、`database`（模块参数注入）采纳。**凡「已删除 / 不再参数化」之项，均不得再作为可传参数声明或实现。** 现行设计见 `../design.md` §3.2 / §5.1 / §10-6 / §10-14。
 
 ### 4.3 必须留在各服务（不能进 common）
 

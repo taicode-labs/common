@@ -29,7 +29,7 @@
 ```text
 common（已就绪，发布版本）
   └─ ① release        ← 风险探针
-       └─ ② account    ← 签发方，auth 走 createProviderAuthMiddleware({ check })
+       └─ ② account    ← 签发方：其它服务用 createAuthMiddleware() 默认实现走 account HTTP 校验，account 自身用 createAuthMiddleware({ verify }) 自定义
             └─ ③ expense   ← 后台生产者最多（queue / crontab）
                  └─ ④ notice   ← 中等体量，emailProcessor
                       └─ ⑤ open-trade ← 最大、且有 websocket / prefix / 自定义 logger 特例
@@ -62,8 +62,8 @@ common（已就绪，发布版本）
 | 4 | **删 `config/load-env.ts`** | `startServer` 固定加载 `.env.dev < .env < .env.local`（`ENV=test` 追加 `.env.test.local`）；仓内不再有第二份 env 加载实现 |
 | 5 | **`config/global-config.ts` 收敛** | `initGlobalConfig` / `disposeGlobalConfig` / 配置重载（**由 Redis 失效通道主动触发，无周期轮询**）/ 失效订阅全部交给框架；文件只保留**服务专属值 schema**（不删文件，design §3.1 ③ / §10-13） |
 | 6 | **删 `config/index.ts` 的 `export const config = loadConfig()`** | 配置改为 `defineServer({ loadConfig })` 的返回值；运行期消费配置一律走 `ctx.readConfig(key)`（**每次现读，不得缓存返回值**），模块级单例读取点全部改为 `ctx` 访问 / 入参传递（design §6 / §10-10） |
-| 7 | **删 `source/plugins/*`** | `cors` / `cookie` / `openapi` / `response` / `schema` / `rate-limit` 收归 core 或标准中间件（design §5.1 / §5.2）；`auth` 改为 `createAuthMiddleware()`（account 改为 `createProviderAuthMiddleware({ check })`）；错误只给稳定**码**，文案归前端 / i18n（design §10-6，框架不再承载 `messages`）。**同时删除自写的 `extractPermissionOperations` 与对 account SDK `registerPermissionOperation` 的调用**（权限操作自注册改由 `createAuthMiddleware` 内置，design §5.2 / §10-11；`release` / `notice` / `observai` 各有一份） |
-| 8 | **`source/errors.ts` 改造** | 业务错误统一用框架导出的 `UserError` / `SystemError`；删除本地 `mapStatus` / 错误类工厂（design §5.1 / D7） |
+| 7 | **删 `source/plugins/*`** | `cors` / `cookie` / `openapi` / `response` / `schema` / `rate-limit` 收归 core 或标准中间件（design §5.1 / §5.2）；`auth` 改为 `createAuthMiddleware()`（account 改为 `createAuthMiddleware({ verify })` 整体替换校验实现）；错误只给稳定**码**，文案归前端 / i18n（design §10-6，框架不再承载 `messages`）。**同时删除自写的 `extractPermissionOperations` 与对 account SDK `registerPermissionOperation` 的调用**（权限操作自注册改由 `createAuthMiddleware` 内置，design §5.2 / §10-11；`release` / `notice` / `observai` 各有一份） |
+| 8 | **`source/errors.ts` 改造** | 业务错误统一用框架导出的 `UserError` / `SystemError`；删除本地错误类工厂（design §5.1 / D7） |
 | 9 | **`prisma.config.ts`** | 改用 `import { loadEnvFiles } from '@taicode/common-server/app'` + `loadEnvFiles()`（替换各仓本地 `load-env` / `dotenv/config`） |
 | 10 | **`vitest.config.ts`** | 同上（`loadEnvFiles(['.env.test.local'])`）；构建工具进程必须显式加载（design §3.1 ①「工具进程」） |
 | 11 | **`source/test/global-setup.ts`** | 同上；`test/prisma.ts` / `test/setup.ts` 保持职责不变，只换 env 来源 |
@@ -77,7 +77,7 @@ common（已就绪，发布版本）
 | 仓 | `source/app.ts` | `plugins/` | `clients/` | 特例 | 现依赖 |
 |---|---|---|---|---|---|
 | `release` | 119 行 | auth / cors / openapi / response | account | 公开路由也要 verify 取 `user`（用 `createAuthMiddleware({ skip })` 显式表达）；`mode: 'openapi-build' \| 'test'` | `^3.7.11` |
-| `account` | 293 行（另有 `app.legacy.ts`） | auth / cookie / cors / openapi / rate-limit / response / schema | notice | 签发方：`createProviderAuthMiddleware({ check })`；cookie 名 / domain 来自配置；`rateLimit` 显式加入数组；LDAP 启停；`cache.connect()` | `^3.8.0` |
+| `account` | 293 行（另有 `app.legacy.ts`） | auth / cookie / cors / openapi / rate-limit / response / schema | notice | 签发方：auth 用 `createAuthMiddleware({ verify })` 自定义校验（其它服务走 `createAuthMiddleware()` 默认实现）；cookie 名 / domain 来自配置；`rateLimit` 显式加入数组；LDAP 启停；`cache.connect()` | `^3.8.0` |
 | `expense` | 445 行 | auth / cors / openapi / response | account / notice | 后台生产者最多：`queue/` consumer + `crontab/`（9 个任务）；`app.test.ts` 用 `createApp({ mode: 'test' })` | `^3.7.11` |
 | `notice` | 217 行 | auth / cors / openapi / response | account | `emailProcessor` 的 start / stop 时机 | `^3.7.11` |
 | `open-trade` | 197 行 | auth / cors / logger / openapi / response | account / notice | `@fastify/websocket` 全局注册 + `/ws/stream` websocket 路由；路由大量 `{ prefix: '/api/...' }`；自定义 pino 序列化器 / request child logger | `^3.1.0` |
@@ -93,8 +93,8 @@ common（已就绪，发布版本）
 
 #### account（签发方）
 
-- `source/server.ts`：`middlewares` 显式写成 `[...defaultMiddlewares(ctx).slice(0, -1), createProviderAuthMiddleware({ check: authorize }), createRateLimitMiddleware({ defaultLimit })]`（design §3.2 示例）。
-- 原鉴权逻辑整体搬进 `check`（签名 `AuthVerifyInput & { service }` → `AuthVerifyResult`）。
+- `source/server.ts`：`middlewares` 显式写成 `[...defaultMiddlewares(ctx).slice(0, -1), createAuthMiddleware({ verify: authorize }), createRateLimitMiddleware({ defaultLimit })]`（design §3.2 示例）。
+- 原鉴权逻辑整体搬进 `verify`（签名 `(input: AuthVerifyInput & { service: string }, ctx: MiddlewareContext<Database, Config>) => Promise<AuthVerifyResult>`，design §5.2.1）。
 - `cache.connect()` 删除（规则 A：惰性包装不建连）；`RedisRateLimitStore` 与 `createCookie` 删除（core / 标准单元已覆盖）；cookie 名 / domain 由 `loadConfig` 返回的配置提供。
 - LDAP 启停：`init` 放 `services` 单元或 `workers`，`stop()` 放该单元的 `dispose()`（关闭步 1 `stopProducers` 之前/之内，design §7.3）；design §1 点名的「`onClose` 漏 `ldapServerService.stop()`」由此修掉。
 - `app.legacy.ts` 继续保留到 account 迁完并观察一个周期。
@@ -181,7 +181,7 @@ common（已就绪，发布版本）
 1. **`configure` 去留（已拍板：删除）**：已裁定从公共契约删除 `configure(app)` 逃生口（design §3.2 / §3.3 / §10-9）。open-trade 的 websocket / 自建注册全部改走 `routers(ctx)` 里 `ctx.app.register(...)`，与 `/ws/stream` 路由在**同一个 `routers` 函数内**注册。**已拍板。**
 2. **5 仓清单是否含 `observai`**：design §9 写的是 account / expense / notice / release / observai；本次任务给的是 account / expense / notice / release / open-trade。本提案按任务清单执行（不含 observai），observai 是否另起一轮待确认（§8-1）。
 3. **open-trade 自定义 logger 的处置**：接受字段变化，还是保留业务侧 logger 模块（§4-3）。**未拍板。**
-4. **`release` 是否为唯一探针**：若希望更早暴露「provider auth」路径，可把 account 提前到 release 之后立即做（本提案已如此安排），但 account 体量 293 行 + LDAP，风险高于 release；是否接受这层额外风险待确认。
+4. **`release` 是否为唯一探针**：若希望更早暴露 account 自定义 `verify` 路径，可把 account 提前到 release 之后立即做（本提案已如此安排），但 account 体量 293 行 + LDAP，风险高于 release；是否接受这层额外风险待确认。
 5. **`expense` 无 `REDIS_URL` 时的行为**：queue consumer / cron 在无 Redis 环境（本地、CI）下应「降级」还是「启动失败」。属该仓现状语义，本提案不擅自改变，仅要求在迁移 PR 中写明。
 
 ---
@@ -189,7 +189,7 @@ common（已就绪，发布版本）
 ## 8. 与 design 的不一致 / 需要写回的地方
 
 1. **第 5 个仓是 `open-trade` 还是 `observai`**：design §1 / §9 写「四个业务仓 + observai」；实际工作区里 `open-trade` 与 `observai` 是两个独立仓，且 `open-trade` 有自己的 server（`open-trade/server`，含 websocket）。本提案按任务清单纳入 open-trade、不含 observai。**建议 design §9 明示这份 5 仓清单。**
-2. **落点顺序**：design §9 是 `M0` → `M1`（release + notice）→ `M2`（expense + observai）→ `M3`（account）；本提案按「release 探针 → account → expense → notice → open-trade」单仓串行。差异原因：单仓串行能让「回滚粒度 = 单仓」始终成立，且 provider auth / 生产者的风险点提前暴露。**建议 design §9 更新顺序表。**
+2. **落点顺序**：design §9 是 `M0` → `M1`（release + notice）→ `M2`（expense + observai）→ `M3`（account）；本提案按「release 探针 → account → expense → notice → open-trade」单仓串行。差异原因：单仓串行能让「回滚粒度 = 单仓」始终成立，且 account 自定义 `verify` / 生产者的风险点提前暴露。**建议 design §9 更新顺序表。**
 3. **`load-env.ts` 的实际分布**：design §3.1 ③ 说「三仓 md5 相同、`expense` 缺失」；实测 `release` / `notice` / `account` 有（account 已是转发到 common 的薄壳），`expense` 用 `dotenv` 直连，`open-trade` 完全没有该文件。迁移清单据此调整（§3.1-4 / §3.2）。
 4. **`release` 的插件面比 design 描述更小**：只有 4 个插件（无 `cookie` / `schema` / `rate-limit`），因此「删 `plugins/*`」在 release 上是 4 个文件而不是 6 个。
 5. **open-trade 的自定义 logger 与 core `logging` 冲突**：design §5.1 把 `logging` 定为不可改，但 open-trade 现状依赖自定义序列化器。这属于 design 未覆盖的消费方差异，**需要写回 design/提案作为已知取舍**（§4-3 / §7-3）。
