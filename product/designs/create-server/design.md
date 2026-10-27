@@ -32,7 +32,7 @@
 | **D1** | 默认就在函数里，不在配置里 | 每个横切能力都是一个工厂函数，**零参数调用即完整可用**（`createAuthMiddleware()`）。不存在「框架没做完，所以你必须写 `false`」这种状态 |
 | **D2** | 单一 `ctx`，全 hook 统一签名 | 所有 hook 都是 `(ctx) => ...`，`ctx` 是同一对象的分阶段视图。加依赖不改签名 |
 | **D3** | 配置只给一个方法 | `defineServer` 只要求 `loadConfig: (ctx: ConfigContext<Database>) => Config`；env 由框架按固定约定加载，`loadConfig` 的调用、周期刷新、失效与关闭全部由框架管理；`ctx`（`ConfigContext`）是**配置尚未就绪时的可见视图**，已含 `database` / `redis` / `cache`（§3.1 / §6） |
-| **D4** | 配置分层：env 管「怎么连」，DB 管「怎么跑」 | 基础设施连接（Postgres / Redis / 端口）只走 env；业务运行配置统一从 DB（`SystemConfig`）加载 |
+| **D4** | 配置分层：env 管「怎么连」，数据库 管「怎么跑」 | 基础设施连接（Postgres / Redis / 端口）只走 env；业务运行配置统一从 数据库（`SystemConfig`）加载 |
 | **D5** | 命名不用缩写 | 标识符全拼（`requestId` / `database` / `configuration`）；HTTP header 用 kebab-case 全拼（`x-request-id`）。仅第三方既定名（`pino` / `jsonc`）例外；类型参数同样适用（如 `Database` / `Services` / `Config`） |
 | **D6** | 公共契约不接触框架类型 | 中间件单元按**标准接口**实现（`handle` + `init`/`dispose`），由框架内部适配为框架钩子；任何必须依赖框架内部能力的装配归 **core**（§5），且 core 只放框架集成能力（`schema` / `response` / `cookie` / `openapi` / `logging`）、**锁定不可替换与修改** |
 | **D7** | 错误契约强制，不可配置 | 框架直接提供并导出 `UserError` / `SystemError`，业务必须抛出二者；状态码映射（`UserError`→400 / `SystemError`→500）与信封由框架固定，不存在错误类工厂或状态码映射配置 |
@@ -73,7 +73,7 @@
 
 **② config：用户只提供 `loadConfig`**。业务运行配置（原 `globalConfig`）统一由 `defineServer` 的 `loadConfig: (ctx: ConfigContext<Database>) => Config | Promise<Config>` 提供；框架负责调用、**周期刷新（重载）+ Redis 失效通道**、启动重试，并把结果作为 `ctx.config` 供消费（§6）。入参 `ctx` 是**配置尚未就绪时的可见视图**（`ConfigContext`：`log` / `env` / `service` / `database` / `redis?` / `cache` / `disposer`），**不含** `config` / `services` / `app`；函数内可直接读 `process.env`（env 已由框架加载好），也可经 `ctx.database` 读库。
 
-**连接串在配置前由框架引导**：`DATABASE_URL` / `REDIS_URL`（及等价连接参数）由框架在**配置前**直接读 env（固定约定），用于构造 `database` / `redis`，**不**取自 `loadConfig` 返回值；故 `loadConfig` 的 `ctx` 已含构造好的 `database` / `redis` / `cache`，既不循环依赖，又能让业务配置从 DB 加载（D9）。
+**连接串在配置前由框架引导**：`DATABASE_URL` / `REDIS_URL`（及等价连接参数）由框架在**配置前**直接读 env（固定约定），用于构造 `database` / `redis`，**不**取自 `loadConfig` 返回值；故 `loadConfig` 的 `ctx` 已含构造好的 `database` / `redis` / `cache`，既不循环依赖，又能让业务配置从 数据库 加载（D9）。
 
 **③ 各仓现在手写、本设计不再需要的内容**：
 
@@ -109,7 +109,7 @@ export const server = defineServer({
   service: 'account',                         // 权限注册键 / cache 前缀 / 失效通道前缀 / 日志标签（非 env 派生）
   title: 'Taicode Account Service',
   description: 'Basic account services',
-  version: pkg.version,                       // 默认 '0.0.0'；不得从 env / DB 推导
+  version: pkg.version,                       // 默认 '0.0.0'；不得从 env / 数据库 推导
   loadConfig: (ctx) => ({                     // 唯一需要提供的配置方法；ctx: ConfigContext<Database>（env 已加载、database/redis 已构造）
     server: { domain: process.env.SERVER_DOMAIN },
     cors: { origins: [] },
@@ -387,7 +387,7 @@ core = `schema` / `response` / `cookie` / `openapi` / `logging`（+ 既有 `requ
 |---|---|
 | `schema` | `fastify-type-provider-zod` 的 validator / serializer compiler；响应 schema 由框架统一生成（修 `release` 错误响应 schema 过期） |
 | `response` | 信封 `{ status, message, data }`（错误时 `data: null`，`status` 放错误码字符串）；`setNotFoundHandler` → 404 + `NOT_IMPLEMENTED`（落 `warn`）；`setErrorHandler` 固定分支：`UserError.is()`→400 / `SystemError.is()`→500 / zod→400 / serde→500 / Prisma→500 / 未知→500。错误日志分级：`UserError` / zod → `warn`，其余 → `error`（带 stack）。**用户不可替换**；文案表 `ServerConfig.messages` 仅做码→文案映射（§3.2 / §10-6），不改信封与状态码 |
-| `openapi` | `@fastify/swagger` + `@scalar/fastify-api-reference`；`/reference` 与 `/reference/openapi.json`；`servers: [{ url: '/' }]`（构建期不依赖 env / DB）；`version` 取 `ServerConfig.version`；`securitySchemes.bearerAuth`；`onListen` 打印实际地址；逐级 `$ref` 修复由框架内置 |
+| `openapi` | `@fastify/swagger` + `@scalar/fastify-api-reference`；`/reference` 与 `/reference/openapi.json`；`servers: [{ url: '/' }]`（构建期不依赖 env / 数据库）；`version` 取 `ServerConfig.version`；`securitySchemes.bearerAuth`；`onListen` 打印实际地址；逐级 `$ref` 修复由框架内置 |
 | `cookie` | `@fastify/cookie`；cookie 名 / domain 从 `ctx.config` 取；显式设 `sameSite`（默认 `lax`）与 `secure`（默认 `ENV === 'production'`）；注册在 `auth` 之前（框架内置序），故 `auth` 读 cookie 无需用户保证 |
 | `logging` | `createFastify` **总是**建 pino logger（level 取 `LOG_LEVEL`，默认 `info`）；默认 `redact`：`authorization` / `cookie` / `set-cookie` / `*.token` / `*.password` / `*.secretKey` / `*.secretValue`；请求 / 错误日志分级。**始终开启**（原 `logging: false` 开关随 `CoreOptions` 一并删除），不再由 `debug` 控制 |
 | `requestId` | 入站 header（固定 `x-request-id`）存在且非空 → 复用，否则用 `randomUUID` 写入 `request.id`；**响应统一回吐 `reply.header('x-request-id', request.id)`**（进日志 + 进响应 header，**不进响应体**，§8）；出站客户端须带同一 `x-request-id` 实现跨服务串联 |
