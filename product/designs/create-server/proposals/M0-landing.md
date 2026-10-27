@@ -60,7 +60,7 @@ common（已就绪，发布版本）
 | 3 | **改写 `source/index.ts`** | 收缩为 `startServer(server).catch(...)`；删除自建 `app.listen` 与 `process.on('SIGTERM' / 'SIGINT' / 'uncaughtException' / 'unhandledRejection')`（框架在 `listen: true` 时统一装） |
 | 4 | **删 `config/load-env.ts`** | `startServer` 固定加载 `.env.dev < .env < .env.local`（`ENV=test` 追加 `.env.test.local`）；仓内不再有第二份 env 加载实现 |
 | 5 | **`config/global-config.ts` 收敛** | `initGlobalConfig` / `disposeGlobalConfig` / 周期刷新 / Redis 失效通道全部交给框架；文件只保留**服务专属值 schema**（不删文件，design §3.1 ③） |
-| 6 | **删 `config/index.ts` 的 `export const config = loadConfig()`** | 配置改为 `defineServer({ loadConfig })` 的返回值；运行期一律 `ctx.config`，模块级单例读取点全部改为入参传递 |
+| 6 | **删 `config/index.ts` 的 `export const config = loadConfig()`** | 配置改为 `defineServer({ loadConfig })` 的返回值；运行期消费配置一律走 `ctx.readConfig(key)`（**每次现读，不得缓存返回值**），模块级单例读取点全部改为 `ctx` 访问 / 入参传递（design §6 / §10-10） |
 | 7 | **删 `source/plugins/*`** | `cors` / `cookie` / `openapi` / `response` / `schema` / `rate-limit` 收归 core 或标准中间件（design §5.1 / §5.2）；`auth` 改为 `createAuthMiddleware()`（account 改为 `createProviderAuthMiddleware({ check })`）；业务文案表改走 `ServerConfig.messages`（纯数据：码 → 文案） |
 | 8 | **`source/errors.ts` 改造** | 业务错误统一用框架导出的 `UserError` / `SystemError`；删除本地 `mapStatus` / 错误类工厂（design §5.1 / D7） |
 | 9 | **`prisma.config.ts`** | 改用 `import { loadEnvFiles } from '@taicode/common-server/app'` + `loadEnvFiles()`（替换各仓本地 `load-env` / `dotenv/config`） |
@@ -128,11 +128,11 @@ common（已就绪，发布版本）
 | 2 | **路由 `prefix`（open-trade 为主）** | `generateOpenApi` 的 `paths` 会随 prefix 变化；下游 SDK（`@hey-api/openapi-ts` / `openapi-typescript`）生成物可能整体漂移 | 迁移前先落一份基线 spec；迁移后 `diff` 只允许「有意的修复」（如 404 / 错误 schema），其余必须为空 |
 | 3 | **自定义 pino 配置（open-trade）** | core `logging` 固定：`LOG_LEVEL` + 固定 `redact`；原 `serializeError` / `serializePnl` / `request child logger` 失效 | 二选一：(a) 接受字段变化并列出；(b) 保留 `plugins/logger.ts` 作为业务侧 logger（业务代码显式使用），不进 core。**需阿来拍板**（§7-3） |
 | 4 | **账号 SDK / auth 客户端** | 各仓 `clients/account` 是生成代码；删除后若仍有非鉴权用途（如权限点注册、用户信息查询）会缺失 | 迁移前逐仓盘点 `clients/account` 的调用点：只有 verify / 权限注册的删除；其余经 `clients(ctx)` 注入自写薄客户端 |
-| 5 | **`mode: 'test'` / `'openapi-build'` 消失** | 现有代码/脚本/CI 里按 mode 分支的行为（跳过 DB、跳过 listen、跳过 signal）需要落位 | 两个入口一一对应：`startServer(server, { listen: false, runWorkers: false })` / `generateOpenApi(server)`；`plugins/auth.ts` 里的 `mode !== 'openapi-build'` 分支随插件删除一并消失（`ctx.config` 在出 spec 路径无值，任何单元不得在构造期读它，design §3.2 规则 B 补充） |
+| 5 | **`mode: 'test'` / `'openapi-build'` 消失** | 现有代码/脚本/CI 里按 mode 分支的行为（跳过 DB、跳过 listen、跳过 signal）需要落位 | 两个入口一一对应：`startServer(server, { listen: false, runWorkers: false })` / `generateOpenApi(server)`；`plugins/auth.ts` 里的 `mode !== 'openapi-build'` 分支随插件删除一并消失（`ctx.readConfig(key)` 在出 spec 路径抛 `CONFIG_UNAVAILABLE`，任何单元不得在构造期读它，design §3.2 规则 B 补充 / §10-10） |
 | 6 | **日志「始终开启」** | 原 `logger: config.debug` 在测试/dev 下是关闭的；迁移后 always on | 各环境确认日志采集 / 轮转，注入 `LOG_LEVEL`；测试里断言日志的用例改用记录型 logger（`createRecordingLogger`） |
 | 7 | **`cors` 开始读配置** | 未配置即放行任意源 + 启动 warn | 迁移前人工核对各环境 `systemConfig.cors` 行（design §9「迁移注意」） |
 | 8 | **中间件从「按名索引」变「有序数组」** | 自建数组若把 `rateLimit` 放在 `auth` 前，限流键拿不到 `user` | 各仓 `middlewares` 里显式保证 `auth` 早于 `rateLimit`（account） |
-| 9 | **全局单例配置移除** | `import { config } from '@root/config'` 的调用点必须改成 `ctx.config` / 入参 | 用 `rg "from '@root/config'"` 列出全部调用点，逐个改；不许保留「模块级 loadConfig 兜底」 |
+| 9 | **全局单例配置移除** | `import { config } from '@root/config'` 的调用点必须改成 `ctx.readConfig(key)` / 入参 | 用 `rg "from '@root/config'"` 列出全部调用点，逐个改；不许保留「模块级 loadConfig 兜底」 |
 | 10 | **测试 mock 方式变化** | `vi.mock('@root/config')` 这类对单例的 mock 全部失效 | 每仓测试统一改为「同一个 `defineServer` + 注入 mock `loadConfig`」，见 §3.1-12 |
 
 ---

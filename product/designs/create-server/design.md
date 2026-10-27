@@ -71,7 +71,7 @@
 | `debug` | 由 `ENV === 'development'` 派生；**不再控制日志开关**（日志始终开启，级别取 `LOG_LEVEL`，默认 `info`） |
 | 工具进程 | `vitest.config.ts` / `scripts/*.ts` 等**构建工具进程**不受 `startServer` 覆盖，须显式调用框架导出的 `loadEnvFiles()` |
 
-**② config：用户只提供 `loadConfig`**。业务运行配置（原 `globalConfig`）统一由 `defineServer` 的 `loadConfig: (ctx: ConfigContext<Database>) => Config | Promise<Config>` 提供；框架负责调用、**周期刷新（重载）+ Redis 失效通道**、启动重试，并把结果作为 `ctx.config` 供消费（§6）。入参 `ctx` 是**配置尚未就绪时的可见视图**（`ConfigContext`：`log` / `env` / `service` / `database` / `redis?` / `cache` / `disposer`），**不含** `config` / `services` / `app`；函数内可直接读 `process.env`（env 已由框架加载好），也可经 `ctx.database` 读库。
+**② config：用户只提供 `loadConfig`**。业务运行配置（原 `globalConfig`）统一由 `defineServer` 的 `loadConfig: (ctx: ConfigContext<Database>) => Config | Promise<Config>` 提供；框架负责调用、**周期刷新（重载）+ Redis 失效通道**、启动重试，并把结果经 **`ctx.readConfig(key)`** 供消费（§6）。**快照会过时**（周期刷新 / Redis 失效都在改它），因此消费点**必须每次调用访问器**，不得把结果缓存到局部变量 / 服务字段。入参 `ctx` 是**配置尚未就绪时的可见视图**（`ConfigContext`：`log` / `env` / `service` / `database` / `redis?` / `cache` / `disposer`），**不含** `config` / `readConfig` / `services` / `app`；函数内可直接读 `process.env`（env 已由框架加载好），也可经 `ctx.database` 读库。
 
 **连接串在配置前由框架引导**：`DATABASE_URL` / `REDIS_URL`（及等价连接参数）由框架在**配置前**直接读 env（固定约定），用于构造 `database` / `redis`，**不**取自 `loadConfig` 返回值；故 `loadConfig` 的 `ctx` 已含构造好的 `database` / `redis` / `cache`，既不循环依赖，又能让业务配置从 数据库 加载（D9）。
 
@@ -131,7 +131,11 @@ export const server = defineServer({
   ],
 
   services: (ctx) => createServices(ctx.database, ctx.cache),
-  routers: (ctx) => { /* 注册路由 */ },
+  routers: (ctx) => {
+    // 读配置一律走访问器 `ctx.readConfig(key)`：每次调用现读最新值（不得缓存到局部变量 / 服务字段）
+    ctx.app.get('/config/domain', () => ({ domain: ctx.readConfig('server').domain }))
+    // ... 其余路由
+  },
   onReady: async (ctx) => { /* ready 之后的动作 */ },
 })
 ```
@@ -246,7 +250,7 @@ export function generateOpenApi<Database, Services, Config>(
 
 - **规则 A（惰性包装）**：`redis` / `cache` 一律是惰性包装，构造时不建连、不 ping，首次真正使用才建连；故 **`startServer` 与 `generateOpenApi` 两个入口都构造该包装，均不建连**，spec 路径不触发任何连接。
 - **规则 B（硬约束）**：`services` / `routers` / `clients` 的**工厂函数**与 `middlewares`（**数组构造**）不得在构造期查库 / 连 Redis / 发网络请求；一切需要真实连接的初始化放 service 的 `init()` / `workers` / `onReady`。违反会在 `generateOpenApi` **立刻暴露**。
-- **规则 B 补充（`ctx.config` 在出 spec 路径无值）**：`generateOpenApi` 不调 `loadConfig`，因此该路径下 `ctx.config` **运行期无值**；任何单元（含 core）都不得在**构造期**依赖 `ctx.config`，需要时按需**惰性读取**、缺失即视为未配置（与规则 B 一致）。
+- **规则 B 补充（`readConfig` 在出 spec 路径抛错）**：`generateOpenApi` 不调 `loadConfig`，因此该路径下 `ctx.readConfig(key)` **一律抛 `SystemError('CONFIG_UNAVAILABLE')`**；任何单元（含 core）都**不得在构造期读配置**（与规则 B 一致），需要在请求期 / 单元 `init()` 之后**现读**。spec 路径无请求，正常不会触发。
 
 ### 3.3 三层 API
 
@@ -376,20 +380,20 @@ export function createEmailProcessor(deps): EmailProcessor & LifecycleUnit { /* 
 
 **分层规则（为满足「不接触框架内部」而做的取舍）**：
 
-- **必须依赖框架内部能力**的装配归 **core**：`schema` / `response` / `cookie` / `openapi` / `logging`（+ `requestId`）。它们是**框架集成能力**，用户**既不能替换也不能修改**——需要的值由框架自身从 env（如 `LOG_LEVEL`）与 `ctx.config`（如 cookie 的 domain 来源）取**数据**，不暴露成用户选项。信封与错误 / 404 映射由 `response` 决定，因错误类型已被强制（§5.1），故 `response` 无需可替换。
+- **必须依赖框架内部能力**的装配归 **core**：`schema` / `response` / `cookie` / `openapi` / `logging`（+ `requestId`）。它们是**框架集成能力**，用户**既不能替换也不能修改**——需要的值由框架自身从 env（如 `LOG_LEVEL`）与 `ctx.readConfig(key)`（如 cookie 经 `readConfig('server')` 取 domain 来源）**现读数据**，不暴露成用户选项。信封与错误 / 404 映射由 `response` 决定，因错误类型已被强制（§5.1），故 `response` 无需可替换。
 - **能用标准接口表达**的能力才作为**标准中间件单元**暴露：`cors` / `context` / `auth` / `rateLimit`——放进 `middlewares` 数组，顺序自定。
 - **生命周期依赖校验**不属 core 插件集，但同样是**框架内部行为**：不可替换、不可关闭，时机与报错见 §5.3。
 
 ### 5.1 core（内置装配，锁定）
 
-core = `schema` / `response` / `cookie` / `openapi` / `logging`（+ 既有 `requestId`）：**框架集成能力，禁止替换与修改**。原 `ServerConfig.core?: CoreOptions` **已删除**——既然禁止修改，就不应存在用户可覆盖的参数面；这些项的行为参数由框架自身决定（需要的值从 env 与 `ctx.config` 取数据，而非暴露成选项）。
+core = `schema` / `response` / `cookie` / `openapi` / `logging`（+ 既有 `requestId`）：**框架集成能力，禁止替换与修改**。原 `ServerConfig.core?: CoreOptions` **已删除**——既然禁止修改，就不应存在用户可覆盖的参数面；这些项的行为参数由框架自身决定（需要的值从 env 与 `ctx.readConfig(key)` **现读数据**，而非暴露成选项）。
 
 | core 项 | 框架固定行为 |
 |---|---|
 | `schema` | `fastify-type-provider-zod` 的 validator / serializer compiler；响应 schema 由框架统一生成（修 `release` 错误响应 schema 过期） |
 | `response` | 信封 `{ status, message, data }`（错误时 `data: null`，`status` 放错误码字符串）；`setNotFoundHandler` → 404 + `NOT_IMPLEMENTED`（落 `warn`）；`setErrorHandler` 固定分支：`UserError.is()`→400 / `SystemError.is()`→500 / zod→400 / serde→500 / Prisma→500 / 未知→500。错误日志分级：`UserError` / zod → `warn`，其余 → `error`（带 stack）。**用户不可替换**；文案表 `ServerConfig.messages` 仅做码→文案映射（§3.2 / §10-6），不改信封与状态码 |
 | `openapi` | `@fastify/swagger` + `@scalar/fastify-api-reference`；`/reference` 与 `/reference/openapi.json`；`servers: [{ url: '/' }]`（构建期不依赖 env / 数据库）；`version` 取 `ServerConfig.version`；`securitySchemes.bearerAuth`；`onListen` 打印实际地址；逐级 `$ref` 修复由框架内置 |
-| `cookie` | `@fastify/cookie`；cookie 名 / domain 从 `ctx.config` 取；显式设 `sameSite`（默认 `lax`）与 `secure`（默认 `ENV === 'production'`）；注册在 `auth` 之前（框架内置序），故 `auth` 读 cookie 无需用户保证 |
+| `cookie` | `@fastify/cookie`；cookie 名 / domain 经 `ctx.readConfig('server')` **请求期现读**（不得缓存，刷新后即生效）；显式设 `sameSite`（默认 `lax`）与 `secure`（默认 `ENV === 'production'`）；注册在 `auth` 之前（框架内置序），故 `auth` 读 cookie 无需用户保证 |
 | `logging` | `createFastify` **总是**建 pino logger（level 取 `LOG_LEVEL`，默认 `info`）；默认 `redact`：`authorization` / `cookie` / `set-cookie` / `*.token` / `*.password` / `*.secretKey` / `*.secretValue`；请求 / 错误日志分级。**始终开启**（原 `logging: false` 开关随 `CoreOptions` 一并删除），不再由 `debug` 控制 |
 | `requestId` | 入站 header（固定 `x-request-id`）存在且非空 → 复用，否则用 `randomUUID` 写入 `request.id`；**响应统一回吐 `reply.header('x-request-id', request.id)`**（进日志 + 进响应 header，**不进响应体**，§8）；出站客户端须带同一 `x-request-id` 实现跨服务串联 |
 
@@ -403,7 +407,7 @@ core = `schema` / `response` / `cookie` / `openapi` / `logging`（+ 既有 `requ
 
 | 单元 | 签名（要点） | 默认 / 说明 |
 |---|---|---|
-| `createCorsMiddleware` | `{ origins?: string[] \| '*'; credentials?: boolean }` | 不传 → 读 `config.cors`；**未配置即放行任意源 + 启动 warn 一次**（对齐现状四家）；迁移前须核对各环境 `cors` 行 |
+| `createCorsMiddleware` | `{ origins?: string[] \| '*'; credentials?: boolean }` | 不传 → **每次请求现读** `ctx.readConfig('cors')`（配置刷新后立即生效，不得缓存）；**未配置即放行任意源 + 首次请求 warn 一次**（对齐现状四家；构造期不读配置，规则 B）；迁移前须核对各环境 `cors` 行 |
 | `createContextMiddleware` | `{ decorateAs?: string }`（默认 `'ctx'`） | `decorateRequest('ctx', ...)`，消费既有 `context/createContext` |
 | `createAuthMiddleware` | `{ verify?; cookieNames?; registerPermissions?; skip?; mapError? }` | 校验下游 token（4/5 服务用）。默认 `skip`：`OPTIONS` → 未匹配路由 → `NoLoginRequired` → `docPath` → account 未配置 `serviceUrl` 时放行。默认实现为**框架内置 account HTTP 客户端**（`POST /gateway/verify` + `/permission/operation/register` + 信封解析），取代各仓服务端生成的 SDK |
 | `createProviderAuthMiddleware` | `{ check; cookieNames?; skip? }`（`check` **必填**） | account 专用：只装骨架（cookie 解析 / `decorateRequest` / `accessControls` 约定 / 错误码映射），真实校验全由 `check` 注入 |
@@ -414,7 +418,7 @@ core = `schema` / `response` / `cookie` / `openapi` / `logging`（+ 既有 `requ
 ```ts
 export function defaultMiddlewares<Database, Config>(ctx: ServiceContext<Database, Config>): MiddlewareUnit[] {
   return [
-    createCorsMiddleware(),        // 默认读 config.cors
+    createCorsMiddleware(),        // 默认每次请求现读 ctx.readConfig('cors')
     createContextMiddleware(),
     createAuthMiddleware(),
   ]
@@ -459,12 +463,13 @@ export interface BaseContext<Database, Config> {
   app: FastifyInstance
   log: LoggerLike
   service: string                      // 权限注册键 / cache 前缀 / 失效通道前缀 / 日志标签（中间件与服务均需）
-  config: Config                       // 当前配置快照（= 最近一次 loadConfig() 的返回值）
+  readConfig<Key extends keyof Config>(key: Key): Config[Key]
+                                       // 读**最新**配置的某个键（**每次调用现读，不得缓存**；快照未就绪 → 抛 CONFIG_UNAVAILABLE）
   database: Database
   redis?: RedisHandle                  // 惰性包装（规则 A）
   cache: RedisCache
   disposer: Disposer
-  onConfigChange(listener: (next: Config) => void): () => void   // 订阅刷新；关闭步 unsubscribeConfig 统一退订
+  onConfigChange(listener: (next: Config) => void): () => void   // 订阅刷新（仅用于副作用）；关闭步 unsubscribeConfig 统一退订
 }
 
 /** clients 阶段视图：services 尚未构造 */
@@ -487,13 +492,13 @@ export type ReadyContext<Database, Services, Config> = ServicesContext<Database,
 export type ShutdownContext = BaseContext<unknown, unknown> & { services: unknown }
 ```
 
-- `ConfigContext` 是 `loadConfig(ctx)` 的入参视图：**配置前确实存在的字段**（`log` / `env` / `service` / `database` / `redis?` / `cache` / `disposer`）。**不含** `config`（正在加载）、`services`（尚未构造）、`app`——故 `loadConfig` 不能依赖它们（§3.1 / D9）。
+- `ConfigContext` 是 `loadConfig(ctx)` 的入参视图：**配置前确实存在的字段**（`log` / `env` / `service` / `database` / `redis?` / `cache` / `disposer`）。**不含** `config` / `readConfig`（配置尚未就绪）、`services`（尚未构造）、`app`——故 `loadConfig` 不能依赖它们（§3.1 / D9 / §10-10）。
 - `ctx.log` 从第 1 步起即可用（`createFastify` 后即 `app.log`），无需捕获实例。
 - `ctx` 是**同一个对象的分阶段视图**：`services` 构造期 `ctx.services` 未就绪；`middlewares` 构造期（`createServices` 之后）已就绪 → 中间件可读 `ctx.services`。
 - `ctx.app` 只出现在服务侧类型；中间件侧类型 `MiddlewareContext` = `Omit<ServiceContext, 'app'>`（满足 D6）。
 - `ctx.services` 的**键恒等于 `services` 工厂返回对象的键**：`name` 只影响依赖图与报错里的展示名，不改键名（避免运行期取值错位）。
-- `ctx.config` 是**当前快照**：框架完成 `loadConfig` / 刷新后，读取 `ctx.config` 即得新值；需要感知变更的消费点用 `ctx.onConfigChange(listener)` 订阅（返回的退订函数在关闭步 `unsubscribeConfig` 统一调用，§7.3）。
-- `generateOpenApi` **不调 `loadConfig`**，故该路径下 `ctx.config` **运行期无值**：任何单元不得在**构造期**读取 `ctx.config`（与规则 B 一致），core 亦按需**惰性读取**、缺失即视为未配置。
+- 配置**不以快照字段暴露**：`BaseContext` 只有访问器 `readConfig<Key extends keyof Config>(key): Config[Key]`——**每次调用都现读最新快照**（框架完成 `loadConfig` / 周期刷新 / Redis 失效后立即生效）；**不得缓存返回值**（把结果存进局部变量 / 服务字段会拿到陈值）。需要感知变更、重建**派生状态 / 客户端**等**副作用**时，用 `ctx.onConfigChange(listener)` 订阅（退订函数在关闭步 `unsubscribeConfig` 统一调用，§7.3）——但**读值仍一律走 `readConfig`**。
+- `generateOpenApi` **不调 `loadConfig`**，故该路径下 `ctx.readConfig(key)` **一律抛 `SystemError('CONFIG_UNAVAILABLE')`**：任何单元不得在**构造期**读取配置（与规则 B 一致），需在请求期 / `init()` 之后现读。spec 路径无请求，正常不会触发。
 - 构造期限制（规则 B）：`services` / `routers` / `clients` / `middlewares` 不得在构造期查库 / 连 Redis。
 
 ---
@@ -596,5 +601,6 @@ activate: onClose → ready → onReady → listen(+ signal)
 5. **core 是否完全不留参数（已裁定）**：保持删除 `CoreOptions`，core **完全不留参数面**——`openapi` 的 `docPath` / `specVersion` / `servers` / `transform`、`requestId` 的 `header` / `trustInbound` / `generator`、`logging` 开关等一律**不下位**，全部固化；core **也不提供逃生口**，用户如确需变更，只能在框架层新增能力（§3.1 / §5.1）。
 6. **错误文案表的位置（已裁定）**：保留 `ServerConfig.messages`（纯数据字段，码 → 文案，不碰信封 / 状态码）。曾考虑模块自带文案（如 `UserError` 构造时带文案），未采用。
 7. **`loadConfig` 接收 `ConfigContext<Database>`（已裁定）**：`ServerConfig.loadConfig` 签名为 `(ctx: ConfigContext<Database>) => Config | Promise<Config>`；`ConfigContext` 是配置尚未就绪时的可见视图（`log` / `env` / `service` / `database` / `redis?` / `cache` / `disposer`，**不含** `config` / `services` / `app`），使业务配置**可从数据库加载**。`database` / `redis` 的连接串由**框架在配置前从 env 引导**（`DATABASE_URL` / `REDIS_URL`，固定约定），**不**取自 `loadConfig` 返回值，避免「配置需 database、database 需配置」的循环依赖（§3.1 / §6 / D9）。
-8. **实现裁定（差异定稿）**：实现期发现 5 处「实现 vs 设计」差异，本轮统一定稿（能对齐设计的改代码，属实现细节的写回设计稿）——① **空白 `x-request-id` 归一**：入站 header 经 `trim` 后为空视为缺失、重新 `randomUUID`，非空则 `trim` 后复用，且入口 `request.id`、日志字段 `requestId`、响应 header 回吐三者一致（§5.1）；② **内置单元适配器**：内置标准单元（`cors` / `context`）经**框架内部适配器**绑定到框架阶段，适配器不进公共契约（§4.2）；③ **`BaseContext` 补 `service`**（§6）；④ **`createRedis` 两个入口都构造惰性包装、均不建连**（§3.2 跳过集表 / 规则 A）；⑤ **`generateOpenApi` 不调 `loadConfig`**，该路径 `ctx.config` 运行期无值、任何单元不得在构造期读取（§3.2 / §6）。
+8. **实现裁定（差异定稿）**：实现期发现 5 处「实现 vs 设计」差异，本轮统一定稿（能对齐设计的改代码，属实现细节的写回设计稿）——① **空白 `x-request-id` 归一**：入站 header 经 `trim` 后为空视为缺失、重新 `randomUUID`，非空则 `trim` 后复用，且入口 `request.id`、日志字段 `requestId`、响应 header 回吐三者一致（§5.1）；② **内置单元适配器**：内置标准单元（`cors` / `context`）经**框架内部适配器**绑定到框架阶段，适配器不进公共契约（§4.2）；③ **`BaseContext` 补 `service`**（§6）；④ **`createRedis` 两个入口都构造惰性包装、均不建连**（§3.2 跳过集表 / 规则 A）；⑤ **`generateOpenApi` 不调 `loadConfig`**，该路径 `ctx.readConfig(key)` 抛 `CONFIG_UNAVAILABLE`、任何单元不得在构造期读取（§3.2 / §6）。
 9. **`configure` 已删除（已裁定）**：公共契约不再提供 `configure(app)` 逃生口（§3.2 签名、§3.3 L3、§7.2 hook 表均已移除）。替代路径：需要非预置挂载单元（如 `@fastify/websocket`）时，在 `routers(ctx)` 里用 `ctx.app.register(...)` 自行注册。注意 `routers` 在 `workers` 之后执行，故插件的装饰器必须在与路由**同一个 `routers` 函数内**先注册，**不能跨阶段依赖**（`middlewares` / `services` / `workers` 均排在 `routers` 之前，无法安全复用该装饰）。
+10. **配置消费统一走 `readConfig(key)`（已裁定）**：`BaseContext` **删除** `config: Config` 快照字段，改为访问器 `readConfig<Key extends keyof Config>(key): Config[Key]`——**每次调用都现读最新快照，不得缓存返回值**。理由：配置由框架**周期刷新 + Redis 失效通道**持续改写，任何「构造时把配置拷到局部变量」的写法都会拿到**陈值**；访问器让消费点在配置变化时立即取到新值。`ctx.onConfigChange(listener)` **保留**，但**仅用于副作用**（派生状态重建 / 客户端重建等），**读值一律走 `readConfig`**。`ConfigContext`（`loadConfig` 入参）**不**加 `readConfig`（此时配置尚未就绪）。**出 spec 路径**（`generateOpenApi` 不调 `loadConfig`）下 `readConfig` 一律抛 `SystemError('CONFIG_UNAVAILABLE')`，故任何单元不得在构造期读配置（规则 B）；`cors` 的 origins 因此改为**请求期现读**（未配置时首个请求 warn 一次），`cookie` 的 domain / 名称仍为请求期惰性现读（§6 / §3.2 / §5.2）。
