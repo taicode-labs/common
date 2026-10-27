@@ -1,10 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { defineServer } from './define-server.js'
-import { generateOpenApi } from './generate-openapi.js'
+import { defineServer, generateOpenApi, startServer } from './entries.js'
 import { defaultMiddlewares } from './middleware/index.js'
 import { createAuthMiddleware } from './middleware/auth.js'
-import { startServer } from './start-server.js'
 
 import type { AuthMiddlewareOptions } from './middleware/auth.js'
 import type { FastifyInstance, FastifySchema } from 'fastify'

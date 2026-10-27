@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { defineServer } from './define-server.js'
-import { generateOpenApi } from './generate-openapi.js'
-import { startServer } from './start-server.js'
+import { defineServer, generateOpenApi, startServer } from './entries.js'
 
 import type { ConfigContext, DatabaseModule } from './types.js'
 

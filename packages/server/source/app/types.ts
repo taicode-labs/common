@@ -9,9 +9,8 @@ import type { SystemError } from './errors.js'
  * 统一 `ctx`（设计 §6）。
  *
  * `defineServer` 的三个入口共享同一套分阶段视图：`ConfigContext`（配置尚未就绪）→
- * `BaseContext` / `ClientsContext` / `ServiceContext`（services 构造期）/ `MiddlewareContext`
- * （去掉 `app`）→ `ServicesContext` / `WorkerContext` / `RouterContext` / `ReadyContext` →
- * `ShutdownContext`。全部 hook 都是 `(ctx) => ...`（D2）。
+ * `BaseContext` / `ServiceContext`（services 构造期）/ `MiddlewareContext`
+ * （去掉 `app`）→ `ServicesContext` → `ShutdownContext`。全部 hook 都是 `(ctx) => ...`（D2）。
  *
  * 命名全拼（D5）：`database`（非 `db`）、类型参数 `Database` / `Services` / `Config`。
  */
@@ -118,9 +117,6 @@ export interface BaseContext<Database, Config> {
   onConfigChange(listener: (next: Config) => void): () => void
 }
 
-/** `clients` 阶段视图：services 尚未构造 */
-export type ClientsContext<Database, Config> = BaseContext<Database, Config>
-
 /** `services` 与 `middlewares` 共用**同一个** ctx 类型（设计 §6） */
 export type ServiceContext<Database, Config> = BaseContext<Database, Config> & {
   /** 取 `ServerConfig.version`（openapi 用） */
@@ -132,13 +128,10 @@ export type ServiceContext<Database, Config> = BaseContext<Database, Config> & {
 /** 中间件侧投影：与 services 共用同一 ctx 实例，仅去掉 `app`（设计 §4.2 / D6） */
 export type MiddlewareContext<Database, Config> = Omit<ServiceContext<Database, Config>, 'app'>
 
-/** `workers` / `routers` / `onReady` 的强类型 services 视图 */
+/** `workers` / `routers` / `onReady` 的强类型 services 视图；`clients` 阶段 services 尚未构造，用 `BaseContext` */
 export type ServicesContext<Database, Services, Config> = BaseContext<Database, Config> & {
   services: Services
 }
-export type WorkerContext<Database, Services, Config> = ServicesContext<Database, Services, Config>
-export type RouterContext<Database, Services, Config> = ServicesContext<Database, Services, Config>
-export type ReadyContext<Database, Services, Config> = ServicesContext<Database, Services, Config>
 
 /** 关闭阶段视图（设计 §7.3） */
 export type ShutdownContext = BaseContext<unknown, unknown> & { services: unknown }
@@ -247,14 +240,14 @@ export interface ServerConfig<Database, Services, Config> {
 
   // ── 外链客户端（执行在 initConfig 之后、createServices 之前）─
   clients?: (
-    ctx: ClientsContext<Database, Config>,
+    ctx: BaseContext<Database, Config>,
   ) => void | DisposerFunction | Promise<void | DisposerFunction>
 
   // ── 业务（services 与 routers 必填，其余可选）───────────────
   services: (ctx: ServiceContext<Database, Config>) => Services
-  workers?: (ctx: WorkerContext<Database, Services, Config>) => void | Promise<void>
-  routers: (ctx: RouterContext<Database, Services, Config>) => void | Promise<void>
-  onReady?: (ctx: ReadyContext<Database, Services, Config>) => void | Promise<void>
+  workers?: (ctx: ServicesContext<Database, Services, Config>) => void | Promise<void>
+  routers: (ctx: ServicesContext<Database, Services, Config>) => void | Promise<void>
+  onReady?: (ctx: ServicesContext<Database, Services, Config>) => void | Promise<void>
 
   // ── listen 覆盖（极少用）────────────────────────────────────
   /** 默认 '0.0.0.0' */

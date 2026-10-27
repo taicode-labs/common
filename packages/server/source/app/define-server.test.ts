@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { defineServer, isServer, SERVER_BRAND } from './define-server.js'
+import { defineServer, isServer, SERVER_BRAND } from './entries.js'
 
 import type { ServerConfig } from './types.js'
 

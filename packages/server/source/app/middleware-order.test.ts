@@ -1,8 +1,7 @@
 import { describe, expect, expectTypeOf, it } from 'vitest'
 
-import { defineServer } from './define-server.js'
+import { defineServer, startServer } from './entries.js'
 import { defaultMiddlewares } from './middleware/index.js'
-import { startServer } from './start-server.js'
 
 import type { MiddlewareContext, MiddlewareUnit, ServiceContext } from './types.js'
 

@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import { defineServer } from './define-server.js'
+import { defineServer, startServer } from './entries.js'
 import { runShutdown, SHUTDOWN_ORDER } from './shutdown.js'
-import { startServer } from './start-server.js'
 
 import type { ShutdownHandles, ShutdownStepName } from './shutdown.js'
 import type { DatabaseModule } from './types.js'

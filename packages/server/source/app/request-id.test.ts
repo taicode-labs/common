@@ -6,8 +6,7 @@ import {
   REQUEST_ID_HEADER,
   REQUEST_ID_LOG_LABEL,
 } from './core/request-id.js'
-import { defineServer } from './define-server.js'
-import { startServer } from './start-server.js'
+import { defineServer, startServer } from './entries.js'
 
 /**
  * `requestId` 契约（设计 §5.1 / §8）——**框架内置、锁定**。

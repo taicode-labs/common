@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { defineServer } from './define-server.js'
+import { defineServer, startServer } from './entries.js'
 import {
   buildDisposeOrder,
   initLifecycleUnits,
@@ -11,7 +11,6 @@ import {
   SERVICES_STAGE,
   validateLifecycleDependencies,
 } from './lifecycle.js'
-import { startServer } from './start-server.js'
 import { createRecordingLogger } from './test-support.js'
 
 import type { LifecycleUnitLogFields } from './lifecycle.js'

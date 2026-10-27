@@ -1,14 +1,12 @@
 import { describe, expect, expectTypeOf, it, vi } from 'vitest'
 
-import { CONFIG_REFRESH_INTERVAL_MS } from './boot.js'
+import { CONFIG_REFRESH_INTERVAL_MS } from './config-maintenance.js'
 import { ConfigStore } from './context.js'
-import { defineServer } from './define-server.js'
+import { defineServer, generateOpenApi, startServer } from './entries.js'
 import { SystemError } from './errors.js'
-import { generateOpenApi } from './generate-openapi.js'
-import { startServer } from './start-server.js'
 import { createRecordingLogger } from './test-support.js'
 
-import type { LoggerLike, RouterContext, ServiceContext } from './types.js'
+import type { LoggerLike, ServiceContext, ServicesContext } from './types.js'
 
 /**
  * `readConfig(key)` 契约（设计 §3.1 ② / §6 / §10-10）。
@@ -123,7 +121,7 @@ describe('ctx.readConfig（设计 §3.1 ② / §6）', () => {
   })
 
   it('出 spec 路径：readConfig 抛 CONFIG_UNAVAILABLE（构造期不读配置）', async () => {
-    let captured: RouterContext<unknown, unknown, Configuration> | undefined
+    let captured: ServicesContext<unknown, unknown, Configuration> | undefined
 
     const server = defineServer({
       service: 'read-config-openapi',

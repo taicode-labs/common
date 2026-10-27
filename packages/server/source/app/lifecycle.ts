@@ -1,6 +1,6 @@
 import { LifecycleDependencyError } from './errors.js'
 
-import type { LifecycleUnit, LoggerLike } from './types.js'
+import type { LifecycleUnit, LoggerLike, MiddlewareUnit } from './types.js'
 
 /**
  * 装配期依赖校验（设计 §4.1 / §5.3 / D8）。
@@ -368,5 +368,22 @@ async function runLifecycleUnit(params: LifecycleLogContext, stage: string, unit
   } catch (error) {
     params.log?.error({ ...fields, error }, `[lifecycle] ${phase} "${unit}" failed`)
     throw error
+  }
+}
+
+/**
+ * 关闭步 `disposeLifecycleUnits`（设计 §7.3 第 3 步）：中间件数组逆序 → services 拓扑序逆序。
+ *
+ * 单元级失败已在 `runLifecycleUnit` 内 `log.error`（带 service / unit / stage / phase）；
+ * 此处仅保证单步不阻断后续。
+ */
+export async function disposeLifecycleUnits<Database, Config>(services: Record<string, unknown> | undefined, validation: LifecycleValidation, middlewares: readonly MiddlewareUnit<Database, Config>[], log: LoggerLike, service: string): Promise<void> {
+  const steps = buildDisposeOrder({ services, serviceOrder: validation.serviceOrder, middlewares, log, service })
+  for (const step of steps) {
+    try {
+      await step()
+    } catch {
+      // 单元级 `runLifecycleUnit` 已 log.error；此处仅保证不阻断后续
+    }
   }
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { defineServer } from './define-server.js'
+import { defineServer, startServer } from './entries.js'
 import { LifecycleDependencyError, LIFECYCLE_DEPENDENCY_INVALID } from './errors.js'
 import {
   buildDisposeOrder,
@@ -9,7 +9,6 @@ import {
   SERVICES_STAGE,
   validateLifecycleDependencies,
 } from './lifecycle.js'
-import { startServer } from './start-server.js'
 
 import type { MiddlewareUnit } from './types.js'
 

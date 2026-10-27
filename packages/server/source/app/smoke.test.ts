@@ -1,10 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 
-import { defineServer } from './define-server.js'
+import { defineServer, generateOpenApi, startServer } from './entries.js'
 import { SystemError, UserError } from './errors.js'
-import { generateOpenApi } from './generate-openapi.js'
-import { startServer } from './start-server.js'
 import { createFakeDatabaseModule } from './test-support.js'
 
 import type { FastifyInstance, FastifyPluginAsync, FastifySchema } from 'fastify'
