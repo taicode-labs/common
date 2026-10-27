@@ -32,7 +32,7 @@
 | **D1** | 默认就在函数里，不在配置里 | 每个横切能力都是一个工厂函数，**零参数调用即完整可用**（`createAuthMiddleware()`）。不存在「框架没做完，所以你必须写 `false`」这种状态 |
 | **D2** | 单一 `ctx`，全 hook 统一签名 | 所有 hook 都是 `(ctx) => ...`，`ctx` 是同一对象的分阶段视图。加依赖不改签名 |
 | **D3** | 配置只给一个方法 | `defineServer` 只要求 `loadConfig: (ctx: ConfigContext<Database>) => Config`；env 由框架按固定约定加载，`loadConfig` 的调用、周期刷新、失效与关闭全部由框架管理；`ctx`（`ConfigContext`）是**配置尚未就绪时的可见视图**，已含 `database` / `redis` / `cache`（§3.1 / §6） |
-| **D4** | 配置分层：env 管「怎么连」，数据库 管「怎么跑」 | 基础设施连接（Postgres / Redis / 端口）只走 env；业务运行配置统一从 数据库（`SystemConfig`）加载 |
+| **D4** | 配置分层：env 管「怎么连」，数据库管「怎么跑」 | 基础设施连接（Postgres / Redis / 端口）只走 env；业务运行配置统一从数据库（`SystemConfig`）加载 |
 | **D5** | 命名不用缩写 | 标识符全拼（`requestId` / `database` / `configuration`）；HTTP header 用 kebab-case 全拼（`x-request-id`）。仅第三方既定名（`pino` / `jsonc`）例外；类型参数同样适用（如 `Database` / `Services` / `Config`） |
 | **D6** | 公共契约不接触框架类型 | 中间件单元按**标准接口**实现（`handle` + `init`/`dispose`），由框架内部适配为框架钩子；任何必须依赖框架内部能力的装配归 **core**（§5），且 core 只放框架集成能力（`schema` / `response` / `cookie` / `openapi` / `logging`）、**锁定不可替换与修改** |
 | **D7** | 错误契约强制，不可配置 | 框架直接提供并导出 `UserError` / `SystemError`，业务必须抛出二者；状态码映射（`UserError`→400 / `SystemError`→500）与信封由框架固定，不存在错误类工厂或状态码映射配置 |
@@ -109,7 +109,7 @@ export const server = defineServer({
   service: 'account',                         // 权限注册键 / cache 前缀 / 失效通道前缀 / 日志标签（非 env 派生）
   title: 'Taicode Account Service',
   description: 'Basic account services',
-  version: pkg.version,                       // 默认 '0.0.0'；不得从 env / 数据库 推导
+  version: pkg.version,                       // 默认 '0.0.0'；不得从 env / 数据库推导
   loadConfig: (ctx) => ({                     // 唯一需要提供的配置方法；ctx: ConfigContext<Database>（env 已加载、database/redis 已构造）
     server: { domain: process.env.SERVER_DOMAIN },
     cors: { origins: [] },
