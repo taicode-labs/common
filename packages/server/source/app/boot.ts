@@ -295,7 +295,7 @@ export async function bootServer<Database, Services, Config>(input: BootInput<Da
     version: server.version ?? DEFAULT_VERSION,
     messages: server.messages,
     database: databaseModule,
-    readConfig: () => configStore.current,
+    readConfig: (key: string): unknown => configStore.read(key as never),
   })
 
   // ③ database.createClient（构造但不建连）

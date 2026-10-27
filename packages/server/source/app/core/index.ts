@@ -22,7 +22,8 @@ export type { OpenApiCoreOptions } from './openapi.js'
 
 /**
  * core 装配（设计 §5.1 / §7.1 `prepare`）：`schema` → `cookie` → `response` → `openapi`。
- * `requestId` 的响应回吐 hook 一并注册。**全程不依赖 `ctx.config`**（cookie 的值惰性读取）。
+ * `requestId` 的响应回吐 hook 一并注册。**构造期不读配置**（`cookie` 的 domain 在请求期惰性读取），
+ * 故出 spec 路径（`readConfig` 不可用）不会触发。
  */
 
 export interface CoreRegistrationOptions<Database> {
@@ -32,8 +33,8 @@ export interface CoreRegistrationOptions<Database> {
   version: string
   messages?: Record<string, string>
   database?: DatabaseModule<Database>
-  /** 当前配置快照读取器（cookie domain 等惰性取值） */
-  readConfig: () => unknown
+  /** 取最新配置中某个键的访问器（cookie domain 等**惰性**取值；不得在构造期调用） */
+  readConfig: (key: string) => unknown
 }
 
 export function registerCore<Database>(app: FastifyInstance, options: CoreRegistrationOptions<Database>): void {

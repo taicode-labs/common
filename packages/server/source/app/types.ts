@@ -90,14 +90,22 @@ export interface BaseContext<Database, Config> {
   log: LoggerLike
   /** 权限注册键 / cache 前缀 / 失效通道前缀 / 日志标签（非 env 派生） */
   service: string
-  /** 当前配置快照（= 最近一次 `loadConfig()` 的返回值） */
-  config: Config
+  /**
+   * 读取**最新**配置中的某个键（设计 §6 / §10-10）。
+   *
+   * **每次调用都读最新快照**（框架周期刷新 / Redis 失效后立即可见）——即刷新发生后，任何消费点
+   * 下一次 `readConfig(key)` 立即拿到新值；**不得缓存返回值**（把结果存进局部变量 / 服务字段会拿到陈值）。
+   *
+   * 配置尚未就绪时（`generateOpenApi` 路径不调 `loadConfig`）抛 `SystemError('CONFIG_UNAVAILABLE')`；
+   * 故任何单元**不得在构造期读配置**（规则 B），需在请求期 / `init()` 之后按需现读。
+   */
+  readConfig<Key extends keyof Config>(key: Key): Config[Key]
   database: Database
   /** 惰性包装（规则 A） */
   redis?: RedisHandle
   cache: RedisCache
   disposer: Disposer
-  /** 订阅刷新；关闭步 `unsubscribeConfig` 统一退订 */
+  /** 订阅刷新（用于派生状态重建 / 客户端重建等**副作用**）；读值一律走 `readConfig` */
   onConfigChange(listener: (next: Config) => void): () => void
 }
 

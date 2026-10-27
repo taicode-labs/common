@@ -1,6 +1,7 @@
+import { SystemError } from './errors.js'
+
 import type { Disposer } from '@taicode/common-base'
 import type { FastifyInstance } from 'fastify'
-
 import type { RedisCache } from '../redis-cache/index.js'
 import type { ConfigEnv } from './env.js'
 import type {
@@ -15,8 +16,9 @@ import type {
 /**
  * 统一 `ctx` 的运行时构造（设计 §6）。
  *
- * `ctx` 是**同一个对象的分阶段视图**：这里构造一个承载全部字段的运行时对象，
- * `config`（当前快照）与 `services`（阶段相关）用 getter 暴露，保证「读到的永远是最新值」。
+ * `ctx` 是**同一个对象的分阶段视图**：这里构造一个承载全部字段的运行时对象。
+ * 配置**不再以快照字段暴露**：`readConfig(key)` 每次调用都从 `ConfigStore` 现读最新值
+ * （框架周期刷新 / Redis 失效后立即生效）；`services`（阶段相关）用 getter 暴露。
  */
 
 /** 配置快照容器（设计 §3.1 ②：框架负责调用、刷新、失效与关闭） */
@@ -26,9 +28,22 @@ export class ConfigStore<Config> {
 
   public constructor(private readonly log: LoggerLike) {}
 
-  /** 取当前快照（`ctx.config`） */
-  public get current(): Config {
-    return this.snapshot as Config
+  /**
+   * 读取**最新**快照中的某个键（设计 §6 / §10-10）。
+   *
+   * **每次调用现读**（框架周期刷新 / Redis 失效后立即可见），不得缓存返回值；
+   * 快照未就绪（`generateOpenApi` 路径不调 `loadConfig`）时抛 `SystemError('CONFIG_UNAVAILABLE')`。
+   */
+  public read<Key extends keyof Config>(key: Key): Config[Key] {
+    const snapshot = this.snapshot
+    if (snapshot === undefined || snapshot === null) {
+      throw new SystemError(
+        'CONFIG_UNAVAILABLE',
+        undefined,
+        '配置尚未就绪（generateOpenApi 路径不调用 loadConfig）：任何单元不得在构造期读配置（规则 B）',
+      )
+    }
+    return snapshot[key]
   }
 
   /** 首次装载（不触发变更通知） */
@@ -99,9 +114,7 @@ export function createServiceContext<Database, Config>(
     app: refs.app,
     log: refs.log,
     service: refs.service,
-    get config() {
-      return refs.configStore.current
-    },
+    readConfig: <Key extends keyof Config>(key: Key): Config[Key] => refs.configStore.read(key),
     database: refs.database as Database,
     redis: refs.redis,
     cache: refs.cache,

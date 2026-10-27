@@ -12,6 +12,21 @@ import type { FastifyInstance } from 'fastify'
 
 export const MIDDLEWARE_ADAPTER = Symbol.for('@taicode/common-server/middleware-adapter')
 
+/** `readConfigValue` 的入参：任何带 `readConfig` 的 ctx 视图（值类型未知，仅取访问器） */
+export interface ReadConfigCarrier {
+  readConfig: unknown
+}
+
+/**
+ * 内置单元按「键 → 值」消费配置（设计 §6 / §10-10）。
+ *
+ * 单元泛型默认 `Config = unknown`，值类型由调用点自行收窄（与旧 `ctx.config` 同口径）；
+ * `readConfig` **每次调用现读**最新快照，不得缓存返回值。
+ */
+export function readConfigValue(ctx: ReadConfigCarrier, key: string): unknown {
+  return (ctx.readConfig as unknown as (key: string) => unknown)(key)
+}
+
 export interface MiddlewareAdapter<Database, Config> {
   register(app: FastifyInstance, ctx: ServiceContext<Database, Config>): void | Promise<void>
 }

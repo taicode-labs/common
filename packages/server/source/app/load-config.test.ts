@@ -67,7 +67,7 @@ describe('loadConfig 的 ConfigContext（设计 §3.1 ② / §6 / D9）', () => 
     await app.close()
   })
 
-  it('可从「库」读值：loadConfig 返回值成为 ctx.config 快照（经路由可读）', async () => {
+  it('可从「库」读值：loadConfig 返回值经 `readConfig(key)` 现读（经路由可读）', async () => {
     const server = defineServer({
       service: 'load-config-db',
       title: 'Load Config DB',
@@ -76,7 +76,7 @@ describe('loadConfig 的 ConfigContext（设计 §3.1 ② / §6 / D9）', () => 
       loadConfig: async (ctx) => ({ domain: await ctx.database.get('server.domain') }),
       services: () => ({}),
       routers: (ctx) => {
-        ctx.app.get('/config-domain', () => ({ domain: ctx.config.domain }))
+        ctx.app.get('/config-domain', () => ({ domain: ctx.readConfig('domain') }))
       },
     })
 

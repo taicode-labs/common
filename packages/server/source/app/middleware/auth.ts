@@ -1,6 +1,6 @@
 import { DOC_ROUTE_PREFIX } from '../core/openapi.js'
 import { SystemError, UserError } from '../errors.js'
-import { attachAdapter } from './internal.js'
+import { attachAdapter, readConfigValue } from './internal.js'
 
 import type { MiddlewareContext, MiddlewareUnit, ServiceContext } from '../types.js'
 import type { FastifyRequest } from 'fastify'
@@ -44,7 +44,7 @@ export interface AuthMiddlewareOptions<Database = unknown, Config = unknown> {
     input: AuthVerifyInput & { service: string },
     ctx: MiddlewareContext<Database, Config>,
   ) => Promise<AuthVerifyResult>
-  /** 读取 token 的 cookie 名（缺省读 `config.server.cookieNames`） */
+  /** 读取 token 的 cookie 名（缺省现读 `ctx.readConfig('server').cookieNames`） */
   cookieNames?: string[]
   /** 跳过条件（返回 true 即放行）；缺省为框架默认 skip 集合 */
   skip?: AuthSkip
@@ -52,22 +52,15 @@ export interface AuthMiddlewareOptions<Database = unknown, Config = unknown> {
   mapError?: (error: unknown) => Error
 }
 
-interface AuthReadableConfig {
-  account?: AccountIntegrationConfig
-  server?: {
-    cookieNames?: string[]
-  }
+function readAccount(account: unknown): AccountIntegrationConfig | undefined {
+  return account as AccountIntegrationConfig | undefined
 }
 
-function readAccount(config: unknown): AccountIntegrationConfig | undefined {
-  return (config as AuthReadableConfig | undefined)?.account
-}
-
-function readCookieNames(config: unknown, fallback?: string[]): string[] {
+function readCookieNames(server: unknown, fallback?: string[]): string[] {
   if (fallback && fallback.length > 0) {
     return fallback
   }
-  const configured = (config as AuthReadableConfig | undefined)?.server?.cookieNames
+  const configured = (server as { cookieNames?: string[] } | undefined)?.cookieNames
   return Array.isArray(configured) && configured.length > 0 ? configured : ['token']
 }
 
@@ -103,7 +96,7 @@ export function defaultAuthSkip(request: FastifyRequest, ctx: MiddlewareContext<
   if (request.routeOptions?.config?.accessControls?.includes('NoLoginRequired')) {
     return true
   }
-  if (!readAccount(ctx.config)?.serviceUrl) {
+  if (!readAccount(readConfigValue(ctx, 'account'))?.serviceUrl) {
     return true
   }
   return false
@@ -163,12 +156,15 @@ export function createAuthMiddleware<Database = unknown, Config = unknown>(
           return
         }
 
-        const account = readAccount(ctx.config)
+        const account = readAccount(readConfigValue(ctx, 'account'))
         if (!account?.serviceUrl) {
           return
         }
 
-        const { token, apiKey } = extractAuth(request, readCookieNames(ctx.config, options.cookieNames))
+        const { token, apiKey } = extractAuth(
+          request,
+          readCookieNames(readConfigValue(ctx, 'server'), options.cookieNames),
+        )
         if (!token && !apiKey) {
           throw new UserError('INVALID_TOKEN', undefined, '缺少访问凭证')
         }

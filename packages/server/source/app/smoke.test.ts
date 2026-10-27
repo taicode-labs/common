@@ -29,7 +29,7 @@ const smokeDecoratorPlugin: FastifyPluginAsync = async (app) => {
  * 服务器验证四件事：
  *
  * 1. `services` 的 `init` 顺序 = 稳定拓扑序，`dispose` = 逆序（设计 §4.1 / §7.3）。
- * 2. `loadConfig(ctx)` 可经 `ctx.database` 读库，结果成为 `ctx.config`（设计 §3.1 ② / D9）。
+ * 2. `loadConfig(ctx)` 可经 `ctx.database` 读库，结果经 `ctx.readConfig(key)` 现读（设计 §3.1 ② / §6 / D9）。
  * 3. HTTP 契约：信封、`UserError`→400、`SystemError`→500、未匹配路由→404、`x-request-id` 回吐（§5.1 / §8）。
  * 4. 同一份 `Server` 定义再喂给 `generateOpenApi`：**不调 `loadConfig`**、不重跑 `init`、能出 spec（§3.2）。
  *
@@ -52,8 +52,15 @@ interface SmokeState {
   loadConfigCalls: number
   redisHandle: unknown
   configurationInLoadConfig: SmokeConfiguration | undefined
-  configurationInServices: SmokeConfiguration | undefined
-  configurationInRouters: SmokeConfiguration | undefined
+  readConfigurationInServices: ((key: keyof SmokeConfiguration) => string) | undefined
+  readConfigurationInRouters: ((key: keyof SmokeConfiguration) => string) | undefined
+}
+
+/** 经消费点现读一对配置值（每个键都走 `readConfig`，不得缓存） */
+function readConfiguration(
+  read: ((key: keyof SmokeConfiguration) => string) | undefined,
+): SmokeConfiguration | undefined {
+  return read ? { siteName: read('siteName'), currency: read('currency') } : undefined
 }
 
 const summarySchema = {
@@ -79,8 +86,8 @@ describe('端到端冒烟：defineServer → startServer → inject → generate
       loadConfigCalls: 0,
       redisHandle: undefined,
       configurationInLoadConfig: undefined,
-      configurationInServices: undefined,
-      configurationInRouters: undefined,
+      readConfigurationInServices: undefined,
+      readConfigurationInRouters: undefined,
     }
 
     const databaseClient: SmokeDatabaseClient = {
@@ -109,7 +116,8 @@ describe('端到端冒烟：defineServer → startServer → inject → generate
         },
         // 声明序故意「依赖者在前」，让拓扑序与声明序不同（设计 §4.1）
         services: (ctx) => {
-          state.configurationInServices = ctx.config
+          // 配置一律经 `ctx.readConfig(key)` 现读（构造期不取值，spec 路径才会安全）
+          state.readConfigurationInServices = (key) => ctx.readConfig(key)
           return {
             ledger: {
               dependsOn: ['repository'],
@@ -139,11 +147,11 @@ describe('端到端冒烟：defineServer → startServer → inject → generate
           }
         },
         routers: (ctx) => {
-          state.configurationInRouters = ctx.config
+          state.readConfigurationInRouters = (key) => ctx.readConfig(key)
 
           ctx.app.get('/ledger/summary', { schema: summarySchema }, () => ({
-            siteName: ctx.config.siteName,
-            currency: ctx.config.currency,
+            siteName: ctx.readConfig('siteName'),
+            currency: ctx.readConfig('currency'),
           }))
 
           ctx.app.get('/ledger/invalid-token', () => {
@@ -164,8 +172,14 @@ describe('端到端冒烟：defineServer → startServer → inject → generate
       expect(state.loadConfigCalls).toBe(1)
       expect(state.redisHandle).toBeUndefined()
       expect(state.configurationInLoadConfig).toEqual({ siteName: 'taicode-smoke', currency: 'CNY' })
-      expect(state.configurationInServices).toEqual({ siteName: 'taicode-smoke', currency: 'CNY' })
-      expect(state.configurationInRouters).toEqual({ siteName: 'taicode-smoke', currency: 'CNY' })
+      expect(readConfiguration(state.readConfigurationInServices)).toEqual({
+        siteName: 'taicode-smoke',
+        currency: 'CNY',
+      })
+      expect(readConfiguration(state.readConfigurationInRouters)).toEqual({
+        siteName: 'taicode-smoke',
+        currency: 'CNY',
+      })
 
       try {
         // ── 业务路由：成功信封 ────────────────────────────────────────────
