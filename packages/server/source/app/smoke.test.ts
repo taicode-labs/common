@@ -1,0 +1,248 @@
+import { describe, expect, it } from 'vitest'
+import { z } from 'zod'
+
+import { defineServer } from './define-server.js'
+import { SystemError, UserError } from './errors.js'
+import { generateOpenApi } from './generate-openapi.js'
+import { startServer } from './start-server.js'
+import { createFakeDatabaseModule } from './test-support.js'
+
+import type { FastifySchema } from 'fastify'
+
+/**
+ * 端到端冒烟（设计 §3.2 / §6 / §7）：**真实装配路径**，不依赖任何外部服务。
+ *
+ * 只走公开入口 `defineServer` / `startServer` / `generateOpenApi`，用一个「像真项目」的最小
+ * 服务器验证四件事：
+ *
+ * 1. `services` 的 `init` 顺序 = 稳定拓扑序，`dispose` = 逆序（设计 §4.1 / §7.3）。
+ * 2. `loadConfig(ctx)` 可经 `ctx.database` 读库，结果成为 `ctx.config`（设计 §3.1 ② / D9）。
+ * 3. HTTP 契约：信封、`UserError`→400、`SystemError`→500、未匹配路由→404、`x-request-id` 回吐（§5.1 / §8）。
+ * 4. 同一份 `Server` 定义再喂给 `generateOpenApi`：**不调 `loadConfig`**、不重跑 `init`、能出 spec（§3.2）。
+ *
+ * 外部依赖：
+ * - 数据层 = 假 `DatabaseModule`（`createFakeDatabaseModule`，构造不建连）；
+ * - Redis = **未配置**（`REDIS_URL` 不存在 → `ctx.redis` 为 `undefined`，cache 退化为进程内一级缓存）。
+ *   下面的断言顺带充当守卫：若进程环境里带着真实 `REDIS_URL`，本用例会显式失败而不是偷偷连库。
+ */
+
+interface SmokeConfiguration {
+  siteName: string
+  currency: string
+}
+
+interface SmokeDatabaseClient {
+  readSystemConfiguration(): Promise<SmokeConfiguration>
+}
+
+interface SmokeState {
+  loadConfigCalls: number
+  redisHandle: unknown
+  configurationInLoadConfig: SmokeConfiguration | undefined
+  configurationInServices: SmokeConfiguration | undefined
+  configurationInRouters: SmokeConfiguration | undefined
+}
+
+const summarySchema = {
+  querystring: z.object({ currency: z.string().optional() }),
+  response: {
+    200: z.object({
+      status: z.string(),
+      message: z.string(),
+      data: z.object({ siteName: z.string(), currency: z.string() }),
+    }),
+  },
+} as unknown as FastifySchema
+
+describe('端到端冒烟：defineServer → startServer → inject → generateOpenApi', () => {
+  it('真实装配路径跑通最小服务器（无 Postgres / 无 Redis / 无网络）', async () => {
+    const previousDatabaseUrl = process.env.DATABASE_URL
+    const previousRedisUrl = process.env.REDIS_URL
+    delete process.env.DATABASE_URL
+    delete process.env.REDIS_URL
+
+    const lifecycleEvents: string[] = []
+    const state: SmokeState = {
+      loadConfigCalls: 0,
+      redisHandle: undefined,
+      configurationInLoadConfig: undefined,
+      configurationInServices: undefined,
+      configurationInRouters: undefined,
+    }
+
+    const databaseClient: SmokeDatabaseClient = {
+      readSystemConfiguration: async () => ({ siteName: 'taicode-smoke', currency: 'CNY' }),
+    }
+    const fakeDatabase = createFakeDatabaseModule<SmokeDatabaseClient>(databaseClient)
+
+    try {
+      const server = defineServer({
+        service: 'smoke',
+        title: 'Smoke Service',
+        description: '端到端冒烟用的最小服务',
+        version: '1.4.0',
+        database: fakeDatabase,
+        messages: {
+          INVALID_TOKEN: '令牌无效或已过期',
+          DATABASE_UNAVAILABLE: '数据库暂不可用',
+        },
+        // 省略 `middlewares` = 默认预设 [cors, context, auth]（设计 §5.2）
+        loadConfig: async (ctx) => {
+          state.loadConfigCalls += 1
+          state.redisHandle = ctx.redis
+          const configuration = await ctx.database.readSystemConfiguration()
+          state.configurationInLoadConfig = configuration
+          return { siteName: configuration.siteName, currency: configuration.currency }
+        },
+        // 声明序故意「依赖者在前」，让拓扑序与声明序不同（设计 §4.1）
+        services: (ctx) => {
+          state.configurationInServices = ctx.config
+          return {
+            ledger: {
+              dependsOn: ['repository'],
+              init: () => {
+                lifecycleEvents.push('init:ledger')
+              },
+              dispose: () => {
+                lifecycleEvents.push('dispose:ledger')
+              },
+            },
+            repository: {
+              init: () => {
+                lifecycleEvents.push('init:repository')
+              },
+              dispose: () => {
+                lifecycleEvents.push('dispose:repository')
+              },
+            },
+            mailer: {
+              init: () => {
+                lifecycleEvents.push('init:mailer')
+              },
+              dispose: () => {
+                lifecycleEvents.push('dispose:mailer')
+              },
+            },
+          }
+        },
+        routers: (ctx) => {
+          state.configurationInRouters = ctx.config
+
+          ctx.app.get('/ledger/summary', { schema: summarySchema }, () => ({
+            siteName: ctx.config.siteName,
+            currency: ctx.config.currency,
+          }))
+
+          ctx.app.get('/ledger/invalid-token', () => {
+            throw new UserError('INVALID_TOKEN')
+          })
+
+          ctx.app.get('/ledger/database-down', () => {
+            throw new SystemError('DATABASE_UNAVAILABLE')
+          })
+        },
+      })
+
+      const app = await startServer(server, { listen: false })
+
+      // ── 装配期：拓扑序 init + 配置来自假库 ──────────────────────────────
+      expect(lifecycleEvents).toEqual(['init:repository', 'init:ledger', 'init:mailer'])
+      expect(fakeDatabase.calls.createClient).toBe(1)
+      expect(state.loadConfigCalls).toBe(1)
+      expect(state.redisHandle).toBeUndefined()
+      expect(state.configurationInLoadConfig).toEqual({ siteName: 'taicode-smoke', currency: 'CNY' })
+      expect(state.configurationInServices).toEqual({ siteName: 'taicode-smoke', currency: 'CNY' })
+      expect(state.configurationInRouters).toEqual({ siteName: 'taicode-smoke', currency: 'CNY' })
+
+      try {
+        // ── 业务路由：成功信封 ────────────────────────────────────────────
+        const summaryResponse = await app.inject({
+        method: 'GET',
+        url: '/ledger/summary?currency=CNY',
+          headers: { 'x-request-id': 'smoke-summary-1' },
+        })
+        expect(summaryResponse.statusCode).toBe(200)
+        expect(summaryResponse.json()).toEqual({
+          status: 'SUCCESS',
+          message: 'ok',
+          data: { siteName: 'taicode-smoke', currency: 'CNY' },
+        })
+        // 请求 ID：复用入站值（设计 §5.1 / §8）
+        expect(summaryResponse.headers['x-request-id']).toBe('smoke-summary-1')
+
+        // ── UserError → 400 ───────────────────────────────────────────────
+        const userErrorResponse = await app.inject({ method: 'GET', url: '/ledger/invalid-token' })
+        expect(userErrorResponse.statusCode).toBe(400)
+        expect(userErrorResponse.json()).toEqual({
+          status: 'INVALID_TOKEN',
+          message: '令牌无效或已过期',
+          data: null,
+        })
+
+        // ── SystemError → 500 ─────────────────────────────────────────────
+        const systemErrorResponse = await app.inject({ method: 'GET', url: '/ledger/database-down' })
+        expect(systemErrorResponse.statusCode).toBe(500)
+        expect(systemErrorResponse.json()).toEqual({
+          status: 'DATABASE_UNAVAILABLE',
+          message: '数据库暂不可用',
+          data: null,
+        })
+
+        // ── 未匹配路由 → 404 ──────────────────────────────────────────────
+        const notFoundResponse = await app.inject({ method: 'GET', url: '/no-such-route' })
+        expect(notFoundResponse.statusCode).toBe(404)
+        expect(notFoundResponse.json()).toMatchObject({ status: 'NOT_IMPLEMENTED', data: null })
+        // 无入站 header 时由框架生成（进响应 header，不进响应体，§8）
+        expect(notFoundResponse.headers['x-request-id']).toMatch(
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+        )
+        expect(notFoundResponse.json()).not.toHaveProperty('requestId')
+      } finally {
+        // ── 关闭：dispose 逆序 + 数据层释放 ───────────────────────────────
+        await app.close()
+      }
+
+      expect(lifecycleEvents).toEqual([
+        'init:repository',
+        'init:ledger',
+        'init:mailer',
+        'dispose:mailer',
+        'dispose:ledger',
+        'dispose:repository',
+      ])
+      expect(fakeDatabase.calls.dispose).toBe(1)
+
+      // ── 同一份定义 → generateOpenApi：不调 loadConfig、不重跑 init ──────
+      const spec = (await generateOpenApi(server)) as unknown as {
+        openapi?: string
+        info?: { title?: string; description?: string; version?: string }
+        paths?: Record<string, unknown>
+      }
+
+      expect(state.loadConfigCalls).toBe(1)
+      expect(lifecycleEvents).toHaveLength(6)
+      // 出 spec 也构造 client，但不建连（规则 A）
+      expect(fakeDatabase.calls.createClient).toBe(2)
+      expect(spec.openapi).toBe('3.0.3')
+      expect(spec.info).toMatchObject({
+        title: 'Smoke Service',
+        description: '端到端冒烟用的最小服务',
+        version: '1.4.0',
+      })
+      expect(Object.keys(spec.paths ?? {})).toEqual(
+        expect.arrayContaining(['/ledger/summary', '/ledger/invalid-token', '/ledger/database-down']),
+      )
+    } finally {
+      if (previousDatabaseUrl === undefined) {
+        delete process.env.DATABASE_URL
+      } else {
+        process.env.DATABASE_URL = previousDatabaseUrl
+      }
+      if (previousRedisUrl === undefined) {
+        delete process.env.REDIS_URL
+      } else {
+        process.env.REDIS_URL = previousRedisUrl
+      }
+    }
+  })
+})
