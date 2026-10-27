@@ -1,4 +1,4 @@
-# 服务框架重设计（v2.5）：定义 / 启动 / 出文档，三件事分开
+# 服务框架重设计（v2.6）：定义 / 启动 / 出文档，三件事分开
 
 > 前置：`../create-server/design.md`（v1）+ `../create-server/research/{A,B,C,D}.md` + 本目录 **`research/{E,F,G,H}.md`**（v2.2 并入仓库，见 §11）。
 > 本文**不重复**调研结论，只引用；所有 `file:line` 证据沿用 v1 §2 与八份调研（A–D + E–H）。
@@ -11,6 +11,8 @@
 > **修订（v2.4）**：本版在 v2.3（`origin/main@b73715c`）基础上按 **R1–R6** 修订，逐条落在 §2 / §3.1 / §3.2 / §4.1 / §5.2 / §5.8 / §5.9 / §5.10 / §7 / §9 / §10 / §11.2；修订明细见 PR 描述。核心：**请求 ID 字段名全篇改为全拼 `requestId`（新增原则 D5：命名不用缩写）**、**D-REDLINE 裁定为「是」——请求 ID 进日志 + 进响应 header `x-request-id`（不进响应体）**、**account SDK 去掉（服务端）——框架内置 auth HTTP 客户端为默认实现、各仓删除 `clients/account`、配置形状归一**。已定稿结论（三入口 API、`defineConfig`+`preset`、内置中间件工厂表 + 固定顺序、统一 `ctx`、6 步关闭序、v2.2 的 D1–D20、v2.3 的 L1–L6）逐条不动。
 >
 > **修订（v2.5）**：本版在 v2.4（`origin/main@7d4b7d9`）基础上按 **T1–T4** 修订，逐条落在 §2 / §3.2 / §4.3 / §5 / §5.1–§5.10 / §6.1–§6.5 / §8 / §9 / §10 / §11.3；修订明细见 PR 描述。核心：**统一生命周期单元 `LifecycleUnit`（可选 `init()` / `dispose()`）**——**`services` 的每个值可选实现它**（启动按声明序 `await init()`、关闭按逆序 `await dispose()`），**`middleware` 改为与 `services` 同构的构建函数（`(ctx) => MiddlewareUnit`，单元提供 `plugin` + 可选 `init()`/`dispose()`）**；**删除 `ServerConfig.initServices` 与 `disposeServices`**；compose 按「先构建 `services` → 再构建 `middleware` → 注册各 `plugin` → 统一 `init`（services 先、middleware 后）」执行，关闭时**统一逆序 `dispose`**（middleware → services）。已定稿结论（三入口 API、`defineConfig`+`preset`、内置中间件工厂表 + 固定顺序、统一 `ctx`、关闭序框架级步骤、v2.2 的 D1–D20、v2.3 的 L1–L6、v2.4 的 R1–R6）逐条不动。
+>
+> **修订（v2.6）**：本版在 v2.5（`origin/docs/create-server-v2-v2.5@eca03f0`）基础上按 **U1–U3** 修订，逐条落在 §3.2 / §5 / §5.8 / §6.1 / §6.4 / §8 / §9 / §10 / §11.4；修订明细见 PR 描述。核心：**`middleware` 的键类型去掉闭集联合**——`ServerConfig.middleware` 由 `Partial<Record<MiddlewareName, ...>>` 改为 **`Record<string, false | MiddlewareBuilder>`**，键是**任意标签（string）**，用户可自由加自定义中间件（不必再绕 `configure`）；**`MiddlewareName` 降级为内部类型 `BuiltinMiddlewareName`**（仅描述 `DEFAULT_MIDDLEWARE` / `MIDDLEWARE_ORDER` 的内置项，**不再是用户类型的约束**）；**明确排序规则**——内置键按 `MIDDLEWARE_ORDER` 位置注册（与书写顺序无关）、自定义键接在**所有内置之后**并按**对象声明顺序**注册。已定稿结论（三入口 API、`defineConfig`+`preset`、内置中间件工厂表 + 固定顺序、统一 `ctx`、关闭序框架级步骤、v2.2 的 D1–D20、v2.3 的 L1–L6、v2.4 的 R1–R6、v2.5 的 T1–T4）逐条不动。
 >
 > **修订（v2.1）**：在 v2（`origin/main@b6df099`）基础上按 G1–G10 修订，逐条落在 §1.1 / §1.3 / §3.1 / §3.2 / §4.2 / §5.3 / §6.1–§6.5 / §8.1 / §10；已采纳方向逐条不动。
 
@@ -347,12 +349,14 @@ export interface ServerConfig<Db, S, C extends ConfigShape> {
 
   // ── 中间件（全部可省略 = 全默认）────────────────────────────
   /**
-   * 省略某个 key → 用该中间件的默认行为
-   * 写 `false`    → 不装
+   * 键是**任意标签（string）**——不要求来自任何枚举（v2.6 / U1）。
+   * 省略某个**内置** key → 用该内置项的默认行为；显式写值 → 替换实现；写 `false` → 不装。
    * 写构建函数   → 替换实现（v2.5 / T2：与 `services` 同构——接收 ctx、返回 `MiddlewareUnit`；
-   *                工厂参数不传就是默认值）
+   *                工厂参数不传就是默认值）。
+   * 排序（v2.6 / U2）：内置键按内部常量 `MIDDLEWARE_ORDER` 的位置注册（与书写顺序无关）；
+   *                自定义键注册在**所有内置之后**，按**对象声明顺序**；键名仅作标签 / 排序锚点（§5）。
    */
-  middleware?: Partial<Record<MiddlewareName, false | MiddlewareBuilder>>
+  middleware?: Record<string, false | MiddlewareBuilder>
 
   // ── 外链客户端（可选；内部步序 = `initGlobalConfig`（await）之后、`createServices` 之前）──
   /**
@@ -427,11 +431,13 @@ export interface LifecycleUnit {
 export type DisposerFn = () => void | Promise<void>
 
 // ── 中间件：每一项都是「(ctx) => MiddlewareUnit」构建函数，与 `services` 同构（v2.5 / T2）
-export type MiddlewareName =
+// v2.6（U3）：以下联合**降级为内部类型**，只描述 `DEFAULT_MIDDLEWARE` / `MIDDLEWARE_ORDER` 的内置项；
+//   它**不再出现**在公共键类型里（`ServerConfig.middleware` 的键为 `string`，见上）。
+export type BuiltinMiddlewareName =
   | 'schema' | 'response' | 'cors' | 'cookie' | 'openapi'
   | 'context' | 'auth'
   | 'rateLimit'                     // 唯一一个默认不装的
-// v2.2（D4）：`globalConfig` 不再是中间件——它由框架在内部步 5 / 关闭步 2 执行，见 §5.8
+// v2.2（D4）：`globalConfig` 不再是中间件——它由框架在内部步 5 / 关闭步 2 执行，见 §5.8（`BuiltinMiddlewareName` 不含 `globalConfig`）
 
 /** 中间件构建产物：一个提交给 Fastify 的插件 + 可选生命周期（与 `services` 的值同构） */
 export interface MiddlewareUnit extends LifecycleUnit {
@@ -472,6 +478,8 @@ export function createProviderAuthMiddleware(opts: ProviderAuthMiddlewareOptions
  * 「省略 key 时用什么」——这是框架唯一的一张默认表，不是调用方的义务。
  * v2.5（T2）：表的值是**构建函数**（`ctx → MiddlewareUnit`）——即「零参工厂调用的结果」。
  * 表里没写的名字（rateLimit）不装。想装就显式写。
+ * v2.6（U3）：表的**键即 `BuiltinMiddlewareName`**；这些键名**不是用户类型的约束**，
+ *   只是框架默认项——用户可用任意 string 键加自定义中间件（`middleware: Record<string, ...>`，§3.2 / §5）。
  */
 export const DEFAULT_MIDDLEWARE = {
   schema:       createSchemaMiddleware(),
@@ -700,13 +708,20 @@ export const server = defineServer({
 - 单元里的 `plugin` 提交给 Fastify；`init()` / `dispose()` 与 `services` 走**同一条统一生命周期**（构建序见 §6.1、关闭序见 §6.4）；
 - `createProviderAuthMiddleware({ check })` 的 `check` 仍自带 `ctx`（见 §5.9）——工厂参数与构建期 `ctx` 是两层，互不取代。
 
-**注册顺序**（内部固定常量 `MIDDLEWARE_ORDER`，与 `middleware` 对象的 key 书写顺序无关）：
+**注册顺序**（v2.6 / U2）：分两段——
+
+1. **内置键**（`BuiltinMiddlewareName`：schema / response / cors / cookie / openapi / context / auth / rateLimit）→ 按框架内部规范常量 **`MIDDLEWARE_ORDER`** 的位置注册，**与书写顺序无关**；
+2. **自定义键**（任意不在内置集合内的 string）→ 注册在**所有内置之后**，按**对象声明顺序**（JS string key 插入序）。
 
 ```text
-schema → response → cors → cookie → openapi → context → auth → rateLimit
+内置（MIDDLEWARE_ORDER）：schema → response → cors → cookie → openapi → context → auth → rateLimit
+自定义：接在内置之后，按对象声明顺序
 ```
 
-两条约束决定它（v2.2：`globalConfig` 已从中间件移除，原「`globalConfig` 早于 `auth`」约束随之消失——配置在 `registerMiddleware` **之前**就已加载，见 §6.1）：
+- 键名仅作**标签 / 排序锚点**用，**不要求来自任何枚举**；用户自定义键与**内置键同名**时按内置键处理（走 `MIDDLEWARE_ORDER` 的位置）。
+- 需要在「内置之间」插入、或更精细地控制位置 → 走 `configure`（escape hatch）或**覆盖对应内置键**（替换实现，仍占该内置项的位置）。
+
+两条约束决定内置段的位置（v2.2：`globalConfig` 已从中间件移除，原「`globalConfig` 早于 `auth`」约束随之消失——配置在 `registerMiddleware` **之前**就已加载，见 §6.1）：
 
 - `cookie` 早于 `auth`（auth 读 cookie）；
 - `auth` 早于 `rateLimit`（限流键依赖 `request.user`）。
@@ -851,7 +866,7 @@ createRateLimitMiddleware(opts?: {
 
 ### 5.8 `globalConfig`（全局配置：**生命周期机制，不是中间件**）
 
-> **v2.2（D4）**：`globalConfig` **不是请求中间件**——它是**生命周期步骤**（内部步 5 `initGlobalConfig` + 关闭步 2 `unsubscribeConfig`）。把 `globalConfig` 当中间件是**层次混淆**：`getConfig(key)` 在五家 `config/global-config.ts` 里**都不存在**（调研 F），它属于另一层。因此**该中间件工厂已删除**，`MiddlewareName` 不再含 `globalConfig`。配置经 `defineConfig({ globalConfig })` 声明 + 框架生成的 typed accessor 消费（D4）。
+> **v2.2（D4）**：`globalConfig` **不是请求中间件**——它是**生命周期步骤**（内部步 5 `initGlobalConfig` + 关闭步 2 `unsubscribeConfig`）。把 `globalConfig` 当中间件是**层次混淆**：`getConfig(key)` 在五家 `config/global-config.ts` 里**都不存在**（调研 F），它属于另一层。因此**该中间件工厂已删除**，`BuiltinMiddlewareName` 不再含 `globalConfig`（v2.6 / U3：该内部类型由 `MiddlewareName` 更名而来，且**不出现**在公共键类型中）。配置经 `defineConfig({ globalConfig })` 声明 + 框架生成的 typed accessor 消费（D4）。
 >
 > **v2.5（T1/T2）**：`globalConfig` 同样**不是 `LifecycleUnit` 单元**——它由框架在 compose 内部步 5 加载，**早于** `services` / `middleware` 的构建，因此中间件的构建函数可在 `ctx.globalConfig` 直接读到已加载的配置（§5 头部）。
 
@@ -1004,6 +1019,8 @@ activate: onClose → ready → onReady → listen(+signal)
 | 6 | **`createServices` 提到 `registerMiddleware` 之前**（v2.2 / D2） | ① account 的 auth 中间件需要 **8 个 service + cache**（调研 E §4）；② 用户要求「中间件也可能访问 db/redis」。`services` 先建、中间件后注册后，中间件即可通过 `ctx.services` 访问（`ctx` 定义见 §6.3） |
 | 7 | compose 第 9 步由 `initServices` 改为 **`initLifecycleUnits`**（v2.5 / T1/T3）：按声明序 `await` 各 service 的 `init()`，再按注册序 `await` 各中间件单元的 `init()` | 初始化 + 回收收敛为**同一个** `LifecycleUnit`；删除 `initServices` / `disposeServices`（§6.5）；`init` 序为 **services 先、middleware 后**（auth 等中间件依赖 services，§3.2 D2） |
 
+> **v2.6（U2）**：第 8 步 `registerMiddleware` 统一注册**内置键 + 自定义键**——内置键按 `MIDDLEWARE_ORDER` 位置、自定义键接在**所有内置之后**（对象声明顺序）；因此第 9 步 `initLifecycleUnits` 的**统一 init 覆盖自定义中间件单元**（按注册序 `await init()`），关闭时第 3 步的**逆序 dispose 同样覆盖自定义项**（§5 / §6.4）。
+
 ### 6.2 使用者可见的 hook 序
 
 | 序 | hook | `ctx` 可见字段 | 必填 |
@@ -1068,7 +1085,7 @@ export type ShutdownContext = BaseContext<unknown, ConfigShape> & { services: un
 |---|---|---|
 | 1 | `stopProducers` | `disposer.dispose()`——`workers` 经 `ctx.disposer` 注册的常驻生产者停止（cron / queue consumer / 常驻定时器） |
 | 2 | `unsubscribeConfig` | `globalConfig.subscribe` 的回调全部退订 + 失效通道退订 + 停刷新定时器 |
-| 3 | `disposeLifecycleUnits` | **统一逆序 dispose 生命周期单元**：中间件单元（`MIDDLEWARE_ORDER` 逆序 → `unit.dispose()`）→ `services`（声明序逆序 → `service.dispose()`）；每步 `Promise.allSettled`，失败记日志、不阻断后续（**吸收原「第 3 步 `disposeServices`」，并覆盖中间件单元**） |
+| 3 | `disposeLifecycleUnits` | **统一逆序 dispose 生命周期单元**：中间件单元（`MIDDLEWARE_ORDER` 逆序；**自定义项按注册序逆序、先于内置项处理** → `unit.dispose()`）→ `services`（声明序逆序 → `service.dispose()`）；每步 `Promise.allSettled`，失败记日志、不阻断后续（**吸收原「第 3 步 `disposeServices`」，并覆盖中间件单元（含自定义项）**；v2.6 / U2） |
 | 4 | `disposeClients` | 调 `clients` 钩子返回的 disposer（若有）+ 框架已知的 interceptor 复位点（各仓 `clients` 实现里的 `resetExternalClients`） |
 | 5 | `disposeRedis` | `redis.dispose()` / `cache.dispose()` —— **晚于一切消费者**（修 D-E6） |
 | 6 | `disposeDb` | `db.$disconnect()` |
@@ -1128,7 +1145,7 @@ export function createEmailProcessor(deps): EmailProcessor & LifecycleUnit { /* 
 
 | v1 | v2 | 说明 |
 |---|---|---|
-| `modules: { x: false \| module }` | `middleware: { x: createXxxMiddleware(...) }`（构建函数 `(ctx) => MiddlewareUnit`） | 装配器 → 工厂函数产物；`ServerModule` 的 4 个贡献面从公共 API 移除；不再有「名字 → 配置对象」的映射；v2.5（T2）：构建函数接收 ctx，与 `services` 同构 |
+| `modules: { x: false \| module }` | `middleware: { x: createXxxMiddleware(...) }`（构建函数 `(ctx) => MiddlewareUnit`） | 装配器 → 工厂函数产物；`ServerModule` 的 4 个贡献面从公共 API 移除；不再有「名字 → 配置对象」的映射；v2.5（T2）：构建函数接收 ctx，与 `services` 同构；**v2.6（U1/U2/U3）：键为任意 string 标签（`Record<string, ...>`），内置键只是默认 / 排序锚点，`MiddlewareName` 降级为内部 `BuiltinMiddlewareName`** |
 | `MODULE_NAMES` + `PENDING_MODULES` + `assemble.ts` 拓扑校验（约 250 行） | **删除** | 「未实现模块必须写 false」的错误机制整体不存在了 |
 | `serviceName` | 从 `config.service` 取 | 一处声明 |
 | `config: ConfigModule` 手写 | `defineConfig({ env, globalConfig })` 生成 | 5 份 `config/*` 收敛为声明 |
@@ -1178,8 +1195,8 @@ packages/server/source/
     signal.ts
     database.ts              # createPrismaDatabaseModule（adapter 简化为函数）
     middleware/               # 内置中间件：每个文件导出一个 createXxxMiddleware 工厂
-      index.ts                # 汇总导出 + DEFAULT_MIDDLEWARE 默认表（ctx→unit 构建函数）+ 固定注册顺序（MIDDLEWARE_ORDER）
-      types.ts                # MiddlewareUnit / MiddlewareBuilder / MiddlewareContext / 各 Options 类型
+      index.ts                # 汇总导出 + DEFAULT_MIDDLEWARE 默认表（ctx→unit 构建函数，键为 BuiltinMiddlewareName）+ 固定注册顺序（MIDDLEWARE_ORDER）；用户键类型为 Record<string, ...>（v2.6 / U1）
+      types.ts                # MiddlewareUnit / MiddlewareBuilder / MiddlewareContext / BuiltinMiddlewareName / 各 Options 类型
       schema.ts               # createSchemaMiddleware
       response.ts             # createResponseMiddleware
       cors.ts                 # createCorsMiddleware
@@ -1225,6 +1242,8 @@ createPrismaDatabaseModule({
 **迁移注意（v2.3 / L1）**：`createFastify` 从此**始终**注入 logger（不再由 `debug` 关闭）→ **生产环境会开始输出请求 / 错误日志**（此前 `logger: false`，日志为 0）。迁移前需确认各环境**日志采集 / 轮转**并就位，并注入新增 env `LOG_LEVEL`（默认 `info`）。如需临时静默，用 `ServerConfig.logging: false`（逃生口），**不要**去改 `debug`。
 
 **迁移注意（v2.4 / R3）**：各仓服务端生成的 account SDK 删除后，account 调用改由**框架内置 HTTP 客户端**（默认实现）承担——**对 account 的 verify / register 请求体与响应解析逐字不变**，仅传输实现变化；account 配置形状**归一**为 `globalConfig.account = { enabled, serviceUrl, accessKey, secretKey }`（`preset.accountService()`），需各仓迁移 `global-config` 数据形状。**console 侧 SDK 不动**（前端 API 客户端）。**删除后必须 `tsc` + 测试全绿。**
+
+**迁移注意（v2.6 / U1/U2/U3）**：`middleware` 的键类型放开为 **`Record<string, false | MiddlewareBuilder>`**——**已有调用点写法不变**（`middleware: { auth: ..., rateLimit: ... }` 照旧）；新增自定义中间件直接用任意 string 键即可（接在所有内置之后、按声明序，§5）。公共名 `MiddlewareName` 移除，仅内部 `BuiltinMiddlewareName` 描述默认表与内置顺序（§3.2 / §5 / §11.4）。
 
 **迁移注意（v2.5 / T1/T2）**：`ServerConfig` 删除 `initServices` 与 `disposeServices`——各仓的「服务初始化」逻辑改由 **service 的 `init()`** 承担、「回收」逻辑改由 **`dispose()`** 承担（`LifecycleUnit`，§6.5）；`middleware` 的每一项从「工厂返回 plugin」改为「工厂返回**构建函数** `(ctx) => MiddlewareUnit`」（调用点写法不变，但返回类型与语义变了）——若各仓有**自定义**中间件工厂，需按新模型返回 `{ plugin, init?, dispose? }`。**三个示例（§4.1–§4.3）已同步。**
 
@@ -1311,3 +1330,11 @@ createPrismaDatabaseModule({
 | T1：`services` 的初始化 / 回收接口？ | **已裁定**：统一 `LifecycleUnit`（可选 `init()` / `dispose()`）。启动按声明序 `await init()`、关闭按逆序 `await dispose()`；**删除** `initServices` 与 `disposeServices`（§3.2 / §6.1 / §6.5）。 |
 | T2：`middleware` 是否与 `services` 同构？ | **已裁定**：是——`middleware` 每项改为接收 `ctx` 的**构建函数** `(ctx) => MiddlewareUnit`（单元提供 `plugin` + 可选 `init()` / `dispose()`）；`DEFAULT_MIDDLEWARE` 相应改为 `ctx → unit` 表；省略 / `false` 语义不变（§5 / §6.1 / §6.4）。 |
 | T3：统一 init / dispose 的步序？ | **已裁定**：compose 先构建 `services`、再构建 `middleware` 并注册各 `plugin`，随后**统一 init**（services 先、middleware 后）；关闭时**统一逆序 dispose**（middleware → services）（§6.1 / §6.4）。 |
+
+### 11.4 已裁定（v2.6）
+
+| 问题 | 裁定 |
+|---|---|
+| U1：`middleware` 的键类型？ | **已裁定**：放开为 **`Record<string, false \| MiddlewareBuilder>`**——键是**任意标签（string）**，不再是闭集联合；用户可直接加自定义中间件，不必再绕 `configure`。现有调用写法不变（§3.2 / §5）。 |
+| U2：注册顺序？ | **已裁定**：**内置键**按 `MIDDLEWARE_ORDER` 位置注册（与书写顺序无关）；**自定义键**接在**所有内置之后**、按**对象声明顺序**；键名仅作标签 / 排序锚点，不要求来自任何枚举；用户自定义键与内置键同名时按内置键处理。要插在「内置之间」走 `configure` 或覆盖对应内置键（§5）。 |
+| U3：`MiddlewareName` 的定位？ | **已裁定**：降级为**内部类型 `BuiltinMiddlewareName`**，仅描述 `DEFAULT_MIDDLEWARE` / `MIDDLEWARE_ORDER` 的内置项，**不再出现**在公共键类型中（`BuiltinMiddlewareName` 不含 `globalConfig`）；其键名不是用户类型的约束（§3.2 / §5.8）。 |
