@@ -1,16 +1,19 @@
 /**
- * 固定关闭 6 步（设计 §7.3）——**顺序写死在数组里**。
+ * 固定关闭步（设计 §7.3）——**顺序写死在数组里**。
  *
- * 关键修正（相对现状）：Redis 晚于一切消费者释放；中间件单元与 services 统一逆序 dispose
- * （中间件数组逆序 → services 拓扑序逆序）；每步失败记日志、不阻断后续，最后聚合上报。
+ * `setup` 统一引导块上线后，框架自己不再持有 Redis / 数据库 / 外链客户端：
+ * 这些资源都在资源包里，凡实现 `LifecycleUnit`（`dispose`）的项由 `disposeLifecycleUnits`
+ * 统一逆序释放（**setup 资源包排在末位**，即「Redis / 数据库晚于一切消费者释放」语义不变）。
+ *
+ * 因此固定三步：`stopProducers`（`ctx.disposer`）→ `unsubscribeConfig`（配置失效通道）
+ * → `disposeLifecycleUnits`（中间件逆序 → services 逆序 → setup 逆序）。
+ *
+ * 每步失败记日志、不阻断后续，最后聚合上报。
  */
 export const SHUTDOWN_ORDER = [
   'stopProducers',
   'unsubscribeConfig',
   'disposeLifecycleUnits',
-  'disposeClients',
-  'disposeRedis',
-  'disposeDatabase',
 ] as const
 
 export type ShutdownStepName = (typeof SHUTDOWN_ORDER)[number]

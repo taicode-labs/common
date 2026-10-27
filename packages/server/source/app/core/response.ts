@@ -2,7 +2,6 @@ import { hasZodFastifySchemaValidationErrors, isResponseSerializationError } fro
 
 import { SystemError, UserError } from '../errors.js'
 
-import type { DatabaseModule } from '../types.js'
 import type { FastifyInstance } from 'fastify'
 
 /**
@@ -61,12 +60,20 @@ function resolveMessage(error: MessageResolvableError): string {
   return explicit || DEFAULT_SYSTEM_MESSAGE
 }
 
-export interface ResponseCoreOptions<Database> {
-  /** Prisma / 数据层错误分类（`database` 模块提供；`false` 时缺失） */
-  database?: DatabaseModule<Database>
+/**
+ * 数据层错误分类器（`DatabaseModule.classifyError` 的裸函数形态）。
+ *
+ * 资源包（`setup` 返回值）里任何提供 `classifyError` 的值都会被用作响应错误分类；
+ * 都没有时错误落 `UNKNOWN_ERROR` 兜底。
+ */
+export type ErrorClassifier = (error: unknown) => SystemError | null
+
+export interface ResponseCoreOptions {
+  /** Prisma / 数据层错误分类（缺省 = 不做数据层分类） */
+  classifyError?: ErrorClassifier
 }
 
-export function registerResponse<Database>(app: FastifyInstance, options: ResponseCoreOptions<Database>): void {
+export function registerResponse(app: FastifyInstance, options: ResponseCoreOptions = {}): void {
   // 成功信封：统一包裹非信封载荷（错误 / 404 已自带信封，不会被二次包裹）
   app.addHook('preSerialization', (_request, _reply, payload, done) => {
     if (payload === undefined || payload === null || isEnvelope(payload)) {
@@ -109,7 +116,7 @@ export function registerResponse<Database>(app: FastifyInstance, options: Respon
     }
 
     // ⑤ 数据层（Prisma 等）分类 → 500
-    const databaseError = options.database?.classifyError(error)
+    const databaseError = options.classifyError?.(error)
     if (databaseError) {
       request.log.error({ err: error }, '[response] database error')
       return reply

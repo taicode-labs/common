@@ -7,8 +7,8 @@ import { registerOpenApi } from './openapi.js'
 import { createRequestIdOptions, registerRequestId } from './request-id.js'
 import { registerResponse } from './response.js'
 
+import type { ErrorClassifier } from './response.js'
 import type { ConfigEnv } from '../env.js'
-import type { DatabaseModule } from '../types.js'
 import type { FastifyInstance } from 'fastify'
 
 export { registerCookie, resolveCookieNames, resolveCookieDomain } from './cookie.js'
@@ -55,20 +55,21 @@ export function createFastify(env: ConfigEnv): FastifyInstance {
  * 故出 spec 路径（`readConfig` 不可用）不会触发。
  */
 
-export interface CoreRegistrationOptions<Database> {
+export interface CoreRegistrationOptions {
   env: ConfigEnv
   title: string
   description: string
   version: string
-  database?: DatabaseModule<Database>
+  /** 数据层错误分类（资源包提供；缺省 = 落 `UNKNOWN_ERROR`） */
+  classifyError?: ErrorClassifier
   /** 取最新配置中某个键的访问器（cookie domain 等**惰性**取值；不得在构造期调用） */
   readConfig: (key: string) => unknown
 }
 
-export function registerCore<Database>(app: FastifyInstance, options: CoreRegistrationOptions<Database>): void {
+export function registerCore(app: FastifyInstance, options: CoreRegistrationOptions): void {
   registerSchema(app) // schema → zod compiler
   registerCookie(app, { env: options.env, readConfig: options.readConfig })
-  registerResponse(app, { database: options.database })
+  registerResponse(app, { classifyError: options.classifyError })
   registerOpenApi(app, {
     title: options.title,
     description: options.description,

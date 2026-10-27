@@ -3,10 +3,13 @@ import type { LifecycleUnit, LoggerLike, MiddlewareUnit } from './types.js'
 /**
  * 生命周期序（设计 §4.1 / D8）。
  *
- * - **`services` 之间不得相互依赖**：`dependsOn` 已从契约与类型中移除。
+ * - **单元之间不得相互依赖**：`dependsOn` 已从契约与类型中移除。
  * - 顺序语义只有一条：**按对象声明序 `init`、倒序 `dispose`**（`middlewares` 按数组序）。
+ * - `setup` 统一引导块的资源包作为**第一组**参与（先于 `services` / `middlewares`）：
+ *   它们是后续单元的地基，故 `dispose` 时最后释放（逆序的末位）。
  */
 
+export const SETUP_STAGE = 'setup'
 export const SERVICES_STAGE = 'services'
 export const MIDDLEWARES_STAGE = 'middlewares'
 
@@ -67,16 +70,22 @@ export function middlewareUnitName(service: string, unit: unknown, index: number
 
 /** `initLifecycleUnits` 入参（参数签名内联对象类型已按 lint 规则外提） */
 export interface InitLifecycleUnitsParams extends LifecycleLogContext {
+  /** `setup(ctx)` 返回的资源包（值为 `LifecycleUnit` 形态的项参与 init） */
+  setup?: Record<string, unknown>
   services?: Record<string, unknown>
   middlewares: readonly LifecycleUnit[]
 }
 
 /**
- * 启动序（设计 §4.1）：`services` 按**对象声明序** → `middlewares` 按**数组序**；逐项 `await init?.()`。
+ * 启动序（设计 §4.1）：`setup` 资源包 → `services`（对象声明序）→ `middlewares`（数组序）；逐项 `await init?.()`。
  *
  * 逐单元打日志（设计 §7.1）：开始 / 完成 `debug`，失败 `error`（带 `service` + `unit` + `stage` + `phase`）。
  */
 export async function initLifecycleUnits(params: InitLifecycleUnitsParams): Promise<void> {
+  for (const key of Object.keys(params.setup ?? {})) {
+    const unit = params.setup?.[key]
+    await runLifecycleUnit(params, SETUP_STAGE, serviceUnitName(unit, key), unit, LIFECYCLE_PHASE_INIT)
+  }
   for (const key of Object.keys(params.services ?? {})) {
     const unit = params.services?.[key]
     await runLifecycleUnit(params, SERVICES_STAGE, serviceUnitName(unit, key), unit, LIFECYCLE_PHASE_INIT)
@@ -94,13 +103,15 @@ async function callInit(unit: unknown): Promise<void> {
 
 /** `buildDisposeOrder` 入参（参数签名内联对象类型已按 lint 规则外提） */
 export interface BuildDisposeOrderParams extends LifecycleLogContext {
+  /** `setup(ctx)` 返回的资源包（值为 `LifecycleUnit` 形态的项参与 dispose） */
+  setup?: Record<string, unknown>
   services?: Record<string, unknown>
   middlewares: readonly LifecycleUnit[]
 }
 
 /**
- * 关闭序（设计 §7.3）：`middlewares` 按数组**逆序** → `services` 按对象声明序**逆序**；
- * 每步 `Promise.allSettled` 语义（失败记日志、不阻断后续）由调用方聚合。
+ * 关闭序（设计 §7.3）：`middlewares` 按数组**逆序** → `services` 按声明序**逆序** → `setup` 资源包**逆序**
+ * （地基最后释放）；每步 `Promise.allSettled` 语义（失败记日志、不阻断后续）由调用方聚合。
  *
  * 逐单元打日志（设计 §7.1）：开始 / 完成 `debug`，失败 `error`（带 `service` + `unit` + `stage` + `phase`）。
  */
@@ -113,6 +124,10 @@ export function buildDisposeOrder(params: BuildDisposeOrderParams): Array<() => 
   for (const key of Object.keys(params.services ?? {}).reverse()) {
     const unit = params.services?.[key]
     steps.push(() => runLifecycleUnit(params, SERVICES_STAGE, serviceUnitName(unit, key), unit, LIFECYCLE_PHASE_DISPOSE))
+  }
+  for (const key of Object.keys(params.setup ?? {}).reverse()) {
+    const unit = params.setup?.[key]
+    steps.push(() => runLifecycleUnit(params, SETUP_STAGE, serviceUnitName(unit, key), unit, LIFECYCLE_PHASE_DISPOSE))
   }
   return steps
 }
@@ -148,14 +163,28 @@ async function runLifecycleUnit(params: LifecycleLogContext, stage: string, unit
   }
 }
 
+/** `disposeLifecycleUnits` 入参（参数签名内联对象类型已按 lint 规则外提） */
+export interface DisposeLifecycleUnitsParams<Setup, Config> extends LifecycleLogContext {
+  setup?: Record<string, unknown>
+  services?: Record<string, unknown>
+  middlewares: readonly MiddlewareUnit<Setup, Config>[]
+}
+
 /**
- * 关闭步 `disposeLifecycleUnits`（设计 §7.3 第 3 步）：中间件数组逆序 → services 声明序逆序。
+ * 关闭步 `disposeLifecycleUnits`（设计 §7.3 第 3 步）：中间件数组逆序 → services 声明序逆序
+ * → setup 资源包逆序。
  *
  * 单元级失败已在 `runLifecycleUnit` 内 `log.error`（带 service / unit / stage / phase）；
  * 此处仅保证单步不阻断后续。
  */
-export async function disposeLifecycleUnits<Setup, Config>(services: Record<string, unknown> | undefined, middlewares: readonly MiddlewareUnit<Setup, Config>[], log: LoggerLike, service: string): Promise<void> {
-  const steps = buildDisposeOrder({ services, middlewares, log, service })
+export async function disposeLifecycleUnits<Setup, Config>(params: DisposeLifecycleUnitsParams<Setup, Config>): Promise<void> {
+  const steps = buildDisposeOrder({
+    setup: params.setup,
+    services: params.services,
+    middlewares: params.middlewares,
+    log: params.log,
+    service: params.service,
+  })
   for (const step of steps) {
     try {
       await step()

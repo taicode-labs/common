@@ -24,9 +24,18 @@ export interface RateLimitMiddlewareOptions {
   defaultLimit?: { max: number; windowMs: number }
 }
 
-function createStore<Database, Config>(options: RateLimitMiddlewareOptions, ctx: ServiceContext<Database, Config>): RateLimitStore {
+/**
+ * 从 ctx 读 Redis 客户端：`redis` 是资源包里的**约定键**（`createRedis(ctx)` 的返回值），
+ * 框架中间件是泛型的，无法从 `Setup` 静态得知，故按形状收窄。
+ */
+function readRedisClient(ctx: unknown): unknown {
+  const redis = (ctx as { redis?: { client?: unknown } }).redis
+  return redis?.client
+}
+
+function createStore<Setup, Config>(options: RateLimitMiddlewareOptions, ctx: ServiceContext<Setup, Config>): RateLimitStore {
   const store = options.store ?? 'redis'
-  const redisClient = ctx.redis?.client as never
+  const redisClient = readRedisClient(ctx) as never
   if (store === 'redis' && redisClient) {
     return new RedisRateLimitStore({ prefix: `${ctx.service}:rate-limit:`, redisClient })
   }
@@ -56,10 +65,10 @@ function buildKeys(request: FastifyRequest, keys: string[]): string[] {
   })
 }
 
-export function createRateLimitMiddleware<Database = unknown, Config = unknown>(
+export function createRateLimitMiddleware<Setup = unknown, Config = unknown>(
   options: RateLimitMiddlewareOptions = {},
-): MiddlewareUnit<Database, Config> {
-  const unit: MiddlewareUnit<Database, Config> = {
+): MiddlewareUnit<Setup, Config> {
+  const unit: MiddlewareUnit<Setup, Config> = {
     name: 'rateLimit',
     handle: (_input, next) => next(),
   }

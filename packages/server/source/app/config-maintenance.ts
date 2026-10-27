@@ -1,5 +1,5 @@
 import type { ConfigStore } from './context.js'
-import type { Server, ServiceContext } from './types.js'
+import type { LoggerLike, Server } from './types.js'
 
 /**
  * 配置维护（设计 §3.1 ② / §7.3 第 2 步）：启动加载重试 + Redis 失效通道。
@@ -22,7 +22,7 @@ function delay(ms: number): Promise<void> {
 }
 
 /** 启动加载 + 固定 3×500ms 重试（设计 §3.1 ②） */
-export async function loadConfigWithRetry<Setup, Services, Config>(server: Server<Setup, Services, Config>, ctx: Parameters<Server<Setup, Services, Config>['loadConfig']>[0], log: ServiceContext<Setup, Config>['log']): Promise<Config> {
+export async function loadConfigWithRetry<Setup, Services, Config>(server: Server<Setup, Services, Config>, ctx: Parameters<Server<Setup, Services, Config>['loadConfig']>[0], log: LoggerLike): Promise<Config> {
   let lastError: unknown
   for (let attempt = 1; attempt <= CONFIG_LOAD_RETRY_COUNT; attempt += 1) {
     try {
@@ -44,7 +44,7 @@ interface StartConfigMaintenanceParams<Setup, Services, Config> {
   server: Server<Setup, Services, Config>
   configStore: ConfigStore<Config>
   configContext: Parameters<Server<Setup, Services, Config>['loadConfig']>[0]
-  log: ServiceContext<Setup, Config>['log']
+  log: LoggerLike
   redisClient?: unknown
 }
 
