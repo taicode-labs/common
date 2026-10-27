@@ -11,7 +11,7 @@ import type { FastifySchema } from 'fastify'
  *
  * 响应信封 `{ status, message, data }`（错误时 `data: null`，`status` 放错误码字符串）；
  * 映射固定：`UserError`→400 / `SystemError`→500 / zod→400 / 未知→500 / 未匹配路由→404。
- * 文案表 `messages` 仅做码→文案映射，不改信封与状态码。
+ * 错误只给稳定**码**（`status` 放错误码字符串），文案不归框架。
  */
 
 /** zod validator 由 core 的 `schema` 统一装配，运行时按 zod 校验（类型上仍是 FastifySchema） */
@@ -26,7 +26,6 @@ function createErrorContractServer() {
     description: 'error contract',
     version: '1.0.0',
     database: false,
-    messages: { DATABASE_UNAVAILABLE: '库不可用' },
     loadConfig: () => ({}),
     services: () => ({}),
     routers: (ctx) => {
@@ -37,9 +36,6 @@ function createErrorContractServer() {
       })
       ctx.app.get('/system-error', () => {
         throw new SystemError('DATABASE_UNAVAILABLE', undefined, '数据库不可用')
-      })
-      ctx.app.get('/system-message-table', () => {
-        throw new SystemError('DATABASE_UNAVAILABLE')
       })
       ctx.app.get('/unknown-error', () => {
         throw new Error('boom')
@@ -92,17 +88,6 @@ describe('错误契约（设计 §5.1 / §8）', () => {
 
     expect(response.statusCode).toBe(500)
     expect(response.json()).toEqual({ status: 'DATABASE_UNAVAILABLE', message: '数据库不可用', data: null })
-
-    await app.close()
-  })
-
-  it('message 为空时回落到 messages 文案表（不改状态码）', async () => {
-    const app = await startServer(createErrorContractServer(), { listen: false, runWorkers: false })
-
-    const response = await app.inject({ method: 'GET', url: '/system-message-table' })
-
-    expect(response.statusCode).toBe(500)
-    expect(response.json()).toEqual({ status: 'DATABASE_UNAVAILABLE', message: '库不可用', data: null })
 
     await app.close()
   })

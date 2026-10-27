@@ -10,7 +10,7 @@ export { loadEnvFiles, loadRuntimeEnvFiles, resolveConfigEnv, ENV_FILE_LAYERS, T
 export type { ConfigEnv } from './env.js'
 
 // ── 错误类型（设计 §5.1 / D7）───────────────────────────────────
-export { UserError, SystemError, LifecycleDependencyError, LIFECYCLE_DEPENDENCY_INVALID } from './errors.js'
+export { UserError, SystemError, SERVICE_DEPENDENCY_NOT_ALLOWED } from './errors.js'
 
 // ── 数据层默认实现（设计 §3.2 / 调研 D）─────────────────────────
 export { createPrismaDatabaseModule, loadPostgresConfigFromConnectionString, DATABASE_ERROR_STATUS, DEFAULT_DATABASE_SCHEMA } from './database.js'

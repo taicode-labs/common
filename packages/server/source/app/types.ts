@@ -44,26 +44,25 @@ export type DisposerFunction = () => void | Promise<void>
 /**
  * 带可选名字的单元基类（设计 §4.1 / D8）。
  *
- * `name` 为**可选**：用于**依赖校验 / 错误定位 / 日志跟踪**（§4.1 / §7.1），不改变任何注册 / 启动顺序。
+ * `name` 为**可选**：用于**错误定位 / 日志跟踪**（§4.1 / §7.1），不改变任何注册 / 启动顺序。
  * 缺省时框架用**确定性退路**：`services` 用对象键、`middlewares` 用 `<service>:middleware[index]`。
  */
 export interface NamedUnit {
-  /** 可选：依赖校验 / 错误定位 / 日志跟踪；缺省时按集合类型走退路名字 */
+  /** 可选：错误定位 / 日志跟踪；缺省时按集合类型走退路名字 */
   name?: string
 }
 
 /**
  * 统一生命周期单元（设计 §4.1）——**`services` 语义**。
  *
- * `dependsOn` **仅对 `services` 生效**（同一集合内其它单元的有效名字）；中间件单元
- * `MiddlewareUnit` **类型层面不暴露 `dependsOn`**，在中间件上写会装配期 fail-fast（§4.2）。
+ * **`services` 之间不得相互依赖**：`dependsOn` 已从契约中移除（D8）。顺序语义只有一条：
+ * 按**对象声明序** `init`、**倒序** `dispose`；甩 JS / `as any` 写 `dependsOn` 会被装配期
+ * 守卫 fail-fast（§5.3）。
  */
 export interface LifecycleUnit extends NamedUnit {
-  /** 可选（仅 services 生效）：同一集合内其它单元的有效名字 */
-  dependsOn?: string[]
-  /** 启动：框架按顺序逐个 await */
+  /** 启动：框架按声明序逐个 await */
   init?(): void | Promise<void>
-  /** 关闭：框架按逆序逐个 await */
+  /** 关闭：框架按声明逆序逐个 await */
   dispose?(): void | Promise<void>
 }
 
@@ -101,7 +100,7 @@ export interface BaseContext<Database, Config> {
   /**
    * 读取**最新**配置中的某个键（设计 §6 / §10-10）。
    *
-   * **每次调用都读最新快照**（框架周期刷新 / Redis 失效后立即可见）——即刷新发生后，任何消费点
+   * **每次调用都读最新快照**（Redis 失效通道触发的重载后立即可见）——即重载发生后，任何消费点
    * 下一次 `readConfig(key)` 立即拿到新值；**不得缓存返回值**（把结果存进局部变量 / 服务字段会拿到陈值）。
    *
    * 配置尚未就绪时（`generateOpenApi` 路径不调 `loadConfig`）抛 `SystemError('CONFIG_UNAVAILABLE')`；
@@ -165,9 +164,9 @@ export interface ReplyView {
  * 中间件单元（设计 §4.2）：与 services 的值同构，是**标准接口**（不含任何框架内部类型），
  * 由框架内部适配为框架钩子。
  *
- * **一等公民地拥有 `name`**（用于日志跟踪 / 报错定位），但**类型层面不暴露 `dependsOn`** ——
- * 中间件的依赖关系就是数组顺序（依赖图只对 `services` 建）；甩 JS / `as any` 绕过类型在中间件上
- * 写 `dependsOn` 仍会被装配期守卫 fail-fast（§4.1 / §5.3）。
+ * **一等公民地拥有 `name`**（用于日志跟踪 / 报错定位），且**不得声明 `dependsOn`** ——
+ * 顺序语义只有数组序；甩 JS / `as any` 绕过类型写 `dependsOn` 会被装配期守卫 fail-fast
+ * （§4.1 / §5.3）。
  */
 export interface MiddlewareUnit<Database = unknown, Config = unknown> extends NamedUnit {
   handle(input: MiddlewareInput<Database, Config>, next: NextFunction): void | Promise<void>
@@ -231,9 +230,6 @@ export interface ServerConfig<Database, Services, Config> {
 
   // ── 数据层（必填，或 false）─────────────────────────────────
   database: DatabaseModule<Database> | false
-
-  // ── 错误文案表（码 → 文案；不影响信封与状态码）─────────────
-  messages?: Record<string, string>
 
   // ── 装配：标准中间件单元（有序数组；省略 = 默认预设）────────
   middlewares?: (ctx: ServiceContext<Database, Config>) => MiddlewareUnit<Database, Config>[]

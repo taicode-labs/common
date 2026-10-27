@@ -1,19 +1,20 @@
 import { describe, expect, expectTypeOf, it, vi } from 'vitest'
 
-import { CONFIG_REFRESH_INTERVAL_MS } from './config-maintenance.js'
+import { startConfigMaintenance } from './config-maintenance.js'
 import { ConfigStore } from './context.js'
-import { defineServer, generateOpenApi, startServer } from './entries.js'
+import { defineServer, generateOpenApi } from './entries.js'
 import { SystemError } from './errors.js'
 import { createRecordingLogger } from './test-support.js'
 
-import type { LoggerLike, ServiceContext, ServicesContext } from './types.js'
+import type { ConfigContext, LoggerLike, ServiceContext, ServicesContext } from './types.js'
 
 /**
- * `readConfig(key)` 契约（设计 §3.1 ② / §6 / §10-10）。
+ * `readConfig(key)` 与配置失效通道（设计 §3.1 ② / §6 / §10-10 / §10-13）。
  *
- * 配置由框架周期刷新（+ Redis 失效通道），**快照会过时**，因此：
+ * 配置由 **Redis 失效通道主动触发的重载**改写（无周期轮询），**快照会过时**，因此：
  *  - 公共契约不暴露 `config` 快照字段，改为访问器 `readConfig<Key extends keyof Config>(key)`；
- *  - **每次调用都读最新值**，刷新后立即生效；任何「构造期拷到局部变量」的写法都会拿到陈值；
+ *  - **每次调用都读最新值**，重载后立即生效；任何「构造期拷到局部变量」的写法都会拿到陈值；
+ *  - 失效消息到达 → 重新加载配置 → 通知 `onConfigChange` 监听者；
  *  - 出 spec 路径（`generateOpenApi` 不调 `loadConfig`）下 `readConfig` 抛 `CONFIG_UNAVAILABLE`，
  *    故任何单元不得在构造期读配置（规则 B）。
  */
@@ -48,7 +49,7 @@ describe('ConfigStore.read（设计 §6 / §10-10）', () => {
     expect(staleSiteName).toBe('a')
     expect(stalePort).toBe(1)
 
-    // 触发一次配置重载（框架周期刷新 / Redis 失效通道走同一入口）
+    // 触发一次配置重载（Redis 失效通道走同一入口）
     store.refresh({ siteName: 'b', port: 2 })
 
     // 旧引用不会更新（值语义）
@@ -82,42 +83,61 @@ describe('ctx.readConfig（设计 §3.1 ② / §6）', () => {
     void assertUnknownKeyRejected
   })
 
-  it('刷新后消费点拿到新值（周期刷新入口）', async () => {
+  it('配置失效：Redis 失效消息 → 重载配置并通知 onConfigChange 监听者', async () => {
     let current: Configuration = { siteName: 'first', port: 1 }
 
     const server = defineServer({
-      service: 'read-config-refresh',
-      title: 'Read Config Refresh',
-      description: 'readConfig returns the latest value after refresh',
+      service: 'read-config-invalidation',
+      title: 'Read Config Invalidation',
+      description: 'redis invalidation channel drives config reload',
       version: '1.0.0',
       database: false,
       loadConfig: () => current,
       services: () => ({}),
-      routers: (ctx) => {
-        ctx.app.get('/site', () => ({ siteName: ctx.readConfig('siteName') }))
-      },
+      routers: () => undefined,
     })
 
-    vi.useFakeTimers()
-    try {
-      const app = await startServer(server, { listen: false, runWorkers: false })
-
-      try {
-        const before = await app.inject({ method: 'GET', url: '/site' })
-        expect(before.json()).toMatchObject({ data: { siteName: 'first' } })
-
-        // 触发框架周期刷新：loadConfig 重新求值 → store 刷新
-        current = { siteName: 'second', port: 2 }
-        await vi.advanceTimersByTimeAsync(CONFIG_REFRESH_INTERVAL_MS)
-
-        const after = await app.inject({ method: 'GET', url: '/site' })
-        expect(after.json()).toMatchObject({ data: { siteName: 'second' } })
-      } finally {
-        await app.close()
-      }
-    } finally {
-      vi.useRealTimers()
+    // 模拟 Redis 失效通道：捕获订阅回调，测试里手动投递一条失效消息
+    let deliverInvalidation: (() => void) | undefined
+    const subscriber = {
+      connect: (): Promise<void> => Promise.resolve(),
+      subscribe: (_channel: string, listener: () => void): Promise<unknown> => {
+        deliverInvalidation = listener
+        return Promise.resolve()
+      },
+      unsubscribe: (): Promise<unknown> => Promise.resolve(),
+      destroy: (): void => undefined,
     }
+    const redisClient = { duplicate: () => subscriber }
+
+    const store = new ConfigStore<Configuration>(createRecordingLogger())
+    store.init(current)
+    const changes: string[] = []
+    store.subscribe((next) => changes.push(next.siteName))
+
+    const stop = startConfigMaintenance({
+      enabled: true,
+      server,
+      configStore: store,
+      configContext: {} as ConfigContext<unknown>,
+      log: createRecordingLogger(),
+      redisClient,
+    })
+
+    expect(deliverInvalidation).toBeDefined()
+
+    // 外部配置已变，但失效消息未到 → 消费点仍读到旧快照（并且没有周期轮询来“补救”）
+    current = { siteName: 'second', port: 2 }
+    expect(store.read('siteName')).toBe('first')
+
+    // 失效消息到达 → 重新加载 → 现读拿到新值 + 监听者被通知
+    deliverInvalidation?.()
+    await vi.waitFor(() => {
+      expect(store.read('siteName')).toBe('second')
+    })
+    expect(changes).toEqual(['second'])
+
+    await stop()
   })
 
   it('出 spec 路径：readConfig 抛 CONFIG_UNAVAILABLE（构造期不读配置）', async () => {

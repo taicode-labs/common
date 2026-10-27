@@ -1,6 +1,5 @@
 import { bootServer, BOOT_PHASE_OPENAPI, BOOT_PHASE_START } from './boot.js'
 import { loadRuntimeEnvFiles, resolveConfigEnv } from './env.js'
-import { LIFECYCLE_DEPENDENCY_INVALID } from './errors.js'
 
 import type { OpenApiDocument, Server, ServerConfig, StartServerOptions } from './types.js'
 import type { FastifyInstance } from 'fastify'
@@ -83,5 +82,3 @@ export async function generateOpenApi<Database, Services, Config>(
 
   return app.swagger() as unknown as OpenApiDocument
 }
-
-export { LIFECYCLE_DEPENDENCY_INVALID }

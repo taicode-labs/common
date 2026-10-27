@@ -26,7 +26,7 @@ const smokeDecoratorPlugin: FastifyPluginAsync = async (app) => {
  * 只走公开入口 `defineServer` / `startServer` / `generateOpenApi`，用一个「像真项目」的最小
  * 服务器验证四件事：
  *
- * 1. `services` 的 `init` 顺序 = 稳定拓扑序，`dispose` = 逆序（设计 §4.1 / §7.3）。
+ * 1. `services` 的 `init` 顺序 = 对象**声明序**，`dispose` = **逆序**（设计 §4.1 / §7.3）。
  * 2. `loadConfig(ctx)` 可经 `ctx.database` 读库，结果经 `ctx.readConfig(key)` 现读（设计 §3.1 ② / §6 / D9）。
  * 3. HTTP 契约：信封、`UserError`→400、`SystemError`→500、未匹配路由→404、`x-request-id` 回吐（§5.1 / §8）。
  * 4. 同一份 `Server` 定义再喂给 `generateOpenApi`：**不调 `loadConfig`**、不重跑 `init`、能出 spec（§3.2）。
@@ -100,10 +100,6 @@ describe('端到端冒烟：defineServer → startServer → inject → generate
         description: '端到端冒烟用的最小服务',
         version: '1.4.0',
         database: fakeDatabase,
-        messages: {
-          INVALID_TOKEN: '令牌无效或已过期',
-          DATABASE_UNAVAILABLE: '数据库暂不可用',
-        },
         // 省略 `middlewares` = 默认预设 [cors, context, auth]（设计 §5.2）
         loadConfig: async (ctx) => {
           state.loadConfigCalls += 1
@@ -112,13 +108,12 @@ describe('端到端冒烟：defineServer → startServer → inject → generate
           state.configurationInLoadConfig = configuration
           return { siteName: configuration.siteName, currency: configuration.currency }
         },
-        // 声明序故意「依赖者在前」，让拓扑序与声明序不同（设计 §4.1）
+        // 声明序即启动序（`services` 之间不得相互依赖，设计 §4.1）
         services: (ctx) => {
           // 配置一律经 `ctx.readConfig(key)` 现读（构造期不取值，spec 路径才会安全）
           state.readConfigurationInServices = (key) => ctx.readConfig(key)
           return {
             ledger: {
-              dependsOn: ['repository'],
               init: () => {
                 lifecycleEvents.push('init:ledger')
               },
@@ -153,19 +148,19 @@ describe('端到端冒烟：defineServer → startServer → inject → generate
           }))
 
           ctx.app.get('/ledger/invalid-token', () => {
-            throw new UserError('INVALID_TOKEN')
+            throw new UserError('INVALID_TOKEN', undefined, '令牌无效或已过期')
           })
 
           ctx.app.get('/ledger/database-down', () => {
-            throw new SystemError('DATABASE_UNAVAILABLE')
+            throw new SystemError('DATABASE_UNAVAILABLE', undefined, '数据库暂不可用')
           })
         },
       })
 
       const app = await startServer(server, { listen: false })
 
-      // ── 装配期：拓扑序 init + 配置来自假库 ──────────────────────────────
-      expect(lifecycleEvents).toEqual(['init:repository', 'init:ledger', 'init:mailer'])
+      // ── 装配期：声明序 init + 配置来自假库 ──────────────────────────────
+      expect(lifecycleEvents).toEqual(['init:ledger', 'init:repository', 'init:mailer'])
       expect(fakeDatabase.calls.createClient).toBe(1)
       expect(state.loadConfigCalls).toBe(1)
       expect(state.redisHandle).toBeUndefined()
@@ -228,12 +223,12 @@ describe('端到端冒烟：defineServer → startServer → inject → generate
       }
 
       expect(lifecycleEvents).toEqual([
-        'init:repository',
         'init:ledger',
+        'init:repository',
         'init:mailer',
         'dispose:mailer',
-        'dispose:ledger',
         'dispose:repository',
+        'dispose:ledger',
       ])
       expect(fakeDatabase.calls.dispose).toBe(1)
 

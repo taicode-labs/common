@@ -14,7 +14,7 @@ import type { FastifyInstance } from 'fastify'
  *   Prisma（`database.classifyError`）→500 / 未知→500；**禁止按 `error.type` 细分**。
  * - `setNotFoundHandler` → 404 + `NOT_IMPLEMENTED`（落 `warn`，文案对齐 expense/notice）。
  * - 错误日志分级：`UserError` / zod → `warn`，其余 → `error`（带 stack）。
- * - 文案表 `messages` 仅做码→文案映射，不改信封与状态码（设计 §10-6）。
+ * - **错误只给稳定码**（`status` 放错误码字符串），文案不归框架（由前端 / i18n 决定，§10-6）。
  */
 
 export const SUCCESS_STATUS = 'SUCCESS'
@@ -23,7 +23,7 @@ export const INVALID_INPUT_STATUS = 'INVALID_INPUT'
 export const SERIALIZATION_ERROR_STATUS = 'RESPONSE_SERIALIZATION_ERROR'
 export const UNKNOWN_ERROR_STATUS = 'UNKNOWN_ERROR'
 
-/** 通用兜底文案（仅在既无 `error.message`、也无文案表命中时使用） */
+/** 通用兜底文案（仅在 `error.message` 为空时使用） */
 export const DEFAULT_USER_MESSAGE = '请求失败'
 export const DEFAULT_SYSTEM_MESSAGE = '系统错误'
 
@@ -54,17 +54,14 @@ function isEnvelope(payload: unknown): boolean {
 /** `resolveMessage` 的错误入参形状（参数签名内联对象类型已按 lint 规则外提） */
 interface MessageResolvableError {
   message?: string
-  type: string
 }
 
-function resolveMessage(error: MessageResolvableError, messages?: Record<string, string>): string {
+function resolveMessage(error: MessageResolvableError): string {
   const explicit = typeof error.message === 'string' ? error.message : ''
-  return explicit || messages?.[error.type] || DEFAULT_SYSTEM_MESSAGE
+  return explicit || DEFAULT_SYSTEM_MESSAGE
 }
 
 export interface ResponseCoreOptions<Database> {
-  /** 错误文案表（码 → 文案） */
-  messages?: Record<string, string>
   /** Prisma / 数据层错误分类（`database` 模块提供；`false` 时缺失） */
   database?: DatabaseModule<Database>
 }
@@ -90,13 +87,13 @@ export function registerResponse<Database>(app: FastifyInstance, options: Respon
     // ① UserError → 400
     if (UserError.is(error)) {
       request.log.warn({ err: error }, '[response] user error')
-      return reply.code(400).send(createErrorResponse(error.type, resolveMessage(error, options.messages)))
+      return reply.code(400).send(createErrorResponse(error.type, resolveMessage(error)))
     }
 
     // ② SystemError → 500
     if (SystemError.is(error)) {
       request.log.error({ err: error }, '[response] system error')
-      return reply.code(500).send(createErrorResponse(error.type, resolveMessage(error, options.messages)))
+      return reply.code(500).send(createErrorResponse(error.type, resolveMessage(error)))
     }
 
     // ③ zod 校验失败 → 400
@@ -117,7 +114,7 @@ export function registerResponse<Database>(app: FastifyInstance, options: Respon
       request.log.error({ err: error }, '[response] database error')
       return reply
         .code(500)
-        .send(createErrorResponse(databaseError.type, resolveMessage(databaseError, options.messages)))
+        .send(createErrorResponse(databaseError.type, resolveMessage(databaseError)))
     }
 
     // ⑥ 未知 → 500

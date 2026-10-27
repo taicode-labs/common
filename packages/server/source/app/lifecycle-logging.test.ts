@@ -9,7 +9,6 @@ import {
   MIDDLEWARES_STAGE,
   middlewareUnitName,
   SERVICES_STAGE,
-  validateLifecycleDependencies,
 } from './lifecycle.js'
 import { createRecordingLogger } from './test-support.js'
 
@@ -69,13 +68,10 @@ describe('逐单元日志：init / dispose（设计 §7.1）', () => {
         handle: () => Promise.resolve(),
       },
     ]
-    const validation = validateLifecycleDependencies({ service: 'svc', services, middlewares })
-
     await initLifecycleUnits({
       service: 'svc',
       log,
       services,
-      serviceOrder: validation.serviceOrder,
       middlewares,
     })
 
@@ -104,7 +100,7 @@ describe('逐单元日志：init / dispose（设计 §7.1）', () => {
       { dispose: (): void => undefined, handle: () => Promise.resolve() },
     ]
 
-    const steps = buildDisposeOrder({ service: 'svc', log, services, serviceOrder: ['alpha'], middlewares })
+    const steps = buildDisposeOrder({ service: 'svc', log, services, middlewares })
     for (const step of steps) {
       await step()
     }
@@ -131,7 +127,7 @@ describe('逐单元日志：init / dispose（设计 §7.1）', () => {
     ]
 
     await expect(
-      initLifecycleUnits({ service: 'svc', log, services: {}, serviceOrder: [], middlewares }),
+      initLifecycleUnits({ service: 'svc', log, services: {}, middlewares }),
     ).rejects.toThrow('init boom')
 
     const failure = log.entries.find((entry: LogEntry) => entry.level === 'error')
@@ -154,7 +150,7 @@ describe('逐单元日志：init / dispose（设计 §7.1）', () => {
       },
     ]
 
-    await initLifecycleUnits({ services: {}, serviceOrder: [], middlewares })
+    await initLifecycleUnits({ services: {}, middlewares })
 
     expect(calls).toEqual(['init'])
   })

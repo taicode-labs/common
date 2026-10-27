@@ -60,7 +60,6 @@ export interface CoreRegistrationOptions<Database> {
   title: string
   description: string
   version: string
-  messages?: Record<string, string>
   database?: DatabaseModule<Database>
   /** 取最新配置中某个键的访问器（cookie domain 等**惰性**取值；不得在构造期调用） */
   readConfig: (key: string) => unknown
@@ -69,7 +68,7 @@ export interface CoreRegistrationOptions<Database> {
 export function registerCore<Database>(app: FastifyInstance, options: CoreRegistrationOptions<Database>): void {
   registerSchema(app) // schema → zod compiler
   registerCookie(app, { env: options.env, readConfig: options.readConfig })
-  registerResponse(app, { messages: options.messages, database: options.database })
+  registerResponse(app, { database: options.database })
   registerOpenApi(app, {
     title: options.title,
     description: options.description,

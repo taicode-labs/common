@@ -3,7 +3,15 @@ import { Disposer } from '@taicode/common-base'
 import { loadConfigWithRetry, startConfigMaintenance } from './config-maintenance.js'
 import { ConfigStore, createConfigContext, createServiceContext, createShutdownContext } from './context.js'
 import { createFastify, registerCore } from './core/index.js'
-import { disposeLifecycleUnits, initLifecycleUnits, validateLifecycleDependencies } from './lifecycle.js'
+import {
+  assertNoUnitDependencies,
+  disposeLifecycleUnits,
+  initLifecycleUnits,
+  MIDDLEWARES_STAGE,
+  middlewareUnitName,
+  SERVICES_STAGE,
+  serviceUnitName,
+} from './lifecycle.js'
 import { registerMiddlewares } from './middleware-adapter.js'
 import { defaultMiddlewares } from './middleware/index.js'
 import { createRedisBootstrap } from './redis.js'
@@ -75,7 +83,6 @@ export async function bootServer<Database, Services, Config>(input: BootInput<Da
     title: server.title,
     description: server.description,
     version: server.version,
-    messages: server.messages,
     database: databaseModule,
     readConfig: (key: string): unknown => configStore.read(key as never),
   })
@@ -132,11 +139,17 @@ export async function bootServer<Database, Services, Config>(input: BootInput<Da
   const middlewares = (server.middlewares ?? defaultMiddlewares)(ctx)
   await registerMiddlewares(app, middlewares, ctx)
 
-  // ⑤ validateLifecycleDependencies（registerMiddleware 之后、第一个 init() 之前）
-  const validation = validateLifecycleDependencies({
+  // ⑤ 装配期守卫（registerMiddleware 之后、第一个 init() 之前，设计 §5.3）
+  const serviceUnits = servicesRef.current as Record<string, unknown>
+  assertNoUnitDependencies({
     service: server.service,
-    services: servicesRef.current as Record<string, unknown>,
-    middlewares,
+    stage: SERVICES_STAGE,
+    units: Object.entries(serviceUnits).map(([key, value]) => ({ name: serviceUnitName(value, key), unit: value })),
+  })
+  assertNoUnitDependencies({
+    service: server.service,
+    stage: MIDDLEWARES_STAGE,
+    units: middlewares.map((unit, index) => ({ name: middlewareUnitName(server.service, unit, index), unit })),
   })
 
   // ⑥ initLifecycleUnits + workers（仅 startServer）
@@ -144,8 +157,7 @@ export async function bootServer<Database, Services, Config>(input: BootInput<Da
     await initLifecycleUnits({
       service: server.service,
       log,
-      services: servicesRef.current as Record<string, unknown>,
-      serviceOrder: validation.serviceOrder,
+      services: serviceUnits,
       middlewares,
     })
     if (input.runWorkers) {
@@ -156,7 +168,7 @@ export async function bootServer<Database, Services, Config>(input: BootInput<Da
   // ⑦ routers（两个入口都执行）
   await server.routers(ctx as unknown as ServicesContext<Database, Services, Config>)
 
-  // 配置维护（周期刷新 + Redis 失效通道；仅 startServer）
+  // 配置维护（Redis 失效通道；仅 startServer）
   const stopConfigMaintenance = startConfigMaintenance<Database, Services, Config>({
     enabled: isStart,
     server,
@@ -183,7 +195,7 @@ export async function bootServer<Database, Services, Config>(input: BootInput<Da
         stopProducers: () => disposer.dispose(),
         unsubscribeConfig: () => stopConfigMaintenance(),
         disposeLifecycleUnits: () =>
-          disposeLifecycleUnits(servicesRef.current as Record<string, unknown>, validation, middlewares, log, server.service),
+          disposeLifecycleUnits(serviceUnits, middlewares, log, server.service),
         disposeClients: () => clientsDisposer?.(),
         disposeRedis: async () => {
           await redisBootstrap.redis?.dispose()

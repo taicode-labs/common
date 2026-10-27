@@ -7,21 +7,10 @@
  */
 export { UserError, SystemError } from '@taicode/common-base'
 
-/** 装配期依赖校验失败码（设计 §4.1） */
-export const LIFECYCLE_DEPENDENCY_INVALID = 'LIFECYCLE_DEPENDENCY_INVALID'
-
 /**
- * 装配期依赖校验错误（设计 §4.1 / §5.3）。
+ * 装配期守卫失败码（设计 §5.1 / §5.3）。
  *
- * **仅由框架在装配期抛出**，业务不构造；`code` 固定为 `LIFECYCLE_DEPENDENCY_INVALID`，
- * `message` 固定包含 `service`、阶段名、涉及的全部有效名字（成环时附环路路径）。
- * 不可关闭、不可跳过。
+ * 由框架在装配期以 `SystemError` 抛出：某个单元声明了已移除的 `dependsOn`
+ * （`services` 之间不得相互依赖）。业务不构造、不捕获。
  */
-export class LifecycleDependencyError extends Error {
-  public readonly code = LIFECYCLE_DEPENDENCY_INVALID
-
-  public constructor(message: string) {
-    super(message)
-    this.name = 'LifecycleDependencyError'
-  }
-}
+export const SERVICE_DEPENDENCY_NOT_ALLOWED = 'SERVICE_DEPENDENCY_NOT_ALLOWED'

@@ -18,7 +18,7 @@ import type {
  *
  * `ctx` 是**同一个对象的分阶段视图**：这里构造一个承载全部字段的运行时对象。
  * 配置**不再以快照字段暴露**：`readConfig(key)` 每次调用都从 `ConfigStore` 现读最新值
- * （框架周期刷新 / Redis 失效后立即生效）；`services`（阶段相关）用 getter 暴露。
+ * （Redis 失效通道触发的重载后立即生效）；`services`（阶段相关）用 getter 暴露。
  */
 
 /** 配置快照容器（设计 §3.1 ②：框架负责调用、刷新、失效与关闭） */
@@ -31,7 +31,7 @@ export class ConfigStore<Config> {
   /**
    * 读取**最新**快照中的某个键（设计 §6 / §10-10）。
    *
-   * **每次调用现读**（框架周期刷新 / Redis 失效后立即可见），不得缓存返回值；
+   * **每次调用现读**（Redis 失效通道触发的重载后立即可见），不得缓存返回值；
    * 快照未就绪（`generateOpenApi` 路径不调 `loadConfig`）时抛 `SystemError('CONFIG_UNAVAILABLE')`。
    */
   public read<Key extends keyof Config>(key: Key): Config[Key] {
@@ -75,7 +75,7 @@ export class ConfigStore<Config> {
     }
   }
 
-  /** 关闭步 `unsubscribeConfig`：清空订阅（定时器 / 失效通道由 boot 负责） */
+  /** 关闭步 `unsubscribeConfig`：清空订阅（失效通道由 boot 负责） */
   public clear(): void {
     this.listeners.clear()
   }

@@ -2,13 +2,12 @@ import type { ConfigStore } from './context.js'
 import type { Server, ServiceContext } from './types.js'
 
 /**
- * 配置维护（设计 §3.1 ② / §7.3 第 2 步）：启动加载重试 + 周期刷新 + Redis 失效通道。
+ * 配置维护（设计 §3.1 ② / §7.3 第 2 步）：启动加载重试 + Redis 失效通道。
  *
- * 刷新参数由框架固定默认，`defineServer` 不提供覆盖面（设计 §10-2）。
+ * 配置变更由 **Redis 失效通道主动触发**（收到失效消息 → 重新加载并通知监听者）；
+ * **无周期轮询**（已裁定，设计 §10-13）。重试参数由框架固定默认，`defineServer` 不提供覆盖面（设计 §10-2）。
  */
 
-/** 框架固定默认：配置刷新周期（`defineServer` 不提供覆盖面，设计 §10-2） */
-export const CONFIG_REFRESH_INTERVAL_MS = 60_000
 /** 框架固定默认：启动加载重试次数 */
 export const CONFIG_LOAD_RETRY_COUNT = 3
 /** 框架固定默认：启动加载重试间隔 */
@@ -49,7 +48,10 @@ interface StartConfigMaintenanceParams<Database, Services, Config> {
   redisClient?: unknown
 }
 
-/** 配置维护：周期刷新（重载）+ Redis 失效通道（设计 §3.1 ② / §7.3 第 2 步） */
+/**
+ * 配置维护：**Redis 失效通道**（收到失效 → 重新加载配置并通知 `onConfigChange` 监听者；
+ * 设计 §3.1 ② / §7.3 第 2 步）。无周期轮询。
+ */
 export function startConfigMaintenance<Database, Services, Config>(params: StartConfigMaintenanceParams<Database, Services, Config>): () => Promise<void> {
   if (!params.enabled) {
     return async () => {
@@ -65,11 +67,6 @@ export function startConfigMaintenance<Database, Services, Config>(params: Start
       params.log.error({ error }, '[config] refresh failed')
     }
   }
-
-  const timer = setInterval(() => {
-    void refresh()
-  }, CONFIG_REFRESH_INTERVAL_MS)
-  timer.unref?.()
 
   const channel = `${params.server.service}:${CONFIG_INVALIDATION_CHANNEL_SUFFIX}`
   let stopSubscription: (() => Promise<void>) | undefined
@@ -102,7 +99,6 @@ export function startConfigMaintenance<Database, Services, Config>(params: Start
   }
 
   return async () => {
-    clearInterval(timer)
     params.configStore.clear()
     await stopSubscription?.()
   }
