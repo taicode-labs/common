@@ -3,7 +3,7 @@
 > 本文是**当前有效设计**（不含任何历史版本链）。证据与调研在旁证目录，本文只引用、不复述：
 > `research/{A,B,C,D}.md`（v1 调研）、`research/{E,F,G,H}.md`（后续补充）、`proposals/P1-boot-shutdown.md`。
 >
-> 语义基准：三入口 API（`defineServer` / `startServer` / `generateOpenApi`）、框架**固定加载 env** + 用户提供 `loadConfig`、统一 `ServiceContext`、`services` 与 `middlewares` 同构（统一 `LifecycleUnit`）、`middlewares` 为**有序数组并按序注册**、core **锁定**（`schema` / `response` / `cookie` / `openapi` / `logging`）、错误契约**强制**（`UserError` / `SystemError`，不可配置）。
+> 语义基准：三入口 API（`defineServer` / `startServer` / `generateOpenApi`）、框架**固定加载 env** + 用户提供 `loadConfig(ctx)`、统一 `ServiceContext`、`services` 与 `middlewares` 同构（统一 `LifecycleUnit`）、`middlewares` 为**有序数组并按序注册**、core **锁定**（`schema` / `response` / `cookie` / `openapi` / `logging`）、错误契约**强制**（`UserError` / `SystemError`，不可配置）。
 >
 > 四个业务仓（`account` / `expense` / `notice` / `release`）+ `observai` **全程只读**。
 
@@ -31,12 +31,13 @@
 |---|---|---|
 | **D1** | 默认就在函数里，不在配置里 | 每个横切能力都是一个工厂函数，**零参数调用即完整可用**（`createAuthMiddleware()`）。不存在「框架没做完，所以你必须写 `false`」这种状态 |
 | **D2** | 单一 `ctx`，全 hook 统一签名 | 所有 hook 都是 `(ctx) => ...`，`ctx` 是同一对象的分阶段视图。加依赖不改签名 |
-| **D3** | 配置只给一个方法 | `defineServer` 只要求 `loadConfig: () => C`；env 由框架按固定约定加载，`loadConfig` 的调用、周期刷新、失效与关闭全部由框架管理（§3.1） |
+| **D3** | 配置只给一个方法 | `defineServer` 只要求 `loadConfig: (ctx: ConfigContext<Db>) => C`；env 由框架按固定约定加载，`loadConfig` 的调用、周期刷新、失效与关闭全部由框架管理；`ctx`（`ConfigContext`）是**配置尚未就绪时的可见视图**，已含 `db` / `redis` / `cache`（§3.1 / §6） |
 | **D4** | 配置分层：env 管「怎么连」，DB 管「怎么跑」 | 基础设施连接（Postgres / Redis / 端口）只走 env；业务运行配置统一从 DB（`SystemConfig`）加载 |
 | **D5** | 命名不用缩写 | 标识符全拼（`requestId` / `database` / `configuration`）；HTTP header 用 kebab-case 全拼（`x-request-id`）。仅第三方既定名（`pino` / `jsonc`）例外 |
 | **D6** | 公共契约不接触框架类型 | 中间件单元按**标准接口**实现（`handle` + `init`/`dispose`），由框架内部适配为框架钩子；任何必须依赖框架内部能力的装配归 **core**（§5），且 core 只放框架集成能力（`schema` / `response` / `cookie` / `openapi` / `logging`）、**锁定不可替换与修改** |
 | **D7** | 错误契约强制，不可配置 | 框架直接提供并导出 `UserError` / `SystemError`，业务必须抛出二者；状态码映射（`UserError`→400 / `SystemError`→500）与信封由框架固定，不存在错误类工厂或状态码映射配置 |
 | **D8** | 依赖声明化，校验放在装配期 | 生命周期单元可声明可选 `name` / `dependsOn`；框架在**单元构造完成之后、任何 `init()` 之前**对 `services` 建依赖图（稳定拓扑排序 + 环检测 + 缺目标检测），违规 **fail-fast** 并指出涉及的 `name`。`name` / `dependsOn` **只用于依赖与错误定位**，不改变 `middlewares` 的数组注册序（§4.1 / §7.1） |
+| **D9** | 配置前资源从 env 引导，业务配置可来自数据库 | `DATABASE_URL` / `REDIS_URL` 等连接串由**框架在配置前**直接读 env（固定约定），用于构造 `db` / `redis`，**不**取自 `loadConfig` 返回值；`loadConfig` 只产出**业务配置值**（可读 env，亦可经 `ctx.db` 读库），其入参 `ConfigContext` 已含 `db` / `redis` / `cache`，避免「配置需 db、db 需配置」的循环依赖（§3.1 / §6） |
 
 一句话：**旧设计让每个服务「组装一个服务器」；本设计让每个服务「声明一个服务」。**
 
@@ -70,7 +71,9 @@
 | `debug` | 由 `ENV === 'development'` 派生；**不再控制日志开关**（日志始终开启，级别取 `LOG_LEVEL`，默认 `info`） |
 | 工具进程 | `vitest.config.ts` / `scripts/*.ts` 等**构建工具进程**不受 `startServer` 覆盖，须显式调用框架导出的 `loadEnvFiles()` |
 
-**② config：用户只提供 `loadConfig`**。业务运行配置（原 `globalConfig`）统一由 `defineServer` 的 `loadConfig: () => C | Promise<C>` 提供；框架负责调用、**周期刷新（重载）+ Redis 失效通道**、启动重试，并把结果作为 `ctx.config` 供消费（§6）。函数内可直接读 `process.env`（env 已由框架加载好）。
+**② config：用户只提供 `loadConfig`**。业务运行配置（原 `globalConfig`）统一由 `defineServer` 的 `loadConfig: (ctx: ConfigContext<Db>) => C | Promise<C>` 提供；框架负责调用、**周期刷新（重载）+ Redis 失效通道**、启动重试，并把结果作为 `ctx.config` 供消费（§6）。入参 `ctx` 是**配置尚未就绪时的可见视图**（`ConfigContext`：`log` / `env` / `service` / `db` / `redis?` / `cache` / `disposer`），**不含** `config` / `services` / `app`；函数内可直接读 `process.env`（env 已由框架加载好），也可经 `ctx.db` 读库。
+
+**连接串在配置前由框架引导**：`DATABASE_URL` / `REDIS_URL`（及等价连接参数）由框架在**配置前**直接读 env（固定约定），用于构造 `db` / `redis`，**不**取自 `loadConfig` 返回值；故 `loadConfig` 的 `ctx` 已含构造好的 `db` / `redis` / `cache`，既不循环依赖，又能让业务配置从 DB 加载（D9）。
 
 **③ 各仓现在手写、本设计不再需要的内容**：
 
@@ -78,8 +81,8 @@
 |---|---|
 | `load-env.ts`（三仓 md5 相同、`expense` 缺失） | 框架在 `startServer` 最早阶段固定 `loadEnvFiles()` |
 | `getPortFromEnv()` / `DEFAULT_INTERNAL_PORT` | 固定读取 `API_PORT`（不回退 `PORT`） |
-| `resolveDatabaseUrl()` 等约 70 行连接串解析 | 收敛进各服务的 `loadConfig()`（读 env + 组装 `C`） |
-| `resolveRedisUrl()` / `resolveCachePrefix()` | 同上（`cache` 前缀改由 `service` 提供，§3.2） |
+| `resolveDatabaseUrl()` 等约 70 行连接串解析 | 收敛进**数据层单元**（`database` 模块 / `createRedis`）：从 env 读 `DATABASE_URL` / `REDIS_URL`，在**配置前**引导；`loadConfig` 只管业务配置值 |
+| `resolveRedisUrl()` / `resolveCachePrefix()` | 连接串同上（`createRedis` 从 env 读）；`cache` 前缀改由 `service` 提供（§3.2） |
 | `global-config.ts`（294～415 行/仓） | 由 `loadConfig()` 返回值 `C` 取代；各服务只留专属值 schema（文件不删） |
 | `config/index.ts` 的 `export const config = loadConfig()` | `defineServer({ loadConfig })` |
 
@@ -107,7 +110,7 @@ export const server = defineServer({
   title: 'Taicode Account Service',
   description: 'Basic account services',
   version: pkg.version,                       // 默认 '0.0.0'；不得从 env / DB 推导
-  loadConfig: () => ({                        // 唯一需要提供的配置方法；env 已由框架加载好
+  loadConfig: (ctx) => ({                     // 唯一需要提供的配置方法；ctx: ConfigContext<Db>（env 已加载、db/redis 已构造）
     server: { domain: process.env.SERVER_DOMAIN },
     cors: { origins: [] },
     account: { enabled: true, serviceUrl: process.env.ACCOUNT_SERVICE_URL },
@@ -171,8 +174,8 @@ export interface ServerConfig<Db, S, C> {
   description: string
   version?: string                                  // 默认 '0.0.0'
 
-  // ── 配置（唯一需要提供的配置方法；env 已由框架加载，§3.1）──
-  loadConfig: () => C | Promise<C>
+  // ── 配置（唯一需要提供的配置方法；env 已加载、db 已构造，§3.1 / §6）──
+  loadConfig: (ctx: ConfigContext<Db>) => C | Promise<C>
 
   // ── 数据层（必填，或 false）─────────────────────────────────
   database: DatabaseModule<Db> | false
@@ -433,6 +436,24 @@ export function defaultMiddlewares<Db, C>(ctx: ServiceContext<Db, C>): Middlewar
 ## 6. 统一 `ctx`
 
 ```ts
+/** 框架在配置前固定加载的 env（固定读取约定，§3.1） */
+export interface ConfigEnv {
+  ENV: string                          // debug 由 ENV === 'development' 派生
+  API_PORT: string                     // 只读 API_PORT，绝不回退 PORT
+  LOG_LEVEL: string                    // 默认 'info'
+}
+
+/** loadConfig 阶段视图：**配置尚未就绪时确实存在的字段**（不含 `config` / `services` / `app`） */
+export interface ConfigContext<Db> {
+  log: LoggerLike
+  env: ConfigEnv                       // 已由框架加载；如 ENV / API_PORT / LOG_LEVEL
+  service: string                      // 权限注册键 / cache 前缀 / 失效通道前缀 / 日志标签
+  db: Db                               // 由框架在配置前从 env 引导构造
+  redis?: RedisHandle                  // 惰性包装（规则 A）
+  cache: RedisCache
+  disposer: Disposer
+}
+
 export interface BaseContext<Db, C> {
   app: FastifyInstance
   log: LoggerLike
@@ -464,6 +485,7 @@ export type ReadyContext<Db, S, C> = ServicesContext<Db, S, C>
 export type ShutdownContext = BaseContext<unknown, unknown> & { services: unknown }
 ```
 
+- `ConfigContext` 是 `loadConfig(ctx)` 的入参视图：**配置前确实存在的字段**（`log` / `env` / `service` / `db` / `redis?` / `cache` / `disposer`）。**不含** `config`（正在加载）、`services`（尚未构造）、`app`——故 `loadConfig` 不能依赖它们（§3.1 / D9）。
 - `ctx.log` 从第 1 步起即可用（`createFastify` 后即 `app.log`），无需捕获实例。
 - `ctx` 是**同一个对象的分阶段视图**：`services` 构造期 `ctx.services` 未就绪；`middlewares` 构造期（`createServices` 之后）已就绪 → 中间件可读 `ctx.services`。
 - `ctx.app` 只出现在服务侧类型；中间件侧类型 `MiddlewareContext` = `Omit<ServiceContext, 'app'>`（满足 D6）。
@@ -487,7 +509,7 @@ activate: onClose → ready → onReady → listen(+ signal)
 
 要点：
 
-- `initConfig` 是 **`await`** 的异步步骤（调用 `loadConfig` + 启动刷新；修「配置加载同步槽位」的历史补丁）。
+- `initConfig` 是 **`await`** 的异步步骤：`await ctx.loadConfig(ConfigContext)` + 启动刷新（修「配置加载同步槽位」的历史补丁）。其 `ConfigContext` 由 `prepare` 的 `createFastify(+ core)` / `database.createClient` / `createRedis` **之后**的上下文投影而来；`database.createClient` / `createRedis` 均排在 `initConfig` **之前**，连接串由框架从 env 引导，故 `loadConfig` 的 `ctx` 已含 `db` / `redis` / `cache`（§3.1 / §6 / D9）。
 - **`createServices` 前置到 `registerMiddleware` 之前**：① account 的 auth 需要 8 个 service + cache；② 用户要求「中间件也可能访问 db / cache / services」。故中间件可经 `ctx.services` 访问。
 - `registerMiddleware`：先把 `middlewares(ctx)` 构造为有序数组，再**严格按数组序**注册每项（无键、无顺序常量、无「内置 / 自定义」之分）。
 - `configure` 虽在 hook 序中排第 1，实际执行在 `registerMiddleware` **之后**：内置装配先就位，自定义注册才能安全复用其装饰。
@@ -572,3 +594,4 @@ activate: onClose → ready → onReady → listen(+ signal)
 4. **core 与标准中间件的分层（已裁定）**：core 锁 `schema` / `response` / `cookie` / `openapi` / `logging`（+ `requestId`），**禁止替换与修改**；`cors` / `context` / `auth` / `rateLimit` 作为标准中间件单元，**可替换**；错误类型**强制**（`UserError` / `SystemError`，不可配置）。—— 本次已按此定稿（§5）。
 5. **core 是否完全不留参数（已裁定）**：保持删除 `CoreOptions`，core **完全不留参数面**——`openapi` 的 `docPath` / `specVersion` / `servers` / `transform`、`requestId` 的 `header` / `trustInbound` / `generator`、`logging` 开关等一律**不下位**，全部固化；用户如确需变更，走既有逃生口 `configure`（§3.2）。
 6. **错误文案表的位置（已裁定）**：保留 `ServerConfig.messages`（纯数据字段，码 → 文案，不碰信封 / 状态码）。曾考虑模块自带文案（如 `UserError` 构造时带文案），未采用。
+7. **`loadConfig` 接收 `ConfigContext<Db>`（已裁定）**：`ServerConfig.loadConfig` 签名为 `(ctx: ConfigContext<Db>) => C | Promise<C>`；`ConfigContext` 是配置尚未就绪时的可见视图（`log` / `env` / `service` / `db` / `redis?` / `cache` / `disposer`，**不含** `config` / `services` / `app`），使业务配置**可从数据库加载**。`db` / `redis` 的连接串由**框架在配置前从 env 引导**（`DATABASE_URL` / `REDIS_URL`，固定约定），**不**取自 `loadConfig` 返回值，避免「配置需 db、db 需配置」的循环依赖（§3.1 / §6 / D9）。
