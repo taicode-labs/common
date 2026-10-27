@@ -100,7 +100,7 @@
 
 ```ts
 import {
-  createPrismaDatabaseModule, createProviderAuthMiddleware, createRateLimitMiddleware,
+  createAuthMiddleware, createPrismaDatabaseModule, createRateLimitMiddleware,
   defaultMiddlewares, defineServer, generateOpenApi, startServer,
 } from '@taicode/common-server/app'
 
@@ -122,10 +122,10 @@ export const server = defineServer({
   }),
 
   // 中间件：有序数组，框架严格按返回顺序注册（省略 = 默认预设 defaultMiddlewares(ctx)）
-  // account 是签发方，不校下游：去掉预设里的 auth，改用 provider 骨架再追加 rateLimit。
+  // account 是签发方，不校下游：整体替换校验实现（verify），再追加 rateLimit。
   middlewares: (ctx) => [
     ...defaultMiddlewares(ctx).slice(0, -1),
-    createProviderAuthMiddleware({ check: authorize }),
+    createAuthMiddleware({ verify: authorize }),
     createRateLimitMiddleware({ defaultLimit: { max: 600, windowMs: 60_000 } }),
   ],
 
@@ -187,7 +187,7 @@ export interface ServerConfig<Database, Services, Config> {
   middlewares?: (ctx: ServiceContext<Database, Config>) => MiddlewareUnit[]
 
   // ── 外链客户端（可选；执行在 initConfig（await）之后、createServices 之前）──
-  clients?: (ctx: BaseContext<Database, Config>) => void | DisposerFn | Promise<void | DisposerFn>
+  clients?: (ctx: BaseContext<Database, Config>) => void | DisposerFunction | Promise<void | DisposerFunction>
 
   // ── 业务（services 与 routers 必填，其余可选）───────────────
   services: (ctx: ServiceContext<Database, Config>) => Services
@@ -361,7 +361,6 @@ export function createCorsMiddleware(opts?: CorsMiddlewareOptions): MiddlewareUn
 export function createContextMiddleware(opts?: ContextMiddlewareOptions): MiddlewareUnit
 export function createRateLimitMiddleware(opts?: RateLimitMiddlewareOptions): MiddlewareUnit
 export function createAuthMiddleware(opts?: AuthMiddlewareOptions): MiddlewareUnit
-export function createProviderAuthMiddleware(opts: ProviderAuthMiddlewareOptions): MiddlewareUnit
 ```
 
 ### 4.3 `services`
@@ -420,11 +419,8 @@ core = `schema` / `response` / `cookie` / `openapi` / `logging`（+ 既有 `requ
 | `createCorsMiddleware` | `{ origins?: string[] \| '*'; credentials?: boolean }` | 不传 → **每次请求现读** `ctx.readConfig('cors')`（配置刷新后立即生效，不得缓存）；**未配置即放行任意源 + 首次请求 warn 一次**（对齐现状四家；构造期不读配置，规则 B）；迁移前须核对各环境 `cors` 行 |
 | `createContextMiddleware` | `{ decorateAs?: string }`（默认 `'ctx'`） | `decorateRequest('ctx', ...)`，消费既有 `context/createContext` |
 | `createAuthMiddleware` | `{ verify?; cookieNames?; registerPermissions?; skip?; mapError? }` | 校验下游 token（4/5 服务用）。默认 `skip`：`OPTIONS` → 未匹配路由 → `NoLoginRequired` → `docPath` → account 未配置 `serviceUrl` 时放行。默认 `verify` 为**框架内置 account HTTP 客户端**（`POST /gateway/verify` + 信封解析），可经 `verify` 整体替换。`registerPermissions` **默认 `true`**：`startServer` 的 `onReady` 阶段用内置 `extractPermissionOperations(app.swagger())` 提取操作（模块 `source/app/permission-operations.ts`，框架内置，**不进公共面**），非空则 `POST ${account.serviceUrl}/permission/operation/register`，体 `{ service, version, operations }`（`service` = `ctx.service`，`version` = `ServerConfig.version`，**必填，不再有 `'0.0.0'` 默认值**）；成功判定与 `/gateway/verify` 同口径（HTTP ok **且** 信封 `status === 'SUCCESS'`）。**跳过**：`registerPermissions === false`；`ctx.readConfig('account')` 无 `serviceUrl`（自然排除 account 自身）；出 spec 路径（`generateOpenApi` 不调 `loadConfig`，配置不可用）。**失败不致命**：`log.error` 后继续启动，不中断 `startServer` |
-| `createProviderAuthMiddleware` | `{ check; cookieNames?; skip? }`（`check` **必填**） | account 专用：只装骨架（cookie 解析 / `decorateRequest` / `accessControls` 约定 / 错误码映射），真实校验全由 `check` 注入 |
 | `createRateLimitMiddleware` | `{ store?: 'redis' \| 'memory'; defaultLimit?: { max; windowMs } }` | 路由级限流 + Redis store（未配 Redis 自动降级 memory + warn）；`TOO_MANY_REQUESTS` 仍映射 **400**。**不在默认预设内**，要装就显式放进数组 |
 
-> ⚠️ **待裁定**：`createProviderAuthMiddleware` / `ProviderAuthMiddlewareOptions` 在上表中列出，但实现里**不存在**（`packages/server/source/app/` 无该导出）；疑与 `createAuthMiddleware({ verify })` 功能重复（后者已可整体替换校验实现）。保留（补实现）还是从设计删除，待裁定（§10-15）。
->
 > `auth` 各字段契约（`AuthVerifyInput` / `AuthVerifyResult` / `AuthSkip` / `AccountIntegrationConfig` / `AuthMiddlewareOptions`）见 §5.2.1。
 
 **默认预设**（省略 `middlewares` 时使用）：
@@ -649,7 +645,7 @@ activate: onClose → ready → onReady → listen(+ signal)
 
 - **通用改造**：每仓在 `source/server.ts` 写 `defineServer`（含 `service` + `loadConfig`，目标 ≤ 30–40 行）+ `source/index.ts`（`startServer`）+ `build/openapi-gen.ts`（`generateOpenApi`）。删除 `plugins/{response,openapi,cors,schema,cookie,auth}.ts` 与 `config/{config,load-env,global-config}.ts`（`response` 收回 core（§5.1）；业务配置全部收敛进 `loadConfig()`，只留服务专属值 schema）。错误抛出统一改为框架导出的 `UserError` / `SystemError`。
 - **权限操作自注册收归框架（§5.2 / §10-11）**：删除各仓自写的 `extractPermissionOperations` 与对 account SDK `registerPermissionOperation` 的调用（`release` / `notice` / `observai` 各有一份；`expense` 同理），改由 `createAuthMiddleware` 内置（`registerPermissions` 默认 `true`）。account 自身因无 `serviceUrl` 自动跳过。
-- **`account`**：`auth` 用 `createProviderAuthMiddleware({ check })`，原鉴权逻辑整体搬进 `check`。本仓是提供方，无下游 SDK 删除任务。
+- **`account`**：`auth` 用 `createAuthMiddleware({ verify })` **整体替换校验实现**，原鉴权逻辑整体搬进 `verify`。本仓是提供方，无下游 SDK 删除任务。
 - **`release` / `notice` / `expense`**：删除服务端生成的 account SDK（`packages/server/source/clients/account`）；改 `clients/index.ts`（去 account interceptor）与 `test/app.ts`。`console` 侧 SDK 不动；`observai` 手写客户端收敛为框架内置实现。
 - **后台资源仓（`expense` / `observai`）**：queue consumer / cron 经 `LifecycleUnit.init()/dispose()` 或 `workers` + `ctx.disposer` 承接。
 - **`release` 特例**：公开路由也要 verify 取 `user`，用 `createAuthMiddleware({ skip })` 显式表达 skip，不依赖默认值。
@@ -663,7 +659,7 @@ activate: onClose → ready → onReady → listen(+ signal)
 
 ## 10. 决策记录
 
-> 本轮原有裁定均已完成，无遗留未决项；实现期新出现的问题另开记录（§10-15 为**待裁定**）。
+> 本轮原有裁定均已完成，无遗留未决项；实现期新出现的问题另开记录。
 
 1. **`service` 身份放哪（已裁定）**：放 `defineServer` **顶层字段**，**不进** `loadConfig` 返回值。理由：权限注册键 / cache 前缀 / 失效通道前缀 / 日志标签均**非 env 派生**，且 `generateOpenApi` **不调 `loadConfig`** 也需用到（§3.2 签名已为顶层）。`defineServer` 不提供第二处声明。
 2. **刷新参数（已裁定）**：重试次数 / 间隔与 Redis 失效通道由**框架固定默认**，`defineServer` **不提供**覆盖面（与「core 无参数面」同一口径，§3.1 / §5.1）；配置变更**无周期轮询**（§10-13）。
@@ -690,4 +686,4 @@ activate: onClose → ready → onReady → listen(+ signal)
 
 14. **删除 `messages`（已裁定）**：见 §10-6。`ServerConfig.messages` 与其下游（core `response` 的码 → 文案映射）一并删除；错误只给稳定**码**，文案归前端 / i18n，框架不再承载 `messages`。
 
-15. **`createProviderAuthMiddleware` 存废（待裁定）**：§3.2 示例与 §5.2 表格中的 `createProviderAuthMiddleware({ check; cookieNames?; skip? })` / `ProviderAuthMiddlewareOptions` 在实现中**不存在**（`packages/server/source/app/` 无该导出，`app/index.ts` 亦未导出）。疑与 `createAuthMiddleware({ verify })` 功能重复——后者已可**整体替换校验实现**（`verify(input, ctx) => Promise<AuthVerifyResult>`，§5.2.1），无需另立一套骨架。**待阿来拍板**：保留（按设计补实现）还是从设计中删除。本轮仅标注，不改代码、不删描述。
+15. **`createProviderAuthMiddleware` 删除（已裁定）**：该函数与 `ProviderAuthMiddlewareOptions` 从设计中**彻底移除**（§3.2 示例、§4.2 工厂清单、§5.2 表格均已不再出现）。理由：`createAuthMiddleware({ verify })` 已可**整体替换校验实现**（`verify(input, ctx) => Promise<AuthVerifyResult>`，§5.2.1），无需另立一套骨架；account 接入 v2 时用 `createAuthMiddleware({ verify })` + 默认 `skip` / `error` 映射即可。
