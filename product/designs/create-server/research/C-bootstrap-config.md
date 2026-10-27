@@ -138,6 +138,8 @@
 | 3 | `cache.dispose()`（redis.disconnect，helpers/cache/cache.ts:106-108） | `db.$disconnect()` | `disposeGlobalConfig()`（重复） | `db.$disconnect()` |
 | 4 | `db.$disconnect()` | — | `db.$disconnect()` | — |
 
+> 注：表中 `disposeGlobalConfig` 的「停 60s 刷新」为 v1 现状；现行设计已删除周期轮询、改由 Redis 失效通道主动触发（`../design.md` §10-13）。
+
 expense 的 `disposer.dispose()` 实际执行顺序 = **addDisposer 的注册顺序**（`common-base` Disposer 按序执行，`disposer.ts:18-24`）：
 1. `unsubscribeGlobalConfig()` + `resetExternalClients()`（app.ts:399-402）
 2. `disposeGlobalConfig()`（405）
