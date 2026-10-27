@@ -18,12 +18,15 @@ export interface RedisBootstrap {
   cache: RedisCache
 }
 
-export function createRedisBootstrap(params: {
+/** `createRedisBootstrap` 入参（参数签名内联对象类型已按 lint 规则外提） */
+export interface RedisBootstrapParams {
   env: ConfigEnv
   service: string
   log: LoggerLike
   redisUrl?: string
-}): RedisBootstrap {
+}
+
+export function createRedisBootstrap(params: RedisBootstrapParams): RedisBootstrap {
   const redisUrl = params.redisUrl ?? process.env.REDIS_URL
 
   if (!redisUrl) {

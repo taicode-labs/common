@@ -1,4 +1,4 @@
-import cookie from '@fastify/cookie'
+import cookie from '@fastify/cookie' // eslint-disable-line import/default -- @fastify/cookie 是 CJS `export =`，esModuleInterop 下默认导入即正确用法
 
 import type { ConfigEnv } from '../env.js'
 import type { FastifyInstance, FastifyReply } from 'fastify'

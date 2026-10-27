@@ -51,7 +51,13 @@ function isEnvelope(payload: unknown): boolean {
   )
 }
 
-function resolveMessage(error: { message?: string; type: string }, messages?: Record<string, string>): string {
+/** `resolveMessage` 的错误入参形状（参数签名内联对象类型已按 lint 规则外提） */
+interface MessageResolvableError {
+  message?: string
+  type: string
+}
+
+function resolveMessage(error: MessageResolvableError, messages?: Record<string, string>): string {
   const explicit = typeof error.message === 'string' ? error.message : ''
   return explicit || messages?.[error.type] || DEFAULT_SYSTEM_MESSAGE
 }
@@ -63,10 +69,7 @@ export interface ResponseCoreOptions<Database> {
   database?: DatabaseModule<Database>
 }
 
-export function registerResponse<Database>(
-  app: FastifyInstance,
-  options: ResponseCoreOptions<Database>,
-): void {
+export function registerResponse<Database>(app: FastifyInstance, options: ResponseCoreOptions<Database>): void {
   // 成功信封：统一包裹非信封载荷（错误 / 404 已自带信封，不会被二次包裹）
   app.addHook('preSerialization', (_request, _reply, payload, done) => {
     if (payload === undefined || payload === null || isEnvelope(payload)) {

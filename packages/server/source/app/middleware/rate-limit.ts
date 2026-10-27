@@ -24,10 +24,7 @@ export interface RateLimitMiddlewareOptions {
   defaultLimit?: { max: number; windowMs: number }
 }
 
-function createStore<Database, Config>(
-  options: RateLimitMiddlewareOptions,
-  ctx: ServiceContext<Database, Config>,
-): RateLimitStore {
+function createStore<Database, Config>(options: RateLimitMiddlewareOptions, ctx: ServiceContext<Database, Config>): RateLimitStore {
   const store = options.store ?? 'redis'
   const redisClient = ctx.redis?.client as never
   if (store === 'redis' && redisClient) {
@@ -39,10 +36,7 @@ function createStore<Database, Config>(
   return new MemoryRateLimitStore()
 }
 
-function resolveRule(
-  request: FastifyRequest,
-  defaultRule: RateLimitRule | undefined,
-): RateLimitRule | undefined {
+function resolveRule(request: FastifyRequest, defaultRule: RateLimitRule | undefined): RateLimitRule | undefined {
   const configured = request.routeOptions?.config?.rateLimit
   return configured ?? defaultRule
 }

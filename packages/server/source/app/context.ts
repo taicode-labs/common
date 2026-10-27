@@ -115,8 +115,8 @@ export function createServiceContext<Database, Config>(
   return ctx as ServiceContext<Database, Config>
 }
 
-/** 构造 `loadConfig(ctx)` 的入参视图（设计 §3.1 ② / §6）：**不含** `config` / `services` / `app` */
-export function createConfigContext<Database>(params: {
+/** `createConfigContext` 入参（参数签名内联对象类型已按 lint 规则外提） */
+export interface ConfigContextParams<Database> {
   log: LoggerLike
   env: ConfigEnv
   service: string
@@ -124,7 +124,10 @@ export function createConfigContext<Database>(params: {
   redis?: RedisHandle
   cache: RedisCache
   disposer: Disposer
-}): ConfigContext<Database> {
+}
+
+/** 构造 `loadConfig(ctx)` 的入参视图（设计 §3.1 ② / §6）：**不含** `config` / `services` / `app` */
+export function createConfigContext<Database>(params: ConfigContextParams<Database>): ConfigContext<Database> {
   return {
     log: params.log,
     env: params.env,
@@ -136,10 +139,13 @@ export function createConfigContext<Database>(params: {
   }
 }
 
-/** 构造关闭阶段视图（设计 §7.3）：`StartServerOptions.shutdown` 整体覆盖时传入 */
-export function createShutdownContext(params: {
+/** `createShutdownContext` 入参（参数签名内联对象类型已按 lint 规则外提） */
+export interface ShutdownContextParams {
   ctx: BaseContext<unknown, unknown>
   services: unknown
-}): ShutdownContext {
+}
+
+/** 构造关闭阶段视图（设计 §7.3）：`StartServerOptions.shutdown` 整体覆盖时传入 */
+export function createShutdownContext(params: ShutdownContextParams): ShutdownContext {
   return { ...params.ctx, services: params.services }
 }

@@ -1,6 +1,6 @@
 import { SystemError } from './errors.js'
 
-import type { DatabaseClientParams, DatabaseErrorClass, DatabaseModule } from './types.js'
+import type { DatabaseErrorClass, DatabaseModule } from './types.js'
 
 /**
  * 数据层单元 `database` 的默认实现：Prisma（设计 §3.1 ③ / §3.2 / 调研 D）。
@@ -92,7 +92,7 @@ export function createPrismaDatabaseModule<Client>(
   const connectionStringEnv = params.connectionStringEnv ?? 'DATABASE_URL'
 
   return {
-    createClient: (_params: DatabaseClientParams) => {
+    createClient: () => {
       const connectionString = process.env[connectionStringEnv] ?? ''
       const postgres = loadPostgresConfigFromConnectionString(connectionString)
       const args = params.adapter

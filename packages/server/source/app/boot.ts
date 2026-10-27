@@ -70,7 +70,7 @@ export interface BootInput<Database, Services, Config> {
   shutdown?: (ctx: ShutdownContext) => Promise<void>
 }
 
-export interface BootedServer<Database, Services, Config> {
+export interface BootedServer<Database, Config> {
   app: FastifyInstance
   ctx: ServiceContext<Database, Config>
   /** 手动触发关闭流程（`app.close()` 也会触发） */
@@ -84,11 +84,7 @@ function delay(ms: number): Promise<void> {
 }
 
 /** 启动加载 + 固定 3×500ms 重试（设计 §3.1 ②） */
-async function loadConfigWithRetry<Database, Services, Config>(
-  server: Server<Database, Services, Config>,
-  ctx: Parameters<Server<Database, Services, Config>['loadConfig']>[0],
-  log: ServiceContext<Database, Config>['log'],
-): Promise<Config> {
+async function loadConfigWithRetry<Database, Services, Config>(server: Server<Database, Services, Config>, ctx: Parameters<Server<Database, Services, Config>['loadConfig']>[0], log: ServiceContext<Database, Config>['log']): Promise<Config> {
   let lastError: unknown
   for (let attempt = 1; attempt <= CONFIG_LOAD_RETRY_COUNT; attempt += 1) {
     try {
@@ -105,10 +101,7 @@ async function loadConfigWithRetry<Database, Services, Config>(
 }
 
 /** 标准单元（无框架适配器）→ `preValidation` 钩子（设计 §4.2 适配） */
-function createStandardUnitHook<Database, Config>(
-  unit: MiddlewareUnit<Database, Config>,
-  ctx: ServiceContext<Database, Config>,
-) {
+function createStandardUnitHook<Database, Config>(unit: MiddlewareUnit<Database, Config>, ctx: ServiceContext<Database, Config>) {
   return async (request: FastifyRequest, reply: FastifyReply): Promise<unknown> => {
     let nextCalled = false
     let releaseNext: (() => void) | undefined
@@ -177,11 +170,7 @@ function createReplyView(reply: FastifyReply): ReplyView {
 }
 
 /** 注册中间件（+ `configure`）：内置单元走框架适配，自定义标准单元走 `preValidation`（设计 §4.2） */
-async function registerMiddlewares<Database, Config>(
-  app: FastifyInstance,
-  middlewares: readonly MiddlewareUnit<Database, Config>[],
-  ctx: ServiceContext<Database, Config>,
-): Promise<void> {
+async function registerMiddlewares<Database, Config>(app: FastifyInstance, middlewares: readonly MiddlewareUnit<Database, Config>[], ctx: ServiceContext<Database, Config>): Promise<void> {
   for (const unit of middlewares) {
     const adapter = readAdapter<Database, Config>(unit)
     if (adapter) {
@@ -193,12 +182,7 @@ async function registerMiddlewares<Database, Config>(
 }
 
 /** 关闭步 `disposeLifecycleUnits`（设计 §7.3 第 3 步）：中间件数组逆序 → services 拓扑序逆序 */
-async function disposeLifecycleUnits<Database, Config>(
-  services: Record<string, unknown> | undefined,
-  validation: LifecycleValidation,
-  middlewares: readonly MiddlewareUnit<Database, Config>[],
-  log: ServiceContext<Database, Config>['log'],
-): Promise<void> {
+async function disposeLifecycleUnits<Database, Config>(services: Record<string, unknown> | undefined, validation: LifecycleValidation, middlewares: readonly MiddlewareUnit<Database, Config>[], log: ServiceContext<Database, Config>['log']): Promise<void> {
   const steps = buildDisposeOrder({ services, serviceOrder: validation.serviceOrder, middlewares })
   for (const step of steps) {
     try {
@@ -209,15 +193,18 @@ async function disposeLifecycleUnits<Database, Config>(
   }
 }
 
-/** 配置维护：周期刷新（重载）+ Redis 失效通道（设计 §3.1 ② / §7.3 第 2 步） */
-function startConfigMaintenance<Database, Services, Config>(params: {
+/** `startConfigMaintenance` 入参（参数签名内联对象类型已按 lint 规则外提） */
+interface StartConfigMaintenanceParams<Database, Services, Config> {
   enabled: boolean
   server: Server<Database, Services, Config>
   configStore: ConfigStore<Config>
   configContext: Parameters<Server<Database, Services, Config>['loadConfig']>[0]
   log: ServiceContext<Database, Config>['log']
   redisClient?: unknown
-}): () => Promise<void> {
+}
+
+/** 配置维护：周期刷新（重载）+ Redis 失效通道（设计 §3.1 ② / §7.3 第 2 步） */
+function startConfigMaintenance<Database, Services, Config>(params: StartConfigMaintenanceParams<Database, Services, Config>): () => Promise<void> {
   if (!params.enabled) {
     return async () => {
       params.configStore.clear()
@@ -275,10 +262,7 @@ function startConfigMaintenance<Database, Services, Config>(params: {
   }
 }
 
-function resolvePort<Database, Services, Config>(
-  server: Server<Database, Services, Config>,
-  env: ConfigEnv,
-): number {
+function resolvePort<Database, Services, Config>(server: Server<Database, Services, Config>, env: ConfigEnv): number {
   if (typeof server.port === 'number') {
     return server.port
   }
@@ -291,9 +275,7 @@ function resolvePort<Database, Services, Config>(
   return parsed
 }
 
-export async function bootServer<Database, Services, Config>(
-  input: BootInput<Database, Services, Config>,
-): Promise<BootedServer<Database, Services, Config>> {
+export async function bootServer<Database, Services, Config>(input: BootInput<Database, Services, Config>): Promise<BootedServer<Database, Config>> {
   const { server, env, phase } = input
   const isStart = phase === BOOT_PHASE_START
 

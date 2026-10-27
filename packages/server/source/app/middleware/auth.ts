@@ -109,10 +109,10 @@ export function defaultAuthSkip(request: FastifyRequest, ctx: MiddlewareContext<
   return false
 }
 
-async function defaultVerify(
-  input: AuthVerifyInput & { service: string },
-  account: AccountIntegrationConfig,
-): Promise<AuthVerifyResult> {
+/** `defaultVerify` 入参（参数类型注解内的内联对象类型已按 lint 规则外提） */
+type AuthVerifyPayload = AuthVerifyInput & { service: string }
+
+async function defaultVerify(input: AuthVerifyPayload, account: AccountIntegrationConfig): Promise<AuthVerifyResult> {
   const target = new URL('/gateway/verify', account.serviceUrl)
   const response = await fetch(target, {
     method: 'POST',

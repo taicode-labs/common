@@ -36,10 +36,7 @@ export interface CoreRegistrationOptions<Database> {
   readConfig: () => unknown
 }
 
-export function registerCore<Database>(
-  app: FastifyInstance,
-  options: CoreRegistrationOptions<Database>,
-): void {
+export function registerCore<Database>(app: FastifyInstance, options: CoreRegistrationOptions<Database>): void {
   registerSchema(app) // schema → zod compiler
   registerCookie(app, { env: options.env, readConfig: options.readConfig })
   registerResponse(app, { messages: options.messages, database: options.database })

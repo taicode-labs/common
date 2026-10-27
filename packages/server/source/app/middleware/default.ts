@@ -13,5 +13,7 @@ import type { MiddlewareUnit, ServiceContext } from '../types.js'
 export function defaultMiddlewares<Database = unknown, Config = unknown>(
   _ctx: ServiceContext<Database, Config>,
 ): MiddlewareUnit<Database, Config>[] {
+  // 预设不使用 ctx（设计 §5.2：预设只是内容，可被调用方整体替换）
+  void _ctx
   return [createCorsMiddleware(), createContextMiddleware(), createAuthMiddleware()]
 }

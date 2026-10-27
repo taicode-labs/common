@@ -17,10 +17,7 @@ export interface MiddlewareAdapter<Database, Config> {
 }
 
 /** 给内置单元挂上框架适配器（不可枚举，不进入公共契约） */
-export function attachAdapter<Database, Config, Unit extends object>(
-  unit: Unit,
-  adapter: MiddlewareAdapter<Database, Config>,
-): Unit {
+export function attachAdapter<Database, Config, Unit extends object>(unit: Unit, adapter: MiddlewareAdapter<Database, Config>): Unit {
   Object.defineProperty(unit, MIDDLEWARE_ADAPTER, { value: adapter, enumerable: false })
   return unit
 }

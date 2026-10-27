@@ -50,10 +50,7 @@ function describe(service: string, stage: string, detail: string): string {
   return `[${service}] ${stage}: ${detail}`
 }
 
-function collectServiceEntries(
-  service: string,
-  services: Record<string, unknown> | undefined,
-): ServiceEntry[] {
+function collectServiceEntries(service: string, services: Record<string, unknown> | undefined): ServiceEntry[] {
   const keys = Object.keys(services ?? {})
   const entries: ServiceEntry[] = []
   const seen = new Map<string, string>()
@@ -245,14 +242,17 @@ export function validateLifecycleDependencies(params: ValidateLifecycleParams): 
   }
 }
 
-/**
- * 启动序（设计 §4.1）：`services` 按依赖**稳定拓扑序** → `middlewares` 按数组序；逐项 `await init?.()`。
- */
-export async function initLifecycleUnits(params: {
+/** `initLifecycleUnits` 入参（参数签名内联对象类型已按 lint 规则外提） */
+export interface InitLifecycleUnitsParams {
   services?: Record<string, unknown>
   serviceOrder: readonly string[]
   middlewares: readonly LifecycleUnit[]
-}): Promise<void> {
+}
+
+/**
+ * 启动序（设计 §4.1）：`services` 按依赖**稳定拓扑序** → `middlewares` 按数组序；逐项 `await init?.()`。
+ */
+export async function initLifecycleUnits(params: InitLifecycleUnitsParams): Promise<void> {
   for (const key of params.serviceOrder) {
     await callInit(params.services?.[key])
   }
@@ -267,15 +267,18 @@ async function callInit(unit: unknown): Promise<void> {
   }
 }
 
+/** `buildDisposeOrder` 入参（参数签名内联对象类型已按 lint 规则外提） */
+export interface BuildDisposeOrderParams {
+  services?: Record<string, unknown>
+  serviceOrder: readonly string[]
+  middlewares: readonly LifecycleUnit[]
+}
+
 /**
  * 关闭序（设计 §7.3）：`middlewares` 按数组**逆序** → `services` 按拓扑序**逆序**；
  * 每步 `Promise.allSettled` 语义（失败记日志、不阻断后续）由调用方聚合。
  */
-export function buildDisposeOrder(params: {
-  services?: Record<string, unknown>
-  serviceOrder: readonly string[]
-  middlewares: readonly LifecycleUnit[]
-}): Array<() => void | Promise<void>> {
+export function buildDisposeOrder(params: BuildDisposeOrderParams): Array<() => void | Promise<void>> {
   const steps: Array<() => void | Promise<void>> = []
   for (const unit of [...params.middlewares].reverse()) {
     steps.push(() => callDispose(unit))

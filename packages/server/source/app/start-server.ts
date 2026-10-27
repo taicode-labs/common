@@ -11,10 +11,7 @@ import type { FastifyInstance } from 'fastify'
  * - 返回**原生 `FastifyInstance`**：不包 `fastify-plugin`、不返回包装对象（设计 §8「返回值」红线）。
  * - `listen` / `runWorkers` 默认 `NODE_ENV !== 'test'`（测试不监听、不起后台 worker）。
  */
-export async function startServer<Database, Services, Config>(
-  server: Server<Database, Services, Config>,
-  options: StartServerOptions = {},
-): Promise<FastifyInstance> {
+export async function startServer<Database, Services, Config>(server: Server<Database, Services, Config>, options: StartServerOptions = {}): Promise<FastifyInstance> {
   const env = loadRuntimeEnvFiles()
   const isTest = process.env.NODE_ENV === 'test'
 
