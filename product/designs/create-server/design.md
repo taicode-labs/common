@@ -687,3 +687,14 @@ activate: onClose → ready → onReady → listen(+ signal)
 14. **删除 `messages`（已裁定）**：见 §10-6。`ServerConfig.messages` 与其下游（core `response` 的码 → 文案映射）一并删除；错误只给稳定**码**，文案归前端 / i18n，框架不再承载 `messages`。
 
 15. **`createProviderAuthMiddleware` 删除（已裁定）**：该函数与 `ProviderAuthMiddlewareOptions` 从设计中**彻底移除**（§3.2 示例、§4.2 工厂清单、§5.2 表格均已不再出现）。理由：`createAuthMiddleware({ verify })` 已可**整体替换校验实现**（`verify(input, ctx) => Promise<AuthVerifyResult>`，§5.2.1），无需另立一套骨架；account 接入 v2 时用 `createAuthMiddleware({ verify })` + 默认 `skip` / `error` 映射即可。
+
+---
+
+## 11. 文档维护约定
+
+> 面向 `design.md` 本身与旁证目录（`proposals/*` / `research/*`）的维护规则，防止「已否决方案」以活规格形式残留、误导落地。
+
+1. **提案被否决 → 正文删规格，不留横幅糊弄**。被否决的 `proposals/*` / `research/*`：正文**不得保留任何可照着实现的规格**（类型定义、字段表、代码块、步骤清单、报错文案）。只保留三类内容：① 否决理由；② 仍然有效的现状事实对比；③ 不依赖被删概念的结论。历史由 git 保存，文档不是历史存档。
+2. **已删除概念不得以活规格出现**。凡属已裁定删除者（`dependsOn` / `ServerModule` / `ModuleAssembly` / `CoreOptions` / `ResponseUnit` / `DEFAULT_VERSION` / `messages` / `mapStatus` / `configure(app)` / `ctx.config` 快照 / 60 秒周期轮询 / `validateLifecycleDependencies` / `createProviderAuthMiddleware` 等），只能以「已删除 / 已否决 / 不得声明」的**陈述**出现，**不得**出现在代码块、类型签名或表格的规格列中。
+3. **结论变更要改口径，不要双份并存**。若某结论被推翻，**直接改结论本身**并注明现行做法（例如 `createProviderAuthMiddleware` → `createAuthMiddleware({ verify })`，§10-15 / §5.2.1），不得让同一文件里旧结论与新注记并存、自相矛盾。
+4. **`design.md` 的修改只在 `design/create-server` 分支 commit + push**（常驻设计分支；见 §10 各条裁定）。
