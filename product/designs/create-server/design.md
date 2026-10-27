@@ -191,13 +191,13 @@ export interface ServerConfig<Database, Services, Config> {
   middlewares?: (ctx: ServiceContext<Database, Config>) => MiddlewareUnit[]
 
   // ── 外链客户端（可选；执行在 initConfig（await）之后、createServices 之前）──
-  clients?: (ctx: ClientsContext<Database, Config>) => void | DisposerFn | Promise<void | DisposerFn>
+  clients?: (ctx: BaseContext<Database, Config>) => void | DisposerFn | Promise<void | DisposerFn>
 
   // ── 业务（services 与 routers 必填，其余可选）───────────────
   services: (ctx: ServiceContext<Database, Config>) => Services
-  workers?: (ctx: WorkerContext<Database, Services, Config>) => void | Promise<void>
-  routers: (ctx: RouterContext<Database, Services, Config>) => void | Promise<void>
-  onReady?: (ctx: ReadyContext<Database, Services, Config>) => void | Promise<void>
+  workers?: (ctx: ServicesContext<Database, Services, Config>) => void | Promise<void>
+  routers: (ctx: ServicesContext<Database, Services, Config>) => void | Promise<void>
+  onReady?: (ctx: ServicesContext<Database, Services, Config>) => void | Promise<void>
 
   // ── listen 覆盖（极少用）────────────────────────────────────
   host?: string                                     // 默认 '0.0.0.0'
@@ -484,9 +484,6 @@ export interface BaseContext<Database, Config> {
   onConfigChange(listener: (next: Config) => void): () => void   // 订阅刷新（仅用于副作用）；关闭步 unsubscribeConfig 统一退订
 }
 
-/** clients 阶段视图：services 尚未构造 */
-export type ClientsContext<Database, Config> = BaseContext<Database, Config>
-
 /** services 与 middlewares 共用**同一个** ctx 类型 */
 export type ServiceContext<Database, Config> = BaseContext<Database, Config> & {
   version: string                      // 取 ServerConfig.version（必填，无默认；openapi 用）
@@ -496,11 +493,8 @@ export type ServiceContext<Database, Config> = BaseContext<Database, Config> & {
 /** 中间件侧投影：与 services 共用同一 ctx 实例，仅去掉 `app` */
 export type MiddlewareContext<Database, Config> = Omit<ServiceContext<Database, Config>, 'app'>
 
-/** workers / routers / onReady 的强类型 services 视图 */
+/** workers / routers / onReady 的强类型 services 视图（`clients` 阶段用 `BaseContext`） */
 export type ServicesContext<Database, Services, Config> = BaseContext<Database, Config> & { services: Services }
-export type WorkerContext<Database, Services, Config> = ServicesContext<Database, Services, Config>
-export type RouterContext<Database, Services, Config> = ServicesContext<Database, Services, Config>
-export type ReadyContext<Database, Services, Config> = ServicesContext<Database, Services, Config>
 export type ShutdownContext = BaseContext<unknown, unknown> & { services: unknown }
 ```
 
@@ -508,6 +502,7 @@ export type ShutdownContext = BaseContext<unknown, unknown> & { services: unknow
 - `ctx.log` 从第 1 步起即可用（`createFastify` 后即 `app.log`），无需捕获实例。
 - `ctx` 是**同一个对象的分阶段视图**：`services` 构造期 `ctx.services` 未就绪；`middlewares` 构造期（`createServices` 之后）已就绪 → 中间件可读 `ctx.services`。
 - `ctx.app` 只出现在服务侧类型；中间件侧类型 `MiddlewareContext` = `Omit<ServiceContext, 'app'>`（满足 D6）。
+- 阶段视图只保留 5 个名字（+ `ShutdownContext`）：`ConfigContext` / `BaseContext` / `ServiceContext` / `MiddlewareContext` / `ServicesContext`。`clients` 用 `BaseContext`（services 尚未构造）；`workers` / `routers` / `onReady` 用 `ServicesContext`（强类型 services 视图）；不再保留 `ClientsContext` / `WorkerContext` / `RouterContext` / `ReadyContext` 这类纯别名。
 - `ctx.services` 的**键恒等于 `services` 工厂返回对象的键**：`name` 只影响依赖图、报错里的展示名与逐单元日志（§7.1），不改键名（避免运行期取值错位）。
 - 配置**不以快照字段暴露**：`BaseContext` 只有访问器 `readConfig<Key extends keyof Config>(key): Config[Key]`——**每次调用都现读最新快照**（框架完成 `loadConfig` / 周期刷新 / Redis 失效后立即生效）；**不得缓存返回值**（把结果存进局部变量 / 服务字段会拿到陈值）。需要感知变更、重建**派生状态 / 客户端**等**副作用**时，用 `ctx.onConfigChange(listener)` 订阅（退订函数在关闭步 `unsubscribeConfig` 统一调用，§7.3）——但**读值仍一律走 `readConfig`**。
 - `generateOpenApi` **不调 `loadConfig`**，故该路径下 `ctx.readConfig(key)` **一律抛 `SystemError('CONFIG_UNAVAILABLE')`**：任何单元不得在**构造期**读取配置（与规则 B 一致），需在请求期 / `init()` 之后现读。spec 路径无请求，正常不会触发。
@@ -535,6 +530,7 @@ activate: onClose → ready → onReady → listen(+ signal)
 - `validateLifecycleDependencies` 排在 `registerMiddleware` 之后、`initLifecycleUnits` 之前：此时 `services` 的值与 `middlewares` 的数组都已存在，才能一次性给出「哪个集合、哪些名字」的错误；它只读结构、不建连（§4.1 / §5.3）。
 - **逐单元日志**：框架在**中间件注册**（每个单元注册后一条 `debug`，字段 `{ service, unit, stage: 'middlewares' }`）与**生命周期 `init` / `dispose`**（逐单元 `debug` 开始 / 完成，失败 `error`，字段 `{ service, unit, stage, phase }`）**按单元打日志**；`unit` = 有效名字（§4.1 退路），`stage` ∈ `middlewares` / `services`，`phase` ∈ `init` / `dispose`（全拼，D5）。逐单元用 `debug` 以避免启动日志爆炸，失败一律 `error`。
 - `disposeConfig` 合并进 `unsubscribeConfig`（两者永远成对）。
+- **实现文件划分**（框架内部，不进公共面）：`boot.ts` = 编排（`resolvePort` / `bootServer` + `BOOT_PHASE_*` / `DEFAULT_HOST`）；`middleware-adapter.ts` = 标准中间件单元 → 框架钩子的适配与注册（`createStandardUnitHook` / `registerMiddlewares`）；`config-maintenance.ts` = 启动加载重试 + 周期刷新 + Redis 失效通道；`lifecycle.ts` = 依赖校验与 init / dispose 序（含关闭步 `disposeLifecycleUnits`）。
 
 ### 7.2 使用者可见 hook
 
