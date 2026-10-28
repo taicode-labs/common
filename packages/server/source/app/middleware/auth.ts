@@ -1,11 +1,11 @@
 import { DOC_ROUTE_PREFIX } from '../core/openapi.js'
 import { SystemError, UserError } from '../errors.js'
-import { extractPermissionOperations } from '../permission-operations.js'
+import { readRegisteredOperations, toPermissionOperations } from '../permission-operations.js'
 import { attachAdapter, readConfigValue } from './internal.js'
 
 import type { PermissionOperation } from '../permission-operations.js'
 import type { MiddlewareContext, MiddlewareUnit, ServiceContext } from '../types.js'
-import type { FastifyInstance, FastifyRequest } from 'fastify'
+import type { FastifyRequest } from 'fastify'
 
 /**
  * 标准中间件单元 `auth`（设计 §5.2，可替换）。
@@ -156,15 +156,6 @@ interface RegisterPermissionOperationsBody {
   operations: PermissionOperation[]
 }
 
-/** `app.swagger` 的可选读取面（core `openapi` 提供；出 spec 路径不会走到这里） */
-interface SwaggerCarrier {
-  swagger?: () => unknown
-}
-
-function readOpenApiDocument(app: FastifyInstance): unknown {
-  return (app as FastifyInstance & SwaggerCarrier).swagger?.()
-}
-
 /**
  * 框架内置 account HTTP 客户端：`POST /permission/operation/register`。
  *
@@ -269,7 +260,7 @@ export function createAuthMiddleware<Database = unknown, Config = unknown>(
         }
 
         try {
-          const operations = extractPermissionOperations(readOpenApiDocument(app))
+          const operations = toPermissionOperations(readRegisteredOperations(app))
           if (operations.length === 0) {
             return
           }

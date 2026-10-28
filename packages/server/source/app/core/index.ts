@@ -6,6 +6,7 @@ import { createLoggerOptions } from './logging.js'
 import { registerOpenApi } from './openapi.js'
 import { createRequestIdOptions, registerRequestId } from './request-id.js'
 import { registerResponse } from './response.js'
+import { installRegisteredOperations } from '../permission-operations.js'
 
 import type { ErrorClassifier } from './response.js'
 import type { ConfigEnv } from '../env.js'
@@ -66,14 +67,17 @@ export interface CoreRegistrationOptions {
   readConfig: (key: string) => unknown
 }
 
-export function registerCore(app: FastifyInstance, options: CoreRegistrationOptions): void {
+export async function registerCore(app: FastifyInstance, options: CoreRegistrationOptions): Promise<void> {
   registerSchema(app) // schema → zod compiler
   registerCookie(app, { env: options.env, readConfig: options.readConfig })
   registerResponse(app, { classifyError: options.classifyError })
-  registerOpenApi(app, {
+  // await：确定性冲刷插件队列，保证 swagger 的 root `onRoute` 钩子在路由注册之前就位（§5.2 / §10-18）
+  await registerOpenApi(app, {
     title: options.title,
     description: options.description,
     version: options.version,
   })
+  // 路由注册表：在 routers 阶段之前挂 root `onRoute`，供 `auth` 权限自注册读取（与 swagger 解耦）
+  installRegisteredOperations(app)
   registerRequestId(app) // 响应回吐 x-request-id
 }

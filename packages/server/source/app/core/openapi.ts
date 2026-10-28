@@ -22,7 +22,7 @@ export interface OpenApiCoreOptions {
   version: string
 }
 
-export function registerOpenApi(app: FastifyInstance, options: OpenApiCoreOptions): void {
+export async function registerOpenApi(app: FastifyInstance, options: OpenApiCoreOptions): Promise<void> {
   app.register(swagger, {
     openapi: {
       openapi: OPENAPI_SPEC_VERSION,
@@ -44,6 +44,12 @@ export function registerOpenApi(app: FastifyInstance, options: OpenApiCoreOption
   })
 
   app.register(scalar, { routePrefix: DOC_ROUTE_PREFIX })
+
+  // 确定性冲刷插件队列：让 swagger / scalar 的插件体在**任何路由注册之前**执行完——
+  // @fastify/swagger 经 fastify-plugin 在 root 上挂 `onRoute` 钩子，只有它先就位，
+  // 后续 `routers` 阶段注册的路由才会被采集进文档。不得依赖「恰好有 cors 等其它
+  // `app.register` 顺带冲刷队列」这种隐式巧合（设计 §5.2 / §10-18）。
+  await app.after()
 
   app.addHook('onListen', () => {
     app.log.info({ docPath: DOC_SPEC_ROUTE }, '[openapi] api reference ready')

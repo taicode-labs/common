@@ -114,8 +114,8 @@ export async function bootServer<Setup, Services, Config>(input: BootInput<Setup
   const setup = (await server.setup(setupContext)) as Live<Setup>
   const setupUnits = setup as unknown as Record<string, unknown>
 
-  // ③ core 装配（schema → cookie → response → openapi）
-  registerCore(app, {
+  // ③ core 装配（schema → cookie → response → openapi → 路由注册表）
+  await registerCore(app, {
     env,
     title: server.title,
     description: server.description,
