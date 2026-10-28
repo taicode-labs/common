@@ -11,8 +11,8 @@ import type { FastifyRequest } from 'fastify'
  * 标准中间件单元 `auth`（设计 §5.2，可替换）。
  *
  * 校验下游 token（4/5 服务用）。默认 `skip`：`OPTIONS` → 未匹配路由 → `NoLoginRequired` →
- * `docPath` → account 未配置 `serviceUrl` 时放行。默认 `verify` 为**框架内置 account HTTP 客户端**
- * （`POST /gateway/verify` + 信封解析），可经 `verify` 整体替换。
+ * `docPath`。默认 `verify` 为**框架内置 account HTTP 客户端**（`POST /gateway/verify` + 信封解析），
+ * 可经 `verify` 整体替换；account `serviceUrl` 门槛**仅作用于内置 verify**（自定义 `verify` 不受约束）。
  *
  * 另在 `onReady` 阶段默认（`registerPermissions !== false`）向 account **自注册权限操作目录**
  * （`POST /permission/operation/register`，见 `../permission-operations.js`）。
@@ -44,7 +44,11 @@ export interface AccountIntegrationConfig {
 }
 
 export interface AuthMiddlewareOptions<Database = unknown, Config = unknown> {
-  /** 整体替换校验实现（缺省走框架内置 account HTTP 客户端） */
+  /**
+   * 整体替换校验实现（缺省走框架内置 account HTTP 客户端）。
+   *
+   * 提供本项时**不做** account `serviceUrl` 门槛：`serviceUrl` 只服务于内置 verify。
+   */
   verify?: (
     input: AuthVerifyInput & { service: string },
     ctx: MiddlewareContext<Database, Config>,
@@ -94,8 +98,9 @@ function extractAuth(request: FastifyRequest, cookieNames: string[]): { token?: 
   return {}
 }
 
-/** 框架默认 skip（设计 §5.2）：OPTIONS → 未匹配路由 → NoLoginRequired → docPath → account 未配置 */
+/** 框架默认 skip（设计 §5.2）：OPTIONS → 未匹配路由 → NoLoginRequired → docPath */
 export function defaultAuthSkip(request: FastifyRequest, ctx: MiddlewareContext<unknown, unknown>): boolean {
+  void ctx
   if (request.method === 'OPTIONS') {
     return true
   }
@@ -109,17 +114,24 @@ export function defaultAuthSkip(request: FastifyRequest, ctx: MiddlewareContext<
   if (request.routeOptions?.config?.accessControls?.includes('NoLoginRequired')) {
     return true
   }
-  if (!readAccount(readConfigValue(ctx, 'account'))?.serviceUrl) {
-    return true
-  }
   return false
 }
 
 /** `defaultVerify` 入参（参数类型注解内的内联对象类型已按 lint 规则外提） */
 type AuthVerifyPayload = AuthVerifyInput & { service: string }
 
-async function defaultVerify(input: AuthVerifyPayload, account: AccountIntegrationConfig): Promise<AuthVerifyResult> {
-  const target = new URL('/gateway/verify', account.serviceUrl)
+async function defaultVerify(input: AuthVerifyPayload, account: AccountIntegrationConfig | undefined): Promise<AuthVerifyResult> {
+  const serviceUrl = account?.serviceUrl
+  if (!serviceUrl) {
+    // 内置 verify 依赖 account `serviceUrl`；缺失时抛明确错误
+    // （不再 `new URL(path, undefined)` 抛 TypeError）——设计 §5.2.1 / §10-18
+    throw new SystemError(
+      'CONFIG_UNAVAILABLE',
+      undefined,
+      'account 未配置 serviceUrl，无法使用内置 verify（可用 verify 选项整体替换校验实现）',
+    )
+  }
+  const target = new URL('/gateway/verify', serviceUrl)
   const response = await fetch(target, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -206,7 +218,8 @@ export function createAuthMiddleware<Database = unknown, Config = unknown>(
         }
 
         const account = readAccount(readConfigValue(ctx, 'account'))
-        if (!account?.serviceUrl) {
+        // account `serviceUrl` 门槛仅作用于内置 verify：自定义 verify 不受约束，仍照常校验
+        if (!options.verify && !account?.serviceUrl) {
           return
         }
 

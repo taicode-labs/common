@@ -1,10 +1,10 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { defineServer, startServer } from './entries.js'
 import { createAuthMiddleware } from './middleware/auth.js'
 import { createContextMiddleware } from './middleware/context.js'
 
-import type { AuthVerifyInput } from './middleware/auth.js'
+import type { AuthMiddlewareOptions, AuthVerifyInput } from './middleware/auth.js'
 import type { FastifyInstance, FastifySchema } from 'fastify'
 
 /**
@@ -22,7 +22,18 @@ type VerifyCapture = AuthVerifyInput & { service: string }
 
 const listWidgetSchema = { operationId: 'listWidget' } as unknown as FastifySchema
 
-function createServer(configuration: AuthTestConfiguration, capture: VerifyCapture[]) {
+/** 自定义 verify：把入参收进 `capture`，回填最小 user / token */
+function captureVerify(capture: VerifyCapture[]): AuthMiddlewareOptions<unknown, AuthTestConfiguration>['verify'] {
+  return async (input) => {
+    capture.push(input)
+    return { user: { id: 'user-1' }, token: input.token }
+  }
+}
+
+function createServer(
+  configuration: AuthTestConfiguration,
+  authOptions: AuthMiddlewareOptions<unknown, AuthTestConfiguration> = {},
+) {
   return defineServer({
     service: 'auth',
     title: 'Auth',
@@ -32,14 +43,7 @@ function createServer(configuration: AuthTestConfiguration, capture: VerifyCaptu
     loadConfig: () => configuration,
     middlewares: () => [
       createContextMiddleware(),
-      createAuthMiddleware({
-        // 自注册在此无关；关掉以聚焦 verify 入参
-        registerPermissions: false,
-        verify: async (input) => {
-          capture.push(input)
-          return { user: { id: 'user-1' }, token: input.token }
-        },
-      }),
+      createAuthMiddleware({ registerPermissions: false, ...authOptions }),
     ],
     services: () => ({}),
     routers: (ctx) => {
@@ -49,16 +53,27 @@ function createServer(configuration: AuthTestConfiguration, capture: VerifyCaptu
   })
 }
 
-async function request(app: FastifyInstance, url: string): Promise<void> {
-  const response = await app.inject({ method: 'GET', url, headers: { authorization: 'Bearer token-1' } })
+async function request(app: FastifyInstance, url: string, headers: Record<string, string> = {}): Promise<void> {
+  const response = await app.inject({
+    method: 'GET',
+    url,
+    headers: { authorization: 'Bearer token-1', ...headers },
+  })
   expect(response.statusCode).toBe(200)
 }
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
 
 describe('auth verify 入参（设计 §5.2.1）', () => {
   it('operation 优先取路由 schema.operationId，未声明时回落 url', async () => {
     const capture: VerifyCapture[] = []
     const app = await startServer(
-      createServer({ account: { enabled: true, serviceUrl: 'http://account.local' } }, capture),
+      createServer(
+        { account: { enabled: true, serviceUrl: 'http://account.local' } },
+        { verify: captureVerify(capture) },
+      ),
       { listen: false, runWorkers: false },
     )
 
@@ -67,6 +82,46 @@ describe('auth verify 入参（设计 §5.2.1）', () => {
       await request(app, '/widget/no-operation')
 
       expect(capture.map((input) => input.operation)).toEqual(['listWidget', '/widget/no-operation'])
+      expect(capture.map((input) => input.service)).toEqual(['auth', 'auth'])
+    } finally {
+      await app.close()
+    }
+  })
+})
+
+describe('account serviceUrl 门槛仅作用于内置 verify（设计 §5.2 / §10-18）', () => {
+  it('自定义 verify + account 无 serviceUrl 时仍然校验', async () => {
+    const capture: VerifyCapture[] = []
+    const app = await startServer(
+      createServer({ account: { enabled: false } }, { verify: captureVerify(capture) }),
+      { listen: false, runWorkers: false },
+    )
+
+    try {
+      await request(app, '/widget/with-operation')
+
+      expect(capture.map((input) => input.operation)).toEqual(['listWidget'])
+    } finally {
+      await app.close()
+    }
+  })
+
+  it('内置 verify + account 无 serviceUrl 时放行（不校验、不发请求）', async () => {
+    const fetchStub = vi.fn(async () => {
+      throw new Error('should not be called')
+    })
+    vi.stubGlobal('fetch', fetchStub)
+
+    const app = await startServer(
+      createServer({ account: { enabled: false } }),
+      { listen: false, runWorkers: false },
+    )
+
+    try {
+      // 无凭证也 200：无 serviceUrl 时内置 verify 直接放行
+      await request(app, '/widget/with-operation', { authorization: '' })
+
+      expect(fetchStub).not.toHaveBeenCalled()
     } finally {
       await app.close()
     }
