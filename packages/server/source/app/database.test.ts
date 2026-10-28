@@ -61,16 +61,16 @@ describe('loadPostgresConfigFromConnectionString', () => {
 })
 
 describe('createPrismaDatabaseModule', () => {
-  it('createClient 只构造：用注入的构造函数与 adapter，不建连', async () => {
+  it('createClient 只构造：用注入的构造函数与 createClientArgs，不建连', async () => {
     process.env.DATABASE_URL = 'postgres://u:p@h:5432/db?schema=tenant'
     try {
       const seen: unknown[] = []
       const database = createPrismaDatabaseModule({
         PrismaClient: FakeClient,
         PrismaNamespace: NAMESPACE,
-        adapter: (postgres) => {
+        createClientArgs: ({ postgres }) => {
           seen.push(postgres)
-          return { adapter: postgres }
+          return [{ adapter: postgres }]
         },
       })
 
@@ -86,7 +86,7 @@ describe('createPrismaDatabaseModule', () => {
     }
   })
 
-  it('createClientArgs 与 adapter 二选一；省略时等价于 new PrismaClient()', async () => {
+  it('createClientArgs 生效（构造参数数组）；省略时等价于 new PrismaClient()', async () => {
     process.env.DATABASE_URL = 'postgres://u:p@h:5432/db?schema=tenant'
     try {
       const database = createPrismaDatabaseModule({
@@ -113,9 +113,9 @@ describe('createPrismaDatabaseModule', () => {
         PrismaClient: FakeClient,
         PrismaNamespace: NAMESPACE,
         connectionStringEnv: 'PG_URL',
-        adapter: (postgres) => {
+        createClientArgs: ({ postgres }) => {
           seen.push({ schema: postgres.schema })
-          return {}
+          return []
         },
       })
 

@@ -75,9 +75,15 @@ export interface PrismaDatabaseModuleParams<Client> {
   PrismaClient: new (...args: never[]) => Client
   /** 各仓生成的命名空间（`instanceof` 判定用） */
   PrismaNamespace: PrismaNamespace
-  /** 从解析后的 Postgres 配置构造 Prisma 构造参数（如 `(pg) => new PrismaPg(pg, { schema: pg.schema })`） */
-  adapter?: (postgres: PostgresConfig) => unknown
-  /** 构造参数工厂（与 `adapter` 二选一；省略时等价于 `new PrismaClient()`） */
+  /**
+   * 构造**参数数组**工厂（省略时等价于 `new PrismaClient()`）。
+   *
+   * Prisma 7 的适配器经**构造参数**注入，故这里返回的是喂给 `new PrismaClient(...)` 的参数数组，比如：
+   *
+   * ```ts
+   * createClientArgs: ({ postgres }) => [{ adapter: new PrismaPg(postgres, { schema: postgres.schema }) }]
+   * ```
+   */
   createClientArgs?: (params: { postgres: PostgresConfig }) => unknown[]
   /** 可选：覆盖 operation 标签 */
   operationLabels?: PrismaOperationLabels
@@ -95,9 +101,7 @@ export function createPrismaDatabaseModule<Client>(
     createClient: () => {
       const connectionString = process.env[connectionStringEnv] ?? ''
       const postgres = loadPostgresConfigFromConnectionString(connectionString)
-      const args = params.adapter
-        ? [params.adapter(postgres)]
-        : (params.createClientArgs?.({ postgres }) ?? [])
+      const args = params.createClientArgs?.({ postgres }) ?? []
       return Reflect.construct(params.PrismaClient, args) as Client
     },
     classifyError: (error) => {
