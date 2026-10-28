@@ -86,7 +86,7 @@
 
 **② config：用户只提供 `loadConfig`**。业务运行配置（原 `globalConfig`）统一由 `defineServer` 的 `loadConfig: (ctx: ConfigContext<Setup>) => Config | Promise<Config>` 提供；框架负责调用、**由 Redis 失效通道主动触发的重载**、启动重试，并把结果经 **`ctx.readConfig(key)`** 供消费（§6）。**快照会过时**（失效通道触发的重载会改写它），因此消费点**必须每次调用访问器**，不得把结果缓存到局部变量 / 服务字段。入参 `ctx` 是**配置尚未就绪时的可见视图**（`ConfigContext` = `SetupContext & Live<Setup>`：`log` / `env` / `service` / `disposer` + `setup` 贴入的资源包，如 `database` / `redis` / `cache`），**不含** `config` / `readConfig` / `services` / `app`；函数内可直接读 `process.env`（env 已由框架加载好），也可经资源包里的 `database` 读库。
 
-**连接串在配置前由引导期 helper 读 env**：`DATABASE_URL` / `REDIS_URL`（及等价连接参数）由 `setup` 里调用的引导期 helper（`createPrismaDatabaseModule` / `createRedis`）在**配置前**直接从 env 读（固定约定），用于构造资源包，**不**取自 `loadConfig` 返回值；故 `loadConfig` 的 `ctx` 已贴入构造好的资源包（如 `database` / `redis` / `cache`），既不循环依赖，又能让业务配置从数据库加载（D9）。
+**连接串在配置前由 `setup` 直接读 env**：`DATABASE_URL` / `REDIS_URL`（及等价连接参数）由 `setup` 在**配置前**直接从 env 读（固定约定；框架只提供 `createRedis(ctx)`，`database` 由各仓自行构造），用于构造资源包，**不**取自 `loadConfig` 返回值；故 `loadConfig` 的 `ctx` 已贴入构造好的资源包（如 `database` / `redis` / `cache`），既不循环依赖，又能让业务配置从数据库加载（D9）。
 
 **③ 各仓现在手写、本设计不再需要的内容**：
 
@@ -94,7 +94,7 @@
 |---|---|
 | `load-env.ts`（三仓 md5 相同、`expense` 缺失） | 框架在 `startServer` 最早阶段固定 `loadEnvFiles()` |
 | `getPortFromEnv()` / `DEFAULT_INTERNAL_PORT` | 固定读取 `API_PORT`（不回退 `PORT`） |
-| `resolveDatabaseUrl()` 等约 70 行连接串解析 | 收敛进**引导期 helper**（`createPrismaDatabaseModule` / `createRedis`），由 `setup` 调用：从 env 读 `DATABASE_URL` / `REDIS_URL`，在**配置前**引导；`loadConfig` 只管业务配置值 |
+| `resolveDatabaseUrl()` 等约 70 行连接串解析 | 收敛进 `setup` 自身（从 env 读 `DATABASE_URL` / `REDIS_URL`，在**配置前**引导；框架只提供 `createRedis(ctx)`）；`loadConfig` 只管业务配置值 |
 | `resolveRedisUrl()` / `resolveCachePrefix()` | 连接串同上（`createRedis` 从 env 读）；`cache` 前缀改由 `service` 提供（`createCache(ctx, redis?)` 固定前缀 `<service>:`，§3.2） |
 | `global-config.ts`（294～415 行/仓） | 由 `loadConfig()` 返回值 `Config` 取代；各服务只留专属值 schema（文件不删） |
 | `config/index.ts` 的 `export const config = loadConfig()` | `defineServer({ loadConfig })` |
@@ -113,7 +113,7 @@
 
 ```ts
 import {
-  createAuthMiddleware, createCache, createPrismaDatabaseModule, createRateLimitMiddleware,
+  createAuthMiddleware, createCache, createRateLimitMiddleware,
   createRedis, defaultMiddlewares, defineServer, generateOpenApi, startServer,
 } from '@taicode/common-server/app'
 
@@ -133,11 +133,13 @@ export const server = defineServer({
   // 统一引导块：构造资源包（取代原 database / clients 两个字段）；在 loadConfig 之前执行
   setup: (ctx): AccountSetup => {             // ⚠️ 返回值必须显式标注返回类型（否则资源实现回调参数吃隐式 any）
     const redis = createRedis(ctx)            // 无 REDIS_URL → undefined（类型写 `RedisHandle | undefined`）
+    const connectionString = process.env.DATABASE_URL ?? ''
+    const schema = new URL(connectionString).searchParams.get('schema') ?? 'public'
     return {
-      database: createPrismaDatabaseModule({
-        PrismaClient,
-        PrismaNamespace: Prisma,
-        createClientArgs: ({ postgres }) => [{ adapter: new PrismaPg(postgres, { schema: postgres.schema }) }],
+      // 各仓自行构造（框架不再提供 Prisma 工厂）：适配器经构造参数注入；
+      // ⚠️ `?schema=` 是 Prisma 约定，pg 不认、会静默丢弃 → 必须转成 `options: '--search_path=…'`
+      database: new PrismaClient({
+        adapter: new PrismaPg({ connectionString, options: `--search_path=${schema}` }, { schema }),
       }),
       redis,
       cache: createCache(ctx, redis),
@@ -677,7 +679,7 @@ activate: onClose → ready → onReady → listen(+ signal)
 | 服务名 | `account` / `expense` / `notice` / `release` / `observai`（权限注册键） |
 | 请求 ID | **进日志 + 进响应 header `x-request-id`**；**不进响应体**；日志字段键名统一为全拼 `requestId` |
 | 错误判定 | `UserError.is()`（`Symbol.for`），**不用 `instanceof`** |
-| Prisma | 生成的 client 不得从 common 引用；各仓经 `setup` 里的 `createPrismaDatabaseModule(...)` 注入（作为资源包的一个值） |
+| Prisma | 生成的 client 不得从 common 引用；各仓在 `setup` 里**自行构造**（作为资源包的一个值），框架不再提供 Prisma 工厂 |
 | 权限点 | permission code 留在各服务，common 只提供机制 |
 | 返回值 | `startServer()` 返回**原生 `FastifyInstance`**；不包 `fastify-plugin`、不返回包装对象 |
 | 类型增强 | `request.user` / `request.token` / `request.id`、`routeOptions.config.accessControls` 的 `declare module 'fastify'` 由 common 统一提供；各仓删除自建声明 |
