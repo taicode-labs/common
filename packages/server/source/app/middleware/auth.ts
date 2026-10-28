@@ -222,7 +222,8 @@ export function createAuthMiddleware<Database = unknown, Config = unknown>(
           token,
           apiKey,
           service: ctx.service,
-          operation: request.routeOptions?.url,
+          // 权限目录同源、与 url 解耦：优先路由 `schema.operationId`，未声明时回落 url（不 fail-closed 到空）
+          operation: request.routeOptions?.schema?.operationId ?? request.routeOptions?.url,
           accessControls: request.routeOptions?.config?.accessControls,
         }
 
