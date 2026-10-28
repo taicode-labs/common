@@ -24,17 +24,17 @@ const listWidgetSchema = { operationId: 'listWidget' } as unknown as FastifySche
 const widgetDetailSchema = { operationId: 'getWidgetDetail' } as unknown as FastifySchema
 
 /** 自定义 verify：把入参收进 `capture`，回填最小 user / token */
-function captureVerify(capture: VerifyCapture[]): AuthMiddlewareOptions<unknown, AuthTestConfiguration>['verify'] {
+type AuthOptions = AuthMiddlewareOptions<unknown, AuthTestConfiguration>
+type AuthVerify = AuthOptions['verify']
+
+function captureVerify(capture: VerifyCapture[]): AuthVerify {
   return async (input) => {
     capture.push(input)
     return { user: { id: 'user-1' }, token: input.token }
   }
 }
 
-function createServer(
-  configuration: AuthTestConfiguration,
-  authOptions: AuthMiddlewareOptions<unknown, AuthTestConfiguration> = {},
-) {
+function createServer(configuration: AuthTestConfiguration, authOptions: AuthOptions = {}) {
   return defineServer({
     service: 'auth',
     title: 'Auth',
