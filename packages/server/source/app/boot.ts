@@ -74,7 +74,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * 资源包里的数据层错误分类器。
  *
  * 约定：`setup(ctx)` 返回的资源包里**任一**提供 `classifyError` 函数的值都会被用上
- * （典型用法是把 `createPrismaDatabaseModule(...)` 的返回值一并放进资源包）。
+ * （框架不再提供数据层 helper；由服务仓在资源包里自行提供一个带 `classifyError` 的值）。
  * 都没有 → 返回 `undefined`，响应层落 `UNKNOWN_ERROR` 兜底（与删除 `database` 字段前
  * `database: false` 的行为一致）。
  */

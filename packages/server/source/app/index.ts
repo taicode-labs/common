@@ -12,9 +12,6 @@ export type { ConfigEnv } from './env.js'
 // ── 错误类型（设计 §5.1 / D7）───────────────────────────────────
 export { UserError, SystemError } from './errors.js'
 
-// ── 数据层默认实现（设计 §3.2 / 调研 D）─────────────────────────
-export { createPrismaDatabaseModule, loadPostgresConfigFromConnectionString, DATABASE_ERROR_STATUS, DEFAULT_DATABASE_SCHEMA } from './database.js'
-
 // ── 引导期 helper（setup 统一引导块里按需调用）─────────────────
 export { createRedis, createCache, DEFAULT_REDIS_CACHE_TTL_SECONDS } from './redis.js'
 
@@ -53,6 +50,5 @@ export type {
   DisposerFunction,
 } from './types.js'
 export type { RedisSetupParams } from './redis.js'
-export type { PrismaDatabaseModuleParams, PostgresConfig, PrismaNamespace, PrismaOperationKey, PrismaOperationLabels } from './database.js'
 export type { CorsMiddlewareOptions, ContextMiddlewareOptions, AuthMiddlewareOptions, AuthSkip, AuthVerifyInput, AuthVerifyMetadata, AuthVerifyResult, AccountIntegrationConfig, RateLimitMiddlewareOptions } from './middleware/index.js'
 export type { AccessControl, RateLimitRule } from './type-augment.js'
