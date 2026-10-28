@@ -201,7 +201,7 @@ export const server = defineServer({
   database: createPrismaDatabaseModule({
     PrismaClient,
     PrismaNamespace: Prisma,
-    adapter: (pg) => new PrismaPg(pg, { schema: pg.schema }),
+    createClientArgs: ({ postgres }) => [{ adapter: new PrismaPg(postgres, { schema: postgres.schema }) }],
   }),
 
   errors: { UserError, SystemError },

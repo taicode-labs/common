@@ -137,7 +137,7 @@ export const server = defineServer({
       database: createPrismaDatabaseModule({
         PrismaClient,
         PrismaNamespace: Prisma,
-        adapter: (pg) => new PrismaPg(pg, { schema: pg.schema }),
+        createClientArgs: ({ postgres }) => [{ adapter: new PrismaPg(postgres, { schema: postgres.schema }) }],
       }),
       redis,
       cache: createCache(ctx, redis),
@@ -456,7 +456,7 @@ core = `schema` / `response` / `cookie` / `openapi` / `logging`（+ 既有 `requ
 |---|---|---|
 | `createCorsMiddleware` | `{ origins?: string[] \| '*'; credentials?: boolean }` | 不传 → **每次请求现读** `ctx.readConfig('cors')`（配置刷新后立即生效，不得缓存）；**未配置即放行任意源 + 首次请求 warn 一次**（对齐现状四家；构造期不读配置，规则 B）；迁移前须核对各环境 `cors` 行 |
 | `createContextMiddleware` | `{ decorateAs?: string }`（默认 `'ctx'`） | `decorateRequest('ctx', ...)`，消费既有 `context/createContext` |
-| `createAuthMiddleware` | `{ verify?; cookieNames?; registerPermissions?; skip?; mapError? }` | 校验下游 token（4/5 服务用）。默认 `skip`：`OPTIONS` → 未匹配路由 → `NoLoginRequired` → `docPath` → account 未配置 `serviceUrl` 时放行。默认 `verify` 为**框架内置 account HTTP 客户端**（`POST /gateway/verify` + 信封解析），可经 `verify` 整体替换。`registerPermissions` **默认 `true`**：`startServer` 的 `onReady` 阶段用内置 `extractPermissionOperations(app.swagger())` 提取操作（模块 `source/app/permission-operations.ts`，框架内置，**不进公共面**），非空则 `POST ${account.serviceUrl}/permission/operation/register`，体 `{ service, version, operations }`（`service` = `ctx.service`，`version` = `ServerConfig.version`，**必填，不再有 `'0.0.0'` 默认值**）；成功判定与 `/gateway/verify` 同口径（HTTP ok **且** 信封 `status === 'SUCCESS'`）。**跳过**：`registerPermissions === false`；`ctx.readConfig('account')` 无 `serviceUrl`（自然排除 account 自身）；出 spec 路径（`generateOpenApi` 不调 `loadConfig`，配置不可用）。**失败不致命**：`log.error` 后继续启动，不中断 `startServer` |
+| `createAuthMiddleware` | `{ verify?; cookieNames?; registerPermissions?; skip?; mapError? }` | 校验下游 token（4/5 服务用）。默认 `skip`：`OPTIONS` → 未匹配路由 → `NoLoginRequired` → `docPath`。默认 `verify` 为**框架内置 account HTTP 客户端**（`POST /gateway/verify` + 信封解析），可经 `verify` 整体替换——account `serviceUrl` 门槛**仅作用于内置 verify**，提供自定义 `verify` 时不做该门槛。`registerPermissions` **默认 `true`**：`startServer` 的 `onReady` 阶段读**框架路由注册表**（core 装配期 root `onRoute` 采集，`readRegisteredOperations` / `toPermissionOperations`；模块 `source/app/permission-operations.ts`，框架内置，**不进公共面**）提取操作，非空则 `POST ${account.serviceUrl}/permission/operation/register`，体 `{ service, version, operations }`（`service` = `ctx.service`，`version` = `ServerConfig.version`，**必填，不再有 `'0.0.0'` 默认值**）；成功判定与 `/gateway/verify` 同口径（HTTP ok **且** 信封 `status === 'SUCCESS'`）。**跳过**：`registerPermissions === false`；`ctx.readConfig('account')` 无 `serviceUrl`（自然排除 account 自身）；出 spec 路径（`generateOpenApi` 不调 `loadConfig`，配置不可用）。**失败不致命**：`log.error` 后继续启动，不中断 `startServer` |
 | `createRateLimitMiddleware` | `{ store?: 'redis' \| 'memory'; defaultLimit?: { max; windowMs } }` | 路由级限流 + Redis store（未配 Redis 自动降级 memory + warn）；`TOO_MANY_REQUESTS` 仍映射 **400**。**不在默认预设内**，要装就显式放进数组 |
 
 > `auth` 各字段契约（`AuthVerifyInput` / `AuthVerifyResult` / `AuthSkip` / `AccountIntegrationConfig` / `AuthMiddlewareOptions`）见 §5.2.1。
@@ -482,6 +482,17 @@ export function defaultMiddlewares<Setup, Config>(ctx: ServiceContext<Setup, Con
 下列类型均由 `@taicode/common-server/app` 以 `export type` 直接导出，字段名 / 可选性与实现原文一致。
 
 ```ts
+/** 传给 `verify` 的请求元信息（不参与鉴权判定，仅供下游审计 / 日志） */
+export interface AuthVerifyMetadata {
+  requestId?: string
+  method?: string
+  url?: string
+  ip?: string
+  ips?: string[]
+  userAgent?: string
+  referrer?: string
+}
+
 /** 传给 `verify` 的校验入参（不含 `service`，由中间件补齐，见下） */
 export interface AuthVerifyInput {
   token?: string
@@ -489,6 +500,7 @@ export interface AuthVerifyInput {
   operation?: string
   resource?: Record<string, unknown>
   accessControls?: string[]
+  metadata?: AuthVerifyMetadata
 }
 
 /** `verify` 的返回：只回填 `request.user` / `request.token` 两个装饰位 */
@@ -512,7 +524,7 @@ export interface AccountIntegrationConfig {
 }
 
 export interface AuthMiddlewareOptions<Setup = unknown, Config = unknown> {
-  /** 整体替换校验实现（缺省走框架内置 account HTTP 客户端） */
+  /** 整体替换校验实现（缺省走框架内置 account HTTP 客户端）；提供后不做 account `serviceUrl` 门槛 */
   verify?: (
     input: AuthVerifyInput & { service: string },
     ctx: MiddlewareContext<Setup, Config>,
@@ -532,10 +544,10 @@ export interface AuthMiddlewareOptions<Setup = unknown, Config = unknown> {
 
 - **凭证提取顺序**：`Authorization: Bearer <token>` → `Authorization: apikey-<key>` → 依次尝试 `cookieNames` 中的 cookie（取首个非空值）；三者皆无 → `UserError('INVALID_TOKEN', '缺少访问凭证')`。
 - **`cookieNames` 缺省**：未传或传空数组时，请求期现读 `ctx.readConfig('server').cookieNames`；仍为空则回落 `['token']`。
-- **`operation` / `accessControls`**：由中间件自动填入，取自匹配路由的 `request.routeOptions.url` 与 `request.routeOptions.config.accessControls`，调用方无需传。
+- **`operation` / `accessControls` / `resource` / `metadata`**：由中间件自动填入，调用方无需传。`operation` 优先取匹配路由 `schema.operationId`，未声明时回落 `request.routeOptions.url`；`accessControls` 取 `request.routeOptions.config.accessControls`；`resource` 取 `request.params`（路由参数）；`metadata` 取 `{ requestId, method, url, ip, ips, userAgent, referrer }`（依次来自 `request.id` / `request.method` / `request.url` / `request.ip` / `request.ips` / `request.headers['user-agent']` / `request.headers.referer`）。
 - **`service`**：中间件自动补为 `ctx.service`，故 `verify` 的实际入参是 `AuthVerifyInput & { service: string }`。
-- **默认 `skip`**（`defaultAuthSkip`，同属公共导出）：`OPTIONS` → 未匹配路由（无 `routeOptions.url`）→ `docPath` 前缀 → 路由配置含 `NoLoginRequired` → account 未配置 `serviceUrl`，任一命中即放行。
-- **默认 `verify`**（框架内置 account HTTP 客户端）：`POST ${account.serviceUrl}/gateway/verify`，体 `{ token, apiKey, service, operation, resource, accessControls }`；成功判定 = HTTP ok **且** 信封 `status === 'SUCCESS'`，否则抛 `UserError(status ?? 'AUTH_FAILED', message)`；成功时 `request.user = result.user`、`request.token = result.token`（默认实现回填 `data.token ?? 入参 token`）。
+- **默认 `skip`**（`defaultAuthSkip`，同属公共导出）：`OPTIONS` → 未匹配路由（无 `routeOptions.url`）→ `docPath` 前缀 → 路由配置含 `NoLoginRequired`，任一命中即放行。**account `serviceUrl` 门槛不在 `skip` 内**：它由 `preValidation` 钩子承担，且**仅在使用内置 verify 时**生效（`!options.verify && !account?.serviceUrl` 时放行）；提供自定义 `verify` 时仍照常校验。
+- **默认 `verify`**（框架内置 account HTTP 客户端）：`POST ${account.serviceUrl}/gateway/verify`，体 `{ token, apiKey, service, operation, resource, accessControls, metadata }`；成功判定 = HTTP ok **且** 信封 `status === 'SUCCESS'`，否则抛 `UserError(status ?? 'AUTH_FAILED', message)`；成功时 `request.user = result.user`、`request.token = result.token`（默认实现回填 `data.token ?? 入参 token`）。account 未配置 `serviceUrl` 时抛 `SystemError('CONFIG_UNAVAILABLE')`（不再 `new URL(path, undefined)` 抛 `TypeError`）；提供自定义 `verify` 时不受该门槛约束。
 - **`mapError` 缺省**：`UserError` / `SystemError` 原样抛出，其余（网络失败 / 非 JSON / 未知异常）→ `SystemError('EXTERNAL_SERVICE_ERROR', { cause })`。
 - **`registerPermissions`**：跳过条件与「失败不致命」见上表 `createAuthMiddleware` 行与 §10-11。
 
@@ -721,6 +733,8 @@ activate: onClose → ready → onReady → listen(+ signal)
 16. **删除装配期依赖守卫（已裁定）**：删除装配期守卫（连同其专用错误码；原「装配期守卫」整节删除，§5.1 / §7.1 同步）。理由：`dependsOn` 已从契约与类型中移除（§10-3），**对要求不存在的东西做运行期检查没有意义**；类型层已足够，框架不再为「甩 JS / `as any`」额外设护栏。
 
 17. **引入 `setup` 统一引导，取代 `database` / `clients`（已裁定）**：`ServerConfig.setup: (ctx: SetupContext) => Setup | Promise<Setup>` **必填**，在 `loadConfig` **之前**（连 core 装配之前）执行；`SetupContext` 只含引导期存在的 `log` / `env` / `service` / `disposer`。资源包经 `Live<T>`（剔 `false` 键）类型安全地贴到后续每个阶段的 ctx：`ConfigContext<Setup> = SetupContext & Live<Setup>`，`BaseContext` / `ServiceContext` / `ServicesContext` / `MiddlewareContext` 同步改由 `Setup` 泛型贯穿（不再写死 `database: Database`）。**三条硬约束**：① `setup` **返回值必须显式标注返回类型**（否则资源实现里的回调参数吃隐式 `any`）；② **缺省资源 = 显式可选 → `T | undefined`**（不是「键不存在」）；③ **`false` = 编译期静态开关**（不能做运行时条件；`Live<T>` 与运行时 `liveResources()` 双向剔除，保证二者一致）。框架只提供引导期 helper `createRedis(ctx)` / `createCache(ctx, redis?)`（从 env 读 `REDIS_URL`、前缀用 `ctx.service`，保持惰性包装规则 A），`createPrismaDatabaseModule` 保留。**保留键**：`SetupContext` 成员（`log` / `env` / `service` / `disposer`）与框架 ctx 成员（`app` / `readConfig` / `onConfigChange` / `version` / `services`）为保留名，资源包键不得占用。**约定键**：`redis`（`createRedis(ctx)` 返回值）→ 配置失效通道客户端（无则失效通道不启用）；资源包里任一提供 `classifyError` 的值 → 响应层数据层错误分类（缺省落 `UNKNOWN_ERROR`）。**关闭序 6 步 → 3 步**：`stopProducers` → `unsubscribeConfig` → `disposeLifecycleUnits`（中间件逆序 → services 逆序 → **setup 资源包逆序**）；「Redis / 数据库晚于一切消费者释放」语义由资源包的 `LifecycleUnit` 承接（原 `disposeRedis` / `disposeDatabase` / `disposeClients` 删除）。
+
+18. **框架缺口修复：swagger 时序 / 路由注册表 / operation / serviceUrl 门槛 / `adapter` 去重 / verify 入参（已裁定）**：① **swagger 时序**：`registerOpenApi` 改 async，注册 swagger / scalar 后 `await app.after()`，**确定性**保证 swagger 的 root `onRoute` 钩子在任何路由注册之前就位（不再依赖「cors 恰好顺带冲刷队列」这种隐式巧合）；core 装配期另挂 root `onRoute` 采集**框架路由注册表**（`{ method, url, operationId, summary, description, tags }`，跳过 Fastify 为 GET 自动生成的 HEAD，与 swagger 同口径），`auth` 的权限自注册改读该表（`readRegisteredOperations` / `toPermissionOperations`），**不再依赖 `app.swagger()`**（swagger 只负责出文档）；`extractPermissionOperations` 保留导出。② **`operation` 取值**：`routeOptions.schema.operationId ?? routeOptions.url`（与权限目录同源、稳定、与 url 解耦；未声明 `operationId` 的路由不 fail-closed 到空）。③ **account `serviceUrl` 门槛只作用于内置 verify**：从 `defaultAuthSkip` 拆出，改为钩子内 `!options.verify && !account?.serviceUrl` 时放行；`defaultVerify` 缺 `serviceUrl` 时抛 `SystemError('CONFIG_UNAVAILABLE')`（不再 `new URL(path, undefined)` 抛 `TypeError`）；`onReady` 自注册的 `serviceUrl` 门槛**保留**（它真的要 POST）。④ **删除重复的 `adapter`**：`PrismaDatabaseModuleParams` 只保留 `createClientArgs`（返回**构造参数数组**，Prisma 7 适配器经构造参数注入）。⑤ **`AuthVerifyInput` 补 `resource` / `metadata`**：`resource` = 路由参数（`request.params`），新增 `AuthVerifyMetadata`（`requestId` / `method` / `url` / `ip` / `ips` / `userAgent` / `referrer`），内置 verify 的 POST body 一并带上二者。
 
 ---
 
