@@ -41,24 +41,18 @@
 
 一句话：**旧设计让每个服务「组装一个服务器」；本设计让每个服务「声明一个服务」。**
 
-### 2.1 概念定位：core / backing services / services 三层词表
+### 2.1 概念定位：core 与「服务仓声明的东西」
 
-`create-server` 里一切实体按**归属与可替换性**分成三层，避免把「框架机械」与「业务单元」混为一谈：
+`create-server` 里只有一条硬分界，判断依据是**谁拥有、能否替换**：
 
-| 层 | 名称 | 内容 | 谁拥有 | 能否替换 | 何时构造 | 发布在哪 |
-|---|---|---|---|---|---|---|
-| **core** | 框架机械 | `schema` / `response` / `cookie` / `openapi` / `logging`（+ `requestId`） | **框架** | ❌ 既不能替换也不能修改 | `createFastify` 之后立即装配 | 框架内部（`source/app/core/*`），不进公共面 |
-| **backing services** | 支撑服务 | `database` / `redis` / `cache`（及外链客户端等） | **服务仓**（经 `setup` 声明） | ✅ 整体可换（实现满足端口即可） | `setup(ctx)` 里构造（**不建连**，规则 A） | 资源包（`Setup`），贴到后续每个阶段的 `ctx` |
-| **services** | 业务单元 | `emailProcessor` / 各类 `LifecycleUnit` 业务实现 | **服务仓** | ✅ 可增删 | `services(ctx)` 里构造（`loadConfig` 之后） | `services` 工厂返回值（`Services` 泛型） |
+| | 内容 | 谁拥有 | 能否替换 | 何时构造 |
+|---|---|---|---|---|
+| **core**（框架机械） | `schema` / `response` / `cookie` / `openapi` / `logging`（+ `requestId`） | **框架** | ❌ 既不能替换也不能修改 | `createFastify` 之后立即装配 |
+| **服务仓声明的东西** | `setup` 产出的资源（`database` / `redis` / `cache` / 外链客户端等）与 `services` 产出的业务单元 | **服务仓** | ✅ 可整体替换、可增删 | `setup` 在 `loadConfig` **之前**；`services` 在 `loadConfig` **之后** |
 
-**判定标准**（一条实体归哪层，按序自问）：
+**唯一分界**：core 锁定；除此以外的一切都由服务仓自己声明、自己构造，框架只提供工厂与接线位（`setup` / `services` / `middlewares`）。
 
-1. **谁拥有**：框架机械属于 core；由服务仓声明、构造的属于 backing services / services。
-2. **能否替换**：core 锁定不可动；其余都可整体替换或增删。
-3. **何时构造**：core 在 `createFastify` 后立刻装配；backing services 在 `setup`（**`loadConfig` 之前**）构造；services 在 `services()`（`loadConfig` 之后）构造。
-4. **发布在哪**：core 只在框架内部；backing services 与 services 都由服务仓经 `setup` / `services` 工厂进入 `ctx`，契约均为公共类型。
-
-**关键分界**：`database` / `redis` / `cache` **不是 core**（框架不持有、可整体替换），而是 `setup` 产出的 **backing services**；框架只提供**引导期 helper**（`createRedis(ctx)` / `createCache(ctx, redis?)` / `createPrismaDatabaseModule(...)`），由 `setup` 按需调用（§3.1 / §3.2）。
+**`database` / `redis` / `cache` 不在 core 里**：框架不持有它们，只提供**引导期 helper**（`createRedis(ctx)` / `createCache(ctx, redis?)` / `createPrismaDatabaseModule(...)`），由 `setup` 按需调用（§3.1 / §3.2）。
 
 ---
 
