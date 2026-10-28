@@ -16,6 +16,7 @@ export type {
   AuthMiddlewareOptions,
   AuthSkip,
   AuthVerifyInput,
+  AuthVerifyMetadata,
   AuthVerifyResult,
 } from './auth.js'
 export type { RateLimitMiddlewareOptions } from './rate-limit.js'

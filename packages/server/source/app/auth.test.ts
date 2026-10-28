@@ -21,6 +21,7 @@ interface AuthTestConfiguration {
 type VerifyCapture = AuthVerifyInput & { service: string }
 
 const listWidgetSchema = { operationId: 'listWidget' } as unknown as FastifySchema
+const widgetDetailSchema = { operationId: 'getWidgetDetail' } as unknown as FastifySchema
 
 /** 自定义 verify：把入参收进 `capture`，回填最小 user / token */
 function captureVerify(capture: VerifyCapture[]): AuthMiddlewareOptions<unknown, AuthTestConfiguration>['verify'] {
@@ -49,6 +50,7 @@ function createServer(
     routers: (ctx) => {
       ctx.app.get('/widget/with-operation', { schema: listWidgetSchema }, () => ({ ok: true }))
       ctx.app.get('/widget/no-operation', () => ({ ok: true }))
+      ctx.app.get('/widget/:id/detail', { schema: widgetDetailSchema }, () => ({ ok: true }))
     },
   })
 }
@@ -83,6 +85,78 @@ describe('auth verify 入参（设计 §5.2.1）', () => {
 
       expect(capture.map((input) => input.operation)).toEqual(['listWidget', '/widget/no-operation'])
       expect(capture.map((input) => input.service)).toEqual(['auth', 'auth'])
+    } finally {
+      await app.close()
+    }
+  })
+})
+
+describe('resource / metadata（设计 §5.2.1）', () => {
+  it('resource 取路由参数、metadata 填请求元信息', async () => {
+    const capture: VerifyCapture[] = []
+    const app = await startServer(
+      createServer(
+        { account: { enabled: true, serviceUrl: 'http://account.local' } },
+        { verify: captureVerify(capture) },
+      ),
+      { listen: false, runWorkers: false },
+    )
+
+    try {
+      await request(app, '/widget/w-9/detail', { 'user-agent': 'auth-test-agent' })
+
+      const input = capture[0]
+      expect(input.resource).toEqual({ id: 'w-9' })
+      expect(input.metadata).toMatchObject({
+        method: 'GET',
+        url: '/widget/w-9/detail',
+        userAgent: 'auth-test-agent',
+      })
+      expect(typeof input.metadata?.requestId).toBe('string')
+      expect(typeof input.metadata?.ip).toBe('string')
+    } finally {
+      await app.close()
+    }
+  })
+
+  it('内置 verify 的 POST body 一并带上 resource 与 metadata', async () => {
+    interface VerifyRequestBody {
+      operation?: string
+      resource?: Record<string, unknown>
+      metadata?: Record<string, unknown>
+    }
+
+    const requests: Array<{ url: string; body?: VerifyRequestBody }> = []
+    const fetchStub = vi.fn(async (input: string | URL, init?: RequestInit) => {
+      requests.push({
+        url: typeof input === 'string' ? input : input.toString(),
+        body: init?.body ? (JSON.parse(String(init.body)) as VerifyRequestBody) : undefined,
+      })
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ status: 'SUCCESS', data: { user: { id: 'u' }, token: 'token-1' } }),
+      }
+    })
+    vi.stubGlobal('fetch', fetchStub)
+
+    const app = await startServer(
+      createServer({ account: { enabled: true, serviceUrl: 'http://account.local' } }),
+      { listen: false, runWorkers: false },
+    )
+
+    try {
+      await request(app, '/widget/w-9/detail', { 'user-agent': 'auth-test-agent' })
+
+      expect(requests).toHaveLength(1)
+      expect(requests[0].url).toBe('http://account.local/gateway/verify')
+      expect(requests[0].body?.operation).toBe('getWidgetDetail')
+      expect(requests[0].body?.resource).toEqual({ id: 'w-9' })
+      expect(requests[0].body?.metadata).toMatchObject({
+        method: 'GET',
+        url: '/widget/w-9/detail',
+        userAgent: 'auth-test-agent',
+      })
     } finally {
       await app.close()
     }

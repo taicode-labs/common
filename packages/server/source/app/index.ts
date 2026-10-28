@@ -54,5 +54,5 @@ export type {
 } from './types.js'
 export type { RedisSetupParams } from './redis.js'
 export type { PrismaDatabaseModuleParams, PostgresConfig, PrismaNamespace, PrismaOperationKey, PrismaOperationLabels } from './database.js'
-export type { CorsMiddlewareOptions, ContextMiddlewareOptions, AuthMiddlewareOptions, AuthSkip, AuthVerifyInput, AuthVerifyResult, AccountIntegrationConfig, RateLimitMiddlewareOptions } from './middleware/index.js'
+export type { CorsMiddlewareOptions, ContextMiddlewareOptions, AuthMiddlewareOptions, AuthSkip, AuthVerifyInput, AuthVerifyMetadata, AuthVerifyResult, AccountIntegrationConfig, RateLimitMiddlewareOptions } from './middleware/index.js'
 export type { AccessControl, RateLimitRule } from './type-augment.js'

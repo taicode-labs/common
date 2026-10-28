@@ -18,12 +18,25 @@ import type { FastifyRequest } from 'fastify'
  * （`POST /permission/operation/register`，见 `../permission-operations.js`）。
  */
 
+export interface AuthVerifyMetadata {
+  requestId?: string
+  method?: string
+  url?: string
+  ip?: string
+  ips?: string[]
+  userAgent?: string
+  referrer?: string
+}
+
 export interface AuthVerifyInput {
   token?: string
   apiKey?: string
   operation?: string
+  /** 路由参数（`request.params`），如 `:id` 这类路径参数 */
   resource?: Record<string, unknown>
   accessControls?: string[]
+  /** 请求元信息（仅供下游审计 / 日志；不参与鉴权判定） */
+  metadata?: AuthVerifyMetadata
 }
 
 export interface AuthVerifyResult {
@@ -142,6 +155,7 @@ async function defaultVerify(input: AuthVerifyPayload, account: AccountIntegrati
       operation: input.operation,
       resource: input.resource,
       accessControls: input.accessControls,
+      metadata: input.metadata,
     }),
   })
 
@@ -237,7 +251,17 @@ export function createAuthMiddleware<Database = unknown, Config = unknown>(
           service: ctx.service,
           // 权限目录同源、与 url 解耦：优先路由 `schema.operationId`，未声明时回落 url（不 fail-closed 到空）
           operation: request.routeOptions?.schema?.operationId ?? request.routeOptions?.url,
+          resource: request.params as Record<string, unknown>,
           accessControls: request.routeOptions?.config?.accessControls,
+          metadata: {
+            requestId: request.id,
+            method: request.method,
+            url: request.url,
+            ip: request.ip,
+            ips: request.ips,
+            userAgent: request.headers['user-agent'],
+            referrer: request.headers.referer,
+          },
         }
 
         try {
