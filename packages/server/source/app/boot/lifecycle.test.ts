@@ -9,7 +9,7 @@ import { disposeServices, initServiceUnits } from './lifecycle.js'
  * - **每个阶段一个 `Disposer`**（`ctx.disposer`）：创建处注册释放，关闭时按阶段逆序 flush；
  * - **`services` 额外有逐单元生命周期**：按**对象声明序** `init` / **逆序** `dispose`；
  * - services 阶段内部：先 flush 自己的 `disposer`，再逐单元 `dispose`；
- * - **没有 `dependsOn`**（`services` 的 ctx 没有 `services` 字段，编译期禁止互依）；
+ * - **`services` 不得相互依赖**：`ServiceContext` 没有 `services` 字段，互依在编译期被结构性地挡住；
  * - 单元名 = **对象键**。
  */
 

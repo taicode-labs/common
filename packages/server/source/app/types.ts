@@ -221,15 +221,10 @@ export type RoutersFactory<S> = (ctx: RouterContext<S>) => void | Promise<void>
 
 /**
  * `services` 返回值形状闸门：
- * - 原始类型值（`string` / `number` / `boolean`）**拒绝**（防把配置塞进 services）；
- * - 声明了 `dependsOn` 的值**拒绝**（禁 service 互依）。
+ * - 原始类型值（`string` / `number` / `boolean`）**拒绝**（防把配置塞进 services）。
  */
 export type ServicesShape<S> = {
-  [K in keyof S]: S[K] extends string | number | boolean
-    ? never
-    : S[K] extends { dependsOn: unknown }
-      ? never
-      : S[K]
+  [K in keyof S]: S[K] extends string | number | boolean ? never : S[K]
 }
 
 // ────────────────────────────────────────────────────────────

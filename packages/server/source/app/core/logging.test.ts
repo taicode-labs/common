@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { createLoggerOptions } from './logging.js'
-import { createTestConfigEnv } from '../test-support.js'
+import { createTestConfigEnv } from '../tests/test-support.js'
 
 /**
  * logger 选项（设计 §5.1）。
