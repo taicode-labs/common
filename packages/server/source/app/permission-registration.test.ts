@@ -201,7 +201,7 @@ describe('权限操作自注册（设计 §5.2 / §10-11）', () => {
     }
   })
 
-  it('出 spec 路径（generateOpenApi 不调 loadConfig）不注册', async () => {
+  it('出 spec 路径（generateOpenApi 不调 config）不注册', async () => {
     const { fetchStub } = stubFetch(() => ({ status: 200, payload: { status: 'SUCCESS' } }))
 
     const spec = (await generateOpenApi(
