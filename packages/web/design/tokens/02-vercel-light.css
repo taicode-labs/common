@@ -1,0 +1,140 @@
+/* 02 · Vercel 浅色 — token 覆盖
+   基准：暗色优先（:root 为深色），浅色由深色派生（.theme-light）。
+   色相：纯黑白灰、几何边界、零阴影，用精确间距和字号层级建立秩序。
+   圆角：--radius 0.375rem · 卡片 --radius-xl 0.5rem · 徽章 0.25rem
+   字号 6 档：12px / 13px / 14px / 16px / 22px / 32px；字重 3 档：400 / 500 / 600；间距 4/8 网格。
+
+   对比度实测（深色）
+     正文 --foreground / --background        20.11:1
+     正文 --foreground / --card              18.96:1
+     次要 --muted-foreground / --card        7.41:1
+     按钮 --primary-foreground / --primary   19.72:1
+     边界 --input / --card                   3.16:1
+     焦点 --ring / --background              9.44:1
+     徽章 success / 14% tint on --card       7.91:1
+     徽章 warning / 14% tint on --card       9.42:1
+     徽章 danger  / 14% tint on --card       4.96:1
+
+   对比度实测（浅色）
+     正文 --foreground / --background        19.79:1
+     正文 --foreground / --card              19.79:1
+     次要 --muted-foreground / --card        7.44:1
+     按钮 --primary-foreground / --primary   19.23:1
+     边界 --input / --card                   3.23:1
+     焦点 --ring / --background              7.44:1
+     徽章 success / 14% tint on --card       4.86:1
+     徽章 warning / 14% tint on --card       4.58:1
+     徽章 danger  / 14% tint on --card       4.80:1
+
+   完整 token 表与承载底色见 ../README.md。
+*/
+
+:root {
+  color-scheme: dark;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Inter", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-base: 14px;
+  --text-lg: 16px;
+  --text-xl: 22px;
+  --text-2xl: 32px;
+  --weight-normal: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --sidebar-width: 224px;
+  --content-max: 1200px;
+  --content-pad: 32px;
+  --section-gap: 24px;
+  --control-h: 36px;
+  --row-h: 52px;
+  --card-pad: 20px;
+  --radius: 0.375rem;
+  --radius-sm: calc(var(--radius) - 2px);
+  --radius-md: var(--radius);
+  --radius-lg: calc(var(--radius) + 2px);
+  --radius-xl: 0.5rem;
+  --badge-radius: 0.25rem;
+  --background: oklch(0 0 0);
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.145 0 0);
+  --card-foreground: oklch(0.985 0 0);
+  --popover: oklch(0.18 0 0);
+  --popover-foreground: oklch(0.985 0 0);
+  --primary: oklch(0.985 0 0);
+  --primary-foreground: oklch(0.1 0 0);
+  --secondary: oklch(0.2 0 0);
+  --secondary-foreground: oklch(0.98 0 0);
+  --muted: oklch(0.18 0 0);
+  --muted-foreground: oklch(0.7 0 0);
+  --accent: oklch(0.23 0 0);
+  --accent-foreground: oklch(0.98 0 0);
+  --destructive: oklch(0.65 0.2 25);
+  --destructive-foreground: oklch(0.1 0 0);
+  --border: oklch(1 0 0 / 12%);
+  --input: oklch(0.49 0 0);
+  --ring: oklch(0.75 0 0);
+  --chart-1: oklch(0.72 0.15 255);
+  --chart-2: oklch(0.74 0.16 155);
+  --chart-3: oklch(0.78 0.1 200);
+  --chart-4: oklch(0.82 0.14 85);
+  --chart-5: oklch(0.68 0.2 25);
+  --sidebar: oklch(0.08 0 0);
+  --sidebar-foreground: oklch(0.95 0 0);
+  --sidebar-primary: oklch(0.985 0 0);
+  --sidebar-primary-foreground: oklch(0.1 0 0);
+  --sidebar-accent: oklch(0.2 0 0);
+  --sidebar-accent-foreground: oklch(0.98 0 0);
+  --sidebar-border: oklch(1 0 0 / 12%);
+  --sidebar-ring: oklch(0.75 0 0);
+}
+
+.theme-light {
+  color-scheme: light;
+  --radius: 0.375rem;
+  --radius-sm: calc(var(--radius) - 2px);
+  --radius-md: var(--radius);
+  --radius-lg: calc(var(--radius) + 2px);
+  --radius-xl: 0.5rem;
+  --badge-radius: 0.25rem;
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.145 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.145 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.145 0 0);
+  --primary: oklch(0.145 0 0);
+  --primary-foreground: oklch(0.99 0 0);
+  --secondary: oklch(0.965 0 0);
+  --secondary-foreground: oklch(0.2 0 0);
+  --muted: oklch(0.97 0 0);
+  --muted-foreground: oklch(0.45 0 0);
+  --accent: oklch(0.955 0 0);
+  --accent-foreground: oklch(0.2 0 0);
+  --destructive: oklch(0.53 0.21 27);
+  --destructive-foreground: oklch(1 0 0);
+  --border: oklch(0.89 0 0);
+  --input: oklch(0.65 0 0);
+  --ring: oklch(0.45 0 0);
+  --chart-1: oklch(0.48 0.18 255);
+  --chart-2: oklch(0.48 0.13 155);
+  --chart-3: oklch(0.5 0.1 200);
+  --chart-4: oklch(0.52 0.12 75);
+  --chart-5: oklch(0.55 0.2 25);
+  --sidebar: oklch(0.985 0 0);
+  --sidebar-foreground: oklch(0.145 0 0);
+  --sidebar-primary: oklch(0.145 0 0);
+  --sidebar-primary-foreground: oklch(0.99 0 0);
+  --sidebar-accent: oklch(0.945 0 0);
+  --sidebar-accent-foreground: oklch(0.145 0 0);
+  --sidebar-border: oklch(0.9 0 0);
+  --sidebar-ring: oklch(0.45 0 0);
+}

@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="zh-CN" class="theme-dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>后台设计系统小样 · 4 个方向</title>
+<style>
+:root {
+  --background: oklch(0.145 0.008 275);
+  --foreground: oklch(0.965 0.004 275);
+  --card: oklch(0.185 0.008 275);
+  --muted: oklch(0.225 0.008 275);
+  --muted-foreground: oklch(0.70 0.012 275);
+  --border: oklch(1 0 0 / 9%);
+  --primary: oklch(0.572 0.185 275);
+  --primary-foreground: oklch(0.99 0 0);
+  --radius: 0.375rem;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Inter", "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  min-height: 100vh;
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+a { color: inherit; text-decoration: none; }
+:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.page { width: 100%; max-width: 1180px; margin: 0 auto; padding: 48px 32px 40px; }
+.hero { display: flex; align-items: flex-start; justify-content: space-between; gap: 32px; padding-bottom: 32px; border-bottom: 1px solid var(--border); }
+.hero-main { display: flex; gap: 16px; min-width: 0; }
+.mark {
+  display: grid; place-items: center; width: 40px; height: 40px; flex: none;
+  border-radius: 8px; background: var(--primary); color: var(--primary-foreground);
+  font-weight: 600; letter-spacing: .02em;
+}
+.eyebrow { color: var(--muted-foreground); font-size: 12px; letter-spacing: .06em; }
+h1 { margin: 8px 0 8px; font-size: 32px; line-height: 1.15; letter-spacing: -.03em; font-weight: 600; }
+.hero p { margin: 0; max-width: 640px; color: var(--muted-foreground); font-size: 14px; }
+.hero p code { padding: 1px 4px; border: 1px solid var(--border); border-radius: 4px; background: var(--muted); color: var(--foreground); font-size: 12px; }
+.hero-meta { display: flex; align-items: center; gap: 8px; flex: none; padding-top: 6px; color: var(--muted-foreground); font-size: 12px; white-space: nowrap; }
+.hero-meta b { color: var(--foreground); font-weight: 500; }
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; padding-top: 32px; }
+.card {
+  display: flex; flex-direction: column;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+  transition: border-color .16s ease, transform .16s ease, background-color .16s ease;
+}
+.card:hover { border-color: color-mix(in oklab, var(--primary) 55%, var(--border)); transform: translateY(-2px); }
+.card-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.no { color: var(--muted-foreground); font-size: 12px; font-variant-numeric: tabular-nums; letter-spacing: .08em; }
+.mode { padding: 0 8px; border: 1px solid var(--border); border-radius: 999px; color: var(--muted-foreground); font-size: 12px; line-height: 20px; }
+.thumb {
+  display: grid; grid-template-columns: 64px minmax(0, 1fr);
+  height: 148px; margin-bottom: 16px;
+  border: 1px solid var(--p-border);
+  border-radius: 8px;
+  background: var(--p-bg);
+  overflow: hidden;
+}
+.thumb-side { display: flex; flex-direction: column; gap: 8px; padding: 12px 10px; border-right: 1px solid var(--p-border); background: var(--p-card); }
+.thumb-logo { width: 16px; height: 16px; border-radius: 4px; background: var(--p-primary); }
+.thumb-line { display: block; height: 4px; border-radius: 999px; background: var(--p-muted); opacity: .8; }
+.thumb-side .thumb-line:nth-child(3) { background: var(--p-primary); opacity: .9; }
+.thumb-main { display: flex; flex-direction: column; gap: 10px; padding: 12px; }
+.thumb-top { display: flex; align-items: center; justify-content: space-between; }
+.thumb-pill { width: 32px; height: 8px; border-radius: 999px; background: var(--p-primary); }
+.thumb-kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.thumb-kpis span { display: block; height: 30px; border: 1px solid var(--p-border); border-radius: 4px; background: var(--p-card); }
+.thumb-rows { display: flex; flex-direction: column; gap: 6px; }
+.thumb-rows span { display: block; height: 10px; border-radius: 3px; background: var(--p-card); border: 1px solid var(--p-border); }
+.thumb-rows span:nth-child(2) { width: 88%; }
+.thumb-rows span:nth-child(3) { width: 94%; }
+.thumb-rows span:nth-child(4) { width: 72%; }
+.w-30 { width: 30%; } .w-40 { width: 40%; } .w-50 { width: 50%; }
+.w-60 { width: 60%; } .w-70 { width: 70%; }
+h2 { margin: 0 0 4px; font-size: 16px; font-weight: 600; letter-spacing: -.01em; }
+.tagline { margin: 0 0 12px; color: var(--foreground); font-size: 13px; }
+.fit { display: flex; gap: 8px; margin: 0; color: var(--muted-foreground); font-size: 12px; }
+.fit span { flex: none; color: var(--muted-foreground); opacity: .75; }
+.card-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: auto; padding-top: 16px; border-top: 1px solid var(--border); }
+.swatches { display: flex; align-items: center; gap: 4px; }
+.swatches span { width: 14px; height: 14px; border-radius: 50%; border: 1px solid var(--p-border); }
+.swatches span:nth-child(1) { background: var(--p-bg); }
+.swatches span:nth-child(2) { background: var(--p-primary); }
+.swatches span:nth-child(3) { background: var(--p-green); }
+.swatches span:nth-child(4) { background: var(--p-fg); }
+.open { color: var(--foreground); font-size: 12px; font-weight: 500; }
+.card:hover .open { color: var(--primary); }
+.foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--border); color: var(--muted-foreground); font-size: 12px; }
+.foot a { color: var(--foreground); text-decoration: underline; text-underline-offset: 2px; }
+@media (max-width: 860px) {
+  .page { padding: 32px 16px; }
+  .grid { grid-template-columns: 1fr; }
+  .hero { flex-direction: column; }
+  .hero-meta { padding-top: 0; }
+  h1 { font-size: 28px; }
+}
+.dir-01 {
+  --p-bg: oklch(0.145 0.008 275);
+  --p-card: oklch(0.185 0.008 275);
+  --p-border: oklch(1 0 0 / 9%);
+  --p-primary: oklch(0.572 0.185 275);
+  --p-green: oklch(0.75 0.15 155);
+  --p-fg: oklch(0.965 0.004 275);
+  --p-muted: oklch(0.225 0.008 275);
+}
+.dir-02 {
+  --p-bg: oklch(1 0 0);
+  --p-card: oklch(1 0 0);
+  --p-border: oklch(0.89 0 0);
+  --p-primary: oklch(0.145 0 0);
+  --p-green: oklch(0.48 0.13 155);
+  --p-fg: oklch(0.145 0 0);
+  --p-muted: oklch(0.97 0 0);
+}
+.dir-03 {
+  --p-bg: oklch(0.985 0.006 265);
+  --p-card: oklch(1 0 0);
+  --p-border: oklch(0.9 0.012 265);
+  --p-primary: oklch(0.53 0.23 275);
+  --p-green: oklch(0.49 0.14 160);
+  --p-fg: oklch(0.22 0.04 265);
+  --p-muted: oklch(0.96 0.012 265);
+}
+.dir-04 {
+  --p-bg: oklch(0.985 0.005 85);
+  --p-card: oklch(1 0 0);
+  --p-border: oklch(0.9 0.008 80);
+  --p-primary: oklch(0.32 0.018 60);
+  --p-green: oklch(0.5 0.08 150);
+  --p-fg: oklch(0.3 0.012 60);
+  --p-muted: oklch(0.955 0.008 80);
+}
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="hero">
+    <div class="hero-main">
+      <div class="mark" aria-hidden="true">T</div>
+      <div>
+        <div class="eyebrow">TAICODE · WEB DESIGN SYSTEM</div>
+        <h1>后台设计系统小样</h1>
+        <p>同一套「成员管理」界面，四种企业级方向。每个文件自包含、无外部依赖，右上角可切换明暗；暗色 token 先行，浅色派生。</p>
+      </div>
+    </div>
+    <div class="hero-meta"><b>4 个方向</b><span>·</span><span>2026-10-29</span></div>
+  </header>
+
+  <main class="grid">
+
+    <a class="card dir-01" href="samples/01-linear-dark.html">
+      <div class="card-top">
+        <span class="no">01</span>
+        <span class="mode">深色优先</span>
+      </div>
+      <div class="thumb" aria-hidden="true">
+        <div class="thumb-side">
+          <span class="thumb-logo"></span>
+          <span class="thumb-line w-70"></span>
+          <span class="thumb-line w-50"></span>
+          <span class="thumb-line w-60"></span>
+          <span class="thumb-line w-40"></span>
+        </div>
+        <div class="thumb-main">
+          <div class="thumb-top"><span class="thumb-line w-30"></span><span class="thumb-pill"></span></div>
+          <div class="thumb-kpis"><span></span><span></span><span></span></div>
+          <div class="thumb-rows"><span></span><span></span><span></span><span></span></div>
+        </div>
+      </div>
+      <h2>Linear 深色</h2>
+      <p class="tagline">深色基准、锐利紧凑、低饱和靛紫点缀，信息密度最高的工程团队控制台。</p>
+      <p class="fit"><span>适用</span>研发 / 平台工程、监控与运维后台、需要长时间沉浸的高密度工作台。</p>
+      <div class="card-foot">
+        <div class="swatches"><span></span><span></span><span></span><span></span></div>
+        <span class="open">打开小样 <span aria-hidden="true">→</span></span>
+      </div>
+    </a>
+    <a class="card dir-02" href="samples/02-vercel-light.html">
+      <div class="card-top">
+        <span class="no">02</span>
+        <span class="mode">浅色优先</span>
+      </div>
+      <div class="thumb" aria-hidden="true">
+        <div class="thumb-side">
+          <span class="thumb-logo"></span>
+          <span class="thumb-line w-70"></span>
+          <span class="thumb-line w-50"></span>
+          <span class="thumb-line w-60"></span>
+          <span class="thumb-line w-40"></span>
+        </div>
+        <div class="thumb-main">
+          <div class="thumb-top"><span class="thumb-line w-30"></span><span class="thumb-pill"></span></div>
+          <div class="thumb-kpis"><span></span><span></span><span></span></div>
+          <div class="thumb-rows"><span></span><span></span><span></span><span></span></div>
+        </div>
+      </div>
+      <h2>Vercel 浅色</h2>
+      <p class="tagline">纯黑白灰、几何边界、零阴影，用精确间距和字号层级建立秩序。</p>
+      <p class="fit"><span>适用</span>开发者工具、API / 部署平台、需要冷静、克制、工具感强的产品后台。</p>
+      <div class="card-foot">
+        <div class="swatches"><span></span><span></span><span></span><span></span></div>
+        <span class="open">打开小样 <span aria-hidden="true">→</span></span>
+      </div>
+    </a>
+    <a class="card dir-03" href="samples/03-stripe-light.html">
+      <div class="card-top">
+        <span class="no">03</span>
+        <span class="mode">浅色优先</span>
+      </div>
+      <div class="thumb" aria-hidden="true">
+        <div class="thumb-side">
+          <span class="thumb-logo"></span>
+          <span class="thumb-line w-70"></span>
+          <span class="thumb-line w-50"></span>
+          <span class="thumb-line w-60"></span>
+          <span class="thumb-line w-40"></span>
+        </div>
+        <div class="thumb-main">
+          <div class="thumb-top"><span class="thumb-line w-30"></span><span class="thumb-pill"></span></div>
+          <div class="thumb-kpis"><span></span><span></span><span></span></div>
+          <div class="thumb-rows"><span></span><span></span><span></span><span></span></div>
+        </div>
+      </div>
+      <h2>Stripe 浅色</h2>
+      <p class="tagline">品牌靛蓝、柔和阴影与圆角、克制的渐变，专业金融级质感。</p>
+      <p class="fit"><span>适用</span>商业化 SaaS、计费 / 订阅 / 支付后台、面向客户的成功与运营团队。</p>
+      <div class="card-foot">
+        <div class="swatches"><span></span><span></span><span></span><span></span></div>
+        <span class="open">打开小样 <span aria-hidden="true">→</span></span>
+      </div>
+    </a>
+    <a class="card dir-04" href="samples/04-notion-calm.html">
+      <div class="card-top">
+        <span class="no">04</span>
+        <span class="mode">浅色优先</span>
+      </div>
+      <div class="thumb" aria-hidden="true">
+        <div class="thumb-side">
+          <span class="thumb-logo"></span>
+          <span class="thumb-line w-70"></span>
+          <span class="thumb-line w-50"></span>
+          <span class="thumb-line w-60"></span>
+          <span class="thumb-line w-40"></span>
+        </div>
+        <div class="thumb-main">
+          <div class="thumb-top"><span class="thumb-line w-30"></span><span class="thumb-pill"></span></div>
+          <div class="thumb-kpis"><span></span><span></span><span></span></div>
+          <div class="thumb-rows"><span></span><span></span><span></span><span></span></div>
+        </div>
+      </div>
+      <h2>Notion 温和</h2>
+      <p class="tagline">暖灰底色、低对比层级、充足留白，友好而不失专业。</p>
+      <p class="fit"><span>适用</span>内容 / 知识管理、HR 与行政后台、需要降低认知负担的协作型工具。</p>
+      <div class="card-foot">
+        <div class="swatches"><span></span><span></span><span></span><span></span></div>
+        <span class="open">打开小样 <span aria-hidden="true">→</span></span>
+      </div>
+    </a>
+  </main>
+
+  <footer class="foot">
+    <span>静态 HTML · 内联 CSS · 系统字体栈 · OKLCH 语义 token</span>
+    <span>对比度实测与待拍板项见 <a href="README.md">README.md</a></span>
+  </footer>
+</div>
+</body>
+</html>
