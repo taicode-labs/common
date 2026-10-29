@@ -233,7 +233,7 @@ export interface StartServerOptions {
 
 - **`routers` 必填**：六槽位结构恒定，不存在「可省略」分支；没有业务路由也写 `routers: () => {}`。4 条系统路由（`/` / `/health` / `/system/health` / `/system/info`）由框架**自动**注册，且在业务路由**之前**，应用侧不需要 `createSystemRouter`。
 - **推导顺序**：`R`（resources 返回）→ `C`（config 返回，ctx 已绑定 R）→ `S`（services 返回，ctx 已绑定 R/C）→ 下游 ctx 全部就位。**零手写泛型**；`NoInfer` 让 `R` / `C` / `S` 只从产出侧（`resources` / `config` / `services`）推导，不被下游 ctx 反向干扰。
-- **`ServicesShape<S>` 闸门**：`services` 的返回类型写成 `S & ServicesShape<S>` —— 原始类型值（`string` / `number` / `boolean`）与声明了 `dependsOn` 的值都塌成 `never` → **编译失败**（§4.3）。
+- **`ServicesShape<S>` 闸门**：`services` 的返回类型写成 `S & ServicesShape<S>` —— 原始类型值（`string` / `number` / `boolean`）塌成 `never` → **编译失败**（§4.3）。
 - **`Awaited<>` 归一**：工厂一律写 `(ctx) => R`（不是 `R | Promise<R>`），下游一律 `Awaited<R>` / `Awaited<C>` / `Awaited<S>`；`async (ctx) => {...}` 与同步写法类型完全等价。
 - **`startServer` 返回原生 `FastifyInstance`**：不包 `fastify-plugin`、不返回包装对象。
 - **`Server` 品牌**：`__brand` 让 `Server` 与裸 `ServerConfig` 不可互换（防「忘了 `defineServer` 直接传对象」）。
@@ -298,12 +298,13 @@ export interface StartServerOptions {
 ### 4.1 统一生命周期单元
 
 ```ts
-/** services 单元：只声明可选 `name`（不得声明 `dependsOn`） */
-export interface LifecycleUnit {
-  name?: string                       // 可选：错误定位 / 日志跟踪，不影响注册 / 启动顺序
-  init?(): void | Promise<void>       // 启动：框架按声明序逐个 await
-  dispose?(): void | Promise<void>    // 关闭：框架按声明逆序逐个 await
-}
+/**
+ * services 单元：一个**结构约定**（无同名导出类型）——每个值可选实现以下成员：
+ *   name?: string                       // 可选：错误定位 / 日志跟踪，不影响注册 / 启动顺序
+ *   init?(): void | Promise<void>       // 启动：框架按声明序逐个 await
+ *   dispose?(): void | Promise<void>    // 关闭：框架按声明逆序逐个 await
+ * 框架只做 duck-typing：检查 `typeof value.init / value.dispose === 'function'`。
+ */
 
 /** 中间件单元：一个注册函数（`register(app)`），按数组序注册 */
 export interface MiddlewareUnit {
@@ -366,12 +367,12 @@ export function createAuthMiddleware(ctx: MiddlewareContext<C, S>, options?: Aut
 services: (ctx: ServiceContext<NoInfer<R>, NoInfer<C>>) => S & ServicesShape<S>
 ```
 
-- 返回一个扁平对象；**每个值可选实现 `LifecycleUnit`**，无需在应用层手写收集。**对象键即该单元的有效名字**（§4.1）；框架按**对象声明序** `init()`、**倒序** `dispose()`。`services` 之间**不得相互依赖**（`dependsOn` 已移除）。
-- **形状闸门 `ServicesShape<S>`**：原始类型值（`string` / `number` / `boolean`，防把配置塞进 services）与声明了 `dependsOn` 的值，在类型上塌成 `never` → **该值编译失败**。
+- 返回一个扁平对象；**每个值可选实现 `init?(): void | Promise<void>` / `dispose?(): void | Promise<void>`（§4.1 的结构约定，无同名导出类型）**，无需在应用层手写收集。**对象键即该单元的有效名字**（§4.1）；框架按**对象声明序** `init()`、**倒序** `dispose()`。`services` 之间**不得相互依赖**（`dependsOn` 已移除）。
+- **形状闸门 `ServicesShape<S>`**：原始类型值（`string` / `number` / `boolean`，防把配置塞进 services）在类型上塌成 `never` → **该值编译失败**。
 - 框架只遍历自身可枚举属性，检查 `typeof value.init / value.dispose === 'function'`。
 
 ```ts
-export function createEmailProcessor(deps): EmailProcessor & LifecycleUnit { /* init() 启、dispose() 停 */ }
+export function createEmailProcessor(deps): EmailProcessor & { init(): void | Promise<void>; dispose(): void | Promise<void> } { /* init() 启、dispose() 停 */ }
 ```
 
 ---
@@ -674,7 +675,7 @@ activate: listen(+ signal，仅 start 路径)
 - **权限操作自注册收归框架（§5.2 / §10-11）**：删除各仓自写的权限提取与对 account SDK `registerPermissionOperation` 的调用（`release` / `notice` / `observai` 各有一份；`expense` 同理），改由 `createAuthMiddleware` 内置（`registerPermissions` 默认 `true`）。account 自身因无 `serviceUrl` 自动跳过。
 - **`account`**：`auth` 用 `createAuthMiddleware(ctx, { verify })` **整体替换校验实现**，原鉴权逻辑整体搬进 `verify`。本仓是提供方，无下游 SDK 删除任务。
 - **`release` / `notice` / `expense`**：删除服务端生成的 account SDK（`packages/server/source/clients/account`）；改 `clients/index.ts`（去 account interceptor）与 `test/app.ts`。`console` 侧 SDK 不动；`observai` 手写客户端收敛为框架内置实现。
-- **后台资源仓（`expense` / `observai`）**：queue consumer / cron 经 `LifecycleUnit.init()/dispose()` 或 `ctx.disposer` 承接。
+- **后台资源仓（`expense` / `observai`）**：queue consumer / cron 经单元的 `init()` / `dispose()` 或 `ctx.disposer` 承接。
 - **`release` 特例**：公开路由也要 verify 取 `user`，用 `createAuthMiddleware(ctx, { skip })` 显式表达 skip，不依赖默认值。
 - **数据形状**：`config()` 返回值里的 `account` 归一为 `{ enabled, serviceUrl, accessKey, secretKey }`。
 - **必须同步改造的调用点**（env 改由框架固定加载、配置改由 `config` 提供后）：`prisma.config.ts`、`vitest.config.ts`（显式 `loadEnvFiles()`）、`test/global-setup.ts`、`test/prisma.ts`、`scripts/seed-*.ts`。

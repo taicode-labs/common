@@ -3,7 +3,7 @@ import { defineServer, startServer } from '../entries.js'
 import type { ServerConfig } from '../types.js'
 
 /**
- * N2 §4 的 **19 条负向用例**：这些写法**必须编译失败**，全部由 `tsc --noEmit` 覆盖
+ * N2 §4 的 **18 条负向用例**：这些写法**必须编译失败**，全部由 `tsc --noEmit` 覆盖
  * （**不进**运行期 vitest 断言）。
  *
  * 文件名刻意**不带** `.test.ts`：它由 `tsc --noEmit` 校验，不被 vitest 当作测试文件执行。
@@ -104,20 +104,7 @@ export function routersCannotSeeConfig(): void {
   })
 }
 
-/** #7 service 值声明 `dependsOn` → 该值塌成 `never` */
-export function serviceValueCannotDeclareDependsOn(): void {
-  defineServer({
-    app: identity,
-    resources: () => ({}),
-    config: () => ({}),
-    // @ts-expect-error `dependsOn` 声明使该值塌成 never
-    services: () => ({ a: { dependsOn: ['b'] } }),
-    middlewares: () => [],
-    routers: () => undefined,
-  })
-}
-
-/** #8 service 值是原始类型 → 被拒（防把配置塞进 services） */
+/** #7 service 值是原始类型 → 被拒（防把配置塞进 services） */
 export function serviceValueCannotBePrimitive(): void {
   defineServer({
     app: identity,
@@ -130,13 +117,13 @@ export function serviceValueCannotBePrimitive(): void {
   })
 }
 
-/** #9 `startServer` 只接受品牌产物，裸 `ServerConfig` 编译失败 */
+/** #8 `startServer` 只接受品牌产物，裸 `ServerConfig` 编译失败 */
 export function startServerRejectsBareConfig(bare: ServerConfig<unknown, unknown, unknown>): void {
   // @ts-expect-error 缺 `__brand`，不是 Server
   void startServer(bare)
 }
 
-/** #10 `app.version` 必填 */
+/** #9 `app.version` 必填 */
 export function appVersionIsRequired(): void {
   defineServer({
     // @ts-expect-error `AppIdentity.version` 必填
@@ -149,7 +136,7 @@ export function appVersionIsRequired(): void {
   })
 }
 
-/** #11 `cache: false` 静态关闭：键被 `Live<>` 从资源视图剔除 */
+/** #10 `cache: false` 静态关闭：键被 `Live<>` 从资源视图剔除 */
 export function staticallyDisabledResourceIsRemoved(): void {
   defineServer({
     app: identity,
@@ -165,7 +152,7 @@ export function staticallyDisabledResourceIsRemoved(): void {
   })
 }
 
-/** #12 `config` 看不到 `app` */
+/** #11 `config` 看不到 `app` */
 export function configCannotSeeApp(): void {
   defineServer({
     app: identity,
@@ -181,7 +168,7 @@ export function configCannotSeeApp(): void {
   })
 }
 
-/** #13 `middlewares` 看不到 `resources`（中间件禁直连数据层） */
+/** #12 `middlewares` 看不到 `resources`（中间件禁直连数据层） */
 export function middlewaresCannotSeeResources(): void {
   defineServer({
     app: identity,
@@ -197,7 +184,7 @@ export function middlewaresCannotSeeResources(): void {
   })
 }
 
-/** #14 `middlewares` 看不到 `env` */
+/** #13 `middlewares` 看不到 `env` */
 export function middlewaresCannotSeeEnv(): void {
   defineServer({
     app: identity,
@@ -213,7 +200,7 @@ export function middlewaresCannotSeeEnv(): void {
   })
 }
 
-/** #15 `services` 看不到 `env`（服务层禁读 env） */
+/** #14 `services` 看不到 `env`（服务层禁读 env） */
 export function servicesCannotSeeEnv(): void {
   defineServer({
     app: identity,
@@ -229,7 +216,7 @@ export function servicesCannotSeeEnv(): void {
   })
 }
 
-/** #16 `config` 看不到 `registerClassifyError`（resources 槽位专属能力） */
+/** #15 `config` 看不到 `registerClassifyError`（resources 槽位专属能力） */
 export function configCannotRegisterClassifyError(): void {
   defineServer({
     app: identity,
@@ -245,7 +232,7 @@ export function configCannotRegisterClassifyError(): void {
   })
 }
 
-/** #17 `services` 看不到 `registerClassifyError`（resources 槽位专属能力） */
+/** #16 `services` 看不到 `registerClassifyError`（resources 槽位专属能力） */
 export function servicesCannotRegisterClassifyError(): void {
   defineServer({
     app: identity,
@@ -261,7 +248,7 @@ export function servicesCannotRegisterClassifyError(): void {
   })
 }
 
-/** #18 `middlewares` 看不到 `registerClassifyError`（resources 槽位专属能力） */
+/** #17 `middlewares` 看不到 `registerClassifyError`（resources 槽位专属能力） */
 export function middlewaresCannotRegisterClassifyError(): void {
   defineServer({
     app: identity,
@@ -277,7 +264,7 @@ export function middlewaresCannotRegisterClassifyError(): void {
   })
 }
 
-/** #19 `routers` 看不到 `registerClassifyError`（resources 槽位专属能力） */
+/** #18 `routers` 看不到 `registerClassifyError`（resources 槽位专属能力） */
 export function routersCannotRegisterClassifyError(): void {
   defineServer({
     app: identity,

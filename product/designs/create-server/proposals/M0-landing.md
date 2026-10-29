@@ -101,7 +101,7 @@ common（已就绪，发布版本）
 
 #### expense（生产者最多）
 
-- `crontab/*` 与 `queue/` consumer 统一改成 `LifecycleUnit`：`init()` 启动、`dispose()` 停止；或经 `ctx.disposer.add(...)` 登记释放。
+- `crontab/*` 与 `queue/` consumer 统一改成返回带可选 `init()` / `dispose()` 的单元对象：`init()` 启动、`dispose()` 停止；或经 `ctx.disposer.add(...)` 登记释放。
 - 关闭序按框架固定 6 步：`flushServices`（consumer / cron 经 `ctx.disposer` 登记）**早于** `flushResources`（修 design §1 的「`redis.disconnect()` 排在 consumer 之前」）。
 - `app.test.ts` 的两处 `createApp({ mode: 'test' })` 改为 `startServer(server, { listen: false })`；并确认 worker 不在测试里启动。
 - `queue` / `crontab` 的 Redis 客户端改由 `ctx.resources.redis` 提供（未配置 `REDIS_URL` 时须有明确降级或直接失败，按本仓现状决定，不夹带行为变更）。
@@ -203,7 +203,7 @@ common（已就绪，发布版本）
 <仓>/source/
   server.ts        ← defineServer({ app, resources, config, services, middlewares, routers })
   index.ts         ← startServer(server).catch(...)
-  services/        ← 原 createServices 产物，改成返回 LifecycleUnit 的扁平对象
+  services/        ← 原 createServices 产物，改成返回带可选 `init()` / `dispose()` 的扁平对象
   routers/         ← 原样；错误改抛 UserError / SystemError
   config/          ← 只留服务专属值 schema（global-config.ts 只留 schema 与默认值）
   clients/         ← 只留「框架内置客户端覆盖不到」的薄客户端（经 clients(ctx) 注入）

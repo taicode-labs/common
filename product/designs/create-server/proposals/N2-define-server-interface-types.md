@@ -268,7 +268,7 @@ export function isServer(value: unknown): value is Server<unknown, unknown, unkn
 
 - **推导顺序**：`R`（resources 返回）→ `C`（config 返回，ctx 已绑定 R）→ `S`（services 返回，ctx 已绑定 R/C）→ 下游 ctx 全部就位。**零手写泛型**。
 - **`NoInfer`**：`R` / `C` / `S` 只从产出侧（`resources` / `config` / `services`）推导，不被下游 ctx 反向干扰。
-- **`ServicesShape<S>`**：`services` 返回值写成 `S & ServicesShape<S>` —— 原始类型值与声明了 `dependsOn` 的值塌成 `never` → 编译失败。
+- **`ServicesShape<S>`**：`services` 返回值写成 `S & ServicesShape<S>` —— 原始类型值塌成 `never` → 编译失败。
 - **`routers` 必填**：六槽位恒定，没有「可省略」分支；4 条系统路由由框架自动注册。
 - `MiddlewaresFactory` / `RoutersFactory` 的 ctx 用 `Awaited<S>` → 即使用户写 `async (ctx) => ({...})` 也正确。
 - 品牌 `__brand` 让 `Server` 与裸 `ServerConfig` 不可互换（防「忘了 defineServer 直接传对象」）。
@@ -417,19 +417,18 @@ export type NoInfer<T> = [T][T extends unknown ? 0 : never]   // 或直接用 TS
 | 4 | `services: (ctx) => ctx.services.a` | **`services` 不存在于 `ServiceContext`** ← 禁互依 |
 | 5 | `routers: (ctx) => ctx.resources.database` | **`resources` 不存在于 `RouterContext`** ← 禁绕层 |
 | 6 | `routers: (ctx) => ctx.config` | `config` 不存在 |
-| 7 | `services: () => ({ a: { dependsOn: ['b'] } })` | 该值塌成 `never` |
-| 8 | `services: () => ({ count: 1 })` | 原始类型值被拒 |
-| 9 | `startServer({ ...裸 ServerConfig })` | 缺 `__brand`，不是 `Server` |
-| 10 | `defineServer({ ... })` 缺 `version` | `AppIdentity.version` 必填 |
-| 11 | `ctx.resources.cache`（当 `cache: false`） | 键被 `Live<>` 剔除 |
-| 12 | `config: (ctx) => ctx.app` | `app` 不存在 |
-| 13 | `middlewares: (ctx) => ctx.resources.database` | **`resources` 不存在于 `MiddlewareContext`** ← 中间件禁直连数据层 |
-| 14 | `middlewares: (ctx) => ctx.env` | `env` 不存在 |
-| 15 | **`services: (ctx) => ctx.env.DATABASE_URL`** | **`env` 不存在于 `ServiceContext`** ← 服务层禁读 env |
-| 16 | `config: (ctx) => ctx.registerClassifyError` | **`registerClassifyError` 是 resources 槽位专属能力** ← `ConfigContext` 不存在 |
-| 17 | `services: (ctx) => ctx.registerClassifyError` | **`registerClassifyError` 不存在于 `ServiceContext`** |
-| 18 | `middlewares: (ctx) => ctx.registerClassifyError` | **`registerClassifyError` 不存在于 `MiddlewareContext`** |
-| 19 | `routers: (ctx) => ctx.registerClassifyError` | **`registerClassifyError` 不存在于 `RouterContext`** |
+| 7 | `services: () => ({ count: 1 })` | 原始类型值被拒 |
+| 8 | `startServer({ ...裸 ServerConfig })` | 缺 `__brand`，不是 `Server` |
+| 9 | `defineServer({ ... })` 缺 `version` | `AppIdentity.version` 必填 |
+| 10 | `ctx.resources.cache`（当 `cache: false`） | 键被 `Live<>` 剔除 |
+| 11 | `config: (ctx) => ctx.app` | `app` 不存在 |
+| 12 | `middlewares: (ctx) => ctx.resources.database` | **`resources` 不存在于 `MiddlewareContext`** ← 中间件禁直连数据层 |
+| 13 | `middlewares: (ctx) => ctx.env` | `env` 不存在 |
+| 14 | **`services: (ctx) => ctx.env.DATABASE_URL`** | **`env` 不存在于 `ServiceContext`** ← 服务层禁读 env |
+| 15 | `config: (ctx) => ctx.registerClassifyError` | **`registerClassifyError` 是 resources 槽位专属能力** ← `ConfigContext` 不存在 |
+| 16 | `services: (ctx) => ctx.registerClassifyError` | **`registerClassifyError` 不存在于 `ServiceContext`** |
+| 17 | `middlewares: (ctx) => ctx.registerClassifyError` | **`registerClassifyError` 不存在于 `MiddlewareContext`** |
+| 18 | `routers: (ctx) => ctx.registerClassifyError` | **`registerClassifyError` 不存在于 `RouterContext`** |
 
 ---
 
