@@ -1,171 +1,136 @@
 import { describe, expect, it } from 'vitest'
 
-import { defineServer } from './define-server.js'
-import { SHUTDOWN_ORDER } from './shutdown.js'
+import { defineServer, startServer } from './entries.js'
+import { runShutdown, SHUTDOWN_ORDER } from './shutdown.js'
 
-import type { ModuleAssembly, ServerModule } from './module.js'
-import type { DefineServerOptions, ErrorFactories, LoggerLike, ShutdownImplementations } from './types.js'
-import type { ShutdownStepName } from './shutdown.js'
+import type { ShutdownHandles, ShutdownStepName } from './shutdown.js'
 
-const P1_OPT_OUT = {
-  context: false,
-  response: false,
-  cors: false,
-  schema: false,
-  'rate-limit': false,
-  auth: false,
-  openapi: false,
-  database: false,
-} as const
+/**
+ * 关闭流程（N1 §5，固定两步）。
+ *
+ * 新口径下框架不再持有 Redis / 数据库 / 外链客户端（都在 `resources` 里，由各仓自行构造；
+ * 需要释放时放 `services` 单元）；配置失效通道已删除。
+ *
+ * 顺序写死在数组里：`stopProducers` → `disposeServices`；单步失败记录后**继续**，最后聚合上报。
+ */
 
-const DUMMY_ERRORS: ErrorFactories = {
-  UserError: class extends Error {},
-  SystemError: class extends Error {},
+interface LogEntry {
+  obj: unknown
+  msg?: string
 }
 
-function createTestLog(): { log: LoggerLike; errors: unknown[] } {
-  const errors: unknown[] = []
-  const log: LoggerLike = {
-    debug: () => undefined,
-    info: () => undefined,
-    warn: () => undefined,
-    error: (obj) => {
-      errors.push(obj)
-    },
-  }
-  return { log, errors }
+function createShutdownLog(): { entries: LogEntry[]; log: { error: (obj: unknown, msg?: string) => void } } {
+  const entries: LogEntry[] = []
+  return { entries, log: { error: (obj, msg) => void entries.push({ obj, msg }) } }
 }
 
-function createBaseOptions(overrides: Partial<DefineServerOptions> = {}): DefineServerOptions {
-  return {
-    serviceName: 'test',
-    title: 'Test',
-    description: 'Test service',
-    errors: DUMMY_ERRORS,
-    config: { loadConfig: () => ({ debug: false, port: 0 }) },
-    modules: { ...P1_OPT_OUT },
-    serverOptions: { port: 0, host: '127.0.0.1' },
-    signal: false,
-    createServices: () => ({}),
-    registerRouters: () => undefined,
-    ...overrides,
-  }
-}
-
-function createRecordingShutdownModule(record: string[], throwOn?: ShutdownStepName): ServerModule {
-  const createStep = (name: ShutdownStepName) => () => {
+function createRecordingHandles(record: string[], throwOn?: ShutdownStepName): ShutdownHandles {
+  const step = (name: ShutdownStepName) => () => {
     record.push(name)
     if (name === throwOn) {
       throw new Error(`boom:${name}`)
     }
   }
-  const shutdown: ShutdownImplementations = {
-    stopProducers: createStep('stopProducers'),
-    unsubscribeConfig: createStep('unsubscribeConfig'),
-    disposeConfig: createStep('disposeConfig'),
-    disposeServices: createStep('disposeServices'),
-    disposeClients: createStep('disposeClients'),
-    disposeRedis: createStep('disposeRedis'),
-    disposeDb: createStep('disposeDb'),
+  return {
+    stopProducers: step('stopProducers'),
+    disposeServices: step('disposeServices'),
   }
-  return { name: 'env', shutdown }
 }
 
-describe('关闭 7 步', () => {
-  it('顺序写死、beforeShutdown 在最前', async () => {
+describe('SHUTDOWN_ORDER', () => {
+  it('固定两步且顺序不可变', () => {
+    expect(SHUTDOWN_ORDER).toEqual(['stopProducers', 'disposeServices'])
+  })
+})
+
+describe('runShutdown', () => {
+  it('按固定序执行全部步骤', async () => {
     const record: string[] = []
-    const app = await defineServer(
-      createBaseOptions({
-        modules: { ...P1_OPT_OUT, env: createRecordingShutdownModule(record) } as ModuleAssembly,
-        beforeShutdown: () => {
-          record.push('beforeShutdown')
-        },
-      }),
-    )
-    await app.close()
-    expect(record).toEqual(['beforeShutdown', ...SHUTDOWN_ORDER])
+    const { log } = createShutdownLog()
+
+    await runShutdown(createRecordingHandles(record), log)
+
+    expect(record).toEqual([...SHUTDOWN_ORDER])
   })
 
-  it('单步抛错不阻断后续，且聚合上报（不吞第一个错误）', async () => {
+  it('单步抛错不阻断后续，并聚合上报', async () => {
     const record: string[] = []
-    const { log, errors } = createTestLog()
-    const app = await defineServer(
-      createBaseOptions({
-        log,
-        modules: { ...P1_OPT_OUT, env: createRecordingShutdownModule(record, 'disposeConfig') } as ModuleAssembly,
-        beforeShutdown: () => {
-          record.push('beforeShutdown')
-          throw new Error('boom:beforeShutdown')
-        },
-      }),
-    )
-    await app.close()
+    const { entries, log } = createShutdownLog()
 
-    // disposeConfig 抛错后，4~7 步仍然执行
-    expect(record).toEqual(['beforeShutdown', ...SHUTDOWN_ORDER])
-    expect(errors).toHaveLength(1)
-    const aggregated = errors[0] as { errors?: unknown[]; count?: number }
-    expect(aggregated.count).toBe(2)
-    expect(aggregated.errors).toHaveLength(2)
+    await runShutdown(createRecordingHandles(record, 'stopProducers'), log)
+
+    expect(record).toEqual([...SHUTDOWN_ORDER])
+    const aggregate = entries.find((entry) => entry.msg === '[shutdown] completed with errors')
+    expect(aggregate).toBeDefined()
+    const payload = aggregate?.obj as { count: number; errors: unknown[] }
+    expect(payload.count).toBe(1)
+    expect(payload.errors).toHaveLength(1)
   })
+})
 
-  it('shutdown 选项整体覆盖默认关闭流程', async () => {
-    const record: string[] = []
-    const app = await defineServer(
-      createBaseOptions({
-        modules: { ...P1_OPT_OUT, env: createRecordingShutdownModule(record) } as ModuleAssembly,
-        beforeShutdown: () => {
-          record.push('beforeShutdown')
-        },
-        shutdown: () => {
-          record.push('custom')
-        },
-      }),
-    )
-    await app.close()
-    expect(record).toEqual(['custom'])
-  })
+describe('关闭流程集成', () => {
+  it('默认两步按序执行：disposer → services 逆序', async () => {
+    const calls: string[] = []
 
-  it('模块 hooks.beforeShutdown 生效（调用方选项优先）', async () => {
-    const record: string[] = []
-    const module: ServerModule = {
-      name: 'env',
-      hooks: {
-        beforeShutdown: () => {
-          record.push('module-before')
-        },
-      },
-      shutdown: {
-        stopProducers: () => {
-          record.push('stopProducers')
-        },
-      },
-    }
-    const app = await defineServer(createBaseOptions({ modules: { ...P1_OPT_OUT, env: module } as ModuleAssembly }))
-    await app.close()
-    expect(record).toEqual(['module-before', 'stopProducers'])
-  })
-
-  it('默认 disposeServices 用 Promise.allSettled 释放 services（单服务抛错不影响其它）', async () => {
-    let disposed = 0
-    const app = await defineServer(
-      createBaseOptions({
-        createServices: () => ({
+    const server = defineServer({
+      app: { service: 'shutdown-integration', title: 'Shutdown Integration', version: '1.0.0' },
+      resources: () => ({ database: { dispose: () => calls.push('disposeResource') } }),
+      config: () => ({}),
+      services: (ctx) => {
+        ctx.disposer.addDisposer(() => {
+          calls.push('stopProducers')
+        })
+        return {
           a: {
             dispose: () => {
-              disposed += 1
+              calls.push('disposeServiceA')
             },
           },
           b: {
             dispose: () => {
-              disposed += 1
-              throw new Error('service dispose failed')
+              calls.push('disposeServiceB')
             },
           },
-        }),
-      }),
-    )
+        }
+      },
+      middlewares: () => [],
+      routers: () => undefined,
+    })
+
+    const app = await startServer(server, { listen: false })
     await app.close()
-    expect(disposed).toBe(2)
+
+    // 资源不在生命周期内（框架只管 services）
+    expect(calls).toEqual(['stopProducers', 'disposeServiceB', 'disposeServiceA'])
+  })
+
+  it('StartServerOptions.shutdown 整体覆盖默认关闭流程', async () => {
+    const calls: string[] = []
+    const server = defineServer({
+      app: { service: 'shutdown-override', title: 'Shutdown Override', version: '1.0.0' },
+      resources: () => ({}),
+      config: () => ({}),
+      services: () => ({
+        a: {
+          dispose: () => {
+            calls.push('default-dispose')
+          },
+        },
+      }),
+      middlewares: () => [],
+      routers: () => undefined,
+    })
+
+    const app = await startServer(server, {
+      listen: false,
+      shutdown: async (ctx) => {
+        expect(ctx.app).toBeDefined()
+        expect(ctx.services).toBeDefined()
+        calls.push('custom')
+      },
+    })
+    await app.close()
+
+    expect(calls).toEqual(['custom'])
   })
 })

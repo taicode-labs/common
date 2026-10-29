@@ -45,11 +45,13 @@
 | 中间件 | 代码可内置 | 默认值可统一 | 装配默认 | 关键前置/风险 |
 |---|---|---|---|---|
 | `schema` | ✅ 零行为差异 | ✅ | 装 | 无 |
-| `response` | ✅（基准 = expense 形态 + account 的 404） | ✅（`messages` 表按服务） | 装 | **不得 import Prisma**，改走注入的 `database.classifyError()`（契约 #8） |
+| `response` | ✅（基准 = expense 形态 + account 的 404） | ✅ | 装 | **不得 import Prisma**，改走注入的 `database.classifyError()`（契约 #8） |
 | `cors` | ✅（基准 = notice 形态） | ⚠️ **「同源+warn」不能作首发默认** | 装 | 与 v1 已记录决策冲突（design.md:604 / B §5.3-2） |
 | `cookie` | ✅（account≡observai 逐字相同） | ✅（仅 `sameSite`/`secure` 为新增默认，D-A2） | 装（但只有 2 家需要） | 新增 `sameSite`/`secure` 默认会改变 cookie 属性 |
 | `openapi` | ✅ | ❌ **不能零参** | 装 | 必须传 `version`（pkg.version）+ observai 需 transform 扩展点 |
 | `rate-limit` | ✅（去重 D-A1 成立） | ✅ | **不装** | 需把 account 的 plugin 粘合层搬进 common |
+
+> 注：`response` 最终收回 core 并**锁定不可替换**（`../design.md` §5.1）；本文关于「把 `response` 做成可替换中间件 / 暴露 `messages`、`mapStatus` 参数」的建议均未采纳，`messages` / `mapStatus` 已删除（`../design.md` §10-6 / §10-14）。
 
 ---
 
@@ -65,7 +67,7 @@
 | R-4 | **Prisma operation 标签** | `ClientKnown`/`ClientUnknown`/`PrismaClientValidation`/`PrismaClientInitialization`/`PrismaClientRustPanic` | `ClientKnown`/`ClientUnknown`/`ClientValidation`/`ClientInitialization`/`RustPanic` | 同 expense | 同 expense | 同 expense | account `:85,108,126,143,161`；expense `:87,109,128,146,165`（**v1 A-R5**，account 独异） |
 | R-5 | **Prisma 依赖方式** | 直接 `import { Prisma } from '@prisma/generated/client'` | 同 | 同 | 同 | 同 | 五家 `response.ts:1`；**契约 #8** 禁止 common 引用 |
 | R-6 | 错误类 alias | `@errors` | `@errors` | `@errors` | **`@root/errors`** | `@errors` | release `response.ts:2` |
-| R-7 | **message 兜底表** | 无 | 有 `ERROR_MESSAGES`（~88 条，`messages/type/generic` 三级兜底） | 无 | 无 | 无 | expense `helpers/response/index.ts:21-108,114-120`；**D-C8/D-A9** |
+| R-7 | **message 兜底表** | 无 | 有 `ERROR_MESSAGES`（~88 条，三级兜底） | 无 | 无 | 无 | expense `helpers/response/index.ts:21-108,114-120`；**D-C8/D-A9** |
 | R-8 | 分支顺序 | User→System→zod→serde→Prisma→unknown | 同 | 同 | 同 | 同 | 五家一致（契约 §7 状态码映射） |
 
 > 五家**分支骨架与状态码完全同构**（400/500/404，禁止按 `error.type` 细分 —— 契约 §7），差异只在 R-1~R-7。
@@ -82,8 +84,10 @@
 ### 2.3 默认值与暴露参数（呼应 §5.2）
 
 - 默认：信封（§7 契约 `{status,message,data}`；错误 `data:null`）+ 404（`NOT_IMPLEMENTED`，**采纳 expense 的 message 文案**）+ errorHandler 六分支。
-- **opts 暴露**：`messages`（各服务文案表，落 `helpers/response`）、`mapStatus`（默认**不传 = 禁用**，契约 §7 红线）、`envelope`（极少用）。
+- **opts 暴露**：`envelope`（极少用）；原先建议的文案表 / 状态码映射参数化均已作废（见下方注）。
 - `database.classifyError()` 由注册期 `MiddlewareContext` 提供，**替换掉 R-5 的 Prisma import**。
+
+> 注：`opts` 里的 `messages` / `mapStatus` 均已删除，`response` 不可替换（`../design.md` §5.1 / §10-6 / §10-14）。
 
 ---
 
@@ -214,7 +218,6 @@
 | 分家点 | 处理方式 |
 |---|---|
 | 404 文案：account/observai 为空；expense/notice 有文案 | 统一采纳 **expense 文案**（修 D-A8）；release 的 `send(error)` 是**缺陷**，必须改（D-R1） |
-| message 兜底表（仅 expense） | 暴露 `messages`（修 D-C8/D-A9） |
 | Prisma operation 标签（account 独异，A-R5） | 已由 `database` 模块 `operationLabels` 参数承载（`app/database.ts:55`），common 不硬编码 |
 | 直接 import Prisma | **禁止**（契约 #8）→ `database.classifyError()`（`app/database.ts:63-73`） |
 | 入口 `log.info({error})`（expense/notice，D-E13/D-N8） | 删除 |
@@ -253,7 +256,7 @@
 | `openapi` | ⚠️ **内置工厂，但不能零参默认** | ① `version` 必须来自各仓 `package.json`（release 现状取错，D-R4）；② observai 必须传 `schemaRegistry`（`openapi.ts:12-15`），否则递归 schema 的 `$ref` 指向不存在的 `schema0`；③ 与各仓 build/console/cross-service codegen 脚本绑定。⇒ 必须暴露 `version` + transform 扩展点。 |
 | `rate-limit` | ⚠️ **内置工厂，但装配默认「不装」** | 仅 account/observai 现状有；需注入 store/service；「新服务默认是否限流」是产品决策，不该由框架替你开（§5.7 已如此定）。 |
 | `cors` | ⚠️ **代码可内置，默认值不可收紧** | 「同源+warn」与 v1 决策（`design.md:604`/B §5.3-2）冲突，且可能破坏跨源 console（Q2）。 |
-| `response` | ✅ 最适合内置 | 最大去重收益；注意事项已在 Q1（`messages` + `classifyError` + 禁 Prisma）。 |
+| `response` | ✅ 最适合内置 | 最大去重收益；注意事项已在 Q1（`classifyError` + 禁 Prisma）。 |
 | `cookie` | ✅ 适合 | account≡observai 逐字相同；仅新增 `sameSite`/`secure` 默认需公示。 |
 | `schema` | ✅ 最适合（零风险） | 零行为差异，纯结构欠债。 |
 
@@ -274,7 +277,7 @@
 
 ## 9. Verdict 摘要
 
-- **response**：✅ 可合一（基准 = expense 骨架 + 404 文案；`messages` 参数化；Prisma 走 `database.classifyError()`，禁 import）。release 的 404 `send(error)` 是**必须修**的破信封缺陷（D-R1），非「分家行为」。
+- **response**：✅ 可合一（基准 = expense 骨架 + 404 文案；Prisma 走 `database.classifyError()`，禁 import）。release 的 404 `send(error)` 是**必须修**的破信封缺陷（D-R1），非「分家行为」。
 - **cors**：✅ 代码可合一（基准 = notice 配置驱动）；❌ **默认「同源+warn」不能首发** —— 与 v1 决策冲突且有破坏跨源 console 风险。建议默认「配置未启用＝放行 + warn」。
 - **openapi**：✅ 可内置；⚠️ **必须传 `version`（pkg.version）** 并支持 transform 扩展点（observai `schemaRegistry`）；`generateOpenApi` 不连 Redis **已验证可行**；console 读的是**构建期落盘 spec**，跨服务 client 读**活服务 URL**。
 - **rate-limit**：✅ D-A1 去重成立（memory-store 字节相同 / limiter 逐行同源 / types 超集 / `RedisRateLimitStore` 已在 common）；⚠️ 缺口是**插件粘合层**需上移；**装配默认不装**，默认关闭**不造成行为变更**。

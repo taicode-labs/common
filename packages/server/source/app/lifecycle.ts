@@ -1,0 +1,143 @@
+import type { LoggerLike } from './types.js'
+
+/**
+ * 生命周期序（N1 §4 / N2 §2.5）。
+ *
+ * **只有 `services` 参与生命周期**：
+ * - 单元之间**不得相互依赖**（`services` 的 ctx 没有 `services` 字段，编译期禁止）；
+ * - 顺序语义只有一条：按**对象声明序** `init`、**逆序** `dispose`；
+ * - `middlewares` 按数组序注册，**不参与生命周期**（要常驻资源就放 `services`）；
+ * - `resources` 只是惰性包装（构造不建连），框架不替它们做生命周期。
+ */
+
+export const SERVICES_STAGE = 'services'
+/** `middlewares` 的**注册期日志**阶段标签（中间件不参与生命周期，只用于注册日志） */
+export const MIDDLEWARES_LOG_STAGE = 'middlewares'
+
+/** 生命周期相位（逐单元日志字段 `phase`） */
+export const LIFECYCLE_PHASE_INIT = 'init'
+export const LIFECYCLE_PHASE_DISPOSE = 'dispose'
+export type LifecyclePhase = typeof LIFECYCLE_PHASE_INIT | typeof LIFECYCLE_PHASE_DISPOSE
+
+/**
+ * 逐单元生命周期日志上下文。
+ *
+ * `log` / `service` 缺省时**不打日志**（纯单测可直接调用生命周期函数，不注入假 logger）。
+ * 字段名固定为全拼：`service` + `unit` + `stage` + `phase`。
+ */
+export interface LifecycleLogContext {
+  /** 日志标签（`defineServer({ app: { service } })`）；缺省时退路名字失去前缀 */
+  service?: string
+  /** 记录型 logger（`ctx.log`）；缺省 = 不打日志 */
+  log?: LoggerLike
+}
+
+/** 逐单元日志字段（全拼）：`unit` = 有效名字，`stage` = `services` */
+export interface LifecycleUnitLogFields {
+  service: string
+  unit: string
+  stage: string
+  phase: LifecyclePhase
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null
+}
+
+/**
+ * `services` 有效名字：**对象键即单元名**（N1 §4：没有 `name` 字段）。
+ */
+export function serviceUnitName(key: string): string {
+  return key
+}
+
+/**
+ * `middlewares` 日志名字：`unit.name ?? '<service>:middleware[<index>]'`（仅用于注册期日志）。
+ */
+export function middlewareUnitName(service: string, unit: unknown, index: number): string {
+  if (isObject(unit) && typeof unit.name === 'string' && unit.name.length > 0) {
+    return unit.name
+  }
+  return `${service}:middleware[${index}]`
+}
+
+/** `initServiceUnits` 入参（参数签名内联对象类型已按 lint 规则外提） */
+export interface InitServiceUnitsParams extends LifecycleLogContext {
+  /** `services(ctx)` 返回的对象（**对象键即单元名**） */
+  services?: Record<string, unknown>
+}
+
+async function callInit(unit: unknown): Promise<void> {
+  if (isObject(unit) && typeof unit.init === 'function') {
+    await (unit.init as () => void | Promise<void>)()
+  }
+}
+
+async function callDispose(unit: unknown): Promise<void> {
+  if (isObject(unit) && typeof unit.dispose === 'function') {
+    await (unit.dispose as () => void | Promise<void>)()
+  }
+}
+
+/**
+ * 执行单个生命周期单元（init / dispose），并打逐单元日志。
+ *
+ * 失败时 `error` 后**重新抛出**：调用方（`startServer` 直接冒泡；关闭流程逐步骤聚合）自行决定后续。
+ */
+async function runLifecycleUnit(params: LifecycleLogContext, unit: string, value: unknown, phase: LifecyclePhase): Promise<void> {
+  const fields: LifecycleUnitLogFields = { service: params.service ?? '', unit, stage: SERVICES_STAGE, phase }
+  params.log?.debug(fields, `[lifecycle] ${phase} "${unit}" start`)
+  try {
+    if (phase === LIFECYCLE_PHASE_INIT) {
+      await callInit(value)
+    } else {
+      await callDispose(value)
+    }
+    params.log?.debug(fields, `[lifecycle] ${phase} "${unit}" done`)
+  } catch (error) {
+    params.log?.error({ ...fields, error }, `[lifecycle] ${phase} "${unit}" failed`)
+    throw error
+  }
+}
+
+/**
+ * 启动序：`services` 按**对象声明序**逐项 `await init?.()`；逐项打日志。
+ */
+export async function initServiceUnits(params: InitServiceUnitsParams): Promise<void> {
+  for (const key of Object.keys(params.services ?? {})) {
+    await runLifecycleUnit(params, serviceUnitName(key), params.services?.[key], LIFECYCLE_PHASE_INIT)
+  }
+}
+
+/** `buildDisposeOrder` / `disposeServiceUnits` 入参（参数签名内联对象类型已按 lint 规则外提） */
+export interface DisposeServiceUnitsParams extends LifecycleLogContext {
+  /** `services(ctx)` 返回的对象（**对象键即单元名**） */
+  services?: Record<string, unknown>
+}
+
+/**
+ * 关闭序：`services` 按声明序**逆序**逐项 `dispose?.()`。
+ */
+export function buildDisposeOrder(params: DisposeServiceUnitsParams): Array<() => void | Promise<void>> {
+  const steps: Array<() => void | Promise<void>> = []
+  for (const key of Object.keys(params.services ?? {}).reverse()) {
+    steps.push(() => runLifecycleUnit(params, serviceUnitName(key), params.services?.[key], LIFECYCLE_PHASE_DISPOSE))
+  }
+  return steps
+}
+
+/**
+ * 关闭步 `disposeServices`：`services` 声明序逆序释放。
+ *
+ * 单元级失败已在 `runLifecycleUnit` 内 `log.error`（带 service / unit / stage / phase）；
+ * 此处仅保证单步不阻断后续。
+ */
+export async function disposeServices(params: DisposeServiceUnitsParams): Promise<void> {
+  for (const step of buildDisposeOrder(params)) {
+    try {
+      await step()
+    } catch {
+      // 单元级 `runLifecycleUnit` 已 log.error；此处仅保证不阻断后续
+    }
+  }
+}

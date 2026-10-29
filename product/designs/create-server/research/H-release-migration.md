@@ -59,6 +59,8 @@
 | `source/helpers/context/index.ts` | 35 | `{ log }` 版 `RequestContext` + `createContext`（no-op logger 兜底） | **可删**（改用 `request.ctx`；否则保留） |
 | `source/test/mock-context.ts` | 21 | `createMockRequestContext` | **删除**（全仓零调用点，已是死文件） |
 
+> 注：「改为」列中的 v2.1 API（`defineConfig` / `preset` / `createGlobalConfigMiddleware` / `createOpenApiMiddleware` / `createResponseMiddleware` 等）多数已被现行 `../design.md` 取代或删除（§3.1 / §5.1），本表仅作 v1 文件盘点与迁移历史记录。
+
 ### 1.2 客户端与生成代码
 
 | 路径 | 行 | 说明 | v2.1 处置 |
@@ -199,7 +201,7 @@ export const server = defineServer({
   database: createPrismaDatabaseModule({
     PrismaClient,
     PrismaNamespace: Prisma,
-    adapter: (pg) => new PrismaPg(pg, { schema: pg.schema }),
+    createClientArgs: ({ postgres }) => [{ adapter: new PrismaPg(postgres, { schema: postgres.schema }) }],
   }),
 
   errors: { UserError, SystemError },
@@ -255,6 +257,8 @@ export const server = defineServer({
 ```
 
 **关于 `trustProxy: true`**：v1 在 `common/packages/server/source/app/define-server.ts:75` 写死 `Fastify({ logger: ..., trustProxy: true })`，release 也写死（`app.ts:42`）。v2 的 `ServerConfig` 没有该字段，`configure(app)` 也**改不了构造函数选项**。若 v2 不保留这个写死值，release 的 `request.ip`（鉴权 body 的 `requestContext.ip`）与限流 key 全部失真。见 §4 F5。
+>
+> 注：`configure(app)` 逃生口已删除（`../design.md` §10-9）；本节所述限制仍成立，Fastify 构造选项无公共逃生口。
 
 **关于注册顺序**：不需要额外的 `origin.ts` / 路由清单文件；`routers` 里 `app.register` 的书写顺序就是现状顺序（`app.ts:93-99`），且 `ready` 在 `routers` 之后（§6.1），Fastify 自己保证注册与 `inject` 顺序一致。
 
@@ -417,6 +421,8 @@ const sameTarget =
 
 **同时**：`GlobalConfigApi` 必须包含 `refreshGlobalConfig()`（§5.8 已列），且 **`services` 层能拿到它**（同上缺口）。否则 `setConfig`/`deleteConfig`/`setupSystem` 写库后进程缓存 60s 才更新，是**功能回归**。
 
+> 注：本项建议最终未采纳——现行设计无 `globalConfig` / `ctx.config` 快照，配置一律 `ctx.readConfig(key)`（每次现读）；配置变更由 Redis 失效通道主动触发，无 60s 轮询（`../design.md` §6 / §10-10 / §10-13）。
+
 ---
 
 **B2｜内置 auth 的默认 skip 与 release 的「公开路由也带用户」冲突，且 `skip` 无法表达「未初始化放行」**
@@ -511,6 +517,8 @@ declare module 'fastify' {
 影响：反代后 `request.ip` 变成代理 IP → 鉴权 body 的 `requestContext.ip`（`plugins/auth.ts:121-127`）和限流 key 失真。
 建议：设计里把 `trustProxy: true` 写成**固定行为**（与 v1 一致），或加 `fastifyOptions?: FastifyServerOptions`（比 `configure` 更诚实的 escape hatch）。
 
+> 注：`configure` 已删除，且 core 无参数面（`../design.md` §10-5 / §10-9）；`fastifyOptions` 未采纳。
+
 ---
 
 **F6｜配置 URL 字符串不可达（工具链）**
@@ -587,6 +595,8 @@ declare module 'fastify' {
 
 release **没有** `createApp({mode:'test'})`；取而代之是自建 lite app（`test/app.ts:21-73`），只装 zod compiler + response handler + 假用户，**不碰 DB、不碰 auth、不 listen**，7 个调用点共用。改成 `startServer(server,{listen:false})` 会：连 `DATABASE_URL`（不是 `TEST_DATABASE_URL`）、装全量 auth（需要 account 可达）、注册全部 router（慢 3-5 倍）、`request.user` 变成真实的 undefined 而非测试假用户。→ **这 7 个调用点不应迁**。
 建议：`test/app.ts` 只做一处替换（`createResponseHandler()` → `createResponseMiddleware()`），并在设计里承认「**仓库自有测试 harness 是正当的 L3 用法**」，不要把它写进 migration checklist 强制迁移。
+
+> 注：`createResponseMiddleware` 已收回 core、不再对外提供（`../design.md` §5.1 / §5.2）；该项替换建议不再适用。
 
 ---
 

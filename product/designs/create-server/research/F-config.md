@@ -45,6 +45,8 @@
 | `GLOBAL_CONFIG_REFRESH_MS` | `60000` | 否 | `Number(...)`，**无合法性校验** | `config/global-config.ts:47` |
 
 > ⚠️ **发现（未在设计中记录）**：`GLOBAL_CONFIG_REFRESH_MS` 若被设成非数字（如 `60s`），`Number()` 得 `NaN`，`setInterval(fn, NaN)` 会被 Node 当作 `1ms` → **每毫秒查一次库**。`preset.port()`/number 类 schema 会顺手修掉它，但这是行为变更，需在迁移说明里写明。
+>
+> 注：本项最终未采纳——`GLOBAL_CONFIG_REFRESH_MS` 与周期刷新已随 60 秒轮询一并删除，配置变更改由 Redis 失效通道主动触发（`../design.md` §10-13），不再有 `setInterval` 刷新。
 
 ### 1.2 expense
 
@@ -456,6 +458,8 @@ const isAdmin = (u) => getGlobalConfig().admin?.usernames.includes(u) ?? false
 | 4 | **`OBSERVAI_CREDENTIAL_KEY` 的启动期可用性** | `helpers/crypto.ts:16-20`，首次加/解密时抛 | 今天也是延后到消费点，**无回归**。但它**不在 `config.ts` 里**，若 `env` 声明只覆盖 `config.ts` 的变量，这个必填项会**游离在声明之外**（既不被聚合校验，也不出现在 `env.example` 之外的地方）。设计 §3.1 的「必填/合法性校验一律发生在消费点」应显式包含「非 config.ts 来源的 env」 | 🟡 |
 | 5 | **account `refreshGlobalConfigAndVerifyAdmin` 的「刷新必须抛」契约** | `modules/system/config/router.ts:32-56` | 不是 env 校验，但属于「消费点语义」。若框架把 `refreshGlobalConfig` 统一成静默 no-op（expense/notice/release/observai 现状），`/system/setup` 的「写 admin 配置 → 刷新 → 校验生效」链条**会假成功**，用户随后 60s 内全部 `PROHIBITED_BY_PERMISSION`。注释里明确写了这个历史事故（`router.ts:26-31`） | 🔴 |
 | 6 | **`SERVER_URL` 被 `generateOpenApi` 路径间接需要** | `release/plugins/openapi.ts:13` | 它**有默认值**，所以不违反「generateOpenApi 不得要求 env」红线。但若迁移时把它声明成必填（因为「生产要正确的 servers.url」），`generateOpenApi` 会立刻违反红线 | 🟡 |
+
+> 注：本表第 5 行所述「60s 窗口」属 v1 进程缓存现状；现行设计已删除周期轮询，改由 Redis 失效通道主动触发（`../design.md` §10-13）。
 
 **没有被漏掉的（设计是对的）**
 

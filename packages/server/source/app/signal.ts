@@ -1,12 +1,11 @@
+import type { LoggerLike } from './types.js'
 import type { FastifyInstance } from 'fastify'
 
-import type { LoggerLike } from './types.js'
-
 /**
- * 内置信号处理（design §4.1 第 15 步尾部）。
+ * 内置信号处理（设计 §7.1 `activate` 尾部 / §7.2）。
  *
- * `SIGTERM` / `SIGINT` / `uncaughtException` / `unhandledRejection` ⇒ `app.close()`（触发 onClose
- * 的关闭 7 步）⇒ `process.exit(0/1)`。可通过 `signal: false` 整体关掉（测试 / 嵌入场景）。
+ * `SIGTERM` / `SIGINT` / `uncaughtException` / `unhandledRejection` ⇒ `app.close()`（触发 `onClose`
+ * 的关闭 6 步）⇒ `process.exit(0/1)`。**仅 `listen: true` 时装信号处理**。
  *
  * @returns detach 函数（移除本次注册的监听器）
  */
