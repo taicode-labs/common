@@ -132,17 +132,17 @@ describe('错误契约', () => {
     await app.close()
   })
 
-  it('资源包里的 `classifyError` 被用作数据层错误分类（→500）', async () => {
+  it('经 `ctx.registerClassifyError` 注册的分类器生效（→500，错误码 = 分类器返回的 SystemError.type）', async () => {
     const server = defineServer({
       app: { service: 'error-contract-database', title: 'Error Contract Database', version: '1.0.0' },
-      resources: () => ({
-        database: {
-          classifyError: (error: unknown): SystemError | null =>
-            error instanceof Error && error.message === 'pg down'
-              ? new SystemError('DATABASE_ERROR', { operation: 'query' }, 'pg down')
-              : null,
-        },
-      }),
+      resources: (ctx) => {
+        ctx.registerClassifyError((error) =>
+          error instanceof Error && error.message === 'pg down'
+            ? new SystemError('DATABASE_ERROR', { operation: 'query' }, 'pg down')
+            : null,
+        )
+        return {}
+      },
       config: () => ({}),
       services: () => ({}),
       middlewares: () => [],
@@ -158,6 +158,109 @@ describe('错误契约', () => {
 
     expect(response.statusCode).toBe(500)
     expect(response.json()).toEqual({ status: 'DATABASE_ERROR', message: 'pg down', data: null })
+
+    await app.close()
+  })
+
+  it('多个分类器按注册顺序求值，首个非 null 命中即短路；未命中则落到下一个', async () => {
+    const calls: string[] = []
+    const server = defineServer({
+      app: { service: 'error-contract-multi', title: 'Error Contract Multi', version: '1.0.0' },
+      resources: (ctx) => {
+        ctx.registerClassifyError((error) => {
+          calls.push('first')
+          return error instanceof Error && error.message === 'first hit'
+            ? new SystemError('FIRST_ERROR', undefined, 'first hit')
+            : null
+        })
+        ctx.registerClassifyError((error) => {
+          calls.push('second')
+          return error instanceof Error && error.message === 'second hit'
+            ? new SystemError('SECOND_ERROR', undefined, 'second hit')
+            : null
+        })
+        return {}
+      },
+      config: () => ({}),
+      services: () => ({}),
+      middlewares: () => [],
+      routers: (ctx) => {
+        ctx.app.get('/first', () => {
+          throw new Error('first hit')
+        })
+        ctx.app.get('/second', () => {
+          throw new Error('second hit')
+        })
+      },
+    })
+
+    const app = await startServer(server, { listen: false })
+
+    calls.length = 0
+    const first = await app.inject({ method: 'GET', url: '/first' })
+    expect(first.statusCode).toBe(500)
+    expect(first.json()).toEqual({ status: 'FIRST_ERROR', message: 'first hit', data: null })
+    expect(calls).toEqual(['first']) // 短路：命中首个后不再求值第二个
+
+    calls.length = 0
+    const second = await app.inject({ method: 'GET', url: '/second' })
+    expect(second.statusCode).toBe(500)
+    expect(second.json()).toEqual({ status: 'SECOND_ERROR', message: 'second hit', data: null })
+    expect(calls).toEqual(['first', 'second']) // 首个返回 null → 落到第二个
+
+    await app.close()
+  })
+
+  it('一个分类器都不注册 → 数据层分支不生效，落 `UNKNOWN_ERROR` 兜底', async () => {
+    const server = defineServer({
+      app: { service: 'error-contract-none', title: 'Error Contract None', version: '1.0.0' },
+      resources: () => ({}),
+      config: () => ({}),
+      services: () => ({}),
+      middlewares: () => [],
+      routers: (ctx) => {
+        ctx.app.get('/boom', () => {
+          throw new Error('boom')
+        })
+      },
+    })
+
+    const app = await startServer(server, { listen: false })
+    const response = await app.inject({ method: 'GET', url: '/boom' })
+
+    expect(response.statusCode).toBe(500)
+    expect(response.json()).toEqual({ status: 'UNKNOWN_ERROR', message: 'boom', data: null })
+
+    await app.close()
+  })
+
+  it('注册的分类器不影响既有分支：`UserError` 仍走 400（分类器只在数据层分支求值）', async () => {
+    let classified = 0
+    const server = defineServer({
+      app: { service: 'error-contract-user', title: 'Error Contract User', version: '1.0.0' },
+      resources: (ctx) => {
+        ctx.registerClassifyError((error) => {
+          classified += 1
+          return error instanceof Error ? new SystemError('SHOULD_NOT_HAPPEN', undefined, 'x') : null
+        })
+        return {}
+      },
+      config: () => ({}),
+      services: () => ({}),
+      middlewares: () => [],
+      routers: (ctx) => {
+        ctx.app.get('/user-error-2', () => {
+          throw new UserError('INVALID_TOKEN', undefined, 'token 无效')
+        })
+      },
+    })
+
+    const app = await startServer(server, { listen: false })
+    const response = await app.inject({ method: 'GET', url: '/user-error-2' })
+
+    expect(response.statusCode).toBe(400)
+    expect(response.json()).toEqual({ status: 'INVALID_TOKEN', message: 'token 无效', data: null })
+    expect(classified).toBe(0) // `UserError` 在分支①命中，分类器根本没被求值
 
     await app.close()
   })
