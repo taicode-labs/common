@@ -441,7 +441,9 @@ export class SigninService extends Service {
    */
   @debounce(100)
   public async init(): Promise<boolean> {
-    this.disposer.add(() => this.cleanup())
+    // 清理不登记到 disposer：`Disposer.dispose()` 是异步的（逐项 await），
+    // 而 `dispose()` 必须**同步**把持久化状态清掉（调用方通常不 await `dispose()`）。
+    // 延迟清理会把 `dispose()` 之后写入的持久化状态一并抹掉。
 
     // 监听状态变化并自动保存
     this.disposer.add(reaction(
@@ -482,9 +484,12 @@ export class SigninService extends Service {
 
   /**
    * 销毁服务
+   *
+   * 顺序固定：先**同步** cleanup（清持久化状态 / 停轮询 / 复位 observable），再 flush disposer
+   * （释放 reaction）。反过来说：`cleanup` 不能进 `disposer` —— 那样它会晚一个微任务才跑。
    */
   public dispose() {
     this.cleanup()
-    this.disposer.dispose()
+    void this.disposer.dispose()
   }
 }
