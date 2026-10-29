@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
-import { defineServer, generateOpenApi, startServer } from './entries.js'
-import { createContextMiddleware } from './middleware/context.js'
+import { defineServer, generateOpenApi, startServer } from '../entries.js'
+import { createContextMiddleware } from '../middleware/context.js'
 import { readRegisteredOperations, toPermissionOperations } from './permission-operations.js'
 
-import type { OpenApiDocument } from './types.js'
+import type { OpenApiDocument } from '../types.js'
 import type { FastifyInstance, FastifySchema } from 'fastify'
 
 /**
@@ -52,10 +52,15 @@ describe('路由注册表', () => {
       // Fastify 为 GET 自动生成的 HEAD 路由不进注册表（与 swagger 同口径）
       expect(operations.some((entry) => entry.method === 'HEAD')).toBe(false)
 
-      // 未声明 operationId 的路由不进权限目录
-      expect(toPermissionOperations(operations)).toEqual([
-        { operation: 'listWidget', summary: 'List widgets', description: '', tags: ['Widget'] },
-      ])
+      // 权限目录：业务操作在场，且未声明 operationId 的路由不进目录
+      // （框架内置系统路由也会出现在目录里，故用 arrayContaining 而非整体相等）
+      const permissionOperations = toPermissionOperations(operations)
+      expect(permissionOperations).toEqual(
+        expect.arrayContaining([
+          { operation: 'listWidget', summary: 'List widgets', description: '', tags: ['Widget'] },
+        ]),
+      )
+      expect(permissionOperations.map((entry) => entry.operation)).not.toContain('/widget/plain')
     } finally {
       await app.close()
     }

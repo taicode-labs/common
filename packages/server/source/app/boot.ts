@@ -13,6 +13,7 @@ import {
   requireConfig,
 } from './context.js'
 import { createFastify, registerCore } from './core/index.js'
+import { registerSystemRoutes } from './core/system-routes.js'
 import {
   CONFIG_STAGE,
   disposeServices,
@@ -100,8 +101,9 @@ function combineClassifiers(classifiers: ErrorClassifier[]): ErrorClassifier | u
  * 3. config(ctx={env,log,disposer,resources}) → C（仅 start 路径；出 spec 路径不跑）
  * 4. services(ctx={log,disposer,resources,config}) → S，随后按声明序 init()（仅 start 路径）
  * 5. middlewares(ctx={app,log,disposer,services,config}) → 按数组序 register(app)
- * 6. routers(ctx={app,log,disposer,services})           → 注册路由
- * 7. ready / listen
+ * 6. 框架内置系统路由（`/` / `/health` / `/system/health` / `/system/info`）先就位
+ * 7. routers(ctx={app,log,disposer,services})           → 注册业务路由（槽位可选）
+ * 8. ready / listen
  * ```
  *
  * **每个阶段一个独立 `Disposer`**（构造处注册释放）；关闭时按阶段**逆序 flush**
@@ -188,8 +190,17 @@ export async function bootServer<R, C, S>(input: BootInput<R, C, S>): Promise<Bo
     )
   }
 
-  // ⑤ routers（两个入口都执行）
-  await server.routers(createRouterContext({ app: instance, log, disposer: disposers.routers, services }))
+  // ⑤ 框架内置系统路由（在业务 routers 之前先就位）：/ /health /system/health /system/info
+  registerSystemRoutes(instance, {
+    identity: server.app,
+    services: services as Record<string, unknown>,
+    readConfig: (key: string): unknown => readConfigKey(requireConfig(holder), key),
+  })
+
+  // ⑥ routers（两个入口都执行；业务路由槽位**可选**，纯系统路由应用可省略）
+  if (typeof server.routers === 'function') {
+    await server.routers(createRouterContext({ app: instance, log, disposer: disposers.routers, services }))
+  }
 
   // ── activate ─────────────────────────────────────────────────────────────
   const runShutdownFlow = async (): Promise<void> => {

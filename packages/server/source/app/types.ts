@@ -271,7 +271,14 @@ export interface ServerConfig<R, C, S> {
   config: ConfigFactory<NoInfer<R>, C>
   services: (ctx: ServiceContext<NoInfer<R>, NoInfer<C>>) => S & ServicesShape<S>
   middlewares: MiddlewaresFactory<NoInfer<C>, NoInfer<S>>
-  routers: RoutersFactory<NoInfer<S>>
+  /**
+   * 业务路由注册（**可选**）。
+   *
+   * 框架已自动注册 4 条系统路由（`/` / `/health` / `/system/health` / `/system/info`，
+   * 见 `core/system-routes.ts`），应用侧无需再写 `createSystemRouter`；本槽位只用于注册
+   * **业务**路由。纯系统路由的应用可省略本槽位。
+   */
+  routers?: RoutersFactory<NoInfer<S>>
 }
 
 /** 品牌字段值（`Server` 的 `__brand`） */

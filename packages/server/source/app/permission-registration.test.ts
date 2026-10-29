@@ -103,14 +103,15 @@ describe('权限操作自注册（设计 §5.2 / §10-11）', () => {
       expect(requests).toHaveLength(1)
       expect(requests[0].url).toBe('http://account.local/permission/operation/register')
       expect(requests[0].method).toBe('POST')
-      expect(requests[0].body).toEqual({
-        service: 'widgets',
-        version: '2.3.4',
-        operations: [
+      // 框架内置系统路由（`getRoot` / `healthCheck` / `systemHealthCheck` / `getSystemInfo`）
+      // 也会进入操作目录，故业务操作子集用 arrayContaining 断言
+      expect(requests[0].body).toMatchObject({ service: 'widgets', version: '2.3.4' })
+      expect((requests[0].body as { operations: unknown[] }).operations).toEqual(
+        expect.arrayContaining([
           { operation: 'listWidget', summary: 'List widgets', description: '', tags: ['Widget'] },
           { operation: 'createWidget', summary: '', description: '', tags: [] },
-        ],
-      })
+        ]),
+      )
     } finally {
       await app.close()
     }
