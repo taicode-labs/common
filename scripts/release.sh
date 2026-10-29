@@ -2,9 +2,10 @@
 
 set -euo pipefail
 
-if [[ $# -ne 1 || ! "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+if [[ $# -ne 1 || ! "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$ ]]; then
   echo "Usage: $0 <version>"
   echo "Example: $0 3.2.0"
+  echo "Example (prerelease, 发到 beta dist-tag): $0 4.0.0-beta.1"
   exit 1
 fi
 
@@ -47,9 +48,17 @@ if ! command -v gh >/dev/null 2>&1; then
   exit 1
 fi
 
-gh release create "$tag_name" \
-  --target main \
-  --title "Common $version" \
+release_args=(
+  --target main
+  --title "Common $version"
   --generate-notes
+)
+
+# 预发布版本标记为 prerelease，且发布流水线会把它发到独立 dist-tag（不占用 latest）。
+if [[ "$version" == *-* ]]; then
+  release_args+=(--prerelease)
+fi
+
+gh release create "$tag_name" "${release_args[@]}"
 
 echo "Release $tag_name created. GitHub Actions will publish the public packages."
