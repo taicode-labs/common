@@ -9,7 +9,7 @@ import type { ResourcesContext, ResourcesView, Live } from './types.js'
  * `resources(ctx)` 槽位（N1 §2 ① / N2 §2.3）。
  *
  * 覆盖四件事：
- * 1. **入参只有 `env` + `log`**（连 `config` / `services` 都没有）；
+ * 1. **入参只有 `env` + `log`**（外加 resources 槽位专属的 `registerClassifyError`；连 `config` / `services` 都没有）；
  * 2. **资源嵌套**：`ctx.resources.<key>`（不再摊平到 ctx）；
  * 3. **`false` = 编译期静态开关**（`Live<>` 剔除该键；运行时也不存在）；
  * 4. **缺省资源 = 显式可选**（`T | undefined`，运行时 `undefined`，键仍在）；
@@ -54,7 +54,7 @@ const assertLiveKeysRemovesFalse = (): void => {
 void assertLiveKeysRemovesFalse
 
 describe('resources 槽位（N1 §2 / N2 §2.3）', () => {
-  it('① 入参只有 env + log，且资源嵌套在 ctx.resources 下（config / services 都能用）', async () => {
+  it('① 入参为 env + log + registerClassifyError，且资源嵌套在 ctx.resources 下（config / services 都能用）', async () => {
     let captured: ResourcesContext | undefined
     const observed: { inConfig?: string; inServices?: string } = {}
 
@@ -84,9 +84,11 @@ describe('resources 槽位（N1 §2 / N2 §2.3）', () => {
     const app = await startServer(server, { listen: false })
 
     try {
-      expect(Object.keys(captured ?? {}).sort()).toEqual(['env', 'log'])
+      expect(Object.keys(captured ?? {}).sort()).toEqual(['env', 'log', 'registerClassifyError'])
       expect(captured?.env.ENV).toBeTypeOf('string')
       expect(typeof captured?.log.info).toBe('function')
+      // resources 槽位专属能力：每个资源注册自己的错误分类器（函数）
+      expect(typeof captured?.registerClassifyError).toBe('function')
       expect(observed.inConfig).toBe('rows:select 1')
       expect(observed.inServices).toBe('domain:cached')
 

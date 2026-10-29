@@ -4,6 +4,7 @@ import type { ZodTypeProvider } from 'fastify-type-provider-zod'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 
 import type { ConfigEnv } from './env.js'
+import type { SystemError } from './errors.js'
 
 /**
  * `defineServer` 槽位口径与接口类型（N1 / N2，**唯一规格来源**）。
@@ -104,13 +105,30 @@ export type ResourcesView<R> = Live<Awaited<R>>
 // ────────────────────────────────────────────────────────────
 
 /**
- * `resources(ctx)` 的入参：**只有 `env` + `log`**。
+ * 资源错误分类器（响应层用）。
+ *
+ * **每个资源注册自己的分类器**（一个资源一个）：只认领自己错误域内的错误，认领不了返回 `null` 交给
+ * 下一个。由服务仓在 `resources(ctx)` 里通过 `ctx.registerClassifyError(...)` 注册；可注册多个，
+ * 按注册顺序求值取第一个非 `null` 的结果；全部未命中 / 一个都没注册 → 响应层落 `UNKNOWN_ERROR` 兜底。
+ */
+export type ErrorClassifier = (error: unknown) => SystemError | null
+
+/**
+ * `resources(ctx)` 的入参：**只有 `env` + `log`**（外加槽位专属的注册能力）。
  *
  * 结构上排除 `config` / `services` / `app` → 「资源依赖配置」这类循环**编译期写不出来**。
  */
 export interface ResourcesContext {
   readonly env: ConfigEnv
   readonly log: LoggerLike
+  /**
+   * **每个资源注册自己的错误分类器**（响应层用）。
+   *
+   * 一个资源一个分类器，各管各的错误域：只认领自己域内的错误，认领不了返回 `null` 交给下一个。
+   * 可注册多个：按注册顺序求值，取第一个非 `null` 的结果；全部未命中 → 响应层落 `UNKNOWN_ERROR` 兜底。
+   * 本方法是 **resources 槽位专属能力**（其他槽位的 ctx 不提供）。
+   */
+  registerClassifyError(classifier: ErrorClassifier): void
 }
 
 export type ResourcesFactory<R> = (ctx: ResourcesContext) => R

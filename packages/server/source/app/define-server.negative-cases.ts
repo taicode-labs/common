@@ -3,7 +3,7 @@ import { defineServer, startServer } from './entries.js'
 import type { ServerConfig } from './types.js'
 
 /**
- * N2 §4 的 **15 条负向用例**：这些写法**必须编译失败**，全部由 `tsc --noEmit` 覆盖
+ * N2 §4 的 **19 条负向用例**：这些写法**必须编译失败**，全部由 `tsc --noEmit` 覆盖
  * （**不进**运行期 vitest 断言）。
  *
  * 文件名刻意**不带** `.test.ts`：它由 `tsc --noEmit` 校验，不被 vitest 当作测试文件执行。
@@ -226,5 +226,68 @@ export function servicesCannotSeeEnv(): void {
     },
     middlewares: () => [],
     routers: () => undefined,
+  })
+}
+
+/** #16 `config` 看不到 `registerClassifyError`（resources 槽位专属能力） */
+export function configCannotRegisterClassifyError(): void {
+  defineServer({
+    app: identity,
+    resources: () => ({}),
+    config: (ctx) => {
+      // @ts-expect-error `registerClassifyError` 是 resources 槽位专属能力
+      void ctx.registerClassifyError
+      return {}
+    },
+    services: () => ({}),
+    middlewares: () => [],
+    routers: () => undefined,
+  })
+}
+
+/** #17 `services` 看不到 `registerClassifyError`（resources 槽位专属能力） */
+export function servicesCannotRegisterClassifyError(): void {
+  defineServer({
+    app: identity,
+    resources: () => ({}),
+    config: () => ({}),
+    services: (ctx) => {
+      // @ts-expect-error `registerClassifyError` 是 resources 槽位专属能力
+      void ctx.registerClassifyError
+      return {}
+    },
+    middlewares: () => [],
+    routers: () => undefined,
+  })
+}
+
+/** #18 `middlewares` 看不到 `registerClassifyError`（resources 槽位专属能力） */
+export function middlewaresCannotRegisterClassifyError(): void {
+  defineServer({
+    app: identity,
+    resources: () => ({}),
+    config: () => ({}),
+    services: () => ({}),
+    middlewares: (ctx) => {
+      // @ts-expect-error `registerClassifyError` 是 resources 槽位专属能力
+      void ctx.registerClassifyError
+      return []
+    },
+    routers: () => undefined,
+  })
+}
+
+/** #19 `routers` 看不到 `registerClassifyError`（resources 槽位专属能力） */
+export function routersCannotRegisterClassifyError(): void {
+  defineServer({
+    app: identity,
+    resources: () => ({}),
+    config: () => ({}),
+    services: () => ({}),
+    middlewares: () => [],
+    routers: (ctx) => {
+      // @ts-expect-error `registerClassifyError` 是 resources 槽位专属能力
+      void ctx.registerClassifyError
+    },
   })
 }

@@ -39,6 +39,7 @@ export type {
   AssertNoDependencies,
   ServicesShape,
   // 分阶段 ctx
+  ErrorClassifier,
   ResourcesContext,
   ResourcesFactory,
   ConfigContext,
