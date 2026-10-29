@@ -65,7 +65,7 @@ routers        ← app + services            (不给 resources / env / config)
 
 ```ts
 export interface AppIdentity {
-  /** 权限注册键 / cache 前缀 / 失效通道前缀 / 日志标签；非 env 派生 */
+  /** 权限注册键 / cache 前缀 / 日志标签；非 env 派生 */
   readonly service: string
   readonly title: string
   /** 必填，无默认；openapi `info.version` + 权限操作自注册；建议从 package.json 读入 */
@@ -185,30 +185,16 @@ export interface ServiceContext<R, C> {
   // ❗ 故意没有 services —— 这是「禁止 service 互依」的类型实现
 }
 
-/** 一个 service 值：可选实现 init / dispose；**没有 name / dependsOn** */
-export interface ServiceUnit {
-  init?(): void | Promise<void>
-  dispose?(): void | Promise<void>
-}
-
-export type ServicesFactory<R, C, S> = (ctx: ServiceContext<R, C>) => S
 ```
 
 **类型安全点**：
 
 - `ServiceContext` 无 `services` 字段 → `ctx.services.foo` 是 **`Property 'services' does not exist`**，**编译期**挡住互依（诉求②）。
 - `ServiceContext` 无 `env` 字段 → `ctx.env.DATABASE_URL` 是 **编译错误**；运行期拿 env 派生值只能经 `ctx.resources` / `ctx.config`。
-- `ServiceUnit` **不声明 `dependsOn`**；再加一道编译期闸门：
-
-```ts
-/** 若某个 service 值声明了 dependsOn，该值类型塌成 never → 赋值报错 */
-export type AssertNoDependencies<S> = {
-  [K in keyof S]: S[K] extends { dependsOn: unknown } ? never : S[K]
-}
-```
+- **已删除**：`ServiceUnit` / `ServicesFactory` / `AssertNoDependencies` 均不再存在（现实现只保留 `ServicesShape` 形状闸门，见下）。`dependsOn` 闸门靠「类型里根本没有 `dependsOn`」实现，不需要额外 `never` 塌陷；互依仍由 `ServiceContext` 无 `services` 字段在编译期挡住。
 
 - `S` 的键即单元名（对象键天然唯一）；框架按**声明序** `init()` / **逆序** `dispose()`，只检测 `init` / `dispose` 是否为函数。
-- `S` 允许嵌套值（非 `ServiceUnit`）；**但 `S` 的值若是原始类型（string/number）→ 拒绝**（防把配置塞进 services）：
+- `S` 允许嵌套值（非单元对象也可）；**但 `S` 的值若是原始类型（string/number）→ 拒绝**（防把配置塞进 services）：
 
 ```ts
 export type ServicesShape<S> = {
@@ -266,11 +252,11 @@ export type RoutersFactory<S> = (ctx: RouterContext<S>) => void | Promise<void>
 ```ts
 export interface ServerConfig<R, C, S> {
   app: AppIdentity
-  resources: (ctx: ResourcesContext) => R
-  config: (ctx: ConfigContext<R>) => C
-  services: (ctx: ServiceContext<R, C>) => S
-  middlewares: (ctx: MiddlewareContext<C, S>) => MiddlewareUnit[]
-  routers: (ctx: RouterContext<S>) => void | Promise<void>
+  resources: ResourcesFactory<R>                        // (ctx: ResourcesContext) => R
+  config: ConfigFactory<NoInfer<R>, C>                  // (ctx: ConfigContext<NoInfer<R>>) => C
+  services: (ctx: ServiceContext<NoInfer<R>, NoInfer<C>>) => S & ServicesShape<S>
+  middlewares: MiddlewaresFactory<NoInfer<C>, NoInfer<S>>   // (ctx: MiddlewareContext<C, S>) => MiddlewareUnit[]
+  routers: RoutersFactory<NoInfer<S>>                    // 必填（无业务路由写 `() => {}`）
 }
 
 export const SERVER_BRAND = 'taicode.server'
@@ -281,6 +267,9 @@ export function isServer(value: unknown): value is Server<unknown, unknown, unkn
 ```
 
 - **推导顺序**：`R`（resources 返回）→ `C`（config 返回，ctx 已绑定 R）→ `S`（services 返回，ctx 已绑定 R/C）→ 下游 ctx 全部就位。**零手写泛型**。
+- **`NoInfer`**：`R` / `C` / `S` 只从产出侧（`resources` / `config` / `services`）推导，不被下游 ctx 反向干扰。
+- **`ServicesShape<S>`**：`services` 返回值写成 `S & ServicesShape<S>` —— 原始类型值与声明了 `dependsOn` 的值塌成 `never` → 编译失败。
+- **`routers` 必填**：六槽位恒定，没有「可省略」分支；4 条系统路由由框架自动注册。
 - `MiddlewaresFactory` / `RoutersFactory` 的 ctx 用 `Awaited<S>` → 即使用户写 `async (ctx) => ({...})` 也正确。
 - 品牌 `__brand` 让 `Server` 与裸 `ServerConfig` 不可互换（防「忘了 defineServer 直接传对象」）。
 
@@ -327,8 +316,8 @@ export function envelope<T extends z.ZodTypeAny>(data: T) {
 export interface StartServerOptions {
   listen?: boolean                    // 默认 NODE_ENV !== 'test'
   runWorkers?: boolean                // 默认 NODE_ENV !== 'test'
-  shutdown?: (ctx: ShutdownContext) => Promise<void>
 }
+// 关闭流程固定六步、不可覆盖：`shutdown` 逃生选项已删除
 
 export function startServer<R, C, S>(
   server: Server<R, C, S>,
@@ -406,12 +395,8 @@ declare module 'fastify' {
 ## 3. 需要的 TS 原语（集中定义）
 
 ```ts
-export type MaybePromise<T> = T | Promise<T>
 export type Live<T> = { [K in keyof T as T[K] extends false ? never : K]: T[K] }
 export type ResourcesView<R> = Live<Awaited<R>>
-export type AssertNoDependencies<S> = {
-  [K in keyof S]: S[K] extends { dependsOn: unknown } ? never : S[K]
-}
 export type NoInfer<T> = [T][T extends unknown ? 0 : never]   // 或直接用 TS 内置 NoInfer
 ```
 
@@ -451,6 +436,6 @@ export type NoInfer<T> = [T][T extends unknown ? 0 : never]   // 或直接用 TS
 ## 5. 待定（与 N1 §9 合并后仍需你定）
 
 1. **ctx 是否给 `log` / `disposer`** —— 本文 `resources` 只给 `env`；`services` 给 `disposer`；`middlewares` 给 `app + services + config`、`routers` 给 `app + services`（**均未给 `log`**）。要统一给 `log` 的话，M1 表要改。
-2. **`middlewares` 返回数组还是 `MaybePromise<MiddlewareUnit[]>`** —— 本文取**必同步**（构造期不做 IO）。
+2. **`middlewares` 返回数组还是异步** —— 本文取**必同步**（构造期不做 IO）。
 3. **信封类型（`envelope` + 自定义 `SerializerReply`）** 需 spike 验证可行。
-4. `AssertNoDependencies` / `ServicesShape` / `NoInfer` 三道闸门是否会误伤（需跑真实 account 代码验证）。
+4. `ServicesShape` / `NoInfer` 闸门是否会误伤（`AssertNoDependencies` 已删除，无需再验）。
