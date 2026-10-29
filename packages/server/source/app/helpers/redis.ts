@@ -44,7 +44,12 @@ export function createRedis(env: ConfigEnv, log?: LoggerLike): RedisHandle | und
       if (client.isOpen) {
         await client.quit().catch(() => undefined)
       } else {
-        client.destroy()
+        // 未建连（从未使用过）时 `destroy()` 会抛 "The client is closed"；释放必须是幂等的
+        try {
+          client.destroy()
+        } catch {
+          // 已关闭：无事可做
+        }
       }
     },
   }
