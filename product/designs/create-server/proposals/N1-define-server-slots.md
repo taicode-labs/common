@@ -81,11 +81,15 @@ export interface ConfigEnv {
   LOG_LEVEL: string
 }
 
-/** ── resources：只读 env ───────────────────────────── */
+/** ── resources：只读 env（+ 专属注册能力） ───────────────────────────── */
 export interface ResourcesContext {
   env: ConfigEnv
   log: LoggerLike
+  /** resources 槽位专属：**每个资源注册自己的错误分类器**（响应层用；多分类器按注册顺序短路） */
+  registerClassifyError(classifier: ErrorClassifier): void
 }
+/** 资源错误分类器：一个资源一个，只认领自己错误域内的错误；认领不了返回 `null` 交给下一个 */
+export type ErrorClassifier = (error: unknown) => SystemError | null
 export type ResourcesFactory<R> = (ctx: ResourcesContext) => R | Promise<R>
 
 /** ── config：可读 resources ─────────────────────────── */

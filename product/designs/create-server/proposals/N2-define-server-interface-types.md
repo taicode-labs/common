@@ -95,9 +95,18 @@ export interface ConfigEnv {
 ### 2.3 `resources` —— 只读 env（引导期最底层）
 
 ```ts
-/** 入参：**只有 env**（连 log 都待定，见 N1 §9-2） */
+/** 入参：`env` + `log`（+ resources 槽位专属的 `registerClassifyError`） */
+export type ErrorClassifier = (error: unknown) => SystemError | null
+
 export interface ResourcesContext {
   readonly env: ConfigEnv
+  readonly log: LoggerLike
+  /**
+   * resources 槽位专属：**每个资源注册自己的错误分类器**（响应层用）。
+   * 一个资源一个，各管各的错误域：只认领自己域内的错误，认领不了返回 `null` 交给下一个。
+   * 多个分类器按注册顺序求值，取第一个非 `null`；全部未命中 / 零注册 → 响应层落 `UNKNOWN_ERROR` 兜底。
+   */
+  registerClassifyError(classifier: ErrorClassifier): void
 }
 
 export type ResourcesFactory<R> = (ctx: ResourcesContext) => R
@@ -105,8 +114,33 @@ export type ResourcesFactory<R> = (ctx: ResourcesContext) => R
 
 - **关键类型安全**：`ResourcesContext` 里**没有** `config` / `services` / `app` →
   「资源依赖配置」这类循环在**编译期就写不出来**（不是靠约定）。
+- **`registerClassifyError` 是 resources 槽位专属能力**：**每个资源注册自己的错误分类器**（如 `prisma` 认领 Prisma 错误、`cache` / `redis` 认领缓存 / 连接错误），各管各的错误域；认领不了返回 `null` 交给下一个。`bootServer` 按注册顺序串成链短路，全部返回 `null`（或零注册）则落 `UNKNOWN_ERROR` 兜底。其他槽位的 ctx 不提供此方法（访问是编译错误）。
 - `R` 不需要标注返回类型（M2）；但**建议**标注，便于阅读与错误定位。
 - 资源值可以是同步或 `Promise`；下游统一 `Awaited<R>`。
+
+**推荐范式：一个资源一个分类器，各管各的错误域**（每个资源只认领自己抛出的底层错误，认领不了返回 `null` 交给下一个）：
+
+```ts
+defineServer({
+  // ...
+  resources: (ctx) => {
+    // prisma 资源：只认领自己域内的数据库错误
+    ctx.registerClassifyError((error) =>
+      error instanceof Prisma.PrismaClientKnownRequestError
+        ? new SystemError('DATABASE_ERROR', { operation: 'query' }, '数据库错误')
+        : null, // 不是我的域 → 交给下一个
+    )
+    // cache / redis 资源：只认领缓存 / 连接 / 命令错误
+    ctx.registerClassifyError((error) =>
+      error instanceof RedisError
+        ? new SystemError('CACHE_ERROR', { operation: 'command' }, '缓存错误')
+        : null,
+    )
+    return { prisma, cache }
+  },
+  // ...
+})
+```
 
 **缺省资源的两种写法（M4）**：
 
@@ -407,6 +441,10 @@ export type NoInfer<T> = [T][T extends unknown ? 0 : never]   // 或直接用 TS
 | 13 | `middlewares: (ctx) => ctx.resources.database` | **`resources` 不存在于 `MiddlewareContext`** ← 中间件禁直连数据层 |
 | 14 | `middlewares: (ctx) => ctx.env` | `env` 不存在 |
 | 15 | **`services: (ctx) => ctx.env.DATABASE_URL`** | **`env` 不存在于 `ServiceContext`** ← 服务层禁读 env |
+| 16 | `config: (ctx) => ctx.registerClassifyError` | **`registerClassifyError` 是 resources 槽位专属能力** ← `ConfigContext` 不存在 |
+| 17 | `services: (ctx) => ctx.registerClassifyError` | **`registerClassifyError` 不存在于 `ServiceContext`** |
+| 18 | `middlewares: (ctx) => ctx.registerClassifyError` | **`registerClassifyError` 不存在于 `MiddlewareContext`** |
+| 19 | `routers: (ctx) => ctx.registerClassifyError` | **`registerClassifyError` 不存在于 `RouterContext`** |
 
 ---
 

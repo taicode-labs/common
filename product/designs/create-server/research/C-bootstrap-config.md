@@ -55,7 +55,7 @@
    - expense/notice 用「先订阅、后 init，init 内部通知订阅者」实现同一顺序（expense 392-405，notice 166-180）。
    → 结论：**四家语义一致**，只是 account/release 用「先 init 再调」，expense/notice 用「订阅回调」。属于**等价/漂移**。
 2. **`initGlobalConfig` 必须先于核心插件注册** —— 四家都满足（account 105、expense 408、notice 183、release 63 均在 init 之后）。
-3. **`new Disposer()` 必须在向其中 `addDisposer` 之前**（expense 386、notice 160），否则清理函数丢失。
+3. **`new Disposer()` 必须在向其中 `add` 之前**（expense 386、notice 160），否则清理函数丢失。
 4. **expense 的 `startBackgroundWorkers` 必须在 `registerRouters` 之前**（421 → 426），因为部分 router 依赖 `services.redis` 已连接。
 5. **notice 的 `emailProcessor.start()` 在 `await fastify.ready()` 之后**（206 → 209），与其余三家把「后台动作」放在 ready 前/内是**有意差异**（避免 ready 阻塞在消费循环上）。
 
@@ -140,7 +140,7 @@
 
 > 注：表中 `disposeGlobalConfig` 的「停 60s 刷新」为 v1 现状；现行设计已删除周期轮询、改由 Redis 失效通道主动触发（`../design.md` §10-13）。
 
-expense 的 `disposer.dispose()` 实际执行顺序 = **addDisposer 的注册顺序**（`common-base` Disposer 按序执行，`disposer.ts:18-24`）：
+expense 的 `disposer.dispose()` 实际执行顺序 = **add 的注册顺序**（`common-base` Disposer 按序执行，`disposer.ts:18-24`）：
 1. `unsubscribeGlobalConfig()` + `resetExternalClients()`（app.ts:399-402）
 2. `disposeGlobalConfig()`（405）
 3. `redis.disconnect()`（180，注册于 `startBackgroundWorkers` 开头）
