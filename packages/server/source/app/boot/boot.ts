@@ -7,7 +7,6 @@ import {
   createResourcesContext,
   createRouterContext,
   createServiceContext,
-  createShutdownContext,
   liveResources,
   readConfigKey,
   requireConfig,
@@ -30,7 +29,7 @@ import { runShutdown } from './shutdown.js'
 import { attachSignalHandlers } from './signal.js'
 
 import type { ConfigEnv } from '../env.js'
-import type { AppInstance, ErrorClassifier, ResourcesView, Server, ShutdownContext } from '../types.js'
+import type { AppInstance, ErrorClassifier, ResourcesView, Server } from '../types.js'
 import type { FastifyInstance } from 'fastify'
 
 /** 内部步序（`prepare` → `compose` → `activate`）：`startServer` / `generateOpenApi` 共用。 */
@@ -46,7 +45,6 @@ export interface BootInput<R, C, S> {
   env: ConfigEnv
   phase: BootPhase
   listen: boolean
-  shutdown?: (ctx: ShutdownContext<R, C, S>) => Promise<void>
 }
 
 export interface BootedServer<R, S> {
@@ -205,21 +203,6 @@ export async function bootServer<R, C, S>(input: BootInput<R, C, S>): Promise<Bo
 
   // ── activate ─────────────────────────────────────────────────────────────
   const runShutdownFlow = async (): Promise<void> => {
-    if (input.shutdown) {
-      // 整体覆盖：自定义 shutdown 自行负责各阶段 flush（框架不再代劳）
-      await input.shutdown(
-        createShutdownContext({
-          app: instance,
-          log,
-          disposer: disposers.services,
-          resources: resourcesView,
-          holder,
-          services,
-        }),
-      )
-      return
-    }
-
     await runShutdown(
       {
         flushRouters: () => disposeStage({ service, log, stage: ROUTERS_STAGE, disposer: disposers.routers }),

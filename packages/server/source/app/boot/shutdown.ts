@@ -13,7 +13,7 @@
  *
  * 每步失败记日志、不阻断后续，最后聚合上报。
  */
-export const SHUTDOWN_ORDER = [
+const SHUTDOWN_ORDER = [
   'flushRouters',
   'flushMiddlewares',
   'flushServices',
@@ -22,9 +22,9 @@ export const SHUTDOWN_ORDER = [
   'flushResources',
 ] as const
 
-export type ShutdownStepName = (typeof SHUTDOWN_ORDER)[number]
+type ShutdownStepName = (typeof SHUTDOWN_ORDER)[number]
 
-export type ShutdownHandles = Record<ShutdownStepName, () => void | Promise<void>>
+type ShutdownHandles = Record<ShutdownStepName, () => void | Promise<void>>
 
 export interface ShutdownLogger {
   error: (obj: unknown, msg?: string) => void

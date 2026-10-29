@@ -17,15 +17,14 @@ import type { ErrorClassifier } from '../types.js'
  * - **错误只给稳定码**（`status` 放错误码字符串），文案不归框架（由前端 / i18n 决定，§10-6）。
  */
 
-export const SUCCESS_STATUS = 'SUCCESS'
-export const NOT_IMPLEMENTED_STATUS = 'NOT_IMPLEMENTED'
-export const INVALID_INPUT_STATUS = 'INVALID_INPUT'
-export const SERIALIZATION_ERROR_STATUS = 'RESPONSE_SERIALIZATION_ERROR'
-export const UNKNOWN_ERROR_STATUS = 'UNKNOWN_ERROR'
+const SUCCESS_STATUS = 'SUCCESS'
+const NOT_IMPLEMENTED_STATUS = 'NOT_IMPLEMENTED'
+const INVALID_INPUT_STATUS = 'INVALID_INPUT'
+const SERIALIZATION_ERROR_STATUS = 'RESPONSE_SERIALIZATION_ERROR'
+const UNKNOWN_ERROR_STATUS = 'UNKNOWN_ERROR'
 
 /** 通用兜底文案（仅在 `error.message` 为空时使用） */
-export const DEFAULT_USER_MESSAGE = '请求失败'
-export const DEFAULT_SYSTEM_MESSAGE = '系统错误'
+const DEFAULT_SYSTEM_MESSAGE = '系统错误'
 
 export interface ResponseEnvelope<T> {
   status: string

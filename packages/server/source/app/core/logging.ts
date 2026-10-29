@@ -11,7 +11,7 @@ import type { FastifyServerOptions } from 'fastify'
  */
 
 /** 默认 `redact` 路径（设计 §5.1） */
-export const LOG_REDACT_PATHS = [
+const LOG_REDACT_PATHS = [
   'authorization',
   'cookie',
   'set-cookie',

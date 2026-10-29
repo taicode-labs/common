@@ -147,11 +147,20 @@ describe('env 加载（设计 §3.1 ①）', () => {
     expect(env.ENV).toBe('')
   })
 
-  it('固有常量：分层顺序 / 测试层 / 默认日志级别', async () => {
-    const { ENV_FILE_LAYERS, TEST_ENV_FILE_LAYER, DEFAULT_LOG_LEVEL } = await importEnvModule()
+  it('公共常量：默认日志级别可导出', async () => {
+    const { DEFAULT_LOG_LEVEL } = await importEnvModule()
 
-    expect(ENV_FILE_LAYERS).toEqual(['.env.dev', '.env', '.env.local'])
-    expect(TEST_ENV_FILE_LAYER).toBe('.env.test.local')
     expect(DEFAULT_LOG_LEVEL).toBe('info')
+  })
+
+  it('分层顺序由行为决定：.env.local 覆盖 .env 覆盖 .env.dev（不暴露内部层名常量）', async () => {
+    writeFileSync(join(directory, '.env.dev'), 'LAYER=dev\n')
+    writeFileSync(join(directory, '.env'), 'LAYER=env\n')
+    writeFileSync(join(directory, '.env.local'), 'LAYER=local\n')
+    const { loadEnvFiles } = await importEnvModule()
+
+    loadEnvFiles()
+
+    expect(process.env.LAYER).toBe('local')
   })
 })

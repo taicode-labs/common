@@ -23,9 +23,6 @@ import type { LoggerLike, RedisHandle } from '../types.js'
  * 释放永远走调用方在 `ctx.disposer` 里的登记，框架不替资源持有句柄。
  */
 
-/** 一级/二级缓存默认 TTL（秒），与 `RedisCache` 默认一致 */
-export const DEFAULT_REDIS_CACHE_TTL_SECONDS = 300
-
 /**
  * 构造 Redis 句柄（惰性包装：不建连、不 ping）。
  *

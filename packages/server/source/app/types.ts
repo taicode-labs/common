@@ -56,9 +56,6 @@ export interface LoggerLike {
   error: (obj: unknown, msg?: string) => void
 }
 
-/** 同步或异步（`Awaited<>` 归一的原料） */
-export type MaybePromise<T> = T | Promise<T>
-
 /**
  * 路由级类型安全的载体：带 `ZodTypeProvider` 的 `FastifyInstance`。
  *
@@ -165,17 +162,6 @@ export interface ConfigContext<R> {
 export type ConfigFactory<R, C> = (ctx: ConfigContext<R>) => C
 
 /**
- * 一个 service 值：可选实现 `init` / `dispose`。
- *
- * **没有 `name` / `dependsOn`**：名字用对象键，依赖不存在（`services` ctx 没有 `services` 字段，
- * 编译期禁止互依）。顺序语义只有一条：按**对象声明序** `init` / **逆序** `dispose`。
- */
-export interface ServiceUnit {
-  init?(): void | Promise<void>
-  dispose?(): void | Promise<void>
-}
-
-/**
  * `services(ctx)` 的入参：`log` + `disposer` + `resources` + `config`。
  *
  * ❗**故意没有 `env`**（服务层属运行期，不得读 env）；❗**故意没有 `services`**（禁 service 互依）。
@@ -187,8 +173,6 @@ export interface ServiceContext<R, C> {
   readonly resources: ResourcesView<R>
   readonly config: Awaited<C>
 }
-
-export type ServicesFactory<R, C, S> = (ctx: ServiceContext<R, C>) => S
 
 /**
  * 中间件单元：一个注册函数（`register(app)`），按**数组序**注册。
@@ -234,13 +218,6 @@ export type RoutersFactory<S> = (ctx: RouterContext<S>) => void | Promise<void>
 // ────────────────────────────────────────────────────────────
 // services 形状闸门（N2 §2.5）
 // ────────────────────────────────────────────────────────────
-
-/**
- * 若某个 service 值声明了 `dependsOn`，该值类型塌成 `never` → 赋值报错。
- */
-export type AssertNoDependencies<S> = {
-  [K in keyof S]: S[K] extends { dependsOn: unknown } ? never : S[K]
-}
 
 /**
  * `services` 返回值形状闸门：
@@ -289,18 +266,10 @@ export type Server<R, C, S> = ServerConfig<R, C, S> & {
   readonly __brand: typeof SERVER_BRAND
 }
 
-/** `startServer()` 的逃生选项 */
-export interface StartServerOptions<R = unknown, C = unknown, S = unknown> {
+/** `startServer()` 选项 */
+export interface StartServerOptions {
   /** 是否 listen + 装信号；默认 `NODE_ENV !== 'test'` */
   listen?: boolean
-  /** 整体覆盖关闭流程 */
-  shutdown?: (ctx: ShutdownContext<R, C, S>) => Promise<void>
-}
-
-/** 关闭阶段视图：`services` ctx + `app` + `services` 实体 */
-export interface ShutdownContext<R, C, S> extends ServiceContext<R, C> {
-  readonly app: AppInstance
-  readonly services: Awaited<S>
 }
 
 /** `generateOpenApi()` 的返回（OpenAPI 文档对象） */

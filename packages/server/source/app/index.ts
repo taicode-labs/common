@@ -6,14 +6,14 @@ import './helpers/type-augment.js'
 export { defineServer, isServer, SERVER_BRAND, startServer, generateOpenApi } from './entries.js'
 
 // ── 配置层（env 固定加载）────────────────────────────────────────
-export { loadEnvFiles, loadRuntimeEnvFiles, resolveConfigEnv, ENV_FILE_LAYERS, TEST_ENV_FILE_LAYER, DEFAULT_LOG_LEVEL } from './env.js'
+export { loadEnvFiles, loadRuntimeEnvFiles, resolveConfigEnv, DEFAULT_LOG_LEVEL } from './env.js'
 export type { ConfigEnv } from './env.js'
 
 // ── 错误类型（N2 §2.12）──────────────────────────────────────────
 export { UserError, SystemError } from './errors.js'
 
 // ── 引导期 helper（`resources(ctx)` 里按需调用）─────────────────
-export { createRedis, createCache, DEFAULT_REDIS_CACHE_TTL_SECONDS } from './helpers/redis.js'
+export { createRedis, createCache } from './helpers/redis.js'
 
 // ── 标准中间件单元 ───────────────────────────────────────────────
 export { createCorsMiddleware, createContextMiddleware, createAuthMiddleware, createRateLimitMiddleware, defaultMiddlewares, defaultAuthSkip } from './middleware/index.js'
@@ -31,12 +31,10 @@ export type {
   AppIdentity,
   AppInstance,
   LoggerLike,
-  MaybePromise,
   RedisHandle,
   // 工具类型
   Live,
   ResourcesView,
-  AssertNoDependencies,
   ServicesShape,
   // 分阶段 ctx
   ErrorClassifier,
@@ -44,9 +42,7 @@ export type {
   ResourcesFactory,
   ConfigContext,
   ConfigFactory,
-  ServiceUnit,
   ServiceContext,
-  ServicesFactory,
   MiddlewareUnit,
   MiddlewareContext,
   MiddlewaresFactory,
@@ -56,7 +52,6 @@ export type {
   ServerConfig,
   Server,
   StartServerOptions,
-  ShutdownContext,
   OpenApiDocument,
 } from './types.js'
 export type { CacheSetupParams } from './helpers/redis.js'

@@ -1,5 +1,4 @@
 import Fastify from 'fastify'
-import { serializerCompiler, validatorCompiler } from 'fastify-type-provider-zod'
 
 import { installRegisteredOperations } from './permission-operations.js'
 import { registerCookie } from './cookie.js'
@@ -8,36 +7,23 @@ import { createLoggerOptions } from './logging.js'
 import { registerOpenApi } from './openapi.js'
 import { createRequestIdOptions, registerRequestId } from './request-id.js'
 import { registerResponse } from './response.js'
+import { registerSchema } from './schema.js'
 
 import type { ErrorClassifier } from './response.js'
 import type { ConfigEnv } from '../env.js'
 import type { AppIdentity } from '../types.js'
 import type { FastifyInstance } from 'fastify'
 
-export { registerCookie, resolveCookieNames, resolveCookieDomain } from './cookie.js'
+export { registerCookie } from './cookie.js'
 export { registerResponse, createSuccessResponse, createErrorResponse } from './response.js'
 export { registerOpenApi, DOC_ROUTE_PREFIX, DOC_SPEC_ROUTE } from './openapi.js'
-export { registerRequestId, REQUEST_ID_HEADER, REQUEST_ID_LOG_LABEL } from './request-id.js'
-export { createLoggerOptions, LOG_REDACT_PATHS } from './logging.js'
-export { SERVER_IDENTITY, attachServerIdentity, readServerIdentity } from './identity.js'
+export { registerRequestId, REQUEST_ID_HEADER } from './request-id.js'
+export { createLoggerOptions } from './logging.js'
+export { readServerIdentity } from './identity.js'
 
 export type { AuthCookieOptions, CookieCoreOptions } from './cookie.js'
 export type { ResponseCoreOptions, ResponseEnvelope, ErrorClassifier } from './response.js'
 export type { OpenApiCoreOptions } from './openapi.js'
-
-/**
- * core `schema`（设计 §5.1）——**框架内置、锁定、不可替换/修改**。
- *
- * 装配 `fastify-type-provider-zod` 的 validator / serializer compiler；响应 schema 由框架统一
- * 生成（业务侧用 `../schema/index.js` 的 `responseSchema`）。
- */
-export function registerSchema(app: FastifyInstance): void {
-  type ValidatorCompiler = Parameters<FastifyInstance['setValidatorCompiler']>[0]
-  type SerializerCompiler = Parameters<FastifyInstance['setSerializerCompiler']>[0]
-
-  app.setValidatorCompiler(validatorCompiler as unknown as ValidatorCompiler)
-  app.setSerializerCompiler(serializerCompiler as unknown as SerializerCompiler)
-}
 
 /**
  * core 步骤 `createFastify`（`prepare`）。

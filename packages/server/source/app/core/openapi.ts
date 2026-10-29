@@ -14,7 +14,7 @@ import type { FastifyInstance } from 'fastify'
 
 export const DOC_ROUTE_PREFIX = '/reference'
 export const DOC_SPEC_ROUTE = '/reference/openapi.json'
-export const OPENAPI_SPEC_VERSION = '3.0.3'
+const OPENAPI_SPEC_VERSION = '3.0.3'
 
 export interface OpenApiCoreOptions {
   title: string

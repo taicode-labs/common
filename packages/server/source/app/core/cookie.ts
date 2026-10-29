@@ -6,9 +6,9 @@ import type { FastifyInstance, FastifyReply } from 'fastify'
 /**
  * core `cookie`（设计 §5.1）——**框架内置、锁定、不可替换/修改**。
  *
- * `@fastify/cookie`；cookie 名 / domain 从 `ctx.readConfig('server')` 取（**请求期惰性现读**，刷新后即生效）；
- * 显式设 `sameSite`（默认 `lax`）与 `secure`（默认 `ENV === 'production'`）；注册在 `auth` 之前
- * （框架内置序），故 `auth` 读 cookie 无需用户保证。
+ * `@fastify/cookie`；cookie 的 domain 从 `ctx.readConfig('server')` 取（**请求期惰性现读**，刷新后即生效），
+ * cookie 名由调用方（`auth` 中间件）显式给出；显式设 `sameSite`（默认 `lax`）与 `secure`
+ * （默认 `ENV === 'production'`）；注册在 `auth` 之前（框架内置序），故 `auth` 读 cookie 无需用户保证。
  */
 
 export interface AuthCookieOptions {
@@ -18,7 +18,6 @@ export interface AuthCookieOptions {
 }
 
 interface CookieReadableServerConfig {
-  cookieNames?: string[]
   domain?: string
 }
 
@@ -28,14 +27,8 @@ export interface CookieCoreOptions {
   readConfig: (key: string) => unknown
 }
 
-/** 从 `readConfig('server')` 的返回值读取 cookie 名列表（缺省 `['token']`，对齐四家现状） */
-export function resolveCookieNames(server: unknown): string[] {
-  const names = (server as CookieReadableServerConfig | undefined)?.cookieNames
-  return Array.isArray(names) && names.length > 0 ? names : ['token']
-}
-
 /** 从 `readConfig('server')` 的返回值读取 cookie domain */
-export function resolveCookieDomain(server: unknown): string | undefined {
+function resolveCookieDomain(server: unknown): string | undefined {
   return (server as CookieReadableServerConfig | undefined)?.domain
 }
 

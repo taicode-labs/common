@@ -16,10 +16,10 @@ import type { FastifyInstance } from 'fastify'
  */
 
 export const REQUEST_ID_HEADER = 'x-request-id'
-export const REQUEST_ID_LOG_LABEL = 'requestId'
+const REQUEST_ID_LOG_LABEL = 'requestId'
 
 /** 归一化入站 header 值（设计 §5.1）：数组取首个；**trim 后为空视为缺失**（返回 `undefined`） */
-export function normalizeInboundRequestId(inbound: string | string[] | undefined): string | undefined {
+function normalizeInboundRequestId(inbound: string | string[] | undefined): string | undefined {
   const value = Array.isArray(inbound) ? inbound[0] : inbound
   if (typeof value !== 'string') {
     return undefined

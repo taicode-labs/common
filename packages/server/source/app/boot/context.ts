@@ -12,7 +12,6 @@ import type {
   ResourcesView,
   RouterContext,
   ServiceContext,
-  ShutdownContext,
 } from '../types.js'
 
 /**
@@ -140,27 +139,4 @@ export interface RouterContextParams<S> {
 
 export function createRouterContext<S>(params: RouterContextParams<S>): RouterContext<S> {
   return { app: params.app, log: params.log, disposer: params.disposer, services: params.services }
-}
-
-/** 关闭阶段视图入参 */
-export interface ShutdownContextParams<R, C, S> {
-  app: AppInstance
-  log: LoggerLike
-  disposer: Disposer
-  resources: ResourcesView<R>
-  holder: ConfigHolder<C>
-  services: Awaited<S>
-}
-
-export function createShutdownContext<R, C, S>(params: ShutdownContextParams<R, C, S>): ShutdownContext<R, C, S> {
-  return {
-    app: params.app,
-    log: params.log,
-    disposer: params.disposer,
-    resources: params.resources,
-    get config(): Awaited<C> {
-      return requireConfig(params.holder)
-    },
-    services: params.services,
-  }
 }

@@ -59,7 +59,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
 /**
  * `services` 有效名字：**对象键即单元名**（N1 §4：没有 `name` 字段）。
  */
-export function serviceUnitName(key: string): string {
+function serviceUnitName(key: string): string {
   return key
 }
 
@@ -130,7 +130,7 @@ export interface DisposeServiceUnitsParams extends LifecycleLogContext {
 /**
  * 关闭序：`services` 按声明序**逆序**逐项 `dispose?.()`。
  */
-export function buildDisposeOrder(params: DisposeServiceUnitsParams): Array<() => void | Promise<void>> {
+function buildDisposeOrder(params: DisposeServiceUnitsParams): Array<() => void | Promise<void>> {
   const steps: Array<() => void | Promise<void>> = []
   for (const key of Object.keys(params.services ?? {}).reverse()) {
     steps.push(() => runLifecycleUnit(params, serviceUnitName(key), params.services?.[key], LIFECYCLE_PHASE_DISPOSE))

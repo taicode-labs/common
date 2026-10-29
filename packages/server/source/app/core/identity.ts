@@ -7,7 +7,7 @@ import type { AppIdentity } from '../types.js'
  * （可见性按需收窄），框架内置单元（`auth` 权限自注册 / `rateLimit` 前缀）需要 `service` /
  * `version` 时从这里读。
  */
-export const SERVER_IDENTITY = Symbol.for('taicode.server/identity')
+const SERVER_IDENTITY = Symbol.for('taicode.server/identity')
 
 export function attachServerIdentity(app: unknown, identity: AppIdentity): void {
   Object.defineProperty(app, SERVER_IDENTITY, { value: identity, enumerable: false, configurable: true })

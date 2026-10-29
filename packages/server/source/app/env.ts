@@ -14,10 +14,10 @@ import { config } from 'dotenv'
  * 解析器与四家现状保持一致，统一使用 `dotenv`，以保证多行值、引号/转义、`export` 前缀等
  * 细节语义完全等价（设计 §3.1 ①：与现状逐字一致）。
  */
-export const ENV_FILE_LAYERS = ['.env.dev', '.env', '.env.local'] as const
+const ENV_FILE_LAYERS = ['.env.dev', '.env', '.env.local'] as const
 
 /** `ENV=test` 时追加的最高层（设计 §3.1 ①） */
-export const TEST_ENV_FILE_LAYER = '.env.test.local'
+const TEST_ENV_FILE_LAYER = '.env.test.local'
 
 /** `LOG_LEVEL` 未设置时的默认级别（设计 §3.1 ① / §5.1 `logging`） */
 export const DEFAULT_LOG_LEVEL = 'info'

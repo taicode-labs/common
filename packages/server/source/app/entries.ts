@@ -38,7 +38,7 @@ export function isServer(value: unknown): value is Server<unknown, unknown, unkn
  * - `listen` 默认 `NODE_ENV !== 'test'`（测试不监听）。
  * - 硬性要求 `Server`（品牌）产物：传裸 `ServerConfig` 是编译错误。
  */
-export async function startServer<R, C, S>(server: Server<R, C, S>, options: StartServerOptions<R, C, S> = {}): Promise<FastifyInstance> {
+export async function startServer<R, C, S>(server: Server<R, C, S>, options: StartServerOptions = {}): Promise<FastifyInstance> {
   const env = loadRuntimeEnvFiles()
   const isTest = process.env.NODE_ENV === 'test'
 
@@ -47,7 +47,6 @@ export async function startServer<R, C, S>(server: Server<R, C, S>, options: Sta
     env,
     phase: BOOT_PHASE_START,
     listen: options.listen ?? !isTest,
-    shutdown: options.shutdown,
   })
 
   return booted.app
