@@ -42,7 +42,7 @@ common（已就绪，发布版本）
 3. **它恰好是最需要修 bug 的一个**：design §1 点名的「404 破坏信封」「错误响应 schema 过期」都出自 release；先迁它等于先验证 core `response` / `openapi` 的行为是否真的补齐，风险暴露最快、回滚代价最低。
 4. **P1 已经给出回退范式**（`app.legacy.ts` 单文件回退），release 体量足以在一天内完成「迁 → 观察 → 回退演练」。
 
-后续顺序理由：`account` 是签发方（`auth` 的 provider 形态只有它能验证）→ `expense` 生产者最多（验证 `workers` / `disposer` / 关闭序）→ `notice` 平稳 → `open-trade` 最后（特例集中，且体量最大，前面四家已把通用坑位踩完）。
+后续顺序理由：`account` 是签发方（`auth` 的 provider 形态只有它能验证）→ `expense` 生产者最多（验证 `disposer` / 关闭序）→ `notice` 平稳 → `open-trade` 最后（特例集中，且体量最大，前面四家已把通用坑位踩完）。
 
 > ⚠️ 与 design §9 的落点顺序（M1 = release + notice、M2 = expense + observai、M3 = account）不同，见 §8-2。
 
@@ -57,17 +57,17 @@ common（已就绪，发布版本）
 | # | 动作 | 具体 |
 |---|---|---|
 | 1 | **删手写装配** | 删除 `source/app.ts` 里的 `createApp()` 全流程（`Fastify()` 构造、`loadPostgresConfig` → `PrismaPg` → `PrismaClient`、`setValidatorCompiler` / `setSerializerCompiler`、插件逐个 `register`、`createServices` 收集、`registerRouters` 调用、`onClose` 清理、`listen`）。迁移期可先另存 `source/app.legacy.ts`（仅回退样本，不被任何文件 import），一个发布周期后删除 |
-| 2 | **新增 `source/server.ts`** | 只写 `defineServer({...})`：`service` / `title` / `description` / `version`（**必填**，从自身 `package.json` 读入；缺失将编译失败）/ `loadConfig` / `database` / `services` / `workers`（如有）/ `routers` / `onReady`（如有）。目标 ≤ 30–40 行（design §9） |
+| 2 | **新增 `source/server.ts`** | 只写 `defineServer({...})`：`app` 身份块（`service` / `title` / `version`，**必填**，`version` 从自身 `package.json` 读入；缺失将编译失败）/ `resources` / `config` / `services` / `middlewares` / `routers`（**六槽位全部必填**，无业务路由写 `() => {}`）。目标 ≤ 30–40 行（design §9） |
 | 3 | **改写 `source/index.ts`** | 收缩为 `startServer(server).catch(...)`；删除自建 `app.listen` 与 `process.on('SIGTERM' / 'SIGINT' / 'uncaughtException' / 'unhandledRejection')`（框架在 `listen: true` 时统一装） |
 | 4 | **删 `config/load-env.ts`** | `startServer` 固定加载 `.env.dev < .env < .env.local`（`ENV=test` 追加 `.env.test.local`）；仓内不再有第二份 env 加载实现 |
 | 5 | **`config/global-config.ts` 收敛** | `initGlobalConfig` / `disposeGlobalConfig` / 配置重载（**由 Redis 失效通道主动触发，无周期轮询**）/ 失效订阅全部交给框架；文件只保留**服务专属值 schema**（不删文件，design §3.1 ③ / §10-13） |
-| 6 | **删 `config/index.ts` 的 `export const config = loadConfig()`** | 配置改为 `defineServer({ loadConfig })` 的返回值；运行期消费配置一律走 `ctx.readConfig(key)`（**每次现读，不得缓存返回值**），模块级单例读取点全部改为 `ctx` 访问 / 入参传递（design §6 / §10-10） |
+| 6 | **删 `config/index.ts` 的 `export const config = loadConfig()`** | 配置改为 `defineServer({ config })` 的返回值，并以 `ctx.config` 快照交给 `services` / `middlewares`；模块级单例读取点全部改为 `ctx` 访问 / 入参传递（design §6 / §10-10） |
 | 7 | **删 `source/plugins/*`** | `cors` / `cookie` / `openapi` / `response` / `schema` / `rate-limit` 收归 core 或标准中间件（design §5.1 / §5.2）；`auth` 改为 `createAuthMiddleware()`（account 改为 `createAuthMiddleware({ verify })` 整体替换校验实现）；错误只给稳定**码**，文案归前端 / i18n（design §10-6，框架不再承载 `messages`）。**同时删除自写的 `extractPermissionOperations` 与对 account SDK `registerPermissionOperation` 的调用**（权限操作自注册改由 `createAuthMiddleware` 内置，design §5.2 / §10-11；`release` / `notice` / `observai` 各有一份） |
 | 8 | **`source/errors.ts` 改造** | 业务错误统一用框架导出的 `UserError` / `SystemError`；删除本地错误类工厂（design §5.1 / D7） |
 | 9 | **`prisma.config.ts`** | 改用 `import { loadEnvFiles } from '@taicode/common-server/app'` + `loadEnvFiles()`（替换各仓本地 `load-env` / `dotenv/config`） |
 | 10 | **`vitest.config.ts`** | 同上（`loadEnvFiles(['.env.test.local'])`）；构建工具进程必须显式加载（design §3.1 ①「工具进程」） |
 | 11 | **`source/test/global-setup.ts`** | 同上；`test/prisma.ts` / `test/setup.ts` 保持职责不变，只换 env 来源 |
-| 12 | **测试 `config.mock.ts` 改注入** | 不再 mock 模块级 `config` 单例，改为「测试里构造一个 `defineServer({ loadConfig: () => mockConfig })`」或直接注入返回 mock 的 `loadConfig`；`createApp({ mode: 'test' })` 全部改为 `startServer(server, { listen: false, runWorkers: false })` |
+| 12 | **测试 `config.mock.ts` 改注入** | 不再 mock 模块级 `config` 单例，改为「测试里构造一个 `defineServer({ config: () => mockConfig })`」或直接注入返回 mock 的 `config`；`createApp({ mode: 'test' })` 全部改为 `startServer(server, { listen: false })` |
 | 13 | **`build/openapi-gen.ts`** | 改为 `generateOpenApi(server)` + 写文件；删除 `createApp({ mode: 'openapi-build' })` |
 | 14 | **`@fastify/websocket` / 自建 logger 等非预置能力** | 只能走 `routers(ctx)` 里 `ctx.app.register(...)`（design §3.3 L3；`configure` 已删除）；core 不提供插件面 |
 | 15 | **依赖版本** | `@taicode/common-server` 升到 common 新版本；删除因收编而不再直接使用的依赖（`@fastify/cors` / `@fastify/cookie` / `@fastify/swagger` / `@scalar/fastify-api-reference` / `fastify-type-provider-zod`，以各仓实际引用为准） |
@@ -84,31 +84,31 @@ common（已就绪，发布版本）
 
 #### release（风险探针）
 
-- `source/server.ts`：`service: 'release'`；`loadConfig` 返回原 `globalConfig` 的业务值（`server` / `cors` / `account` / release 专属值）；`routers` 保留现有 `createReleaseRouter` / `createArchiveRouter` / `createContentRouter` / `createUpdateRouter` / `createProductRouter` 与 `createSystemRouter` 的注册顺序。
+- `source/server.ts`：`app: { service: 'release', ... }`；`config` 返回原 `globalConfig` 的业务值（`server` / `cors` / `account` / release 专属值）；`routers` 保留现有 `createReleaseRouter` / `createArchiveRouter` / `createContentRouter` / `createUpdateRouter` / `createProductRouter` 的注册顺序（系统路由已由框架自动注册，删除 `createSystemRouter`）。
 - `source/index.ts`：`startServer(server)`（框架装信号）。
-- `createAuth({ mode })` → `createAuthMiddleware({ skip })`：把「公开路由 + `NoLoginRequired`」显式写进 `skip`，不依赖默认值（design §9 release 特例）。
+- `createAuth({ mode })` → `createAuthMiddleware(ctx, { skip })`：把「公开路由 + `NoLoginRequired`」显式写进 `skip`，不依赖默认值（design §9 release 特例）。
 - 删除 `plugins/{auth,cors,openapi,response}.ts`、`config/{config,load-env,index,global-config}.ts` 里的机制部分；`clients/account` 删除（改用框架内置 account HTTP 客户端）。
-- **删自写权限提取 / 注册**：`plugins/auth.ts` 里的 `extractPermissionOperations` 与 `registerPermissionOperation` 调用一并删除（改由 `createAuthMiddleware` 在 `onReady` 自注册，`service: 'release'` / `version` 取自 `defineServer`，必填不可省——各服务**必须**在 `defineServer` 提供 `version`（从自身 `package.json` 读入），缺失将编译失败；design §5.2 / §10-11）。
-- `mode: 'test'` → `startServer(server, { listen: false, runWorkers: false })`；`mode: 'openapi-build'` → `generateOpenApi(server)`。
+- **删自写权限提取 / 注册**：`plugins/auth.ts` 里的 `extractPermissionOperations` 与 `registerPermissionOperation` 调用一并删除（改由 `createAuthMiddleware` 内置自注册，`service` / `version` 取自 `app` 身份块，必填不可省——各服务**必须**在 `defineServer` 的 `app.version` 提供 `version`（从自身 `package.json` 读入），缺失将编译失败；design §5.2 / §10-11）。
+- `mode: 'test'` → `startServer(server, { listen: false })`；`mode: 'openapi-build'` → `generateOpenApi(server)`。
 
 #### account（签发方）
 
-- `source/server.ts`：`middlewares` 显式写成 `[...defaultMiddlewares(ctx).slice(0, -1), createAuthMiddleware({ verify: authorize }), createRateLimitMiddleware({ defaultLimit })]`（design §3.2 示例）。
+- `source/server.ts`：`middlewares` 显式写成 `(ctx) => [...defaultMiddlewares(ctx).slice(0, -1), createAuthMiddleware(ctx, { verify: authorize }), createRateLimitMiddleware(ctx, { defaultLimit })]`（design §3.2 示例）。
 - 原鉴权逻辑整体搬进 `verify`（签名 `(input: AuthVerifyInput & { service: string }, ctx: MiddlewareContext<Database, Config>) => Promise<AuthVerifyResult>`，design §5.2.1）。
-- `cache.connect()` 删除（规则 A：惰性包装不建连）；`RedisRateLimitStore` 与 `createCookie` 删除（core / 标准单元已覆盖）；cookie 名 / domain 由 `loadConfig` 返回的配置提供。
-- LDAP 启停：`init` 放 `services` 单元或 `workers`，`stop()` 放该单元的 `dispose()`（关闭步 1 `stopProducers` 之前/之内，design §7.3）；design §1 点名的「`onClose` 漏 `ldapServerService.stop()`」由此修掉。
+- `cache.connect()` 删除（规则 A：惰性包装不建连）；`RedisRateLimitStore` 与 `createCookie` 删除（core / 标准单元已覆盖）；cookie 名 / domain 由 `config` 返回的配置提供。
+- LDAP 启停：`init` 放 `services` 单元的 `init()`、`stop()` 放该单元的 `dispose()`（关闭步 4 `disposeServices`；design §7.3）；design §1 点名的「`onClose` 漏 `ldapServerService.stop()`」由此修掉。
 - `app.legacy.ts` 继续保留到 account 迁完并观察一个周期。
 
 #### expense（生产者最多）
 
-- `crontab/*` 与 `queue/` consumer 统一改成 `LifecycleUnit`：`init()` 启动、`dispose()` 停止；或经 `workers(ctx)` + `ctx.disposer` 注册。
-- 关闭序按框架固定 6 步：`stopProducers`（consumer / cron）**早于** `disposeRedis`（修 design §1 的「`redis.disconnect()` 排在 consumer 之前」）。
-- `app.test.ts` 的两处 `createApp({ mode: 'test' })` 改为 `startServer(server, { listen: false, runWorkers: false })`；并确认 worker 不在测试里启动。
-- `queue` / `crontab` 的 Redis 客户端改由 `ctx.redis` 提供（未配置 `REDIS_URL` 时须有明确降级或直接失败，按本仓现状决定，不夹带行为变更）。
+- `crontab/*` 与 `queue/` consumer 统一改成 `LifecycleUnit`：`init()` 启动、`dispose()` 停止；或经 `ctx.disposer.add(...)` 登记释放。
+- 关闭序按框架固定 6 步：`flushServices`（consumer / cron 经 `ctx.disposer` 登记）**早于** `flushResources`（修 design §1 的「`redis.disconnect()` 排在 consumer 之前」）。
+- `app.test.ts` 的两处 `createApp({ mode: 'test' })` 改为 `startServer(server, { listen: false })`；并确认 worker 不在测试里启动。
+- `queue` / `crontab` 的 Redis 客户端改由 `ctx.resources.redis` 提供（未配置 `REDIS_URL` 时须有明确降级或直接失败，按本仓现状决定，不夹带行为变更）。
 
 #### notice
 
-- `emailProcessor` 的 `start()` 放 `onReady`（design P1 §4 第 14 步），`stop()` 放 `dispose()`；保持「stop 在 `db.$disconnect()` 之前」。
+- `emailProcessor` 的启动放该单元 `init()`，`stop()` 放 `dispose()`；保持「stop 在 `db.$disconnect()` 之前」。
 - `plugins/{auth,cors,openapi,response}.ts` 删除；`clients/account` 删除。
 - **删自写权限提取 / 注册**：`plugins/auth.ts` 的 `extractPermissionOperations` 与 `registerPermissionOperation` 调用删除（改由框架内置自注册，`service: 'notice'`；design §5.2 / §10-11）。
 
@@ -131,12 +131,12 @@ common（已就绪，发布版本）
 | 2 | **路由 `prefix`（open-trade 为主）** | `generateOpenApi` 的 `paths` 会随 prefix 变化；下游 SDK（`@hey-api/openapi-ts` / `openapi-typescript`）生成物可能整体漂移 | 迁移前先落一份基线 spec；迁移后 `diff` 只允许「有意的修复」（如 404 / 错误 schema），其余必须为空 |
 | 3 | **自定义 pino 配置（open-trade）** | core `logging` 固定：`LOG_LEVEL` + 固定 `redact`；原 `serializeError` / `serializePnl` / `request child logger` 失效 | 二选一：(a) 接受字段变化并列出；(b) 保留 `plugins/logger.ts` 作为业务侧 logger（业务代码显式使用），不进 core。**需阿来拍板**（§7-3） |
 | 4 | **账号 SDK / auth 客户端** | 各仓 `clients/account` 是生成代码；删除后若仍有非鉴权用途（如权限点注册、用户信息查询）会缺失 | 迁移前逐仓盘点 `clients/account` 的调用点：只有 verify / 权限注册的删除（二者均已由框架内置：`/gateway/verify` + `/permission/operation/register`，design §5.2 / §10-11）；其余经 `clients(ctx)` 注入自写薄客户端 |
-| 5 | **`mode: 'test'` / `'openapi-build'` 消失** | 现有代码/脚本/CI 里按 mode 分支的行为（跳过 DB、跳过 listen、跳过 signal）需要落位 | 两个入口一一对应：`startServer(server, { listen: false, runWorkers: false })` / `generateOpenApi(server)`；`plugins/auth.ts` 里的 `mode !== 'openapi-build'` 分支随插件删除一并消失（`ctx.readConfig(key)` 在出 spec 路径抛 `CONFIG_UNAVAILABLE`，任何单元不得在构造期读它，design §3.2 规则 B 补充 / §10-10） |
+| 5 | **`mode: 'test'` / `'openapi-build'` 消失** | 现有代码/脚本/CI 里按 mode 分支的行为（跳过 DB、跳过 listen、跳过 signal）需要落位 | 两个入口一一对应：`startServer(server, { listen: false })` / `generateOpenApi(server)`；`plugins/auth.ts` 里的 `mode !== 'openapi-build'` 分支随插件删除一并消失（出 spec 路径读 `ctx.config` 会抛 `CONFIG_UNAVAILABLE`，任何单元不得在构造期读它，design §3.2 规则 B 补充 / §10-10） |
 | 6 | **日志「始终开启」** | 原 `logger: config.debug` 在测试/dev 下是关闭的；迁移后 always on | 各环境确认日志采集 / 轮转，注入 `LOG_LEVEL`；测试里断言日志的用例改用记录型 logger（`createRecordingLogger`） |
 | 7 | **`cors` 开始读配置** | 未配置即放行任意源 + 启动 warn | 迁移前人工核对各环境 `systemConfig.cors` 行（design §9「迁移注意」） |
 | 8 | **中间件从「按名索引」变「有序数组」** | 自建数组若把 `rateLimit` 放在 `auth` 前，限流键拿不到 `user` | 各仓 `middlewares` 里显式保证 `auth` 早于 `rateLimit`（account） |
-| 9 | **全局单例配置移除** | `import { config } from '@root/config'` 的调用点必须改成 `ctx.readConfig(key)` / 入参 | 用 `rg "from '@root/config'"` 列出全部调用点，逐个改；不许保留「模块级 loadConfig 兜底」 |
-| 10 | **测试 mock 方式变化** | `vi.mock('@root/config')` 这类对单例的 mock 全部失效 | 每仓测试统一改为「同一个 `defineServer` + 注入 mock `loadConfig`」，见 §3.1-12 |
+| 9 | **全局单例配置移除** | `import { config } from '@root/config'` 的调用点必须改成 `ctx.config` / 入参 | 用 `rg "from '@root/config'"` 列出全部调用点，逐个改；不许保留「模块级配置兜底」 |
+| 10 | **测试 mock 方式变化** | `vi.mock('@root/config')` 这类对单例的 mock 全部失效 | 每仓测试统一改为「同一个 `defineServer` + 注入 mock `config`」，见 §3.1-12 |
 
 ---
 
@@ -201,7 +201,7 @@ common（已就绪，发布版本）
 
 ```text
 <仓>/source/
-  server.ts        ← defineServer({ service, loadConfig, database, services, routers, ... })
+  server.ts        ← defineServer({ app, resources, config, services, middlewares, routers })
   index.ts         ← startServer(server).catch(...)
   services/        ← 原 createServices 产物，改成返回 LifecycleUnit 的扁平对象
   routers/         ← 原样；错误改抛 UserError / SystemError
