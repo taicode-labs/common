@@ -5,6 +5,7 @@ import type { ConfigEnv } from './env.js'
 import type {
   AppInstance,
   ConfigContext,
+  ErrorClassifier,
   LoggerLike,
   MiddlewareContext,
   ResourcesContext,
@@ -63,10 +64,12 @@ export function readConfigKey(config: unknown, key: string): unknown {
 export interface ResourcesContextParams {
   env: ConfigEnv
   log: LoggerLike
+  /** 收集器：`bootServer` 注入，把资源包注册的分类器按注册顺序收起来 */
+  registerClassifyError: (classifier: ErrorClassifier) => void
 }
 
 export function createResourcesContext(params: ResourcesContextParams): ResourcesContext {
-  return { env: params.env, log: params.log }
+  return { env: params.env, log: params.log, registerClassifyError: params.registerClassifyError }
 }
 
 /** `config(ctx)` 入参 */

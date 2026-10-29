@@ -3,6 +3,7 @@ import { hasZodFastifySchemaValidationErrors, isResponseSerializationError } fro
 import { SystemError, UserError } from '../errors.js'
 
 import type { FastifyInstance } from 'fastify'
+import type { ErrorClassifier } from '../types.js'
 
 /**
  * core `response`（设计 §5.1 / §8，错误契约 D7）——**框架内置、锁定、不可替换/修改**。
@@ -10,7 +11,7 @@ import type { FastifyInstance } from 'fastify'
  * - 成功信封 `{ status: 'SUCCESS', message: 'ok', data }`（由 `preSerialization` 统一包裹）。
  * - 错误信封 `{ status: <错误码字符串>, message, data: null }`。
  * - `setErrorHandler` 固定分支：`UserError`→400（`error.status` 字面量）/ `SystemError`→500 /
- *   zod→400 / serde→500 / 数据层（资源包的 `classifyError`）→500 / 未知→500；**禁止按 `error.type` 细分**。
+ *   zod→400 / serde→500 / 数据层（`ctx.registerClassifyError` 注册的分类器）→500 / 未知→500；**禁止按 `error.type` 细分**。
  * - `setNotFoundHandler` → 404 + `NOT_IMPLEMENTED`（落 `warn`，文案对齐 expense/notice）。
  * - 错误日志分级：`UserError` / zod → `warn`，其余 → `error`（带 stack）。
  * - **错误只给稳定码**（`status` 放错误码字符串），文案不归框架（由前端 / i18n 决定，§10-6）。
@@ -61,15 +62,15 @@ function resolveMessage(error: MessageResolvableError): string {
 }
 
 /**
- * 数据层错误分类器（资源包里带 `classifyError` 的值的裸函数形态）。
+ * 数据层错误分类器（单一来源：`types.ts`）。
  *
- * 资源包（`resources` 槽位返回值）里任何提供 `classifyError` 的值都会被用作响应错误分类；
- * 都没有时错误落 `UNKNOWN_ERROR` 兜底。
+ * 由服务仓在 `resources(ctx)` 里通过 `ctx.registerClassifyError` **显式注册**；
+ * 未注册时错误落 `UNKNOWN_ERROR` 兜底。
  */
-export type ErrorClassifier = (error: unknown) => SystemError | null
+export type { ErrorClassifier }
 
 export interface ResponseCoreOptions {
-  /** Prisma / 数据层错误分类（缺省 = 不做数据层分类） */
+  /** 数据层错误分类（由 `ctx.registerClassifyError` 注册；缺省 = 不做数据层分类） */
   classifyError?: ErrorClassifier
 }
 

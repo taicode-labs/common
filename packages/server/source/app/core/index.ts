@@ -22,7 +22,7 @@ export { createLoggerOptions, LOG_REDACT_PATHS } from './logging.js'
 export { SERVER_IDENTITY, attachServerIdentity, readServerIdentity } from './identity.js'
 
 export type { AuthCookieOptions, CookieCoreOptions } from './cookie.js'
-export type { ResponseCoreOptions, ResponseEnvelope } from './response.js'
+export type { ResponseCoreOptions, ResponseEnvelope, ErrorClassifier } from './response.js'
 export type { OpenApiCoreOptions } from './openapi.js'
 
 /**
@@ -58,7 +58,7 @@ export interface CoreRegistrationOptions {
   /** 身份块（`service` / `title` / `version`）：openapi + 内置单元从这里读 */
   identity: AppIdentity
   env: ConfigEnv
-  /** 数据层错误分类（资源包提供；缺省 = 落 `UNKNOWN_ERROR`） */
+  /** 数据层错误分类（`resources` 槽位显式注册；缺省 = 落 `UNKNOWN_ERROR`） */
   classifyError?: ErrorClassifier
   /** 取**已加载**配置中某个键的访问器（cookie domain 等**惰性**取值；不得在构造期调用） */
   readConfig: (key: string) => unknown
