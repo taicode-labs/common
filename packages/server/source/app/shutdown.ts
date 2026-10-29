@@ -1,14 +1,26 @@
 /**
  * 固定关闭步（N1 §5）——**顺序写死在数组里**。
  *
- * 新口径下框架不再持有 Redis / 数据库 / 外链客户端（这些都在 `resources` 里，由各仓自行构造，
- * 需要释放时放 `services` 单元）；配置失效通道已删除，故没有 `unsubscribeConfig` 步。
+ * `disposer` 是所有槽位 ctx 的标配：每个阶段一个 `Disposer`，在**创建处**注册释放。
+ * 关闭时按阶段**逆序 flush**：`routers → middlewares → services → config → resources`
+ * （后创建的先销毁；Prisma / Redis 这类资源**最后**才断）。
  *
- * 固定两步：`stopProducers`（`ctx.disposer` 注册的清理）→ `disposeServices`（services 逆序）。
+ * `services` 阶段内部保持既有语义：先 flush 自己的 `disposer`（原 `stopProducers`），
+ * 再 `disposeServices`（单元**逆序** `dispose`）。配置失效通道已删除，故没有 `unsubscribeConfig` 步。
+ *
+ * 固定六步：`flushRouters` → `flushMiddlewares` → `flushServices` → `disposeServices`
+ * → `flushConfig` → `flushResources`。
  *
  * 每步失败记日志、不阻断后续，最后聚合上报。
  */
-export const SHUTDOWN_ORDER = ['stopProducers', 'disposeServices'] as const
+export const SHUTDOWN_ORDER = [
+  'flushRouters',
+  'flushMiddlewares',
+  'flushServices',
+  'disposeServices',
+  'flushConfig',
+  'flushResources',
+] as const
 
 export type ShutdownStepName = (typeof SHUTDOWN_ORDER)[number]
 

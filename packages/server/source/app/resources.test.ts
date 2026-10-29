@@ -14,7 +14,8 @@ import type { ResourcesContext, ResourcesView, Live } from './types.js'
  * 2. **资源嵌套**：`ctx.resources.<key>`（不再摊平到 ctx）；
  * 3. **`false` = 编译期静态开关**（`Live<>` 剔除该键；运行时也不存在）；
  * 4. **缺省资源 = 显式可选**（`T | undefined`，运行时 `undefined`，键仍在）；
- * 5. **生命周期**：资源包上的 `dispose` 属性不参与生命周期；要释放就在 `ctx.disposer` 登记。
+ * 5. **生命周期**：构造处 `ctx.disposer.add(...)` 注册释放；关闭时 resources 阶段**最后** flush
+ *    （services 阶段之后），阶段内按**逆注册序**执行；出 spec 路径不 flush。
  */
 
 interface QueryDatabase {
@@ -198,26 +199,39 @@ describe('resources 槽位（N1 §2 / N2 §2.3）', () => {
     }
   })
 
-  it('⑤ 框架不管资源包上的 `dispose`：资源上的 dispose 不被调用（释放要放 services）', async () => {
+  it('⑤ resources 的 disposer 在 services 阶段**之后**执行；阶段内按逆注册序；资源对象自带的 dispose 不被调用', async () => {
     const calls: string[] = []
 
     const server = defineServer({
       app: { service: 'resources-lifecycle', title: 'Resources Lifecycle', version: '1.0.0' },
-      resources: () => ({
-        database: {
+      resources: (ctx) => {
+        // 资源对象自带的 `dispose` 不参与生命周期：释放只认 `ctx.disposer.add(...)`
+        const database = {
           dispose: () => {
-            calls.push('dispose:resource')
+            calls.push('dispose:resource-object')
           },
-        },
-      }),
+        }
+        ctx.disposer.add(() => {
+          calls.push('dispose:resource-a')
+        })
+        ctx.disposer.add(() => {
+          calls.push('dispose:resource-b')
+        })
+        return { database }
+      },
       config: () => ({}),
-      services: () => ({
-        databaseClient: {
-          dispose: () => {
-            calls.push('dispose:service')
+      services: (ctx) => {
+        ctx.disposer.add(() => {
+          calls.push('dispose:services-disposer')
+        })
+        return {
+          databaseClient: {
+            dispose: () => {
+              calls.push('dispose:service-unit')
+            },
           },
-        },
-      }),
+        }
+      },
       middlewares: () => [],
       routers: () => undefined,
     })
@@ -225,15 +239,23 @@ describe('resources 槽位（N1 §2 / N2 §2.3）', () => {
     const app = await startServer(server, { listen: false })
     await app.close()
 
-    expect(calls).toEqual(['dispose:service'])
+    expect(calls).toEqual([
+      'dispose:services-disposer',
+      'dispose:service-unit',
+      'dispose:resource-b',
+      'dispose:resource-a',
+    ])
   })
 
-  it('⑥ 出 spec 路径同样跑 resources（只构造，不建连）', async () => {
-    let calls = 0
+  it('⑥ 出 spec 路径同样跑 resources（只构造，不建连），但不 flush 任何 disposer', async () => {
+    const calls: string[] = []
     const server = defineServer({
       app: { service: 'resources-openapi', title: 'Resources OpenApi', version: '1.0.0' },
-      resources: () => {
-        calls += 1
+      resources: (ctx) => {
+        calls.push('resources')
+        ctx.disposer.add(() => {
+          calls.push('dispose:resources')
+        })
         return {}
       },
       config: () => ({}),
@@ -244,7 +266,7 @@ describe('resources 槽位（N1 §2 / N2 §2.3）', () => {
 
     await generateOpenApi(server)
 
-    expect(calls).toBe(1)
+    expect(calls).toEqual(['resources'])
   })
 })
 

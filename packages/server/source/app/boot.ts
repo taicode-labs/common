@@ -13,7 +13,18 @@ import {
   requireConfig,
 } from './context.js'
 import { createFastify, registerCore } from './core/index.js'
-import { disposeServices, initServiceUnits, MIDDLEWARES_LOG_STAGE, middlewareUnitName } from './lifecycle.js'
+import {
+  CONFIG_STAGE,
+  disposeServices,
+  disposeStage,
+  initServiceUnits,
+  MIDDLEWARES_LOG_STAGE,
+  MIDDLEWARES_STAGE,
+  middlewareUnitName,
+  RESOURCES_STAGE,
+  ROUTERS_STAGE,
+  SERVICES_STAGE,
+} from './lifecycle.js'
 import { runShutdown } from './shutdown.js'
 import { attachSignalHandlers } from './signal.js'
 
@@ -199,8 +210,13 @@ export async function bootServer<R, C, S>(input: BootInput<R, C, S>): Promise<Bo
 
     await runShutdown(
       {
-        stopProducers: () => disposers.services.dispose(),
+        flushRouters: () => disposeStage({ service, log, stage: ROUTERS_STAGE, disposer: disposers.routers }),
+        flushMiddlewares: () =>
+          disposeStage({ service, log, stage: MIDDLEWARES_STAGE, disposer: disposers.middlewares }),
+        flushServices: () => disposeStage({ service, log, stage: SERVICES_STAGE, disposer: disposers.services }),
         disposeServices: () => disposeServices({ service, log, services: services as Record<string, unknown> }),
+        flushConfig: () => disposeStage({ service, log, stage: CONFIG_STAGE, disposer: disposers.config }),
+        flushResources: () => disposeStage({ service, log, stage: RESOURCES_STAGE, disposer: disposers.resources }),
       },
       log,
     )

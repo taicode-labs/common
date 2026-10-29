@@ -1,18 +1,30 @@
+import type { Disposer } from '@taicode/common-base'
 import type { LoggerLike } from './types.js'
 
 /**
  * 生命周期序（N1 §4 / N2 §2.5）。
  *
- * **只有 `services` 参与生命周期**：
+ * **每个阶段一个 `Disposer`**（`ctx.disposer`，所有槽位都有）：在创建某个东西的地方当场
+ * `ctx.disposer.add(() => 释放它)` —— 创建与释放同处一地。
+ *
+ * 关闭时按阶段**逆序 flush**：`routers → middlewares → services → config → resources`
+ * （后创建的先销毁；Prisma / Redis 这类资源最后才断）。
+ *
+ * **`services` 额外有逐单元生命周期**：
  * - 单元之间**不得相互依赖**（`services` 的 ctx 没有 `services` 字段，编译期禁止）；
- * - 顺序语义只有一条：按**对象声明序** `init`、**逆序** `dispose`；
- * - `middlewares` 按数组序注册，**不参与生命周期**（要常驻资源就放 `services`）；
- * - `resources` 只是惰性包装（构造不建连），框架不替它们做生命周期。
+ * - `init` 按**对象声明序**，`dispose` **逆序**；
+ * - services 阶段内部**先 flush `ctx.disposer`**（构造期注册的清理），再逐单元 `dispose`。
+ *
+ * `middlewares` 按数组序注册；它只有 `disposer`，没有逐单元生命周期。
  */
 
 export const SERVICES_STAGE = 'services'
-/** `middlewares` 的**注册期日志**阶段标签（中间件不参与生命周期，只用于注册日志） */
-export const MIDDLEWARES_LOG_STAGE = 'middlewares'
+export const CONFIG_STAGE = 'config'
+export const MIDDLEWARES_STAGE = 'middlewares'
+export const ROUTERS_STAGE = 'routers'
+export const RESOURCES_STAGE = 'resources'
+/** `middlewares` 的**注册期日志**阶段标签（与生命周期阶段同名） */
+export const MIDDLEWARES_LOG_STAGE = MIDDLEWARES_STAGE
 
 /** 生命周期相位（逐单元日志字段 `phase`） */
 export const LIFECYCLE_PHASE_INIT = 'init'
@@ -32,7 +44,7 @@ export interface LifecycleLogContext {
   log?: LoggerLike
 }
 
-/** 逐单元日志字段（全拼）：`unit` = 有效名字，`stage` = `services` */
+/** 逐单元日志字段（全拼）：`unit` = 有效名字（阶段 flush 时为阶段名），`stage` = 阶段名 */
 export interface LifecycleUnitLogFields {
   service: string
   unit: string
@@ -140,4 +152,30 @@ export async function disposeServices(params: DisposeServiceUnitsParams): Promis
       // 单元级 `runLifecycleUnit` 已 log.error；此处仅保证不阻断后续
     }
   }
+}
+
+/** `disposeStage` 入参（参数签名内联对象类型已按 lint 规则外提） */
+export interface DisposeStageParams extends LifecycleLogContext {
+  /** 阶段名（`routers` / `middlewares` / `services` / `config` / `resources`） */
+  stage: string
+  /** 该阶段的 `Disposer`（构造期注册的清理函数，**逆注册序**执行） */
+  disposer: Disposer
+}
+
+/**
+ * 关闭步：flush 某个阶段的 `disposer`。
+ *
+ * 单元名 = 阶段名（一个阶段一个 `Disposer`，不逐注册项打日志）；`phase` 固定 `dispose`。
+ * 单个清理函数失败由 `Disposer` 自己捕获记录，不影响同阶段其它函数。
+ */
+export async function disposeStage(params: DisposeStageParams): Promise<void> {
+  const fields: LifecycleUnitLogFields = {
+    service: params.service ?? '',
+    unit: params.stage,
+    stage: params.stage,
+    phase: LIFECYCLE_PHASE_DISPOSE,
+  }
+  params.log?.debug(fields, `[lifecycle] ${LIFECYCLE_PHASE_DISPOSE} "${params.stage}" start`)
+  await params.disposer.dispose()
+  params.log?.debug(fields, `[lifecycle] ${LIFECYCLE_PHASE_DISPOSE} "${params.stage}" done`)
 }
