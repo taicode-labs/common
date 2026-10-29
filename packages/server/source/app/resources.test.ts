@@ -87,7 +87,7 @@ describe('resources 槽位（N1 §2 / N2 §2.3）', () => {
       expect(Object.keys(captured ?? {}).sort()).toEqual(['env', 'log', 'registerClassifyError'])
       expect(captured?.env.ENV).toBeTypeOf('string')
       expect(typeof captured?.log.info).toBe('function')
-      // resources 槽位专属能力：显式注册数据层错误分类器（函数）
+      // resources 槽位专属能力：每个资源注册自己的错误分类器（函数）
       expect(typeof captured?.registerClassifyError).toBe('function')
       expect(observed.inConfig).toBe('rows:select 1')
       expect(observed.inServices).toBe('domain:cached')

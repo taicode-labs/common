@@ -64,7 +64,7 @@ export function readConfigKey(config: unknown, key: string): unknown {
 export interface ResourcesContextParams {
   env: ConfigEnv
   log: LoggerLike
-  /** 收集器：`bootServer` 注入，把资源包注册的分类器按注册顺序收起来 */
+  /** 收集器：`bootServer` 注入，把各资源注册的分类器按注册顺序收起来 */
   registerClassifyError: (classifier: ErrorClassifier) => void
 }
 

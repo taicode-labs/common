@@ -58,8 +58,8 @@ export interface CoreRegistrationOptions {
   /** 身份块（`service` / `title` / `version`）：openapi + 内置单元从这里读 */
   identity: AppIdentity
   env: ConfigEnv
-  /** 数据层错误分类（`resources` 槽位显式注册；缺省 = 落 `UNKNOWN_ERROR`） */
-  classifyError?: ErrorClassifier
+  /** 资源错误分类（各资源经 `ctx.registerClassifyError` 注册；缺省 = 落 `UNKNOWN_ERROR`） */
+  classifyResourceError?: ErrorClassifier
   /** 取**已加载**配置中某个键的访问器（cookie domain 等**惰性**取值；不得在构造期调用） */
   readConfig: (key: string) => unknown
 }
@@ -73,7 +73,7 @@ export async function registerCore(app: FastifyInstance, options: CoreRegistrati
   attachServerIdentity(app, options.identity)
   registerSchema(app) // schema → zod compiler
   registerCookie(app, { env: options.env, readConfig: options.readConfig })
-  registerResponse(app, { classifyError: options.classifyError })
+  registerResponse(app, { classifyResourceError: options.classifyResourceError })
   // await：确定性冲刷插件队列，保证 swagger 的 root `onRoute` 钩子在路由注册之前就位
   await registerOpenApi(app, {
     title: options.identity.title,

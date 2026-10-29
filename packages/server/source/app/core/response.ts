@@ -11,7 +11,7 @@ import type { ErrorClassifier } from '../types.js'
  * - 成功信封 `{ status: 'SUCCESS', message: 'ok', data }`（由 `preSerialization` 统一包裹）。
  * - 错误信封 `{ status: <错误码字符串>, message, data: null }`。
  * - `setErrorHandler` 固定分支：`UserError`→400（`error.status` 字面量）/ `SystemError`→500 /
- *   zod→400 / serde→500 / 数据层（`ctx.registerClassifyError` 注册的分类器）→500 / 未知→500；**禁止按 `error.type` 细分**。
+ *   zod→400 / serde→500 / 资源（各资源 `ctx.registerClassifyError` 注册的分类器）→500 / 未知→500；**禁止按 `error.type` 细分**。
  * - `setNotFoundHandler` → 404 + `NOT_IMPLEMENTED`（落 `warn`，文案对齐 expense/notice）。
  * - 错误日志分级：`UserError` / zod → `warn`，其余 → `error`（带 stack）。
  * - **错误只给稳定码**（`status` 放错误码字符串），文案不归框架（由前端 / i18n 决定，§10-6）。
@@ -62,16 +62,16 @@ function resolveMessage(error: MessageResolvableError): string {
 }
 
 /**
- * 数据层错误分类器（单一来源：`types.ts`）。
+ * 资源错误分类器（单一来源：`types.ts`）。
  *
- * 由服务仓在 `resources(ctx)` 里通过 `ctx.registerClassifyError` **显式注册**；
- * 未注册时错误落 `UNKNOWN_ERROR` 兜底。
+ * **每个资源注册自己的分类器**（一个资源一个，各管各的错误域）；由服务仓在 `resources(ctx)` 里
+ * 通过 `ctx.registerClassifyError` 注册；未注册时错误落 `UNKNOWN_ERROR` 兜底。
  */
 export type { ErrorClassifier }
 
 export interface ResponseCoreOptions {
-  /** 数据层错误分类（由 `ctx.registerClassifyError` 注册；缺省 = 不做数据层分类） */
-  classifyError?: ErrorClassifier
+  /** 资源错误分类（各资源经 `ctx.registerClassifyError` 注册；缺省 = 不做资源错误分类） */
+  classifyResourceError?: ErrorClassifier
 }
 
 export function registerResponse(app: FastifyInstance, options: ResponseCoreOptions = {}): void {
@@ -116,13 +116,13 @@ export function registerResponse(app: FastifyInstance, options: ResponseCoreOpti
       return reply.code(500).send(createErrorResponse(SERIALIZATION_ERROR_STATUS, error.message))
     }
 
-    // ⑤ 数据层（Prisma 等）分类 → 500
-    const databaseError = options.classifyError?.(error)
-    if (databaseError) {
-      request.log.error({ err: error }, '[response] database error')
+    // ⑤ 资源错误（各资源注册的分类器依次认领）→ 500
+    const resourceError = options.classifyResourceError?.(error)
+    if (resourceError) {
+      request.log.error({ err: error }, '[response] resource error')
       return reply
         .code(500)
-        .send(createErrorResponse(databaseError.type, resolveMessage(databaseError)))
+        .send(createErrorResponse(resourceError.type, resolveMessage(resourceError)))
     }
 
     // ⑥ 未知 → 500

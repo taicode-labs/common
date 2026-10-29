@@ -105,9 +105,10 @@ export type ResourcesView<R> = Live<Awaited<R>>
 // ────────────────────────────────────────────────────────────
 
 /**
- * 数据层错误分类器（响应层用）。
+ * 资源错误分类器（响应层用）。
  *
- * 由服务仓在 `resources(ctx)` 里通过 `ctx.registerClassifyError(...)` **显式注册**；可注册多个，
+ * **每个资源注册自己的分类器**（一个资源一个）：只认领自己错误域内的错误，认领不了返回 `null` 交给
+ * 下一个。由服务仓在 `resources(ctx)` 里通过 `ctx.registerClassifyError(...)` 注册；可注册多个，
  * 按注册顺序求值取第一个非 `null` 的结果；全部未命中 / 一个都没注册 → 响应层落 `UNKNOWN_ERROR` 兜底。
  */
 export type ErrorClassifier = (error: unknown) => SystemError | null
@@ -121,8 +122,9 @@ export interface ResourcesContext {
   readonly env: ConfigEnv
   readonly log: LoggerLike
   /**
-   * 注册数据层错误分类器（响应层用）。
+   * **每个资源注册自己的错误分类器**（响应层用）。
    *
+   * 一个资源一个分类器，各管各的错误域：只认领自己域内的错误，认领不了返回 `null` 交给下一个。
    * 可注册多个：按注册顺序求值，取第一个非 `null` 的结果；全部未命中 → 响应层落 `UNKNOWN_ERROR` 兜底。
    * 本方法是 **resources 槽位专属能力**（其他槽位的 ctx 不提供）。
    */

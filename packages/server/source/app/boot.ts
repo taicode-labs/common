@@ -53,7 +53,9 @@ function resolvePort(env: ConfigEnv): number {
 }
 
 /**
- * 把 `resources(ctx)` 里显式注册的分类器合成单个分类器。
+ * 把各资源通过 `ctx.registerClassifyError` 注册的错误分类器合成单个分类器。
+ *
+ * 范式：**一个资源一个分类器，各管各的错误域**（认领不了就返回 `null` 交给下一个）。
  *
  * - 零个 → `undefined`（响应层落 `UNKNOWN_ERROR` 兜底）；
  * - 一个 → 原样返回（少一层包装）；
@@ -105,8 +107,8 @@ export async function bootServer<R, C, S>(input: BootInput<R, C, S>): Promise<Bo
   const holder = createConfigHolder<C>()
 
   // ② resources：只构造，不建连（出 spec 路径同样执行）
-  //    数据层错误分类器由 `ctx.registerClassifyError` 显式注册：在调 `resources(ctx)` 前建局部收集器，
-  //    返回后把注册结果合成单个分类器喂给 core。
+  //    资源错误分类器由各资源通过 `ctx.registerClassifyError` 各自注册：在调 `resources(ctx)` 前建局部收集器，
+  //    返回后把注册结果按注册顺序合成单个分类器喂给 core。
   const classifiers: ErrorClassifier[] = []
   const resources = (await server.resources(
     createResourcesContext({
@@ -123,7 +125,7 @@ export async function bootServer<R, C, S>(input: BootInput<R, C, S>): Promise<Bo
   await registerCore(app, {
     identity: server.app,
     env,
-    classifyError: combineClassifiers(classifiers),
+    classifyResourceError: combineClassifiers(classifiers),
     readConfig: (key: string): unknown => readConfigKey(requireConfig(holder), key),
   })
 

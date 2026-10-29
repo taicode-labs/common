@@ -132,7 +132,7 @@ describe('错误契约', () => {
     await app.close()
   })
 
-  it('经 `ctx.registerClassifyError` 注册的分类器生效（→500，错误码 = 分类器返回的 SystemError.type）', async () => {
+  it('资源注册的 `ctx.registerClassifyError` 分类器生效（→500，错误码 = 分类器返回的 SystemError.type）', async () => {
     const server = defineServer({
       app: { service: 'error-contract-database', title: 'Error Contract Database', version: '1.0.0' },
       resources: (ctx) => {
@@ -162,56 +162,70 @@ describe('错误契约', () => {
     await app.close()
   })
 
-  it('多个分类器按注册顺序求值，首个非 null 命中即短路；未命中则落到下一个', async () => {
+  it('跨资源注册：每个资源各注册自己的分类器，各自认领域内错误（顺序短路），都不认领则兜底', async () => {
     const calls: string[] = []
     const server = defineServer({
-      app: { service: 'error-contract-multi', title: 'Error Contract Multi', version: '1.0.0' },
+      app: { service: 'error-contract-cross-resource', title: 'Error Contract Cross Resource', version: '1.0.0' },
       resources: (ctx) => {
+        // prisma 资源：只认领自己域内的 Prisma 错误（认领不了返回 null）
         ctx.registerClassifyError((error) => {
-          calls.push('first')
-          return error instanceof Error && error.message === 'first hit'
-            ? new SystemError('FIRST_ERROR', undefined, 'first hit')
+          calls.push('prisma')
+          return error instanceof Error && error.name === 'PrismaError'
+            ? new SystemError('DATABASE_ERROR', { operation: 'query' }, '数据库错误')
             : null
         })
+        // cache 资源：只认领自己域内的缓存错误
         ctx.registerClassifyError((error) => {
-          calls.push('second')
-          return error instanceof Error && error.message === 'second hit'
-            ? new SystemError('SECOND_ERROR', undefined, 'second hit')
+          calls.push('cache')
+          return error instanceof Error && error.name === 'CacheError'
+            ? new SystemError('CACHE_ERROR', undefined, '缓存错误')
             : null
         })
-        return {}
+        return { prisma: {}, cache: {} }
       },
       config: () => ({}),
       services: () => ({}),
       middlewares: () => [],
       routers: (ctx) => {
-        ctx.app.get('/first', () => {
-          throw new Error('first hit')
+        ctx.app.get('/prisma-error', () => {
+          throw Object.assign(new Error('db down'), { name: 'PrismaError' })
         })
-        ctx.app.get('/second', () => {
-          throw new Error('second hit')
+        ctx.app.get('/cache-error', () => {
+          throw Object.assign(new Error('cache down'), { name: 'CacheError' })
+        })
+        ctx.app.get('/unclaimed-error', () => {
+          throw new Error('someone else error')
         })
       },
     })
 
     const app = await startServer(server, { listen: false })
 
+    // ① prisma 域：prisma 分类器认领，错误码正确；首个命中即短路（不再问 cache）
     calls.length = 0
-    const first = await app.inject({ method: 'GET', url: '/first' })
-    expect(first.statusCode).toBe(500)
-    expect(first.json()).toEqual({ status: 'FIRST_ERROR', message: 'first hit', data: null })
-    expect(calls).toEqual(['first']) // 短路：命中首个后不再求值第二个
+    const prisma = await app.inject({ method: 'GET', url: '/prisma-error' })
+    expect(prisma.statusCode).toBe(500)
+    expect(prisma.json()).toEqual({ status: 'DATABASE_ERROR', message: '数据库错误', data: null })
+    expect(calls).toEqual(['prisma'])
 
+    // ② cache 域：prisma 返回 null → 交给 cache 认领，错误码正确
     calls.length = 0
-    const second = await app.inject({ method: 'GET', url: '/second' })
-    expect(second.statusCode).toBe(500)
-    expect(second.json()).toEqual({ status: 'SECOND_ERROR', message: 'second hit', data: null })
-    expect(calls).toEqual(['first', 'second']) // 首个返回 null → 落到第二个
+    const cache = await app.inject({ method: 'GET', url: '/cache-error' })
+    expect(cache.statusCode).toBe(500)
+    expect(cache.json()).toEqual({ status: 'CACHE_ERROR', message: '缓存错误', data: null })
+    expect(calls).toEqual(['prisma', 'cache'])
+
+    // ③ 都不认领 → 落 `UNKNOWN_ERROR` 兜底
+    calls.length = 0
+    const unclaimed = await app.inject({ method: 'GET', url: '/unclaimed-error' })
+    expect(unclaimed.statusCode).toBe(500)
+    expect(unclaimed.json()).toEqual({ status: 'UNKNOWN_ERROR', message: 'someone else error', data: null })
+    expect(calls).toEqual(['prisma', 'cache'])
 
     await app.close()
   })
 
-  it('一个分类器都不注册 → 数据层分支不生效，落 `UNKNOWN_ERROR` 兜底', async () => {
+  it('一个资源都不注册分类器 → 资源错误分支不生效，落 `UNKNOWN_ERROR` 兜底', async () => {
     const server = defineServer({
       app: { service: 'error-contract-none', title: 'Error Contract None', version: '1.0.0' },
       resources: () => ({}),
@@ -234,7 +248,7 @@ describe('错误契约', () => {
     await app.close()
   })
 
-  it('注册的分类器不影响既有分支：`UserError` 仍走 400（分类器只在数据层分支求值）', async () => {
+  it('注册的分类器不影响既有分支：`UserError` 仍走 400（分类器只在资源错误分支求值）', async () => {
     let classified = 0
     const server = defineServer({
       app: { service: 'error-contract-user', title: 'Error Contract User', version: '1.0.0' },
