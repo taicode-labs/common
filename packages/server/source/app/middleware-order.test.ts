@@ -15,22 +15,23 @@ import type { MiddlewareContext, MiddlewareUnit } from './types.js'
 const fakeMiddlewareContext = {
   app: {},
   log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} },
+  disposer: { add: () => {}, dispose: async () => {} },
   services: {},
   config: {},
 } as unknown as MiddlewareContext<unknown, unknown>
 
 describe('ctx 可见性（N1 §2）', () => {
-  it('MiddlewareContext 有 app / log / services / config；没有 resources / env / disposer', () => {
+  it('MiddlewareContext 有 app / log / disposer / services / config；没有 resources / env', () => {
     expectTypeOf<MiddlewareContext<unknown, unknown>>().toHaveProperty('app')
     expectTypeOf<MiddlewareContext<unknown, unknown>>().toHaveProperty('services')
     expectTypeOf<MiddlewareContext<unknown, unknown>>().toHaveProperty('config')
+    // `disposer` 是所有槽位的标配（不是 services 专属）
+    expectTypeOf<MiddlewareContext<unknown, unknown>>().toHaveProperty('disposer')
 
     // @ts-expect-error 中间件看不到 resources（禁直连数据层）
     void (0 as unknown as MiddlewareContext<unknown, unknown>).resources
     // @ts-expect-error 中间件看不到 env
     void (0 as unknown as MiddlewareContext<unknown, unknown>).env
-    // @ts-expect-error 中间件看不到 disposer（disposer 只属 services）
-    void (0 as unknown as MiddlewareContext<unknown, unknown>).disposer
   })
 })
 

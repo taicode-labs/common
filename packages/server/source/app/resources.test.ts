@@ -8,12 +8,13 @@ import type { ResourcesContext, ResourcesView, Live } from './types.js'
 /**
  * `resources(ctx)` 槽位（N1 §2 ① / N2 §2.3）。
  *
- * 覆盖四件事：
- * 1. **入参只有 `env` + `log`**（外加 resources 槽位专属的 `registerClassifyError`；连 `config` / `services` 都没有）；
+ * 覆盖五件事：
+ * 1. **入参为 `env` + `log` + `disposer`**（外加槽位专属的 `registerClassifyError`；
+ *    连 `config` / `services` 都没有）；
  * 2. **资源嵌套**：`ctx.resources.<key>`（不再摊平到 ctx）；
  * 3. **`false` = 编译期静态开关**（`Live<>` 剔除该键；运行时也不存在）；
  * 4. **缺省资源 = 显式可选**（`T | undefined`，运行时 `undefined`，键仍在）；
- * 外加：**允许异步**、**框架不管资源生命周期**（只有 services 参与 init / dispose）。
+ * 5. **生命周期**：资源包上的 `dispose` 属性不参与生命周期；要释放就在 `ctx.disposer` 登记。
  */
 
 interface QueryDatabase {
@@ -54,7 +55,7 @@ const assertLiveKeysRemovesFalse = (): void => {
 void assertLiveKeysRemovesFalse
 
 describe('resources 槽位（N1 §2 / N2 §2.3）', () => {
-  it('① 入参为 env + log + registerClassifyError，且资源嵌套在 ctx.resources 下（config / services 都能用）', async () => {
+  it('① 入参为 env + log + disposer + registerClassifyError，且资源嵌套在 ctx.resources 下（config / services 都能用）', async () => {
     let captured: ResourcesContext | undefined
     const observed: { inConfig?: string; inServices?: string } = {}
 
@@ -84,9 +85,11 @@ describe('resources 槽位（N1 §2 / N2 §2.3）', () => {
     const app = await startServer(server, { listen: false })
 
     try {
-      expect(Object.keys(captured ?? {}).sort()).toEqual(['env', 'log', 'registerClassifyError'])
+      // 槽位 ctx：env + log + disposer（+ 专属的 registerClassifyError）
+      expect(Object.keys(captured ?? {}).sort()).toEqual(['disposer', 'env', 'log', 'registerClassifyError'])
       expect(captured?.env.ENV).toBeTypeOf('string')
       expect(typeof captured?.log.info).toBe('function')
+      expect(typeof captured?.disposer.add).toBe('function')
       // resources 槽位专属能力：每个资源注册自己的错误分类器（函数）
       expect(typeof captured?.registerClassifyError).toBe('function')
       expect(observed.inConfig).toBe('rows:select 1')
@@ -195,7 +198,7 @@ describe('resources 槽位（N1 §2 / N2 §2.3）', () => {
     }
   })
 
-  it('⑤ 框架不管资源生命周期：资源上的 dispose 不被调用（释放要放 services）', async () => {
+  it('⑤ 框架不管资源包上的 `dispose`：资源上的 dispose 不被调用（释放要放 services）', async () => {
     const calls: string[] = []
 
     const server = defineServer({

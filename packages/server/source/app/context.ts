@@ -64,23 +64,30 @@ export function readConfigKey(config: unknown, key: string): unknown {
 export interface ResourcesContextParams {
   env: ConfigEnv
   log: LoggerLike
+  disposer: Disposer
   /** 收集器：`bootServer` 注入，把各资源注册的分类器按注册顺序收起来 */
   registerClassifyError: (classifier: ErrorClassifier) => void
 }
 
 export function createResourcesContext(params: ResourcesContextParams): ResourcesContext {
-  return { env: params.env, log: params.log, registerClassifyError: params.registerClassifyError }
+  return {
+    env: params.env,
+    log: params.log,
+    disposer: params.disposer,
+    registerClassifyError: params.registerClassifyError,
+  }
 }
 
 /** `config(ctx)` 入参 */
 export interface ConfigContextParams<R> {
   env: ConfigEnv
   log: LoggerLike
+  disposer: Disposer
   resources: ResourcesView<R>
 }
 
 export function createConfigContext<R>(params: ConfigContextParams<R>): ConfigContext<R> {
-  return { env: params.env, log: params.log, resources: params.resources }
+  return { env: params.env, log: params.log, disposer: params.disposer, resources: params.resources }
 }
 
 /** `services(ctx)` 入参 */
@@ -106,6 +113,7 @@ export function createServiceContext<R, C>(params: ServiceContextParams<R, C>): 
 export interface MiddlewareContextParams<C, S> {
   app: AppInstance
   log: LoggerLike
+  disposer: Disposer
   services: Awaited<S>
   holder: ConfigHolder<C>
 }
@@ -114,6 +122,7 @@ export function createMiddlewareContext<C, S>(params: MiddlewareContextParams<C,
   return {
     app: params.app,
     log: params.log,
+    disposer: params.disposer,
     services: params.services,
     get config(): Awaited<C> {
       return requireConfig(params.holder)
@@ -125,11 +134,12 @@ export function createMiddlewareContext<C, S>(params: MiddlewareContextParams<C,
 export interface RouterContextParams<S> {
   app: AppInstance
   log: LoggerLike
+  disposer: Disposer
   services: Awaited<S>
 }
 
 export function createRouterContext<S>(params: RouterContextParams<S>): RouterContext<S> {
-  return { app: params.app, log: params.log, services: params.services }
+  return { app: params.app, log: params.log, disposer: params.disposer, services: params.services }
 }
 
 /** 关闭阶段视图入参 */
