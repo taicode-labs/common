@@ -71,7 +71,7 @@ describe('Disposer', () => {
       expect(cleanupFn3).toHaveBeenCalledOnce()
     })
 
-    it('应该按添加顺序执行清理函数', async () => {
+    it('应该按添加顺序的**逆序**（LIFO）执行清理函数', async () => {
       const executionOrder: number[] = []
       
       disposer.add(() => executionOrder.push(1))
@@ -80,10 +80,11 @@ describe('Disposer', () => {
 
       await disposer.dispose()
 
-      expect(executionOrder).toEqual([1, 2, 3])
+      // 后创建的东西依赖先创建的，必须后销毁
+      expect(executionOrder).toEqual([3, 2, 1])
     })
 
-    it('应该按添加顺序执行异步清理函数', async () => {
+    it('应该按添加顺序的**逆序**（LIFO）执行异步清理函数', async () => {
       const executionOrder: number[] = []
 
       disposer.add(async () => {
@@ -101,7 +102,7 @@ describe('Disposer', () => {
 
       await disposer.dispose()
 
-      expect(executionOrder).toEqual([1, 2, 3])
+      expect(executionOrder).toEqual([3, 2, 1])
     })
 
     it('应该处理清理函数中的错误', async () => {

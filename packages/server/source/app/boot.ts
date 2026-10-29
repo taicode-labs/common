@@ -13,7 +13,18 @@ import {
   requireConfig,
 } from './context.js'
 import { createFastify, registerCore } from './core/index.js'
-import { disposeServices, initServiceUnits, MIDDLEWARES_LOG_STAGE, middlewareUnitName } from './lifecycle.js'
+import {
+  CONFIG_STAGE,
+  disposeServices,
+  disposeStage,
+  initServiceUnits,
+  MIDDLEWARES_LOG_STAGE,
+  MIDDLEWARES_STAGE,
+  middlewareUnitName,
+  RESOURCES_STAGE,
+  ROUTERS_STAGE,
+  SERVICES_STAGE,
+} from './lifecycle.js'
 import { runShutdown } from './shutdown.js'
 import { attachSignalHandlers } from './signal.js'
 
@@ -85,13 +96,18 @@ function combineClassifiers(classifiers: ErrorClassifier[]): ErrorClassifier | u
  * 步序（N1 §5）：
  * ```
  * 1. 加载 env（框架固定，调用方已做）        → env
- * 2. resources(ctx={env,log})                → R（只构造，不建连）
- * 3. config(ctx={env,log,resources})         → C（仅 start 路径；出 spec 路径不跑）
+ * 2. resources(ctx={env,log,disposer})        → R（只构造，不建连）
+ * 3. config(ctx={env,log,disposer,resources}) → C（仅 start 路径；出 spec 路径不跑）
  * 4. services(ctx={log,disposer,resources,config}) → S，随后按声明序 init()（仅 start 路径）
- * 5. middlewares(ctx={app,log,services,config})    → 按数组序 register(app)
- * 6. routers(ctx={app,log,services})               → 注册路由
+ * 5. middlewares(ctx={app,log,disposer,services,config}) → 按数组序 register(app)
+ * 6. routers(ctx={app,log,disposer,services})           → 注册路由
  * 7. ready / listen
  * ```
+ *
+ * **每个阶段一个独立 `Disposer`**（构造处注册释放）；关闭时按阶段**逆序 flush**
+ * `routers → middlewares → services → config → resources`（services 阶段内部先 flush 自己的
+ * `disposer`，再逐单元逆序 `dispose`）。资源因此**最后**才断：service 关闭时若还要落库不会
+ * 撞死连接。出 spec 路径不关闭，也不执行任何 flush。
  */
 export async function bootServer<R, C, S>(input: BootInput<R, C, S>): Promise<BootedServer<R, S>> {
   const { server, env, phase } = input
@@ -103,7 +119,14 @@ export async function bootServer<R, C, S>(input: BootInput<R, C, S>): Promise<Bo
   const app = createFastify(env)
   const instance = app as unknown as AppInstance
   const log = app.log
-  const disposer = new Disposer()
+  // 每个阶段一个 Disposer：创建与释放同处一地，关闭时按阶段逆序 flush
+  const disposers = {
+    resources: new Disposer(),
+    config: new Disposer(),
+    services: new Disposer(),
+    middlewares: new Disposer(),
+    routers: new Disposer(),
+  }
   const holder = createConfigHolder<C>()
 
   // ② resources：只构造，不建连（出 spec 路径同样执行）
@@ -114,6 +137,7 @@ export async function bootServer<R, C, S>(input: BootInput<R, C, S>): Promise<Bo
     createResourcesContext({
       env,
       log,
+      disposer: disposers.resources,
       registerClassifyError: (classifier) => {
         classifiers.push(classifier)
       },
@@ -132,14 +156,16 @@ export async function bootServer<R, C, S>(input: BootInput<R, C, S>): Promise<Bo
   // ── compose ──────────────────────────────────────────────────────────────
   // ① config（仅 start 路径；出 spec 路径不跑 → `ctx.config` 读到即抛 CONFIG_UNAVAILABLE）
   if (isStart) {
-    holder.current = (await server.config(createConfigContext({ env, log, resources: resourcesView }))) as Awaited<C>
+    holder.current = (await server.config(
+      createConfigContext({ env, log, disposer: disposers.config, resources: resourcesView }),
+    )) as Awaited<C>
   }
 
   // ② services（两个入口都执行；ctx 无 env、无 services）
   const services = server.services(
     createServiceContext({
       log,
-      disposer,
+      disposer: disposers.services,
       resources: resourcesView,
       holder,
     }),
@@ -152,7 +178,7 @@ export async function bootServer<R, C, S>(input: BootInput<R, C, S>): Promise<Bo
 
   // ④ middlewares（两个入口都执行：出 spec 也照注册，保证 schema 一致）
   const middlewares = server.middlewares(
-    createMiddlewareContext({ app: instance, log, services, holder }),
+    createMiddlewareContext({ app: instance, log, disposer: disposers.middlewares, services, holder }),
   )
   for (const [index, unit] of middlewares.entries()) {
     await unit.register(instance)
@@ -163,16 +189,17 @@ export async function bootServer<R, C, S>(input: BootInput<R, C, S>): Promise<Bo
   }
 
   // ⑤ routers（两个入口都执行）
-  await server.routers(createRouterContext({ app: instance, log, services }))
+  await server.routers(createRouterContext({ app: instance, log, disposer: disposers.routers, services }))
 
   // ── activate ─────────────────────────────────────────────────────────────
   const runShutdownFlow = async (): Promise<void> => {
     if (input.shutdown) {
+      // 整体覆盖：自定义 shutdown 自行负责各阶段 flush（框架不再代劳）
       await input.shutdown(
         createShutdownContext({
           app: instance,
           log,
-          disposer,
+          disposer: disposers.services,
           resources: resourcesView,
           holder,
           services,
@@ -183,8 +210,13 @@ export async function bootServer<R, C, S>(input: BootInput<R, C, S>): Promise<Bo
 
     await runShutdown(
       {
-        stopProducers: () => disposer.dispose(),
+        flushRouters: () => disposeStage({ service, log, stage: ROUTERS_STAGE, disposer: disposers.routers }),
+        flushMiddlewares: () =>
+          disposeStage({ service, log, stage: MIDDLEWARES_STAGE, disposer: disposers.middlewares }),
+        flushServices: () => disposeStage({ service, log, stage: SERVICES_STAGE, disposer: disposers.services }),
         disposeServices: () => disposeServices({ service, log, services: services as Record<string, unknown> }),
+        flushConfig: () => disposeStage({ service, log, stage: CONFIG_STAGE, disposer: disposers.config }),
+        flushResources: () => disposeStage({ service, log, stage: RESOURCES_STAGE, disposer: disposers.resources }),
       },
       log,
     )

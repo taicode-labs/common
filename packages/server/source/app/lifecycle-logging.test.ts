@@ -1,13 +1,16 @@
 import { describe, expect, it, vi } from 'vitest'
+import { Disposer } from '@taicode/common-base'
 
 import { defineServer, startServer } from './entries.js'
 import {
   buildDisposeOrder,
+  disposeStage,
   initServiceUnits,
   LIFECYCLE_PHASE_DISPOSE,
   LIFECYCLE_PHASE_INIT,
   MIDDLEWARES_LOG_STAGE,
   middlewareUnitName,
+  RESOURCES_STAGE,
   SERVICES_STAGE,
   serviceUnitName,
 } from './lifecycle.js'
@@ -21,6 +24,7 @@ import type { LogEntry, RecordingLogger } from './test-support.js'
  *
  * - **注册期**：每个中间件注册后打一条 `debug`，带 `{ service, unit, stage: 'middlewares' }`；
  * - **init / dispose**：逐单元 `debug`（开始 / 完成），失败 `error`；带 `{ service, unit, stage, phase }`；
+ * - **阶段 flush**：`disposeStage` 每阶段一条 `debug`（`unit` = 阶段名）；
  * - 中间件名字：`unit.name ?? '<service>:middleware[<index>]'`；services 用对象键。
  *
  * 分两层验证：
@@ -121,6 +125,22 @@ describe('逐单元日志：init / dispose', () => {
     expect(middlewareUnitName('svc', {}, 3)).toBe('svc:middleware[3]')
     expect(middlewareUnitName('svc', { name: 'named' }, 1)).toBe('named')
   })
+
+  it('阶段 flush：`unit` / `stage` = 阶段名，`phase` = dispose', async () => {
+    const log = createRecordingLogger()
+    const disposer = new Disposer()
+
+    await disposeStage({ service: 'svc', log, stage: RESOURCES_STAGE, disposer })
+
+    const fields = log.entries.map((entry: LogEntry) => entry.obj as LifecycleUnitLogFields)
+    expect(fields.length).toBeGreaterThan(0)
+    for (const field of fields) {
+      expect(field.service).toBe('svc')
+      expect(field.unit).toBe(RESOURCES_STAGE)
+      expect(field.stage).toBe(RESOURCES_STAGE)
+      expect(field.phase).toBe(LIFECYCLE_PHASE_DISPOSE)
+    }
+  })
 })
 
 // ── 真路径：`startServer` 走完整装配，捕获框架 logger 写入 ────────
@@ -201,8 +221,13 @@ describe('startServer 真路径：注册 / init / dispose 逐单元日志', () =
     expect(matchRecords(records, { unit: 'alpha', stage: SERVICES_STAGE, phase: LIFECYCLE_PHASE_INIT }).length).toBeGreaterThan(0)
     expect(matchRecords(records, { unit: 'alpha', stage: SERVICES_STAGE, phase: LIFECYCLE_PHASE_DISPOSE }).length).toBeGreaterThan(0)
 
-    // 中间件**不参与生命周期**：没有 middlewares 阶段的 init / dispose 日志
+    // 中间件**没有逐单元生命周期**：没有 middlewares 阶段的 init 日志；dispose 只有阶段 flush
     expect(matchRecords(records, { stage: MIDDLEWARES_LOG_STAGE, phase: LIFECYCLE_PHASE_INIT })).toHaveLength(0)
-    expect(matchRecords(records, { stage: MIDDLEWARES_LOG_STAGE, phase: LIFECYCLE_PHASE_DISPOSE })).toHaveLength(0)
+    const middlewareDispose = matchRecords(records, {
+      stage: MIDDLEWARES_LOG_STAGE,
+      phase: LIFECYCLE_PHASE_DISPOSE,
+    })
+    expect(middlewareDispose.length).toBeGreaterThan(0)
+    expect(middlewareDispose.every((record) => record.unit === MIDDLEWARES_LOG_STAGE)).toBe(true)
   })
 })

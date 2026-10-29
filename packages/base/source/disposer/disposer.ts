@@ -10,12 +10,13 @@ export class Disposer {
     this.cleanupFunctions.push(cleanupFn)
   }
 
-  // 执行所有清理函数
+  // 执行所有清理函数（LIFO：后注册的先执行）
   async dispose(): Promise<void> {
     const cleanupFunctions = this.cleanupFunctions
     this.cleanupFunctions = []
 
-    for (const cleanupFn of cleanupFunctions) {
+    // 后创建的东西依赖先创建的，必须**后**销毁：逆注册序执行
+    for (const cleanupFn of [...cleanupFunctions].reverse()) {
       try {
         await cleanupFn()
       } catch (error) {

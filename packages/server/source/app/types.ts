@@ -23,8 +23,16 @@ import type { SystemError } from './errors.js'
  * 槽位只能引用**排在它前面**的产物（向下引用是编译错误）；`env` 只属引导期
  * （`resources` / `config` 可见，运行期三层一律看不到）。
  *
+ * **`disposer` 是每个槽位 ctx 的标配**（不是某个槽位专属）：在**创建某个东西的地方**当场
+ * `ctx.disposer.add(() => 释放它)`，创建与释放同处一地；`disposer` 是**出口**（不产出任何依赖），
+ * 因此不会造成循环，也不削弱「只给该阶段该看的字段」的约束。
+ *
+ * 生命周期：每个阶段一个独立的 `Disposer` 实例；关闭时**按阶段逆序 flush**
+ * `routers → middlewares → services → config → resources`（services 阶段内部：先 flush
+ * disposer，再逐单元逆序 `dispose`）。详见 `lifecycle.ts` / `shutdown.ts`。
+ *
  * 类型安全机制（N2 §1）：
- * - **M1 分阶段 ctx**：每个工厂只拿到「该阶段该看的字段」；
+ * - **M1 分阶段 ctx**：每个工厂只拿到「该阶段该看的字段」（**外加每个阶段都有的 `disposer`**）；
  * - **M2 `Awaited<>` 归一**：工厂签名写 `(ctx) => R`（不是 `R | Promise<R>`），下游一律
  *   `Awaited<R>` / `Awaited<C>` / `Awaited<S>`；
  * - **M3 资源嵌套**：资源包挂在 `ctx.resources` 上（不再摊平到 ctx，键冲突从根上消失）；
@@ -114,13 +122,21 @@ export type ResourcesView<R> = Live<Awaited<R>>
 export type ErrorClassifier = (error: unknown) => SystemError | null
 
 /**
- * `resources(ctx)` 的入参：**只有 `env` + `log`**（外加槽位专属的注册能力）。
+ * `resources(ctx)` 的入参：**`env` + `log` + `disposer`**（外加槽位专属的注册能力）。
  *
  * 结构上排除 `config` / `services` / `app` → 「资源依赖配置」这类循环**编译期写不出来**。
+ * `disposer` 是**出口**（只能注册释放函数，不产出依赖），因此不构成新的循环面：
+ * 资源在构造处当场 `ctx.disposer.add(() => 释放它)`，关闭时框架最后 flush。
  */
 export interface ResourcesContext {
   readonly env: ConfigEnv
   readonly log: LoggerLike
+  /**
+   * 本阶段的释放器：**在创建资源的地方当场注册释放**。
+   *
+   * 关闭序中 `resources` 阶段**最后** flush（所有其它阶段都还活着）。
+   */
+  readonly disposer: Disposer
   /**
    * **每个资源注册自己的错误分类器**（响应层用）。
    *
@@ -134,13 +150,15 @@ export interface ResourcesContext {
 export type ResourcesFactory<R> = (ctx: ResourcesContext) => R
 
 /**
- * `config(ctx)` 的入参：`env` + `log` + 资源视图。
+ * `config(ctx)` 的入参：`env` + `log` + `disposer` + 资源视图。
  *
  * **没有** `services`（此时尚未构造）/ `app`（此时尚未装配）。
  */
 export interface ConfigContext<R> {
   readonly env: ConfigEnv
   readonly log: LoggerLike
+  /** 本阶段的释放器（关闭时在 services 之后、resources 之前 flush） */
+  readonly disposer: Disposer
   readonly resources: ResourcesView<R>
 }
 
@@ -164,6 +182,7 @@ export interface ServiceUnit {
  */
 export interface ServiceContext<R, C> {
   readonly log: LoggerLike
+  /** 本阶段的释放器（关闭时**先** flush 它，再逐单元逆序 `dispose`） */
   readonly disposer: Disposer
   readonly resources: ResourcesView<R>
   readonly config: Awaited<C>
@@ -182,13 +201,15 @@ export interface MiddlewareUnit {
 }
 
 /**
- * `middlewares(ctx)` 的入参：`app` + `log` + `services` + `config`。
+ * `middlewares(ctx)` 的入参：`app` + `log` + `disposer` + `services` + `config`。
  *
  * ❗**故意没有 `resources` / `env`** —— 中间件要访问数据层必须穿过 service。
  */
 export interface MiddlewareContext<C, S> {
   readonly app: AppInstance
   readonly log: LoggerLike
+  /** 本阶段的释放器（关闭时最早 flush：在 services / config / resources 之前） */
+  readonly disposer: Disposer
   readonly services: Awaited<S>
   readonly config: Awaited<C>
 }
@@ -196,13 +217,15 @@ export interface MiddlewareContext<C, S> {
 export type MiddlewaresFactory<C, S> = (ctx: MiddlewareContext<C, S>) => MiddlewareUnit[]
 
 /**
- * `routers(ctx)` 的入参：`app` + `log` + `services`。
+ * `routers(ctx)` 的入参：`app` + `log` + `disposer` + `services`。
  *
  * ❗**故意没有 `resources` / `env` / `config`** —— 路由**只能穿过 service**，绕不过层直连数据层。
  */
 export interface RouterContext<S> {
   readonly app: AppInstance
   readonly log: LoggerLike
+  /** 本阶段的释放器（关闭时**最先** flush） */
+  readonly disposer: Disposer
   readonly services: Awaited<S>
 }
 

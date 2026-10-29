@@ -6,12 +6,13 @@ import { runShutdown, SHUTDOWN_ORDER } from './shutdown.js'
 import type { ShutdownHandles, ShutdownStepName } from './shutdown.js'
 
 /**
- * 关闭流程（N1 §5，固定两步）。
+ * 关闭流程（N1 §5，固定六步）。
  *
- * 新口径下框架不再持有 Redis / 数据库 / 外链客户端（都在 `resources` 里，由各仓自行构造；
- * 需要释放时放 `services` 单元）；配置失效通道已删除。
+ * `disposer` 是所有槽位 ctx 的标配：每个阶段一个 `Disposer`，创建处注册释放。
+ * 关闭时按阶段**逆序 flush**：`routers → middlewares → services → config → resources`；
+ * services 阶段内部先 flush 自己的 disposer，再逐单元逆序 `dispose`。
  *
- * 顺序写死在数组里：`stopProducers` → `disposeServices`；单步失败记录后**继续**，最后聚合上报。
+ * 顺序写死在数组里；单步失败记录后**继续**，最后聚合上报。
  */
 
 interface LogEntry {
@@ -32,14 +33,25 @@ function createRecordingHandles(record: string[], throwOn?: ShutdownStepName): S
     }
   }
   return {
-    stopProducers: step('stopProducers'),
+    flushRouters: step('flushRouters'),
+    flushMiddlewares: step('flushMiddlewares'),
+    flushServices: step('flushServices'),
     disposeServices: step('disposeServices'),
+    flushConfig: step('flushConfig'),
+    flushResources: step('flushResources'),
   }
 }
 
 describe('SHUTDOWN_ORDER', () => {
-  it('固定两步且顺序不可变', () => {
-    expect(SHUTDOWN_ORDER).toEqual(['stopProducers', 'disposeServices'])
+  it('固定六步且顺序不可变：阶段逆序 flush，services 内部先 flush 再逐单元 dispose', () => {
+    expect(SHUTDOWN_ORDER).toEqual([
+      'flushRouters',
+      'flushMiddlewares',
+      'flushServices',
+      'disposeServices',
+      'flushConfig',
+      'flushResources',
+    ])
   })
 })
 
@@ -57,7 +69,7 @@ describe('runShutdown', () => {
     const record: string[] = []
     const { entries, log } = createShutdownLog()
 
-    await runShutdown(createRecordingHandles(record, 'stopProducers'), log)
+    await runShutdown(createRecordingHandles(record, 'flushRouters'), log)
 
     expect(record).toEqual([...SHUTDOWN_ORDER])
     const aggregate = entries.find((entry) => entry.msg === '[shutdown] completed with errors')
@@ -69,16 +81,26 @@ describe('runShutdown', () => {
 })
 
 describe('关闭流程集成', () => {
-  it('默认两步按序执行：disposer → services 逆序', async () => {
+  it('各阶段 disposer 按阶段逆序执行：routers → middlewares → services → config → resources', async () => {
     const calls: string[] = []
 
     const server = defineServer({
-      app: { service: 'shutdown-integration', title: 'Shutdown Integration', version: '1.0.0' },
-      resources: () => ({ database: { dispose: () => calls.push('disposeResource') } }),
-      config: () => ({}),
+      app: { service: 'shutdown-stages', title: 'Shutdown Stages', version: '1.0.0' },
+      resources: (ctx) => {
+        ctx.disposer.add(() => {
+          calls.push('flushResources')
+        })
+        return {}
+      },
+      config: (ctx) => {
+        ctx.disposer.add(() => {
+          calls.push('flushConfig')
+        })
+        return {}
+      },
       services: (ctx) => {
         ctx.disposer.add(() => {
-          calls.push('stopProducers')
+          calls.push('flushServices')
         })
         return {
           a: {
@@ -86,13 +108,51 @@ describe('关闭流程集成', () => {
               calls.push('disposeServiceA')
             },
           },
-          b: {
-            dispose: () => {
-              calls.push('disposeServiceB')
-            },
-          },
         }
       },
+      middlewares: (ctx) => {
+        ctx.disposer.add(() => {
+          calls.push('flushMiddlewares')
+        })
+        return []
+      },
+      routers: (ctx) => {
+        ctx.disposer.add(() => {
+          calls.push('flushRouters')
+        })
+      },
+    })
+
+    const app = await startServer(server, { listen: false })
+    await app.close()
+
+    expect(calls).toEqual([
+      'flushRouters',
+      'flushMiddlewares',
+      'flushServices',
+      'disposeServiceA',
+      'flushConfig',
+      'flushResources',
+    ])
+  })
+
+  it('阶段内多个 disposer 按**逆注册序**（LIFO）执行', async () => {
+    const calls: string[] = []
+
+    const server = defineServer({
+      app: { service: 'shutdown-lifo', title: 'Shutdown LIFO', version: '1.0.0' },
+      resources: (ctx) => {
+        // 先建 A，再建 B（B 可能依赖 A）→ 关闭时先 B 后 A
+        ctx.disposer.add(() => {
+          calls.push('disposeA')
+        })
+        ctx.disposer.add(() => {
+          calls.push('disposeB')
+        })
+        return {}
+      },
+      config: () => ({}),
+      services: () => ({}),
       middlewares: () => [],
       routers: () => undefined,
     })
@@ -100,15 +160,74 @@ describe('关闭流程集成', () => {
     const app = await startServer(server, { listen: false })
     await app.close()
 
-    // 资源不在生命周期内（框架只管 services）
-    expect(calls).toEqual(['stopProducers', 'disposeServiceB', 'disposeServiceA'])
+    expect(calls).toEqual(['disposeB', 'disposeA'])
+  })
+
+  it('某个 disposer 抛错不影响同阶段其它 disposer（且 `close()` 不抛）', async () => {
+    const calls: string[] = []
+
+    const server = defineServer({
+      app: { service: 'shutdown-disposer-error', title: 'Shutdown Disposer Error', version: '1.0.0' },
+      resources: (ctx) => {
+        ctx.disposer.add(() => {
+          calls.push('disposeA')
+        })
+        ctx.disposer.add(() => {
+          calls.push('disposeB:throw')
+          throw new Error('disposer boom')
+        })
+        ctx.disposer.add(() => {
+          calls.push('disposeC')
+        })
+        return {}
+      },
+      config: () => ({}),
+      services: () => ({}),
+      middlewares: () => [],
+      routers: () => undefined,
+    })
+
+    const app = await startServer(server, { listen: false })
+
+    await expect(app.close()).resolves.toBeUndefined()
+    // LIFO：C → B（抛错）→ A；B 的错误不阻断 A
+    expect(calls).toEqual(['disposeC', 'disposeB:throw', 'disposeA'])
+  })
+
+  it('未注册任何 disposer 时无操作：关闭照常完成', async () => {
+    const calls: string[] = []
+
+    const server = defineServer({
+      app: { service: 'shutdown-empty', title: 'Shutdown Empty', version: '1.0.0' },
+      resources: () => ({}),
+      config: () => ({}),
+      services: () => ({
+        a: {
+          dispose: () => {
+            calls.push('disposeServiceA')
+          },
+        },
+      }),
+      middlewares: () => [],
+      routers: () => undefined,
+    })
+
+    const app = await startServer(server, { listen: false })
+
+    await expect(app.close()).resolves.toBeUndefined()
+    expect(calls).toEqual(['disposeServiceA'])
   })
 
   it('StartServerOptions.shutdown 整体覆盖默认关闭流程', async () => {
     const calls: string[] = []
     const server = defineServer({
       app: { service: 'shutdown-override', title: 'Shutdown Override', version: '1.0.0' },
-      resources: () => ({}),
+      resources: (ctx) => {
+        ctx.disposer.add(() => {
+          calls.push('flushResources')
+        })
+        return {}
+      },
       config: () => ({}),
       services: () => ({
         a: {
@@ -131,6 +250,7 @@ describe('关闭流程集成', () => {
     })
     await app.close()
 
+    // 整体覆盖：默认六步（含各阶段 flush）都不执行
     expect(calls).toEqual(['custom'])
   })
 })
