@@ -19,13 +19,11 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 
 function createRequestIdServer() {
   return defineServer({
-    service: 'request-id-test',
-    title: 'Request Id Test',
-    description: 'request id contract',
-    version: '1.0.0',
-    setup: () => ({}),
-    loadConfig: () => ({}),
+    app: { service: 'request-id-test', title: 'Request Id Test', version: '1.0.0' },
+    resources: () => ({}),
+    config: () => ({}),
     services: () => ({}),
+    middlewares: () => [],
     routers: (ctx) => {
       ctx.app.get('/echo', () => ({ ok: true }))
     },
@@ -36,13 +34,11 @@ function createRequestIdServer() {
 async function startBindingApp() {
   let bindings: Record<string, unknown> | undefined
   const server = defineServer({
-    service: 'request-id-normalize',
-    title: 'Request Id Normalize',
-    description: 'request id normalization',
-    version: '1.0.0',
-    setup: () => ({}),
-    loadConfig: () => ({}),
+    app: { service: 'request-id-normalize', title: 'Request Id Normalize', version: '1.0.0' },
+    resources: () => ({}),
+    config: () => ({}),
     services: () => ({}),
+    middlewares: () => [],
     routers: (ctx) => {
       ctx.app.addHook('onRequest', (request, _reply, done) => {
         bindings = (request.log as unknown as { bindings: () => Record<string, unknown> }).bindings()
@@ -51,7 +47,7 @@ async function startBindingApp() {
       ctx.app.get('/echo', () => ({ ok: true }))
     },
   })
-  const app = await startServer(server, { listen: false, runWorkers: false })
+  const app = await startServer(server, { listen: false })
   return { app, getBindings: () => bindings }
 }
 
@@ -125,13 +121,11 @@ describe('requestId（设计 §5.1 / §8）', () => {
   it('复用入站 header 并回吐到响应 header；日志绑定字段为 requestId；不进响应体', async () => {
     let bindings: Record<string, unknown> | undefined
     const server = defineServer({
-      service: 'request-id-integration',
-      title: 'Request Id Integration',
-      description: 'request id integration',
-      version: '1.0.0',
-      setup: () => ({}),
-      loadConfig: () => ({}),
+      app: { service: 'request-id-integration', title: 'Request Id Integration', version: '1.0.0' },
+      resources: () => ({}),
+      config: () => ({}),
       services: () => ({}),
+      middlewares: () => [],
       routers: (ctx) => {
         ctx.app.addHook('onRequest', (request, _reply, done) => {
           bindings = (request.log as unknown as { bindings: () => Record<string, unknown> }).bindings()
@@ -141,7 +135,7 @@ describe('requestId（设计 §5.1 / §8）', () => {
       },
     })
 
-    const app = await startServer(server, { listen: false, runWorkers: false })
+    const app = await startServer(server, { listen: false })
 
     const reused = await app.inject({ method: 'GET', url: '/echo', headers: { 'x-request-id': 'trace-abc' } })
     expect(reused.statusCode).toBe(200)
@@ -157,7 +151,7 @@ describe('requestId（设计 §5.1 / §8）', () => {
   })
 
   it('startServer 冒烟：定义可跑、路由可用', async () => {
-    const app = await startServer(createRequestIdServer(), { listen: false, runWorkers: false })
+    const app = await startServer(createRequestIdServer(), { listen: false })
 
     const response = await app.inject({ method: 'GET', url: '/echo' })
     expect(response.statusCode).toBe(200)

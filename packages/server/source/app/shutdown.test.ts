@@ -4,16 +4,14 @@ import { defineServer, startServer } from './entries.js'
 import { runShutdown, SHUTDOWN_ORDER } from './shutdown.js'
 
 import type { ShutdownHandles, ShutdownStepName } from './shutdown.js'
-import type { LifecycleUnit } from './types.js'
 
 /**
- * 关闭流程（设计 §7.3，固定三步）。
+ * 关闭流程（N1 §5，固定两步）。
  *
- * `setup` 统一引导块上线后，框架不再持有 Redis / 数据库 / 外链客户端：资源在资源包里，
- * 凡实现 `LifecycleUnit` 的项随 `disposeLifecycleUnits` 逆序释放（**setup 资源包最后**）。
+ * 新口径下框架不再持有 Redis / 数据库 / 外链客户端（都在 `resources` 里，由各仓自行构造；
+ * 需要释放时放 `services` 单元）；配置失效通道已删除。
  *
- * 顺序写死在数组里：`stopProducers` → `unsubscribeConfig` → `disposeLifecycleUnits`；
- * 单步失败记录后**继续**，最后聚合上报。
+ * 顺序写死在数组里：`stopProducers` → `disposeServices`；单步失败记录后**继续**，最后聚合上报。
  */
 
 interface LogEntry {
@@ -23,7 +21,7 @@ interface LogEntry {
 
 function createShutdownLog(): { entries: LogEntry[]; log: { error: (obj: unknown, msg?: string) => void } } {
   const entries: LogEntry[] = []
-  return { entries, log: { error: (obj, msg) => entries.push({ obj, msg }) } }
+  return { entries, log: { error: (obj, msg) => void entries.push({ obj, msg }) } }
 }
 
 function createRecordingHandles(record: string[], throwOn?: ShutdownStepName): ShutdownHandles {
@@ -35,18 +33,13 @@ function createRecordingHandles(record: string[], throwOn?: ShutdownStepName): S
   }
   return {
     stopProducers: step('stopProducers'),
-    unsubscribeConfig: step('unsubscribeConfig'),
-    disposeLifecycleUnits: step('disposeLifecycleUnits'),
+    disposeServices: step('disposeServices'),
   }
 }
 
-describe('SHUTDOWN_ORDER（设计 §7.3）', () => {
-  it('固定三步且顺序不可变', () => {
-    expect(SHUTDOWN_ORDER).toEqual([
-      'stopProducers',
-      'unsubscribeConfig',
-      'disposeLifecycleUnits',
-    ])
+describe('SHUTDOWN_ORDER', () => {
+  it('固定两步且顺序不可变', () => {
+    expect(SHUTDOWN_ORDER).toEqual(['stopProducers', 'disposeServices'])
   })
 })
 
@@ -64,7 +57,7 @@ describe('runShutdown', () => {
     const record: string[] = []
     const { entries, log } = createShutdownLog()
 
-    await runShutdown(createRecordingHandles(record, 'unsubscribeConfig'), log)
+    await runShutdown(createRecordingHandles(record, 'stopProducers'), log)
 
     expect(record).toEqual([...SHUTDOWN_ORDER])
     const aggregate = entries.find((entry) => entry.msg === '[shutdown] completed with errors')
@@ -75,55 +68,48 @@ describe('runShutdown', () => {
   })
 })
 
-describe('关闭流程集成（设计 §7.3）', () => {
-  it('默认三步按序执行：disposer → lifecycle 逆序（setup 资源包最后释放）', async () => {
+describe('关闭流程集成', () => {
+  it('默认两步按序执行：disposer → services 逆序', async () => {
     const calls: string[] = []
 
     const server = defineServer({
-      service: 'shutdown-integration',
-      title: 'Shutdown Integration',
-      description: 'shutdown integration',
-      version: '1.0.0',
-      // 资源包里的 LifecycleUnit：dispose 发生在 services / middlewares 之后
-      setup: (): { database: LifecycleUnit } => ({
-        database: {
-          dispose: () => {
-            calls.push('disposeDatabase')
-          },
-        },
-      }),
-      loadConfig: () => ({}),
+      app: { service: 'shutdown-integration', title: 'Shutdown Integration', version: '1.0.0' },
+      resources: () => ({ database: { dispose: () => calls.push('disposeResource') } }),
+      config: () => ({}),
       services: (ctx) => {
         ctx.disposer.addDisposer(() => {
           calls.push('stopProducers')
         })
-        ctx.onConfigChange(() => undefined)
         return {
           a: {
             dispose: () => {
-              calls.push('disposeLifecycleUnits')
+              calls.push('disposeServiceA')
+            },
+          },
+          b: {
+            dispose: () => {
+              calls.push('disposeServiceB')
             },
           },
         }
       },
+      middlewares: () => [],
       routers: () => undefined,
     })
 
-    const app = await startServer(server, { listen: false, runWorkers: false })
+    const app = await startServer(server, { listen: false })
     await app.close()
 
-    expect(calls).toEqual(['stopProducers', 'disposeLifecycleUnits', 'disposeDatabase'])
+    // 资源不在生命周期内（框架只管 services）
+    expect(calls).toEqual(['stopProducers', 'disposeServiceB', 'disposeServiceA'])
   })
 
   it('StartServerOptions.shutdown 整体覆盖默认关闭流程', async () => {
     const calls: string[] = []
     const server = defineServer({
-      service: 'shutdown-override',
-      title: 'Shutdown Override',
-      description: 'shutdown override',
-      version: '1.0.0',
-      setup: () => ({}),
-      loadConfig: () => ({}),
+      app: { service: 'shutdown-override', title: 'Shutdown Override', version: '1.0.0' },
+      resources: () => ({}),
+      config: () => ({}),
       services: () => ({
         a: {
           dispose: () => {
@@ -131,13 +117,15 @@ describe('关闭流程集成（设计 §7.3）', () => {
           },
         },
       }),
+      middlewares: () => [],
       routers: () => undefined,
     })
 
     const app = await startServer(server, {
       listen: false,
-      runWorkers: false,
-      shutdown: async () => {
+      shutdown: async (ctx) => {
+        expect(ctx.app).toBeDefined()
+        expect(ctx.services).toBeDefined()
         calls.push('custom')
       },
     })

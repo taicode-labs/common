@@ -63,14 +63,11 @@ const createWidgetSchema = {
 
 function createServer(configuration: TestConfiguration, authOptions?: AuthMiddlewareOptions<unknown, TestConfiguration>) {
   return defineServer({
-    service: 'widgets',
-    title: 'Widgets Service',
-    description: '权限自注册测试用最小服务',
-    version: '2.3.4',
-    setup: () => ({}),
-    loadConfig: () => configuration,
+    app: { service: 'widgets', title: 'Widgets Service', version: '2.3.4' },
+    resources: () => ({}),
+    config: () => configuration,
     // 默认预设去掉 auth，换上带选项的 auth（设计 §5.2 预设只是内容）
-    middlewares: (ctx) => [...defaultMiddlewares(ctx).slice(0, -1), createAuthMiddleware(authOptions)],
+    middlewares: (ctx) => [...defaultMiddlewares(ctx).slice(0, -1), createAuthMiddleware(ctx, authOptions)],
     services: () => ({}),
     routers: (ctx) => {
       // 公开路由（不走 verify）；本用例只关心 onReady 的自注册
@@ -98,7 +95,7 @@ describe('权限操作自注册（设计 §5.2 / §10-11）', () => {
 
     const app: FastifyInstance = await startServer(
       createServer({ account: { enabled: true, serviceUrl: 'http://account.local' } }),
-      { listen: false, runWorkers: false },
+      { listen: false },
     )
 
     try {
@@ -124,7 +121,7 @@ describe('权限操作自注册（设计 §5.2 / §10-11）', () => {
 
     const app = await startServer(
       createServer({ account: { enabled: false } }),
-      { listen: false, runWorkers: false },
+      { listen: false },
     )
 
     try {
@@ -139,7 +136,7 @@ describe('权限操作自注册（设计 §5.2 / §10-11）', () => {
 
     const app = await startServer(
       createServer({ account: { serviceUrl: 'http://account.local' } }, { registerPermissions: false }),
-      { listen: false, runWorkers: false },
+      { listen: false },
     )
 
     try {
@@ -154,7 +151,7 @@ describe('权限操作自注册（设计 §5.2 / §10-11）', () => {
 
     const app = await startServer(
       createServer({ account: { serviceUrl: 'http://account.local' } }),
-      { listen: false, runWorkers: false },
+      { listen: false },
     )
 
     try {
@@ -171,7 +168,7 @@ describe('权限操作自注册（设计 §5.2 / §10-11）', () => {
 
     const app = await startServer(
       createServer({ account: { serviceUrl: 'http://account.local' } }),
-      { listen: false, runWorkers: false },
+      { listen: false },
     )
 
     try {
@@ -191,7 +188,7 @@ describe('权限操作自注册（设计 §5.2 / §10-11）', () => {
 
     const app = await startServer(
       createServer({ account: { serviceUrl: 'http://account.local' } }),
-      { listen: false, runWorkers: false },
+      { listen: false },
     )
 
     try {

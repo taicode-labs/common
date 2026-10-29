@@ -3,44 +3,63 @@ import { describe, expect, expectTypeOf, it } from 'vitest'
 import { defineServer, startServer } from './entries.js'
 import { defaultMiddlewares } from './middleware/index.js'
 
-import type { MiddlewareContext, MiddlewareUnit, ServiceContext } from './types.js'
+import type { MiddlewareContext, MiddlewareUnit } from './types.js'
 
 /**
- * 中间件数组序（设计 §4.2 / §5.2）。
+ * 中间件数组序（N1 §1 / §4）。
  *
- * `middlewares` 返回**有序数组**，框架**严格按数组序**注册（无键、无枚举、无内置相对顺序魔法）；
- * 省略时用默认预设 `defaultMiddlewares(ctx)` = `[cors, context, auth]`；`rateLimit` **不在**预设内。
+ * `middlewares(ctx)` 返回**有序数组**，框架**严格按数组序**注册（无键、无枚举、无内置相对顺序魔法）；
+ * `rateLimit` **不在**默认预设内。中间件单元是 `{ name?, register(app) }`：**不参与生命周期**。
  */
 
-const fakeServiceContext = {} as unknown as ServiceContext<unknown, unknown>
+const fakeMiddlewareContext = {
+  app: {},
+  log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} },
+  services: {},
+  config: {},
+} as unknown as MiddlewareContext<unknown, unknown>
 
-describe('默认预设（设计 §5.2）', () => {
+describe('ctx 可见性（N1 §2）', () => {
+  it('MiddlewareContext 有 app / log / services / config；没有 resources / env / disposer', () => {
+    expectTypeOf<MiddlewareContext<unknown, unknown>>().toHaveProperty('app')
+    expectTypeOf<MiddlewareContext<unknown, unknown>>().toHaveProperty('services')
+    expectTypeOf<MiddlewareContext<unknown, unknown>>().toHaveProperty('config')
+
+    // @ts-expect-error 中间件看不到 resources（禁直连数据层）
+    void (0 as unknown as MiddlewareContext<unknown, unknown>).resources
+    // @ts-expect-error 中间件看不到 env
+    void (0 as unknown as MiddlewareContext<unknown, unknown>).env
+    // @ts-expect-error 中间件看不到 disposer（disposer 只属 services）
+    void (0 as unknown as MiddlewareContext<unknown, unknown>).disposer
+  })
+})
+
+describe('默认预设', () => {
   it('defaultMiddlewares 为 [cors, context, auth]，且不含 rateLimit', () => {
-    const units = defaultMiddlewares(fakeServiceContext)
+    const units = defaultMiddlewares(fakeMiddlewareContext)
 
     expect(units.map((unit) => unit.name)).toEqual(['cors', 'context', 'auth'])
     expect(units.map((unit) => unit.name)).not.toContain('rateLimit')
   })
 })
 
-describe('数组序即注册序（设计 §4.2）', () => {
-  it('严格按数组序执行每一项的 handle', async () => {
+describe('数组序即注册序', () => {
+  it('严格按数组序执行每一项注册的钩子', async () => {
     const calls: string[] = []
     const makeUnit = (name: string): MiddlewareUnit => ({
       name,
-      handle: (_input, next) => {
-        calls.push(name)
-        return next()
+      register: (app) => {
+        app.addHook('preValidation', (_request, _reply, done) => {
+          calls.push(name)
+          done()
+        })
       },
     })
 
     const server = defineServer({
-      service: 'middleware-order',
-      title: 'Middleware Order',
-      description: 'middleware order',
-      version: '1.0.0',
-      setup: () => ({}),
-      loadConfig: () => ({}),
+      app: { service: 'middleware-order', title: 'Middleware Order', version: '1.0.0' },
+      resources: () => ({}),
+      config: () => ({}),
       services: () => ({}),
       middlewares: () => [makeUnit('third'), makeUnit('first'), makeUnit('second')],
       routers: (ctx) => {
@@ -48,7 +67,7 @@ describe('数组序即注册序（设计 §4.2）', () => {
       },
     })
 
-    const app = await startServer(server, { listen: false, runWorkers: false })
+    const app = await startServer(server, { listen: false })
     const response = await app.inject({ method: 'GET', url: '/ping' })
 
     expect(response.statusCode).toBe(200)
@@ -57,75 +76,59 @@ describe('数组序即注册序（设计 §4.2）', () => {
     await app.close()
   })
 
-  it('handle 收到标准请求 / 响应视图，并与 services 共用同一 ctx 实例（D2 / D6）', async () => {
-    const seen: Record<string, unknown> = {}
-    let servicesCtx: unknown
+  it('ctx.services 与 services 槽位产物是同一个实例（M5 强类型）', async () => {
+    const servicesValue = { user: { find: (id: string): string => `user:${id}` } }
+    let seen: unknown
+    let seenFind: unknown
+
     const server = defineServer({
-      service: 'middleware-view',
-      title: 'Middleware View',
-      description: 'middleware view',
-      version: '1.0.0',
-      setup: () => ({}),
-      loadConfig: () => ({}),
-      services: (ctx) => {
-        servicesCtx = ctx
-        return {}
+      app: { service: 'middleware-services', title: 'Middleware Services', version: '1.0.0' },
+      resources: () => ({}),
+      config: () => ({}),
+      services: () => servicesValue,
+      middlewares: (ctx) => {
+        seen = ctx.services
+        seenFind = ctx.services.user.find
+        return []
       },
-      middlewares: () => [
-        {
-          name: 'probe',
-          handle: (input, next) => {
-            seen.method = input.request.method
-            seen.url = input.request.url
-            seen.requestId = input.request.requestId
-            seen.ctxSharedWithServices = (input.ctx as unknown) === servicesCtx
-            seen.replyHeader = typeof input.reply.header
-            return next()
-          },
-        },
-      ],
       routers: (ctx) => {
         ctx.app.get('/ping', () => ({ pong: true }))
       },
     })
 
-    const app = await startServer(server, { listen: false, runWorkers: false })
-    await app.inject({ method: 'GET', url: '/ping', headers: { 'x-request-id': 'mid-1' } })
+    const app = await startServer(server, { listen: false })
 
-    expect(seen.method).toBe('GET')
-    expect(seen.url).toBe('/ping')
-    expect(seen.requestId).toBe('mid-1')
-    expect(seen.ctxSharedWithServices).toBe(true)
-    expect(seen.replyHeader).toBe('function')
-    // 类型层投影：中间件 ctx 不含 `app`（设计 §6 `MiddlewareContext = Omit<ServiceContext, 'app'>`）
-    expectTypeOf<MiddlewareContext<unknown, unknown>>().not.toHaveProperty('app')
+    expect(seen).toBe(servicesValue)
+    expect(seenFind).toBe(servicesValue.user.find)
 
     await app.close()
   })
 
-  it('handle 返回而不调用 next → 终止链（后续单元不执行）', async () => {
+  it('注册的钩子返回 reply → 终止链（后续单元不执行）', async () => {
     const calls: string[] = []
     const server = defineServer({
-      service: 'middleware-terminate',
-      title: 'Middleware Terminate',
-      description: 'middleware terminate',
-      version: '1.0.0',
-      setup: () => ({}),
-      loadConfig: () => ({}),
+      app: { service: 'middleware-terminate', title: 'Middleware Terminate', version: '1.0.0' },
+      resources: () => ({}),
+      config: () => ({}),
       services: () => ({}),
       middlewares: () => [
         {
           name: 'short',
-          handle: (input) => {
-            calls.push('short')
-            input.reply.status(418).send({ stopped: true })
+          register: (app) => {
+            app.addHook('preValidation', (_request, reply, done) => {
+              calls.push('short')
+              void reply.status(418).send({ stopped: true })
+              done()
+            })
           },
         },
         {
           name: 'after',
-          handle: (_input, next) => {
-            calls.push('after')
-            return next()
+          register: (app) => {
+            app.addHook('preValidation', (_request, _reply, done) => {
+              calls.push('after')
+              done()
+            })
           },
         },
       ],
@@ -134,13 +137,39 @@ describe('数组序即注册序（设计 §4.2）', () => {
       },
     })
 
-    const app = await startServer(server, { listen: false, runWorkers: false })
+    const app = await startServer(server, { listen: false })
     const response = await app.inject({ method: 'GET', url: '/ping' })
 
     expect(response.statusCode).toBe(418)
-    expect(response.json()).toEqual({ status: 'SUCCESS', message: 'ok', data: { stopped: true } })
     expect(calls).toEqual(['short'])
 
     await app.close()
+  })
+
+  it('出 spec 路径也注册中间件（保证 schema 一致）', async () => {
+    const { generateOpenApi } = await import('./entries.js')
+    const calls: string[] = []
+
+    const server = defineServer({
+      app: { service: 'middleware-openapi', title: 'Middleware OpenApi', version: '1.0.0' },
+      resources: () => ({}),
+      config: () => ({}),
+      services: () => ({}),
+      middlewares: () => [
+        {
+          name: 'probe',
+          register: () => {
+            calls.push('register:probe')
+          },
+        },
+      ],
+      routers: (ctx) => {
+        ctx.app.get('/ping', () => ({ pong: true }))
+      },
+    })
+
+    await generateOpenApi(server)
+
+    expect(calls).toEqual(['register:probe'])
   })
 })

@@ -3,28 +3,28 @@ import { describe, expect, it, vi } from 'vitest'
 import { defineServer, startServer } from './entries.js'
 import {
   buildDisposeOrder,
-  initLifecycleUnits,
+  initServiceUnits,
   LIFECYCLE_PHASE_DISPOSE,
   LIFECYCLE_PHASE_INIT,
-  MIDDLEWARES_STAGE,
+  MIDDLEWARES_LOG_STAGE,
   middlewareUnitName,
   SERVICES_STAGE,
+  serviceUnitName,
 } from './lifecycle.js'
 import { createRecordingLogger } from './test-support.js'
 
 import type { LifecycleUnitLogFields } from './lifecycle.js'
 import type { LogEntry, RecordingLogger } from './test-support.js'
-import type { LifecycleUnit, MiddlewareUnit } from './types.js'
 
 /**
- * 中间件名字正式化 + 逐单元日志（设计 §4.2 / §7.1 / §10-12）。
+ * 逐单元日志。
  *
- * - **注册期**：每个中间件注册后打一条 `debug`，带 `{ service, unit, stage: 'middlewares' }`。
- * - **init / dispose**：逐单元 `debug`（开始 / 完成），失败 `error`；带 `{ service, unit, stage, phase }`。
- * - **有效名字**（§4.1 确定性退路）：`unit.name ?? '<service>:middleware[<index>]'`（`services` 用对象键）。
+ * - **注册期**：每个中间件注册后打一条 `debug`，带 `{ service, unit, stage: 'middlewares' }`；
+ * - **init / dispose**：逐单元 `debug`（开始 / 完成），失败 `error`；带 `{ service, unit, stage, phase }`；
+ * - 中间件名字：`unit.name ?? '<service>:middleware[<index>]'`；services 用对象键。
  *
  * 分两层验证：
- * 1. **单元层**：直接调 `initLifecycleUnits` / `buildDisposeOrder`，注入记录型 logger（`createRecordingLogger`）。
+ * 1. **单元层**：直接调 `initServiceUnits` / `buildDisposeOrder`，注入记录型 logger；
  * 2. **真路径**：`startServer(server, { listen: false })` 走完整装配；把框架 logger 的写入流接到
  *    捕获数组（mock `./core/logging.js` 的 `createLoggerOptions`），再按字段断言。
  */
@@ -50,109 +50,76 @@ function expectServiceField(log: RecordingLogger, service: string): void {
   }
 }
 
-describe('逐单元日志：init / dispose（设计 §7.1）', () => {
-  it('init 逐单元 debug：显式 name 与退路 `<service>:middleware[index]` 都带得到', async () => {
+describe('逐单元日志：init / dispose', () => {
+  it('init 逐单元 debug：单元名 = 对象键', async () => {
     const log = createRecordingLogger()
     const services: Record<string, unknown> = {
-      alpha: { init: (): void => undefined } satisfies LifecycleUnit,
+      alpha: { init: (): void => undefined },
+      beta: { init: (): void => undefined },
     }
-    const middlewares: MiddlewareUnit[] = [
-      {
-        name: 'named',
-        init: (): void => undefined,
-        handle: () => Promise.resolve(),
-      },
-      {
-        // 未命名 → 退路名字
-        init: (): void => undefined,
-        handle: () => Promise.resolve(),
-      },
-    ]
-    await initLifecycleUnits({
-      service: 'svc',
-      log,
-      services,
-      middlewares,
-    })
 
-    expect(unitsOf(log, LIFECYCLE_PHASE_INIT, SERVICES_STAGE, 'start')).toEqual(['alpha'])
-    expect(unitsOf(log, LIFECYCLE_PHASE_INIT, SERVICES_STAGE, 'done')).toEqual(['alpha'])
-    expect(unitsOf(log, LIFECYCLE_PHASE_INIT, MIDDLEWARES_STAGE, 'start')).toEqual([
-      'named',
-      'svc:middleware[1]',
-    ])
-    expect(unitsOf(log, LIFECYCLE_PHASE_INIT, MIDDLEWARES_STAGE, 'done')).toEqual([
-      'named',
-      'svc:middleware[1]',
-    ])
+    await initServiceUnits({ service: 'svc', log, services })
+
+    expect(unitsOf(log, LIFECYCLE_PHASE_INIT, SERVICES_STAGE, 'start')).toEqual(['alpha', 'beta'])
+    expect(unitsOf(log, LIFECYCLE_PHASE_INIT, SERVICES_STAGE, 'done')).toEqual(['alpha', 'beta'])
     expectServiceField(log, 'svc')
-    // 退路格式：`<service>:middleware[<index>]`
-    expect(middlewareUnitName('svc', {}, 3)).toBe('svc:middleware[3]')
+    expect(serviceUnitName('alpha')).toBe('alpha')
   })
 
-  it('dispose 逐单元 debug：中间件数组逆序，位次仍按原数组序号命名', async () => {
+  it('dispose 逐单元 debug：声明序逆序', async () => {
     const log = createRecordingLogger()
     const services: Record<string, unknown> = {
-      alpha: { dispose: (): void => undefined } satisfies LifecycleUnit,
+      alpha: { dispose: (): void => undefined },
+      beta: { dispose: (): void => undefined },
     }
-    const middlewares: MiddlewareUnit[] = [
-      { name: 'named', dispose: (): void => undefined, handle: () => Promise.resolve() },
-      { dispose: (): void => undefined, handle: () => Promise.resolve() },
-    ]
 
-    const steps = buildDisposeOrder({ service: 'svc', log, services, middlewares })
-    for (const step of steps) {
+    for (const step of buildDisposeOrder({ service: 'svc', log, services })) {
       await step()
     }
 
-    // 关闭序：中间件数组逆序 → services 逆序
-    expect(unitsOf(log, LIFECYCLE_PHASE_DISPOSE, MIDDLEWARES_STAGE, 'start')).toEqual([
-      'svc:middleware[1]',
-      'named',
-    ])
-    expect(unitsOf(log, LIFECYCLE_PHASE_DISPOSE, SERVICES_STAGE, 'start')).toEqual(['alpha'])
+    expect(unitsOf(log, LIFECYCLE_PHASE_DISPOSE, SERVICES_STAGE, 'start')).toEqual(['beta', 'alpha'])
     expectServiceField(log, 'svc')
   })
 
   it('单元 init 抛错 → 逐单元 error（带 unit / stage / phase）后重新抛出', async () => {
     const log = createRecordingLogger()
-    const middlewares: MiddlewareUnit[] = [
-      {
-        name: 'boom',
+    const services: Record<string, unknown> = {
+      boom: {
         init: () => {
           throw new Error('init boom')
         },
-        handle: () => Promise.resolve(),
       },
-    ]
+    }
 
-    await expect(
-      initLifecycleUnits({ service: 'svc', log, services: {}, middlewares }),
-    ).rejects.toThrow('init boom')
+    await expect(initServiceUnits({ service: 'svc', log, services })).rejects.toThrow('init boom')
 
     const failure = log.entries.find((entry: LogEntry) => entry.level === 'error')
     expect(failure).toBeDefined()
     const fields = failure?.obj as LifecycleUnitLogFields & { error?: unknown }
     expect(fields.unit).toBe('boom')
-    expect(fields.stage).toBe(MIDDLEWARES_STAGE)
+    expect(fields.stage).toBe(SERVICES_STAGE)
     expect(fields.phase).toBe(LIFECYCLE_PHASE_INIT)
     expect((fields.error as Error).message).toBe('init boom')
   })
 
   it('不传 logger → 生命周期函数照常工作（纯函数式调用不发日志）', async () => {
     const calls: string[] = []
-    const middlewares: MiddlewareUnit[] = [
-      {
-        handle: () => Promise.resolve(),
+    const services: Record<string, unknown> = {
+      alpha: {
         init: () => {
           calls.push('init')
         },
       },
-    ]
+    }
 
-    await initLifecycleUnits({ services: {}, middlewares })
+    await initServiceUnits({ services })
 
     expect(calls).toEqual(['init'])
+  })
+
+  it('中间件日志名字退路：`<service>:middleware[index]`', () => {
+    expect(middlewareUnitName('svc', {}, 3)).toBe('svc:middleware[3]')
+    expect(middlewareUnitName('svc', { name: 'named' }, 1)).toBe('named')
   })
 })
 
@@ -197,59 +164,45 @@ function matchRecords(records: CapturedRecord[], match: Partial<CapturedRecord>)
   )
 }
 
-describe('startServer 真路径：注册 / init / dispose 逐单元日志（设计 §4.2 / §7.1）', () => {
-  it('中间件注册、init、dispose 的日志都能拿到名字；未命名用退路', async () => {
+describe('startServer 真路径：注册 / init / dispose 逐单元日志', () => {
+  it('中间件注册、services 的 init / dispose 日志都能拿到名字；未命名用退路', async () => {
     captured.lines.length = 0
 
     const server = defineServer({
-      service: 'logging-svc',
-      title: 'Logging Service',
-      description: '逐单元日志',
-      version: '1.0.0',
-      setup: () => ({}),
-      loadConfig: () => ({}),
+      app: { service: 'logging-svc', title: 'Logging Service', version: '1.0.0' },
+      resources: () => ({}),
+      config: () => ({}),
       services: () => ({
         alpha: {
           init: (): void => undefined,
           dispose: (): void => undefined,
-        } satisfies LifecycleUnit,
+        },
       }),
       middlewares: () => [
-        {
-          name: 'named',
-          handle: (_input, next) => next(),
-          init: (): void => undefined,
-          dispose: (): void => undefined,
-        },
-        {
-          // 未命名 → 退路 `logging-svc:middleware[1]`
-          handle: (_input, next) => next(),
-          init: (): void => undefined,
-          dispose: (): void => undefined,
-        },
+        { name: 'named', register: (): void => undefined },
+        // 未命名 → 退路 `logging-svc:middleware[1]`
+        { register: (): void => undefined },
       ],
       routers: () => undefined,
     })
 
-    const app = await startServer(server, { listen: false, runWorkers: false })
+    const app = await startServer(server, { listen: false })
     await app.close()
 
     const records = capturedRecords()
 
     // 注册期：字段 `{ service, unit, stage }`，未命名走退路
     const registered = matchRecords(records, { msg: '[middleware] registered' })
-    expect(matchRecords(registered, { unit: 'named', stage: MIDDLEWARES_STAGE }).length).toBe(1)
-    expect(matchRecords(registered, { unit: 'logging-svc:middleware[1]', stage: MIDDLEWARES_STAGE }).length).toBe(1)
+    expect(matchRecords(registered, { unit: 'named', stage: MIDDLEWARES_LOG_STAGE }).length).toBe(1)
+    expect(matchRecords(registered, { unit: 'logging-svc:middleware[1]', stage: MIDDLEWARES_LOG_STAGE }).length).toBe(1)
     expect(matchRecords(registered, { service: 'logging-svc' }).length).toBe(2)
 
-    // init：services + middlewares 两个阶段都有逐单元 debug（带 `phase: 'init'`）
+    // init / dispose：services 逐单元 debug（带 `phase`）
     expect(matchRecords(records, { unit: 'alpha', stage: SERVICES_STAGE, phase: LIFECYCLE_PHASE_INIT }).length).toBeGreaterThan(0)
-    expect(matchRecords(records, { unit: 'named', stage: MIDDLEWARES_STAGE, phase: LIFECYCLE_PHASE_INIT }).length).toBeGreaterThan(0)
-    expect(matchRecords(records, { unit: 'logging-svc:middleware[1]', stage: MIDDLEWARES_STAGE, phase: LIFECYCLE_PHASE_INIT }).length).toBeGreaterThan(0)
-
-    // dispose：中间件逆序 + services 逆序，逐单元 debug
     expect(matchRecords(records, { unit: 'alpha', stage: SERVICES_STAGE, phase: LIFECYCLE_PHASE_DISPOSE }).length).toBeGreaterThan(0)
-    expect(matchRecords(records, { unit: 'named', stage: MIDDLEWARES_STAGE, phase: LIFECYCLE_PHASE_DISPOSE }).length).toBeGreaterThan(0)
-    expect(matchRecords(records, { unit: 'logging-svc:middleware[1]', stage: MIDDLEWARES_STAGE, phase: LIFECYCLE_PHASE_DISPOSE }).length).toBeGreaterThan(0)
+
+    // 中间件**不参与生命周期**：没有 middlewares 阶段的 init / dispose 日志
+    expect(matchRecords(records, { stage: MIDDLEWARES_LOG_STAGE, phase: LIFECYCLE_PHASE_INIT })).toHaveLength(0)
+    expect(matchRecords(records, { stage: MIDDLEWARES_LOG_STAGE, phase: LIFECYCLE_PHASE_DISPOSE })).toHaveLength(0)
   })
 })

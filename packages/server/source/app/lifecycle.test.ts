@@ -1,24 +1,19 @@
 import { describe, expect, it } from 'vitest'
 
 import { defineServer, startServer } from './entries.js'
-import {
-  buildDisposeOrder,
-  initLifecycleUnits,
-  middlewareUnitName,
-  serviceUnitName,
-} from './lifecycle.js'
-
-import type { MiddlewareUnit } from './types.js'
+import { buildDisposeOrder, initServiceUnits, serviceUnitName } from './lifecycle.js'
 
 /**
- * 生命周期（设计 §4.1 / D8）
+ * 生命周期（N1 §4）。
  *
- * - **`services` 之间不得相互依赖**：`dependsOn` 已移除，顺序语义只有「对象声明序 / 数组序」。
- * - 有效名字退路：`services` 用对象键、`middlewares` 用 `<service>:middleware[index]`。
+ * - **只有 `services` 参与**：按**对象声明序** `init` / **逆序** `dispose`；
+ * - **没有 `dependsOn`**（`services` 的 ctx 没有 `services` 字段，编译期禁止互依）；
+ * - 单元名 = **对象键**；
+ * - `middlewares` 按数组序注册，**不参与生命周期**。
  */
 
-describe('init / dispose 顺序：声明序 / 逆序（设计 §4.1 / §7.3）', () => {
-  it('init：services 按对象声明序 → middlewares 按数组序', async () => {
+describe('init / dispose 顺序：声明序 / 逆序（N1 §4 / §5）', () => {
+  it('init：services 按对象声明序', async () => {
     const calls: string[] = []
     const services = {
       ledger: {
@@ -37,29 +32,13 @@ describe('init / dispose 顺序：声明序 / 逆序（设计 §4.1 / §7.3）',
         },
       },
     }
-    const middlewares: MiddlewareUnit[] = [
-      {
-        name: 'm1',
-        init: () => {
-          calls.push('init:m1')
-        },
-        handle: (_input, next) => next(),
-      },
-      {
-        name: 'm2',
-        init: () => {
-          calls.push('init:m2')
-        },
-        handle: (_input, next) => next(),
-      },
-    ]
 
-    await initLifecycleUnits({ services, middlewares })
+    await initServiceUnits({ services })
 
-    expect(calls).toEqual(['init:ledger', 'init:repository', 'init:mailer', 'init:m1', 'init:m2'])
+    expect(calls).toEqual(['init:ledger', 'init:repository', 'init:mailer'])
   })
 
-  it('dispose：middlewares 数组逆序 → services 声明序逆序', async () => {
+  it('dispose：services 按声明序逆序', async () => {
     const calls: string[] = []
     const services = {
       ledger: {
@@ -73,49 +52,43 @@ describe('init / dispose 顺序：声明序 / 逆序（设计 §4.1 / §7.3）',
         },
       },
     }
-    const middlewares: MiddlewareUnit[] = [
-      {
-        name: 'm1',
-        dispose: () => {
-          calls.push('dispose:m1')
-        },
-        handle: (_input, next) => next(),
-      },
-      {
-        name: 'm2',
-        dispose: () => {
-          calls.push('dispose:m2')
-        },
-        handle: (_input, next) => next(),
-      },
-    ]
 
-    const steps = buildDisposeOrder({ services, middlewares })
-    for (const step of steps) {
+    for (const step of buildDisposeOrder({ services })) {
       await step()
     }
 
-    expect(calls).toEqual(['dispose:m2', 'dispose:m1', 'dispose:repository', 'dispose:ledger'])
+    expect(calls).toEqual(['dispose:repository', 'dispose:ledger'])
   })
 
-  it('有效名字退路：services 用对象键（或显式 name），middlewares 用 <service>:middleware[index]', () => {
-    expect(serviceUnitName({}, 'ledger')).toBe('ledger')
-    expect(serviceUnitName({ name: 'alpha' }, 'ledger')).toBe('alpha')
-    expect(middlewareUnitName('svc', {}, 3)).toBe('svc:middleware[3]')
-    expect(middlewareUnitName('svc', { name: 'named' }, 1)).toBe('named')
+  it('不是 ServiceUnit 的值照样能放（框架只检测 init / dispose 是否为函数）', async () => {
+    const calls: string[] = []
+    const services = {
+      plain: { hello: 'world' },
+      lifecycle: {
+        init: () => {
+          calls.push('init:lifecycle')
+        },
+      },
+    }
+
+    await initServiceUnits({ services })
+
+    expect(calls).toEqual(['init:lifecycle'])
+  })
+
+  it('单元名 = 对象键', () => {
+    expect(serviceUnitName('ledger')).toBe('ledger')
+    expect(serviceUnitName('repository')).toBe('repository')
   })
 })
 
-describe('startServer 集成：声明序 / 逆序 dispose', () => {
-  it('services 声明序 init、中间件数组序 init；close 时统一逆序 dispose', async () => {
+describe('startServer 集成：声明序 init / 逆序 dispose', () => {
+  it('services 声明序 init；中间件按数组序注册但不参与生命周期；close 时 services 逆序 dispose', async () => {
     const calls: string[] = []
     const server = defineServer({
-      service: 'lifecycle-integration',
-      title: 'Lifecycle Integration',
-      description: 'lifecycle integration',
-      version: '1.0.0',
-      setup: () => ({}),
-      loadConfig: () => ({}),
+      app: { service: 'lifecycle-integration', title: 'Lifecycle Integration', version: '1.0.0' },
+      resources: () => ({}),
+      config: () => ({}),
       services: () => ({
         ledger: {
           init: () => {
@@ -145,40 +118,30 @@ describe('startServer 集成：声明序 / 逆序 dispose', () => {
       middlewares: () => [
         {
           name: 'm1',
-          init: () => {
-            calls.push('init:m1')
+          register: () => {
+            calls.push('register:m1')
           },
-          dispose: () => {
-            calls.push('dispose:m1')
-          },
-          handle: (_input, next) => next(),
         },
         {
           name: 'm2',
-          init: () => {
-            calls.push('init:m2')
+          register: () => {
+            calls.push('register:m2')
           },
-          dispose: () => {
-            calls.push('dispose:m2')
-          },
-          handle: (_input, next) => next(),
         },
       ],
       routers: () => undefined,
     })
 
-    const app = await startServer(server, { listen: false, runWorkers: false })
-    expect(calls).toEqual(['init:ledger', 'init:repository', 'init:mailer', 'init:m1', 'init:m2'])
+    const app = await startServer(server, { listen: false })
+    expect(calls).toEqual(['init:ledger', 'init:repository', 'init:mailer', 'register:m1', 'register:m2'])
 
     await app.close()
     expect(calls).toEqual([
       'init:ledger',
       'init:repository',
       'init:mailer',
-      'init:m1',
-      'init:m2',
-      'dispose:m2',
-      'dispose:m1',
+      'register:m1',
+      'register:m2',
       'dispose:mailer',
       'dispose:repository',
       'dispose:ledger',
@@ -187,12 +150,9 @@ describe('startServer 集成：声明序 / 逆序 dispose', () => {
 
   it('单元 init 抛错 → startServer 冒泡失败', async () => {
     const server = defineServer({
-      service: 'lifecycle-init-error',
-      title: 'Lifecycle Init Error',
-      description: 'init error must reject',
-      version: '1.0.0',
-      setup: () => ({}),
-      loadConfig: () => ({}),
+      app: { service: 'lifecycle-init-error', title: 'Lifecycle Init Error', version: '1.0.0' },
+      resources: () => ({}),
+      config: () => ({}),
       services: () => ({
         broken: {
           init: () => {
@@ -200,9 +160,10 @@ describe('startServer 集成：声明序 / 逆序 dispose', () => {
           },
         },
       }),
+      middlewares: () => [],
       routers: () => undefined,
     })
 
-    await expect(startServer(server, { listen: false, runWorkers: false })).rejects.toThrow('init boom')
+    await expect(startServer(server, { listen: false })).rejects.toThrow('init boom')
   })
 })

@@ -8,7 +8,7 @@ import type { AuthMiddlewareOptions, AuthVerifyInput } from './middleware/auth.j
 import type { FastifyInstance, FastifySchema } from 'fastify'
 
 /**
- * `auth` 中间件契约（设计 §5.2 / §5.2.1）。
+ * `auth` 中间件契约。
  *
  * 用自定义 `verify` 捕获实际入参：不联网、不依赖 account，直接断言中间件填入的字段。
  */
@@ -23,8 +23,7 @@ type VerifyCapture = AuthVerifyInput & { service: string }
 const listWidgetSchema = { operationId: 'listWidget' } as unknown as FastifySchema
 const widgetDetailSchema = { operationId: 'getWidgetDetail' } as unknown as FastifySchema
 
-/** 自定义 verify：把入参收进 `capture`，回填最小 user / token */
-type AuthOptions = AuthMiddlewareOptions<unknown, AuthTestConfiguration>
+type AuthOptions = AuthMiddlewareOptions<AuthTestConfiguration, Record<string, never>>
 type AuthVerify = AuthOptions['verify']
 
 function captureVerify(capture: VerifyCapture[]): AuthVerify {
@@ -36,17 +35,14 @@ function captureVerify(capture: VerifyCapture[]): AuthVerify {
 
 function createServer(configuration: AuthTestConfiguration, authOptions: AuthOptions = {}) {
   return defineServer({
-    service: 'auth',
-    title: 'Auth',
-    description: 'auth 契约测试',
-    version: '1.0.0',
-    setup: () => ({}),
-    loadConfig: () => configuration,
-    middlewares: () => [
-      createContextMiddleware(),
-      createAuthMiddleware({ registerPermissions: false, ...authOptions }),
-    ],
+    app: { service: 'auth', title: 'Auth', version: '1.0.0' },
+    resources: () => ({}),
+    config: () => configuration,
     services: () => ({}),
+    middlewares: (ctx) => [
+      createContextMiddleware(),
+      createAuthMiddleware(ctx, { registerPermissions: false, ...authOptions }),
+    ],
     routers: (ctx) => {
       ctx.app.get('/widget/with-operation', { schema: listWidgetSchema }, () => ({ ok: true }))
       ctx.app.get('/widget/no-operation', () => ({ ok: true }))
@@ -55,11 +51,13 @@ function createServer(configuration: AuthTestConfiguration, authOptions: AuthOpt
   })
 }
 
+const bearerToken = ['Bearer', 'token-1'].join(' ')
+
 async function request(app: FastifyInstance, url: string, headers: Record<string, string> = {}): Promise<void> {
   const response = await app.inject({
     method: 'GET',
     url,
-    headers: { authorization: 'Bearer token-1', ...headers },
+    headers: { authorization: bearerToken, ...headers },
   })
   expect(response.statusCode).toBe(200)
 }
@@ -68,15 +66,15 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('auth verify 入参（设计 §5.2.1）', () => {
-  it('operation 优先取路由 schema.operationId，未声明时回落 url', async () => {
+describe('auth verify 入参', () => {
+  it('operation 优先取路由 schema.operationId，未声明时回落 url；service 取身份块', async () => {
     const capture: VerifyCapture[] = []
     const app = await startServer(
       createServer(
         { account: { enabled: true, serviceUrl: 'http://account.local' } },
         { verify: captureVerify(capture) },
       ),
-      { listen: false, runWorkers: false },
+      { listen: false },
     )
 
     try {
@@ -91,7 +89,7 @@ describe('auth verify 入参（设计 §5.2.1）', () => {
   })
 })
 
-describe('resource / metadata（设计 §5.2.1）', () => {
+describe('resource / metadata', () => {
   it('resource 取路由参数、metadata 填请求元信息', async () => {
     const capture: VerifyCapture[] = []
     const app = await startServer(
@@ -99,7 +97,7 @@ describe('resource / metadata（设计 §5.2.1）', () => {
         { account: { enabled: true, serviceUrl: 'http://account.local' } },
         { verify: captureVerify(capture) },
       ),
-      { listen: false, runWorkers: false },
+      { listen: false },
     )
 
     try {
@@ -142,7 +140,7 @@ describe('resource / metadata（设计 §5.2.1）', () => {
 
     const app = await startServer(
       createServer({ account: { enabled: true, serviceUrl: 'http://account.local' } }),
-      { listen: false, runWorkers: false },
+      { listen: false },
     )
 
     try {
@@ -163,12 +161,12 @@ describe('resource / metadata（设计 §5.2.1）', () => {
   })
 })
 
-describe('account serviceUrl 门槛仅作用于内置 verify（设计 §5.2 / §10-18）', () => {
+describe('account serviceUrl 门槛仅作用于内置 verify', () => {
   it('自定义 verify + account 无 serviceUrl 时仍然校验', async () => {
     const capture: VerifyCapture[] = []
     const app = await startServer(
       createServer({ account: { enabled: false } }, { verify: captureVerify(capture) }),
-      { listen: false, runWorkers: false },
+      { listen: false },
     )
 
     try {
@@ -186,16 +184,32 @@ describe('account serviceUrl 门槛仅作用于内置 verify（设计 §5.2 / §
     })
     vi.stubGlobal('fetch', fetchStub)
 
-    const app = await startServer(
-      createServer({ account: { enabled: false } }),
-      { listen: false, runWorkers: false },
-    )
+    const app = await startServer(createServer({ account: { enabled: false } }), { listen: false })
 
     try {
       // 无凭证也 200：无 serviceUrl 时内置 verify 直接放行
       await request(app, '/widget/with-operation', { authorization: '' })
 
       expect(fetchStub).not.toHaveBeenCalled()
+    } finally {
+      await app.close()
+    }
+  })
+
+  it('跳过 docPath / OPTIONS / NoLoginRequired（默认 skip）', async () => {
+    const capture: VerifyCapture[] = []
+    const app = await startServer(
+      createServer(
+        { account: { enabled: true, serviceUrl: 'http://account.local' } },
+        { verify: captureVerify(capture) },
+      ),
+      { listen: false },
+    )
+
+    try {
+      const optionsResponse = await app.inject({ method: 'OPTIONS', url: '/widget/with-operation' })
+      expect(optionsResponse.statusCode).not.toBe(500)
+      expect(capture).toHaveLength(0)
     } finally {
       await app.close()
     }

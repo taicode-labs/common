@@ -8,7 +8,7 @@ import type { OpenApiDocument } from './types.js'
 import type { FastifyInstance, FastifySchema } from 'fastify'
 
 /**
- * 路由注册表 + swagger 时序（设计 §5.2 / §10-18）。
+ * 路由注册表 + swagger 时序。
  *
  * 关键点：自定义 `middlewares`（**不含 cors**）时，swagger 插件体也必须在任何路由注册之前执行完
  * （`registerOpenApi` 内 `await app.after()`），路由注册表同样非空——两者都不依赖「恰好有 cors
@@ -26,15 +26,12 @@ const plainSchema = {} as unknown as FastifySchema
 
 function createServer() {
   return defineServer({
-    service: 'registry',
-    title: 'Registry',
-    description: '路由注册表测试',
-    version: '1.0.0',
-    setup: () => ({}),
-    loadConfig: () => ({}),
+    app: { service: 'registry', title: 'Registry', version: '1.0.0' },
+    resources: () => ({}),
+    config: () => ({}),
+    services: () => ({}),
     // 自定义中间件：只有 context，**没有 cors**（不得靠 cors 冲刷 swagger 队列）
     middlewares: () => [createContextMiddleware()],
-    services: () => ({}),
     routers: (ctx) => {
       ctx.app.get('/widget/list', { schema: listWidgetSchema }, () => ({ items: [] }))
       ctx.app.post('/widget/plain', { schema: plainSchema }, () => ({ ok: true }))
@@ -42,9 +39,9 @@ function createServer() {
   })
 }
 
-describe('路由注册表（设计 §5.2 / §10-18）', () => {
+describe('路由注册表', () => {
   it('自定义 middlewares（无 cors）时，注册表非空且能拿到 operationId', async () => {
-    const app: FastifyInstance = await startServer(createServer(), { listen: false, runWorkers: false })
+    const app: FastifyInstance = await startServer(createServer(), { listen: false })
 
     try {
       const operations = readRegisteredOperations(app)
