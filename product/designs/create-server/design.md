@@ -3,7 +3,7 @@
 > 本文是**当前有效设计**（不含任何历史版本链）。证据与调研在旁证目录，本文只引用、不复述：
 > `research/{A,B,C,D}.md`（v1 调研）、`research/{E,F,G,H}.md`（后续补充）、`proposals/N1-define-server-slots.md`、`proposals/N2-define-server-interface-types.md`、`proposals/P1-boot-shutdown.md`（已废弃）。
 >
-> **语义基准（与 `packages/server/source/app/types.ts` 逐字一致）**：三入口 API（`defineServer` / `startServer` / `generateOpenApi`）、框架**固定加载 env** + 用户提供 `config(ctx)`、`ServerConfig` **一个身份块 `app: AppIdentity` + 五个工厂槽位（`resources` / `config` / `services` / `middlewares` / `routers`）**、`routers` **必填**、`middlewares` 为**有序数组并按序注册**、core **锁定**（`schema` / `response` / `cookie` / `openapi` / `logging`）、错误契约**强制**（复用 `@taicode/common-base` 的 `UserError` / `SystemError`，框架只做状态码映射，不可配置）。
+> **语义基准（与 `packages/server/source/app/types.ts` 逐字一致）**：三入口 API（`defineServer` / `startServer` / `generateOpenApi`）、框架**固定加载 env** + 用户提供 `config(ctx)`、`ServerConfig` **一个身份块 `app: AppIdentity` + 五个工厂槽位（`resources` / `config` / `services` / `middlewares` / `routers`）**、`routers` **必填**、`middlewares` 为**对象（键即名字、键序即注册序）**、core **锁定**（`schema` / `response` / `cookie` / `openapi` / `logging`）、错误契约**强制**（复用 `@taicode/common-base` 的 `UserError` / `SystemError`，框架只做状态码映射，不可配置）。
 >
 > 四个业务仓（`account` / `expense` / `notice` / `release`）+ `observai` **全程只读**。
 
@@ -34,9 +34,9 @@
 | **D3** | 配置只给一个方法 | `defineServer` 只要求 `config: (ctx: ConfigContext<NoInfer<R>>) => C`；env 由框架按固定约定加载，`config` 的调用与释放登记全部由框架管理（**配置一次加载、进程内不变，无热更新通道**）；`ctx`（`ConfigContext`）是**配置尚未就绪时的可见视图**，= `env + log + disposer + ctx.resources`（资源包挂在 `ctx.resources` 上）（§3.1 / §3.2 / §6） |
 | **D4** | 配置分层：env 管「怎么连」，数据库管「怎么跑」 | 基础设施连接（Postgres / Redis / 端口）只走 env；业务运行配置统一从数据库（`SystemConfig`）加载 |
 | **D5** | 命名不用缩写 | 标识符全拼（`requestId` / `database` / `configuration` / `resources`）；HTTP header 用 kebab-case 全拼（`x-request-id`）。仅第三方既定名（`pino` / `jsonc`）例外；类型参数同样固定为 `R` / `C` / `S` 三名 |
-| **D6** | 公共契约不接触框架内部 | 结构上：公共 ctx 只提供 `AppInstance`（带 `ZodTypeProvider` 的 `FastifyInstance` 别名，见 §3.2）与 `LoggerLike`；中间件单元以 `register(app: AppInstance)` 实现，注册后不再暴露内部钩子名 |
+| **D6** | 公共契约不接触框架内部 | 结构上：公共 ctx 只提供 `AppInstance`（带 `ZodTypeProvider` 的 `FastifyInstance` 别名，见 §3.2）与 `LoggerLike`；中间件以 `(app: AppInstance) => void \| Promise<void>` 实现，注册后不再暴露内部钩子名 |
 | **D7** | 错误契约强制，不可配置 | 错误类型**复用 `@taicode/common-base` 的 `UserError` / `SystemError`**（单一来源，业务从 base 导入），框架**不重复实现错误类**；框架只负责**状态码映射**（`UserError`→400 / `SystemError`→500）与响应信封，不存在错误类工厂或状态码映射配置 |
-| **D8** | services 禁止相互依赖，顺序由声明决定 | 生命周期单元只声明可选 `name`（**无 `dependsOn`**）；`services` **不得相互依赖**，顺序语义只有「按对象声明序 `init`、倒序 `dispose`」（`middlewares` 按数组序）；`name` 只用于**错误定位 / 日志跟踪**（§4.1 / §7.1） |
+| **D8** | services 禁止相互依赖，顺序由声明决定 | 生命周期单元只声明可选 `name`（**无 `dependsOn`**）；`services` **不得相互依赖**，顺序语义只有「按对象声明序 `init`、倒序 `dispose`」（`middlewares` 按对象键序）；`name` 只用于**错误定位 / 日志跟踪**（§4.1 / §7.1） |
 | **D9** | 配置前资源从 env 引导，业务配置可来自数据库 | `DATABASE_URL` / `REDIS_URL` 等连接串由**引导期 helper 在配置前**从 env 读（固定约定；`resources` 里调用），用于构造资源包（如 `database` / `redis`），**不**取自 `config` 返回值；`config` 只产出**业务配置值**（可读 env，亦可经资源包里的 `database` 读库），其入参 `ConfigContext` 已带资源包（`ctx.resources`），避免「配置需 database、database 需配置」的循环依赖（§3.1 / §3.2 / §6） |
 
 一句话：**旧设计让每个服务「组装一个服务器」；本设计让每个服务「声明一个服务」。**
@@ -65,7 +65,7 @@
 3. **错误类型不在本包导出**：`UserError` / `SystemError` 复用 `@taicode/common-base`，业务直接从 base 导入并抛出二者（框架只负责状态码映射与信封，§5.1）
 4. `loadEnvFiles()` / `ENV_FILE_LAYERS`（env 分层加载；仅 `vitest.config.ts` / `scripts/*.ts` 这类构建工具进程需要）
 5. 常量 `DOC_ROUTE_PREFIX`
-6. 类型：`LoggerLike`、分阶段 ctx（`ResourcesContext` / `ConfigContext` / `ServiceContext` / `MiddlewareContext`）、中间件单元（`MiddlewareUnit`）、鉴权（`AuthSkip` / `AuthVerifyInput` / `AuthVerifyMetadata` / `AuthVerifyResult`）
+6. 类型：`LoggerLike`、分阶段 ctx（`ResourcesContext` / `ConfigContext` / `ServiceContext` / `MiddlewareContext`）、中间件（`Middleware`）、鉴权（`AuthSkip` / `AuthVerifyInput` / `AuthVerifyMetadata` / `AuthVerifyResult`）
 
 > barrel 只再导出**被 app 目录之外的代码实际 `import` / `export … from` 过**的符号。其余此前导出的名字（`isServer` / `SERVER_BRAND` / `defaultMiddlewares` / `createRateLimitMiddleware` / `createContextMiddleware` / `createRedis` / `createCache` / `loadRuntimeEnvFiles` / `resolveConfigEnv` / `DEFAULT_LOG_LEVEL` / `REQUEST_ID_HEADER` / `DOC_SPEC_ROUTE` / `extractPermissionOperations`，以及 `ServerConfig` / `Server` / `AppIdentity` 等内部类型）**不再**从 app barrel 再导出；需要的仓内自行实现或从内部模块引用。
 
@@ -143,12 +143,12 @@ export const server = defineServer({
     account: { enabled: true, serviceUrl: process.env.ACCOUNT_SERVICE_URL },
   }),
 
-  // 中间件：有序数组，框架严格按返回顺序注册（省略 = 编译错误）
+  // 中间件：对象，框架严格按对象键序注册（省略 = 编译错误）；键即名字、键序即注册序
   // account 是签发方，不校下游：整体替换校验实现（verify）。
-  middlewares: (ctx) => [
-    createCorsMiddleware(ctx),
-    createAuthMiddleware(ctx, { verify: authorize }),
-  ],
+  middlewares: (ctx) => ({
+    cors: createCorsMiddleware(ctx),
+    auth: createAuthMiddleware(ctx, { verify: authorize }),
+  }),
 
   services: (ctx) => createServices(ctx.resources.database, ctx.resources.cache),
   routers: (ctx) => {
@@ -201,7 +201,7 @@ export interface ServerConfig<R, C, S> {
   resources: ResourcesFactory<R>                                                    // (ctx: ResourcesContext) => R
   config: ConfigFactory<NoInfer<R>, C>                                              // (ctx: ConfigContext<NoInfer<R>>) => C
   services: (ctx: ServiceContext<NoInfer<R>, NoInfer<C>>) => S & ServicesShape<S>
-  middlewares: MiddlewaresFactory<NoInfer<C>, NoInfer<S>>                           // (ctx: MiddlewareContext<C, S>) => MiddlewareUnit[]
+  middlewares: MiddlewaresFactory<NoInfer<C>, NoInfer<S>>                           // (ctx: MiddlewareContext<C, S>) => Record<string, Middleware>
   routers: RoutersFactory<NoInfer<S>>                                               // (ctx: RouterContext<S>) => void | Promise<void>
 }
 
@@ -255,7 +255,7 @@ export interface StartServerOptions {
 | `config`（await） | ✅ | ❌ |
 | `services`（构造） | ✅ | ✅ |
 | `initServiceUnits`（services 按声明序 `init()`） | ✅ | ❌ |
-| `middlewares`（构造 + 按数组序 `register(app)`） | ✅ | ✅ |
+| `middlewares`（构造 + 按对象键序注册） | ✅ | ✅ |
 | 4 条系统路由 | ✅ | ✅ |
 | `routers`（业务路由） | ✅ | ✅ |
 | `listen` / 信号 | ✅ | ❌ |
@@ -271,7 +271,7 @@ export interface StartServerOptions {
 | 层 | 内容 | 谁用 |
 |---|---|---|
 | **L1** | `defineServer({ app, resources, config, services, middlewares, routers })` + `startServer(server)` | 所有服务（5/5） |
-| **L2** | `middlewares: (ctx) => [ ...defaultMiddlewares(ctx), createRateLimitMiddleware(ctx, { ... }) ]`（换实现 = 把对应 `createXxxMiddleware(...)` 放到数组对应位置） | 需要改默认行为的服务 |
+| **L2** | `middlewares: (ctx) => ({ ...defaultMiddlewares(ctx), rateLimit: createRateLimitMiddleware(ctx, { ... }) })`（换实现 = 把对应键的值换成 `createXxxMiddleware(...)`） | 需要改默认行为的服务 |
 | **L3** | `startServer(server, { listen })` | 逃生用（关闭流程固定六步，不可覆盖） |
 
 **模块（`ServerModule`）从公共 API 彻底删除**——`MODULE_NAMES` / `PENDING_MODULES` / `assemble.ts` 拓扑校验（约 250 行）全部移除。顶层 `plugins` 参数不提供：需要非预置挂载单元时，仓内在 `routers(ctx)` 里用 `ctx.app.register(...)` 自行注册。
@@ -280,7 +280,7 @@ export interface StartServerOptions {
 
 ## 4. 装配单元：`services` 与 `middlewares`
 
-两者同构：都是 `(ctx) => ...`，都声明可选 `name`；`services` 的单元另可实现 `init()` / `dispose()`。
+两者同构：都是 `(ctx) => ...`，名字都来自**对象键**；`services` 的单元另可实现 `init()` / `dispose()`。
 
 ### 4.1 统一生命周期单元
 
@@ -293,59 +293,62 @@ export interface StartServerOptions {
  * 框架只做 duck-typing：检查 `typeof value.init / value.dispose === 'function'`。
  */
 
-/** 中间件单元：一个注册函数（`register(app)`），按数组序注册 */
-export interface MiddlewareUnit {
-  readonly name?: string              // 仅用于报错定位 / 日志跟踪；不参与生命周期
-  register(app: AppInstance): void | Promise<void>
-}
+/** 一个已构造好的中间件：接收 app 的注册函数；不参与生命周期 */
+export type Middleware = (app: AppInstance) => void | Promise<void>
 ```
 
-**能力分级**：两者**都不暴露 `dependsOn`** —— `services` 之间不得相互依赖，顺序语义只有「对象声明序 / 数组序」。
+**能力分级**：两者**都不暴露 `dependsOn`** —— `services` 之间不得相互依赖，顺序语义只有「对象声明序 / 对象键序」。
 
-**有效名字（确定性退路，不要求用户命名）**：
+**有效名字（都来自对象键，不需要用户另起名）**：
 
 | 集合 | 有效名字 | 说明 |
 |---|---|---|
-| `services` | `unit.name ?? 对象键` | 对象键在 JS 对象内天然唯一，默认零配置可用 |
-| `middlewares` | `unit.name ?? '<service>:middleware[<index>]'` | 数组无键，退路用「服务名 + 序号」 |
+| `services` | 对象键 | 对象键在 JS 对象内天然唯一，默认零配置可用 |
+| `middlewares` | **对象键** | 键即 `name`；键为空串时退路 `<service>:middleware`（仅日志用） |
 
 **顺序规则**：
 
-- **名字用途**：`name` 用于**报错定位 / 日志跟踪**（§7.1），只影响展示与日志，不变任何注册 / 启动顺序。
-- **顺序只由声明决定**：`services` 按**对象声明序** `init()`、**倒序** `dispose()`；`middlewares` **严格按数组序** `register(app)`。
+- **名字用途**：键只用于**报错定位 / 日志跟踪**（§7.1），只影响展示与日志，不变任何注册 / 启动顺序。
+- **顺序只由声明决定**：`services` 按**对象声明序** `init()`、**倒序** `dispose()`；`middlewares` **严格按对象键序**注册。
 - **不得声明依赖**：`dependsOn` 已从契约与类型中移除（D8）。
 - **边界**：不递归进嵌套对象、不识别 `Symbol.dispose`、数组元素自带的 `dispose()` 不认——保持单一约定，让「谁被关了」可预测。持有常驻资源（timer / consumer / client）直接放进 `dispose()`/`ctx.disposer`。
 
-### 4.2 `middlewares`：有序数组 + 标准接口
+### 4.2 `middlewares`：对象 + 标准接口
 
 ```ts
-export type MiddlewaresFactory<C, S> = (ctx: MiddlewareContext<C, S>) => MiddlewareUnit[]
+/** 一个已构造好的中间件：接收 app 的注册函数 */
+export type Middleware = (app: AppInstance) => void | Promise<void>
+
+/** middlewares 必须返回 { 名字: 注册函数 } —— 键即 name、键序即注册序 */
+export type MiddlewaresFactory<C, S> = (ctx: MiddlewareContext<C, S>) => Record<string, Middleware>
 ```
 
-- 返回**有序数组**，框架**严格按数组顺序**注册每一项：**没有键、没有枚举、没有内置相对顺序魔法**。顺序完全由调用方决定。`middlewares` **必填**（六槽位恒定）。
-- 省略不改行为：要默认预设就显式写 `middlewares: (ctx) => defaultMiddlewares(ctx)`；跳过某一项 = 自建数组时不放进它；换实现 = 把对应 `createXxxMiddleware(...)` 放到数组对应位置。**没有每键 `false` 语义**。
-- 数组在 `services` 之后构造，构造期 `ctx.services` / `ctx.config` 已就绪（readonly）。
-- **单元一律不得声明 `dependsOn`**：中间件的依赖关系就是数组顺序（`auth` 早于 `rateLimit` 等）。**中间件可声明 `name`，用于日志定位**（注册逐单元日志，§7.1）；**内置四个已自带**（`cors` / `context` / `auth` / `rateLimit`）；不命名时走退路 `<service>:middleware[index]`。
+- 返回**对象** `{ 名字: 注册函数 }`，框架用 `Object.entries` **按对象键序**注册每一项：**没有内置相对顺序魔法**。顺序完全由调用方按书写顺序决定。`middlewares` **必填**（六槽位恒定）。
+- **键即 `name`**：键名只用于报错定位 / 注册期日志（§7.1），**不参与生命周期**；不再有 `name` 字段，也不再需要 `<service>:middleware[index]` 这类序号退路。
+- 省略不改行为：要默认预设就显式写 `middlewares: (ctx) => defaultMiddlewares(ctx)`；跳过某一项 = 自建对象时不放进它；换实现 = 把对应键的值换成自己的实现。**没有每键 `false` 语义**。
+- 对象在 `services` 之后构造，构造期 `ctx.services` / `ctx.config` 已就绪（readonly）。
+- **单元一律不得声明 `dependsOn`**：中间件的依赖关系就是**键序**（`auth` 早于 `rateLimit` 等）。
+
+> ⚠️ **坑：键名避免纯数字**。JS 对象的枚举序是「**整数样式**的键在前（按数值升序），其余按插入序」，
+> 故 `{ auth, '2': …, cors }` 的实际键序是 `['2', 'auth', 'cors']` —— **纯数字键会被引擎重排到最前**，
+> 注册序随之改变。**注册序 = 对象键顺序**；键名用 `cors` / `context` / `auth` / `rateLimit` 这类标识符即可规避。
 
 **标准接口**：
 
 ```ts
-export interface MiddlewareUnit {
-  readonly name?: string
-  register(app: AppInstance): void | Promise<void>
-}
+export type Middleware = (app: AppInstance) => void | Promise<void>
 ```
 
-- **适配**：单元只拿 `ctx.app`（`AppInstance`，带 `ZodTypeProvider`）做注册；内置单元（`cors` 走全局插件、`context` 走 `decorateRequest` + `onRequest`、`auth` 走 `preValidation`）全部经同一 `register(app)` 契约实现，适配逻辑在单元内部，不进公共契约。
+- **适配**：中间件只拿 `ctx.app`（`AppInstance`，带 `ZodTypeProvider`）做注册；内置四个（`cors` 走全局插件、`context` 走 `decorateRequest` + `onRequest`、`auth` 走 `preValidation`）全部经同一 `(app) => …` 契约实现，适配逻辑在内部，不进公共契约。
 - **不暴露框架内部类型**：公共契约只出现 `AppInstance` / `LoggerLike`；需要框架内部能力的装配一律归 core（§5）。
 
-工厂**直接返回单元**，ctx 作为第一参数（`cors` / `auth` / `rateLimit` 需要读 ctx；无依赖的 `context` 不需要）：
+工厂**直接返回注册函数本身**（不再有 `{ name, register }` 壳），ctx 作为第一参数（`cors` / `auth` / `rateLimit` 需要读 ctx；无依赖的 `context` 不需要）：
 
 ```ts
-export function createCorsMiddleware(ctx: MiddlewareContext<C, S>, options?: CorsMiddlewareOptions): MiddlewareUnit
-export function createContextMiddleware(options?: ContextMiddlewareOptions): MiddlewareUnit
-export function createRateLimitMiddleware(ctx: MiddlewareContext<C, S>, options?: RateLimitMiddlewareOptions): MiddlewareUnit
-export function createAuthMiddleware(ctx: MiddlewareContext<C, S>, options?: AuthMiddlewareOptions): MiddlewareUnit
+export function createCorsMiddleware(ctx: MiddlewareContext<C, S>, options?: CorsMiddlewareOptions): Middleware
+export function createContextMiddleware(options?: ContextMiddlewareOptions): Middleware
+export function createRateLimitMiddleware(ctx: MiddlewareContext<C, S>, options?: RateLimitMiddlewareOptions): Middleware
+export function createAuthMiddleware(ctx: MiddlewareContext<C, S>, options?: AuthMiddlewareOptions): Middleware
 ```
 
 ### 4.3 `services`
@@ -357,6 +360,7 @@ services: (ctx: ServiceContext<NoInfer<R>, NoInfer<C>>) => S & ServicesShape<S>
 - 返回一个扁平对象；**每个值可选实现 `init?(): void | Promise<void>` / `dispose?(): void | Promise<void>`（§4.1 的结构约定，无同名导出类型）**，无需在应用层手写收集。**对象键即该单元的有效名字**（§4.1）；框架按**对象声明序** `init()`、**倒序** `dispose()`。`services` 之间**不得相互依赖**（`dependsOn` 已移除）。
 - **形状闸门 `ServicesShape<S>`**：原始类型值（`string` / `number` / `boolean`，防把配置塞进 services）在类型上塌成 `never` → **该值编译失败**。
 - 框架只遍历自身可枚举属性，检查 `typeof value.init / value.dispose === 'function'`。
+- 与 `middlewares` 同为对象：**对象键序即声明序**，同样受「**纯数字键被引擎重排到最前**」影响（键名避免纯数字，见 §4.2）。
 
 ```ts
 export function createEmailProcessor(deps): EmailProcessor & { init(): void | Promise<void>; dispose(): void | Promise<void> } { /* init() 启、dispose() 停 */ }
@@ -369,7 +373,7 @@ export function createEmailProcessor(deps): EmailProcessor & { init(): void | Pr
 **分层规则（为满足「不接触框架内部」而做的取舍）**：
 
 - **必须依赖框架内部能力**的装配归 **core**：`schema` / `response` / `cookie` / `openapi` / `logging`（+ `requestId`）。它们是**框架集成能力**，用户**既不能替换也不能修改**——需要的值由框架自身从 env（如 `LOG_LEVEL`）与已加载配置（如 cookie 的 `server.domain`、系统路由的运行时信息）**现读**，不暴露成用户选项。信封与错误 / 404 映射由 `response` 决定，因错误类型已被强制（§5.1），故 `response` 无需可替换。
-- **能用标准接口表达**的能力才作为**标准中间件单元**暴露：`cors` / `context` / `auth` / `rateLimit`——放进 `middlewares` 数组，顺序自定。
+- **能用标准接口表达**的能力才作为**标准中间件**暴露：`cors` / `context` / `auth` / `rateLimit`——放进 `middlewares` 对象，键序自定。
 
 ### 5.1 core（内置装配，锁定）
 
@@ -395,7 +399,7 @@ core = `schema` / `response` / `cookie` / `openapi` / `logging`（+ `requestId` 
 
 > `zod` 为框架**运行期 `dependencies`**：core 的 `schema`（`fastify-type-provider-zod`）在运行期 `import { z } from 'zod'`，属框架自身运行期能力，不应让每个消费者自行对齐版本。
 
-### 5.2 标准中间件单元（可插拔）
+### 5.2 标准中间件（可插拔）
 
 单元清单：`cors` / `context` / `auth` / `rateLimit`（均可替换；`rateLimit` 仍不在默认预设内）。`response` 已收回 core（§5.1），不再作为可替换单元。
 
@@ -404,21 +408,27 @@ core = `schema` / `response` / `cookie` / `openapi` / `logging`（+ `requestId` 
 | `createCorsMiddleware` | `(ctx, { origins?: string[] \| '*'; credentials?: boolean })` | 不传 `origins` → **每次请求现读** `ctx.config.cors`（不缓存）；`enabled` 未开或无 `origins` 即**放行任意源 + 首次请求 warn 一次**（对齐现状四家；构造期不读配置，规则 B）；迁移前须核对各环境 `cors` 行 |
 | `createContextMiddleware` | `({ decorateAs?: string })`（默认 `'ctx'`） | `decorateRequest('ctx', null)` + `onRequest` 钩子写入，消费既有 `context/createContext` |
 | `createAuthMiddleware` | `(ctx, { verify?; cookieNames?; registerPermissions?; skip?; mapError? })` | 校验下游 token（4/5 服务用）。默认 `skip`：`OPTIONS` → 未匹配路由 → `NoLoginRequired` → `docPath`。默认 `verify` 为**框架内置 account HTTP 客户端**（`POST /gateway/verify` + 信封解析），可经 `verify` 整体替换——account `serviceUrl` 门槛**仅作用于内置 verify**。`registerPermissions` **默认 `true`**：启动后阶段读**框架路由注册表**（core 装配期 root `onRoute` 采集，`extractPermissionOperations` 导出）提取操作，非空则 `POST ${account.serviceUrl}/permission/operation/register`，体 `{ service, version, operations }`（`service` / `version` 取 `app` 身份块，**必填**）；成功判定与 `/gateway/verify` 同口径（HTTP ok **且** 信封 `status === 'SUCCESS'`）。**跳过**：`registerPermissions === false`；配置的 `account` 无 `serviceUrl`（自然排除 account 自身）；出 spec 路径。**失败不致命**：`log.error` 后继续启动 |
-| `createRateLimitMiddleware` | `(ctx, { store?: RateLimitStore; keyPrefix?: string; defaultLimit?: { max; windowMs } })` | 路由级限流；存储后端由调用方注入（缺省进程内 memory，Redis store 需在 `services` 侧构造后传入——中间件 ctx 看不到 `resources`）；键前缀缺省 `<service>:`；`TOO_MANY_REQUESTS` 经 `UserError` 仍映射 **400**。**不在默认预设内**，要装就显式放进数组 |
+| `createRateLimitMiddleware` | `(ctx, { store?: RateLimitStore; keyPrefix?: string; defaultLimit?: { max; windowMs } })` | 路由级限流；存储后端由调用方注入（缺省进程内 memory，Redis store 需在 `services` 侧构造后传入——中间件 ctx 看不到 `resources`）；键前缀缺省 `<service>:`；`TOO_MANY_REQUESTS` 经 `UserError` 仍映射 **400**。**不在默认预设内**，要装就显式加进对象 |
 
 > `auth` 各字段契约（`AuthVerifyInput` / `AuthVerifyResult` / `AuthSkip` / `AccountIntegrationConfig` / `AuthMiddlewareOptions`）见 §5.2.1。
 
 **默认预设**：
 
 ```ts
-export function defaultMiddlewares<C = unknown, S = unknown>(ctx: MiddlewareContext<C, S>): MiddlewareUnit[] {
-  return [createCorsMiddleware(ctx), createContextMiddleware(), createAuthMiddleware(ctx)]
+export function defaultMiddlewares<C = unknown, S = unknown>(
+  ctx: MiddlewareContext<C, S>,
+): Record<string, Middleware> {
+  return {
+    cors: createCorsMiddleware(ctx),
+    context: createContextMiddleware(),
+    auth: createAuthMiddleware(ctx),
+  }
 }
 ```
 
-- 预设顺序 `cors → context → auth` 只是**预设内容**，不是框架常量：可 `...defaultMiddlewares(ctx)` 后替换 / 插入 / 删除任意项。
+- 预设键序 `cors → context → auth` 只是**预设内容**，不是框架常量：可 `{ ...defaultMiddlewares(ctx) }` 后替换 / 插入 / 删除任意项（键名避免纯数字，见 §4.2）。
 - `rateLimit` **不在**预设内（唯一一个默认不装的项）。
-- **相对顺序**：`response` / `cookie`（均 core）由框架内置序自动早于中间件单元；**仅剩一条需调用方自行保证**：`auth` 早于 `rateLimit`（限流键依赖 `request.user`）。
+- **相对顺序**：`response` / `cookie`（均 core）由框架内置序自动早于中间件；**仅剩一条需调用方自行保证**：`auth` 早于 `rateLimit`（限流键依赖 `request.user`）。
 
 #### 5.2.1 `auth` 契约（逐字对齐 `source/app/middleware/auth.ts`）
 
@@ -588,7 +598,7 @@ prepare:  createFastify(+ 内置 logger/requestId)
           → core 装配(schema→cookie→response→openapi + 路由注册表)
 compose:  config(await，仅 start 路径) → services(await 构造)
           → initServiceUnits(services 按声明序 init，仅 start 路径)
-          → middlewares(构造 → 按数组序 register(app))
+          → middlewares(构造 → 按对象键序注册)
           → 4 条系统路由 → routers(业务路由)
 activate: listen(+ signal，仅 start 路径)
 ```
@@ -667,7 +677,7 @@ activate: listen(+ signal，仅 start 路径)
 - **数据形状**：`config()` 返回值里的 `account` 归一为 `{ enabled, serviceUrl, accessKey, secretKey }`。
 - **必须同步改造的调用点**（env 改由框架固定加载、配置改由 `config` 提供后）：`prisma.config.ts`、`vitest.config.ts`（显式 `loadEnvFiles()`）、`test/global-setup.ts`、`test/prisma.ts`、`scripts/seed-*.ts`。
 - **测试**：`config.mock.ts` 改为注入 `config`，测试进程用 `loadEnvFiles()` 加载 env；`createApp({ mode: 'test' })` 全部改为 `startServer(server, { listen: false })`。每阶段验收统一加一条：**测试用例数不减少、全绿**。
-- **迁移注意（行为变更）**：① 日志**始终开启**（此前 `logger: false`），需确认各环境日志采集 / 轮转并就位，并注入 `LOG_LEVEL`；② `cors` 从此**开始读配置**，迁移前人工核对目标环境 `systemConfig.cors` 行；③ 中间件由「按名字索引的映射」改为「有序数组」，顺序即注册顺序（自建数组需保证 `auth` 早于 `rateLimit`）；④ `routers` 必填，无业务路由也要写 `() => {}`。
+- **迁移注意（行为变更）**：① 日志**始终开启**（此前 `logger: false`），需确认各环境日志采集 / 轮转并就位，并注入 `LOG_LEVEL`；② `cors` 从此**开始读配置**，迁移前人工核对目标环境 `systemConfig.cors` 行；③ 中间件为「对象」：**键即名字、键序即注册序**（自建对象需保证 `auth` 早于 `rateLimit`；键名避免纯数字，见 §4.2）；④ `routers` 必填，无业务路由也要写 `() => {}`。
 - **落点顺序**：`M0`（common 落地，含修现状 bug）→ `M1`（`release` + `notice`）→ `M2`（`expense` + `observai`）→ `M3`（`account`）。每仓独立 PR，不跨仓合批。回退靠既有 `account/app.legacy.ts`（保留到 M3 通过）。
 
 ---
@@ -680,17 +690,17 @@ activate: listen(+ signal，仅 start 路径)
 2. **加载参数（已裁定）**：`config` 的调用时机 / 次数由**框架固定**，`defineServer` **不提供**覆盖面（与「core 无参数面」同一口径，§3.1 / §5.1）；**配置一次加载、进程内不变**，无热更新通道（§10-13）。
 3. **`services` 禁止相互依赖（已裁定，改写原「依赖声明化」）**：
    - **事实前提**：我们的 service **不允许相互依赖**。故生命周期单元**删除 `dependsOn`**，只保留 `name` + `init?()` + `dispose?()`（§4.1）。
-   - **顺序语义只有一条**：按**对象声明序** `init`、**倒序** `dispose`（`middlewares` 按数组序）；不再有拓扑排序、环检测、缺目标 / 自依赖 / 重名校验，`validateLifecycleDependencies` 与 `LifecycleDependencyError`（`LIFECYCLE_DEPENDENCY_INVALID`）一并删除。
-   - **未命名单元仍走确定性退路**：`services` 用对象键，`middlewares` 用 `<service>:middleware[index]`；`name` 只用于报错定位 / 日志跟踪（§7.1 / §10-12）。
-4. **core 与标准中间件的分层（已裁定）**：core 锁 `schema` / `response` / `cookie` / `openapi` / `logging`（+ `requestId` + 系统路由），**禁止替换与修改**；`cors` / `context` / `auth` / `rateLimit` 作为标准中间件单元，**可替换**；错误类型**强制**（复用 `@taicode/common-base` 的 `UserError` / `SystemError`，不可配置）。—— 本次已按此定稿（§5）。
+   - **顺序语义只有一条**：按**对象声明序** `init`、**倒序** `dispose`（`middlewares` 按对象键序）；不再有拓扑排序、环检测、缺目标 / 自依赖 / 重名校验，`validateLifecycleDependencies` 与 `LifecycleDependencyError`（`LIFECYCLE_DEPENDENCY_INVALID`）一并删除。
+   - **名字都来自对象键**：`services` / `middlewares` 一律用对象键（`middlewares` 键为空串时退路 `<service>:middleware`）；键只用于报错定位 / 日志跟踪（§7.1 / §10-12）。
+4. **core 与标准中间件的分层（已裁定）**：core 锁 `schema` / `response` / `cookie` / `openapi` / `logging`（+ `requestId` + 系统路由），**禁止替换与修改**；`cors` / `context` / `auth` / `rateLimit` 作为标准中间件，**可替换**；错误类型**强制**（复用 `@taicode/common-base` 的 `UserError` / `SystemError`，不可配置）。—— 本次已按此定稿（§5）。
 5. **core 是否完全不留参数（已裁定）**：保持删除 `CoreOptions`，core **完全不留参数面**——`openapi` 的 `docPath` / `specVersion` / `servers` / `transform`、`requestId` 的 `header` / `trustInbound` / `generator`、`logging` 开关等一律**不下位**，全部固化；core **也不提供逃生口**，用户如确需变更，只能在框架层新增能力（§3.1 / §5.1）。
 6. **错误只给稳定码，框架不承载文案（已裁定，删除 `messages`）**：**错误只给稳定码**（`status` 放错误码字符串），**文案归前端 / i18n**；框架**不再承载 `messages`**（`ServerConfig.messages` 已删除）。错误信封的 `message` 仅在错误自带 `message` 时透出，否则回落框架兜底文案。
 7. **`config` 接收 `ConfigContext<R>`（已裁定）**：`ServerConfig.config` 签名为 `(ctx: ConfigContext<NoInfer<R>>) => C`；`ConfigContext` 是配置尚未就绪时的可见视图（`env` / `log` / `disposer` / `resources`），**不含** `config` / `services` / `app`，使业务配置**可从数据库加载**。资源包里 `database` / `redis` 的连接串由**引导期 helper 在配置前从 env 读**（`DATABASE_URL` / `REDIS_URL`，固定约定），**不**取自 `config` 返回值，避免「配置需 database、database 需配置」的循环依赖（§3.1 / §3.2 / §6 / D9）。
-8. **实现裁定（差异定稿）**：实现期发现 5 处「实现 vs 设计」差异，本轮统一定稿——① **空白 `x-request-id` 归一**：入站 header 经 `trim` 后为空视为缺失、重新 `randomUUID`，非空则 `trim` 后复用，且入口 `request.id`、日志字段 `requestId`、响应 header 回吐三者一致（§5.1）；② **内置单元统一 `register(app)`**：内置标准单元（`cors` / `context` / `auth` / `rateLimit`）与自定义单元走**同一个** `register(app)` 契约，适配逻辑在单元内部（§4.2）；③ **`ctx.resources` 嵌套**：资源包一律挂在 `ctx.resources`，保留键冲突从根上消失（§6）；④ **`createRedis` 两个入口都构造惰性包装、均不建连**（§3.2 跳过集表 / 规则 A）；⑤ **`generateOpenApi` 不跑 `config`**，该路径 `ctx.config` 抛 `CONFIG_UNAVAILABLE`、任何单元不得在构造期读取（§3.2 / §6）。
+8. **实现裁定（差异定稿）**：实现期发现 5 处「实现 vs 设计」差异，本轮统一定稿——① **空白 `x-request-id` 归一**：入站 header 经 `trim` 后为空视为缺失、重新 `randomUUID`，非空则 `trim` 后复用，且入口 `request.id`、日志字段 `requestId`、响应 header 回吐三者一致（§5.1）；② **内置中间件与自定义中间件统一为注册函数**：二者都走**同一个** `(app) => void | Promise<void>` 契约，工厂直接返回该函数、名字来自 `middlewares` 对象的键；适配逻辑在中间件内部（§4.2）；③ **`ctx.resources` 嵌套**：资源包一律挂在 `ctx.resources`，保留键冲突从根上消失（§6）；④ **`createRedis` 两个入口都构造惰性包装、均不建连**（§3.2 跳过集表 / 规则 A）；⑤ **`generateOpenApi` 不跑 `config`**，该路径 `ctx.config` 抛 `CONFIG_UNAVAILABLE`、任何单元不得在构造期读取（§3.2 / §6）。
 9. **`configure` 已删除（已裁定）**：公共契约不再提供 `configure(app)` 逃生口（§3.2 签名、§3.3 L3、§7.2 槽位表均已移除）。替代路径：需要非预置挂载单元（如 `@fastify/websocket`）时，在 `routers(ctx)` 里用 `ctx.app.register(...)` 自行注册。注意 `routers` 在 `middlewares` / `services` 之后执行，故插件的装饰器必须在与路由**同一个 `routers` 函数内**先注册，**不能跨阶段依赖**。
 10. **配置直接以 `ctx.config` 暴露（已裁定，替代旧访问器口径）**：`services` / `middlewares` 拿到的是**同一份 `Awaited<C>` 快照**，不再有 `readConfig(key)` 访问器，也没有 `onConfigChange` / 失效订阅。**配置一次加载、进程内不变**（§10-13）；框架内部（core：cookie / 系统路由 / auth）仍经内部访问器读同一份快照，该访问器**不进公共契约**。`ConfigContext`（`config` 入参）**没有** `config`（此时配置尚未就绪）。
 11. **权限操作自注册内置（已裁定）**：`createAuthMiddleware` 提供 `registerPermissions?: boolean`（**默认 `true`**），由**框架内置 account HTTP 客户端**向 `${account.serviceUrl}/permission/operation/register` 提交本次启动可见的操作目录，体 `{ service, version, operations }`（`service` / `version` 取 `app` 身份块）。权限目录提取内置为 `core/permission-operations.ts`（`extractPermissionOperations` 导出，机制在 common、权限点在各仓）。**跳过**：显式 `registerPermissions: false`；配置的 `account` 无 `serviceUrl`（自然排除 account 自身）；出 spec 路径。成功判定与 `/gateway/verify` 同口径（HTTP ok **且** 信封 `status === 'SUCCESS'`）；**失败不致命**（`log.error` 后继续启动）。**`version` 必填**：身份块的 `version` 为必填字段，删除 `DEFAULT_VERSION`；权限注册与 openapi 均直接取该值。
-12. **中间件名字正式化 + 逐单元日志（已裁定）**：① **类型层面**中间件单元只声明可选 `name`、**不暴露 `dependsOn`**（§4.1 / §4.2）。② **逐单元日志**：中间件**注册**每个单元一条 `debug`；生命周期 **init / dispose** 逐单元 `debug`（开始 / 完成），失败 `error`；字段名固定为全拼（D5）`{ service, unit, stage }`（init / dispose 另加 `phase: 'init' | 'dispose'`），`unit` = 有效名字、`stage` ∈ `resources` / `services` / `middlewares`。
+12. **中间件名字正式化 + 逐单元日志（已裁定）**：① **类型层面**中间件就是一个注册函数 `(app) => void | Promise<void>`，**名字来自 `middlewares` 对象的键**（键即 name、键序即注册序），**不暴露 `dependsOn`**（§4.1 / §4.2）。② **逐单元日志**：中间件**注册**每个单元一条 `debug`；生命周期 **init / dispose** 逐单元 `debug`（开始 / 完成），失败 `error`；字段名固定为全拼（D5）`{ service, unit, stage }`（init / dispose 另加 `phase: 'init' | 'dispose'`），`unit` = 有效名字、`stage` ∈ `resources` / `services` / `middlewares`。
 13. **配置无热更新通道（已裁定，最终口径）**：先删 60 秒周期轮询（`setInterval` / `CONFIG_REFRESH_INTERVAL_MS`），**再删 Redis 失效通道**（`CONFIG_INVALIDATION_CHANNEL_SUFFIX` 订阅、`onConfigChange` / `unsubscribeConfig` 与 `config-maintenance.ts` 一并删除）。现状口径：**`config` 一次加载、进程内不变；无周期轮询、无变更通知、无失效订阅**。
 14. **删除 `messages`（已裁定）**：见 §10-6。`ServerConfig.messages` 与其下游（core `response` 的码 → 文案映射）一并删除；错误只给稳定**码**，文案归前端 / i18n，框架不再承载 `messages`。
 15. **`createProviderAuthMiddleware` 删除（已裁定）**：该函数与 `ProviderAuthMiddlewareOptions` 从设计中**彻底移除**。理由：`createAuthMiddleware(ctx, { verify })` 已可**整体替换校验实现**（`verify(input, ctx) => Promise<AuthVerifyResult>`，§5.2.1），无需另立一套骨架。
@@ -706,6 +716,6 @@ activate: listen(+ signal，仅 start 路径)
 > 面向 `design.md` 本身与旁证目录（`proposals/*` / `research/*`）的维护规则，防止「已否决方案」以活规格形式残留、误导落地。
 
 1. **提案被否决 → 正文删规格，不留横幅糊弄**。被否决的 `proposals/*` / `research/*`：正文**不得保留任何可照着实现的规格**（类型定义、字段表、代码块、步骤清单、报错文案）。只保留三类内容：① 否决理由；② 仍然有效的现状事实对比；③ 不依赖被删概念的结论。历史由 git 保存，文档不是历史存档。
-2. **已删除概念不得以活规格出现**。凡属已裁定删除者（`database` / `clients` 字段（由 `resources` 取代） / `dependsOn` / `ServerModule` / `ModuleAssembly` / `CoreOptions` / `ResponseUnit` / `DEFAULT_VERSION` / `messages` / `mapStatus` / `configure(app)` / `readConfig` 公共访问器 / 60 秒周期轮询 / `validateLifecycleDependencies` / 装配期依赖守卫及其错误码 / `createProviderAuthMiddleware` / `createPrismaDatabaseModule` 等），只能以「已删除 / 已否决 / 不得声明」的**陈述**出现，**不得**出现在代码块、类型签名或表格的规格列中。
+2. **已删除概念不得以活规格出现**。凡属已裁定删除者（`database` / `clients` 字段（由 `resources` 取代） / `dependsOn` / `ServerModule` / `ModuleAssembly` / `CoreOptions` / `ResponseUnit` / `DEFAULT_VERSION` / `messages` / `mapStatus` / `configure(app)` / `readConfig` 公共访问器 / 60 秒周期轮询 / `validateLifecycleDependencies` / 装配期依赖守卫及其错误码 / `createProviderAuthMiddleware` / `createPrismaDatabaseModule` / `MiddlewareUnit`（中间件改为注册函数 + 对象键序，§4.2）/ `app/errors.ts` 里的错误类（改为复用 `@taicode/common-base`，D7）等），只能以「已删除 / 已否决 / 不得声明」的**陈述**出现，**不得**出现在代码块、类型签名或表格的规格列中。
 3. **结论变更要改口径，不要双份并存**。若某结论被推翻，**直接改结论本身**并注明现行做法（例如 `createProviderAuthMiddleware` → `createAuthMiddleware({ verify })`，§10-15 / §5.2.1），不得让同一文件里旧结论与新注记并存、自相矛盾。
 4. **`design.md` 的修改在 `main` 上 commit + push**（common 不再维护独立设计分支，见 §10-18）。

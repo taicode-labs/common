@@ -212,26 +212,18 @@ export interface MiddlewareContext<C, S> {
   // ❗ 故意没有 resources / env —— 中间件要访问数据层必须穿过 service
 }
 
-/** 中间件单元：按数组序 register；不参与生命周期（要常驻资源放 services） */
-export interface MiddlewareUnit {
-  readonly name?: string             // 仅用于报错定位 / 日志跟踪
-  register(app: AppInstance): void | Promise<void>
-}
+/** 一个已构造好的中间件：接收 app 的注册函数；不参与生命周期（要常驻资源放 services） */
+export type Middleware = (app: AppInstance) => void | Promise<void>
 
-export type MiddlewaresFactory<C, S> = (ctx: MiddlewareContext<C, S>) => MiddlewareUnit[]
+/** 必须返回 { 名字: 注册函数 } —— 键即 name、键序即注册序 */
+export type MiddlewaresFactory<C, S> = (ctx: MiddlewareContext<C, S>) => Record<string, Middleware>
 ```
 
 - **可见性**：`middlewares` 比 `routers` **多一个 `config`**，但**同样没有 `resources`** —— 中间件不得直连数据层。
-- **返回的是数组**（不是 Promise）：中间件构造期不许做异步 IO（与「构造期不连库」一条线）。
-- 顺序 = 数组序；要表达 `auth` 早于 `rateLimit`，靠**数组书写顺序**（类型上无法表达偏序，故意不做）。
-- 辅助构造器（可选，提升可读性）：
-
-```ts
-export function defineMiddleware(
-  name: string,
-  register: (app: AppInstance) => void | Promise<void>,
-): MiddlewareUnit
-```
+- **返回的是对象**（不是 Promise）：中间件构造期不许做异步 IO（与「构造期不连库」一条线）。
+- 顺序 = **对象键序**；要表达 `auth` 早于 `rateLimit`，靠**书写顺序**（类型上无法表达偏序，故意不做）。
+  ⚠️ 键名避免**纯数字**：JS 会把整数样式的键重排到最前，注册序随之改变（`design.md` §4.2）。
+- **不需要 `defineMiddleware(name, register)` 这类辅助构造器**：键已经是名字，直接写 `{ [名字]: (app) => … }`。
 
 ### 2.7 `routers` —— `app + services`（**无 resources**）
 
@@ -255,7 +247,7 @@ export interface ServerConfig<R, C, S> {
   resources: ResourcesFactory<R>                        // (ctx: ResourcesContext) => R
   config: ConfigFactory<NoInfer<R>, C>                  // (ctx: ConfigContext<NoInfer<R>>) => C
   services: (ctx: ServiceContext<NoInfer<R>, NoInfer<C>>) => S & ServicesShape<S>
-  middlewares: MiddlewaresFactory<NoInfer<C>, NoInfer<S>>   // (ctx: MiddlewareContext<C, S>) => MiddlewareUnit[]
+  middlewares: MiddlewaresFactory<NoInfer<C>, NoInfer<S>>   // (ctx: MiddlewareContext<C, S>) => Record<string, Middleware>
   routers: RoutersFactory<NoInfer<S>>                    // 必填（无业务路由写 `() => {}`）
 }
 

@@ -98,7 +98,7 @@ function combineClassifiers(classifiers: ErrorClassifier[]): ErrorClassifier | u
  * 2. resources(ctx={env,log,disposer})        → R（只构造，不建连）
  * 3. config(ctx={env,log,disposer,resources}) → C（仅 start 路径；出 spec 路径不跑）
  * 4. services(ctx={log,disposer,resources,config}) → S，随后按声明序 init()（仅 start 路径）
- * 5. middlewares(ctx={app,log,disposer,services,config}) → 按数组序 register(app)
+ * 5. middlewares(ctx={app,log,disposer,services,config}) → 按对象键序 register(app)
  * 6. 框架内置系统路由（`/` / `/health` / `/system/health` / `/system/info`）先就位
  * 7. routers(ctx={app,log,disposer,services})           → 注册业务路由（槽位必填）
  * 8. ready / listen
@@ -181,10 +181,10 @@ export async function bootServer<R, C, S>(input: BootInput<R, C, S>): Promise<Bo
   const middlewares = server.middlewares(
     createMiddlewareContext({ app: instance, log, disposer: disposers.middlewares, services, holder }),
   )
-  for (const [index, unit] of middlewares.entries()) {
-    await unit.register(instance)
+  for (const [name, middleware] of Object.entries(middlewares)) {
+    await middleware(instance)
     log.debug(
-      { service, unit: middlewareUnitName(service, unit, index), stage: MIDDLEWARES_LOG_STAGE },
+      { service, unit: middlewareUnitName(service, name), stage: MIDDLEWARES_LOG_STAGE },
       '[middleware] registered',
     )
   }

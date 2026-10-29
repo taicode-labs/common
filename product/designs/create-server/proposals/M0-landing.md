@@ -93,7 +93,7 @@ common（已就绪，发布版本）
 
 #### account（签发方）
 
-- `source/server.ts`：`middlewares` 显式写成 `(ctx) => [...defaultMiddlewares(ctx).slice(0, -1), createAuthMiddleware(ctx, { verify: authorize }), createRateLimitMiddleware(ctx, { defaultLimit })]`（design §3.2 示例）。
+- `source/server.ts`：`middlewares` 显式写成 `(ctx) => ({ ...defaultMiddlewares(ctx), auth: createAuthMiddleware(ctx, { verify: authorize }), rateLimit: createRateLimitMiddleware(ctx, { defaultLimit }) })`（键序 `cors → context → auth → rateLimit`；design §3.2 示例）。
 - 原鉴权逻辑整体搬进 `verify`（签名 `(input: AuthVerifyInput & { service: string }, ctx: MiddlewareContext<Database, Config>) => Promise<AuthVerifyResult>`，design §5.2.1）。
 - `cache.connect()` 删除（规则 A：惰性包装不建连）；`RedisRateLimitStore` 与 `createCookie` 删除（core / 标准单元已覆盖）；cookie 名 / domain 由 `config` 返回的配置提供。
 - LDAP 启停：`init` 放 `services` 单元的 `init()`、`stop()` 放该单元的 `dispose()`（关闭步 4 `disposeServices`；design §7.3）；design §1 点名的「`onClose` 漏 `ldapServerService.stop()`」由此修掉。
@@ -134,7 +134,7 @@ common（已就绪，发布版本）
 | 5 | **`mode: 'test'` / `'openapi-build'` 消失** | 现有代码/脚本/CI 里按 mode 分支的行为（跳过 DB、跳过 listen、跳过 signal）需要落位 | 两个入口一一对应：`startServer(server, { listen: false })` / `generateOpenApi(server)`；`plugins/auth.ts` 里的 `mode !== 'openapi-build'` 分支随插件删除一并消失（出 spec 路径读 `ctx.config` 会抛 `CONFIG_UNAVAILABLE`，任何单元不得在构造期读它，design §3.2 规则 B 补充 / §10-10） |
 | 6 | **日志「始终开启」** | 原 `logger: config.debug` 在测试/dev 下是关闭的；迁移后 always on | 各环境确认日志采集 / 轮转，注入 `LOG_LEVEL`；测试里断言日志的用例改用记录型 logger（`createRecordingLogger`） |
 | 7 | **`cors` 开始读配置** | 未配置即放行任意源 + 启动 warn | 迁移前人工核对各环境 `systemConfig.cors` 行（design §9「迁移注意」） |
-| 8 | **中间件从「按名索引」变「有序数组」** | 自建数组若把 `rateLimit` 放在 `auth` 前，限流键拿不到 `user` | 各仓 `middlewares` 里显式保证 `auth` 早于 `rateLimit`（account） |
+| 8 | **中间件为「对象」（键即名字、键序即注册序）** | 自建对象若把 `rateLimit` 放在 `auth` 前，限流键拿不到 `user`；键名用纯数字会被 JS 重排到最前 | 各仓 `middlewares` 里显式保证 `auth` 早于 `rateLimit`（account）；键名避免纯数字（design §4.2） |
 | 9 | **全局单例配置移除** | `import { config } from '@root/config'` 的调用点必须改成 `ctx.config` / 入参 | 用 `rg "from '@root/config'"` 列出全部调用点，逐个改；不许保留「模块级配置兜底」 |
 | 10 | **测试 mock 方式变化** | `vi.mock('@root/config')` 这类对单例的 mock 全部失效 | 每仓测试统一改为「同一个 `defineServer` + 注入 mock `config`」，见 §3.1-12 |
 
@@ -150,7 +150,7 @@ common（已就绪，发布版本）
 4. `pnpm -C <仓> build:openapi`（或 `build/openapi-gen.ts`）：产物 diff **可解释** —— 允许的只有「本次设计明确要修的」（404 信封、错误响应 schema、`servers: [{url: '/'}]`、`securitySchemes.bearerAuth`），其它一律视为回归。
 5. 冒烟：`startServer(server, { listen: false })` 起一次，`/reference/openapi.json` 与一条业务路由各 `inject` 一次；或本地 `listen` 后 `curl` 健康检查。
 6. `SIGTERM` 关闭日志：6 步关闭序各打印一行，无「先断 Redis 再停 consumer」这类顺序错误（`expense` / `account` 必查）。
-7. PR 描述里逐条列出「行为变更」（日志常开、cors 读配置、中间件数组序、去掉的插件、去掉的 SDK）。
+7. PR 描述里逐条列出「行为变更」（日志常开、cors 读配置、中间件对象键序、去掉的插件、去掉的 SDK）。
 
 ### 5.2 回滚
 

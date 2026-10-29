@@ -116,7 +116,7 @@ export interface MiddlewareContext<C, S> {
   services: S
   config: C
 }
-export type MiddlewaresFactory<C, S> = (ctx: MiddlewareContext<C, S>) => MiddlewareUnit[]
+export type MiddlewaresFactory<C, S> = (ctx: MiddlewareContext<C, S>) => Record<string, Middleware>
 
 /** ── routers：只有 app + services ───────────────────── */
 export interface RouterContext<S> {
@@ -126,11 +126,8 @@ export interface RouterContext<S> {
 }
 export type RoutersFactory<S> = (ctx: RouterContext<S>) => void | Promise<void>
 
-/** 中间件单元：一个注册函数；name 仅用于报错定位 / 日志跟踪 */
-export interface MiddlewareUnit {
-  name?: string
-  register(app: FastifyInstance): void | Promise<void>
-}
+/** 一个已构造好的中间件：接收 app 的注册函数；名字来自 `middlewares` 对象的键 */
+export type Middleware = (app: FastifyInstance) => void | Promise<void>
 
 /** ── 顶层配置 ──────────────────────────────────────── */
 export interface ServerConfig<R, C, S> {
@@ -165,7 +162,7 @@ export interface Service {
 - **没有 `name` / `dependsOn` 字段**：名字用对象键，依赖不存在（诉求② 的正面禁止）。
 - 不是 `Service` 的值（无 `init` / `dispose`）照样能放，框架只检测这两个方法。
 
-**中间件单元**：同样有序数组，**按数组序 `register(app)`**（顺序即注册顺序 —— `auth` 必须早于 `rateLimit` 这类约束由数组序显式表达）。中间件**不参与生命周期**（要常驻资源就放 `services`）。
+**中间件**：返回**对象** `{ 名字: 注册函数 }`，**键即 name、键序即注册序**（`auth` 必须早于 `rateLimit` 这类约束由键序显式表达；键名避免纯数字，见 `design.md` §4.2）。中间件**不参与生命周期**（要常驻资源就放 `services`）。
 
 ## 5. 步序
 
@@ -175,7 +172,7 @@ export interface Service {
   2. resources(env)                    → R（只构造，不建连；连接惰性）
   3. config({ env, resources })        → C
   4. services({ resources, config })   → S，随后按声明序 init()
-  5. middlewares({ app, services })    → 按数组序 register(app)
+  5. middlewares({ app, services })    → 按对象键序注册
   6. routers({ app, services })        → 注册路由
   7. ready / listen
 
@@ -225,11 +222,11 @@ export const server = defineServer({
   // 只有 resources + config：写不出「service 依赖 service」
   services: ({ resources, config }) => createServices(resources.database, resources.cache),
 
-  // app + services + config：按数组序注册（auth 早于 rateLimit）
-  middlewares: ({ app, services, config }) => [
-    { name: 'auth', register: (a) => createAuth({ verify: authorize(services) }).register(a) },
-    { name: 'rateLimit', register: (a) => registerRateLimit(a, { max: config.rateLimit.max, windowMs: config.rateLimit.windowMs }) },
-  ],
+  // app + services + config：按对象键序注册（auth 早于 rateLimit）
+  middlewares: ({ app, services, config }) => ({
+    auth: (a) => createAuth({ verify: authorize(services) }).register(a),
+    rateLimit: (a) => registerRateLimit(a, { max: config.rateLimit.max, windowMs: config.rateLimit.windowMs }),
+  }),
 
   // 只有 app + services：拿不到 resources，绕不过层
   routers: ({ app, services }) => {
@@ -246,7 +243,7 @@ export const server = defineServer({
 | 资源构造 | `setup(ctx: SetupContext)`（虚线） | **`resources(env)`** —— 入参从 ctx **降为纯 env**，硬切「资源→配置」方向 |
 | 配置 | `loadConfig(ctx: ConfigContext<Setup>)` | **`config(ctx)`**，ctx 可读 resources |
 | services ctx | 含 `app` / `readConfig` / `version` / `services`（`unknown`） | **只有 `resources` + `config`**（无 `env`、无 `services`） |
-| 中间件 | `middlewares(ctx)` 有序数组（ctx = services 视图去 app） | **第 6 槽位**，位置在 services 后；ctx = **`app` + `services` + `config`** |
+| 中间件 | `middlewares(ctx)` 对象（键即名字、键序即注册序） | **第 6 槽位**，位置在 services 后；ctx = **`app` + `services` + `config`** |
 | routers ctx | 含资源包 / `readConfig` / `services` | **只有 `app` + `services`**（**无 resources**） |
 | `workers` / `onReady` | 有 | **本口径未涉及**（见 §9-3） |
 | 依赖声明 | `dependsOn` 已删 | 同（由 ctx 结构正面禁止） |

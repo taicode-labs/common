@@ -5,7 +5,7 @@ import { readServerIdentity } from '../core/identity.js'
 import { DOC_ROUTE_PREFIX } from '../core/openapi.js'
 import { readRegisteredOperations, toPermissionOperations } from '../core/permission-operations.js'
 
-import type { MiddlewareContext, MiddlewareUnit } from '../types.js'
+import type { Middleware, MiddlewareContext } from '../types.js'
 import type { PermissionOperation } from '../core/permission-operations.js'
 import type { FastifyRequest } from 'fastify'
 
@@ -215,7 +215,7 @@ async function requestPermissionRegistration(account: AccountIntegrationConfig, 
   }
 }
 
-export function createAuthMiddleware<C = unknown, S = unknown>(ctx: MiddlewareContext<C, S>, options: AuthMiddlewareOptions<C, S> = {}): MiddlewareUnit {
+export function createAuthMiddleware<C = unknown, S = unknown>(ctx: MiddlewareContext<C, S>, options: AuthMiddlewareOptions<C, S> = {}): Middleware {
   const skip = options.skip ?? defaultAuthSkip
   const mapError =
     options.mapError ??
@@ -224,95 +224,92 @@ export function createAuthMiddleware<C = unknown, S = unknown>(ctx: MiddlewareCo
         ? error
         : new SystemError('EXTERNAL_SERVICE_ERROR', { cause: error }))
 
-  return {
-    name: 'auth',
-    register: (app) => {
-      const identity = readServerIdentity(app)
-      const service = identity?.service ?? ''
+  return (app) => {
+    const identity = readServerIdentity(app)
+    const service = identity?.service ?? ''
 
-      app.addHook('preValidation', async (request) => {
-        if (skip(request, ctx)) {
-          return
-        }
-
-        const account = readAccount(ctx.config)
-        // account `serviceUrl` 门槛仅作用于内置 verify：自定义 verify 不受约束，仍照常校验
-        if (!options.verify && !account?.serviceUrl) {
-          return
-        }
-
-        const { token, apiKey } = extractAuth(request, readCookieNames(ctx.config, options.cookieNames))
-        if (!token && !apiKey) {
-          throw new UserError('INVALID_TOKEN', undefined, '缺少访问凭证')
-        }
-
-        const verifyInput: AuthVerifyInput & { service: string } = {
-          token,
-          apiKey,
-          service,
-          // 权限目录同源、与 url 解耦：优先路由 `schema.operationId`，未声明时回落 url
-          operation: request.routeOptions?.schema?.operationId ?? request.routeOptions?.url,
-          resource: request.params as Record<string, unknown>,
-          accessControls: request.routeOptions?.config?.accessControls,
-          metadata: {
-            requestId: request.id,
-            method: request.method,
-            url: request.url,
-            ip: request.ip,
-            ips: request.ips,
-            userAgent: request.headers['user-agent'],
-            referrer: request.headers.referer,
-          },
-        }
-
-        try {
-          const result = options.verify
-            ? await options.verify(verifyInput, ctx)
-            : await defaultVerify(verifyInput, account)
-          request.user = result.user
-          request.token = result.token
-        } catch (error) {
-          throw mapError(error)
-        }
-      })
-
-      if (options.registerPermissions === false) {
+    app.addHook('preValidation', async (request) => {
+      if (skip(request, ctx)) {
         return
       }
 
-      app.addHook('onReady', async () => {
-        let account: AccountIntegrationConfig | undefined
-        try {
-          account = readAccount(ctx.config)
-        } catch (error) {
-          if (SystemError.is(error) && error.type === 'CONFIG_UNAVAILABLE') {
-            // 出 spec 路径（generateOpenApi 不跑 config 槽位）：配置不可用 → 跳过自注册
-            return
-          }
-          ctx.log.error({ error }, '[PermissionOperation][auth] read account config failed')
+      const account = readAccount(ctx.config)
+      // account `serviceUrl` 门槛仅作用于内置 verify：自定义 verify 不受约束，仍照常校验
+      if (!options.verify && !account?.serviceUrl) {
+        return
+      }
+
+      const { token, apiKey } = extractAuth(request, readCookieNames(ctx.config, options.cookieNames))
+      if (!token && !apiKey) {
+        throw new UserError('INVALID_TOKEN', undefined, '缺少访问凭证')
+      }
+
+      const verifyInput: AuthVerifyInput & { service: string } = {
+        token,
+        apiKey,
+        service,
+        // 权限目录同源、与 url 解耦：优先路由 `schema.operationId`，未声明时回落 url
+        operation: request.routeOptions?.schema?.operationId ?? request.routeOptions?.url,
+        resource: request.params as Record<string, unknown>,
+        accessControls: request.routeOptions?.config?.accessControls,
+        metadata: {
+          requestId: request.id,
+          method: request.method,
+          url: request.url,
+          ip: request.ip,
+          ips: request.ips,
+          userAgent: request.headers['user-agent'],
+          referrer: request.headers.referer,
+        },
+      }
+
+      try {
+        const result = options.verify
+          ? await options.verify(verifyInput, ctx)
+          : await defaultVerify(verifyInput, account)
+        request.user = result.user
+        request.token = result.token
+      } catch (error) {
+        throw mapError(error)
+      }
+    })
+
+    if (options.registerPermissions === false) {
+      return
+    }
+
+    app.addHook('onReady', async () => {
+      let account: AccountIntegrationConfig | undefined
+      try {
+        account = readAccount(ctx.config)
+      } catch (error) {
+        if (SystemError.is(error) && error.type === 'CONFIG_UNAVAILABLE') {
+          // 出 spec 路径（generateOpenApi 不跑 config 槽位）：配置不可用 → 跳过自注册
           return
         }
+        ctx.log.error({ error }, '[PermissionOperation][auth] read account config failed')
+        return
+      }
 
-        // 未配置 account `serviceUrl`（含 account 自身）→ 不注册
-        if (!account?.serviceUrl) {
+      // 未配置 account `serviceUrl`（含 account 自身）→ 不注册
+      if (!account?.serviceUrl) {
+        return
+      }
+
+      try {
+        const operations = toPermissionOperations(readRegisteredOperations(app))
+        if (operations.length === 0) {
           return
         }
-
-        try {
-          const operations = toPermissionOperations(readRegisteredOperations(app))
-          if (operations.length === 0) {
-            return
-          }
-          await requestPermissionRegistration(account, {
-            service,
-            version: identity?.version ?? '',
-            operations,
-          })
-        } catch (error) {
-          // 失败不致命：只记日志、继续启动（不得抛错中断）
-          ctx.log.error({ error }, '[PermissionOperation][auth] self-registration failed')
-        }
-      })
-    },
+        await requestPermissionRegistration(account, {
+          service,
+          version: identity?.version ?? '',
+          operations,
+        })
+      } catch (error) {
+        // 失败不致命：只记日志、继续启动（不得抛错中断）
+        ctx.log.error({ error }, '[PermissionOperation][auth] self-registration failed')
+      }
+    })
   }
 }

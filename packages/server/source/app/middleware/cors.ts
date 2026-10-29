@@ -2,7 +2,7 @@ import cors from '@fastify/cors'
 
 import { readConfigKey } from '../boot/context.js'
 
-import type { MiddlewareContext, MiddlewareUnit } from '../types.js'
+import type { Middleware, MiddlewareContext } from '../types.js'
 
 /**
  * 标准中间件单元 `cors`（可替换）。
@@ -22,33 +22,30 @@ interface CorsConfig {
   origins?: string[]
 }
 
-export function createCorsMiddleware<C = unknown, S = unknown>(ctx: MiddlewareContext<C, S>, options: CorsMiddlewareOptions = {}): MiddlewareUnit {
-  return {
-    name: 'cors',
-    register: async (app) => {
-      let warned = false
+export function createCorsMiddleware<C = unknown, S = unknown>(ctx: MiddlewareContext<C, S>, options: CorsMiddlewareOptions = {}): Middleware {
+  return async (app) => {
+    let warned = false
 
-      // 请求期现读：`cors` 配置变化立即生效；构造期不读
-      const resolveOrigins = (): string[] | '*' | undefined => {
-        const configured = readConfigKey(ctx.config, 'cors') as CorsConfig | undefined
-        return options.origins ?? (configured?.enabled ? configured.origins : undefined)
-      }
+    // 请求期现读：`cors` 配置变化立即生效；构造期不读
+    const resolveOrigins = (): string[] | '*' | undefined => {
+      const configured = readConfigKey(ctx.config, 'cors') as CorsConfig | undefined
+      return options.origins ?? (configured?.enabled ? configured.origins : undefined)
+    }
 
-      await app.register(cors, {
-        origin: (origin, callback) => {
-          const origins = resolveOrigins()
-          if (origins === undefined || origins === '*') {
-            if (!warned) {
-              warned = true
-              ctx.log.warn({}, '[middleware] cors origins not configured; allowing any origin')
-            }
-            callback(null, true)
-            return
+    await app.register(cors, {
+      origin: (origin, callback) => {
+        const origins = resolveOrigins()
+        if (origins === undefined || origins === '*') {
+          if (!warned) {
+            warned = true
+            ctx.log.warn({}, '[middleware] cors origins not configured; allowing any origin')
           }
-          callback(null, origins.includes(origin ?? ''))
-        },
-        credentials: options.credentials ?? true,
-      })
-    },
+          callback(null, true)
+          return
+        }
+        callback(null, origins.includes(origin ?? ''))
+      },
+      credentials: options.credentials ?? true,
+    })
   }
 }

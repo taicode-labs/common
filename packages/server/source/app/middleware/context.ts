@@ -1,6 +1,6 @@
 import { createContext } from '../../context/index.js'
 
-import type { MiddlewareUnit } from '../types.js'
+import type { Middleware } from '../types.js'
 
 /**
  * 标准中间件单元 `context`（可替换）。
@@ -14,17 +14,14 @@ export interface ContextMiddlewareOptions {
   decorateAs?: string
 }
 
-export function createContextMiddleware(options: ContextMiddlewareOptions = {}): MiddlewareUnit {
+export function createContextMiddleware(options: ContextMiddlewareOptions = {}): Middleware {
   const decorateAs = options.decorateAs ?? 'ctx'
 
-  return {
-    name: 'context',
-    register: (app) => {
-      app.decorateRequest(decorateAs, null)
-      app.addHook('onRequest', (request, _reply, done) => {
-        ;(request as unknown as Record<string, unknown>)[decorateAs] = createContext(request)
-        done()
-      })
-    },
+  return (app) => {
+    app.decorateRequest(decorateAs, null)
+    app.addHook('onRequest', (request, _reply, done) => {
+      ;(request as unknown as Record<string, unknown>)[decorateAs] = createContext(request)
+      done()
+    })
   }
 }

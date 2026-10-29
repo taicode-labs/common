@@ -15,7 +15,7 @@ import type { LoggerLike } from '../types.js'
  * - `init` 按**对象声明序**，`dispose` **逆序**；
  * - services 阶段内部**先 flush `ctx.disposer`**（构造期注册的清理），再逐单元 `dispose`。
  *
- * `middlewares` 按数组序注册；它只有 `disposer`，没有逐单元生命周期。
+ * `middlewares` 按**对象键序**注册；它只有 `disposer`，没有逐单元生命周期。
  */
 
 export const SERVICES_STAGE = 'services'
@@ -64,13 +64,12 @@ function serviceUnitName(key: string): string {
 }
 
 /**
- * `middlewares` 日志名字：`unit.name ?? '<service>:middleware[<index>]'`（仅用于注册期日志）。
+ * `middlewares` 日志名字：**对象键即单元名**（与 `services` 同口径）。
+ *
+ * 键为空串时退路 `<service>:middleware`（仅用于注册期日志，不影响注册序）。
  */
-export function middlewareUnitName(service: string, unit: unknown, index: number): string {
-  if (isObject(unit) && typeof unit.name === 'string' && unit.name.length > 0) {
-    return unit.name
-  }
-  return `${service}:middleware[${index}]`
+export function middlewareUnitName(service: string, key: string): string {
+  return key.length > 0 ? key : `${service}:middleware`
 }
 
 /** `initServiceUnits` 入参（参数签名内联对象类型已按 lint 规则外提） */

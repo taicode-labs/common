@@ -5,7 +5,7 @@ import { MemoryRateLimitStore } from '../../rate-limiter/memory-store.js'
 import { readServerIdentity } from '../core/identity.js'
 
 import type { RateLimitRule } from '../helpers/type-augment.js'
-import type { MiddlewareContext, MiddlewareUnit } from '../types.js'
+import type { Middleware, MiddlewareContext } from '../types.js'
 import type { RateLimitStore } from '../../rate-limiter/types.js'
 import type { FastifyRequest } from 'fastify'
 
@@ -48,30 +48,27 @@ function buildKeys(request: FastifyRequest, keys: string[]): string[] {
   })
 }
 
-export function createRateLimitMiddleware<C = unknown, S = unknown>(ctx: MiddlewareContext<C, S>, options: RateLimitMiddlewareOptions = {}): MiddlewareUnit {
+export function createRateLimitMiddleware<C = unknown, S = unknown>(ctx: MiddlewareContext<C, S>, options: RateLimitMiddlewareOptions = {}): Middleware {
   void ctx
 
-  return {
-    name: 'rateLimit',
-    register: (app) => {
-      const limiter = new RateLimiter({ store: options.store ?? new MemoryRateLimitStore() })
-      const prefix = options.keyPrefix ?? `${readServerIdentity(app)?.service ?? ''}:`
-      const defaultRule: RateLimitRule | undefined = options.defaultLimit
-        ? { limit: options.defaultLimit.max, window: options.defaultLimit.windowMs / 1000 }
-        : undefined
+  return (app) => {
+    const limiter = new RateLimiter({ store: options.store ?? new MemoryRateLimitStore() })
+    const prefix = options.keyPrefix ?? `${readServerIdentity(app)?.service ?? ''}:`
+    const defaultRule: RateLimitRule | undefined = options.defaultLimit
+      ? { limit: options.defaultLimit.max, window: options.defaultLimit.windowMs / 1000 }
+      : undefined
 
-      app.addHook('preValidation', async (request) => {
-        const rule = resolveRule(request, defaultRule)
-        if (!rule) {
-          return
-        }
+    app.addHook('preValidation', async (request) => {
+      const rule = resolveRule(request, defaultRule)
+      if (!rule) {
+        return
+      }
 
-        const keys = buildKeys(request, rule.keys ?? ['ip']).map((key) => createRateLimitKey(prefix, key))
-        const result = await limiter.checkMultiLimit(keys, { limit: rule.limit, window: rule.window })
-        if (!result.allowed) {
-          throw new UserError('TOO_MANY_REQUESTS', undefined, '请求过于频繁')
-        }
-      })
-    },
+      const keys = buildKeys(request, rule.keys ?? ['ip']).map((key) => createRateLimitKey(prefix, key))
+      const result = await limiter.checkMultiLimit(keys, { limit: rule.limit, window: rule.window })
+      if (!result.allowed) {
+        throw new UserError('TOO_MANY_REQUESTS', undefined, '请求过于频繁')
+      }
+    })
   }
 }

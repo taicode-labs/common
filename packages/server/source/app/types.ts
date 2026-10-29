@@ -174,14 +174,11 @@ export interface ServiceContext<R, C> {
 }
 
 /**
- * 中间件单元：一个注册函数（`register(app)`），按**数组序**注册。
+ * 一个已构造好的中间件：接收 app 的注册函数。
  *
- * `name` 仅用于报错定位 / 日志跟踪；**不参与生命周期**（要常驻资源就放 `services`）。
+ * 中间件**不参与生命周期**（要常驻资源就放 `services`）；注册后不再暴露内部钩子名。
  */
-export interface MiddlewareUnit {
-  readonly name?: string
-  register(app: AppInstance): void | Promise<void>
-}
+export type Middleware = (app: AppInstance) => void | Promise<void>
 
 /**
  * `middlewares(ctx)` 的入参：`app` + `log` + `disposer` + `services` + `config`。
@@ -197,7 +194,16 @@ export interface MiddlewareContext<C, S> {
   readonly config: Awaited<C>
 }
 
-export type MiddlewaresFactory<C, S> = (ctx: MiddlewareContext<C, S>) => MiddlewareUnit[]
+/**
+ * `middlewares` 必须返回 `{ 名字: 注册函数 }` —— **键即 name、键序即注册序**。
+ *
+ * 键只用于报错定位 / 注册期日志，**不参与生命周期**。
+ *
+ * ⚠️ **坑**：JS 对象的枚举序是「整数样式的键在前（按数值升序），其余按插入序」。所以
+ * **纯数字键会被引擎重排到最前**，注册序随之改变——键名避免纯数字（用 `auth` / `rateLimit`
+ * 这类标识符即可）。除此外，注册序 = 对象键顺序。
+ */
+export type MiddlewaresFactory<C, S> = (ctx: MiddlewareContext<C, S>) => Record<string, Middleware>
 
 /**
  * `routers(ctx)` 的入参：`app` + `log` + `disposer` + `services`。

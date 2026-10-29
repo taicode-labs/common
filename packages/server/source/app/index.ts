@@ -20,7 +20,7 @@ export type {
   ResourcesContext,
   ConfigContext,
   ServiceContext,
-  MiddlewareUnit,
+  Middleware,
   MiddlewareContext,
 } from './types.js'
 export type { AuthSkip, AuthVerifyInput, AuthVerifyMetadata, AuthVerifyResult } from './middleware/index.js'
