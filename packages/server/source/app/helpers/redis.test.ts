@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 
 import { createCache, createRedis } from './redis.js'
 import { RedisCache } from '../../redis-cache/index.js'
-import { createRecordingLogger, createTestConfigEnv } from '../tests/test-support.js'
+
+import type { ConfigEnv } from '../env.js'
+import type { LoggerLike } from '../types.js'
 
 /**
  * 引导期 Redis / cache helper（N2 §2.13）。
@@ -10,6 +12,32 @@ import { createRecordingLogger, createTestConfigEnv } from '../tests/test-suppor
  * 全部是**惰性包装**：构造时不建连、不 ping；`REDIS_URL` 缺省时 `createRedis` 返回 `undefined`，
  * `createCache` 退回纯进程内 L1。
  */
+
+interface LogEntry {
+  level: 'debug' | 'info' | 'warn' | 'error'
+  obj: unknown
+  msg?: string
+}
+
+/** 记录型 logger：满足 `LoggerLike`，便于断言「被调用了 / 在什么级别」 */
+interface RecordingLogger extends LoggerLike {
+  readonly entries: LogEntry[]
+}
+
+function createRecordingLogger(): RecordingLogger {
+  const entries: LogEntry[] = []
+  const record =
+    (level: LogEntry['level']) =>
+    (obj: unknown, msg?: string): void => {
+      entries.push({ level, obj, msg })
+    }
+  return { entries, debug: record('debug'), info: record('info'), warn: record('warn'), error: record('error') }
+}
+
+/** 测试用 `ConfigEnv`（固定读取约定：`ENV` / `API_PORT` / `LOG_LEVEL` / `DATABASE_URL` / `REDIS_URL`） */
+function createTestConfigEnv(overrides: Partial<ConfigEnv> = {}): ConfigEnv {
+  return { ENV: 'test', API_PORT: '', LOG_LEVEL: 'info', DATABASE_URL: '', REDIS_URL: undefined, ...overrides }
+}
 
 describe('createRedis', () => {
   it('无 REDIS_URL → undefined，并留一条 debug 线索', () => {
