@@ -1,9 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import { defineServer, startServer } from './entries.js'
-import { runShutdown, SHUTDOWN_ORDER } from './shutdown.js'
-
-import type { ShutdownHandles, ShutdownStepName } from './shutdown.js'
+import { defineServer, startServer } from '../entries.js'
+import { runShutdown } from './shutdown.js'
 
 /**
  * 关闭流程（N1 §5，固定六步）。
@@ -25,7 +23,19 @@ function createShutdownLog(): { entries: LogEntry[]; log: { error: (obj: unknown
   return { entries, log: { error: (obj, msg) => void entries.push({ obj, msg }) } }
 }
 
-function createRecordingHandles(record: string[], throwOn?: ShutdownStepName): ShutdownHandles {
+/** 期望的固定关闭序（行为断言基准；框架内部常量不外露） */
+const EXPECTED_SHUTDOWN_ORDER = [
+  'flushRouters',
+  'flushMiddlewares',
+  'flushServices',
+  'disposeServices',
+  'flushConfig',
+  'flushResources',
+] as const
+
+type ShutdownStepName = (typeof EXPECTED_SHUTDOWN_ORDER)[number]
+
+function createRecordingHandles(record: string[], throwOn?: ShutdownStepName) {
   const step = (name: ShutdownStepName) => () => {
     record.push(name)
     if (name === throwOn) {
@@ -42,27 +52,14 @@ function createRecordingHandles(record: string[], throwOn?: ShutdownStepName): S
   }
 }
 
-describe('SHUTDOWN_ORDER', () => {
-  it('固定六步且顺序不可变：阶段逆序 flush，services 内部先 flush 再逐单元 dispose', () => {
-    expect(SHUTDOWN_ORDER).toEqual([
-      'flushRouters',
-      'flushMiddlewares',
-      'flushServices',
-      'disposeServices',
-      'flushConfig',
-      'flushResources',
-    ])
-  })
-})
-
 describe('runShutdown', () => {
-  it('按固定序执行全部步骤', async () => {
+  it('固定六步且顺序不可变：阶段逆序 flush，services 内部先 flush 再逐单元 dispose', async () => {
     const record: string[] = []
     const { log } = createShutdownLog()
 
     await runShutdown(createRecordingHandles(record), log)
 
-    expect(record).toEqual([...SHUTDOWN_ORDER])
+    expect(record).toEqual([...EXPECTED_SHUTDOWN_ORDER])
   })
 
   it('单步抛错不阻断后续，并聚合上报', async () => {
@@ -71,7 +68,7 @@ describe('runShutdown', () => {
 
     await runShutdown(createRecordingHandles(record, 'flushRouters'), log)
 
-    expect(record).toEqual([...SHUTDOWN_ORDER])
+    expect(record).toEqual([...EXPECTED_SHUTDOWN_ORDER])
     const aggregate = entries.find((entry) => entry.msg === '[shutdown] completed with errors')
     expect(aggregate).toBeDefined()
     const payload = aggregate?.obj as { count: number; errors: unknown[] }
@@ -218,39 +215,4 @@ describe('关闭流程集成', () => {
     expect(calls).toEqual(['disposeServiceA'])
   })
 
-  it('StartServerOptions.shutdown 整体覆盖默认关闭流程', async () => {
-    const calls: string[] = []
-    const server = defineServer({
-      app: { service: 'shutdown-override', title: 'Shutdown Override', version: '1.0.0' },
-      resources: (ctx) => {
-        ctx.disposer.add(() => {
-          calls.push('flushResources')
-        })
-        return {}
-      },
-      config: () => ({}),
-      services: () => ({
-        a: {
-          dispose: () => {
-            calls.push('default-dispose')
-          },
-        },
-      }),
-      middlewares: () => [],
-      routers: () => undefined,
-    })
-
-    const app = await startServer(server, {
-      listen: false,
-      shutdown: async (ctx) => {
-        expect(ctx.app).toBeDefined()
-        expect(ctx.services).toBeDefined()
-        calls.push('custom')
-      },
-    })
-    await app.close()
-
-    // 整体覆盖：默认六步（含各阶段 flush）都不执行
-    expect(calls).toEqual(['custom'])
-  })
 })

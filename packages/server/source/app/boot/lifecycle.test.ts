@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import { defineServer, startServer } from './entries.js'
-import { buildDisposeOrder, initServiceUnits, serviceUnitName } from './lifecycle.js'
+import { defineServer, startServer } from '../entries.js'
+import { disposeServices, initServiceUnits } from './lifecycle.js'
 
 /**
  * 生命周期（N1 §4）。
@@ -54,14 +54,12 @@ describe('init / dispose 顺序：声明序 / 逆序（N1 §4 / §5）', () => {
       },
     }
 
-    for (const step of buildDisposeOrder({ services })) {
-      await step()
-    }
+    await disposeServices({ services })
 
     expect(calls).toEqual(['dispose:repository', 'dispose:ledger'])
   })
 
-  it('不是 ServiceUnit 的值照样能放（框架只检测 init / dispose 是否为函数）', async () => {
+  it('非生命周期形状的值照样能放（框架只检测 init / dispose 是否为函数）', async () => {
     const calls: string[] = []
     const services = {
       plain: { hello: 'world' },
@@ -75,11 +73,6 @@ describe('init / dispose 顺序：声明序 / 逆序（N1 §4 / §5）', () => {
     await initServiceUnits({ services })
 
     expect(calls).toEqual(['init:lifecycle'])
-  })
-
-  it('单元名 = 对象键', () => {
-    expect(serviceUnitName('ledger')).toBe('ledger')
-    expect(serviceUnitName('repository')).toBe('repository')
   })
 })
 

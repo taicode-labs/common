@@ -1,12 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import {
-  createRequestIdOptions,
-  normalizeInboundRequestId,
-  REQUEST_ID_HEADER,
-  REQUEST_ID_LOG_LABEL,
-} from './core/request-id.js'
-import { defineServer, startServer } from './entries.js'
+import { createRequestIdOptions, REQUEST_ID_HEADER } from './request-id.js'
+import { defineServer, startServer } from '../entries.js'
 
 /**
  * `requestId` 契约（设计 §5.1 / §8）——**框架内置、锁定**。
@@ -54,7 +49,6 @@ async function startBindingApp() {
 describe('requestId（设计 §5.1 / §8）', () => {
   it('固定 header 名与日志字段名', () => {
     expect(REQUEST_ID_HEADER).toBe('x-request-id')
-    expect(REQUEST_ID_LOG_LABEL).toBe('requestId')
 
     const options = createRequestIdOptions()
     expect(options.requestIdHeader).toBe('x-request-id')
@@ -70,15 +64,6 @@ describe('requestId（设计 §5.1 / §8）', () => {
     expect(genReqId({ headers: { 'x-request-id': '   ' } })).toMatch(UUID_PATTERN)
   })
 
-  it('normalizeInboundRequestId：trim 后为空视为缺失（undefined），非空返回 trim 值', () => {
-    expect(normalizeInboundRequestId(undefined)).toBeUndefined()
-    expect(normalizeInboundRequestId('')).toBeUndefined()
-    expect(normalizeInboundRequestId('   ')).toBeUndefined()
-    expect(normalizeInboundRequestId('trace-abc')).toBe('trace-abc')
-    expect(normalizeInboundRequestId('  trace-abc  ')).toBe('trace-abc')
-    expect(normalizeInboundRequestId(['abc', 'def'])).toBe('abc')
-  })
-
   it('空白入站 header → 视为缺失，重新生成 UUID（request.id / 日志字段 / 响应 header 一致）', async () => {
     const { app, getBindings } = await startBindingApp()
 
@@ -86,7 +71,7 @@ describe('requestId（设计 §5.1 / §8）', () => {
     expect(response.statusCode).toBe(200)
     const requestId = String(response.headers[REQUEST_ID_HEADER])
     expect(requestId).toMatch(UUID_PATTERN)
-    expect(getBindings()).toEqual({ [REQUEST_ID_LOG_LABEL]: requestId })
+    expect(getBindings()).toEqual({ requestId: requestId })
 
     await app.close()
   })
@@ -101,7 +86,7 @@ describe('requestId（设计 §5.1 / §8）', () => {
     })
     expect(response.statusCode).toBe(200)
     expect(response.headers[REQUEST_ID_HEADER]).toBe('trace-trim')
-    expect(getBindings()).toEqual({ [REQUEST_ID_LOG_LABEL]: 'trace-trim' })
+    expect(getBindings()).toEqual({ requestId: 'trace-trim' })
 
     await app.close()
   })
@@ -113,7 +98,7 @@ describe('requestId（设计 §5.1 / §8）', () => {
     expect(response.statusCode).toBe(200)
     const requestId = String(response.headers[REQUEST_ID_HEADER])
     expect(requestId).toMatch(UUID_PATTERN)
-    expect(getBindings()).toEqual({ [REQUEST_ID_LOG_LABEL]: requestId })
+    expect(getBindings()).toEqual({ requestId: requestId })
 
     await app.close()
   })
@@ -145,7 +130,7 @@ describe('requestId（设计 §5.1 / §8）', () => {
 
     const generated = await app.inject({ method: 'GET', url: '/echo' })
     expect(String(generated.headers[REQUEST_ID_HEADER])).toMatch(UUID_PATTERN)
-    expect(bindings).toHaveProperty(REQUEST_ID_LOG_LABEL)
+    expect(bindings).toHaveProperty('requestId')
 
     await app.close()
   })

@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import { Disposer } from '@taicode/common-base'
 
-import { defineServer, startServer } from './entries.js'
+import { defineServer, startServer } from '../entries.js'
 import {
-  buildDisposeOrder,
+  disposeServices,
   disposeStage,
   initServiceUnits,
   LIFECYCLE_PHASE_DISPOSE,
@@ -12,12 +12,11 @@ import {
   middlewareUnitName,
   RESOURCES_STAGE,
   SERVICES_STAGE,
-  serviceUnitName,
 } from './lifecycle.js'
-import { createRecordingLogger } from './test-support.js'
+import { createRecordingLogger } from '../test-support.js'
 
 import type { LifecycleUnitLogFields } from './lifecycle.js'
-import type { LogEntry, RecordingLogger } from './test-support.js'
+import type { LogEntry, RecordingLogger } from '../test-support.js'
 
 /**
  * 逐单元日志。
@@ -28,9 +27,9 @@ import type { LogEntry, RecordingLogger } from './test-support.js'
  * - 中间件名字：`unit.name ?? '<service>:middleware[<index>]'`；services 用对象键。
  *
  * 分两层验证：
- * 1. **单元层**：直接调 `initServiceUnits` / `buildDisposeOrder`，注入记录型 logger；
+ * 1. **单元层**：直接调 `initServiceUnits` / `disposeServices`，注入记录型 logger；
  * 2. **真路径**：`startServer(server, { listen: false })` 走完整装配；把框架 logger 的写入流接到
- *    捕获数组（mock `./core/logging.js` 的 `createLoggerOptions`），再按字段断言。
+ *    捕获数组（mock `../core/logging.js` 的 `createLoggerOptions`），再按字段断言。
  */
 
 // ── 单元层：记录型 logger ────────────────────────────────────────
@@ -67,7 +66,6 @@ describe('逐单元日志：init / dispose', () => {
     expect(unitsOf(log, LIFECYCLE_PHASE_INIT, SERVICES_STAGE, 'start')).toEqual(['alpha', 'beta'])
     expect(unitsOf(log, LIFECYCLE_PHASE_INIT, SERVICES_STAGE, 'done')).toEqual(['alpha', 'beta'])
     expectServiceField(log, 'svc')
-    expect(serviceUnitName('alpha')).toBe('alpha')
   })
 
   it('dispose 逐单元 debug：声明序逆序', async () => {
@@ -77,9 +75,7 @@ describe('逐单元日志：init / dispose', () => {
       beta: { dispose: (): void => undefined },
     }
 
-    for (const step of buildDisposeOrder({ service: 'svc', log, services })) {
-      await step()
-    }
+    await disposeServices({ service: 'svc', log, services })
 
     expect(unitsOf(log, LIFECYCLE_PHASE_DISPOSE, SERVICES_STAGE, 'start')).toEqual(['beta', 'alpha'])
     expectServiceField(log, 'svc')
@@ -147,7 +143,7 @@ describe('逐单元日志：init / dispose', () => {
 
 const captured = vi.hoisted(() => ({ lines: [] as string[] }))
 
-vi.mock('./core/logging.js', () => ({
+vi.mock('../core/logging.js', () => ({
   LOG_REDACT_PATHS: [],
   // 把 pino 的目标流换成捕获数组（level=debug，否则逐单元 debug 不会落盘）
   createLoggerOptions: () => ({
