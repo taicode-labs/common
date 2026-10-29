@@ -6,7 +6,7 @@ export class Disposer {
   private cleanupFunctions: CleanupFunction[] = []
 
   // 添加清理函数
-  addDisposer(cleanupFn: CleanupFunction): void {
+  add(cleanupFn: CleanupFunction): void {
     this.cleanupFunctions.push(cleanupFn)
   }
 

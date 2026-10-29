@@ -9,12 +9,12 @@ describe('Disposer', () => {
     disposer = new Disposer()
   })
 
-  describe('addDisposer', () => {
+  describe('add', () => {
     it('应该能够添加清理函数', () => {
       const cleanupFn = vi.fn()
       
       expect(() => {
-        disposer.addDisposer(cleanupFn)
+        disposer.add(cleanupFn)
       }).not.toThrow()
     })
 
@@ -23,9 +23,9 @@ describe('Disposer', () => {
       const cleanupFn2 = vi.fn()
       const cleanupFn3 = vi.fn()
       
-      disposer.addDisposer(cleanupFn1)
-      disposer.addDisposer(cleanupFn2)
-      disposer.addDisposer(cleanupFn3)
+      disposer.add(cleanupFn1)
+      disposer.add(cleanupFn2)
+      disposer.add(cleanupFn3)
 
       await disposer.dispose()
 
@@ -40,10 +40,10 @@ describe('Disposer', () => {
       const numberFn = vi.fn(() => 42)
       const promiseFn = vi.fn(() => Promise.resolve('async cleanup'))
       
-      disposer.addDisposer(voidFn)
-      disposer.addDisposer(stringFn)
-      disposer.addDisposer(numberFn)
-      disposer.addDisposer(promiseFn)
+      disposer.add(voidFn)
+      disposer.add(stringFn)
+      disposer.add(numberFn)
+      disposer.add(promiseFn)
 
       await disposer.dispose()
 
@@ -60,9 +60,9 @@ describe('Disposer', () => {
       const cleanupFn2 = vi.fn()
       const cleanupFn3 = vi.fn()
       
-      disposer.addDisposer(cleanupFn1)
-      disposer.addDisposer(cleanupFn2)
-      disposer.addDisposer(cleanupFn3)
+      disposer.add(cleanupFn1)
+      disposer.add(cleanupFn2)
+      disposer.add(cleanupFn3)
 
       await disposer.dispose()
 
@@ -74,9 +74,9 @@ describe('Disposer', () => {
     it('应该按添加顺序执行清理函数', async () => {
       const executionOrder: number[] = []
       
-      disposer.addDisposer(() => executionOrder.push(1))
-      disposer.addDisposer(() => executionOrder.push(2))
-      disposer.addDisposer(() => executionOrder.push(3))
+      disposer.add(() => executionOrder.push(1))
+      disposer.add(() => executionOrder.push(2))
+      disposer.add(() => executionOrder.push(3))
 
       await disposer.dispose()
 
@@ -86,15 +86,15 @@ describe('Disposer', () => {
     it('应该按添加顺序执行异步清理函数', async () => {
       const executionOrder: number[] = []
 
-      disposer.addDisposer(async () => {
+      disposer.add(async () => {
         await Promise.resolve()
         executionOrder.push(1)
       })
-      disposer.addDisposer(async () => {
+      disposer.add(async () => {
         await Promise.resolve()
         executionOrder.push(2)
       })
-      disposer.addDisposer(async () => {
+      disposer.add(async () => {
         await Promise.resolve()
         executionOrder.push(3)
       })
@@ -114,9 +114,9 @@ describe('Disposer', () => {
       // 模拟 logger.error
       const loggerErrorSpy = vi.spyOn(logger, 'error').mockImplementation(() => {})
       
-      disposer.addDisposer(workingFn1)
-      disposer.addDisposer(errorFn)
-      disposer.addDisposer(workingFn2)
+      disposer.add(workingFn1)
+      disposer.add(errorFn)
+      disposer.add(workingFn2)
 
       // dispose 不应该抛出错误
       await expect(disposer.dispose()).resolves.toBeUndefined()
@@ -135,7 +135,7 @@ describe('Disposer', () => {
     it('应该在执行后清空清理函数列表', async () => {
       const cleanupFn = vi.fn()
       
-      disposer.addDisposer(cleanupFn)
+      disposer.add(cleanupFn)
       await disposer.dispose()
 
       expect(cleanupFn).toHaveBeenCalledOnce()
@@ -149,10 +149,10 @@ describe('Disposer', () => {
       const firstCleanup = vi.fn()
       const secondCleanup = vi.fn()
       
-      disposer.addDisposer(firstCleanup)
+      disposer.add(firstCleanup)
       await disposer.dispose()
 
-      disposer.addDisposer(secondCleanup)
+      disposer.add(secondCleanup)
       await disposer.dispose()
 
       expect(firstCleanup).toHaveBeenCalledOnce()
@@ -166,7 +166,7 @@ describe('Disposer', () => {
     it('应该能够多次调用 dispose', async () => {
       const cleanupFn = vi.fn()
       
-      disposer.addDisposer(cleanupFn)
+      disposer.add(cleanupFn)
       
       await disposer.dispose()
       await disposer.dispose()
@@ -181,8 +181,8 @@ describe('Disposer', () => {
       const removeEventListener = vi.fn()
       const unsubscribe = vi.fn()
       
-      disposer.addDisposer(removeEventListener)
-      disposer.addDisposer(unsubscribe)
+      disposer.add(removeEventListener)
+      disposer.add(unsubscribe)
 
       await disposer.dispose()
 
@@ -194,8 +194,8 @@ describe('Disposer', () => {
       const clearTimeout = vi.fn()
       const clearInterval = vi.fn()
       
-      disposer.addDisposer(() => clearTimeout(123))
-      disposer.addDisposer(() => clearInterval(456))
+      disposer.add(() => clearTimeout(123))
+      disposer.add(() => clearInterval(456))
 
       await disposer.dispose()
 
@@ -207,8 +207,8 @@ describe('Disposer', () => {
       const closeConnection = vi.fn()
       const releaseResource = vi.fn()
       
-      disposer.addDisposer(() => closeConnection())
-      disposer.addDisposer(() => releaseResource())
+      disposer.add(() => closeConnection())
+      disposer.add(() => releaseResource())
 
       await disposer.dispose()
 
@@ -226,9 +226,9 @@ describe('Disposer', () => {
       const offFunction1 = mockEventEmitter.on('event1', vi.fn())
       const offFunction2 = mockEventEmitter.on('event2', vi.fn())
       
-      disposer.addDisposer(offFunction1)
-      disposer.addDisposer(offFunction2)
-      disposer.addDisposer(() => mockEventEmitter.cleanup())
+      disposer.add(offFunction1)
+      disposer.add(offFunction2)
+      disposer.add(() => mockEventEmitter.cleanup())
 
       await disposer.dispose()
 
@@ -243,7 +243,7 @@ describe('Disposer', () => {
       const loggerErrorSpy = vi.spyOn(logger, 'error').mockImplementation(() => {})
       const error = new Error('Sync error')
       
-      disposer.addDisposer(() => {
+      disposer.add(() => {
         throw error
       })
 
@@ -256,13 +256,13 @@ describe('Disposer', () => {
     it('应该处理不同类型的错误', async () => {
       const loggerErrorSpy = vi.spyOn(logger, 'error').mockImplementation(() => {})
       
-      disposer.addDisposer(() => {
+      disposer.add(() => {
         throw new TypeError('Type error')
       })
-      disposer.addDisposer(() => {
+      disposer.add(() => {
         throw 'String error'
       })
-      disposer.addDisposer(() => {
+      disposer.add(() => {
         throw { message: 'Object error' }
       })
 
@@ -276,7 +276,7 @@ describe('Disposer', () => {
       const loggerErrorSpy = vi.spyOn(logger, 'error').mockImplementation(() => {})
       const asyncError = new Error('Async error')
 
-      disposer.addDisposer(async () => {
+      disposer.add(async () => {
         throw asyncError
       })
 

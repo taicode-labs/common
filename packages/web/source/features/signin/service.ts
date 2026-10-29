@@ -441,10 +441,10 @@ export class SigninService extends Service {
    */
   @debounce(100)
   public async init(): Promise<boolean> {
-    this.disposer.addDisposer(() => this.cleanup())
+    this.disposer.add(() => this.cleanup())
 
     // 监听状态变化并自动保存
-    this.disposer.addDisposer(reaction(
+    this.disposer.add(reaction(
       () => ({
         ticket: this.ticket,
         dialogStatus: this.dialogStatus,
