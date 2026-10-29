@@ -52,7 +52,7 @@
 
 **唯一分界**：core 锁定；除此以外的一切都由服务仓自己声明、自己构造，框架只提供工厂与接线位（`resources` / `services` / `middlewares` / `routers`）。
 
-**`database` / `redis` / `cache` 不在 core 里**：框架不持有它们，只提供**引导期 helper**（`createRedis(env, log?)` / `createCache({ env, prefix, redis?, log? })`），由 `resources` 按需调用（§3.1 / §3.2）。
+**`database` / `redis` / `cache` 不在 core 里**：框架不持有它们；`redis` / `cache` / `database` 客户端均由各仓在 `resources` 中自行构造（§3.1 / §3.2）。
 
 ---
 
@@ -60,12 +60,14 @@
 
 使用者只接触以下几类导出（`packages/server/source/app/index.ts`）：
 
-1. `defineServer()` / `isServer()` / `startServer()` / `generateOpenApi()`（定义 / 启动 / 出文档）
-2. `createXxxMiddleware()` / `defaultMiddlewares()`（**标准**中间件工厂，只在要改默认行为时出现）
+1. `defineServer()` / `startServer()` / `generateOpenApi()`（定义 / 启动 / 出文档）
+2. `createCorsMiddleware()` / `createAuthMiddleware()`（**标准**中间件工厂，只在要改默认行为时出现）
 3. `UserError` / `SystemError`（**错误类型**，框架导出；业务抛出二者，§5.1）
-4. `createRedis()` / `createCache()`（引导期 helper，只在 `resources` 里调用）
-5. `loadEnvFiles()` / `loadRuntimeEnvFiles()` / `resolveConfigEnv()`（工具进程显式加载 env；仅 `vitest.config.ts` / `scripts/*.ts` 这类构建工具进程需要）
-6. 常量 `REQUEST_ID_HEADER` / `DOC_ROUTE_PREFIX` / `DOC_SPEC_ROUTE` / `SERVER_BRAND`，以及 `types.ts` 的全部公共类型
+4. `loadEnvFiles()` / `ENV_FILE_LAYERS`（env 分层加载；仅 `vitest.config.ts` / `scripts/*.ts` 这类构建工具进程需要）
+5. 常量 `DOC_ROUTE_PREFIX`
+6. 类型：`LoggerLike`、分阶段 ctx（`ResourcesContext` / `ConfigContext` / `ServiceContext` / `MiddlewareContext`）、中间件单元（`MiddlewareUnit`）、鉴权（`AuthSkip` / `AuthVerifyInput` / `AuthVerifyMetadata` / `AuthVerifyResult`）
+
+> barrel 只再导出**被 app 目录之外的代码实际 `import` / `export … from` 过**的符号。其余此前导出的名字（`isServer` / `SERVER_BRAND` / `defaultMiddlewares` / `createRateLimitMiddleware` / `createContextMiddleware` / `createRedis` / `createCache` / `loadRuntimeEnvFiles` / `resolveConfigEnv` / `DEFAULT_LOG_LEVEL` / `REQUEST_ID_HEADER` / `DOC_SPEC_ROUTE` / `extractPermissionOperations`，以及 `ServerConfig` / `Server` / `AppIdentity` 等内部类型）**不再**从 app barrel 再导出；需要的仓内自行实现或从内部模块引用。
 
 配置层不再是独立 API：**env 由框架固定加载**，业务配置由 `defineServer({ config })` 里的一个方法提供（§3.1）。
 
@@ -89,7 +91,7 @@
 
 **② config：用户只提供 `config`**。业务运行配置（原 `globalConfig`）统一由 `defineServer` 的 `config: (ctx: ConfigContext<NoInfer<R>>) => C` 提供；框架负责调用（仅 `startServer` 路径）并把结果**直接作为 `ctx.config`** 交给 `services` / `middlewares`（`routers` 拿不到配置，见 §6）。**配置一次加载、进程内不变**（无热更新 / 失效通道）。入参 `ctx` 是**配置尚未就绪时的可见视图**（`ConfigContext` = `env` / `log` / `disposer` / `resources`），**不含** `config` / `services` / `app`；函数内可直接读 `process.env`（env 已由框架加载好），也可经 `ctx.resources.database` 读库。
 
-**连接串在配置前由 `resources` 直接读 env**：`DATABASE_URL` / `REDIS_URL`（及等价连接参数）由 `resources` 在**配置前**直接从 env 读（固定约定；框架只提供 `createRedis(env, log?)`，`database` 由各仓自行构造），用于构造资源包，**不**取自 `config` 返回值；故 `config` 的 `ctx` 已带上构造好的资源包，既不循环依赖，又能让业务配置从数据库加载（D9）。
+**连接串在配置前由 `resources` 直接读 env**：`DATABASE_URL` / `REDIS_URL`（及等价连接参数）由 `resources` 在**配置前**直接从 env 读（固定约定；`redis` / `database` 客户端均由各仓在 `resources` 内自行构造），用于构造资源包，**不**取自 `config` 返回值；故 `config` 的 `ctx` 已带上构造好的资源包，既不循环依赖，又能让业务配置从数据库加载（D9）。
 
 **③ 各仓现在手写、本设计不再需要的内容**：
 
@@ -97,8 +99,8 @@
 |---|---|
 | `load-env.ts`（三仓 md5 相同、`expense` 缺失） | 框架在 `startServer` 最早阶段固定 `loadEnvFiles()` |
 | `getPortFromEnv()` / `DEFAULT_INTERNAL_PORT` | 固定读取 `API_PORT`（不回退 `PORT`） |
-| `resolveDatabaseUrl()` 等约 70 行连接串解析 | 收敛进 `resources` 自身（从 env 读 `DATABASE_URL` / `REDIS_URL`，在**配置前**引导；框架只提供 `createRedis(env)`）；`config` 只管业务配置值 |
-| `resolveRedisUrl()` / `resolveCachePrefix()` | 连接串同上（`createRedis(env)` 从 env 读）；`cache` 前缀改由调用方给出（`createCache({ env, prefix, redis? })`，惯例 `<service>:`，§3.2） |
+| `resolveDatabaseUrl()` 等约 70 行连接串解析 | 收敛进 `resources` 自身（从 env 读 `DATABASE_URL` / `REDIS_URL`，在**配置前**引导）；`config` 只管业务配置值 |
+| `resolveRedisUrl()` / `resolveCachePrefix()` | 连接串同上（各仓在 `resources` 内从 env 读）；`cache` 前缀由调用方给出（惯例 `<service>:`，§3.2） |
 | `global-config.ts`（294～415 行/仓） | 由 `config()` 返回值 `C` 取代；各服务只留专属值 schema（文件不删） |
 | `config/index.ts` 的 `export const config = loadConfig()` | `defineServer({ config })` |
 
@@ -115,16 +117,12 @@
 | `generateOpenApi(server)` | 只出 spec，跑到能拿到 schema 就停 | `Promise<OpenApiDocument>` |
 
 ```ts
-import {
-  createAuthMiddleware, createCache, createRateLimitMiddleware,
-  createRedis, defaultMiddlewares, defineServer, generateOpenApi, startServer,
-} from '@taicode/common-server/app'
+import { createAuthMiddleware, createCorsMiddleware, defineServer, generateOpenApi, startServer } from '@taicode/common-server/app'
 
 /** 资源包形状（resources 返回值；⚠️ 必须显式标注返回类型）*/
 interface AccountResources {
-  database: DatabaseModule<unknown>
-  redis: RedisHandle | undefined
-  cache: RedisCache
+  database: PrismaClient
+  cache: AccountCache
 }
 
 /** 一份定义，两个入口共用；泛型 R / C / S 全部由工厂返回类型推导 */
@@ -134,33 +132,22 @@ export const server = defineServer({
     title: 'Taicode Account Service',
     version: pkg.version,                     // 必填；openapi + 权限注册用；建议从 package.json 读入；不得从 env / 数据库推导
   },
-  // 统一引导块：构造资源包；在 config 之前执行
-  resources: (ctx): AccountResources => {     // ⚠️ 返回值必须显式标注返回类型（否则资源实现回调参数吃隐式 any）
-    const redis = createRedis(ctx.env, ctx.log)   // 无 REDIS_URL → undefined（类型写 `RedisHandle | undefined`）
-    const connectionString = process.env.DATABASE_URL ?? ''
-    const schema = new URL(connectionString).searchParams.get('schema') ?? 'public'
-    return {
-      // 各仓自行构造（框架不提供 Prisma 工厂）：适配器经构造参数注入；
-      // ⚠️ `?schema=` 是 Prisma 约定，pg 不认、会静默丢弃 → 必须转成 `options: '--search_path=…'`
-      database: new PrismaClient({
-        adapter: new PrismaPg({ connectionString, options: `--search_path=${schema}` }, { schema }),
-      }),
-      redis,
-      cache: createCache({ env: ctx.env, prefix: 'account:', redis }),
-    }
-  },
+  // 统一引导块：构造资源包（仓内 `createResources(ctx)`：读 env、惰性包装 redis / Prisma，只构造不建连）；在 config 之前执行
+  // ⚠️ 返回值必须显式标注返回类型（否则资源实现回调参数吃隐式 any）
+  // ⚠️ 各仓自行构造 Prisma 客户端（框架不提供 Prisma 工厂）：适配器经构造参数注入；
+  //    `?schema=` 是 Prisma 约定，pg 不认、会静默丢弃 → 必须转成 `options: '--search_path=…'`
+  resources: (ctx): AccountResources => createResources(ctx),
   config: (ctx) => ({                     // 唯一需要提供的配置方法；ctx: ConfigContext<R>（env 已加载、资源包已在 ctx.resources）
     server: { domain: process.env.SERVER_DOMAIN },
     cors: { origins: [] },
     account: { enabled: true, serviceUrl: process.env.ACCOUNT_SERVICE_URL },
   }),
 
-  // 中间件：有序数组，框架严格按返回顺序注册（省略 = 编译错误；要默认预设就显式展开 defaultMiddlewares）
-  // account 是签发方，不校下游：整体替换校验实现（verify），再追加 rateLimit。
+  // 中间件：有序数组，框架严格按返回顺序注册（省略 = 编译错误）
+  // account 是签发方，不校下游：整体替换校验实现（verify）。
   middlewares: (ctx) => [
-    ...defaultMiddlewares(ctx).slice(0, -1),
+    createCorsMiddleware(ctx),
     createAuthMiddleware(ctx, { verify: authorize }),
-    createRateLimitMiddleware(ctx, { defaultLimit: { max: 600, windowMs: 60_000 } }),
   ],
 
   services: (ctx) => createServices(ctx.resources.database, ctx.resources.cache),
@@ -275,7 +262,7 @@ export interface StartServerOptions {
 
 **出 spec 的 cache / redis 语义（写死）**：两条规则让「出 spec 不需要真连 Redis」**结构性成立**——
 
-- **规则 A（惰性包装）**：`resources(ctx)` 在**两个入口都执行**（含出 spec 路径），但只**构造**资源包、**不建连**；`redis` / `cache` 一律是惰性包装（`createRedis(env)` / `createCache({...})`），构造时不建连、不 ping，首次真正使用才建连，故 spec 路径不触发任何连接。
+- **规则 A（惰性包装）**：`resources(ctx)` 在**两个入口都执行**（含出 spec 路径），但只**构造**资源包、**不建连**；`redis` / `cache` 一律是惰性包装，构造时不建连、不 ping，首次真正使用才建连，故 spec 路径不触发任何连接。
 - **规则 B（硬约束）**：`resources` / `services` / `routers` / `middlewares` 的工厂**不得在构造期查库 / 连 Redis / 发网络请求**；一切需要真实连接的初始化放 service 的 `init()`。违反会在 `generateOpenApi` **立刻暴露**。
 - **规则 B 补充（`ctx.config` 在出 spec 路径抛错）**：`generateOpenApi` 不跑 `config` 槽位，故该路径下 `ctx.config`（`services` / `middlewares` 的 getter）**一律抛 `SystemError('CONFIG_UNAVAILABLE')`**；任何单元都**不得在构造期读配置**（与规则 B 一致）。`routers` 的 ctx 没有 `config`，结构性不受影响。spec 路径无请求，正常不会触发。
 
@@ -502,7 +489,7 @@ export interface AuthMiddlewareOptions<C = unknown, S = unknown> {
 - **`cookieNames` 缺省**：未传或传空数组时，请求期现读配置的 `server.cookieNames`；仍为空则回落 `['token']`。
 - **`operation` / `accessControls` / `resource` / `metadata`**：由中间件自动填入，调用方无需传。`operation` 优先取匹配路由 `schema.operationId`，未声明时回落 `request.routeOptions.url`；`accessControls` 取 `request.routeOptions.config.accessControls`；`resource` 取 `request.params`（路由参数）；`metadata` 取 `{ requestId, method, url, ip, ips, userAgent, referrer }`。
 - **`service`**：中间件自动补为身份块的 `service`，故 `verify` 的实际入参是 `AuthVerifyInput & { service: string }`。
-- **默认 `skip`**（`defaultAuthSkip`，同属公共导出）：`OPTIONS` → 未匹配路由（无 `routeOptions.url`）→ `docPath` 前缀 → 路由配置含 `NoLoginRequired`，任一命中即放行。**account `serviceUrl` 门槛不在 `skip` 内**：它由 `preValidation` 钩子承担，且**仅在使用内置 verify 时**生效（`!options.verify && !account?.serviceUrl` 时放行）；提供自定义 `verify` 时仍照常校验。
+- **默认 `skip`**（`defaultAuthSkip`，`createAuthMiddleware` 内部默认；不再从 app barrel 导出）：`OPTIONS` → 未匹配路由（无 `routeOptions.url`）→ `docPath` 前缀 → 路由配置含 `NoLoginRequired`，任一命中即放行。**account `serviceUrl` 门槛不在 `skip` 内**：它由 `preValidation` 钩子承担，且**仅在使用内置 verify 时**生效（`!options.verify && !account?.serviceUrl` 时放行）；提供自定义 `verify` 时仍照常校验。
 - **默认 `verify`**（框架内置 account HTTP 客户端）：`POST ${account.serviceUrl}/gateway/verify`，体 `{ token, apiKey, service, operation, resource, accessControls, metadata }`；成功判定 = HTTP ok **且** 信封 `status === 'SUCCESS'`，否则抛 `UserError(status ?? 'AUTH_FAILED', message)`；成功时 `request.user = result.user`、`request.token = result.token`（默认实现回填 `data.token ?? 入参 token`）。account 未配置 `serviceUrl` 时抛 `SystemError('CONFIG_UNAVAILABLE')`。
 - **`mapError` 缺省**：`UserError` / `SystemError` 原样抛出，其余（网络失败 / 非 JSON / 未知异常）→ `SystemError('EXTERNAL_SERVICE_ERROR', { cause })`。
 
