@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 
 import { defineServer, generateOpenApi, startServer } from './entries.js'
-import { createRedis } from './redis.js'
+import { createRedis } from './helpers/redis.js'
 
 import type { FastifySchema } from 'fastify'
 

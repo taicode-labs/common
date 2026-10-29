@@ -12,8 +12,8 @@ import {
   readConfigKey,
   requireConfig,
 } from './context.js'
-import { createFastify, registerCore } from './core/index.js'
-import { registerSystemRoutes } from './core/system-routes.js'
+import { createFastify, registerCore } from '../core/index.js'
+import { registerSystemRoutes } from '../core/system-routes.js'
 import {
   CONFIG_STAGE,
   disposeServices,
@@ -29,8 +29,8 @@ import {
 import { runShutdown } from './shutdown.js'
 import { attachSignalHandlers } from './signal.js'
 
-import type { ConfigEnv } from './env.js'
-import type { AppInstance, ErrorClassifier, ResourcesView, Server, ShutdownContext } from './types.js'
+import type { ConfigEnv } from '../env.js'
+import type { AppInstance, ErrorClassifier, ResourcesView, Server, ShutdownContext } from '../types.js'
 import type { FastifyInstance } from 'fastify'
 
 /** 内部步序（`prepare` → `compose` → `activate`）：`startServer` / `generateOpenApi` 共用。 */
@@ -122,12 +122,13 @@ export async function bootServer<R, C, S>(input: BootInput<R, C, S>): Promise<Bo
   const instance = app as unknown as AppInstance
   const log = app.log
   // 每个阶段一个 Disposer：创建与释放同处一地，关闭时按阶段逆序 flush
+  // 失败日志走应用 pino 流（`log`）+ 阶段标签，不再落进 base 全局 logger
   const disposers = {
-    resources: new Disposer(),
-    config: new Disposer(),
-    services: new Disposer(),
-    middlewares: new Disposer(),
-    routers: new Disposer(),
+    resources: new Disposer({ log, label: 'resources' }),
+    config: new Disposer({ log, label: 'config' }),
+    services: new Disposer({ log, label: 'services' }),
+    middlewares: new Disposer({ log, label: 'middlewares' }),
+    routers: new Disposer({ log, label: 'routers' }),
   }
   const holder = createConfigHolder<C>()
 

@@ -1,4 +1,4 @@
-import { bootServer, BOOT_PHASE_OPENAPI, BOOT_PHASE_START } from './boot.js'
+import { bootServer, BOOT_PHASE_OPENAPI, BOOT_PHASE_START } from './boot/boot.js'
 import { loadRuntimeEnvFiles, resolveConfigEnv } from './env.js'
 import { SERVER_BRAND } from './types.js'
 

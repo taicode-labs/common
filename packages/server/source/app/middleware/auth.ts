@@ -1,11 +1,11 @@
-import { readConfigKey } from '../context.js'
+import { readConfigKey } from '../boot/context.js'
 import { readServerIdentity } from '../core/identity.js'
 import { DOC_ROUTE_PREFIX } from '../core/openapi.js'
 import { SystemError, UserError } from '../errors.js'
-import { readRegisteredOperations, toPermissionOperations } from '../permission-operations.js'
+import { readRegisteredOperations, toPermissionOperations } from '../core/permission-operations.js'
 
 import type { MiddlewareContext, MiddlewareUnit } from '../types.js'
-import type { PermissionOperation } from '../permission-operations.js'
+import type { PermissionOperation } from '../core/permission-operations.js'
 import type { FastifyRequest } from 'fastify'
 
 /**

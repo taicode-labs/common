@@ -1,7 +1,7 @@
 import Fastify from 'fastify'
 import { serializerCompiler, validatorCompiler } from 'fastify-type-provider-zod'
 
-import { installRegisteredOperations } from '../permission-operations.js'
+import { installRegisteredOperations } from './permission-operations.js'
 import { registerCookie } from './cookie.js'
 import { attachServerIdentity } from './identity.js'
 import { createLoggerOptions } from './logging.js'

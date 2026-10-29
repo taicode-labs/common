@@ -1,6 +1,6 @@
 import cors from '@fastify/cors'
 
-import { readConfigKey } from '../context.js'
+import { readConfigKey } from '../boot/context.js'
 
 import type { MiddlewareContext, MiddlewareUnit } from '../types.js'
 

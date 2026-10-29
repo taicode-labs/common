@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { defineServer, generateOpenApi, startServer } from './entries.js'
 import { SystemError, UserError } from './errors.js'
 import { defaultMiddlewares } from './middleware/index.js'
-import { createCache, createRedis } from './redis.js'
+import { createCache, createRedis } from './helpers/redis.js'
 
 import type { RedisCache } from '../redis-cache/index.js'
 import type { RedisHandle } from './types.js'

@@ -1,7 +1,7 @@
-import { SystemError } from './errors.js'
+import { SystemError } from '../errors.js'
 
 import type { Disposer } from '@taicode/common-base'
-import type { ConfigEnv } from './env.js'
+import type { ConfigEnv } from '../env.js'
 import type {
   AppInstance,
   ConfigContext,
@@ -13,7 +13,7 @@ import type {
   RouterContext,
   ServiceContext,
   ShutdownContext,
-} from './types.js'
+} from '../types.js'
 
 /**
  * 分阶段 ctx 的运行时构造（N1 §2）。

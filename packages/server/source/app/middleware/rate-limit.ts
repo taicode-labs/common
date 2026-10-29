@@ -3,7 +3,7 @@ import { MemoryRateLimitStore } from '../../rate-limiter/memory-store.js'
 import { readServerIdentity } from '../core/identity.js'
 import { UserError } from '../errors.js'
 
-import type { RateLimitRule } from '../type-augment.js'
+import type { RateLimitRule } from '../helpers/type-augment.js'
 import type { MiddlewareContext, MiddlewareUnit } from '../types.js'
 import type { RateLimitStore } from '../../rate-limiter/types.js'
 import type { FastifyRequest } from 'fastify'

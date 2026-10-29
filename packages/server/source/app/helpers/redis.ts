@@ -1,7 +1,7 @@
-import { createRedisClient, RedisCache } from '../redis-cache/index.js'
+import { createRedisClient, RedisCache } from '../../redis-cache/index.js'
 
-import type { ConfigEnv } from './env.js'
-import type { LoggerLike, RedisHandle } from './types.js'
+import type { ConfigEnv } from '../env.js'
+import type { LoggerLike, RedisHandle } from '../types.js'
 
 /**
  * 引导期 Redis / cache helper（N2 §2.13）。

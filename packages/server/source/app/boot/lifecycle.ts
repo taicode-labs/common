@@ -1,5 +1,5 @@
 import type { Disposer } from '@taicode/common-base'
-import type { LoggerLike } from './types.js'
+import type { LoggerLike } from '../types.js'
 
 /**
  * 生命周期序（N1 §4 / N2 §2.5）。
