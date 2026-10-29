@@ -1,6 +1,5 @@
+import { SystemError, UserError } from '@taicode/common-base'
 import { hasZodFastifySchemaValidationErrors, isResponseSerializationError } from 'fastify-type-provider-zod'
-
-import { SystemError, UserError } from '../errors.js'
 
 import type { FastifyInstance } from 'fastify'
 import type { ErrorClassifier } from '../types.js'
@@ -10,12 +9,25 @@ import type { ErrorClassifier } from '../types.js'
  *
  * - 成功信封 `{ status: 'SUCCESS', message: 'ok', data }`（由 `preSerialization` 统一包裹）。
  * - 错误信封 `{ status: <错误码字符串>, message, data: null }`。
- * - `setErrorHandler` 固定分支：`UserError`→400（`error.status` 字面量）/ `SystemError`→500 /
+ * - `setErrorHandler` 固定分支：`UserError`→400 / `SystemError`→500 /
  *   zod→400 / serde→500 / 资源（各资源 `ctx.registerClassifyError` 注册的分类器）→500 / 未知→500；**禁止按 `error.type` 细分**。
  * - `setNotFoundHandler` → 404 + `NOT_IMPLEMENTED`（落 `warn`，文案对齐 expense/notice）。
  * - 错误日志分级：`UserError` / zod → `warn`，其余 → `error`（带 stack）。
  * - **错误只给稳定码**（`status` 放错误码字符串），文案不归框架（由前端 / i18n 决定，§10-6）。
+ *
+ * 错误类型本身**不在这里定义**：`UserError` / `SystemError` 复用 `@taicode/common-base` 的
+ * 单一来源（连 `Symbol.for` 品牌都同名，故 base 抛出的同类错误同样被识别），框架只负责
+ * **状态码映射**与响应信封，不重复实现错误类。
  */
+
+/**
+ * 固定状态码映射（D7）：`UserError`→400 / `SystemError`→500。
+ *
+ * 映射写在框架侧而非错误类上（base 的类不带 `status`）。判定一律走 `is()` 品牌守卫，
+ * **不用 `instanceof`**——跨包 / 编译后 / 原型链丢失都仍然可靠；**禁止按 `error.type` 细分**。
+ */
+const USER_ERROR_STATUS = 400
+const SYSTEM_ERROR_STATUS = 500
 
 const SUCCESS_STATUS = 'SUCCESS'
 const NOT_IMPLEMENTED_STATUS = 'NOT_IMPLEMENTED'
@@ -94,13 +106,13 @@ export function registerResponse(app: FastifyInstance, options: ResponseCoreOpti
     // ① UserError → 400
     if (UserError.is(error)) {
       request.log.warn({ err: error }, '[response] user error')
-      return reply.code(error.status).send(createErrorResponse(error.type, resolveMessage(error)))
+      return reply.code(USER_ERROR_STATUS).send(createErrorResponse(error.type, resolveMessage(error)))
     }
 
     // ② SystemError → 500
     if (SystemError.is(error)) {
       request.log.error({ err: error }, '[response] system error')
-      return reply.code(error.status).send(createErrorResponse(error.type, resolveMessage(error)))
+      return reply.code(SYSTEM_ERROR_STATUS).send(createErrorResponse(error.type, resolveMessage(error)))
     }
 
     // ③ zod 校验失败 → 400

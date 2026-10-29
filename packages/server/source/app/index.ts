@@ -8,9 +8,6 @@ export { defineServer, startServer, generateOpenApi } from './entries.js'
 // ── 配置层（env 固定加载）────────────────────────────────────────
 export { loadEnvFiles, ENV_FILE_LAYERS } from './env.js'
 
-// ── 错误类型（N2 §2.12）──────────────────────────────────────────
-export { UserError, SystemError } from './errors.js'
-
 // ── 标准中间件单元 ───────────────────────────────────────────────
 export { createCorsMiddleware, createAuthMiddleware } from './middleware/index.js'
 

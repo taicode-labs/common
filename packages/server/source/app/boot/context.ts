@@ -1,4 +1,4 @@
-import { SystemError } from '../errors.js'
+import { SystemError } from '@taicode/common-base'
 
 import type { Disposer } from '@taicode/common-base'
 import type { ConfigEnv } from '../env.js'

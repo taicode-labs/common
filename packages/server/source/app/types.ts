@@ -1,10 +1,9 @@
-import type { Disposer } from '@taicode/common-base'
+import type { Disposer, SystemError } from '@taicode/common-base'
 import type { FastifyBaseLogger, FastifyInstance, RawServerDefault } from 'fastify'
 import type { ZodTypeProvider } from 'fastify-type-provider-zod'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 
 import type { ConfigEnv } from './env.js'
-import type { SystemError } from './errors.js'
 
 /**
  * `defineServer` 槽位口径与接口类型（N1 / N2，**唯一规格来源**）。

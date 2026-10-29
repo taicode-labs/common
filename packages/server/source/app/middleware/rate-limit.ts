@@ -1,7 +1,8 @@
+import { UserError } from '@taicode/common-base'
+
 import { createRateLimitKey, RateLimiter } from '../../rate-limiter/rate-limiter.js'
 import { MemoryRateLimitStore } from '../../rate-limiter/memory-store.js'
 import { readServerIdentity } from '../core/identity.js'
-import { UserError } from '../errors.js'
 
 import type { RateLimitRule } from '../helpers/type-augment.js'
 import type { MiddlewareContext, MiddlewareUnit } from '../types.js'

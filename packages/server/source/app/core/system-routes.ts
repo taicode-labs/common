@@ -1,7 +1,6 @@
-import { catchIt } from '@taicode/common-base'
+import { catchIt, SystemError } from '@taicode/common-base'
 import { z } from 'zod'
 
-import { SystemError } from '../errors.js'
 import { routerSchema } from '../../schema/index.js'
 
 import type { AppIdentity, AppInstance } from '../types.js'

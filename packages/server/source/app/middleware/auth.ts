@@ -1,7 +1,8 @@
+import { SystemError, UserError } from '@taicode/common-base'
+
 import { readConfigKey } from '../boot/context.js'
 import { readServerIdentity } from '../core/identity.js'
 import { DOC_ROUTE_PREFIX } from '../core/openapi.js'
-import { SystemError, UserError } from '../errors.js'
 import { readRegisteredOperations, toPermissionOperations } from '../core/permission-operations.js'
 
 import type { MiddlewareContext, MiddlewareUnit } from '../types.js'
