@@ -100,7 +100,7 @@ function combineClassifiers(classifiers: ErrorClassifier[]): ErrorClassifier | u
  * 4. services(ctx={log,disposer,resources,config}) → S，随后按声明序 init()（仅 start 路径）
  * 5. middlewares(ctx={app,log,disposer,services,config}) → 按数组序 register(app)
  * 6. 框架内置系统路由（`/` / `/health` / `/system/health` / `/system/info`）先就位
- * 7. routers(ctx={app,log,disposer,services})           → 注册业务路由（槽位可选）
+ * 7. routers(ctx={app,log,disposer,services})           → 注册业务路由（槽位必填）
  * 8. ready / listen
  * ```
  *
@@ -196,10 +196,8 @@ export async function bootServer<R, C, S>(input: BootInput<R, C, S>): Promise<Bo
     readConfig: (key: string): unknown => readConfigKey(requireConfig(holder), key),
   })
 
-  // ⑥ routers（两个入口都执行；业务路由槽位**可选**，纯系统路由应用可省略）
-  if (typeof server.routers === 'function') {
-    await server.routers(createRouterContext({ app: instance, log, disposer: disposers.routers, services }))
-  }
+  // ⑥ routers（两个入口都执行；业务路由槽位**必填**，无业务路由也要传 `() => {}`）
+  await server.routers(createRouterContext({ app: instance, log, disposer: disposers.routers, services }))
 
   // ── activate ─────────────────────────────────────────────────────────────
   const runShutdownFlow = async (): Promise<void> => {

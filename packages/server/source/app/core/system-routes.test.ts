@@ -10,7 +10,7 @@ import type { Server } from '../types.js'
  * 四个端点与既有应用 `createSystemRouter` 契约对齐（路径 / 方法 / 信封 / NoLogin 语义）：
  * `GET /`、`GET /health`、`POST /system/health`、`POST /system/info`。
  *
- * 本文件同时验证 `routers` 槽位**可选**：省略后框架仍自动注册系统路由。
+ * 本文件同时验证：即使 `routers` 槽位不写任何业务路由（`() => {}`），框架仍自动注册系统路由。
  */
 
 interface TestConfig {
@@ -18,7 +18,7 @@ interface TestConfig {
   admin?: { usernames?: string[] } | null
 }
 
-/** 建一个不写 `routers` 的最小服务器（验证系统路由由框架自动注册） */
+/** 建一个无业务路由的最小服务器（`routers` 必填但不注册任何业务路由，验证系统路由由框架自动注册） */
 function createServer(services: Record<string, unknown> = {}, config: TestConfig = {}): Server<Record<string, never>, TestConfig, Record<string, unknown>> {
   return defineServer({
     app: { service: 'system-routes-test', title: 'System Routes Test', version: '9.9.9' },
@@ -26,7 +26,8 @@ function createServer(services: Record<string, unknown> = {}, config: TestConfig
     config: () => config,
     services: () => services,
     middlewares: () => [],
-    // 刻意省略 `routers`：验证可选槽位
+    // `routers` 必填：无业务路由也要显式传入空实现
+    routers: () => {},
   })
 }
 
@@ -162,7 +163,7 @@ describe('框架内置系统路由（core/system-routes.ts）', () => {
     }
   })
 
-  it('routers 可选：省略后仍可注册业务路由（同时系统路由已在位）', async () => {
+  it('routers 必填：注册业务路由时系统路由已在位', async () => {
     const server = defineServer({
       app: { service: 'system-routes-with-business', title: 'With Business', version: '1.0.0' },
       resources: () => ({}),
