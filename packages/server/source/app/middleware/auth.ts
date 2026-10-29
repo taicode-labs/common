@@ -1,21 +1,22 @@
+import { readConfigKey } from '../context.js'
+import { readServerIdentity } from '../core/identity.js'
 import { DOC_ROUTE_PREFIX } from '../core/openapi.js'
 import { SystemError, UserError } from '../errors.js'
 import { readRegisteredOperations, toPermissionOperations } from '../permission-operations.js'
-import { attachAdapter, readConfigValue } from './internal.js'
 
+import type { MiddlewareContext, MiddlewareUnit } from '../types.js'
 import type { PermissionOperation } from '../permission-operations.js'
-import type { MiddlewareContext, MiddlewareUnit, ServiceContext } from '../types.js'
 import type { FastifyRequest } from 'fastify'
 
 /**
- * 标准中间件单元 `auth`（设计 §5.2，可替换）。
+ * 标准中间件单元 `auth`（可替换）。
  *
- * 校验下游 token（4/5 服务用）。默认 `skip`：`OPTIONS` → 未匹配路由 → `NoLoginRequired` →
- * `docPath`。默认 `verify` 为**框架内置 account HTTP 客户端**（`POST /gateway/verify` + 信封解析），
- * 可经 `verify` 整体替换；account `serviceUrl` 门槛**仅作用于内置 verify**（自定义 `verify` 不受约束）。
+ * 校验下游 token（4/5 服务用）。默认 `skip`：`OPTIONS` → 未匹配路由 → `NoLoginRequired` → `docPath`。
+ * 默认 `verify` 为**框架内置 account HTTP 客户端**（`POST /gateway/verify` + 信封解析），可经
+ * `verify` 整体替换；account `serviceUrl` 门槛**仅作用于内置 verify**（自定义 `verify` 不受约束）。
  *
  * 另在 `onReady` 阶段默认（`registerPermissions !== false`）向 account **自注册权限操作目录**
- * （`POST /permission/operation/register`，见 `../permission-operations.js`）。
+ * （`POST /permission/operation/register`）。
  */
 
 export interface AuthVerifyMetadata {
@@ -44,9 +45,10 @@ export interface AuthVerifyResult {
   token?: unknown
 }
 
-export type AuthSkip = (
+/** 跳过条件（返回 true 即放行）；缺省为框架默认 skip 集合 */
+export type AuthSkip<C = unknown, S = unknown> = (
   request: FastifyRequest,
-  ctx: MiddlewareContext<unknown, unknown>,
+  ctx: MiddlewareContext<C, S>,
 ) => boolean | undefined
 
 export interface AccountIntegrationConfig {
@@ -56,7 +58,7 @@ export interface AccountIntegrationConfig {
   secretKey?: string
 }
 
-export interface AuthMiddlewareOptions<Database = unknown, Config = unknown> {
+export interface AuthMiddlewareOptions<C = unknown, S = unknown> {
   /**
    * 整体替换校验实现（缺省走框架内置 account HTTP 客户端）。
    *
@@ -64,33 +66,37 @@ export interface AuthMiddlewareOptions<Database = unknown, Config = unknown> {
    */
   verify?: (
     input: AuthVerifyInput & { service: string },
-    ctx: MiddlewareContext<Database, Config>,
+    ctx: MiddlewareContext<C, S>,
   ) => Promise<AuthVerifyResult>
-  /** 读取 token 的 cookie 名（缺省现读 `ctx.readConfig('server').cookieNames`） */
+  /** 读取 token 的 cookie 名（缺省现读配置的 `server.cookieNames`） */
   cookieNames?: string[]
   /**
    * 是否在 `startServer` 的 `onReady` 阶段向 account 自注册权限操作（默认 `true`）。
    *
-   * 跳过条件：本项为 `false`；或 `ctx.readConfig('account')` 无 `serviceUrl`（自然排除 account
-   * 自身）；或出 spec 路径（`generateOpenApi` 不调 `loadConfig`，配置不可用）。
-   * 注册失败**不致命**：`log.error` 后继续启动，不中断 `startServer`。
+   * 跳过条件：本项为 `false`；或配置的 `account` 无 `serviceUrl`（自然排除 account 自身）；
+   * 或出 spec 路径（`generateOpenApi` 不跑 `config` 槽位，配置不可用）。注册失败**不致命**：
+   * `log.error` 后继续启动，不中断 `startServer`。
    */
   registerPermissions?: boolean
   /** 跳过条件（返回 true 即放行）；缺省为框架默认 skip 集合 */
-  skip?: AuthSkip
+  skip?: AuthSkip<C, S>
   /** 错误映射（缺省：非 `UserError` / `SystemError` 一律 → `SystemError('EXTERNAL_SERVICE_ERROR')`） */
   mapError?: (error: unknown) => Error
 }
 
-function readAccount(account: unknown): AccountIntegrationConfig | undefined {
-  return account as AccountIntegrationConfig | undefined
+function readAccount(config: unknown): AccountIntegrationConfig | undefined {
+  return readConfigKey(config, 'account') as AccountIntegrationConfig | undefined
 }
 
-function readCookieNames(server: unknown, fallback?: string[]): string[] {
+function readServer(config: unknown): { cookieNames?: string[] } | undefined {
+  return readConfigKey(config, 'server') as { cookieNames?: string[] } | undefined
+}
+
+function readCookieNames(config: unknown, fallback?: string[]): string[] {
   if (fallback && fallback.length > 0) {
     return fallback
   }
-  const configured = (server as { cookieNames?: string[] } | undefined)?.cookieNames
+  const configured = readServer(config)?.cookieNames
   return Array.isArray(configured) && configured.length > 0 ? configured : ['token']
 }
 
@@ -111,7 +117,7 @@ function extractAuth(request: FastifyRequest, cookieNames: string[]): { token?: 
   return {}
 }
 
-/** 框架默认 skip（设计 §5.2）：OPTIONS → 未匹配路由 → NoLoginRequired → docPath */
+/** 框架默认 skip：OPTIONS → 未匹配路由 → NoLoginRequired → docPath */
 export function defaultAuthSkip(request: FastifyRequest, ctx: MiddlewareContext<unknown, unknown>): boolean {
   void ctx
   if (request.method === 'OPTIONS') {
@@ -130,14 +136,14 @@ export function defaultAuthSkip(request: FastifyRequest, ctx: MiddlewareContext<
   return false
 }
 
-/** `defaultVerify` 入参（参数类型注解内的内联对象类型已按 lint 规则外提） */
+/** `defaultVerify` 入参 */
 type AuthVerifyPayload = AuthVerifyInput & { service: string }
 
 async function defaultVerify(input: AuthVerifyPayload, account: AccountIntegrationConfig | undefined): Promise<AuthVerifyResult> {
   const serviceUrl = account?.serviceUrl
   if (!serviceUrl) {
     // 内置 verify 依赖 account `serviceUrl`；缺失时抛明确错误
-    // （不再 `new URL(path, undefined)` 抛 TypeError）——设计 §5.2.1 / §10-18
+    // （不再 `new URL(path, undefined)` 抛 TypeError）
     throw new SystemError(
       'CONFIG_UNAVAILABLE',
       undefined,
@@ -172,7 +178,7 @@ async function defaultVerify(input: AuthVerifyPayload, account: AccountIntegrati
   return { user: payload.data?.user, token: payload.data?.token ?? input.token }
 }
 
-/** account 权限操作注册端点（设计 §5.2，固定路径） */
+/** account 权限操作注册端点（固定路径） */
 const PERMISSION_OPERATION_REGISTER_PATH = '/permission/operation/register'
 
 /** 自注册请求体（对齐 account `RegisterPermissionOperationData['body']`） */
@@ -208,9 +214,7 @@ async function requestPermissionRegistration(account: AccountIntegrationConfig, 
   }
 }
 
-export function createAuthMiddleware<Database = unknown, Config = unknown>(
-  options: AuthMiddlewareOptions<Database, Config> = {},
-): MiddlewareUnit<Database, Config> {
+export function createAuthMiddleware<C = unknown, S = unknown>(ctx: MiddlewareContext<C, S>, options: AuthMiddlewareOptions<C, S> = {}): MiddlewareUnit {
   const skip = options.skip ?? defaultAuthSkip
   const mapError =
     options.mapError ??
@@ -219,28 +223,24 @@ export function createAuthMiddleware<Database = unknown, Config = unknown>(
         ? error
         : new SystemError('EXTERNAL_SERVICE_ERROR', { cause: error }))
 
-  const unit: MiddlewareUnit<Database, Config> = {
+  return {
     name: 'auth',
-    handle: (_input, next) => next(),
-  }
+    register: (app) => {
+      const identity = readServerIdentity(app)
+      const service = identity?.service ?? ''
 
-  return attachAdapter<Database, Config, MiddlewareUnit<Database, Config>>(unit, {
-    register: (app, ctx: ServiceContext<Database, Config>) => {
       app.addHook('preValidation', async (request) => {
-        if (skip(request, ctx as MiddlewareContext<unknown, unknown>)) {
+        if (skip(request, ctx)) {
           return
         }
 
-        const account = readAccount(readConfigValue(ctx, 'account'))
+        const account = readAccount(ctx.config)
         // account `serviceUrl` 门槛仅作用于内置 verify：自定义 verify 不受约束，仍照常校验
         if (!options.verify && !account?.serviceUrl) {
           return
         }
 
-        const { token, apiKey } = extractAuth(
-          request,
-          readCookieNames(readConfigValue(ctx, 'server'), options.cookieNames),
-        )
+        const { token, apiKey } = extractAuth(request, readCookieNames(ctx.config, options.cookieNames))
         if (!token && !apiKey) {
           throw new UserError('INVALID_TOKEN', undefined, '缺少访问凭证')
         }
@@ -248,8 +248,8 @@ export function createAuthMiddleware<Database = unknown, Config = unknown>(
         const verifyInput: AuthVerifyInput & { service: string } = {
           token,
           apiKey,
-          service: ctx.service,
-          // 权限目录同源、与 url 解耦：优先路由 `schema.operationId`，未声明时回落 url（不 fail-closed 到空）
+          service,
+          // 权限目录同源、与 url 解耦：优先路由 `schema.operationId`，未声明时回落 url
           operation: request.routeOptions?.schema?.operationId ?? request.routeOptions?.url,
           resource: request.params as Record<string, unknown>,
           accessControls: request.routeOptions?.config?.accessControls,
@@ -282,10 +282,10 @@ export function createAuthMiddleware<Database = unknown, Config = unknown>(
       app.addHook('onReady', async () => {
         let account: AccountIntegrationConfig | undefined
         try {
-          account = readAccount(readConfigValue(ctx, 'account'))
+          account = readAccount(ctx.config)
         } catch (error) {
           if (SystemError.is(error) && error.type === 'CONFIG_UNAVAILABLE') {
-            // 出 spec 路径（generateOpenApi 不调 loadConfig）：配置不可用 → 跳过自注册（§10-10）
+            // 出 spec 路径（generateOpenApi 不跑 config 槽位）：配置不可用 → 跳过自注册
             return
           }
           ctx.log.error({ error }, '[PermissionOperation][auth] read account config failed')
@@ -303,15 +303,15 @@ export function createAuthMiddleware<Database = unknown, Config = unknown>(
             return
           }
           await requestPermissionRegistration(account, {
-            service: ctx.service,
-            version: ctx.version,
+            service,
+            version: identity?.version ?? '',
             operations,
           })
         } catch (error) {
-          // 失败不致命：与现状一致，只记日志、继续启动（不得抛错中断）
+          // 失败不致命：只记日志、继续启动（不得抛错中断）
           ctx.log.error({ error }, '[PermissionOperation][auth] self-registration failed')
         }
       })
     },
-  })
+  }
 }

@@ -7,16 +7,16 @@ import type { FastifyInstance, HTTPMethods } from 'fastify'
  *
  * 1. **路由注册表**（`installRegisteredOperations` / `readRegisteredOperations`）：core 装配期
  *    在 root 挂 `onRoute` 钩子，采集每条路由的 `{ method, url, operationId, summary, description, tags }`。
- *    `auth` 的权限自注册只读这张表，**不再依赖 `app.swagger()`**（swagger 只负责出文档）。
- * 2. **OpenAPI 文档提取**（`extractPermissionOperations`）：从 `paths` 提取，保留导出以兼容既有调用 / 测试。
+ *    `auth` 的权限自注册只读这张表，**不依赖 `app.swagger()`**（swagger 只负责出文档）。
+ * 2. **OpenAPI 文档提取**（`extractPermissionOperations`）：从 `paths` 提取。
+ *    各仓的 `onReady` 自注册（如 account 作为签发方走进程内调用）用它与 `app.swagger()` 配合，
+ *    **替代各仓自写实现**（已从公共面导出）。
  *
  * 目录元素形状（`{ operation, summary?, description?, tags? }`）与各仓原自写实现一致：
  *
  * - 缺 `operationId` 的条目（如 `parameters` / vendor 扩展 / 文档路由）**跳过**；
  * - 缺 `paths` / 空文档 → 返回 `[]`；
  * - `summary` / `description` / `tags` 缺省分别归一为 `''` / `''` / `[]`。
- *
- * 仅供框架内部使用（`auth` 单元的自注册）；**不进** `@taicode/common-server/app` 公共面。
  */
 
 /** 单条权限操作（对齐 account `POST /permission/operation/register` 的 `operations` 元素） */

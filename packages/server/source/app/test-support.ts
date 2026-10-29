@@ -1,10 +1,10 @@
 import type { ConfigEnv } from './env.js'
-import type { DatabaseModule, LoggerLike } from './types.js'
+import type { LoggerLike } from './types.js'
 
 /**
  * 测试公共助手（仅测试使用）。
  *
- * 只放「多个测试文件都要用」的小工具：记录型 logger、假数据层。
+ * 只放「多个测试文件都要用」的小工具：记录型 logger、测试用 env。
  * 断言与业务语义一律写在各自 `*.test.ts` 内，避免助手文件成为第二真相源。
  */
 
@@ -35,41 +35,14 @@ export function createRecordingLogger(): RecordingLogger {
   }
 }
 
-export interface FakeDatabaseCalls {
-  createClient: number
-  classifyError: number
-  dispose: number
-}
-
-export interface FakeDatabaseModule<Client> extends DatabaseModule<Client> {
-  readonly calls: FakeDatabaseCalls
-}
-
-/**
- * 测试用假数据层（不依赖真实 Postgres）。
- *
- * `createClient` 只返回既有对象（构造但不建连，对齐规则 A），并记录调用次数，
- * 供「`generateOpenApi` 会构造 client 但不建连」这类断言使用。
- */
-export function createFakeDatabaseModule<Client>(client: Client): FakeDatabaseModule<Client> {
-  const calls: FakeDatabaseCalls = { createClient: 0, classifyError: 0, dispose: 0 }
-  return {
-    calls,
-    createClient: () => {
-      calls.createClient += 1
-      return client
-    },
-    classifyError: () => {
-      calls.classifyError += 1
-      return null
-    },
-    dispose: () => {
-      calls.dispose += 1
-    },
-  }
-}
-
-/** 测试用 `ConfigEnv`（固定三项读取约定） */
+/** 测试用 `ConfigEnv`（固定读取约定：`ENV` / `API_PORT` / `LOG_LEVEL` / `DATABASE_URL` / `REDIS_URL`） */
 export function createTestConfigEnv(overrides: Partial<ConfigEnv> = {}): ConfigEnv {
-  return { ENV: 'test', API_PORT: '', LOG_LEVEL: 'info', ...overrides }
+  return {
+    ENV: 'test',
+    API_PORT: '',
+    LOG_LEVEL: 'info',
+    DATABASE_URL: '',
+    REDIS_URL: undefined,
+    ...overrides,
+  }
 }

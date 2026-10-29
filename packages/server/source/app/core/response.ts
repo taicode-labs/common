@@ -9,8 +9,8 @@ import type { FastifyInstance } from 'fastify'
  *
  * - 成功信封 `{ status: 'SUCCESS', message: 'ok', data }`（由 `preSerialization` 统一包裹）。
  * - 错误信封 `{ status: <错误码字符串>, message, data: null }`。
- * - `setErrorHandler` 固定分支：`UserError`→400 / `SystemError`→500 / zod→400 / serde→500 /
- *   Prisma（`database.classifyError`）→500 / 未知→500；**禁止按 `error.type` 细分**。
+ * - `setErrorHandler` 固定分支：`UserError`→400（`error.status` 字面量）/ `SystemError`→500 /
+ *   zod→400 / serde→500 / 数据层（资源包的 `classifyError`）→500 / 未知→500；**禁止按 `error.type` 细分**。
  * - `setNotFoundHandler` → 404 + `NOT_IMPLEMENTED`（落 `warn`，文案对齐 expense/notice）。
  * - 错误日志分级：`UserError` / zod → `warn`，其余 → `error`（带 stack）。
  * - **错误只给稳定码**（`status` 放错误码字符串），文案不归框架（由前端 / i18n 决定，§10-6）。
@@ -61,9 +61,9 @@ function resolveMessage(error: MessageResolvableError): string {
 }
 
 /**
- * 数据层错误分类器（`DatabaseModule.classifyError` 的裸函数形态）。
+ * 数据层错误分类器（资源包里带 `classifyError` 的值的裸函数形态）。
  *
- * 资源包（`setup` 返回值）里任何提供 `classifyError` 的值都会被用作响应错误分类；
+ * 资源包（`resources` 槽位返回值）里任何提供 `classifyError` 的值都会被用作响应错误分类；
  * 都没有时错误落 `UNKNOWN_ERROR` 兜底。
  */
 export type ErrorClassifier = (error: unknown) => SystemError | null
@@ -94,13 +94,13 @@ export function registerResponse(app: FastifyInstance, options: ResponseCoreOpti
     // ① UserError → 400
     if (UserError.is(error)) {
       request.log.warn({ err: error }, '[response] user error')
-      return reply.code(400).send(createErrorResponse(error.type, resolveMessage(error)))
+      return reply.code(error.status).send(createErrorResponse(error.type, resolveMessage(error)))
     }
 
     // ② SystemError → 500
     if (SystemError.is(error)) {
       request.log.error({ err: error }, '[response] system error')
-      return reply.code(500).send(createErrorResponse(error.type, resolveMessage(error)))
+      return reply.code(error.status).send(createErrorResponse(error.type, resolveMessage(error)))
     }
 
     // ③ zod 校验失败 → 400

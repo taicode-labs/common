@@ -51,18 +51,25 @@ export function loadEnvFiles(extraLayers: readonly string[] = []): void {
 }
 
 /**
- * 框架在配置前固定加载的 env（设计 §6）。
+ * 框架在配置前固定加载的 env（N2 §2.2）。
  *
- * 只读三项固定约定值：`ENV` / `API_PORT` / `LOG_LEVEL`；`debug` 由 `ENV === 'development'`
- * 派生；**绝不回退 `PORT`**（`PORT` 属 nginx）。
+ * 只读固定约定值：`ENV` / `API_PORT` / `LOG_LEVEL` / `DATABASE_URL` / `REDIS_URL`；
+ * `debug` 由 `ENV === 'development'` 派生；**绝不回退 `PORT`**（`PORT` 属 nginx）。
+ *
+ * **不给索引签名**：访问 `env.XXX` 拼错即编译错误。各仓若有额外 env，不扩展这个类型 ——
+ * 走 `process.env.XXX`（在 `resources(ctx)` 里读），框架不背书。
  */
 export interface ConfigEnv {
-  /** 运行环境标记；`debug` 由 `ENV === 'development'` 派生（设计 §3.1 ①） */
+  /** 运行环境标记；`debug` 由 `ENV === 'development'` 派生 */
   ENV: string
-  /** 监听端口；**只读 `API_PORT`，绝不回退 `PORT`**（设计 §3.1 ①） */
+  /** 监听端口；**只读 `API_PORT`，绝不回退 `PORT`** */
   API_PORT: string
-  /** 日志级别；默认 `info`（设计 §3.1 ①） */
+  /** 日志级别；默认 `info` */
   LOG_LEVEL: string
+  /** 数据层连接串（`resources` 只读它构造数据层客户端） */
+  DATABASE_URL: string
+  /** Redis 连接串；缺省 → redis 资源为 `undefined` */
+  REDIS_URL?: string
 }
 
 /** 读取固定 env（不加载文件）；`startServer` 会先 `loadRuntimeEnvFiles()` 再调用本函数 */
@@ -71,6 +78,8 @@ export function resolveConfigEnv(): ConfigEnv {
     ENV: process.env.ENV ?? '',
     API_PORT: process.env.API_PORT ?? '',
     LOG_LEVEL: process.env.LOG_LEVEL ?? DEFAULT_LOG_LEVEL,
+    DATABASE_URL: process.env.DATABASE_URL ?? '',
+    REDIS_URL: process.env.REDIS_URL,
   }
 }
 

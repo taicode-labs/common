@@ -1,48 +1,30 @@
 import { createRateLimitKey, RateLimiter } from '../../rate-limiter/rate-limiter.js'
 import { MemoryRateLimitStore } from '../../rate-limiter/memory-store.js'
-import { RedisRateLimitStore } from '../../rate-limiter/redis-store.js'
+import { readServerIdentity } from '../core/identity.js'
 import { UserError } from '../errors.js'
-import { attachAdapter } from './internal.js'
 
 import type { RateLimitRule } from '../type-augment.js'
-import type { MiddlewareUnit, ServiceContext } from '../types.js'
+import type { MiddlewareContext, MiddlewareUnit } from '../types.js'
 import type { RateLimitStore } from '../../rate-limiter/types.js'
 import type { FastifyRequest } from 'fastify'
 
 /**
- * 标准中间件单元 `rateLimit`（设计 §5.2，可替换；**不在默认预设内**）。
+ * 标准中间件单元 `rateLimit`（可替换；**不在默认预设内**）。
  *
- * 路由级限流 + Redis store（未配 Redis 自动降级 memory + warn）；`TOO_MANY_REQUESTS` 经
- * `UserError` 仍映射 **400**（契约 §8）。路由未声明 `config.rateLimit` 且未给 `defaultLimit`
- * 时该项空转（`no-op`）。
+ * 路由级限流；存储后端由调用方注入（缺省进程内 memory）。`TOO_MANY_REQUESTS` 经 `UserError`
+ * 仍映射 **400**。路由未声明 `config.rateLimit` 且未给 `defaultLimit` 时该项空转。
+ *
+ * 注：中间件的 ctx 看不到 `resources`（中间件不得直连数据层），因此 Redis store 需由调用方
+ * 在 `services` 侧构造后注入（`store`），框架不再自行探测 Redis。
  */
 
 export interface RateLimitMiddlewareOptions {
-  /** 存储后端，默认 `'redis'`（无可用 Redis 时自动降级 memory + warn） */
-  store?: 'redis' | 'memory'
+  /** 存储后端（缺省进程内 memory） */
+  store?: RateLimitStore
+  /** 限流键前缀（缺省 `<service>:`） */
+  keyPrefix?: string
   /** 缺省规则：路由未声明 `config.rateLimit` 时使用 */
   defaultLimit?: { max: number; windowMs: number }
-}
-
-/**
- * 从 ctx 读 Redis 客户端：`redis` 是资源包里的**约定键**（`createRedis(ctx)` 的返回值），
- * 框架中间件是泛型的，无法从 `Setup` 静态得知，故按形状收窄。
- */
-function readRedisClient(ctx: unknown): unknown {
-  const redis = (ctx as { redis?: { client?: unknown } }).redis
-  return redis?.client
-}
-
-function createStore<Setup, Config>(options: RateLimitMiddlewareOptions, ctx: ServiceContext<Setup, Config>): RateLimitStore {
-  const store = options.store ?? 'redis'
-  const redisClient = readRedisClient(ctx) as never
-  if (store === 'redis' && redisClient) {
-    return new RedisRateLimitStore({ prefix: `${ctx.service}:rate-limit:`, redisClient })
-  }
-  if (store === 'redis') {
-    ctx.log.warn({ service: ctx.service }, '[middleware] redis unavailable; rate limit falls back to memory store')
-  }
-  return new MemoryRateLimitStore()
 }
 
 function resolveRule(request: FastifyRequest, defaultRule: RateLimitRule | undefined): RateLimitRule | undefined {
@@ -65,17 +47,14 @@ function buildKeys(request: FastifyRequest, keys: string[]): string[] {
   })
 }
 
-export function createRateLimitMiddleware<Setup = unknown, Config = unknown>(
-  options: RateLimitMiddlewareOptions = {},
-): MiddlewareUnit<Setup, Config> {
-  const unit: MiddlewareUnit<Setup, Config> = {
-    name: 'rateLimit',
-    handle: (_input, next) => next(),
-  }
+export function createRateLimitMiddleware<C = unknown, S = unknown>(ctx: MiddlewareContext<C, S>, options: RateLimitMiddlewareOptions = {}): MiddlewareUnit {
+  void ctx
 
-  return attachAdapter(unit, {
-    register: (app, ctx) => {
-      const limiter = new RateLimiter({ store: createStore(options, ctx) })
+  return {
+    name: 'rateLimit',
+    register: (app) => {
+      const limiter = new RateLimiter({ store: options.store ?? new MemoryRateLimitStore() })
+      const prefix = options.keyPrefix ?? `${readServerIdentity(app)?.service ?? ''}:`
       const defaultRule: RateLimitRule | undefined = options.defaultLimit
         ? { limit: options.defaultLimit.max, window: options.defaultLimit.windowMs / 1000 }
         : undefined
@@ -86,14 +65,12 @@ export function createRateLimitMiddleware<Setup = unknown, Config = unknown>(
           return
         }
 
-        const keys = buildKeys(request, rule.keys ?? ['ip']).map((key) =>
-          createRateLimitKey(ctx.service, key),
-        )
+        const keys = buildKeys(request, rule.keys ?? ['ip']).map((key) => createRateLimitKey(prefix, key))
         const result = await limiter.checkMultiLimit(keys, { limit: rule.limit, window: rule.window })
         if (!result.allowed) {
           throw new UserError('TOO_MANY_REQUESTS', undefined, '请求过于频繁')
         }
       })
     },
-  })
+  }
 }

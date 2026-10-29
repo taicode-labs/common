@@ -1,118 +1,31 @@
 import { SystemError } from './errors.js'
 
 import type { Disposer } from '@taicode/common-base'
-import type { FastifyInstance } from 'fastify'
 import type { ConfigEnv } from './env.js'
 import type {
-  BaseContext,
+  AppInstance,
   ConfigContext,
-  Live,
   LoggerLike,
+  MiddlewareContext,
+  ResourcesContext,
+  ResourcesView,
+  RouterContext,
   ServiceContext,
-  SetupContext,
   ShutdownContext,
 } from './types.js'
 
 /**
- * 统一 `ctx` 的运行时构造（设计 §6）。
+ * 分阶段 ctx 的运行时构造（N1 §2）。
  *
- * `ctx` 是**同一个对象的分阶段视图**：这里构造一个承载全部字段的运行时对象。
- * 配置**不再以快照字段暴露**：`readConfig(key)` 每次调用都从 `ConfigStore` 现读最新值
- * （Redis 失效通道触发的重载后立即生效）；`services`（阶段相关）用 getter 暴露。
+ * 每个槽位拿到的是**字段最小集合**的普通对象；`config` 用 getter 暴露，出 spec 路径
+ * （`generateOpenApi` 不跑 `config` 槽位）读到它时抛 `SystemError('CONFIG_UNAVAILABLE')`
+ * —— 让「构造期不得读配置」有运行期护栏，而不仅是文档规则。
  */
 
-/** 配置快照容器（设计 §3.1 ②：框架负责调用、刷新、失效与关闭） */
-export class ConfigStore<Config> {
-  private snapshot: Config | undefined
-  private readonly listeners = new Set<(next: Config) => void>()
-
-  public constructor(private readonly log: LoggerLike) {}
-
-  /**
-   * 读取**最新**快照中的某个键（设计 §6 / §10-10）。
-   *
-   * **每次调用现读**（Redis 失效通道触发的重载后立即可见），不得缓存返回值；
-   * 快照未就绪（`generateOpenApi` 路径不调 `loadConfig`）时抛 `SystemError('CONFIG_UNAVAILABLE')`。
-   */
-  public read<Key extends keyof Config>(key: Key): Config[Key] {
-    const snapshot = this.snapshot
-    if (snapshot === undefined || snapshot === null) {
-      throw new SystemError(
-        'CONFIG_UNAVAILABLE',
-        undefined,
-        '配置尚未就绪（generateOpenApi 路径不调用 loadConfig）：任何单元不得在构造期读配置（规则 B）',
-      )
-    }
-    return snapshot[key]
-  }
-
-  /** 首次装载（不触发变更通知） */
-  public init(value: Config): void {
-    this.snapshot = value
-  }
-
-  /** 刷新：值与上次不同才通知订阅者 */
-  public refresh(next: Config): void {
-    const previous = this.snapshot
-    this.snapshot = next
-    if (previous !== undefined && isSameConfig(previous, next)) {
-      return
-    }
-    for (const listener of this.listeners) {
-      try {
-        listener(next)
-      } catch (error) {
-        this.log.error({ error }, '[config] onConfigChange listener failed')
-      }
-    }
-  }
-
-  /** 订阅刷新（返回退订函数） */
-  public subscribe(listener: (next: Config) => void): () => void {
-    this.listeners.add(listener)
-    return () => {
-      this.listeners.delete(listener)
-    }
-  }
-
-  /** 关闭步 `unsubscribeConfig`：清空订阅（失效通道由 boot 负责） */
-  public clear(): void {
-    this.listeners.clear()
-  }
-}
-
-function isSameConfig(previous: unknown, next: unknown): boolean {
-  if (previous === next) {
-    return true
-  }
-  try {
-    return JSON.stringify(previous) === JSON.stringify(next)
-  } catch {
-    return false
-  }
-}
-
-export interface ServiceContextRefs<Setup, Config> {
-  app: FastifyInstance
-  log: LoggerLike
-  service: string
-  /** `setup(ctx)` 返回的资源包（已贴到每个阶段的 ctx 上） */
-  setup: Live<Setup>
-  disposer: Disposer
-  version: string
-  configStore: ConfigStore<Config>
-  /** services 阶段相关：`services` 构造期未就绪；`middlewares` 构造期已就绪 */
-  servicesRef: { current: unknown }
-}
-
-/**
- * 运行时镜像 `Live<T>`：剔除值为 `false` 的键（编译期静态关闭）。
- *
- * 资源包里写 `telemetry: false` 时，`ctx` 上**既没有**这个键的类型，也**没有**它的运行时值。
- */
-export function liveResources(setup: object): Record<string, unknown> {
+/** 运行时镜像 `Live<T>`：剔除值为 `false` 的键（编译期静态关闭） */
+export function liveResources(resources: object): Record<string, unknown> {
   const result: Record<string, unknown> = {}
-  for (const [key, value] of Object.entries(setup)) {
+  for (const [key, value] of Object.entries(resources)) {
     if (value !== false) {
       result[key] = value
     }
@@ -120,74 +33,121 @@ export function liveResources(setup: object): Record<string, unknown> {
   return result
 }
 
-/** 构造 `middlewares` / `services` / `routers` / `onReady` 共用的 `ServiceContext` */
-export function createServiceContext<Setup, Config>(
-  refs: ServiceContextRefs<Setup, Config>,
-): ServiceContext<Setup, Config> {
-  const ctx = {
-    // 资源包先展开；框架字段后写 → 碰撞时框架字段胜出
-    ...liveResources(refs.setup),
-    app: refs.app,
-    log: refs.log,
-    service: refs.service,
-    readConfig: <Key extends keyof Config>(key: Key): Config[Key] => refs.configStore.read(key),
-    disposer: refs.disposer,
-    version: refs.version,
-    get services() {
-      return refs.servicesRef.current
+/** `config` 槽位产物持有者（`startServer` 路径写入；出 spec 路径留空） */
+export interface ConfigHolder<C> {
+  current: Awaited<C> | undefined
+}
+
+export function createConfigHolder<C>(): ConfigHolder<C> {
+  return { current: undefined }
+}
+
+/** 读配置：react 未就绪时抛 `SystemError('CONFIG_UNAVAILABLE')` */
+export function requireConfig<C>(holder: ConfigHolder<C>): Awaited<C> {
+  if (holder.current === undefined) {
+    throw new SystemError(
+      'CONFIG_UNAVAILABLE',
+      undefined,
+      '配置尚未就绪（generateOpenApi 路径不跑 config 槽位）：任何单元不得在构造期读配置',
+    )
+  }
+  return holder.current
+}
+
+/** 按**已知键**从配置值里取字段（框架内置单元消费配置的单一入口；不做形状校验） */
+export function readConfigKey(config: unknown, key: string): unknown {
+  return (config as Record<string, unknown> | undefined)?.[key]
+}
+
+/** `resources(ctx)` 入参 */
+export interface ResourcesContextParams {
+  env: ConfigEnv
+  log: LoggerLike
+}
+
+export function createResourcesContext(params: ResourcesContextParams): ResourcesContext {
+  return { env: params.env, log: params.log }
+}
+
+/** `config(ctx)` 入参 */
+export interface ConfigContextParams<R> {
+  env: ConfigEnv
+  log: LoggerLike
+  resources: ResourcesView<R>
+}
+
+export function createConfigContext<R>(params: ConfigContextParams<R>): ConfigContext<R> {
+  return { env: params.env, log: params.log, resources: params.resources }
+}
+
+/** `services(ctx)` 入参 */
+export interface ServiceContextParams<R, C> {
+  log: LoggerLike
+  disposer: Disposer
+  resources: ResourcesView<R>
+  holder: ConfigHolder<C>
+}
+
+export function createServiceContext<R, C>(params: ServiceContextParams<R, C>): ServiceContext<R, C> {
+  return {
+    log: params.log,
+    disposer: params.disposer,
+    resources: params.resources,
+    get config(): Awaited<C> {
+      return requireConfig(params.holder)
     },
-    onConfigChange: (listener: (next: Config) => void) => refs.configStore.subscribe(listener),
-  }
-  return ctx as ServiceContext<Setup, Config>
-}
-
-/** `SetupContext` 运行时构造入参 */
-export interface SetupContextParams {
-  log: LoggerLike
-  env: ConfigEnv
-  service: string
-  disposer: Disposer
-}
-
-/** 构造 `setup(ctx)` 的入参视图：只含引导期确实存在的框架设施 */
-export function createSetupContext(params: SetupContextParams): SetupContext {
-  return {
-    log: params.log,
-    env: params.env,
-    service: params.service,
-    disposer: params.disposer,
   }
 }
 
-/** `createConfigContext` 入参（参数签名内联对象类型已按 lint 规则外提） */
-export interface ConfigContextParams<Setup> {
+/** `middlewares(ctx)` 入参 */
+export interface MiddlewareContextParams<C, S> {
+  app: AppInstance
   log: LoggerLike
-  env: ConfigEnv
-  service: string
-  /** `setup(ctx)` 返回的资源包 */
-  setup: Live<Setup>
-  disposer: Disposer
+  services: Awaited<S>
+  holder: ConfigHolder<C>
 }
 
-/** 构造 `loadConfig(ctx)` 的入参视图（设计 §3.1 ② / §6）：**不含** `config` / `services` / `app` */
-export function createConfigContext<Setup>(params: ConfigContextParams<Setup>): ConfigContext<Setup> {
+export function createMiddlewareContext<C, S>(params: MiddlewareContextParams<C, S>): MiddlewareContext<C, S> {
   return {
-    // 资源包先展开；框架字段后写 → 碰撞时框架字段胜出
-    ...liveResources(params.setup),
+    app: params.app,
     log: params.log,
-    env: params.env,
-    service: params.service,
+    services: params.services,
+    get config(): Awaited<C> {
+      return requireConfig(params.holder)
+    },
+  }
+}
+
+/** `routers(ctx)` 入参 */
+export interface RouterContextParams<S> {
+  app: AppInstance
+  log: LoggerLike
+  services: Awaited<S>
+}
+
+export function createRouterContext<S>(params: RouterContextParams<S>): RouterContext<S> {
+  return { app: params.app, log: params.log, services: params.services }
+}
+
+/** 关闭阶段视图入参 */
+export interface ShutdownContextParams<R, C, S> {
+  app: AppInstance
+  log: LoggerLike
+  disposer: Disposer
+  resources: ResourcesView<R>
+  holder: ConfigHolder<C>
+  services: Awaited<S>
+}
+
+export function createShutdownContext<R, C, S>(params: ShutdownContextParams<R, C, S>): ShutdownContext<R, C, S> {
+  return {
+    app: params.app,
+    log: params.log,
     disposer: params.disposer,
-  } as ConfigContext<Setup>
-}
-
-/** `createShutdownContext` 入参（参数签名内联对象类型已按 lint 规则外提） */
-export interface ShutdownContextParams {
-  ctx: BaseContext<unknown, unknown>
-  services: unknown
-}
-
-/** 构造关闭阶段视图（设计 §7.3）：`StartServerOptions.shutdown` 整体覆盖时传入 */
-export function createShutdownContext(params: ShutdownContextParams): ShutdownContext {
-  return { ...params.ctx, services: params.services }
+    resources: params.resources,
+    get config(): Awaited<C> {
+      return requireConfig(params.holder)
+    },
+    services: params.services,
+  }
 }

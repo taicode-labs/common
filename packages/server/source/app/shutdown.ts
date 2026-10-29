@@ -1,20 +1,14 @@
 /**
- * 固定关闭步（设计 §7.3）——**顺序写死在数组里**。
+ * 固定关闭步（N1 §5）——**顺序写死在数组里**。
  *
- * `setup` 统一引导块上线后，框架自己不再持有 Redis / 数据库 / 外链客户端：
- * 这些资源都在资源包里，凡实现 `LifecycleUnit`（`dispose`）的项由 `disposeLifecycleUnits`
- * 统一逆序释放（**setup 资源包排在末位**，即「Redis / 数据库晚于一切消费者释放」语义不变）。
+ * 新口径下框架不再持有 Redis / 数据库 / 外链客户端（这些都在 `resources` 里，由各仓自行构造，
+ * 需要释放时放 `services` 单元）；配置失效通道已删除，故没有 `unsubscribeConfig` 步。
  *
- * 因此固定三步：`stopProducers`（`ctx.disposer`）→ `unsubscribeConfig`（配置失效通道）
- * → `disposeLifecycleUnits`（中间件逆序 → services 逆序 → setup 逆序）。
+ * 固定两步：`stopProducers`（`ctx.disposer` 注册的清理）→ `disposeServices`（services 逆序）。
  *
  * 每步失败记日志、不阻断后续，最后聚合上报。
  */
-export const SHUTDOWN_ORDER = [
-  'stopProducers',
-  'unsubscribeConfig',
-  'disposeLifecycleUnits',
-] as const
+export const SHUTDOWN_ORDER = ['stopProducers', 'disposeServices'] as const
 
 export type ShutdownStepName = (typeof SHUTDOWN_ORDER)[number]
 
@@ -26,7 +20,7 @@ export interface ShutdownLogger {
 
 /**
  * 顺序执行关闭步骤；单步抛错记录后**继续**后续步骤，最后聚合上报
- * （避免「config 报错导致 DB 没关」）。
+ * （避免「一步报错导致后面资源没关」）。
  */
 export async function runShutdown(handles: ShutdownHandles, log: ShutdownLogger): Promise<void> {
   const errors: unknown[] = []
