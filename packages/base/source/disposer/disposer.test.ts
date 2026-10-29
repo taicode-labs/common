@@ -128,7 +128,7 @@ describe('Disposer', () => {
       expect(workingFn2).toHaveBeenCalled()
 
       // 错误应该被记录
-      expect(loggerErrorSpy).toHaveBeenCalledWith('Error during cleanup:', expect.any(Error))
+      expect(loggerErrorSpy).toHaveBeenCalledWith({ error: expect.any(Error) }, '[disposer] cleanup failed')
       
       loggerErrorSpy.mockRestore()
     })
@@ -174,6 +174,75 @@ describe('Disposer', () => {
       await disposer.dispose()
 
       expect(cleanupFn).toHaveBeenCalledOnce()
+    })
+  })
+
+  describe('日志注入', () => {
+    it('应该在传入 log 时使用注入的日志出口，不再走 base logger', async () => {
+      const loggerErrorSpy = vi.spyOn(logger, 'error').mockImplementation(() => {})
+      const logError = vi.fn()
+      const error = new Error('Injected log error')
+
+      const injected = new Disposer({ log: { error: logError }, label: 'resources' })
+      injected.add(() => {
+        throw error
+      })
+
+      await expect(injected.dispose()).resolves.toBeUndefined()
+
+      expect(logError).toHaveBeenCalledOnce()
+      expect(logError).toHaveBeenCalledWith({ error }, '[resources] cleanup failed')
+      expect(loggerErrorSpy).not.toHaveBeenCalled()
+
+      loggerErrorSpy.mockRestore()
+    })
+
+    it('标签应该出现在消息里（注入 log 且自定义 label）', async () => {
+      const logError = vi.fn()
+      const injected = new Disposer({ log: { error: logError }, label: 'middlewares' })
+
+      injected.add(() => {
+        throw new Error('boom')
+      })
+
+      await injected.dispose()
+
+      expect(logError).toHaveBeenCalledWith(
+        { error: expect.any(Error) },
+        '[middlewares] cleanup failed',
+      )
+    })
+
+    it('未传 log 时应该回退到 base logger', async () => {
+      const loggerErrorSpy = vi.spyOn(logger, 'error').mockImplementation(() => {})
+      const error = new Error('Fallback error')
+
+      const noLog = new Disposer({ label: 'routers' })
+      noLog.add(() => {
+        throw error
+      })
+
+      await noLog.dispose()
+
+      expect(loggerErrorSpy).toHaveBeenCalledWith({ error }, '[routers] cleanup failed')
+
+      loggerErrorSpy.mockRestore()
+    })
+
+    it('传入 log 时单个失败仍不阻断后续，且全部走注入出口', async () => {
+      const logError = vi.fn()
+      const first = vi.fn()
+      const injected = new Disposer({ log: { error: logError }, label: 'services' })
+
+      injected.add(first)
+      injected.add(() => {
+        throw new Error('boom')
+      })
+
+      await injected.dispose()
+
+      expect(first).toHaveBeenCalledOnce()
+      expect(logError).toHaveBeenCalledOnce()
     })
   })
 
@@ -250,7 +319,7 @@ describe('Disposer', () => {
 
       await disposer.dispose()
 
-      expect(loggerErrorSpy).toHaveBeenCalledWith('Error during cleanup:', error)
+      expect(loggerErrorSpy).toHaveBeenCalledWith({ error }, '[disposer] cleanup failed')
       loggerErrorSpy.mockRestore()
     })
 
@@ -283,7 +352,7 @@ describe('Disposer', () => {
 
       await disposer.dispose()
 
-      expect(loggerErrorSpy).toHaveBeenCalledWith('Error during cleanup:', asyncError)
+      expect(loggerErrorSpy).toHaveBeenCalledWith({ error: asyncError }, '[disposer] cleanup failed')
       loggerErrorSpy.mockRestore()
     })
   })
