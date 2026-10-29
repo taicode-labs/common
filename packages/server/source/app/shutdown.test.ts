@@ -77,7 +77,7 @@ describe('关闭流程集成', () => {
       resources: () => ({ database: { dispose: () => calls.push('disposeResource') } }),
       config: () => ({}),
       services: (ctx) => {
-        ctx.disposer.addDisposer(() => {
+        ctx.disposer.add(() => {
           calls.push('stopProducers')
         })
         return {
