@@ -1,5 +1,5 @@
-import type { ConfigEnv } from './env.js'
-import type { LoggerLike } from './types.js'
+import type { ConfigEnv } from '../env.js'
+import type { LoggerLike } from '../types.js'
 
 /**
  * 测试公共助手（仅测试使用）。

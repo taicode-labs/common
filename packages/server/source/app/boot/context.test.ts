@@ -12,7 +12,7 @@ import {
   requireConfig,
 } from './context.js'
 import { SystemError } from '../errors.js'
-import { createRecordingLogger, createTestConfigEnv } from '../test-support.js'
+import { createRecordingLogger, createTestConfigEnv } from '../tests/test-support.js'
 
 import type { AppInstance } from '../types.js'
 import type { Disposer } from '@taicode/common-base'

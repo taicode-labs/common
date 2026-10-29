@@ -2,7 +2,7 @@ import Fastify from 'fastify'
 import { describe, expect, it } from 'vitest'
 
 import { registerCookie } from './cookie.js'
-import { createTestConfigEnv } from '../test-support.js'
+import { createTestConfigEnv } from '../tests/test-support.js'
 
 import type { ConfigEnv } from '../env.js'
 import type { FastifyInstance } from 'fastify'

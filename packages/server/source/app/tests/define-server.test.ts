@@ -1,8 +1,8 @@
 import { describe, expect, expectTypeOf, it } from 'vitest'
 
-import { defineServer, isServer, SERVER_BRAND, generateOpenApi } from './entries.js'
+import { defineServer, isServer, SERVER_BRAND, generateOpenApi } from '../entries.js'
 
-import type { ServerConfig } from './types.js'
+import type { ServerConfig } from '../types.js'
 
 /**
  * `defineServer()`（N1 §1）——**纯定义**：产出一个 `Server` 对象，不建连、不起服务。

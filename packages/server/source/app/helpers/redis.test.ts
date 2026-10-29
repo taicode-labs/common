@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { createCache, createRedis } from './redis.js'
 import { RedisCache } from '../../redis-cache/index.js'
-import { createRecordingLogger, createTestConfigEnv } from '../test-support.js'
+import { createRecordingLogger, createTestConfigEnv } from '../tests/test-support.js'
 
 /**
  * 引导期 Redis / cache helper（N2 §2.13）。

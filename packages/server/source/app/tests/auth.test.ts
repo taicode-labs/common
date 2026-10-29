@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { defineServer, startServer } from './entries.js'
-import { createAuthMiddleware } from './middleware/auth.js'
-import { createContextMiddleware } from './middleware/context.js'
+import { defineServer, startServer } from '../entries.js'
+import { createAuthMiddleware } from '../middleware/auth.js'
+import { createContextMiddleware } from '../middleware/context.js'
 
-import type { AuthMiddlewareOptions, AuthVerifyInput } from './middleware/auth.js'
+import type { AuthMiddlewareOptions, AuthVerifyInput } from '../middleware/auth.js'
 import type { FastifyInstance, FastifySchema } from 'fastify'
 
 /**

@@ -1,9 +1,9 @@
 import { describe, expect, expectTypeOf, it } from 'vitest'
 
-import { defineServer, generateOpenApi, startServer } from './entries.js'
-import { SystemError, UserError } from './errors.js'
+import { defineServer, generateOpenApi, startServer } from '../entries.js'
+import { SystemError, UserError } from '../errors.js'
 
-import type { ConfigContext } from './types.js'
+import type { ConfigContext } from '../types.js'
 
 /**
  * `config(ctx)` 槽位（N1 §2 ② / N2 §2.4）。

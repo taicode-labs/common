@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { attachSignalHandlers } from './signal.js'
-import { createRecordingLogger } from '../test-support.js'
+import { createRecordingLogger } from '../tests/test-support.js'
 
 import type { FastifyInstance } from 'fastify'
 

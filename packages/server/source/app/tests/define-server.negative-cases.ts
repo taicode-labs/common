@@ -1,6 +1,6 @@
-import { defineServer, startServer } from './entries.js'
+import { defineServer, startServer } from '../entries.js'
 
-import type { ServerConfig } from './types.js'
+import type { ServerConfig } from '../types.js'
 
 /**
  * N2 §4 的 **19 条负向用例**：这些写法**必须编译失败**，全部由 `tsc --noEmit` 覆盖

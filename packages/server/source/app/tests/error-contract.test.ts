@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 
-import { defineServer, startServer } from './entries.js'
-import { SystemError, UserError } from './errors.js'
+import { defineServer, startServer } from '../entries.js'
+import { SystemError, UserError } from '../errors.js'
 
 import type { FastifySchema } from 'fastify'
 

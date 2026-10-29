@@ -1,9 +1,9 @@
 import { describe, expect, expectTypeOf, it } from 'vitest'
 
-import { defineServer, generateOpenApi, startServer } from './entries.js'
+import { defineServer, generateOpenApi, startServer } from '../entries.js'
 import { createTestConfigEnv } from './test-support.js'
 
-import type { ResourcesContext, ResourcesView, Live } from './types.js'
+import type { ResourcesContext, ResourcesView, Live } from '../types.js'
 
 /**
  * `resources(ctx)` 槽位（N1 §2 ① / N2 §2.3）。

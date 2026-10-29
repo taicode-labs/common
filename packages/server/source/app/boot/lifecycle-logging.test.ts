@@ -13,10 +13,10 @@ import {
   RESOURCES_STAGE,
   SERVICES_STAGE,
 } from './lifecycle.js'
-import { createRecordingLogger } from '../test-support.js'
+import { createRecordingLogger } from '../tests/test-support.js'
 
 import type { LifecycleUnitLogFields } from './lifecycle.js'
-import type { LogEntry, RecordingLogger } from '../test-support.js'
+import type { LogEntry, RecordingLogger } from '../tests/test-support.js'
 
 /**
  * 逐单元日志。

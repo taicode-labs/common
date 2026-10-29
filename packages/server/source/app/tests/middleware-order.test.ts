@@ -1,9 +1,9 @@
 import { describe, expect, expectTypeOf, it } from 'vitest'
 
-import { defineServer, startServer } from './entries.js'
-import { defaultMiddlewares } from './middleware/index.js'
+import { defineServer, startServer } from '../entries.js'
+import { defaultMiddlewares } from '../middleware/index.js'
 
-import type { MiddlewareContext, MiddlewareUnit } from './types.js'
+import type { MiddlewareContext, MiddlewareUnit } from '../types.js'
 
 /**
  * 中间件数组序（N1 §1 / §4）。
@@ -148,7 +148,7 @@ describe('数组序即注册序', () => {
   })
 
   it('出 spec 路径也注册中间件（保证 schema 一致）', async () => {
-    const { generateOpenApi } = await import('./entries.js')
+    const { generateOpenApi } = await import('../entries.js')
     const calls: string[] = []
 
     const server = defineServer({
