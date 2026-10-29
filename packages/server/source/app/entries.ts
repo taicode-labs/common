@@ -58,6 +58,8 @@ export async function startServer<R, C, S>(server: Server<R, C, S>, options: Sta
  *
  * **红线**：全程**不得要求配置有效** —— 不跑 `config` 槽位、不要求 `DATABASE_URL` / `REDIS_URL`
  * 有效；`resources`（只构造不建连）/ `services` / 中间件注册 / 路由注册照常执行。
+ *
+ * 出 spec 路径**不关闭服务**，因此也不会 flush 任何阶段的 `disposer`。
  */
 export async function generateOpenApi<R, C, S>(server: Server<R, C, S>): Promise<OpenApiDocument> {
   // 不加载 .env 文件、不读配置

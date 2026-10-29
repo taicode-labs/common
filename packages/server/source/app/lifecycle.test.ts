@@ -6,10 +6,11 @@ import { buildDisposeOrder, initServiceUnits, serviceUnitName } from './lifecycl
 /**
  * 生命周期（N1 §4）。
  *
- * - **只有 `services` 参与**：按**对象声明序** `init` / **逆序** `dispose`；
+ * - **每个阶段一个 `Disposer`**（`ctx.disposer`）：创建处注册释放，关闭时按阶段逆序 flush；
+ * - **`services` 额外有逐单元生命周期**：按**对象声明序** `init` / **逆序** `dispose`；
+ * - services 阶段内部：先 flush 自己的 `disposer`，再逐单元 `dispose`；
  * - **没有 `dependsOn`**（`services` 的 ctx 没有 `services` 字段，编译期禁止互依）；
- * - 单元名 = **对象键**；
- * - `middlewares` 按数组序注册，**不参与生命周期**。
+ * - 单元名 = **对象键**。
  */
 
 describe('init / dispose 顺序：声明序 / 逆序（N1 §4 / §5）', () => {
