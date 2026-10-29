@@ -336,23 +336,30 @@ export type OpenApiDocument = Record<string, unknown>
 
 - 与 `startServer` 共用同一份定义 → 「定义 / 启动 / 出文档」三件事的定义**只有一份**（类型上同一 `Server<R,C,S>`）。
 
-### 2.12 错误类型 —— 类型守卫
+### 2.12 错误类型 —— 复用 base，框架只做映射
+
+错误类**不在 server 侧定义、也不从本包导出**：直接复用 `@taicode/common-base` 的
+`UserError` / `SystemError`（`packages/base/source/error/error.ts`），业务从 base 导入并抛出。
+框架只负责**状态码映射**（`UserError`→400 / `SystemError`→500）与响应信封，**不重复实现错误类**。
+
+品牌同源（`Symbol.for('@taicode/common/UserError')` / `...SystemError`），故跨包 / 编译后 /
+原型链丢失都仍能被 `is()` 识别（**不用 `instanceof`**）：
 
 ```ts
-export class UserError extends Error {
-  static is(value: unknown): value is UserError      // Symbol.for 品牌，不用 instanceof
-  readonly status: 400                                // 字面量类型
-  constructor(code: string, message?: string)
+// 来自 @taicode/common-base（非本包导出）
+export class UserError<T extends string = string> extends Error {
+  static is<T extends string = string>(value: unknown): value is UserError<T>
+  constructor(type: T, context?: ErrorContext, message?: string)
 }
-export class SystemError extends Error {
-  static is(value: unknown): value is SystemError
-  readonly status: 500
-  constructor(code: string, message?: string)
+export class SystemError<T extends string = string> extends Error {
+  static is<T extends string = string>(value: unknown): value is SystemError<T>
+  constructor(type: T, context?: ErrorContext, message?: string)
 }
 ```
 
-- `status: 400` / `500` 是**字面量**：映射表写成 `Record<UserError['status'] | SystemError['status'], number>` 时若改错直接编译失败。
-- `is()` 提供类型收窄 → `if (UserError.is(error)) { error.status /* 400 */ }`。
+- **状态码不在错误类上**：由 `core/response.ts` 固定映射（`UserError.is()`→400 /
+  `SystemError.is()`→500），**禁止按 `error.type` 细分**；业务不读也不写 `error.status`。
+- `is()` 提供类型收窄 → `if (UserError.is(error)) { error.type /* string */ }`。
 
 ### 2.13 引导期 helper
 

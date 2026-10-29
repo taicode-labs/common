@@ -63,7 +63,7 @@ common（已就绪，发布版本）
 | 5 | **`config/global-config.ts` 收敛** | `initGlobalConfig` / `disposeGlobalConfig` / 配置重载（**由 Redis 失效通道主动触发，无周期轮询**）/ 失效订阅全部交给框架；文件只保留**服务专属值 schema**（不删文件，design §3.1 ③ / §10-13） |
 | 6 | **删 `config/index.ts` 的 `export const config = loadConfig()`** | 配置改为 `defineServer({ config })` 的返回值，并以 `ctx.config` 快照交给 `services` / `middlewares`；模块级单例读取点全部改为 `ctx` 访问 / 入参传递（design §6 / §10-10） |
 | 7 | **删 `source/plugins/*`** | `cors` / `cookie` / `openapi` / `response` / `schema` / `rate-limit` 收归 core 或标准中间件（design §5.1 / §5.2）；`auth` 改为 `createAuthMiddleware()`（account 改为 `createAuthMiddleware({ verify })` 整体替换校验实现）；错误只给稳定**码**，文案归前端 / i18n（design §10-6，框架不再承载 `messages`）。**同时删除自写的 `extractPermissionOperations` 与对 account SDK `registerPermissionOperation` 的调用**（权限操作自注册改由 `createAuthMiddleware` 内置，design §5.2 / §10-11；`release` / `notice` / `observai` 各有一份） |
-| 8 | **`source/errors.ts` 改造** | 业务错误统一用框架导出的 `UserError` / `SystemError`；删除本地错误类工厂（design §5.1 / D7） |
+| 8 | **`source/errors.ts` 改造** | 业务错误统一用 `@taicode/common-base` 的 `UserError` / `SystemError`（框架不重复实现错误类，只做状态码映射）；删除本地错误类工厂（design §5.1 / D7） |
 | 9 | **`prisma.config.ts`** | 改用 `import { loadEnvFiles } from '@taicode/common-server/app'` + `loadEnvFiles()`（替换各仓本地 `load-env` / `dotenv/config`） |
 | 10 | **`vitest.config.ts`** | 同上（`loadEnvFiles(['.env.test.local'])`）；构建工具进程必须显式加载（design §3.1 ①「工具进程」） |
 | 11 | **`source/test/global-setup.ts`** | 同上；`test/prisma.ts` / `test/setup.ts` 保持职责不变，只换 env 来源 |

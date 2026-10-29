@@ -3,7 +3,7 @@
 > 本文是**当前有效设计**（不含任何历史版本链）。证据与调研在旁证目录，本文只引用、不复述：
 > `research/{A,B,C,D}.md`（v1 调研）、`research/{E,F,G,H}.md`（后续补充）、`proposals/N1-define-server-slots.md`、`proposals/N2-define-server-interface-types.md`、`proposals/P1-boot-shutdown.md`（已废弃）。
 >
-> **语义基准（与 `packages/server/source/app/types.ts` 逐字一致）**：三入口 API（`defineServer` / `startServer` / `generateOpenApi`）、框架**固定加载 env** + 用户提供 `config(ctx)`、`ServerConfig` **一个身份块 `app: AppIdentity` + 五个工厂槽位（`resources` / `config` / `services` / `middlewares` / `routers`）**、`routers` **必填**、`middlewares` 为**有序数组并按序注册**、core **锁定**（`schema` / `response` / `cookie` / `openapi` / `logging`）、错误契约**强制**（`UserError` / `SystemError`，不可配置）。
+> **语义基准（与 `packages/server/source/app/types.ts` 逐字一致）**：三入口 API（`defineServer` / `startServer` / `generateOpenApi`）、框架**固定加载 env** + 用户提供 `config(ctx)`、`ServerConfig` **一个身份块 `app: AppIdentity` + 五个工厂槽位（`resources` / `config` / `services` / `middlewares` / `routers`）**、`routers` **必填**、`middlewares` 为**有序数组并按序注册**、core **锁定**（`schema` / `response` / `cookie` / `openapi` / `logging`）、错误契约**强制**（复用 `@taicode/common-base` 的 `UserError` / `SystemError`，框架只做状态码映射，不可配置）。
 >
 > 四个业务仓（`account` / `expense` / `notice` / `release`）+ `observai` **全程只读**。
 
@@ -35,7 +35,7 @@
 | **D4** | 配置分层：env 管「怎么连」，数据库管「怎么跑」 | 基础设施连接（Postgres / Redis / 端口）只走 env；业务运行配置统一从数据库（`SystemConfig`）加载 |
 | **D5** | 命名不用缩写 | 标识符全拼（`requestId` / `database` / `configuration` / `resources`）；HTTP header 用 kebab-case 全拼（`x-request-id`）。仅第三方既定名（`pino` / `jsonc`）例外；类型参数同样固定为 `R` / `C` / `S` 三名 |
 | **D6** | 公共契约不接触框架内部 | 结构上：公共 ctx 只提供 `AppInstance`（带 `ZodTypeProvider` 的 `FastifyInstance` 别名，见 §3.2）与 `LoggerLike`；中间件单元以 `register(app: AppInstance)` 实现，注册后不再暴露内部钩子名 |
-| **D7** | 错误契约强制，不可配置 | 框架直接提供并导出 `UserError` / `SystemError`，业务必须抛出二者；状态码映射（`UserError`→400 / `SystemError`→500）与信封由框架固定，不存在错误类工厂或状态码映射配置 |
+| **D7** | 错误契约强制，不可配置 | 错误类型**复用 `@taicode/common-base` 的 `UserError` / `SystemError`**（单一来源，业务从 base 导入），框架**不重复实现错误类**；框架只负责**状态码映射**（`UserError`→400 / `SystemError`→500）与响应信封，不存在错误类工厂或状态码映射配置 |
 | **D8** | services 禁止相互依赖，顺序由声明决定 | 生命周期单元只声明可选 `name`（**无 `dependsOn`**）；`services` **不得相互依赖**，顺序语义只有「按对象声明序 `init`、倒序 `dispose`」（`middlewares` 按数组序）；`name` 只用于**错误定位 / 日志跟踪**（§4.1 / §7.1） |
 | **D9** | 配置前资源从 env 引导，业务配置可来自数据库 | `DATABASE_URL` / `REDIS_URL` 等连接串由**引导期 helper 在配置前**从 env 读（固定约定；`resources` 里调用），用于构造资源包（如 `database` / `redis`），**不**取自 `config` 返回值；`config` 只产出**业务配置值**（可读 env，亦可经资源包里的 `database` 读库），其入参 `ConfigContext` 已带资源包（`ctx.resources`），避免「配置需 database、database 需配置」的循环依赖（§3.1 / §3.2 / §6） |
 
@@ -62,7 +62,7 @@
 
 1. `defineServer()` / `startServer()` / `generateOpenApi()`（定义 / 启动 / 出文档）
 2. `createCorsMiddleware()` / `createAuthMiddleware()`（**标准**中间件工厂，只在要改默认行为时出现）
-3. `UserError` / `SystemError`（**错误类型**，框架导出；业务抛出二者，§5.1）
+3. **错误类型不在本包导出**：`UserError` / `SystemError` 复用 `@taicode/common-base`，业务直接从 base 导入并抛出二者（框架只负责状态码映射与信封，§5.1）
 4. `loadEnvFiles()` / `ENV_FILE_LAYERS`（env 分层加载；仅 `vitest.config.ts` / `scripts/*.ts` 这类构建工具进程需要）
 5. 常量 `DOC_ROUTE_PREFIX`
 6. 类型：`LoggerLike`、分阶段 ctx（`ResourcesContext` / `ConfigContext` / `ServiceContext` / `MiddlewareContext`）、中间件单元（`MiddlewareUnit`）、鉴权（`AuthSkip` / `AuthVerifyInput` / `AuthVerifyMetadata` / `AuthVerifyResult`）
@@ -180,10 +180,10 @@ await writeFile(join(outputDir, 'openapi.json'), JSON.stringify(spec, null, 2))
 ```
 
 ```ts
-// source/routers/*.ts —— 路由内抛出错误（不再在 ServerConfig 配置）
-import { UserError, SystemError } from '@taicode/common-server/app'
-throw new UserError('INVALID_TOKEN', 'token 无效')          // → 400
-throw new SystemError('DATABASE_UNAVAILABLE', '数据库不可用')  // → 500
+// source/routers/*.ts —— 路由内抛出错误（错误类复用 base，不在 ServerConfig 配置）
+import { UserError, SystemError } from '@taicode/common-base'
+throw new UserError('INVALID_TOKEN', undefined, 'token 无效')          // → 400
+throw new SystemError('DATABASE_UNAVAILABLE', undefined, '数据库不可用')  // → 500
 ```
 
 **完整签名（逐字取自 `packages/server/source/app/types.ts`）**：
@@ -241,7 +241,7 @@ export interface StartServerOptions {
 
 **无默认值**：框架不再提供 `DEFAULT_VERSION` 兜底，缺 `version` 直接编译失败（`version` 必填、无默认）。
 
-> **错误契约（不再配置）**：框架导出 `UserError` / `SystemError`，业务**必须**抛出二者；状态码映射由框架固定（`UserError`→400、`SystemError`→500），无 `errors` 配置项、无 `mapStatus`（§5.1 / §8）。
+> **错误契约（不再配置）**：错误类型**复用 `@taicode/common-base` 的 `UserError` / `SystemError`**（业务从 base 导入；框架不重复实现错误类），业务**必须**抛出二者；状态码映射由框架固定（`UserError`→400、`SystemError`→500），无 `errors` 配置项、无 `mapStatus`（§5.1 / §8）。
 
 **为什么拆成两个函数（这就是 `mode` 消失的原因）**：`mode` 原本表达「跳过哪些内部步骤」，但「定义」与「启动」若同一函数，跳过集就只能塞进参数。拆开后 `defineServer` 不做任何事，跳过集由 `startServer` / `generateOpenApi` 各自内部固定，调用方无法也不需要声明状态。
 
@@ -378,14 +378,14 @@ core = `schema` / `response` / `cookie` / `openapi` / `logging`（+ `requestId` 
 | core 项 | 框架固定行为 |
 |---|---|
 | `schema` | `fastify-type-provider-zod` 的 validator / serializer compiler；响应 schema 由框架统一生成（修 `release` 错误响应 schema 过期） |
-| `response` | 信封 `{ status, message, data }`（错误时 `data: null`，`status` 放错误码字符串）；`setNotFoundHandler` → 404 + `NOT_IMPLEMENTED`（落 `warn`）；`setErrorHandler` 固定分支：`UserError.is()`→400 / `SystemError.is()`→500 / zod→400 / serde→500 / 资源分类器认领（如 Prisma）→500 / 未知→500。资源分类器由**每个资源各自经 `ctx.registerClassifyError` 注册**（无则落 `UNKNOWN_ERROR` 兜底，§3.2）。错误日志分级：`UserError` / zod → `warn`，其余 → `error`（带 stack）。**用户不可替换**；错误只给稳定**码**，文案不归框架（§10-6） |
+| `response` | 信封 `{ status, message, data }`（错误时 `data: null`，`status` 放错误码字符串）；`setNotFoundHandler` → 404 + `NOT_IMPLEMENTED`（落 `warn`）；`setErrorHandler` 固定分支：`UserError.is()`→400 / `SystemError.is()`→500 / zod→400 / serde→500 / 资源分类器认领（如 Prisma）→500 / 未知→500。**错误类复用 `@taicode/common-base`，状态码由 `response` 固定映射**（判定走 `is()` 品牌守卫，不用 `instanceof`；不按 `error.type` 细分）。资源分类器由**每个资源各自经 `ctx.registerClassifyError` 注册**（无则落 `UNKNOWN_ERROR` 兜底，§3.2）。错误日志分级：`UserError` / zod → `warn`，其余 → `error`（带 stack）。**用户不可替换**；错误只给稳定**码**，文案不归框架（§10-6） |
 | `openapi` | `@fastify/swagger` + `@scalar/fastify-api-reference`；`/reference` 与 `/reference/openapi.json`；`servers: [{ url: '/' }]`（构建期不依赖 env / 数据库）；`info.version` 取 `app.version`（必填，无默认）；`securitySchemes.bearerAuth`；`onListen` 打印实际地址；逐级 `$ref` 修复由框架内置 |
 | `cookie` | `@fastify/cookie`；cookie 的 domain 从已加载配置的 `server.domain` **请求期现读**（`setAuthCookie` 内，不得缓存）；显式设 `sameSite: 'lax'` 与 `secure`（`ENV === 'production'`）；注册在 `auth` 之前（框架内置序），故 `auth` 读 cookie 无需用户保证 |
 | `logging` | `createFastify` **总是**建 pino logger（level 取 `LOG_LEVEL`，默认 `info`）；默认 `redact`：`authorization` / `cookie` / `set-cookie` / `*.token` / `*.password` / `*.secretKey` / `*.secretValue`；请求 / 错误日志分级。**始终开启**（原 `logging: false` 开关随 `CoreOptions` 一并删除） |
 | `requestId` | 入站 header（固定 `x-request-id`）存在且非空 → `trim` 后复用，否则用 `randomUUID` 写入 `request.id`；**响应统一回吐 `reply.header('x-request-id', request.id)`**（进日志 + 进响应 header，**不进响应体**，§8） |
 | 系统路由 | 4 条固定端点，在业务 `routers` **之前**注册：`GET /`（`NoLoginRequired`，返回 `app.service`）、`GET /health`（k8s probe，遍历 `services` 的可选 `health()`，不健康 → 500）、`POST /system/health`（API 版同样校验）、`POST /system/info`（版本块取 `app` 身份 + `process` 信息，运行时块取已加载配置的 `server` / `admin`） |
 
-**错误类型强制**：`UserError` / `SystemError` 由框架直接提供并导出，业务**必须**抛出二者；响应映射固定（`UserError`→400、`SystemError`→500）。`ServerConfig.errors` 与 `mapStatus` **已删除**，错误类型与状态码不可配置。
+**错误类型强制**：错误类型**复用 `@taicode/common-base` 的 `UserError` / `SystemError`**（单一来源，业务从 base 导入；`Symbol.for` 品牌同名，故 base 抛出的同类错误同样被识别，跨包 / 编译后仍可靠）；框架**不重复实现错误类**，业务**必须**抛出二者；响应映射固定（`UserError`→400、`SystemError`→500）由 `core/response.ts` 承载。`ServerConfig.errors` 与 `mapStatus` **已删除**，错误类型与状态码不可配置。
 
 **框架自身的错误码**（`status` 字段取值，稳定不重命名）：
 
@@ -646,7 +646,7 @@ activate: listen(+ signal，仅 start 路径)
 | 错误码字面量 | `INVALID_TOKEN` / `SECURITY_CODE_REQUIRED` / `NOT_IMPLEMENTED` 等不得重命名 |
 | 服务名 | `account` / `expense` / `notice` / `release` / `observai`（权限注册键） |
 | 请求 ID | **进日志 + 进响应 header `x-request-id`**；**不进响应体**；日志字段键名统一为全拼 `requestId` |
-| 错误判定 | `UserError.is()`（`Symbol.for`），**不用 `instanceof`** |
+| 错误判定 | `UserError.is()` / `SystemError.is()`（base 的 `Symbol.for` 品牌），**不用 `instanceof`** |
 | Prisma | 生成的 client 不得从 common 引用；各仓在 `resources` 里**自行构造**（作为资源包的一个值），框架不再提供 Prisma 工厂 |
 | 权限点 | permission code 留在各服务，common 只提供机制 |
 | 返回值 | `startServer()` 返回**原生 `FastifyInstance`**；不包 `fastify-plugin`、不返回包装对象 |
@@ -658,7 +658,7 @@ activate: listen(+ signal，仅 start 路径)
 
 一步到位，**不保留兼容层**（`modules` / `PENDING_MODULES` / `extraPlugins` 不做别名）。
 
-- **通用改造**：每仓在 `source/server.ts` 写 `defineServer`（含 `app` 身份块 + `resources` + `config`，目标 ≤ 30–40 行）+ `source/index.ts`（`startServer`）+ `build/openapi-gen.ts`（`generateOpenApi`）。原 `database` / `clients` 字段的职责统一收进 `resources` 资源包（`database` / `redis` / `cache` / 外链客户端）。删除 `plugins/{response,openapi,cors,schema,cookie,auth}.ts` 与 `config/{config,load-env,global-config}.ts`（`response` 收回 core（§5.1）；业务配置全部收敛进 `config()`，只留服务专属值 schema）。错误抛出统一改为框架导出的 `UserError` / `SystemError`。
+- **通用改造**：每仓在 `source/server.ts` 写 `defineServer`（含 `app` 身份块 + `resources` + `config`，目标 ≤ 30–40 行）+ `source/index.ts`（`startServer`）+ `build/openapi-gen.ts`（`generateOpenApi`）。原 `database` / `clients` 字段的职责统一收进 `resources` 资源包（`database` / `redis` / `cache` / 外链客户端）。删除 `plugins/{response,openapi,cors,schema,cookie,auth}.ts` 与 `config/{config,load-env,global-config}.ts`（`response` 收回 core（§5.1）；业务配置全部收敛进 `config()`，只留服务专属值 schema）。错误抛出统一改为 `@taicode/common-base` 的 `UserError` / `SystemError`（框架不重复实现错误类）。
 - **权限操作自注册收归框架（§5.2 / §10-11）**：删除各仓自写的权限提取与对 account SDK `registerPermissionOperation` 的调用（`release` / `notice` / `observai` 各有一份；`expense` 同理），改由 `createAuthMiddleware` 内置（`registerPermissions` 默认 `true`）。account 自身因无 `serviceUrl` 自动跳过。
 - **`account`**：`auth` 用 `createAuthMiddleware(ctx, { verify })` **整体替换校验实现**，原鉴权逻辑整体搬进 `verify`。本仓是提供方，无下游 SDK 删除任务。
 - **`release` / `notice` / `expense`**：删除服务端生成的 account SDK（`packages/server/source/clients/account`）；改 `clients/index.ts`（去 account interceptor）与 `test/app.ts`。`console` 侧 SDK 不动；`observai` 手写客户端收敛为框架内置实现。
@@ -682,7 +682,7 @@ activate: listen(+ signal，仅 start 路径)
    - **事实前提**：我们的 service **不允许相互依赖**。故生命周期单元**删除 `dependsOn`**，只保留 `name` + `init?()` + `dispose?()`（§4.1）。
    - **顺序语义只有一条**：按**对象声明序** `init`、**倒序** `dispose`（`middlewares` 按数组序）；不再有拓扑排序、环检测、缺目标 / 自依赖 / 重名校验，`validateLifecycleDependencies` 与 `LifecycleDependencyError`（`LIFECYCLE_DEPENDENCY_INVALID`）一并删除。
    - **未命名单元仍走确定性退路**：`services` 用对象键，`middlewares` 用 `<service>:middleware[index]`；`name` 只用于报错定位 / 日志跟踪（§7.1 / §10-12）。
-4. **core 与标准中间件的分层（已裁定）**：core 锁 `schema` / `response` / `cookie` / `openapi` / `logging`（+ `requestId` + 系统路由），**禁止替换与修改**；`cors` / `context` / `auth` / `rateLimit` 作为标准中间件单元，**可替换**；错误类型**强制**（`UserError` / `SystemError`，不可配置）。—— 本次已按此定稿（§5）。
+4. **core 与标准中间件的分层（已裁定）**：core 锁 `schema` / `response` / `cookie` / `openapi` / `logging`（+ `requestId` + 系统路由），**禁止替换与修改**；`cors` / `context` / `auth` / `rateLimit` 作为标准中间件单元，**可替换**；错误类型**强制**（复用 `@taicode/common-base` 的 `UserError` / `SystemError`，不可配置）。—— 本次已按此定稿（§5）。
 5. **core 是否完全不留参数（已裁定）**：保持删除 `CoreOptions`，core **完全不留参数面**——`openapi` 的 `docPath` / `specVersion` / `servers` / `transform`、`requestId` 的 `header` / `trustInbound` / `generator`、`logging` 开关等一律**不下位**，全部固化；core **也不提供逃生口**，用户如确需变更，只能在框架层新增能力（§3.1 / §5.1）。
 6. **错误只给稳定码，框架不承载文案（已裁定，删除 `messages`）**：**错误只给稳定码**（`status` 放错误码字符串），**文案归前端 / i18n**；框架**不再承载 `messages`**（`ServerConfig.messages` 已删除）。错误信封的 `message` 仅在错误自带 `message` 时透出，否则回落框架兜底文案。
 7. **`config` 接收 `ConfigContext<R>`（已裁定）**：`ServerConfig.config` 签名为 `(ctx: ConfigContext<NoInfer<R>>) => C`；`ConfigContext` 是配置尚未就绪时的可见视图（`env` / `log` / `disposer` / `resources`），**不含** `config` / `services` / `app`，使业务配置**可从数据库加载**。资源包里 `database` / `redis` 的连接串由**引导期 helper 在配置前从 env 读**（`DATABASE_URL` / `REDIS_URL`，固定约定），**不**取自 `config` 返回值，避免「配置需 database、database 需配置」的循环依赖（§3.1 / §3.2 / §6 / D9）。
