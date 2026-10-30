@@ -10,7 +10,7 @@ import type { AppIdentity, AppInstance, OpenApiDocument } from '../../types.js'
  * 框架内置系统路由（`app/core/system-routes.ts`）——**框架自动注册、应用侧零注册**。
  *
  * 背景：各应用此前各自维护一份 `modules/system/router.ts`（account / release / notice /
- * expense / open-trade / observai 各写一份），契约容易漂移。现收进框架 core，由 `bootServer`
+ * expense / open-trade / observai 各写一份），契约容易漂移。现收进框架 core，由 `registerSystemRoutesStep`
  * 在 `routers` 阶段**之前**统一注册，从 `AppIdentity` + `ctx.services` + `ctx.readConfig` 派生。
  *
  * 与既有应用 router 对齐的契约（路径 / 方法 / 响应信封 / NoLogin 语义）：
@@ -189,7 +189,7 @@ export interface SystemRoutesOptions {
 }
 
 /**
- * 注册框架内置系统路由（5 个端点）。由 `bootServer` 在 `server.routers(...)` **之前**调用，
+ * 注册框架内置系统路由（5 个端点）。由 `registerSystemRoutesStep` 在 `server.routers(...)` **之前**调用，
  * 保证框架路由先就位。
  */
 export function registerSystemRoutes(app: AppInstance, options: SystemRoutesOptions): void {

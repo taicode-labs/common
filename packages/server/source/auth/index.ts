@@ -267,9 +267,14 @@ export function createAuthMiddleware<C = unknown, S = unknown>(ctx: MiddlewareCo
       }
     })
 
-    // 权限目录自注册：**无条件执行**（唯一前提是有 client，而 client 是必填的）。
-    // 挂在 `onReady`：`app.swagger()` 必须在 `app.ready()` 之后才可用（swagger 自身也挂在
+    // 权限目录自注册：**运行期无条件执行**（唯一前提是有 client，而 client 是必填的）。
+    //
+    // 时点必须在 `onReady`：`app.swagger()` 只有在 `ready()` 之后才可用（swagger 自身也挂
     // `onReady`，且它在 core 阶段先注册，故本钩子执行时文档已就绪）。
+    //
+    // **为什么不需要区分入口**：`generateOpenApi` 根本不注册中间件（它只装路由与 schema
+    // 契约），所以本单元在出文档路径里压根不会被构造，不存在「构建期误写权限系统」的可能。
+    // 这也是「出文档不装配运行期能力」的直接收益：副作用随能力一起消失，不需要额外标记。
     app.addHook('onReady', async () => {
       await submitPermissionOperations(client, ctx.log, identity, collectPermissionOperations(app, ctx.log))
     })
