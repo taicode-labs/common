@@ -11,8 +11,8 @@ import {
   readConfigKey,
   requireConfig,
 } from './context.js'
-import { createFastify, registerCore } from '../core/index.js'
-import { registerSystemRoutes } from '../core/system-routes.js'
+import { createFastify, registerCore } from '../assemble.js'
+import { registerSystemRoutes } from '../modules/system-routes/index.js'
 import {
   CONFIG_STAGE,
   disposeServices,

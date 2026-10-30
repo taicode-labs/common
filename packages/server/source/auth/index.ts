@@ -1,12 +1,12 @@
 import { SystemError, UserError } from '@taicode/common-base'
 
-import { readConfigKey } from '../boot/context.js'
-import { readServerIdentity } from '../core/identity.js'
-import { DOC_ROUTE_PREFIX } from '../core/openapi.js'
-import { readRegisteredOperations, toPermissionOperations } from '../core/permission-operations.js'
+import { readConfigKey } from '../core/boot/context.js'
+import { readServerIdentity } from '../core/modules/identity/index.js'
+import { DOC_ROUTE_PREFIX } from '../core/modules/openapi/index.js'
+import { readRegisteredOperations, toPermissionOperations } from '../core/modules/permission-operations/index.js'
 
-import type { Middleware, MiddlewareContext } from '../types.js'
-import type { PermissionOperation } from '../core/permission-operations.js'
+import type { Middleware, MiddlewareContext } from '../core/types.js'
+import type { PermissionOperation } from '../core/modules/permission-operations/index.js'
 import type { FastifyRequest } from 'fastify'
 
 /**
@@ -21,13 +21,13 @@ import type { FastifyRequest } from 'fastify'
  */
 
 export interface AuthVerifyMetadata {
-  requestId?: string
-  method?: string
-  url?: string
   ip?: string
   ips?: string[]
-  userAgent?: string
+  url?: string
+  method?: string
   referrer?: string
+  requestId?: string
+  userAgent?: string
 }
 
 export interface AuthVerifyInput {

@@ -1,12 +1,12 @@
 import { UserError } from '@taicode/common-base'
 
-import { createRateLimitKey, RateLimiter } from '../../rate-limiter/rate-limiter.js'
-import { MemoryRateLimitStore } from '../../rate-limiter/memory-store.js'
-import { readServerIdentity } from '../core/identity.js'
+import { createRateLimitKey, RateLimiter } from './limiter.js'
+import { MemoryRateLimitStore } from './memory-store.js'
+import { readServerIdentity } from '../core/modules/identity/index.js'
 
-import type { RateLimitRule } from '../helpers/type-augment.js'
-import type { Middleware, MiddlewareContext } from '../types.js'
-import type { RateLimitStore } from '../../rate-limiter/types.js'
+import type { RateLimitRule } from '../core/type-augment.js'
+import type { Middleware, MiddlewareContext } from '../core/types.js'
+import type { RateLimitStore } from './types.js'
 import type { FastifyRequest } from 'fastify'
 
 /**
@@ -72,3 +72,10 @@ export function createRateLimitMiddleware<C = unknown, S = unknown>(ctx: Middlew
     })
   }
 }
+
+// ── 限流实现（与中间件同一模块）─────────────────────────────────
+export { RateLimiter, createRateLimitKey } from './limiter.js'
+export { MemoryRateLimitStore } from './memory-store.js'
+export { RedisRateLimitStore } from './redis-store.js'
+export type { RedisRateLimitStoreOptions } from './redis-store.js'
+export type { RateLimitConfig, RateLimitInfo, RateLimiterOptions, RateLimitResult, RateLimitStore } from './types.js'

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { RedisCache, createRedisClient } from './redis-cache.js'
+import { RedisCache, createRedisClient } from './cache.js'
 
 const REDIS_URL = process.env.REDIS_URL || 'redis://localhost:6379'
 

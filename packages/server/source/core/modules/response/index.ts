@@ -2,7 +2,7 @@ import { SystemError, UserError } from '@taicode/common-base'
 import { hasZodFastifySchemaValidationErrors, isResponseSerializationError } from 'fastify-type-provider-zod'
 
 import type { FastifyInstance } from 'fastify'
-import type { ErrorClassifier } from '../types.js'
+import type { ErrorClassifier } from '../../types.js'
 
 /**
  * core `response`（设计 §5.1 / §8，错误契约 D7）——**框架内置、锁定、不可替换/修改**。

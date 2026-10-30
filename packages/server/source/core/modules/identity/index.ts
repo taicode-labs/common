@@ -1,4 +1,4 @@
-import type { AppIdentity } from '../types.js'
+import type { AppIdentity } from '../../types.js'
 
 /**
  * 身份块在 `app` 上的存放键（Symbol，**不进公共契约**）。

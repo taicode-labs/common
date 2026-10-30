@@ -1,9 +1,9 @@
 import { catchIt, SystemError } from '@taicode/common-base'
 import { z } from 'zod'
 
-import { routerSchema } from '../../schema/index.js'
+import { routerSchema } from '../schema/builders.js'
 
-import type { AppIdentity, AppInstance } from '../types.js'
+import type { AppIdentity, AppInstance } from '../../types.js'
 
 /**
  * 框架内置系统路由（`app/core/system-routes.ts`）——**框架自动注册、应用侧零注册**。

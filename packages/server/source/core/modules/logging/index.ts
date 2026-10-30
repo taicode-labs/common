@@ -1,6 +1,6 @@
-import { DEFAULT_LOG_LEVEL } from '../env.js'
+import { DEFAULT_LOG_LEVEL } from '../../env.js'
 
-import type { ConfigEnv } from '../env.js'
+import type { ConfigEnv } from '../../env.js'
 import type { FastifyServerOptions } from 'fastify'
 
 /**

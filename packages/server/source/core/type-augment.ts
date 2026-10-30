@@ -5,7 +5,7 @@
  * 限流规则 `rateLimit`）的 `declare module 'fastify'` 由 common 统一提供，各仓删除自建声明。
  */
 
-import type { RequestContext } from '../../context/index.js'
+import type { RequestContext } from './modules/context/index.js'
 
 /** 路由级访问控制声明（各服务在 `routeOptions.config.accessControls` 里写） */
 export type AccessControl = 'NoLoginRequired' | 'IgnorePermission' | 'RequiredSecurityCode'
@@ -25,7 +25,7 @@ declare module 'fastify' {
     user?: unknown
     /** 认证后由 `auth` 中间件填充 */
     token?: unknown
-    /** `createContextMiddleware()` 注入的请求级上下文 */
+    /** 由 core 固定注入的请求级上下文（`registerRequestContext`） */
     ctx?: RequestContext
   }
 

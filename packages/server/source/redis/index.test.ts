@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
-import { createCache, createRedis } from './redis.js'
-import { RedisCache } from '../../redis-cache/index.js'
+import { createCache, createRedis } from './index.js'
+import { RedisCache } from './cache.js'
 
-import type { ConfigEnv } from '../env.js'
-import type { LoggerLike } from '../types.js'
+import type { ConfigEnv } from '../core/env.js'
+import type { LoggerLike } from '../core/types.js'
 
 /**
  * 引导期 Redis / cache helper（N2 §2.13）。

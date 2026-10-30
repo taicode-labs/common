@@ -610,7 +610,11 @@ activate: listen(+ signal，仅 start 路径)
 - **`services` 前置到 `middlewares` 之前**：中间件可经 `ctx.services` 访问业务单元（account 的 auth 需要 service）。
 - **系统路由先于业务路由**：`registerSystemRoutes` 在 `server.routers(...)` **之前**调用，保证框架路由先就位。
 - **逐单元日志**：框架在**中间件注册**（每个单元注册后一条 `debug`，字段 `{ service, unit, stage: 'middlewares' }`）与**生命周期 `init` / `dispose`**（逐单元 `debug` 开始 / 完成，失败 `error`，字段 `{ service, unit, stage, phase }`）**按单元打日志**；`unit` = 有效名字（§4.1 退路），`stage` ∈ `resources` / `services` / `middlewares`，`phase` ∈ `init` / `dispose`（全拼，D5）。
-- **实现文件划分**（框架内部，不进公共面，`source/app/` 按 `boot/` / `core/` / `helpers/` / `middleware/` 分层）：`boot/boot.ts` = 编排（`bootServer` + `BOOT_PHASE_*`）；`boot/lifecycle.ts` = init / dispose 序与阶段 `Disposer` 的 flush；`boot/shutdown.ts` = 固定六步关闭序（§7.3）；`boot/context.ts` = 分阶段 ctx 构造；`core/*` = 框架内置、锁定的能力（含 `core/system-routes.ts` 系统路由、`core/permission-operations.ts` 权限目录）；`helpers/redis.ts` = 引导期 helper（`createRedis` / `createCache`，供 `resources` 调用）。
+- **实现文件划分**（框架内部，不进公共面）：`source/` 顶层只分为 **`core/`（锁定）** 与**与 `core/` 同级的可选模块目录**，一个模块一个目录：
+  - `core/` = 核心设计，**既不能替换也不能修改**：`entries.ts`（`defineServer` / `startServer` / `generateOpenApi`）、`env.ts`（env 加载）、`types.ts`（设计口径）、`type-augment.ts`（fastify 类型增强）、`assemble.ts`（`createFastify` + `registerCore`）、`boot/`（编排：`boot.ts` 步序、`context.ts` 分阶段 ctx、`lifecycle.ts` init/dispose 序、`shutdown.ts` 固定六步、`signal.ts` 信号）、以及 **`modules/`（按核心模块分类，一模块一目录）**：`cookie` / `identity` / `logging` / `openapi` / `permission-operations` / `request-id` / `response` / `schema` / `system-routes` / `context`。
+  - 与 `core/` **同级**的可选模块（均可替换 / 可不装）：`auth/`（鉴权中间件）、`cors/`、`request-context/`（上下文中间件）、`rate-limit/`（中间件 + 限流实现 `limiter` / `memory-store` / `redis-store`）、`redis/`（`createRedis` / `createCache` + `RedisCache` / `createRedisClient` 实现）、`redis-queue/`（队列）、`presets/`（默认中间件预设）。
+  - `app/` 只是**服务入口 barrel**（`@taicode/common-server/app`），不含实现。
+  - 判定归属的唯一依据仍是 §2.1：**必须依赖框架内部能力、且用户既不能替换也不能修改**的才进 `core/`；其余一律与 `core/` 同级。
 
 ### 7.2 使用者可见槽位
 

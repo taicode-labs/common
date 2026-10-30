@@ -1,7 +1,7 @@
-import { createRedisClient, RedisCache } from '../../redis-cache/index.js'
+import { createRedisClient, RedisCache } from './cache.js'
 
-import type { ConfigEnv } from '../env.js'
-import type { LoggerLike, RedisHandle } from '../types.js'
+import type { ConfigEnv } from '../core/env.js'
+import type { LoggerLike, RedisHandle } from '../core/types.js'
 
 /**
  * 引导期 Redis / cache helper（N2 §2.13）。
@@ -85,3 +85,8 @@ export function createCache(params: CacheSetupParams): RedisCache {
   params.log?.debug({}, '[redis] REDIS_URL not configured; cache falls back to in-process L1')
   return new RedisCache({ prefix: params.prefix })
 }
+
+// ── 缓存 / 客户端实现（与引导期 helper 同一模块）───────────────
+export { RedisCache, createRedisClient } from './cache.js'
+export type { CreateRedisClientOptions, RedisCacheL1Options, RedisCacheOptions } from './cache.js'
+export type { RedisClientType } from 'redis'

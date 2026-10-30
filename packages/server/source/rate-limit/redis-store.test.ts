@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { createRedisClient } from '../redis-cache/redis-cache.js'
-import { RateLimiter } from './rate-limiter.js'
+import { createRedisClient } from '../redis/cache.js'
+import { RateLimiter } from './limiter.js'
 import { RedisRateLimitStore } from './redis-store.js'
 
 const REDIS_URL = process.env.REDIS_URL || 'redis://localhost:6379'
