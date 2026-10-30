@@ -114,9 +114,9 @@ export interface LoadEnvironmentOptions {
  * 三种调用方：
  *
  * - `startServer`：`loadEnvironment()`（最早阶段固定调用）；
- * - `createTestServer`：经 `prepareEnvironment({ mode: 'test' })` 间接调用（再跑三道闸门）；
- * - 工具进程（`vitest.config.ts` / `prisma.config.ts` / `scripts/*.ts`）：按需显式调用
- *   —— 它们不被任何入口覆盖，不调就只能读到未加载的 env。
+ * - `createTestServer`：经 `prepareTestDatabase()` 间接调用（再跑两道闸门）；
+ * - 工具进程（`vitest.config.ts` / `prisma.config.ts` / `scripts/*.ts`）：调
+ *   `loadRuntimeEnvironment()`（它只是本函数的具名包装）—— 它们不被任何入口覆盖。
  *
  * `mode: 'test'` 的语义顺序：
  *

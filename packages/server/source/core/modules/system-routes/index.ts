@@ -1,7 +1,6 @@
 import { catchIt, SystemError } from '@taicode/common-base'
 import { z } from 'zod'
 
-import { OPENAPI_ROUTE_PATH } from '../openapi/index.js'
 import { routerSchema } from '../schema/builders.js'
 
 import type { AppIdentity, AppInstance, OpenApiDocument } from '../../types.js'
@@ -196,21 +195,15 @@ export function registerSystemRoutes(app: AppInstance, options: SystemRoutesOpti
   const { identity, services, readConfig } = options
 
   // GET / —— 服务可用性（服务名取自身份块）
-  app.get(
-    '/',
-    { config: { accessControls: ['NoLoginRequired'] }, schema: RootSchema },
-    async () => success(identity.service),
-  )
+  app.get('/', { config: { accessControls: ['NoLoginRequired'] }, schema: RootSchema }, async () => {
+    return success(identity.service)
+  })
 
   // GET /health —— k8s probe（保持 GET，NoLoginRequired）
-  app.get(
-    '/health',
-    { config: { accessControls: ['NoLoginRequired'] }, schema: HealthCheckSchema },
-    async () => {
-      await assertHealthy(services)
-      return success({ healthy: true })
-    },
-  )
+  app.get('/health', { config: { accessControls: ['NoLoginRequired'] }, schema: HealthCheckSchema }, async () => {
+    await assertHealthy(services)
+    return success({ healthy: true })
+  })
 
   // POST /system/health —— API 版健康检查
   app.post('/system/health', { schema: SystemHealthCheckSchema }, async () => {
@@ -225,14 +218,10 @@ export function registerSystemRoutes(app: AppInstance, options: SystemRoutesOpti
   // 实现上返回**已序列化的 JSON 字符串**：Fastify 对 `string` payload 不触发
   // `preSerialization`，`core/response` 的统一信封因而不会介入；`content-type` 显式设为
   // `application/json` 保证客户端按 JSON 解析。
-  app.get(
-    OPENAPI_ROUTE_PATH,
-    { config: { accessControls: ['NoLoginRequired'] }, schema: OpenApiSpecSchema },
-    async (_request, reply) => {
-      const document = app.swagger() as OpenApiDocument
-      return reply.type('application/json').send(JSON.stringify(document))
-    },
-  )
+  app.get('/system/openapi', { config: { accessControls: ['NoLoginRequired'] }, schema: OpenApiSpecSchema }, async (_request, reply) => {
+    const document = app.swagger() as OpenApiDocument
+    return reply.type('application/json').send(JSON.stringify(document))
+  })
 
   // POST /system/info —— 版本 + 运行时（请求期现读配置）
   //

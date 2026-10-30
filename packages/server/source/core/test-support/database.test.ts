@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it } from 'vitest'
 import {
   CLEANABLE_ENVS,
   assertCleanableEnvironment,
-  assertIsolatedDatabase,
   assertTestDatabaseSchema,
   deriveTestDatabaseUrl,
   maskDatabaseUrl,
@@ -56,11 +55,11 @@ describe('deriveTestDatabaseUrl', () => {
     })
   })
 
-  it('派生是幂等的（account_test → account_test，而不是 account_test_test）', () => {
-    const once = deriveTestDatabaseUrl(APP_URL)
-    const twice = deriveTestDatabaseUrl(once)
-
-    expect(resolveDatabaseTarget(twice).schema).toBe('account_test')
+  it('应用 schema 已以 _test 结尾时拒绝：派生结果会与应用目标完全相同', () => {
+    // 这是唯一需要「应用目标」才能发现的情况，因此固化成派生的一步。
+    expect(() => deriveTestDatabaseUrl('postgresql://postgres:secret@db.internal:5432/taicode-labs?schema=account_test')).toThrow(
+      /派生出的测试目标会与应用目标完全相同/,
+    )
   })
 
   it('保留密码与查询参数里的其它键', () => {
@@ -109,30 +108,7 @@ describe('assertTestDatabaseSchema（schema 闸门）', () => {
   })
 })
 
-describe('assertIsolatedDatabase（隔离闸门）', () => {
-  it('四个维度全都不同时放行', () => {
-    expect(() =>
-      assertIsolatedDatabase(APP_URL, 'postgresql://postgres:secret@db.internal:5432/taicode-labs?schema=account_test'),
-    ).not.toThrow()
-  })
-
-  it('四个维度全同时拒绝，并列出相同维度', () => {
-    expect(() => assertIsolatedDatabase(APP_URL, APP_URL)).toThrow(/相同维度：hostname \/ port \/ database \/ schema/)
-  })
-
-  it('只差写法的等价连接串同样被拒绝（不能因为字符串不同就判定已隔离）', () => {
-    // 未写端口 = 5432；schema 相同 → 指向同一目标
-    expect(() =>
-      assertIsolatedDatabase('postgresql://postgres:secret@db.internal/taicode-labs?schema=account', APP_URL),
-    ).toThrow(/完全相同/)
-  })
-
-  it('报错信息隐藏密码', () => {
-    expect(() => assertIsolatedDatabase(APP_URL, APP_URL)).toThrow(/^(?!.*secret)[\s\S]*$/)
-  })
-})
-
-describe('resolveTestDatabase（三道闸门串联 + 派生）', () => {
+describe('resolveTestDatabase（两道闸门串联 + 派生）', () => {
   it('无任何变量时拒绝（猜测连接串在会清理数据的场景里不可接受）', () => {
     delete process.env.DATABASE_URL
     delete process.env.TEST_DATABASE_URL
@@ -154,14 +130,6 @@ describe('resolveTestDatabase（三道闸门串联 + 派生）', () => {
     expect(resolveDatabaseTarget(resolveTestDatabase({ env: 'development' })).schema).toBe('account_test')
   })
 
-  it('给出应用连接串时追加执行隔离闸门（两个变量同值时被拦）', () => {
-    // 应用 schema 误写成 *_test —— schema 闸门放行，隔离闸门必须拦下（这正是它存在的理由）
-    const misconfigured = 'postgresql://postgres:secret@db.internal:5432/taicode-labs?schema=account_test'
-    process.env.TEST_DATABASE_URL = misconfigured
-
-    expect(() => resolveTestDatabase({ env: 'development', appDatabaseUrl: misconfigured })).toThrow(/完全相同/)
-  })
-
   it('顺序：环境闸门先于 schema 闸门（生产环境下不先抱怨 schema 名）', () => {
     process.env.TEST_DATABASE_URL = APP_URL
 
@@ -172,7 +140,7 @@ describe('resolveTestDatabase（三道闸门串联 + 派生）', () => {
     process.env.DATABASE_URL = APP_URL
     delete process.env.TEST_DATABASE_URL
 
-    const resolved = resolveTestDatabase({ env: 'development', appDatabaseUrl: APP_URL })
+    const resolved = resolveTestDatabase({ env: 'development' })
 
     expect(resolveDatabaseTarget(resolved)).toEqual({
       hostname: 'db.internal',

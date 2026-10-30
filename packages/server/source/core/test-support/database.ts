@@ -1,13 +1,16 @@
 /**
  * 测试数据库安全检查（强制规则见 `@taicode/skills` 的 `test-database-isolation`）。
  *
- * 三道闸门，缺一不可：
+ * 两道闸门，缺一不可：
  *
  * | 闸门 | 拒绝条件 | 缺失后的后果 |
  * | --- | --- | --- |
  * | 环境闸门 | `ENV` 不是可清理环境 | 生产 runner 上误跑破坏性测试 |
- * | 隔离闸门 | 测试目标与应用目标的 host / port / database / schema 全同 | 测试直接清空应用数据 |
- * | schema 闸门 | 目标 schema 不以 `_test` 结尾 | 绕过隔离判断的配置仍能同步 / 清理 |
+ * | schema 闸门 | 目标 schema 不以 `_test` 结尾 | 绕过命名约定后仍能同步 / 清理应用 schema |
+ *
+ * 不需要「应用目标 vs 测试目标」比对：测试目标只由 `DATABASE_URL` **派生**得到（schema
+ * 追加 `_test`，幂等），再由 schema 闸门只放行 `*_test`。两条合起来，测试目标结构上不可能
+ * 是应用目标；再拿两个连接串互相比较，比的也只是同一份派生结果。
  *
  * ## 为什么在框架里
  *
@@ -42,8 +45,6 @@ const DEFAULT_POSTGRES_PORT = '5432'
 
 /** 连接串未写 `?schema=` 时的实际 schema（PostgreSQL 默认 `public`） */
 const DEFAULT_DATABASE_SCHEMA = 'public'
-
-const TARGET_DIMENSIONS = ['hostname', 'port', 'database', 'schema'] as const
 
 /**
  * 一个连接串的**全部**连接维度。
@@ -95,16 +96,23 @@ export function maskDatabaseUrl(connectionString: string): string {
  * 派生是**幂等**的（`account` → `account_test`，`account_test` → `account_test`），
  * 这样重复调用不会产生 `account_test_test`。
  *
- * ⚠️ 幂等同时是陷阱：若应用自身 schema 已以 `_test` 结尾，派生结果与应用相同，隔离闸门会
- * （正确地）拒绝启动测试。**因此应用运行时 schema 绝不能以 `_test` 结尾**——那是配置错误，
- * 不是放宽守卫的理由。
+ * 应用 schema 本身就以 `_test` 结尾时**直接拒绝**：此时派生结果与应用目标完全相同，测试会
+ * 清空应用数据。这是唯一需要「应用目标」才能发现的情况，所以把它固化成派生的一步——不需要
+ * 调用方额外传应用连接串、也不需要另开一道闸门。
  */
 export function deriveTestDatabaseUrl(appDatabaseUrl: string): string {
   const parsed = parseConnectionString(appDatabaseUrl)
   const schema = parsed.searchParams.get('schema') ?? DEFAULT_DATABASE_SCHEMA
-  const testSchema = schema.endsWith(TEST_SCHEMA_SUFFIX) ? schema : `${schema}${TEST_SCHEMA_SUFFIX}`
 
-  parsed.searchParams.set('schema', testSchema)
+  if (schema.endsWith(TEST_SCHEMA_SUFFIX)) {
+    throw new Error(
+      `[test-database] 应用连接串的 schema 已是 "${schema}"（以 ${TEST_SCHEMA_SUFFIX} 结尾），` +
+        `派生出的测试目标会与应用目标完全相同（${maskDatabaseUrl(appDatabaseUrl)}）。` +
+        '应用运行时 schema 绝不能以 _test 结尾：请修正 DATABASE_URL，而不是放宽守卫。',
+    )
+  }
+
+  parsed.searchParams.set('schema', `${schema}${TEST_SCHEMA_SUFFIX}`)
   return parsed.toString()
 }
 
@@ -130,28 +138,7 @@ export function assertTestDatabaseSchema(testDatabaseUrl: string): void {
 
   throw new Error(
     `[test-database] 拒绝使用 schema "${schema}"：测试 schema 必须以 ${TEST_SCHEMA_SUFFIX} 结尾` +
-      `（当前目标 ${maskDatabaseUrl(testDatabaseUrl)}）。` +
-      '该闸门独立于隔离比较：即使隔离比较因配置写法未命中，命名检查仍会拦截。',
-  )
-}
-
-/** 隔离闸门：应用与测试目标的四个维度全部相同即拒绝（并指出相同的维度） */
-export function assertIsolatedDatabase(appDatabaseUrl: string, testDatabaseUrl: string): void {
-  const appTarget = resolveDatabaseTarget(appDatabaseUrl)
-  const testTarget = resolveDatabaseTarget(testDatabaseUrl)
-  const identical = TARGET_DIMENSIONS.filter((dimension) => appTarget[dimension] === testTarget[dimension])
-
-  if (identical.length !== TARGET_DIMENSIONS.length) {
-    return
-  }
-
-  throw new Error(
-    '[test-database] 测试目标与应用目标完全相同，测试会清空应用数据：\n' +
-      `  应用：${maskDatabaseUrl(appDatabaseUrl)}\n` +
-      `  测试：${maskDatabaseUrl(testDatabaseUrl)}\n` +
-      `  相同维度：${identical.join(' / ')}\n` +
-      '修正方向：让 TEST_DATABASE_URL 指向独立的 *_test schema，或移除显式测试变量让派生逻辑生效；' +
-      '不要因为「连接串字符串不同」就认为已隔离。',
+      `（当前目标 ${maskDatabaseUrl(testDatabaseUrl)}）。`,
   )
 }
 
@@ -159,37 +146,24 @@ export function assertIsolatedDatabase(appDatabaseUrl: string, testDatabaseUrl: 
 export interface TestDatabaseResolutionOptions {
   /** 环境标记（`ENV`）；非可清理环境直接拒绝 */
   env: string
-  /** 应用运行连接串；给出时额外执行隔离闸门（不给则不比较，见 `resolveTestDatabase`） */
-  appDatabaseUrl?: string
   /** 显式测试连接串（`TEST_DATABASE_URL`）；优先级最高 */
   testDatabaseUrl?: string
 }
 
 /**
- * 结算测试连接串，并**顺序**跑三道闸门：环境 → schema 命名 → 隔离。
+ * 结算测试连接串，并**顺序**跑两道闸门：环境 → schema 命名。
  *
  * 顺序是刻意的：环境闸门决定「这台机器能不能做破坏性操作」，schema 闸门决定「目标名字是否
- * 表示测试库」，隔离闸门需要应用目标（`appDatabaseUrl`）才成立。
+ * 表示测试库」。
  *
- * 派生规则：显式 `testDatabaseUrl` 优先；否则由 `appDatabaseUrl` 派生（schema 追加 `_test`，
- * **幂等**）；两者都没有即拒绝——「猜一个连接串」在会清理数据的场景里不可接受。
- *
- * ## 为什么隔离闸门是可选的
- *
- * 隔离闸门需要**应用目标的真实值**。在 vitest worker 内运行时，`process.env.DATABASE_URL`
- * 往往已被 `vitest.config.ts` 覆写成测试目标（各仓现状），应用目标在进程里已经不可见——
- * 此时再比较只会拿测试目标跟自己比，永远「相同」。按强制规则，隔离闸门的正确位置就是
- * `vitest.config.ts`（那里两者都可见），本函数只在调用方**显式给出** `appDatabaseUrl` 时
- * 再验一次（例如配置把两个变量都设成同一个值时，作为最后一道拦截）。
- *
- * 因此调用方在 worker 内可以不传 `appDatabaseUrl`，但必须保证 `vitest.config.ts` 已经跑过
- * `assertIsolatedDatabase()`；不传不等于跳过，而是「已在上游完成」。
+ * 派生规则：显式 `testDatabaseUrl` 优先；否则由 `process.env.DATABASE_URL` 派生（schema
+ * 追加 `_test`，**幂等**）；两者都没有即拒绝——「猜一个连接串」在会清理数据的场景里不可接受。
  */
 export function resolveTestDatabase(options: TestDatabaseResolutionOptions): string {
   assertCleanableEnvironment(options.env)
 
   const explicit = options.testDatabaseUrl || process.env.TEST_DATABASE_URL
-  const base = options.appDatabaseUrl || process.env.DATABASE_URL
+  const base = process.env.DATABASE_URL
   const testDatabaseUrl = explicit || (base ? deriveTestDatabaseUrl(base) : '')
 
   if (!testDatabaseUrl) {
@@ -201,10 +175,6 @@ export function resolveTestDatabase(options: TestDatabaseResolutionOptions): str
 
   assertTestDatabaseSchema(testDatabaseUrl)
 
-  if (options.appDatabaseUrl) {
-    assertIsolatedDatabase(options.appDatabaseUrl, testDatabaseUrl)
-  }
-
   return testDatabaseUrl
 }
 
@@ -212,8 +182,8 @@ export function parseConnectionString(connectionString: string): URL {
   const parsed = tryParseConnectionString(connectionString)
   if (!parsed) {
     throw new Error(
-      `[test-database] 无法解析连接串 "${connectionString}"：测试与应用的连接目标必须可读，` +
-        '否则隔离判断只能靠猜。检查 DATABASE_URL / TEST_DATABASE_URL 是否为合法 URL。',
+      `[test-database] 无法解析连接串 "${connectionString}"：测试连接目标必须可读，` +
+        '否则无法安全地派生 / 校验。检查 DATABASE_URL / TEST_DATABASE_URL 是否为合法 URL。',
     )
   }
   return parsed

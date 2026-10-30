@@ -1,96 +1,49 @@
 import { loadEnvironment, resolveConfigEnv } from '../env.js'
 import { resolveTestDatabase } from './database.js'
 
-import type { ConfigEnv, EnvironmentMode } from '../env.js'
+import type { ConfigEnv } from '../env.js'
 
 /**
- * `prepareEnvironment()` —— **工具进程（不属于任何入口的进程）准备环境的唯一出口**。
+ * **工具进程**的环境出口。
  *
- * ## 为什么只有一个函数，而不是「加载 env」+「三道闸门」六个名字
+ * `startServer` / `createTestServer` 覆盖不到的进程（`prisma.config.ts`、`scripts/*.ts`、以及被
+ * 它们静态 import 的配置模块）只能自己开口要 env：ES 模块顶层求值早于入口函数执行，所以
+ * 「入口里加载 env」救不了这些文件。
  *
- * 这两件事拆开导出，等于把**顺序**交给每个仓自己排：先加载还是先判环境？比较隔离时
- * `DATABASE_URL` 是加载前还是加载后的值？历史上四个仓排出了四种顺序，其中两种把环境闸门
- * 放在了加载之前（判的是一个空的 `ENV`）——守卫于是变成装饰。
+ * 只加载、不做任何闸门——运行期配置不该带上测试闸门，那会给正常启动平白加一道无关检查。
+ * 幂等：重复调用只是重复读 `dotenv`。
+ */
+export function loadRuntimeEnvironment(): ConfigEnv {
+  return loadEnvironment()
+}
+
+/**
+ * 结算**测试**数据库目标：加载测试层 → 闸门 → 结算 → 回写 `process.env.DATABASE_URL`。
  *
- * 顺序本身就是安全前提，所以它只能固化在框架里：
+ * **`createTestServer` 的私有步骤，不对外导出。** 导出它等于让调用方自己决定「什么时候跑
+ * 闸门、按什么顺序」，而顺序本身就是安全前提。
  *
+ * 顺序（固定，不开放重排）：
  * ```
- * 加载 env 分层（运行期三层；测试模式无条件叠 .env.test / .env.test.local，ENV 未给时兜底 test）
+ * 加载 .env.dev < .env < .env.local < .env.test < .env.test.local（ENV 未给时兜底 test）
  *   → 环境闸门（ENV 必须可清理）
- *   → 结算测试连接串（显式 TEST_DATABASE_URL 优先，否则由 DATABASE_URL 派生 +_test，幂等）
+ *   → 结算（显式 TEST_DATABASE_URL 优先，否则由 DATABASE_URL 派生 +_test，幂等）
  *   → schema 闸门（必须以 _test 结尾）
- *   → 隔离闸门（给出应用目标时才比较，见 `appDatabaseUrl` / `assertIsolation`）
  *   → 回写 process.env.DATABASE_URL
  * ```
  *
- * 各道闸门的**实现**仍在 `./database.ts`（与 `createTestServer` 共用同一份，不复制）。
- *
- * ## 谁调用它
- *
- * | 调用方 | 用法 |
- * |---|---|
- * | `createTestServer` | `prepareEnvironment({ mode: 'test', ... })`（框架内部，同一份顺序） |
- * | `vitest.config.ts` | `prepareEnvironment({ mode: 'test', assertIsolation: true })` → 取 `testDatabaseUrl` 喂 `test.env` |
- * | `global-setup.ts` | `prepareEnvironment({ mode: 'test' })` → 取 `testDatabaseUrl` 喂 `prisma db push` |
- * | `prisma.config.ts` / `scripts/*.ts` / 配置模块 | `prepareEnvironment()`（运行期三层，无闸门） |
- *
- * 工具进程不被任何入口覆盖（`startServer` / `createTestServer` 都没跑），不调本函数就只能读到
- * 未加载的 env。
+ * 隔离比较不在这里：本进程读到的 `DATABASE_URL` 此时就是测试目标，比对恒等于「自比自」。
+ * 防止测试清空应用数据靠的是**派生 + `_test` schema 闸门**——派生只会追加后缀，schema 闸门
+ * 只放行 `*_test`，所以测试目标结构上不可能是应用目标。
  */
-export interface PrepareEnvironmentOptions {
-  /**
-   * `runtime`（默认）三层开发分层；`test` 无条件叠加测试层并跑三道闸门。
-   *
-   * 测试入口的默认身份就是测试，所以 `test` 模式下 `ENV` 未给时兜底成 `test`——不要求
-   * 调用方再声明一次（漏写就会变成「环境必须是 development/test」的莫名报错）。
-   */
-  mode?: EnvironmentMode
-  /** 环境标记；缺省读**加载后**的 `process.env.ENV`（`test` 模式已兜底） */
-  env?: string
-  /** 显式应用连接串（隔离闸门的基准）；与 `assertIsolation` 二选一，给了就用它 */
-  appDatabaseUrl?: string
-  /**
-   * 用**加载后**的 `process.env.DATABASE_URL` 当应用目标跑隔离闸门。
-   *
-   * 只适合**看得到应用目标**的地方（`vitest.config.ts`）。vitest worker 内不要开：
-   * 那里 `DATABASE_URL` 早已被改写成测试目标，比较恒等于「自比自」。
-   */
-  assertIsolation?: boolean
-  /** 显式测试连接串；缺省 `process.env.TEST_DATABASE_URL`，再缺省由应用连接串派生 */
-  testDatabaseUrl?: string
-}
+export function prepareTestDatabase(): ConfigEnv {
+  const loaded = loadEnvironment({ mode: 'test' })
 
-/** `prepareEnvironment()` 的产物：固定约定 env + （`test` 模式）结算好的测试连接串 */
-export interface PreparedEnvironment {
-  /** 加载后的固定约定值；`test` 模式下 `DATABASE_URL` 已被改写成测试目标 */
-  env: ConfigEnv
-  /** 仅 `test` 模式有值：已过三道闸门的测试连接串（`runtime` 模式为 `undefined`） */
-  testDatabaseUrl?: string
-}
+  const databaseUrl = resolveTestDatabase({ env: loaded.ENV })
 
-export function prepareEnvironment(options: PrepareEnvironmentOptions = {}): PreparedEnvironment {
-  const test = options.mode === 'test'
+  // 强制改写：之后任何读 `process.env.DATABASE_URL` 的代码都指向测试目标
+  process.env.DATABASE_URL = databaseUrl
 
-  // 1) 加载：层名 / 顺序 / 覆盖规则全在 `core/env.ts`，调用方只表达「哪种环境」
-  const loaded = loadEnvironment(test ? { mode: 'test' } : {})
-
-  if (!test) {
-    return { env: loaded }
-  }
-
-  // 2) 三道闸门 + 结算：顺序固化在 `resolveTestDatabase` 内部
-  const appDatabaseUrl =
-    options.appDatabaseUrl ?? (options.assertIsolation ? loaded.DATABASE_URL : undefined)
-
-  const testDatabaseUrl = resolveTestDatabase({
-    env: options.env ?? loaded.ENV,
-    appDatabaseUrl,
-    testDatabaseUrl: options.testDatabaseUrl,
-  })
-
-  // 3) 强制改写：`resources(ctx)` 只读 `ctx.env.DATABASE_URL`，业务不可能因漏配连到应用库
-  process.env.DATABASE_URL = testDatabaseUrl
-
-  // 取快照必须在回写之后：`resources` / `config` 读的就是这份
-  return { env: resolveConfigEnv(), testDatabaseUrl }
+  // 快照必须在回写之后：调用方读到的 `env.DATABASE_URL` 就是测试目标
+  return resolveConfigEnv()
 }

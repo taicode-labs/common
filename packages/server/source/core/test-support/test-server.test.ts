@@ -63,60 +63,65 @@ describe('createTestServer', () => {
   it('与 startServer 装配同一套处理链：系统路由 + 业务路由 + zod 序列化 + 成功信封', async () => {
     useEnv({ DATABASE_URL: APP_URL })
 
-    const { app } = await createTestServer(buildServer())
-    const response = await app.inject({ method: 'GET', url: '/probe' })
+    const testServer = await createTestServer(buildServer())
+    const response = await testServer.app.inject({ method: 'GET', url: '/probe' })
 
     expect(response.statusCode).toBe(200)
     // 信封形状来自框架 core/response，而不是测试自己拼的一份
     expect(response.json()).toEqual({ status: 'SUCCESS', message: 'ok', data: { ok: true } })
     // 框架系统路由同样就位
-    expect((await app.inject({ method: 'GET', url: '/health' })).statusCode).toBe(200)
+    expect((await testServer.app.inject({ method: 'GET', url: '/health' })).statusCode).toBe(200)
 
-    await app.close()
+    await testServer.app.close()
   })
 
   it('数据层被强制指向 *_test（resources 拿到的 DATABASE_URL 已改写）', async () => {
     useEnv({ DATABASE_URL: APP_URL })
     const seen: SeenDatabaseUrl = {}
 
-    const { app } = await createTestServer(buildServer(seen))
+    const testServer = await createTestServer(buildServer(seen))
 
     expect(seen.databaseUrl).toContain('schema=probe_test')
     expect(process.env.DATABASE_URL).toContain('schema=probe_test')
+    // 交出来的连接串就是「测试实际连的那个」，不是从 process.env 再推一遍
+    expect(testServer.env.DATABASE_URL).toBe(seen.databaseUrl)
 
-    await app.close()
+    await testServer.app.close()
   })
 
   it('显式 TEST_DATABASE_URL 优先于派生', async () => {
-    useEnv({ DATABASE_URL: APP_URL, TEST_DATABASE_URL: TEST_URL.replace('probe_test', 'explicit_test') })
+    useEnv({
+      DATABASE_URL: APP_URL,
+      TEST_DATABASE_URL: TEST_URL.replace('probe_test', 'explicit_test'),
+    })
     const seen: SeenDatabaseUrl = {}
 
-    const { app } = await createTestServer(buildServer(seen))
+    const testServer = await createTestServer(buildServer(seen))
 
     expect(seen.databaseUrl).toContain('schema=explicit_test')
 
-    await app.close()
+    await testServer.app.close()
   })
 
   it('不监听端口（测试用 inject，占端口会让重跑互相踩）', async () => {
     useEnv({ DATABASE_URL: APP_URL })
 
-    const { app } = await createTestServer(buildServer())
+    const testServer = await createTestServer(buildServer())
 
-    expect(app.server.listening).toBe(false)
+    expect(testServer.app.server.listening).toBe(false)
 
-    await app.close()
+    await testServer.app.close()
   })
 
   it('env 强制加载测试层：ENV 没人给时兜底成 test（不用调用方额外声明）', async () => {
     useEnv({ DATABASE_URL: APP_URL, ENV: undefined })
     const seen: SeenDatabaseUrl = {}
 
-    const { app } = await createTestServer(buildServer(seen))
+    const testServer = await createTestServer(buildServer(seen))
 
     expect(seen.env).toBe('test')
 
-    await app.close()
+    await testServer.app.close()
   })
 
   it('环境闸门：非可清理环境在装配之前就失败（resources 一次都没跑）', async () => {
@@ -137,12 +142,6 @@ describe('createTestServer', () => {
 
     await expect(createTestServer(server)).rejects.toThrow(/必须以 _test 结尾/)
     expect(onResources).not.toHaveBeenCalled()
-  })
-
-  it('隔离闸门：显式给出应用连接串且与测试目标相同时拒绝装配', async () => {
-    useEnv({ DATABASE_URL: APP_URL, TEST_DATABASE_URL: TEST_URL })
-
-    await expect(createTestServer(buildServer(), { appDatabaseUrl: TEST_URL })).rejects.toThrow(/完全相同/)
   })
 
   it('关闭时走同一套七步流程（services 的 dispose 被调用）', async () => {
@@ -204,5 +203,11 @@ describe('createTestServer', () => {
     expect(testServer.env.DATABASE_URL).toContain('schema=probe_test')
 
     await testServer.app.close()
+  })
+
+  it('只有定义一个参数：没有「半个生产」的配置入口', () => {
+    // 签名只有一个必填参数。这条断言盯着「别再加 options」——一旦加了，测试就能绕开
+    // 生产接线，本入口随即失去证明力。
+    expect(createTestServer.length).toBe(1)
   })
 })

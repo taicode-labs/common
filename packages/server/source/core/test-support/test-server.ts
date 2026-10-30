@@ -12,79 +12,70 @@ import {
   registerSystemRoutesStep,
 } from '../boot/steps.js'
 import { maskDatabaseUrl } from './database.js'
-import { prepareEnvironment } from './environment.js'
+import { prepareTestDatabase } from './environment.js'
 
-import type { PrepareEnvironmentOptions } from './environment.js'
 import type { ConfigEnv } from '../env.js'
 import type { ClientsView, LoggerLike, ResourcesView, Server } from '../types.js'
 import type { FastifyInstance } from 'fastify'
 
 /**
- * `createTestServer()` ——**测试入口**：与 `startServer` 同一份装配、同一份步序、同一套 env
- * 加载，只在两件事上不同：**装配前多一道防生产运行的强制检查**，以及**不 listen（用 `inject`）**。
+ * `createTestServer()` ——**测试对象的唯一构造方式**。
  *
- * ## 为什么它必须存在（而不是让各仓继续写 `createTestApp`）
+ * ## 它是唯一的一个，不是「又一个」入口
  *
- * 此前 `account` / `expense` / `release` / `observai` 各写一份 `source/test/app.ts`，各自手搓
- * Fastify + zod compiler + cookie + 响应信封 —— 于是测试跑的是**另一套请求处理链**：信封形状、
- * 错误码映射、404 行为、`request.ctx` 都可能与生产漂移，而漂移只在线暴露。这些装配全是框架
- * 能决定的（见 `app/index.ts` 的判定标准），所以只能有一份。
+ * 这里有一个硬性约束：**测试必须跑在生产的同一套装配上**。请求链、响应信封、错误码映射、
+ * `request.ctx`、关闭流程，只要测试里另有一套实现，它就会在生产之外漂移，而漂移只在线暴露。
  *
- * ## 与 `startServer` 的全部差别（只有两处）
+ * 因此测试对象的构造只有一个入口，它**不接受任何槽位覆盖**：没有 `resources` 参数、没有
+ * `services` 参数、没有 `overrideXxx`。覆盖面一开，测试就能绕开生产接线，这个入口随即失去
+ * 全部证明力——那还不如直接写个假 app。
  *
- * 1. **装配之前有强制检查**，目的只有一个：不让「测试」跑到生产环境上。四步顺序固化在
- *    `prepareEnvironment({ mode: 'test' })` 里（env 强制叠加测试层 → 环境闸门 → 命名闸门
- *    + 隔离闸门 → 强制改写数据层），不在本文件重排；
- * 2. **不 listen、不装信号处理器**：测试用 `app.inject()`，占端口会让并发/重跑互相踩；信号
- *    处理器在 vitest worker 里没有意义（没人给 worker 发 SIGTERM）。
- *
- * 其余（env 分层解析 → resources → config → clients → services → `init()` → middlewares →
- * 系统路由 → routers、七步关闭流程）与生产**完全一致**——这是本入口的全部意义。
- *
- * ## 返回值：装配产物一起交出来，而不是只给 `app`
- *
- * 测试要断言的往往不是 HTTP 响应，而是**装配出来的东西本身**：某个 service 被 `dispose` 了
- * 没有、`resources` 里拿到的连接串是不是 `*_test`、`config` 里那个开关值有没有生效。
- * 只返回 `FastifyInstance` 会逼调用方去 `app` 上翻、或重新跑一遍工厂——那就等于测试里又组装
- * 了一份，与生产接线脱钩。
- *
- * 因此返回 `TestServer`：`app` + 六个槽位里**已构造完成**的产物（`resources` / `config` /
- * `clients` / `services`），全部是装配期真实值，不是新建的副本。
- *
- * ## 单模块测试怎么写
- *
- * `createTestServer` 只接受 `defineServer()` 产物，**不提供槽位覆盖选项**（覆盖面一开，测试
- * 就能绕开生产接线，入口随即失去证明力）。需要只测一个 router 时，用同一份定义**组合**：
+ * 需要「只测一个模块」时，**组合定义**，而不是覆盖槽位：
  *
  * ```ts
  * const moduleServer = defineServer({
  *   ...server,
  *   routers: ({ app }) => app.register(createUserRouter(stub)),
  * })
+ * const testServer = await createTestServer(moduleServer)
  * ```
  *
- * `createTestApp` 不需要存在：组合就是设计。
+ * 组合用的是同一个 `defineServer` 产物、同一套装配，只是把另一个模块的接线换掉。
  *
- * ## 关闭
+ * ## 与 `startServer` 的唯一差别
  *
- * 与 `startServer` 一致：在 `afterAll` / `finally` 里 `await testServer.app.close()`，走同一套
- * 七步关闭流程（routers → middlewares → services → clients → config → resources）。
- */
-/** 选项与工具进程的 `prepareEnvironment()` 同源，**去掉 `mode`**：测试入口的身份就是测试 */
-export type CreateTestServerOptions = Omit<PrepareEnvironmentOptions, 'mode'>
-
-/**
- * 测试实例：`app` 与**装配期真实构造出来**的各槽位产物。
+ * `startServer` 会 listen 并装信号处理器；测试用 `app.inject()`，且 vitest worker 收不到
+ * SIGTERM。除此之外（env 分层 → resources → config → clients → services → `init()` →
+ * middlewares → 系统路由 → routers、七步关闭）**逐行相同**。
  *
- * 泛型沿用 `defineServer` 的口径：`R` / `C` / `CL` / `S` 就是定义里四个工厂的返回类型，
- * 因此 `services` 上写错方法名是编译错误（不是 `any`）。
+ * ## 参数就是那个 `Server`，没有第二个参数
  *
- * 注意 `app` 已经 `ready()`：要加路由请写进 `routers` 槽位，不要在拿到实例后再注册。
+ * 连接串结算、闸门、改写 `DATABASE_URL` 全部固定（见 `prepareTestDatabase()`）。
+ * 没有「用哪个连接串」这类开关：测试对象的身份就是测试，让它可以被配置成「有点像测试」
+ * 是把安全前提变成调用方的责任。
+ *
+ * ## 返回值：`TestServer` 就是测试要的一切
+ *
+ * 测试要断言的对象往往不是 HTTP 响应，而是**装配出来的东西本身**：`resources.database` 连的
+ * 是不是 `*_test`、某个 service 有没有被 `dispose`、`config` 里那个开关有没有生效。
+ * 因此返回装配期**已经构造完成**的各槽位产物，而不是让调用方重新跑一遍工厂——重新构造就等于
+ * 测试里又拼了一份，与生产接线脱钩。
+ *
+ * **不额外包方法**：没有 `close()`、没有 `getDatabase()`、没有 `reset()`。`app` 就是原生
+ * `FastifyInstance`，关闭就是 `await app.close()`，走同一套七步流程；连接串就是
+ * `env.DATABASE_URL`。多包一层 `close()` 只是在已有接口上再加一个同义名，反而让「用哪个」变成
+ * 需要记的事。
  */
 export interface TestServer<R, C, CL, S> {
-  /** 原生 Fastify 实例（已 `ready()`，用 `inject` 发请求） */
+  /** 原生 Fastify 实例（已 `ready()`，用 `inject` 发请求；关闭用 `app.close()`） */
   readonly app: FastifyInstance
-  /** 装配后的固定约定 env（`test` 模式下 `DATABASE_URL` 已指向 `*_test`） */
+  /**
+   * 装配后的固定约定 env。
+   *
+   * **测试断言「连的是哪个库」就看这里**：`env.DATABASE_URL` 在装配前已被改写成
+   * `*_test` 目标，它就是本次实际连的连接串。不额外给一个 `databaseUrl` 字段——
+   * 同一份事实出现两次，迟早会有人读到另一个。
+   */
   readonly env: ConfigEnv
   /** `resources` 槽位产物（`false` 键已按 `Live<T>` 剔除） */
   readonly resources: ResourcesView<R>
@@ -92,32 +83,34 @@ export interface TestServer<R, C, CL, S> {
   readonly config: Awaited<C>
   /** `clients` 槽位产物 */
   readonly clients: ClientsView<CL>
-  /** `services` 槽位产物（已 `init()` 过） */
+  /** `services` 槽位产物（已 `init()` 过；测试直接拿它调方法，不 mock） */
   readonly services: Awaited<S>
   /** 日志器（与 `app.log` 同一个；关闭阶段仍可用） */
   readonly log: LoggerLike
 }
 
 /**
- * 启动一个**测试用**服务实例：同一份 `defineServer` 定义、同一套装配，数据层强制指向
- * `*_test`。
+ * 构造测试对象。
  *
- * 顺序（安全闸门全在装配之前，`resources` 一行代码都还没跑）：
+ * 固定顺序（安全闸门全部在装配之前，`resources` 一行代码都还没跑）：
  * ```
- * prepareEnvironment({ mode: 'test' })：
+ * prepareTestDatabase()：
  *   加载 env（强制叠加 .env.test / .env.test.local，ENV 未给时兜底 test）
  *     → 环境闸门（ENV 必须可清理）
  *     → 结算测试连接串（显式 TEST_DATABASE_URL 优先，否则派生 +_test，幂等）
  *     → schema 闸门（必须以 _test 结尾）
- *     → 隔离闸门（调用方给出应用连接串时才比较，见 CreateTestServerOptions）
  *     → 回写 process.env.DATABASE_URL
  * → resources → core → config → clients → services → init() → middlewares
  *   → 系统路由 → routers → 关闭钩子 → ready()
  * ```
+ *
+ * 不会再拿应用目标跟测试目标比对：本进程读到的 `DATABASE_URL` 此时已经是测试目标，比对恒等于
+ * 「自比自」。真正拦住「测试清空应用库」的是派生 + schema 闸门——派生只会给 schema 追加
+ * `_test`，schema 闸门只放行 `*_test`，所以测试目标结构上不可能是应用目标。
  */
-export async function createTestServer<R, C, CL, S>(server: Server<R, C, CL, S>, options: CreateTestServerOptions = {}): Promise<TestServer<R, C, CL, S>> {
+export async function createTestServer<R, C, CL, S>(server: Server<R, C, CL, S>): Promise<TestServer<R, C, CL, S>> {
   // 闸门 + 结算 + 改写全在框架内部，顺序不由调用方决定
-  const { env, testDatabaseUrl = '' } = prepareEnvironment({ ...options, mode: 'test' })
+  const env = prepareTestDatabase()
 
   // 以下步序与 `startServer` 逐行对应，只去掉 listen 与信号处理器
   const ctx = createBootContext(server, env)
@@ -140,7 +133,7 @@ export async function createTestServer<R, C, CL, S>(server: Server<R, C, CL, S>,
   await ctx.app.ready()
 
   ctx.log.info(
-    { service: ctx.service, database: maskDatabaseUrl(testDatabaseUrl), env: env.ENV },
+    { service: ctx.service, database: maskDatabaseUrl(env.DATABASE_URL), env: env.ENV },
     '[test-server] ready（测试实例不会监听端口）',
   )
 
@@ -150,13 +143,15 @@ export async function createTestServer<R, C, CL, S>(server: Server<R, C, CL, S>,
     throw new Error('[test-server] config 槽位没有产出：装配顺序被改坏了（应当紧跟 resources 之后）')
   }
 
+  const app = ctx.app
+
   return {
+    app,
     env,
-    app: ctx.app,
-    log: ctx.log,
+    resources,
     config: ctx.configAccess.read(),
     clients,
     services,
-    resources,
+    log: ctx.log
   }
 }
