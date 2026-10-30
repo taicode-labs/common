@@ -1,25 +1,27 @@
-# 后台设计系统小样 · 4 个方向
+# 后台设计系统小样 · 5 个方向
 
-> 同一套「成员管理」后台内容，四种企业级设计方向，供阿来选型。选定方向后，下一轮才把它落成 `packages/web` 的 token 与组件实现。
+> 同一套「成员管理」后台内容，五种企业级设计方向，供阿来选型。选定方向后，下一轮才把它落成 `packages/web` 的 token 与组件实现。
 >
-> **打开方式：** 直接双击 `index.html`。四个小样均为自包含 HTML（内联 CSS + 少量原生 JS），无需安装、无需联网、无需构建。
+> **打开方式：** 直接双击 `index.html`。五个小样均为自包含 HTML（内联 CSS + 少量原生 JS），无需安装、无需联网、无需构建。
 
 ## 文件结构
 
 ```
 packages/web/design/
 ├─ README.md                  # 本文件：定位、差异、token 摘要、对比度实测、待拍板项
-├─ index.html                 # 总入口：4 个方向并排预览 + 跳转
+├─ index.html                 # 总入口：5 个方向并排预览 + 跳转
 ├─ samples/
 │  ├─ 01-linear-dark.html
 │  ├─ 02-vercel-light.html
 │  ├─ 03-stripe-light.html
-│  └─ 04-notion-calm.html
+│  ├─ 04-notion-calm.html
+│  └─ 05-cloudflare.html
 └─ tokens/
    ├─ 01-linear-dark.css      # 可直接复用的 token 覆盖块（:root 深色 + .theme-light 浅色）
    ├─ 02-vercel-light.css
    ├─ 03-stripe-light.css
-   └─ 04-notion-calm.css
+   ├─ 04-notion-calm.css
+   └─ 05-cloudflare.css
 ```
 
 ## 一分钟看懂
@@ -30,8 +32,9 @@ packages/web/design/
 | 02 | Vercel 浅色 | 浅色 | 纯黑白灰、几何边界、零阴影，用精确间距和字号层级建立秩序。 | 开发者工具、API / 部署平台 |
 | 03 | Stripe 浅色 | 浅色 | 品牌靛蓝、柔和阴影与圆角、克制的渐变，专业金融级质感。 | 商业化 SaaS、计费 / 订阅 / 支付后台 |
 | 04 | Notion 温和 | 浅色 | 暖灰底色、低对比层级、充足留白，友好而不失专业。 | 内容 / 知识管理、HR 与行政后台 |
+| 05 | Cloudflare 橙 | 深色 | 中性灰表面分层、Cloudflare 橙品牌点缀、全圆徽章与 8px 圆角，克制而务实。 | 网络 / 基础设施控制台、开发者平台 |
 
-每个方向都同时具备浅色与深色：01 默认深色，02 / 03 / 04 默认浅色（签名形态）。右上角月亮 / 太阳按钮可实时切换。
+每个方向都同时具备浅色与深色：01 / 05 默认深色，02 / 03 / 04 默认浅色（签名形态）。右上角月亮 / 太阳按钮可实时切换。
 
 ## 每个小样都包含什么
 
@@ -52,9 +55,10 @@ packages/web/design/
 ## 暗色优先是怎么做的
 
 - **token 顺序**：每个 `tokens/*.css` 与每个 sample 的内联样式里，`:root` 都是深色值，`.theme-light` 才覆盖浅色值。浅色不是独立设计，而是深色方案在亮背景上的派生。
-- **深色层级**：只靠 `--background → --card → --popover` 的表面亮度阶梯 + 1px 低透明度 `--border`；深色下**不使用阴影**。浅色下 Stripe / Notion 允许极淡阴影，Vercel / Linear 保持无阴影。
-- **强调色面积**：主色只用于主按钮、当前导航指示、选中态、进度与图表；状态色只出现在徽章/圆点/进度，不铺大面积。
-- **默认形态**：01 直接以深色打开；02 / 03 / 04 以各自的浅色签名形态打开。若产品要求「跟随系统」，需要在落地时补三态（system / light / dark），当前小样只做了两态切换。这一点列为待拍板项。
+- **深色层级**：01–04 只靠 `--background → --card → --popover` 的表面亮度阶梯 + 1px 低透明度 `--border`；深色下**不使用阴影**。浅色下 Stripe / Notion 允许极淡阴影，Vercel / Linear 保持无阴影。
+- **05 的分层例外**：不按三等分，而按 Kumo 的 `canvas / elevated / recessed / base / tint / overlay` 七级表面；深色下 `base 17%` 反而比 `canvas 10%` 更亮，卡片、侧栏与抽屉都落在 `base`，靠 1px line 与 `elevated` 斑马纹区分。
+- **强调色面积**：主色只用于主按钮、品牌标记与少量选中态；状态色只出现在徽章/圆点/进度，不铺大面积。05 的 Kumo 蓝只用于 info、图表与进度。
+- **默认形态**：01 / 05 直接以深色打开；02 / 03 / 04 以各自的浅色签名形态打开。若产品要求「跟随系统」，需要在落地时补三态（system / light / dark），当前小样只做了两态切换。这一点列为待拍板项。
 
 ## 01 · Linear 深色
 
@@ -196,22 +200,77 @@ packages/web/design/
 | 警告徽章文字 | `--chart-4` | 同色 14% 底色叠在 `--card` 上 | **7.58:1** | **4.71:1** | ≥ 4.5 |
 | 风险徽章文字 | `--destructive` | 同色 14% 底色叠在 `--card` 上 | **4.57:1** | **4.69:1** | ≥ 4.5 |
 
+## 05 · Cloudflare 橙
+
+**一句话定位：** 中性灰表面分层、Cloudflare 橙品牌点缀、全圆徽章与 8px 圆角，克制而务实。
+
+**适用场景：** 网络 / 基础设施控制台、开发者平台、需要清晰状态语义与高可读性的运维后台。
+
+**源依据（本次实际读取的 Kumo 文件，commit `4185bb1`，2026-10-28）：**
+
+- `packages/kumo/src/styles/theme-kumo.css` — 表面、文本、语义色 `light-dark()` 成对值
+- `packages/kumo/src/styles/kumo-binding.css` — kumo-neutral 灰阶与 primitive
+- `packages/kumo/scripts/theme-generator/config.ts` — token 的单一真源
+- `packages/kumo/src/components/button/button.tsx` — `h-9` / `rounded-lg` / `text-base` / `font-medium`
+- `packages/kumo/src/components/input/input.tsx` — `h-9` / `rounded-lg` / `focus:ring-[1.5px]`
+- `packages/kumo/src/components/badge/badge.tsx` — `rounded-full` / `px-2 py-0.5 text-xs font-medium`
+- `packages/kumo/src/components/layer-card/layer-card.tsx` — `rounded-lg bg-kumo-base ring ring-kumo-line shadow-xs`
+- `packages/kumo/src/components/sidebar/sidebar.tsx` — 260px、`min-h-8.5`、`rounded-lg`、`--sidebar-active-bg: kumo-tint`
+- `packages/kumo/src/components/table/table.tsx` — `p-3` 单元格、偶数行 `bg-kumo-elevated`、表头 semibold
+
+### token 覆盖摘要
+
+- 默认形态：**深色**（系列约定）。Kumo 自身在 `kumo-binding.css` 里 `color-scheme: light`，本小样按系列「暗色优先」处理，浅色派生。
+- 表面分层（Kumo 命名，非 `background/card/popover` 三等分）：
+  - 深色：`canvas oklch(0.10 0 0)` → `elevated 0.12` → `recessed 0.15` → `base 0.17` → `tint 0.269` / `overlay 0.269` → `control 0.21 0.006 285.885`
+  - 浅色：`canvas oklch(0.9875 0 0)` → `elevated 0.98` → `recessed 0.96` → `base oklch(1 0 0)` → `tint 0.97` / `overlay 0.975` → `control oklch(1 0 0)`
+- 文本分级：default `97%`（深）/ `21% 0.006 285.885`（浅）；subtle `70.8%` / `55.6%`；inactive `43.9%` / `87%`；placeholder 保留 Kumo 原值但不用于正文占位（见取舍 19）。
+- 品牌与语义：`--primary #f6821f` 双主题同值（配黑字 7.66:1）。Kumo 的 `--color-kumo-brand` 实际是蓝色 `oklch(0.5772 0.2324 260)`，本方向把它留给 info / 图表 / 进度；success = emerald、warning = orange、danger = red、info = blue。
+- 圆角：控件 / 卡片 / 下拉 / toast 8px（`rounded-lg`）；小控件 6px（`rounded-md`）；徽章全圆（`rounded-full`）。
+- 字号 6 档：12 / 13 / 14 / 16 / 20 / 28px；字重 3 档：400 / 500 / 600；间距 4/8 网格。
+- 密度：侧栏 260px（`16.25rem`）、控件 36px（`h-9`）、行高 48px、卡片内边距 16px（`p-4`）。
+- 形态特征：侧栏、卡片、抽屉同用 `base`，靠 1px line 分隔；表格偶数行 `elevated` 斑马纹；表头 `base` + semibold；顶栏纯色无模糊、58px；nav 选中 `tint`、行高 34px。
+- 主按钮边界：品牌橙对白底仅 2.58:1，故新增 `--primary-border`（浅色 orange-700 `oklch(0.553 0.195 38.402)`，5.04:1；深色同橙，7.97:1），保证控件边界 ≥3:1。
+
+### 对比度实测
+
+测量方式同上：OKLCH → sRGB → WCAG 相对亮度；徽章为文字色压在同色 12% 透明度底色（再压在 `--card` 上）的合成结果。05 的徽章淡底改用 12%（其余方向为 14%），原因见取舍 17。
+
+| 用途 | 前景 token | 承载底色 | 深色实测 | 浅色实测 | 要求 |
+| --- | --- | --- | ---: | ---: | ---: |
+| 正文 | `--foreground` | `--background` | **18.88:1** | **17.10:1** | ≥ 4.5 |
+| 正文 | `--foreground` | `--card` | **17.53:1** | **17.73:1** | ≥ 4.5 |
+| 次要文字 | `--muted-foreground` | `--background` | **7.94:1** | **4.57:1** | ≥ 4.5 |
+| 次要文字 | `--muted-foreground` | `--card` | **7.37:1** | **4.73:1** | ≥ 4.5 |
+| 侧栏文字 | `--sidebar-foreground` | `--sidebar` | **17.53:1** | **17.73:1** | ≥ 4.5 |
+| 主按钮文字 | `--primary-foreground` | `--primary` | **7.66:1** | **7.66:1** | ≥ 4.5 |
+| 主按钮边界 | `--primary-border` | `--background` | **7.97:1** | **5.04:1** | ≥ 3.0 |
+| 控件边界 | `--input` | `--background` | **4.24:1** | **3.81:1** | ≥ 3.0 |
+| 控件边界 | `--input` | `--card` | **3.94:1** | **3.95:1** | ≥ 3.0 |
+| 控件边界 | `--input` | `--control` | **3.65:1** | **3.95:1** | ≥ 3.0 |
+| 焦点环 | `--ring` | `--background` | **17.01:1** | **18.98:1** | ≥ 3.0 |
+| 焦点环 | `--ring` | `--card` | **15.80:1** | **19.67:1** | ≥ 3.0 |
+| 成功徽章文字 | `--chart-2` | 同色 12% 底色叠在 `--card` 上 | **5.59:1** | **6.79:1** | ≥ 4.5 |
+| 警告徽章文字 | `--chart-4` | 同色 12% 底色叠在 `--card` 上 | **5.04:1** | **6.59:1** | ≥ 4.5 |
+| 风险徽章文字 | `--destructive` | 同色 12% 底色叠在 `--card` 上 | **4.80:1** | **5.77:1** | ≥ 4.5 |
+
+最低项：浅色次要文字 **4.57:1**（贴 4.5 阈值）、深色风险徽章 **4.80:1**、深色控件边界/`--control` **3.65:1**；均达标但品牌微调后需重测。
 
 ## 横向差异
 
-| 维度 | 01 Linear | 02 Vercel | 03 Stripe | 04 Notion |
-| --- | --- | --- | --- | --- |
-| 基准形态 | 深色 | 浅色 | 浅色 | 浅色 |
-| 主色 | 靛紫 `oklch(0.572 0.185 275)` | 黑白（primary 近似黑/白） | 品牌靛蓝 `oklch(0.53 0.23 275)` | 暖墨 / 奶油（primary 为暖中性） |
-| 中性色温度 | 冷灰微蓝 | 纯灰 | 冷灰微蓝 | 暖灰偏黄 |
-| 圆角 | 6px，卡片 8px | 6px，卡片 8px | 8px，卡片 12px | 8px，卡片 12px |
-| 密度 | 最紧凑：行高 48 / 控件 32 / 侧栏 248 | 紧凑：52 / 36 / 224 | 宽松：56 / 36 / 240 | 最宽松：56 / 40 / 256 |
-| 边界与阴影 | 细描边、无阴影 | 清晰 1px 边界、无阴影 | 柔和边界 + 极淡阴影 | 暖色细边界 + 极淡阴影 |
-| 状态色策略 | 实色淡底徽章 | 中性底 + 彩色圆点 | 柔和彩色胶囊 | 低饱和彩色圆角标签 |
-| 页面标题字号 | 28px | 32px | 30px | 28px |
-| 品牌标记 | 靛紫方块 | 黑白方块 | 靛蓝渐变方块 | 暖墨方块 |
-| 顶栏 | 半透明 + 模糊 | 纯色、无模糊 | 纯色、无模糊 | 纯色、无模糊 |
-| 侧栏 | 微渐变 + 左侧主色指示条 | 纯色 + 灰色选中底 | 微渐变 + 主色淡底选中 | 纯色 + 暖色选中底 |
+| 维度 | 01 Linear | 02 Vercel | 03 Stripe | 04 Notion | 05 Cloudflare |
+| --- | --- | --- | --- | --- | --- |
+| 基准形态 | 深色 | 浅色 | 浅色 | 浅色 | 深色 |
+| 主色 | 靛紫 `oklch(0.572 0.185 275)` | 黑白（primary 近似黑/白） | 品牌靛蓝 `oklch(0.53 0.23 275)` | 暖墨 / 奶油（primary 为暖中性） | Cloudflare 橙 `#f6821f`（info/图表用 Kumo 蓝） |
+| 中性色温度 | 冷灰微蓝 | 纯灰 | 冷灰微蓝 | 暖灰偏黄 | 纯灰（Kumo neutral，chroma 0） |
+| 圆角 | 6px，卡片 8px | 6px，卡片 8px | 8px，卡片 12px | 8px，卡片 12px | 8px，卡片 8px，徽章全圆 |
+| 密度 | 最紧凑：行高 48 / 控件 32 / 侧栏 248 | 紧凑：52 / 36 / 224 | 宽松：56 / 36 / 240 | 最宽松：56 / 40 / 256 | 标准：48 / 36 / 260，卡片内边距 16 |
+| 边界与阴影 | 细描边、无阴影 | 清晰 1px 边界、无阴影 | 柔和边界 + 极淡阴影 | 暖色细边界 + 极淡阴影 | 1px line + `shadow-xs`（深色为 10% 白边光） |
+| 状态色策略 | 实色淡底徽章 | 中性底 + 彩色圆点 | 柔和彩色胶囊 | 低饱和彩色圆角标签 | 12% 淡底 + 全圆徽章（Kumo badge） |
+| 页面标题字号 | 28px | 32px | 30px | 28px | 28px |
+| 品牌标记 | 靛紫方块 | 黑白方块 | 靛蓝渐变方块 | 暖墨方块 | 橙方块 + 黑字 |
+| 顶栏 | 半透明 + 模糊 | 纯色、无模糊 | 纯色、无模糊 | 纯色、无模糊 | 纯色、无模糊、58px |
+| 侧栏 | 微渐变 + 左侧主色指示条 | 纯色 + 灰色选中底 | 微渐变 + 主色淡底选中 | 纯色 + 暖色选中底 | 与卡片同 `base` + `tint` 选中 + 34px 行高 |
 
 ## 已知取舍 / 待阿来拍板
 
@@ -229,17 +288,23 @@ packages/web/design/
 12. **表格空态**：本轮展示了骨架加载态（表体底部），未单独铺空态。**需要拍板：空态是表格内插画 + 清除筛选，还是整页 page-state。**
 13. **抽屉 vs 模态**：本轮只做右侧抽屉（符合「一个模态或抽屉」）。若「邀请成员」需要强打断，可改为居中 dialog。
 14. **数据与交互**：数据为静态示例；筛选、分页、开关、表单提交、行内操作均为视觉态，不产生真实行为。主题切换、抽屉、toast 关闭可用。
+15. **Kumo 的两个 brand token**：`--text-color-kumo-brand` 是橙 `#f6821f`，`--color-kumo-brand` 是蓝 `oklch(0.5772 0.2324 260)`。本方向取橙作品牌 / CTA、蓝作 info / 图表 / 进度。**需要拍板：若希望主 CTA 与 Kumo 组件库完全一致，应把 `--primary` 改为 Kumo 蓝，橙只保留在品牌标记与链接。**
+16. **控件边界 vs Kumo line**：Kumo `--color-kumo-line` 浅色是 10% 黑（约 1.2:1），不满足 3:1。本方向新增 `--kumo-input-line`（浅 `oklch(0.60 0 0)` / 深 `oklch(0.55 0 0)`），表单会比 Kumo 原生略「实」。**需要拍板：坚持 3:1，还是接受 Kumo 原生的更淡边界。**
+17. **徽章淡底 12%**：其余方向为 14%；05 用 12% 并把深色 warning / danger / info 取 Tailwind 300 档（Kumo 文本 token 用 400 档），使全圆徽章文字全部 ≥4.5:1。**需要拍板：是否接受这半档色差，或改用 Kumo 原生 `*-tint` token 并放宽徽章对比度。**
+18. **默认明暗**：Kumo 自身 `color-scheme: light`，本系列要求暗色优先，故 05 以深色打开、浅色派生。**需要拍板：落地时是否改回 Kumo 的浅色默认，或保留系列统一的深色默认。**
+19. **占位符对比度**：Kumo 有独立的 `--text-color-kumo-placeholder`（浅色 70.8%，对白底约 2.4:1）。本小样占位符复用 `--muted-foreground`（浅色 4.57:1），以守住正文级可读性。**需要拍板：严格照 Kumo 的浅占位符，还是保留可读性优先。**
+20. **技术形态差异**：Kumo 是 Tailwind v4 `@theme` + `light-dark()` + React + Phosphor 图标；本小样仍是内联 CSS、SVG sprite、`:root/.theme-light`，只为与前 4 个方向同形制。**落地时应切到 Kumo 的 token 生成链与组件，而不是复用这份内联 CSS。**
 
 ## 验收自检
 
 - **无外链**：`grep -nE 'https?://|src="' samples/*.html index.html` 无匹配（无 CDN、无外链字体、无外链图片）。
-- **结构完整**：每个 sample 均包含上述 9 项；侧栏、顶栏、页头、KPI、表格、表单、抽屉、toast、状态卡片齐全。
-- **入口可用**：`index.html` 已链接到 4 个 sample，链接为相对路径。
-- **自包含**：每个 sample 约 80 KB，CSS 与 SVG sprite 全部内联，仅一段约 40 行原生 JS。
-- **主题**：已用 headless Chrome 分别截图验证深色与浅色两套 token；抽屉打开态也已截图验证。
+- **结构完整**：5 个 sample 均包含上述 9 项；侧栏、顶栏、页头、KPI、表格、表单、抽屉、toast、状态卡片齐全。
+- **入口可用**：`index.html` 已链接到 5 个 sample，链接为相对路径，且 5 个目标文件均存在。
+- **自包含**：每个 sample 约 80–83 KB，CSS 与 SVG sprite 全部内联，仅一段约 40 行原生 JS。
+- **主题**：01–04 沿用既有截图；05 已用 headless Chrome 分别截图验证深色、浅色与抽屉打开态。
 - **网格/字号**：sample 内无字面量 `font-size` / `font-weight`，全部走 `--text-*` / `--weight-*`；间距为 4/8 倍数。
-- **色值纪律**：sample 内无十六进制 / `rgb()` / `hsl()`；OKLCH 只出现在 token 块。
-- **对比度**：列出的正文/次要文字全部 ≥ 4.5:1（最低 4.53:1），控件边界与焦点环全部 ≥ 3:1（最低 3.07:1）。最低的两项是 03 浅色成功徽章 4.54:1 与 03 深色风险徽章 4.56:1，贴着阈值，品牌微调后需重测。
+- **色值纪律**：除 05 品牌橙 `#f6821f`（与 Kumo `--text-color-kumo-brand` 同值，仅出现在 token 块）外，sample 内无十六进制 / `rgb()` / `hsl()`；OKLCH 只出现在 token 块。
+- **对比度**：列出的正文/次要文字全部 ≥ 4.5:1，控件边界与焦点环全部 ≥ 3:1。05 的新低点是浅色次要文字 **4.57:1**、深色风险徽章 **4.80:1**、深色控件边界/`--control` **3.65:1**；均贴着阈值，品牌微调后需重测。
 
 ## 下一轮（选定方向后）
 

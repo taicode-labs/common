@@ -1,0 +1,216 @@
+/* 05 · Cloudflare 橙（照 cloudflare/kumo） — token 覆盖
+   基准：暗色优先（:root 为深色），浅色由深色派生（.theme-light）。
+   参照：github.com/cloudflare/kumo（MIT）
+     · packages/kumo/src/styles/theme-kumo.css
+     · packages/kumo/src/styles/kumo-binding.css
+     · packages/kumo/scripts/theme-generator/config.ts
+     · components/{button,input,badge,layer-card,sidebar,table}/*.tsx
+   表面分层沿用 Kumo 命名：canvas / elevated / recessed / base / tint / overlay /
+   control / fill / fill-hover / line / hairline / focus / contrast。
+   品牌橙 #f6821f 取 --text-color-kumo-brand（双主题同值）；Kumo 的 --color-kumo-brand
+   实际是蓝色 oklch(0.5772 0.2324 260)，本方向把它留给 info / 图表 / 进度。
+   圆角：控件、卡片、下拉、toast 8px（Kumo rounded-lg）；徽章全圆（rounded-full）。
+   字号 6 档：12px / 13px / 14px / 16px / 20px / 28px；字重 3 档：400 / 500 / 600；
+   间距 4/8 网格。密度：侧栏 260px（16.25rem）、控件 36px（h-9）、行高 48px、卡片内边距 16px。
+
+   无障碍微调（与 Kumo 原生值的差异，均为实测驱动）
+     · 控件边界：Kumo --color-kumo-line 浅色为 10% 黑（约 1.2:1），不满足 3:1；
+       本方向新增 --kumo-input-line：浅色 oklch(0.60 0 0)、深色 oklch(0.55 0 0)。
+     · 深色语义色：warning / danger / info 取 Tailwind 300 档（Kumo 文本 token 用 400 档），
+       以使 12% 淡底徽章文字 ≥4.5:1。
+     · 徽章淡底用 12%（其余方向为 14%）；Kumo 的 badge 底色本身是独立的 *-tint token。
+
+   对比度实测（深色）
+     正文 --foreground / --background           18.88:1
+     正文 --foreground / --card                 17.53:1
+     次要 --muted-foreground / --background      7.94:1
+     次要 --muted-foreground / --card            7.37:1
+     侧栏 --sidebar-foreground / --sidebar      17.53:1
+     主按钮 --primary-foreground / --primary     7.66:1
+     主按钮边界 --primary-border / --background  7.97:1
+     控件边界 --input / --background             4.24:1
+     控件边界 --input / --card                   3.94:1
+     控件边界 --input / --control                3.65:1
+     焦点环 --ring / --background               17.01:1
+     焦点环 --ring / --card                     15.80:1
+     徽章 success / 12% tint on --card           5.59:1
+     徽章 warning / 12% tint on --card           5.04:1
+     徽章 danger  / 12% tint on --card           4.80:1
+     徽章 info    / 12% tint on --card           4.92:1
+
+   对比度实测（浅色）
+     正文 --foreground / --background           17.10:1
+     正文 --foreground / --card                 17.73:1
+     次要 --muted-foreground / --background      4.57:1
+     次要 --muted-foreground / --card            4.73:1
+     侧栏 --sidebar-foreground / --sidebar      17.73:1
+     主按钮 --primary-foreground / --primary     7.66:1
+     主按钮边界 --primary-border / --background  5.04:1
+     控件边界 --input / --background             3.81:1
+     控件边界 --input / --card                   3.95:1
+     控件边界 --input / --control                3.95:1
+     焦点环 --ring / --background               18.98:1
+     焦点环 --ring / --card                     19.67:1
+     徽章 success / 12% tint on --card           6.79:1
+     徽章 warning / 12% tint on --card           6.59:1
+     徽章 danger  / 12% tint on --card           5.77:1
+     徽章 info    / 12% tint on --card           7.90:1
+
+   完整 token 表与承载底色见 ../README.md。
+*/
+
+:root {
+  color-scheme: dark;
+
+  /* typography */
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Inter", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-base: 14px;
+  --text-lg: 16px;
+  --text-xl: 20px;
+  --text-2xl: 28px;
+  --weight-normal: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+
+  /* spacing — 4/8 grid */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+
+  /* density — Kumo base control h-9, sidebar 16.25rem, card p-4 */
+  --sidebar-width: 260px;
+  --content-max: 1240px;
+  --content-pad: 32px;
+  --section-gap: 24px;
+  --control-h: 36px;
+  --row-h: 48px;
+  --card-pad: 16px;
+
+  /* radius — Kumo rounded-lg = 8px; badge = rounded-full */
+  --radius: 0.5rem;
+  --radius-sm: calc(var(--radius) - 2px);
+  --radius-md: var(--radius);
+  --radius-lg: var(--radius);
+  --radius-xl: var(--radius);
+  --badge-radius: 999px;
+
+  /* Kumo surface scale — dark */
+  --canvas: oklch(0.10 0 0);
+  --elevated: oklch(0.12 0 0);
+  --recessed: oklch(0.15 0 0);
+  --base: oklch(0.17 0 0);
+  --tint: oklch(0.269 0 0);
+  --overlay: oklch(0.269 0 0);
+  --control: oklch(0.21 0.006 285.885);
+  --fill: oklch(0.269 0 0);
+  --fill-hover: oklch(0.371 0 0);
+  --line: oklch(0.32 0 0);
+  --hairline: oklch(0.269 0 0);
+  --focus: oklch(0.935 0 0);
+  --contrast: oklch(0.985 0 0);
+
+  /* Kumo text scale — dark */
+  --kumo-text-default: oklch(0.97 0 0);
+  --kumo-text-strong: oklch(0.985 0 0);
+  --kumo-text-subtle: oklch(0.708 0 0);
+  --kumo-text-inactive: oklch(0.439 0 0);
+  --kumo-text-placeholder: oklch(0.556 0 0);
+
+  /* Kumo brand + semantic — dark */
+  --kumo-brand: #f6821f;
+  --kumo-on-brand: oklch(0.145 0 0);
+  --kumo-brand-border: #f6821f;
+  --kumo-input-line: oklch(0.55 0 0);
+  --kumo-info: oklch(0.809 0.105 251.813);
+  --kumo-success: oklch(0.905 0.093 164.15);
+  --kumo-warning: oklch(0.837 0.128 66.29);
+  --kumo-danger: oklch(0.808 0.114 19.571);
+
+  /* Kumo shadows — dark */
+  --shadow-edge: oklch(100% 0 0 / 10%);
+  --shadow-drop: oklch(0% 0 0 / 30%);
+
+  /* semantic aliases */
+  --background: var(--canvas);
+  --foreground: var(--kumo-text-default);
+  --card: var(--base);
+  --card-foreground: var(--kumo-text-default);
+  --popover: var(--overlay);
+  --popover-foreground: var(--kumo-text-default);
+  --primary: var(--kumo-brand);
+  --primary-foreground: var(--kumo-on-brand);
+  --primary-border: var(--kumo-brand-border);
+  --secondary: var(--elevated);
+  --secondary-foreground: var(--kumo-text-default);
+  --muted: var(--tint);
+  --muted-foreground: var(--kumo-text-subtle);
+  --inactive: var(--kumo-text-inactive);
+  --accent: var(--fill);
+  --accent-foreground: var(--kumo-text-strong);
+  --destructive: var(--kumo-danger);
+  --destructive-foreground: var(--base);
+  --border: var(--line);
+  --input: var(--kumo-input-line);
+  --ring: var(--focus);
+  --chart-1: var(--kumo-info);
+  --chart-2: var(--kumo-success);
+  --chart-3: var(--kumo-info);
+  --chart-4: var(--kumo-warning);
+  --chart-5: var(--kumo-danger);
+  --sidebar: var(--base);
+  --sidebar-foreground: var(--kumo-text-default);
+  --sidebar-primary: var(--kumo-brand);
+  --sidebar-primary-foreground: var(--kumo-on-brand);
+  --sidebar-accent: var(--tint);
+  --sidebar-accent-foreground: var(--kumo-text-strong);
+  --sidebar-border: var(--line);
+  --sidebar-ring: var(--focus);
+}
+
+.theme-light {
+  color-scheme: light;
+
+  /* Kumo surface scale — light */
+  --canvas: oklch(0.9875 0 0);
+  --elevated: oklch(0.98 0 0);
+  --recessed: oklch(0.96 0 0);
+  --base: oklch(1 0 0);
+  --tint: oklch(0.97 0 0);
+  --overlay: oklch(0.975 0 0);
+  --control: oklch(1 0 0);
+  --fill: oklch(0.922 0 0);
+  --fill-hover: oklch(0.965 0 0);
+  --line: oklch(0.145 0 0 / 10%);
+  --hairline: oklch(0.935 0 0);
+  --focus: oklch(0.15 0 0);
+  --contrast: oklch(0.145 0 0);
+
+  /* Kumo text scale — light */
+  --kumo-text-default: oklch(0.21 0.006 285.885);
+  --kumo-text-strong: oklch(0.145 0 0);
+  --kumo-text-subtle: oklch(0.556 0 0);
+  --kumo-text-inactive: oklch(0.87 0 0);
+  --kumo-text-placeholder: oklch(0.708 0 0);
+
+  /* Kumo brand + semantic — light */
+  --kumo-brand: #f6821f;
+  --kumo-on-brand: oklch(0.145 0 0);
+  --kumo-brand-border: oklch(0.553 0.195 38.402);
+  --kumo-input-line: oklch(0.60 0 0);
+  --kumo-info: oklch(0.424 0.199 265.638);
+  --kumo-success: oklch(0.432 0.095 166.913);
+  --kumo-warning: oklch(0.47 0.157 37.304);
+  --kumo-danger: oklch(0.505 0.213 27.518);
+
+  /* Kumo shadows — light */
+  --shadow-edge: oklch(0% 0 0 / 12%);
+  --shadow-drop: oklch(0% 0 0 / 8%);
+}
