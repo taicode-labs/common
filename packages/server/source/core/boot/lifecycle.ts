@@ -7,8 +7,11 @@ import type { LoggerLike } from '../types.js'
  * **每个阶段一个 `Disposer`**（`ctx.disposer`，所有槽位都有）：在创建某个东西的地方当场
  * `ctx.disposer.add(() => 释放它)` —— 创建与释放同处一地。
  *
- * 关闭时按阶段**逆序 flush**：`routers → middlewares → services → config → resources`
+ * 关闭时按阶段**逆序 flush**：`routers → middlewares → services → clients → config → resources`
  * （后创建的先销毁；Prisma / Redis 这类资源最后才断）。
+ *
+ * **`clients` 为什么排在 `services` 之后关**：服务单元 `dispose()` 时可能还要落一次外部调用
+ * （落库、通知、上报），客户端必须先活着。
  *
  * **`services` 额外有逐单元生命周期**：
  * - 单元之间**不得相互依赖**（`services` 的 ctx 没有 `services` 字段，编译期禁止）；
@@ -18,11 +21,12 @@ import type { LoggerLike } from '../types.js'
  * `middlewares` 按**对象键序**注册；它只有 `disposer`，没有逐单元生命周期。
  */
 
-export const SERVICES_STAGE = 'services'
+export const RESOURCES_STAGE = 'resources'
 export const CONFIG_STAGE = 'config'
+export const CLIENTS_STAGE = 'clients'
+export const SERVICES_STAGE = 'services'
 export const MIDDLEWARES_STAGE = 'middlewares'
 export const ROUTERS_STAGE = 'routers'
-export const RESOURCES_STAGE = 'resources'
 /** `middlewares` 的**注册期日志**阶段标签（与生命周期阶段同名） */
 export const MIDDLEWARES_LOG_STAGE = MIDDLEWARES_STAGE
 

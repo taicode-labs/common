@@ -26,6 +26,7 @@ function buildServer(registerPermissionOperations: () => Promise<void>, onMiddle
     config: () => {
       throw new Error('config 不应在出 spec 路径被调用')
     },
+    clients: () => ({}),
     services: () => ({}),
     middlewares: (ctx) => {
       onMiddlewares()
@@ -48,6 +49,7 @@ function buildStartableServer(registerPermissionOperations: () => Promise<void>)
     app: IDENTITY,
     resources: () => ({}),
     config: () => ({ server: { cookieNames: ['token'] } }),
+    clients: () => ({}),
     services: () => ({}),
     middlewares: (ctx) => ({
       auth: createAuthMiddleware(ctx, {
@@ -89,9 +91,10 @@ describe('generateOpenApi', () => {
     expect(onMiddlewares).not.toHaveBeenCalled()
   })
 
-  it('不构造 resources / services（文档不来自它们，构造它们只为了跑服务）', async () => {
+  it('不构造 resources / config / clients / services（文档不来自它们，构造它们只为了跑服务）', async () => {
     const onResources = vi.fn()
     const onServices = vi.fn()
+    const onClients = vi.fn()
 
     const server = defineServer({
       app: IDENTITY,
@@ -101,6 +104,10 @@ describe('generateOpenApi', () => {
       },
       config: () => {
         throw new Error('config 不应在出 spec 路径被调用')
+      },
+      clients: () => {
+        onClients()
+        return {}
       },
       services: () => {
         onServices()
@@ -115,6 +122,7 @@ describe('generateOpenApi', () => {
     const spec = await generateOpenApi(server)
 
     expect(onResources).not.toHaveBeenCalled()
+    expect(onClients).not.toHaveBeenCalled()
     expect(onServices).not.toHaveBeenCalled()
     // 传的是空 services 占位，路由仍能正常注册并进入文档
     expect(Object.keys(spec.paths ?? {})).toContain('/probe')
@@ -136,6 +144,7 @@ describe('generateOpenApi', () => {
       app: IDENTITY,
       resources: () => ({}),
       config: () => ({}),
+      clients: () => ({}),
       services: () => ({}),
       middlewares: () => ({}),
       routers: ({ app }) => {
@@ -166,5 +175,79 @@ describe('startServer', () => {
     )
 
     await app.close()
+  })
+
+  it('clients 在 config 之后、services 之前构造，并被 services / middlewares / routers 共享同一实例', async () => {
+    const order: string[] = []
+    const seen: Record<string, unknown> = {}
+
+    const server = defineServer({
+      app: IDENTITY,
+      resources: () => ({}),
+      config: () => {
+        order.push('config')
+        return { account: { serviceUrl: 'https://account.invalid' } }
+      },
+      clients: (ctx) => {
+        order.push('clients')
+        // 客户端地址来自业务配置（不是 env）——这正是它不能放进 resources 的原因
+        return { account: { baseUrl: ctx.config.account.serviceUrl } }
+      },
+      services: (ctx) => {
+        order.push('services')
+        // 两个 service 拿到的是**同一份**客户端实例：services 之间禁止互依，只能靠这一层共享
+        seen.serviceFirst = ctx.clients.account
+        seen.serviceSecond = ctx.clients.account
+        return {}
+      },
+      middlewares: (ctx) => {
+        seen.middleware = ctx.clients.account
+        return {}
+      },
+      routers: (ctx) => {
+        order.push('routers')
+        seen.router = ctx.clients.account
+        ctx.app.get('/probe', { schema: ROUTE_SCHEMA }, async () => ({ ok: true }))
+      },
+    })
+
+    const app = await startServer(server, { listen: false })
+
+    expect(order).toEqual(['config', 'clients', 'services', 'routers'])
+    expect(seen.serviceFirst).toEqual({ baseUrl: 'https://account.invalid' })
+    expect(seen.serviceSecond).toBe(seen.serviceFirst)
+    expect(seen.middleware).toBe(seen.serviceFirst)
+    expect(seen.router).toBe(seen.serviceFirst)
+
+    await app.close()
+  })
+
+  it('clients 阶段在 services 之后关闭（服务 dispose 时外部客户端仍可用）', async () => {
+    const order: string[] = []
+
+    const server = defineServer({
+      app: IDENTITY,
+      resources: () => ({}),
+      config: () => ({}),
+      clients: (ctx) => {
+        ctx.disposer.add(() => {
+          order.push('clients')
+        })
+        return {}
+      },
+      services: (ctx) => {
+        ctx.disposer.add(() => {
+          order.push('services')
+        })
+        return {}
+      },
+      middlewares: () => ({}),
+      routers: () => {},
+    })
+
+    const app = await startServer(server, { listen: false })
+    await app.close()
+
+    expect(order).toEqual(['services', 'clients'])
   })
 })

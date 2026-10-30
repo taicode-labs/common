@@ -1,6 +1,7 @@
 import { initServiceUnits } from './boot/lifecycle.js'
 import { attachSignalHandlers } from './boot/signal.js'
 import {
+  buildClients,
   buildConfig,
   buildResources,
   buildServices,
@@ -39,10 +40,10 @@ function resolvePort(env: ConfigEnv): number {
  * `defineServer()`（N1 §1）——**纯定义**：产出一个 `Server` 对象，不建连、不起服务。
  *
  * 启动是另一个函数（`startServer`）的事——同一份定义可同时喂给「启动」与「出 spec」
- * （`generateOpenApi`）。调用方**不写泛型**：`R` / `C` / `S` 全部从工厂返回类型推导。
+ * （`generateOpenApi`）。调用方**不写泛型**：`R` / `C` / `CL` / `S` 全部从工厂返回类型推导。
  */
-export function defineServer<R, C, S>(config: ServerConfig<R, C, S>): Server<R, C, S> {
-  const server: Server<R, C, S> = {
+export function defineServer<R, C, CL, S>(config: ServerConfig<R, C, CL, S>): Server<R, C, CL, S> {
+  const server: Server<R, C, CL, S> = {
     ...config,
     __brand: SERVER_BRAND,
   }
@@ -50,7 +51,7 @@ export function defineServer<R, C, S>(config: ServerConfig<R, C, S>): Server<R, 
 }
 
 /** 供内部/调试使用：判断是否为 `defineServer()` 产物 */
-export function isServer(value: unknown): value is Server<unknown, unknown, unknown> {
+export function isServer(value: unknown): value is Server<unknown, unknown, unknown, unknown> {
   return (
     typeof value === 'object' &&
     value !== null &&
@@ -59,11 +60,11 @@ export function isServer(value: unknown): value is Server<unknown, unknown, unkn
 }
 
 /**
- * `startServer()`——真正跑起来：构造资源、加载配置、建服务、装中间件、注册路由、listen、装信号。
+ * `startServer()`——真正跑起来：构造资源、加载配置、建客户端、建服务、装中间件、注册路由、listen、装信号。
  *
  * 步序**就写在本函数里**，不抽到共享的「按模式分支」的装配器：
  * ```
- * env → resources → core → config → services → services.init() → middlewares
+ * env → resources → core → config → clients → services → services.init() → middlewares
  *     → systemRoutes → routers → onClose → ready → listen/signal
  * ```
  *
@@ -72,7 +73,7 @@ export function isServer(value: unknown): value is Server<unknown, unknown, unkn
  * - `listen` 默认 `NODE_ENV !== 'test'`（测试不监听）。
  * - 硬性要求 `Server`（品牌）产物：传裸 `ServerConfig` 是编译错误。
  */
-export async function startServer<R, C, S>(server: Server<R, C, S>, options: StartServerOptions = {}): Promise<FastifyInstance> {
+export async function startServer<R, C, CL, S>(server: Server<R, C, CL, S>, options: StartServerOptions = {}): Promise<FastifyInstance> {
   const env = loadRuntimeEnvFiles()
   const listen = options.listen ?? process.env.NODE_ENV !== 'test'
 
@@ -81,11 +82,12 @@ export async function startServer<R, C, S>(server: Server<R, C, S>, options: Sta
   const { resources, classifyResourceError } = await buildResources(ctx)
   await registerCoreStep(ctx, classifyResourceError)
   await buildConfig(ctx, resources)
-  const services = await buildServices(ctx, resources)
+  const clients = await buildClients(ctx, resources)
+  const services = await buildServices(ctx, resources, clients)
   await initServiceUnits({ service: ctx.service, log: ctx.log, services: services as Record<string, unknown> })
-  await registerMiddlewares(ctx, services)
+  await registerMiddlewares(ctx, services, clients)
   registerSystemRoutesStep(ctx, services)
-  await registerRouters(ctx, services)
+  await registerRouters(ctx, services, clients)
 
   installShutdownHook(ctx, services)
   await ctx.app.ready()
@@ -109,24 +111,24 @@ export async function startServer<R, C, S>(server: Server<R, C, S>, options: Sta
  *   → ready → swagger() → close()
  * ```
  *
- * **不构造 `resources`，不构造 `services`**：它们存在的意义是「让服务跑起来」（连接池、
- * 配置、业务单元及其 `init()`），而构建期不跑服务。
+ * **不构造 `resources` / `config` / `clients` / `services`**：它们存在的意义是「让服务跑起来」
+ * （连接池、配置、外部客户端、业务单元及其 `init()`），而构建期不跑服务。
  *
  * **文档来源只有两处**：`routers` 与系统路由。其他槽位结构上就拿不到 `app`
- * （`resources` / `config` / `services` 的 ctx 里**没有 `app`**），因此根本无法注册路由；
- * 于是也不需要执行它们去「发现」什么——那本来就不可能发现出接口。
+ * （`resources` / `config` / `clients` / `services` 的 ctx 里**没有 `app`**），因此根本无法
+ * 注册路由；于是也不需要执行它们去「发现」什么——那本来就不可能发现出接口。
  *
- * 代价是一条必须遵守的契约：`routers` / 系统路由在**注册期不得读取 `services`**
+ * 代价是一条必须遵守的契约：`routers` / 系统路由在**注册期不得读取 `services` / `clients`**
  * （只能捕获进 handler、请求期使用）。这与既有规则 B 同属一类——构造期本来就不允许
  * 查库 / 建连 / 发请求。
  *
- * **红线**：全程**不得要求配置有效** —— 不跑 `config` 槽位、不要求 `DATABASE_URL` / `REDIS_URL`
- * 有效；`ctx.config` / `ctx.services` 读到即抛 `CONFIG_UNAVAILABLE`。
+ * **红线**：全程**不得要求配置有效** —— 不跑 `config` / `clients` 槽位、不要求 `DATABASE_URL` /
+ * `REDIS_URL` 有效；`ctx.config` / `ctx.clients` 读到即抛 `CONFIG_UNAVAILABLE`。
  *
  * **没有关闭流程**：`init()` 与建连都没发生，无物可 flush；`close()` 只为释放 Fastify
  * 自身句柄。
  */
-export async function generateOpenApi<R, C, S>(server: Server<R, C, S>): Promise<OpenApiDocument> {
+export async function generateOpenApi<R, C, CL, S>(server: Server<R, C, CL, S>): Promise<OpenApiDocument> {
   // 不加载 .env 文件、不读配置
   const env = resolveConfigEnv()
 

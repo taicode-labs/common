@@ -3,7 +3,7 @@
 > 本文是**当前有效设计**（不含任何历史版本链）。证据与调研在旁证目录，本文只引用、不复述：
 > `research/{A,B,C,D}.md`（v1 调研）、`research/{E,F,G,H}.md`（后续补充）、`proposals/N1-define-server-slots.md`、`proposals/N2-define-server-interface-types.md`、`proposals/P1-boot-shutdown.md`（已废弃）。
 >
-> **语义基准（与 `packages/server/source/app/types.ts` 逐字一致）**：三入口 API（`defineServer` / `startServer` / `generateOpenApi`）、框架**固定加载 env** + 用户提供 `config(ctx)`、`ServerConfig` **一个身份块 `app: AppIdentity` + 五个工厂槽位（`resources` / `config` / `services` / `middlewares` / `routers`）**、`routers` **必填**、`middlewares` 为**对象（键即名字、键序即注册序）**、core **锁定**（`schema` / `response` / `cookie` / `openapi` / `logging`）、错误契约**强制**（复用 `@taicode/common-base` 的 `UserError` / `SystemError`，框架只做状态码映射，不可配置）。
+> **语义基准（与 `packages/server/source/app/types.ts` 逐字一致）**：三入口 API（`defineServer` / `startServer` / `generateOpenApi`）、框架**固定加载 env** + 用户提供 `config(ctx)`、`ServerConfig` **一个身份块 `app: AppIdentity` + 六个工厂槽位（`resources` / `config` / `clients` / `services` / `middlewares` / `routers`）**、`routers` **必填**、`middlewares` 为**对象（键即名字、键序即注册序）**、core **锁定**（`schema` / `response` / `cookie` / `openapi` / `logging`）、错误契约**强制**（复用 `@taicode/common-base` 的 `UserError` / `SystemError`，框架只做状态码映射，不可配置）。
 >
 > 四个业务仓（`account` / `expense` / `notice` / `release`）+ `observai` **全程只读**。
 
@@ -48,11 +48,11 @@
 | | 内容 | 谁拥有 | 能否替换 | 何时构造 |
 |---|---|---|---|---|
 | **core**（框架机械） | `schema` / `response` / `cookie` / `openapi` / `logging`（+ `requestId` + 5 条系统路由） | **框架** | ❌ 既不能替换也不能修改 | `createFastify` 之后立即装配 |
-| **服务仓声明的东西** | `resources` 产出的资源（`database` / `redis` / `cache` / 外链客户端等）与 `services` 产出的业务单元 | **服务仓** | ✅ 可整体替换、可增删 | `resources` 在 `config` **之前**；`services` 在 `config` **之后** |
+| **服务仓声明的东西** | `resources` 产出的资源（`database` / `redis` / `cache`）、`clients` 产出的外部客户端、与 `services` 产出的业务单元 | **服务仓** | ✅ 可整体替换、可增删 | `resources` 在 `config` **之前**；`clients` / `services` 在 `config` **之后** |
 
-**唯一分界**：core 锁定；除此以外的一切都由服务仓自己声明、自己构造，框架只提供工厂与接线位（`resources` / `services` / `middlewares` / `routers`）。
+**唯一分界**：core 锁定；除此以外的一切都由服务仓自己声明、自己构造，框架只提供工厂与接线位（`resources` / `config` / `clients` / `services` / `middlewares` / `routers`）。
 
-**`database` / `redis` / `cache` 不在 core 里**：框架不持有它们；`redis` / `cache` / `database` 客户端均由各仓在 `resources` 中自行构造（§3.1 / §3.2）。
+**`database` / `redis` / `cache` 不在 core 里**：框架不持有它们；`redis` / `cache` / `database` 客户端均由各仓在 `resources` 中自行构造（§3.1 / §3.2）。**外部服务客户端也不在 core 里**：由各仓在 `clients` 中自行构造（它们需要 `config` 才能拿到地址 / 凭证）。
 
 ---
 
@@ -196,33 +196,34 @@ export interface AppIdentity {
   readonly version: string   // openapi `info.version` + 权限操作自注册；建议从 package.json 读入；必填、无默认
 }
 
-/** defineServer() 入参：一个身份块 + 五个工厂槽位（键顺序=分层） */
-export interface ServerConfig<R, C, S> {
+/** defineServer() 入参：一个身份块 + 六个工厂槽位（键顺序=分层） */
+export interface ServerConfig<R, C, CL, S> {
   app: AppIdentity
   resources: ResourcesFactory<R>                                                    // (ctx: ResourcesContext) => R
   config: ConfigFactory<NoInfer<R>, C>                                              // (ctx: ConfigContext<NoInfer<R>>) => C
-  services: (ctx: ServiceContext<NoInfer<R>, NoInfer<C>>) => S & ServicesShape<S>
-  middlewares: MiddlewaresFactory<NoInfer<C>, NoInfer<S>>                           // (ctx: MiddlewareContext<C, S>) => Record<string, Middleware>
-  routers: RoutersFactory<NoInfer<S>>                                               // (ctx: RouterContext<S>) => void | Promise<void>
+  clients: ClientsFactory<NoInfer<R>, NoInfer<C>, CL>                                // (ctx: ClientsContext<R, C>) => CL
+  services: (ctx: ServiceContext<NoInfer<R>, NoInfer<C>, NoInfer<CL>>) => S & ServicesShape<S>
+  middlewares: MiddlewaresFactory<NoInfer<C>, NoInfer<S>, NoInfer<CL>>              // (ctx: MiddlewareContext<C, S, CL>) => Record<string, Middleware>
+  routers: RoutersFactory<NoInfer<S>, NoInfer<CL>>                                  // (ctx: RouterContext<S, CL>) => void | Promise<void>
 }
 
 export const SERVER_BRAND = 'taicode.server'
-export type Server<R, C, S> = ServerConfig<R, C, S> & { readonly __brand: typeof SERVER_BRAND }
+export type Server<R, C, CL, S> = ServerConfig<R, C, CL, S> & { readonly __brand: typeof SERVER_BRAND }
 
-export function defineServer<R, C, S>(config: ServerConfig<R, C, S>): Server<R, C, S>
-export function isServer(value: unknown): value is Server<unknown, unknown, unknown>
-export function startServer<R, C, S>(server: Server<R, C, S>, options?: StartServerOptions): Promise<FastifyInstance>
-export function generateOpenApi<R, C, S>(server: Server<R, C, S>): Promise<OpenApiDocument>
+export function defineServer<R, C, CL, S>(config: ServerConfig<R, C, CL, S>): Server<R, C, CL, S>
+export function isServer(value: unknown): value is Server<unknown, unknown, unknown, unknown>
+export function startServer<R, C, CL, S>(server: Server<R, C, CL, S>, options?: StartServerOptions): Promise<FastifyInstance>
+export function generateOpenApi<R, C, CL, S>(server: Server<R, C, CL, S>): Promise<OpenApiDocument>
 
 export interface StartServerOptions {
   listen?: boolean   // 是否 listen + 装信号；默认 NODE_ENV !== 'test'
 }
 ```
 
-- **`routers` 必填**：六槽位结构恒定，不存在「可省略」分支；没有业务路由也写 `routers: () => {}`。5 条系统路由（`/` / `/health` / `/system/openapi` / `/system/health` / `/system/info`）由框架**自动**注册，且在业务路由**之前**，应用侧不需要 `createSystemRouter`。
-- **推导顺序**：`R`（resources 返回）→ `C`（config 返回，ctx 已绑定 R）→ `S`（services 返回，ctx 已绑定 R/C）→ 下游 ctx 全部就位。**零手写泛型**；`NoInfer` 让 `R` / `C` / `S` 只从产出侧（`resources` / `config` / `services`）推导，不被下游 ctx 反向干扰。
+- **`routers` 必填**：七槽位（`app` + 六个工厂）结构恒定，不存在「可省略」分支；没有业务路由也写 `routers: () => {}`。5 条系统路由（`/` / `/health` / `/system/openapi` / `/system/health` / `/system/info`）由框架**自动**注册，且在业务路由**之前**，应用侧不需要 `createSystemRouter`。`clients` 同理必填，无外部客户端时写 `clients: () => ({})`。
+- **推导顺序**：`R`（resources 返回）→ `C`（config 返回，ctx 已绑定 R）→ `CL`（clients 返回，ctx 已绑定 R/C）→ `S`（services 返回，ctx 已绑定 R/C/CL）→ 下游 ctx 全部就位。**零手写泛型**；`NoInfer` 让 `R` / `C` / `CL` / `S` 只从产出侧（`resources` / `config` / `clients` / `services`）推导，不被下游 ctx 反向干扰。
 - **`ServicesShape<S>` 闸门**：`services` 的返回类型写成 `S & ServicesShape<S>` —— 原始类型值（`string` / `number` / `boolean`）塌成 `never` → **编译失败**（§4.3）。
-- **`Awaited<>` 归一**：工厂一律写 `(ctx) => R`（不是 `R | Promise<R>`），下游一律 `Awaited<R>` / `Awaited<C>` / `Awaited<S>`；`async (ctx) => {...}` 与同步写法类型完全等价。
+- **`Awaited<>` 归一**：工厂一律写 `(ctx) => R`（不是 `R | Promise<R>`），下游一律 `Awaited<R>` / `Awaited<C>` / `Awaited<CL>` / `Awaited<S>`；`async (ctx) => {...}` 与同步写法类型完全等价。
 - **`startServer` 返回原生 `FastifyInstance`**：不包 `fastify-plugin`、不返回包装对象。
 - **`Server` 品牌**：`__brand` 让 `Server` 与裸 `ServerConfig` 不可互换（防「忘了 `defineServer` 直接传对象」）。
 
@@ -244,19 +245,28 @@ export interface StartServerOptions {
 
 > **错误契约（不再配置）**：错误类型**复用 `@taicode/common-base` 的 `UserError` / `SystemError`**（业务从 base 导入；框架不重复实现错误类），业务**必须**抛出二者；状态码映射由框架固定（`UserError`→400、`SystemError`→500），无 `errors` 配置项、无 `mapStatus`（§5.1 / §8）。
 
+**`clients` 外部服务块**：
+
+- **签名**：`ClientsFactory<R, C, CL> = (ctx: ClientsContext<R, C>) => CL`，**必填**；在 **`config` 之后、`services` 之前**执行。客户端包挂在 `ctx.clients`（`ClientsView<CL>`，即 `Live<Awaited<CL>>`）。
+- **`ClientsContext`** 与 `ServiceContext` **同一依赖集**：`log` / `disposer` / `resources` / `config`。❗没有 `env`（运行期不得读 env）、没有 `services`（此时尚未构造）、没有 `app`（拿不到 app 就不可能注册路由）。
+- **它解决什么**：`services` 之间**禁止互依**（`ServiceContext` 故意无 `services`，§10-3），因此多个 service / middleware 无共享通道。客户端必须 `config` 之后才能构造（地址 / 凭证来自业务配置），又必须被多个 service 共享 → 只能自成一阶段。
+- **语义分界**：`resources` = **我们拥有的基础设施**（DB / Redis，连接串来自 env）；`clients` = **我们调用的外部服务**（地址 / 凭证来自业务配置）。后者必然依赖 `config`，所以**结构上就不可能收进 `resources`**（§9）。
+- **框架不消费它**：框架一个字节都不读 `clients`（只持有一个 `Disposer`）。它靠「排序需要」立身，而不是「框架能力需要」——这是与 `resources` / `config` / `services` 唯一的区别，也是它唯一的减分项。
+- **什么时候写 `clients: () => ({})`**：客户端地址完全由 env 决定（→ 放 `resources`）、或每个 service 各用自己的客户端且不需共享（→ 放 service 内部私有构造）、或只有 `auth` 需要（`AuthClient` 已在 `middlewares` 槽位注入，框架侧无需新增任何东西）。
+
 **为什么拆成两个函数（这就是 `mode` 消失的原因）**：`mode` 原本表达「跳过哪些内部步骤」，但「定义」与「启动」若同一函数，跳过集就只能塞进参数。拆开后 `defineServer` 不做任何事，跳过集由 `startServer` / `generateOpenApi` 各自内部固定，调用方无法也不需要声明状态。
 
 **「各自内部固定」必须落到两个入口自己身上，不能落到共享装配器上**：曾有一个内部函数 `bootServer({ server, env, phase, listen })`，由 `phase` 决定跳过哪些步骤。那等于把刚删掉的 `mode` 改个名字塞回框架内部——「跑哪几步」不再能从入口函数上读出来，而要在一张跳过着表 + 一个参数 + 若干 `if (isStart)` 之间来回对照，且每加一个入口就多一个分支。现在：
 
-- `core/boot/steps.ts` 只提供**单步实现**（`createBootContext` / `createDocumentContext` / `buildResources` / `registerCoreStep` / `registerDocumentCoreStep` / `buildConfig` / `buildServices` / `registerMiddlewares` / `registerSystemRoutesStep` / `registerRouters` / `installShutdownHook`），**不含任何 `phase` / `mode` / 跳过集**；
+- `core/boot/steps.ts` 只提供**单步实现**（`createBootContext` / `createDocumentContext` / `buildResources` / `registerCoreStep` / `registerDocumentCoreStep` / `buildConfig` / `buildClients` / `buildServices` / `registerMiddlewares` / `registerSystemRoutesStep` / `registerRouters` / `installShutdownHook`），**不含任何 `phase` / `mode` / 跳过集**；
 - `startServer` 与 `generateOpenApi` 在 `core/entries.ts` 里**各自写完自己的步序**（两段顺序代码，肉眼可 diff）；
 - **没有入口标记**：不需要「我现在在哪个入口」这种判断，因为两个入口装配的**能力集**本身就不同——出文档路径不装中间件，有外部副作用的钩子（`auth` 的 `onReady` 权限目录自注册）根本不会被构造，副作用随能力一起消失。
 
-**出文档路径只装「能出文档」的最小集合**：文档 = 路由声明 + zod → JSON Schema 变换，因此不启动服务、不装 logger / `requestId` / `trustProxy` / `cookie` / `response` / `requestContext`、**也不装中间件**，**并且不构造 `resources` / `services`**。
+**出文档路径只装「能出文档」的最小集合**：文档 = 路由声明 + zod → JSON Schema 变换，因此不启动服务、不装 logger / `requestId` / `trustProxy` / `cookie` / `response` / `requestContext`、**也不装中间件**，**并且不构造 `resources` / `config` / `clients` / `services`**。
 
-**文档来源只有两处：`routers` 与系统路由。** 这是结构事实，不是约定：只有 `middlewares` 与 `routers` 的 ctx 带 `app`，`resources` / `config` / `services` 的 ctx 里**没有 `app`**，所以它们**根本无法注册路由**——执行它们也发现不了任何接口。于是出文档路径只跑这两处，并给路由槽位传一个**只读空占位 `services`**（`DOCUMENT_SERVICES = Object.freeze({})`）。
+**文档来源只有两处：`routers` 与系统路由。** 这是结构事实，不是约定：只有 `middlewares` 与 `routers` 的 ctx 带 `app`，`resources` / `config` / `clients` / `services` 的 ctx 里**没有 `app`**，所以它们**根本无法注册路由**——执行它们也发现不了任何接口。于是出文档路径只跑这两处，并给路由槽位传一个**只读空占位 `services` / `clients`**（`DOCUMENT_UNITS = Object.freeze({})`）。
 
-代价是一条与规则 B 同类的契约：**`routers` / 系统路由在注册期不得读取 `services`**，只能把它捕获进 handler、在**请求期**使用（构建期一条请求都不会发，该占位对象永远不会被读到）。这与「构造期不得查库 / 建连 / 发请求」完全同源。
+代价是一条与规则 B 同类的契约：**`routers` / 系统路由在注册期不得读取 `services` / `clients`**，只能把它们捕获进 handler、在**请求期**使用（构建期一条请求都不会发，该占位对象永远不会被读到）。这与「构造期不得查库 / 建连 / 发请求」完全同源。
 
 **两个入口的步序差**（两段代码在 `core/entries.ts` 同一个文件里，此表只作索引）：
 
@@ -266,12 +276,13 @@ export interface StartServerOptions {
 | `resources`（统一引导块：构造资源包但**不建连**，规则 A） | ✅ | ❌ |
 | core 装配 | `registerCore`：`schema` + 守卫 → `requestContext` → `cookie` → `response` → `openapi` → `requestId` | `registerDocumentCore`：`schema` + 守卫 → `openapi` |
 | `config`（await） | ✅ | ❌ |
+| `clients`（构造，需 `config`） | ✅ | ❌（传空占位） |
 | `services`（构造） | ✅ | ❌（传空占位） |
 | `initServiceUnits`（services 按声明序 `init()`） | ✅ | ❌ |
 | `middlewares`（构造 + 按对象键序注册） | ✅ | ❌（不注册任何路由，只影响请求处理） |
 | 5 条系统路由 | ✅ | ✅ |
 | `routers`（业务路由） | ✅ | ✅ |
-| `onClose` 关闭流程（六步 flush） | ✅ | ❌ |
+| `onClose` 关闭流程（七步 flush） | ✅ | ❌ |
 | `ready` | ✅ | ✅ |
 | `listen` / 信号 | ✅ | ❌ |
 | `close()` | 由调用方/信号触发 | ✅（`finally` 里，仅为释放 Fastify 自身句柄） |
@@ -279,16 +290,16 @@ export interface StartServerOptions {
 **出 spec 的 cache / redis 语义（写死）**：两条规则让「出 spec 不需要真连 Redis」**结构性成立**——
 
 - **规则 A（惰性包装）**：`resources(ctx)` 只在**运行期入口**执行，且只**构造**资源包、**不建连**；`redis` / `cache` 一律是惰性包装，构造时不建连、不 ping，首次真正使用才建连。（出文档路径**根本不构造 `resources`**，比惰性更强。）
-- **规则 B（硬约束）**：`resources` / `services` / `routers` / `middlewares` 的工厂**不得在构造期查库 / 连 Redis / 发网络请求**；一切需要真实连接的初始化放 service 的 `init()`。违反会在 `generateOpenApi` **立刻暴露**。**`routers` / 系统路由另加一条**：注册期**不得读取 `services`**（只能捕获进 handler、请求期使用），因为出文档路径传的是只读空占位。
-- **规则 B 补充（`ctx.config` 在出 spec 路径抛错）**：`generateOpenApi` 不跑 `config` 槽位，故该路径下 `ctx.config`（`services` / `middlewares` 的 getter）**一律抛 `SystemError('CONFIG_UNAVAILABLE')`**；任何单元都**不得在构造期读配置**（与规则 B 一致）。`routers` 的 ctx 既没有 `config` 也没有真实 `services`，结构性不受影响。spec 路径无请求，空占位也永不被读到。
+- **规则 B（硬约束）**：`resources` / `clients` / `services` / `routers` / `middlewares` 的工厂**不得在构造期查库 / 连 Redis / 发网络请求**；一切需要真实连接的初始化放 service 的 `init()`。违反会在 `generateOpenApi` **立刻暴露**。**`routers` / 系统路由另加一条**：注册期**不得读取 `services` / `clients`**（只能捕获进 handler、请求期使用），因为出文档路径传的是只读空占位。
+- **规则 B 补充（`ctx.config` 在出 spec 路径抛错）**：`generateOpenApi` 不跑 `config` / `clients` 槽位，故该路径下 `ctx.config`（`services` / `middlewares` 的 getter）**一律抛 `SystemError('CONFIG_UNAVAILABLE')`**；任何单元都**不得在构造期读配置**（与规则 B 一致）。`routers` 的 ctx 既没有 `config` 也没有真实 `services`，结构性不受影响。spec 路径无请求，空占位也永不被读到。
 
 ### 3.3 三层 API
 
 | 层 | 内容 | 谁用 |
 |---|---|---|
-| **L1** | `defineServer({ app, resources, config, services, middlewares, routers })` + `startServer(server)` | 所有服务（5/5） |
+| **L1** | `defineServer({ app, resources, config, clients, services, middlewares, routers })` + `startServer(server)` | 所有服务（5/5） |
 | **L2** | `middlewares: (ctx) => ({ cors: createCorsMiddleware(ctx), auth: createAuthMiddleware(ctx, { client }) })`（换实现 = 把对应键的值换成 `createXxxMiddleware(...)`） | 所有服务（`middlewares` 必填，无默认预设） |
-| **L3** | `startServer(server, { listen })` | 逃生用（关闭流程固定六步，不可覆盖） |
+| **L3** | `startServer(server, { listen })` | 逃生用（关闭流程固定七步，不可覆盖） |
 
 **模块（`ServerModule`）从公共 API 彻底删除**——`MODULE_NAMES` / `PENDING_MODULES` / `assemble.ts` 拓扑校验（约 250 行）全部移除。顶层 `plugins` 参数不提供：需要非预置挂载单元时，仓内在 `routers(ctx)` 里用 `ctx.app.register(...)` 自行注册。
 
@@ -339,7 +350,7 @@ export type Middleware = (app: AppInstance) => void | Promise<void>
 export type MiddlewaresFactory<C, S> = (ctx: MiddlewareContext<C, S>) => Record<string, Middleware>
 ```
 
-- 返回**对象** `{ 名字: 注册函数 }`，框架用 `Object.entries` **按对象键序**注册每一项：**没有内置相对顺序魔法**。顺序完全由调用方按书写顺序决定。`middlewares` **必填**（六槽位恒定）。
+- 返回**对象** `{ 名字: 注册函数 }`，框架用 `Object.entries` **按对象键序**注册每一项：**没有内置相对顺序魔法**。顺序完全由调用方按书写顺序决定。`middlewares` **必填**（七槽位恒定）。
 - **键即 `name`**：键名只用于报错定位 / 注册期日志（§7.1），**不参与生命周期**；不再有 `name` 字段，也不再需要 `<service>:middleware[index]` 这类序号退路。
 - **没有默认预设**：`defaultMiddlewares` 已删除。跳过某一项 = 自建对象时不放进它；换实现 = 把对应键的值换成自己的实现。**没有每键 `false` 语义**。
 - 对象在 `services` 之后构造，构造期 `ctx.services` / `ctx.config` 已就绪（readonly）。
@@ -524,10 +535,11 @@ export interface AuthClient {
 }
 ```
 
-**业务侧接入方式**：在 `middlewares` 槽位里构造实现，注入给 `auth`：
+**业务侧接入方式**：在 **`clients` 槽位**构造实现（地址 / 凭证来自 `ctx.config`），在 `middlewares` 槽位注入给 `auth`：
 
 ```ts
-// middlewares: (ctx) => ({ auth: createAuthMiddleware(ctx, { client: createAccountClient(ctx.config.account) }) })
+// clients: (ctx) => ({ account: createAccountClient(ctx.config.account) })
+// middlewares: (ctx) => ({ auth: createAuthMiddleware(ctx, { client: ctx.clients.account }) })
 // createAccountClient 是各仓自己的代码：baseUrl + **端点路径** + 服务凭证签名 + 项目自有 HTTP 栈
 // 换提供方时只换这一处实现，框架与 `auth` 中间件一行都不用动
 import { signToken } from '@taicode/auth-sdk'
@@ -601,6 +613,9 @@ export type Live<T> = { [K in keyof T as T[K] extends false ? never : K]: T[K] }
 /** 框架在 ctx 上暴露的资源视图（`Awaited<>` 归一 + `false` 键剔除） */
 export type ResourcesView<R> = Live<Awaited<R>>
 
+/** 框架在 ctx 上暴露的客户端视图（同样归一 + 剔 `false` 键） */
+export type ClientsView<CL> = Live<Awaited<CL>>
+
 /** `resources(ctx)` 的入参：**只含引导期确实存在的框架设施** */
 export interface ResourcesContext {
   readonly env: ConfigEnv
@@ -617,40 +632,52 @@ export interface ConfigContext<R> {
   readonly resources: ResourcesView<R>
 }
 
-/** services 阶段视图：**没有** `env`、**没有** `services`（禁 service 互依） */
-export interface ServiceContext<R, C> {
+/** clients 阶段视图：与 `ServiceContext` 同一依赖集，**没有** `env` / `services` / `app` */
+export interface ClientsContext<R, C> {
   readonly log: LoggerLike
   readonly disposer: Disposer
   readonly resources: ResourcesView<R>
   readonly config: Awaited<C>
 }
 
+/** services 阶段视图：**没有** `env`、**没有** `services`（禁 service 互依） */
+export interface ServiceContext<R, C, CL> {
+  readonly log: LoggerLike
+  readonly disposer: Disposer
+  readonly resources: ResourcesView<R>
+  readonly config: Awaited<C>
+  readonly clients: ClientsView<CL>
+}
+
 /** middlewares 阶段视图：**没有** `resources` / `env` */
-export interface MiddlewareContext<C, S> {
+export interface MiddlewareContext<C, S, CL = unknown> {
   readonly app: AppInstance
   readonly log: LoggerLike
   readonly disposer: Disposer
   readonly services: Awaited<S>
   readonly config: Awaited<C>
+  readonly clients: ClientsView<CL>
 }
 
 /** routers 阶段视图：**没有** `resources` / `env` / `config` */
-export interface RouterContext<S> {
+export interface RouterContext<S, CL = unknown> {
   readonly app: AppInstance
   readonly log: LoggerLike
   readonly disposer: Disposer
   readonly services: Awaited<S>
+  readonly clients: ClientsView<CL>
 }
 ```
 
 - `ctx.log` 从第 1 步起即可用（`createFastify` 后即 `app.log`），无需捕获实例。
 - **`ctx` 是分阶段视图**：每个槽位只拿「该阶段该看的字段」+ 每个阶段都有的 `disposer`；越层访问是**编译错误**（负向用例见 `define-server.negative-cases.ts`，由 `tsc --noEmit` 覆盖）。
 - **`disposer` 是出口不是依赖**：在**创建某个东西的地方**当场 `ctx.disposer.add(() => 释放它)`，创建与释放同处一地；它不产出任何依赖，因此不造成循环。
-- **`env` 只属引导期**：`services` / `middlewares` / `routers` 的 ctx **都没有 `env`** → 运行期读 env 是编译错误。运行期需要的 env 派生值一律经 `resources` / `config`。
-- **`resources` 挂在 `ctx.resources`**：不再摊平到 ctx，故不存在保留键 / 交叉 `never` 问题。
+- **`env` 只属引导期**：`services` / `clients` / `middlewares` / `routers` 的 ctx **都没有 `env`** → 运行期读 env 是编译错误。运行期需要的 env 派生值一律经 `resources` / `config`。
+- **`resources` 挂在 `ctx.resources`**、**`clients` 挂在 `ctx.clients`**：不再摊平到 ctx，故不存在保留键 / 交叉 `never` 问题。
+- **`clients` 是共享出口**：`clients` 阶段产物一次构造，`services` / `middlewares` / `routers` 看到的是**同一实例**（`services` 之间仍禁止互依，共享只能经 `clients`）。
 - **`ctx.config` 是快照**：`services` / `middlewares` 拿到的 `Awaited<C>` 是**同一份进程内快照**（配置一次加载、进程内不变，无热更新通道）；出 spec 路径下该 getter 抛 `SystemError('CONFIG_UNAVAILABLE')`（§3.2 规则 B 补充）。
 - **`ctx.services` 的键恒等于 `services` 工厂返回对象的键**：`name` 只影响报错里的展示名与逐单元日志（§7.1），不改键名（避免运行期取值错位）。
-- 构造期限制（规则 B）：`resources` / `services` / `routers` / `middlewares` 不得在构造期查库 / 连 Redis。
+- 构造期限制（规则 B）：`resources` / `clients` / `services` / `routers` / `middlewares` 不得在构造期查库 / 连 Redis。
 
 ---
 
@@ -665,11 +692,11 @@ startServer:
   createFastify(logger + requestId + trustProxy)
   → resources(统一引导块；构造资源包但不建连，规则 A)
   → registerCore(schema + 路由契约守卫→requestContext→cookie→response→openapi→requestId)
-  → config(await) → services(await 构造)
+  → config(await) → clients(构造；需 config) → services(await 构造)
   → initServiceUnits(services 按声明序 init)
   → middlewares(构造 → 按对象键序注册)
   → 5 条系统路由（含 `GET /system/openapi`）→ routers(业务路由)
-  → 挂 onClose 关闭流程（固定六步）
+  → 挂 onClose 关闭流程（固定七步）
   → ready → listen(+ signal)
 ```
 
@@ -677,29 +704,30 @@ startServer:
 generateOpenApi:
   createDocumentFastify(logger: false；无 requestId / trustProxy)
   → registerDocumentCore(schema + 路由契约守卫→openapi)
-  → 5 条系统路由 → routers（**无 resources / services / middlewares**）
+  → 5 条系统路由 → routers（**无 resources / config / clients / services / middlewares**）
   → ready → swagger()
   → finally: close()（无关闭流程、不 flush 任何 disposer）
 ```
 
 **两条路径的实例都不同**：出文档不装 logger / `requestId` / `trustProxy`，因为构建期一条请求都不会发；`logger: false` 下 `app.log` 是 `abstract-logging` 的空实现，仍满足 `LoggerLike`，下游单元拿到的 `ctx.log` 调用不会炸、也不产生输出。
 
-**出文档不装 `middlewares`、不构造 `resources` / `services`**：
+**出文档不装 `middlewares`、不构造 `resources` / `config` / `clients` / `services`**：
 
 - **中间件**只影响「请求怎么被处理」，**不注册任何业务路由**（已逐个核实四仓的 `auth` / `cors` 插件：零 `app.get/post/...` 调用；`cors` 的 `OPTIONS *` 本属不入文档的钩子路由）。跳过它既不丢文档内容，又让有外部副作用的钩子（`auth` 的 `onReady` 权限目录自注册）**根本不被构造**。
-- **`resources` / `services` 构造不出来也注册不了路由**：结构上只有 `middlewares` / `routers` 的 ctx 带 `app`（`resources` / `config` / `services` 的 ctx 里没有 `app`），所以文档来源**只可能是** `routers` 与系统路由。给它们传一个只读空占位 `services`（`DOCUMENT_SERVICES`）即可；前提是路由**不在注册期读取 `services`**（只能捕获进 handler、请求期使用）——与规则 B 同源。
+- **`resources` / `config` / `clients` / `services` 构造不出来也注册不了路由**：结构上只有 `middlewares` / `routers` 的 ctx 带 `app`（其余四槽位的 ctx 里没有 `app`），所以文档来源**只可能是** `routers` 与系统路由。给它们传只读空占位 `services` / `clients`（`DOCUMENT_UNITS`）即可；前提是路由**不在注册期读取 `services` / `clients`**（只能捕获进 handler、请求期使用）——与规则 B 同源。
 
 > 这也是一条「不认可就不生成」的口径：**只有 `routers` 与系统路由提供的接口能进文档**；其他槽位结构上就提供不了接口，框架不为其做任何发现或容错。
 
 要点：
 
 - `resources` 是**统一引导块**，排在 **`config` 之前**（连 core 装配之前）：`await server.resources(ResourcesContext)` 只**构造**资源包（**不建连**，规则 A）；返回的资源包（`ResourcesView<R>`）挂到后续每个阶段的 `ctx.resources`。
-- `config` 是 **`await`** 的异步步骤，且**只在 `startServer` 路径执行**：`await server.config(ConfigContext)`，结果写入快照并作为 `ctx.config` 交给 `services` / `middlewares`。
+- `clients` 排在 **`config` 之后、`services` 之前**：`await server.clients(ClientsContext)` 一次构造外部客户端包（`ClientsView<CL>`），交给 `services` / `middlewares` / `routers` 共享同一实例；它在关闭流程里排在 `services` **之后**，因为 service 的 `dispose()` 可能还要发一次外部调用。
+- `config` 是 **`await`** 的异步步骤，且**只在 `startServer` 路径执行**：`await server.config(ConfigContext)`，结果写入快照并作为 `ctx.config` 交给 `clients` / `services` / `middlewares`。
 - **`services` 前置到 `middlewares` 之前**：中间件可经 `ctx.services` 访问业务单元（account 的 auth 需要 service）。
 - **系统路由先于业务路由**：`registerSystemRoutes` 在 `server.routers(...)` **之前**调用，保证框架路由先就位。
 - **逐单元日志**：框架在**中间件注册**（每个单元注册后一条 `debug`，字段 `{ service, unit, stage: 'middlewares' }`）与**生命周期 `init` / `dispose`**（逐单元 `debug` 开始 / 完成，失败 `error`，字段 `{ service, unit, stage, phase }`）**按单元打日志**；`unit` = 有效名字（§4.1 退路），`stage` ∈ `resources` / `services` / `middlewares`，`phase` ∈ `init` / `dispose`（全拼，D5）。
 - **实现文件划分**（框架内部，不进公共面）：`source/` 顶层只分为 **`core/`（锁定）** 与**与 `core/` 同级的可选模块目录**，一个模块一个目录：
-  - `core/` = 核心设计，**既不能替换也不能修改**：`entries.ts`（`defineServer` / `startServer` / `generateOpenApi`，**两个入口的步序各写各的**）、`env.ts`（env 加载）、`types.ts`（设计口径）、`type-augment.ts`（fastify 类型增强）、`assemble.ts`（`createFastify` / `createDocumentFastify` + `registerCore` / `registerDocumentCore`）、`boot/`（编排：`steps.ts` 单步实现与 `BootContext`、`context.ts` 分阶段 ctx、`lifecycle.ts` init/dispose 序、`shutdown.ts` 固定六步、`signal.ts` 信号）、以及 **`modules/`（按核心模块分类，一模块一目录）**：`auth-provider`（**只有契约类型，零实现、零地址；提供方可任意替换**；端点路径与客户端全由业务持有，见 §5.2.2）/ `context` / `cookie` / `identity` / `logging` / `openapi`（只出文档，路由出口在 `system-routes`）/ `permission-operations` / `request-id` / `response` / `schema` / `system-routes`。
+  - `core/` = 核心设计，**既不能替换也不能修改**：`entries.ts`（`defineServer` / `startServer` / `generateOpenApi`，**两个入口的步序各写各的**）、`env.ts`（env 加载）、`types.ts`（设计口径）、`type-augment.ts`（fastify 类型增强）、`assemble.ts`（`createFastify` / `createDocumentFastify` + `registerCore` / `registerDocumentCore`）、`boot/`（编排：`steps.ts` 单步实现与 `BootContext`、`context.ts` 分阶段 ctx、`lifecycle.ts` init/dispose 序、`shutdown.ts` 固定七步、`signal.ts` 信号）、以及 **`modules/`（按核心模块分类，一模块一目录）**：`auth-provider`（**只有契约类型，零实现、零地址；提供方可任意替换**；端点路径与客户端全由业务持有，见 §5.2.2）/ `context` / `cookie` / `identity` / `logging` / `openapi`（只出文档，路由出口在 `system-routes`）/ `permission-operations` / `request-id` / `response` / `schema` / `system-routes`。
   - 与 `core/` **同级**的可选模块（均可替换 / 可不装）：`auth/`（鉴权中间件）、`cors/`、`rate-limit/`（中间件 + 限流实现 `limiter` / `memory-store` / `redis-store`）、`redis/`（`createRedis` / `createCache` + `RedisCache` / `createRedisClient` 实现）、`redis-queue/`（队列）。
   - `app/` 只是**服务入口 barrel**（`@taicode/common-server/app`），不含实现。
   - 判定归属的唯一依据仍是 §2.1：**必须依赖框架内部能力、且用户既不能替换也不能修改**的才进 `core/`；其余一律与 `core/` 同级。
@@ -710,15 +738,16 @@ generateOpenApi:
 |---|---|---|---|
 | 0 | `resources(ctx)`（`ResourcesContext`；在 `config` **之前**） | `env, log, disposer, registerClassifyError` | **是** |
 | 1 | `config(ctx)`（`ConfigContext`；仅 start 路径） | `env, log, disposer, resources` | **是** |
-| 2 | `services(ctx)`（`ServiceContext`） | `log, disposer, resources, config` | **是** |
-| 3 | `middlewares(ctx)`（`MiddlewareContext`） | `app, log, disposer, services, config` | **是** |
-| 4 | `routers(ctx)`（`RouterContext`） | `app, log, disposer, services` | **是** |
+| 2 | `clients(ctx)`（`ClientsContext`；在 `services` **之前**） | `log, disposer, resources, config` | **是** |
+| 3 | `services(ctx)`（`ServiceContext`） | `log, disposer, resources, config, clients` | **是** |
+| 4 | `middlewares(ctx)`（`MiddlewareContext`） | `app, log, disposer, services, config, clients` | **是** |
+| 5 | `routers(ctx)`（`RouterContext`） | `app, log, disposer, services, clients` | **是** |
 
-> 六槽位（`app` + 五个工厂）全部必填，没有「可省略」分支。
+> 七槽位（`app` + 六个工厂）全部必填，没有「可省略」分支（无客户端 / 无业务路由也要写 `clients: () => ({})` / `routers: () => {}`）。
 > `init()` / `dispose()` 不是 hook，而是框架统一 await 的单元方法。
 > `signal` 不是独立开关：仅 `listen: true` 时装信号处理。
 
-### 7.3 关闭序（固定六步）
+### 7.3 关闭序（固定七步）
 
 顺序写死在 `boot/shutdown.ts` 的 `SHUTDOWN_ORDER` 里，**不可覆盖**（`StartServerOptions` 无 `shutdown` 字段）：
 
@@ -728,10 +757,11 @@ generateOpenApi:
 | 2 | `flushMiddlewares` | middlewares 阶段 `Disposer` 逆注册序执行 |
 | 3 | `flushServices` | services 阶段 `Disposer` 逆注册序执行（停常驻生产者：cron / queue consumer / 常驻定时器经 `ctx.disposer` 登记） |
 | 4 | `disposeServices` | `services` 返回对象按**声明序逆序**逐单元 `dispose?.()`；逐单元 `debug`（开始 / 完成）+ 失败 `error`（带 `service` + `unit`，§7.1） |
-| 5 | `flushConfig` | config 阶段 `Disposer` 逆注册序执行 |
-| 6 | `flushResources` | resources 阶段 `Disposer` 逆注册序执行 —— **资源最后断** |
+| 5 | `flushClients` | clients 阶段 `Disposer` 逆注册序执行 —— **外部客户端晚于 services 关闭** |
+| 6 | `flushConfig` | config 阶段 `Disposer` 逆注册序执行 |
+| 7 | `flushResources` | resources 阶段 `Disposer` 逆注册序执行 —— **资源最后断** |
 
-**「Redis / 数据库晚于一切消费者释放」语义的承接**：每个阶段一个 `Disposer`，创建与释放同处一地；关闭时按阶段**逆序 flush**，`resources` 排最后，故 service 关闭时若还要落库不会撞死连接。
+**「Redis / 数据库晚于一切消费者释放」语义的承接**：每个阶段一个 `Disposer`，创建与释放同处一地；关闭时按阶段**逆序 flush**，`resources` 排最后，故 service 关闭时若还要落库不会撞死连接。`flushClients` 排在 `flushServices` / `disposeServices` **之后**，因为 service 的 `dispose()` 可能还要发一次外部调用。
 
 单步抛错记录后继续（`runShutdown` 逐步 `try/catch` + `log.error`），最后聚合上报。
 
@@ -760,7 +790,7 @@ generateOpenApi:
 
 一步到位，**不保留兼容层**（`modules` / `PENDING_MODULES` / `extraPlugins` 不做别名）。
 
-- **通用改造**：每仓在 `source/server.ts` 写 `defineServer`（含 `app` 身份块 + `resources` + `config`，目标 ≤ 30–40 行）+ `source/index.ts`（`startServer`）+ `build/openapi-gen.ts`（`generateOpenApi`）。原 `database` / `clients` 字段的职责统一收进 `resources` 资源包（`database` / `redis` / `cache` / 外链客户端）。删除 `plugins/{response,openapi,cors,schema,cookie,auth}.ts` 与 `config/{config,load-env,global-config}.ts`（`response` 收回 core（§5.1）；业务配置全部收敛进 `config()`，只留服务专属值 schema）。错误抛出统一改为 `@taicode/common-base` 的 `UserError` / `SystemError`（框架不重复实现错误类）。
+- **通用改造**：每仓在 `source/server.ts` 写 `defineServer`（含 `app` 身份块 + `resources` + `config` + `clients`，目标 ≤ 30–40 行）+ `source/index.ts`（`startServer`）+ `build/openapi-gen.ts`（`generateOpenApi`）。原 `database` 字段的职责收进 `resources` 资源包（`database` / `redis` / `cache`）；**外链客户端（地址 / 凭证来自业务配置）收进新的 `clients` 槽位**（无则写 `clients: () => ({})`）。删除 `plugins/{response,openapi,cors,schema,cookie,auth}.ts` 与 `config/{config,load-env,global-config}.ts`（`response` 收回 core（§5.1）；业务配置全部收敛进 `config()`，只留服务专属值 schema）。错误抛出统一改为 `@taicode/common-base` 的 `UserError` / `SystemError`（框架不重复实现错误类）。
 - **权限操作自注册收归框架（§5.2 / §10-11）**：删除各仓自写的权限提取与对 account SDK `registerPermissionOperation` 的调用（`release` / `notice` / `observai` 各有一份；`expense` 同理），改由 `createAuthMiddleware` 在 `onReady` **无条件**内置（不可关闭）。
 - **鉴权提供方实现改由业务注入（§5.2.2 / §10-23）**：各业务仓在 `middlewares` 槽位里自己实现 `AuthClient`（**baseUrl + 端点路径** + 凭证签名 + 自有 HTTP 栈），注入 `createAuthMiddleware(ctx, { client })`；框架只给类型。`release` / `expense` / `observai` 原有的 `clients/account` 可以复用其 HTTP 部分，只需补上 `AuthClient` 的两个方法。
 - **`account`（服务自身）**：同样实现 `AuthClient`，`verify` / `registerPermissionOperations` 直接调本地 `services`（进程内，不绕 HTTP）。**没有第二条注入路径**——不会为了本仓特殊需求再开一个 `verify` 选项。本仓是提供方，无下游 SDK 删除任务。
@@ -798,8 +828,8 @@ generateOpenApi:
 14. **删除 `messages`（已裁定）**：见 §10-6。`ServerConfig.messages` 与其下游（core `response` 的码 → 文案映射）一并删除；错误只给稳定**码**，文案归前端 / i18n，框架不再承载 `messages`。
 15. **`createProviderAuthMiddleware` 删除（已裁定）**：该函数与 `ProviderAuthMiddlewareOptions` 从设计中**彻底移除**。理由：`AuthClient` 已是唯一的校验注入点（`createAuthMiddleware(ctx, { client })`，§5.2.1 / §5.2.2），无需另立一套骨架。
 16. **删除装配期依赖守卫（已裁定）**：删除装配期守卫（连同其专用错误码）。理由：`dependsOn` 已从契约与类型中移除（§10-3），**对要求不存在的东西做运行期检查没有意义**；类型层（含 `ServicesShape<S>` 闸门）已足够。
-17. **引入 `resources` 统一引导，取代 `database` / `clients`（已裁定）**：`ServerConfig.resources: (ctx: ResourcesContext) => R` **必填**，在 `config` **之前**（连 core 装配之前）执行；`ResourcesContext` 只含引导期存在的 `env` / `log` / `disposer` / `registerClassifyError`。资源包经 `ctx.resources`（`Live<Awaited<R>>`，剔 `false` 键）类型安全地交给后续每个阶段（不再写死 `database: Database`）。**三条硬约束**：① `resources` **返回值必须显式标注返回类型**（否则资源实现里的回调参数吃隐式 `any`）；② **缺省资源 = 显式可选 → `T | undefined`**（不是「键不存在」）；③ **`false` = 编译期静态开关**（不能做运行时条件；`Live<T>` 与运行时 `liveResources()` 双向剔除，保证二者一致）。框架只提供引导期 helper `createRedis(env, log?)` / `createCache({ env, prefix, redis?, log? })`（从 env 读 `REDIS_URL`，保持惰性包装规则 A），`createPrismaDatabaseModule` **已删除**（连同其专属 helper / 单测，见 §11-2）。**约定键**：`redis`（`createRedis` 返回值）→ 供 cache 与业务复用同一连接；数据层错误分类器由**每个资源各自**通过 `resources(ctx)` 的 `ctx.registerClassifyError(...)` 注册（一个资源一个，各管各的错误域；缺省落 `UNKNOWN_ERROR`）。**关闭序固定六步**：`flushRouters` → `flushMiddlewares` → `flushServices` → `disposeServices` → `flushConfig` → `flushResources`（阶段 `Disposer` 逆序 flush + services 逆序 dispose，§7.3）。
-18. **六槽位恒定：`routers` 必填（已裁定）**：`ServerConfig` 的结构固定为「一个身份块 + 五个工厂槽位」，**`routers` 不再可选**。系统路由由框架自动注册（5 条，先于业务路由），故没有业务路由的应用也必须显式传 `routers: () => {}`——不允许「省略 = 无业务路由」的隐式分支（入口里不再有 `typeof server.routers === 'function'` 守卫）。代价是一行样板，收益是结构恒定、类型与运行时无分支，且「应用到底有没有业务路由」在定义处一目了然。
+17. **引入 `resources` 统一引导，取代 `database`（已裁定）**：`ServerConfig.resources: (ctx: ResourcesContext) => R` **必填**，在 `config` **之前**（连 core 装配之前）执行；`ResourcesContext` 只含引导期存在的 `env` / `log` / `disposer` / `registerClassifyError`。资源包经 `ctx.resources`（`Live<Awaited<R>>`，剔 `false` 键）类型安全地交给后续每个阶段（不再写死 `database: Database`）。**三条硬约束**：① `resources` **返回值必须显式标注返回类型**（否则资源实现里的回调参数吃隐式 `any`）；② **缺省资源 = 显式可选 → `T | undefined`**（不是「键不存在」）；③ **`false` = 编译期静态开关**（不能做运行时条件；`Live<T>` 与运行时 `liveResources()` 双向剔除，保证二者一致）。框架只提供引导期 helper `createRedis(env, log?)` / `createCache({ env, prefix, redis?, log? })`（从 env 读 `REDIS_URL`，保持惰性包装规则 A），`createPrismaDatabaseModule` **已删除**（连同其专属 helper / 单测，见 §11-2）。**约定键**：`redis`（`createRedis` 返回值）→ 供 cache 与业务复用同一连接；数据层错误分类器由**每个资源各自**通过 `resources(ctx)` 的 `ctx.registerClassifyError(...)` 注册（一个资源一个，各管各的错误域；缺省落 `UNKNOWN_ERROR`）。
+18. **七槽位恒定：`routers` 必填（已裁定）**：`ServerConfig` 的结构固定为「一个身份块 + 六个工厂槽位」，**`routers` 不再可选**。系统路由由框架自动注册（5 条，先于业务路由），故没有业务路由的应用也必须显式传 `routers: () => {}`——不允许「省略 = 无业务路由」的隐式分支（入口里不再有 `typeof server.routers === 'function'` 守卫）。同样没有外部客户端需求的应用也必须显式传 `clients: () => ({})`。代价是一行样板，收益是结构恒定、类型与运行时无分支，且「应用到底有没有业务路由 / 外部客户端」在定义处一目了然。
 19. **框架缺口修复：swagger 时序 / operation 取值 / verify 入参（已裁定；其中①已由决策 26 取代）**：① ~~core 装配期另挂 root `onRoute` 采集框架路由注册表~~ —— **该自建注册表已删除**，权限目录改为直接读 `app.swagger()` 生成的文档（理由与形态见决策 26）；`registerOpenApi` 仍需 `await app.after()`，但那只是为了 swagger 自己的 root `onRoute` 钩子在任何路由注册之前就位。② **`operation` 取值**：`routeOptions.schema.operationId ?? routeOptions.url`（与权限目录同源、稳定、与 url 解耦）。③ ~~account `serviceUrl` 门槛~~ **已被决策 23 取代**：框架不再有 `serviceUrl` 概念，缺实现直接 fail-closed。④ **删除重复的 `adapter`**：`PrismaDatabaseModuleParams` 只保留 `createClientArgs`（返回**构造参数数组**，Prisma 7 适配器经构造参数注入）。⑤ **`AuthVerifyInput` 补 `resource` / `metadata`**：`resource` = 路由参数（`request.params`），`AuthVerifyMetadata`（`requestId` / `method` / `url` / `ip` / `ips` / `userAgent` / `referrer`）定义在 auth-provider 契约里，由 `auth` 一并填入。
 20. **文档出口收到 `/system/openapi`，并删除 `@scalar/fastify-api-reference`（已裁定）**：① `@fastify/swagger@9` **不提供路由**（没有 `exposeRoute`），只装饰 `app.swagger()`；所以「文档作为服务的一部分元信息」必须由框架自己注册路由——放在系统路由里，而不是顶层单独占一个 `/reference` 前缀。② **移除 Scalar UI**：消费方是各仓 console 的 `api-gen`（`openapi-ts`）与构建期拉取，**没有人在浏览器里看文档**；UI 插件带来的只有依赖面与额外的鉴权特例（各仓用 `routeAccessControlsPatch` / `routerOperationIdPatch` 为 `/reference` 打补丁，多家逐字重复）。删除后这些补丁全部失去存在理由。③ 路由声明 `config.accessControls: ['NoLoginRequired']`，因此 `defaultAuthSkip` 不再需要按路径前缀特判文档路由——**路由是唯一事实来源**。路由**不隐藏自己**：文档就是权限目录，任何「不进文档」的开关都会制造出「路由活着、权限系统里却没有」的隐式状态。④ **原样返回、不套信封**：文档是机器可读契约（`openapi-ts` 直接消费），包一层 `{ status, message, data }` 就不再是合法 OpenAPI 文档；实现上返回已序列化的 JSON 字符串（Fastify 对 `string` payload 不触发 `preSerialization`），`content-type` 显式设为 `application/json`。
 21. **鉴权提供方依赖分两层：框架只收两个能力，不收端点、不收地址（已裁定）**：框架层只认**能力**——「校验凭证」与「上报权限目录」，集中到 `core/modules/auth-provider`，**仅类型、仅 `auth` 消费**；提供方的**端点路径、`serviceUrl`、业务面**（`/user/*` / `/organization/*` / `/invitation/*` …）**全部不进框架**。理由：① 业务面会持续演进，收进框架等于「每加一个接口就要改 framework 并重发版」；② 连 `POST /gateway/verify` 这类框架级端点的**路径**也不该进框架——路径是提供方侧路由，改路径是它的日常变更，写进 framework 就把「account 改路由」变成「framework 发版」，还让框架看起来知道某家提供的部署拓扑。各仓业务面用 `openapi-ts` 从 `GET /system/openapi` 生成强类型 SDK。**签名直接依赖 `@taicode/auth-sdk` 的 `signToken`，不复刻**（见 §5.2.2 / 决策 23）。
@@ -838,10 +868,18 @@ generateOpenApi:
 
 27. **两个入口各自组装，不再共用带 `phase` 的装配器（已裁定）**：
     - **问题**：曾有一个内部函数 `bootServer({ server, env, phase, listen })` 承载两处共用流程，用 `phase === 'start'` 决定跑不跑 `config` / `init` / `listen`。这是把已删除的 `mode`（§3.2）改个名字搬回框架内部：步序不在入口函数里，而在「表 + 参数 + 若干 `if (isStart)`」里；每加一个入口就多一个分支；「哪一步在哪个入口执行」需要跨文件对照才能回答。
-    - **现行**：`bootServer` / `BootInput` / `BootedServer` / `phase` 参数全部删除。`core/boot/steps.ts` 只提供**单步实现**（`createBootContext` / `createDocumentContext` / `buildResources` / `registerCoreStep` / `registerDocumentCoreStep` / `buildConfig` / `buildServices` / `registerMiddlewares` / `registerSystemRoutesStep` / `registerRouters` / `installShutdownHook`），零 `phase` / 零 `mode` / 零跳过集；`startServer` 与 `generateOpenApi` 在 `core/entries.ts` 里**各自写完整步序**（§7.1）。共用的是「一步怎么做」，不是「跑哪几步」。
+    - **现行**：`bootServer` / `BootInput` / `BootedServer` / `phase` 参数全部删除。`core/boot/steps.ts` 只提供**单步实现**（`createBootContext` / `createDocumentContext` / `buildResources` / `registerCoreStep` / `registerDocumentCoreStep` / `buildConfig` / `buildClients` / `buildServices` / `registerMiddlewares` / `registerSystemRoutesStep` / `registerRouters` / `installShutdownHook`），零 `phase` / 零 `mode` / 零跳过集；`startServer` 与 `generateOpenApi` 在 `core/entries.ts` 里**各自写完整步序**（§7.1）。共用的是「一步怎么做」，不是「跑哪几步」。
     - **入口标记曾经存在，现已删除**：一度用 `attachServerEntry(app, 'start' | 'openapi')` 让 `auth` 的 `onReady` 知道自己在哪个入口。但正确的做法不是「给钩子一个开关」，而是**不让它在构建期存在**：`generateOpenApi` 不装 `middlewares`（中间件不注册任何路由，对文档零贡献），`auth` 单元因而根本不被构造，权限目录自注册也随之消失。→ 副作用随能力一起消失，不需要额外标记，也不会出现「忘了判断入口」的新洞。
-    - **`generateOpenApi` 收紧四处**：① 用 `createDocumentFastify()`（`logger: false`），不装 logger / `requestId` / `trustProxy` —— 构建期一条请求都不会发；② 不装 `middlewares`（不注册路由）；③ **不构造 `resources` / `services`**（传只读空占位 `services`）——它们存在的意义是「让服务跑起来」，而构建期不跑服务；④ 不注册关闭流程（没 `init`、没建连，无物可 flush），改为 `finally { await ctx.app.close() }` 仅释放 Fastify 自身句柄——构建脚本不再留悬空实例。
-    - **文档的来源被收敛为两个槽位**：只有 `routers` 与系统路由能贡献接口。这不是约定而是**结构保证**——`resources` / `config` / `services` 的 ctx **没有 `app`**，拿不到实例就无法注册路由。因此框架**不为其他槽位做任何发现或容错**（“其他地方提供的一概不生成”）。
+    - **`generateOpenApi` 收紧四处**：① 用 `createDocumentFastify()`（`logger: false`），不装 logger / `requestId` / `trustProxy` —— 构建期一条请求都不会发；② 不装 `middlewares`（不注册路由）；③ **不构造 `resources` / `config` / `clients` / `services`**（传只读空占位 `services` / `clients`，即 `DOCUMENT_UNITS`）——它们存在的意义是「让服务跑起来」，而构建期不跑服务；④ 不注册关闭流程（没 `init`、没建连，无物可 flush），改为 `finally { await ctx.app.close() }` 仅释放 Fastify 自身句柄——构建脚本不再留悬空实例。
+    - **文档的来源被收敛为两个槽位**：只有 `routers` 与系统路由能贡献接口。这不是约定而是**结构保证**——`resources` / `config` / `clients` / `services` 的 ctx **没有 `app`**，拿不到实例就无法注册路由。因此框架**不为其他槽位做任何发现或容错**（“其他地方提供的一概不生成”）。
+
+28. **新增 `clients` 槽位（已裁定，修正决策 17 把外链客户端收进 `resources` 的口径）**：`ServerConfig` 从「`app` + 五个工厂」变为「`app` + 六个工厂」，`clients` 排在 **`config` 之后、`services` 之前**。
+    - **问题**：决策 17 写的是「`database` / `clients` 字段的职责统一收进 `resources`」。但外链客户端的**地址与凭证来自业务配置**，而 `config` 在 `resources` **之后**执行——把客户端塞进 `resources` 等于让资源层去读一个还不存在的配置。该口径**结构上不可实现**。
+    - **为什么不能退化成 `services` 的子步骤**：`ServiceContext` 故意不含 `services`（禁 service 互依，§4.3），所以多个 service / middleware 需要**共享同一个客户端实例**时没有任何通道。客户端要么各 service 私建（重复连接池 / 重复鉴权 / 配置散落），要么必须有一个正式阶段。
+    - **语义分界（写死）**：`resources` = **我们拥有的基础设施**（DB / Redis，连接串来自 env）；`clients` = **我们调用的外部服务**（地址 / 凭证来自业务配置）。`ClientsContext` 与 `ServiceContext` **同一依赖集**（`log` / `disposer` / `resources` / `config`），没有 `env`、没有 `services`、没有 `app`。
+    - **关闭序插入一步**：`flushServices` / `disposeServices` **之后**才 `flushClients`——service 的 `dispose()` 可能还要发一次外部调用；`flushClients` 之后才 `flushConfig` / `flushResources`。关闭序因此从六步变七步。
+    - **代价（明确承认）**：框架一个字节都不读 `clients`，它靠「排序需要」立身而非「框架能力需要」；且每个应用多一行必填（无客户端写 `clients: () => ({})`）。收益是共享实例有了正式归属、构造期副作用有了统一出口（`ctx.disposer`），并让「基础设施 / 外部依赖」在类型上不可混淆。
+    - **`AuthClient` 不需要额外通道**：它是 `middlewares` 槽位的输入参数（`createAuthMiddleware(ctx, { client })`），`clients` 槽位只是它**自然的构造位置**（account 这类需要 `config` 才能拿到地址的提供方），不是新机制。
 
     ---
 
@@ -851,6 +889,6 @@ generateOpenApi:
 > 面向 `design.md` 本身与旁证目录（`proposals/*` / `research/*`）的维护规则，防止「已否决方案」以活规格形式残留、误导落地。
 
 1. **提案被否决 → 正文删规格，不留横幅糊弄**。被否决的 `proposals/*` / `research/*`：正文**不得保留任何可照着实现的规格**（类型定义、字段表、代码块、步骤清单、报错文案）。只保留三类内容：① 否决理由；② 仍然有效的现状事实对比；③ 不依赖被删概念的结论。历史由 git 保存，文档不是历史存档。
-2. **已删除概念不得以活规格出现**。凡属已裁定删除者（`database` / `clients` 字段（由 `resources` 取代） / `dependsOn` / `ServerModule` / `ModuleAssembly` / `CoreOptions` / `ResponseUnit` / `DEFAULT_VERSION` / `messages` / `mapStatus` / `configure(app)` / `defaultMiddlewares` / `readConfig` 公共访问器 / 60 秒周期轮询 / `validateLifecycleDependencies` / 装配期依赖守卫及其错误码 / `createProviderAuthMiddleware` / `AccountClient` / `createPrismaDatabaseModule` / `auth` 的 `verify` / `skip` / `mapError` / `registerPermissions` / `AuthSkip` / `__authFailure` 标记（§10-24） / **自建路由注册表（`installRegisteredOperations` / `readRegisteredOperations` / `toPermissionOperations` / `REGISTERED_OPERATIONS`，§10-26）** / `routerSchema` 的默认 `tags` 兜底 / `MiddlewareUnit`（中间件改为注册函数 + 对象键序，§4.2）/ `app/errors.ts` 里的错误类（改为复用 `@taicode/common-base`，D7） / `schema.hide` 及其豁免（文档即权限目录，无「不进文档」开关） / **`bootServer` / `BootInput` / `BootedServer` 及 `phase` 参数（两个入口各写步序，§10-27）** / `boot/phase.ts`（先入 `boot/entry.ts`，随后随入口标记一並删除）/ **`boot/entry.ts` 与 `attachServerEntry` / `readServerEntry` / `ENTRY_START` / `ENTRY_OPENAPI`（出文档不装中间件，副作用钩子不会被构造，无需入口标记，§10-27）/ `OPTIONS *` 的方法豁免之外的任何守卫口子 等），只能以「已删除 / 已否决 / 不得声明」的**陈述**出现，**不得**出现在代码块、类型签名或表格的规格列中。
+2. **已删除概念不得以活规格出现**。凡属已裁定删除者（**旧的 `clients` 配置字段**（外链客户端统一收进 `resources` 的写法，§10-17）—— 注意与现行的 **`clients` 工厂槽位**（§3.2 / §10-28）是两回事：前者指「配置里摆一个 clients 字段」，后者指「一个可注入、可共享、在 `config` 之后构造的工厂槽位」 / `database` / `dependsOn` / `ServerModule` / `ModuleAssembly` / `CoreOptions` / `ResponseUnit` / `DEFAULT_VERSION` / `messages` / `mapStatus` / `configure(app)` / `defaultMiddlewares` / `readConfig` 公共访问器 / 60 秒周期轮询 / `validateLifecycleDependencies` / 装配期依赖守卫及其错误码 / `createProviderAuthMiddleware` / `AccountClient` / `createPrismaDatabaseModule` / `auth` 的 `verify` / `skip` / `mapError` / `registerPermissions` / `AuthSkip` / `__authFailure` 标记（§10-24） / **自建路由注册表（`installRegisteredOperations` / `readRegisteredOperations` / `toPermissionOperations` / `REGISTERED_OPERATIONS`，§10-26）** / `routerSchema` 的默认 `tags` 兜底 / `MiddlewareUnit`（中间件改为注册函数 + 对象键序，§4.2）/ `app/errors.ts` 里的错误类（改为复用 `@taicode/common-base`，D7） / `schema.hide` 及其豁免（文档即权限目录，无「不进文档」开关） / **`bootServer` / `BootInput` / `BootedServer` 及 `phase` 参数（两个入口各写步序，§10-27）** / `boot/phase.ts`（先入 `boot/entry.ts`，随后随入口标记一並删除）/ **`boot/entry.ts` 与 `attachServerEntry` / `readServerEntry` / `ENTRY_START` / `ENTRY_OPENAPI`（出文档不装中间件，副作用钩子不会被构造，无需入口标记，§10-27）/ `OPTIONS *` 的方法豁免之外的任何守卫口子 等），只能以「已删除 / 已否决 / 不得声明」的**陈述**出现，**不得**出现在代码块、类型签名或表格的规格列中。
 3. **结论变更要改口径，不要双份并存**。若某结论被推翻，**直接改结论本身**并注明现行做法（例如 `createProviderAuthMiddleware` → `createAuthMiddleware({ client })`，§10-15 / §10-24 / §5.2.1），不得让同一文件里旧结论与新注记并存、自相矛盾。
 4. **`design.md` 的修改在 `main` 上 commit + push**（common 不再维护独立设计分支，见 §10-18）。

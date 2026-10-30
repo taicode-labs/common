@@ -8,34 +8,40 @@ import type { ConfigEnv } from './env.js'
 /**
  * `defineServer` 槽位口径与接口类型（N1 / N2，**唯一规格来源**）。
  *
- * 顶层是「一个身份块 + 五个工厂槽位」，**键顺序即分层**：
+ * 顶层是「一个身份块 + 六个工厂槽位」，**键顺序即分层**：
  *
  * ```
  * app            （身份块，无依赖）
- * resources      ← env                     引导期：唯一读 env 的地方
- * config         ← env + resources         引导期：❗不给 services（结构性解耦）
- * services       ← resources + config      运行期开始：❗不给 env、不给 services
- * middlewares    ← app + services + config （不给 resources / env）
- * routers        ← app + services          （不给 resources / env / config）
+ * resources      ← env                            引导期：唯一读 env 的地方
+ * config         ← env + resources                引导期：❗不给 services（结构性解耦）
+ * clients        ← resources + config             外部服务客户端：❗不给 env / services / app
+ * services       ← resources + config + clients   运行期开始：❗不给 env、不给 services
+ * middlewares    ← app + services + config + clients （不给 resources / env）
+ * routers        ← app + services + clients       （不给 resources / env / config）
  * ```
  *
  * 槽位只能引用**排在它前面**的产物（向下引用是编译错误）；`env` 只属引导期
  * （`resources` / `config` 可见，运行期三层一律看不到）。
+ *
+ * **`resources` 与 `clients` 的语义分界**：`resources` = **我们拥有的基础设施**（DB / Redis，
+ * 连接串来自 env）；`clients` = **我们调用的外部服务**（地址 / 凭证来自业务配置）。
+ * 后者必然依赖 `config`，所以结构上只能排在 `config` 之后——这也解释了为什么不能把它
+ * 并进 `resources`。
  *
  * **`disposer` 是每个槽位 ctx 的标配**（不是某个槽位专属）：在**创建某个东西的地方**当场
  * `ctx.disposer.add(() => 释放它)`，创建与释放同处一地；`disposer` 是**出口**（不产出任何依赖），
  * 因此不会造成循环，也不削弱「只给该阶段该看的字段」的约束。
  *
  * 生命周期：每个阶段一个独立的 `Disposer` 实例；关闭时**按阶段逆序 flush**
- * `routers → middlewares → services → config → resources`（services 阶段内部：先 flush
+ * `routers → middlewares → services → clients → config → resources`（services 阶段内部：先 flush
  * disposer，再逐单元逆序 `dispose`）。详见 `lifecycle.ts` / `shutdown.ts`。
  *
  * 类型安全机制（N2 §1）：
  * - **M1 分阶段 ctx**：每个工厂只拿到「该阶段该看的字段」（**外加每个阶段都有的 `disposer`**）；
  * - **M2 `Awaited<>` 归一**：工厂签名写 `(ctx) => R`（不是 `R | Promise<R>`），下游一律
- *   `Awaited<R>` / `Awaited<C>` / `Awaited<S>`；
+ *   `Awaited<R>` / `Awaited<C>` / `Awaited<CL>` / `Awaited<S>`；
  * - **M3 资源嵌套**：资源包挂在 `ctx.resources` 上（不再摊平到 ctx，键冲突从根上消失）；
- * - **M4 `Live<T>` 静态开关**：资源包里值为 `false` 的键在类型上剔除；
+ * - **M4 `Live<T>` 静态开关**：资源包 / 客户端包里值为 `false` 的键在类型上剔除；
  * - **M5 强类型 `services`**：`middlewares` / `routers` 的 `ctx.services` 是 `S` 实体；
  * - **M6 品牌 + 类型守卫**：`Server` 带品牌，`isServer()` 收窄；
  * - **M7 负向类型测试**：`define-server.negative-cases.ts`，由 `tsc --noEmit` 覆盖。
@@ -104,6 +110,9 @@ export type Live<T> = { [K in keyof T as T[K] extends false ? never : K]: T[K] }
 /** 框架在 ctx 上暴露的资源视图（`Awaited<>` 归一 + `false` 键剔除） */
 export type ResourcesView<R> = Live<Awaited<R>>
 
+/** 框架在 ctx 上暴露的客户端视图（口径同 `ResourcesView`） */
+export type ClientsView<CL> = Live<Awaited<CL>>
+
 // ────────────────────────────────────────────────────────────
 // 分阶段 ctx（N2 §2）
 // ────────────────────────────────────────────────────────────
@@ -161,16 +170,39 @@ export interface ConfigContext<R> {
 export type ConfigFactory<R, C> = (ctx: ConfigContext<R>) => C
 
 /**
- * `services(ctx)` 的入参：`log` + `disposer` + `resources` + `config`。
+ * `clients(ctx)` 的入参：`log` + `disposer` + `resources` + `config`。
+ *
+ * 与 `ServiceContext` 同一依赖集，差别只在**时序与语义**：`clients` 在 `services` 之前构造，
+ * 因此服务单元可以共享同一份外部客户端，而**不需要**破「service 之间禁止互依」。
+ *
+ * ❗**故意没有 `env`**（运行期不得读 env）；❗**故意没有 `services`**（此时尚未构造）；
+ * ❗**故意没有 `app`**（拿不到 app 就不可能注册路由）。
+ *
+ * 语义边界：`resources` = **我们拥有的基础设施**（连接串来自 env）；`clients` = **我们调用的
+ * 外部服务**（地址 / 凭证来自业务配置，即 `config`）。这也是它必须排在 `config` 之后的原因。
+ */
+export interface ClientsContext<R, C> {
+  readonly log: LoggerLike
+  /** 本阶段的释放器（关闭时在 services 之后、config 之前 flush） */
+  readonly disposer: Disposer
+  readonly resources: ResourcesView<R>
+  readonly config: Awaited<C>
+}
+
+export type ClientsFactory<R, C, CL> = (ctx: ClientsContext<NoInfer<R>, NoInfer<C>>) => CL
+
+/**
+ * `services(ctx)` 的入参：`log` + `disposer` + `resources` + `config` + `clients`。
  *
  * ❗**故意没有 `env`**（服务层属运行期，不得读 env）；❗**故意没有 `services`**（禁 service 互依）。
  */
-export interface ServiceContext<R, C> {
+export interface ServiceContext<R, C, CL> {
   readonly log: LoggerLike
   /** 本阶段的释放器（关闭时**先** flush 它，再逐单元逆序 `dispose`） */
   readonly disposer: Disposer
   readonly resources: ResourcesView<R>
   readonly config: Awaited<C>
+  readonly clients: ClientsView<CL>
 }
 
 /**
@@ -181,17 +213,18 @@ export interface ServiceContext<R, C> {
 export type Middleware = (app: AppInstance) => void | Promise<void>
 
 /**
- * `middlewares(ctx)` 的入参：`app` + `log` + `disposer` + `services` + `config`。
+ * `middlewares(ctx)` 的入参：`app` + `log` + `disposer` + `services` + `config` + `clients`。
  *
  * ❗**故意没有 `resources` / `env`** —— 中间件要访问数据层必须穿过 service。
  */
-export interface MiddlewareContext<C, S> {
+export interface MiddlewareContext<C, S, CL = unknown> {
   readonly app: AppInstance
   readonly log: LoggerLike
-  /** 本阶段的释放器（关闭时最早 flush：在 services / config / resources 之前） */
+  /** 本阶段的释放器（关闭时最早 flush：在 services / clients / config / resources 之前） */
   readonly disposer: Disposer
   readonly services: Awaited<S>
   readonly config: Awaited<C>
+  readonly clients: ClientsView<CL>
 }
 
 /**
@@ -203,22 +236,23 @@ export interface MiddlewareContext<C, S> {
  * **纯数字键会被引擎重排到最前**，注册序随之改变——键名避免纯数字（用 `auth` / `rateLimit`
  * 这类标识符即可）。除此外，注册序 = 对象键顺序。
  */
-export type MiddlewaresFactory<C, S> = (ctx: MiddlewareContext<C, S>) => Record<string, Middleware>
+export type MiddlewaresFactory<C, S, CL> = (ctx: MiddlewareContext<C, S, CL>) => Record<string, Middleware>
 
 /**
- * `routers(ctx)` 的入参：`app` + `log` + `disposer` + `services`。
+ * `routers(ctx)` 的入参：`app` + `log` + `disposer` + `services` + `clients`。
  *
  * ❗**故意没有 `resources` / `env` / `config`** —— 路由**只能穿过 service**，绕不过层直连数据层。
  */
-export interface RouterContext<S> {
+export interface RouterContext<S, CL = unknown> {
   readonly app: AppInstance
   readonly log: LoggerLike
   /** 本阶段的释放器（关闭时**最先** flush） */
   readonly disposer: Disposer
   readonly services: Awaited<S>
+  readonly clients: ClientsView<CL>
 }
 
-export type RoutersFactory<S> = (ctx: RouterContext<S>) => void | Promise<void>
+export type RoutersFactory<S, CL> = (ctx: RouterContext<S, CL>) => void | Promise<void>
 
 // ────────────────────────────────────────────────────────────
 // services 形状闸门（N2 §2.5）
@@ -237,33 +271,47 @@ export type ServicesShape<S> = {
 // ────────────────────────────────────────────────────────────
 
 /**
- * `defineServer()` 入参：一个身份块 + 五个工厂槽位（键顺序=分层）。
+ * `defineServer()` 入参：一个身份块 + **六个**工厂槽位（键顺序=分层）。
+ *
+ * ```
+ * app → resources(env) → config(env+resources) → clients(resources+config)
+ *     → services(resources+config+clients) → middlewares(app+services+config+clients)
+ *     → routers(app+services+clients)
+ * ```
  *
  * `S` 上的两道闸门（`ServicesShape<S>`，N2 §2.5）写在 `services` 的返回类型上：
  * `S & ServicesShape<S>` —— 形状合法时恒等，非法时该值塌成 `never` → 编译失败。
  */
-export interface ServerConfig<R, C, S> {
+export interface ServerConfig<R, C, CL, S> {
   app: AppIdentity
   resources: ResourcesFactory<R>
   config: ConfigFactory<NoInfer<R>, C>
-  services: (ctx: ServiceContext<NoInfer<R>, NoInfer<C>>) => S & ServicesShape<S>
-  middlewares: MiddlewaresFactory<NoInfer<C>, NoInfer<S>>
+  /**
+   * 外部服务客户端（**我们调用的、地址/凭证来自业务配置的外部服务**）。
+   *
+   * 存在的唯一理由是「`services` 之间禁止互依」与「客户端需要 `config`」这两条约束
+   * 的交集：多个 service / middleware 必须共享同一份客户端，而它们之间没有共享通道。
+   * 没有这种需求就写 `() => ({})` —— 槽位恒定，不留「可省略」分支。
+   */
+  clients: ClientsFactory<NoInfer<R>, NoInfer<C>, CL>
+  services: (ctx: ServiceContext<NoInfer<R>, NoInfer<C>, NoInfer<CL>>) => S & ServicesShape<S>
+  middlewares: MiddlewaresFactory<NoInfer<C>, NoInfer<S>, NoInfer<CL>>
   /**
    * 业务路由注册（**必填**）。
    *
-   * 框架已自动注册 4 条系统路由（`/` / `/health` / `/system/health` / `/system/info`，
-   * 见 `core/system-routes.ts`），应用侧无需再写 `createSystemRouter`；本槽位只用于注册
-   * **业务**路由。没有业务路由的应用也必须显式传入（写 `() => {}`），
-   * 以保持六槽位结构恒定、无「可省略」分支。
+   * 框架已自动注册 5 条系统路由（`/` / `/health` / `/system/health` / `/system/info` /
+   * `/system/openapi`，见 `core/modules/system-routes/`），应用侧无需再写 `createSystemRouter`；
+   * 本槽位只用于注册**业务**路由。没有业务路由的应用也必须显式传入（写 `() => {}`），
+   * 以保持槽位结构恒定、无「可省略」分支。
    */
-  routers: RoutersFactory<NoInfer<S>>
+  routers: RoutersFactory<NoInfer<S>, NoInfer<CL>>
 }
 
 /** 品牌字段值（`Server` 的 `__brand`） */
 export const SERVER_BRAND = 'taicode.server'
 
 /** 纯定义产物：同一份定义可同时喂给「启动」与「出 spec」 */
-export type Server<R, C, S> = ServerConfig<R, C, S> & {
+export type Server<R, C, CL, S> = ServerConfig<R, C, CL, S> & {
   readonly __brand: typeof SERVER_BRAND
 }
 

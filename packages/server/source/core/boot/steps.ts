@@ -3,17 +3,20 @@ import { Disposer } from '@taicode/common-base'
 import { registerCore, registerDocumentCore, createDocumentFastify, createFastify } from '../assemble.js'
 import { registerSystemRoutes } from '../modules/system-routes/index.js'
 import {
+  createClientsContext,
   createConfigContext,
   createConfigHolder,
   createMiddlewareContext,
   createResourcesContext,
   createRouterContext,
   createServiceContext,
+  liveClients,
   liveResources,
   readConfigKey,
   requireConfig,
 } from './context.js'
 import {
+  CLIENTS_STAGE,
   CONFIG_STAGE,
   disposeServices,
   disposeStage,
@@ -28,7 +31,7 @@ import { runShutdown } from './shutdown.js'
 
 import type { ConfigHolder } from './context.js'
 import type { ConfigEnv } from '../env.js'
-import type { AppInstance, ErrorClassifier, LoggerLike, ResourcesView, Server } from '../types.js'
+import type { AppInstance, ClientsView, ErrorClassifier, LoggerLike, ResourcesView, Server } from '../types.js'
 import type { FastifyInstance } from 'fastify'
 
 /**
@@ -43,14 +46,15 @@ import type { FastifyInstance } from 'fastify'
 export interface StageDisposers {
   resources: Disposer
   config: Disposer
+  clients: Disposer
   services: Disposer
   middlewares: Disposer
   routers: Disposer
 }
 
 /** 一次装配的**运行期上下文**（步料之间传递的、不放公共类型里的东西） */
-export interface BootContext<R, C, S> {
-  server: Server<R, C, S>
+export interface BootContext<R, C, CL, S> {
+  server: Server<R, C, CL, S>
   env: ConfigEnv
   /** 原生 Fastify 实例（对外返回的就是它） */
   app: FastifyInstance
@@ -64,8 +68,8 @@ export interface BootContext<R, C, S> {
   disposers: StageDisposers
 }
 
-/** 建 app + 五个阶段 `Disposer`（两个入口的**第一步**，内容完全相同） */
-export function createBootContext<R, C, S>(server: Server<R, C, S>, env: ConfigEnv): BootContext<R, C, S> {
+/** 建 app + 六个阶段 `Disposer`（两个入口的**第一步**，内容完全相同） */
+export function createBootContext<R, C, CL, S>(server: Server<R, C, CL, S>, env: ConfigEnv): BootContext<R, C, CL, S> {
   return buildContext(server, env, createFastify(env))
 }
 
@@ -73,14 +77,14 @@ export function createBootContext<R, C, S>(server: Server<R, C, S>, env: ConfigE
  * 出文档用的上下文：**同一个 `BootContext` 形状，但实例是最小 Fastify**（无 logger /
  * 无 requestId / 无 trustProxy，见 `createDocumentFastify`）。
  *
- * 形状不变是刻意的——`buildResources` / `buildServices` / `registerRouters` 这些单步实现
+ * 形状不变是刻意的——`buildResources` / `registerRouters` 这些单步实现
  * 因此**不需要知道自己在哪个入口跑**，轻量只体现在「实例怎么造」和「跑哪几步」上。
  */
-export function createDocumentContext<R, C, S>(server: Server<R, C, S>, env: ConfigEnv): BootContext<R, C, S> {
+export function createDocumentContext<R, C, CL, S>(server: Server<R, C, CL, S>, env: ConfigEnv): BootContext<R, C, CL, S> {
   return buildContext(server, env, createDocumentFastify())
 }
 
-function buildContext<R, C, S>(server: Server<R, C, S>, env: ConfigEnv, app: FastifyInstance): BootContext<R, C, S> {
+function buildContext<R, C, CL, S>(server: Server<R, C, CL, S>, env: ConfigEnv, app: FastifyInstance): BootContext<R, C, CL, S> {
   const log = app.log
 
   return {
@@ -94,6 +98,7 @@ function buildContext<R, C, S>(server: Server<R, C, S>, env: ConfigEnv, app: Fas
     disposers: {
       resources: new Disposer({ log, label: 'resources' }),
       config: new Disposer({ log, label: 'config' }),
+      clients: new Disposer({ log, label: 'clients' }),
       services: new Disposer({ log, label: 'services' }),
       middlewares: new Disposer({ log, label: 'middlewares' }),
       routers: new Disposer({ log, label: 'routers' }),
@@ -143,8 +148,8 @@ export interface ResourceBuildResult<R> {
   classifyResourceError: ErrorClassifier | undefined
 }
 
-/** `resources(ctx)`：**只构造、不建连**（两个入口都执行） */
-export async function buildResources<R, C, S>(ctx: BootContext<R, C, S>): Promise<ResourceBuildResult<R>> {
+/** `resources(ctx)`：**只构造、不建连**（仅运行期入口执行） */
+export async function buildResources<R, C, CL, S>(ctx: BootContext<R, C, CL, S>): Promise<ResourceBuildResult<R>> {
   const classifiers: ErrorClassifier[] = []
 
   const built = (await ctx.server.resources(
@@ -170,7 +175,7 @@ export async function buildResources<R, C, S>(ctx: BootContext<R, C, S>): Promis
  *
  * 仅运行期入口执行——它装的是「请求怎么被处理」，构建期没有请求。
  */
-export async function registerCoreStep<R, C, S>(ctx: BootContext<R, C, S>, classifyResourceError?: ErrorClassifier): Promise<void> {
+export async function registerCoreStep<R, C, CL, S>(ctx: BootContext<R, C, CL, S>, classifyResourceError?: ErrorClassifier): Promise<void> {
   await registerCore(ctx.app, {
     identity: ctx.server.app,
     env: ctx.env,
@@ -186,26 +191,40 @@ export async function registerCoreStep<R, C, S>(ctx: BootContext<R, C, S>, class
  * `response` / `requestId` 不装：它们影响的是请求怎么被处理，而构建期一条请求都不会发。
  * 守卫仍必须在——文档就是权限目录（§10-26）。
  */
-export async function registerDocumentCoreStep<R, C, S>(ctx: BootContext<R, C, S>): Promise<void> {
+export async function registerDocumentCoreStep<R, C, CL, S>(ctx: BootContext<R, C, CL, S>): Promise<void> {
   await registerDocumentCore(ctx.app, { identity: ctx.server.app })
 }
 
 /** `config(ctx)`：**仅运行期**（出 spec 路径不跑） */
-export async function buildConfig<R, C, S>(ctx: BootContext<R, C, S>, resources: ResourcesView<R>): Promise<void> {
+export async function buildConfig<R, C, CL, S>(ctx: BootContext<R, C, CL, S>, resources: ResourcesView<R>): Promise<void> {
   ctx.holder.current = (await ctx.server.config(
     createConfigContext({ env: ctx.env, log: ctx.log, disposer: ctx.disposers.config, resources }),
   )) as Awaited<C>
 }
 
-/** `services(ctx)`：**只构造**（两个入口都执行；`init()` 由调用方决定跑不跑） */
-export async function buildServices<R, C, S>(ctx: BootContext<R, C, S>, resources: ResourcesView<R>): Promise<Awaited<S>> {
+/**
+ * `clients(ctx)`：**仅运行期**（需要 `config`，出 spec 路径不跑）。
+ *
+ * 外部客户端的地址 / 凭证来自业务配置，所以它必须排在 `config` 之后；
+ * 又因为多个 service 要共享同一份实例（而 `services` 之间禁止互依），所以它必须排在 `services` 之前。
+ */
+export async function buildClients<R, C, CL, S>(ctx: BootContext<R, C, CL, S>, resources: ResourcesView<R>): Promise<ClientsView<CL>> {
+  const built = (await ctx.server.clients(
+    createClientsContext({ log: ctx.log, disposer: ctx.disposers.clients, resources, holder: ctx.holder }),
+  )) as CL
+
+  return liveClients(built as object) as ClientsView<CL>
+}
+
+/** `services(ctx)`：**只构造**（`init()` 由调用方决定跑不跑） */
+export async function buildServices<R, C, CL, S>(ctx: BootContext<R, C, CL, S>, resources: ResourcesView<R>, clients: ClientsView<CL>): Promise<Awaited<S>> {
   return ctx.server.services(
-    createServiceContext({ log: ctx.log, disposer: ctx.disposers.services, resources, holder: ctx.holder }),
+    createServiceContext({ log: ctx.log, disposer: ctx.disposers.services, resources, holder: ctx.holder, clients }),
   ) as Awaited<S>
 }
 
 /** `middlewares(ctx)`：按**对象键序**逐个 `register(app)`（两个入口都执行） */
-export async function registerMiddlewares<R, C, S>(ctx: BootContext<R, C, S>, services: Awaited<S>): Promise<void> {
+export async function registerMiddlewares<R, C, CL, S>(ctx: BootContext<R, C, CL, S>, services: Awaited<S>, clients: ClientsView<CL>): Promise<void> {
   const middlewares = ctx.server.middlewares(
     createMiddlewareContext({
       app: ctx.instance,
@@ -213,6 +232,7 @@ export async function registerMiddlewares<R, C, S>(ctx: BootContext<R, C, S>, se
       disposer: ctx.disposers.middlewares,
       services,
       holder: ctx.holder,
+      clients,
     }),
   )
 
@@ -226,7 +246,7 @@ export async function registerMiddlewares<R, C, S>(ctx: BootContext<R, C, S>, se
 }
 
 /** 框架内置系统路由（`/` / `/health` / `/system/health` / `/system/openapi` / `/system/info`） */
-export function registerSystemRoutesStep<R, C, S>(ctx: BootContext<R, C, S>, services: Awaited<S>): void {
+export function registerSystemRoutesStep<R, C, CL, S>(ctx: BootContext<R, C, CL, S>, services: Awaited<S>): void {
   registerSystemRoutes(ctx.instance, {
     identity: ctx.server.app,
     services: services as Record<string, unknown>,
@@ -234,40 +254,40 @@ export function registerSystemRoutesStep<R, C, S>(ctx: BootContext<R, C, S>, ser
   })
 }
 
-/** `routers(ctx)`：业务路由（两个入口都执行——文档与权限目录都从这里来） */
-export async function registerRouters<R, C, S>(ctx: BootContext<R, C, S>, services: Awaited<S>): Promise<void> {
+/** `routers(ctx)`：业务路由（文档与权限目录都从这里来） */
+export async function registerRouters<R, C, CL, S>(ctx: BootContext<R, C, CL, S>, services: Awaited<S>, clients: ClientsView<CL>): Promise<void> {
   await ctx.server.routers(
-    createRouterContext({ app: ctx.instance, log: ctx.log, disposer: ctx.disposers.routers, services }),
+    createRouterContext({ app: ctx.instance, log: ctx.log, disposer: ctx.disposers.routers, services, clients }),
   )
 }
 
 /**
- * 出文档路径传给路由槽位的 `services` 占位。
+ * 出文档路径传给路由 / 中间件槽位的 `services` / `clients` 占位。
  *
  * 文档**只由路由声明决定**，所以出 spec 既不构造、也不 `init` 业务单元。这依赖一条契约：
- * `routers` / 系统路由在**注册期不得读取 `services`**，只能把它捕获进 handler、在**请求期**
- * 使用——构建期一条请求都不会发，因此这个空对象永远不会被读到（与规则 B「构造期不得
- * 查库 / 建连 / 发请求」同类）。
+ * `routers` / 系统路由在**注册期不得读取 `services` / `clients`**，只能捕获进 handler、在
+ * **请求期**使用——构建期一条请求都不会发，因此这些空对象永远不会被读到（与规则 B「构造期
+ * 不得查库 / 建连 / 发请求」同类）。
  */
-const DOCUMENT_SERVICES: Record<string, unknown> = Object.freeze({})
+const DOCUMENT_UNITS: Record<string, unknown> = Object.freeze({})
 
 /** 系统路由（出文档路径：不构造 `services`） */
-export function registerDocumentSystemRoutesStep<R, C, S>(ctx: BootContext<R, C, S>): void {
-  registerSystemRoutesStep(ctx, DOCUMENT_SERVICES as unknown as Awaited<S>)
+export function registerDocumentSystemRoutesStep<R, C, CL, S>(ctx: BootContext<R, C, CL, S>): void {
+  registerSystemRoutesStep(ctx, DOCUMENT_UNITS as unknown as Awaited<S>)
 }
 
-/** 业务路由（出文档路径：不构造 `services`；这是文档内容的**唯一**业务来源） */
-export async function registerDocumentRoutersStep<R, C, S>(ctx: BootContext<R, C, S>): Promise<void> {
-  await registerRouters(ctx, DOCUMENT_SERVICES as unknown as Awaited<S>)
+/** 业务路由（出文档路径：不构造 `services` / `clients`；这是文档内容的**唯一**业务来源） */
+export async function registerDocumentRoutersStep<R, C, CL, S>(ctx: BootContext<R, C, CL, S>): Promise<void> {
+  await registerRouters(ctx, DOCUMENT_UNITS as unknown as Awaited<S>, DOCUMENT_UNITS as unknown as ClientsView<CL>)
 }
 
 /**
- * 关闭流程（固定六步，顺序写在 `shutdown.ts` 里，不可覆盖）。
+ * 关闭流程（固定七步，顺序写在 `shutdown.ts` 里，不可覆盖）。
  *
  * 由 `onClose` 钩子触发；spec 入口在 `finally` 里 `close()` 同样会走它——
  * 「构造了什么就释放什么」，构建脚本不再留下未释放的资源。
  */
-export function buildShutdownFlow<R, C, S>(ctx: BootContext<R, C, S>, services: Awaited<S>): () => Promise<void> {
+export function buildShutdownFlow<R, C, CL, S>(ctx: BootContext<R, C, CL, S>, services: Awaited<S>): () => Promise<void> {
   return async (): Promise<void> => {
     await runShutdown(
       {
@@ -277,6 +297,7 @@ export function buildShutdownFlow<R, C, S>(ctx: BootContext<R, C, S>, services: 
         flushServices: () =>
           disposeStage({ service: ctx.service, log: ctx.log, stage: SERVICES_STAGE, disposer: ctx.disposers.services }),
         disposeServices: () => disposeServices({ service: ctx.service, log: ctx.log, services: services as Record<string, unknown> }),
+        flushClients: () => disposeStage({ service: ctx.service, log: ctx.log, stage: CLIENTS_STAGE, disposer: ctx.disposers.clients }),
         flushConfig: () => disposeStage({ service: ctx.service, log: ctx.log, stage: CONFIG_STAGE, disposer: ctx.disposers.config }),
         flushResources: () =>
           disposeStage({ service: ctx.service, log: ctx.log, stage: RESOURCES_STAGE, disposer: ctx.disposers.resources }),
@@ -287,7 +308,7 @@ export function buildShutdownFlow<R, C, S>(ctx: BootContext<R, C, S>, services: 
 }
 
 /** 把关闭流程挂到 `onClose`（两个入口都挂：谁 `close()` 谁负责释放） */
-export function installShutdownHook<R, C, S>(ctx: BootContext<R, C, S>, services: Awaited<S>): void {
+export function installShutdownHook<R, C, CL, S>(ctx: BootContext<R, C, CL, S>, services: Awaited<S>): void {
   const flow = buildShutdownFlow(ctx, services)
   ctx.app.addHook('onClose', () => flow())
 }

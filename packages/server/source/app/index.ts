@@ -42,11 +42,15 @@ export { OPENAPI_ROUTE_PATH } from '../core/modules/openapi/index.js'
 // ── 类型 ─────────────────────────────────────────────────────────
 export type {
   AppInstance,
+  ClientsContext,
+  ClientsFactory,
+  ClientsView,
   ConfigContext,
   LoggerLike,
   Middleware,
   MiddlewareContext,
   ResourcesContext,
+  ResourcesView,
   RouterContext,
   ServiceContext,
 } from '../core/types.js'

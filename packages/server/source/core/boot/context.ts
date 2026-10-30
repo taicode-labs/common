@@ -4,6 +4,8 @@ import type { Disposer } from '@taicode/common-base'
 import type { ConfigEnv } from '../env.js'
 import type {
   AppInstance,
+  ClientsContext,
+  ClientsView,
   ConfigContext,
   ErrorClassifier,
   LoggerLike,
@@ -31,6 +33,11 @@ export function liveResources(resources: object): Record<string, unknown> {
     }
   }
   return result
+}
+
+/** 客户端包的运行时镜像（口径与 `liveResources` 完全一致，另立一名只为调用处可读） */
+export function liveClients(clients: object): Record<string, unknown> {
+  return liveResources(clients)
 }
 
 /** `config` 槽位产物持有者（`startServer` 路径写入；出 spec 路径留空） */
@@ -89,15 +96,15 @@ export function createConfigContext<R>(params: ConfigContextParams<R>): ConfigCo
   return { env: params.env, log: params.log, disposer: params.disposer, resources: params.resources }
 }
 
-/** `services(ctx)` 入参 */
-export interface ServiceContextParams<R, C> {
+/** `clients(ctx)` 入参（与 `services` 同依赖集：`resources` + `config`） */
+export interface ClientsContextParams<R, C> {
   log: LoggerLike
   disposer: Disposer
   resources: ResourcesView<R>
   holder: ConfigHolder<C>
 }
 
-export function createServiceContext<R, C>(params: ServiceContextParams<R, C>): ServiceContext<R, C> {
+export function createClientsContext<R, C>(params: ClientsContextParams<R, C>): ClientsContext<R, C> {
   return {
     log: params.log,
     disposer: params.disposer,
@@ -108,21 +115,44 @@ export function createServiceContext<R, C>(params: ServiceContextParams<R, C>): 
   }
 }
 
+/** `services(ctx)` 入参 */
+export interface ServiceContextParams<R, C, CL> {
+  log: LoggerLike
+  disposer: Disposer
+  resources: ResourcesView<R>
+  holder: ConfigHolder<C>
+  clients: ClientsView<CL>
+}
+
+export function createServiceContext<R, C, CL>(params: ServiceContextParams<R, C, CL>): ServiceContext<R, C, CL> {
+  return {
+    log: params.log,
+    disposer: params.disposer,
+    resources: params.resources,
+    clients: params.clients,
+    get config(): Awaited<C> {
+      return requireConfig(params.holder)
+    },
+  }
+}
+
 /** `middlewares(ctx)` 入参 */
-export interface MiddlewareContextParams<C, S> {
+export interface MiddlewareContextParams<C, S, CL> {
   app: AppInstance
   log: LoggerLike
   disposer: Disposer
   services: Awaited<S>
   holder: ConfigHolder<C>
+  clients: ClientsView<CL>
 }
 
-export function createMiddlewareContext<C, S>(params: MiddlewareContextParams<C, S>): MiddlewareContext<C, S> {
+export function createMiddlewareContext<C, S, CL>(params: MiddlewareContextParams<C, S, CL>): MiddlewareContext<C, S, CL> {
   return {
     app: params.app,
     log: params.log,
     disposer: params.disposer,
     services: params.services,
+    clients: params.clients,
     get config(): Awaited<C> {
       return requireConfig(params.holder)
     },
@@ -130,13 +160,20 @@ export function createMiddlewareContext<C, S>(params: MiddlewareContextParams<C,
 }
 
 /** `routers(ctx)` 入参 */
-export interface RouterContextParams<S> {
+export interface RouterContextParams<S, CL> {
   app: AppInstance
   log: LoggerLike
   disposer: Disposer
   services: Awaited<S>
+  clients: ClientsView<CL>
 }
 
-export function createRouterContext<S>(params: RouterContextParams<S>): RouterContext<S> {
-  return { app: params.app, log: params.log, disposer: params.disposer, services: params.services }
+export function createRouterContext<S, CL>(params: RouterContextParams<S, CL>): RouterContext<S, CL> {
+  return {
+    app: params.app,
+    log: params.log,
+    disposer: params.disposer,
+    services: params.services,
+    clients: params.clients,
+  }
 }
