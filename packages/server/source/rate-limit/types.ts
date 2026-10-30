@@ -22,7 +22,6 @@ export interface RateLimitStore {
 export interface RateLimitConfig {
   limit: number
   window: number // 窗口大小（秒）
-  lockout?: number // 锁定时间（秒），可选
 }
 
 export interface RateLimiterOptions {

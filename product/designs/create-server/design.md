@@ -340,16 +340,15 @@ export type MiddlewaresFactory<C, S> = (ctx: MiddlewareContext<C, S>) => Record<
 export type Middleware = (app: AppInstance) => void | Promise<void>
 ```
 
-- **适配**：中间件只拿 `ctx.app`（`AppInstance`，带 `ZodTypeProvider`）做注册；内置四个（`cors` 走全局插件、`context` 走 `decorateRequest` + `onRequest`、`auth` 走 `preValidation`）全部经同一 `(app) => …` 契约实现，适配逻辑在内部，不进公共契约。
+- **适配**：中间件只拿 `ctx.app`（`AppInstance`，带 `ZodTypeProvider`）做注册；内置三个（`cors` 走全局插件、`rateLimit` / `auth` 走 `preValidation`）全部经同一 `(app) => …` 契约实现，适配逻辑在内部，不进公共契约。
 - **不暴露框架内部类型**：公共契约只出现 `AppInstance` / `LoggerLike`；需要框架内部能力的装配一律归 core（§5）。
 
-工厂**直接返回注册函数本身**（不再有 `{ name, register }` 壳），ctx 作为第一参数（`cors` / `auth` / `rateLimit` 需要读 ctx；无依赖的 `context` 不需要）：
+工厂**直接返回注册函数本身**（不再有 `{ name, register }` 壳），ctx 作为第一参数（三者都要读 ctx：`cors` 读配置、`auth` 读 `server.cookieNames`、`rateLimit` 读 `app.service` 作键前缀）：
 
 ```ts
-export function createCorsMiddleware(ctx: MiddlewareContext<C, S>, options?: CorsMiddlewareOptions): Middleware
-export function createContextMiddleware(options?: ContextMiddlewareOptions): Middleware
+export function createCorsMiddleware(ctx: MiddlewareContext<C, S>): Middleware
 export function createRateLimitMiddleware(ctx: MiddlewareContext<C, S>, options?: RateLimitMiddlewareOptions): Middleware
-export function createAuthMiddleware(ctx: MiddlewareContext<C, S>, options?: AuthMiddlewareOptions): Middleware
+export function createAuthMiddleware(ctx: MiddlewareContext<C, S>, options: AuthMiddlewareOptions): Middleware
 ```
 
 ### 4.3 `services`
@@ -374,7 +373,7 @@ export function createEmailProcessor(deps): EmailProcessor & { init(): void | Pr
 **分层规则（为满足「不接触框架内部」而做的取舍）**：
 
 - **必须依赖框架内部能力**的装配归 **core**：`schema` / `response` / `cookie` / `openapi` / `logging`（+ `requestId`）。它们是**框架集成能力**，用户**既不能替换也不能修改**——需要的值由框架自身从 env（如 `LOG_LEVEL`）与已加载配置（如 cookie 的 `server.domain`、系统路由的运行时信息）**现读**，不暴露成用户选项。信封与错误 / 404 映射由 `response` 决定，因错误类型已被强制（§5.1），故 `response` 无需可替换。
-- **能用标准接口表达**的能力才作为**标准中间件**暴露：`cors` / `context` / `auth` / `rateLimit`——放进 `middlewares` 对象，键序自定。
+- **能用标准接口表达**的能力才作为**标准中间件**暴露：`cors` / `auth` / `rateLimit`——放进 `middlewares` 对象，键序自定。`context` 已收回 core（`decorateRequest('ctx')` 是框架集成能力，无工厂），不再是可替换单元。
 
 ### 5.1 core（内置装配，锁定）
 
@@ -404,14 +403,13 @@ core = `schema` / `response` / `cookie` / `openapi` / `logging`（+ `requestId` 
 
 ### 5.2 标准中间件（可插拔）
 
-单元清单：`cors` / `context` / `auth` / `rateLimit`（均可替换；`rateLimit` 仍不在默认预设内）。`response` 已收回 core（§5.1），不再作为可替换单元。
+单元清单：`cors` / `auth` / `rateLimit`（均可替换；`rateLimit` 仍不在默认预设内）。`response` / `context` 已收回 core（§5.1），不再作为可替换单元。
 
 | 单元 | 签名（要点） | 默认 / 说明 |
 |---|---|---|
-| `createCorsMiddleware` | `(ctx, { origins?: string[] \| '*'; credentials?: boolean })` | 不传 `origins` → **每次请求现读** `ctx.config.cors`（不缓存）；`enabled` 未开或无 `origins` 即**放行任意源 + 首次请求 warn 一次**（对齐现状四家；构造期不读配置，规则 B）；迁移前须核对各环境 `cors` 行 |
-| `createContextMiddleware` | `({ decorateAs?: string })`（默认 `'ctx'`） | `decorateRequest('ctx', null)` + `onRequest` 钩子写入，消费既有 `context/createContext` |
+| `createCorsMiddleware` | `(ctx)` | **没有 options**：允许的源是输入，只由 config 的 `cors` 键给出（**每次请求现读**，不缓存）；`enabled` 未开或无 `origins` 即**放行任意源 + 首次请求 warn 一次**（对齐现状四家；构造期不读配置，规则 B）；`credentials` 固化为 `true`（行为不开放）；迁移前须核对各环境 `cors` 行 |
 | `createAuthMiddleware` | `(ctx, { client, cookieNames? })` | 校验下游 token。**只有两个入参字段，没有行为开关**：`client`（`AuthClient`，**必填**，缺失即构造期抛错）；`cookieNames`（读取 token 的 cookie 名，缺省现读 `server.cookieNames` → `['token']`）。**标准行为一律不可配**：跳过判定、错误归类、权限自注册都是固定语义（§5.2.1）。权限自注册在 `onReady` 无条件执行：读框架路由注册表提取操作，去重 + 稳定排序后 `client.registerPermissionOperations({ service, version, operations })`；**失败不致命**（`log.error` 后继续启动） |
-| `createRateLimitMiddleware` | `(ctx, { store?: RateLimitStore; keyPrefix?: string; defaultLimit?: { max; windowMs } })` | 路由级限流；存储后端由调用方注入（缺省进程内 memory，Redis store 需在 `services` 侧构造后传入——中间件 ctx 看不到 `resources`）；键前缀缺省 `<service>:`；`TOO_MANY_REQUESTS` 经 `UserError` 仍映射 **400**。**不在默认预设内**，要装就显式加进对象 |
+| `createRateLimitMiddleware` | `(ctx, { store?: RateLimitStore })` | **规则只有一个来源：路由的 `config.rateLimit`**（与 `auth` 的 `accessControls` 同一取向，故无 `defaultLimit`）；存储后端由调用方注入（缺省进程内 memory，Redis store 需在 `services` 侧构造后传入——中间件 ctx 看不到 `resources`）；键前缀固定 `<service>:`；`TOO_MANY_REQUESTS` 经 `UserError` 仍映射 **400**。**不在默认预设内**，要装就显式加进对象 |
 
 > `auth` 各字段契约（`AuthVerifyInput` / `AuthVerifyResult` / `AuthClient` / `AuthMiddlewareOptions`）见 §5.2.1。
 
@@ -784,6 +782,14 @@ activate: listen(+ signal，仅 start 路径)
     - **`registerPermissions`**：权限目录是判权前提，不可关闭（见决策 11）。
 
     判断口径：**选项只收「输入」（提供方、凭证在哪），不收「行为」**——所有行为开关最终都会变成「同一个框架，五种语义」。
+25. **同一口径推广到其余标准单元（已裁定）**：`cors` / `rateLimit` 按决策 24 的口径清掉最后一层多余的参数面。
+    - **`cors` 删掉整个 `CorsMiddlewareOptions`**：`origins` 与 config 的 `cors` 键是**两个来源**（谁优先都要解释，解释完还是同一份数据）；`credentials` 四家一律 `true`，属**行为**。删除后签名回到 `createCorsMiddleware(ctx)`——与决策 1（D1「零参数即完整可用」）也重新对齐。允许的源只从配置读，`credentials` 固化。
+    - **`rateLimit` 删掉 `defaultLimit` / `keyPrefix`**：`defaultLimit` 是**第二条规则来源**，且单位与路由级 `RateLimitRule` 不一致（`{ max, windowMs }` vs `{ limit, window /* 秒 */ }`）——同一件事两套量纲，必然出错。规则只认路由的 `config.rateLimit`（与 `auth` 只认 `accessControls` 一致）。`keyPrefix` 无非想改 `<service>:` 这个前缀，而 `service` 来自身份块，改前缀等于绕开身份，属行为。
+    - **删掉 `RateLimitConfig.lockout`**：声明后**从未被任何实现读取**（死字段）。留着的代价是让人以为「锁定」已支持。
+    - **删掉 `void ctx` 这类空转补丁**：用 `_ctx` 明确表达「按契约保留第一参数、本实现不用」。
+    - **`redis-queue` 的三个配置改为 `extends RedisQueueCommonConfig`**：原来 `RedisQueueProviderConfig` / `RedisQueueConsumerConfig` / `BatchConsumerConfig` 各自重复声明 `redisUrl` / `redisClient` / `cleanupDelay`，三份副本迟早不同步。保留真正有默认值的调优项（`maxRetries` / `concurrency` / `consumerInterval` / `processingTimeout` / `batchSize` / `processingDelay`）——它们是**输入**，不是行为开关。
+
+    判断口径同决策 24：**能由配置回答的，就不再给参数；只能是「一种语义」的，就不给开关。**
 
 ---
 

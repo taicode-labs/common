@@ -12,8 +12,9 @@ import type { FastifyRequest } from 'fastify'
 /**
  * 标准中间件单元 `rateLimit`（可替换；**不在默认预设内**）。
  *
- * 路由级限流；存储后端由调用方注入（缺省进程内 memory）。`TOO_MANY_REQUESTS` 经 `UserError`
- * 仍映射 **400**。路由未声明 `config.rateLimit` 且未给 `defaultLimit` 时该项空转。
+ * **规则只有一个来源：路由的 `config.rateLimit`**（与 `auth` 的 `accessControls` 同一取向）。
+ * 存储后端由调用方注入（缺省进程内 memory）。`TOO_MANY_REQUESTS` 经 `UserError` 仍映射 **400**。
+ * 路由未声明 `config.rateLimit` 时该项空转。
  *
  * 注：中间件的 ctx 看不到 `resources`（中间件不得直连数据层），因此 Redis store 需由调用方
  * 在 `services` 侧构造后注入（`store`），框架不再自行探测 Redis。
@@ -22,15 +23,10 @@ import type { FastifyRequest } from 'fastify'
 export interface RateLimitMiddlewareOptions {
   /** 存储后端（缺省进程内 memory） */
   store?: RateLimitStore
-  /** 限流键前缀（缺省 `<service>:`） */
-  keyPrefix?: string
-  /** 缺省规则：路由未声明 `config.rateLimit` 时使用 */
-  defaultLimit?: { max: number; windowMs: number }
 }
 
-function resolveRule(request: FastifyRequest, defaultRule: RateLimitRule | undefined): RateLimitRule | undefined {
-  const configured = request.routeOptions?.config?.rateLimit
-  return configured ?? defaultRule
+function resolveRule(request: FastifyRequest): RateLimitRule | undefined {
+  return request.routeOptions?.config?.rateLimit
 }
 
 function buildKeys(request: FastifyRequest, keys: string[]): string[] {
@@ -48,18 +44,13 @@ function buildKeys(request: FastifyRequest, keys: string[]): string[] {
   })
 }
 
-export function createRateLimitMiddleware<C = unknown, S = unknown>(ctx: MiddlewareContext<C, S>, options: RateLimitMiddlewareOptions = {}): Middleware {
-  void ctx
-
+export function createRateLimitMiddleware<C = unknown, S = unknown>(_ctx: MiddlewareContext<C, S>, options: RateLimitMiddlewareOptions = {}): Middleware {
   return (app) => {
     const limiter = new RateLimiter({ store: options.store ?? new MemoryRateLimitStore() })
-    const prefix = options.keyPrefix ?? `${readServerIdentity(app)?.service ?? ''}:`
-    const defaultRule: RateLimitRule | undefined = options.defaultLimit
-      ? { limit: options.defaultLimit.max, window: options.defaultLimit.windowMs / 1000 }
-      : undefined
+    const prefix = `${readServerIdentity(app)?.service ?? ''}:`
 
     app.addHook('preValidation', async (request) => {
-      const rule = resolveRule(request, defaultRule)
+      const rule = resolveRule(request)
       if (!rule) {
         return
       }

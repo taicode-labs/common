@@ -58,5 +58,4 @@ export type {
   AuthVerifyPayload,
   RegisterPermissionOperationsPayload,
 } from '../core/modules/auth-provider/index.js'
-export type { CorsMiddlewareOptions } from '../cors/index.js'
 export type { RateLimitMiddlewareOptions } from '../rate-limit/index.js'
