@@ -40,25 +40,61 @@ export function liveClients(clients: object): Record<string, unknown> {
   return liveResources(clients)
 }
 
-/** `config` 槽位产物持有者（`startServer` 路径写入；出 spec 路径留空） */
-export interface ConfigHolder<C> {
-  current: Awaited<C> | undefined
+/**
+ * `config` 槽位的**读取能力**（不是容器）。
+ *
+ * 装配期各单元需要的是「能不能读、读到什么」，不是「一个有 `current` 字段的箱子」——
+ * 后者把**写入**也一并交给了每个拿到 `BootContext` 的步骤，绕开 `buildConfig` 就能改配置。
+ * 因此这里只暴露读：`available`（有没有产出）+ `read()`（读，未产出即抛）。
+ *
+ * 写入通道是**私有 Symbol**（本文件内、不导出）：调用方连键名都写不出来，只能通过
+ * `provideConfig()` 写，而它只被 `buildConfig` 调用。
+ */
+export interface ConfigAccess<C> {
+  /** `config` 槽位是否已产出（出 spec 路径恒为 `false`） */
+  readonly available: boolean
+  /** 读配置；未产出时抛 `SystemError('CONFIG_UNAVAILABLE')` */
+  read(): Awaited<C>
 }
 
-export function createConfigHolder<C>(): ConfigHolder<C> {
-  return { current: undefined }
+const CONFIG_WRITE = Symbol('config.write')
+
+interface WritableConfigAccess<C> extends ConfigAccess<C> {
+  [CONFIG_WRITE](value: Awaited<C>): void
 }
 
-/** 读配置：react 未就绪时抛 `SystemError('CONFIG_UNAVAILABLE')` */
-export function requireConfig<C>(holder: ConfigHolder<C>): Awaited<C> {
-  if (holder.current === undefined) {
-    throw new SystemError(
-      'CONFIG_UNAVAILABLE',
-      undefined,
-      '配置尚未就绪（generateOpenApi 路径不跑 config 槽位）：任何单元不得在构造期读配置',
-    )
+export function createConfigAccess<C>(): ConfigAccess<C> {
+  let value: Awaited<C> | undefined
+
+  const access: WritableConfigAccess<C> = {
+    get available(): boolean {
+      return value !== undefined
+    },
+    read(): Awaited<C> {
+      if (value === undefined) {
+        throw new SystemError(
+          'CONFIG_UNAVAILABLE',
+          undefined,
+          '配置尚未就绪（generateOpenApi 路径不跑 config 槽位）：任何单元不得在构造期读配置',
+        )
+      }
+      return value
+    },
+    [CONFIG_WRITE](next: Awaited<C>): void {
+      value = next
+    },
   }
-  return holder.current
+
+  return access
+}
+
+/** 写入 `config` 产物（唯一的写入口：由 `buildConfig` 调用，不在 `BootContext` 上暴露） */
+export function provideConfig<C>(access: ConfigAccess<C>, value: Awaited<C>): void {
+  const write = (access as WritableConfigAccess<C>)[CONFIG_WRITE]
+  if (write === undefined) {
+    throw new Error('[config] 非法写入：`ConfigAccess` 只能由 `createConfigAccess()` 产出')
+  }
+  write(value)
 }
 
 /** 按**已知键**从配置值里取字段（框架内置单元消费配置的单一入口；不做形状校验） */
@@ -101,7 +137,7 @@ export interface ClientsContextParams<R, C> {
   log: LoggerLike
   disposer: Disposer
   resources: ResourcesView<R>
-  holder: ConfigHolder<C>
+  configAccess: ConfigAccess<C>
 }
 
 export function createClientsContext<R, C>(params: ClientsContextParams<R, C>): ClientsContext<R, C> {
@@ -110,7 +146,7 @@ export function createClientsContext<R, C>(params: ClientsContextParams<R, C>): 
     disposer: params.disposer,
     resources: params.resources,
     get config(): Awaited<C> {
-      return requireConfig(params.holder)
+      return params.configAccess.read()
     },
   }
 }
@@ -120,7 +156,7 @@ export interface ServiceContextParams<R, C, CL> {
   log: LoggerLike
   disposer: Disposer
   resources: ResourcesView<R>
-  holder: ConfigHolder<C>
+  configAccess: ConfigAccess<C>
   clients: ClientsView<CL>
 }
 
@@ -131,7 +167,7 @@ export function createServiceContext<R, C, CL>(params: ServiceContextParams<R, C
     resources: params.resources,
     clients: params.clients,
     get config(): Awaited<C> {
-      return requireConfig(params.holder)
+      return params.configAccess.read()
     },
   }
 }
@@ -142,7 +178,7 @@ export interface MiddlewareContextParams<C, S, CL> {
   log: LoggerLike
   disposer: Disposer
   services: Awaited<S>
-  holder: ConfigHolder<C>
+  configAccess: ConfigAccess<C>
   clients: ClientsView<CL>
 }
 
@@ -154,7 +190,7 @@ export function createMiddlewareContext<C, S, CL>(params: MiddlewareContextParam
     services: params.services,
     clients: params.clients,
     get config(): Awaited<C> {
-      return requireConfig(params.holder)
+      return params.configAccess.read()
     },
   }
 }

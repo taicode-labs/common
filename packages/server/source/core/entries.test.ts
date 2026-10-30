@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { createAuthMiddleware } from '../auth/index.js'
 import { defineServer, generateOpenApi, startServer } from './entries.js'
@@ -158,10 +158,18 @@ describe('generateOpenApi', () => {
 })
 
 describe('startServer', () => {
+  // 入口一定 listen，所以这里要一个合法端口：`0` 让内核分配空闲端口，测试不抢固定端口
+  beforeAll(() => {
+    process.env.API_PORT = '0'
+  })
+
   it('运行期照常提交权限目录（与出 spec 入口相反）', async () => {
     const registerPermissionOperations = vi.fn(async () => {})
 
-    const app = await startServer(buildStartableServer(registerPermissionOperations), { listen: false })
+    const app = await startServer(buildStartableServer(registerPermissionOperations))
+
+    // `startServer` 的契约就是「一定 listen」：端口交给内核分配（`API_PORT=0`），不靠开关
+    expect(app.server.listening).toBe(true)
     // startServer 内部已 `ready()`，钩子应在返回前执行完
     expect(registerPermissionOperations).toHaveBeenCalledTimes(1)
 
@@ -211,7 +219,7 @@ describe('startServer', () => {
       },
     })
 
-    const app = await startServer(server, { listen: false })
+    const app = await startServer(server)
 
     expect(order).toEqual(['config', 'clients', 'services', 'routers'])
     expect(seen.serviceFirst).toEqual({ baseUrl: 'https://account.invalid' })
@@ -245,7 +253,7 @@ describe('startServer', () => {
       routers: () => {},
     })
 
-    const app = await startServer(server, { listen: false })
+    const app = await startServer(server)
     await app.close()
 
     expect(order).toEqual(['services', 'clients'])

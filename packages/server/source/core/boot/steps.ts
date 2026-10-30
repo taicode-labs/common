@@ -4,16 +4,16 @@ import { registerCore, registerDocumentCore, createDocumentFastify, createFastif
 import { registerSystemRoutes } from '../modules/system-routes/index.js'
 import {
   createClientsContext,
+  createConfigAccess,
   createConfigContext,
-  createConfigHolder,
   createMiddlewareContext,
   createResourcesContext,
   createRouterContext,
   createServiceContext,
   liveClients,
   liveResources,
+  provideConfig,
   readConfigKey,
-  requireConfig,
 } from './context.js'
 import {
   CLIENTS_STAGE,
@@ -29,7 +29,7 @@ import {
 } from './lifecycle.js'
 import { runShutdown } from './shutdown.js'
 
-import type { ConfigHolder } from './context.js'
+import type { ConfigAccess } from './context.js'
 import type { ConfigEnv } from '../env.js'
 import type { AppInstance, ClientsView, ErrorClassifier, LoggerLike, ResourcesView, Server } from '../types.js'
 import type { FastifyInstance } from 'fastify'
@@ -63,8 +63,8 @@ export interface BootContext<R, C, CL, S> {
   log: LoggerLike
   /** 身份块的 `service`（日志标签用） */
   service: string
-  /** `config` 槽位产物持有者（出 spec 路径留空 → `ctx.config` 读到即抛） */
-  holder: ConfigHolder<C>
+  /** `config` 槽位的**读取能力**（出 spec 路径未产出 → `read()` 抛错） */
+  configAccess: ConfigAccess<C>
   disposers: StageDisposers
 }
 
@@ -94,7 +94,7 @@ function buildContext<R, C, CL, S>(server: Server<R, C, CL, S>, env: ConfigEnv, 
     instance: app as unknown as AppInstance,
     log,
     service: server.app.service,
-    holder: createConfigHolder<C>(),
+    configAccess: createConfigAccess<C>(),
     disposers: {
       resources: new Disposer({ log, label: 'resources' }),
       config: new Disposer({ log, label: 'config' }),
@@ -109,11 +109,11 @@ function buildContext<R, C, CL, S>(server: Server<R, C, CL, S>, env: ConfigEnv, 
 /**
  * 取**已加载**配置的访问器（框架内置单元消费配置的唯一入口）。
  *
- * 出 spec 路径下 `holder.current` 为 `undefined`，读到即抛 `CONFIG_UNAVAILABLE`——
+ * 出 spec 路径下 `config` 槽位未产出，读到即抛 `CONFIG_UNAVAILABLE`——
  * 「构造期不得读配置」因此有运行期护栏，而不只是文档约定。
  */
-export function createConfigReader<C>(holder: ConfigHolder<C>): (key: string) => unknown {
-  return (key: string): unknown => readConfigKey(requireConfig(holder), key)
+export function createConfigReader<C>(configAccess: ConfigAccess<C>): (key: string) => unknown {
+  return (key: string): unknown => readConfigKey(configAccess.read(), key)
 }
 
 /**
@@ -180,7 +180,7 @@ export async function registerCoreStep<R, C, CL, S>(ctx: BootContext<R, C, CL, S
     identity: ctx.server.app,
     env: ctx.env,
     classifyResourceError,
-    readConfig: createConfigReader(ctx.holder),
+    readConfig: createConfigReader(ctx.configAccess),
   })
 }
 
@@ -197,9 +197,11 @@ export async function registerDocumentCoreStep<R, C, CL, S>(ctx: BootContext<R, 
 
 /** `config(ctx)`：**仅运行期**（出 spec 路径不跑） */
 export async function buildConfig<R, C, CL, S>(ctx: BootContext<R, C, CL, S>, resources: ResourcesView<R>): Promise<void> {
-  ctx.holder.current = (await ctx.server.config(
+  const config = (await ctx.server.config(
     createConfigContext({ env: ctx.env, log: ctx.log, disposer: ctx.disposers.config, resources }),
   )) as Awaited<C>
+
+  provideConfig(ctx.configAccess, config)
 }
 
 /**
@@ -210,7 +212,7 @@ export async function buildConfig<R, C, CL, S>(ctx: BootContext<R, C, CL, S>, re
  */
 export async function buildClients<R, C, CL, S>(ctx: BootContext<R, C, CL, S>, resources: ResourcesView<R>): Promise<ClientsView<CL>> {
   const built = (await ctx.server.clients(
-    createClientsContext({ log: ctx.log, disposer: ctx.disposers.clients, resources, holder: ctx.holder }),
+    createClientsContext({ log: ctx.log, disposer: ctx.disposers.clients, resources, configAccess: ctx.configAccess }),
   )) as CL
 
   return liveClients(built as object) as ClientsView<CL>
@@ -219,7 +221,7 @@ export async function buildClients<R, C, CL, S>(ctx: BootContext<R, C, CL, S>, r
 /** `services(ctx)`：**只构造**（`init()` 由调用方决定跑不跑） */
 export async function buildServices<R, C, CL, S>(ctx: BootContext<R, C, CL, S>, resources: ResourcesView<R>, clients: ClientsView<CL>): Promise<Awaited<S>> {
   return ctx.server.services(
-    createServiceContext({ log: ctx.log, disposer: ctx.disposers.services, resources, holder: ctx.holder, clients }),
+    createServiceContext({ log: ctx.log, disposer: ctx.disposers.services, resources, configAccess: ctx.configAccess, clients }),
   ) as Awaited<S>
 }
 
@@ -231,7 +233,7 @@ export async function registerMiddlewares<R, C, CL, S>(ctx: BootContext<R, C, CL
       log: ctx.log,
       disposer: ctx.disposers.middlewares,
       services,
-      holder: ctx.holder,
+      configAccess: ctx.configAccess,
       clients,
     }),
   )
@@ -250,7 +252,7 @@ export function registerSystemRoutesStep<R, C, CL, S>(ctx: BootContext<R, C, CL,
   registerSystemRoutes(ctx.instance, {
     identity: ctx.server.app,
     services: services as Record<string, unknown>,
-    readConfig: createConfigReader(ctx.holder),
+    readConfig: createConfigReader(ctx.configAccess),
   })
 }
 

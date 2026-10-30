@@ -49,7 +49,7 @@ type QueueInstanceInternals = {
  * 
  * @example
  * ```ts
- * import { dispatchQueueTask } from '@taicode/common-server/redis-queue/test-helpers'
+ * import { dispatchQueueTask } from '@taicode/common-server/redis-queue'
  * import { RedisQueueProvider, RedisQueueConsumer } from '@taicode/common-server/redis-queue'
  * 
  * describe('My Queue Tests', () => {

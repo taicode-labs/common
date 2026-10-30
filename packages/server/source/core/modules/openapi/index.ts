@@ -14,13 +14,6 @@ import type { FastifyInstance } from 'fastify'
  * `@scalar/fastify-api-reference` 已移除，各仓 console 用自己的 api-gen 消费 spec。
  */
 
-/**
- * 文档出口路径（系统路由之一；`NoLoginRequired`）。
- *
- * `system-routes` 从这里取路径，保证「文档生成」与「文档出口」不会各写一份字符串。
- */
-export const OPENAPI_ROUTE_PATH = '/system/openapi'
-
 /** OpenAPI 规范版本（固定，不可配置） */
 const OPENAPI_SPEC_VERSION = '3.0.3'
 
@@ -55,6 +48,6 @@ export async function registerOpenApi(app: FastifyInstance, options: OpenApiCore
   await app.after()
 
   app.addHook('onListen', () => {
-    app.log.info({ docPath: OPENAPI_ROUTE_PATH }, '[openapi] spec ready')
+    app.log.info({ docPath: '/system/openapi' }, '[openapi] spec ready')
   })
 }

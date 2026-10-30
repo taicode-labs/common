@@ -61,12 +61,13 @@
 使用者只接触以下几类导出（`packages/server/source/app/index.ts`）：
 
 1. `defineServer()` / `startServer()` / `generateOpenApi()`（定义 / 启动 / 出文档）
-2. `createCorsMiddleware()` / `createAuthMiddleware()` / `createRateLimitMiddleware()`（**标准**中间件工厂，只在要改默认行为时出现）；`createRedis()` / `createCache()`（请求期 Redis / 缓存 helper，在 `resources` 里自行构造）
-3. **错误类型不在本包导出**：`UserError` / `SystemError` 复用 `@taicode/common-base`，业务直接从 base 导入并抛出二者（框架只负责状态码映射与信封，§5.1）
-4. `loadEnvFiles()` / `ENV_FILE_LAYERS`（env 分层加载；仅 `vitest.config.ts` / `scripts/*.ts` 这类构建工具进程需要）
-5. 常量 `OPENAPI_ROUTE_PATH`（= `/system/openapi`）——**鉴权提供方的路径与地址不在导出里**：它们是业务契约，由各仓自己的 `AuthClient` 实现持有
-6. `@taicode/auth-sdk`：服务凭证签名用它的 `signToken`（**不转出、不复刻**：签名是跨仓契约，account 验签用同一套实现，框架自己再写一份就是多一处需要同步的副本）
-7. 类型：`LoggerLike`、分阶段 ctx（`ResourcesContext` / `ConfigContext` / `ServiceContext` / `MiddlewareContext`）、中间件（`Middleware`）、鉴权（`AuthVerifyInput` / `AuthVerifyMetadata` / `AuthVerifyResult` / `AuthMiddlewareOptions`）、提供方契约（`AuthClient` / `AuthVerifyPayload` / `RegisterPermissionOperationsPayload`）
+2. **测试入口**：`createTestServer()`，以及测试数据库闸门 `resolveTestDatabase()` / `deriveTestDatabaseUrl()` / `assertIsolatedDatabase()` / `assertTestDatabaseSchema()` / `assertCleanableEnvironment()` / `maskDatabaseUrl()` / `resolveDatabaseTarget()`（+ 常量 `TEST_SCHEMA_SUFFIX` / `CLEANABLE_ENVS`）。四仓的 `vitest.config.ts` / `global-setup.ts` / `scripts/check-test-isolation.ts` 共用同一份实现（§7.4）
+3. `createCorsMiddleware()` / `createAuthMiddleware()` / `createRateLimitMiddleware()`（**标准**中间件工厂，只在要改默认行为时出现）；`createRedis()` / `createCache()`（请求期 Redis / 缓存 helper，在 `resources` 里自行构造）
+4. **错误类型不在本包导出**：`UserError` / `SystemError` 复用 `@taicode/common-base`，业务直接从 base 导入并抛出二者（框架只负责状态码映射与信封，§5.1）
+5. `loadEnvironment({ mode })`（env 加载的唯一出口；**层名 / 顺序 / 覆盖规则不导出**，只表达「运行期」还是「测试」。仅 `vitest.config.ts` / `prisma.config.ts` / `scripts/*.ts` 这类工具进程需要显式调用）
+6. 常量 `OPENAPI_ROUTE_PATH`（= `/system/openapi`）——**鉴权提供方的路径与地址不在导出里**：它们是业务契约，由各仓自己的 `AuthClient` 实现持有
+7. `@taicode/auth-sdk`：服务凭证签名用它的 `signToken`（**不转出、不复刻**：签名是跨仓契约，account 验签用同一套实现，框架自己再写一份就是多一处需要同步的副本）
+8. 类型：`LoggerLike`、分阶段 ctx（`ResourcesContext` / `ConfigContext` / `ServiceContext` / `MiddlewareContext`）、中间件（`Middleware`）、鉴权（`AuthVerifyInput` / `AuthVerifyMetadata` / `AuthVerifyResult` / `AuthMiddlewareOptions`）、提供方契约（`AuthClient` / `AuthVerifyPayload` / `RegisterPermissionOperationsPayload`）、测试入口（`RunTestServerOptions` / `DatabaseTarget` / `TestDatabaseResolutionOptions`）
 
 > barrel 只再导出**被 app 目录之外的代码实际 `import` / `export … from` 过**的符号。其余此前导出的名字（`isServer` / `SERVER_BRAND` / `defaultMiddlewares` / `createContextMiddleware` / `loadRuntimeEnvFiles` / `resolveConfigEnv` / `DEFAULT_LOG_LEVEL` / `REQUEST_ID_HEADER` / `DOC_SPEC_ROUTE` / `extractPermissionOperations` / `signServiceToken`，以及 `ServerConfig` / `Server` / `AppIdentity` 等内部类型）**不再**从 app barrel 再导出；需要的仓内自行实现或从内部模块引用。
 
@@ -82,13 +83,13 @@
 
 | 行为 | 固化值 |
 |---|---|
-| 分层 | `.env.dev` < `.env` < `.env.local`，**外部进程注入最高**；`ENV=test` 时追加 `.env.test.local` |
+| 分层 | `.env.dev` < `.env` < `.env.local`，**外部进程注入最高**；`ENV=test` 时追加 `.env.test` < `.env.test.local`；`createTestServer` **无条件**叠加测试层（§7.4） |
 | 解析器 | `dotenv`（多行值 / 引号转义 / `export` 前缀语义与现状逐字一致） |
 | 固定读取约定 | `ENV` / `API_PORT` / `LOG_LEVEL` / `DATABASE_URL` / `REDIS_URL`（`ConfigEnv` 无索引签名，拼错即编译错误） |
 | 端口 | 只读 `API_PORT`，**绝不回退 `PORT`**（`PORT` 属 nginx） |
 | `debug` | 由 `ENV === 'development'` 派生（不读 env，也不控制日志开关） |
 | 出 spec | `generateOpenApi` **不加载 .env 文件**，只用 `resolveConfigEnv()` 读进程已注入的值 |
-| 工具进程 | `vitest.config.ts` / `scripts/*.ts` 等**构建工具进程**不受 `startServer` 覆盖，须显式调用框架导出的 `loadEnvFiles()` |
+| 工具进程 | `vitest.config.ts` / `prisma.config.ts` / `scripts/*.ts` 等**构建工具进程**不受 `startServer` 覆盖，须显式调用 `loadEnvironment()` |
 
 **② config：用户只提供 `config`**。业务运行配置（原 `globalConfig`）统一由 `defineServer` 的 `config: (ctx: ConfigContext<NoInfer<R>>) => C` 提供；框架负责调用（仅 `startServer` 路径）并把结果**直接作为 `ctx.config`** 交给 `services` / `middlewares`（`routers` 拿不到配置，见 §6）。**配置一次加载、进程内不变**（无热更新 / 失效通道）。入参 `ctx` 是**配置尚未就绪时的可见视图**（`ConfigContext` = `env` / `log` / `disposer` / `resources`），**不含** `config` / `services` / `app`；函数内可直接读 `process.env`（env 已由框架加载好），也可经 `ctx.resources.database` 读库。
 
@@ -98,7 +99,7 @@
 
 | 现状（各仓手写） | 本设计 |
 |---|---|
-| `load-env.ts`（三仓 md5 相同、`expense` 缺失） | 框架在 `startServer` 最早阶段固定 `loadEnvFiles()` |
+| `load-env.ts`（三仓 md5 相同、`expense` 缺失） | 框架在 `startServer` 最早阶段固定 `loadEnvironment()` |
 | `getPortFromEnv()` / `DEFAULT_INTERNAL_PORT` | 固定读取 `API_PORT`（不回退 `PORT`） |
 | `resolveDatabaseUrl()` 等约 70 行连接串解析 | 收敛进 `resources` 自身（从 env 读 `DATABASE_URL` / `REDIS_URL`，在**配置前**引导）；`config` 只管业务配置值 |
 | `resolveRedisUrl()` / `resolveCachePrefix()` | 连接串同上（各仓在 `resources` 内从 env 读）；`cache` 前缀由调用方给出（惯例 `<service>:`，§3.2） |
@@ -114,8 +115,9 @@
 | 函数 | 做什么 | 返回 |
 |---|---|---|
 | `defineServer(config)` | **纯定义**，不建连、不起服务，只把配置包成 `Server` | `Server<R, C, S>` |
-| `startServer(server, options?)` | 真正跑起来：构造资源、加载配置、建服务、装中间件、注册路由、listen、装信号 | `Promise<FastifyInstance>` |
+| `startServer(server)` | 真正跑起来：构造资源、加载配置、建服务、装中间件、注册路由、ready、**listen**、装信号 | `Promise<FastifyInstance>` |
 | `generateOpenApi(server)` | 只出 spec，跑到能拿到 schema 就停 | `Promise<OpenApiDocument>` |
+| `createTestServer(server, options?)` | 与 `startServer` **同一套步序**，只差两处：装配前的防生产运行强制检查（env 强制叠加测试层 + 三道 DB 闸门 + 改写连接串）、**不 listen**（用 `inject`） | `Promise<FastifyInstance>` |
 
 ```ts
 import { createAuthMiddleware, createCorsMiddleware, defineServer, generateOpenApi, startServer } from '@taicode/common-server/app'
@@ -212,11 +214,18 @@ export type Server<R, C, CL, S> = ServerConfig<R, C, CL, S> & { readonly __brand
 
 export function defineServer<R, C, CL, S>(config: ServerConfig<R, C, CL, S>): Server<R, C, CL, S>
 export function isServer(value: unknown): value is Server<unknown, unknown, unknown, unknown>
-export function startServer<R, C, CL, S>(server: Server<R, C, CL, S>, options?: StartServerOptions): Promise<FastifyInstance>
+export function startServer<R, C, CL, S>(server: Server<R, C, CL, S>): Promise<FastifyInstance>
 export function generateOpenApi<R, C, CL, S>(server: Server<R, C, CL, S>): Promise<OpenApiDocument>
+export function createTestServer<R, C, CL, S>(
+  server: Server<R, C, CL, S>,
+  options?: CreateTestServerOptions,
+): Promise<FastifyInstance>
 
-export interface StartServerOptions {
-  listen?: boolean   // 是否 listen + 装信号；默认 NODE_ENV !== 'test'
+// 测试入口只有「测试库target」相关的输入；**没有** `listen` 之类的行为开关
+export interface CreateTestServerOptions {
+  appDatabaseUrl?: string
+  testDatabaseUrl?: string
+  env?: string
 }
 ```
 
@@ -299,7 +308,7 @@ export interface StartServerOptions {
 |---|---|---|
 | **L1** | `defineServer({ app, resources, config, clients, services, middlewares, routers })` + `startServer(server)` | 所有服务（5/5） |
 | **L2** | `middlewares: (ctx) => ({ cors: createCorsMiddleware(ctx), auth: createAuthMiddleware(ctx, { client }) })`（换实现 = 把对应键的值换成 `createXxxMiddleware(...)`） | 所有服务（`middlewares` 必填，无默认预设） |
-| **L3** | `startServer(server, { listen })` | 逃生用（关闭流程固定七步，不可覆盖） |
+| **L3** | `createTestServer(server)` | 测试入口（不 listen，用 `inject`；关闭流程固定七步，不可覆盖） |
 
 **模块（`ServerModule`）从公共 API 彻底删除**——`MODULE_NAMES` / `PENDING_MODULES` / `assemble.ts` 拓扑校验（约 250 行）全部移除。顶层 `plugins` 参数不提供：需要非预置挂载单元时，仓内在 `routers(ctx)` 里用 `ctx.app.register(...)` 自行注册。
 
@@ -727,9 +736,11 @@ generateOpenApi:
 - **系统路由先于业务路由**：`registerSystemRoutes` 在 `server.routers(...)` **之前**调用，保证框架路由先就位。
 - **逐单元日志**：框架在**中间件注册**（每个单元注册后一条 `debug`，字段 `{ service, unit, stage: 'middlewares' }`）与**生命周期 `init` / `dispose`**（逐单元 `debug` 开始 / 完成，失败 `error`，字段 `{ service, unit, stage, phase }`）**按单元打日志**；`unit` = 有效名字（§4.1 退路），`stage` ∈ `resources` / `services` / `middlewares`，`phase` ∈ `init` / `dispose`（全拼，D5）。
 - **实现文件划分**（框架内部，不进公共面）：`source/` 顶层只分为 **`core/`（锁定）** 与**与 `core/` 同级的可选模块目录**，一个模块一个目录：
-  - `core/` = 核心设计，**既不能替换也不能修改**：`entries.ts`（`defineServer` / `startServer` / `generateOpenApi`，**两个入口的步序各写各的**）、`env.ts`（env 加载）、`types.ts`（设计口径）、`type-augment.ts`（fastify 类型增强）、`assemble.ts`（`createFastify` / `createDocumentFastify` + `registerCore` / `registerDocumentCore`）、`boot/`（编排：`steps.ts` 单步实现与 `BootContext`、`context.ts` 分阶段 ctx、`lifecycle.ts` init/dispose 序、`shutdown.ts` 固定七步、`signal.ts` 信号）、以及 **`modules/`（按核心模块分类，一模块一目录）**：`auth-provider`（**只有契约类型，零实现、零地址；提供方可任意替换**；端点路径与客户端全由业务持有，见 §5.2.2）/ `context` / `cookie` / `identity` / `logging` / `openapi`（只出文档，路由出口在 `system-routes`）/ `permission-operations` / `request-id` / `response` / `schema` / `system-routes`。
-  - 与 `core/` **同级**的可选模块（均可替换 / 可不装）：`auth/`（鉴权中间件）、`cors/`、`rate-limit/`（中间件 + 限流实现 `limiter` / `memory-store` / `redis-store`）、`redis/`（`createRedis` / `createCache` + `RedisCache` / `createRedisClient` 实现）、`redis-queue/`（队列）。
-  - `app/` 只是**服务入口 barrel**（`@taicode/common-server/app`），不含实现。
+  - `core/` = 核心设计，**既不能替换也不能修改**：`entries.ts`（`defineServer` / `startServer` / `generateOpenApi`，**两个入口的步序各写各的**）、`env.ts`（env 加载）、`types.ts`（设计口径）、`type-augment.ts`（fastify 类型增强）、`assemble.ts`（`createFastify` / `createDocumentFastify` + `registerCore` / `registerDocumentCore`）、`boot/`（编排：`steps.ts` 单步实现与 `BootContext`、`context.ts` 分阶段 ctx、`lifecycle.ts` init/dispose 序、`shutdown.ts` 固定七步、`signal.ts` 信号）、**`test-support/`**（`test-server.ts` 测试入口 + `database.ts` 测试库闸门）、以及 **`modules/`（按核心模块分类，一模块一目录）**：`auth-provider`（**只有契约类型，零实现、零地址；提供方可任意替换**；端点路径与客户端全由业务持有，见 §5.2.2）/ `context` / `cookie` / `identity` / `logging` / `openapi`（只出文档，路由出口在 `system-routes`）/ `permission-operations` / `request-id` / `response` / `schema` / `system-routes`。
+  - `core/test-support/` = **核心装配自己的测试工具**：`test-server.ts`（`createTestServer`）、`database.ts`（测试数据库三道闸门 + 连接串派生）。归属原则是「**谁提供功能，谁提供配套的测试工具**」：服务装配由 `core/` 提供，它们的测试入口与闸门因此也住在 `core/` 下，而不是顶层另开一个平行目录。
+  - 与 `core/` **同级**的可选模块（均可替换 / 可不装）：`auth/`（鉴权中间件）、`cors/`、`rate-limit/`（中间件 + 限流实现 `limiter` / `memory-store` / `redis-store`）、`redis/`（`createRedis` / `createCache` + `RedisCache` / `createRedisClient` 实现）、`redis-queue/`（队列 + 它自己的 `test` 辅助，见下）。
+  - **测试工具与正式工具同一导出面**：`createTestServer` 与三道闸门都从 `@taicode/common-server/app` 导出，不再另开 `test-support` subpath——入口的测试同构体就是入口，多一个出口只会让调用方多记一个路径。同理 `redis-queue` 的测试辅助由 `redis-queue/index.ts` 以 `export * as test` 一并导出（谁提供功能，谁提供配套测试工具）。
+  - `app/` 只是**服务入口 barrel**（`@taicode/common-server/app`），不含实现，**也不导出测试支持**。
   - 判定归属的唯一依据仍是 §2.1：**必须依赖框架内部能力、且用户既不能替换也不能修改**的才进 `core/`；其余一律与 `core/` 同级。
 
 ### 7.2 使用者可见槽位
@@ -745,11 +756,11 @@ generateOpenApi:
 
 > 七槽位（`app` + 六个工厂）全部必填，没有「可省略」分支（无客户端 / 无业务路由也要写 `clients: () => ({})` / `routers: () => {}`）。
 > `init()` / `dispose()` 不是 hook，而是框架统一 await 的单元方法。
-> `signal` 不是独立开关：仅 `listen: true` 时装信号处理。
+> `signal` 不是独立开关：`startServer` **一定 listen**，所以**一定**装信号处理；`createTestServer` 不装（退出由测试框架决定）。
 
 ### 7.3 关闭序（固定七步）
 
-顺序写死在 `boot/shutdown.ts` 的 `SHUTDOWN_ORDER` 里，**不可覆盖**（`StartServerOptions` 无 `shutdown` 字段）：
+顺序写死在 `boot/shutdown.ts` 的 `SHUTDOWN_ORDER` 里，**不可覆盖**（两个入口都没有 `shutdown` 入参）：
 
 | # | 步 | 内容 |
 |---|---|---|
@@ -764,6 +775,39 @@ generateOpenApi:
 **「Redis / 数据库晚于一切消费者释放」语义的承接**：每个阶段一个 `Disposer`，创建与释放同处一地；关闭时按阶段**逆序 flush**，`resources` 排最后，故 service 关闭时若还要落库不会撞死连接。`flushClients` 排在 `flushServices` / `disposeServices` **之后**，因为 service 的 `dispose()` 可能还要发一次外部调用。
 
 单步抛错记录后继续（`runShutdown` 逐步 `try/catch` + `log.error`），最后聚合上报。
+
+### 7.4 测试入口 `createTestServer`（三入口之一）
+
+`createTestServer(server, options?)` 是 `startServer` 的**测试同构体**：走完全相同的 env 分层、槽位与步序（§7.1 第一条）。与生产的差别**只有两处**，都直接服务于「测试」这一场景：
+
+| # | 差异 | 理由 |
+|---|---|---|
+| 1 | **装配前的强制检查（防生产运行）** | 会自动建表 / 清数据的行为，必须在校验之后；这层保护不能由各仓决定「要不要」 |
+| 2 | **不 listen** | 测试用 `app.inject()`，占端口会让重跑 / 并行互相踩；进程不该被测试接管 |
+
+**差异 1 的落地四步**（顺序即语义，全在装配之前，`resources` 一行代码都没跑）：
+
+1. **env 强制叠加测试层**：`loadEnvironment({ mode: 'test' })` = 三层开发分层 + `.env.test` + `.env.test.local`；都没给出 `ENV` 时兜底成 `test`。
+   - 不等调用方声明 `ENV=test`：测试入口的存在本身已意味着「这是测试」，再要求声明一次是多余且容易漏的。
+   - **外部注入仍然最高优先级**（`loadEnvironment` 末尾恢复 `EXTERNAL_ENV` 快照），所以线上平台注入的 `ENV=production` 不会被仓库里的 `.env.test` 顶掉 —— 它会被下面第 2 步拦下。这是本步的**安全前提**：先保证「测试层不能覆盖外部注入」，兜底才有意义。
+2. **环境闸门**（`assertCleanableEnvironment`）。
+3. **命名闸门 + 隔离闸门**（`assertTestDatabaseSchema` / `assertIsolatedDatabase`），并**强制改写 `process.env.DATABASE_URL`** 为结算出的测试目标。
+4. **进入装配**：`createBootContext` 用改写后的 `DATABASE_URL` 取快照，`resources` 看到的就是测试连接串，不会误连应用库。
+
+**三道闸门**（实现 = `core/database.ts`，各仓的 `vitest.config.ts` / `global-setup.ts` / `check:test-isolation` 复用同一份，**不各写一遍**）：
+
+| 闸门 | 规则 |
+|---|---|
+| 环境 | `ENV` 必须 ∈ {`development`, `test`}；空值不默认放行（默认放行等于把守卫关掉） |
+| schema | 测试目标 schema **必须以 `_test` 结尾** |
+| 隔离 | 应用与测试目标的 `hostname` / `port` / `database` / `schema` **四个维度全部相同**即拒绝，并列出相同的维度 |
+
+- **派生**：`TEST_DATABASE_URL` 显式优先；否则由 `DATABASE_URL` 只改 schema 派生（`account` → `account_test`，幂等），host / port / database 保持不变。
+- **隔离闸门是条件性的**：只有调用方显式给出 `appDatabaseUrl` 才比较。vitest worker 里 `DATABASE_URL` 通常已被改写成测试目标，在 worker 内比较恒等于自比自；隔离判断属于**看得到两个目标的地方**（`vitest.config.ts`）。
+- **应用运行时 schema 永不以 `_test` 结尾**；报错信息一律隐藏密码（`maskDatabaseUrl`）。
+- **无槽位覆盖选项**。测试要替换某个依赖时**改组合，不改装配**：`createTestServer(defineServer({ ...server, routers: ({ app }) => app.register(createUserRouter(stub)) }))`。之所以不开 `routers` / `services` 覆盖入参：一旦允许覆盖，测试就绕过了生产接线，测出来的绿与本仓实际行为无关。**`createTestApp` 之类不需要存在——组合就是设计。**
+
+> `app/index.ts` 同时导出 `createTestServer` 与 `database.ts` 的闸门函数（`resolveTestDatabase` / `deriveTestDatabaseUrl` / `assertIsolatedDatabase` / `assertTestDatabaseSchema` / `assertCleanableEnvironment` / `maskDatabaseUrl` / `resolveDatabaseTarget` / `TEST_SCHEMA_SUFFIX` / `CLEANABLE_ENVS`），使四仓不再各自复制这段安全逻辑。
 
 ---
 
@@ -798,8 +842,8 @@ generateOpenApi:
 - **后台资源仓（`expense` / `observai`）**：queue consumer / cron 经单元的 `init()` / `dispose()` 或 `ctx.disposer` 承接。
 - **`release` 特例（公开路由也要取 `user`）**：`skip` 已删除，不存在「自定义放行 + 仍然校验」的写法。做法是**把鉴权拆到路由级**——`preHandler` 里显式调 `client.verify`（或包一层仓内 helper 取 `request.user`），而不是给全局 `auth` 加放行开关。标准 `auth` 的跳过集合固定且只用于豁免，不能变成「取用户信息」的手段。
 - **数据形状**：`config()` 返回值里的 `account` 归一为 `{ enabled, serviceUrl, accessKey, secretKey }`——注意这是**业务侧**的形状（由各仓自己的 `AuthClient` 构造消费），**框架不再读取**。
-- **必须同步改造的调用点**（env 改由框架固定加载、配置改由 `config` 提供后）：`prisma.config.ts`、`vitest.config.ts`（显式 `loadEnvFiles()`）、`test/global-setup.ts`、`test/prisma.ts`、`scripts/seed-*.ts`。
-- **测试**：`config.mock.ts` 改为注入 `config`，测试进程用 `loadEnvFiles()` 加载 env；`createApp({ mode: 'test' })` 全部改为 `startServer(server, { listen: false })`。每阶段验收统一加一条：**测试用例数不减少、全绿**。
+- **必须同步改造的调用点**（env 改由框架固定加载、配置改由 `config` 提供后）：`prisma.config.ts`、`vitest.config.ts`（显式 `loadEnvironment()`）、`test/global-setup.ts`、`test/prisma.ts`、`scripts/seed-*.ts`。
+- **测试**：`config.mock.ts` 改为注入 `config`，测试进程用 `loadEnvironment({ mode: 'test' })` 加载 env；各仓自写的测试装配（`createTestApp` / `runTestServer` 旧名）统一改为 `createTestServer(server)`。每阶段验收统一加一条：**测试用例数不减少、全绿**。
 - **迁移注意（行为变更）**：① 日志**始终开启**（此前 `logger: false`），需确认各环境日志采集 / 轮转并就位，并注入 `LOG_LEVEL`；② `cors` 从此**开始读配置**，迁移前人工核对目标环境 `systemConfig.cors` 行；③ 中间件为「对象」：**键即名字、键序即注册序**（自建对象需保证 `auth` 早于 `rateLimit`；键名避免纯数字，见 §4.2）；④ `routers` 必填，无业务路由也要写 `() => {}`。
 - **落点顺序**：`M0`（common 落地，含修现状 bug）→ `M1`（`release` + `notice`）→ `M2`（`expense` + `observai`）→ `M3`（`account`）。每仓独立 PR，不跨仓合批。回退靠既有 `account/app.legacy.ts`（保留到 M3 通过）。
 

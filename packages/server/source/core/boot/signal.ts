@@ -5,9 +5,10 @@ import type { FastifyInstance } from 'fastify'
  * 内置信号处理（设计 §7.1 `activate` 尾部 / §7.2）。
  *
  * `SIGTERM` / `SIGINT` / `uncaughtException` / `unhandledRejection` ⇒ `app.close()`（触发 `onClose`
- * 的关闭 6 步）⇒ `process.exit(0/1)`。**仅 `listen: true` 时装信号处理**。
+ * 的关闭 6 步）⇒ `process.exit(0/1)`。**只有 `startServer` 装信号处理**（它一定 `listen`）；
+ * `createTestServer` 不装——它跑在测试进程里，退出由测试框架决定。
  *
- * @returns detach 函数（移除本次注册的监听器）
+ * @returns detach 函数（移除本次注册的监听器）；`startServer` 已把它挂到 `onClose` 上
  */
 export function attachSignalHandlers(app: FastifyInstance, log: LoggerLike): () => void {
   let closing = false

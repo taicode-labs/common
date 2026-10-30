@@ -12,5 +12,5 @@ export type { TaskData } from './types.js'
 // 队列注册表接口(供用户扩展)
 export type { RedisQueueRegistry } from './types.js'
 
-// 测试辅助函数导出
+// 测试辅助函数导出（与队列实现同一出口：谁提供的功能，谁提供配套的测试工具）
 export * as test from './test-helpers.js'

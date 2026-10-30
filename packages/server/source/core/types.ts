@@ -196,7 +196,7 @@ export type ClientsFactory<R, C, CL> = (ctx: ClientsContext<NoInfer<R>, NoInfer<
  *
  * ❗**故意没有 `env`**（服务层属运行期，不得读 env）；❗**故意没有 `services`**（禁 service 互依）。
  */
-export interface ServiceContext<R, C, CL> {
+export interface ServiceContext<R, C, CL = unknown> {
   readonly log: LoggerLike
   /** 本阶段的释放器（关闭时**先** flush 它，再逐单元逆序 `dispose`） */
   readonly disposer: Disposer
@@ -236,7 +236,7 @@ export interface MiddlewareContext<C, S, CL = unknown> {
  * **纯数字键会被引擎重排到最前**，注册序随之改变——键名避免纯数字（用 `auth` / `rateLimit`
  * 这类标识符即可）。除此外，注册序 = 对象键顺序。
  */
-export type MiddlewaresFactory<C, S, CL> = (ctx: MiddlewareContext<C, S, CL>) => Record<string, Middleware>
+export type MiddlewaresFactory<C, S, CL = unknown> = (ctx: MiddlewareContext<C, S, CL>) => Record<string, Middleware>
 
 /**
  * `routers(ctx)` 的入参：`app` + `log` + `disposer` + `services` + `clients`。
@@ -252,7 +252,7 @@ export interface RouterContext<S, CL = unknown> {
   readonly clients: ClientsView<CL>
 }
 
-export type RoutersFactory<S, CL> = (ctx: RouterContext<S, CL>) => void | Promise<void>
+export type RoutersFactory<S, CL = unknown> = (ctx: RouterContext<S, CL>) => void | Promise<void>
 
 // ────────────────────────────────────────────────────────────
 // services 形状闸门（N2 §2.5）
@@ -313,12 +313,6 @@ export const SERVER_BRAND = 'taicode.server'
 /** 纯定义产物：同一份定义可同时喂给「启动」与「出 spec」 */
 export type Server<R, C, CL, S> = ServerConfig<R, C, CL, S> & {
   readonly __brand: typeof SERVER_BRAND
-}
-
-/** `startServer()` 选项 */
-export interface StartServerOptions {
-  /** 是否 listen + 装信号；默认 `NODE_ENV !== 'test'` */
-  listen?: boolean
 }
 
 /** `generateOpenApi()` 的返回（OpenAPI 文档对象） */

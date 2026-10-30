@@ -13,11 +13,22 @@ import { config } from 'dotenv'
  *
  * 解析器与四家现状保持一致，统一使用 `dotenv`，以保证多行值、引号/转义、`export` 前缀等
  * 细节语义完全等价（设计 §3.1 ①：与现状逐字一致）。
+ *
+ * **分层是框架的内部实现**：不导出、不参数化。调用方只表达「我要运行期 env」还是「我要测试
+ * env」（`mode`），层名与顺序不进入业务代码。
  */
-export const ENV_FILE_LAYERS = ['.env.dev', '.env', '.env.local'] as const
+const ENV_FILE_LAYERS = ['.env.dev', '.env', '.env.local'] as const
 
-/** `ENV=test` 时追加的最高层（设计 §3.1 ①） */
-const TEST_ENV_FILE_LAYER = '.env.test.local'
+/**
+ * 测试层（叠在 `ENV_FILE_LAYERS` 之上，低 → 高）：
+ *
+ *   .env.test       测试环境默认值（可提交：`ENV=test`、测试库连接串）
+ *   .env.test.local 本机覆盖（已被 gitignore）
+ *
+ * 测试入口**无条件**加载这两层（不等 `ENV === 'test'`）：测试入口的存在本身就意味着「这是
+ * 测试」，让调用方再声明一次是多余且容易漏的。
+ */
+const TEST_ENV_FILE_LAYERS = ['.env.test', '.env.test.local'] as const
 
 /** `LOG_LEVEL` 未设置时的默认级别（设计 §3.1 ① / §5.1 `logging`） */
 export const DEFAULT_LOG_LEVEL = 'info'
@@ -31,14 +42,11 @@ const EXTERNAL_ENV = new Map(
 )
 
 /**
- * 按分层顺序加载 env 文件（设计 §3.1 ①）。
+ * 按分层顺序加载 env 文件（内部实现，见上方「分层不导出」的约定）。
  *
- * `startServer` 内部会**固定调用**本函数；工具进程（`vitest.config.ts` / `scripts/*.ts`）不在
- * `startServer` 覆盖范围内，须自行显式调用本函数。
- *
- * @param extraLayers 追加在最高优先级的额外层，例如测试配置传 `['.env.test.local']`
+ * @param extraLayers 追加在最高优先级的额外层
  */
-export function loadEnvFiles(extraLayers: readonly string[] = []): void {
+function loadLayers(extraLayers: readonly string[] = []): void {
   const layers = [...ENV_FILE_LAYERS, ...extraLayers]
   layers.forEach((path, index) => {
     // 第一层不覆盖已有值，后续层逐层覆盖前一层
@@ -72,7 +80,7 @@ export interface ConfigEnv {
   REDIS_URL?: string
 }
 
-/** 读取固定 env（不加载文件）；`startServer` 会先 `loadRuntimeEnvFiles()` 再调用本函数 */
+/** 读取固定 env（不加载文件）；入口会先 `loadEnvironment()` 再调用本函数 */
 export function resolveConfigEnv(): ConfigEnv {
   return {
     ENV: process.env.ENV ?? '',
@@ -84,15 +92,52 @@ export function resolveConfigEnv(): ConfigEnv {
 }
 
 /**
- * `startServer` 最早阶段的固定 env 加载（设计 §3.1 ①）：
- * `.env.dev < .env < .env.local`（外部注入最高），`ENV=test` 时再追加 `.env.test.local`。
+ * env 加载模式：
  *
- * 注意 `generateOpenApi` **不**调用本函数（它不要求配置有效，设计 §3.2 规则 A/B）。
+ * - `runtime`（默认）`startServer` 与工具进程用：三层开发分层，`ENV=test` 时再叠测试层。
+ * - `test` 测试入口用：**无条件**叠测试层，且三/五层都没给出 `ENV` 时兜底成 `test`。
  */
-export function loadRuntimeEnvFiles(): ConfigEnv {
-  loadEnvFiles()
-  if ((process.env.ENV ?? '') === 'test') {
-    loadEnvFiles([TEST_ENV_FILE_LAYER])
+export type EnvironmentMode = 'runtime' | 'test'
+
+/** `loadEnvironment()` 的选项 */
+export interface LoadEnvironmentOptions {
+  mode?: EnvironmentMode
+}
+
+/**
+ * 加载 env 文件并在加载后返回固定约定值。
+ *
+ * **这是 env 的唯一出口**：层名、顺序、覆盖规则全在框架内部，业务与工具进程只表达
+ * 「我要运行期 env」还是「我要测试 env」（`mode: 'test'`），不接触 `.env.dev` /
+ * `.env.test.local` 这些文件名。
+ *
+ * 三种调用方：
+ *
+ * - `startServer`：`loadEnvironment()`（最早阶段固定调用）；
+ * - `createTestServer`：经 `prepareEnvironment({ mode: 'test' })` 间接调用（再跑三道闸门）；
+ * - 工具进程（`vitest.config.ts` / `prisma.config.ts` / `scripts/*.ts`）：按需显式调用
+ *   —— 它们不被任何入口覆盖，不调就只能读到未加载的 env。
+ *
+ * `mode: 'test'` 的语义顺序：
+ *
+ * 1. 先加载三层开发分层，再叠测试层（两套 .env.test 逐层覆盖）；
+ * 2. `loadLayers` 末尾把**外部注入**（进程 / 容器 / CI）原样恢复 —— 所以线上注入的
+ *    `ENV=production` 一定压过仓库里的 `.env.test`，随后的环境闸门照旧拒绕启动；
+ * 3. 前面都没给出 `ENV` 时才兜底成 `test`：测试入口的默认身份就是测试，不该要求调用方
+ *    额外声明一次（否则漏写就变成「环境必须是 development/test」的莫名报错）。
+ *
+ * `generateOpenApi` **不**调用本函数（它不要求配置有效，设计 §3.2 规则 A/B）。
+ */
+export function loadEnvironment(options: LoadEnvironmentOptions = {}): ConfigEnv {
+  const test = options.mode === 'test'
+
+  loadLayers(test ? TEST_ENV_FILE_LAYERS : undefined)
+  if (!test && (process.env.ENV ?? '') === 'test') {
+    loadLayers(TEST_ENV_FILE_LAYERS)
   }
+  if (test && (process.env.ENV ?? '') === '') {
+    process.env.ENV = 'test'
+  }
+
   return resolveConfigEnv()
 }

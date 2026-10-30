@@ -16,11 +16,11 @@ import {
   registerRouters,
   registerSystemRoutesStep,
 } from './boot/steps.js'
-import { loadRuntimeEnvFiles, resolveConfigEnv } from './env.js'
+import { loadEnvironment, resolveConfigEnv } from './env.js'
 import { SERVER_BRAND } from './types.js'
 
 import type { ConfigEnv } from './env.js'
-import type { OpenApiDocument, Server, ServerConfig, StartServerOptions } from './types.js'
+import type { OpenApiDocument, Server, ServerConfig } from './types.js'
 import type { FastifyInstance } from 'fastify'
 
 export { SERVER_BRAND } from './types.js'
@@ -30,7 +30,8 @@ const DEFAULT_HOST = '0.0.0.0'
 
 function resolvePort(env: ConfigEnv): number {
   const parsed = Number(env.API_PORT)
-  if (!Number.isInteger(parsed) || parsed <= 0) {
+  // `0` 是合法值：交给内核分配空闲端口（测试与多实例本地调试都靠它，而不是靠「不监听」开关）
+  if (!Number.isInteger(parsed) || parsed < 0) {
     throw new Error(`[server] API_PORT is required to listen (got "${env.API_PORT}")`)
   }
   return parsed
@@ -70,12 +71,13 @@ export function isServer(value: unknown): value is Server<unknown, unknown, unkn
  *
  * - 最早阶段**固定加载 env**（`.env.dev < .env < .env.local`；`ENV=test` 追加 `.env.test.local`）。
  * - 返回**原生 `FastifyInstance`**：不包 `fastify-plugin`、不返回包装对象。
- * - `listen` 默认 `NODE_ENV !== 'test'`（测试不监听）。
+ * - **一定 listen**：监听端口 + 装信号处理器是这个入口的定义，没有开关。不监听端口的是
+ *   `createTestServer()`（`inject`），那是另一个入口——两个入口各自固定自己的行为，
+ *   而不是同一个入口按环境变量 / 选项改行为。
  * - 硬性要求 `Server`（品牌）产物：传裸 `ServerConfig` 是编译错误。
  */
-export async function startServer<R, C, CL, S>(server: Server<R, C, CL, S>, options: StartServerOptions = {}): Promise<FastifyInstance> {
-  const env = loadRuntimeEnvFiles()
-  const listen = options.listen ?? process.env.NODE_ENV !== 'test'
+export async function startServer<R, C, CL, S>(server: Server<R, C, CL, S>): Promise<FastifyInstance> {
+  const env = loadEnvironment()
 
   const ctx = createBootContext(server, env)
 
@@ -90,12 +92,25 @@ export async function startServer<R, C, CL, S>(server: Server<R, C, CL, S>, opti
   await registerRouters(ctx, services, clients)
 
   installShutdownHook(ctx, services)
+
+  // 信号处理器「随 listen 装、随 close 卸」。但 Fastify 一旦 listening 就拒绝 `addHook`，
+  // 所以 onClose 里的 detach 必须先挂上，处理器本身等 listen 成功后再装。
+  let detachSignalHandlers = (): void => {}
+  ctx.app.addHook('onClose', () => {
+    detachSignalHandlers()
+  })
+
   await ctx.app.ready()
 
-  if (listen) {
+  try {
     await ctx.app.listen({ port: resolvePort(env), host: DEFAULT_HOST })
-    attachSignalHandlers(ctx.app, ctx.log)
+  } catch (error) {
+    // 端口占用 / 地址不可用：把已构造的资源按固定七步释放掉，再把错误抛给调用方
+    await ctx.app.close()
+    throw error
   }
+
+  detachSignalHandlers = attachSignalHandlers(ctx.app, ctx.log)
 
   return ctx.app
 }
