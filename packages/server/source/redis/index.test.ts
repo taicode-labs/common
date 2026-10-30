@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import { createCache, createRedis } from './index.js'
 import { RedisCache } from './cache.js'
+import { createCache, createRedis } from './index.js'
 
 import type { ConfigEnv } from '../core/env.js'
 import type { LoggerLike } from '../core/types.js'

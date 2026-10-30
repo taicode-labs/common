@@ -31,8 +31,13 @@ export { createRateLimitMiddleware } from '../rate-limit/index.js'
 // ── 请求期 Redis / 缓存 helper（资源包里自行构造）─────────────────
 export { createRedis, createCache } from '../redis/index.js'
 
-// ── 文档路由常量（供自定义 skip 判定）─────────────────────────────
-export { DOC_ROUTE_PREFIX } from '../core/modules/openapi/index.js'
+// ── 文档出口路径（`GET /system/openapi`，供自定义 skip 判定）──────
+export { OPENAPI_ROUTE_PATH } from '../core/modules/openapi/index.js'
+
+// account 的**地址与路径不在这里**：`serviceUrl`、`/gateway/verify`、
+// `/permission/operation/register` 都属于 account 的业务契约与部署配置，
+// 框架只提供 `AccountClient` 类型（下方 type 导出），实现与地址全在业务侧。
+// 服务凭证签名同理：直接用 `@taicode/auth-sdk` 的 `signToken`（跨仓契约，不复刻）。
 
 // ── 类型 ─────────────────────────────────────────────────────────
 export type {
@@ -47,5 +52,11 @@ export type {
 } from '../core/types.js'
 export type { ConfigEnv } from '../core/env.js'
 export type { AuthSkip, AuthVerifyInput, AuthVerifyMetadata, AuthVerifyResult } from '../auth/index.js'
+export type {
+  AccountClient,
+  AccountVerifyPayload,
+  AccountVerifyResult,
+  RegisterPermissionOperationsPayload,
+} from '../core/modules/account/index.js'
 export type { CorsMiddlewareOptions } from '../cors/index.js'
 export type { RateLimitMiddlewareOptions } from '../rate-limit/index.js'

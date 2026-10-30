@@ -1,9 +1,10 @@
 import { catchIt, SystemError } from '@taicode/common-base'
 import { z } from 'zod'
 
+import { OPENAPI_ROUTE_PATH } from '../openapi/index.js'
 import { routerSchema } from '../schema/builders.js'
 
-import type { AppIdentity, AppInstance } from '../../types.js'
+import type { AppIdentity, AppInstance, OpenApiDocument } from '../../types.js'
 
 /**
  * 框架内置系统路由（`app/core/system-routes.ts`）——**框架自动注册、应用侧零注册**。
@@ -18,8 +19,9 @@ import type { AppIdentity, AppInstance } from '../../types.js'
  * |------|------|------|-------------|
  * | GET  | `/`              | 服务可用性 | `string`（`identity.service`） |
  * | GET  | `/health`        | k8s probe（NoLoginRequired） | `{ healthy: true }` |
+ * | GET  | `/system/openapi`| OpenAPI 文档（NoLoginRequired，**原样返回、不套信封**） | — |
  * | POST | `/system/health` | API 版健康检查 | `{ healthy: true }` |
- * | POST | `/system/info`   | 版本 + 运行时信息 | `{ version, runtime }` |
+ * | POST | `/system/info`   | 版本 + 运行时信息（**公开，不得含管理员等内部配置**） | `{ version, runtime }` |
  *
  * 健康检查：遍历 `services` 的**可选** `health()`，任一失败 / 非 `true` → 整体不健康，
  * 抛 `SystemError('UNKNOWN_ERROR', { operation: 'healthCheck' })`（错误码与信封稳定，不得改）。
@@ -115,7 +117,6 @@ const SystemInfoSchema = routerSchema({
         .object({
           serverUrl: z.string().nullable().describe('服务公网地址'),
           cookieNames: z.array(z.string()).describe('Cookie 名称列表'),
-          adminUsernames: z.array(z.string()).describe('管理员用户名列表'),
         })
         .describe('运行时配置'),
     }),
@@ -132,12 +133,6 @@ interface ServerConfigLike {
   url?: string
   serverUrl?: string
   cookieNames?: string[]
-  adminUsernames?: string[]
-}
-
-/** `admin` 配置的容错读取形状 */
-interface AdminConfigLike {
-  usernames?: string[]
 }
 
 function readStringArray(value: unknown): string[] | undefined {
@@ -174,6 +169,15 @@ async function assertHealthy(services: Record<string, unknown>): Promise<void> {
   }
 }
 
+/** `GET /system/openapi` 的路由元信息：`hide` 让它不出现在自己的文档里 */
+const OpenApiSpecSchema = routerSchema({
+  operationId: 'getOpenApiDocument',
+  summary: '获取 OpenAPI 文档',
+  tags: ['系统'],
+  description: '返回本服务的 OpenAPI 文档（无需认证，原样返回、不套响应信封）',
+  hide: true,
+})
+
 export interface SystemRoutesOptions {
   /** 身份块（`service` / `title` / `version`）：`GET /` 与 `/system/info` 从这里派生 */
   identity: AppIdentity
@@ -184,7 +188,7 @@ export interface SystemRoutesOptions {
 }
 
 /**
- * 注册框架内置系统路由（4 个端点）。由 `bootServer` 在 `server.routers(...)` **之前**调用，
+ * 注册框架内置系统路由（5 个端点）。由 `bootServer` 在 `server.routers(...)` **之前**调用，
  * 保证框架路由先就位。
  */
 export function registerSystemRoutes(app: AppInstance, options: SystemRoutesOptions): void {
@@ -213,10 +217,29 @@ export function registerSystemRoutes(app: AppInstance, options: SystemRoutesOpti
     return success({ healthy: true })
   })
 
+  // GET /system/openapi —— OpenAPI 文档出口（NoLoginRequired）
+  //
+  // **原样返回、不套信封**：文档是机器可读契约（各仓 `api-gen` / `openapi-ts` 直接消费），
+  // 包一层 `{ status, message, data }` 就不再是合法 OpenAPI 文档。
+  // 实现上返回**已序列化的 JSON 字符串**：Fastify 对 `string` payload 不触发
+  // `preSerialization`，`core/response` 的统一信封因而不会介入；`content-type` 显式设为
+  // `application/json` 保证客户端按 JSON 解析。
+  app.get(
+    OPENAPI_ROUTE_PATH,
+    { config: { accessControls: ['NoLoginRequired'] }, schema: OpenApiSpecSchema },
+    async (_request, reply) => {
+      const document = app.swagger() as OpenApiDocument
+      return reply.type('application/json').send(JSON.stringify(document))
+    },
+  )
+
   // POST /system/info —— 版本 + 运行时（请求期现读配置）
+  //
+  // ⚠️ **这是公开接口**（不含 `admin` 等内部配置）：任何从这里出去的字段都等于公开。
+  // 管理员用户名 / 内部账号列表这类信息**永远不返回**——它是撞库与提权的直接输入，
+  // 不是「运行时信息」。需要排查管理员配置走运维通道（日志 / 数据库），不走 HTTP。
   app.post('/system/info', { schema: SystemInfoSchema }, async () => {
     const server = readConfig('server') as ServerConfigLike | null | undefined
-    const admin = readConfig('admin') as AdminConfigLike | null | undefined
 
     return success({
       version: {
@@ -231,7 +254,6 @@ export function registerSystemRoutes(app: AppInstance, options: SystemRoutesOpti
       runtime: {
         serverUrl: server?.url ?? server?.serverUrl ?? null,
         cookieNames: readStringArray(server?.cookieNames) ?? [],
-        adminUsernames: readStringArray(server?.adminUsernames) ?? readStringArray(admin?.usernames) ?? [],
       },
     })
   })

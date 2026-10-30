@@ -2,49 +2,40 @@ import { SystemError, UserError } from '@taicode/common-base'
 
 import { readConfigKey } from '../core/boot/context.js'
 import { readServerIdentity } from '../core/modules/identity/index.js'
-import { DOC_ROUTE_PREFIX } from '../core/modules/openapi/index.js'
 import { readRegisteredOperations, toPermissionOperations } from '../core/modules/permission-operations/index.js'
 
-import type { Middleware, MiddlewareContext } from '../core/types.js'
+import type { AccountClient, AccountVerifyPayload, AccountVerifyResult } from '../core/modules/account/index.js'
 import type { PermissionOperation } from '../core/modules/permission-operations/index.js'
-import type { FastifyRequest } from 'fastify'
+import type { AccessControl } from '../core/type-augment.js'
+import type { Middleware, MiddlewareContext } from '../core/types.js'
+import type { FastifyInstance, FastifyRequest } from 'fastify'
 
 /**
  * 标准中间件单元 `auth`（可替换）。
  *
- * 校验下游 token（4/5 服务用）。默认 `skip`：`OPTIONS` → 未匹配路由 → `NoLoginRequired` → `docPath`。
- * 默认 `verify` 为**框架内置 account HTTP 客户端**（`POST /gateway/verify` + 信封解析），可经
- * `verify` 整体替换；account `serviceUrl` 门槛**仅作用于内置 verify**（自定义 `verify` 不受约束）。
+ * 本单元只做「**框架语义**」，不碰 account 的 HTTP：
  *
- * 另在 `onReady` 阶段默认（`registerPermissions !== false`）向 account **自注册权限操作目录**
- * （`POST /permission/operation/register`）。
+ * 1. `skip` 判定（默认：`OPTIONS` → 未匹配路由 → `NoLoginRequired`）；
+ * 2. 取凭证（`Authorization: Bearer` / `Authorization: apikey-*` / cookie）；
+ * 3. 调 `account.verify`，把结果写回 `request.user` / `request.token`；
+ * 4. `onReady` 时调 `account.registerPermissionOperations`（失败不致命）。
+ *
+ * **account 客户端由业务服务注入**（本文件的 `account` 选项，类型见
+ * `core/modules/account`）：它的构造需要 `serviceUrl`、服务凭证、`fetch` / 拦截器 /
+ * 超时策略——这些只有业务侧才知道怎么配，框架不提供实现（设计 §5.2.2）。
+ *
+ * 两者都未提供时**请求期 fail-closed**（`SystemError('AUTH_UNAVAILABLE')`）：
+ * 装了鉴权中间件却没有校验实现是配置错误，不得静默放行。
  */
 
-export interface AuthVerifyMetadata {
-  ip?: string
-  ips?: string[]
-  url?: string
-  method?: string
-  referrer?: string
-  requestId?: string
-  userAgent?: string
-}
+/** `verify` 的入参：框架校验入参 + 服务名 */
+export type AuthVerifyInput = AccountVerifyPayload
 
-export interface AuthVerifyInput {
-  token?: string
-  apiKey?: string
-  operation?: string
-  /** 路由参数（`request.params`），如 `:id` 这类路径参数 */
-  resource?: Record<string, unknown>
-  accessControls?: string[]
-  /** 请求元信息（仅供下游审计 / 日志；不参与鉴权判定） */
-  metadata?: AuthVerifyMetadata
-}
+/** 校验结果（与 `AccountVerifyResult` 同形） */
+export type AuthVerifyResult = AccountVerifyResult
 
-export interface AuthVerifyResult {
-  user?: unknown
-  token?: unknown
-}
+/** 请求元信息（仅供下游审计 / 日志；不参与鉴权判定）—— 定义在 account 契约里 */
+export type { AuthVerifyMetadata } from '../core/modules/account/index.js'
 
 /** 跳过条件（返回 true 即放行）；缺省为框架默认 skip 集合 */
 export type AuthSkip<C = unknown, S = unknown> = (
@@ -52,53 +43,54 @@ export type AuthSkip<C = unknown, S = unknown> = (
   ctx: MiddlewareContext<C, S>,
 ) => boolean | undefined
 
-export interface AccountIntegrationConfig {
-  enabled?: boolean
-  serviceUrl?: string
-  accessKey?: string
-  secretKey?: string
-}
-
 export interface AuthMiddlewareOptions<C = unknown, S = unknown> {
   /**
-   * 整体替换校验实现（缺省走框架内置 account HTTP 客户端）。
+   * account 客户端（**业务服务实现**，框架只定义契约）。
    *
-   * 提供本项时**不做** account `serviceUrl` 门槛：`serviceUrl` 只服务于内置 verify。
+   * 由业务在自己的 `middlewares` 槽位里构造（可读 `ctx.config` / `ctx.services`），
+   * 职责：`POST /gateway/verify` 与 `POST /permission/operation/register`。
+   * 契约见 `core/modules/account`，路径常量也已在那里给出。
    */
-  verify?: (
-    input: AuthVerifyInput & { service: string },
-    ctx: MiddlewareContext<C, S>,
-  ) => Promise<AuthVerifyResult>
+  account?: AccountClient
+  /**
+   * 整体替换校验实现（连 `account` 客户端都不需要）。
+   *
+   * 与 `account` 二选一：`account` 只换「怎么调 account」，`verify` 换「整个校验流程」
+   * （account 服务自己就属于后者——它的校验逻辑在 `services` 里，不走 HTTP）。
+   */
+  verify?: (input: AuthVerifyInput, ctx: MiddlewareContext<C, S>) => Promise<AuthVerifyResult>
   /** 读取 token 的 cookie 名（缺省现读配置的 `server.cookieNames`） */
   cookieNames?: string[]
   /**
-   * 是否在 `startServer` 的 `onReady` 阶段向 account 自注册权限操作（默认 `true`）。
+   * 是否在 `onReady` 阶段向 account 自注册权限操作（默认 `true`）。
    *
-   * 跳过条件：本项为 `false`；或配置的 `account` 无 `serviceUrl`（自然排除 account 自身）；
-   * 或出 spec 路径（`generateOpenApi` 不跑 `config` 槽位，配置不可用）。注册失败**不致命**：
+   * 跳过条件：本项为 `false`；或未提供 `account` 客户端。注册失败**不致命**：
    * `log.error` 后继续启动，不中断 `startServer`。
    */
   registerPermissions?: boolean
   /** 跳过条件（返回 true 即放行）；缺省为框架默认 skip 集合 */
   skip?: AuthSkip<C, S>
-  /** 错误映射（缺省：非 `UserError` / `SystemError` 一律 → `SystemError('EXTERNAL_SERVICE_ERROR')`） */
+  /** 错误映射（缺省：`UserError` / `SystemError` 原样；其余 → `SystemError('EXTERNAL_SERVICE_ERROR')`） */
   mapError?: (error: unknown) => Error
 }
 
-function readAccount(config: unknown): AccountIntegrationConfig | undefined {
-  return readConfigKey(config, 'account') as AccountIntegrationConfig | undefined
+/** account 实现方的可选失败标记：带它就按「account 明确拒绝」归类成 `UserError` */
+interface AccountFailureLike {
+  __accountFailure?: boolean
+  status?: string
+  message?: string
 }
 
-function readServer(config: unknown): { cookieNames?: string[] } | undefined {
-  return readConfigKey(config, 'server') as { cookieNames?: string[] } | undefined
+function isAccountFailure(error: unknown): error is AccountFailureLike {
+  return typeof error === 'object' && error !== null && (error as AccountFailureLike).__accountFailure === true
 }
 
 function readCookieNames(config: unknown, fallback?: string[]): string[] {
   if (fallback && fallback.length > 0) {
     return fallback
   }
-  const configured = readServer(config)?.cookieNames
-  return Array.isArray(configured) && configured.length > 0 ? configured : ['token']
+  const server = readConfigKey(config, 'server') as { cookieNames?: string[] } | undefined
+  return Array.isArray(server?.cookieNames) && server.cookieNames.length > 0 ? server.cookieNames : ['token']
 }
 
 function extractAuth(request: FastifyRequest, cookieNames: string[]): { token?: string; apiKey?: string } {
@@ -118,113 +110,42 @@ function extractAuth(request: FastifyRequest, cookieNames: string[]): { token?: 
   return {}
 }
 
-/** 框架默认 skip：OPTIONS → 未匹配路由 → NoLoginRequired → docPath */
+/** 框架默认 skip：OPTIONS → 未匹配路由 → `NoLoginRequired` */
 export function defaultAuthSkip(request: FastifyRequest, ctx: MiddlewareContext<unknown, unknown>): boolean {
   void ctx
   if (request.method === 'OPTIONS') {
     return true
   }
-  const url = request.routeOptions?.url
-  if (!url) {
+  if (!request.routeOptions?.url) {
     return true
   }
-  if (url.startsWith(DOC_ROUTE_PREFIX)) {
-    return true
-  }
+  // 文档出口（`GET /system/openapi`）等公开路由一律显式声明 `NoLoginRequired`，
+  // 不需要按路径前缀特判——路由是唯一事实来源。
   if (request.routeOptions?.config?.accessControls?.includes('NoLoginRequired')) {
     return true
   }
   return false
 }
 
-/** `defaultVerify` 入参 */
-type AuthVerifyPayload = AuthVerifyInput & { service: string }
-
-async function defaultVerify(input: AuthVerifyPayload, account: AccountIntegrationConfig | undefined): Promise<AuthVerifyResult> {
-  const serviceUrl = account?.serviceUrl
-  if (!serviceUrl) {
-    // 内置 verify 依赖 account `serviceUrl`；缺失时抛明确错误
-    // （不再 `new URL(path, undefined)` 抛 TypeError）
-    throw new SystemError(
-      'CONFIG_UNAVAILABLE',
-      undefined,
-      'account 未配置 serviceUrl，无法使用内置 verify（可用 verify 选项整体替换校验实现）',
-    )
+/** 缺省错误映射：`UserError` / `SystemError` 原样；account 明确拒绝 → `UserError`；其余 → `SystemError` */
+function defaultMapError(error: unknown): Error {
+  if (UserError.is(error) || SystemError.is(error)) {
+    return error
   }
-  const target = new URL('/gateway/verify', serviceUrl)
-  const response = await fetch(target, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({
-      token: input.token,
-      apiKey: input.apiKey,
-      service: input.service,
-      operation: input.operation,
-      resource: input.resource,
-      accessControls: input.accessControls,
-      metadata: input.metadata,
-    }),
-  })
-
-  const payload = (await response.json()) as {
-    status?: string
-    message?: string
-    data?: { user?: unknown; token?: unknown }
+  if (isAccountFailure(error)) {
+    return new UserError(error.status ?? 'AUTH_FAILED', undefined, error.message ?? '')
   }
-
-  if (!response.ok || payload.status !== 'SUCCESS') {
-    throw new UserError(payload.status ?? 'AUTH_FAILED', undefined, payload.message ?? '')
-  }
-
-  return { user: payload.data?.user, token: payload.data?.token ?? input.token }
-}
-
-/** account 权限操作注册端点（固定路径） */
-const PERMISSION_OPERATION_REGISTER_PATH = '/permission/operation/register'
-
-/** 自注册请求体（对齐 account `RegisterPermissionOperationData['body']`） */
-interface RegisterPermissionOperationsBody {
-  service: string
-  version: string
-  operations: PermissionOperation[]
-}
-
-/**
- * 框架内置 account HTTP 客户端：`POST /permission/operation/register`。
- *
- * 成功判定与 `/gateway/verify` 同口径：HTTP ok **且** 信封 `status === 'SUCCESS'`。
- */
-async function requestPermissionRegistration(account: AccountIntegrationConfig, body: RegisterPermissionOperationsBody): Promise<void> {
-  const target = new URL(PERMISSION_OPERATION_REGISTER_PATH, account.serviceUrl)
-  const response = await fetch(target, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(body),
-  })
-
-  const payload = (await response.json().catch(() => undefined)) as
-    | { status?: string; message?: string }
-    | undefined
-
-  if (!response.ok || payload?.status !== 'SUCCESS') {
-    throw new SystemError(
-      'EXTERNAL_SERVICE_ERROR',
-      { cause: response },
-      payload?.message ?? `权限操作注册失败（HTTP ${response.status}）`,
-    )
-  }
+  return new SystemError('EXTERNAL_SERVICE_ERROR', { cause: error })
 }
 
 export function createAuthMiddleware<C = unknown, S = unknown>(ctx: MiddlewareContext<C, S>, options: AuthMiddlewareOptions<C, S> = {}): Middleware {
   const skip = options.skip ?? defaultAuthSkip
-  const mapError =
-    options.mapError ??
-    ((error: unknown): Error =>
-      UserError.is(error) || SystemError.is(error)
-        ? error
-        : new SystemError('EXTERNAL_SERVICE_ERROR', { cause: error }))
+  const mapError = options.mapError ?? defaultMapError
+  const registerPermissions = options.registerPermissions !== false
+  // 客户端由业务注入（构造期就位）；框架不在请求期凭空造一个
+  const account = options.account
 
-  return (app) => {
+  return (app: FastifyInstance) => {
     const identity = readServerIdentity(app)
     const service = identity?.service ?? ''
 
@@ -233,10 +154,14 @@ export function createAuthMiddleware<C = unknown, S = unknown>(ctx: MiddlewareCo
         return
       }
 
-      const account = readAccount(ctx.config)
-      // account `serviceUrl` 门槛仅作用于内置 verify：自定义 verify 不受约束，仍照常校验
-      if (!options.verify && !account?.serviceUrl) {
-        return
+      // 既没注入 `account`、也没提供 `verify`：装了鉴权却无实现 = 配置错误。
+      // **fail-closed**（不放行），否则所有受保护路由会静默变成公开。
+      if (!account && !options.verify) {
+        throw new SystemError(
+          'AUTH_UNAVAILABLE',
+          undefined,
+          'auth 中间件缺少校验实现：请提供 `account` 客户端（或 `verify`）',
+        )
       }
 
       const { token, apiKey } = extractAuth(request, readCookieNames(ctx.config, options.cookieNames))
@@ -244,14 +169,14 @@ export function createAuthMiddleware<C = unknown, S = unknown>(ctx: MiddlewareCo
         throw new UserError('INVALID_TOKEN', undefined, '缺少访问凭证')
       }
 
-      const verifyInput: AuthVerifyInput & { service: string } = {
+      const verifyInput: AuthVerifyInput = {
         token,
         apiKey,
         service,
         // 权限目录同源、与 url 解耦：优先路由 `schema.operationId`，未声明时回落 url
         operation: request.routeOptions?.schema?.operationId ?? request.routeOptions?.url,
         resource: request.params as Record<string, unknown>,
-        accessControls: request.routeOptions?.config?.accessControls,
+        accessControls: request.routeOptions?.config?.accessControls as AccessControl[] | undefined,
         metadata: {
           requestId: request.id,
           method: request.method,
@@ -266,42 +191,26 @@ export function createAuthMiddleware<C = unknown, S = unknown>(ctx: MiddlewareCo
       try {
         const result = options.verify
           ? await options.verify(verifyInput, ctx)
-          : await defaultVerify(verifyInput, account)
+          : await (account as AccountClient).verify(verifyInput)
         request.user = result.user
-        request.token = result.token
+        request.token = result.token ?? token
       } catch (error) {
         throw mapError(error)
       }
     })
 
-    if (options.registerPermissions === false) {
+    // 权限目录自注册：没有客户端就没什么可注册（account 服务自身即如此）
+    if (!registerPermissions || !account) {
       return
     }
 
     app.addHook('onReady', async () => {
-      let account: AccountIntegrationConfig | undefined
       try {
-        account = readAccount(ctx.config)
-      } catch (error) {
-        if (SystemError.is(error) && error.type === 'CONFIG_UNAVAILABLE') {
-          // 出 spec 路径（generateOpenApi 不跑 config 槽位）：配置不可用 → 跳过自注册
-          return
-        }
-        ctx.log.error({ error }, '[PermissionOperation][auth] read account config failed')
-        return
-      }
-
-      // 未配置 account `serviceUrl`（含 account 自身）→ 不注册
-      if (!account?.serviceUrl) {
-        return
-      }
-
-      try {
-        const operations = toPermissionOperations(readRegisteredOperations(app))
+        const operations: PermissionOperation[] = toPermissionOperations(readRegisteredOperations(app))
         if (operations.length === 0) {
           return
         }
-        await requestPermissionRegistration(account, {
+        await account.registerPermissionOperations({
           service,
           version: identity?.version ?? '',
           operations,
