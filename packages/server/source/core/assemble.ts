@@ -1,6 +1,5 @@
 import Fastify from 'fastify'
 
-import { installRegisteredOperations } from './modules/permission-operations/index.js'
 import { registerCookie } from './modules/cookie/index.js'
 import { registerRequestContext } from './modules/context/index.js'
 import { attachServerIdentity } from './modules/identity/index.js'
@@ -8,7 +7,7 @@ import { createLoggerOptions } from './modules/logging/index.js'
 import { registerOpenApi } from './modules/openapi/index.js'
 import { createRequestIdOptions, registerRequestId } from './modules/request-id/index.js'
 import { registerResponse } from './modules/response/index.js'
-import { registerSchema } from './modules/schema/index.js'
+import { installRouteSchemaGuard, registerSchema } from './modules/schema/index.js'
 
 import type { ErrorClassifier } from './modules/response/index.js'
 import type { ConfigEnv } from './env.js'
@@ -43,16 +42,19 @@ export interface CoreRegistrationOptions {
 }
 
 /**
- * core 装配（固定序，不可替换）：`identity` → `schema` → `requestContext` → `cookie` → `response`
- * → `openapi` → 路由注册表 → `requestId` 回吐。
+ * core 装配（固定序，不可替换）：`identity` → `schema`（+ 路由契约守卫）→ `requestContext`
+ * → `cookie` → `response` → `openapi` → `requestId` 回吐。
  *
  * 全部为框架内置能力，**不暴露选项面**；`request.ctx` 的装配也在这一步完成（`type-augment` 的
  * 类型承诺因此总有运行期对应物）。**构造期不读配置**（`cookie` 的 domain 在请求期惰性读取），
  * 故出 spec 路径（`readConfig` 不可用）不会触发。
+ *
+ * 这里**不建路由注册表**：权限目录直接由 `app.swagger()` 生成的文档派生（OpenAPI 是唯一来源）。
  */
 export async function registerCore(app: FastifyInstance, options: CoreRegistrationOptions): Promise<void> {
   attachServerIdentity(app, options.identity)
   registerSchema(app) // schema → zod compiler
+  installRouteSchemaGuard(app) // 强制所有路由声明 schema（含 operationId / summary / description / tags）
   registerRequestContext(app) // request.ctx（type-augment 承诺的运行期对应物）
   registerCookie(app, { env: options.env, readConfig: options.readConfig })
   registerResponse(app, { classifyResourceError: options.classifyResourceError })
@@ -61,7 +63,5 @@ export async function registerCore(app: FastifyInstance, options: CoreRegistrati
     title: options.identity.title,
     version: options.identity.version,
   })
-  // 路由注册表：在 routers 阶段之前挂 root `onRoute`，供 `auth` 权限自注册读取（与 swagger 解耦）
-  installRegisteredOperations(app)
   registerRequestId(app) // 响应回吐 x-request-id
 }

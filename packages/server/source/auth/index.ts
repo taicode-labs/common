@@ -2,7 +2,7 @@ import { catchIt, SystemError, UserError } from '@taicode/common-base'
 
 import { readConfigKey } from '../core/boot/context.js'
 import { readServerIdentity } from '../core/modules/identity/index.js'
-import { readRegisteredOperations, toPermissionOperations } from '../core/modules/permission-operations/index.js'
+import { extractPermissionOperations } from '../core/modules/permission-operations/index.js'
 
 import type { AuthClient, AuthVerifyPayload } from '../core/modules/auth-provider/index.js'
 import type { PermissionOperation } from '../core/modules/permission-operations/index.js'
@@ -19,6 +19,9 @@ import type { FastifyInstance, FastifyRequest } from 'fastify'
  * 2. 取凭证（`Authorization: Bearer` / `Authorization: apikey-*` / `cookieNames` 声明的 cookie）；
  * 3. 调 `client.verify`，把结果写回 `request.user` / `request.token`；
  * 4. `onReady` 时调 `client.registerPermissionOperations`（**强制**，失败不致命）。
+ *
+ * 权限目录**只从 OpenAPI 文档派生**（`app.swagger()`）：core 保证「所有路由必须声明 schema」
+ * （缺失直接启动失败），所以文档里出现什么，权限系统里就有什么，不存在两套来源漂移的可能。
  *
  * **提供方是业务注入的，且可替换**（本文件的 `client`，类型见
  * `core/modules/auth-provider`）：account 只是当前的主要实现，不是框架的预设——
@@ -134,9 +137,24 @@ function toStandardAuthError(error: unknown): Error {
   return new SystemError('EXTERNAL_SERVICE_ERROR', { cause: error })
 }
 
-/** 去重 + 排序后的权限目录（同一 `operationId` 声明两次是路由问题，按首次声明保留并告警） */
+/**
+ * 从 OpenAPI 文档收集权限目录（**去重 + 稳定排序**）。
+ *
+ * 唯一来源就是 `app.swagger()`：不再同时维护一份 `onRoute` 注册表。两套来源必然漂移
+ * （`HEAD` / 前缀 / 插件路由只要有一处处理不同就对不上），而文档既能保证与对外契约一致，
+ * 也让「文档里有什么、权限系统里就有什么」成为可验证的事实。
+ *
+ * 同一 `operationId` 出现两次是路由声明问题（core 的 schema 守卫只保证字段存在，不保证唯一），
+ * 按首次出现保留并告警。稳定排序让目录内容不随注册顺序抖动，方便提供方 diff 与缓存。
+ */
 function collectPermissionOperations(app: FastifyInstance, log: LoggerLike): PermissionOperation[] {
-  const collected = toPermissionOperations(readRegisteredOperations(app))
+  const swagger = (app as FastifyInstance & { swagger?: () => unknown }).swagger
+  if (typeof swagger !== 'function') {
+    log.warn('[PermissionOperation][auth] 未启用 OpenAPI 文档，跳过权限目录自注册')
+    return []
+  }
+
+  const collected = extractPermissionOperations(swagger.call(app))
   const seen = new Set<string>()
   const operations: PermissionOperation[] = []
   const duplicates: string[] = []
@@ -157,7 +175,6 @@ function collectPermissionOperations(app: FastifyInstance, log: LoggerLike): Per
     )
   }
 
-  // 稳定排序：目录内容不随路由注册顺序抖动，方便 account 侧 diff 与缓存
   operations.sort((a, b) => (a.operation < b.operation ? -1 : a.operation > b.operation ? 1 : 0))
   return operations
 }
@@ -251,7 +268,8 @@ export function createAuthMiddleware<C = unknown, S = unknown>(ctx: MiddlewareCo
     })
 
     // 权限目录自注册：**无条件执行**（唯一前提是有 client，而 client 是必填的）。
-    // 挂在 `onReady`：此时 routers 阶段已完成，框架的 `onRoute` 注册表已采集全部路由。
+    // 挂在 `onReady`：`app.swagger()` 必须在 `app.ready()` 之后才可用（swagger 自身也挂在
+    // `onReady`，且它在 core 阶段先注册，故本钩子执行时文档已就绪）。
     app.addHook('onReady', async () => {
       await submitPermissionOperations(client, ctx.log, identity, collectPermissionOperations(app, ctx.log))
     })

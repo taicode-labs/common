@@ -66,7 +66,8 @@ export interface RegisterPermissionOperationsPayload {
  * account 只是其中一种实现，不是唯一一种。
  *
  * 失败语义：
- * - `verify` 抛错 = 校验不通过或提供方不可用，由 `auth` 的 `mapError` 归类；
+ * - `verify` 抛错 = 校验不通过或提供方不可用；提供方应**自己抛** `UserError` /
+ *   `SystemError`（框架原样透出），其余错误统一归类为 `EXTERNAL_SERVICE_ERROR`；
  * - `registerPermissionOperations` 抛错**不致命**（`auth` 只记日志，不中断启动）。
  */
 export interface AuthClient {

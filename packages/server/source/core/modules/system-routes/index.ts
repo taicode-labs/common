@@ -171,13 +171,12 @@ async function assertHealthy(services: Record<string, unknown>): Promise<void> {
   }
 }
 
-/** `GET /system/openapi` 的路由元信息：`hide` 让它不出现在自己的文档里 */
+/** `GET /system/openapi` 的路由元信息 */
 const OpenApiSpecSchema = routerSchema({
   operationId: 'getOpenApiDocument',
   summary: '获取 OpenAPI 文档',
   tags: ['系统'],
   description: '返回本服务的 OpenAPI 文档（无需认证，原样返回、不套响应信封）',
-  hide: true,
 })
 
 export interface SystemRoutesOptions {

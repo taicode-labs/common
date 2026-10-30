@@ -191,15 +191,17 @@ interface RouterSchema extends FastifySchema {
   description: string
 }
 
+/**
+ * 路由 schema 工厂：**四项元信息全部必填**，不留默认值。
+ *
+ * `operationId` / `summary` / `description` / `tags` 是权限目录与文档可读性的下限，
+ * core 的 `installRouteSchemaGuard` 会对运行时缺失逐项报错；这里在类型层面就要求写全，
+ * 避免「先给个默认值让它跑起来，回头再补」——补是不会发生的。
+ */
 export function routerSchema<T extends RouterSchema>(schema: T & RouterSchema): T & RouterSchema {
   // 验证必需字段
   if (!schema.operationId) {
     throw new Error('routerSchema requires operationId')
-  }
-
-  // 如果没有提供 tags，设置默认值
-  if (!schema.tags) {
-    schema.tags = ['默认']
   }
 
   return { ...schema }

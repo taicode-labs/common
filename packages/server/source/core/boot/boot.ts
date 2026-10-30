@@ -146,7 +146,7 @@ export async function bootServer<R, C, S>(input: BootInput<R, C, S>): Promise<Bo
   )) as R
   const resourcesView = liveResources(resources as object) as ResourcesView<R>
 
-  // ③ core 装配（schema → cookie → response → openapi → 路由注册表）
+  // ③ core 装配（schema + 路由契约守卫 → cookie → response → openapi）
   await registerCore(app, {
     identity: server.app,
     env,
