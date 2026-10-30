@@ -1,10 +1,110 @@
-// 服务入口 barrel（`@taicode/common-server/app`）：**只有入口 API 与「可替换」的能力工厂**。
+// 服务入口 barrel（`@taicode/common-server/app`）：**业务仓唯一需要 import 的路径**。
 //
-// 目录布局（见 `common/product/designs/create-server/design.md` §7.1）：
+// 这里只有两样东西：**入口 API**（定义 / 启动 / 出文档 / 测试）与**可替换的能力工厂**
+// （中间件、Redis）。框架自己决定得了一律不进这里——core 装配、`request.ctx`、系统路由、
+// 响应信封全部在内部固定完成。
+//
+// ─────────────────────────────────────────────────────────────
+// ## 三十秒上手：一个服务写两个文件（出 spec 是构建期的第三个）
+// ─────────────────────────────────────────────────────────────
+//
+// ```ts
+// // source/server.ts —— **只定义，不启动**：不建连、不 listen、不读库
+// import { defineServer } from '@taicode/common-server/app'
+//
+// export const server = defineServer({
+//   app: { service: 'release', title: 'Release Service', version: packageJson.version },
+//
+//   // 我们拥有的基础设施：**只读 env**，构造时不建连
+//   resources: ({ env, disposer }) => ({ database: createDatabase(env.DATABASE_URL) }),
+//
+//   // 启动期的配置快照：可以读库，一次读完、进程内不再变
+//   config: ({ resources }) => loadConfig(resources),
+//
+//   // 我们调用的外部服务：地址 / 凭证来自 config，故排在 config 之后
+//   clients: ({ config }) => ({ webhook: createWebhookClient(config.webhook) }),
+//
+//   // 业务单元：**服务之间禁止互依**，要共享的东西放 clients
+//   services: ({ resources, config, clients }) => ({ user: createUserService({ resources, config, clients }) }),
+//
+//   // 中间件：对象 **键即名字、键序即注册序**；`client` 是本仓自己的 `AuthClient` 实现
+//   middlewares: (ctx) => ({ cors: createCorsMiddleware(ctx), auth: createAuthMiddleware(ctx, { client }) }),
+//
+//   // 业务路由：**只能拿 app / services / clients**（绕不过 service 直连数据层）
+//   routers: ({ app, services }) => {
+//     app.register(createUserRouter(services.user))
+//   },
+// })
+// ```
+//
+// ```ts
+// // source/index.ts —— 启动（listen + 信号处理都在这里面）
+// import { startServer } from '@taicode/common-server/app'
+// import { server } from './server'
+//
+// await startServer(server)
+// ```
+//
+// ```ts
+// // build/openapi-gen.ts —— 出 spec（不连库、不建连、不要求配置有效）
+// import { generateOpenApi } from '@taicode/common-server/app'
+// import { server } from '../source/server'
+//
+// await writeFile('openapi.json', JSON.stringify(await generateOpenApi(server), null, 2))
+// ```
+//
+// ─────────────────────────────────────────────────────────────
+// ## 每个槽位能拿什么（拿不到的就是**故意**拿不到）
+// ─────────────────────────────────────────────────────────────
+//
+// | 槽位 | ctx 里有 | 刻意没有 | 为什么 |
+// |---|---|---|---|
+// | `resources` | `env` / `log` / `disposer` / `registerClassifyError` | `config` / `services` / `app` | 资源只依赖 env，从结构上消灭「资源依赖配置」的循环 |
+// | `config` | `env` / `log` / `disposer` / `resources` | `services` / `app` | 此时服务还没构造 |
+// | `clients` | `log` / `disposer` / `resources` / `config` | `env` / `services` / `app` | 运行期不许回头读 env；客户端地址来自 config |
+// | `services` | `log` / `disposer` / `resources` / `config` / `clients` | `env` / `services` / `app` | 服务层属运行期；禁 service 互依 |
+// | `middlewares` | `app` / `log` / `disposer` / `services` / `config` / `clients` | `resources` / `env` | 中间件碰数据必须穿过 service |
+// | `routers` | `app` / `log` / `disposer` / `services` / `clients` | `resources` / `env` / `config` | 路由只能穿过 service |
+//
+// 资源释放**在创建处登记**：`ctx.disposer.add(() => closeXxx())`，关闭时框架按阶段逆序 flush，
+// 调用方不需要在任何地方再写一遍 close 逻辑。
+//
+// ─────────────────────────────────────────────────────────────
+// ## 路由怎么写（`operationId` 必须有）
+// ─────────────────────────────────────────────────────────────
+//
+// 每个路由都要给 schema，`operationId` / `summary` / `description` / `tags` 缺一即报错。
+// `operationId` 不是文档装饰：**权限目录就是从它采集的**（启动时 `auth` 上报给 account），
+// 没有它这个接口在权限系统里就是「未知操作」。
+//
+// ```ts
+// app.post('/user', {
+//   schema: routerSchema({
+//     operationId: 'createUser',
+//     summary: '创建用户',
+//     description: '管理员创建用户，返回创建后的实体',
+//     tags: ['user'],
+//     body: z.object({ username: z.string() }),
+//     response: { 200: userSchema },
+//   }),
+//   config: {
+//     accessControls: ['IgnorePermission'],        // 免登录写 'NoLoginRequired'
+//     rateLimit: { limit: 100, window: 60 },       // 可选：需装 rateLimit 中间件
+//   },
+// }, handler)
+// ```
+//
+// 返回体会被框架包成 `{ status, message, data }`，你只管返回业务数据；错误就
+// `throw new UserError(...)` / `throw new SystemError(...)`（从 `@taicode/common-base` 引，
+// 不是从本包）——状态码映射与信封由框架统一处理，**不要在路由里手拼响应体**。
+//
+// ─────────────────────────────────────────────────────────────
+// ## 目录布局（见 `common/product/designs/create-server/design.md` §7.1）
+// ─────────────────────────────────────────────────────────────
 // ```
 // source/
 // ├── core/            核心设计（锁定：不可替换、不可修改，**不对外导出装配**）
-// │   └── test-support/  测试支持（`createTestServer` / 测试数据库闸门）
+// │   └── test-support/  测试支持（`createTestServer` / `loadRuntimeEnvironment`）
 // ├── app/             服务入口 barrel（本文件，不含实现）
 // ├── auth/            可选：鉴权中间件
 // ├── cors/            可选：CORS 中间件
@@ -12,10 +112,6 @@
 // ├── redis/           请求期 Redis / 缓存 helper
 // └── redis-queue/     可选：Redis 队列（含自己的 `test` 辅助）
 // ```
-//
-// 判定标准：**框架自己能决定的一律不进这里**——core 装配（`createFastify` / `registerCore` /
-// `registerCookie` / `registerResponse` / `registerOpenApi` / `registerSchema` / `registerRequestId` /
-// 系统路由）、`request.ctx` 装配、默认中间件预设，全部由框架在内部固定完成，不导出。
 //
 // 测试工具**与正式工具同一个导出面**（不多开 `test-support` subpath）：入口的测试同构体
 // 就是入口，分两个出口只会让调用方多记一个路径。归属按「谁提供功能，谁提供配套测试工具」：
@@ -29,6 +125,65 @@ export { defineServer, startServer, generateOpenApi } from '../core/entries.js'
 // env 加载、测试库结算、闸门、`process.env.DATABASE_URL` 改写都是它的**内部步骤**，
 // 不单独导出。导出那一步就等于把「什么时候该跑闸门」交给调用方——顺序本身就是安全前提，
 // 历史上有仓把环境闸门排在 env 加载之前（判的是空的 `ENV`），守卫于是变成装饰。
+//
+// ── 测试怎么写 ──────────────────────────────────────────────
+//
+// ```ts
+// import { createTestServer } from '@taicode/common-server/app'
+// import { server } from '../server'
+//
+// describe('UserRouter', () => {
+//   let testServer: Awaited<ReturnType<typeof createTestServer>>
+//   let db: PrismaClient
+//
+//   beforeAll(async () => {
+//     testServer = await createTestServer(server)   // 唯一构造方式
+//     db = testServer.resources.database            // 生产用的那个客户端，不是新建的
+//   })
+//
+//   afterAll(async () => {
+//     await testServer.app.close()                  // 七步关闭，与生产同一条路径
+//   })
+//
+//   beforeEach(async () => {
+//     await db.user.deleteMany()                    // 真实数据库，不 mock
+//   })
+//
+//   it('创建用户', async () => {
+//     const res = await testServer.app.inject({
+//       method: 'POST',
+//       url: '/user',
+//       payload: { username: 'alice' },
+//     })
+//
+//     expect(res.statusCode).toBe(200)
+//     expect(await db.user.count()).toBe(1)         // 断言落库，不只断言响应
+//   })
+//
+//   it('service 行为', async () => {
+//     // 也可以完全不走 HTTP：直接调装配好的业务单元
+//     await testServer.services.user.create({ username: 'bob' })
+//   })
+// })
+// ```
+//
+// **三条规矩**：
+// 1. **不要 mock 数据库 / Redis / 外部依赖**。它们由 `resources` / `clients` 真实构造，
+//    测试连的是 `*_test` schema 上的真库。要替换某个外部服务，改组合（见下），不改装配。
+// 2. **不要另造构造器**（`createTestApp` / `createTestDb` / `new PrismaClient()`）。
+//    另造一份就等于测试里有第二套接线，绿了也不能说明生产是对的。
+// 3. **只测一个模块**时组合定义，不要覆盖槽位：
+//    ```ts
+//    const onlyUser = defineServer({
+//      ...server,
+//      routers: ({ app, services }) => app.register(createUserRouter(services.user)),
+//    })
+//    const testServer = await createTestServer(onlyUser)
+//    ```
+//
+// 返回值 `TestServer` 就是测试需要的一切：`app`（原生 Fastify，用 `inject()`）/
+// `env`（`env.DATABASE_URL` 就是本次实际连的测试连接串）/ `resources` / `config` /
+// `clients` / `services` / `log`。没有 `close()` 之类同义包装——关闭就是 `app.close()`。
 export { createTestServer } from '../core/test-support/test-server.js'
 
 // ── 工具进程的 env 出口（**不在任何入口里跑**的进程）──────────────
@@ -37,15 +192,71 @@ export { createTestServer } from '../core/test-support/test-server.js'
 // 入口函数执行，所以「入口里加载 env」救不了这些文件。这个函数就是它们唯一的开口，只加载
 // 运行期分层、不带任何测试闸门。
 //
-// 测试侧不需要对应物：测试库结算属于 `createTestServer` 的内部步骤（见上）。
+// **什么时候需要它**：你的文件**不是** `startServer` / `createTestServer` 启动的，
+// 却要读 `process.env`（数据库连接串、Redis 地址、脚本参数）。
+//
+// ```ts
+// // prisma.config.ts —— 必须在任何读取 env 的 import 之前调用
+// import { loadRuntimeEnvironment } from '@taicode/common-server/app'
+// loadRuntimeEnvironment()
+//
+// // scripts/seed.ts
+// import { loadRuntimeEnvironment } from '@taicode/common-server/app'
+// const env = loadRuntimeEnvironment()
+// console.log(env.DATABASE_URL)
+// ```
+//
+// **什么时候不要用它**：`source/server.ts` / `source/index.ts` / 测试文件。前者由
+// `startServer` 负责，后者由 `createTestServer` 负责——在那些地方再调一次只是重复读 dotenv，
+// 还会让人误以为 env 需要自己加载。
 export { loadRuntimeEnvironment } from '../core/test-support/environment.js'
 
 // ── 可替换的标准中间件工厂 ────────────────────────────────────────
+//
+// 只在**要改默认行为**时才出现；不写就是框架默认。三者都接收 `middlewares` 槽位的 `ctx`：
+//
+// ```ts
+// middlewares: (ctx) => ({
+//   cors: createCorsMiddleware(ctx),                 // 允许的源来自 config 的 `cors` 键（请求期现读）
+//   auth: createAuthMiddleware(ctx, { client }),     // client 必填：鉴权提供方实现
+//   rateLimit: createRateLimitMiddleware(ctx, { store }), // store 可选，缺省进程内 memory
+// })
+// ```
+//
+// `cors` / `rateLimit` 都**没有行为开关**，配置面只有输入参数：
+// - `cors`：允许的源来自 `config.cors`（`{ enabled, origins }`）；未配置 → 放行任意源并 warn 一次。
+// - `rateLimit`：**限流规则写在路由上**，不在中间件里：
+//   ```ts
+//   app.get('/user', {
+//     schema: ...,
+//     config: { rateLimit: { limit: 100, window: 60, keys: ['ip'] } },  // 未声明的路由不空转
+//   }, handler)
+//   ```
+//   需要 Redis 存储时，在 `services` 里构造 `RedisRateLimitStore` 再注入 `store`
+//   （中间件拿不到 `resources`，这是刻意的）。
+//
+// `auth` 的两件事由框架固定、**不可关闭**：① 跳过判定（`OPTIONS` / 未匹配路由 /
+// 路由声明 `NoLoginRequired`）；② 启动时从 `app.swagger()` 采集权限目录并上报。
+// 你只需要实现 `AuthClient` 的 `verify` / `registerPermissionOperations` 两个方法。
 export { createCorsMiddleware } from '../cors/index.js'
 export { createAuthMiddleware } from '../auth/index.js'
 export { createRateLimitMiddleware } from '../rate-limit/index.js'
 
 // ── 请求期 Redis / 缓存 helper（资源包里自行构造）─────────────────
+//
+// 框架**不替你建 Redis**；在 `resources` 里按需构造，并在创建处登记释放：
+//
+// ```ts
+// resources: ({ env, log, disposer }) => {
+//   const redis = createRedis(env, log)          // 无 REDIS_URL → undefined
+//   if (redis) disposer.add(() => redis.dispose())
+//   return { redis, cache: createCache({ env, prefix: 'release', redis }) }
+// }
+// ```
+//
+// 两者都是**惰性包装**：构造时不建连、不 ping，首次真正使用才连——「出 spec 不连库 / 不连
+// Redis」因此是结构性的，而不是靠调用方自觉。`createCache` 不传 `redis` 也能用（自建客户端，
+// 或在没有 `REDIS_URL` 时退化成纯进程内一级缓存）。
 export { createRedis, createCache } from '../redis/index.js'
 
 // ── 类型 ─────────────────────────────────────────────────────────

@@ -132,6 +132,18 @@ export type ErrorClassifier = (error: unknown) => SystemError | null
  * 结构上排除 `config` / `services` / `app` → 「资源依赖配置」这类循环**编译期写不出来**。
  * `disposer` 是**出口**（只能注册释放函数，不产出依赖），因此不构成新的循环面：
  * 资源在构造处当场 `ctx.disposer.add(() => 释放它)`，关闭时框架最后 flush。
+ *
+ * ```ts
+ * resources: ({ env, log, disposer, registerClassifyError }) => {
+ *   const database = new PrismaClient({ adapter: new PrismaPg({ connectionString: env.DATABASE_URL }) })
+ *   disposer.add(() => database.$disconnect())
+ *
+ *   // 本资源认领自己的错误域（不认领就返回 null 交给下一个）
+ *   registerClassifyError((error) => (isPrismaError(error) ? new SystemError('DATABASE_ERROR') : null))
+ *
+ *   return { database }
+ * }
+ * ```
  */
 export interface ResourcesContext {
   readonly env: ConfigEnv
@@ -158,6 +170,15 @@ export type ResourcesFactory<R> = (ctx: ResourcesContext) => R
  * `config(ctx)` 的入参：`env` + `log` + `disposer` + 资源视图。
  *
  * **没有** `services`（此时尚未构造）/ `app`（此时尚未装配）。
+ *
+ * ```ts
+ * config: async ({ resources }) => {
+ *   const row = await resources.database.systemConfig.findFirst()   // 启动期一次读库
+ *   return { cors: row?.cors ?? defaultCors, webhook: { url: row?.webhookUrl } }
+ * }
+ * ```
+ *
+ * 返回值是**启动期快照**：进程内不再变，没有热更新通道。要能随时改的开关放数据库、请求期现读。
  */
 export interface ConfigContext<R> {
   readonly env: ConfigEnv
@@ -180,6 +201,16 @@ export type ConfigFactory<R, C> = (ctx: ConfigContext<R>) => C
  *
  * 语义边界：`resources` = **我们拥有的基础设施**（连接串来自 env）；`clients` = **我们调用的
  * 外部服务**（地址 / 凭证来自业务配置，即 `config`）。这也是它必须排在 `config` 之后的原因。
+ *
+ * ```ts
+ * clients: ({ config, disposer, log }) => {
+ *   const http = createHttpClient({ baseUrl: config.upstream.baseUrl, log })
+ *   disposer.add(() => http.close())
+ *   return { upstream: http }
+ * }
+ * ```
+ *
+ * 没有外部客户端时写 `clients: () => ({})`——槽位恒定，不留「可省略」分支。
  */
 export interface ClientsContext<R, C> {
   readonly log: LoggerLike
@@ -195,6 +226,20 @@ export type ClientsFactory<R, C, CL> = (ctx: ClientsContext<NoInfer<R>, NoInfer<
  * `services(ctx)` 的入参：`log` + `disposer` + `resources` + `config` + `clients`。
  *
  * ❗**故意没有 `env`**（服务层属运行期，不得读 env）；❗**故意没有 `services`**（禁 service 互依）。
+ *
+ * ```ts
+ * services: ({ resources, config, clients, disposer, log }) => {
+ *   const user = createUserService({ database: resources.database, config, log })
+ *   const queue = createQueue({ redis: resources.redis })   // 常驻单元：自己挂 init / dispose
+ *   disposer.add(() => queue.stop())
+ *   return { user, queue }
+ * }
+ * ```
+ *
+ * 两个约束：
+ * - **不得返回原始类型值**（`string` / `number` / `boolean`）——那是配置，不是服务。
+ * - **service 之间不得互依**：要共享的东西放 `clients`；需要常驻资源的单元自己实现
+ *   `init()` / `dispose()`（框架会在 `middlewares` 之前 `init`、关闭时逆序 `dispose`）。
  */
 export interface ServiceContext<R, C, CL = unknown> {
   readonly log: LoggerLike
@@ -216,6 +261,16 @@ export type Middleware = (app: AppInstance) => void | Promise<void>
  * `middlewares(ctx)` 的入参：`app` + `log` + `disposer` + `services` + `config` + `clients`。
  *
  * ❗**故意没有 `resources` / `env`** —— 中间件要访问数据层必须穿过 service。
+ *
+ * ```ts
+ * middlewares: (ctx) => ({
+ *   cors: createCorsMiddleware(ctx),
+ *   auth: createAuthMiddleware(ctx, { client: createAuthClient(ctx.services) }),
+ *   rateLimit: createRateLimitMiddleware(ctx, { limit: ctx.config.rateLimit }),
+ * })
+ * ```
+ *
+ * 返回对象是**键即名字、键序即注册序**（见下方 `MiddlewaresFactory` 的数字键陷阱）。
  */
 export interface MiddlewareContext<C, S, CL = unknown> {
   readonly app: AppInstance
@@ -242,6 +297,16 @@ export type MiddlewaresFactory<C, S, CL = unknown> = (ctx: MiddlewareContext<C, 
  * `routers(ctx)` 的入参：`app` + `log` + `disposer` + `services` + `clients`。
  *
  * ❗**故意没有 `resources` / `env` / `config`** —— 路由**只能穿过 service**，绕不过层直连数据层。
+ *
+ * ```ts
+ * routers: ({ app, services }) => {
+ *   app.register(createUserRouter(services.user))
+ * }
+ * ```
+ *
+ * ❗**注册期不得调用 `services` 的方法**（只能把 service 捕获进 handler、请求期使用）：
+ * `generateOpenApi` 走这条路径时不构造 `services`，注册期就读它会让出 spec 直接失败。
+ * 没业务路由也要写 `routers: () => {}`。
  */
 export interface RouterContext<S, CL = unknown> {
   readonly app: AppInstance

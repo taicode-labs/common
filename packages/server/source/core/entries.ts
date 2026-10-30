@@ -42,6 +42,35 @@ function resolvePort(env: ConfigEnv): number {
  *
  * 启动是另一个函数（`startServer`）的事——同一份定义可同时喂给「启动」与「出 spec」
  * （`generateOpenApi`）。调用方**不写泛型**：`R` / `C` / `CL` / `S` 全部从工厂返回类型推导。
+ *
+ * ## 怎么用
+ *
+ * 一个服务**只在 `source/server.ts` 里写一次**，然后在两个地方消费它：
+ *
+ * ```ts
+ * // source/server.ts
+ * export const server = defineServer({ app, resources, config, clients, services, middlewares, routers })
+ * ```
+ * ```ts
+ * // source/index.ts —— 启动
+ * await startServer(server)
+ * ```
+ * ```ts
+ * // build/openapi-gen.ts —— 出 spec
+ * await generateOpenApi(server)
+ * ```
+ * ```ts
+ * // *.test.ts —— 测试
+ * const testServer = await createTestServer(server)
+ * ```
+ *
+ * ## 两条容易踩的规矩
+ *
+ * - **本函数不读 env、不建连、不读库**。放在模块顶层是安全的：`import { server }` 不会有副作用。
+ *   （需要 env 的工具进程自己调 `loadRuntimeEnvironment()`。）
+ * - **槽位是六个、恒定不缺**。没有业务路由也要写 `routers: () => {}`；没有外部客户端也要写
+ *   `clients: () => ({})`——槽位不留「可省略」分支，省掉一个就会让「这份定义到底声明了什么」
+ *   需要靠猜。
  */
 export function defineServer<R, C, CL, S>(config: ServerConfig<R, C, CL, S>): Server<R, C, CL, S> {
   const server: Server<R, C, CL, S> = {
@@ -75,6 +104,25 @@ export function isServer(value: unknown): value is Server<unknown, unknown, unkn
  *   `createTestServer()`（`inject`），那是另一个入口——两个入口各自固定自己的行为，
  *   而不是同一个入口按环境变量 / 选项改行为。
  * - 硬性要求 `Server`（品牌）产物：传裸 `ServerConfig` 是编译错误。
+ *
+ * ## 怎么用
+ *
+ * ```ts
+ * // source/index.ts —— 整个进程的启动点，只做这一件事
+ * import { startServer } from '@taicode/common-server/app'
+ * import { server } from './server'
+ *
+ * const app = await startServer(server)
+ * ```
+ *
+ * 你**不需要**写：加载 `.env`、创建 Fastify、注册响应信封 / cookie / OpenAPI / 系统路由、
+ * 装关闭钩子、装 `SIGTERM` / `SIGINT`。这些都由本函数固定完成，顺序写在下面的步序里。
+ *
+ * 你**需要**知道的两件事：
+ * - 端口只读 env 的 `API_PORT`，**不回退 `PORT`**（`PORT` 属 nginx）。`API_PORT=0` 让内核
+ *   分配空闲端口，多实例本地调试靠它。
+ * - 失败时已构造的资源会被按固定顺序释放（关闭流程七步），不会漏掉连接池；错误原样抛给
+ *   调用方——所以端口占用会让 `startServer` 直接 reject，需要在入口处接住。
  */
 export async function startServer<R, C, CL, S>(server: Server<R, C, CL, S>): Promise<FastifyInstance> {
   const env = loadEnvironment()
@@ -142,6 +190,22 @@ export async function startServer<R, C, CL, S>(server: Server<R, C, CL, S>): Pro
  *
  * **没有关闭流程**：`init()` 与建连都没发生，无物可 flush；`close()` 只为释放 Fastify
  * 自身句柄。
+ *
+ * ## 怎么用
+ *
+ * ```ts
+ * // build/openapi-gen.ts
+ * import { writeFile } from 'node:fs/promises'
+ * import { generateOpenApi } from '@taicode/common-server/app'
+ * import { server } from '../source/server'
+ *
+ * const document = await generateOpenApi(server)
+ * await writeFile('openapi.json', JSON.stringify(document, null, 2))
+ * ```
+ *
+ * 这一段在**构建期**跑，因此必须能离线成功：不需要数据库、不需要 Redis、不需要任何 env。
+ * 如果你的 `routers` 里写了 `services.xxx`（而不是只把它捕获进 handler），这条路会抛
+ * `CONFIG_UNAVAILABLE`——那不是 bug，是在提醒「路由注册期不该依赖运行期产物」。
  */
 export async function generateOpenApi<R, C, CL, S>(server: Server<R, C, CL, S>): Promise<OpenApiDocument> {
   // 不加载 .env 文件、不读配置
