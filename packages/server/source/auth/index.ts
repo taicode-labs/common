@@ -1,13 +1,13 @@
-import { SystemError, UserError } from '@taicode/common-base'
+import { catchIt, SystemError, UserError } from '@taicode/common-base'
 
 import { readConfigKey } from '../core/boot/context.js'
 import { readServerIdentity } from '../core/modules/identity/index.js'
 import { readRegisteredOperations, toPermissionOperations } from '../core/modules/permission-operations/index.js'
 
-import type { AuthClient, AuthVerifyPayload, AuthVerifyResult } from '../core/modules/auth-provider/index.js'
+import type { AuthClient, AuthVerifyPayload } from '../core/modules/auth-provider/index.js'
 import type { PermissionOperation } from '../core/modules/permission-operations/index.js'
 import type { AccessControl } from '../core/type-augment.js'
-import type { Middleware, MiddlewareContext } from '../core/types.js'
+import type { AppIdentity, LoggerLike, Middleware, MiddlewareContext } from '../core/types.js'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 
 /**
@@ -15,18 +15,31 @@ import type { FastifyInstance, FastifyRequest } from 'fastify'
  *
  * 本单元只做「**框架语义**」，不碰任何鉴权提供方的 HTTP：
  *
- * 1. `skip` 判定（默认：`OPTIONS` → 未匹配路由 → `NoLoginRequired`）；
- * 2. 取凭证（`Authorization: Bearer` / `Authorization: apikey-*` / cookie）；
+ * 1. 跳过判定（**固定**：`OPTIONS` → 未匹配路由 → 路由声明 `NoLoginRequired`）；
+ * 2. 取凭证（`Authorization: Bearer` / `Authorization: apikey-*` / `cookieNames` 声明的 cookie）；
  * 3. 调 `client.verify`，把结果写回 `request.user` / `request.token`；
- * 4. `onReady` 时调 `client.registerPermissionOperations`（失败不致命）。
+ * 4. `onReady` 时调 `client.registerPermissionOperations`（**强制**，失败不致命）。
  *
- * **提供方是业务注入的，且可替换**（本文件的 `client` 选项，类型见
+ * **提供方是业务注入的，且可替换**（本文件的 `client`，类型见
  * `core/modules/auth-provider`）：account 只是当前的主要实现，不是框架的预设——
  * 自建 IAM、OIDC 网关、进程内静态校验都可以填进来。客户端构造需要地址、凭证、
  * 协议与 HTTP 栈，这些只有业务侧才知道怎么配，框架不提供实现（设计 §5.2.2）。
  *
- * 两者都未提供时**请求期 fail-closed**（`SystemError('AUTH_UNAVAILABLE')`）：
- * 装了鉴权中间件却没有校验实现是配置错误，不得静默放行。
+ * ## 为什么配置面只有两个字段
+ *
+ * `skip` / `mapError` / `registerPermissions` 曾经也是选项，现全部删除：
+ *
+ * - **跳过逻辑不可自定义**：放行是安全决策，一旦可按服务改写，「这条路由到底要不要
+ *   登录」就不再能从路由声明上读出来。约定只剩一条——**需要公开就声明
+ *   `config.accessControls: ['NoLoginRequired']`**。
+ * - **错误映射不可自定义**：错误分类是响应契约的一部分（401/403 还是 500），让调用方
+ *   替换就等于允许各仓自造状态码。标准做法是提供方**自己抛** `UserError` /
+ *   `SystemError`，框架原样透出；其它一切（网络 / 超时 / 非 JSON）统一
+ *   `SystemError('EXTERNAL_SERVICE_ERROR')`。
+ * - **权限自注册不可关闭**：权限目录是 account 侧判权的前提，关掉它等于让本服务的
+ *   全部接口在权限系统里变成「未知操作」，只有坏处。
+ *
+ * 剩下两个字段都是**输入参数**（不是行为开关）：提供方客户端 + 凭证在哪个 cookie 里。
  */
 
 /** `verify` 的入参：框架校验入参 + 服务名 */
@@ -35,63 +48,48 @@ export type AuthVerifyInput = AuthVerifyPayload
 /** 请求元信息 / 校验结果（形状定义在 auth-provider 契约里） */
 export type { AuthVerifyMetadata, AuthVerifyResult } from '../core/modules/auth-provider/index.js'
 
-/** 跳过条件（返回 true 即放行）；缺省为框架默认 skip 集合 */
-export type AuthSkip<C = unknown, S = unknown> = (
-  request: FastifyRequest,
-  ctx: MiddlewareContext<C, S>,
-) => boolean | undefined
-
-export interface AuthMiddlewareOptions<C = unknown, S = unknown> {
+/**
+ * `auth` 中间件的配置面：**只接受输入参数**，不提供行为开关。
+ *
+ * 标准行为（跳过判定 / 错误归类 / 权限自注册）由框架固定，不开放覆盖——
+ * 见文件头的「为什么配置面只有两个字段」。
+ */
+export interface AuthMiddlewareOptions {
   /**
-   * 鉴权提供方客户端（**业务服务实现**，框架只定义契约，**允许任意实现替换**）。
+   * 鉴权提供方客户端（**必填**，业务服务实现；框架只定义契约，**允许任意实现替换**）。
    *
    * 由业务在自己的 `middlewares` 槽位里构造（可读 `ctx.config` / `ctx.services`），
-   * 职责：校验凭证 + 上报权限目录。account 只是其中一种实现。
+   * 职责：校验凭证 + 上报权限目录。account 只是其中一种实现——自带校验逻辑的服务
+   * （如 account 自己）实现同一个接口走进程内调用即可，不必绕 HTTP 回自己。
    * 契约见 `core/modules/auth-provider`。
    */
-  client?: AuthClient
+  client: AuthClient
   /**
-   * 整体替换校验实现（连客户端都不需要）。
+   * 读取 token 的 cookie 名（**显式声明优先**）。
    *
-   * 与 `client` 二选一：`client` 只换「怎么调提供方」，`verify` 换「整个校验流程」
-   * （account 服务自己就属于后者——它的校验逻辑在 `services` 里，不走 HTTP）。
+   * 未传或传空数组时，请求期现读配置的 `server.cookieNames`（各仓的 cookie 名由运维改配置，
+   * 不能在注册期就定下）；仍为空则回落 `['token']`。
    */
-  verify?: (input: AuthVerifyInput, ctx: MiddlewareContext<C, S>) => Promise<AuthVerifyResult>
-  /** 读取 token 的 cookie 名（缺省现读配置的 `server.cookieNames`） */
-  cookieNames?: string[]
-  /**
-   * 是否在 `onReady` 阶段向鉴权提供方自注册权限操作（默认 `true`）。
-   *
-   * 跳过条件：本项为 `false`；或未提供 `client`。注册失败**不致命**：
-   * `log.error` 后继续启动，不中断 `startServer`。
-   */
-  registerPermissions?: boolean
-  /** 跳过条件（返回 true 即放行）；缺省为框架默认 skip 集合 */
-  skip?: AuthSkip<C, S>
-  /** 错误映射（缺省：`UserError` / `SystemError` 原样；其余 → `SystemError('EXTERNAL_SERVICE_ERROR')`） */
-  mapError?: (error: unknown) => Error
+  cookieNames?: readonly string[]
 }
 
-/** 提供方实现的可选失败标记：带它就按「提供方明确拒绝」归类成 `UserError` */
-interface AuthFailureLike {
-  __authFailure?: boolean
-  status?: string
-  message?: string
-}
+/** cookie 名缺省值（既未显式传入、配置也没给时使用） */
+const DEFAULT_COOKIE_NAMES: readonly string[] = ['token']
 
-function isAuthFailure(error: unknown): error is AuthFailureLike {
-  return typeof error === 'object' && error !== null && (error as AuthFailureLike).__authFailure === true
-}
-
-function readCookieNames(config: unknown, fallback?: string[]): string[] {
-  if (fallback && fallback.length > 0) {
-    return fallback
+/**
+ * 解析 cookie 名：显式参数 → 配置 `server.cookieNames` → 缺省值。
+ *
+ * **必须请求期调用**：出 spec 路径不跑 `config` 槽位，`ctx.config` 读到即抛 `CONFIG_UNAVAILABLE`。
+ */
+function resolveCookieNames(config: unknown, declared?: readonly string[]): readonly string[] {
+  if (declared !== undefined && declared.length > 0) {
+    return declared
   }
   const server = readConfigKey(config, 'server') as { cookieNames?: string[] } | undefined
-  return Array.isArray(server?.cookieNames) && server.cookieNames.length > 0 ? server.cookieNames : ['token']
+  return Array.isArray(server?.cookieNames) && server.cookieNames.length > 0 ? server.cookieNames : DEFAULT_COOKIE_NAMES
 }
 
-function extractAuth(request: FastifyRequest, cookieNames: string[]): { token?: string; apiKey?: string } {
+function extractAuth(request: FastifyRequest, cookieNames: readonly string[]): { token?: string; apiKey?: string } {
   const authorization = request.headers.authorization
   if (typeof authorization === 'string' && authorization.startsWith('Bearer ')) {
     return { token: authorization.slice('Bearer '.length).trim() }
@@ -108,61 +106,118 @@ function extractAuth(request: FastifyRequest, cookieNames: string[]): { token?: 
   return {}
 }
 
-/** 框架默认 skip：OPTIONS → 未匹配路由 → `NoLoginRequired` */
-export function defaultAuthSkip(request: FastifyRequest, ctx: MiddlewareContext<unknown, unknown>): boolean {
-  void ctx
+/**
+ * 固定跳过判定（**不可覆盖**）：`OPTIONS` → 未匹配路由 → 路由声明 `NoLoginRequired`。
+ *
+ * 不按路径前缀特判文档出口：`GET /system/openapi` 自己声明 `NoLoginRequired`，
+ * **路由是唯一事实来源**——这样「哪些接口免登录」永远能从路由声明上读出来。
+ */
+function shouldSkip(request: FastifyRequest): boolean {
   if (request.method === 'OPTIONS') {
     return true
   }
   if (!request.routeOptions?.url) {
     return true
   }
-  // 文档出口（`GET /system/openapi`）等公开路由一律显式声明 `NoLoginRequired`，
-  // 不需要按路径前缀特判——路由是唯一事实来源。
-  if (request.routeOptions?.config?.accessControls?.includes('NoLoginRequired')) {
-    return true
-  }
-  return false
+  return request.routeOptions.config?.accessControls?.includes('NoLoginRequired') === true
 }
 
-/** 缺省错误映射：`UserError` / `SystemError` 原样；提供方明确拒绝 → `UserError`；其余 → `SystemError` */
-function defaultMapError(error: unknown): Error {
+/**
+ * 固定错误归类（**不可覆盖**）：`UserError` / `SystemError` 原样透出，其余 → `EXTERNAL_SERVICE_ERROR`。
+ *
+ * 提供方若想表达「凭证无效 / 权限不足」，必须自己抛标准错误——这正是「按标准设计实现」的落点。
+ */
+function toStandardAuthError(error: unknown): Error {
   if (UserError.is(error) || SystemError.is(error)) {
     return error
-  }
-  if (isAuthFailure(error)) {
-    return new UserError(error.status ?? 'AUTH_FAILED', undefined, error.message ?? '')
   }
   return new SystemError('EXTERNAL_SERVICE_ERROR', { cause: error })
 }
 
-export function createAuthMiddleware<C = unknown, S = unknown>(ctx: MiddlewareContext<C, S>, options: AuthMiddlewareOptions<C, S> = {}): Middleware {
-  const skip = options.skip ?? defaultAuthSkip
-  const mapError = options.mapError ?? defaultMapError
-  const registerPermissions = options.registerPermissions !== false
-  // 客户端由业务注入（构造期就位）；框架不在请求期凭空造一个
-  const client = options.client
+/** 去重 + 排序后的权限目录（同一 `operationId` 声明两次是路由问题，按首次声明保留并告警） */
+function collectPermissionOperations(app: FastifyInstance, log: LoggerLike): PermissionOperation[] {
+  const collected = toPermissionOperations(readRegisteredOperations(app))
+  const seen = new Set<string>()
+  const operations: PermissionOperation[] = []
+  const duplicates: string[] = []
+
+  for (const operation of collected) {
+    if (seen.has(operation.operation)) {
+      duplicates.push(operation.operation)
+      continue
+    }
+    seen.add(operation.operation)
+    operations.push(operation)
+  }
+
+  if (duplicates.length > 0) {
+    log.warn(
+      { operations: duplicates },
+      '[PermissionOperation][auth] 检测到重复 operationId，已按首次声明去重（请修正路由声明）',
+    )
+  }
+
+  // 稳定排序：目录内容不随路由注册顺序抖动，方便 account 侧 diff 与缓存
+  operations.sort((a, b) => (a.operation < b.operation ? -1 : a.operation > b.operation ? 1 : 0))
+  return operations
+}
+
+/** 提交权限目录（失败**不致命**：只记日志，不中断启动） */
+async function submitPermissionOperations(client: AuthClient, log: LoggerLike, identity: AppIdentity, operations: PermissionOperation[]): Promise<void> {
+  const { service, version } = identity
+
+  if (!version) {
+    log.warn({ service }, '[PermissionOperation][auth] 身份块 version 为空：权限目录将无法按版本归组')
+  }
+
+  if (operations.length === 0) {
+    log.warn(
+      { service, version },
+      '[PermissionOperation][auth] 未采集到任何带 operationId 的路由，跳过权限目录自注册（请检查路由 schema）',
+    )
+    return
+  }
+
+  const result = await catchIt(client.registerPermissionOperations({ service, version, operations }))
+  if (result.isError()) {
+    log.error(
+      { error: result.error, service, version, count: operations.length },
+      '[PermissionOperation][auth] 权限目录自注册失败（不阻断启动）',
+    )
+    return
+  }
+
+  log.info({ service, version, count: operations.length }, '[PermissionOperation][auth] 权限目录自注册完成')
+}
+
+/**
+ * 构造标准 `auth` 中间件。
+ *
+ * `client` **必填**（类型上）且必须有运行期实现：装了鉴权却没有校验实现是配置错误，
+ * 构造期直接抛错——不留「请求期才 fail-closed」的窗口，也不允许静默放行。
+ */
+export function createAuthMiddleware<C = unknown, S = unknown>(ctx: MiddlewareContext<C, S>, options: AuthMiddlewareOptions): Middleware {
+  const client = options?.client
+
+  if (!client || typeof client.verify !== 'function') {
+    throw new Error(
+      '[auth] auth 中间件缺少校验实现：请通过 `createAuthMiddleware(ctx, { client })` 注入鉴权提供方',
+    )
+  }
 
   return (app: FastifyInstance) => {
     const identity = readServerIdentity(app)
-    const service = identity?.service ?? ''
+    if (!identity) {
+      throw new Error('[auth] 读不到身份块：`createAuthMiddleware` 必须挂在 `startServer` / `generateOpenApi` 的 app 上')
+    }
 
     app.addHook('preValidation', async (request) => {
-      if (skip(request, ctx)) {
+      if (shouldSkip(request)) {
         return
       }
 
-      // 既没注入 `client`、也没提供 `verify`：装了鉴权却无实现 = 配置错误。
-      // **fail-closed**（不放行），否则所有受保护路由会静默变成公开。
-      if (!client && !options.verify) {
-        throw new SystemError(
-          'AUTH_UNAVAILABLE',
-          undefined,
-          'auth 中间件缺少校验实现：请提供 `client`（或 `verify`）',
-        )
-      }
-
-      const { token, apiKey } = extractAuth(request, readCookieNames(ctx.config, options.cookieNames))
+      // cookie 名**请求期**解析：显式参数优先，其次现读配置（配置可被运维改动）
+      const { token, apiKey } = extractAuth(request, resolveCookieNames(ctx.config, options.cookieNames))
       if (!token && !apiKey) {
         throw new UserError('INVALID_TOKEN', undefined, '缺少访问凭证')
       }
@@ -170,7 +225,7 @@ export function createAuthMiddleware<C = unknown, S = unknown>(ctx: MiddlewareCo
       const verifyInput: AuthVerifyInput = {
         token,
         apiKey,
-        service,
+        service: identity.service,
         // 权限目录同源、与 url 解耦：优先路由 `schema.operationId`，未声明时回落 url
         operation: request.routeOptions?.schema?.operationId ?? request.routeOptions?.url,
         resource: request.params as Record<string, unknown>,
@@ -187,36 +242,18 @@ export function createAuthMiddleware<C = unknown, S = unknown>(ctx: MiddlewareCo
       }
 
       try {
-        const result = options.verify
-          ? await options.verify(verifyInput, ctx)
-          : await (client as AuthClient).verify(verifyInput)
+        const result = await client.verify(verifyInput)
         request.user = result.user
         request.token = result.token ?? token
       } catch (error) {
-        throw mapError(error)
+        throw toStandardAuthError(error)
       }
     })
 
-    // 权限目录自注册：没有客户端就没什么可注册（account 服务自身即如此）
-    if (!registerPermissions || !client) {
-      return
-    }
-
+    // 权限目录自注册：**无条件执行**（唯一前提是有 client，而 client 是必填的）。
+    // 挂在 `onReady`：此时 routers 阶段已完成，框架的 `onRoute` 注册表已采集全部路由。
     app.addHook('onReady', async () => {
-      try {
-        const operations: PermissionOperation[] = toPermissionOperations(readRegisteredOperations(app))
-        if (operations.length === 0) {
-          return
-        }
-        await client.registerPermissionOperations({
-          service,
-          version: identity?.version ?? '',
-          operations,
-        })
-      } catch (error) {
-        // 失败不致命：只记日志、继续启动（不得抛错中断）
-        ctx.log.error({ error }, '[PermissionOperation][auth] self-registration failed')
-      }
+      await submitPermissionOperations(client, ctx.log, identity, collectPermissionOperations(app, ctx.log))
     })
   }
 }

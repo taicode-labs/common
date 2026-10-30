@@ -66,7 +66,7 @@
 4. `loadEnvFiles()` / `ENV_FILE_LAYERS`（env 分层加载；仅 `vitest.config.ts` / `scripts/*.ts` 这类构建工具进程需要）
 5. 常量 `OPENAPI_ROUTE_PATH`（= `/system/openapi`）——**鉴权提供方的路径与地址不在导出里**：它们是业务契约，由各仓自己的 `AuthClient` 实现持有
 6. `@taicode/auth-sdk`：服务凭证签名用它的 `signToken`（**不转出、不复刻**：签名是跨仓契约，account 验签用同一套实现，框架自己再写一份就是多一处需要同步的副本）
-7. 类型：`LoggerLike`、分阶段 ctx（`ResourcesContext` / `ConfigContext` / `ServiceContext` / `MiddlewareContext`）、中间件（`Middleware`）、鉴权（`AuthSkip` / `AuthVerifyInput` / `AuthVerifyMetadata` / `AuthVerifyResult`）、提供方契约（`AuthClient` / `AuthVerifyPayload` / `RegisterPermissionOperationsPayload`）
+7. 类型：`LoggerLike`、分阶段 ctx（`ResourcesContext` / `ConfigContext` / `ServiceContext` / `MiddlewareContext`）、中间件（`Middleware`）、鉴权（`AuthVerifyInput` / `AuthVerifyMetadata` / `AuthVerifyResult` / `AuthMiddlewareOptions`）、提供方契约（`AuthClient` / `AuthVerifyPayload` / `RegisterPermissionOperationsPayload`）
 
 > barrel 只再导出**被 app 目录之外的代码实际 `import` / `export … from` 过**的符号。其余此前导出的名字（`isServer` / `SERVER_BRAND` / `defaultMiddlewares` / `createContextMiddleware` / `loadRuntimeEnvFiles` / `resolveConfigEnv` / `DEFAULT_LOG_LEVEL` / `REQUEST_ID_HEADER` / `DOC_SPEC_ROUTE` / `extractPermissionOperations` / `signServiceToken`，以及 `ServerConfig` / `Server` / `AppIdentity` 等内部类型）**不再**从 app barrel 再导出；需要的仓内自行实现或从内部模块引用。
 
@@ -144,11 +144,11 @@ export const server = defineServer({
     // 本仓是签发方，没有下游 account：不配 `account` 键
   }),
 
-  // 中间件：对象，框架严格按对象键序注册（省略 = 编译错误）；键即名字、键序即注册序
-  // account 是签发方，不校下游：整体替换校验实现（verify）。
+  // 中间件：对象，框架严格按对象键序注册（**必填**，无默认预设）；键即名字、键序即注册序
+  // account 是签发方：实现 `AuthClient` 走进程内调用（不绕 HTTP 回自己），注入给 `auth`。
   middlewares: (ctx) => ({
     cors: createCorsMiddleware(ctx),
-    auth: createAuthMiddleware(ctx, { verify: authorize }),
+    auth: createAuthMiddleware(ctx, { client: createInProcessAuthClient(ctx) }),
   }),
 
   services: (ctx) => createServices(ctx.resources.database, ctx.resources.cache),
@@ -272,7 +272,7 @@ export interface StartServerOptions {
 | 层 | 内容 | 谁用 |
 |---|---|---|
 | **L1** | `defineServer({ app, resources, config, services, middlewares, routers })` + `startServer(server)` | 所有服务（5/5） |
-| **L2** | `middlewares: (ctx) => ({ ...defaultMiddlewares(ctx), rateLimit: createRateLimitMiddleware(ctx, { ... }) })`（换实现 = 把对应键的值换成 `createXxxMiddleware(...)`） | 需要改默认行为的服务 |
+| **L2** | `middlewares: (ctx) => ({ cors: createCorsMiddleware(ctx), auth: createAuthMiddleware(ctx, { client }) })`（换实现 = 把对应键的值换成 `createXxxMiddleware(...)`） | 所有服务（`middlewares` 必填，无默认预设） |
 | **L3** | `startServer(server, { listen })` | 逃生用（关闭流程固定六步，不可覆盖） |
 
 **模块（`ServerModule`）从公共 API 彻底删除**——`MODULE_NAMES` / `PENDING_MODULES` / `assemble.ts` 拓扑校验（约 250 行）全部移除。顶层 `plugins` 参数不提供：需要非预置挂载单元时，仓内在 `routers(ctx)` 里用 `ctx.app.register(...)` 自行注册。
@@ -326,7 +326,7 @@ export type MiddlewaresFactory<C, S> = (ctx: MiddlewareContext<C, S>) => Record<
 
 - 返回**对象** `{ 名字: 注册函数 }`，框架用 `Object.entries` **按对象键序**注册每一项：**没有内置相对顺序魔法**。顺序完全由调用方按书写顺序决定。`middlewares` **必填**（六槽位恒定）。
 - **键即 `name`**：键名只用于报错定位 / 注册期日志（§7.1），**不参与生命周期**；不再有 `name` 字段，也不再需要 `<service>:middleware[index]` 这类序号退路。
-- 省略不改行为：要默认预设就显式写 `middlewares: (ctx) => defaultMiddlewares(ctx)`；跳过某一项 = 自建对象时不放进它；换实现 = 把对应键的值换成自己的实现。**没有每键 `false` 语义**。
+- **没有默认预设**：`defaultMiddlewares` 已删除。跳过某一项 = 自建对象时不放进它；换实现 = 把对应键的值换成自己的实现。**没有每键 `false` 语义**。
 - 对象在 `services` 之后构造，构造期 `ctx.services` / `ctx.config` 已就绪（readonly）。
 - **单元一律不得声明 `dependsOn`**：中间件的依赖关系就是**键序**（`auth` 早于 `rateLimit` 等）。
 
@@ -410,27 +410,23 @@ core = `schema` / `response` / `cookie` / `openapi` / `logging`（+ `requestId` 
 |---|---|---|
 | `createCorsMiddleware` | `(ctx, { origins?: string[] \| '*'; credentials?: boolean })` | 不传 `origins` → **每次请求现读** `ctx.config.cors`（不缓存）；`enabled` 未开或无 `origins` 即**放行任意源 + 首次请求 warn 一次**（对齐现状四家；构造期不读配置，规则 B）；迁移前须核对各环境 `cors` 行 |
 | `createContextMiddleware` | `({ decorateAs?: string })`（默认 `'ctx'`） | `decorateRequest('ctx', null)` + `onRequest` 钩子写入，消费既有 `context/createContext` |
-| `createAuthMiddleware` | `(ctx, { client?; verify?; cookieNames?; registerPermissions?; skip?; mapError? })` | 校验下游 token（4/5 服务用）。默认 `skip`：`OPTIONS` → 未匹配路由 → `NoLoginRequired`。**校验实现由业务注入、可任意替换**：`client`（`AuthClient`，如 account 实现）或 `verify`（整体替换；account 服务自身用这条）；两者都未提供 → **fail-closed**（`SystemError('AUTH_UNAVAILABLE')`）。`registerPermissions` **默认 `true`** 且**需 `client`**：`onReady` 阶段读**框架路由注册表**（core 装配期 root `onRoute` 采集）提取操作，非空则 `client.registerPermissionOperations({ service, version, operations })`（`service` / `version` 取 `app` 身份块）。**失败不致命**：`log.error` 后继续启动 |
+| `createAuthMiddleware` | `(ctx, { client, cookieNames? })` | 校验下游 token。**只有两个入参字段，没有行为开关**：`client`（`AuthClient`，**必填**，缺失即构造期抛错）；`cookieNames`（读取 token 的 cookie 名，缺省现读 `server.cookieNames` → `['token']`）。**标准行为一律不可配**：跳过判定、错误归类、权限自注册都是固定语义（§5.2.1）。权限自注册在 `onReady` 无条件执行：读框架路由注册表提取操作，去重 + 稳定排序后 `client.registerPermissionOperations({ service, version, operations })`；**失败不致命**（`log.error` 后继续启动） |
 | `createRateLimitMiddleware` | `(ctx, { store?: RateLimitStore; keyPrefix?: string; defaultLimit?: { max; windowMs } })` | 路由级限流；存储后端由调用方注入（缺省进程内 memory，Redis store 需在 `services` 侧构造后传入——中间件 ctx 看不到 `resources`）；键前缀缺省 `<service>:`；`TOO_MANY_REQUESTS` 经 `UserError` 仍映射 **400**。**不在默认预设内**，要装就显式加进对象 |
 
-> `auth` 各字段契约（`AuthVerifyInput` / `AuthVerifyResult` / `AuthSkip` / `AuthClient` / `AuthMiddlewareOptions`）见 §5.2.1。
+> `auth` 各字段契约（`AuthVerifyInput` / `AuthVerifyResult` / `AuthClient` / `AuthMiddlewareOptions`）见 §5.2.1。
 
-**默认预设**：
+**没有默认预设**（`defaultMiddlewares` 已删除）：`middlewares` **必填**，框架不提供任何「省略就等于装上某些单元」的隐式分支。每仓自己写完整的对象：
 
 ```ts
-export function defaultMiddlewares<C = unknown, S = unknown>(
-  ctx: MiddlewareContext<C, S>,
-): Record<string, Middleware> {
-  return {
-    cors: createCorsMiddleware(ctx),
-    context: createContextMiddleware(),
-    auth: createAuthMiddleware(ctx),
-  }
-}
+middlewares: (ctx) => ({
+  cors: createCorsMiddleware(ctx),
+  auth: createAuthMiddleware(ctx, { client: createAccountClient(ctx) }),
+})
 ```
 
-- 预设键序 `cors → context → auth` 只是**预设内容**，不是框架常量：可 `{ ...defaultMiddlewares(ctx) }` 后替换 / 插入 / 删除任意项（键名避免纯数字，见 §4.2）。
-- `rateLimit` **不在**预设内（唯一一个默认不装的项）。
+- **预设键序**不再存在：对象键序就是注册序，完全由调用方书写顺序决定（键名避免纯数字，见 §4.2）。
+- 要「跳过某一项」= 不放进对象；要「换实现」= 把对应键的值换成自己的实现。**没有每键 `false` 语义**。
+- `rateLimit` 是唯一默认不装的中间件（需要就自己加进对象）。
 - **相对顺序**：`response` / `cookie`（均 core）由框架内置序自动早于中间件；**仅剩一条需调用方自行保证**：`auth` 早于 `rateLimit`（限流键依赖 `request.user`）。
 
 #### 5.2.1 `auth` 契约
@@ -449,47 +445,39 @@ export interface AuthVerifyMetadata {
   referrer?: string
 }
 
-/** 传给 `verify` 的校验入参（= 提供方校验能力的请求体） */
+/** 传给提供方的校验入参（= 提供方校验能力的请求体） */
 export type AuthVerifyInput = AuthVerifyPayload
 // { token?, apiKey?, service: string, operation?, resource?, accessControls?, metadata? }
 
-/** `verify` 的返回：只回填 `request.user` / `request.token` 两个装饰位 */
-// { user?: unknown; token?: unknown }  —— 形状直接复用 auth-provider 契约
+/** 校验结果：只回填 `request.user` / `request.token` 两个装饰位 */
 export type { AuthVerifyMetadata, AuthVerifyResult } from './core/modules/auth-provider/index.js'
+// { user?: unknown; token?: unknown }
 
-/** 自定义跳过条件：返回 `true` 即放行（`undefined` 与 `false` 同义） */
-export type AuthSkip<C = unknown, S = unknown> = (
-  request: FastifyRequest,
-  ctx: MiddlewareContext<C, S>,
-) => boolean | undefined
-
-export interface AuthMiddlewareOptions<C = unknown, S = unknown> {
-  /** 鉴权提供方客户端（**业务服务实现，可任意替换**，框架只定义契约，见 §5.2.2） */
-  client?: AuthClient
-  /** 整体替换校验实现（连客户端都不需要）；与 `client` 二选一，优先本项 */
-  verify?: (input: AuthVerifyInput, ctx: MiddlewareContext<C, S>) => Promise<AuthVerifyResult>
-  /** 读取 token 的 cookie 名（缺省现读配置的 `server.cookieNames`） */
-  cookieNames?: string[]
-  /** 是否在 `onReady` 阶段向提供方自注册权限操作（默认 `true`；无 `client` 时自然跳过） */
-  registerPermissions?: boolean
-  /** 跳过条件（返回 true 即放行）；缺省为框架默认 skip 集合 */
-  skip?: AuthSkip<C, S>
-  /** 错误映射（缺省：提供方明确拒绝 → `UserError`，其余 → `SystemError('EXTERNAL_SERVICE_ERROR')`） */
-  mapError?: (error: unknown) => Error
+export interface AuthMiddlewareOptions {
+  /** 鉴权提供方客户端（**必填**；业务实现，可任意替换，框架只定契约，见 §5.2.2） */
+  client: AuthClient
+  /** 读 token 的 cookie 名（缺省：现读 `server.cookieNames` → `['token']`） */
+  cookieNames?: readonly string[]
 }
 ```
 
-**请求期语义（逐条对齐实现）**：
+**两类字段的区别**：两个字段都是**输入参数**（提供方 + 凭证在哪），**没有一个是行为开关**。
 
-- **fail-closed**：`account` 与 `verify` 都未提供 → 请求期抛 `SystemError('AUTH_UNAVAILABLE')`（**不放行**）。装了鉴权中间件却没有校验实现是配置错误，静默放行等于把所有受保护路由变成公开。
+**固定行为（不开放覆盖）**：
+
+- **跳过判定**：`OPTIONS` → 未匹配路由（无 `routeOptions.url`）→ 路由声明 `NoLoginRequired`，任一命中即放行。**不按路径前缀特判文档路由**：`GET /system/openapi` 显式声明 `accessControls: ['NoLoginRequired']`，**路由是唯一事实来源**。自定义 `skip` 已删除——放行是安全决策，一旦可按服务改写，「这条路由到底要不要登录」就不再能从路由声明上读出来。
+- **错误归类**：提供方抛 `UserError` / `SystemError` → 原样透出；其余（网络 / 超时 / 非 JSON / 自定义错误）→ `SystemError('EXTERNAL_SERVICE_ERROR', { cause })`。自定义 `mapError` 已删除——错误分类是响应契约的一部分（401/403 还是 500），让调用方替换等于允许各仓自造状态码。提供方想表达「凭证无效」就必须自己抛标准错误，**这正是「按标准设计实现」的落点**。
+- **权限自注册**：`onReady` 阶段**无条件**执行——读框架路由注册表（core 装配期 root `onRoute` 采集）提取操作，按 `operation` 去重（首次声明保留，重复项 `log.warn`）+ 按 `operation` 升序稳定排序，然后 `client.registerPermissionOperations({ service, version, operations })`。自定义 `registerPermissions` 已删除：权限目录是 account 侧判权的前提，关掉它等于让本服务的全部接口变成「未知操作」。**失败不致命**：`log.error` 后继续启动；版本为空 / 操作集为空 / 重复 operationId 均 `log.warn` 提示。
+- **缺少 `client`**：构造期直接抛错（**不是**请求期 fail-closed）。装了鉴权却没有校验实现是配置错误，应早在启动前暴露；同时也不存在「静默放行」的窗口。
+
+**请求期语义**：
+
 - **凭证提取顺序**：`Authorization: Bearer <token>` → `Authorization: apikey-<key>` → 依次尝试 `cookieNames` 中的 cookie（取首个非空值）；三者皆无 → `UserError('INVALID_TOKEN', '缺少访问凭证')`。
-- **`cookieNames` 缺省**：未传或传空数组时，请求期现读配置的 `server.cookieNames`；仍为空则回落 `['token']`。
-- **`operation` / `accessControls` / `resource` / `metadata`**：由中间件自动填入，调用方无需传。`operation` 优先取匹配路由 `schema.operationId`，未声明时回落 `request.routeOptions.url`；`accessControls` 取 `request.routeOptions.config.accessControls`；`resource` 取 `request.params`（路由参数）；`metadata` 取 `{ requestId, method, url, ip, ips, userAgent, referrer }`。
+- **`cookieNames` 解析顺序**：显式参数（非空）→ 配置 `server.cookieNames` → `['token']`。**必须请求期解析**：出 spec 路径不跑 `config` 槽位，`ctx.config` 读到即抛 `CONFIG_UNAVAILABLE`（§3.2 规则 B 补充）；并且 cookie 名会被运维改配置，不应在注册期就定下。
+- **`operation` / `accessControls` / `resource` / `metadata`**：由中间件自动填入，调用方无需传。`operation` 优先取匹配路由 `schema.operationId`，未声明时回落 `request.routeOptions.url`；`accessControls` 取 `request.routeOptions.config.accessControls`；`resource` 取 `request.params`；`metadata` 取 `{ requestId, method, url, ip, ips, userAgent, referrer }`。
 - **`service`**：中间件自动补为身份块的 `service`，故 `AuthVerifyInput` 里的 `service` 是必填项。
-- **默认 `skip`**（`defaultAuthSkip`，`createAuthMiddleware` 内部默认；不从 app barrel 导出）：`OPTIONS` → 未匹配路由（无 `routeOptions.url`）→ 路由配置含 `NoLoginRequired`，任一命中即放行。**不按路径前缀特判文档路由**：`GET /system/openapi` 显式声明 `accessControls: ['NoLoginRequired']`，**路由是唯一事实来源**。
-- **校验调用**：`options.verify` 存在 → 调用它（提供方自身就属这类服务：校验逻辑在它的 `services` 里，不走 HTTP）；否则调用 `options.client.verify(verifyInput)`。成功时 `request.user = result.user`、`request.token = result.token ?? 入参 token`。
-- **`mapError` 缺省**：`UserError` / `SystemError` 原样抛出；带 `__authFailure` 标记的失败（提供方 **明确拒绝**）→ `UserError(status ?? 'AUTH_FAILED', message)`；其余（网络 / 超时 / 非 JSON）→ `SystemError('EXTERNAL_SERVICE_ERROR', { cause })`。
-- **权限自注册**（`onReady`）：`registerPermissions !== false` **且** `client` 存在时，读框架路由注册表（core 装配期 root `onRoute` 采集）提取操作，非空则 `client.registerPermissionOperations({ service, version, operations })`。**失败不致命**：`log.error` 后继续启动。
+- **回填**：`client.verify(input)` 成功 → `request.user = result.user`、`request.token = result.token ?? 入参 token`。
+- **身份块缺失**：注册中间件时读不到身份块 → 抛错（`middlewares` 槽位必须在 `startServer` / `generateOpenApi` 的 app 上执行）。
 
 #### 5.2.2 鉴权提供方：框架只留契约，实现由业务注入且可任意替换
 
@@ -544,7 +532,9 @@ const client: AuthClient = {
     })
     const envelope = await res.json()
     if (!res.ok || envelope.status !== 'SUCCESS') {
-      throw Object.assign(new Error(envelope.message), { __authFailure: true, status: envelope.status })
+      // 「提供方明确拒绝」必须由实现自己抛标准错误——框架只透出 UserError / SystemError，
+      // 其余一律归为 EXTERNAL_SERVICE_ERROR（见 §5.2.1 的错误归类）。
+      throw new UserError(envelope.status ?? 'AUTH_FAILED', undefined, envelope.message)
     }
     return envelope.data
   },
@@ -563,7 +553,7 @@ const client: AuthClient = {
 ```
 
 - **签名不复刻**：框架**不提供**签名函数，直接用 `@taicode/auth-sdk` 的 `signToken`。签名是跨仓契约（account 侧用同一个包验签），框架自己复刻一份 `node:crypto` 实现，等于给自己多留一处会与契约漂移的副本；而收益（省 2 个传递依赖）并不存在：`crypto-js` / `json-stable-stringify` 在 account / expense / release / observai **四个仓里全部已经在用**，它们早已装过这个包。`@taicode/auth-sdk` 因此是 `dependencies`（§5.2 末尾）。
-- **`account` 服务自身不注入客户端**：它的校验逻辑就在自己的 `services` 里，用 `createAuthMiddleware(ctx, { verify })` 走进程内调用，不绕一圈 HTTP 回自己。**任何自带校验逻辑的服务都走这条路**，不必构造 HTTP 客户端。
+- **`account` 服务自身同样注入 `client`**：它的校验逻辑就在自己的 `services` 里，实现 `AuthClient` 时 `verify` 直接调进程内服务（不绕一圈 HTTP 回自己），`registerPermissionOperations` 直接写本地权限目录。**任何自带校验逻辑的服务都走这条**——`client` 只有一个注入点，没有「绕过 client 的另一条路」，这样框架就只需维护一种注入形状。
 
 
 ---
@@ -736,12 +726,12 @@ activate: listen(+ signal，仅 start 路径)
 一步到位，**不保留兼容层**（`modules` / `PENDING_MODULES` / `extraPlugins` 不做别名）。
 
 - **通用改造**：每仓在 `source/server.ts` 写 `defineServer`（含 `app` 身份块 + `resources` + `config`，目标 ≤ 30–40 行）+ `source/index.ts`（`startServer`）+ `build/openapi-gen.ts`（`generateOpenApi`）。原 `database` / `clients` 字段的职责统一收进 `resources` 资源包（`database` / `redis` / `cache` / 外链客户端）。删除 `plugins/{response,openapi,cors,schema,cookie,auth}.ts` 与 `config/{config,load-env,global-config}.ts`（`response` 收回 core（§5.1）；业务配置全部收敛进 `config()`，只留服务专属值 schema）。错误抛出统一改为 `@taicode/common-base` 的 `UserError` / `SystemError`（框架不重复实现错误类）。
-- **权限操作自注册收归框架（§5.2 / §10-11）**：删除各仓自写的权限提取与对 account SDK `registerPermissionOperation` 的调用（`release` / `notice` / `observai` 各有一份；`expense` 同理），改由 `createAuthMiddleware` 在内置（`registerPermissions` 默认 `true`，需注入 `account`）。account 自身不注入客户端，自然跳过。
+- **权限操作自注册收归框架（§5.2 / §10-11）**：删除各仓自写的权限提取与对 account SDK `registerPermissionOperation` 的调用（`release` / `notice` / `observai` 各有一份；`expense` 同理），改由 `createAuthMiddleware` 在 `onReady` **无条件**内置（不可关闭）。
 - **鉴权提供方实现改由业务注入（§5.2.2 / §10-23）**：各业务仓在 `middlewares` 槽位里自己实现 `AuthClient`（**baseUrl + 端点路径** + 凭证签名 + 自有 HTTP 栈），注入 `createAuthMiddleware(ctx, { client })`；框架只给类型。`release` / `expense` / `observai` 原有的 `clients/account` 可以复用其 HTTP 部分，只需补上 `AuthClient` 的两个方法。
-- **`account`（服务自身）**：`auth` 用 `createAuthMiddleware(ctx, { verify })` **整体替换校验实现**，原鉴权逻辑整体搬进 `verify`。本仓是提供方，无下游 SDK 删除任务。
+- **`account`（服务自身）**：同样实现 `AuthClient`，`verify` / `registerPermissionOperations` 直接调本地 `services`（进程内，不绕 HTTP）。**没有第二条注入路径**——不会为了本仓特殊需求再开一个 `verify` 选项。本仓是提供方，无下游 SDK 删除任务。
 - **`release` / `notice` / `expense`**：删除服务端生成的 account SDK（`packages/server/source/clients/account`）；改 `clients/index.ts`（去 account interceptor）与 `test/app.ts`。`console` 侧 SDK 不动；`observai` 手写客户端收敛为注入给 `auth` 的 `AuthClient` 实现。
 - **后台资源仓（`expense` / `observai`）**：queue consumer / cron 经单元的 `init()` / `dispose()` 或 `ctx.disposer` 承接。
-- **`release` 特例**：公开路由也要 verify 取 `user`，用 `createAuthMiddleware(ctx, { skip })` 显式表达 skip，不依赖默认值。
+- **`release` 特例（公开路由也要取 `user`）**：`skip` 已删除，不存在「自定义放行 + 仍然校验」的写法。做法是**把鉴权拆到路由级**——`preHandler` 里显式调 `client.verify`（或包一层仓内 helper 取 `request.user`），而不是给全局 `auth` 加放行开关。标准 `auth` 的跳过集合固定且只用于豁免，不能变成「取用户信息」的手段。
 - **数据形状**：`config()` 返回值里的 `account` 归一为 `{ enabled, serviceUrl, accessKey, secretKey }`——注意这是**业务侧**的形状（由各仓自己的 `AuthClient` 构造消费），**框架不再读取**。
 - **必须同步改造的调用点**（env 改由框架固定加载、配置改由 `config` 提供后）：`prisma.config.ts`、`vitest.config.ts`（显式 `loadEnvFiles()`）、`test/global-setup.ts`、`test/prisma.ts`、`scripts/seed-*.ts`。
 - **测试**：`config.mock.ts` 改为注入 `config`，测试进程用 `loadEnvFiles()` 加载 env；`createApp({ mode: 'test' })` 全部改为 `startServer(server, { listen: false })`。每阶段验收统一加一条：**测试用例数不减少、全绿**。
@@ -767,11 +757,11 @@ activate: listen(+ signal，仅 start 路径)
 8. **实现裁定（差异定稿）**：实现期发现 5 处「实现 vs 设计」差异，本轮统一定稿——① **空白 `x-request-id` 归一**：入站 header 经 `trim` 后为空视为缺失、重新 `randomUUID`，非空则 `trim` 后复用，且入口 `request.id`、日志字段 `requestId`、响应 header 回吐三者一致（§5.1）；② **内置中间件与自定义中间件统一为注册函数**：二者都走**同一个** `(app) => void | Promise<void>` 契约，工厂直接返回该函数、名字来自 `middlewares` 对象的键；适配逻辑在中间件内部（§4.2）；③ **`ctx.resources` 嵌套**：资源包一律挂在 `ctx.resources`，保留键冲突从根上消失（§6）；④ **`createRedis` 两个入口都构造惰性包装、均不建连**（§3.2 跳过集表 / 规则 A）；⑤ **`generateOpenApi` 不跑 `config`**，该路径 `ctx.config` 抛 `CONFIG_UNAVAILABLE`、任何单元不得在构造期读取（§3.2 / §6）。
 9. **`configure` 已删除（已裁定）**：公共契约不再提供 `configure(app)` 逃生口（§3.2 签名、§3.3 L3、§7.2 槽位表均已移除）。替代路径：需要非预置挂载单元（如 `@fastify/websocket`）时，在 `routers(ctx)` 里用 `ctx.app.register(...)` 自行注册。注意 `routers` 在 `middlewares` / `services` 之后执行，故插件的装饰器必须在与路由**同一个 `routers` 函数内**先注册，**不能跨阶段依赖**。
 10. **配置直接以 `ctx.config` 暴露（已裁定，替代旧访问器口径）**：`services` / `middlewares` 拿到的是**同一份 `Awaited<C>` 快照**，不再有 `readConfig(key)` 访问器，也没有 `onConfigChange` / 失效订阅。**配置一次加载、进程内不变**（§10-13）；框架内部（core：cookie / 系统路由 / auth）仍经内部访问器读同一份快照，该访问器**不进公共契约**。`ConfigContext`（`config` 入参）**没有** `config`（此时配置尚未就绪）。
-11. **权限操作自注册内置（已裁定）**：`createAuthMiddleware` 提供 `registerPermissions?: boolean`（**默认 `true`**，但**需要注入 `account` 客户端**），由业务注入的 `account.registerPermissionOperations` 向 account 提交本次启动可见的操作目录，体 `{ service, version, operations }`（`service` / `version` 取 `app` 身份块）。权限目录提取内置为 `core/modules/permission-operations`（`onRoute` 注册表 + `extractPermissionOperations` 导出，机制在 common、权限点在各仓）。**跳过**：显式 `registerPermissions: false`；未注入 `account`（自然排除 account 自身——它自己就是签发方）。**失败不致命**（`log.error` 后继续启动）。**`version` 必填**：身份块的 `version` 为必填字段，删除 `DEFAULT_VERSION`；权限注册与 openapi 均直接取该值。
+11. **权限操作自注册内置且不可关闭（已裁定；原带 `registerPermissions?: boolean` 的版本已删除）**：`createAuthMiddleware` 在 `onReady` **无条件**调用 `client.registerPermissionOperations`，提交本次启动可见的操作目录，体 `{ service, version, operations }`（`service` / `version` 取 `app` 身份块）。权限目录提取内置为 `core/modules/permission-operations`（root `onRoute` 注册表 + `extractPermissionOperations`，机制在 common、权限点在各仓）。**硬化**：按 `operation` 去重（首次声明保留，重复项 `log.warn`）+ 按 `operation` 升序**稳定排序**（目录不随路由注册顺序抖动，方便 account 侧 diff 与缓存）。**失败不致命**（`log.error` 后继续启动）；`version` 为空 / 操作集为空也 `log.warn`。**为什么不开放关闭**：权限目录是 account 侧判权的前提，关掉它只会让本服务的接口在权限系统里变成「未知操作」。**`version` 必填**：身份块的 `version` 为必填字段，删除 `DEFAULT_VERSION`；权限注册与 openapi 均直接取该值。
 12. **中间件名字正式化 + 逐单元日志（已裁定）**：① **类型层面**中间件就是一个注册函数 `(app) => void | Promise<void>`，**名字来自 `middlewares` 对象的键**（键即 name、键序即注册序），**不暴露 `dependsOn`**（§4.1 / §4.2）。② **逐单元日志**：中间件**注册**每个单元一条 `debug`；生命周期 **init / dispose** 逐单元 `debug`（开始 / 完成），失败 `error`；字段名固定为全拼（D5）`{ service, unit, stage }`（init / dispose 另加 `phase: 'init' | 'dispose'`），`unit` = 有效名字、`stage` ∈ `resources` / `services` / `middlewares`。
 13. **配置无热更新通道（已裁定，最终口径）**：先删 60 秒周期轮询（`setInterval` / `CONFIG_REFRESH_INTERVAL_MS`），**再删 Redis 失效通道**（`CONFIG_INVALIDATION_CHANNEL_SUFFIX` 订阅、`onConfigChange` / `unsubscribeConfig` 与 `config-maintenance.ts` 一并删除）。现状口径：**`config` 一次加载、进程内不变；无周期轮询、无变更通知、无失效订阅**。
 14. **删除 `messages`（已裁定）**：见 §10-6。`ServerConfig.messages` 与其下游（core `response` 的码 → 文案映射）一并删除；错误只给稳定**码**，文案归前端 / i18n，框架不再承载 `messages`。
-15. **`createProviderAuthMiddleware` 删除（已裁定）**：该函数与 `ProviderAuthMiddlewareOptions` 从设计中**彻底移除**。理由：`createAuthMiddleware(ctx, { verify })` 已可**整体替换校验实现**（`verify(input, ctx) => Promise<AuthVerifyResult>`，§5.2.1），无需另立一套骨架。
+15. **`createProviderAuthMiddleware` 删除（已裁定）**：该函数与 `ProviderAuthMiddlewareOptions` 从设计中**彻底移除**。理由：`AuthClient` 已是唯一的校验注入点（`createAuthMiddleware(ctx, { client })`，§5.2.1 / §5.2.2），无需另立一套骨架。
 16. **删除装配期依赖守卫（已裁定）**：删除装配期守卫（连同其专用错误码）。理由：`dependsOn` 已从契约与类型中移除（§10-3），**对要求不存在的东西做运行期检查没有意义**；类型层（含 `ServicesShape<S>` 闸门）已足够。
 17. **引入 `resources` 统一引导，取代 `database` / `clients`（已裁定）**：`ServerConfig.resources: (ctx: ResourcesContext) => R` **必填**，在 `config` **之前**（连 core 装配之前）执行；`ResourcesContext` 只含引导期存在的 `env` / `log` / `disposer` / `registerClassifyError`。资源包经 `ctx.resources`（`Live<Awaited<R>>`，剔 `false` 键）类型安全地交给后续每个阶段（不再写死 `database: Database`）。**三条硬约束**：① `resources` **返回值必须显式标注返回类型**（否则资源实现里的回调参数吃隐式 `any`）；② **缺省资源 = 显式可选 → `T | undefined`**（不是「键不存在」）；③ **`false` = 编译期静态开关**（不能做运行时条件；`Live<T>` 与运行时 `liveResources()` 双向剔除，保证二者一致）。框架只提供引导期 helper `createRedis(env, log?)` / `createCache({ env, prefix, redis?, log? })`（从 env 读 `REDIS_URL`，保持惰性包装规则 A），`createPrismaDatabaseModule` **已删除**（连同其专属 helper / 单测，见 §11-2）。**约定键**：`redis`（`createRedis` 返回值）→ 供 cache 与业务复用同一连接；数据层错误分类器由**每个资源各自**通过 `resources(ctx)` 的 `ctx.registerClassifyError(...)` 注册（一个资源一个，各管各的错误域；缺省落 `UNKNOWN_ERROR`）。**关闭序固定六步**：`flushRouters` → `flushMiddlewares` → `flushServices` → `disposeServices` → `flushConfig` → `flushResources`（阶段 `Disposer` 逆序 flush + services 逆序 dispose，§7.3）。
 18. **六槽位恒定：`routers` 必填（已裁定）**：`ServerConfig` 的结构固定为「一个身份块 + 五个工厂槽位」，**`routers` 不再可选**。系统路由由框架自动注册（5 条，先于业务路由），故没有业务路由的应用也必须显式传 `routers: () => {}`——不允许「省略 = 无业务路由」的隐式分支（`bootServer` 里不再有 `typeof server.routers === 'function'` 守卫）。代价是一行样板，收益是结构恒定、类型与运行时无分支，且「应用到底有没有业务路由」在定义处一目了然。
@@ -783,10 +773,17 @@ activate: listen(+ signal，仅 start 路径)
 
     - `core/modules/auth-provider` = **只有类型，零实现、零地址**（`client.ts` 已删；`AccountIntegrationConfig` / `readAccountConfig` / `accountClientFromConfig` 全部移除；**两个端点路径常量也已删除**——路径属于提供方侧契约）。
     - **命名提供方中性**：接口是 `AuthClient`，不是 `AccountClient`。account 只是当前的主要实现；自建 IAM / OIDC 网关 / 进程内静态校验都可以实现同一个接口替换掉它。类型名一旦叫 `Account*`，换提供方就等于「改框架」。
-    - 注入点：`createAuthMiddleware(ctx, { client })`，`client` 类型为 `AuthClient`（两个方法：`verify` / `registerPermissionOperations`）。
-    - **fail-closed**：`client` 与 `verify` 都未提供 → 请求期抛 `SystemError('AUTH_UNAVAILABLE')`。装了鉴权却无实现是配置错误，静默放行等于把所有受保护路由变成公开。
-    - `verify` 仍保留：它换的是「**整个校验流程**」（提供方自身就用它走进程内调用）；`client` 换的是「**怎么调提供方**」。优先级：`verify` > `client`。
-    - 失败语义仍留在 `auth`：`mapError` 默认只把带 `__authFailure` 标记的错误当 `UserError`，其余一律 `SystemError('EXTERNAL_SERVICE_ERROR')`；实现方只需在「提供方明确拒绝」时打这个标记。
+    - 注入点：`createAuthMiddleware(ctx, { client, cookieNames? })`，`client` **必填**（`AuthClient`：`verify` / `registerPermissionOperations`）。
+    - **缺少 `client` → 构造期抛错**（不是请求期 fail-closed，也没有 `verify` 备用通道）。装了鉴权却无实现是配置错误，应早在启动前暴露；这样也不存在「静默放行」的窗口。
+    - **失败语义固定**（`mapError` 已删除）：实现方**自己抛** `UserError` / `SystemError` → 框架原样透出；其余一律 `SystemError('EXTERNAL_SERVICE_ERROR')`。标记对象（`__authFailure`）的做法一并废弃——错误分类是响应契约，不能靠标记约定来传。
+24. **`auth` 配置面收敛为两个输入参数（已裁定，推翻决策 23 里的 `verify` / `mapError` 写法）**：`AuthMiddlewareOptions` 只剩 `{ client: AuthClient; cookieNames?: readonly string[] }`。删除的四项与理由：
+    - **`verify`**：与 `client` 语义重复（两个都能换校验实现），且 `verify` 让「校验逻辑」可以完全绕开 `AuthClient` 契约。删除后只剩一条注入形状，account 自身也走 `client`（方法里直接调本地 `services`）。
+    - **`cookieNames` 保留为参数**（不是身份块字段）：cookie 名属于「凭证从哪读」的运行时输入，请求期解析（显式参数 → `server.cookieNames` → `['token']`），既不进 `AppIdentity`，也不在注册期定型。
+    - **`skip`**：放行是安全决策。一旦可按服务改写，「这条路由要不要登录」就不再能从路由声明上读出来。约定只剩一条：**需要公开就声明 `config.accessControls: ['NoLoginRequired']`**。
+    - **`mapError`**：错误分类是响应契约（401/403 还是 500），让调用方替换等于允许各仓自造状态码。
+    - **`registerPermissions`**：权限目录是判权前提，不可关闭（见决策 11）。
+
+    判断口径：**选项只收「输入」（提供方、凭证在哪），不收「行为」**——所有行为开关最终都会变成「同一个框架，五种语义」。
 
 ---
 
@@ -795,6 +792,6 @@ activate: listen(+ signal，仅 start 路径)
 > 面向 `design.md` 本身与旁证目录（`proposals/*` / `research/*`）的维护规则，防止「已否决方案」以活规格形式残留、误导落地。
 
 1. **提案被否决 → 正文删规格，不留横幅糊弄**。被否决的 `proposals/*` / `research/*`：正文**不得保留任何可照着实现的规格**（类型定义、字段表、代码块、步骤清单、报错文案）。只保留三类内容：① 否决理由；② 仍然有效的现状事实对比；③ 不依赖被删概念的结论。历史由 git 保存，文档不是历史存档。
-2. **已删除概念不得以活规格出现**。凡属已裁定删除者（`database` / `clients` 字段（由 `resources` 取代） / `dependsOn` / `ServerModule` / `ModuleAssembly` / `CoreOptions` / `ResponseUnit` / `DEFAULT_VERSION` / `messages` / `mapStatus` / `configure(app)` / `readConfig` 公共访问器 / 60 秒周期轮询 / `validateLifecycleDependencies` / 装配期依赖守卫及其错误码 / `createProviderAuthMiddleware` / `createPrismaDatabaseModule` / `MiddlewareUnit`（中间件改为注册函数 + 对象键序，§4.2）/ `app/errors.ts` 里的错误类（改为复用 `@taicode/common-base`，D7）等），只能以「已删除 / 已否决 / 不得声明」的**陈述**出现，**不得**出现在代码块、类型签名或表格的规格列中。
-3. **结论变更要改口径，不要双份并存**。若某结论被推翻，**直接改结论本身**并注明现行做法（例如 `createProviderAuthMiddleware` → `createAuthMiddleware({ verify })`，§10-15 / §5.2.1），不得让同一文件里旧结论与新注记并存、自相矛盾。
+2. **已删除概念不得以活规格出现**。凡属已裁定删除者（`database` / `clients` 字段（由 `resources` 取代） / `dependsOn` / `ServerModule` / `ModuleAssembly` / `CoreOptions` / `ResponseUnit` / `DEFAULT_VERSION` / `messages` / `mapStatus` / `configure(app)` / `defaultMiddlewares` / `readConfig` 公共访问器 / 60 秒周期轮询 / `validateLifecycleDependencies` / 装配期依赖守卫及其错误码 / `createProviderAuthMiddleware` / `AccountClient` / `createPrismaDatabaseModule` / `auth` 的 `verify` / `skip` / `mapError` / `registerPermissions` / `AuthSkip` / `__authFailure` 标记（§10-24） / `MiddlewareUnit`（中间件改为注册函数 + 对象键序，§4.2）/ `app/errors.ts` 里的错误类（改为复用 `@taicode/common-base`，D7）等），只能以「已删除 / 已否决 / 不得声明」的**陈述**出现，**不得**出现在代码块、类型签名或表格的规格列中。
+3. **结论变更要改口径，不要双份并存**。若某结论被推翻，**直接改结论本身**并注明现行做法（例如 `createProviderAuthMiddleware` → `createAuthMiddleware({ client })`，§10-15 / §10-24 / §5.2.1），不得让同一文件里旧结论与新注记并存、自相矛盾。
 4. **`design.md` 的修改在 `main` 上 commit + push**（common 不再维护独立设计分支，见 §10-18）。

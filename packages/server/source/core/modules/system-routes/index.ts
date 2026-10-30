@@ -116,7 +116,9 @@ const SystemInfoSchema = routerSchema({
       runtime: z
         .object({
           serverUrl: z.string().nullable().describe('服务公网地址'),
-          cookieNames: z.array(z.string()).describe('Cookie 名称列表'),
+          cookieNames: z
+            .array(z.string())
+            .describe('Cookie 名称列表（取自已加载配置的 `server.cookieNames`）'),
         })
         .describe('运行时配置'),
     }),

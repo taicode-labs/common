@@ -31,7 +31,7 @@ export { createRateLimitMiddleware } from '../rate-limit/index.js'
 // ── 请求期 Redis / 缓存 helper（资源包里自行构造）─────────────────
 export { createRedis, createCache } from '../redis/index.js'
 
-// ── 文档出口路径（`GET /system/openapi`，供自定义 skip 判定）──────
+// ── 文档出口路径（`GET /system/openapi`；由框架在该路由上声明 `NoLoginRequired`）──
 export { OPENAPI_ROUTE_PATH } from '../core/modules/openapi/index.js'
 
 // 鉴权提供方的**地址与路径不在这里**：`serviceUrl`、具体端点路径都属于提供方的
@@ -51,7 +51,8 @@ export type {
   ServiceContext,
 } from '../core/types.js'
 export type { ConfigEnv } from '../core/env.js'
-export type { AuthSkip, AuthVerifyInput, AuthVerifyMetadata, AuthVerifyResult } from '../auth/index.js'
+export type { AuthVerifyInput, AuthVerifyMetadata, AuthVerifyResult } from '../auth/index.js'
+export type { AuthMiddlewareOptions } from '../auth/index.js'
 export type {
   AuthClient,
   AuthVerifyPayload,
