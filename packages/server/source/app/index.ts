@@ -150,7 +150,7 @@ export { defineServer, startServer, generateOpenApi } from '../core/entries.js'
 //   })
 //
 //   afterAll(async () => {
-//     await testServer.app.close()                  // 七步关闭，与生产同一条路径
+//     await testServer.app.close()                  // 八步关闭，与生产同一条路径
 //   })
 //
 //   beforeEach(async () => {

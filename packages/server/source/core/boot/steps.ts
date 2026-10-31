@@ -210,10 +210,7 @@ export async function buildResources<Resources, Config, Clients, Services, Env>(
  * 为什么必须是独立一步而不是 `buildResources` 内部：它是一道**有失败可能的装配动作**，
  * 入口需要能把它跟「构造」分开看（失败时已构造的资源照样要释放）。
  */
-export async function setupResources<Resources, Config, Clients, Services, Env>(
-  ctx: BootContext<Resources, Config, Clients, Services, Env>,
-  units: readonly ResourceSetupUnit[],
-): Promise<void> {
+export async function setupResources<Resources, Config, Clients, Services, Env>(ctx: BootContext<Resources, Config, Clients, Services, Env>, units: readonly ResourceSetupUnit[]): Promise<void> {
   await setupResourceUnits({ service: ctx.service, log: ctx.log, units })
 }
 
@@ -352,11 +349,7 @@ export async function registerDocumentRoutersStep<Resources, Config, Clients, Se
  * 由 `onClose` 钩子触发；spec 入口在 `finally` 里 `close()` 同样会走它——
  * 「构造了什么就释放什么」，构建脚本不再留下未释放的资源。
  */
-export function buildShutdownFlow<Resources, Config, Clients, Services, Env>(
-  ctx: BootContext<Resources, Config, Clients, Services, Env>,
-  services: Awaited<Services>,
-  resourceUnits: readonly ResourceSetupUnit[] = [],
-): () => Promise<void> {
+export function buildShutdownFlow<Resources, Config, Clients, Services, Env>(ctx: BootContext<Resources, Config, Clients, Services, Env>, services: Awaited<Services>, resourceUnits: readonly ResourceSetupUnit[] = []): () => Promise<void> {
   return async (): Promise<void> => {
     await runShutdown(
       {
@@ -378,11 +371,7 @@ export function buildShutdownFlow<Resources, Config, Clients, Services, Env>(
 }
 
 /** 把关闭流程挂到 `onClose`（两个入口都挂：谁 `close()` 谁负责释放） */
-export function installShutdownHook<Resources, Config, Clients, Services, Env>(
-  ctx: BootContext<Resources, Config, Clients, Services, Env>,
-  services: Awaited<Services>,
-  resourceUnits: readonly ResourceSetupUnit[] = [],
-): void {
+export function installShutdownHook<Resources, Config, Clients, Services, Env>(ctx: BootContext<Resources, Config, Clients, Services, Env>, services: Awaited<Services>, resourceUnits: readonly ResourceSetupUnit[] = []): void {
   const flow = buildShutdownFlow(ctx, services, resourceUnits)
   ctx.app.addHook('onClose', () => flow())
 }

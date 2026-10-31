@@ -354,9 +354,12 @@ describe('startServer', () => {
   })
 })
 
+/** `resources` 单元生命周期用例的开关（缺省两项都造） */
+type ProbeLifecycle = { setup?: boolean; dispose?: boolean }
+
 describe('resources 单元生命周期（setup / dispose）', () => {
   /** 造一个「记录调用」的资源单元 */
-  function probeResource(order: string[], name: string, lifecycle: { setup?: boolean; dispose?: boolean } = {}) {
+  function probeResource(order: string[], name: string, lifecycle: ProbeLifecycle = {}) {
     const { setup = true, dispose = true } = lifecycle
     const client = { name }
 

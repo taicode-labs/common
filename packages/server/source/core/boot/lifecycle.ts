@@ -126,22 +126,6 @@ async function runLifecycleUnit(params: LifecycleLogContext, unit: string, value
   }
 }
 
-/** 一个资源单元的可执行生命周期（含名字，用于日志） */
-export interface ResourceSetupUnit {
-  /** `resources` 对象里的键 */
-  name: string
-  /** `setup()` 本身（已从单元外壳上取好）；无 `setup` 时为 `undefined` */
-  setup?: () => void | Promise<void>
-  /** `dispose()` 本身（已从单元外壳上取好）；无 `dispose` 时为 `undefined` */
-  dispose?: () => void | Promise<void>
-}
-
-/** 资源单元阶段（`setup` / `dispose` 共用）的日志上下文 */
-export interface ResourceLifecycleParams extends LifecycleLogContext {
-  /** 有生命周期方法 `phase` 的资源单元（**按 `resources` 对象声明序**） */
-  units?: readonly ResourceSetupUnit[]
-}
-
 /**
  * 启动序：`services` 按**对象声明序**逐项 `await init?.()`；逐项打日志。
  */
@@ -152,11 +136,7 @@ export async function initServiceUnits(params: InitServiceUnitsParams): Promise<
 }
 
 /** 跑一个资源单元生命周期步骤（统一日志，失败冒泡给调用方决定） */
-async function runResourceUnit(
-  params: ResourceLifecycleParams,
-  unit: ResourceSetupUnit,
-  phase: typeof LIFECYCLE_PHASE_SETUP | typeof LIFECYCLE_PHASE_DISPOSE,
-): Promise<void> {
+async function runResourceUnit(params: ResourceLifecycleParams, unit: ResourceSetupUnit, phase: typeof LIFECYCLE_PHASE_SETUP | typeof LIFECYCLE_PHASE_DISPOSE): Promise<void> {
   const step = phase === LIFECYCLE_PHASE_SETUP ? unit.setup : unit.dispose
   if (!step) {
     return

@@ -146,7 +146,7 @@ describe('createTestServer', () => {
     expect(onResources).not.toHaveBeenCalled()
   })
 
-  it('关闭时走同一套七步流程（services 的 dispose 被调用）', async () => {
+  it('关闭时走同一套八步流程（services 的 dispose 被调用）', async () => {
     useEnv({ DATABASE_URL: APP_URL })
     const onDispose = vi.fn()
 

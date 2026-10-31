@@ -47,7 +47,7 @@ import type { FastifyInstance } from 'fastify'
  *
  * `startServer` 会 listen 并装信号处理器；测试用 `app.inject()`，且 vitest worker 收不到
  * SIGTERM。除此之外（env 分层 → resources → config → clients → services → `init()` →
- * middlewares → 系统路由 → routers、七步关闭）**逐行相同**。
+ * middlewares → 系统路由 → routers、八步关闭）**逐行相同**。
  *
  * ## 参数就是那个 `Server`，没有第二个参数
  *
@@ -63,7 +63,7 @@ import type { FastifyInstance } from 'fastify'
  * 测试里又拼了一份，与生产接线脱钩。
  *
  * **不额外包方法**：没有 `close()`、没有 `getDatabase()`、没有 `reset()`。`app` 就是原生
- * `FastifyInstance`，关闭就是 `await app.close()`，走同一套七步流程；连接串就是
+ * `FastifyInstance`，关闭就是 `await app.close()`，走同一套八步流程；连接串就是
  * `env.DATABASE_URL`。多包一层 `close()` 只是在已有接口上再加一个同义名，反而让「用哪个」变成
  * 需要记的事。
  */

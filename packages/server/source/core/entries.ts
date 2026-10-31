@@ -135,7 +135,7 @@ export function defineServer<Env = object, Resources = object, Config = object, 
  * 你**需要**知道的两件事：
  * - 端口只读 env 的 `API_PORT`，**不回退 `PORT`**（`PORT` 属 nginx）。`API_PORT=0` 让内核
  *   分配空闲端口，多实例本地调试靠它。
- * - 失败时已构造的资源会被按固定顺序释放（关闭流程七步），不会漏掉连接池；错误原样抛给
+ * - 失败时已构造的资源会被按固定顺序释放（关闭流程八步），不会漏掉连接池；错误原样抛给
  *   调用方——所以端口占用会让 `startServer` 直接 reject，需要在入口处接住。
  */
 export async function startServer<Resources, Config, Clients, Services, Env>(server: Server<Resources, Config, Clients, Services, Env>): Promise<FastifyInstance> {
@@ -168,7 +168,7 @@ export async function startServer<Resources, Config, Clients, Services, Env>(ser
   try {
     await ctx.app.listen({ port: resolvePort(env), host: DEFAULT_HOST })
   } catch (error) {
-    // 端口占用 / 地址不可用：把已构造的资源按固定七步释放掉，再把错误抛给调用方
+    // 端口占用 / 地址不可用：把已构造的资源按固定八步释放掉，再把错误抛给调用方
     await ctx.app.close()
     throw error
   }
