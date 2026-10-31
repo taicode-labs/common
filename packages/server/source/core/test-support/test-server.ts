@@ -11,6 +11,7 @@ import {
   registerRouters,
   registerSystemRoutesStep,
   resolveAppEnv,
+  setupResources,
 } from '../boot/steps.js'
 import { maskDatabaseUrl } from './database.js'
 import { prepareTestDatabase } from './environment.js'
@@ -117,7 +118,8 @@ export async function createTestServer<Resources, Config, Clients, Services, Env
   // 以下步序与 `startServer` 逐行对应，只去掉 listen 与信号处理器
   const ctx = createBootContext(server, env)
 
-  const { resources, classifyResourceError } = await buildResources(ctx)
+  const { resources, units: resourceUnits, classifyResourceError } = await buildResources(ctx)
+  await setupResources(ctx, resourceUnits)
   await registerCoreStep(ctx, classifyResourceError)
   await buildConfig(ctx, resources)
   const clients = await buildClients(ctx, resources)
@@ -131,7 +133,7 @@ export async function createTestServer<Resources, Config, Clients, Services, Env
   registerSystemRoutesStep(ctx, services)
   await registerRouters(ctx, services, clients)
 
-  installShutdownHook(ctx, services)
+  installShutdownHook(ctx, services, resourceUnits)
   await ctx.app.ready()
 
   ctx.log.info(

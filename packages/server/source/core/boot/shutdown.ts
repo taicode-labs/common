@@ -5,13 +5,17 @@
  * 关闭时按阶段**逆序 flush**：`routers → middlewares → services → clients → config → resources`
  * （后创建的先销毁；Prisma / Redis 这类资源**最后**才断）。
  *
- * `services` 阶段内部保持既有语义：先 flush 自己的 `disposer`（原 `stopProducers`），
- * 再 `disposeServices`（单元**逆序** `dispose`）。
+ * `services` / `resources` 阶段内部保持同一套语义：先 flush 自己的 `disposer`（构造期注册的
+ * 临时产物），再逐单元 `dispose`（声明序**逆序**）。
+ *
+ * ❗`resources` 阶段**顺序与 `services` 相反**：先 `disposeResources`（单元自己的连接）再
+ * `flushResources`（`ctx.disposer` 里的逃生口清理）。理由：单元 `dispose` 是「资源自身怎么关」
+ * 的正事，`disposer` 是临时产物；临时产物可能在 `dispose` 过程中被用到，不能先拆。
  *
  * `clients` 排在 `services` **之后**：服务单元 `dispose()` 时可能还要落一次外部调用。
  *
- * 固定七步：`flushRouters` → `flushMiddlewares` → `flushServices` → `disposeServices`
- * → `flushClients` → `flushConfig` → `flushResources`。
+ * 固定八步：`flushRouters` → `flushMiddlewares` → `flushServices` → `disposeServices`
+ * → `flushClients` → `flushConfig` → `disposeResources` → `flushResources`。
  *
  * 每步失败记日志、不阻断后续，最后聚合上报。
  */
@@ -22,6 +26,7 @@ const SHUTDOWN_ORDER = [
   'disposeServices',
   'flushClients',
   'flushConfig',
+  'disposeResources',
   'flushResources',
 ] as const
 

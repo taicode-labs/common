@@ -271,6 +271,21 @@ export { createRateLimitMiddleware } from '../rate-limit/index.js'
 // 或在没有 `REDIS_URL` 时退化成纯进程内一级缓存）。
 export { createRedis, createCache } from '../redis/index.js'
 
+// ── 资源单元（槽位内的生命周期）────────────────────────────────
+//
+// 资源多是第三方对象（PrismaClient / Redis client），形状改不了，所以 `setup()` 挂在外壳上：
+//
+// ```ts
+// resources: (ctx) => ({
+//   database: defineResource(createPrisma(ctx.env.DATABASE_URL), {
+//     async setup() { await pushSchema(ctx.env.DATABASE_URL) },   // 框架在 config 之前调
+//   }),
+// })
+// ```
+//
+// 只有 `setup`，没有 `dispose`：释放走 `ctx.disposer`（创建处登记）。
+export { defineResource } from '../core/resource.js'
+
 // ── 类型 ─────────────────────────────────────────────────────────
 export type {
   AppEnv,
@@ -284,6 +299,7 @@ export type {
   MiddlewareContext,
   MiddlewareEntry,
   MiddlewareUnit,
+  ResourceUnit,
   ResourcesContext,
   ResourcesView,
   RouterContext,

@@ -16,6 +16,7 @@ import {
   registerRouters,
   registerSystemRoutesStep,
   resolveAppEnv,
+  setupResources,
 } from './boot/steps.js'
 import { loadEnvironment, resolveConfigEnv } from './env.js'
 import { SERVER_BRAND } from './types.js'
@@ -142,7 +143,8 @@ export async function startServer<Resources, Config, Clients, Services, Env>(ser
 
   const ctx = createBootContext(server, env)
 
-  const { resources, classifyResourceError } = await buildResources(ctx)
+  const { resources, units: resourceUnits, classifyResourceError } = await buildResources(ctx)
+  await setupResources(ctx, resourceUnits)
   await registerCoreStep(ctx, classifyResourceError)
   await buildConfig(ctx, resources)
   const clients = await buildClients(ctx, resources)
@@ -152,7 +154,7 @@ export async function startServer<Resources, Config, Clients, Services, Env>(ser
   registerSystemRoutesStep(ctx, services)
   await registerRouters(ctx, services, clients)
 
-  installShutdownHook(ctx, services)
+  installShutdownHook(ctx, services, resourceUnits)
 
   // 信号处理器「随 listen 装、随 close 卸」。但 Fastify 一旦 listening 就拒绝 `addHook`，
   // 所以 onClose 里的 detach 必须先挂上，处理器本身等 listen 成功后再装。

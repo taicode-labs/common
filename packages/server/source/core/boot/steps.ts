@@ -13,10 +13,12 @@ import {
   liveResources,
   provideConfig,
   readConfigKey,
+  splitResourceUnits,
 } from './context.js'
 import {
   CLIENTS_STAGE,
   CONFIG_STAGE,
+  disposeResourceUnits,
   disposeServices,
   disposeStage,
   MIDDLEWARES_STAGE,
@@ -24,10 +26,12 @@ import {
   RESOURCES_STAGE,
   ROUTERS_STAGE,
   SERVICES_STAGE,
+  setupResourceUnits,
 } from './lifecycle.js'
 import { runShutdown } from './shutdown.js'
 
 import type { ConfigAccess } from './context.js'
+import type { ResourceSetupUnit } from './lifecycle.js'
 import type { ConfigEnv } from '../env.js'
 import type { AppEnv, AppInstance, ClientsView, ErrorClassifier, LoggerLike, MiddlewareEntry, ResourcesView, Server } from '../types.js'
 import type { FastifyInstance } from 'fastify'
@@ -163,13 +167,20 @@ function combineClassifiers(classifiers: ErrorClassifier[]): ErrorClassifier | u
 }
 
 export interface ResourceBuildResult<Resources> {
-  /** 剔除了「编译期静态关闭」（值为 `false`）的键 */
+  /** 剔除了「编译期静态关闭」（值为 `false`）的键，并完成单元解包 */
   resources: ResourcesView<Resources>
+  /** 待执行的资源 `setup`（按声明序；空数组 = 无需准备） */
+  units: ResourceSetupUnit[]
   /** 各资源注册的分类器合成结果（零个 = `undefined`） */
   classifyResourceError: ErrorClassifier | undefined
 }
 
-/** `resources(ctx)`：**只构造、不建连**（仅运行期入口执行） */
+/**
+ * `resources(ctx)`：**只构造、不建连**（仅运行期入口执行）。
+ *
+ * 只看两件事：调用工厂、拆解单元（视图 + 待执行的 `setup`）。**不执行** `setup` —— 那是下一个
+ * 单步 `setupResources`，两个入口各自显式写明（与整个 `steps.ts` 【步料不是流程】的定位一致）。
+ */
 export async function buildResources<Resources, Config, Clients, Services, Env>(ctx: BootContext<Resources, Config, Clients, Services, Env>): Promise<ResourceBuildResult<Resources>> {
   const classifiers: ErrorClassifier[] = []
 
@@ -184,10 +195,26 @@ export async function buildResources<Resources, Config, Clients, Services, Env>(
     }),
   )) as Resources
 
+  const { view, units } = splitResourceUnits(built as object)
+
   return {
-    resources: liveResources(built as object) as ResourcesView<Resources>,
+    resources: view as ResourcesView<Resources>,
+    units,
     classifyResourceError: combineClassifiers(classifiers),
   }
+}
+
+/**
+ * 资源单元 `setup` 步：建连验证 / 同步库结构 / 预热，**在 `config` 之前**。
+ *
+ * 为什么必须是独立一步而不是 `buildResources` 内部：它是一道**有失败可能的装配动作**，
+ * 入口需要能把它跟「构造」分开看（失败时已构造的资源照样要释放）。
+ */
+export async function setupResources<Resources, Config, Clients, Services, Env>(
+  ctx: BootContext<Resources, Config, Clients, Services, Env>,
+  units: readonly ResourceSetupUnit[],
+): Promise<void> {
+  await setupResourceUnits({ service: ctx.service, log: ctx.log, units })
 }
 
 /**
@@ -320,12 +347,16 @@ export async function registerDocumentRoutersStep<Resources, Config, Clients, Se
 }
 
 /**
- * 关闭流程（固定七步，顺序写在 `shutdown.ts` 里，不可覆盖）。
+ * 关闭流程（固定八步，顺序写在 `shutdown.ts` 里，不可覆盖）。
  *
  * 由 `onClose` 钩子触发；spec 入口在 `finally` 里 `close()` 同样会走它——
  * 「构造了什么就释放什么」，构建脚本不再留下未释放的资源。
  */
-export function buildShutdownFlow<Resources, Config, Clients, Services, Env>(ctx: BootContext<Resources, Config, Clients, Services, Env>, services: Awaited<Services>): () => Promise<void> {
+export function buildShutdownFlow<Resources, Config, Clients, Services, Env>(
+  ctx: BootContext<Resources, Config, Clients, Services, Env>,
+  services: Awaited<Services>,
+  resourceUnits: readonly ResourceSetupUnit[] = [],
+): () => Promise<void> {
   return async (): Promise<void> => {
     await runShutdown(
       {
@@ -337,6 +368,7 @@ export function buildShutdownFlow<Resources, Config, Clients, Services, Env>(ctx
         disposeServices: () => disposeServices({ service: ctx.service, log: ctx.log, services: services as Record<string, unknown> }),
         flushClients: () => disposeStage({ service: ctx.service, log: ctx.log, stage: CLIENTS_STAGE, disposer: ctx.disposers.clients }),
         flushConfig: () => disposeStage({ service: ctx.service, log: ctx.log, stage: CONFIG_STAGE, disposer: ctx.disposers.config }),
+        disposeResources: () => disposeResourceUnits({ service: ctx.service, log: ctx.log, units: resourceUnits }),
         flushResources: () =>
           disposeStage({ service: ctx.service, log: ctx.log, stage: RESOURCES_STAGE, disposer: ctx.disposers.resources }),
       },
@@ -346,7 +378,11 @@ export function buildShutdownFlow<Resources, Config, Clients, Services, Env>(ctx
 }
 
 /** 把关闭流程挂到 `onClose`（两个入口都挂：谁 `close()` 谁负责释放） */
-export function installShutdownHook<Resources, Config, Clients, Services, Env>(ctx: BootContext<Resources, Config, Clients, Services, Env>, services: Awaited<Services>): void {
-  const flow = buildShutdownFlow(ctx, services)
+export function installShutdownHook<Resources, Config, Clients, Services, Env>(
+  ctx: BootContext<Resources, Config, Clients, Services, Env>,
+  services: Awaited<Services>,
+  resourceUnits: readonly ResourceSetupUnit[] = [],
+): void {
+  const flow = buildShutdownFlow(ctx, services, resourceUnits)
   ctx.app.addHook('onClose', () => flow())
 }

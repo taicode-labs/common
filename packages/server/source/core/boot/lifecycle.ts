@@ -29,9 +29,13 @@ export const MIDDLEWARES_STAGE = 'middlewares'
 export const ROUTERS_STAGE = 'routers'
 
 /** 生命周期相位（逐单元日志字段 `phase`） */
+export const LIFECYCLE_PHASE_SETUP = 'setup'
 export const LIFECYCLE_PHASE_INIT = 'init'
 export const LIFECYCLE_PHASE_DISPOSE = 'dispose'
-export type LifecyclePhase = typeof LIFECYCLE_PHASE_INIT | typeof LIFECYCLE_PHASE_DISPOSE
+export type LifecyclePhase =
+  | typeof LIFECYCLE_PHASE_SETUP
+  | typeof LIFECYCLE_PHASE_INIT
+  | typeof LIFECYCLE_PHASE_DISPOSE
 
 /**
  * 逐单元生命周期日志上下文。
@@ -73,6 +77,22 @@ export interface InitServiceUnitsParams extends LifecycleLogContext {
   services?: Record<string, unknown>
 }
 
+/** `setupResourceUnits` / `disposeResourceUnits` 入参（资源单元有 `setup` / `dispose`） */
+export interface ResourceLifecycleParams extends LifecycleLogContext {
+  /** 有生命周期方法的资源单元（**按 `resources` 对象声明序**） */
+  units?: readonly ResourceSetupUnit[]
+}
+
+/** 一个资源单元的可执行生命周期（含名字，用于日志） */
+export interface ResourceSetupUnit {
+  /** `resources` 对象里的键 */
+  name: string
+  /** `setup()` 本身（已从单元外壳上取好）；无 `setup` 时为 `undefined` */
+  setup?: () => void | Promise<void>
+  /** `dispose()` 本身（已从单元外壳上取好）；无 `dispose` 时为 `undefined` */
+  dispose?: () => void | Promise<void>
+}
+
 async function callInit(unit: unknown): Promise<void> {
   if (isObject(unit) && typeof unit.init === 'function') {
     await (unit.init as () => void | Promise<void>)()
@@ -106,12 +126,83 @@ async function runLifecycleUnit(params: LifecycleLogContext, unit: string, value
   }
 }
 
+/** 一个资源单元的可执行生命周期（含名字，用于日志） */
+export interface ResourceSetupUnit {
+  /** `resources` 对象里的键 */
+  name: string
+  /** `setup()` 本身（已从单元外壳上取好）；无 `setup` 时为 `undefined` */
+  setup?: () => void | Promise<void>
+  /** `dispose()` 本身（已从单元外壳上取好）；无 `dispose` 时为 `undefined` */
+  dispose?: () => void | Promise<void>
+}
+
+/** 资源单元阶段（`setup` / `dispose` 共用）的日志上下文 */
+export interface ResourceLifecycleParams extends LifecycleLogContext {
+  /** 有生命周期方法 `phase` 的资源单元（**按 `resources` 对象声明序**） */
+  units?: readonly ResourceSetupUnit[]
+}
+
 /**
  * 启动序：`services` 按**对象声明序**逐项 `await init?.()`；逐项打日志。
  */
 export async function initServiceUnits(params: InitServiceUnitsParams): Promise<void> {
   for (const key of Object.keys(params.services ?? {})) {
     await runLifecycleUnit(params, key, params.services?.[key], LIFECYCLE_PHASE_INIT)
+  }
+}
+
+/** 跑一个资源单元生命周期步骤（统一日志，失败冒泡给调用方决定） */
+async function runResourceUnit(
+  params: ResourceLifecycleParams,
+  unit: ResourceSetupUnit,
+  phase: typeof LIFECYCLE_PHASE_SETUP | typeof LIFECYCLE_PHASE_DISPOSE,
+): Promise<void> {
+  const step = phase === LIFECYCLE_PHASE_SETUP ? unit.setup : unit.dispose
+  if (!step) {
+    return
+  }
+
+  const fields: LifecycleUnitLogFields = { service: params.service ?? '', unit: unit.name, stage: RESOURCES_STAGE, phase }
+  params.log?.debug(fields, `[lifecycle] ${phase} "${unit.name}" start`)
+  try {
+    await step()
+    params.log?.debug(fields, `[lifecycle] ${phase} "${unit.name}" done`)
+  } catch (error) {
+    params.log?.error({ ...fields, error }, `[lifecycle] ${phase} "${unit.name}" failed`)
+    throw error
+  }
+}
+
+/**
+ * `resources` 的装配期准备：按**对象声明序**逐项 `await setup()`；逐项打日志。
+ *
+ * 与 `initServiceUnits` 同形，差别在单元来源：资源值往往是第三方对象（没有 `setup` 方法），
+ * 单元外壳由 `buildResources` 在解包时收集成 `{ name, setup, dispose }`。
+ *
+ * **失败即中断**：资源准备失败时后续资源、`config`、`services` 都没有意义，直接冒泡给入口，
+ * 由入口把已构造的资源释放掉（与「端口占用」同一处理）。不放进关闭流程聚合——那不是关闭失败。
+ */
+export async function setupResourceUnits(params: ResourceLifecycleParams): Promise<void> {
+  for (const unit of params.units ?? []) {
+    await runResourceUnit(params, unit, LIFECYCLE_PHASE_SETUP)
+  }
+}
+
+/**
+ * `resources` 的关闭：按声明序**逆序**逐项 `await dispose()`。
+ *
+ * 与 `disposeServices` 同语义：单元级失败已 `log.error`，此处吞掉以保证单个资源不阻断其他资源。
+ *
+ * 在关闭流程中排在 `flushResources`（阶段 `Disposer`）**之前**：单元 `dispose` 是资源自己的
+ * 正事（断连），而 `disposer` 是本阶段临时产物的逃生口，后者不应挡住前者。
+ */
+export async function disposeResourceUnits(params: ResourceLifecycleParams): Promise<void> {
+  for (const unit of [...(params.units ?? [])].reverse()) {
+    try {
+      await runResourceUnit(params, unit, LIFECYCLE_PHASE_DISPOSE)
+    } catch {
+      // 单元级已 log.error；此处仅保证不阻断其他资源
+    }
   }
 }
 

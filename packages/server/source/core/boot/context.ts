@@ -1,5 +1,6 @@
 import { SystemError } from '@taicode/common-base'
 
+import type { ResourceSetupUnit } from './lifecycle.js'
 import type { Disposer } from '@taicode/common-base'
 import type {
   AppEnv,
@@ -10,6 +11,7 @@ import type {
   ErrorClassifier,
   LoggerLike,
   MiddlewareContext,
+  ResourceUnit,
   ResourcesContext,
   ResourcesView,
   RouterContext,
@@ -37,6 +39,50 @@ export function liveResources(resources: object): Record<string, unknown> {
     }
   }
   return result
+}
+
+/** 单元外壳的运行时识别（`defineResource` 产物的唯一形状） */
+function isResourceUnit(value: unknown): value is ResourceUnit<unknown> {
+  return typeof value === 'object' && value !== null && 'value' in value && !('then' in value)
+}
+
+/**
+ * 把 `resources(ctx)` 的返回值拆成「对外视图」与「可执行生命周期列表」。
+ *
+ * 三件事：
+ * - **解包**：`defineResource(client, …)` → 视图里是 `client` 本身；裸对象原样（单元可选）；
+ * - **收集**：有 `setup` / `dispose` 的单元按**对象声明序**收集成 `{ name, setup, dispose }`，
+ *   分别交给 `setupResourceUnits` / `disposeResourceUnits` 执行；
+ * - **剔除**：`false` 键与 `liveResources` 同口径（静态关闭的资源不参与生命周期）。
+ *
+ * ❗识别靠 `'value' in obj && !('then' in obj)`：`Resources` 允许是 Promise（`Awaited<>`
+ * 归一），但**单个资源值本身是 thenable 的极端情况**不当单元——宁可把它当裸值，
+ * 也不要把它错当单元。
+ */
+export function splitResourceUnits(resources: object): {
+  view: Record<string, unknown>
+  units: ResourceSetupUnit[]
+} {
+  const view: Record<string, unknown> = {}
+  const units: ResourceSetupUnit[] = []
+
+  for (const [key, value] of Object.entries(resources)) {
+    if (value === false) {
+      continue
+    }
+    if (isResourceUnit(value)) {
+      view[key] = value.value
+      const setup = typeof value.setup === 'function' ? value.setup.bind(value) : undefined
+      const dispose = typeof value.dispose === 'function' ? value.dispose.bind(value) : undefined
+      if (setup || dispose) {
+        units.push({ name: key, setup, dispose })
+      }
+      continue
+    }
+    view[key] = value
+  }
+
+  return { view, units }
 }
 
 /**

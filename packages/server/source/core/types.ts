@@ -104,6 +104,78 @@ export interface RedisHandle {
 }
 
 /**
+ * 资源单元：**值 + 生命周期分离**。
+ *
+ * 为什么不把生命周期挂在值上（像 service 的 `init` / `dispose`）：资源多是**第三方对象**
+ * （`PrismaClient`、Redis client、连接池），形状改不了 —— `prisma.setup = …` 是在改别人的类型。
+ * 单元是框架私有外壳，`value` 保持原样。
+ *
+ * ## 与 `ctx.disposer` 的分工
+ *
+ * 两者都能释放，但默认路径不同：
+ * - **资源自己的连接 / 句柄 → `dispose()`**：它和资源写在同一个对象里，一处表达完。
+ * - **`ctx.disposer` → 逃生口**：非常规清理（不是这个资源自身的句柄、需要跨资源协调、
+ *   临时产物），或资源值确实是裸对象、不想包单元时。
+ *
+ * 这正是「框架收起具体实现，`ctx` 留给特殊情况」的分工：正常情况不需要知道 `ctx.disposer`
+ * 存在。
+ *
+ * ```ts
+ * resources: (ctx) => ({
+ *   database: defineResource(createPrisma(ctx.env.DATABASE_URL), {
+ *     // 自动执行：startServer / createTestServer 都会调，生产与测试同一份
+ *     async setup() { await pushSchema(ctx.env.DATABASE_URL) },
+ *     dispose: () => prisma.$disconnect(),
+ *   }),
+ *   cache: ctx.env.REDIS_URL ? defineResource(createRedis(ctx.env.REDIS_URL)) : false,
+ * })
+ * ```
+ */
+export interface ResourceUnit<Value> {
+  /** 真正的资源对象（框架不碰） */
+  readonly value: Value
+  /**
+   * 装配期准备（建连验证、同步库结构、预热……）。
+   *
+   * **何时跑**：`resources` 槽位构造完成后、`config` 槽位之前，按**对象声明序**逐项 `await`。
+   * 排在 `config` 之前是硬要求：`config` 常从数据库读（如 `SystemConfig` 表），库没准备好
+   * 它就连不上。
+   *
+   * **谁跑**：框架。两个入口都调，应用永不手调；`generateOpenApi` 不调（出 spec 不构造资源）。
+   *
+   * **不要在这里写 `if (ENV === 'test')`**：准备动作本身应当是状态驱动的（迁移工具会自己比对
+   * 现状、只补差量），生产与测试跑同一份代码。需要区分环境时，区分点应当来自 `ctx.env`，
+   * 而不是「跑不跑这个函数」。
+   */
+  setup?(): void | Promise<void>
+  /**
+   * 关闭时释放本资源（断连、清池、flush……）。
+   *
+   * **何时跑**：关闭流程的最后一步（`resources` 阶段），按声明序**逆序**逐项 `await`——
+   * 后创建的先销毁；此时 `services` / `clients` / `config` 都已关完，不会再有使用方。
+   *
+   * **unit 级失败只记日志、不阻断其他资源**（关闭不能半途中断）。
+   */
+  dispose?(): void | Promise<void>
+}
+
+/** 资源单元的生命周期（`defineResource` 的第二个参数） */
+export interface ResourceLifecycle {
+  setup?(): void | Promise<void>
+  dispose?(): void | Promise<void>
+}
+
+/**
+ * 构造资源单元（唯一的正当方式）。
+ *
+ * 实现见 `core/resource.ts`（`types.ts` 只放类型，不放运行时值）。
+ */
+export type DefineResource = <Value>(value: Value, lifecycle?: ResourceLifecycle) => ResourceUnit<Value>
+
+/** 单元 → 值；非单元原样通过（`defineResource` 是可选的，裸对象照旧可用） */
+type UnwrapResource<Value> = Value extends ResourceUnit<infer Inner> ? Inner : Value
+
+/**
  * 剔掉「静态关闭」的键，并从保留键的类型里抹掉 `false` 分支（编译期静态开关）。
  *
  * 三种写法，三种语义，都被精确表达：
@@ -120,8 +192,16 @@ export type Live<Value> = {
   [K in keyof Value as [Exclude<Value[K], false>] extends [never] ? never : K]: Exclude<Value[K], false>
 }
 
-/** 框架在 ctx 上暴露的资源视图（`Awaited<>` 归一 + `false` 键剔除） */
-export type ResourcesView<Resources> = Live<Awaited<Resources>>
+/**
+ * 框架在 ctx 上暴露的资源视图（`Awaited<>` 归一 + `false` 键剔除 + **单元解包**）。
+ *
+ * 解包是必须的：`ctx.resources.database` 必须是那个客户端本身，不能是
+ * `ResourceUnit<PrismaClient>` —— 否则每个消费方都要多写一层 `.value`，而单元外壳
+ * 是框架用来挂 `setup` 的实现细节。
+ */
+export type ResourcesView<Resources> = Live<{
+  [K in keyof Awaited<Resources>]: UnwrapResource<Awaited<Resources>[K]>
+}>
 
 /** 框架在 ctx 上暴露的客户端视图（口径同 `ResourcesView`） */
 export type ClientsView<Clients> = Live<Awaited<Clients>>

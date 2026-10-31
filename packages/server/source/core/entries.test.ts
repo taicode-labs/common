@@ -3,6 +3,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { createAuthMiddleware } from '../auth/index.js'
 import { defineServer, generateOpenApi, startServer } from './entries.js'
 import { routerSchema } from './modules/schema/builders.js'
+import { defineResource } from './resource.js'
 
 const IDENTITY = { service: 'probe', title: 'Probe', version: '0.0.0' }
 
@@ -350,5 +351,201 @@ describe('startServer', () => {
     expect(seen.fromConfig).toBe(seen.fromResources)
     delete process.env.SERVICE_TOKEN
     await app.close()
+  })
+})
+
+describe('resources 单元生命周期（setup / dispose）', () => {
+  /** 造一个「记录调用」的资源单元 */
+  function probeResource(order: string[], name: string, lifecycle: { setup?: boolean; dispose?: boolean } = {}) {
+    const { setup = true, dispose = true } = lifecycle
+    const client = { name }
+
+    return defineResource(client, {
+      ...(setup ? { setup: () => { order.push(`setup:${name}`) } } : {}),
+      ...(dispose ? { dispose: () => { order.push(`dispose:${name}`) } } : {}),
+    })
+  }
+
+  it('setup 在 resources 之后、config 之前，逐项按声明序执行', async () => {
+    const order: string[] = []
+
+    const server = defineServer({
+      app: IDENTITY,
+      resources: () => {
+        order.push('resources')
+        return { first: probeResource(order, 'first'), second: probeResource(order, 'second') }
+      },
+      config: () => {
+        order.push('config')
+        return {}
+      },
+      services: () => ({}),
+      middlewares: () => [],
+      routers: () => {},
+    })
+
+    const app = await startServer(server)
+
+    expect(order).toEqual(['resources', 'setup:first', 'setup:second', 'config'])
+
+    await app.close()
+  })
+
+  it('消费方拿到的是解包后的值，不是单元外壳', async () => {
+    const order: string[] = []
+    let seen: unknown
+
+    const server = defineServer({
+      app: IDENTITY,
+      resources: () => ({ database: probeResource(order, 'database') }),
+      config: (ctx) => {
+        seen = ctx.resources.database
+        return {}
+      },
+      services: () => ({}),
+      middlewares: () => [],
+      routers: () => {},
+    })
+
+    const app = await startServer(server)
+
+    // 看到的是裸 client（`{ name: 'database' }`），没有 `value` / `setup` 外壳
+    expect(seen).toEqual({ name: 'database' })
+
+    await app.close()
+  })
+
+  it('裸对象（无单元外壳）照旧可用，不产生 setup / dispose 调用', async () => {
+    const order: string[] = []
+
+    const server = defineServer({
+      app: IDENTITY,
+      resources: () => ({ bare: { name: 'bare' } }),
+      config: () => ({ picked: true }),
+      services: () => ({}),
+      middlewares: () => [],
+      routers: () => {},
+    })
+
+    const app = await startServer(server)
+    await app.close()
+
+    expect(order).toEqual([])
+  })
+
+  it('setup 在每次装配时都跑（不做一次性记忆，迁移本身靠状态判定）', async () => {
+    const order: string[] = []
+    const server = defineServer({
+      app: IDENTITY,
+      resources: () => ({ database: probeResource(order, 'database', { dispose: false }) }),
+      config: () => ({}),
+      services: () => ({}),
+      middlewares: () => [],
+      routers: () => {},
+    })
+
+    const first = await startServer(server)
+    await first.close()
+    const second = await startServer(server)
+    await second.close()
+
+    expect(order).toEqual(['setup:database', 'setup:database'])
+  })
+
+  it('setup 抛错时装配中断（config 不跑），错误冒泡给入口', async () => {
+    const order: string[] = []
+
+    const server = defineServer({
+      app: IDENTITY,
+      resources: () => ({
+        database: defineResource({ name: 'database' }, {
+          setup: () => {
+            throw new Error('migrate failed')
+          },
+        }),
+      }),
+      config: () => {
+        order.push('config')
+        return {}
+      },
+      services: () => ({}),
+      middlewares: () => [],
+      routers: () => {},
+    })
+
+    await expect(startServer(server)).rejects.toThrow(/migrate failed/)
+    expect(order).toEqual([])
+  })
+
+  it('dispose 按声明序**逆序**执行，排在 flushResources（disposer）之前', async () => {
+    const order: string[] = []
+
+    const server = defineServer({
+      app: IDENTITY,
+      resources: (ctx) => {
+        ctx.disposer.add(() => {
+          order.push('disposer:resources')
+        })
+
+        return { first: probeResource(order, 'first'), second: probeResource(order, 'second') }
+      },
+      config: () => ({}),
+      services: () => ({}),
+      middlewares: () => [],
+      routers: () => {},
+    })
+
+    const app = await startServer(server)
+    order.length = 0
+    await app.close()
+
+    expect(order).toEqual(['dispose:second', 'dispose:first', 'disposer:resources'])
+  })
+
+  it('单个资源 dispose 失败不阻断其他资源（同阶段语义）', async () => {
+    const order: string[] = []
+
+    const server = defineServer({
+      app: IDENTITY,
+      resources: () => ({
+        broken: defineResource({ name: 'broken' }, {
+          dispose: () => {
+            throw new Error('disconnect failed')
+          },
+        }),
+        healthy: probeResource(order, 'healthy', { setup: false }),
+      }),
+      config: () => ({}),
+      services: () => ({}),
+      middlewares: () => [],
+      routers: () => {},
+    })
+
+    const app = await startServer(server)
+    await expect(app.close()).resolves.toBeUndefined()
+
+    // 逆序：healthy 先于 broken；broken 抛错被吞，healthy 已经跑过
+    expect(order).toEqual(['dispose:healthy'])
+  })
+
+  it('出 spec 路径既不构造 resources，也不跑 setup', async () => {
+    const onSetup = vi.fn()
+
+    const server = defineServer({
+      app: IDENTITY,
+      resources: () => ({ database: defineResource({ name: 'database' }, { setup: onSetup }) }),
+      config: () => {
+        throw new Error('config 不应在出 spec 路径被调用')
+      },
+      services: () => ({}),
+      middlewares: () => [],
+      routers: ({ app }) => {
+        app.get('/probe', { schema: ROUTE_SCHEMA }, async () => ({ ok: true }))
+      },
+    })
+
+    await generateOpenApi(server)
+
+    expect(onSetup).not.toHaveBeenCalled()
   })
 })
