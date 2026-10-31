@@ -36,7 +36,7 @@ function buildServer(seen: SeenDatabaseUrl = {}) {
     config: () => ({ server: { cookieNames: ['token'] } }),
     clients: () => ({}),
     services: () => ({}),
-    middlewares: () => ({}),
+    middlewares: () => [],
     routers: ({ app }) => {
       app.get('/probe', { schema: ROUTE_SCHEMA }, async () => ({ ok: true }))
     },
@@ -75,16 +75,18 @@ describe('createTestServer', () => {
     await testServer.app.close()
   })
 
-  it('数据层被强制指向 *_test（resources 拿到的 DATABASE_URL 已改写）', async () => {
+  it('数据层被结算到 *_test（resources 从 ctx.env 拿到的就是测试目标），且不改写全局 process.env', async () => {
     useEnv({ DATABASE_URL: APP_URL })
     const seen: SeenDatabaseUrl = {}
 
     const testServer = await createTestServer(buildServer(seen))
 
+    // resources 从 `ctx.env.DATABASE_URL` 读到的是结算后的测试目标
     expect(seen.databaseUrl).toContain('schema=probe_test')
-    expect(process.env.DATABASE_URL).toContain('schema=probe_test')
     // 交出来的连接串就是「测试实际连的那个」，不是从 process.env 再推一遍
     expect(testServer.env.DATABASE_URL).toBe(seen.databaseUrl)
+    // **不改写全局 process.env.DATABASE_URL**：测试目标只属于本次装配，避免同进程并行串扰
+    expect(process.env.DATABASE_URL).toBe(APP_URL)
 
     await testServer.app.close()
   })
@@ -187,7 +189,7 @@ describe('createTestServer', () => {
         config: () => config,
         clients: () => clients,
         services: () => services,
-        middlewares: () => ({}),
+        middlewares: () => [],
         routers: () => {},
       }),
     )

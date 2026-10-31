@@ -5,7 +5,7 @@ import { MemoryRateLimitStore } from './memory-store.js'
 import { readServerIdentity } from '../core/modules/identity/index.js'
 
 import type { RateLimitRule } from '../core/type-augment.js'
-import type { Middleware, MiddlewareContext } from '../core/types.js'
+import type { Middleware, MiddlewareContext, MiddlewareUnit } from '../core/types.js'
 import type { RateLimitStore } from './types.js'
 import type { FastifyRequest } from 'fastify'
 
@@ -44,8 +44,8 @@ function buildKeys(request: FastifyRequest, keys: string[]): string[] {
   })
 }
 
-export function createRateLimitMiddleware<C = unknown, S = unknown>(_ctx: MiddlewareContext<C, S>, options: RateLimitMiddlewareOptions = {}): Middleware {
-  return (app) => {
+export function createRateLimitMiddleware<C = unknown, S = unknown>(_ctx: MiddlewareContext<C, S>, options: RateLimitMiddlewareOptions = {}): MiddlewareUnit {
+  const register: Middleware = (app) => {
     const limiter = new RateLimiter({ store: options.store ?? new MemoryRateLimitStore() })
     const prefix = `${readServerIdentity(app)?.service ?? ''}:`
 
@@ -62,6 +62,8 @@ export function createRateLimitMiddleware<C = unknown, S = unknown>(_ctx: Middle
       }
     })
   }
+
+  return { name: 'rateLimit', register }
 }
 
 // ── 限流实现（与中间件同一模块）─────────────────────────────────

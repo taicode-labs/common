@@ -15,15 +15,14 @@ import {
   registerMiddlewares,
   registerRouters,
   registerSystemRoutesStep,
+  resolveAppEnv,
 } from './boot/steps.js'
 import { loadEnvironment, resolveConfigEnv } from './env.js'
 import { SERVER_BRAND } from './types.js'
 
 import type { ConfigEnv } from './env.js'
-import type { OpenApiDocument, Server, ServerConfig } from './types.js'
+import type { AppEnv, OpenApiDocument, Server, ServerConfig } from './types.js'
 import type { FastifyInstance } from 'fastify'
-
-export { SERVER_BRAND } from './types.js'
 
 /** 默认监听地址 */
 const DEFAULT_HOST = '0.0.0.0'
@@ -41,52 +40,66 @@ function resolvePort(env: ConfigEnv): number {
  * `defineServer()`（N1 §1）——**纯定义**：产出一个 `Server` 对象，不建连、不起服务。
  *
  * 启动是另一个函数（`startServer`）的事——同一份定义可同时喂给「启动」与「出 spec」
- * （`generateOpenApi`）。调用方**不写泛型**：`R` / `C` / `CL` / `S` 全部从工厂返回类型推导。
+ * （`generateOpenApi`）。
  *
  * ## 怎么用
  *
- * 一个服务**只在 `source/server.ts` 里写一次**，然后在两个地方消费它：
+ * 一个服务**只在 `source/server.ts` 里写一次**，然后在三个地方消费它：
  *
  * ```ts
  * // source/server.ts
  * export const server = defineServer({ app, resources, config, clients, services, middlewares, routers })
  * ```
  * ```ts
- * // source/index.ts —— 启动
- * await startServer(server)
- * ```
- * ```ts
- * // build/openapi-gen.ts —— 出 spec
- * await generateOpenApi(server)
- * ```
- * ```ts
- * // *.test.ts —— 测试
- * const testServer = await createTestServer(server)
+ * await startServer(server)        // source/index.ts —— 启动
+ * await generateOpenApi(server)    // build/openapi-gen.ts —— 出 spec
+ * await createTestServer(server)   // *.test.ts —— 测试
  * ```
  *
  * ## 两条容易踩的规矩
  *
  * - **本函数不读 env、不建连、不读库**。放在模块顶层是安全的：`import { server }` 不会有副作用。
  *   （需要 env 的工具进程自己调 `loadRuntimeEnvironment()`。）
- * - **槽位是六个、恒定不缺**。没有业务路由也要写 `routers: () => {}`；没有外部客户端也要写
- *   `clients: () => ({})`——槽位不留「可省略」分支，省掉一个就会让「这份定义到底声明了什么」
- *   需要靠猜。
+ * - **`clients` 可省略**，其余槽位恒定：没有业务路由也要写 `routers: () => {}`。省略 `clients`
+ *   → 空客户端包。其余槽位不留「可省略」分支，省掉一个就会让「这份定义到底声明了什么」需要靠猜。
+ *
+ * ## 扩展 env（`Env`）：`Env` 是**第一个**泛型，类型声明，不影响加载
+ *
+ * `Env` 排在泛型首位，就是为了能**单独手写**：`defineServer<{ FOO?: string }>({ ... })` 把扩展字段
+ * 的类型并进 `ctx.env`（`resources` / `config` 的 `ctx.env` 上可读、有类型）。不写即 `Env = object`
+ * （无扩展，`ctx.env` 就是 `ConfigEnv`）。
+ *
+ * ⚠️ **TypeScript 限制（务必知道）**：只要**显式写了 `Env`**，其余四个泛型
+ * （`Resources` / `Config` / `Clients` / `Services`）就**不再从工厂推导、一律退化为 `object`**
+ * —— 这是 TS「类型参数全有或全无」的规则，不是本函数能绕过的。后果：`defineServer<MyEnv>({...})`
+ * 产出的 `server` 上，`services` 等类型会塌成 `object`，`testServer.services.xxx` 之类会丢类型。
+ *
+ * 因此两种写法各有适用：
+ * - **要完整推导**（典型业务服务，依赖 `ctx.services` / `testServer.services` 的类型）：**不写泛型**，
+ *   把扩展 env 的类型写在**工厂参数标注**上——`resources: (ctx: ResourcesContext<{ FOO?: string }>) => ...`
+ *   或 point-free 传入参数已标注的命名工厂。这样 `Env` 与其余泛型**一起被推导**，不丢类型。
+ * - **只在意 `Env`、不依赖其余被推导类型**（简单服务 / 测试）：直接 `defineServer<MyEnv>({...})`。
+ *
+ * ⚠️ **只声明类型，不参与加载**：env 的加载完全走框架内置逻辑（dotenv 分层 + 进程注入），框架
+ * **不提供自定义加载**；运行期扩展字段的值就是内置加载后的 `process.env[key]`（字符串直通）。
+ *
+ * ```ts
+ * // 写法一（推荐业务服务用）：不写泛型，Env 从工厂参数标注推导，其余泛型一起推导
+ * function createResources(ctx: ResourcesContext<{ REDIS_KEY_PREFIX?: string }>) { ... }
+ * export const server = defineServer({ app, resources: createResources, config, services, middlewares, routers })
+ *
+ * // 写法二：显式手写 Env（首位）——简单；但其余泛型退化为 object
+ * export const server = defineServer<{ REDIS_KEY_PREFIX?: string }>({ app, resources, config, services, middlewares, routers })
+ * ```
  */
-export function defineServer<R, C, CL, S>(config: ServerConfig<R, C, CL, S>): Server<R, C, CL, S> {
-  const server: Server<R, C, CL, S> = {
+export function defineServer<Env = object, Resources = object, Config = object, Clients = object, Services = object>(
+  config: ServerConfig<Resources, Config, Clients, Services, Env>,
+): Server<Resources, Config, Clients, Services, Env> {
+  const server: Server<Resources, Config, Clients, Services, Env> = {
     ...config,
     __brand: SERVER_BRAND,
   }
   return server
-}
-
-/** 供内部/调试使用：判断是否为 `defineServer()` 产物 */
-export function isServer(value: unknown): value is Server<unknown, unknown, unknown, unknown> {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    (value as { __brand?: unknown }).__brand === SERVER_BRAND
-  )
 }
 
 /**
@@ -124,8 +137,8 @@ export function isServer(value: unknown): value is Server<unknown, unknown, unkn
  * - 失败时已构造的资源会被按固定顺序释放（关闭流程七步），不会漏掉连接池；错误原样抛给
  *   调用方——所以端口占用会让 `startServer` 直接 reject，需要在入口处接住。
  */
-export async function startServer<R, C, CL, S>(server: Server<R, C, CL, S>): Promise<FastifyInstance> {
-  const env = loadEnvironment()
+export async function startServer<Resources, Config, Clients, Services, Env>(server: Server<Resources, Config, Clients, Services, Env>): Promise<FastifyInstance> {
+  const env = resolveAppEnv<Env>(loadEnvironment())
 
   const ctx = createBootContext(server, env)
 
@@ -207,9 +220,9 @@ export async function startServer<R, C, CL, S>(server: Server<R, C, CL, S>): Pro
  * 如果你的 `routers` 里写了 `services.xxx`（而不是只把它捕获进 handler），这条路会抛
  * `CONFIG_UNAVAILABLE`——那不是 bug，是在提醒「路由注册期不该依赖运行期产物」。
  */
-export async function generateOpenApi<R, C, CL, S>(server: Server<R, C, CL, S>): Promise<OpenApiDocument> {
-  // 不加载 .env 文件、不读配置
-  const env = resolveConfigEnv()
+export async function generateOpenApi<Resources, Config, Clients, Services, Env>(server: Server<Resources, Config, Clients, Services, Env>): Promise<OpenApiDocument> {
+  // 不加载 .env 文件、不读配置、不跑 `resources` / `config` 槽位（出 spec 不要求 env 有效，也不构造 resources / config）
+  const env = resolveConfigEnv() as AppEnv<Env>
 
   const ctx = createDocumentContext(server, env)
 

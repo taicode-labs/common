@@ -18,7 +18,7 @@ import type { LoggerLike } from '../types.js'
  * - `init` 按**对象声明序**，`dispose` **逆序**；
  * - services 阶段内部**先 flush `ctx.disposer`**（构造期注册的清理），再逐单元 `dispose`。
  *
- * `middlewares` 按**对象键序**注册；它只有 `disposer`，没有逐单元生命周期。
+ * `middlewares` 按**数组顺序**注册；它只有 `disposer`，没有逐单元生命周期。
  */
 
 export const RESOURCES_STAGE = 'resources'
@@ -27,8 +27,6 @@ export const CLIENTS_STAGE = 'clients'
 export const SERVICES_STAGE = 'services'
 export const MIDDLEWARES_STAGE = 'middlewares'
 export const ROUTERS_STAGE = 'routers'
-/** `middlewares` 的**注册期日志**阶段标签（与生命周期阶段同名） */
-export const MIDDLEWARES_LOG_STAGE = MIDDLEWARES_STAGE
 
 /** 生命周期相位（逐单元日志字段 `phase`） */
 export const LIFECYCLE_PHASE_INIT = 'init'
@@ -61,19 +59,12 @@ function isObject(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * `services` 有效名字：**对象键即单元名**（N1 §4：没有 `name` 字段）。
- */
-function serviceUnitName(key: string): string {
-  return key
-}
-
-/**
- * `middlewares` 日志名字：**对象键即单元名**（与 `services` 同口径）。
+ * `middlewares` 日志名字：**数组项的名字**（`MiddlewareUnit.name`，或裸函数的占位名 `middleware[i]`）。
  *
- * 键为空串时退路 `<service>:middleware`（仅用于注册期日志，不影响注册序）。
+ * 名字为空串时退路 `<service>:middleware`（仅用于注册期日志，不影响注册序——顺序由数组位置决定）。
  */
-export function middlewareUnitName(service: string, key: string): string {
-  return key.length > 0 ? key : `${service}:middleware`
+export function middlewareUnitName(service: string, name: string): string {
+  return name.length > 0 ? name : `${service}:middleware`
 }
 
 /** `initServiceUnits` 入参（参数签名内联对象类型已按 lint 规则外提） */
@@ -120,7 +111,7 @@ async function runLifecycleUnit(params: LifecycleLogContext, unit: string, value
  */
 export async function initServiceUnits(params: InitServiceUnitsParams): Promise<void> {
   for (const key of Object.keys(params.services ?? {})) {
-    await runLifecycleUnit(params, serviceUnitName(key), params.services?.[key], LIFECYCLE_PHASE_INIT)
+    await runLifecycleUnit(params, key, params.services?.[key], LIFECYCLE_PHASE_INIT)
   }
 }
 
@@ -134,11 +125,9 @@ export interface DisposeServiceUnitsParams extends LifecycleLogContext {
  * 关闭序：`services` 按声明序**逆序**逐项 `dispose?.()`。
  */
 function buildDisposeOrder(params: DisposeServiceUnitsParams): Array<() => void | Promise<void>> {
-  const steps: Array<() => void | Promise<void>> = []
-  for (const key of Object.keys(params.services ?? {}).reverse()) {
-    steps.push(() => runLifecycleUnit(params, serviceUnitName(key), params.services?.[key], LIFECYCLE_PHASE_DISPOSE))
-  }
-  return steps
+  return Object.keys(params.services ?? {})
+    .reverse()
+    .map((key) => () => runLifecycleUnit(params, key, params.services?.[key], LIFECYCLE_PHASE_DISPOSE))
 }
 
 /**

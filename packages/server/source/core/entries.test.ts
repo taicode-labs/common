@@ -6,6 +6,9 @@ import { routerSchema } from './modules/schema/builders.js'
 
 const IDENTITY = { service: 'probe', title: 'Probe', version: '0.0.0' }
 
+/** env 扩展测试用的声明类型（具名；也作为 `defineServer<ProbeEnv>` 的显式泛型实参） */
+type ProbeEnv = { SERVICE_TOKEN?: string }
+
 const ROUTE_SCHEMA = routerSchema({
   operationId: 'probeGet',
   summary: '探测',
@@ -31,11 +34,11 @@ function buildServer(registerPermissionOperations: () => Promise<void>, onMiddle
     middlewares: (ctx) => {
       onMiddlewares()
 
-      return {
-        auth: createAuthMiddleware(ctx, {
+      return [
+        createAuthMiddleware(ctx, {
           client: { verify: async () => ({ user: {}, token: 't' }), registerPermissionOperations },
         }),
-      }
+      ]
     },
     routers: ({ app }) => {
       app.get('/probe', { schema: ROUTE_SCHEMA }, async () => ({ ok: true }))
@@ -51,11 +54,11 @@ function buildStartableServer(registerPermissionOperations: () => Promise<void>)
     config: () => ({ server: { cookieNames: ['token'] } }),
     clients: () => ({}),
     services: () => ({}),
-    middlewares: (ctx) => ({
-      auth: createAuthMiddleware(ctx, {
+    middlewares: (ctx) => [
+      createAuthMiddleware(ctx, {
         client: { verify: async () => ({ user: {}, token: 't' }), registerPermissionOperations },
       }),
-    }),
+    ],
     routers: ({ app }) => {
       app.get('/probe', { schema: ROUTE_SCHEMA }, async () => ({ ok: true }))
     },
@@ -113,7 +116,7 @@ describe('generateOpenApi', () => {
         onServices()
         return {}
       },
-      middlewares: () => ({}),
+      middlewares: () => [],
       routers: ({ app }) => {
         app.get('/probe', { schema: ROUTE_SCHEMA }, async () => ({ ok: true }))
       },
@@ -146,7 +149,7 @@ describe('generateOpenApi', () => {
       config: () => ({}),
       clients: () => ({}),
       services: () => ({}),
-      middlewares: () => ({}),
+      middlewares: () => [],
       routers: ({ app }) => {
         // 故意不声明 schema，验证运行期守卫
         app.get('/bad', async () => ({ ok: true }))
@@ -210,7 +213,7 @@ describe('startServer', () => {
       },
       middlewares: (ctx) => {
         seen.middleware = ctx.clients.account
-        return {}
+        return []
       },
       routers: (ctx) => {
         order.push('routers')
@@ -249,7 +252,7 @@ describe('startServer', () => {
         })
         return {}
       },
-      middlewares: () => ({}),
+      middlewares: () => [],
       routers: () => {},
     })
 
@@ -257,5 +260,95 @@ describe('startServer', () => {
     await app.close()
 
     expect(order).toEqual(['services', 'clients'])
+  })
+
+  it('middlewares 按**数组顺序**注册（顺序即书写顺序，不受键名影响）', async () => {
+    const order: string[] = []
+    const unit = (name: string) => ({ name, register: () => { order.push(name) } })
+
+    const server = defineServer({
+      app: IDENTITY,
+      resources: () => ({}),
+      config: () => ({}),
+      services: () => ({}),
+      // 故意用「纯数字会被对象重排」的反例命名，证明数组顺序不被引擎重排
+      middlewares: () => [unit('2-first'), unit('1-second'), unit('cors')],
+      routers: ({ app }) => {
+        app.get('/probe', { schema: ROUTE_SCHEMA }, async () => ({ ok: true }))
+      },
+    })
+
+    const app = await startServer(server)
+    expect(order).toEqual(['2-first', '1-second', 'cors'])
+    await app.close()
+  })
+
+  it('裸注册函数也能进数组（框架补占位名）', async () => {
+    let called = false
+
+    const server = defineServer({
+      app: IDENTITY,
+      resources: () => ({}),
+      config: () => ({}),
+      services: () => ({}),
+      middlewares: () => [() => { called = true }],
+      routers: ({ app }) => {
+        app.get('/probe', { schema: ROUTE_SCHEMA }, async () => ({ ok: true }))
+      },
+    })
+
+    const app = await startServer(server)
+    expect(called).toBe(true)
+    await app.close()
+  })
+
+  it('clients 槽位可省略（CL 退化为空，services/middlewares/routers 照常）', async () => {
+    const server = defineServer({
+      app: IDENTITY,
+      resources: () => ({}),
+      config: () => ({}),
+      // 不写 clients
+      services: () => ({}),
+      middlewares: () => [],
+      routers: ({ app }) => {
+        app.get('/probe', { schema: ROUTE_SCHEMA }, async () => ({ ok: true }))
+      },
+    })
+
+    const app = await startServer(server)
+    const res = await app.inject({ method: 'GET', url: '/probe' })
+    expect(res.statusCode).toBe(200)
+    await app.close()
+  })
+
+  it('env 扩展：手写首位泛型 Env 即可（defineServer<Env>({...})），值取内置加载后的 process.env（框架不提供自定义加载）', async () => {
+    const seen: Record<string, unknown> = {}
+    // 内置加载逻辑把它读进来；应用只在泛型上声明类型，不参与加载
+    process.env.SERVICE_TOKEN = 'from-process-env'
+
+    // Env 排泛型首位 → 可单独手写；ctx.env 随之带上 SERVICE_TOKEN 的类型
+    const server = defineServer<ProbeEnv>({
+      app: IDENTITY,
+      resources: (ctx) => {
+        seen.fromResources = ctx.env.SERVICE_TOKEN
+        return {}
+      },
+      config: (ctx) => {
+        // config 的 ctx.env 同样带上了扩展类型
+        seen.fromConfig = ctx.env.SERVICE_TOKEN
+        return {}
+      },
+      services: () => ({}),
+      middlewares: () => [],
+      routers: ({ app }) => {
+        app.get('/probe', { schema: ROUTE_SCHEMA }, async () => ({ ok: true }))
+      },
+    })
+
+    const app = await startServer(server)
+    expect(seen.fromResources).toBe('from-process-env')
+    expect(seen.fromConfig).toBe(seen.fromResources)
+    delete process.env.SERVICE_TOKEN
+    await app.close()
   })
 })

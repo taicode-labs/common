@@ -6,7 +6,7 @@
  * （后创建的先销毁；Prisma / Redis 这类资源**最后**才断）。
  *
  * `services` 阶段内部保持既有语义：先 flush 自己的 `disposer`（原 `stopProducers`），
- * 再 `disposeServices`（单元**逆序** `dispose`）。配置失效通道已删除，故没有 `unsubscribeConfig` 步。
+ * 再 `disposeServices`（单元**逆序** `dispose`）。
  *
  * `clients` 排在 `services` **之后**：服务单元 `dispose()` 时可能还要落一次外部调用。
  *

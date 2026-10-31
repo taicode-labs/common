@@ -18,7 +18,7 @@ export function loadRuntimeEnvironment(): ConfigEnv {
 }
 
 /**
- * 结算**测试**数据库目标：加载测试层 → 闸门 → 结算 → 回写 `process.env.DATABASE_URL`。
+ * 结算**测试**数据库目标：加载测试层 → 闸门 → 结算 → 把测试连接串注入返回的 env 快照。
  *
  * **`createTestServer` 的私有步骤，不对外导出。** 导出它等于让调用方自己决定「什么时候跑
  * 闸门、按什么顺序」，而顺序本身就是安全前提。
@@ -29,10 +29,15 @@ export function loadRuntimeEnvironment(): ConfigEnv {
  *   → 环境闸门（ENV 必须可清理）
  *   → 结算（显式 TEST_DATABASE_URL 优先，否则由 DATABASE_URL 派生 +_test，幂等）
  *   → schema 闸门（必须以 _test 结尾）
- *   → 回写 process.env.DATABASE_URL
+ *   → 把测试连接串写进**返回的 env 快照**（不碰全局 process.env）
  * ```
  *
- * 隔离比较不在这里：本进程读到的 `DATABASE_URL` 此时就是测试目标，比对恒等于「自比自」。
+ * **为什么不再改写 `process.env.DATABASE_URL`**：那是进程级副作用——同一进程里并行跑多个
+ * `createTestServer`（或测试与被测代码共享进程）时会互相覆写，谁最后写谁赢。测试目标应当
+ * 只属于**本次装配**：框架把它注入到返回的 `env` 快照里，`resources` 槽位从 `ctx.env.DATABASE_URL`
+ * 读取（框架契约：资源只读 `ctx.env`，不读 `process.env`），因此每个实例各连各的，互不干扰。
+ *
+ * 隔离比较不在这里：返回的 `env.DATABASE_URL` 此时就是测试目标，比对恒等于「自比自」。
  * 防止测试清空应用数据靠的是**派生 + `_test` schema 闸门**——派生只会追加后缀，schema 闸门
  * 只放行 `*_test`，所以测试目标结构上不可能是应用目标。
  */
@@ -41,9 +46,6 @@ export function prepareTestDatabase(): ConfigEnv {
 
   const databaseUrl = resolveTestDatabase({ env: loaded.ENV })
 
-  // 强制改写：之后任何读 `process.env.DATABASE_URL` 的代码都指向测试目标
-  process.env.DATABASE_URL = databaseUrl
-
-  // 快照必须在回写之后：调用方读到的 `env.DATABASE_URL` 就是测试目标
-  return resolveConfigEnv()
+  // 只注入到本次装配的 env 快照，**不改写全局 process.env.DATABASE_URL**（避免进程级串扰）
+  return { ...resolveConfigEnv(), DATABASE_URL: databaseUrl }
 }

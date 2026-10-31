@@ -10,12 +10,12 @@ import {
   registerMiddlewares,
   registerRouters,
   registerSystemRoutesStep,
+  resolveAppEnv,
 } from '../boot/steps.js'
 import { maskDatabaseUrl } from './database.js'
 import { prepareTestDatabase } from './environment.js'
 
-import type { ConfigEnv } from '../env.js'
-import type { ClientsView, LoggerLike, ResourcesView, Server } from '../types.js'
+import type { AppEnv, ClientsView, LoggerLike, ResourcesView, Server } from '../types.js'
 import type { FastifyInstance } from 'fastify'
 
 /**
@@ -66,25 +66,25 @@ import type { FastifyInstance } from 'fastify'
  * `env.DATABASE_URL`。多包一层 `close()` 只是在已有接口上再加一个同义名，反而让「用哪个」变成
  * 需要记的事。
  */
-export interface TestServer<R, C, CL, S> {
+export interface TestServer<Resources, Config, Clients, Services, Env> {
   /** 原生 Fastify 实例（已 `ready()`，用 `inject` 发请求；关闭用 `app.close()`） */
   readonly app: FastifyInstance
   /**
-   * 装配后的固定约定 env。
+   * 装配后的 env 快照（框架固定约定 + 应用声明的扩展字段 `Env`，`AppEnv<Env>`）。
    *
-   * **测试断言「连的是哪个库」就看这里**：`env.DATABASE_URL` 在装配前已被改写成
-   * `*_test` 目标，它就是本次实际连的连接串。不额外给一个 `databaseUrl` 字段——
-   * 同一份事实出现两次，迟早会有人读到另一个。
+   * **测试断言「连的是哪个库」就看这里**：`env.DATABASE_URL` 在装配前已结算成 `*_test`
+   * 目标，它就是本次实际连的连接串。不额外给一个 `databaseUrl` 字段——同一份事实出现两次，
+   * 迟早会有人读到另一个。应用扩展的 env（如 `REDIS_KEY_PREFIX`）也在这里、且有类型。
    */
-  readonly env: ConfigEnv
-  /** `resources` 槽位产物（`false` 键已按 `Live<T>` 剔除） */
-  readonly resources: ResourcesView<R>
+  readonly env: AppEnv<Env>
+  /** `resources` 槽位产物（`false` 键已按 `Live<Value>` 剔除） */
+  readonly resources: ResourcesView<Resources>
   /** `config` 槽位产物（`Awaited<>` 归一） */
-  readonly config: Awaited<C>
+  readonly config: Awaited<Config>
   /** `clients` 槽位产物 */
-  readonly clients: ClientsView<CL>
+  readonly clients: ClientsView<Clients>
   /** `services` 槽位产物（已 `init()` 过；测试直接拿它调方法，不 mock） */
-  readonly services: Awaited<S>
+  readonly services: Awaited<Services>
   /** 日志器（与 `app.log` 同一个；关闭阶段仍可用） */
   readonly log: LoggerLike
 }
@@ -108,9 +108,11 @@ export interface TestServer<R, C, CL, S> {
  * 「自比自」。真正拦住「测试清空应用库」的是派生 + schema 闸门——派生只会给 schema 追加
  * `_test`，schema 闸门只放行 `*_test`，所以测试目标结构上不可能是应用目标。
  */
-export async function createTestServer<R, C, CL, S>(server: Server<R, C, CL, S>): Promise<TestServer<R, C, CL, S>> {
-  // 闸门 + 结算 + 改写全在框架内部，顺序不由调用方决定
-  const env = prepareTestDatabase()
+export async function createTestServer<Resources, Config, Clients, Services, Env>(server: Server<Resources, Config, Clients, Services, Env>): Promise<TestServer<Resources, Config, Clients, Services, Env>> {
+  // 闸门 + 结算测试连接串全在框架内部，顺序不由调用方决定；**不改写全局 process.env**（见
+  // `prepareTestDatabase`）——测试目标只注入到本次装配的 `env` 快照里，`resources` 从
+  // `ctx.env.DATABASE_URL` 读取，同进程并行多个实例互不污染。
+  const env = resolveAppEnv<Env>(prepareTestDatabase())
 
   // 以下步序与 `startServer` 逐行对应，只去掉 listen 与信号处理器
   const ctx = createBootContext(server, env)

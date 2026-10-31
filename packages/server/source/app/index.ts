@@ -15,20 +15,23 @@
 // export const server = defineServer({
 //   app: { service: 'release', title: 'Release Service', version: packageJson.version },
 //
-//   // 我们拥有的基础设施：**只读 env**，构造时不建连
+//   // 我们拥有的基础设施：**只读 env**，构造时不建连。
+//   // 要扩展 env 类型？两种写法：① 手写首位泛型 `defineServer<{ FOO?: string }>({...})`（简单，但
+//   // 其余泛型会退化为 object）；② 给工厂 ctx 标注 `ResourcesContext<{ FOO?: string }>`（其余泛型照常推导）。
+//   // 加载都走内置逻辑，框架不提供自定义加载。
 //   resources: ({ env, disposer }) => ({ database: createDatabase(env.DATABASE_URL) }),
 //
 //   // 启动期的配置快照：可以读库，一次读完、进程内不再变
 //   config: ({ resources }) => loadConfig(resources),
 //
-//   // 我们调用的外部服务：地址 / 凭证来自 config，故排在 config 之后
+//   // 可选：我们调用的外部服务（地址 / 凭证来自 config，故排在 config 之后）；没有就省略
 //   clients: ({ config }) => ({ webhook: createWebhookClient(config.webhook) }),
 //
 //   // 业务单元：**服务之间禁止互依**，要共享的东西放 clients
 //   services: ({ resources, config, clients }) => ({ user: createUserService({ resources, config, clients }) }),
 //
-//   // 中间件：对象 **键即名字、键序即注册序**；`client` 是本仓自己的 `AuthClient` 实现
-//   middlewares: (ctx) => ({ cors: createCorsMiddleware(ctx), auth: createAuthMiddleware(ctx, { client }) }),
+//   // 中间件：**有序数组，数组位置即注册序**；标准工厂返回具名单元，直接按序摆进去
+//   middlewares: (ctx) => [createCorsMiddleware(ctx), createAuthMiddleware(ctx, { client })],
 //
 //   // 业务路由：**只能拿 app / services / clients**（绕不过 service 直连数据层）
 //   routers: ({ app, services }) => {
@@ -59,12 +62,17 @@
 //
 // | 槽位 | ctx 里有 | 刻意没有 | 为什么 |
 // |---|---|---|---|
-// | `resources` | `env` / `log` / `disposer` / `registerClassifyError` | `config` / `services` / `app` | 资源只依赖 env，从结构上消灭「资源依赖配置」的循环 |
-// | `config` | `env` / `log` / `disposer` / `resources` | `services` / `app` | 此时服务还没构造 |
-// | `clients` | `log` / `disposer` / `resources` / `config` | `env` / `services` / `app` | 运行期不许回头读 env；客户端地址来自 config |
+// | `resources` | `env`（可标注扩展） / `log` / `disposer` / `registerClassifyError` | `config` / `services` / `app` | 资源只依赖 env，从结构上消灭「资源依赖配置」的循环 |
+// | `config` | `env`（可标注扩展） / `log` / `disposer` / `resources` | `services` / `app` | 此时服务还没构造 |
+// | `clients`（可选） | `log` / `disposer` / `resources` / `config` | `env` / `services` / `app` | 运行期不许回头读 env；客户端地址来自 config |
 // | `services` | `log` / `disposer` / `resources` / `config` / `clients` | `env` / `services` / `app` | 服务层属运行期；禁 service 互依 |
 // | `middlewares` | `app` / `log` / `disposer` / `services` / `config` / `clients` | `resources` / `env` | 中间件碰数据必须穿过 service |
 // | `routers` | `app` / `log` / `disposer` / `services` / `clients` | `resources` / `env` / `config` | 路由只能穿过 service |
+//
+// 唯一的**可选**槽位是 `clients`（省略即空客户端包）；其余槽位恒定，没有业务路由也要写
+// `routers: () => {}`。应用扩展 env **不是槽位**，而是 `defineServer` 的**第一个泛型**：可手写
+// `defineServer<{ FOO?: string }>({...})`（简单，但其余泛型退化为 object），或给 `resources` /
+// `config` 的 `ctx` 标注 `ResourcesContext<Env>`（其余泛型照常推导）。加载仍走内置逻辑，框架不提供自定义加载。
 //
 // 资源释放**在创建处登记**：`ctx.disposer.add(() => closeXxx())`，关闭时框架按阶段逆序 flush，
 // 调用方不需要在任何地方再写一遍 close 逻辑。
@@ -213,15 +221,19 @@ export { loadRuntimeEnvironment } from '../core/test-support/environment.js'
 
 // ── 可替换的标准中间件工厂 ────────────────────────────────────────
 //
-// 只在**要改默认行为**时才出现；不写就是框架默认。三者都接收 `middlewares` 槽位的 `ctx`：
+// 只在**要改默认行为**时才出现；不写就是框架默认。三者都接收 `middlewares` 槽位的 `ctx`，
+// 都返回**具名单元**（`MiddlewareUnit`），按顺序摆进 `middlewares` 数组即可：
 //
 // ```ts
-// middlewares: (ctx) => ({
-//   cors: createCorsMiddleware(ctx),                 // 允许的源来自 config 的 `cors` 键（请求期现读）
-//   auth: createAuthMiddleware(ctx, { client }),     // client 必填：鉴权提供方实现
-//   rateLimit: createRateLimitMiddleware(ctx, { store }), // store 可选，缺省进程内 memory
-// })
+// middlewares: (ctx) => [
+//   createCorsMiddleware(ctx),                      // 允许的源来自 config 的 `cors` 键（请求期现读）
+//   createAuthMiddleware(ctx, { client }),          // client 必填：鉴权提供方实现
+//   createRateLimitMiddleware(ctx, { store }),      // store 可选，缺省进程内 memory
+// ]
 // ```
+//
+// **数组位置即注册序**（cors → auth → rateLimit）：不再用对象键序（键序由引擎决定、纯数字键
+// 还会被重排）。要插入自定义中间件，返回具名单元 `{ name, register }` 或一个裸注册函数即可。
 //
 // `cors` / `rateLimit` 都**没有行为开关**，配置面只有输入参数：
 // - `cors`：允许的源来自 `config.cors`（`{ enabled, origins }`）；未配置 → 放行任意源并 warn 一次。
@@ -261,6 +273,7 @@ export { createRedis, createCache } from '../redis/index.js'
 
 // ── 类型 ─────────────────────────────────────────────────────────
 export type {
+  AppEnv,
   AppInstance,
   ClientsContext,
   ClientsFactory,
@@ -269,6 +282,8 @@ export type {
   LoggerLike,
   Middleware,
   MiddlewareContext,
+  MiddlewareEntry,
+  MiddlewareUnit,
   ResourcesContext,
   ResourcesView,
   RouterContext,

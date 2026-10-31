@@ -2,7 +2,7 @@ import cors from '@fastify/cors'
 
 import { readConfigKey } from '../core/boot/context.js'
 
-import type { Middleware, MiddlewareContext } from '../core/types.js'
+import type { Middleware, MiddlewareContext, MiddlewareUnit } from '../core/types.js'
 
 /**
  * 标准中间件单元 `cors`（可替换）。
@@ -20,8 +20,8 @@ interface CorsConfig {
   origins?: string[]
 }
 
-export function createCorsMiddleware<C = unknown, S = unknown>(ctx: MiddlewareContext<C, S>): Middleware {
-  return async (app) => {
+export function createCorsMiddleware<C = unknown, S = unknown>(ctx: MiddlewareContext<C, S>): MiddlewareUnit {
+  const register: Middleware = async (app) => {
     let warned = false
 
     // 请求期现读：`cors` 配置变化立即生效；构造期不读
@@ -46,4 +46,6 @@ export function createCorsMiddleware<C = unknown, S = unknown>(ctx: MiddlewareCo
       credentials: true,
     })
   }
+
+  return { name: 'cors', register }
 }

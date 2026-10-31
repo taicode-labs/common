@@ -7,7 +7,7 @@ import { extractPermissionOperations } from '../core/modules/permission-operatio
 import type { AuthClient, AuthVerifyPayload } from '../core/modules/auth-provider/index.js'
 import type { PermissionOperation } from '../core/modules/permission-operations/index.js'
 import type { AccessControl } from '../core/type-augment.js'
-import type { AppIdentity, LoggerLike, Middleware, MiddlewareContext } from '../core/types.js'
+import type { AppIdentity, LoggerLike, Middleware, MiddlewareContext, MiddlewareUnit } from '../core/types.js'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 
 /**
@@ -208,12 +208,12 @@ async function submitPermissionOperations(client: AuthClient, log: LoggerLike, i
 }
 
 /**
- * 构造标准 `auth` 中间件。
+ * 构造标准 `auth` 中间件（具名单元 `name: 'auth'`）。
  *
  * `client` **必填**（类型上）且必须有运行期实现：装了鉴权却没有校验实现是配置错误，
  * 构造期直接抛错——不留「请求期才 fail-closed」的窗口，也不允许静默放行。
  */
-export function createAuthMiddleware<C = unknown, S = unknown>(ctx: MiddlewareContext<C, S>, options: AuthMiddlewareOptions): Middleware {
+export function createAuthMiddleware<C = unknown, S = unknown>(ctx: MiddlewareContext<C, S>, options: AuthMiddlewareOptions): MiddlewareUnit {
   const client = options?.client
 
   if (!client || typeof client.verify !== 'function') {
@@ -222,7 +222,7 @@ export function createAuthMiddleware<C = unknown, S = unknown>(ctx: MiddlewareCo
     )
   }
 
-  return (app: FastifyInstance) => {
+  const register: Middleware = (app: FastifyInstance) => {
     const identity = readServerIdentity(app)
     if (!identity) {
       throw new Error('[auth] 读不到身份块：`createAuthMiddleware` 必须挂在 `startServer` / `generateOpenApi` 的 app 上')
@@ -279,4 +279,6 @@ export function createAuthMiddleware<C = unknown, S = unknown>(ctx: MiddlewareCo
       await submitPermissionOperations(client, ctx.log, identity, collectPermissionOperations(app, ctx.log))
     })
   }
+
+  return { name: 'auth', register }
 }

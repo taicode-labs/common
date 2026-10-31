@@ -1,8 +1,8 @@
 import { SystemError } from '@taicode/common-base'
 
 import type { Disposer } from '@taicode/common-base'
-import type { ConfigEnv } from '../env.js'
 import type {
+  AppEnv,
   AppInstance,
   ClientsContext,
   ClientsView,
@@ -24,7 +24,11 @@ import type {
  * —— 让「构造期不得读配置」有运行期护栏，而不仅是文档规则。
  */
 
-/** 运行时镜像 `Live<T>`：剔除值为 `false` 的键（编译期静态关闭） */
+/**
+ * 运行时镜像 `Live<Value>`：剔除值为 `false` 的键（编译期静态关闭）。
+ *
+ * `resources` 与 `clients` 两个槽位共用这套口径。
+ */
 export function liveResources(resources: object): Record<string, unknown> {
   const result: Record<string, unknown> = {}
   for (const [key, value] of Object.entries(resources)) {
@@ -33,11 +37,6 @@ export function liveResources(resources: object): Record<string, unknown> {
     }
   }
   return result
-}
-
-/** 客户端包的运行时镜像（口径与 `liveResources` 完全一致，另立一名只为调用处可读） */
-export function liveClients(clients: object): Record<string, unknown> {
-  return liveResources(clients)
 }
 
 /**
@@ -50,27 +49,27 @@ export function liveClients(clients: object): Record<string, unknown> {
  * 写入通道是**私有 Symbol**（本文件内、不导出）：调用方连键名都写不出来，只能通过
  * `provideConfig()` 写，而它只被 `buildConfig` 调用。
  */
-export interface ConfigAccess<C> {
+export interface ConfigAccess<Config> {
   /** `config` 槽位是否已产出（出 spec 路径恒为 `false`） */
   readonly available: boolean
   /** 读配置；未产出时抛 `SystemError('CONFIG_UNAVAILABLE')` */
-  read(): Awaited<C>
+  read(): Awaited<Config>
 }
 
 const CONFIG_WRITE = Symbol('config.write')
 
-interface WritableConfigAccess<C> extends ConfigAccess<C> {
-  [CONFIG_WRITE](value: Awaited<C>): void
+interface WritableConfigAccess<Config> extends ConfigAccess<Config> {
+  [CONFIG_WRITE](value: Awaited<Config>): void
 }
 
-export function createConfigAccess<C>(): ConfigAccess<C> {
-  let value: Awaited<C> | undefined
+export function createConfigAccess<Config>(): ConfigAccess<Config> {
+  let value: Awaited<Config> | undefined
 
-  const access: WritableConfigAccess<C> = {
+  const access: WritableConfigAccess<Config> = {
     get available(): boolean {
       return value !== undefined
     },
-    read(): Awaited<C> {
+    read(): Awaited<Config> {
       if (value === undefined) {
         throw new SystemError(
           'CONFIG_UNAVAILABLE',
@@ -80,7 +79,7 @@ export function createConfigAccess<C>(): ConfigAccess<C> {
       }
       return value
     },
-    [CONFIG_WRITE](next: Awaited<C>): void {
+    [CONFIG_WRITE](next: Awaited<Config>): void {
       value = next
     },
   }
@@ -89,8 +88,8 @@ export function createConfigAccess<C>(): ConfigAccess<C> {
 }
 
 /** 写入 `config` 产物（唯一的写入口：由 `buildConfig` 调用，不在 `BootContext` 上暴露） */
-export function provideConfig<C>(access: ConfigAccess<C>, value: Awaited<C>): void {
-  const write = (access as WritableConfigAccess<C>)[CONFIG_WRITE]
+export function provideConfig<Config>(access: ConfigAccess<Config>, value: Awaited<Config>): void {
+  const write = (access as WritableConfigAccess<Config>)[CONFIG_WRITE]
   if (write === undefined) {
     throw new Error('[config] 非法写入：`ConfigAccess` 只能由 `createConfigAccess()` 产出')
   }
@@ -103,15 +102,15 @@ export function readConfigKey(config: unknown, key: string): unknown {
 }
 
 /** `resources(ctx)` 入参 */
-export interface ResourcesContextParams {
-  env: ConfigEnv
+export interface ResourcesContextParams<Env = object> {
+  env: AppEnv<Env>
   log: LoggerLike
   disposer: Disposer
   /** 收集器：`buildResources` 注入，把各资源注册的分类器按注册顺序收起来 */
   registerClassifyError: (classifier: ErrorClassifier) => void
 }
 
-export function createResourcesContext(params: ResourcesContextParams): ResourcesContext {
+export function createResourcesContext<Env = object>(params: ResourcesContextParams<Env>): ResourcesContext<Env> {
   return {
     env: params.env,
     log: params.log,
@@ -121,90 +120,90 @@ export function createResourcesContext(params: ResourcesContextParams): Resource
 }
 
 /** `config(ctx)` 入参 */
-export interface ConfigContextParams<R> {
-  env: ConfigEnv
+export interface ConfigContextParams<Resources, Env = object> {
+  env: AppEnv<Env>
   log: LoggerLike
   disposer: Disposer
-  resources: ResourcesView<R>
+  resources: ResourcesView<Resources>
 }
 
-export function createConfigContext<R>(params: ConfigContextParams<R>): ConfigContext<R> {
+export function createConfigContext<Resources, Env = object>(params: ConfigContextParams<Resources, Env>): ConfigContext<Resources, Env> {
   return { env: params.env, log: params.log, disposer: params.disposer, resources: params.resources }
 }
 
 /** `clients(ctx)` 入参（与 `services` 同依赖集：`resources` + `config`） */
-export interface ClientsContextParams<R, C> {
+export interface ClientsContextParams<Resources, Config> {
   log: LoggerLike
   disposer: Disposer
-  resources: ResourcesView<R>
-  configAccess: ConfigAccess<C>
+  resources: ResourcesView<Resources>
+  configAccess: ConfigAccess<Config>
 }
 
-export function createClientsContext<R, C>(params: ClientsContextParams<R, C>): ClientsContext<R, C> {
+export function createClientsContext<Resources, Config>(params: ClientsContextParams<Resources, Config>): ClientsContext<Resources, Config> {
   return {
     log: params.log,
     disposer: params.disposer,
     resources: params.resources,
-    get config(): Awaited<C> {
+    get config(): Awaited<Config> {
       return params.configAccess.read()
     },
   }
 }
 
 /** `services(ctx)` 入参 */
-export interface ServiceContextParams<R, C, CL> {
+export interface ServiceContextParams<Resources, Config, Clients> {
   log: LoggerLike
   disposer: Disposer
-  resources: ResourcesView<R>
-  configAccess: ConfigAccess<C>
-  clients: ClientsView<CL>
+  resources: ResourcesView<Resources>
+  configAccess: ConfigAccess<Config>
+  clients: ClientsView<Clients>
 }
 
-export function createServiceContext<R, C, CL>(params: ServiceContextParams<R, C, CL>): ServiceContext<R, C, CL> {
+export function createServiceContext<Resources, Config, Clients>(params: ServiceContextParams<Resources, Config, Clients>): ServiceContext<Resources, Config, Clients> {
   return {
     log: params.log,
     disposer: params.disposer,
     resources: params.resources,
     clients: params.clients,
-    get config(): Awaited<C> {
+    get config(): Awaited<Config> {
       return params.configAccess.read()
     },
   }
 }
 
 /** `middlewares(ctx)` 入参 */
-export interface MiddlewareContextParams<C, S, CL> {
+export interface MiddlewareContextParams<Config, Services, Clients> {
   app: AppInstance
   log: LoggerLike
   disposer: Disposer
-  services: Awaited<S>
-  configAccess: ConfigAccess<C>
-  clients: ClientsView<CL>
+  services: Awaited<Services>
+  configAccess: ConfigAccess<Config>
+  clients: ClientsView<Clients>
 }
 
-export function createMiddlewareContext<C, S, CL>(params: MiddlewareContextParams<C, S, CL>): MiddlewareContext<C, S, CL> {
+export function createMiddlewareContext<Config, Services, Clients>(params: MiddlewareContextParams<Config, Services, Clients>): MiddlewareContext<Config, Services, Clients> {
   return {
     app: params.app,
     log: params.log,
     disposer: params.disposer,
     services: params.services,
     clients: params.clients,
-    get config(): Awaited<C> {
+    get config(): Awaited<Config> {
       return params.configAccess.read()
     },
   }
 }
 
 /** `routers(ctx)` 入参 */
-export interface RouterContextParams<S, CL> {
+export interface RouterContextParams<Services, Clients> {
   app: AppInstance
   log: LoggerLike
   disposer: Disposer
-  services: Awaited<S>
-  clients: ClientsView<CL>
+  services: Awaited<Services>
+  clients: ClientsView<Clients>
 }
 
-export function createRouterContext<S, CL>(params: RouterContextParams<S, CL>): RouterContext<S, CL> {
+export function createRouterContext<Services, Clients>(params: RouterContextParams<Services, Clients>): RouterContext<Services, Clients> {
   return {
     app: params.app,
     log: params.log,

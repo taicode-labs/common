@@ -2,7 +2,7 @@ import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-r
 
 import { Button } from '../button.js'
 
-interface PaginationProps {
+export interface PaginationProps {
   /**
    * 当前页码（从1开始）
    */
@@ -19,10 +19,6 @@ interface PaginationProps {
    * 页码改变回调
    */
   onPageChange: (page: number) => void
-  /**
-   * 每页数量改变回调（可选）
-   */
-  onPageSizeChange?: (pageSize: number) => void
   /**
    * 文案（可选，用于 i18n 覆盖）
    */
