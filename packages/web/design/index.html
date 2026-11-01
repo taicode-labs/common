@@ -928,7 +928,8 @@
           <h2>页面范例 · Account 用户管理</h2>
           <p>取 <code>account.taicode.app/manage/users</code> 的数据与交互，改用 Cloudflare Dashboard 的列表语言：
             页头 20px 标题 + 蓝色主操作，列表收进一张白色 <code>list-card</code>（行内搜索 + 筛选 / 排序工具条、
-            36px 轻表头 + 48px 发丝线行、字母头像、状态圆点、icon 操作、分页脚）。状态筛选与三种排序可用，数据为本地 mock。</p>
+            36px 轻表头 + 48px 发丝线行、字母头像、状态胶囊、icon 操作、分页脚）。整行可点击进入用户详情，
+            状态筛选与三种排序可用，数据为本地 mock。</p>
         </header>
 
         <div class="app-frame">
@@ -1484,8 +1485,8 @@
               '</span>' +
             '</div></td>' +
             '<td>' + (deleted
-              ? '<span class="state"><span class="dot dot--danger"></span>已删除</span>'
-              : '<span class="state"><span class="dot dot--success"></span>正常</span>') + '</td>' +
+              ? '<span class="status status--danger"><i></i>已删除</span>'
+              : '<span class="status status--success"><i></i>正常</span>') + '</td>' +
             '<td class="u-date">' + formatDate(u.created) + '</td>' +
             '<td class="is-right"><div class="row-acts">' +
               '<button class="icon-btn" title="查看" aria-label="查看 ' + u.name + '">' + ICON.eye + '</button>' +
@@ -1518,6 +1519,13 @@
           renderUsers();
         });
       }
+
+      /* 行点击 → 跳转到用户详情范例（真实列表点击行进入详情）；忽略操作按钮 */
+      userRows.addEventListener('click', function (e) {
+        if (e.target.closest('.row-acts')) return;
+        var detail = document.getElementById('user-detail');
+        if (detail) detail.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
 
       renderUsers();
 

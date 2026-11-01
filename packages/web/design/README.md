@@ -156,15 +156,16 @@ header 是那条通栏灰条。card / panel / rail-card / table 全部遵循同�
 | `.list-card__foot` | 列表脚：左侧英文计数 + 右侧 `.pagination` |
 | `.search-box` | 行内 1px 环搜索框，占弹性空间，`:focus-within` 蓝色聚焦环 |
 | `.select` | 原生 `<select>` 皮肤（工具条内压到 h32） |
-| `.utable` | 用户表格：36px 轻表头（`--cf-fill` 底 + 下发丝线）+ 48px 发丝线行，`:hover` 变 `--color-row-hover` |
+| `.utable` | 用户表格：36px 轻表头（`--cf-fill` 底 + 下发丝线）+ 48px 发丝线行，`:hover` 变 `--color-row-hover`，整行 `cursor:pointer` |
 | `.u-cell` / `.u-avatar` / `.u-meta` / `.u-name` / `.u-handle` | 用户单元格：32px 圆形字母头像 + 昵称 14/500 + `@handle` 12px |
 | `.u-avatar--deleted` / `.u-row--deleted` | 已删除用户的灰化头像 / 降为 muted 的昵称 |
-| `.state` + `.dot--success` / `--danger` | 状态列：**圆点 + 文字**（正常绿点 / 已删除红点），替代原来的胶囊标签 |
+| `.status status--success` / `--danger` | 状态列：带圆点的状态胶囊（正常 / 已删除），与详情页、真实列表一致 |
 | `.u-date` | 创建时间列（muted，不换行） |
 | `.row-acts` + `.icon-btn` / `.is-danger` | 行尾右对齐 icon 操作组（查看 / 重置密码 / 删除），危险项红色，`:disabled` 降透明度 |
 
 数据为 `MOCK_USERS`（20 条，3 条已删除），由脚本渲染到 `#userRows`；真实后台共 89 位，
-`TOTAL_USERS` 控制计数文案。状态筛选、排序（最近更新 / 最早创建 / 昵称 A→Z）与升降序切换均可用，
+`TOTAL_USERS` 控制计数文案。整行可点击跳转到 `#user-detail`（点操作按钮不触发）。
+状态筛选、排序（最近更新 / 最早创建 / 昵称 A→Z）与升降序切换均可用，
 底部计数随筛选结果更新（`Showing 1 to 20 of 89 results`）。时间以 `2024年12月12日 20:39` 中文格式输出。
 
 ## 页面范例 · Account 用户详情

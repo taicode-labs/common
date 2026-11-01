@@ -896,6 +896,7 @@ a.rail-card__head:hover { background: var(--cf-overlay); }
   color: var(--color-foreground); border-top: 1px solid var(--cf-line-1);
 }
 .utable tbody tr:first-child td { border-top: none; }
+.utable tbody tr { cursor: pointer; }
 .utable tbody tr:hover td { background: var(--color-row-hover); }
 .utable .is-right { text-align: right; }
 
