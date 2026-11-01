@@ -871,10 +871,11 @@ a.rail-card__head:hover { background: var(--cf-overlay); }
 .search-box {
   display: flex; align-items: center; gap: 8px; flex: 1 1 220px; min-width: 180px;
   height: 32px; padding: 0 10px; border-radius: var(--radius-md);
-  background: var(--color-surface); box-shadow: 0 0 0 1px var(--cf-line-1);
-  color: var(--color-muted-foreground); transition: box-shadow .12s;
+  background: var(--cf-fill); box-shadow: inset 0 0 0 1px var(--cf-line-2);
+  color: var(--color-muted-foreground); transition: box-shadow .12s, background .12s;
 }
-.search-box:focus-within { box-shadow: 0 0 0 1px var(--cf-blue-500), 0 0 0 3px var(--cf-ring-soft); }
+.search-box:hover { box-shadow: inset 0 0 0 1px var(--cf-gray-400); }
+.search-box:focus-within { background: var(--color-surface); box-shadow: 0 0 0 1px var(--cf-blue-500), 0 0 0 3px var(--cf-ring-soft); }
 .search-box svg { width: 15px; height: 15px; flex: none; }
 .search-box input {
   flex: 1; min-width: 0; border: none; outline: none; background: transparent;
@@ -941,10 +942,11 @@ a.rail-card__head:hover { background: var(--cf-overlay); }
 }
 .app-frame__bar .breadcrumb--lg { flex: none; }
 .app-frame__bar .search {
-  min-width: 0; width: 260px; max-width: 100%;
-  box-shadow: none; padding-left: 0; background: transparent;
+  min-width: 0; width: 280px; max-width: 100%;
+  padding: 0 10px; background: var(--cf-fill);
+  box-shadow: inset 0 0 0 1px var(--cf-line-2);
 }
-.app-frame__bar .search:hover { box-shadow: none; color: var(--color-heading); }
+.app-frame__bar .search:hover { box-shadow: inset 0 0 0 1px var(--cf-gray-400); color: var(--color-heading); }
 .app-frame__bar .icon-btn { flex: none; }
 .app-toolbar__spacer { margin-left: auto; }
 .app-frame__body { display: grid; grid-template-columns: 224px minmax(0, 1fr); }
@@ -996,8 +998,8 @@ a.rail-card__head:hover { background: var(--cf-overlay); }
    右侧 ID / 最近在线 / 创建于）→ 双栏：左侧分组二级导航（概览 / 访问与授权 /
    安全与状态 / 元数据），右侧「基本信息」内容（账户资料字段 + 生命周期盒 +
    系统标识框）。内容仅取真实字段，不再臆造组织 / 角色 / 密钥等数据。 */
-.ud-page { display: flex; flex-direction: column; gap: 20px; padding-top: 8px; }
-.ud-pagetitle { margin: 0; font-size: 24px; font-weight: 700; line-height: 30px; letter-spacing: -.02em; color: var(--color-heading); }
+.ud-page { display: flex; flex-direction: column; gap: 16px; padding-top: 8px; }
+.ud-pagetitle { margin: 0 0 -4px; font-size: 13px; font-weight: 600; line-height: 18px; letter-spacing: .01em; color: var(--color-muted-foreground); }
 
 /* 身份头：圆角方形头像 + 名称/状态/@handle，右侧 3 行元信息，底部发丝线 */
 .ud-head {
