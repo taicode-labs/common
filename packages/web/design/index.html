@@ -926,9 +926,9 @@
       <section id="users" class="section">
         <header class="section-head">
           <h2>页面范例 · Account 用户管理</h2>
-          <p>1:1 对齐 <code>account.taicode.app/manage/users</code>：224px 分组侧栏、48px 顶栏面包屑、
-            24px 页标题 + 主操作、筛选工具条、卡片式表格（40px 灰条表头 / 53px 行高 / 36px 圆形头像 /
-            ghost 操作按钮 / 状态胶囊），以及 <code>Showing 1 to N of M results</code> 分页。数据为本地 mock。</p>
+          <p>取 <code>account.taicode.app/manage/users</code> 的数据与交互，改用 Cloudflare Dashboard 的列表语言：
+            页头 20px 标题 + 蓝色主操作，列表收进一张白色 <code>list-card</code>（行内搜索 + 筛选 / 排序工具条、
+            36px 轻表头 + 48px 发丝线行、字母头像、状态圆点、icon 操作、分页脚）。状态筛选与三种排序可用，数据为本地 mock。</p>
         </header>
 
         <div class="app-frame">
@@ -992,67 +992,67 @@
                 <div class="app-page__head">
                   <div>
                     <h3 class="app-page__title">用户管理</h3>
-                    <p class="app-page__desc">管理系统用户账户。</p>
+                    <p class="app-page__desc">管理系统用户账户，共 89 位。</p>
                   </div>
                   <div class="app-page__actions">
-                    <button class="icon-btn" id="userRefresh" aria-label="刷新列表" title="刷新列表">
-                      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v6h-6"/></svg>
+                    <button class="btn btn--secondary btn--md" id="userRefresh" title="刷新列表">
+                      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v6h-6"/></svg>
+                      刷新
                     </button>
-                    <button class="btn btn--dark btn--md">
-                      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+                    <button class="btn btn--primary btn--md">
+                      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
                       创建用户
                     </button>
                   </div>
                 </div>
 
-                <div class="app-toolbar">
-                  <select class="select" id="userStatusFilter" aria-label="按状态筛选">
-                    <option value="all">全部用户</option>
-                    <option value="active">正常</option>
-                    <option value="deleted">已删除</option>
-                  </select>
-                  <div class="select-group">
+                <div class="list-card">
+                  <div class="list-card__bar">
+                    <label class="search-box">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                      <input type="text" placeholder="搜索用户（昵称 / 用户名 / ID）" aria-label="搜索用户">
+                    </label>
+                    <select class="select" id="userStatusFilter" aria-label="按状态筛选">
+                      <option value="all">全部用户</option>
+                      <option value="active">正常</option>
+                      <option value="deleted">已删除</option>
+                    </select>
                     <select class="select" id="userSort" aria-label="排序方式">
                       <option value="created-desc">最近更新</option>
                       <option value="created-asc">最早创建</option>
                       <option value="name-asc">按昵称 A→Z</option>
                     </select>
-                    <button class="icon-btn icon-btn--outline" id="userSortDir" aria-label="切换升降序" title="切换升降序">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M6 13l6 6 6-6"/></svg>
+                    <button class="btn btn--secondary btn--icon sort-dir" id="userSortDir" aria-label="切换升降序" title="切换升降序">
+                      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M6 13l6 6 6-6"/></svg>
                     </button>
                   </div>
-                  <div class="app-toolbar__spacer"></div>
-                  <button class="icon-btn" aria-label="收起筛选" title="收起筛选">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>
-                  </button>
-                </div>
 
-                <div class="app-table-card">
-                  <table class="table">
+                  <table class="utable">
+                    <colgroup><col style="width:42%"/><col style="width:14%"/><col style="width:22%"/><col style="width:22%"/></colgroup>
                     <thead>
                       <tr>
-                        <th style="width:30%">用户</th>
-                        <th class="nowrap" style="width:10%">用户状态</th>
-                        <th class="nowrap" style="width:23%">创建时间</th>
-                        <th class="td-actions nowrap" style="width:37%">操作</th>
+                        <th>用户</th>
+                        <th>状态</th>
+                        <th>创建时间</th>
+                        <th class="is-right">操作</th>
                       </tr>
                     </thead>
                     <tbody id="userRows"></tbody>
                   </table>
-                </div>
 
-                <div class="app-page__foot">
-                  <span id="userCount">Showing 1 to 20 of 89 results</span>
-                  <div class="pagination">
-                    <button class="page-btn" disabled aria-label="Go to first page">«</button>
-                    <button class="page-btn" disabled aria-label="Go to previous page">‹</button>
-                    <button class="page-btn is-active">1</button>
-                    <button class="page-btn">2</button>
-                    <button class="page-btn">3</button>
-                    <span class="page-ellipsis">…</span>
-                    <button class="page-btn">5</button>
-                    <button class="page-btn" aria-label="Go to next page">›</button>
-                    <button class="page-btn" aria-label="Go to last page">»</button>
+                  <div class="list-card__foot">
+                    <span id="userCount">Showing 1 to 20 of 89 results</span>
+                    <div class="pagination">
+                      <button class="page-btn" disabled aria-label="Go to first page">«</button>
+                      <button class="page-btn" disabled aria-label="Go to previous page">‹</button>
+                      <button class="page-btn is-active">1</button>
+                      <button class="page-btn">2</button>
+                      <button class="page-btn">3</button>
+                      <span class="page-ellipsis">…</span>
+                      <button class="page-btn">5</button>
+                      <button class="page-btn" aria-label="Go to next page">›</button>
+                      <button class="page-btn" aria-label="Go to last page">»</button>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1065,11 +1065,10 @@
       <section id="user-detail" class="section">
         <header class="section-head">
           <h2>页面范例 · Account 用户详情</h2>
-          <p>记录式详情页：所有层级由排版建立（字号阶梯 + 发丝分隔线 + 留白），不用渐变头像、品牌辉光
-            或卡片套卡片。页头把身份、状态标签与关键时间收在一行，下方左侧是按「基本 / 权限 / 活动」
-            分组、可无限增删条目的粘性二级导航，右侧内容区把每个主题拆成一个发丝线区块——
-            定义网格承载静态字段，发丝线列表承载组织、角色、密钥与日志等可变长数据，
-            危险操作单独以红色描边区块收尾。</p>
+          <p>与 Workers Overview 同一套语言的详情页：顶部分段 tabs + 操作组，身份头给出字母头像、名称、
+            状态圆点与等宽 ID；正文拆成 <code>minmax(0,1fr) | 300px</code> 双栏——左列用 panel 承载账户资料
+            （定义网格）、组织 / 角色 / 密钥 / 活动（发丝线记录行），右列用 rail-card 承载系统标识、安全摘要，
+            并以红色 rail-card 收尾危险操作。数据为本地 mock。</p>
         </header>
 
         <div class="app-frame app-frame--detail">
@@ -1131,317 +1130,225 @@
             <main class="app-main">
               <div class="ud-page">
 
-                <header class="ud-head">
-                  <div class="ud-head__main">
-                    <h1 class="ud-head__title">
+                <div class="ud-topbar">
+                  <div class="tabs">
+                    <button class="tabs__tab is-active">概览</button>
+                    <button class="tabs__tab">安全</button>
+                    <button class="tabs__tab">权限</button>
+                    <button class="tabs__tab">组织</button>
+                    <button class="tabs__tab">活动</button>
+                    <button class="tabs__tab">设置</button>
+                  </div>
+                  <div class="ud-topbar__actions">
+                    <button class="btn btn--secondary btn--md">编辑资料</button>
+                    <button class="btn btn--primary btn--md">重置密码</button>
+                    <button class="icon-btn" aria-label="更多操作" title="更多操作">
+                      <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="19" r="1.6"/></svg>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="ud-id">
+                  <span class="ud-id__avatar">L</span>
+                  <div class="ud-id__main">
+                    <h1 class="ud-id__name">
                       liuwenjin
-                      <span class="tag tag--ok">正常</span>
-                      <span class="tag tag--idle">平台用户</span>
+                      <span class="status status--success"><i></i>正常</span>
+                      <span class="badge badge--gray">平台用户</span>
                     </h1>
-                    <div class="ud-head__meta">
+                    <div class="ud-id__meta">
                       <code>0266184f-ef92-4164-a61f-a1dd011e8682</code>
                       <span class="ud-sep"></span>
                       <span>创建于 2024-12-12 20:39</span>
                     </div>
                   </div>
-                  <div class="ud-head__actions">
-                    <button class="btn btn--secondary btn--md">编辑资料</button>
-                    <button class="btn btn--dark btn--md">重置密码</button>
+                </div>
+
+                <div class="ud-grid">
+                  <div class="ud-main">
+
+                    <div class="panel">
+                      <div class="panel__head">
+                        <span class="panel__title">账户资料</span>
+                        <a class="panel__action" href="#user-detail">编辑</a>
+                      </div>
+                      <div class="panel__body">
+                        <div class="kv-grid">
+                          <div class="kv"><div class="kv__k">用户名</div><div class="kv__v">liuwenjin</div></div>
+                          <div class="kv"><div class="kv__k">昵称</div><div class="kv__v">liuwenjin</div></div>
+                          <div class="kv"><div class="kv__k">邮箱</div><div class="kv__v is-empty">未绑定</div></div>
+                          <div class="kv"><div class="kv__k">手机号</div><div class="kv__v is-empty">未绑定</div></div>
+                          <div class="kv"><div class="kv__k">用户类型</div><div class="kv__v">平台用户</div></div>
+                          <div class="kv">
+                            <div class="kv__k">账户状态</div>
+                            <div class="kv__v"><span class="kv__inline"><span class="dot dot--success"></span>正常</span></div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="panel">
+                      <div class="panel__head">
+                        <span class="panel__title">所属组织</span>
+                        <a class="panel__action" href="#user-detail">管理</a>
+                      </div>
+                      <div class="panel__body panel__body--flush">
+                        <div class="rec">
+                          <div class="rec__main">
+                            <div class="rec__title">Taicode</div>
+                            <div class="rec__sub is-mono">org_taicode_root · 根组织</div>
+                          </div>
+                          <div class="rec__meta"><span class="badge badge--gray">默认</span></div>
+                        </div>
+                        <div class="rec">
+                          <div class="rec__main">
+                            <div class="rec__title">平台运维组</div>
+                            <div class="rec__sub is-mono">org_taicode_ops · 3 名成员</div>
+                          </div>
+                          <div class="rec__meta">2024-12-12</div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="panel">
+                      <div class="panel__head">
+                        <span class="panel__title">角色</span>
+                        <a class="panel__action" href="#user-detail">分配角色</a>
+                      </div>
+                      <div class="panel__body panel__body--flush">
+                        <div class="rec">
+                          <div class="rec__main">
+                            <div class="rec__title">超级管理员</div>
+                            <div class="rec__sub is-mono">role_super_admin · 全部权限</div>
+                          </div>
+                          <div class="rec__meta">全局</div>
+                        </div>
+                        <div class="rec">
+                          <div class="rec__main">
+                            <div class="rec__title">计费查看员</div>
+                            <div class="rec__sub is-mono">role_billing_viewer · 只读</div>
+                          </div>
+                          <div class="rec__meta">Taicode</div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="panel">
+                      <div class="panel__head">
+                        <span class="panel__title">API Keys</span>
+                        <a class="panel__action" href="#user-detail">新建密钥</a>
+                      </div>
+                      <div class="panel__body panel__body--flush">
+                        <div class="rec">
+                          <div class="rec__main">
+                            <div class="rec__title">ci-deploy</div>
+                            <div class="rec__sub is-mono">tk_live_••••••••4f2a · 最近使用 2026-02-28</div>
+                          </div>
+                          <div class="rec__action">
+                            <button class="icon-btn is-danger" title="吊销 ci-deploy" aria-label="吊销 ci-deploy 密钥">
+                              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+                            </button>
+                          </div>
+                        </div>
+                        <div class="rec">
+                          <div class="rec__main">
+                            <div class="rec__title">metrics-reader</div>
+                            <div class="rec__sub is-mono">tk_live_••••••••9c71 · 最近使用 2026-01-14</div>
+                          </div>
+                          <div class="rec__action">
+                            <button class="icon-btn is-danger" title="吊销 metrics-reader" aria-label="吊销 metrics-reader 密钥">
+                              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="panel">
+                      <div class="panel__head">
+                        <span class="panel__title">最近活动</span>
+                        <a class="panel__action" href="#user-detail">查看全部</a>
+                      </div>
+                      <div class="panel__body panel__body--flush">
+                        <div class="rec">
+                          <div class="rec__main">
+                            <div class="rec__title">登录成功</div>
+                            <div class="rec__sub">Web 控制台 · 北京 · 1.15.60.xx</div>
+                          </div>
+                          <div class="rec__meta">2026-03-05 18:04</div>
+                        </div>
+                        <div class="rec">
+                          <div class="rec__main">
+                            <div class="rec__title">修改角色绑定</div>
+                            <div class="rec__sub">由 admin 添加「计费查看员」</div>
+                          </div>
+                          <div class="rec__meta">2026-02-20 10:12</div>
+                        </div>
+                        <div class="rec">
+                          <div class="rec__main">
+                            <div class="rec__title">创建 API Key</div>
+                            <div class="rec__sub is-mono">ci-deploy</div>
+                          </div>
+                          <div class="rec__meta">2026-02-11 09:41</div>
+                        </div>
+                      </div>
+                    </div>
+
                   </div>
-                </header>
 
-                <div class="ud-body">
-                  <nav class="ud-nav" aria-label="用户详情分区">
-                    <div class="ud-nav__group">
-                      <div class="ud-nav__label">基本</div>
-                      <a class="ud-nav__item is-active" href="#user-detail">资料</a>
-                      <a class="ud-nav__item" href="#user-detail">系统标识</a>
-                      <a class="ud-nav__item" href="#user-detail">安全</a>
+                  <div class="ud-rail">
+
+                    <div class="rail-card">
+                      <div class="rail-card__head"><span class="panel__title">系统标识</span></div>
+                      <div class="rail-card__body">
+                        <div class="rail-row">
+                          <div class="rail-row__label">用户 ID</div>
+                          <div class="rail-row__value" style="font-family:var(--font-mono);font-size:12px">0266184f-ef92-4164-a61f-a1dd011e8682</div>
+                        </div>
+                        <div class="rail-row">
+                          <div class="rail-row__label">来源系统</div>
+                          <div class="rail-row__value" style="font-family:var(--font-mono);font-size:12px">account-service</div>
+                        </div>
+                        <div class="rail-row">
+                          <div class="rail-row__label">创建时间</div>
+                          <div class="rail-row__value">2024-12-12 20:39:05 · 距今 692 天</div>
+                        </div>
+                        <div class="rail-row">
+                          <div class="rail-row__label">最近更新</div>
+                          <div class="rail-row__value">2024-12-12 20:39:05 · 自创建未变更</div>
+                        </div>
+                      </div>
                     </div>
-                    <div class="ud-nav__group">
-                      <div class="ud-nav__label">权限</div>
-                      <a class="ud-nav__item" href="#user-detail">所属组织</a>
-                      <a class="ud-nav__item" href="#user-detail">角色</a>
-                      <a class="ud-nav__item" href="#user-detail">API Keys<span class="ud-nav__count">2</span></a>
+
+                    <div class="rail-card">
+                      <div class="rail-card__head"><span class="panel__title">安全</span></div>
+                      <div class="rail-card__body">
+                        <div class="rail-row">
+                          <div class="rail-row__label">双因素认证</div>
+                          <div class="rail-row__value"><span class="status status--warning"><i></i>未开启</span></div>
+                        </div>
+                        <div class="rail-row">
+                          <div class="rail-row__label">近 30 天登录失败</div>
+                          <div class="rail-row__value">0 次</div>
+                        </div>
+                        <div class="rail-row">
+                          <div class="rail-row__label">最近登录</div>
+                          <div class="rail-row__value">2026-03-05 18:04 · Web 控制台 · 北京</div>
+                        </div>
+                        <div class="rail-row">
+                          <div class="rail-row__label">密码更新</div>
+                          <div class="rail-row__value">2024-12-12 · 从未主动修改</div>
+                        </div>
+                      </div>
                     </div>
-                    <div class="ud-nav__group">
-                      <div class="ud-nav__label">活动</div>
-                      <a class="ud-nav__item" href="#user-detail">登录记录</a>
-                      <a class="ud-nav__item" href="#user-detail">权限日志<span class="ud-nav__count">12</span></a>
-                      <a class="ud-nav__item" href="#user-detail">危险操作</a>
+
+                    <div class="rail-card rail-card--danger">
+                      <div class="rail-card__head"><span class="panel__title">危险操作</span></div>
+                      <div class="rail-card__body">
+                        <p class="rail-danger__desc">删除后将清理其组织关系、角色绑定与全部 API Keys，历史审计日志保留。此操作不可撤销。</p>
+                        <button class="btn btn--md btn--block btn--danger-soft">删除账户</button>
+                      </div>
                     </div>
-                  </nav>
-
-                  <div class="ud-content">
-
-                    <section class="ud-sec">
-                      <div class="ud-sec__head">
-                        <div>
-                          <h3>账户资料</h3>
-                          <p>识别该用户的基础信息，留空的字段表示用户尚未补充。</p>
-                        </div>
-                        <a class="ud-link" href="#user-detail">编辑</a>
-                      </div>
-                      <dl class="ud-fields">
-                        <div class="ud-field">
-                          <dt>用户名</dt>
-                          <dd>liuwenjin</dd>
-                        </div>
-                        <div class="ud-field">
-                          <dt>昵称</dt>
-                          <dd>liuwenjin</dd>
-                        </div>
-                        <div class="ud-field">
-                          <dt>邮箱</dt>
-                          <dd class="is-empty">未绑定</dd>
-                        </div>
-                        <div class="ud-field">
-                          <dt>手机号</dt>
-                          <dd class="is-empty">未绑定</dd>
-                        </div>
-                        <div class="ud-field">
-                          <dt>用户类型</dt>
-                          <dd>平台用户</dd>
-                        </div>
-                        <div class="ud-field">
-                          <dt>账户状态</dt>
-                          <dd><span class="ud-inline"><span class="ud-dot"></span>正常</span></dd>
-                        </div>
-                      </dl>
-                    </section>
-
-                    <section class="ud-sec">
-                      <div class="ud-sec__head">
-                        <div>
-                          <h3>系统标识</h3>
-                          <p>用于接口调用、审计与问题排查，一般不需要人工修改。</p>
-                        </div>
-                      </div>
-                      <dl class="ud-fields">
-                        <div class="ud-field">
-                          <dt>用户 ID</dt>
-                          <dd class="is-mono">0266184f-ef92-4164-a61f-a1dd011e8682</dd>
-                        </div>
-                        <div class="ud-field">
-                          <dt>来源系统</dt>
-                          <dd class="is-mono">account-service</dd>
-                        </div>
-                        <div class="ud-field">
-                          <dt>创建时间</dt>
-                          <dd>2024-12-12 20:39:05<span class="ud-hint">距今 692 天</span></dd>
-                        </div>
-                        <div class="ud-field">
-                          <dt>最近更新</dt>
-                          <dd>2024-12-12 20:39:05<span class="ud-hint">资料自创建后未变更</span></dd>
-                        </div>
-                        <div class="ud-field ud-field--wide">
-                          <dt>标签</dt>
-                          <dd><span class="ud-inline"><span class="tag tag--idle">admin</span><span class="tag tag--idle">internal</span></span></dd>
-                        </div>
-                      </dl>
-                    </section>
-
-                    <section class="ud-sec">
-                      <div class="ud-sec__head">
-                        <div>
-                          <h3>安全</h3>
-                          <p>账户的登录保护与凭证状态。</p>
-                        </div>
-                      </div>
-                      <dl class="ud-fields">
-                        <div class="ud-field">
-                          <dt>双因素认证</dt>
-                          <dd class="is-empty">未开启<span class="ud-hint">建议为管理员账户开启</span></dd>
-                        </div>
-                        <div class="ud-field">
-                          <dt>近期登录失败</dt>
-                          <dd>0 次<span class="ud-hint">近 30 天统计</span></dd>
-                        </div>
-                        <div class="ud-field">
-                          <dt>最近登录</dt>
-                          <dd>2026-03-05 18:04:51<span class="ud-hint">Web 控制台 · 北京</span></dd>
-                        </div>
-                        <div class="ud-field">
-                          <dt>密码更新</dt>
-                          <dd>2024-12-12 20:39:05<span class="ud-hint">从未主动修改</span></dd>
-                        </div>
-                      </dl>
-                    </section>
-
-                    <section class="ud-sec">
-                      <div class="ud-sec__head">
-                        <div>
-                          <h3>所属组织</h3>
-                          <p>该用户在企业组织树中的位置。</p>
-                        </div>
-                        <a class="ud-link" href="#user-detail">管理</a>
-                      </div>
-                      <ul class="ud-list">
-                        <li class="ud-list__item">
-                          <div class="ud-list__main">
-                            <div class="ud-list__title">Taicode</div>
-                            <div class="ud-list__sub is-mono">org_taicode_root · 根组织</div>
-                          </div>
-                          <div class="ud-list__meta">默认</div>
-                        </li>
-                        <li class="ud-list__item">
-                          <div class="ud-list__main">
-                            <div class="ud-list__title">平台运维组</div>
-                            <div class="ud-list__sub is-mono">org_taicode_ops · 3 名成员</div>
-                          </div>
-                          <div class="ud-list__meta">2024-12-12</div>
-                        </li>
-                      </ul>
-                    </section>
-
-                    <section class="ud-sec">
-                      <div class="ud-sec__head">
-                        <div>
-                          <h3>角色</h3>
-                          <p>权限由角色叠加计算，实际生效范围以权限日志为准。</p>
-                        </div>
-                        <a class="ud-link" href="#user-detail">分配角色</a>
-                      </div>
-                      <ul class="ud-list">
-                        <li class="ud-list__item">
-                          <div class="ud-list__main">
-                            <div class="ud-list__title">超级管理员</div>
-                            <div class="ud-list__sub is-mono">role_super_admin · 全部权限</div>
-                          </div>
-                          <div class="ud-list__meta">全局</div>
-                        </li>
-                        <li class="ud-list__item">
-                          <div class="ud-list__main">
-                            <div class="ud-list__title">计费查看员</div>
-                            <div class="ud-list__sub is-mono">role_billing_viewer · 只读</div>
-                          </div>
-                          <div class="ud-list__meta">Taicode</div>
-                        </li>
-                      </ul>
-                    </section>
-
-                    <section class="ud-sec">
-                      <div class="ud-sec__head">
-                        <div>
-                          <h3>API Keys</h3>
-                          <p>用于程序化访问的长期凭证，泄露后请立即吊销。</p>
-                        </div>
-                        <a class="ud-link" href="#user-detail">新建密钥</a>
-                      </div>
-                      <ul class="ud-list">
-                        <li class="ud-list__item">
-                          <div class="ud-list__main">
-                            <div class="ud-list__title">ci-deploy</div>
-                            <div class="ud-list__sub is-mono">tk_live_••••••••4f2a · 最近使用 2026-02-28</div>
-                          </div>
-                          <div class="ud-list__action">
-                            <button class="icon-btn" aria-label="吊销 ci-deploy 密钥">
-                              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
-                            </button>
-                          </div>
-                        </li>
-                        <li class="ud-list__item">
-                          <div class="ud-list__main">
-                            <div class="ud-list__title">local-cli</div>
-                            <div class="ud-list__sub is-mono">tk_live_••••••••9c17 · 从未使用</div>
-                          </div>
-                          <div class="ud-list__action">
-                            <button class="icon-btn" aria-label="吊销 local-cli 密钥">
-                              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
-                            </button>
-                          </div>
-                        </li>
-                      </ul>
-                    </section>
-
-                    <section class="ud-sec">
-                      <div class="ud-sec__head">
-                        <div>
-                          <h3>登录记录</h3>
-                          <p>最近 5 次登录尝试。</p>
-                        </div>
-                        <a class="ud-link" href="#user-detail">查看全部</a>
-                      </div>
-                      <ul class="ud-list">
-                        <li class="ud-list__item">
-                          <div class="ud-list__main">
-                            <div class="ud-list__title">Web 控制台 · 成功</div>
-                            <div class="ud-list__sub is-mono">北京 · Chrome 141 / macOS</div>
-                          </div>
-                          <div class="ud-list__meta">2026-03-05 18:04</div>
-                        </li>
-                        <li class="ud-list__item">
-                          <div class="ud-list__main">
-                            <div class="ud-list__title">Web 控制台 · 成功</div>
-                            <div class="ud-list__sub is-mono">北京 · Chrome 141 / macOS</div>
-                          </div>
-                          <div class="ud-list__meta">2026-03-04 09:12</div>
-                        </li>
-                        <li class="ud-list__item">
-                          <div class="ud-list__main">
-                            <div class="ud-list__title">CLI · 成功</div>
-                            <div class="ud-list__sub is-mono">上海 · taicode-cli 1.8.2</div>
-                          </div>
-                          <div class="ud-list__meta">2026-02-28 21:40</div>
-                        </li>
-                      </ul>
-                    </section>
-
-                    <section class="ud-sec">
-                      <div class="ud-sec__head">
-                        <div>
-                          <h3>权限日志</h3>
-                          <p>共 12 条变更记录，以下为最近 4 条。</p>
-                        </div>
-                        <a class="ud-link" href="#user-detail">查看全部</a>
-                      </div>
-                      <ul class="ud-list">
-                        <li class="ud-list__item">
-                          <div class="ud-list__main">
-                            <div class="ud-list__title">授予「计费查看员」</div>
-                            <div class="ud-list__sub is-mono">操作人 liuwenjin · 来源 Web 控制台</div>
-                          </div>
-                          <div class="ud-list__meta">2025-11-02 10:22</div>
-                        </li>
-                        <li class="ud-list__item">
-                          <div class="ud-list__main">
-                            <div class="ud-list__title">创建 API Key「ci-deploy」</div>
-                            <div class="ud-list__sub is-mono">操作人 liuwenjin · 来源 Web 控制台</div>
-                          </div>
-                          <div class="ud-list__meta">2025-09-18 16:05</div>
-                        </li>
-                        <li class="ud-list__item">
-                          <div class="ud-list__main">
-                            <div class="ud-list__title">加入「平台运维组」</div>
-                            <div class="ud-list__sub is-mono">操作人 system · 来源组织同步</div>
-                          </div>
-                          <div class="ud-list__meta">2024-12-12 20:41</div>
-                        </li>
-                        <li class="ud-list__item">
-                          <div class="ud-list__main">
-                            <div class="ud-list__title">账户创建</div>
-                            <div class="ud-list__sub is-mono">操作人 system · 来源 account-service</div>
-                          </div>
-                          <div class="ud-list__meta">2024-12-12 20:39</div>
-                        </li>
-                      </ul>
-                    </section>
-
-                    <section class="ud-sec">
-                      <div class="ud-sec__head">
-                        <div>
-                          <h3>危险操作</h3>
-                          <p>以下操作不可撤销，执行前请确认已导出所需数据。</p>
-                        </div>
-                      </div>
-                      <div class="ud-danger">
-                        <p>
-                          删除该用户
-                          <span>将清理其组织关系、角色绑定与全部 API Keys，历史审计日志保留。</span>
-                        </p>
-                        <button class="btn btn--secondary btn--md ud-btn-danger">删除账户</button>
-                      </div>
-                    </section>
 
                   </div>
                 </div>
@@ -1451,7 +1358,7 @@
         </div>
       </section>
 
-
+      <section id="guidelines" class="section">
         <header class="section-head">
           <h2>使用规范 Guidelines</h2>
         </header>
@@ -1659,13 +1566,13 @@
               '</span>' +
             '</div></td>' +
             '<td>' + (deleted
-              ? '<span class="tag tag--off">已删除</span>'
-              : '<span class="tag tag--ok">正常</span>') + '</td>' +
-            '<td class="td-muted nowrap">' + formatDate(u.created) + '</td>' +
-            '<td class="td-actions"><div class="u-actions">' +
-              '<button class="u-action">' + ICON.eye + '查看</button>' +
-              '<button class="u-action"' + (deleted ? ' disabled' : '') + '>' + ICON.key + '重置密码</button>' +
-              '<button class="u-action u-action--danger"' + (deleted ? ' disabled' : '') + '>' + ICON.trash + '删除</button>' +
+              ? '<span class="state"><span class="dot dot--danger"></span>已删除</span>'
+              : '<span class="state"><span class="dot dot--success"></span>正常</span>') + '</td>' +
+            '<td class="u-date">' + formatDate(u.created) + '</td>' +
+            '<td class="is-right"><div class="row-acts">' +
+              '<button class="icon-btn" title="查看" aria-label="查看 ' + u.name + '">' + ICON.eye + '</button>' +
+              '<button class="icon-btn" title="重置密码" aria-label="重置 ' + u.name + ' 的密码"' + (deleted ? ' disabled' : '') + '>' + ICON.key + '</button>' +
+              '<button class="icon-btn is-danger" title="删除" aria-label="删除 ' + u.name + '"' + (deleted ? ' disabled' : '') + '>' + ICON.trash + '</button>' +
             '</div></td>' +
           '</tr>';
         }).join('');

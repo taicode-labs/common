@@ -137,83 +137,65 @@ header 是那条通栏灰条。card / panel / rail-card / table 全部遵循同�
 
 ## 页面范例 · Account 用户管理
 
-`#users` 章节按 `account.taicode.app/manage/users` 1:1 重建，用**内嵌后台外壳**的
-形式呈现（不是整页跳转），因此可以在同一个展示页里对比多套主题。
+`#users` 取 `account.taicode.app/manage/users` 的数据与交互，但改用 **Cloudflare Dashboard 的列表语言**
+（与 Workers Overview 同一套），以**内嵌后台外壳**的形式呈现，可在同一页内对比多套主题。
 
 | 类 | 作用 |
 | --- | --- |
 | `.app-frame` | 外壳：`--radius-lg` 裁切 + 1px 环描边（`--cf-line-1`）+ `--shadow-sm` |
 | `.app-frame__bar` | 顶栏 48px：折叠按钮 + 面包屑 + 搜索 + 语言/主题图标 |
 | `.app-frame__body` | `grid-template-columns: 224px minmax(0, 1fr)`；≤900px 收起侧栏 |
-| `.app-nav` / `.app-nav__label` / `.app-nav__item` | 分组侧栏（h32 / 14px / 图标 16px）；120px 分组标题 |
-| `.app-nav__item.is-active` | 选中项 = `--color-active-bg` 灰底 + heading 色 + 500，**无左侧竖线** |
+| `.app-nav` / `.app-nav__label` / `.app-nav__item` | 分组侧栏（h32 / 14px / 图标 16px）；分组标题 |
+| `.app-nav__item.is-active` | 选中项 = `--color-active-bg` 灰底 + heading 色 + 500 |
 | `.app-main` | 内容区内边距 `0 24px 24px`，底色 `--color-background` 与卡片形成层级 |
-| `.app-page` | 页面骨架：头 + 工具条 + 表格 + 脚注 |
-| `.app-page__head` / `__title` / `__desc` / `__actions` | 标题 24px/600/28 + 简述 + 右侧操作 |
-| `.app-toolbar` / `__spacer` | 筛选排序条；`spacer` 把次要操作推到最右 |
-| `.select` | 原生 `<select>` 皮肤：h36 / 14px / `--radius-sm`，自绘 chevron，暗色不露白底 |
-| `.select-group` | 左圆右方的拼接下拉（排序字段 + 方向按钮） |
-| `.btn--dark` | 主按钮：`background: var(--color-heading)`，暗色自动反转 |
-| `.icon-btn--outline` | 32px 带环图标按钮，用于刷新 / 排序方向 / 收起 |
-| `.app-table-card` | 表格卡片：`radius` 归零、`overflow: visible`，让表头 sticky 与圆角共存 |
-| `.tag` / `.tag--ok` / `.tag--off` / `.tag--idle` | 状态胶囊 h20 / 12px / 500；正常 / 已删除 / 空闲三态 |
-| `.u-cell` / `.u-avatar` / `.u-meta` / `.u-name` / `.u-handle` | 用户单元格：36px 圆形字母头像 + 昵称 14/500 + `@handle` 12px |
-| `.u-avatar--deleted` | 已删除用户的灰化头像 |
-| `.u-row--deleted` | 已删除行：昵称降到 `--color-muted-foreground`，行内「删除」禁用 |
-| `.u-actions` / `.u-action` / `.u-action--danger` | 行内文字按钮 h32 / 14px；危险项红色，`:disabled` 透明度 .5 |
-| `.app-page__foot` | 左侧英文计数 + 右侧 `.pagination` |
-| `.nowrap` | 表格时间列等不允许折行的单元格 |
+| `.app-page` / `__head` / `__title` / `__desc` / `__actions` | 页面骨架；标题 20px/600 + 简述 + 右侧操作 |
+| `.btn--primary` / `.btn--secondary` | 主操作用 **Cloudflare 蓝**（创建用户）；刷新为描边按钮 |
+| `.btn--icon` | 32px 方形图标按钮（排序方向） |
+| `.list-card` | 白色列表卡：1px 环描边 + `--radius-lg`，分「工具条 / 表格 / 脚」三段 |
+| `.list-card__bar` | 工具条：行内搜索 + 状态筛选 + 排序 + 方向按钮，底部 1px 发丝线 |
+| `.list-card__foot` | 列表脚：左侧英文计数 + 右侧 `.pagination` |
+| `.search-box` | 行内 1px 环搜索框，占弹性空间，`:focus-within` 蓝色聚焦环 |
+| `.select` | 原生 `<select>` 皮肤（工具条内压到 h32） |
+| `.utable` | 用户表格：36px 轻表头（`--cf-fill` 底 + 下发丝线）+ 48px 发丝线行，`:hover` 变 `--color-row-hover` |
+| `.u-cell` / `.u-avatar` / `.u-meta` / `.u-name` / `.u-handle` | 用户单元格：32px 圆形字母头像 + 昵称 14/500 + `@handle` 12px |
+| `.u-avatar--deleted` / `.u-row--deleted` | 已删除用户的灰化头像 / 降为 muted 的昵称 |
+| `.state` + `.dot--success` / `--danger` | 状态列：**圆点 + 文字**（正常绿点 / 已删除红点），替代原来的胶囊标签 |
+| `.u-date` | 创建时间列（muted，不换行） |
+| `.row-acts` + `.icon-btn` / `.is-danger` | 行尾右对齐 icon 操作组（查看 / 重置密码 / 删除），危险项红色，`:disabled` 降透明度 |
 
-表头行高 40px（`--cf-gray-100`，sticky），数据行 53px，`:hover` 底色 `--color-row-hover`。
-
-数据为 `MOCK_USERS`（20 条，3 条已删除），由脚本渲染到 `#userRows`；
-真实后台共 89 位，`TOTAL_USERS` 控制计数文案。状态筛选、排序（最近更新 /
-最早创建 / 昵称 A→Z）与升降序切换均可用，底部计数随筛选结果更新
-（`Showing 1 to 20 of 89 results`）。时间以 `2024年12月12日 20:39` 的中文格式输出。
+数据为 `MOCK_USERS`（20 条，3 条已删除），由脚本渲染到 `#userRows`；真实后台共 89 位，
+`TOTAL_USERS` 控制计数文案。状态筛选、排序（最近更新 / 最早创建 / 昵称 A→Z）与升降序切换均可用，
+底部计数随筛选结果更新（`Showing 1 to 20 of 89 results`）。时间以 `2024年12月12日 20:39` 中文格式输出。
 
 ## 页面范例 · Account 用户详情
 
-`#user-detail` 采用**记录式详情页**：不用渐变头像、品牌辉光或卡片套卡片，
-所有层级只由**排版**建立——字号阶梯（22 / 15 / 14 / 13 / 12）+ 发丝分隔线 + 留白。
-页头一行收下身份（名称 + 状态标签）、等宽 ID 与创建时间，右侧是操作按钮；
-下方是「分组粘性二级导航 + 发丝线区块」的双栏——左侧导航按
-`基本 / 权限 / 活动` 分组，条目增多时只做**线性增长**（超出视口高度即在内部滚动），
-不需要重排版；右侧每个主题是一个 `.ud-sec`，静态字段走定义网格，可变长数据
-（组织、角色、密钥、日志）走发丝线列表。所有区块都是 `ud-*` 前缀。
+`#user-detail` 与 **Workers Overview 同一套语言**：顶部分段 tabs + 操作组，身份头给出字母头像、
+名称、状态圆点与等宽 ID；正文拆成 `minmax(0,1fr) | 300px` 双栏——左列用 `.panel` 承载账户资料
+（定义网格）与组织 / 角色 / 密钥 / 活动（发丝线记录行），右列用 `.rail-card` 承载系统标识、安全摘要，
+并以红色 `.rail-card--danger` 收尾危险操作。层次全部由卡片、灰头白面与发丝线承载。
 
 | 类 | 作用 |
 | --- | --- |
-| `.ud-page` | 页面竖排容器（`gap:22px`） |
-| `.ud-head` / `__main` | 页头：两端对齐 + 底部 1px 发丝线收口 / 左侧文本列 |
-| `.ud-head__title` | 22px/600/30 标题行，内含状态标签，`letter-spacing:-.02em` |
-| `.ud-head__meta` | 13px muted 的「等宽 ID · 创建时间」元信息行 |
-| `.ud-head__meta code` | ID 胶囊：12px 等宽 + `--cf-fill` 底 + `radius:5px` |
+| `.ud-page` | 页面竖排容器（`gap:18px`） |
+| `.ud-topbar` / `__actions` | 顶部：分段 `.tabs`（概览 / 安全 / 权限 / 组织 / 活动 / 设置）+ 右侧操作组，底部 1px 发丝线 |
+| `.ud-id` / `__avatar` / `__main` / `__name` / `__meta` | 身份头：44px 字母头像 + 20px/600 名称（内含 `.status` 状态胶囊）+ 等宽 ID / 创建时间 |
 | `.ud-sep` | 元信息之间的 3px 圆点分隔符 |
-| `.ud-head__actions` | 右侧操作按钮组（`flex:none`，窄屏转整行） |
-| `.ud-body` | 双栏：`176px minmax(0,1fr)`，`gap:32px`，`align-items:start` |
-| `.ud-nav` / `__group` / `__label` | 粘性导航（`top:64px`，`max-height:calc(100vh - 88px)` + `overflow-y:auto`）/ 分组 / 11px 分组标题 |
-| `.ud-nav__item` / `.is-active` | 30px 高条目；激活态 `--color-active-bg` 底 + 左侧 2px 主色竖条（伪元素） |
-| `.ud-nav__count` | 条目尾部 11px `tabular-nums` 计数 |
-| `.ud-content` / `.ud-sec` | 内容列；区块之间 1px 发丝线（末块去掉），`scroll-margin-top:76px` |
-| `.ud-sec__head` / `h3` / `p` | 区块头两端对齐；15px/600 标题 + 13px muted 说明 |
-| `.ud-link` | 区块右上的 13px 蓝色文字链接（编辑 / 新建） |
-| `.ud-fields` / `.ud-field` | 定义网格：`repeat(2, minmax(0,1fr))`，`gap:18px 40px` |
-| `.ud-field--wide` | 跨两列的字段（如标签组） |
-| `.ud-field dt` / `dd` | 12px muted label / 14px value；`dd.is-mono` 等宽 13px，`dd.is-empty` 降为 muted |
-| `.ud-hint` | value 下方 12px muted 补充说明（距今天数、统计窗口） |
-| `.ud-inline` | 行内「状态点 + 文字」容器 |
-| `.ud-list` / `__item` | 发丝线列表：每项 11px 上下内距 + 1px 上边框（首项无） |
-| `.ud-list__main` / `__title` / `__sub` | 主列（`min-width:0`）/ 14px/500 单行省略标题 / 12px muted 副行 |
-| `.ud-list__meta` | 行尾等宽 `tabular-nums` 时间戳 |
-| `.ud-list__action` | 行尾 28×28 图标按钮（吊销等） |
-| `.ud-dot` / `--muted` | 6px 实心状态点（success / gray），不加光晕 |
-| `.ud-danger` / `.ud-btn-danger` | 红色描边 + 4% 红底的收尾区块；按钮默认红字描边，悬浮转实心 |
-| `.ud-empty` | 居中的空态文案 |
-| `.app-frame--detail` | 详情页外壳改用 `overflow: clip`（`hidden` 会创建滚动容器导致 `sticky` 失效） |
+| `.ud-grid` / `.ud-main` / `.ud-rail` | 双栏：`minmax(0,1fr) 300px`，`gap:16px`；主列 panel 组 / 右列 rail-card 组 |
+| `.panel` / `.panel__head` / `.panel__title` / `.panel__body` | 复用全站卡片：灰头白面，`--flush` 变体承载记录行 |
+| `.panel__action` | panel 头右侧 13px 蓝色次级链接（编辑 / 管理 / 新建密钥 / 查看全部） |
+| `.kv-grid` / `.kv` / `.kv__k` / `.kv__v` | 定义网格 `repeat(2,minmax(0,1fr))`；12px muted label 上 / 14px value 下 |
+| `.kv--wide` / `.kv__v.is-mono` / `.is-empty` / `.kv__hint` / `.kv__inline` | 跨列字段 / 等宽值 / 空值降 muted / 补充说明 / 「圆点 + 文字」容器 |
+| `.rec` / `__main` / `__title` / `__sub` / `__meta` / `__action` | 发丝线记录行（组织 / 角色 / 密钥 / 活动）：14px/500 标题 + 12px muted 副行 + 行尾元信息 / icon 操作 |
+| `.rec__sub.is-mono` | 记录行副行等宽（`org_*` / `role_*` / `tk_live_*`） |
+| `.rec-empty` | 记录行空态 |
+| `.rail-card` / `__head` / `__body` / `.rail-row` | 复用右栏信息卡：label/value 堆叠行（系统标识、安全） |
+| `.rail-card--danger` / `.rail-danger__desc` | 红色环描边 + 红字头的危险卡 + 12px 说明 |
+| `.btn--block` / `.btn--danger-soft` | 整行宽度 / 红字描边按钮（删除账户，悬浮转实心红） |
+| `.status` / `.dot` / `.badge--gray` | 复用状态胶囊、圆点与中性徽标（正常 / 平台用户 / 未开启 2FA 等） |
+| `.app-frame--detail` | 详情页外壳用 `overflow: clip`，避免圆角裁剪异常 |
 
-响应式：≤1080px `.ud-body` 收成单列，`.ud-nav` 转为隐藏分组标题的横向滚动条（不再粘性、
-激活竖条隐藏）；≤820px `.ud-fields` 变单列、`.ud-head__actions` 占满整行、
-`.ud-danger` 竖向堆叠。
+响应式：≤1080px `.ud-grid` 收成单列；≤820px 顶部 `.tabs` 可横向滚动、`.ud-topbar__actions` 占满整行、
+`.kv-grid` 变单列。全程无横向溢出。
 
 ## 主题切换
 
