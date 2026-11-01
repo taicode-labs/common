@@ -169,33 +169,35 @@ header 是那条通栏灰条。card / panel / rail-card / table 全部遵循同�
 
 ## 页面范例 · Account 用户详情
 
-`#user-detail` 与 **Workers Overview 同一套语言**：顶部分段 tabs + 操作组，身份头给出字母头像、
-名称、状态圆点与等宽 ID；正文拆成 `minmax(0,1fr) | 300px` 双栏——左列用 `.panel` 承载账户资料
-（定义网格）与组织 / 角色 / 密钥 / 活动（发丝线记录行），右列用 `.rail-card` 承载系统标识、安全摘要，
-并以红色 `.rail-card--danger` 收尾危险操作。层次全部由卡片、灰头白面与发丝线承载。
+`#user-detail` **忠实还原** `account.taicode.app/manage/users/:id` 的「基本信息」页：页标题「用户详情」→
+身份头（圆角方头像 + 名称 + 状态标签 + `@handle`，右侧三行 ID / 最近在线 / 创建于）→ 双栏——
+左侧是按 `概览 / 访问与授权 / 安全与状态 / 元数据` 分组的二级导航（真实条目：基本信息、用户组织、
+权限管理、权限日志、API Keys、密钥管理、安全设置、重置密码、状态管理、标签管理、设置管理），
+右侧「用户信息」内容**只取真实字段**：账户资料（用户名 / 昵称 / 状态）、生命周期（创建 / 更新时间）、
+系统标识（用户 ID + 复制）。不再臆造组织 / 角色 / 密钥 / 2FA / 活动等数据。
 
 | 类 | 作用 |
 | --- | --- |
-| `.ud-page` | 页面竖排容器（`gap:18px`） |
-| `.ud-topbar` / `__actions` | 顶部：分段 `.tabs`（概览 / 安全 / 权限 / 组织 / 活动 / 设置）+ 右侧操作组，底部 1px 发丝线 |
-| `.ud-id` / `__avatar` / `__main` / `__name` / `__meta` | 身份头：44px 字母头像 + 20px/600 名称（内含 `.status` 状态胶囊）+ 等宽 ID / 创建时间 |
-| `.ud-sep` | 元信息之间的 3px 圆点分隔符 |
-| `.ud-grid` / `.ud-main` / `.ud-rail` | 双栏：`minmax(0,1fr) 300px`，`gap:16px`；主列 panel 组 / 右列 rail-card 组 |
-| `.panel` / `.panel__head` / `.panel__title` / `.panel__body` | 复用全站卡片：灰头白面，`--flush` 变体承载记录行 |
-| `.panel__action` | panel 头右侧 13px 蓝色次级链接（编辑 / 管理 / 新建密钥 / 查看全部） |
-| `.kv-grid` / `.kv` / `.kv__k` / `.kv__v` | 定义网格 `repeat(2,minmax(0,1fr))`；12px muted label 上 / 14px value 下 |
-| `.kv--wide` / `.kv__v.is-mono` / `.is-empty` / `.kv__hint` / `.kv__inline` | 跨列字段 / 等宽值 / 空值降 muted / 补充说明 / 「圆点 + 文字」容器 |
-| `.rec` / `__main` / `__title` / `__sub` / `__meta` / `__action` | 发丝线记录行（组织 / 角色 / 密钥 / 活动）：14px/500 标题 + 12px muted 副行 + 行尾元信息 / icon 操作 |
-| `.rec__sub.is-mono` | 记录行副行等宽（`org_*` / `role_*` / `tk_live_*`） |
-| `.rec-empty` | 记录行空态 |
-| `.rail-card` / `__head` / `__body` / `.rail-row` | 复用右栏信息卡：label/value 堆叠行（系统标识、安全） |
-| `.rail-card--danger` / `.rail-danger__desc` | 红色环描边 + 红字头的危险卡 + 12px 说明 |
-| `.btn--block` / `.btn--danger-soft` | 整行宽度 / 红字描边按钮（删除账户，悬浮转实心红） |
-| `.status` / `.dot` / `.badge--gray` | 复用状态胶囊、圆点与中性徽标（正常 / 平台用户 / 未开启 2FA 等） |
+| `.ud-page` | 页面竖排容器（`gap:20px`） |
+| `.ud-pagetitle` | 页标题「用户详情」24px/700 |
+| `.ud-head` / `__id` / `__avatar` / `__name` / `__handle` | 身份头：48px 圆角方头像 + 22px/700 名称（内含 `.tag` 状态）+ `@handle`，底部发丝线 |
+| `.ud-head__meta` / `.ud-metal` | 右侧三行元信息（ID / 最近在线 / 创建于），每行 icon + 13px muted，`code` 等宽 |
+| `.ud-body` | 双栏：`208px minmax(0,1fr)`，`gap:28px`，`align-items:start` |
+| `.ud-nav` / `__group` / `__label` / `__item` | 二级导航：描边圆角卡 + 粘性（`top:64px`）；分组标题 + 带图标条目 |
+| `.ud-nav__item.is-active` | 激活条目 = `--cf-fill` 底 + 内环描边 + heading 色 |
+| `.ud-content` / `.ud-content__head` | 内容列；「用户信息 / 查看用户基本信息」标题块 |
+| `.ud-sec` / `__title` / `__desc` | 发丝线分节（首节无上边框）；15px/600 标题 + 13px muted 说明 |
+| `.ud-kvs` / `.ud-kv` / `.ud-chip` / `.ud-kv__main` / `__k` / `__v` | 账户资料：三列自适应；36px 图标芯片 + 12px label / 14px value |
+| `.ud-boxes` / `.ud-box` / `.ud-box__k` / `__v` | 生命周期：两个描边盒（图标芯片 + 时间，等宽数字） |
+| `.ud-idbox` | 系统标识：整行描边框 + 指纹图标 + 等宽 ID + 复制 `icon-btn`（`#udCopyId` 可用） |
+| `.tag` / `.tag--ok` | 复用状态胶囊（正常） |
 | `.app-frame--detail` | 详情页外壳用 `overflow: clip`，避免圆角裁剪异常 |
 
-响应式：≤1080px `.ud-grid` 收成单列；≤820px 顶部 `.tabs` 可横向滚动、`.ud-topbar__actions` 占满整行、
-`.kv-grid` 变单列。全程无横向溢出。
+脚本把 `#udCopyId` 的 `data-copy`（用户 ID）写入剪贴板并短暂切换为对勾——对应真实页唯一的交互。
+二级导航条目再多也只是在描边卡内线性增长（粘性 + 内部滚动）。
+
+响应式：≤1080px `.ud-body` 收成单列、`.ud-nav` 转为横向分组条；≤820px `.ud-kvs` / `.ud-boxes` 变单列。
+全程无横向溢出。
 
 ## 主题切换
 
