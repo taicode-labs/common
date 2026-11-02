@@ -99,6 +99,71 @@ describe('discoverTestDataModules', () => {
 
     await expect(discoverTestDataModules(dir)).rejects.toThrow(/装载 "01-broken.mjs" 失败/)
   })
+
+  it('dependsOn 缺省时按文件名升序', async () => {
+    const dir = await makeDirectory({
+      '02-b.mjs': scriptSource('b', '__orderNoDep'),
+      '01-a.mjs': scriptSource('a', '__orderNoDep'),
+    })
+
+    await expect(discoverTestDataModules(dir)).resolves.toMatchObject([{ name: '01-a' }, { name: '02-b' }])
+  })
+
+  it('dependsOn 决定顺序：依赖在前，文件名管不了它', async () => {
+    const dir = await makeDirectory({
+      '01-late.mjs': `export const dependsOn = ['99-early']\n${scriptSource('late', '__orderDep')}`,
+      '99-early.mjs': scriptSource('early', '__orderDep'),
+    })
+
+    const units = await discoverTestDataModules(dir)
+
+    expect(units.map((unit) => unit.name)).toEqual(['99-early', '01-late'])
+  })
+
+  it('同层按文件名升序（无依赖关系的脚本可复现）', async () => {
+    const dir = await makeDirectory({
+      '03-c.mjs': `export const dependsOn = ['01-base']\n${scriptSource('c', '__orderTie')}`,
+      '02-b.mjs': `export const dependsOn = ['01-base']\n${scriptSource('b', '__orderTie')}`,
+      '01-base.mjs': scriptSource('base', '__orderTie'),
+    })
+
+    const units = await discoverTestDataModules(dir)
+
+    expect(units.map((unit) => unit.name)).toEqual(['01-base', '02-b', '03-c'])
+  })
+
+  it('依赖不存在的脚本直接抛错', async () => {
+    const dir = await makeDirectory({
+      '01-a.mjs': `export const dependsOn = ['99-missing']\n${scriptSource('a', '__orderMissing')}`,
+    })
+
+    await expect(discoverTestDataModules(dir)).rejects.toThrow(/依赖的 "99-missing" 不存在/)
+  })
+
+  it('依赖自己直接抛错', async () => {
+    const dir = await makeDirectory({
+      '01-a.mjs': `export const dependsOn = ['01-a']\n${scriptSource('a', '__orderSelf')}`,
+    })
+
+    await expect(discoverTestDataModules(dir)).rejects.toThrow(/依赖了自己/)
+  })
+
+  it('循环依赖直接抛错（不猜顺序）', async () => {
+    const dir = await makeDirectory({
+      '01-a.mjs': `export const dependsOn = ['02-b']\n${scriptSource('a', '__orderCycle')}`,
+      '02-b.mjs': `export const dependsOn = ['01-a']\n${scriptSource('b', '__orderCycle')}`,
+    })
+
+    await expect(discoverTestDataModules(dir)).rejects.toThrow(/循环依赖/)
+  })
+
+  it('dependsOn 不是字符串数组直接抛错', async () => {
+    const dir = await makeDirectory({
+      '01-a.mjs': `export const dependsOn = [1]\n${scriptSource('a', '__orderType')}`,
+    })
+
+    await expect(discoverTestDataModules(dir)).rejects.toThrow(/dependsOn 必须是字符串数组/)
+  })
 })
 
 /** 造一批内存脚本单元（不经磁盘，专测执行语义） */
@@ -136,6 +201,21 @@ describe('testdata 执行语义', () => {
     // 分两趟而不是「逐脚本 cleanup + load」：后者会让前一个脚本刚插入的数据
     // 被后一个脚本的 cleanup 顺手删掉（顺序依赖）。
     expect(order).toEqual(['cleanup:b', 'cleanup:a', 'load:a', 'load:b'])
+  })
+
+  it('执行器自己按 dependsOn 定序，不信任调用方传入的顺序', async () => {
+    const order: string[] = []
+    const units: TestDataUnit[] = [
+      { name: '01-late', dependsOn: ['99-early'], load: () => { order.push('load:late') }, cleanup: () => { order.push('cleanup:late') } },
+      { name: '99-early', load: () => { order.push('load:early') }, cleanup: () => { order.push('cleanup:early') } },
+    ]
+
+    await loadTestData({ env: 'test', units })
+    expect(order).toEqual(['load:early', 'load:late'])
+
+    order.length = 0
+    await cleanupTestData({ env: 'test', units })
+    expect(order).toEqual(['cleanup:late', 'cleanup:early'])
   })
 
   it('没有脚本时三个入口都是空操作（但闸门照样生效）', async () => {

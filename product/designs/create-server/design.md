@@ -471,18 +471,19 @@ export type ResourcesView<Resources> = Live<{
 ```
 packages/server/testdata/
   01-base.ts            # 基础样本：组织 / 用户 / 权限……
-  02-business.ts        # 业务样本
+  02-business.ts        # 业务样本（`dependsOn: ['01-base']`）
   _helpers.ts           # `_` 前缀 = 辅助模块，不当脚本执行
 ```
 
 - **扫描标准**：`testdata/` 下的 `.ts` / `.mts` / `.cts` / `.js` / `.mjs` / `.cjs` 文件；文件名以 `_` 开头、`.d.ts` 一律跳过。目录不存在 = 空集合（合法）。
-- **顺序标准**：按**文件名升序**（`readdir` 后 `.sort()`），用数字前缀控制先后。
-- **脚本契约**：每个脚本必须同时导出 `load()` 与 `cleanup()`（类/对象均可，框架只认这两个成员）。缺哪个都立刻报错并点明文件名——「只写了一半」的脚本不该被静默放过。
+- **顺序标准**：`dependsOn` 是权威，文件名只做**同层破平**。没有依赖声明时按文件名升序；声明了就在被依赖脚本之后（同层仍按文件名升序）。
+- **脚本契约**：每个脚本必须同时导出 `load()` 与 `cleanup()`（类/对象均可，框架只认这两个成员），可选导出 `dependsOn`。缺哪个都立刻报错并点明文件名——「只写了一半」的脚本不该被静默放过。
 
 ```ts
 export interface TestDataScript {
-  load(): void | Promise<void>      // 装载样本数据
-  cleanup(): void | Promise<void>   // 恢复现场
+  load(): void | Promise<void>            // 装载样本数据
+  cleanup(): void | Promise<void>         // 恢复现场
+  readonly dependsOn?: readonly string[]  // 必须在哪些脚本之后（去扩展名的文件名）
 }
 ```
 
@@ -490,9 +491,14 @@ export interface TestDataScript {
 
 | 执行器 | 跑什么 / 什么顺序 | 谁用 |
 |---|---|---|
-| `loadTestData` | 只跑所有 `load()`，**文件名升序**；失败**冒泡** | `startServer`（dev/test）、`createTestServer` |
-| `cleanupTestData` | 只跑所有 `cleanup()`，**文件名降序**（与装载逆序） | 用例之间（`beforeEach`） |
-| `resetTestData` | 先按降序跑完**全部** `cleanup()`，再按升序跑完全部 `load()` | `TestServer.resetTestData()` |
+| `loadTestData` | 只跑所有 `load()`，按**执行序**（`dependsOn` 拓扑序，同层文件名升序）；失败**冒泡** | `startServer`（dev/test）、`createTestServer` |
+| `cleanupTestData` | 只跑所有 `cleanup()`，按执行序**逆序** | 用例之间（`beforeEach`） |
+| `resetTestData` | 先按逆序跑完**全部** `cleanup()`，再按正序跑完全部 `load()` | `TestServer.resetTestData()` |
+
+- **`dependsOn` 只排顺序，不注入任何东西**。声明依赖**不会**把前一个脚本的客户端或数据递给你；脚本仍然自己建连接（只依赖 env）。一旦允许「从依赖里拿资源」，`testdata/` 就退化成装配内部形状的消费者，不再是可以独立运行的样本（与 §10-29 否掉「资源上挂 `cleanup`」同一条理由）。
+- **为什么要有它**：数字前缀是「顺序的替身」。中间插一个脚本就得重命名后面全部文件——纯噪音改动，还会切断 git 历史。依赖声明让「谁必须在谁之后」贴着原因写，新增脚本不再干扰别人。
+- **`cleanup` 不需要反向声明**：拆除序就是执行序的逆序，依赖自动反向成立（后建的先拆）。
+- **坏图一律报错**（未知依赖 / 自依赖 / 环）：顺序是安全属性，猜错只会变成偶发的外键冲突，比当场失败难查得多。
 
 - **`resetTestData` 是两遍而不是逐个「先清后装」**：逐个做会让 B 的清理删掉 A 刚装好的数据（有外键/引用时尤其致命）。分两遍保证「全部拆干净」再「全部重建」。
 - **失败一律冒泡，绝不降级成跳过**。同一份代码在生产与测试里走两条路径，测试结果随之失去意义。
@@ -1048,8 +1054,9 @@ generateOpenApi:
     - **`AuthClient` 不需要额外通道**：它是 `middlewares` 槽位的输入参数（`createAuthMiddleware(ctx, { client })`），`clients` 槽位只是它**自然的构造位置**（account 这类需要 `config` 才能拿到地址的提供方），不是新机制。
 29. **样本数据走 `testdata/` 目录约定，资源不再有 `cleanup()`（已裁定，推翻资源三生命周期）**：
     - **问题**：把「用例间重置」做成资源生命周期（`defineResource(value, { cleanup })`），会让每个资源都被迫认识测试；而真实的重置是**跨资源、跨顺序**的（先清子表再清父表、先清库再清缓存、下游 mock 也得复位），塞进逐资源的声明序循环里注定不完整。
-    - **现行口径**：`ResourceLifecycle` 只剩 `setup()` / `dispose()`（§4.4）。重置收敛成 `packages/server/testdata/*.ts`，每个脚本导出 `load()` / `cleanup()`，由 `core/test-support/testdata.ts` 的三个执行器按文件名序调度（§4.5）。
-    - **为什么是目录约定而不是配置项**：`testdata/` 是**零配置**的——新增一份数据只需新建一个文件，不需要在任何地方注册；文件名前缀就是执行序；`_` 前缀就是「这不是脚本，是共享模块」。改成 `defineServer({ testData: [...] })` 会把「顺序」这件事交回给人写数组，而顺序本身就是安全属性。
+    - **现行口径**：`ResourceLifecycle` 只剩 `setup()` / `dispose()`（§4.4）。重置收敛成 `packages/server/testdata/*.ts`，每个脚本导出 `load()` / `cleanup()`，由 `core/test-support/testdata.ts` 的三个执行器按**执行序**（`dependsOn` 拓扑序 + 同层文件名升序）调度（§4.5）。
+    - **为什么是目录约定而不是配置项**：`testdata/` 是**零配置**的——新增一份数据只需新建一个文件，不需要在任何地方注册；需要定序时在脚本里写 `dependsOn`；`_` 前缀就是「这不是脚本，是共享模块」。改成 `defineServer({ testData: [...] })` 会把「顺序」这件事交回给人写数组，而顺序本身就是安全属性。
+    - **可选 `dependsOn`（同一决策内的补丁）**：脚本可以导出 `dependsOn: ['01-base']` 声明「我必须排在某脚本之后」。它**只替代数字前缀的排序职责**，不注入任何依赖实例；`cleanup` 仍取逆序，不必反向声明；未知依赖 / 自依赖 / 环在装载期报错。不写 `dependsOn` 时行为与纯文件名序完全一致。
     - **环境闸门不降为跳过**：三个执行器都过 `assertCleanableEnvironment`（与测试库闸门同一份实现）；`startServer` 唯一例外是在非可清理环境下**不调用** `loadTestData`（不抛错），因为生产本就不该有这份数据。`createTestServer` 无条件调用，靠闸门报错。
     - **重置是两遍而非一遍**：`resetTestData` = 全部 `cleanup()`（降序）+ 全部 `load()`（升序）。逐个「先清后装」会让后面的清理删掉前面刚建好的数据。
     - **不注入资源**：脚本自己建自己的客户端（只依赖 env）。框架不给「从这里拿 `resources`」的通道——否则脚本就会偷偷依赖装配的内部形状，`testdata/` 也就不再是可独立运行的样本。
@@ -1062,6 +1069,6 @@ generateOpenApi:
 > 面向 `design.md` 本身与旁证目录（`proposals/*` / `research/*`）的维护规则，防止「已否决方案」以活规格形式残留、误导落地。
 
 1. **提案被否决 → 正文删规格，不留横幅糊弄**。被否决的 `proposals/*` / `research/*`：正文**不得保留任何可照着实现的规格**（类型定义、字段表、代码块、步骤清单、报错文案）。只保留三类内容：① 否决理由；② 仍然有效的现状事实对比；③ 不依赖被删概念的结论。历史由 git 保存，文档不是历史存档。
-2. **已删除概念不得以活规格出现**。凡属已裁定删除者（**旧的 `clients` 配置字段**（外链客户端统一收进 `resources` 的写法，§10-17）—— 注意与现行的 **`clients` 工厂槽位**（§3.2 / §10-28）是两回事：前者指「配置里摆一个 clients 字段」，后者指「一个可注入、可共享、在 `config` 之后构造的工厂槽位」 / `database` / `dependsOn` / `ServerModule` / `ModuleAssembly` / `CoreOptions` / `ResponseUnit` / `DEFAULT_VERSION` / `messages` / `mapStatus` / `configure(app)` / `defaultMiddlewares` / `readConfig` 公共访问器 / 60 秒周期轮询 / `validateLifecycleDependencies` / 装配期依赖守卫及其错误码 / **资源生命周期 `cleanup()` 与 `cleanupResourceUnits`（改为 `testdata/` 目录约定，§4.5 / §10-29）** / `createProviderAuthMiddleware` / `AccountClient` / `createPrismaDatabaseModule` / `auth` 的 `verify` / `skip` / `mapError` / `registerPermissions` / `AuthSkip` / `__authFailure` 标记（§10-24） / **自建路由注册表（`installRegisteredOperations` / `readRegisteredOperations` / `toPermissionOperations` / `REGISTERED_OPERATIONS`，§10-26）** / `routerSchema` 的默认 `tags` 兜底 / 中间件的「对象键序」形态（改为**有序数组** + 具名 `MiddlewareUnit`，§4.2）/ `app/errors.ts` 里的错误类（改为复用 `@taicode/common-base`，D7） / `schema.hide` 及其豁免（文档即权限目录，无「不进文档」开关） / **`bootServer` / `BootInput` / `BootedServer` 及 `phase` 参数（两个入口各写步序，§10-27）** / `boot/phase.ts`（先入 `boot/entry.ts`，随后随入口标记一並删除）/ **`boot/entry.ts` 与 `attachServerEntry` / `readServerEntry` / `ENTRY_START` / `ENTRY_OPENAPI`（出文档不装中间件，副作用钩子不会被构造，无需入口标记，§10-27）/ `OPTIONS *` 的方法豁免之外的任何守卫口子 等），只能以「已删除 / 已否决 / 不得声明」的**陈述**出现，**不得**出现在代码块、类型签名或表格的规格列中。
+2. **已删除概念不得以活规格出现**。凡属已裁定删除者（**旧的 `clients` 配置字段**（外链客户端统一收进 `resources` 的写法，§10-17）—— 注意与现行的 **`clients` 工厂槽位**（§3.2 / §10-28）是两回事：前者指「配置里摆一个 clients 字段」，后者指「一个可注入、可共享、在 `config` 之后构造的工厂槽位」 / `database` / **装配期模块依赖 `dependsOn`**（连同 `validateLifecycleDependencies`，与 `testdata/` 脚本的 `dependsOn` 同名但无关，后者是现行概念，§4.5 / §10-29） / `ServerModule` / `ModuleAssembly` / `CoreOptions` / `ResponseUnit` / `DEFAULT_VERSION` / `messages` / `mapStatus` / `configure(app)` / `defaultMiddlewares` / `readConfig` 公共访问器 / 60 秒周期轮询 / `validateLifecycleDependencies` / 装配期依赖守卫及其错误码 / **资源生命周期 `cleanup()` 与 `cleanupResourceUnits`（改为 `testdata/` 目录约定，§4.5 / §10-29）** / `createProviderAuthMiddleware` / `AccountClient` / `createPrismaDatabaseModule` / `auth` 的 `verify` / `skip` / `mapError` / `registerPermissions` / `AuthSkip` / `__authFailure` 标记（§10-24） / **自建路由注册表（`installRegisteredOperations` / `readRegisteredOperations` / `toPermissionOperations` / `REGISTERED_OPERATIONS`，§10-26）** / `routerSchema` 的默认 `tags` 兜底 / 中间件的「对象键序」形态（改为**有序数组** + 具名 `MiddlewareUnit`，§4.2）/ `app/errors.ts` 里的错误类（改为复用 `@taicode/common-base`，D7） / `schema.hide` 及其豁免（文档即权限目录，无「不进文档」开关） / **`bootServer` / `BootInput` / `BootedServer` 及 `phase` 参数（两个入口各写步序，§10-27）** / `boot/phase.ts`（先入 `boot/entry.ts`，随后随入口标记一並删除）/ **`boot/entry.ts` 与 `attachServerEntry` / `readServerEntry` / `ENTRY_START` / `ENTRY_OPENAPI`（出文档不装中间件，副作用钩子不会被构造，无需入口标记，§10-27）/ `OPTIONS *` 的方法豁免之外的任何守卫口子 等），只能以「已删除 / 已否决 / 不得声明」的**陈述**出现，**不得**出现在代码块、类型签名或表格的规格列中。
 3. **结论变更要改口径，不要双份并存**。若某结论被推翻，**直接改结论本身**并注明现行做法（例如 `createProviderAuthMiddleware` → `createAuthMiddleware({ client })`，§10-15 / §10-24 / §5.2.1），不得让同一文件里旧结论与新注记并存、自相矛盾。
 4. **`design.md` 的修改在 `main` 上 commit + push**（common 不再维护独立设计分支，见 §10-18）。

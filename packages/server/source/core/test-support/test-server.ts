@@ -94,7 +94,8 @@ export interface TestServer<Resources, Config, Clients, Services, Env> {
   /** 日志器（与 `app.log` 同一个；关闭阶段仍可用） */
   readonly log: LoggerLike
   /**
-   * `testdata/` 目录下已装载的脚本（按文件名升序；目录不存在则为空数组）。
+   * `testdata/` 目录下已装载的脚本（**执行序**：`dependsOn` 拓扑序，同层按文件名升序；
+   * 目录不存在则为空数组）。
    *
    * 装配时已经自动 `load()` 过一次。需要单独的细粒度控制时用这里列的脚本自跑
    * `loadTestData({ env: testServer.env.ENV, units })`；绝大多数用例只需 `resetTestData()`。

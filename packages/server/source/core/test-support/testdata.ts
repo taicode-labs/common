@@ -32,7 +32,29 @@ import type { LoggerLike } from '../types.js'
  *    `packages/server`）。目录不存在 = 没有脚本。
  * 2. **两个方法都必需**：`load()` 与 `cleanup()` 缺一个就**报错**（不是跳过）。只写 `load`
  *    的脚本意味着「这份数据删不掉」，那正是本机制要消灭的东西。
- * 3. **文件名即执行序**（字典序升序）。需要先后就加数字前缀：`01-base.ts`、`02-organization.ts`。
+ * 3. **顺序**：文件名（字典序升序）是默认序；需要「我必须排在某脚本之后」时用
+ *    `dependsOn` 显式声明，见下节。
+ *
+ * ## 顺序：`dependsOn` 是权威，文件名只做同层破平
+ *
+ * ```ts
+ * // packages/server/testdata/02-organization.ts
+ * export const dependsOn = ['01-database']
+ * ```
+ *
+ * - **引用名 = 去扩展名的文件名**（`01-base.ts` → `'01-base'`），与 `TestDataUnit.name` 一致。
+ * - **只影响顺序，不注入任何东西**：声明依赖**不会**把前一个脚本的客户端/数据递给你。脚本仍然
+ *   自己建自己的连接（只依赖 env），否则 `testdata/` 就不再是可独立运行的样本数据。
+ * - **`cleanup` 不用声明**：它是装配序的逆序，依赖自动反向成立（后建的先拆）。
+ * - **同层按文件名升序**：没有依赖关系的脚本之间的相对顺序由文件名决定，结果确定可复现。
+ * - **缺依赖 / 自依赖 / 环一律报错**（不是跳过、不是猜测顺序）：顺序是安全属性，猜错只会
+ *   变成偶发的外键冲突。
+ *
+ * 为什么要有这个字段：数字前缀是「顺序的替身」，中间插一个脚本就得重命名后面全部文件——
+ * 纯噪音改动，还会切断 git 历史。依赖声明让「谁必须在谁之后」贴着原因写。
+ *
+ * > 字段名与已删除的**模块装配期** `dependsOn`（连同 `validateLifecycleDependencies`，§11-2）
+ * > 无关：那个是资源/模块之间的构造依赖，这个是数据脚本之间的**执行顺序**。
  *
  * ## 两条与「安全」有关的约定
  *
@@ -46,12 +68,12 @@ import type { LoggerLike } from '../types.js'
  *
  * | 入口 | 顺序 | 失败 |
  * | --- | --- | --- |
- * | `loadTestData` | **正序**（文件名升序） | 立即冒泡 |
- * | `cleanupTestData` | **逆序** | 立即冒泡 |
+ * | `loadTestData` | **执行序**（`dependsOn` 拓扑序，同层按文件名升序） | 立即冒泡 |
+ * | `cleanupTestData` | **执行序逆序** | 立即冒泡 |
  * | `resetTestData` | 先整体 `cleanup`（逆序），再整体 `load`（正序） | 立即冒泡 |
  *
- * `cleanup` 逆序是「后建的先拆」；`reset` 合成一个入口是给 `beforeEach` 用的——一条语句就能
- * 拿到干净基线，不需要调用方自己记「先清后载」。
+ * `cleanup` 逆序是「后建的先拆」，依赖因此不必反向声明；`reset` 合成一个入口是给
+ * `beforeEach` 用的——一条语句就能拿到干净基线，不需要调用方自己记「先清后载」。
  *
  * 失败**一律冒泡**，不降级成「跳过这条脚本」：数据没准备好时静默继续只会让后续用例读到脏状态，
  * 制造伪绿。
@@ -61,6 +83,13 @@ export interface TestDataScript {
   load(): void | Promise<void>
   /** 清理本脚本负责的测试数据（必须能把 `load()` 的效果完全撤销） */
   cleanup(): void | Promise<void>
+  /**
+   * 必须在哪些脚本**之后**执行（去扩展名的文件名；缺省 = 无要求）。
+   *
+   * 只影响排序：`load` 按依赖拓扑序（同层按文件名升序），`cleanup` 取其逆序。
+   * 校验严格：引用不存在的脚本、引用自己、循环依赖都会让装载阶段**抛错**。
+   */
+  readonly dependsOn?: readonly string[]
 }
 
 /** 一个已从磁盘装载好的脚本单元（含名字，用于日志与报错定位） */
@@ -113,11 +142,83 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }
 
+/** 读一个脚本模块的 `dependsOn` 导出（缺省 = 空数组；类型不对直接报错） */
+function readDependsOn(file: string, loaded: Record<string, unknown>): readonly string[] {
+  const value = loaded.dependsOn
+  if (value === undefined) {
+    return []
+  }
+  if (!Array.isArray(value) || value.some((item) => typeof item !== 'string')) {
+    throw new Error(`[testdata] "${file}" 的 dependsOn 必须是字符串数组（引用其它脚本的去扩展名文件名）`)
+  }
+  return value as readonly string[]
+}
+
 /**
- * 扫描目录并按字典序**装载**全部脚本（`import()` 一次，模块本身由 ESM 缓存复用）。
+ * 按 `dependsOn` 做**稳定**拓扑排序（Kahn）：同层取文件名升序。
+ *
+ * 三个不变式：
+ * - **依赖是权威**：只要 A 声明依赖 B，A 一定排在 B 之后，文件名管不了它。
+ * - **同层可复现**：没有依赖关系的脚本按文件名升序，跑多少次都是同一个序。
+ * - **坏图直接报错**：未知依赖 / 自依赖 / 循环依赖都在装载期抛错，不猜顺序——
+ *   猜错只会变成偶发的外键冲突，比当场失败难查得多。
+ */
+function sortByDependencies(units: readonly TestDataUnit[]): TestDataUnit[] {
+  const known = new Set(units.map((unit) => unit.name))
+  const pending = new Map<string, number>()
+  const dependents = new Map<string, string[]>()
+
+  for (const unit of units) {
+    const deps = [...new Set(unit.dependsOn ?? [])]
+    for (const dep of deps) {
+      if (dep === unit.name) {
+        throw new Error(`[testdata] "${unit.name}" 依赖了自己：dependsOn 只能引用其它脚本`)
+      }
+      if (!known.has(dep)) {
+        throw new Error(`[testdata] "${unit.name}" 依赖的 "${dep}" 不存在：dependsOn 用去扩展名的文件名`)
+      }
+    }
+
+    pending.set(unit.name, deps.length)
+    for (const dep of deps) {
+      dependents.set(dep, [...(dependents.get(dep) ?? []), unit.name])
+    }
+  }
+
+  // 候选池保持升序：同层先跑文件名小的
+  const ready = units.filter((unit) => pending.get(unit.name) === 0).map((unit) => unit.name).sort()
+  const order: string[] = []
+
+  while (ready.length > 0) {
+    const name = ready.shift() as string
+    order.push(name)
+
+    for (const next of dependents.get(name) ?? []) {
+      const rest = (pending.get(next) ?? 0) - 1
+      pending.set(next, rest)
+      if (rest === 0) {
+        ready.push(next)
+      }
+    }
+    ready.sort()
+  }
+
+  if (order.length !== units.length) {
+    const stuck = units.filter((unit) => !order.includes(unit.name)).map((unit) => unit.name)
+    throw new Error(`[testdata] 存在循环依赖：${stuck.join(' → ')}`)
+  }
+
+  return order.map((name) => units.find((unit) => unit.name === name) as TestDataUnit)
+}
+
+/**
+ * 扫描目录并**装载**全部脚本（`import()` 一次，模块本身由 ESM 缓存复用）。
  *
  * 目录不存在 → 空数组（不是错误：没写测试数据的服务是合法的）。
  * 文件存在但 `load` / `cleanup` 缺一个 → **抛错**，并指出是哪个文件缺哪个方法。
+ *
+ * 返回的顺序就是**执行序**：`dependsOn` 拓扑序 + 同层文件名升序（`load` 直接正序跑，
+ * `cleanup` 直接逆序跑）。
  */
 export async function discoverTestDataModules(directory: string = resolveTestDataDirectory()): Promise<TestDataUnit[]> {
   let entries: string[]
@@ -160,12 +261,13 @@ export async function discoverTestDataModules(directory: string = resolveTestDat
 
     units.push({
       name,
+      dependsOn: readDependsOn(file, loaded),
       load: loaded.load as () => void | Promise<void>,
       cleanup: loaded.cleanup as () => void | Promise<void>,
     })
   }
 
-  return units
+  return sortByDependencies(units)
 }
 
 /** 跑一个脚本步骤（统一日志，失败冒泡给调用方决定） */
@@ -182,7 +284,7 @@ async function runTestDataUnit(params: TestDataRunParams, unit: TestDataUnit, ph
 }
 
 /**
- * 加载测试数据：按**文件名升序**逐项 `await load()`。
+ * 加载测试数据：按**执行序**逐项 `await load()`（依赖在前，同层按文件名升序）。
  *
  * 在 `createTestServer()` 装配完成（`ready()` 之后）自动执行一次；也可以由测试自己再调。
  */
@@ -190,13 +292,15 @@ export async function loadTestData(params: TestDataRunParams): Promise<void> {
   // 闸门先于一切：非可清理环境下一个脚本都不许跑
   assertCleanableEnvironment(params.env)
 
-  for (const unit of params.units ?? []) {
+  for (const unit of sortByDependencies(params.units ?? [])) {
     await runTestDataUnit(params, unit, 'load')
   }
 }
 
 /**
- * 清理测试数据：按文件名**逆序**逐项 `await cleanup()`（后建的先拆）。
+ * 清理测试数据：按执行序**逆序**逐项 `await cleanup()`（后建的先拆）。
+ *
+ * 依赖不必反向声明：`load` 的拓扑序取逆就是安全的拆除序。
  *
  * 单独调用它的场景很少（多半是要 `resetTestData`）：它与 `loadTestData` 成对，
  * 语义是「把脚本插入的数据撤掉」，而不是「把整个库清空」。
@@ -204,7 +308,7 @@ export async function loadTestData(params: TestDataRunParams): Promise<void> {
 export async function cleanupTestData(params: TestDataRunParams): Promise<void> {
   assertCleanableEnvironment(params.env)
 
-  for (const unit of [...(params.units ?? [])].reverse()) {
+  for (const unit of sortByDependencies(params.units ?? []).reverse()) {
     await runTestDataUnit(params, unit, 'cleanup')
   }
 }
@@ -225,7 +329,7 @@ export async function cleanupTestData(params: TestDataRunParams): Promise<void> 
 export async function resetTestData(params: TestDataRunParams): Promise<void> {
   assertCleanableEnvironment(params.env)
 
-  const units = params.units ?? []
+  const units = sortByDependencies(params.units ?? [])
 
   for (const unit of [...units].reverse()) {
     await runTestDataUnit(params, unit, 'cleanup')
