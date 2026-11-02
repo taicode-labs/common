@@ -34,6 +34,39 @@ const TEST_ENV_FILE_LAYERS = ['.env.test', '.env.test.local'] as const
 export const DEFAULT_LOG_LEVEL = 'info'
 
 /**
+ * 允许执行**破坏性 / 不可逆**操作的环境（`ENV` 取值）。
+ *
+ * 覆盖两类动作，两者共用同一份判定：
+ *
+ * - 测试数据库清理（`assertTestDatabaseSchema` 那道闸门的同伴）；
+ * - `testdata/` 脚本的 `load()` / `cleanup()`（`test-support/testdata.ts`）。
+ *
+ * `development` 是本地开发，`test` 是 vitest 入口显式声明的环境开关。除此之外一律拒绝——
+ * 只看 `NODE_ENV`、CI 标志或变量名都不构成证明：`NODE_ENV=test` 完全可能连着生产库。
+ */
+export const CLEANABLE_ENVS: readonly string[] = ['development', 'test']
+
+/**
+ * 环境闸门：非可清理环境立即失败。
+ *
+ * **不在分支里「跳过清理」**——把破坏性动作降级成静默 no-op，会让同一份代码在生产和测试里
+ * 走两条不同的路径，测试结果随即失去意义。要禁就整体失败。
+ *
+ * 报错必须带上当前值：漏配 `ENV` 时的症状否则会变成「莫名其妙不许跑」。
+ */
+export function assertCleanableEnvironment(env: string): void {
+  if (CLEANABLE_ENVS.includes(env)) {
+    return
+  }
+
+  throw new Error(
+    `[env-gate] 拒绝在 ENV="${env || '<未设置>'}" 下执行会清理数据的操作：` +
+      `只接受 ${CLEANABLE_ENVS.join(' / ')}。` +
+      '会写入 / 清理 / truncate / reset 数据库的操作绝不能指向非开发环境。',
+  )
+}
+
+/**
  * 首次 import 时的真实环境变量快照（此时还没有任何 .env 文件被加载）。
  * 加载结束后原样恢复，实现「外部注入 > .env.local > .env > .env.dev」。
  */

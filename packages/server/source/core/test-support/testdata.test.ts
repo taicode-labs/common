@@ -1,0 +1,206 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+import { afterEach, describe, expect, it } from 'vitest'
+
+import { cleanupTestData, discoverTestDataModules, loadTestData, resetTestData, resolveTestDataDirectory } from './testdata.js'
+
+import type { TestDataUnit } from './testdata.js'
+
+const ORIGINAL_ENV = { ...process.env }
+const tempDirs: string[] = []
+
+afterEach(async () => {
+  process.env = { ...ORIGINAL_ENV }
+  await Promise.all(tempDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })))
+})
+
+/** 造一个临时脚本目录（内容按 `文件名 → 模块源码` 写入） */
+async function makeDirectory(files: Record<string, string>): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), 'common-testdata-'))
+  tempDirs.push(dir)
+  await Promise.all(Object.entries(files).map(([name, source]) => writeFile(join(dir, name), source)))
+  return dir
+}
+
+/** 造一个记录调用顺序的脚本源码（模块级数组挂在 globalThis 上，跨 import 共享） */
+function scriptSource(name: string, recorder: string): string {
+  return `
+const record = (phase) => globalThis.${recorder}.push(\`\${phase}:${name}\`)
+export function load() { record('load') }
+export function cleanup() { record('cleanup') }
+`
+}
+
+describe('discoverTestDataModules', () => {
+  it('目录不存在时返回空数组（没写测试数据的服务是合法的）', async () => {
+    const dir = join(tmpdir(), `common-testdata-missing-${Date.now()}`)
+
+    await expect(discoverTestDataModules(dir)).resolves.toEqual([])
+  })
+
+  it('按文件名升序装载，name 为去扩展名的文件名', async () => {
+    const dir = await makeDirectory({
+      '02-second.mjs': scriptSource('second', '__order02'),
+      '01-first.mjs': scriptSource('first', '__order01'),
+    })
+
+    const units = await discoverTestDataModules(dir)
+
+    expect(units.map((unit) => unit.name)).toEqual(['01-first', '02-second'])
+    expect(units.every((unit) => typeof unit.load === 'function' && typeof unit.cleanup === 'function')).toBe(true)
+  })
+
+  it('`_` 开头的文件是共享 helper，不参与 load / cleanup', async () => {
+    const dir = await makeDirectory({
+      '_shared.mjs': 'export const helper = 1',
+      '01-real.mjs': scriptSource('real', '__orderShared'),
+    })
+
+    const units = await discoverTestDataModules(dir)
+
+    expect(units.map((unit) => unit.name)).toEqual(['01-real'])
+  })
+
+  it('非脚本文件（.md / .json / .d.ts）被忽略', async () => {
+    const dir = await makeDirectory({
+      'README.md': '# 说明',
+      'data.json': '{}',
+      'types.d.ts': 'export declare function load(): void',
+      '01-real.mjs': scriptSource('real', '__orderIgnore'),
+    })
+
+    const units = await discoverTestDataModules(dir)
+
+    expect(units.map((unit) => unit.name)).toEqual(['01-real'])
+  })
+
+  it('缺 cleanup 导出直接抛错（只写 load 的脚本等于「数据删不掉」）', async () => {
+    const dir = await makeDirectory({
+      '01-bad.mjs': 'export function load() {}',
+    })
+
+    await expect(discoverTestDataModules(dir)).rejects.toThrow(/缺少 cleanup 导出/)
+  })
+
+  it('缺 load 导出直接抛错', async () => {
+    const dir = await makeDirectory({
+      '01-bad.mjs': 'export function cleanup() {}',
+    })
+
+    await expect(discoverTestDataModules(dir)).rejects.toThrow(/缺少 load 导出/)
+  })
+
+  it('装载期抛错时带上文件名（定位不要靠猜）', async () => {
+    const dir = await makeDirectory({
+      '01-broken.mjs': 'throw new Error("boom")',
+    })
+
+    await expect(discoverTestDataModules(dir)).rejects.toThrow(/装载 "01-broken.mjs" 失败/)
+  })
+})
+
+/** 造一批内存脚本单元（不经磁盘，专测执行语义） */
+function unitsOf(order: string[], names: string[]): TestDataUnit[] {
+  return names.map((name) => ({
+    name,
+    load: () => {
+      order.push(`load:${name}`)
+    },
+    cleanup: () => {
+      order.push(`cleanup:${name}`)
+    },
+  }))
+}
+
+describe('testdata 执行语义', () => {
+  it('load 正序、cleanup 逆序', async () => {
+    const order: string[] = []
+    const units = unitsOf(order, ['a', 'b', 'c'])
+
+    await loadTestData({ env: 'test', units })
+    expect(order).toEqual(['load:a', 'load:b', 'load:c'])
+
+    order.length = 0
+    await cleanupTestData({ env: 'test', units })
+    expect(order).toEqual(['cleanup:c', 'cleanup:b', 'cleanup:a'])
+  })
+
+  it('reset 先整体 cleanup（逆序）再整体 load（正序）', async () => {
+    const order: string[] = []
+    const units = unitsOf(order, ['a', 'b'])
+
+    await resetTestData({ env: 'test', units })
+
+    // 分两趟而不是「逐脚本 cleanup + load」：后者会让前一个脚本刚插入的数据
+    // 被后一个脚本的 cleanup 顺手删掉（顺序依赖）。
+    expect(order).toEqual(['cleanup:b', 'cleanup:a', 'load:a', 'load:b'])
+  })
+
+  it('没有脚本时三个入口都是空操作（但闸门照样生效）', async () => {
+    await expect(loadTestData({ env: 'test' })).resolves.toBeUndefined()
+    await expect(cleanupTestData({ env: 'development' })).resolves.toBeUndefined()
+    await expect(resetTestData({ env: 'test' })).resolves.toBeUndefined()
+  })
+
+  it.each([
+    ['loadTestData', loadTestData],
+    ['cleanupTestData', cleanupTestData],
+    ['resetTestData', resetTestData],
+  ] as const)('%s：脚本失败直接冒泡（不降级成「跳过这条」）', async (_name, run) => {
+    const order: string[] = []
+    const units: TestDataUnit[] = [
+      { name: 'ok', load: () => { order.push('load:ok') }, cleanup: () => { order.push('cleanup:ok') } },
+      { name: 'broken', load: () => { throw new Error('insert failed') }, cleanup: () => { throw new Error('delete failed') } },
+    ]
+
+    await expect(run({ env: 'test', units })).rejects.toThrow(/failed/)
+  })
+})
+
+describe('testdata 的环境闸门', () => {
+  const units = (order: string[]) => unitsOf(order, ['a'])
+
+  it.each([
+    ['loadTestData', loadTestData],
+    ['cleanupTestData', cleanupTestData],
+    ['resetTestData', resetTestData],
+  ] as const)('%s：非可清理环境一个脚本都不跑', async (_name, run) => {
+    const order: string[] = []
+
+    await expect(run({ env: 'production', units: units(order) })).rejects.toThrow(/拒绝在 ENV=/)
+    expect(order).toEqual([])
+  })
+
+  it.each(['production', 'staging', ''])('ENV=%s 时拒绝，报错带上当前值', async (env) => {
+    await expect(loadTestData({ env })).rejects.toThrow(/ENV="/)
+  })
+
+  it.each(['development', 'test'])('ENV=%s 时放行', async (env) => {
+    const order: string[] = []
+
+    await loadTestData({ env, units: units(order) })
+
+    expect(order).toEqual(['load:a'])
+  })
+
+  it('闸门先于一切：没有脚本也要在非可清理环境下失败', async () => {
+    await expect(resetTestData({ env: 'production' })).rejects.toThrow(/ENV="production"/)
+  })
+
+  it('判据是传入的 env 参数，不是 process.env（事后改写不影响结论）', async () => {
+    const order: string[] = []
+
+    process.env.ENV = 'production'
+    await loadTestData({ env: 'test', units: units(order) })
+
+    expect(order).toEqual(['load:a'])
+  })
+})
+
+describe('resolveTestDataDirectory', () => {
+  it('默认是 <cwd>/testdata', () => {
+    expect(resolveTestDataDirectory()).toBe(join(process.cwd(), 'testdata'))
+  })
+})

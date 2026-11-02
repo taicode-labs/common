@@ -18,8 +18,9 @@ import {
   resolveAppEnv,
   setupResources,
 } from './boot/steps.js'
-import { loadEnvironment, resolveConfigEnv } from './env.js'
+import { loadEnvironment, resolveConfigEnv, CLEANABLE_ENVS } from './env.js'
 import { SERVER_BRAND } from './types.js'
+import { discoverTestDataModules, loadTestData, resolveTestDataDirectory } from './test-support/testdata.js'
 
 import type { ConfigEnv } from './env.js'
 import type { AppEnv, OpenApiDocument, Server, ServerConfig } from './types.js'
@@ -119,6 +120,15 @@ export function defineServer<Env = object, Resources = object, Config = object, 
  *   而不是同一个入口按环境变量 / 选项改行为。
  * - 硬性要求 `Server`（品牌）产物：传裸 `ServerConfig` 是编译错误。
  *
+ * ## `development` / `test` 下会自动装载 `testdata/`
+ *
+ * 真启动（本地 `pnpm dev`）在 listen 成功之后、装信号处理器之前，装载 `<cwd>/testdata` 下的
+ * 脚本并整体 `load()`（见 `test-support/testdata.ts`）。`ENV` 不在 `CLEANABLE_ENVS` 里
+ * （即生产）时**整段跳过**——这是 `startServer` 的唯一一处环境分支，且是安静的：生产不需要
+ * 测试数据，也没有什么东西需要失败。
+ *
+ * `cleanup()` 在 `startServer` 路径上不会被调用：真启动要的就是「数据在」，不是「数据不在」。
+ *
  * ## 怎么用
  *
  * ```ts
@@ -174,6 +184,16 @@ export async function startServer<Resources, Config, Clients, Services, Env>(ser
   }
 
   detachSignalHandlers = attachSignalHandlers(ctx.app, ctx.log)
+
+  // 本地开发（非测试入口）也拿同一批测试数据：`load()` 排在 listen 之后、信号处理器之后，
+  // 失败也不会把已就绪的服务卡在「端口占着、数据没就绪」的状态。
+  // 非可清理环境（生产）整段跳过——这是本入口唯一的环境分支。
+  if (CLEANABLE_ENVS.includes(env.ENV)) {
+    const units = await discoverTestDataModules(resolveTestDataDirectory())
+    if (units.length > 0) {
+      await loadTestData({ env: env.ENV, units, service: ctx.service, log: ctx.log })
+    }
+  }
 
   return ctx.app
 }

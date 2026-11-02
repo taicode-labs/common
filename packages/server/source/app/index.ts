@@ -283,7 +283,14 @@ export { createRedis, createCache } from '../redis/index.js'
 // })
 // ```
 //
-// 只有 `setup`，没有 `dispose`：释放走 `ctx.disposer`（创建处登记）。
+// 两个生命周期各管一段：
+// - `setup()`     框架在 `config` 之前调（两个入口都跑）；
+// - `dispose()`   框架在关闭流程最后一步调（两个入口都跑）。
+//
+// 「用例之间重置数据」（清表、清缓存、重新插入样本数据）**不在资源上**：资源只知道有哪些表 /
+// 哪些 key，不知道谁往里写了什么。它由一套独立机制承担：`packages/server/testdata/*.ts|js`，
+// 每个脚本自带 `load()` / `cleanup()`，框架在 `development` / `test` 下自动装载并执行。
+// 详见 `createTestServer` 的 `resetTestData()`。
 export { defineResource } from '../core/resource.js'
 
 // ── 类型 ─────────────────────────────────────────────────────────

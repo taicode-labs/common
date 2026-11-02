@@ -120,6 +120,24 @@ export interface RedisHandle {
  * 这正是「框架收起具体实现，`ctx` 留给特殊情况」的分工：正常情况不需要知道 `ctx.disposer`
  * 存在。
  *
+ * ## 两个生命周期，各管一段
+ *
+ * | 方法 | 谁调 | 何时 |
+ * | --- | --- | --- |
+ * | `setup()` | 框架（两个入口） | 装配期，`config` 之前 |
+ * | `dispose()` | 框架（关闭流程） | 进程关闭，最后一步 |
+ *
+ * 两者互不替代：`setup()` 是「连接前把地基铺好」（状态驱动的迁移 / 预热），`dispose()` 断开的是
+ * **连接**（一次性）。
+ *
+ * ## 用例间的样本数据不在资源上
+ *
+ * 「清表 + 重新插入样本数据」这伴事**不属于资源**：资源只知道有哪些表 / 哪些 key，不知道谁往里
+ * 写了什么。写在资源上就意味着新增一个 model 要回去改一次清库清单，漏改只会安静地变脏。
+ *
+ * 因此它单独做成一套机制：**`testdata/` 目录 + 每脚本自带 `load()` / `cleanup()`**，只在
+ * 可清理环境执行（见 `test-support/testdata.ts`）。
+ *
  * ```ts
  * resources: (ctx) => ({
  *   database: defineResource(createPrisma(ctx.env.DATABASE_URL), {

@@ -32,10 +32,7 @@ export const ROUTERS_STAGE = 'routers'
 export const LIFECYCLE_PHASE_SETUP = 'setup'
 export const LIFECYCLE_PHASE_INIT = 'init'
 export const LIFECYCLE_PHASE_DISPOSE = 'dispose'
-export type LifecyclePhase =
-  | typeof LIFECYCLE_PHASE_SETUP
-  | typeof LIFECYCLE_PHASE_INIT
-  | typeof LIFECYCLE_PHASE_DISPOSE
+export type LifecyclePhase = typeof LIFECYCLE_PHASE_SETUP | typeof LIFECYCLE_PHASE_INIT | typeof LIFECYCLE_PHASE_DISPOSE
 
 /**
  * 逐单元生命周期日志上下文。
@@ -135,8 +132,11 @@ export async function initServiceUnits(params: InitServiceUnitsParams): Promise<
   }
 }
 
+/** 资源单元生命周期步骤的相位（`cleanup` 不在其中：用例间重置由 `testdata/` 机制承担） */
+type ResourcePhase = typeof LIFECYCLE_PHASE_SETUP | typeof LIFECYCLE_PHASE_DISPOSE
+
 /** 跑一个资源单元生命周期步骤（统一日志，失败冒泡给调用方决定） */
-async function runResourceUnit(params: ResourceLifecycleParams, unit: ResourceSetupUnit, phase: typeof LIFECYCLE_PHASE_SETUP | typeof LIFECYCLE_PHASE_DISPOSE): Promise<void> {
+async function runResourceUnit(params: ResourceLifecycleParams, unit: ResourceSetupUnit, phase: ResourcePhase): Promise<void> {
   const step = phase === LIFECYCLE_PHASE_SETUP ? unit.setup : unit.dispose
   if (!step) {
     return

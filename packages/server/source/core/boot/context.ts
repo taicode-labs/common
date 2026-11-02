@@ -51,8 +51,9 @@ function isResourceUnit(value: unknown): value is ResourceUnit<unknown> {
  *
  * 三件事：
  * - **解包**：`defineResource(client, …)` → 视图里是 `client` 本身；裸对象原样（单元可选）；
- * - **收集**：有 `setup` / `dispose` 的单元按**对象声明序**收集成 `{ name, setup, dispose }`，
- *   分别交给 `setupResourceUnits` / `disposeResourceUnits` 执行；
+ * - **收集**：有 `setup` / `dispose` 的单元按**对象声明序**收集成
+ *   `{ name, setup, dispose }`，分别交给 `setupResourceUnits` / `disposeResourceUnits`
+ *   执行；
  * - **剔除**：`false` 键与 `liveResources` 同口径（静态关闭的资源不参与生命周期）。
  *
  * ❗识别靠 `'value' in obj && !('then' in obj)`：`Resources` 允许是 Promise（`Awaited<>`

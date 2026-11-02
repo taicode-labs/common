@@ -15,8 +15,10 @@ import {
 } from '../boot/steps.js'
 import { maskDatabaseUrl } from './database.js'
 import { prepareTestDatabase } from './environment.js'
+import { discoverTestDataModules, loadTestData, resetTestData } from './testdata.js'
 
 import type { AppEnv, ClientsView, LoggerLike, ResourcesView, Server } from '../types.js'
+import type { TestDataUnit } from './testdata.js'
 import type { FastifyInstance } from 'fastify'
 
 /**
@@ -62,10 +64,13 @@ import type { FastifyInstance } from 'fastify'
  * 因此返回装配期**已经构造完成**的各槽位产物，而不是让调用方重新跑一遍工厂——重新构造就等于
  * 测试里又拼了一份，与生产接线脱钩。
  *
- * **不额外包方法**：没有 `close()`、没有 `getDatabase()`、没有 `reset()`。`app` 就是原生
- * `FastifyInstance`，关闭就是 `await app.close()`，走同一套八步流程；连接串就是
- * `env.DATABASE_URL`。多包一层 `close()` 只是在已有接口上再加一个同义名，反而让「用哪个」变成
- * 需要记的事。
+ * **不包同义方法**：没有 `close()`、没有 `getDatabase()`。`app` 就是原生 `FastifyInstance`，
+ * 关闭就是 `await app.close()`，走同一套八步流程；连接串就是 `env.DATABASE_URL`。多包一层
+ * `close()` 只是在已有接口上再加一个同义名，反而让「用哪个」变成需要记的事。
+ *
+ * **唯一的例外是 `resetTestData()`**：它不是现有接口的同义名，生产入口没有对应物。测试数据的
+ * 装载 / 清理只能在测试里被驱动，而只有测试入口知道「什么时候要一份干净基线」。所以这里提供
+ * 一个方法把 `testdata/` 下那批脚本串起来——调用方仍然不需要知道有哪些脚本、怎么清。
  */
 export interface TestServer<Resources, Config, Clients, Services, Env> {
   /** 原生 Fastify 实例（已 `ready()`，用 `inject` 发请求；关闭用 `app.close()`） */
@@ -88,6 +93,26 @@ export interface TestServer<Resources, Config, Clients, Services, Env> {
   readonly services: Awaited<Services>
   /** 日志器（与 `app.log` 同一个；关闭阶段仍可用） */
   readonly log: LoggerLike
+  /**
+   * `testdata/` 目录下已装载的脚本（按文件名升序；目录不存在则为空数组）。
+   *
+   * 装配时已经自动 `load()` 过一次。需要单独的细粒度控制时用这里列的脚本自跑
+   * `loadTestData({ env: testServer.env.ENV, units })`；绝大多数用例只需 `resetTestData()`。
+   */
+  readonly testData: readonly TestDataUnit[]
+  /**
+   * 重置测试数据：先整体 `cleanup`（文件名**逆序**），再整体 `load`（**正序**）。
+   *
+   * 惯例是在 `beforeEach` 调：用例前重置，上一条中途失败也不会污染下一条。
+   * 没写 `testdata/` 的服务调它没有任何副作用（空脚本集）。
+   *
+   * **环境闸门**：本实例装配时的 `ENV` 必须 ∈ `CLEANABLE_ENVS`（`development` / `test`），
+   * 否则**直接抛错**、一个脚本都不跑（不是静默跳过）。判据是装配快照，事后改
+   * `process.env.ENV` 不会改变结论——闸门守的是「这个实例实际是在什么环境里装起来的」。
+   *
+   * 失败会**直接抛出**（数据没清干净时静默继续只会制造伪绿）。
+   */
+  resetTestData(): Promise<void>
 }
 
 /**
@@ -103,7 +128,13 @@ export interface TestServer<Resources, Config, Clients, Services, Env> {
  *     → 回写 process.env.DATABASE_URL
  * → resources → core → config → clients → services → init() → middlewares
  *   → 系统路由 → routers → 关闭钩子 → ready()
+ *   → 装载 testdata/ 脚本并整体 load()
  * ```
+ *
+ * `testdata/` 的 `load()` 排在 `ready()` 之后有一个硬性理由：脚本用的是被装配出来的真实资源
+ * （资源模块自己建连接、自己连库），而仓库里不提供「从这里拿资源」的通道——数据脚本应当
+ * 自己建自己那份客户端，所以它只依赖 env。排在最后也让失败语义最干净：装载失败时
+ * 装配已完成、可正常 `app.close()` 释放。
  *
  * 不会再拿应用目标跟测试目标比对：本进程读到的 `DATABASE_URL` 此时已经是测试目标，比对恒等于
  * 「自比自」。真正拦住「测试清空应用库」的是派生 + schema 闸门——派生只会给 schema 追加
@@ -147,6 +178,11 @@ export async function createTestServer<Resources, Config, Clients, Services, Env
     throw new Error('[test-server] config 槽位没有产出：装配顺序被改坏了（应当紧跟 resources 之后）')
   }
 
+  // 装载`testdata/` 脚本并整体 `load()`：闸门（ENV 必须可清理）在 `loadTestData` 内部，
+  // 这里不重复判断，也不降级成「非测试就不算」——失败直接冒泡。
+  const testData = await discoverTestDataModules()
+  await loadTestData({ env: env.ENV, units: testData, service: ctx.service, log: ctx.log })
+
   const app = ctx.app
 
   return {
@@ -156,6 +192,8 @@ export async function createTestServer<Resources, Config, Clients, Services, Env
     config: ctx.configAccess.read(),
     clients,
     services,
-    log: ctx.log
+    log: ctx.log,
+    testData,
+    resetTestData: () => resetTestData({ env: env.ENV, units: testData, service: ctx.service, log: ctx.log }),
   }
 }

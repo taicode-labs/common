@@ -29,16 +29,10 @@
  * 丢掉其余文件的报告。错误信息本身必须足够定位，不能靠退出码表达。
  */
 
+import { assertCleanableEnvironment } from '../env.js'
+
 /** 测试 schema 的强制后缀（`account` → `account_test`） */
 export const TEST_SCHEMA_SUFFIX = '_test'
-
-/**
- * 允许运行「会清理数据库」的测试的环境（`ENV` 取值）。
- *
- * `development` 是本地开发，`test` 是 vitest 入口显式声明的环境开关。除此之外一律拒绝——
- * 只看 `NODE_ENV`、CI 标志或变量名都不构成证明：`NODE_ENV=test` 完全可能连着生产库。
- */
-export const CLEANABLE_ENVS: readonly string[] = ['development', 'test']
 
 /** 连接串未写端口时按协议默认端口补齐后再比较（PostgreSQL 默认 5432） */
 const DEFAULT_POSTGRES_PORT = '5432'
@@ -116,19 +110,8 @@ export function deriveTestDatabaseUrl(appDatabaseUrl: string): string {
   return parsed.toString()
 }
 
-/** 环境闸门：非可清理环境立即失败（不在分支里「跳过清理」——那会让结果不可重复） */
-export function assertCleanableEnvironment(env: string): void {
-  if (CLEANABLE_ENVS.includes(env)) {
-    return
-  }
-
-  throw new Error(
-    `[test-database] 拒绝在 ENV="${env || '<未设置>'}" 下运行会清理数据库的测试：` +
-      `只接受 ${CLEANABLE_ENVS.join(' / ')}。` +
-      '会写入 / 清理 / truncate / reset 数据库的测试绝不能指向非开发环境。',
-  )
-}
-
+/** 环境闸门（实现在 `core/env.ts`，这里**只转出**：判定只有一份） */
+export { CLEANABLE_ENVS, assertCleanableEnvironment } from '../env.js'
 /** schema 闸门：目标 schema 必须以 `_test` 结尾（在**任何**同步 / 迁移 / 清理之前执行） */
 export function assertTestDatabaseSchema(testDatabaseUrl: string): void {
   const { schema } = resolveDatabaseTarget(testDatabaseUrl)
