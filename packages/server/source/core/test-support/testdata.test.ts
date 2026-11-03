@@ -4,9 +4,10 @@ import { join } from 'node:path'
 
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { cleanupTestData, discoverTestDataModules, loadTestData, resetTestData, resolveTestDataDirectory } from './testdata.js'
+import { cleanupTestData, defineTestData, discoverTestDataModules, loadTestData, resetTestData, resolveTestDataDirectory } from './testdata.js'
 
 import type { TestDataContext, TestDataUnit } from './testdata.js'
+import type { Server } from '../types.js'
 
 const ORIGINAL_ENV = { ...process.env }
 const tempDirs: string[] = []
@@ -164,6 +165,118 @@ describe('discoverTestDataModules', () => {
 
     await expect(discoverTestDataModules(dir)).rejects.toThrow(/dependsOn 必须是字符串数组/)
   })
+
+  it('`export default { load, cleanup }` 也是合法写法（定义对象直接可用）', async () => {
+    const dir = await makeDirectory({
+      '01-default.mjs': `
+export default {
+  dependsOn: ['01-default'],
+  load() {},
+  cleanup() {},
+}
+`,
+    })
+
+    // 自依赖应被排序器拦下：证明默认导出的 dependsOn 确实被读到了
+    await expect(discoverTestDataModules(dir)).rejects.toThrow(/依赖了自己/)
+  })
+
+  it('默认导出优先于同名命名导出（不留「改了默认导出、旧导出还生效」的歧义）', async () => {
+    const dir = await makeDirectory({
+      '01-both.mjs': `
+export default { load() { globalThis.__orderBoth.push('load:default') }, cleanup() {} }
+export function load() { globalThis.__orderBoth.push('load:named') }
+export function cleanup() {}
+`,
+    })
+    const order = (globalThis as Record<string, unknown>).__orderBoth = [] as string[]
+
+    const units = await discoverTestDataModules(dir)
+    await loadTestData({ ctx: makeCtx('test'), units })
+
+    expect(order).toEqual(['load:default'])
+  })
+})
+
+describe('defineTestData', () => {
+  it('原样返回 load / cleanup，并保留 dependsOn', () => {
+    const load = () => {}
+    const cleanup = () => {}
+
+    const script = defineTestData({ dependsOn: ['01-database'], load, cleanup })
+
+    expect(script.load).toBe(load)
+    expect(script.cleanup).toBe(cleanup)
+    expect(script.dependsOn).toEqual(['01-database'])
+  })
+
+  it('没有 dependsOn 时结果里没有这个字段', () => {
+    expect(defineTestData({ load: () => {}, cleanup: () => {} })).not.toHaveProperty('dependsOn')
+  })
+
+  it('缺 load 直接抛错（定义期就发现，而不是装载期）', () => {
+    expect(() => defineTestData({ cleanup: () => {} } as never)).toThrow(/缺少 load/)
+  })
+
+  it('缺 cleanup 直接抛错（只写 load 的脚本等于数据删不掉）', () => {
+    expect(() => defineTestData({ load: () => {} } as never)).toThrow(/缺少 cleanup/)
+  })
+
+  it('dependsOn 不是字符串数组直接抛错', () => {
+    expect(() => defineTestData({ dependsOn: [1], load: () => {}, cleanup: () => {} } as never)).toThrow(/非空字符串数组/)
+  })
+
+  it('dependsOn 含空字符串直接抛错（空名指不到任何脚本）', () => {
+    expect(() => defineTestData({ dependsOn: [''], load: () => {}, cleanup: () => {} })).toThrow(/非空字符串数组/)
+  })
+
+  it('dependsOn 重复项直接抛错（重复声明没有意义，多半是写错）', () => {
+    expect(() => defineTestData({ dependsOn: ['01-a', '01-a'], load: () => {}, cleanup: () => {} })).toThrow(/重复项/)
+  })
+
+  it('结果冻结：外部改不动 load / cleanup / dependsOn', () => {
+    const script = defineTestData({ dependsOn: ['01-a'], load: () => {}, cleanup: () => {} })
+
+    expect(Object.isFrozen(script)).toBe(true)
+    expect(Object.isFrozen(script.dependsOn)).toBe(true)
+  })
+
+  it('泛型写 typeof server 时 ctx 带上全部槽位的类型', async () => {
+    type FakeServer = Server<
+      { database: { marker: string } },
+      { feature: boolean },
+      { webhook: { send(): void } },
+      { user: { create(): void } },
+      { FOO?: string }
+    >
+
+    const calls: string[] = []
+    const script = defineTestData<FakeServer>({
+      load(ctx) {
+        // 五个字段都有类型：写错（如 services.user.remove）会在 tsc 阶段报错
+        calls.push(
+          ctx.resources.database.marker,
+          String(ctx.config.feature),
+          ctx.env.FOO ?? 'none',
+        )
+        ctx.clients.webhook.send()
+        ctx.services.user.create()
+      },
+      cleanup() {},
+    })
+
+    // 类型正确还不够：真跑一遍，确认运行时拿到的就是这些字段
+    await script.load({
+      env: { ENV: 'test' } as never,
+      resources: { database: { marker: 'db' } } as never,
+      config: { feature: true } as never,
+      clients: { webhook: { send: () => { calls.push('webhook') } } } as never,
+      services: { user: { create: () => { calls.push('user') } } } as never,
+      log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} },
+    })
+
+    expect(calls).toEqual(['db', 'true', 'none', 'webhook', 'user'])
+  })
 })
 
 /** 造一个最小 ctx（`resources` 用不着时给空对象；`log` 静默） */
@@ -171,6 +284,9 @@ function makeCtx(env: string, resources: Record<string, unknown> = {}): TestData
   return {
     env: { ENV: env } as TestDataContext<Record<string, unknown>>['env'],
     resources: resources as TestDataContext<Record<string, unknown>>['resources'],
+    config: {} as TestDataContext<Record<string, unknown>>['config'],
+    clients: {} as TestDataContext<Record<string, unknown>>['clients'],
+    services: {} as TestDataContext<Record<string, unknown>>['services'],
     log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} },
   }
 }

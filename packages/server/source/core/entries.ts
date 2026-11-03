@@ -24,6 +24,7 @@ import { discoverTestDataModules, loadTestData } from './test-support/testdata.j
 
 import type { ConfigEnv } from './env.js'
 import type { AppEnv, OpenApiDocument, Server, ServerConfig } from './types.js'
+import type { TestDataContext } from './test-support/testdata.js'
 import type { FastifyInstance } from 'fastify'
 
 /** 默认监听地址 */
@@ -184,9 +185,19 @@ export async function startServer<Resources, Config, Clients, Services, Env>(ser
   // 失败直接冒泡给调用方：`testdata/` 的脚本是服务能正常提供数据的前提，它失败时**不该**把端口
   // 占着等人发现。非可清理环境（生产）整段跳过——这是本入口唯一的环境分支。
   if (CLEANABLE_ENVS.includes(env.ENV)) {
-    const units = await discoverTestDataModules<Resources, Env>()
+    const units = await discoverTestDataModules<Resources, Env, Config, Clients, Services>()
     if (units.length > 0) {
-      await loadTestData({ ctx: { env, resources, log: ctx.log }, units, service: ctx.service })
+      // testdata 跑在 `ready()` 之后：`config` / `clients` / `services` 都已就绪，一并注入。
+      // `app` **不注入**（拿到它就能 `inject()`，等于用业务链路造数据，见 `TestDataContext`）。
+      const testDataCtx: TestDataContext<Resources, Env, Config, Clients, Services> = {
+        env,
+        resources,
+        config: ctx.configAccess.read(),
+        clients,
+        services,
+        log: ctx.log,
+      }
+      await loadTestData({ ctx: testDataCtx, units, service: ctx.service })
     }
   }
 

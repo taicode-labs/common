@@ -100,7 +100,7 @@ export interface TestServer<Resources, Config, Clients, Services, Env> {
    * 装配时已经自动 `load()` 过一次。需要单独的细粒度控制时用这里列的脚本自跑
    * `loadTestData({ ctx, units })`（`ctx` 见 `TestDataContext`）；绝大多数用例只需 `resetTestData()`。
    */
-  readonly testData: readonly TestDataUnit<Resources, Env>[]
+  readonly testData: readonly TestDataUnit<Resources, Env, Config, Clients, Services>[]
   /**
    * 重置测试数据：先整体 `cleanup`（文件名**逆序**），再整体 `load`（**正序**）。
    *
@@ -183,8 +183,15 @@ export async function createTestServer<Resources, Config, Clients, Services, Env
   // 这里不重复判断，也不降级成「非测试就不算」——失败直接冒泡。
   //
   // `ctx` 与 `resources` 槽位同一个口径：脚本写数据 / 清缓存用的就是被测服务的那份实例。
-  const testDataCtx: TestDataContext<Resources, Env> = { env, resources, log: ctx.log }
-  const testData = await discoverTestDataModules<Resources, Env>()
+  const testDataCtx: TestDataContext<Resources, Env, Config, Clients, Services> = {
+    env,
+    resources,
+    config: ctx.configAccess.read(),
+    clients,
+    services,
+    log: ctx.log,
+  }
+  const testData = await discoverTestDataModules<Resources, Env, Config, Clients, Services>()
   await loadTestData({ ctx: testDataCtx, units: testData, service: ctx.service })
 
   const app = ctx.app

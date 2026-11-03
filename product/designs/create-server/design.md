@@ -479,19 +479,69 @@ packages/server/testdata/
 - **顺序标准**：`dependsOn` 是权威，文件名只做**同层破平**。没有依赖声明时按文件名升序；声明了就在被依赖脚本之后（同层仍按文件名升序）。
 - **脚本契约**：每个脚本必须同时导出 `load(ctx)` 与 `cleanup(ctx)`（类/对象均可，框架只认这两个成员），可选导出 `dependsOn`。缺哪个都立刻报错并点明文件名——「只写了一半」的脚本不该被静默放过。
 
+**推荐写法：`defineTestData()`**（唯一正当的声明方式）：
+
 ```ts
-export interface TestDataContext<Resources = object, Env = object> {
-  readonly env: AppEnv<Env>                 // 装配快照：脚本不碰 process.env
-  readonly resources: ResourcesView<Resources> // 装配好的资源（单元已解包）
+// packages/server/testdata/03-system-config.ts
+import { defineTestData } from '@taicode/common-server/app'
+import type { server } from '../source/server' // 纯类型导入，无副作用
+
+export default defineTestData<typeof server>({
+  dependsOn: ['01-database'],
+  async load(ctx) { …插入样本数据… },
+  async cleanup(ctx) { …删掉自己插入的数据… },
+})
+```
+
+它把「两个方法都必需」从装载期提前到**定义期**：缺 `load` / `cleanup` 直接抛错；`dependsOn` 必须是**非空字符串数组**且无重复项；结果 `Object.freeze`（脚本之间不能互相改写 `load` / `cleanup`，`dependsOn` 也是冻结副本）。泛型写 `typeof server` 时，`ctx` 一次带上 `resources` / `config` / `clients` / `services` / `env` 的类型，脚本不必再写 `type Ctx = …`；只想声明 `resources` 时仍可写 `defineTestData<AccountResources>({ … })`（其余槽位退化为 `object`）。
+
+命名导出 `load` / `cleanup` / `dependsOn` 继续支持（用于「把脚本当对象传」的场景，例如测试里手造 in-memory 脚本）。同一个文件里两者都有时，`discoverTestDataModules()` **默认导出优先**——避免「改了默认导出、命名导出仍在生效」的隐形分裂。
+
+```ts
+export interface TestDataContext<
+  Resources = object,
+  Env = object,
+  Config = object,
+  Clients = object,
+  Services = object,
+> {
+  readonly env: AppEnv<Env>                        // 装配快照：脚本不碰 process.env
+  readonly resources: ResourcesView<Resources>     // 装配好的资源（单元已解包）
+  readonly config: Awaited<Config>                 // 启动期配置快照（只读）
+  readonly clients: ClientsView<Clients>           // 外部客户端（只用于预置/清理下游 mock）
+  readonly services: Awaited<Services>             // 已 init() 完成的服务实例
   readonly log: LoggerLike
 }
 
-export interface TestDataScript<Resources = object, Env = object> {
-  load(ctx: TestDataContext<Resources, Env>): void | Promise<void>      // 装载样本数据
-  cleanup(ctx: TestDataContext<Resources, Env>): void | Promise<void>   // 恢复现场
+export interface TestDataScript<Resources = object, Env = object, Config = object, Clients = object, Services = object> {
+  load(ctx: TestDataContext<Resources, Env, Config, Clients, Services>): void | Promise<void>      // 装载样本数据
+  cleanup(ctx: TestDataContext<Resources, Env, Config, Clients, Services>): void | Promise<void>   // 恢复现场
   readonly dependsOn?: readonly string[]  // 必须在哪些脚本之后（去扩展名的文件名）
 }
+
+// 按 Server 类型一次性推出五个槽位（`defineTestData<typeof server>({ … })`）
+export type TestDataScriptOf<S, Env = object> = S extends Server<infer R, infer C, infer Cl, infer Sv, infer E>
+  ? TestDataScript<R, E, C, Cl, Sv>
+  : TestDataScript<S, Env>
 ```
+
+**为什么 `ctx` 能给到 `config` / `clients` / `services`**：`load()` 跑在 `app.ready()` 之后（`startServer` 在 `listen` 之前，`createTestServer` 在返回之前），装配产物全部已经存在，给它们不需要额外代价。
+
+**但「能拿到」不等于「都该用」**。筛选标准是「会不会让基线变得不确定、不可复现、带意外副作用」，而不是「是否已就绪」：
+
+| 字段 | 给 | 定位 |
+| --- | --- | --- |
+| `env` / `resources` / `log` | ✅ 必须 | 装配快照 + 数据面底线 + 日志同源 |
+| `services` | ✅ | 走服务造数据**自动满足业务不变量**（密码哈希、缓存失效、审计）；`resources` 做不到 |
+| `config` | ✅ 只读 | 有些基线必须以配置为输入（按 `admin.usernames` 造管理员） |
+| `clients` | ✅ | 预置 / 清理下游 mock 的**唯一正当通道** |
+| `app` | ❌ | 拿到它就能 `inject()`，等于用业务链路（中间件链 / 响应信封 / 错误映射）造数据，基线的失败语义、顺序、耗时全部失控——正是 `dependsOn` 与「失败冒泡」要守住的东西 |
+
+**三条使用边界（写进脚本注释，不是建议）**：
+
+1. **首选 `resources`，`services` 只在「必须满足业务不变量」时用**。同一个目录一半 raw write、一半走 service，数据形状迟早不一致。
+2. **`config` 是快照**：脚本写配置表**不会**刷新当前实例的 `ctx.config`，要生效只能重新装配。account 的「config 读自 `SystemConfig` 表、testdata 又写这张表」在首次装配下没问题，但同一实例 reset 后 `ctx.config` 仍是旧值——这是固有语义，不是 bug。
+3. **`clients` 不得产生真实外部副作用**：`development` 会跑同一批脚本，误发就是真的发出去了。
 
 **`ctx` 与 `resources` 槽位同一个口径**：脚本不读 `process.env`、不另建客户端——它写数据的地方就是被测服务读数据的地方。三件事因此变成结构性的，而不是靠调用方自觉：
 
@@ -499,6 +549,7 @@ export interface TestDataScript<Resources = object, Env = object> {
 | --- | --- |
 | `env` | 脚本看到的就是应用看到的那份 env（含 `createTestServer` 结算后的 `*_test` 连接串），不需要自己读 `process.env` / 自己选 `TEST_DATABASE_URL` |
 | `resources` | 内存缓存 / 连接级状态只有一份：清缓存就是清被测服务正在用的那份，而不是新建一份空的去清 |
+| `services` | 绕过服务直接写表会漏掉服务内的失效动作（如写 `SystemConfig` 后清 60s TTL 缓存）——这条通路让「做对」成为默认 |
 | `log` | 与装配期同一路输出，脚本失败时的上下文不会丢失 |
 
 > 早期设计让脚本自己建连接（只依赖 env）。那套做法要求每个脚本复制一遍资源的构造参数，且**无法触及进程内状态**（account 为此付出过一个 `globalThis` 重置注册表的代价）。注入 `ctx` 之后这两个问题都消失，因此推翻原口径。
@@ -947,7 +998,7 @@ generateOpenApi:
 
 > `app/index.ts` **只导出 `createTestServer`**，不导出任何闸门 / 派生函数。这条边界与 §3 的导出原则一致：能被封装成「一个函数做完」的步骤就不要拆开导出。
 
-**装配末尾的 `testdata/` 装载**：`createTestServer` 在装配完成后（`app.ready()` 与配置可用性检查之后）扫描 `packages/server/testdata/` 并执行全部 `load(ctx)`（§4.5；`ctx` = `{ env, resources, log }`，与 `resources` 槽位同一口径）。失败即整体失败——但此时已装配好一个可关闭的实例，不泄漏句柄。返回的 `TestServer` 因此多出两项：
+**装配末尾的 `testdata/` 装载**：`createTestServer` 在装配完成后（`app.ready()` 与配置可用性检查之后）扫描 `packages/server/testdata/` 并执行全部 `load(ctx)`（§4.5；`ctx` = `{ env, resources, config, clients, services, log }`，**不含 `app`**）。失败即整体失败——但此时已装配好一个可关闭的实例，不泄漏句柄。返回的 `TestServer` 因此多出两项：
 
 | 成员 | 内容 |
 |---|---|
@@ -990,7 +1041,7 @@ generateOpenApi:
 - **`release` 特例（公开路由也要取 `user`）**：`skip` 已删除，不存在「自定义放行 + 仍然校验」的写法。做法是**把鉴权拆到路由级**——`preHandler` 里显式调 `client.verify`（或包一层仓内 helper 取 `request.user`），而不是给全局 `auth` 加放行开关。标准 `auth` 的跳过集合固定且只用于豁免，不能变成「取用户信息」的手段。
 - **数据形状**：`config()` 返回值里的 `account` 归一为 `{ enabled, serviceUrl, accessKey, secretKey }`——注意这是**业务侧**的形状（由各仓自己的 `AuthClient` 构造消费），**框架不再读取**。
 - **必须同步改造的调用点**（env 改由框架固定加载、配置改由 `config` 提供后）：`prisma.config.ts`、`test/global-setup.ts`、`test/prisma.ts`、`scripts/seed-*.ts`（工具进程统一改调 `loadRuntimeEnvironment()`）；`vitest.config.ts` **不再做任何 env / 数据库结算**（全交给 `createTestServer`），只保留 `API_PORT=0`。
-- **测试数据改走 `testdata/`（§4.5 / §10-29）**：各仓把散落在 `test/prisma.ts` / `helpers/database/reset.ts` / `beforeEach` 里的清库与灌样本逻辑，搬成 `packages/server/testdata/*.ts` 的一组脚本（`load(ctx)` / `cleanup(ctx)`，`ctx` = `{ env, resources, log }`）。测试里不再 `await resetDatabase()`，改 `await testServer.resetTestData()`。`testdata/` 的位置固定在**服务包根目录**（`packages/server/testdata`，与 `package.json` 同级），因为 vitest 的 `cwd` 就是服务包根。
+- **测试数据改走 `testdata/`（§4.5 / §10-29）**：各仓把散落在 `test/prisma.ts` / `helpers/database/reset.ts` / `beforeEach` 里的清库与灌样本逻辑，搬成 `packages/server/testdata/*.ts` 的一组脚本（`load(ctx)` / `cleanup(ctx)`，`ctx` = `{ env, resources, config, clients, services, log }`）。测试里不再 `await resetDatabase()`，改 `await testServer.resetTestData()`。`testdata/` 的位置固定在**服务包根目录**（`packages/server/testdata`，与 `package.json` 同级），因为 vitest 的 `cwd` 就是服务包根。
 - **测试**：`config.mock.ts` 改为注入 `config`；测试对象一律由 `createTestServer(server)` 产出（不另造 `createTestApp` / `createTestDb`）。每阶段验收统一加一条：**测试用例数不减少、全绿**。
 - **迁移注意（行为变更）**：① 日志**始终开启**（此前 `logger: false`），需确认各环境日志采集 / 轮转并就位，并注入 `LOG_LEVEL`；② `cors` 从此**开始读配置**，迁移前人工核对目标环境 `systemConfig.cors` 行；③ 中间件为「**有序数组**」：**数组位置即注册序**（需保证 `auth` 早于 `rateLimit`，数组写法让它一眼可见，见 §4.2）；④ `routers` 必填，无业务路由也要写 `() => {}`。
 - **落点顺序**：`M0`（common 落地，含修现状 bug）→ `M1`（`release` + `notice`）→ `M2`（`expense` + `observai`）→ `M3`（`account`）。每仓独立 PR，不跨仓合批。回退靠既有 `account/app.legacy.ts`（保留到 M3 通过）。
@@ -1079,7 +1130,7 @@ generateOpenApi:
     - **可选 `dependsOn`（同一决策内的补丁）**：脚本可以导出 `dependsOn: ['01-base']` 声明「我必须排在某脚本之后」。它**只替代数字前缀的排序职责**，不注入任何依赖实例（要共享东西用 `ctx.resources`）；`cleanup` 仍取逆序，不必反向声明；未知依赖 / 自依赖 / 环在装载期报错。不写 `dependsOn` 时行为与纯文件名序完全一致。
     - **环境闸门不降为跳过**：三个执行器都过 `assertCleanableEnvironment`（与测试库闸门同一份实现）；`startServer` 唯一例外是在非可清理环境下**不调用** `loadTestData`（不抛错），因为生产本就不该有这份数据。`createTestServer` 无条件调用，靠闸门报错。
     - **重置是两遍而非一遍**：`resetTestData` = 全部 `cleanup()`（降序）+ 全部 `load()`（升序）。逐个「先清后装」会让后面的清理删掉前面刚建好的数据。
-    - **注入装配产物，不自己建客户端（已修订，推翻本决策初版口径）**：初版写的是「不注入资源，脚本自己建客户端（只依赖 env）」。实测两个硬伤：① 每个脚本都要复制一遍资源的构造参数，连接串 / 选项一改就全体走样；② **够不到进程内状态**——account 为了重置内存缓存，只能发明一个 `globalThis` 重置注册表，由资源在装配时往里塞回调，纯属自造的耦合。现行：框架把装配好的 `ctx`（`env` 快照 + `resources` 解包视图 + `log`）作为**唯一入参**递给 `load(ctx)` / `cleanup(ctx)`（§4.5）——脚本写数据的地方就是被测服务读数据的地方，清缓存清的就是正在用的那份。
+    - **注入装配产物，不自己建客户端（已修订，推翻本决策初版口径）**：初版写的是「不注入资源，脚本自己建客户端（只依赖 env）」。实测两个硬伤：① 每个脚本都要复制一遍资源的构造参数，连接串 / 选项一改就全体走样；② **够不到进程内状态**——account 为了重置内存缓存，只能发明一个 `globalThis` 重置注册表，由资源在装配时往里塞回调，纯属自造的耦合。现行：框架把装配好的 `ctx`（`env` 快照 + `resources` 解包视图 + `config` 快照 + `clients` + `services` + `log`）作为**唯一入参**递给 `load(ctx)` / `cleanup(ctx)`（§4.5）——脚本写数据的地方就是被测服务读数据的地方，清缓存清的就是正在用的那份。**唯独不给 `app`**：`inject()` 等于用业务链路造数据，会让基线不再确定。
     - **依赖边界没有放宽**：脚本之间仍不互相注入实例（`dependsOn` 只排顺序），`ctx` 只有框架给的那一份；资源也不因测试而变形，`ResourceLifecycle` 依旧只有 `setup()` / `dispose()`。
 
     ---

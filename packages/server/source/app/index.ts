@@ -293,22 +293,38 @@ export { createRedis, createCache } from '../redis/index.js'
 // 详见 `createTestServer` 的 `resetTestData()`。
 export { defineResource } from '../core/resource.js'
 
-// ── 测试数据脚本（`testdata/`）声明类型 ──────
+// ── 测试数据脚本（`testdata/`）声明 ──────
 //
-// 框架只给**类型**，不给工厂：`testdata/*.ts` 的两个导出是约定的名字（`load` /
-// `cleanup`），用类型标注就能被检查出签名写错：
+// `testdata/*.ts` 的**推荐写法**是默认导出一个 `defineTestData({ … })`：结构显式、缺方法
+// 在定义期就报错（不是等到装载期才发现），`ctx` 的类型由泛型一次性带进来：
 //
 // ```ts
-// import type { TestDataContext } from '@taicode/common-server/app'
-// import type { AppResources } from '../source/resources'
+// import { defineTestData } from '@taicode/common-server/app'
+// import type { server } from '../source/server' // 纯类型导入，无副作用
 //
-// export async function load(ctx: TestDataContext<AppResources>) { … }
-// export async function cleanup(ctx: TestDataContext<AppResources>) { … }
+// export default defineTestData<typeof server>({
+//   dependsOn: ['01-database'],
+//   async load(ctx) { … },
+//   async cleanup(ctx) { … },
+// })
 // ```
 //
-// `ctx` 里的 `env` / `resources` / `log` 与 `resources` 槽位同一个口径：脚本不碰 `process.env`、
-// 不另建客户端。`TestDataScript` 用于把一组脚本当对象传（如测试里手造 in-memory 脚本）。
-export type { TestDataContext, TestDataRunParams, TestDataScript, TestDataUnit } from '../core/test-support/testdata.js'
+// 命名导出 `load` / `cleanup`（+ 可选 `dependsOn`）继续支持，用于把脚本当对象传
+// （如测试里手造 in-memory 脚本）。同一个文件两者都有时**默认导出优先**。
+//
+// `ctx` 在 `app.ready()` 之后构造，因此装配产物全都在：`env` / `resources` /
+// `config` / `clients` / `services` / `log`。**唯一不给的是 `app`**——拿到它就能 `inject()`，
+// 等于用业务链路（中间件 / 信封 / 错误映射）造数据，基线就不再确定。
+export { defineTestData } from '../core/test-support/testdata.js'
+export type {
+  TestDataContext,
+  TestDataDefinition,
+  TestDataDefinitionOf,
+  TestDataRunParams,
+  TestDataScript,
+  TestDataScriptOf,
+  TestDataUnit,
+} from '../core/test-support/testdata.js'
 
 // ── 类型 ─────────────────────────────────────────────────────────
 export type {
