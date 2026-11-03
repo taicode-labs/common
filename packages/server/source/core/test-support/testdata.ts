@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url'
 
 import { assertCleanableEnvironment } from '../env.js'
 
-import type { LoggerLike } from '../types.js'
+import type { AppEnv, LoggerLike, ResourcesView } from '../types.js'
 
 /**
  * **测试数据（testdata）机制**：`packages/server/testdata/*.ts|js` 下的脚本，在 `development` /
@@ -20,10 +20,11 @@ import type { LoggerLike } from '../types.js'
  *
  * ```ts
  * // packages/server/testdata/01-base.ts
- * import { PrismaClient } from '@prisma/generated/client'
+ * import type { TestDataContext } from '@taicode/common-server/app'
+ * import type { AppResources } from '../source/resources'
  *
- * export async function load() { …插入样本数据… }
- * export async function cleanup() { …删掉自己插入的数据… }
+ * export async function load(ctx: TestDataContext<AppResources>) { …插入样本数据… }
+ * export async function cleanup(ctx: TestDataContext<AppResources>) { …删掉自己插入的数据… }
  * ```
  *
  * ## 契约（只有三条）
@@ -43,8 +44,8 @@ import type { LoggerLike } from '../types.js'
  * ```
  *
  * - **引用名 = 去扩展名的文件名**（`01-base.ts` → `'01-base'`），与 `TestDataUnit.name` 一致。
- * - **只影响顺序，不注入任何东西**：声明依赖**不会**把前一个脚本的客户端/数据递给你。脚本仍然
- *   自己建自己的连接（只依赖 env），否则 `testdata/` 就不再是可独立运行的样本数据。
+ * - **只影响顺序，不注入任何东西**：声明依赖**不会**把前一个脚本的客户端/数据递给你——需要共享
+ *   资源时用 `ctx.resources`（框架注入的装配产物），而不是依赖另一个脚本。
  * - **`cleanup` 不用声明**：它是装配序的逆序，依赖自动反向成立（后建的先拆）。
  * - **同层按文件名升序**：没有依赖关系的脚本之间的相对顺序由文件名决定，结果确定可复现。
  * - **缺依赖 / 自依赖 / 环一律报错**（不是跳过、不是猜测顺序）：顺序是安全属性，猜错只会
@@ -61,8 +62,8 @@ import type { LoggerLike } from '../types.js'
  * - **`_` 开头的文件不是脚本**：它们是脚本之间共享的 helper（`_client.ts`），不会被 `load` /
  *   `cleanup`。否则扫描目录就会把工具文件也当成脚本执行。
  * - **只在可清理环境执行**：`load` / `cleanup` / `reset` 三个执行入口的**第 0 步**都是
- *   `assertCleanableEnvironment(env)`。`env` 是**必填参数**而不是从 `process.env` 现读——
- *    漏传即编译错误，且判据是装配期的快照（事后改写 `process.env` 不影响结论）。
+ *   `assertCleanableEnvironment(ctx.env.ENV)`。判据是装配期的 `ctx.env` 快照（事后改写
+ *   `process.env` 不影响结论）。
  *
  * ## 执行顺序与失败语义
  *
@@ -77,12 +78,36 @@ import type { LoggerLike } from '../types.js'
  *
  * 失败**一律冒泡**，不降级成「跳过这条脚本」：数据没准备好时静默继续只会让后续用例读到脏状态，
  * 制造伪绿。
+ *
+ * ## 脚本拿到什么：`ctx`（与 `resources` 槽位同一个口径）
+ *
+ * 脚本不再自己读 env、不再自己建连接——框架把装配好的东西注入进来：
+ *
+ * | 字段 | 是什么 | 为什么给 |
+ * | --- | --- | --- |
+ * | `env` | 装配快照 `AppEnv<Env>` | 脚本不碰 `process.env`；看到的就是应用看到的那份 |
+ * | `resources` | `ResourcesView<Resources>`（单元已解包） | 脚本写数据的地方就是被测服务读数据的地方 |
+ * | `log` | `ctx.log` | 日志与装配期同一路输出 |
+ *
+ * 「脚本自己建一份客户端」是**错的**：同一份数据经两条连接写/读，缓存与连接级状态对不上
+ * （account 曾经的 `globalThis` 重置注册表就是这个坑的产物）。所以注入 `resources` 是结构性的，
+ * 不是便利。
  */
-export interface TestDataScript {
+export interface TestDataContext<Resources = object, Env = object> {
+  /** 本次装配的 env 快照（框架固定约定 + 应用扩展字段）；脚本**不必也不该**再读 `process.env` */
+  readonly env: AppEnv<Env>
+  /** 装配好的资源（单元已解包）：写数据 / 清缓存都用它，而不是另建一份客户端 */
+  readonly resources: ResourcesView<Resources>
+  /** 记录型 logger（与装配期同一个） */
+  readonly log: LoggerLike
+}
+
+/** 一个测试数据脚本（`testdata/*.ts` 的两个约定导出） */
+export interface TestDataScript<Resources = object, Env = object> {
   /** 加载本脚本负责的测试数据（可重复执行：`reset` 会反复调它） */
-  load(): void | Promise<void>
+  load(ctx: TestDataContext<Resources, Env>): void | Promise<void>
   /** 清理本脚本负责的测试数据（必须能把 `load()` 的效果完全撤销） */
-  cleanup(): void | Promise<void>
+  cleanup(ctx: TestDataContext<Resources, Env>): void | Promise<void>
   /**
    * 必须在哪些脚本**之后**执行（去扩展名的文件名；缺省 = 无要求）。
    *
@@ -93,25 +118,24 @@ export interface TestDataScript {
 }
 
 /** 一个已从磁盘装载好的脚本单元（含名字，用于日志与报错定位） */
-export interface TestDataUnit extends TestDataScript {
+export interface TestDataUnit<Resources = object, Env = object> extends TestDataScript<Resources, Env> {
   /** 脚本文件名去掉扩展名（`01-base.ts` → `01-base`） */
   readonly name: string
 }
 
 /** 三个执行入口的共同入参 */
-export interface TestDataRunParams {
+export interface TestDataRunParams<Resources = object, Env = object> {
   /**
-   * 本次装配的 `env.ENV`（`ctx.env.ENV`）。**必填**：破坏性动作没有环境就没法判断该不该跑。
+   * 本次装配的 ctx（`env` + `resources` + `log`）。**必填**：
    *
-   * 非 `CLEANABLE_ENVS`（`development` / `test`）一律抛错，一个脚本都不跑。
+   * - 闸门读 `ctx.env.ENV`：非 `CLEANABLE_ENVS`（`development` / `test`）一律抛错，一个脚本都不跑；
+   * - 脚本拿到的就是这份 ctx，所以它看到的环境 / 资源与本次装配完全一致。
    */
-  env: string
+  ctx: TestDataContext<Resources, Env>
   /** 已装载的脚本（`discoverTestDataModules()` 的产物）；缺省 = 没有脚本 */
-  units?: readonly TestDataUnit[]
+  units?: readonly TestDataUnit<Resources, Env>[]
   /** 日志标签（`defineServer({ app: { service } })`） */
   service?: string
-  /** 记录型 logger（`ctx.log`）；缺省 = 不打日志 */
-  log?: LoggerLike
 }
 
 /** 默认脚本目录（相对 `process.cwd()`） */
@@ -163,7 +187,7 @@ function readDependsOn(file: string, loaded: Record<string, unknown>): readonly 
  * - **坏图直接报错**：未知依赖 / 自依赖 / 循环依赖都在装载期抛错，不猜顺序——
  *   猜错只会变成偶发的外键冲突，比当场失败难查得多。
  */
-function sortByDependencies(units: readonly TestDataUnit[]): TestDataUnit[] {
+function sortByDependencies<Resources, Env>(units: readonly TestDataUnit<Resources, Env>[]): TestDataUnit<Resources, Env>[] {
   const known = new Set(units.map((unit) => unit.name))
   const pending = new Map<string, number>()
   const dependents = new Map<string, string[]>()
@@ -208,7 +232,7 @@ function sortByDependencies(units: readonly TestDataUnit[]): TestDataUnit[] {
     throw new Error(`[testdata] 存在循环依赖：${stuck.join(' → ')}`)
   }
 
-  return order.map((name) => units.find((unit) => unit.name === name) as TestDataUnit)
+  return order.map((name) => units.find((unit) => unit.name === name) as TestDataUnit<Resources, Env>)
 }
 
 /**
@@ -220,7 +244,7 @@ function sortByDependencies(units: readonly TestDataUnit[]): TestDataUnit[] {
  * 返回的顺序就是**执行序**：`dependsOn` 拓扑序 + 同层文件名升序（`load` 直接正序跑，
  * `cleanup` 直接逆序跑）。
  */
-export async function discoverTestDataModules(directory: string = resolveTestDataDirectory()): Promise<TestDataUnit[]> {
+export async function discoverTestDataModules<Resources = object, Env = object>(directory: string = resolveTestDataDirectory()): Promise<TestDataUnit<Resources, Env>[]> {
   let entries: string[]
   try {
     entries = (await readdir(directory, { withFileTypes: true }))
@@ -235,7 +259,7 @@ export async function discoverTestDataModules(directory: string = resolveTestDat
 
   const files = entries.filter(isTestDataFile).sort()
 
-  const units: TestDataUnit[] = []
+  const units: TestDataUnit<Resources, Env>[] = []
   for (const file of files) {
     const name = basename(file, extname(file))
     const moduleUrl = pathToFileURL(join(directory, file)).href
@@ -262,8 +286,8 @@ export async function discoverTestDataModules(directory: string = resolveTestDat
     units.push({
       name,
       dependsOn: readDependsOn(file, loaded),
-      load: loaded.load as () => void | Promise<void>,
-      cleanup: loaded.cleanup as () => void | Promise<void>,
+      load: loaded.load as TestDataScript<Resources, Env>['load'],
+      cleanup: loaded.cleanup as TestDataScript<Resources, Env>['cleanup'],
     })
   }
 
@@ -271,26 +295,26 @@ export async function discoverTestDataModules(directory: string = resolveTestDat
 }
 
 /** 跑一个脚本步骤（统一日志，失败冒泡给调用方决定） */
-async function runTestDataUnit(params: TestDataRunParams, unit: TestDataUnit, phase: 'load' | 'cleanup'): Promise<void> {
+async function runTestDataUnit<Resources, Env>(params: TestDataRunParams<Resources, Env>, unit: TestDataUnit<Resources, Env>, phase: 'load' | 'cleanup'): Promise<void> {
   const fields = { service: params.service ?? '', unit: unit.name, stage: 'testdata', phase }
-  params.log?.debug(fields, `[testdata] ${phase} "${unit.name}" start`)
+  params.ctx.log.debug(fields, `[testdata] ${phase} "${unit.name}" start`)
   try {
-    await unit[phase]()
-    params.log?.debug(fields, `[testdata] ${phase} "${unit.name}" done`)
+    await unit[phase](params.ctx)
+    params.ctx.log.debug(fields, `[testdata] ${phase} "${unit.name}" done`)
   } catch (error) {
-    params.log?.error({ ...fields, error }, `[testdata] ${phase} "${unit.name}" failed`)
+    params.ctx.log.error({ ...fields, error }, `[testdata] ${phase} "${unit.name}" failed`)
     throw error
   }
 }
 
 /**
- * 加载测试数据：按**执行序**逐项 `await load()`（依赖在前，同层按文件名升序）。
+ * 加载测试数据：按**执行序**逐项 `await load(ctx)`（依赖在前，同层按文件名升序）。
  *
- * 在 `createTestServer()` 装配完成（`ready()` 之后）自动执行一次；也可以由测试自己再调。
+ * 在 `createTestServer()` / `startServer()` 装配完成后自动执行一次；也可以由测试自己再调。
  */
-export async function loadTestData(params: TestDataRunParams): Promise<void> {
+export async function loadTestData<Resources, Env>(params: TestDataRunParams<Resources, Env>): Promise<void> {
   // 闸门先于一切：非可清理环境下一个脚本都不许跑
-  assertCleanableEnvironment(params.env)
+  assertCleanableEnvironment(params.ctx.env.ENV)
 
   for (const unit of sortByDependencies(params.units ?? [])) {
     await runTestDataUnit(params, unit, 'load')
@@ -305,8 +329,8 @@ export async function loadTestData(params: TestDataRunParams): Promise<void> {
  * 单独调用它的场景很少（多半是要 `resetTestData`）：它与 `loadTestData` 成对，
  * 语义是「把脚本插入的数据撤掉」，而不是「把整个库清空」。
  */
-export async function cleanupTestData(params: TestDataRunParams): Promise<void> {
-  assertCleanableEnvironment(params.env)
+export async function cleanupTestData<Resources, Env>(params: TestDataRunParams<Resources, Env>): Promise<void> {
+  assertCleanableEnvironment(params.ctx.env.ENV)
 
   for (const unit of sortByDependencies(params.units ?? []).reverse()) {
     await runTestDataUnit(params, unit, 'cleanup')
@@ -326,8 +350,8 @@ export async function cleanupTestData(params: TestDataRunParams): Promise<void> 
  * - **闸门只判一次**（三个入口各自开头），不做逐脚本判定：同一批脚本在同一环境里跑，
  *   逐个判只是把一次判定复制 N 次。
  */
-export async function resetTestData(params: TestDataRunParams): Promise<void> {
-  assertCleanableEnvironment(params.env)
+export async function resetTestData<Resources, Env>(params: TestDataRunParams<Resources, Env>): Promise<void> {
+  assertCleanableEnvironment(params.ctx.env.ENV)
 
   const units = sortByDependencies(params.units ?? [])
 

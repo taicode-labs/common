@@ -289,9 +289,26 @@ export { createRedis, createCache } from '../redis/index.js'
 //
 // 「用例之间重置数据」（清表、清缓存、重新插入样本数据）**不在资源上**：资源只知道有哪些表 /
 // 哪些 key，不知道谁往里写了什么。它由一套独立机制承担：`packages/server/testdata/*.ts|js`，
-// 每个脚本自带 `load()` / `cleanup()`，框架在 `development` / `test` 下自动装载并执行。
+// 每个脚本自带 `load(ctx)` / `cleanup(ctx)`，框架在 `development` / `test` 下自动装载并执行。
 // 详见 `createTestServer` 的 `resetTestData()`。
 export { defineResource } from '../core/resource.js'
+
+// ── 测试数据脚本（`testdata/`）声明类型 ──────
+//
+// 框架只给**类型**，不给工厂：`testdata/*.ts` 的两个导出是约定的名字（`load` /
+// `cleanup`），用类型标注就能被检查出签名写错：
+//
+// ```ts
+// import type { TestDataContext } from '@taicode/common-server/app'
+// import type { AppResources } from '../source/resources'
+//
+// export async function load(ctx: TestDataContext<AppResources>) { … }
+// export async function cleanup(ctx: TestDataContext<AppResources>) { … }
+// ```
+//
+// `ctx` 里的 `env` / `resources` / `log` 与 `resources` 槽位同一个口径：脚本不碰 `process.env`、
+// 不另建客户端。`TestDataScript` 用于把一组脚本当对象传（如测试里手造 in-memory 脚本）。
+export type { TestDataContext, TestDataRunParams, TestDataScript, TestDataUnit } from '../core/test-support/testdata.js'
 
 // ── 类型 ─────────────────────────────────────────────────────────
 export type {

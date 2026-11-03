@@ -18,7 +18,7 @@ import { prepareTestDatabase } from './environment.js'
 import { discoverTestDataModules, loadTestData, resetTestData } from './testdata.js'
 
 import type { AppEnv, ClientsView, LoggerLike, ResourcesView, Server } from '../types.js'
-import type { TestDataUnit } from './testdata.js'
+import type { TestDataContext, TestDataUnit } from './testdata.js'
 import type { FastifyInstance } from 'fastify'
 
 /**
@@ -98,9 +98,9 @@ export interface TestServer<Resources, Config, Clients, Services, Env> {
    * 目录不存在则为空数组）。
    *
    * 装配时已经自动 `load()` 过一次。需要单独的细粒度控制时用这里列的脚本自跑
-   * `loadTestData({ env: testServer.env.ENV, units })`；绝大多数用例只需 `resetTestData()`。
+   * `loadTestData({ ctx, units })`（`ctx` 见 `TestDataContext`）；绝大多数用例只需 `resetTestData()`。
    */
-  readonly testData: readonly TestDataUnit[]
+  readonly testData: readonly TestDataUnit<Resources, Env>[]
   /**
    * 重置测试数据：先整体 `cleanup`（文件名**逆序**），再整体 `load`（**正序**）。
    *
@@ -129,12 +129,12 @@ export interface TestServer<Resources, Config, Clients, Services, Env> {
  *     → 回写 process.env.DATABASE_URL
  * → resources → core → config → clients → services → init() → middlewares
  *   → 系统路由 → routers → 关闭钩子 → ready()
- *   → 装载 testdata/ 脚本并整体 load()
+ *   → 装载 testdata/ 脚本并整体 load(ctx)
  * ```
  *
- * `testdata/` 的 `load()` 排在 `ready()` 之后有一个硬性理由：脚本用的是被装配出来的真实资源
- * （资源模块自己建连接、自己连库），而仓库里不提供「从这里拿资源」的通道——数据脚本应当
- * 自己建自己那份客户端，所以它只依赖 env。排在最后也让失败语义最干净：装载失败时
+ * `testdata/` 的 `load()` 排在 `ready()` 之后：脚本拿到的是装配好的 `ctx`（`env` + `resources` +
+ * `log`），所以它写数据用的就是被测服务读数据的那份连接——两套连接写/读同一张表而看不到对方
+ * 写入（缓存 / 连接级状态）这类问题从结构上不会发生。排在最后也让失败语义最干净：装载失败时
  * 装配已完成、可正常 `app.close()` 释放。
  *
  * 不会再拿应用目标跟测试目标比对：本进程读到的 `DATABASE_URL` 此时已经是测试目标，比对恒等于
@@ -179,10 +179,13 @@ export async function createTestServer<Resources, Config, Clients, Services, Env
     throw new Error('[test-server] config 槽位没有产出：装配顺序被改坏了（应当紧跟 resources 之后）')
   }
 
-  // 装载`testdata/` 脚本并整体 `load()`：闸门（ENV 必须可清理）在 `loadTestData` 内部，
+  // 装载`testdata/` 脚本并整体 `load(ctx)`：闸门（ENV 必须可清理）在 `loadTestData` 内部，
   // 这里不重复判断，也不降级成「非测试就不算」——失败直接冒泡。
-  const testData = await discoverTestDataModules()
-  await loadTestData({ env: env.ENV, units: testData, service: ctx.service, log: ctx.log })
+  //
+  // `ctx` 与 `resources` 槽位同一个口径：脚本写数据 / 清缓存用的就是被测服务的那份实例。
+  const testDataCtx: TestDataContext<Resources, Env> = { env, resources, log: ctx.log }
+  const testData = await discoverTestDataModules<Resources, Env>()
+  await loadTestData({ ctx: testDataCtx, units: testData, service: ctx.service })
 
   const app = ctx.app
 
@@ -195,6 +198,6 @@ export async function createTestServer<Resources, Config, Clients, Services, Env
     services,
     log: ctx.log,
     testData,
-    resetTestData: () => resetTestData({ env: env.ENV, units: testData, service: ctx.service, log: ctx.log }),
+    resetTestData: () => resetTestData({ ctx: testDataCtx, units: testData, service: ctx.service }),
   }
 }

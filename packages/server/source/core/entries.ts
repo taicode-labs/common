@@ -20,7 +20,7 @@ import {
 } from './boot/steps.js'
 import { loadEnvironment, resolveConfigEnv, CLEANABLE_ENVS } from './env.js'
 import { SERVER_BRAND } from './types.js'
-import { discoverTestDataModules, loadTestData, resolveTestDataDirectory } from './test-support/testdata.js'
+import { discoverTestDataModules, loadTestData } from './test-support/testdata.js'
 
 import type { ConfigEnv } from './env.js'
 import type { AppEnv, OpenApiDocument, Server, ServerConfig } from './types.js'
@@ -110,7 +110,7 @@ export function defineServer<Env = object, Resources = object, Config = object, 
  * 步序**就写在本函数里**，不抽到共享的「按模式分支」的装配器：
  * ```
  * env → resources → core → config → clients → services → services.init() → middlewares
- *     → systemRoutes → routers → onClose → ready → listen/signal
+ *     → systemRoutes → routers → onClose → ready → testdata → listen/signal
  * ```
  *
  * - 最早阶段**固定加载 env**（`.env.dev < .env < .env.local`；`ENV=test` 追加 `.env.test.local`）。
@@ -122,10 +122,11 @@ export function defineServer<Env = object, Resources = object, Config = object, 
  *
  * ## `development` / `test` 下会自动装载 `testdata/`
  *
- * 真启动（本地 `pnpm dev`）在 listen 成功之后、装信号处理器之前，装载 `<cwd>/testdata` 下的
- * 脚本并整体 `load()`（见 `test-support/testdata.ts`）。`ENV` 不在 `CLEANABLE_ENVS` 里
- * （即生产）时**整段跳过**——这是 `startServer` 的唯一一处环境分支，且是安静的：生产不需要
- * 测试数据，也没有什么东西需要失败。
+ * 真启动（本地 `pnpm dev`）在 `ready()` 之后、**listen 之前**装载 `<cwd>/testdata` 下的脚本并整体
+ * `load()`（见 `test-support/testdata.ts`）：端口一旦对外，数据必须已经在位。脚本拿到的是装配好的
+ * ctx（`env` + `resources` + `log`），所以它们写数据用的就是被测服务读数据的那份连接。
+ * `ENV` 不在 `CLEANABLE_ENVS` 里（即生产）时**整段跳过**——这是 `startServer` 的唯一一处环境
+ * 分支，且是安静的：生产不需要测试数据，也没有什么东西需要失败。
  *
  * `cleanup()` 在 `startServer` 路径上不会被调用：真启动要的就是「数据在」，不是「数据不在」。
  *
@@ -175,6 +176,20 @@ export async function startServer<Resources, Config, Clients, Services, Env>(ser
 
   await ctx.app.ready()
 
+  // 服务已经完全就绪（路由 / 中间件 / 关闭钩子都装好），现在把开发用样本数据写进去，然后才开门。
+  // 顺序是**装配 → 数据 → listen**：端口一旦对外，第一条请求就必须能看到完整数据；反过来
+  // （先 listen 再 load）会留下一段「端口在响应、数据还没就位」的窗口——本地前端 / 集成脚本
+  // 恰好在这时请求，就是偶发的 404 / 空列表。
+  //
+  // 失败直接冒泡给调用方：`testdata/` 的脚本是服务能正常提供数据的前提，它失败时**不该**把端口
+  // 占着等人发现。非可清理环境（生产）整段跳过——这是本入口唯一的环境分支。
+  if (CLEANABLE_ENVS.includes(env.ENV)) {
+    const units = await discoverTestDataModules<Resources, Env>()
+    if (units.length > 0) {
+      await loadTestData({ ctx: { env, resources, log: ctx.log }, units, service: ctx.service })
+    }
+  }
+
   try {
     await ctx.app.listen({ port: resolvePort(env), host: DEFAULT_HOST })
   } catch (error) {
@@ -184,16 +199,6 @@ export async function startServer<Resources, Config, Clients, Services, Env>(ser
   }
 
   detachSignalHandlers = attachSignalHandlers(ctx.app, ctx.log)
-
-  // 本地开发（非测试入口）也拿同一批测试数据：`load()` 排在 listen 之后、信号处理器之后，
-  // 失败也不会把已就绪的服务卡在「端口占着、数据没就绪」的状态。
-  // 非可清理环境（生产）整段跳过——这是本入口唯一的环境分支。
-  if (CLEANABLE_ENVS.includes(env.ENV)) {
-    const units = await discoverTestDataModules(resolveTestDataDirectory())
-    if (units.length > 0) {
-      await loadTestData({ env: env.ENV, units, service: ctx.service, log: ctx.log })
-    }
-  }
 
   return ctx.app
 }

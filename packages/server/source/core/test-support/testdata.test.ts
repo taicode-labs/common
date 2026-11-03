@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 import { cleanupTestData, discoverTestDataModules, loadTestData, resetTestData, resolveTestDataDirectory } from './testdata.js'
 
-import type { TestDataUnit } from './testdata.js'
+import type { TestDataContext, TestDataUnit } from './testdata.js'
 
 const ORIGINAL_ENV = { ...process.env }
 const tempDirs: string[] = []
@@ -166,6 +166,15 @@ describe('discoverTestDataModules', () => {
   })
 })
 
+/** 造一个最小 ctx（`resources` 用不着时给空对象；`log` 静默） */
+function makeCtx(env: string, resources: Record<string, unknown> = {}): TestDataContext<Record<string, unknown>> {
+  return {
+    env: { ENV: env } as TestDataContext<Record<string, unknown>>['env'],
+    resources: resources as TestDataContext<Record<string, unknown>>['resources'],
+    log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} },
+  }
+}
+
 /** 造一批内存脚本单元（不经磁盘，专测执行语义） */
 function unitsOf(order: string[], names: string[]): TestDataUnit[] {
   return names.map((name) => ({
@@ -184,11 +193,11 @@ describe('testdata 执行语义', () => {
     const order: string[] = []
     const units = unitsOf(order, ['a', 'b', 'c'])
 
-    await loadTestData({ env: 'test', units })
+    await loadTestData({ ctx: makeCtx('test'), units })
     expect(order).toEqual(['load:a', 'load:b', 'load:c'])
 
     order.length = 0
-    await cleanupTestData({ env: 'test', units })
+    await cleanupTestData({ ctx: makeCtx('test'), units })
     expect(order).toEqual(['cleanup:c', 'cleanup:b', 'cleanup:a'])
   })
 
@@ -196,11 +205,26 @@ describe('testdata 执行语义', () => {
     const order: string[] = []
     const units = unitsOf(order, ['a', 'b'])
 
-    await resetTestData({ env: 'test', units })
+    await resetTestData({ ctx: makeCtx('test'), units })
 
     // 分两趟而不是「逐脚本 cleanup + load」：后者会让前一个脚本刚插入的数据
     // 被后一个脚本的 cleanup 顺手删掉（顺序依赖）。
     expect(order).toEqual(['cleanup:b', 'cleanup:a', 'load:a', 'load:b'])
+  })
+
+  it('每个脚本收到的就是同一个 ctx（env / resources / log 都是装配产物）', async () => {
+    const seen: unknown[] = []
+    const resources = { database: { marker: 'live-db' } }
+    const ctx = makeCtx('test', resources)
+    const units: TestDataUnit<typeof resources>[] = [
+      { name: 'a', load: (received) => { seen.push(received) }, cleanup: () => {} },
+    ]
+
+    await loadTestData({ ctx, units })
+
+    // 同一个对象：脚本里 `ctx.resources.database` 就是被测服务用的那个实例，不是副本
+    expect(seen[0]).toBe(ctx)
+    expect((seen[0] as typeof ctx).resources.database).toBe(resources.database)
   })
 
   it('执行器自己按 dependsOn 定序，不信任调用方传入的顺序', async () => {
@@ -210,18 +234,18 @@ describe('testdata 执行语义', () => {
       { name: '99-early', load: () => { order.push('load:early') }, cleanup: () => { order.push('cleanup:early') } },
     ]
 
-    await loadTestData({ env: 'test', units })
+    await loadTestData({ ctx: makeCtx('test'), units })
     expect(order).toEqual(['load:early', 'load:late'])
 
     order.length = 0
-    await cleanupTestData({ env: 'test', units })
+    await cleanupTestData({ ctx: makeCtx('test'), units })
     expect(order).toEqual(['cleanup:late', 'cleanup:early'])
   })
 
   it('没有脚本时三个入口都是空操作（但闸门照样生效）', async () => {
-    await expect(loadTestData({ env: 'test' })).resolves.toBeUndefined()
-    await expect(cleanupTestData({ env: 'development' })).resolves.toBeUndefined()
-    await expect(resetTestData({ env: 'test' })).resolves.toBeUndefined()
+    await expect(loadTestData({ ctx: makeCtx('test') })).resolves.toBeUndefined()
+    await expect(cleanupTestData({ ctx: makeCtx('development') })).resolves.toBeUndefined()
+    await expect(resetTestData({ ctx: makeCtx('test') })).resolves.toBeUndefined()
   })
 
   it.each([
@@ -235,7 +259,7 @@ describe('testdata 执行语义', () => {
       { name: 'broken', load: () => { throw new Error('insert failed') }, cleanup: () => { throw new Error('delete failed') } },
     ]
 
-    await expect(run({ env: 'test', units })).rejects.toThrow(/failed/)
+    await expect(run({ ctx: makeCtx('test'), units })).rejects.toThrow(/failed/)
   })
 })
 
@@ -249,31 +273,31 @@ describe('testdata 的环境闸门', () => {
   ] as const)('%s：非可清理环境一个脚本都不跑', async (_name, run) => {
     const order: string[] = []
 
-    await expect(run({ env: 'production', units: units(order) })).rejects.toThrow(/拒绝在 ENV=/)
+    await expect(run({ ctx: makeCtx('production'), units: units(order) })).rejects.toThrow(/拒绝在 ENV=/)
     expect(order).toEqual([])
   })
 
   it.each(['production', 'staging', ''])('ENV=%s 时拒绝，报错带上当前值', async (env) => {
-    await expect(loadTestData({ env })).rejects.toThrow(/ENV="/)
+    await expect(loadTestData({ ctx: makeCtx(env) })).rejects.toThrow(/ENV="/)
   })
 
   it.each(['development', 'test'])('ENV=%s 时放行', async (env) => {
     const order: string[] = []
 
-    await loadTestData({ env, units: units(order) })
+    await loadTestData({ ctx: makeCtx(env), units: units(order) })
 
     expect(order).toEqual(['load:a'])
   })
 
   it('闸门先于一切：没有脚本也要在非可清理环境下失败', async () => {
-    await expect(resetTestData({ env: 'production' })).rejects.toThrow(/ENV="production"/)
+    await expect(resetTestData({ ctx: makeCtx('production') })).rejects.toThrow(/ENV="production"/)
   })
 
-  it('判据是传入的 env 参数，不是 process.env（事后改写不影响结论）', async () => {
+  it('判据是 ctx.env 快照，不是 process.env（事后改写不影响结论）', async () => {
     const order: string[] = []
 
     process.env.ENV = 'production'
-    await loadTestData({ env: 'test', units: units(order) })
+    await loadTestData({ ctx: makeCtx('test'), units: units(order) })
 
     expect(order).toEqual(['load:a'])
   })
