@@ -16,6 +16,8 @@
 // 框架自己装配的一切（`createFastify` / `registerCore` / 各 core 单元 / `request.ctx` 装配 /
 // 默认中间件预设）都不在这里：**固定下来的东西不再交给外面组装**。
 export * from './core/modules/schema/builders.js'
+export { createSuccessResponse, createErrorResponse } from './core/modules/response/index.js'
+export type { ResponseEnvelope, SuccessResponse } from './core/modules/response/index.js'
 export { createContext } from './core/modules/context/index.js'
 export type { RequestContext } from './core/modules/context/index.js'
 export * from './redis/index.js'

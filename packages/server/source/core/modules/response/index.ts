@@ -38,14 +38,43 @@ const UNKNOWN_ERROR_STATUS = 'UNKNOWN_ERROR'
 /** 通用兜底文案（仅在 `error.message` 为空时使用） */
 const DEFAULT_SYSTEM_MESSAGE = '系统错误'
 
+/** 成功信封的固定 `message`（错误信封的 `message` 是业务文案，不固定） */
+const SUCCESS_MESSAGE = 'ok'
+
+/**
+ * 响应信封（成功与错误同一形状，只有 `data` 与 `status` 的含义不同）。
+ *
+ * ## `status` 为什么是字面量 `'SUCCESS'` 而不是 `string`
+ *
+ * 类型必须**不宽于**运行时 schema，否则它就不是一个可用的类型：
+ * 框架的 `responseSchema()` 把成功响应声明为 `z.enum(['SUCCESS'])`（即 `'SUCCESS'`
+ * 字面量）。如果这里写 `status: string`，路由 handler 返回 `createSuccessResponse(x)`
+ * 就**不满足自己声明的响应 schema**——类型检查要么报错、要么被上游 `as` 掉。
+ *
+ * 各仓遇到这个矛盾时会自己再写一份「更窄的同名函数」（account 一直有一份），
+ * 结果同一个信封在四个仓里有四个实现，而差异只在一个类型宽度上。宽度对齐后
+ * 那份副本就没有存在理由了。
+ *
+ * 错误信封用 {@link createErrorResponse}，它的 `status` 是错误码（`string`）。
+ * 两种信封共用一个接口，所以 `ResponseEnvelope.status` 的类型是
+ * `'SUCCESS' | string`——对它求值为 `string`，但 `createSuccessResponse` 的返回类型
+ * 单独收窄为 {@link SuccessResponse}，路由 handler 拿到的就是字面量。
+ */
 export interface ResponseEnvelope<T> {
   status: string
   message: string
   data: T
 }
 
-export function createSuccessResponse<T>(data: T): ResponseEnvelope<T> {
-  return { status: SUCCESS_STATUS, message: 'ok', data }
+/** 成功信封：`status` / `message` 都是固定字面量（与 `responseSchema()` 一致） */
+export interface SuccessResponse<T> {
+  status: typeof SUCCESS_STATUS
+  message: typeof SUCCESS_MESSAGE
+  data: T
+}
+
+export function createSuccessResponse<T>(data: T): SuccessResponse<T> {
+  return { status: SUCCESS_STATUS, message: SUCCESS_MESSAGE, data }
 }
 
 export function createErrorResponse(status: string, message: string): ResponseEnvelope<null> {

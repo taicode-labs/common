@@ -15,7 +15,8 @@ import type { FastifyInstance, FastifyRequest } from 'fastify'
  *
  * 本单元只做「**框架语义**」，不碰任何鉴权提供方的 HTTP：
  *
- * 1. 跳过判定（**固定**：`OPTIONS` → 未匹配路由 → 路由声明 `NoLoginRequired`）；
+ * 1. 跳过判定（**固定**：`OPTIONS` → 无匹配路由）；`NoLoginRequired` 的免登录语义在
+ *    请求期展开为「有凭证就解析、解析失败按匿名放行」，**不会**跳过身份解析；
  * 2. 取凭证（`Authorization: Bearer` / `Authorization: apikey-*` / `cookieNames` 声明的 cookie）；
  * 3. 调 `client.verify`，把结果写回 `request.user` / `request.token`；
  * 4. `onReady` 时调 `client.registerPermissionOperations`（**强制**，失败不致命）。
@@ -110,19 +111,29 @@ function extractAuth(request: FastifyRequest, cookieNames: readonly string[]): {
 }
 
 /**
- * 固定跳过判定（**不可覆盖**）：`OPTIONS` → 未匹配路由 → 路由声明 `NoLoginRequired`。
+ * 固定跳过判定（**不可覆盖**）：`OPTIONS` → 未匹配路由。
  *
- * 不按路径前缀特判文档出口：`GET /system/openapi` 自己声明 `NoLoginRequired`，
+ * 不按路径前缀特判文档出口：`GET /system/openapi` 自己声明了 `NoLoginRequired`，
  * **路由是唯一事实来源**——这样「哪些接口免登录」永远能从路由声明上读出来。
+ *
+ * ## `NoLoginRequired` 为什么**不在这里**跳过
+ *
+ * 免登录 ≠ 不解析身份。二者混为一谈会有两类真实故障（account 上都发生过）：
+ *
+ * - `POST /permission/user/operation/list`（免登录 + `Request-user` 为空就返回空清单）
+ *   永远返回空清单，前端拿到的权限快照恒为空；
+ * - `POST /sign-out`（免登录 + `request.token` 存在才删除 SignIn Secret）永远删不掉密钥，
+ *   登出后 token 仍然有效。
+ *
+ * 所以免登录路由的处理放到 `preValidation` 里：**有凭证就尝试解析并回填身份，解析失败
+ * 一律当匿名放行**（公开接口不该因为一个过期 cookie 变成 400）。没有凭证时直接返回，
+ * 探针 / 文档抓取这类无 cookie 的高频请求不会多出一次校验调用。
  */
 function shouldSkip(request: FastifyRequest): boolean {
   if (request.method === 'OPTIONS') {
     return true
   }
-  if (!request.routeOptions?.url) {
-    return true
-  }
-  return request.routeOptions.config?.accessControls?.includes('NoLoginRequired') === true
+  return !request.routeOptions?.url
 }
 
 /**
@@ -233,9 +244,15 @@ export function createAuthMiddleware<C = unknown, S = unknown>(ctx: MiddlewareCo
         return
       }
 
+      const optionalLogin = request.routeOptions.config?.accessControls?.includes('NoLoginRequired') === true
+
       // cookie 名**请求期**解析：显式参数优先，其次现读配置（配置可被运维改动）
       const { token, apiKey } = extractAuth(request, resolveCookieNames(ctx.config, options.cookieNames))
       if (!token && !apiKey) {
+        // 免登录路由：没有凭证就直接匿名，不必白跑一次校验（探针 / 文档抓取都属于这一类）
+        if (optionalLogin) {
+          return
+        }
         throw new UserError('INVALID_TOKEN', undefined, '缺少访问凭证')
       }
 
@@ -263,6 +280,10 @@ export function createAuthMiddleware<C = unknown, S = unknown>(ctx: MiddlewareCo
         request.user = result.user
         request.token = result.token ?? token
       } catch (error) {
+        // 免登录路由：凭证坏了也只是「没有身份」，不能因为一个过期 cookie 把公开接口变成 400
+        if (optionalLogin) {
+          return
+        }
         throw toStandardAuthError(error)
       }
     })

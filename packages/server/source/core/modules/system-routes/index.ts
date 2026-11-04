@@ -1,6 +1,7 @@
 import { catchIt, SystemError } from '@taicode/common-base'
 import { z } from 'zod'
 
+import { createSuccessResponse } from '../response/index.js'
 import { routerSchema } from '../schema/builders.js'
 
 import type { AppIdentity, AppInstance, OpenApiDocument } from '../../types.js'
@@ -20,7 +21,7 @@ import type { AppIdentity, AppInstance, OpenApiDocument } from '../../types.js'
  * | GET  | `/health`        | k8s probe（NoLoginRequired） | `{ healthy: true }` |
  * | GET  | `/system/openapi`| OpenAPI 文档（NoLoginRequired，**原样返回、不套信封**） | — |
  * | POST | `/system/health` | API 版健康检查 | `{ healthy: true }` |
- * | POST | `/system/info`   | 版本 + 运行时信息（**公开，不得含管理员等内部配置**） | `{ version, runtime }` |
+ * | POST | `/system/info`   | 版本 + 运行时信息（NoLoginRequired，**不得含管理员等内部配置**） | `{ version, runtime }` |
  *
  * 健康检查：遍历 `services` 的**可选** `health()`，任一失败 / 非 `true` → 整体不健康，
  * 抛 `SystemError('UNKNOWN_ERROR', { operation: 'healthCheck' })`（错误码与信封稳定，不得改）。
@@ -30,18 +31,15 @@ import type { AppIdentity, AppInstance, OpenApiDocument } from '../../types.js'
  */
 
 /**
- * 成功信封：`status` 用**字面量 `'SUCCESS'`**，以匹配路由响应 schema（`z.enum(['SUCCESS'])`）。
- * 框架 `core/response.ts` 的 `createSuccessResponse` 返回 `status: string`（过宽），故此处保留更窄形状。
+ * 响应信封助手：**直接用 `core/response` 的实现**。
+ *
+ * 这里曾经保留一份更窄的本地副本，理由写的是「框架的 `createSuccessResponse`
+ * 返回 `status: string` 过宽」——那其实是框架自己的类型缺陷（见 `core/modules/response`
+ * 里 `SuccessResponse` 的说明），修在源头之后副本就没有存在理由了。
+ *
+ * 同一个信封在一个仓里有多份实现，迟早会出现「某一份改了、其他没改」的局部不一致，
+ * 而它们的目标形状本应完全一样。
  */
-interface SuccessEnvelope<T> {
-  status: 'SUCCESS'
-  message: string
-  data: T
-}
-
-function success<T>(data: T): SuccessEnvelope<T> {
-  return { status: 'SUCCESS', message: 'ok', data }
-}
 
 /** 响应信封（成功 `status: 'SUCCESS'`；错误 `data: null`，`status` 放稳定错误码字符串） */
 function successEnvelope<T extends z.ZodType>(data: T): z.ZodObject<{ status: z.ZodEnum<{ SUCCESS: 'SUCCESS' }>; message: z.ZodString; data: T }> {
@@ -196,19 +194,19 @@ export function registerSystemRoutes(app: AppInstance, options: SystemRoutesOpti
 
   // GET / —— 服务可用性（服务名取自身份块）
   app.get('/', { config: { accessControls: ['NoLoginRequired'] }, schema: RootSchema }, async () => {
-    return success(identity.service)
+    return createSuccessResponse(identity.service)
   })
 
   // GET /health —— k8s probe（保持 GET，NoLoginRequired）
   app.get('/health', { config: { accessControls: ['NoLoginRequired'] }, schema: HealthCheckSchema }, async () => {
     await assertHealthy(services)
-    return success({ healthy: true })
+    return createSuccessResponse({ healthy: true })
   })
 
   // POST /system/health —— API 版健康检查
   app.post('/system/health', { schema: SystemHealthCheckSchema }, async () => {
     await assertHealthy(services)
-    return success({ healthy: true })
+    return createSuccessResponse({ healthy: true })
   })
 
   // GET /system/openapi —— OpenAPI 文档出口（NoLoginRequired）
@@ -228,10 +226,13 @@ export function registerSystemRoutes(app: AppInstance, options: SystemRoutesOpti
   // ⚠️ **这是公开接口**（不含 `admin` 等内部配置）：任何从这里出去的字段都等于公开。
   // 管理员用户名 / 内部账号列表这类信息**永远不返回**——它是撞库与提权的直接输入，
   // 不是「运行时信息」。需要排查管理员配置走运维通道（日志 / 数据库），不走 HTTP。
-  app.post('/system/info', { schema: SystemInfoSchema }, async () => {
+  //
+  // `NoLoginRequired` 与「它是公开接口」是同一件事的两半，必须成对声明：少了这一行，
+  // auth 中间件会把探活 / 版本查询挡成 400，客户端与探针都拿不到运行时信息。
+  app.post('/system/info', { config: { accessControls: ['NoLoginRequired'] }, schema: SystemInfoSchema }, async () => {
     const server = readConfig('server') as ServerConfigLike | null | undefined
 
-    return success({
+    return createSuccessResponse({
       version: {
         app: identity.version,
         name: identity.service,

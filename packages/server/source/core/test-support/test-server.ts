@@ -1,4 +1,4 @@
-import { initServiceUnits } from '../boot/lifecycle.js'
+import { disposeServices, initServiceUnits, resetServiceUnits } from '../boot/lifecycle.js'
 import {
   buildClients,
   buildConfig,
@@ -102,10 +102,65 @@ export interface TestServer<Resources, Config, Clients, Services, Env> {
    */
   readonly testData: readonly TestDataUnit<Resources, Env, Config, Clients, Services>[]
   /**
-   * 重置测试数据：先整体 `cleanup`（文件名**逆序**），再整体 `load`（**正序**）。
+   * 把服务缓冲里的写入**刷干净**（逐单元逆序 `dispose()`），但**不关闭**任何资源。
+   *
+   * ## 为什么这是框架的事，而不是每个测试自己写一遍
+   *
+   * 有些服务不是「写一次就落库」：它们把写入堆在内存缓冲里批量刷（`permissionService`
+   * 的验证历史就是这样）。这种缓冲对 `resetTestData()` 是**隐形污染**：`cleanup` 只按脚本
+   * 删数据，删不掉内存里那一批；轮到下一次落库时，那批记录撞上空掉的用户表 → `P2003`
+   * 外键约束失败 —— 错误信息指向外键，真因是「没 flush」。
+   *
+   * 而修复手段（把每个 service 的 `dispose()` 挨个调一遍）是纯机械动作、与被测业务无关，
+   * 正是应该由装配层提供的测试便利性：**同一个接口打开的东西，由同一个接口收尾**。
+   * 各仓各写一份的后果是「漏写 → 只在偶发时序下失败」，本仓曾有 5 份手写副本。
+   *
+   * ## `resetTestData()` 已经自带这一步
+   *
+   * 绝大多数用例不需要单独调它：`resetTestData()` 会先 `flushServices()` 再走
+   * `cleanup` + `load`。只有在「不重置数据、只想把缓冲落盘」时才单独调用。
+   *
+   * ## 与 `app.close()` 的关系
+   *
+   * 它**不替代** `app.close()`：只跑 services 阶段的逐单元 `dispose()`，不碰
+   * `routers` / `middlewares` / `clients` / `resources`。要关掉整个实例用
+   * `await app.close()`（那里是完整的八步关闭）。
+   *
+   * 可重复调用：`dispose()` 的语义是「把待写内容落完」，刷过一次之后再刷是空操作。
+   *
+   * ## ⚠️ 隐含契约：`services.*.dispose()` 必须幂等且可在中途执行
+   *
+   * 本方法就是「逐单元 `dispose()`」，而 `resetTestData()`（惯例写在 `beforeEach`）
+   * 每次都会先调它 —— 也就是说**每条用例前每个 service 的 `dispose()` 都会被执行一次**。
+   * 因此任何 service 的 `dispose()` 都不得「标记实例死亡」，只应落盘 / 清理缓冲。
+   * 这条约束目前靠各仓自觉遵守（account 的 `rateLimitStore.dispose()` 注释里写明了）。
+   *
+   * 已知不足：`disposeServices()` 会 `try/catch` 掉单元级失败（只 `log.error`），所以
+   * 落盘失败**不会**让 `resetTestData()` 失败——那正是 `P2003` 类偶发红最难查的形态。
+   * 后续应给服务单元拆出独立的 `flush?()` 相位（落盘失败冒泡），`dispose()` 只留终态语义。
+   */
+  flushServices(): Promise<void>
+  /**
+   * 重置测试数据：先 `flushServices()`，再整体 `cleanup`（文件名**逆序**），再整体 `load`
+   * （**正序**），最后把 `services` 的 **内存状态**逐单元 `reset()`。
    *
    * 惯例是在 `beforeEach` 调：用例前重置，上一条中途失败也不会污染下一条。
    * 没写 `testdata/` 的服务调它没有任何副作用（空脚本集）。
+   *
+   * ## 两半：库里的数据，和内存里的状态
+   *
+   * - **库**：`testdata/` 的 `cleanup` + `load`；
+   * - **内存**：单元的 `reset?.()`（限流计数、进程内缓存、写入缓冲区）。
+   *
+   * 两者缺一不可，而且前者撤不掉后者——删库删不掉限流桶。以前这一步要求每个调用方
+   * 自己记得清，于是限流计数成了“每换一条用例就要换一个假 IP”，而缓存的残留则
+   * 变成“只在特定顺序下红”的偶发失败。`reset()` 让单元自己声明怎么回到初始态。
+   *
+   * **顺序**：`reset()` 在 `load` **之后**——基线脚本里可能有加载期就发请求的
+   * 动作，那会写计数；放在最后才能保证“用例开始那一刻”是干净的。
+   *
+   * **开头必须先 `flushServices()`**：缓冲里的记录属于**上一条用例**，必须在 `cleanup`
+   * 删表**之前**落库；否则它们会在 `cleanup` 之后才落，撞上空表。详见 `flushServices()`。
    *
    * **环境闸门**：本实例装配时的 `ENV` 必须 ∈ `CLEANABLE_ENVS`（`development` / `test`），
    * 否则**直接抛错**、一个脚本都不跑（不是静默跳过）。判据是装配快照，事后改
@@ -196,6 +251,13 @@ export async function createTestServer<Resources, Config, Clients, Services, Env
 
   const app = ctx.app
 
+  const flushServices = () =>
+    disposeServices({
+      service: ctx.service,
+      log: ctx.log,
+      services: services as Record<string, unknown>,
+    })
+
   return {
     app,
     env,
@@ -205,6 +267,18 @@ export async function createTestServer<Resources, Config, Clients, Services, Env
     services,
     log: ctx.log,
     testData,
-    resetTestData: () => resetTestData({ ctx: testDataCtx, units: testData, service: ctx.service }),
+    flushServices,
+    resetTestData: async () => {
+      // 顺序不能反：缓冲里那批属于上一条用例，必须在 cleanup 删表之前落库（否则
+      // 它们会在 cleanup 之后才落，撞上空表 → `P2003`，而错误指向外键、真因是没 flush）
+      await flushServices()
+      await resetTestData({ ctx: testDataCtx, units: testData, service: ctx.service })
+      // 库基线之后再复位内存：基线脚本可能发出过请求（写了限流计数），必须在最后清。
+      await resetServiceUnits({
+        services: services as Record<string, unknown>,
+        service: ctx.service,
+        log: ctx.log,
+      })
+    },
   }
 }

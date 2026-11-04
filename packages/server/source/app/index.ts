@@ -194,6 +194,15 @@ export { defineServer, startServer, generateOpenApi } from '../core/entries.js'
 // `clients` / `services` / `log`。没有 `close()` 之类同义包装——关闭就是 `app.close()`。
 export { createTestServer } from '../core/test-support/test-server.js'
 
+// ── 单元级测试的 `services` 入参 ─────────────────────────────────
+//
+// `createTestServer()` 跑全量装配，适合集成用例；只想验一个 service 的判断逻辑时，
+// 此前四个仓各写一份 `createServiceContext(fakeDb, {...})`，且都带同一句
+// `as unknown as XxxServiceContext` —— 同一个绕过动作被抄多遍，说明缺的是框架能力。
+// 于是把它收进框架：**不伪造能力，只允许缺省能力**（缺省的键被读到当场抛错并点名）。
+export { createTestServiceContext } from '../core/test-support/service-context.js'
+export type { TestServiceContextOptions } from '../core/test-support/service-context.js'
+
 // ── 工具进程的 env 出口（**不在任何入口里跑**的进程）──────────────
 //
 // `prisma.config.ts` / `scripts/*.ts` / 被它们静态 import 的配置模块：ES 模块顶层求值早于
@@ -218,6 +227,22 @@ export { createTestServer } from '../core/test-support/test-server.js'
 // `startServer` 负责，后者由 `createTestServer` 负责——在那些地方再调一次只是重复读 dotenv，
 // 还会让人误以为 env 需要自己加载。
 export { loadRuntimeEnvironment } from '../core/test-support/environment.js'
+
+// ── 测试数据库的结构同步 ─────────────────────────────────────────
+//
+// 「测试库里得有表」是每个仓都必须做的事，此前四个仓各抄一份
+// `execFileSync('pnpm', ['exec', 'prisma', …])`，只在命令上不同——于是闸门、
+// 去重、错误信息也跟着各写一遍、各漂各的。这里只吃下**机制**（`*_test` 闸门、
+// 同进程去重、失败定位），**策略**（`migrate deploy` 还是 `db push`、`cwd` 是谁、
+// `P3005` 怎么修）留在仓里：那取决于这个仓有没有迁移历史，框架替谁拍板都会造出
+// 两份结构真源。
+//
+// 调用时机也不由框架决定，因为答案跟装配顺序绑死：
+// - `ResourceUnit.setup()`：`config` 槽位要读库时（如 account 的 `SystemConfig`），
+//   早一步表不存在，晚一步已经读过了；
+// - `globalSetup`：不读库的仓走这里最省事。
+export { syncTestSchemaStructure } from '../core/test-support/schema-sync.js'
+export type { SyncTestSchemaOptions } from '../core/test-support/schema-sync.js'
 
 // ── 可替换的标准中间件工厂 ────────────────────────────────────────
 //
@@ -247,8 +272,17 @@ export { loadRuntimeEnvironment } from '../core/test-support/environment.js'
 //   需要 Redis 存储时，在 `services` 里构造 `RedisRateLimitStore` 再注入 `store`
 //   （中间件拿不到 `resources`，这是刻意的）。
 //
-// `auth` 的两件事由框架固定、**不可关闭**：① 跳过判定（`OPTIONS` / 未匹配路由 /
-// 路由声明 `NoLoginRequired`）；② 启动时从 `app.swagger()` 采集权限目录并上报。
+// ⚠️ 限流计数属于**单元内存状态**：要让它随 `resetTestData()` 复位，store 必须由
+// `services` 单元提供并实现 `reset()`（框架在 `resetTestData()` 末尾逐单元调用）。
+// 在中间件里 `new MemoryRateLimitStore()` 会让实例只活在那次 `register(app)` 的闭包里，
+// 测试拿不到句柄，只能靠伪造 `remoteAddress` 换桶——那是测试在迁就实现细节。
+// 见 `rate-limit/types.ts` 的 `RateLimitStore.clear()` 与 `boot/lifecycle.ts` 的
+// `resetServiceUnits()`。
+//
+// `auth` 的两件事由框架固定、**不可关闭**：① 跳过判定（`OPTIONS` / 无匹配路由；
+// `NoLoginRequired` **不再跳过身份解析** —— 免登录路由改为「有凭证就解析并回填身份、
+// 解析失败按匿名放行」，否则 `/permission/user/operation/list` 恒返回空清单、
+// `/sign-out` 删不掉 SignIn Secret）；② 启动时从 `app.swagger()` 采集权限目录并上报。
 // 你只需要实现 `AuthClient` 的 `verify` / `registerPermissionOperations` 两个方法。
 export { createCorsMiddleware } from '../cors/index.js'
 export { createAuthMiddleware } from '../auth/index.js'

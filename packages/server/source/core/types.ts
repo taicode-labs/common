@@ -482,12 +482,59 @@ export type RoutersFactory<Services, Clients = unknown> = (ctx: RouterContext<Se
 // ────────────────────────────────────────────────────────────
 
 /**
- * `services` 返回值形状闸门：
+ * `services` 返回值形状闸门**的判据**（不是闸门本身）：
  * - 原始类型值（`string` / `number` / `boolean`）**拒绝**（防把配置塞进 services）。
+ *
+ * 注意施加位置：本类型**不再出现在 `services` 工厂的返回类型上**，只作为
+ * {@link ServicesGate} 的条件类型判据、由 `defineServer` 追加在**入参**上。
+ * 旧写法（挂在返回值上）会让 `Server` 产物无法回喂 `defineServer` 做组合定义，
+ * 详见 `ServicesGate` 的 docblock。
  */
 export type ServicesShape<Services> = {
   [K in keyof Services]: Services[K] extends string | number | boolean ? never : Services[K]
 }
+
+/** 形状非法时被点名的那几个键（`string` / `number` / `boolean` 的键） */
+export type InvalidServiceKeys<Services> = {
+  [K in keyof Services]: Services[K] extends string | number | boolean ? K : never
+}[keyof Services]
+
+/**
+ * `services` 形状闸门的**施加位置**：`defineServer` 的**入参**，不是返回类型。
+ *
+ * ## 为什么不在返回类型上做交集
+ *
+ * 旧写法是 `services: (ctx) => Services & ServicesShape<Services>` —— 闸门挂在工厂**返回值**上。
+ * 它有两个代价，第二个是致命的：
+ *
+ * 1. 报错点远离原因：写错时错误落在「返回类型不可赋值」，指向具体的某个属性，而不是
+ *    「`services` 里不许放配置」。
+ * 2. **组合定义（composition）无法编译**。`Server` 产物的 `services` 类型里已经含一层
+ *    `& ServicesShape<Services>`；再喂回 `defineServer({ ...server })` 时，新调用的
+ *    `Services` 需要满足 `S & Shape<S> & Shape<S & Shape<S>>` —— `ServicesShape` 被套
+ *    两层，且带 `NoInfer<>` 的家庭成员使反向推断不可逆，`Services` 只能回落成 `object`。
+ *    后果：`middlewares` / `routers` 一夜之间拿不到 `ctx.services` 的类型。
+ *    （框架文档自己推荐的模块级测试写法正是 `defineServer({ ...server, routers })`。）
+ *
+ * ## 现在的写法
+ *
+ * 工厂返回**裸 `Services`**（可以正常推导、spread 后也可以正常反推），闸门作为**入参的
+ * 条件类型**追加：
+ *
+ * ```ts
+ * config: ServerConfig<R, C, Cl, S, E> & ServicesGate<S>
+ * ```
+ *
+ * - 形状合法 → `unknown`，交集恒等，什么都不挡。
+ * - 形状非法 → 要求一个**不存在**的 `__services_invalid` 属性，编译失败，且报错文案里
+ *   直接点名违规的键（`{ readonly __services_invalid: "port" }`）。
+ *
+ * 用 `[Services] extends [...]` 的元组包裹是为了**关掉分布式条件类型**；否则联合类型的
+ * `Services` 会被拆开逐个判断。
+ */
+export type ServicesGate<Services> = [Services] extends [ServicesShape<Services>]
+  ? unknown
+  : { readonly __services_invalid: InvalidServiceKeys<Services> }
 
 // ────────────────────────────────────────────────────────────
 // 顶层配置 / 定义产物 / 入口选项
@@ -509,8 +556,10 @@ export type ServicesShape<Services> = {
  * 不写、从 `resources` / `config` 的 `ctx` 类型标注推导。不声明即无扩展（`Env = object`）。
  * 手写 `Env` 会让其余泛型退化为 `object`（TS 限制，详见 `defineServer`）。加载走内置逻辑。
  *
- * `Services` 上的两道闸门（`ServicesShape<Services>`，N2 §2.5）写在 `services` 的返回类型上：
- * `Services & ServicesShape<Services>` —— 形状合法时恒等，非法时该值塌成 `never` → 编译失败。
+ * `Services` 上的形状闸门（`ServicesShape<Services>`，N2 §2.5）**不写在本接口上**，而是由
+ * `defineServer` 追加在入参上（`& ServicesGate<Services>`）：本接口的 `services` 返回裸
+ * `Services`，保证类型可正常推导、且 `Server` 产物能原样喂回 `defineServer` 做组合定义。
+ * 详见 `ServicesGate`。
  */
 export interface ServerConfig<Resources, Config, Clients = object, Services = object, Env = object> {
   app: AppIdentity
@@ -531,8 +580,18 @@ export interface ServerConfig<Resources, Config, Clients = object, Services = ob
    * （客户端排在 `config` 之后、`services` 之前），不在于「必须出现」。
    */
   clients?: ClientsFactory<NoInfer<Resources>, NoInfer<Config>, Clients>
-  services: (ctx: ServiceContext<NoInfer<Resources>, NoInfer<Config>, NoInfer<Clients>>) => Services & ServicesShape<Services>
-  middlewares: MiddlewaresFactory<NoInfer<Config>, NoInfer<Services>, NoInfer<Clients>>
+  /**
+   * 业务单元工厂。
+   *
+   * 返回**裸 `Services`**：形状闸门（不许返回 `string` / `number` / `boolean`）在
+   * `defineServer` 的入参上一并施加（`ServicesGate`），不挂在返回类型上——否则
+   * `Server` 产物无法再喂回 `defineServer` 做组合定义。
+   *
+   * `Services` 在这里**故意不加 `NoInfer<>`**：中间件与路由的 `ctx.services` 依赖它的
+   * 推断结果，一旦反向推断被阻断，`Services` 会塌成 `object`。
+   */
+  services: (ctx: ServiceContext<NoInfer<Resources>, NoInfer<Config>, NoInfer<Clients>>) => Services
+  middlewares: MiddlewaresFactory<NoInfer<Config>, Services, NoInfer<Clients>>
   /**
    * 业务路由注册（**必填**）。
    *
@@ -540,8 +599,10 @@ export interface ServerConfig<Resources, Config, Clients = object, Services = ob
    * `/system/openapi`，见 `core/modules/system-routes/`），应用侧无需再写 `createSystemRouter`；
    * 本槽位只用于注册**业务**路由。没有业务路由的应用也必须显式传入（写 `() => {}`），
    * 以保持槽位结构恒定、无「可省略」分支。
+   *
+   * `Services` 不加 `NoInfer<>`：理由同 `services` 槽位。
    */
-  routers: RoutersFactory<NoInfer<Services>, NoInfer<Clients>>
+  routers: RoutersFactory<Services, NoInfer<Clients>>
 }
 
 /** 品牌字段值（`Server` 的 `__brand`） */

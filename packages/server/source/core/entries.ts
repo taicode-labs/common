@@ -23,7 +23,7 @@ import { SERVER_BRAND } from './types.js'
 import { discoverTestDataModules, loadTestData } from './test-support/testdata.js'
 
 import type { ConfigEnv } from './env.js'
-import type { AppEnv, OpenApiDocument, Server, ServerConfig } from './types.js'
+import type { AppEnv, OpenApiDocument, Server, ServerConfig, ServicesGate } from './types.js'
 import type { TestDataContext } from './test-support/testdata.js'
 import type { FastifyInstance } from 'fastify'
 
@@ -96,7 +96,7 @@ function resolvePort(env: ConfigEnv): number {
  * ```
  */
 export function defineServer<Env = object, Resources = object, Config = object, Clients = object, Services = object>(
-  config: ServerConfig<Resources, Config, Clients, Services, Env>,
+  config: ServerConfig<Resources, Config, Clients, Services, Env> & ServicesGate<Services>,
 ): Server<Resources, Config, Clients, Services, Env> {
   const server: Server<Resources, Config, Clients, Services, Env> = {
     ...config,

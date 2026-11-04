@@ -126,6 +126,42 @@ export class RedisRateLimitStore implements RateLimitStore {
     await this.fallback.cleanup?.()
   }
 
+  /**
+   * 清空**本前缀下**的全部计数（`SCAN` + `DEL`，不用 `KEYS`——后者在大库上会阻塞）。
+   *
+   * `fallback` 一并清掉：降级期间写入的计数也是计数，漏清就会留下「只有降级那段没重置」
+   * 的诡异状态。
+   *
+   * 前缀是构造参数，所以它只会删自己这批键，不会碰同一 Redis 上其它用途的数据。
+   *
+   * ## 已知不足：扫描中途失败只记日志、不抛
+   *
+   * 与 `get` / `set` 的降级策略保持一致（Redis 抖动不该让业务抛错），但 `clear()` 的
+   * 唯一用途是「让下一条用例从零配额开始」：静默失败 = 旧桶保留 = 又变成「顺序相关的
+   * 偶发红」，正是本方法要消灭的形态。
+   *
+   * TODO（需单独评审，行为变更）：测试路径上让失败冒泡（或返回 `boolean` 交由
+   * `resetServiceUnits` 判错），生产路径继续降级。当前 Redis 侧无对应单测。
+   */
+  public async clear(): Promise<void> {
+    await this.fallback.clear?.()
+
+    if (!this.redis?.isReady) return
+
+    try {
+      let cursor = '0'
+      do {
+        const reply = await this.redis.scan(cursor, { MATCH: `${this.prefix}*`, COUNT: 200 })
+        cursor = reply.cursor
+        if (reply.keys.length > 0) {
+          await this.redis.del(reply.keys)
+        }
+      } while (cursor !== '0')
+    } catch (error) {
+      this.logError('clear', error)
+    }
+  }
+
   private buildKey(key: string): string {
     return `${this.prefix}${key}`
   }

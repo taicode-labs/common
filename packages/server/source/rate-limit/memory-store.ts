@@ -51,6 +51,15 @@ export class MemoryRateLimitStore implements RateLimitStore {
     }
   }
 
+  /**
+   * 清空全部计数，**保留定时清理器**（它只是 GC，不属于「数据」）。
+   *
+   * 只影响本实例：进程内 store 的键本来就只在本进程可见。
+   */
+  async clear(): Promise<void> {
+    this.store.clear()
+  }
+
   destroy(): void {
     if (this.cleanupInterval) {
       clearInterval(this.cleanupInterval)
