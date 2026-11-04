@@ -13,18 +13,25 @@ import type { LoggerLike } from '../types.js'
  * **`clients` 为什么排在 `services` 之后关**：服务单元 `dispose()` 时可能还要落一次外部调用
  * （落库、通知、上报），客户端必须先活着。
  *
- * **`services` 额外有逐单元生命周期**（三个相位，语义各不相同）：
+ * **`services` 额外有逐单元生命周期**（两个相位，语义互不替代）：
  * - 单元之间**不得相互依赖**（`services` 的 ctx 没有 `services` 字段，编译期禁止）；
- * - `init`（建状态）按**对象声明序**，`dispose`（终态释放）**逆序**；
- * - `reset`（只回初始态、不释放）按**对象声明序**，仅由 `resetTestData()` 调用，
- *   不在生产关闭流程里出现；
+ * - `init`（建状态）按**对象声明序**；
+ * - `dispose`（终态释放）**逆序**，只出现在关闭流程里；
  * - services 阶段内部**先 flush `ctx.disposer`**（构造期注册的清理），再逐单元 `dispose`。
  *
- * ⚠️ 隐含契约（用 `flushServices()` 的人必须知道）：`TestServer.flushServices()` 的实现
- * 就是「逐单元 `dispose()`」，而 `resetTestData()` 每条用例前都会调它 —— 所以单元的
- * `dispose()` 必须**可重复调用**且**可在生命周期中途安全执行**（只落盘、不清句柄）。
- * 未来若需要「落盘」与「终态销毁」彻底分开，应新增独立的 `flush?()` 相位，而不是让
- * `dispose()` 兼两份语义（见 test-server 的 `flushServices()` docblock）。
+ * ## 没有 `reset` 相位
+ *
+ * 「只回初始态、不释放实例」曾经存在过（单元上的 `reset?.()`）。它被
+ * **整体删除**：不复位实例却想复位世界，必然漏掉装配期只跑一次的东西（`onReady` 副作用、
+ * `config` 快照、连接池）。用例间的复位由 `TestServer.reprovision()` 承担——关掉实例、重新
+ * 装配一遍，新实例的 `init()` 天然给出初始态。删掉这条路径后，单元上不再有「既要在关闭时
+ * 调用、又要能在生命周期中途调用」的双重语义。
+ *
+ * ## `clean` 相位
+ *
+ * `clean` 是**测试期专属**的「清数据」相位（清行、不清结构），对 `resources` 与 `services`
+ * 都成立。它不在关闭流程里，只由 `TestServer.reprovision()` 在重新装配时调用一次，因此
+ * 失败**冒泡**（清不干净还继续跑，后面全是伪绿）。
  *
  * `middlewares` 按**数组顺序**注册；它只有 `disposer`，没有逐单元生命周期。
  */
@@ -40,12 +47,12 @@ export const ROUTERS_STAGE = 'routers'
 export const LIFECYCLE_PHASE_SETUP = 'setup'
 export const LIFECYCLE_PHASE_INIT = 'init'
 export const LIFECYCLE_PHASE_DISPOSE = 'dispose'
-export const LIFECYCLE_PHASE_RESET = 'reset'
+export const LIFECYCLE_PHASE_CLEAN = 'clean'
 export type LifecyclePhase =
   | typeof LIFECYCLE_PHASE_SETUP
   | typeof LIFECYCLE_PHASE_INIT
   | typeof LIFECYCLE_PHASE_DISPOSE
-  | typeof LIFECYCLE_PHASE_RESET
+  | typeof LIFECYCLE_PHASE_CLEAN
 
 /**
  * 逐单元生命周期日志上下文。
@@ -87,7 +94,7 @@ export interface InitServiceUnitsParams extends LifecycleLogContext {
   services?: Record<string, unknown>
 }
 
-/** `setupResourceUnits` / `disposeResourceUnits` 入参（资源单元有 `setup` / `dispose`） */
+/** `setupResourceUnits` / `cleanResourceUnits` / `disposeResourceUnits` 入参（资源单元有 `setup` / `clean` / `dispose`） */
 export interface ResourceLifecycleParams extends LifecycleLogContext {
   /** 有生命周期方法的资源单元（**按 `resources` 对象声明序**） */
   units?: readonly ResourceSetupUnit[]
@@ -101,28 +108,18 @@ export interface ResourceSetupUnit {
   setup?: () => void | Promise<void>
   /** `dispose()` 本身（已从单元外壳上取好）；无 `dispose` 时为 `undefined` */
   dispose?: () => void | Promise<void>
+  /** `clean()` 本身（已从单元外壳上取好）；无 `clean` 时为 `undefined` */
+  clean?: () => void | Promise<void>
 }
 
-async function callInit(unit: unknown): Promise<void> {
-  if (isObject(unit) && typeof unit.init === 'function') {
-    await (unit.init as () => void | Promise<void>)()
-  }
-}
-
-async function callDispose(unit: unknown): Promise<void> {
-  if (isObject(unit) && typeof unit.dispose === 'function') {
-    await (unit.dispose as () => void | Promise<void>)()
-  }
-}
-
-async function callReset(unit: unknown): Promise<void> {
-  if (isObject(unit) && typeof unit.reset === 'function') {
-    await (unit.reset as () => void | Promise<void>)()
+async function callLifecycleMethod(unit: unknown, method: 'init' | 'dispose' | 'clean'): Promise<void> {
+  if (isObject(unit) && typeof unit[method] === 'function') {
+    await (unit[method] as () => void | Promise<void>)()
   }
 }
 
 /**
- * 执行单个生命周期单元（init / reset / dispose），并打逐单元日志。
+ * 执行单个生命周期单元（init / clean / dispose），并打逐单元日志。
  *
  * 失败时 `error` 后**重新抛出**：调用方（`startServer` 直接冒泡；关闭流程逐步骤聚合）自行决定后续。
  */
@@ -131,11 +128,11 @@ async function runLifecycleUnit(params: LifecycleLogContext, unit: string, value
   params.log?.debug(fields, `[lifecycle] ${phase} "${unit}" start`)
   try {
     if (phase === LIFECYCLE_PHASE_INIT) {
-      await callInit(value)
-    } else if (phase === LIFECYCLE_PHASE_RESET) {
-      await callReset(value)
+      await callLifecycleMethod(value, 'init')
+    } else if (phase === LIFECYCLE_PHASE_CLEAN) {
+      await callLifecycleMethod(value, 'clean')
     } else {
-      await callDispose(value)
+      await callLifecycleMethod(value, 'dispose')
     }
     params.log?.debug(fields, `[lifecycle] ${phase} "${unit}" done`)
   } catch (error) {
@@ -154,50 +151,51 @@ export async function initServiceUnits(params: InitServiceUnitsParams): Promise<
 }
 
 /**
- * **用例间复位**：`services` 按**对象声明序**逐项 `await reset?.()`；逐项打日志。
+ * **测试期清数据**：`services` 按**对象声明序**逐项 `await clean?.()`；逐项打日志。
  *
- * ## 这一相位解决的是「内存里的状态」，而不是「库里的状态」
+ * ## 它解决的是「库外的服务数据」，不是「内存里的状态」
  *
- * 库里的数据由 `testdata/` 的 `cleanup` + `load` 负责（那是结构化的、可枚举的）。
- * 但有些单元的状态根本不在库里：
+ * 库里那部分数据由资源单元的 `clean()` 负责（`cleanResourceUnits`），因为只有持有连接的
+ * 单元才知道自己的方言与表。但有些服务数据并不在**业务的**库里：
  *
- * - 限流计数（`rateLimitStore` 的每个桶都是「固定窗口内的请求次数」）；
- * - 进程内缓存（权限目录、配置快照的可变副本）；
- * - 批量写入缓冲区（`permissionService` 的验证历史）。
+ * - 队列命名空间里的 key；
+ * - 临时目录 / 临时文件；
+ * - 外部 mock 的预置状态。
  *
- * 这类状态对下一条用例是**隐形污染**：删库删不掉，也没人知道它在哪、有多大。
- * 每上游一处就多一个「只在特定顺序下偶发失败」的用例，而且失败信息指向业务断言，
- * 不指向真正的原因。
- *
- * ## 为什么不由测试自己 `store.clear()`
- *
- * 因为那要求测试**知道哪个单元需要复位、用哪个方法复位**——于是每新增一个有状态的
- * 单元，就要回头改 N 个测试文件的 `beforeEach`，漏改就变成偶发红。更糟的是这
- * 类复位代码一旦写错（例如限流只清了部分桶），它本身就成了假绿的来源。
- *
- * 由单元自己声明 `reset()` 后，复位变成**有状态单元的公开契约**：单元作者知道怎么清，
- * 测试只需要说「给我一份干净基线」。框架负责把每个单元的 `reset()` 都调到。
+ * 删库删不掉这些，而把它们留在世上就成了下一条用例的隐形污染。由单元自己声明 `clean()`
+ * 后，清理变成**单元的公开契约**：单元作者知道怎么清，测试只需要说「给我一份干净基线」。
  *
  * ## 与 `init` / `dispose` 的关系
  *
- * - `init()` 建状态，`reset()` 回到初始态（**不重建实例**，句柄仍然有效——测试里的
- *   `testServer.services.xxx` 引用的还是同一个对象）；
- * - `reset()` **不是** `dispose()`：不释放连接、不注销监听器，调用后单元仍可用；
- * - 没有 `reset` 的单元被跳过（只需有状态单元实现）；
- * - 失败**冒泡**：复位没做干净就继续跑，后面的断言全是鬼。
+ * - `init()` 建状态，`clean()` 只清**数据**、不释放句柄、不重置实例；
+ * - `clean()` **不是** `dispose()`：调用后单元仍可用（但数据已空，只适合紧接着重新装配）；
+ * - 没有 `clean` 的单元被跳过（只有持有库外数据的单元需要实现）；
+ * - 失败**冒泡**：清理没做干净就继续跑，后面的断言全是鬼。
+ *
+ * ## 没有「内存态」相位
+ *
+ * 内存态（限流桶、进程内缓存、写入缓冲区）不靠任何 `reset?.()` 拨回，而由调用方重新装配——
+ * 新实例的 `init()` 天然给出初始态。这比「不复位实例而复位世界」可靠：后者必然漏掉装配期
+ * 只跑一次的东西。
  */
-export async function resetServiceUnits(params: InitServiceUnitsParams): Promise<void> {
+export async function cleanServiceUnits(params: InitServiceUnitsParams): Promise<void> {
   for (const key of Object.keys(params.services ?? {})) {
-    await runLifecycleUnit(params, key, params.services?.[key], LIFECYCLE_PHASE_RESET)
+    await runLifecycleUnit(params, key, params.services?.[key], LIFECYCLE_PHASE_CLEAN)
   }
 }
 
-/** 资源单元生命周期步骤的相位（`cleanup` 不在其中：用例间重置由 `testdata/` 机制承担） */
-type ResourcePhase = typeof LIFECYCLE_PHASE_SETUP | typeof LIFECYCLE_PHASE_DISPOSE
+/** 资源单元生命周期步骤的相位 */
+type ResourcePhase = typeof LIFECYCLE_PHASE_SETUP | typeof LIFECYCLE_PHASE_DISPOSE | typeof LIFECYCLE_PHASE_CLEAN
+
+const RESOURCE_STEP_KEY: Record<ResourcePhase, 'setup' | 'dispose' | 'clean'> = {
+  [LIFECYCLE_PHASE_SETUP]: 'setup',
+  [LIFECYCLE_PHASE_DISPOSE]: 'dispose',
+  [LIFECYCLE_PHASE_CLEAN]: 'clean',
+}
 
 /** 跑一个资源单元生命周期步骤（统一日志，失败冒泡给调用方决定） */
 async function runResourceUnit(params: ResourceLifecycleParams, unit: ResourceSetupUnit, phase: ResourcePhase): Promise<void> {
-  const step = phase === LIFECYCLE_PHASE_SETUP ? unit.setup : unit.dispose
+  const step = unit[RESOURCE_STEP_KEY[phase]]
   if (!step) {
     return
   }
@@ -226,6 +224,49 @@ export async function setupResourceUnits(params: ResourceLifecycleParams): Promi
   for (const unit of params.units ?? []) {
     await runResourceUnit(params, unit, LIFECYCLE_PHASE_SETUP)
   }
+}
+
+/**
+ * `resources` 的测试期清理：按**对象声明序**逐项 `await clean()`；逐项打日志。
+ *
+ * **失败即冒泡**：清理没做干净就重新装配，后面全是伪绿。
+ *
+ * 「资源 → 服务」的先后由 `cleanServerUnits` 编排，本函数只负责「资源这一段」。
+ */
+export async function cleanResourceUnits(params: ResourceLifecycleParams): Promise<void> {
+  for (const unit of params.units ?? []) {
+    await runResourceUnit(params, unit, LIFECYCLE_PHASE_CLEAN)
+  }
+}
+
+/** `cleanServerUnits` 入参（一次装配的两类单元：资源单元 + 服务单元） */
+export interface CleanServerUnitsParams extends LifecycleLogContext {
+  /** `buildResources` 收集的资源单元（**按 `resources` 对象声明序**） */
+  resources?: readonly ResourceSetupUnit[]
+  /** `services(ctx)` 返回的对象（**对象键即单元名**） */
+  services?: Record<string, unknown>
+}
+
+/**
+ * **测试期清数据**：把一次装配里「有 `clean()` 的单元」按固定顺序全跑一遍。
+ *
+ * 顺序不能倒：资源在前、服务在后。数据库资源必须排**最前**（它持有 `TRUNCATE ... CASCADE`），
+ * 服务单元的 `clean()` 之后才轮得到「库外的数据」——先清库再清外部，反过来会把刚插进 mock
+ * 的引用撞成悬空。
+ *
+ * ## 为什么编排在这里，而不是调用方
+ *
+ * 「清哪些、按什么顺序清」是**装配层的事实**：只有 `buildResources` 才知道资源单元是什么、
+ * 只有 `initServiceUnits` 的同一份 `services` 对象才知道服务单元有哪些。测试入口只需要知道
+ * 「我要一份干净基线」——它不该拿到 `ResourceSetupUnit[]` 这种下层产物，更不该自己拼顺序。
+ *
+ * 因此本函数是**唯一**的清数据入口；`TestServer.reprovision()` 只调它，不直接碰下面两个分步。
+ *
+ * **失败冒泡**：清不干净还继续装配，后面的断言全是鬼。
+ */
+export async function cleanServerUnits(params: CleanServerUnitsParams): Promise<void> {
+  await cleanResourceUnits({ service: params.service, log: params.log, units: params.resources })
+  await cleanServiceUnits({ service: params.service, log: params.log, services: params.services })
 }
 
 /**

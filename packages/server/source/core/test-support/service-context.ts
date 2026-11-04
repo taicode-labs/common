@@ -102,10 +102,7 @@ export function createTestServiceContext<Resources, Config, Clients = unknown>(
  * 只在**读取被缺省的键**时抛错：传了的键行为与真实视图完全一致（同一个对象、同一份
  * 引用），所以注入式替身与真实例都照常工作。
  */
-function requireProvided<View extends object>(
-  provided: Partial<View> | undefined,
-  label: string,
-): View {
+function requireProvided<View extends object>(provided: Partial<View> | undefined, label: string): View {
   const source = provided ?? {}
 
   return new Proxy(source, {
@@ -119,7 +116,7 @@ function requireProvided<View extends object>(
         throw new Error(
           `[test-service-context] 这份 ctx 没有提供 ${label}.${key}：` +
             `被测单元读到了它，说明它确实依赖这项能力——请通过 createTestServiceContext({ ${label}: { ${key}: … } }) 给出` +
-            `（真实实例或对外部 I/O 边界的替身，不要替身框架自身的装配）。`,
+            '（真实实例或对外部 I/O 边界的替身，不要替身框架自身的装配）。',
         )
       }
 

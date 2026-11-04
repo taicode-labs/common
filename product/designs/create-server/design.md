@@ -61,7 +61,7 @@
 使用者只接触以下几类导出（`packages/server/source/app/index.ts`）：
 
 1. `defineServer()` / `startServer()` / `generateOpenApi()`（定义 / 启动 / 出文档）
-2. **测试入口**：`createTestServer()` ——**唯一**的测试对象构造器。测试连哪个库、跑哪几道闸门、按什么顺序结算、`testdata/` 怎么装载与重置，全部是它内部的步骤，调用方只拿结果（`app` / `env` / `resources` / `config` / `clients` / `services` / `log` / `testData` / `resetTestData`）
+2. **测试入口**：`createTestServer()` ——**唯一**的测试对象构造器。测试连哪个库、跑哪几道闸门、按什么顺序结算、`testdata/` 怎么装载与重置，全部是它内部的步骤，调用方只拿结果（`app` / `env` / `resources` / `config` / `clients` / `services` / `log` / `reprovision`）
 3. `createCorsMiddleware()` / `createAuthMiddleware()` / `createRateLimitMiddleware()`（**标准**中间件工厂，只在要改默认行为时出现）；`defineResource()`（给第三方资源对象包一层 `setup` / `dispose`，§4.4）；`createRedis()` / `createCache()`（请求期 Redis / 缓存 helper，在 `resources` 里自行构造）
 4. **错误类型不在本包导出**：`UserError` / `SystemError` 复用 `@taicode/common-base`，业务直接从 base 导入并抛出二者（框架只负责状态码映射与信封，§5.1）
 5. `loadRuntimeEnvironment()`（`startServer` / `createTestServer` 覆盖不到的**工具进程**的唯一 env 出口，如 `prisma.config.ts` / `scripts/*.ts`；层名 / 顺序 / 覆盖规则不导出）
@@ -118,7 +118,7 @@
 | `defineServer(config)` | **纯定义**，不建连、不起服务，只把配置包成 `Server` | `Server<R, C, S>` |
 | `startServer(server)` | 真正跑起来：构造资源、加载配置、建服务、装中间件、注册路由、ready、**listen**、装信号 | `Promise<FastifyInstance>` |
 | `generateOpenApi(server)` | 只出 spec，跑到能拿到 schema 就停 | `Promise<OpenApiDocument>` |
-| `createTestServer(server)` | 与 `startServer` **同一套步序**，只差三处：装配前的防生产运行强制检查（env 强制叠加测试层 + 两道 DB 闸门 + 改写连接串）、**不 listen**（用 `inject`）、**装载 `testdata/` 并给出 `resetTestData()`** | `Promise<TestServer>` |
+| `createTestServer(server)` | 与 `startServer` **同一套步序**，只差三处：装配前的防生产运行强制检查（env 强制叠加测试层 + 两道 DB 闸门 + 改写连接串）、**不 listen**（用 `inject`）、**装载 `testdata/` 并给出 `reprovision()`** | `Promise<TestServer>` |
 
 ```ts
 import { createAuthMiddleware, createCorsMiddleware, defineServer, generateOpenApi, startServer } from '@taicode/common-server/app'
@@ -230,10 +230,13 @@ export interface TestServer<R, C, CL, S, E> {
   readonly clients: ClientsView<CL>
   readonly services: Awaited<S>
   readonly log: LoggerLike
-  readonly testData: readonly TestDataUnit<R, E>[]   // 已装载的 testdata/ 脚本（执行序）
-  resetTestData(): Promise<void>               // 全部 cleanup（逆序）+ 全部 load（升序）
+  reprovision(): Promise<TestServer<R, C, CL, S, E>>  // 清数据 → 关旧实例 → 重新装配（用例间的唯一复位入口）
 }
 ```
+
+> **不带 `testData` / `resetTestData` / `flushServices` / `cleanServerData`**：三者的能力全部归 `reprovision()`。`testData`（已发现的脚本名单）是装配期中间产物，挂在返回对象上等于把「我该自己编排装载顺序」这件事变成公开契约。
+
+- **`reprovision()` 同时取代 `resetTestData()` 与 `cleanServerData()`**：它先过环境闸门，再 `cleanServerUnits()`（资源在前、服务在后），再 `app.close()`（八步关闭自带逐单元 `dispose()`，缓冲落盘归它），最后用同一份 `env` 快照重新装配。`clean()` 必须在 `close()` **之前**——连接一断就清不了；这条顺序决定了它只能是「一个入口里的一个步骤」，不能是第二个方法。
 
 - **签名只有一个必填参数**。不开 `listen` / `appDatabaseUrl` / `env` 之类的入参：一旦允许传入，测试就能绕开生产接线，本入口随即失去证明力。测试库结算全程是内部步骤（§7.4）。
 
@@ -558,16 +561,15 @@ export type TestDataScriptOf<S, Env = object> = S extends Server<infer R, infer 
 
 | 执行器 | 跑什么 / 什么顺序 | 谁用 |
 |---|---|---|
-| `loadTestData` | 只跑所有 `load(ctx)`，按**执行序**（`dependsOn` 拓扑序，同层文件名升序）；失败**冒泡** | `startServer`（dev/test）、`createTestServer` |
-| `cleanupTestData` | 只跑所有 `cleanup(ctx)`，按执行序**逆序** | 用例之间（`beforeEach`） |
-| `resetTestData` | 先按逆序跑完**全部** `cleanup(ctx)`，再按正序跑完全部 `load(ctx)` | `TestServer.resetTestData()` |
+| `loadTestData` | 只跑所有 `load(ctx)`，按**执行序**（`dependsOn` 拓扑序，同层文件名升序）；失败**冒泡** | `startServer`（dev/test）、`createTestServer` / `reprovision()`（内部） |
+| `cleanupTestData` | 只跑所有 `cleanup(ctx)`，按执行序**逆序**；失败**冒泡** | 内部保留入口（当前无调用方；库里的行由资源单元 `clean()` 负责） |
 
 - **`dependsOn` 只排顺序，不注入任何东西**。声明依赖**不会**把前一个脚本的客户端或数据递给你——需要共享的东西用 `ctx.resources`（框架注入的装配产物），而不是依赖另一个脚本。否则 `testdata/` 就退化成装配内部形状的消费者，且脚本之间的耦合会变得不可见。
 - **为什么要有它**：数字前缀是「顺序的替身」。中间插一个脚本就得重命名后面全部文件——纯噪音改动，还会切断 git 历史。依赖声明让「谁必须在谁之后」贴着原因写，新增脚本不再干扰别人。
 - **`cleanup` 不需要反向声明**：拆除序就是执行序的逆序，依赖自动反向成立（后建的先拆）。
 - **坏图一律报错**（未知依赖 / 自依赖 / 环）：顺序是安全属性，猜错只会变成偶发的外键冲突，比当场失败难查得多。
 
-- **`resetTestData` 是两遍而不是逐个「先清后装」**：逐个做会让 B 的清理删掉 A 刚装好的数据（有外键/引用时尤其致命）。分两遍保证「全部拆干净」再「全部重建」。
+- **重置不再经过 `cleanup` 再 `load` 两遍**：`reprovision()` 直接 `cleanServerUnits()`（资源 `clean()` 契约，典型实现 `TRUNCATE ... CASCADE`）+ 重新装配；重新装配会重新 `loadTestData()`。两遍式 `cleanup` + `load` 已撤销——它清不掉测试里手工创建的行，也重放不了 `ready()` 副作用。
 - **失败一律冒泡，绝不降级成跳过**。同一份代码在生产与测试里走两条路径，测试结果随之失去意义。
 - **`testdata/` 不只是数据库**。脚本经 `ctx.resources` 操作任何资源——Prisma、Redis、对象存储，也可以往下游 mock 服务灌数据；框架只负责「按顺序调这两个方法」，并把装配产物递进去。
 - **不做隐式依赖传递**：脚本之间不互相持有实例（`dependsOn` 只排顺序）。要共享的东西属于资源，写在 `resources` 槽位；脚本之间共享的工具写在 `_` 前缀文件里，由脚本自己 import。
@@ -970,7 +972,7 @@ generateOpenApi:
 |---|---|---|
 | 1 | **装配前的强制检查（防生产运行）** | 会自动建表 / 清数据的行为，必须在校验之后；这层保护不能由各仓决定「要不要」 |
 | 2 | **不 listen** | 测试用 `app.inject()`，占端口会让重跑 / 并行互相踩；进程不该被测试接管 |
-| 3 | **返回 `testData` + `resetTestData()`** | 测试需要在用例之间重置样本数据，且重置必须走同一套 `testdata/` 脚本与闸门（§4.5） |
+| 3 | **返回 `reprovision()`** | 测试需要在用例之间重置样本数据与内存态，且重置必须走同一套闸门与装配路径（§4.5） |
 
 **差异 1 的落地步骤**（顺序即语义，全在装配之前，`resources` 一行代码都没跑）：
 
@@ -998,14 +1000,11 @@ generateOpenApi:
 
 > `app/index.ts` **只导出 `createTestServer`**，不导出任何闸门 / 派生函数。这条边界与 §3 的导出原则一致：能被封装成「一个函数做完」的步骤就不要拆开导出。
 
-**装配末尾的 `testdata/` 装载**：`createTestServer` 在装配完成后（`app.ready()` 与配置可用性检查之后）扫描 `packages/server/testdata/` 并执行全部 `load(ctx)`（§4.5；`ctx` = `{ env, resources, config, clients, services, log }`，**不含 `app`**）。失败即整体失败——但此时已装配好一个可关闭的实例，不泄漏句柄。返回的 `TestServer` 因此多出两项：
+**装配末尾的 `testdata/` 装载**：`createTestServer` 在装配完成后（`app.ready()` 与配置可用性检查之后）扫描 `packages/server/testdata/` 并执行全部 `load(ctx)`（§4.5；`ctx` = `{ env, resources, config, clients, services, log }`，**不含 `app`**）。失败即整体失败——但此时已装配好一个可关闭的实例，不泄漏句柄。
 
-| 成员 | 内容 |
-|---|---|
-| `testData` | 本次扫描到的脚本列表（`readonly`，名字 + `load` / `cleanup`），便于测试断言「哪个脚本跑过」 |
-| `resetTestData()` | 走 `resetTestData`：全部 `cleanup()`（文件名降序）+ 全部 `load()`（升序），惯例在 `beforeEach` 调用 |
+**用例间的重置只有 `reprovision()` 一个入口**：清数据 → 关旧实例 → 用同一份 `env` 快照重新装配。`testData`（脚本名单）留在装配函数的闭包里，不对外暴露——它的唯一用法「再装一遍基线」正是 `reprovision()` 本身。
 
-> `startServer` **不提供** `resetTestData()`：生产进程没有「用例之间」这个概念。它只在 `ENV ∈ CLEANABLE_ENVS` 时装载一次 `testdata/`（§4.5）。
+> `startServer` **不提供** `reprovision()`：生产进程没有「用例之间」这个概念。它只在 `ENV ∈ CLEANABLE_ENVS` 时装载一次 `testdata/`（§4.5）。
 
 ---
 
@@ -1041,7 +1040,7 @@ generateOpenApi:
 - **`release` 特例（公开路由也要取 `user`）**：`skip` 已删除，不存在「自定义放行 + 仍然校验」的写法。做法是**把鉴权拆到路由级**——`preHandler` 里显式调 `client.verify`（或包一层仓内 helper 取 `request.user`），而不是给全局 `auth` 加放行开关。标准 `auth` 的跳过集合固定且只用于豁免，不能变成「取用户信息」的手段。
 - **数据形状**：`config()` 返回值里的 `account` 归一为 `{ enabled, serviceUrl, accessKey, secretKey }`——注意这是**业务侧**的形状（由各仓自己的 `AuthClient` 构造消费），**框架不再读取**。
 - **必须同步改造的调用点**（env 改由框架固定加载、配置改由 `config` 提供后）：`prisma.config.ts`、`test/global-setup.ts`、`test/prisma.ts`、`scripts/seed-*.ts`（工具进程统一改调 `loadRuntimeEnvironment()`）；`vitest.config.ts` **不再做任何 env / 数据库结算**（全交给 `createTestServer`），只保留 `API_PORT=0`。
-- **测试数据改走 `testdata/`（§4.5 / §10-29）**：各仓把散落在 `test/prisma.ts` / `helpers/database/reset.ts` / `beforeEach` 里的清库与灌样本逻辑，搬成 `packages/server/testdata/*.ts` 的一组脚本（`load(ctx)` / `cleanup(ctx)`，`ctx` = `{ env, resources, config, clients, services, log }`）。测试里不再 `await resetDatabase()`，改 `await testServer.resetTestData()`。`testdata/` 的位置固定在**服务包根目录**（`packages/server/testdata`，与 `package.json` 同级），因为 vitest 的 `cwd` 就是服务包根。
+- **测试数据改走 `testdata/`（§4.5 / §10-29）**：各仓把散落在 `test/prisma.ts` / `helpers/database/reset.ts` / `beforeEach` 里的清库与灌样本逻辑，搬成 `packages/server/testdata/*.ts` 的一组脚本（`load(ctx)` / `cleanup(ctx)`，`ctx` = `{ env, resources, config, clients, services, log }`）。测试里不再 `await resetDatabase()`，改 `server = await server.reprovision()`。`testdata/` 的位置固定在**服务包根目录**（`packages/server/testdata`，与 `package.json` 同级），因为 vitest 的 `cwd` 就是服务包根。
 - **测试**：`config.mock.ts` 改为注入 `config`；测试对象一律由 `createTestServer(server)` 产出（不另造 `createTestApp` / `createTestDb`）。每阶段验收统一加一条：**测试用例数不减少、全绿**。
 - **迁移注意（行为变更）**：① 日志**始终开启**（此前 `logger: false`），需确认各环境日志采集 / 轮转并就位，并注入 `LOG_LEVEL`；② `cors` 从此**开始读配置**，迁移前人工核对目标环境 `systemConfig.cors` 行；③ 中间件为「**有序数组**」：**数组位置即注册序**（需保证 `auth` 早于 `rateLimit`，数组写法让它一眼可见，见 §4.2）；④ `routers` 必填，无业务路由也要写 `() => {}`。
 - **落点顺序**：`M0`（common 落地，含修现状 bug）→ `M1`（`release` + `notice`）→ `M2`（`expense` + `observai`）→ `M3`（`account`）。每仓独立 PR，不跨仓合批。回退靠既有 `account/app.legacy.ts`（保留到 M3 通过）。
@@ -1129,7 +1128,7 @@ generateOpenApi:
     - **为什么是目录约定而不是配置项**：`testdata/` 是**零配置**的——新增一份数据只需新建一个文件，不需要在任何地方注册；需要定序时在脚本里写 `dependsOn`；`_` 前缀就是「这不是脚本，是共享模块」。改成 `defineServer({ testData: [...] })` 会把「顺序」这件事交回给人写数组，而顺序本身就是安全属性。
     - **可选 `dependsOn`（同一决策内的补丁）**：脚本可以导出 `dependsOn: ['01-base']` 声明「我必须排在某脚本之后」。它**只替代数字前缀的排序职责**，不注入任何依赖实例（要共享东西用 `ctx.resources`）；`cleanup` 仍取逆序，不必反向声明；未知依赖 / 自依赖 / 环在装载期报错。不写 `dependsOn` 时行为与纯文件名序完全一致。
     - **环境闸门不降为跳过**：三个执行器都过 `assertCleanableEnvironment`（与测试库闸门同一份实现）；`startServer` 唯一例外是在非可清理环境下**不调用** `loadTestData`（不抛错），因为生产本就不该有这份数据。`createTestServer` 无条件调用，靠闸门报错。
-    - **重置是两遍而非一遍**：`resetTestData` = 全部 `cleanup()`（降序）+ 全部 `load()`（升序）。逐个「先清后装」会让后面的清理删掉前面刚建好的数据。
+    - **重置只有一条路**：`reprovision()` = 环境闸门 → `cleanServerUnits()`（资源 `clean()` → 服务 `clean()`）→ `app.close()` → 重新装配（重新 `loadTestData()`）。两遍式 `resetTestData()` 与 `flushServices()` 均**撤销**：前者清不掉手工写入的行、也重放不了 `ready()` 副作用；后者被八步关闭里的逐单元 `dispose()` 完全替代。
     - **注入装配产物，不自己建客户端（已修订，推翻本决策初版口径）**：初版写的是「不注入资源，脚本自己建客户端（只依赖 env）」。实测两个硬伤：① 每个脚本都要复制一遍资源的构造参数，连接串 / 选项一改就全体走样；② **够不到进程内状态**——account 为了重置内存缓存，只能发明一个 `globalThis` 重置注册表，由资源在装配时往里塞回调，纯属自造的耦合。现行：框架把装配好的 `ctx`（`env` 快照 + `resources` 解包视图 + `config` 快照 + `clients` + `services` + `log`）作为**唯一入参**递给 `load(ctx)` / `cleanup(ctx)`（§4.5）——脚本写数据的地方就是被测服务读数据的地方，清缓存清的就是正在用的那份。**唯独不给 `app`**：`inject()` 等于用业务链路造数据，会让基线不再确定。
     - **依赖边界没有放宽**：脚本之间仍不互相注入实例（`dependsOn` 只排顺序），`ctx` 只有框架给的那一份；资源也不因测试而变形，`ResourceLifecycle` 依旧只有 `setup()` / `dispose()`。
 

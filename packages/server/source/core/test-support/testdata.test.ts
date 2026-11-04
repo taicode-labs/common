@@ -4,7 +4,7 @@ import { join } from 'node:path'
 
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { cleanupTestData, defineTestData, discoverTestDataModules, loadTestData, resetTestData, resolveTestDataDirectory } from './testdata.js'
+import { cleanupTestData, defineTestData, discoverTestDataModules, loadTestData, resolveTestDataDirectory } from './testdata.js'
 
 import type { TestDataContext, TestDataUnit } from './testdata.js'
 import type { Server } from '../types.js'
@@ -77,12 +77,22 @@ describe('discoverTestDataModules', () => {
     expect(units.map((unit) => unit.name)).toEqual(['01-real'])
   })
 
-  it('缺 cleanup 导出直接抛错（只写 load 的脚本等于「数据删不掉」）', async () => {
+  it('缺 cleanup 不报错（库里的行由资源单元的 clean() 兜底）', async () => {
     const dir = await makeDirectory({
-      '01-bad.mjs': 'export function load() {}',
+      '01-plain.mjs': 'export function load() { globalThis.__orderNoCleanup.push(\'load\') }',
     })
+    const order = (globalThis as Record<string, unknown>).__orderNoCleanup = [] as string[]
 
-    await expect(discoverTestDataModules(dir)).rejects.toThrow(/缺少 cleanup 导出/)
+    const units = await discoverTestDataModules(dir)
+
+    expect(units.map((unit) => unit.name)).toEqual(['01-plain'])
+    expect(units[0]?.cleanup).toBeUndefined()
+
+    // `load` 照跑，`cleanup` 直接跳过（不是报错）
+    await loadTestData({ ctx: makeCtx('test'), units })
+    await cleanupTestData({ ctx: makeCtx('test'), units })
+
+    expect(order).toEqual(['load'])
   })
 
   it('缺 load 导出直接抛错', async () => {
@@ -211,15 +221,21 @@ describe('defineTestData', () => {
   })
 
   it('没有 dependsOn 时结果里没有这个字段', () => {
-    expect(defineTestData({ load: () => {}, cleanup: () => {} })).not.toHaveProperty('dependsOn')
+    expect(defineTestData({ load: () => {} })).not.toHaveProperty('dependsOn')
   })
 
   it('缺 load 直接抛错（定义期就发现，而不是装载期）', () => {
     expect(() => defineTestData({ cleanup: () => {} } as never)).toThrow(/缺少 load/)
   })
 
-  it('缺 cleanup 直接抛错（只写 load 的脚本等于数据删不掉）', () => {
-    expect(() => defineTestData({ load: () => {} } as never)).toThrow(/缺少 cleanup/)
+  it('不写 cleanup 是合法的（库里那半由资源单元划掉）', () => {
+    const script = defineTestData({ load: () => {} })
+
+    expect(script.cleanup).toBeUndefined()
+  })
+
+  it('cleanup 写了但不是函数则抛错（写错了不要静默跣过）', () => {
+    expect(() => defineTestData({ load: () => {}, cleanup: 'yes' } as never)).toThrow(/cleanup 必须是函数/)
   })
 
   it('dependsOn 不是字符串数组直接抛错', () => {
@@ -317,11 +333,13 @@ describe('testdata 执行语义', () => {
     expect(order).toEqual(['cleanup:c', 'cleanup:b', 'cleanup:a'])
   })
 
-  it('reset 先整体 cleanup（逆序）再整体 load（正序）', async () => {
+  it('先整体 cleanup（逆序）再整体 load（正序）就是一次干净基线', async () => {
     const order: string[] = []
     const units = unitsOf(order, ['a', 'b'])
 
-    await resetTestData({ ctx: makeCtx('test'), units })
+    // `TestServer.reprovision()` 就是这两步的顺序：先拆干净，再重建
+    await cleanupTestData({ ctx: makeCtx('test'), units })
+    await loadTestData({ ctx: makeCtx('test'), units })
 
     // 分两趟而不是「逐脚本 cleanup + load」：后者会让前一个脚本刚插入的数据
     // 被后一个脚本的 cleanup 顺手删掉（顺序依赖）。
@@ -358,16 +376,14 @@ describe('testdata 执行语义', () => {
     expect(order).toEqual(['cleanup:late', 'cleanup:early'])
   })
 
-  it('没有脚本时三个入口都是空操作（但闸门照样生效）', async () => {
+  it('没有脚本时两个入口都是空操作（但闸门照样生效）', async () => {
     await expect(loadTestData({ ctx: makeCtx('test') })).resolves.toBeUndefined()
     await expect(cleanupTestData({ ctx: makeCtx('development') })).resolves.toBeUndefined()
-    await expect(resetTestData({ ctx: makeCtx('test') })).resolves.toBeUndefined()
   })
 
   it.each([
     ['loadTestData', loadTestData],
     ['cleanupTestData', cleanupTestData],
-    ['resetTestData', resetTestData],
   ] as const)('%s：脚本失败直接冒泡（不降级成「跳过这条」）', async (_name, run) => {
     const order: string[] = []
     const units: TestDataUnit[] = [
@@ -385,7 +401,6 @@ describe('testdata 的环境闸门', () => {
   it.each([
     ['loadTestData', loadTestData],
     ['cleanupTestData', cleanupTestData],
-    ['resetTestData', resetTestData],
   ] as const)('%s：非可清理环境一个脚本都不跑', async (_name, run) => {
     const order: string[] = []
 
@@ -406,7 +421,7 @@ describe('testdata 的环境闸门', () => {
   })
 
   it('闸门先于一切：没有脚本也要在非可清理环境下失败', async () => {
-    await expect(resetTestData({ ctx: makeCtx('production') })).rejects.toThrow(/ENV="production"/)
+    await expect(cleanupTestData({ ctx: makeCtx('production') })).rejects.toThrow(/ENV="production"/)
   })
 
   it('判据是 ctx.env 快照，不是 process.env（事后改写不影响结论）', async () => {

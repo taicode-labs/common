@@ -8,9 +8,9 @@ import type { AppEnv, ClientsView, LoggerLike, ResourcesView, Server } from '../
 
 /**
  * **测试数据（testdata）机制**：`packages/server/testdata/*.ts|js` 下的脚本，在 `development` /
- * `test` 启动时自动加载、在测试用例之间自动清理。
+ * `test` 启动时自动加载，并在用例之间被重新加载。
  *
- * ## 为什么是「目录 + 两个约定方法」，而不是资源上的生命周期
+ * ## 为什么是「目录 + 约定方法」，而不是资源上的生命周期
  *
  * 「这条用例需要哪些样本数据」与「这份数据怎么删掉」是**同一件事的正反面**，写在同一个文件里
  * 才不容易漏。把 `cleanup` 挂到资源单元上做不到这一点：资源只知道「有哪些表 / 哪些 key」，
@@ -25,7 +25,6 @@ import type { AppEnv, ClientsView, LoggerLike, ResourcesView, Server } from '../
  *
  * export default defineTestData<AppResources>({
  *   async load(ctx) { …插入样本数据… },
- *   async cleanup(ctx) { …删掉自己插入的数据… },
  * })
  * ```
  *
@@ -35,9 +34,9 @@ import type { AppEnv, ClientsView, LoggerLike, ResourcesView, Server } from '../
  *
  * 1. **目录固定**：`<cwd>/testdata`（`tsx watch ./source/index.ts` 与 `vitest` 的 cwd 都是
  *    `packages/server`）。目录不存在 = 没有脚本。
- * 2. **两个方法都必需**：`load()` 与 `cleanup()` 缺一个就**报错**（不是跳过）。只写 `load`
- *    的脚本意味着「这份数据删不掉」，那正是本机制要消灭的东西。推荐用 `defineTestData()`
- *    声明：缺方法会在**定义期**就报错，而不是等到装载期。
+ * 2. **`load` 必需，`cleanup` 可选**：只写 `load` 的脚本是**合法**的——它的数据由资源单元的
+ *    `clean()`（典型实现 `TRUNCATE ... CASCADE`）在重装前清掉。需要「资源清不掉的东西」
+ *    （下游 mock 预置、临时文件）时才写 `cleanup`。
  * 3. **顺序**：文件名（字典序升序）是默认序；需要「我必须排在某脚本之后」时用
  *    `dependsOn` 显式声明，见下节。
  *
@@ -50,7 +49,6 @@ import type { AppEnv, ClientsView, LoggerLike, ResourcesView, Server } from '../
  * export default defineTestData({
  *   dependsOn: ['01-database'],
  *   async load(ctx) { … },
- *   async cleanup(ctx) { … },
  * })
  * ```
  *
@@ -72,7 +70,7 @@ import type { AppEnv, ClientsView, LoggerLike, ResourcesView, Server } from '../
  *
  * - **`_` 开头的文件不是脚本**：它们是脚本之间共享的 helper（`_client.ts`），不会被 `load` /
  *   `cleanup`。否则扫描目录就会把工具文件也当成脚本执行。
- * - **只在可清理环境执行**：`load` / `cleanup` / `reset` 三个执行入口的**第 0 步**都是
+ * - **只在可清理环境执行**：`load` / `cleanup` 两个执行入口的**第 0 步**都是
  *   `assertCleanableEnvironment(ctx.env.ENV)`。判据是装配期的 `ctx.env` 快照（事后改写
  *   `process.env` 不影响结论）。
  *
@@ -81,11 +79,9 @@ import type { AppEnv, ClientsView, LoggerLike, ResourcesView, Server } from '../
  * | 入口 | 顺序 | 失败 |
  * | --- | --- | --- |
  * | `loadTestData` | **执行序**（`dependsOn` 拓扑序，同层按文件名升序） | 立即冒泡 |
- * | `cleanupTestData` | **执行序逆序** | 立即冒泡 |
- * | `resetTestData` | 先整体 `cleanup`（逆序），再整体 `load`（正序） | 立即冒泡 |
+ * | `cleanupTestData` | **执行序逆序**（无 `cleanup` 的脚本跳过） | 立即冒泡 |
  *
- * `cleanup` 逆序是「后建的先拆」，依赖因此不必反向声明；`reset` 合成一个入口是给
- * `beforeEach` 用的——一条语句就能拿到干净基线，不需要调用方自己记「先清后载」。
+ * `cleanup` 逆序是「后建的先拆」，依赖因此不必反向声明。
  *
  * 失败**一律冒泡**，不降级成「跳过这条脚本」：数据没准备好时静默继续只会让后续用例读到脏状态，
  * 制造伪绿。
@@ -134,12 +130,20 @@ export interface TestDataContext<Resources = object, Env = object, Config = obje
   readonly log: LoggerLike
 }
 
-/** 一个测试数据脚本（`testdata/*.ts` 的两个约定导出） */
+/** 一个测试数据脚本（`testdata/*.ts` 的约定导出） */
 export interface TestDataScript<Resources = object, Env = object, Config = object, Clients = object, Services = object> {
-  /** 加载本脚本负责的测试数据（可重复执行：`reset` 会反复调它） */
+  /** 加载本脚本负责的测试数据（可重复执行） */
   load(ctx: TestDataContext<Resources, Env, Config, Clients, Services>): void | Promise<void>
-  /** 清理本脚本负责的测试数据（必须能把 `load()` 的效果完全撤销） */
-  cleanup(ctx: TestDataContext<Resources, Env, Config, Clients, Services>): void | Promise<void>
+  /**
+   * 清理本脚本负责的测试数据（可选）。
+   *
+   * **大多数脚本不需要它**：内存数据库的行由资源单元的 `clean()`（典型实现
+   * `TRUNCATE ... CASCADE`）在重新装配前清掉。只有「资源清不掉的东西」才需要自己写
+   * `cleanup`——下游 mock 的预置状态、临时文件、外部队列的 key。
+   *
+   * 提供时必须能把 `load()` 的效果完全撤销；不提供时重装前由资源兜底。
+   */
+  cleanup?(ctx: TestDataContext<Resources, Env, Config, Clients, Services>): void | Promise<void>
   /**
    * 必须在哪些脚本**之后**执行（去扩展名的文件名；缺省 = 无要求）。
    *
@@ -149,7 +153,7 @@ export interface TestDataScript<Resources = object, Env = object, Config = objec
   readonly dependsOn?: readonly string[]
 }
 
-/** `defineTestData()` 的入参：与 `TestDataScript` 同形（两个方法都必需） */
+/** `defineTestData()` 的入参：与 `TestDataScript` 同形（只有 `load` 必需） */
 export type TestDataDefinition<Resources = object, Env = object, Config = object, Clients = object, Services = object> = TestDataScript<Resources, Env, Config, Clients, Services>
 
 /**
@@ -189,10 +193,10 @@ export type TestDataDefinitionOf<S, Env = object> = TestDataScriptOf<S, Env>
  *
  * ## 它解决什么
  *
- * 命名导出 `load` / `cleanup` 是**约定**，写错只在装载期才会暴露（少写一个方法 = 启动直接
- * 失败）。`defineTestData` 把这份约定变成**定义期**就检查的东西：
+ * 命名导出 `load` 是**约定**，写错只在装载期才会暴露（少写 `load` = 启动直接失败）。
+ * `defineTestData` 把这份约定变成**定义期**就检查的东西：
  *
- * 1. **缺方法当场报错**（不是等到 `discoverTestDataModules()` 扫描到它）；
+ * 1. **缺 `load` 当场报错**（不是等到 `discoverTestDataModules()` 扫描到它）；
  * 2. **`dependsOn` 当场校验**（必须是字符串数组、不能有重复项；引用不存在的脚本 / 自依赖 /
  *    环属于跨文件问题，仍在装载期由 `sortByDependencies()` 统一判定）；
  * 3. **结果冻结**：脚本之间不会互相改写 `load` / `cleanup`（执行器拿到的就是定义时那份）。
@@ -207,25 +211,24 @@ export type TestDataDefinitionOf<S, Env = object> = TestDataScriptOf<S, Env>
  *
  * ```ts
  * // 推荐：默认导出一个定义对象
- * export default defineTestData<typeof server>({ load, cleanup })
+ * export default defineTestData<typeof server>({ load })
  *
- * // 等价：命名导出两个方法（旧写法，继续支持）
+ * // 等价：命名导出（旧写法，继续支持）
  * export async function load(ctx: TestDataContext<AccountResources>) { … }
- * export async function cleanup(ctx: TestDataContext<AccountResources>) { … }
  * export const dependsOn = ['01-database']
  * ```
  *
  * 同一个文件里两者都有时，**默认导出优先**——避免「改了默认导出、命名导出还在生效」的歧义。
  */
 export function defineTestData<S = object, Env = object>(definition: TestDataDefinitionOf<S, Env>): TestDataScriptOf<S, Env> {
-  // 类型上两个方法必填，但脚本是纯 JS 生态：运行期仍要挡一次（写错时在定义期就炸，而不是装载期）
+  // 类型上 `load` 必填，但脚本是纯 JS 生态：运行期仍要挡一次（写错时在定义期就炸，而不是装载期）
   const script = definition as unknown as Record<string, unknown>
 
   if (typeof script.load !== 'function') {
-    throw new Error('[testdata] defineTestData 缺少 load：load 与 cleanup 两个都必须提供')
+    throw new Error('[testdata] defineTestData 缺少 load：必须导出 load(ctx)')
   }
-  if (typeof script.cleanup !== 'function') {
-    throw new Error('[testdata] defineTestData 缺少 cleanup：load 与 cleanup 两个都必须提供')
+  if (script.cleanup !== undefined && typeof script.cleanup !== 'function') {
+    throw new Error('[testdata] defineTestData 的 cleanup 必须是函数（不需要清理就不写）')
   }
 
   const dependsOn = script.dependsOn
@@ -253,7 +256,7 @@ export interface TestDataUnit<Resources = object, Env = object, Config = object,
   readonly name: string
 }
 
-/** 三个执行入口的共同入参 */
+/** 两个执行入口的共同入参 */
 export interface TestDataRunParams<Resources = object, Env = object, Config = object, Clients = object, Services = object> {
   /**
    * 本次装配的 ctx（`env` + `resources` + `config` + `clients` + `services` + `log`）。**必填**：
@@ -316,7 +319,7 @@ function readDependsOn(file: string, script: Record<string, unknown>): readonly 
  */
 function readScript(file: string, loaded: Record<string, unknown>): Record<string, unknown> {
   const candidate = loaded.default
-  if (isRecord(candidate) && typeof candidate.load === 'function' && typeof candidate.cleanup === 'function') {
+  if (isRecord(candidate) && typeof candidate.load === 'function') {
     return candidate
   }
   return loaded
@@ -383,7 +386,7 @@ function sortByDependencies<Resources, Env, Config, Clients, Services>(units: re
  * 扫描目录并**装载**全部脚本（`import()` 一次，模块本身由 ESM 缓存复用）。
  *
  * 目录不存在 → 空数组（不是错误：没写测试数据的服务是合法的）。
- * 文件存在但 `load` / `cleanup` 缺一个 → **抛错**，并指出是哪个文件缺哪个方法。
+ * 文件存在但缺 `load` → **抛错**，并指出是哪个文件。
  *
  * 返回的顺序就是**执行序**：`dependsOn` 拓扑序 + 同层文件名升序（`load` 直接正序跑，
  * `cleanup` 直接逆序跑）。
@@ -418,16 +421,16 @@ export async function discoverTestDataModules<Resources = object, Env = object, 
     }
 
     if (!isRecord(loaded)) {
-      throw new Error(`[testdata] "${file}" 没有导出任何东西：必须导出 load 与 cleanup（或用 defineTestData 作为默认导出）`)
+      throw new Error(`[testdata] "${file}" 没有导出任何东西：必须导出 load（或用 defineTestData 作为默认导出）`)
     }
 
     const script = readScript(file, loaded)
 
     if (typeof script.load !== 'function') {
-      throw new Error(`[testdata] "${file}" 缺少 load 导出：load 与 cleanup 两个都必须有`)
+      throw new Error(`[testdata] "${file}" 缺少 load 导出：必须导出 load(ctx)`)
     }
-    if (typeof script.cleanup !== 'function') {
-      throw new Error(`[testdata] "${file}" 缺少 cleanup 导出：load 与 cleanup 两个都必须有`)
+    if (script.cleanup !== undefined && typeof script.cleanup !== 'function') {
+      throw new Error(`[testdata] "${file}" 的 cleanup 必须是函数（不需要清理就删掉这个导出）`)
     }
 
     units.push({
@@ -443,10 +446,16 @@ export async function discoverTestDataModules<Resources = object, Env = object, 
 
 /** 跑一个脚本步骤（统一日志，失败冒泡给调用方决定） */
 async function runTestDataUnit<Resources, Env, Config, Clients, Services>(params: TestDataRunParams<Resources, Env, Config, Clients, Services>, unit: TestDataUnit<Resources, Env, Config, Clients, Services>, phase: 'load' | 'cleanup'): Promise<void> {
+  const step = unit[phase]
+  if (!step) {
+    // `cleanup` 可选：没写的脚本由资源单元的 `clean()` 兜底
+    return
+  }
+
   const fields = { service: params.service ?? '', unit: unit.name, stage: 'testdata', phase }
   params.ctx.log.debug(fields, `[testdata] ${phase} "${unit.name}" start`)
   try {
-    await unit[phase](params.ctx)
+    await step(params.ctx)
     params.ctx.log.debug(fields, `[testdata] ${phase} "${unit.name}" done`)
   } catch (error) {
     params.ctx.log.error({ ...fields, error }, `[testdata] ${phase} "${unit.name}" failed`)
@@ -471,41 +480,14 @@ export async function loadTestData<Resources, Env, Config, Clients, Services>(pa
 /**
  * 清理测试数据：按执行序**逆序**逐项 `await cleanup()`（后建的先拆）。
  *
- * 依赖不必反向声明：`load` 的拓扑序取逆就是安全的拆除序。
+ * 依赖不必反向声明：`load` 的拓扑序取逆就是安全的拆除序。没有 `cleanup` 的脚本直接跳过。
  *
- * 单独调用它的场景很少（多半是要 `resetTestData`）：它与 `loadTestData` 成对，
- * 语义是「把脚本插入的数据撤掉」，而不是「把整个库清空」。
+ * 注意：它只负责「把脚本插入的东西撤掉」，不是「把整个库清空」——库由资源单元的 `clean()` 清。
  */
 export async function cleanupTestData<Resources, Env, Config, Clients, Services>(params: TestDataRunParams<Resources, Env, Config, Clients, Services>): Promise<void> {
   assertCleanableEnvironment(params.ctx.env.ENV)
 
   for (const unit of sortByDependencies(params.units ?? []).reverse()) {
     await runTestDataUnit(params, unit, 'cleanup')
-  }
-}
-
-/**
- * 重置测试数据：先**整体** `cleanup`（逆序），再**整体** `load`（正序）。
- *
- * 这是 `beforeEach` 的标准动作（`TestServer.resetTestData()` 的底层实现）：
- * 先全部撤掉再全部重建，而不是「逐脚本 cleanup + load」——后者会让前一个脚本重新插入的数据
- * 被后一个脚本的 `cleanup` 顺手删掉（顺序依赖）。分两趟就没有这个问题。
- *
- * ## 两点与「安全」有关的说明
- *
- * - **先在清理阶段**：万一 `load` 失败，库里留下的是「干净」而不是「半套数据 + 半套旧数据」。
- * - **闸门只判一次**（三个入口各自开头），不做逐脚本判定：同一批脚本在同一环境里跑，
- *   逐个判只是把一次判定复制 N 次。
- */
-export async function resetTestData<Resources, Env, Config, Clients, Services>(params: TestDataRunParams<Resources, Env, Config, Clients, Services>): Promise<void> {
-  assertCleanableEnvironment(params.ctx.env.ENV)
-
-  const units = sortByDependencies(params.units ?? [])
-
-  for (const unit of [...units].reverse()) {
-    await runTestDataUnit(params, unit, 'cleanup')
-  }
-  for (const unit of units) {
-    await runTestDataUnit(params, unit, 'load')
   }
 }

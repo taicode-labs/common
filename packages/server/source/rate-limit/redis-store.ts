@@ -141,7 +141,7 @@ export class RedisRateLimitStore implements RateLimitStore {
    * 偶发红」，正是本方法要消灭的形态。
    *
    * TODO（需单独评审，行为变更）：测试路径上让失败冒泡（或返回 `boolean` 交由
-   * `resetServiceUnits` 判错），生产路径继续降级。当前 Redis 侧无对应单测。
+   * `cleanServiceUnits()` 判错），生产路径继续降级。当前 Redis 侧无对应单测。
    */
   public async clear(): Promise<void> {
     await this.fallback.clear?.()

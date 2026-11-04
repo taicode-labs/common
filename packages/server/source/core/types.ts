@@ -120,23 +120,27 @@ export interface RedisHandle {
  * 这正是「框架收起具体实现，`ctx` 留给特殊情况」的分工：正常情况不需要知道 `ctx.disposer`
  * 存在。
  *
- * ## 两个生命周期，各管一段
+ * ## 三个生命周期，各管一段
  *
  * | 方法 | 谁调 | 何时 |
  * | --- | --- | --- |
  * | `setup()` | 框架（两个入口） | 装配期，`config` 之前 |
+ * | `clean()` | 框架（仅测试入口） | 用例间清理，`app.close()` 之前 |
  * | `dispose()` | 框架（关闭流程） | 进程关闭，最后一步 |
  *
- * 两者互不替代：`setup()` 是「连接前把地基铺好」（状态驱动的迁移 / 预热），`dispose()` 断开的是
- * **连接**（一次性）。
+ * 三者互不替代：`setup()` 是「连接前把地基铺好」（状态驱动的迁移 / 预热），`clean()` 清的是
+ * **数据行**（不碰结构），`dispose()` 断开的是**连接**（一次性）。
  *
- * ## 用例间的样本数据不在资源上
+ * ## 用例互间的样本数据不在资源上
  *
  * 「清表 + 重新插入样本数据」这伴事**不属于资源**：资源只知道有哪些表 / 哪些 key，不知道谁往里
  * 写了什么。写在资源上就意味着新增一个 model 要回去改一次清库清单，漏改只会安静地变脏。
  *
- * 因此它单独做成一套机制：**`testdata/` 目录 + 每脚本自带 `load()` / `cleanup()`**，只在
+ * 因此它单独做成一套机制：**`testdata/` 目录 + 每脚本自带 `load()`**，只在
  * 可清理环境执行（见 `test-support/testdata.ts`）。
+ *
+ * `clean()` 不是这套机制，而是它的**前置条件**：`testdata/` 负责「必要的那几行」存在，
+ * `clean()` 负责「此外的一切」不存在。两者在 `TestServer.reprovision()` 里按固定顺序串起来。
  *
  * ```ts
  * resources: (ctx) => ({
@@ -167,6 +171,22 @@ export interface ResourceUnit<Value> {
    */
   setup?(): void | Promise<void>
   /**
+   * 清掉本资源持有的**全部数据**，保留结构（**仅测试期调用**）。
+   *
+   * **何时跑**：`TestServer.reprovision()` 的第 0 步，此时连接还没断。清完后实例会被关掉重装，
+   * 所以不必考虑「清完还能不能用」。
+   *
+   * **不碰结构**：表 / 索引 / 序列的定义不归这里，它在 `setup()` 或 npm script 里建好。
+   * `clean()` 只清行——典型实现是 `TRUNCATE ... RESTART IDENTITY CASCADE`。
+   *
+   * **成功的前提是错在单元自己**：方言、表清单、级联策略都只有持有连接的单元知道，框架只认
+   * 「清干净」这个契约。不提供 `truncateTestSchema(url)` 这类代劳函数：一旦框架代判，就会
+   * 出现「只清某张表 / 某个 schema」的假合法场景。
+   *
+   * **失败冒泡**：清理没做干净就继续跑，后面全是伪绿。
+   */
+  clean?(): void | Promise<void>
+  /**
    * 关闭时释放本资源（断连、清池、flush……）。
    *
    * **何时跑**：关闭流程的最后一步（`resources` 阶段），按声明序**逆序**逐项 `await`——
@@ -180,6 +200,7 @@ export interface ResourceUnit<Value> {
 /** 资源单元的生命周期（`defineResource` 的第二个参数） */
 export interface ResourceLifecycle {
   setup?(): void | Promise<void>
+  clean?(): void | Promise<void>
   dispose?(): void | Promise<void>
 }
 

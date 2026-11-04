@@ -1,4 +1,4 @@
-import { disposeServices, initServiceUnits, resetServiceUnits } from '../boot/lifecycle.js'
+import { cleanServerUnits, initServiceUnits } from '../boot/lifecycle.js'
 import {
   buildClients,
   buildConfig,
@@ -13,12 +13,13 @@ import {
   resolveAppEnv,
   setupResources,
 } from '../boot/steps.js'
+import { assertCleanableEnvironment } from '../env.js'
 import { maskDatabaseUrl } from './database.js'
 import { prepareTestDatabase } from './environment.js'
-import { discoverTestDataModules, loadTestData, resetTestData } from './testdata.js'
+import { discoverTestDataModules, loadTestData } from './testdata.js'
 
 import type { AppEnv, ClientsView, LoggerLike, ResourcesView, Server } from '../types.js'
-import type { TestDataContext, TestDataUnit } from './testdata.js'
+import type { TestDataContext } from './testdata.js'
 import type { FastifyInstance } from 'fastify'
 
 /**
@@ -68,9 +69,8 @@ import type { FastifyInstance } from 'fastify'
  * 关闭就是 `await app.close()`，走同一套八步流程；连接串就是 `env.DATABASE_URL`。多包一层
  * `close()` 只是在已有接口上再加一个同义名，反而让「用哪个」变成需要记的事。
  *
- * **唯一的例外是 `resetTestData()`**：它不是现有接口的同义名，生产入口没有对应物。测试数据的
- * 装载 / 清理只能在测试里被驱动，而只有测试入口知道「什么时候要一份干净基线」。所以这里提供
- * 一个方法把 `testdata/` 下那批脚本串起来——调用方仍然不需要知道有哪些脚本、怎么清。
+ * **唯一的例外是 `reprovision()`**：它不是现有接口的同义名，生产入口没有对应物——
+ * 「用例之间要一份干净基线」只有测试知道。
  */
 export interface TestServer<Resources, Config, Clients, Services, Env> {
   /** 原生 Fastify 实例（已 `ready()`，用 `inject` 发请求；关闭用 `app.close()`） */
@@ -94,81 +94,58 @@ export interface TestServer<Resources, Config, Clients, Services, Env> {
   /** 日志器（与 `app.log` 同一个；关闭阶段仍可用） */
   readonly log: LoggerLike
   /**
-   * `testdata/` 目录下已装载的脚本（**执行序**：`dependsOn` 拓扑序，同层按文件名升序；
-   * 目录不存在则为空数组）。
+   * **重新装配一个新的实例**：清掉旧实例的数据 → 关掉旧实例 → 按同一份 `env` 快照重跑一遍装配。
    *
-   * 装配时已经自动 `load()` 过一次。需要单独的细粒度控制时用这里列的脚本自跑
-   * `loadTestData({ ctx, units })`（`ctx` 见 `TestDataContext`）；绝大多数用例只需 `resetTestData()`。
+   * 返回的是一份**新对象**，不是原地重启：
+   *
+   * ```ts
+   * let server = await createTestServer(server)
+   * beforeEach(async () => {
+   *   server = await server.reprovision()
+   * })
+   * ```
+   *
+   * 旧对象上的一切（`app` / `resources` / `services`）**已经失效**：连接已断、`app` 已 `close()`。
+   * 还在引用旧实例的 `describe` 报错时不要奇怪——它的名字就叫“旧装配”。
+   *
+   * ## 为什么是「重新装配」而不是「复位」
+   *
+   * 状态有两类，而只有一类能被「复位」：
+   *
+   * | 状态 | 在哪 | 能不能拨回去 |
+   * | --- | --- | --- |
+   * | 库里的行 / 队列 key / 临时文件 | 外部 | 能（`clean()`） |
+   * | 限流桶、进程内缓存、连接级状态 | 内存 | **不能可靠地拨回** |
+   *
+   * 第二类覆盖地方、无法可靠拨回（漏清一处就是偶发红），而重新装配不需要「谁记得清」：
+   * `init()` 重跑一次，内存态天然就是初始值。
+   *
+   * 另一层原因在 Fastify：`ready()` 是一次性的，同一实例上无法重跑注册流程。想「不换实例而重跑
+   * 装配」在结构上就不成立。
+   *
+   * ## 四个步骤（顺序不可换）
+   *
+   * 1. **闸门**：`ENV` 必须可清理（`development` / `test`），否则直接抛错；
+   * 2. **`clean()`**：由 boot 层的 `cleanServerUnits()` 编排——资源声明序逐项清（数据库那个
+   *    必须在最前，它持有 `TRUNCATE`），再服务声明序逐项清；**必须在 `app.close()` 之前**——
+   *    关完之后连接就没了；
+   * 3. **`app.close()`**：走完整八步关闭（逐单元 `dispose()` 会在这里顺带把缓冲落盘）；
+   * 4. **重新装配**：复用同一份 `env` 快照（**不重跑** `prepareTestDatabase()`），重建
+   *    `resources` → `config` → `clients` → `services` → `init()` → 路由 → `ready()` → `loadTestData()`。
+   *
+   * ## 失败语义
+   *
+   * - `clean()` 失败**冒泡**：没清干净就去装配，后面全是伪绿；
+   * - `app.close()` 失败**不阻断**（八步关闭本来就是逐步骤聚合、失败只 `log.error`）：
+   *   旧实例释放不完美不应该阻止下一条用例。
+   *
+   * ## 耗时
+   *
+   * 一次完整装配 = 一次 `setup()` + 一次 `init()`。这是**故意的约束**：`setup()` 必须保持在
+   * 几十毫秒量级（只做连接 / 预执 / 极小的结构检查），跑 `prisma migrate` 这类事归 npm script——
+   * `reprovision()` 是**逐用例**跑的，装配慢就等于整个测试套件慢。
    */
-  readonly testData: readonly TestDataUnit<Resources, Env, Config, Clients, Services>[]
-  /**
-   * 把服务缓冲里的写入**刷干净**（逐单元逆序 `dispose()`），但**不关闭**任何资源。
-   *
-   * ## 为什么这是框架的事，而不是每个测试自己写一遍
-   *
-   * 有些服务不是「写一次就落库」：它们把写入堆在内存缓冲里批量刷（`permissionService`
-   * 的验证历史就是这样）。这种缓冲对 `resetTestData()` 是**隐形污染**：`cleanup` 只按脚本
-   * 删数据，删不掉内存里那一批；轮到下一次落库时，那批记录撞上空掉的用户表 → `P2003`
-   * 外键约束失败 —— 错误信息指向外键，真因是「没 flush」。
-   *
-   * 而修复手段（把每个 service 的 `dispose()` 挨个调一遍）是纯机械动作、与被测业务无关，
-   * 正是应该由装配层提供的测试便利性：**同一个接口打开的东西，由同一个接口收尾**。
-   * 各仓各写一份的后果是「漏写 → 只在偶发时序下失败」，本仓曾有 5 份手写副本。
-   *
-   * ## `resetTestData()` 已经自带这一步
-   *
-   * 绝大多数用例不需要单独调它：`resetTestData()` 会先 `flushServices()` 再走
-   * `cleanup` + `load`。只有在「不重置数据、只想把缓冲落盘」时才单独调用。
-   *
-   * ## 与 `app.close()` 的关系
-   *
-   * 它**不替代** `app.close()`：只跑 services 阶段的逐单元 `dispose()`，不碰
-   * `routers` / `middlewares` / `clients` / `resources`。要关掉整个实例用
-   * `await app.close()`（那里是完整的八步关闭）。
-   *
-   * 可重复调用：`dispose()` 的语义是「把待写内容落完」，刷过一次之后再刷是空操作。
-   *
-   * ## ⚠️ 隐含契约：`services.*.dispose()` 必须幂等且可在中途执行
-   *
-   * 本方法就是「逐单元 `dispose()`」，而 `resetTestData()`（惯例写在 `beforeEach`）
-   * 每次都会先调它 —— 也就是说**每条用例前每个 service 的 `dispose()` 都会被执行一次**。
-   * 因此任何 service 的 `dispose()` 都不得「标记实例死亡」，只应落盘 / 清理缓冲。
-   * 这条约束目前靠各仓自觉遵守（account 的 `rateLimitStore.dispose()` 注释里写明了）。
-   *
-   * 已知不足：`disposeServices()` 会 `try/catch` 掉单元级失败（只 `log.error`），所以
-   * 落盘失败**不会**让 `resetTestData()` 失败——那正是 `P2003` 类偶发红最难查的形态。
-   * 后续应给服务单元拆出独立的 `flush?()` 相位（落盘失败冒泡），`dispose()` 只留终态语义。
-   */
-  flushServices(): Promise<void>
-  /**
-   * 重置测试数据：先 `flushServices()`，再整体 `cleanup`（文件名**逆序**），再整体 `load`
-   * （**正序**），最后把 `services` 的 **内存状态**逐单元 `reset()`。
-   *
-   * 惯例是在 `beforeEach` 调：用例前重置，上一条中途失败也不会污染下一条。
-   * 没写 `testdata/` 的服务调它没有任何副作用（空脚本集）。
-   *
-   * ## 两半：库里的数据，和内存里的状态
-   *
-   * - **库**：`testdata/` 的 `cleanup` + `load`；
-   * - **内存**：单元的 `reset?.()`（限流计数、进程内缓存、写入缓冲区）。
-   *
-   * 两者缺一不可，而且前者撤不掉后者——删库删不掉限流桶。以前这一步要求每个调用方
-   * 自己记得清，于是限流计数成了“每换一条用例就要换一个假 IP”，而缓存的残留则
-   * 变成“只在特定顺序下红”的偶发失败。`reset()` 让单元自己声明怎么回到初始态。
-   *
-   * **顺序**：`reset()` 在 `load` **之后**——基线脚本里可能有加载期就发请求的
-   * 动作，那会写计数；放在最后才能保证“用例开始那一刻”是干净的。
-   *
-   * **开头必须先 `flushServices()`**：缓冲里的记录属于**上一条用例**，必须在 `cleanup`
-   * 删表**之前**落库；否则它们会在 `cleanup` 之后才落，撞上空表。详见 `flushServices()`。
-   *
-   * **环境闸门**：本实例装配时的 `ENV` 必须 ∈ `CLEANABLE_ENVS`（`development` / `test`），
-   * 否则**直接抛错**、一个脚本都不跑（不是静默跳过）。判据是装配快照，事后改
-   * `process.env.ENV` 不会改变结论——闸门守的是「这个实例实际是在什么环境里装起来的」。
-   *
-   * 失败会**直接抛出**（数据没清干净时静默继续只会制造伪绿）。
-   */
-  resetTestData(): Promise<void>
+  reprovision(): Promise<TestServer<Resources, Config, Clients, Services, Env>>
 }
 
 /**
@@ -202,6 +179,22 @@ export async function createTestServer<Resources, Config, Clients, Services, Env
   // `ctx.env.DATABASE_URL` 读取，同进程并行多个实例互不污染。
   const env = resolveAppEnv<Env>(prepareTestDatabase())
 
+  return assemble(server, env)
+}
+
+/**
+ * 一次完整装配（`createTestServer` 与 `reprovision()` 共用）。
+ *
+ * 共用是刻意的：`reprovision()` 走的是**同一条**装配路径，不是「简化版重启」。两条路径一旦
+ * 分叉，测试里跑的就和第一次装配不再是同一件事，`reprovision()` 之后的用例就失去了证明力。
+ *
+ * 入参 `env` 是**已结算好**的快照：`reprovision()` 复用它、不重跑 `prepareTestDatabase()`——
+ * 连接串 / ENV 在一次测试生命周期里不该变，重算只会引入「第二次结算结果不同」的怪异失败。
+ *
+ * 返回的**只有** `TestServer`：装配期单元（`ResourceSetupUnit[]` 之类）是 boot 层的产物，
+ * 只在本函数的闭包里给 `reprovision()` 用，不往测试入口的外面漏。
+ */
+async function assemble<Resources, Config, Clients, Services, Env>(server: Server<Resources, Config, Clients, Services, Env>, env: AppEnv<Env>): Promise<TestServer<Resources, Config, Clients, Services, Env>> {
   // 以下步序与 `startServer` 逐行对应，只去掉 listen 与信号处理器
   const ctx = createBootContext(server, env)
 
@@ -246,39 +239,34 @@ export async function createTestServer<Resources, Config, Clients, Services, Env
     services,
     log: ctx.log,
   }
+  // 脚本名单只在本函数的闭包里用：装配时 `load()` 一次就够了。用例之间的复位是
+  // `reprovision()` 的职责（重跑装配 = 重新发现 + 重新 `load`），返回值不需要把它挂在外面。
   const testData = await discoverTestDataModules<Resources, Env, Config, Clients, Services>()
   await loadTestData({ ctx: testDataCtx, units: testData, service: ctx.service })
 
-  const app = ctx.app
-
-  const flushServices = () =>
-    disposeServices({
-      service: ctx.service,
-      log: ctx.log,
-      services: services as Record<string, unknown>,
-    })
-
   return {
-    app,
+    app: ctx.app,
     env,
     resources,
     config: ctx.configAccess.read(),
     clients,
     services,
     log: ctx.log,
-    testData,
-    flushServices,
-    resetTestData: async () => {
-      // 顺序不能反：缓冲里那批属于上一条用例，必须在 cleanup 删表之前落库（否则
-      // 它们会在 cleanup 之后才落，撞上空表 → `P2003`，而错误指向外键、真因是没 flush）
-      await flushServices()
-      await resetTestData({ ctx: testDataCtx, units: testData, service: ctx.service })
-      // 库基线之后再复位内存：基线脚本可能发出过请求（写了限流计数），必须在最后清。
-      await resetServiceUnits({
-        services: services as Record<string, unknown>,
-        service: ctx.service,
-        log: ctx.log,
-      })
+    reprovision: async () => {
+      // 1. 闸门先于一切：非可清理环境下连 `clean()` 都不该跑
+      assertCleanableEnvironment(env.ENV)
+
+      // 2. 清数据**必须在 `close()` 之前**：连接一断就清不了了。顺序由 boot 层编排
+      //    （资源在前、服务在后），本入口只说「给我一份干净基线」。失败冒泡——
+      //    没清干净就重装，后面全是伪绿。
+      await cleanServerUnits({ service: ctx.service, log: ctx.log, resources: resourceUnits, services: services as Record<string, unknown> })
+
+      // 3. 关掉旧实例：八步关闭自带逐单元 `dispose()`（缓冲落盘的归属就是它），
+      //    失败只 `log.error`、不阻断——旧实例释放不完美不该拦住下一条用例。
+      await ctx.app.close()
+
+      // 4. 用同一份 `env` 快照重新装配（内部照常 `loadTestData`）
+      return assemble(server, env)
     },
   }
 }

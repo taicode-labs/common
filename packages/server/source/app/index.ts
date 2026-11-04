@@ -228,22 +228,6 @@ export type { TestServiceContextOptions } from '../core/test-support/service-con
 // 还会让人误以为 env 需要自己加载。
 export { loadRuntimeEnvironment } from '../core/test-support/environment.js'
 
-// ── 测试数据库的结构同步 ─────────────────────────────────────────
-//
-// 「测试库里得有表」是每个仓都必须做的事，此前四个仓各抄一份
-// `execFileSync('pnpm', ['exec', 'prisma', …])`，只在命令上不同——于是闸门、
-// 去重、错误信息也跟着各写一遍、各漂各的。这里只吃下**机制**（`*_test` 闸门、
-// 同进程去重、失败定位），**策略**（`migrate deploy` 还是 `db push`、`cwd` 是谁、
-// `P3005` 怎么修）留在仓里：那取决于这个仓有没有迁移历史，框架替谁拍板都会造出
-// 两份结构真源。
-//
-// 调用时机也不由框架决定，因为答案跟装配顺序绑死：
-// - `ResourceUnit.setup()`：`config` 槽位要读库时（如 account 的 `SystemConfig`），
-//   早一步表不存在，晚一步已经读过了；
-// - `globalSetup`：不读库的仓走这里最省事。
-export { syncTestSchemaStructure } from '../core/test-support/schema-sync.js'
-export type { SyncTestSchemaOptions } from '../core/test-support/schema-sync.js'
-
 // ── 可替换的标准中间件工厂 ────────────────────────────────────────
 //
 // 只在**要改默认行为**时才出现；不写就是框架默认。三者都接收 `middlewares` 槽位的 `ctx`，
@@ -272,12 +256,11 @@ export type { SyncTestSchemaOptions } from '../core/test-support/schema-sync.js'
 //   需要 Redis 存储时，在 `services` 里构造 `RedisRateLimitStore` 再注入 `store`
 //   （中间件拿不到 `resources`，这是刻意的）。
 //
-// ⚠️ 限流计数属于**单元内存状态**：要让它随 `resetTestData()` 复位，store 必须由
-// `services` 单元提供并实现 `reset()`（框架在 `resetTestData()` 末尾逐单元调用）。
-// 在中间件里 `new MemoryRateLimitStore()` 会让实例只活在那次 `register(app)` 的闭包里，
-// 测试拿不到句柄，只能靠伪造 `remoteAddress` 换桶——那是测试在迁就实现细节。
-// 见 `rate-limit/types.ts` 的 `RateLimitStore.clear()` 与 `boot/lifecycle.ts` 的
-// `resetServiceUnits()`。
+// ⚠️ 限流计数属于**单元内存状态**：它不会被 `clean()` 清掉（那是库外的东西），
+// 只有重新装配（`TestServer.reprovision()` 重跑 `init()`）才能得到干净基线。
+// 因此 store 必须由 `services` 单元提供：在中间件里 `new MemoryRateLimitStore()` 会让
+// 实例只活在那次 `register(app)` 的闭包里，测试拿不到句柄，只能靠伪造 `remoteAddress`
+// 换桶——那是测试在迁就实现细节。见 `rate-limit/types.ts` 的 `RateLimitStore.clear()`。
 //
 // `auth` 的两件事由框架固定、**不可关闭**：① 跳过判定（`OPTIONS` / 无匹配路由；
 // `NoLoginRequired` **不再跳过身份解析** —— 免登录路由改为「有凭证就解析并回填身份、
@@ -317,19 +300,20 @@ export { createRedis, createCache } from '../redis/index.js'
 // })
 // ```
 //
-// 两个生命周期各管一段：
+// 三个生命周期各管一段：
 // - `setup()`     框架在 `config` 之前调（两个入口都跑）；
+// - `clean()`     框架在重新装配前调（**仅测试入口**，`TestServer.reprovision()`）；
 // - `dispose()`   框架在关闭流程最后一步调（两个入口都跑）。
 //
 // 「用例之间重置数据」（清表、清缓存、重新插入样本数据）**不在资源上**：资源只知道有哪些表 /
 // 哪些 key，不知道谁往里写了什么。它由一套独立机制承担：`packages/server/testdata/*.ts|js`，
-// 每个脚本自带 `load(ctx)` / `cleanup(ctx)`，框架在 `development` / `test` 下自动装载并执行。
-// 详见 `createTestServer` 的 `resetTestData()`。
+// 每个脚本自带 `load(ctx)`（+ 可选 `cleanup(ctx)`），框架在 `development` / `test` 下自动装载并执行。
+// 两者串起来的唯一入口是 `createTestServer` 返回的 `reprovision()`。
 export { defineResource } from '../core/resource.js'
 
 // ── 测试数据脚本（`testdata/`）声明 ──────
 //
-// `testdata/*.ts` 的**推荐写法**是默认导出一个 `defineTestData({ … })`：结构显式、缺方法
+// `testdata/*.ts` 的**推荐写法**是默认导出一个 `defineTestData({ … })`：结构显式、缺 `load`
 // 在定义期就报错（不是等到装载期才发现），`ctx` 的类型由泛型一次性带进来：
 //
 // ```ts
@@ -339,9 +323,11 @@ export { defineResource } from '../core/resource.js'
 // export default defineTestData<typeof server>({
 //   dependsOn: ['01-database'],
 //   async load(ctx) { … },
-//   async cleanup(ctx) { … },
 // })
 // ```
+//
+// `cleanup` 是**可选**的：库里的行由资源单元的 `clean()` 在重新装配前清掉，只有「资源清不掉
+// 的东西」（下游 mock 预置状态 / 临时文件）才需要自己写。
 //
 // 命名导出 `load` / `cleanup`（+ 可选 `dependsOn`）继续支持，用于把脚本当对象传
 // （如测试里手造 in-memory 脚本）。同一个文件两者都有时**默认导出优先**。

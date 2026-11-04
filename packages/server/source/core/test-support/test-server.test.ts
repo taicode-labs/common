@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { defineServer } from '../entries.js'
 import { routerSchema } from '../modules/schema/builders.js'
+import { defineResource } from '../resource.js'
 import { createTestServer } from './test-server.js'
 
 const IDENTITY = { service: 'probe', title: 'Probe', version: '0.0.0' }
@@ -211,5 +212,171 @@ describe('createTestServer', () => {
     // 签名只有一个必填参数。这条断言盯着「别再加 options」——一旦加了，测试就能绕开
     // 生产接线，本入口随即失去证明力。
     expect(createTestServer.length).toBe(1)
+  })
+
+  it('不复位入口只留 reprovision 一个：flushServices / resetTestData 都已移除', async () => {
+    useEnv({ DATABASE_URL: APP_URL })
+
+    const testServer = await createTestServer(buildServer())
+
+    expect('flushServices' in testServer).toBe(false)
+    expect('resetTestData' in testServer).toBe(false)
+    expect('cleanServerData' in testServer).toBe(false)
+    expect(typeof testServer.reprovision).toBe('function')
+
+    await testServer.app.close()
+  })
+
+  it('不外漏装配层产物：resourceUnits 只活在闭包里', async () => {
+    useEnv({ DATABASE_URL: APP_URL })
+
+    const server = defineServer({
+      ...buildServer(),
+      resources: () => ({
+        database: defineResource({ marker: 'db' }, { clean: () => {} }),
+      }),
+    })
+
+    const testServer = await createTestServer(server)
+
+    // `ResourceSetupUnit[]` 是 boot 层的产物；把它挂在测试对象上等于把下层的实现细节
+    // 变成公开契约，测试就能绕过 `reprovision()` 自己编排清理。
+    expect('resourceUnits' in testServer).toBe(false)
+    // `testData`（已发现的脚本名单）同理：它是装配期的中间产物，唯一用法是「再来一遍基线」，
+    // 而那件事就是 `reprovision()`。外面既没有 `loadTestData` 可以拿它做什么，也没有第二个入口
+    // 需要它——挂出去只会让人以为「我该自己编排装载顺序」。
+    expect('testData' in testServer).toBe(false)
+    expect(Object.keys(testServer).sort()).toEqual(['app', 'clients', 'config', 'env', 'log', 'reprovision', 'resources', 'services'])
+
+    await testServer.app.close()
+  })
+})
+
+describe('TestServer.reprovision', () => {
+  it('清完数据再关旧实例：clean() 一定跑在 dispose() 之前（连接还在）', async () => {
+    useEnv({ DATABASE_URL: APP_URL })
+    const order: string[] = []
+
+    const server = defineServer({
+      ...buildServer(),
+      resources: () => ({
+        database: defineResource({ marker: 'db' }, {
+          clean: () => { order.push('clean:database') },
+          dispose: () => { order.push('dispose:database') },
+        }),
+      }),
+      services: () => ({
+        cache: {
+          clean: () => { order.push('clean:cache') },
+          dispose: () => { order.push('dispose:cache') },
+        },
+      }),
+    })
+
+    const first = await createTestServer(server)
+    const second = await first.reprovision()
+
+    // 资源声明序 → 服务声明序 → 八步关闭（dispose 逆序）
+    expect(order).toEqual(['clean:database', 'clean:cache', 'dispose:cache', 'dispose:database'])
+
+    // 旧 app 已关（再 inject 会失败），新 app 可用
+    await expect(first.app.inject({ method: 'GET', url: '/health' })).rejects.toThrow()
+    expect((await second.app.inject({ method: 'GET', url: '/health' })).statusCode).toBe(200)
+
+    await second.app.close()
+  })
+
+  it('返回的是新实例：app / resources / services 全部换新，env 快照复用', async () => {
+    useEnv({ DATABASE_URL: APP_URL })
+    let built = 0
+
+    const server = defineServer({
+      ...buildServer(),
+      services: () => {
+        built += 1
+        return { unit: { id: built } }
+      },
+    })
+
+    const first = await createTestServer(server)
+    const second = await first.reprovision()
+
+    expect(second).not.toBe(first)
+    expect(second.app).not.toBe(first.app)
+    expect(second.services).not.toBe(first.services)
+    expect(second.services).toEqual({ unit: { id: 2 } })
+    // env 是同一份快照（不重跑 prepareTestDatabase）
+    expect(second.env).toBe(first.env)
+
+    await second.app.close()
+  })
+
+  it('clean() 失败冒泡：不会去装配、也不会留下半开的世界', async () => {
+    useEnv({ DATABASE_URL: APP_URL })
+    let assembled = 0
+
+    const server = defineServer({
+      ...buildServer(),
+      resources: () => ({
+        database: defineResource({ marker: 'db' }, {
+          clean: () => { throw new Error('truncate failed') },
+        }),
+      }),
+      services: () => {
+        assembled += 1
+        return {}
+      },
+    })
+
+    const testServer = await createTestServer(server)
+    await expect(testServer.reprovision()).rejects.toThrow(/truncate failed/)
+    // 失败发生在装配之前：services 只被构造过一次
+    expect(assembled).toBe(1)
+
+    await testServer.app.close()
+  })
+
+  it('app.close() 失败不阻断：clean 已跑完，仍然会重新装配', async () => {
+    useEnv({ DATABASE_URL: APP_URL })
+    const order: string[] = []
+
+    const server = defineServer({
+      ...buildServer(),
+      resources: () => ({
+        database: defineResource({ marker: 'db' }, {
+          clean: () => { order.push('clean') },
+          dispose: () => { throw new Error('dispose failed') },
+        }),
+      }),
+    })
+
+    const first = await createTestServer(server)
+    const second = await first.reprovision()
+
+    expect(order).toEqual(['clean'])
+    expect((await second.app.inject({ method: 'GET', url: '/health' })).statusCode).toBe(200)
+
+    await second.app.close()
+  })
+
+  it('环境闸门：非可清理环境下连 clean() 都不跑', async () => {
+    useEnv({ DATABASE_URL: APP_URL })
+    const onClean = vi.fn()
+
+    const server = defineServer({
+      ...buildServer(),
+      resources: () => ({
+        database: defineResource({ marker: 'db' }, { clean: onClean }),
+      }),
+    })
+
+    const testServer = await createTestServer(server)
+    // 装配后把快照里的 ENV 改坏：闸门读的是快照，不是 process.env
+    ;(testServer.env as { ENV: string }).ENV = 'production'
+
+    await expect(testServer.reprovision()).rejects.toThrow(/ENV="production"/)
+    expect(onClean).not.toHaveBeenCalled()
+
+    await testServer.app.close()
   })
 })
