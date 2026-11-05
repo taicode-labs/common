@@ -29,6 +29,20 @@ function resolveRule(request: FastifyRequest): RateLimitRule | undefined {
   return request.routeOptions?.config?.rateLimit
 }
 
+/**
+ * 把路由声明的 `config.rateLimit.keys` 映射成限流键片段。
+ *
+ * 内置维度（**语义固定，不要靠 `as` 强转绕过**）：
+ * - `ip`：请求 IP
+ * - `user`：已登录用户 ID（未登录归到 `anonymous`，结果所有未登录请求共用一个计数器）
+ * - `userId`：已登录用户 ID，**未登录直接抛 `AUTH_FAILED`**（用于「必须先登录」的路由）
+ * - `username`：请求体 `username` 优先、其次已登录用户的 `username`（**登录前**防爆破的唯一可用维度）
+ * - `path`：路由模板而不是具体 URL（避免 `/x/1`、`/x/2` 各占一个桶）
+ *
+ * `user` 与 `userId` 的区别**不是笔误**：前者容忍匿名（共享 `anonymous` 桶），后者要求身份存在。
+ * 路由若写了 `userId` 却没挂 `authReqired`，限流会先于业务报错——这是刻意的：
+ * 声明了「按用户限流」却不提供用户，本身就是装配错误。
+ */
 function buildKeys(request: FastifyRequest, keys: string[]): string[] {
   return keys.map((key) => {
     if (key === 'ip') {
@@ -36,6 +50,23 @@ function buildKeys(request: FastifyRequest, keys: string[]): string[] {
     }
     if (key === 'user') {
       return `user:${String((request.user as { id?: unknown })?.id ?? 'anonymous')}`
+    }
+    if (key === 'userId') {
+      const userId = (request.user as { id?: unknown } | undefined)?.id
+      if (typeof userId !== 'string' || !userId) {
+        throw new UserError('AUTH_FAILED', { operation: 'rateLimit.userId' }, '该路由的限流键要求已登录用户')
+      }
+      return `user:${userId}`
+    }
+    if (key === 'username') {
+      const username =
+        (request.body as { username?: unknown } | undefined)?.username ??
+        (request.user as { username?: unknown } | undefined)?.username
+      if (typeof username !== 'string' || !username) {
+        throw new UserError('AUTH_FAILED', { operation: 'rateLimit.username' }, '该路由的限流键要求 username')
+      }
+      // 用户名大小写不敏感：`Admin` 与 `admin` 撞同一个计数器
+      return `username:${username.toLowerCase()}`
     }
     if (key === 'path') {
       return `path:${request.routeOptions?.url ?? request.url}`
