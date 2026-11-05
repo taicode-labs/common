@@ -596,7 +596,7 @@ core = `schema` / `response` / `cookie` / `openapi` / `logging`（+ `requestId` 
 |---|---|
 | `schema` | `fastify-type-provider-zod` 的 validator / serializer compiler；响应 schema 由框架统一生成（修 `release` 错误响应 schema 过期）；**装配期强制每条业务路由声明 `operationId` / `summary` / `description` / `tags`**（缺一项即在注册处失败；只按**方法**排除 `HEAD` / `OPTIONS`，§10-26） |
 | `response` | 信封 `{ status, message, data }`（错误时 `data: null`，`status` 放错误码字符串）；`setNotFoundHandler` → 404 + `NOT_IMPLEMENTED`（落 `warn`）；`setErrorHandler` 固定分支：`UserError.is()`→400 / `SystemError.is()`→500 / zod→400 / serde→500 / 资源分类器认领（如 Prisma）→500 / 未知→500。**错误类复用 `@taicode/common-base`，状态码由 `response` 固定映射**（判定走 `is()` 品牌守卫，不用 `instanceof`；不按 `error.type` 细分）。资源分类器由**每个资源各自经 `ctx.registerClassifyError` 注册**（无则落 `UNKNOWN_ERROR` 兜底，§3.2）。错误日志分级：`UserError` / zod → `warn`，其余 → `error`（带 stack）。**用户不可替换**；错误只给稳定**码**，文案不归框架（§10-6） |
-| `openapi` | `@fastify/swagger`（**不含任何 UI 插件**）；**只出文档、不注册路由**；**文档同时是权限目录的唯一来源**（`auth` 的 `onReady` 直接读 `app.swagger()`，§10-26）；文档出口固定为 `GET /system/openapi`（由系统路由提供，`NoLoginRequired`，**原样返回、不套信封**）；`servers: [{ url: '/' }]`（构建期不依赖 env / 数据库）；`info.version` 取 `app.version`（必填，无默认）；`securitySchemes.bearerAuth`；逐级 `$ref` 修复由框架内置 |
+| `openapi` | `@fastify/swagger`（**不含任何 UI 插件**）；**只出文档、不注册路由**；**操作清单是权限目录的唯一来源**（`auth` 的 `onReady` 直接读 `app.swagger()`，§10-26）；每条操作的角色引用来自路由 `routerSchema({ permission })` 映射出的 `x-permission`（§5.3）；文档出口固定为 `GET /system/openapi`（由系统路由提供，`NoLoginRequired`，**原样返回、不套信封**）；`servers: [{ url: '/' }]`（构建期不依赖 env / 数据库）；`info.version` 取 `app.version`（必填，无默认）；`securitySchemes.bearerAuth`；逐级 `$ref` 修复由框架内置 |
 | `cookie` | `@fastify/cookie`；cookie 的 domain 从已加载配置的 `server.domain` **请求期现读**（`setAuthCookie` 内，不得缓存）；显式设 `sameSite: 'lax'` 与 `secure`（`ENV === 'production'`）；注册在 `auth` 之前（框架内置序），故 `auth` 读 cookie 无需用户保证 |
 | `logging` | `createFastify` **总是**建 pino logger（level 取 `LOG_LEVEL`，默认 `info`）；默认 `redact`：`authorization` / `cookie` / `set-cookie` / `*.token` / `*.password` / `*.secretKey` / `*.secretValue`；请求 / 错误日志分级。**始终开启**（原 `logging: false` 开关随 `CoreOptions` 一并删除） |
 | `requestId` | 入站 header（固定 `x-request-id`）存在且非空 → `trim` 后复用，否则用 `randomUUID` 写入 `request.id`；**响应统一回吐 `reply.header('x-request-id', request.id)`**（进日志 + 进响应 header，**不进响应体**，§8） |
@@ -621,7 +621,7 @@ core = `schema` / `response` / `cookie` / `openapi` / `logging`（+ `requestId` 
 | 单元 | 签名（要点） | 默认 / 说明 |
 |---|---|---|
 | `createCorsMiddleware` | `(ctx)` | **没有 options**：允许的源是输入，只由 config 的 `cors` 键给出（**每次请求现读**，不缓存）；`enabled` 未开或无 `origins` 即**放行任意源 + 首次请求 warn 一次**（对齐现状四家；构造期不读配置，规则 B）；`credentials` 固化为 `true`（行为不开放）；迁移前须核对各环境 `cors` 行 |
-| `createAuthMiddleware` | `(ctx, { client, cookieNames? })` | 校验下游 token。**只有两个入参字段，没有行为开关**：`client`（`AuthClient`，**必填**，缺失即构造期抛错）；`cookieNames`（读取 token 的 cookie 名，缺省现读 `server.cookieNames` → `['token']`）。**标准行为一律不可配**：跳过判定、错误归类、权限自注册都是固定语义（§5.2.1）。权限自注册在 `onReady` 无条件执行：**直接读 `app.swagger()` 生成的 OpenAPI 文档**提取操作（文档是唯一来源，不另建注册表），去重 + 稳定排序后 `client.registerPermissionOperations({ service, version, operations })`；**失败不致命**（`log.error` 后继续启动） |
+| `createAuthMiddleware` | `(ctx, { client, cookieNames? })` | 校验下游 token。**只有两个入参字段，没有行为开关**：`client`（`AuthClient`，**必填**，缺失即构造期抛错）；`cookieNames`（读取 token 的 cookie 名，缺省现读 `server.cookieNames` → `['token']`）。**标准行为一律不可配**：跳过判定、错误归类、权限自注册都是固定语义（§5.2.1）。权限自注册在 `onReady` 无条件执行：操作清单**直接读 `app.swagger()` 生成的 OpenAPI 文档**（唯一来源，不另建注册表），角色元数据从 `defineServer({ permissions })` 槽位读回（§5.3），两者各自去重 + 稳定排序后 `client.registerPermissionOperations({ service, version, operations, roles })`；**失败不致命**（`log.error` 后继续启动） |
 | `createRateLimitMiddleware` | `(ctx, { store?: RateLimitStore })` | **规则只有一个来源：路由的 `config.rateLimit`**（与 `auth` 的 `accessControls` 同一取向，故无 `defaultLimit`）；存储后端由调用方注入（缺省进程内 memory，Redis store 需在 `services` 侧构造后传入——中间件 ctx 看不到 `resources`）；键前缀固定 `<service>:`；`TOO_MANY_REQUESTS` 经 `UserError` 仍映射 **400**。**不在默认预设内**，要装就显式摆进数组 |
 
 > `auth` 各字段契约（`AuthVerifyInput` / `AuthVerifyResult` / `AuthClient` / `AuthMiddlewareOptions`）见 §5.2.1。
@@ -769,6 +769,38 @@ const client: AuthClient = {
 
 
 ---
+
+### 5.3 权限声明面：`permissions` 槽位 + `x-permission`
+
+权限相关声明有**两个面**，各自只有一处真源：
+
+| 面 | 声明位置 | 真源 | 内容 |
+|---|---|---|---|
+| **操作清单** | 路由 `routerSchema({ permission })` | OpenAPI 文档（`app.swagger()`） | 每条 operation 的角色 key 引用（`x-permission: string[]`） |
+| **角色元数据** | `defineServer({ permissions: { roles } })` | `app` 上的服务级声明（`core/modules/permissions`） | `{ key, name, description, global }[]` |
+
+```ts
+defineServer({
+  app: { service: 'account', version: '1.0.0' },
+  permissions: { roles: [{ key: 'account.basic', name: '基础用户权限', description: '…', global: true }] },
+  // …
+})
+
+routerSchema({ operationId: 'getCurrentUser', /* … */ permission: ['account.basic', 'account.banned'] })
+// → OpenAPI operation['x-permission'] = ['account.basic', 'account.banned']
+```
+
+契约要点：
+
+- `permission?: readonly string[]`：元素是**角色 key**（命名空间字符串，如 `account.basic`），不是角色元数据、也不是 UUID；
+- **`permission: []` 与不写 `permission` 可区分**：前者写入 `'x-permission': []`，后者不产生字段；两者在 `extractPermissionOperations` 里都归一为 `permissions: []`（= 不自动授予任何角色）；
+- `PermissionOperation.permissions: string[]`；`PermissionCatalog` 只含 `operations`（从文档能提取到的东西），角色不混进去；
+- payload：`RegisterPermissionOperationsPayload = { service, version, operations, roles }`；`roles` 的归一口径在提交前做（按 `key` 去重后者整条覆盖、丢弃空 `key` / 空 `name`），框架**不在 attach 时校验**——`generateOpenApi` 路径不构造 auth，不能因为声明内容让出文档失败；
+- 兼容：`x-permission` 非数组（含旧对象形状 `{ roles, grants }`）视为 `[]`，旧符号已在 `4.0.0-beta.14` 删除。
+
+**为什么角色元数据不在路由上**：同一角色会被多条路由引用，写在路由上就是 N 份副本（改名字要改 N 处，且最终谁覆盖谁取决于注册顺序）；UUID 是权限中心分配的身份，不该成为声明方的输入。
+
+**为什么操作清单仍然从文档取**：core 的 schema 守卫保证「所有路由必须声明 operationId / summary / description / tags」，所以文档里出现什么、权限目录就有什么；另建一条 `app.routes` 扫描路径会与文档漂移（§10-26）。
 
 ## 6. 分阶段 `ctx`（逐字对齐 `types.ts`）
 
@@ -1133,6 +1165,12 @@ generateOpenApi:
     - **依赖边界没有放宽**：脚本之间仍不互相注入实例（`dependsOn` 只排顺序），`ctx` 只有框架给的那一份；资源也不因测试而变形，`ResourceLifecycle` 依旧只有 `setup()` / `dispose()`。
 
     ---
+
+
+30. **权限声明改为「角色 key 数组 + 服务级角色元数据槽位」（4.0.0-beta.14）**：
+    - **问题**：`permission: { roles, grants }` 把角色元数据（含固定 UUID）写在**每条引用它的路由**上——同一角色 N 份副本，改名要改 N 处；UUID 是权限中心分配的身份，不该成为声明方的输入。
+    - **现行口径**：`permission?: readonly string[]`（角色 key 数组，如 `['account.basic']`）→ OpenAPI `x-permission: string[]`；角色元数据 `{ key, name, description, global }` 改由 `defineServer({ permissions: { roles } })` 声明一次，随权限目录一起上报（§5.3）。
+    - **兼容**：`x-permission` 非数组（含旧对象形状）归一为 `[]`；旧类型 `PermissionDeclaration` / `PermissionRoleDeclaration` 已删除，不得再作为规格出现。
 
 
 ## 11. 文档维护约定
