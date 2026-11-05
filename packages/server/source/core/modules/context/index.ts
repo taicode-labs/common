@@ -1,3 +1,4 @@
+import type { LoggerLike } from '../../types.js'
 import type { FastifyBaseLogger, FastifyInstance, FastifyRequest } from 'fastify'
 
 /**
@@ -12,7 +13,19 @@ import type { FastifyBaseLogger, FastifyInstance, FastifyRequest } from 'fastify
  */
 
 export interface RequestContext {
-  log: FastifyBaseLogger
+  /**
+   * 只声明**真正用到的日志能力**（`LoggerLike`），不是 `FastifyBaseLogger`。
+   *
+   * 声明成完整的 `FastifyBaseLogger` 会让框架自己的 `ctx.log`（类型是
+   * `LoggerLike`）无法直接填进 `RequestContext`，下游也因此只能自建一份收窄过的
+   * 同形状类型——同一个概念两处声明，差别只在一处写得宽。
+   *
+   * 收窄之后：
+   * - Fastify 的 `request.log`（真 pino）结构上满足，生产侧零改动；
+   * - 框架的 `ctx.log` 结构上也满足，任何跨层传递都不再需要强转；
+   * - 测试可以直接传一个四方法的普通对象。
+   */
+  log: LoggerLike
 }
 
 const fallbackLogger = {

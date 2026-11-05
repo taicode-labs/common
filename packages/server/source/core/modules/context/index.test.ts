@@ -13,7 +13,11 @@ describe('createContext', () => {
   it('provides a fallback logger for lightweight test requests', () => {
     const context = createContext({ log: undefined } as never)
 
-    expect(context.log.level).toBe('info')
-    expect(() => context.log.info('message')).not.toThrow()
+    // 契约是 `LoggerLike`（四个方法），不是 pino 的完整 API：断言用得到的能力，
+    // 而不是 `level` 这类骨架从未声明的属性。
+    expect(() => context.log.info({}, 'message')).not.toThrow()
+    expect(() => context.log.warn({}, 'message')).not.toThrow()
+    expect(() => context.log.error({}, 'message')).not.toThrow()
+    expect(() => context.log.debug({}, 'message')).not.toThrow()
   })
 })
