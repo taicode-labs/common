@@ -1,7 +1,7 @@
 import Fastify from 'fastify'
 import { describe, expect, it } from 'vitest'
 
-import { installRouteSchemaGuard, registerSchema } from './index.js'
+import { installRouteSchemaGuard, registerSchema, routerSchema } from './index.js'
 
 const FULL_SCHEMA = {
   operationId: 'listUser',
@@ -66,5 +66,31 @@ describe('installRouteSchemaGuard', () => {
     expect(caught).toBeInstanceOf(Error)
     expect((caught as Error).message).toMatch(/GET \/nested 缺少 schema/)
     await app.close()
+  })
+})
+
+describe('routerSchema', () => {
+  const ROLE = {
+    id: '0f1e2d3c-4b5a-4968-8776-655443322110',
+    name: '版本基本权限',
+    description: '获取和下载软件版本信息',
+    global: true,
+  }
+
+  it('permission 被映射成 OpenAPI vendor 扩展 x-permission（文档是权限目录唯一真源）', () => {
+    const schema = routerSchema({
+      ...FULL_SCHEMA,
+      permission: { roles: [ROLE], grants: [ROLE.id] },
+    })
+
+    expect(schema['x-permission']).toEqual({ roles: [ROLE], grants: [ROLE.id] })
+    expect('permission' in schema).toBe(false)
+    expect(schema.operationId).toBe('listUser')
+  })
+
+  it('没有权限声明时不产生 x-permission', () => {
+    const schema = routerSchema({ ...FULL_SCHEMA })
+
+    expect('x-permission' in schema).toBe(false)
   })
 })

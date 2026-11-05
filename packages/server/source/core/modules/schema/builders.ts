@@ -191,18 +191,44 @@ interface RouterSchema extends FastifySchema {
   description: string
 }
 
+/** 业务在 `routerSchema` 里写的权限声明（会被映射成 OpenAPI vendor 扩展 `x-permission`） */
+type RouterPermission = import('../permission-operations/index.js').PermissionDeclaration
+
+/** `routerSchema` 的入参：标准元信息 + 可选的权限声明 */
+interface RouterSchemaInput extends RouterSchema {
+  permission?: RouterPermission
+}
+
 /**
  * 路由 schema 工厂：**四项元信息全部必填**，不留默认值。
  *
  * `operationId` / `summary` / `description` / `tags` 是权限目录与文档可读性的下限，
  * core 的 `installRouteSchemaGuard` 会对运行时缺失逐项报错；这里在类型层面就要求写全，
  * 避免「先给个默认值让它跑起来，回头再补」——补是不会发生的。
+ *
+ * ## 权限声明为什么叫 `permission`（而不是直接叫 `grants` / `roles`）
+ *
+ * 它是**一条路由的权限归属**：`roles` 声明本服务的标准角色、`grants` 声明这条操作授予哪些
+ * 角色。写成 `permission: { roles, grants }` 与 `config.accessControls` 的粒度对齐——一个描述
+ * 「要不要登录」，一个描述「谁能调」，读路由声明就能读懂整条策略。
+ *
+ * ## 为什么映射成 `x-permission`
+ *
+ * 权限目录的唯一来源是 OpenAPI 文档（`extractPermissionCatalog` 直接读文档）。`@fastify/swagger`
+ * 只把 schema 里 `x-` 前缀的字段原样带进 operation 对象，所以这里显式改名——业务不必知道
+ * 这个细节，也不必自己拼 vendor 扩展。反过来，如果权限声明只放在路由 `config` 里，就得在框架里
+ * 再加一条「从 `app.routes` 收集再和文档合并」的路径，两份来源必然漂移。
  */
-export function routerSchema<T extends RouterSchema>(schema: T & RouterSchema): T & RouterSchema {
+export function routerSchema<T extends RouterSchemaInput>(
+  schema: T & RouterSchemaInput,
+): Omit<T, 'permission'> & RouterSchema & { 'x-permission'?: RouterPermission } {
   // 验证必需字段
   if (!schema.operationId) {
     throw new Error('routerSchema requires operationId')
   }
 
-  return { ...schema }
+  const { permission, ...rest } = schema
+  const result = permission === undefined ? { ...rest } : { ...rest, 'x-permission': permission }
+  // `Omit<T, 'permission'>` 与剩余字段在运行时一一对应，但 TS 无法从对象展开推出 T 去掉一个键的形状
+  return result as unknown as Omit<T, 'permission'> & RouterSchema & { 'x-permission'?: RouterPermission }
 }

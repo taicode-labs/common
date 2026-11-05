@@ -10,11 +10,20 @@ const IDENTITY = { service: 'probe', title: 'Probe', version: '0.0.0' }
 /** env 扩展测试用的声明类型（具名；也作为 `defineServer<ProbeEnv>` 的显式泛型实参） */
 type ProbeEnv = { SERVICE_TOKEN?: string }
 
+const PROBE_ROLE = {
+  id: '0f1e2d3c-4b5a-4968-8776-655443322110',
+  name: '探测基本权限',
+  description: '允许调用探测路由',
+  global: true,
+}
+
 const ROUTE_SCHEMA = routerSchema({
   operationId: 'probeGet',
   summary: '探测',
   description: '探测路由',
   tags: ['探测'],
+  // 角色声明随路由走：出 spec 时进 `x-permission`，运行期由 auth 一并上报
+  permission: { roles: [PROBE_ROLE], grants: [PROBE_ROLE.id] },
 })
 
 /**
@@ -178,13 +187,21 @@ describe('startServer', () => {
     expect(registerPermissionOperations).toHaveBeenCalledTimes(1)
 
     const [payload] = registerPermissionOperations.mock.calls[0] as unknown as [
-      { service: string; version: string; operations: { operation: string }[] },
+      {
+        service: string
+        version: string
+        operations: { operation: string; roles: string[] }[]
+        roles: { id: string }[]
+      },
     ]
     expect(payload.service).toBe('probe')
     expect(payload.version).toBe('0.0.0')
     expect(payload.operations.map((item) => item.operation)).toEqual(
       expect.arrayContaining(['probeGet', 'getOpenApiDocument']),
     )
+    // 角色声明与操作目录同源：`x-permission.roles` 聚合进 `roles`，`grants` 落到操作的 `roles`
+    expect(payload.roles).toEqual([PROBE_ROLE])
+    expect(payload.operations.find((item) => item.operation === 'probeGet')?.roles).toEqual([PROBE_ROLE.id])
 
     await app.close()
   })

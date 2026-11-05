@@ -1,4 +1,4 @@
-import type { PermissionOperation } from '../permission-operations/index.js'
+import type { PermissionOperation, PermissionRoleDeclaration } from '../permission-operations/index.js'
 import type { AccessControl } from '../../type-augment.js'
 
 /**
@@ -51,11 +51,20 @@ export interface AuthVerifyResult {
   token?: unknown
 }
 
-/** 权限操作自注册的请求体：调鉴权提供方的权限目录端点时提交什么 */
+/**
+ * 权限目录自注册的请求体。
+ *
+ * 除操作清单外还带**服务级角色声明**：业务在 `routerSchema({ permission })` 里写下的标准角色
+ * （`x-permission.roles`）会被框架聚合去重后一起上报，权限中心据此幂等 upsert 角色并按
+ * `operations[].roles`（`x-permission.grants`）写绑定。这样「我的操作属于哪个角色」只有一处
+ * 声明（路由 + OpenAPI 文档），不再由权限中心手工维护别服务的 operationId。
+ */
 export interface RegisterPermissionOperationsPayload {
   service: string
   version: string
   operations: PermissionOperation[]
+  /** 本服务声明的标准角色（按 id 去重，后者覆盖前者）；没有声明时为空数组 */
+  roles: PermissionRoleDeclaration[]
 }
 
 /**

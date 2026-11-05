@@ -2,10 +2,13 @@ import { catchIt, SystemError, UserError } from '@taicode/common-base'
 
 import { readConfigKey } from '../core/boot/context.js'
 import { readServerIdentity } from '../core/modules/identity/index.js'
-import { extractPermissionOperations } from '../core/modules/permission-operations/index.js'
+import { extractPermissionCatalog } from '../core/modules/permission-operations/index.js'
 
 import type { AuthClient, AuthVerifyPayload } from '../core/modules/auth-provider/index.js'
-import type { PermissionOperation } from '../core/modules/permission-operations/index.js'
+import type {
+  PermissionCatalog,
+  PermissionOperation,
+} from '../core/modules/permission-operations/index.js'
 import type { AccessControl } from '../core/type-augment.js'
 import type { AppIdentity, LoggerLike, Middleware, MiddlewareContext, MiddlewareUnit } from '../core/types.js'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
@@ -149,28 +152,31 @@ function toStandardAuthError(error: unknown): Error {
 }
 
 /**
- * 从 OpenAPI 文档收集权限目录（**去重 + 稳定排序**）。
+ * 从 OpenAPI 文档收集权限目录（**去重 + 稳定排序**），连带服务级角色声明。
  *
  * 唯一来源就是 `app.swagger()`：不再同时维护一份 `onRoute` 注册表。两套来源必然漂移
  * （`HEAD` / 前缀 / 插件路由只要有一处处理不同就对不上），而文档既能保证与对外契约一致，
  * 也让「文档里有什么、权限系统里就有什么」成为可验证的事实。
  *
+ * 角色声明（`x-permission.roles`）与操作目录同源：业务在 `routerSchema({ permission })` 里写，
+ * 框架映射进文档，这里按 id 聚合去重（后者覆盖前者）后一起上报。
+ *
  * 同一 `operationId` 出现两次是路由声明问题（core 的 schema 守卫只保证字段存在，不保证唯一），
  * 按首次出现保留并告警。稳定排序让目录内容不随注册顺序抖动，方便提供方 diff 与缓存。
  */
-function collectPermissionOperations(app: FastifyInstance, log: LoggerLike): PermissionOperation[] {
+function collectPermissionCatalog(app: FastifyInstance, log: LoggerLike): PermissionCatalog {
   const swagger = (app as FastifyInstance & { swagger?: () => unknown }).swagger
   if (typeof swagger !== 'function') {
     log.warn('[PermissionOperation][auth] 未启用 OpenAPI 文档，跳过权限目录自注册')
-    return []
+    return { operations: [], roles: [] }
   }
 
-  const collected = extractPermissionOperations(swagger.call(app))
+  const catalog = extractPermissionCatalog(swagger.call(app))
   const seen = new Set<string>()
   const operations: PermissionOperation[] = []
   const duplicates: string[] = []
 
-  for (const operation of collected) {
+  for (const operation of catalog.operations) {
     if (seen.has(operation.operation)) {
       duplicates.push(operation.operation)
       continue
@@ -187,12 +193,13 @@ function collectPermissionOperations(app: FastifyInstance, log: LoggerLike): Per
   }
 
   operations.sort((a, b) => (a.operation < b.operation ? -1 : a.operation > b.operation ? 1 : 0))
-  return operations
+  return { operations, roles: catalog.roles }
 }
 
 /** 提交权限目录（失败**不致命**：只记日志，不中断启动） */
-async function submitPermissionOperations(client: AuthClient, log: LoggerLike, identity: AppIdentity, operations: PermissionOperation[]): Promise<void> {
+async function submitPermissionOperations(client: AuthClient, log: LoggerLike, identity: AppIdentity, catalog: PermissionCatalog): Promise<void> {
   const { service, version } = identity
+  const { operations, roles } = catalog
 
   if (!version) {
     log.warn({ service }, '[PermissionOperation][auth] 身份块 version 为空：权限目录将无法按版本归组')
@@ -206,16 +213,19 @@ async function submitPermissionOperations(client: AuthClient, log: LoggerLike, i
     return
   }
 
-  const result = await catchIt(client.registerPermissionOperations({ service, version, operations }))
+  const result = await catchIt(client.registerPermissionOperations({ service, version, operations, roles }))
   if (result.isError()) {
     log.error(
-      { error: result.error, service, version, count: operations.length },
+      { error: result.error, service, version, count: operations.length, roles: roles.length },
       '[PermissionOperation][auth] 权限目录自注册失败（不阻断启动）',
     )
     return
   }
 
-  log.info({ service, version, count: operations.length }, '[PermissionOperation][auth] 权限目录自注册完成')
+  log.info(
+    { service, version, count: operations.length, roles: roles.length },
+    '[PermissionOperation][auth] 权限目录自注册完成',
+  )
 }
 
 /**
@@ -297,7 +307,7 @@ export function createAuthMiddleware<C = unknown, S = unknown>(ctx: MiddlewareCo
     // 契约），所以本单元在出文档路径里压根不会被构造，不存在「构建期误写权限系统」的可能。
     // 这也是「出文档不装配运行期能力」的直接收益：副作用随能力一起消失，不需要额外标记。
     app.addHook('onReady', async () => {
-      await submitPermissionOperations(client, ctx.log, identity, collectPermissionOperations(app, ctx.log))
+      await submitPermissionOperations(client, ctx.log, identity, collectPermissionCatalog(app, ctx.log))
     })
   }
 
