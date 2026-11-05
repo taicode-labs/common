@@ -129,7 +129,13 @@ export interface TestServer<Resources, Config, Clients, Services, Env> {
    * 2. **`clean()`**：由 boot 层的 `cleanServerUnits()` 编排——资源声明序逐项清（数据库那个
    *    必须在最前，它持有 `TRUNCATE`），再服务声明序逐项清；**必须在 `app.close()` 之前**——
    *    关完之后连接就没了；
-   * 3. **`app.close()`**：走完整八步关闭（逐单元 `dispose()` 会在这里顺带把缓冲落盘）；
+   *
+   *    ⚠️ **服务里的写入缓冲区必须在 `clean()` 里丢弃，不能留给 `dispose()` 去 flush**：
+   *    本步已经 TRUNCATE 过，`dispose()` 的 flush 会发生在**之后**，等于把上一条用例攒下的
+   *    待写行写进「刚清好的干净库」。`BatchingBuffer.destroy(false)` 是标准写法（停定时器 +
+   *    丢数据），`flush()` 只属于生产关闭语义；
+   * 3. **`app.close()`**：走完整八步关闭（逐单元 `dispose()` 会在这里顺带把**残留**缓冲落盘，
+   *    上一步已丢弃待写项的单元这里是 no-op）；
    * 4. **重新装配**：复用同一份 `env` 快照（**不重跑** `prepareTestDatabase()`），重建
    *    `resources` → `config` → `clients` → `services` → `init()` → 路由 → `ready()` → `loadTestData()`。
    *
