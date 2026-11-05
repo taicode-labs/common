@@ -14,8 +14,8 @@ describe('extractPermissionOperations', () => {
     }
 
     expect(extractPermissionOperations(spec)).toEqual([
-      { operation: 'listUser', summary: '列表', description: '分页列出用户', tags: ['用户'], roles: [] },
-      { operation: 'createUser', summary: '创建', description: '创建用户', tags: ['用户'], roles: [] },
+      { operation: 'listUser', summary: '列表', description: '分页列出用户', tags: ['用户'], permissions: [] },
+      { operation: 'createUser', summary: '创建', description: '创建用户', tags: ['用户'], permissions: [] },
     ])
   })
 
@@ -36,7 +36,7 @@ describe('extractPermissionOperations', () => {
     const spec = { paths: { '/user': { get: { operationId: 'listUser' } } } }
 
     expect(extractPermissionOperations(spec)).toEqual([
-      { operation: 'listUser', summary: '', description: '', tags: [], roles: [] },
+      { operation: 'listUser', summary: '', description: '', tags: [], permissions: [] },
     ])
   })
 
@@ -55,14 +55,7 @@ describe('extractPermissionOperations', () => {
 })
 
 describe('extractPermissionCatalog', () => {
-  const RELEASE_BASE = {
-    id: '0f1e2d3c-4b5a-4968-8776-655443322110',
-    name: '版本基本权限',
-    description: '获取和下载软件版本信息',
-    global: true,
-  }
-
-  it('从 x-permission 读 grants 与 roles', () => {
+  it('x-permission 是角色 key 数组时原样落到 permissions', () => {
     const spec = {
       paths: {
         '/release': {
@@ -71,7 +64,7 @@ describe('extractPermissionCatalog', () => {
             summary: '获取版本',
             description: '获取版本信息',
             tags: ['版本'],
-            'x-permission': { roles: [RELEASE_BASE], grants: [RELEASE_BASE.id] },
+            'x-permission': ['release.basic', 'release.download'],
           },
         },
       },
@@ -84,54 +77,50 @@ describe('extractPermissionCatalog', () => {
           summary: '获取版本',
           description: '获取版本信息',
           tags: ['版本'],
-          roles: [RELEASE_BASE.id],
+          permissions: ['release.basic', 'release.download'],
         },
       ],
-      roles: [RELEASE_BASE],
     })
   })
 
-  it('没有 x-permission 时 grants 归一为空数组、roles 为空', () => {
+  it('没有 x-permission 时 permissions 归一为空数组', () => {
     const spec = { paths: { '/user': { get: { operationId: 'getUser' } } } }
 
     expect(extractPermissionCatalog(spec)).toEqual({
-      operations: [{ operation: 'getUser', summary: '', description: '', tags: [], roles: [] }],
-      roles: [],
+      operations: [{ operation: 'getUser', summary: '', description: '', tags: [], permissions: [] }],
     })
   })
 
-  it('同一 roleId 重复声明按 id 去重，后者覆盖前者', () => {
-    const renamed = { ...RELEASE_BASE, description: '覆盖后的描述' }
+  it('x-permission 不是数组时按「没有声明」处理（含旧的对象形状）', () => {
     const spec = {
       paths: {
-        '/a': { get: { operationId: 'opA', 'x-permission': { roles: [RELEASE_BASE], grants: [RELEASE_BASE.id] } } },
-        '/b': { get: { operationId: 'opB', 'x-permission': { roles: [renamed], grants: [RELEASE_BASE.id] } } },
+        '/a': { get: { operationId: 'opObject', 'x-permission': { roles: [], grants: ['legacy.role'] } } },
+        '/b': { get: { operationId: 'opString', 'x-permission': 'account.basic' } },
+        '/c': { get: { operationId: 'opNull', 'x-permission': null } },
       },
     }
 
-    const catalog = extractPermissionCatalog(spec)
-    expect(catalog.roles).toEqual([renamed])
-    expect(catalog.operations.map((item) => item.roles)).toEqual([[RELEASE_BASE.id], [RELEASE_BASE.id]])
+    expect(extractPermissionCatalog(spec).operations.map((item) => item.permissions)).toEqual([[], [], []])
   })
 
-  it('丢弃结构不成立的声明（缺 id 的角色、非字符串 grants、空字符串）', () => {
+  it('丢弃空串 / 非字符串，并对重复 key 保序去重', () => {
     const spec = {
       paths: {
         '/a': {
           get: {
             operationId: 'opA',
-            'x-permission': {
-              roles: [{ id: '', name: '空 id' }, { name: '缺 id' }],
-              grants: ['', 42, 'valid-role-id'],
-            },
+            'x-permission': ['', 42, 'account.basic', 'account.admin', 'account.basic', null],
           },
         },
       },
     }
 
-    expect(extractPermissionCatalog(spec)).toEqual({
-      operations: [{ operation: 'opA', summary: '', description: '', tags: [], roles: ['valid-role-id'] }],
-      roles: [],
-    })
+    expect(extractPermissionCatalog(spec).operations[0]?.permissions).toEqual(['account.basic', 'account.admin'])
+  })
+
+  it('目录只含 operations（角色元数据不在文档里）', () => {
+    const spec = { paths: { '/a': { get: { operationId: 'opA', 'x-permission': ['account.basic'] } } } }
+
+    expect(Object.keys(extractPermissionCatalog(spec))).toEqual(['operations'])
   })
 })

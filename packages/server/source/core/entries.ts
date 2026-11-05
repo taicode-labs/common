@@ -66,6 +66,24 @@ function resolvePort(env: ConfigEnv): number {
  * - **`clients` 可省略**，其余槽位恒定：没有业务路由也要写 `routers: () => {}`。省略 `clients`
  *   → 空客户端包。其余槽位不留「可省略」分支，省掉一个就会让「这份定义到底声明了什么」需要靠猜。
  *
+ * ## `permissions`：唯一一个「可选但不是工厂」的槽位
+ *
+ * ```ts
+ * defineServer({
+ *   app: { service: 'account', version: '1.0.0' },
+ *   permissions: {
+ *     roles: [{ key: 'account.basic', name: '基础用户权限', description: '…', global: true }],
+ *   },
+ *   // …其余槽位
+ * })
+ * ```
+ *
+ * 它是**服务级角色声明**（角色元数据），与路由上的 `routerSchema({ permission: ['account.basic'] })`
+ * 一起构成权限目录：元数据声明一次、路由上只写 key 引用。缺省 = 不声明角色。
+ * 「为什么元数据不能写在路由上」「为什么 key 不是 UUID」见 `PermissionRoleDefinition`。
+ * 与 `clients` 的可选不同：`clients` 是**工厂槽位**（省略即空客户端包），`permissions` 是**声明**
+ * （省略即没有角色声明），两者都不产生运行期依赖，都不需要写一行空实现。
+ *
  * ## 扩展 env（`Env`）：`Env` 是**第一个**泛型，类型声明，不影响加载
  *
  * `Env` 排在泛型首位，就是为了能**单独手写**：`defineServer<{ FOO?: string }>({ ... })` 把扩展字段

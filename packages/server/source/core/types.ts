@@ -12,6 +12,7 @@ import type { ConfigEnv } from './env.js'
  *
  * ```
  * app            （身份块，无依赖）
+ * permissions    （服务级角色声明，可选；**不进分层依赖链**，见下）
  * resources      ← env                            引导期：唯一读 env 的地方
  * config         ← env + resources                引导期：❗不给 services（结构性解耦）
  * clients        ← resources + config（可选）      外部服务客户端：❗不给 env / services / app
@@ -19,6 +20,10 @@ import type { ConfigEnv } from './env.js'
  * middlewares    ← app + services + config + clients （不给 resources / env）；**有序数组**
  * routers        ← app + services + clients       （不给 resources / env / config）
  * ```
+ *
+ * **`permissions` 不是工厂、也不参与分层**：它是一份静态声明（服务声明哪些标准角色），
+ * 谁都不依赖它、它也不读任何东西；`auth` 自注册时把角色元数据与操作目录一并上报。
+ * 把它排在 `app` 旁边只是为了让「身份 + 声明」这两件纯元数据相邻，不代表依赖方向。
  *
  * 应用扩展 env（`Env`）**不是槽位**，而是 `defineServer` 的**第一个泛型**：可**单独手写**
  * `defineServer<{ FOO?: string }>({...})`，也可不写、从 `resources` / `config` 的 `ctx` 类型标注
@@ -90,6 +95,53 @@ export interface AppIdentity {
   readonly service: string
   /** openapi `info.version` + 权限操作自注册；建议从 package.json 读入 */
   readonly version: string
+}
+
+/**
+ * 一条**服务级**角色声明（`defineServer({ permissions: { roles } })` 的元素）。
+ *
+ * ## 为什么角色元数据在 `defineServer` 上，而不在路由上
+ *
+ * 角色的名称 / 描述 / 是否全局（对所有用户自动生效）是**服务级**事实：同一个角色会被多条
+ * 路由引用，而路由只该回答「这条操作要求哪些角色」。把元数据挂在路由上，同一个 key 会在
+ * N 条路由上出现 N 份副本——改一次名字要改 N 处，漏改一处就出现「同名角色两个描述」，
+ * 而权限中心是按 key 幂等写入的，最后谁覆盖谁取决于路由注册顺序。
+ *
+ * 所以声明拆成两半：
+ * - **元数据**（本类型）：在 `permissions.roles` 里声明一次，随权限目录一起上报；
+ * - **引用**（`routerSchema({ permission })`）：路由上只写 role key。
+ *
+ * ## 为什么 `key` 是字符串，而不是固定 UUID
+ *
+ * 角色身份由**声明方（业务仓）**用命名空间 key 表达（如 `account.basic`、`release.download`），
+ * 权限中心按 key 解析 / 创建。UUID 属于「中心分配的身份」，声明方写代码时既不该也无法知道它；
+ * 旧设计让路由里写死固定 UUID，等于把中心侧的实现细节复制进每个仓，且无法在多个仓之间协商。
+ */
+export interface PermissionRoleDefinition {
+  /** 角色 key（命名空间字符串，如 `account.basic`；account 侧按 key 幂等解析 / 创建） */
+  key: string
+  /** 角色名称（写入权限中心时的展示名；同一 key 以最后一次声明为准） */
+  name: string
+  /** 角色描述 */
+  description: string
+  /** 是否全局角色（对所有用户自动生效，不需要逐用户绑定） */
+  global: boolean
+}
+
+/**
+ * `defineServer` 的 `permissions` 槽位：**服务级角色声明**。
+ *
+ * ## 为什么是「声明」而不是工厂
+ *
+ * 它没有依赖（不读 env / resources / config），也不产出运行期对象——角色元数据是**静态契约**，
+ * 与路由声明同源、一起进权限目录。做成工厂只会让人以为能按环境 / 配置动态决定角色集合，
+ * 而权限中心侧的幂等 upsert 恰恰不能容忍「同一版本两次上报不同角色」。
+ *
+ * **可选**：省略 = 本服务不声明角色（路由上的 `permission` 仍可引用权限中心已有的 key）。
+ */
+export interface PermissionsConfig {
+  /** 本服务声明的标准角色（同一 `key` 重复声明时后者覆盖前者） */
+  roles?: readonly PermissionRoleDefinition[]
 }
 
 /**
@@ -584,6 +636,16 @@ export type ServicesGate<Services> = [Services] extends [ServicesShape<Services>
  */
 export interface ServerConfig<Resources, Config, Clients = object, Services = object, Env = object> {
   app: AppIdentity
+  /**
+   * 服务级角色声明（**可选**，缺省 = 不声明任何角色）。
+   *
+   * **不是工厂、没有依赖**：它是静态契约，与路由上的 `routerSchema({ permission })` 一起构成
+   * 权限目录（元数据在槽位、引用在路由）。`auth` 自注册时把 `roles` 一并上报，由权限中心按
+   * `key` 幂等 upsert。**不进分层依赖链**：谁都不依赖它，它也不读任何东西。
+   *
+   * 详见 `PermissionRoleDefinition` / `PermissionsConfig`。
+   */
+  permissions?: PermissionsConfig
   /**
    * 资源工厂。`ctx` 类型可写 `ResourcesContext<Env>` 声明应用扩展 env —— `Env` 从这里推导、
    * 并进 `ctx.env`（见 `AppEnv`）。不声明即 `Env = object`（无扩展）。

@@ -1,4 +1,5 @@
-import type { PermissionOperation, PermissionRoleDeclaration } from '../permission-operations/index.js'
+import type { PermissionOperation } from '../permission-operations/index.js'
+import type { PermissionRoleDefinition } from '../../types.js'
 import type { AccessControl } from '../../type-augment.js'
 
 /**
@@ -54,17 +55,22 @@ export interface AuthVerifyResult {
 /**
  * 权限目录自注册的请求体。
  *
- * 除操作清单外还带**服务级角色声明**：业务在 `routerSchema({ permission })` 里写下的标准角色
- * （`x-permission.roles`）会被框架聚合去重后一起上报，权限中心据此幂等 upsert 角色并按
- * `operations[].roles`（`x-permission.grants`）写绑定。这样「我的操作属于哪个角色」只有一处
- * 声明（路由 + OpenAPI 文档），不再由权限中心手工维护别服务的 operationId。
+ * 两部分来源不同、语义互补：
+ *
+ * - `operations`：**从 OpenAPI 文档提取**（每条操作带 `permissions: string[]`，元素是角色 key，
+ *   来自路由上的 `routerSchema({ permission })`）；
+ * - `roles`：**从 `defineServer({ permissions: { roles } })` 槽位读取**（角色元数据，按 `key`
+ *   去重、后者覆盖前者）。
+ *
+ * 这样「我的操作属于哪个角色」只有一处声明（路由），「这个角色叫什么」也只有一处声明
+ * （槽位），不再由权限中心手工维护别服务的 operationId 或角色元数据。
  */
 export interface RegisterPermissionOperationsPayload {
   service: string
   version: string
   operations: PermissionOperation[]
-  /** 本服务声明的标准角色（按 id 去重，后者覆盖前者）；没有声明时为空数组 */
-  roles: PermissionRoleDeclaration[]
+  /** 本服务声明的标准角色（按 key 去重，后者覆盖前者）；没有声明时为空数组 */
+  roles: PermissionRoleDefinition[]
 }
 
 /**

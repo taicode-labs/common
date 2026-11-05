@@ -70,22 +70,30 @@ describe('installRouteSchemaGuard', () => {
 })
 
 describe('routerSchema', () => {
-  const ROLE = {
-    id: '0f1e2d3c-4b5a-4968-8776-655443322110',
-    name: '版本基本权限',
-    description: '获取和下载软件版本信息',
-    global: true,
-  }
-
-  it('permission 被映射成 OpenAPI vendor 扩展 x-permission（文档是权限目录唯一真源）', () => {
+  it('permission 角色 key 数组被映射成 OpenAPI vendor 扩展 x-permission（文档是权限目录唯一真源）', () => {
     const schema = routerSchema({
       ...FULL_SCHEMA,
-      permission: { roles: [ROLE], grants: [ROLE.id] },
+      permission: ['release.basic', 'release.download'],
     })
 
-    expect(schema['x-permission']).toEqual({ roles: [ROLE], grants: [ROLE.id] })
+    expect(schema['x-permission']).toEqual(['release.basic', 'release.download'])
     expect('permission' in schema).toBe(false)
     expect(schema.operationId).toBe('listUser')
+  })
+
+  it('x-permission 是普通数组，改调用方自己的数组不会影响已生成的 schema', () => {
+    const permission = ['release.basic']
+
+    const schema = routerSchema({ ...FULL_SCHEMA, permission })
+    permission.push('release.admin')
+
+    expect(schema['x-permission']).toEqual(['release.basic'])
+  })
+
+  it('空数组是「显式声明不需要任何角色」，与未声明（不产生字段）区分', () => {
+    const schema = routerSchema({ ...FULL_SCHEMA, permission: [] })
+
+    expect(schema['x-permission']).toEqual([])
   })
 
   it('没有权限声明时不产生 x-permission', () => {

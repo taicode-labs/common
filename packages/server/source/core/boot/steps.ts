@@ -215,14 +215,15 @@ export async function setupResources<Resources, Config, Clients, Services, Env>(
 }
 
 /**
- * core 装配：`identity` → `schema`（+ 路由契约守卫）→ `requestContext` → `cookie` →
- * `response` → `openapi` → `requestId` 回吐。
+ * core 装配：`identity` + `permissions` → `schema`（+ 路由契约守卫）→ `requestContext` →
+ * `cookie` → `response` → `openapi` → `requestId` 回吐。
  *
  * 仅运行期入口执行——它装的是「请求怎么被处理」，构建期没有请求。
  */
 export async function registerCoreStep<Resources, Config, Clients, Services, Env>(ctx: BootContext<Resources, Config, Clients, Services, Env>, classifyResourceError?: ErrorClassifier): Promise<void> {
   await registerCore(ctx.app, {
     identity: ctx.server.app,
+    permissions: ctx.server.permissions,
     env: ctx.env,
     classifyResourceError,
     readConfig: createConfigReader(ctx.configAccess),
@@ -230,14 +231,15 @@ export async function registerCoreStep<Resources, Config, Clients, Services, Env
 }
 
 /**
- * **文档 core** 装配：`identity` → `schema`（+ 路由契约守卫）→ `openapi`。
+ * **文档 core** 装配：`identity` + `permissions` → `schema`（+ 路由契约守卫）→ `openapi`。
  *
  * 只装「把 zod schema 转成 OpenAPI 文档」所需的四件事。`requestContext` / `cookie` /
  * `response` / `requestId` 不装：它们影响的是请求怎么被处理，而构建期一条请求都不会发。
- * 守卫仍必须在——文档就是权限目录（§10-26）。
+ * 守卫仍必须在——文档就是权限目录（§10-26）。角色声明同样挂到 `app` 上，保证两个入口
+ * 挂载的是同一份 `defineServer` 产物。
  */
 export async function registerDocumentCoreStep<Resources, Config, Clients, Services, Env>(ctx: BootContext<Resources, Config, Clients, Services, Env>): Promise<void> {
-  await registerDocumentCore(ctx.app, { identity: ctx.server.app })
+  await registerDocumentCore(ctx.app, { identity: ctx.server.app, permissions: ctx.server.permissions })
 }
 
 /** `config(ctx)`：**仅运行期**（出 spec 路径不跑） */

@@ -359,6 +359,8 @@ export type {
   MiddlewareContext,
   MiddlewareEntry,
   MiddlewareUnit,
+  PermissionRoleDefinition,
+  PermissionsConfig,
   ResourceUnit,
   ResourcesContext,
   ResourcesView,
@@ -375,9 +377,10 @@ export type {
 } from '../core/modules/auth-provider/index.js'
 export type { RateLimitMiddlewareOptions } from '../rate-limit/index.js'
 
-// ── 权限目录（OpenAPI 派生的操作 + 角色声明）─────────────────────
+// ── 权限目录（OpenAPI 派生的操作 + 服务级角色声明）───────────────
 //
-// `extractPermissionCatalog()` 是 `auth` 自注册的同款纯函数，导出给两类调用方：
+// `extractPermissionCatalog()` / `extractPermissionOperations()` 是 `auth` 自注册的同款纯函数，
+// 导出给两类调用方：
 //
 // - **权限中心自己**（account）：它既是提供方又是消费方，需要在不启动 HTTP 服务的场合
 //   （CLI、迁移脚本、测试夹具）把同一份目录同步进自己的库——「同步」因此是可单测的
@@ -385,11 +388,12 @@ export type { RateLimitMiddlewareOptions } from '../rate-limit/index.js'
 // - **自建鉴权客户端**：`AuthClient.registerPermissionOperations` 的入参就是它的产物，
 //   想自己拼 HTTP 请求/签名时直接拿这份结构化数据，不必再解析 OpenAPI 文档。
 //
-// 唯一真源仍是 OpenAPI 文档（含 `x-permission` 角色声明），这里只做结构提取、不做判断。
+// 两个来源各有唯一真源：**操作**来自 OpenAPI 文档（每条操作的角色引用是路由上写的
+// `permission: ['account.basic']`，即 `x-permission` 的 key 数组）；**角色元数据**来自
+// `defineServer({ permissions: { roles } })` 槽位（类型 `PermissionRoleDefinition` /
+// `PermissionsConfig`），不在这份文档里，因为元数据是服务级事实、不属于某条路由。
 export { extractPermissionCatalog, extractPermissionOperations } from '../core/modules/permission-operations/index.js'
 export type {
   PermissionCatalog,
-  PermissionDeclaration,
   PermissionOperation,
-  PermissionRoleDeclaration,
 } from '../core/modules/permission-operations/index.js'

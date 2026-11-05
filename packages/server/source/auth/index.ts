@@ -3,14 +3,19 @@ import { catchIt, SystemError, UserError } from '@taicode/common-base'
 import { readConfigKey } from '../core/boot/context.js'
 import { readServerIdentity } from '../core/modules/identity/index.js'
 import { extractPermissionCatalog } from '../core/modules/permission-operations/index.js'
+import { readServerPermissions } from '../core/modules/permissions/index.js'
 
 import type { AuthClient, AuthVerifyPayload } from '../core/modules/auth-provider/index.js'
-import type {
-  PermissionCatalog,
-  PermissionOperation,
-} from '../core/modules/permission-operations/index.js'
+import type { PermissionOperation } from '../core/modules/permission-operations/index.js'
 import type { AccessControl } from '../core/type-augment.js'
-import type { AppIdentity, LoggerLike, Middleware, MiddlewareContext, MiddlewareUnit } from '../core/types.js'
+import type {
+  AppIdentity,
+  LoggerLike,
+  Middleware,
+  MiddlewareContext,
+  MiddlewareUnit,
+  PermissionRoleDefinition,
+} from '../core/types.js'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 
 /**
@@ -24,8 +29,14 @@ import type { FastifyInstance, FastifyRequest } from 'fastify'
  * 3. 调 `client.verify`，把结果写回 `request.user` / `request.token`；
  * 4. `onReady` 时调 `client.registerPermissionOperations`（**强制**，失败不致命）。
  *
- * 权限目录**只从 OpenAPI 文档派生**（`app.swagger()`）：core 保证「所有路由必须声明 schema」
- * （缺失直接启动失败），所以文档里出现什么，权限系统里就有什么，不存在两套来源漂移的可能。
+ * 权限目录由**两处声明**拼成，各有唯一真源：
+ *
+ * - **操作清单**从 OpenAPI 文档派生（`app.swagger()`）：core 保证「所有路由必须声明 schema」
+ *   （缺失直接启动失败），所以文档里出现什么，权限系统里就有什么，不存在两套来源漂移的可能；
+ *   每条操作的角色引用来自路由上的 `routerSchema({ permission })`（`x-permission` 角色 key 数组）。
+ * - **角色元数据**从 `defineServer({ permissions: { roles } })` 读取（core 在装配时挂到 `app` 上，
+ *   见 `core/modules/permissions`）。元数据是服务级事实，同一个角色会被多条路由引用，
+ *   写在路由上必然出现同一 key 多份副本——理由见 `core/types.ts` 的 `PermissionRoleDefinition`。
  *
  * **提供方是业务注入的，且可替换**（本文件的 `client`，类型见
  * `core/modules/auth-provider`）：account 只是当前的主要实现，不是框架的预设——
@@ -152,23 +163,55 @@ function toStandardAuthError(error: unknown): Error {
 }
 
 /**
- * 从 OpenAPI 文档收集权限目录（**去重 + 稳定排序**），连带服务级角色声明。
+ * 归一化服务级角色声明：按 `key` 去重（后者覆盖前者）、丢弃空 `key` / 空 `name`。
  *
- * 唯一来源就是 `app.swagger()`：不再同时维护一份 `onRoute` 注册表。两套来源必然漂移
- * （`HEAD` / 前缀 / 插件路由只要有一处处理不同就对不上），而文档既能保证与对外契约一致，
- * 也让「文档里有什么、权限系统里就有什么」成为可验证的事实。
+ * ## 为什么在提交前还要再归一一次
  *
- * 角色声明（`x-permission.roles`）与操作目录同源：业务在 `routerSchema({ permission })` 里写，
- * 框架映射进文档，这里按 id 聚合去重（后者覆盖前者）后一起上报。
+ * 槽位里的值已经是类型化的 `PermissionRoleDefinition[]`，这里不做类型修复；归一的目的是
+ * **收敛声明**：同一个 key 出现两次是配置疏漏（不是运行时状态），按「最后一次声明为准」
+ * 后上报，才与权限中心按 key 幂等 upsert 的语义一致。空 key / 空 name 无法落到权限中心
+ * （key 是解析依据、name 是展示名），静默丢弃比让整份目录注册失败更合适。
+ *
+ * 顺序按 key **首次出现**的位置（Map 覆盖值不改变位置），便于提供方 diff。
+ */
+function normalizeRoleDefinitions(roles: readonly PermissionRoleDefinition[]): PermissionRoleDefinition[] {
+  const byKey = new Map<string, PermissionRoleDefinition>()
+
+  for (const role of roles) {
+    if (typeof role?.key !== 'string' || role.key === '' || typeof role.name !== 'string' || role.name === '') {
+      continue
+    }
+    byKey.set(role.key, role)
+  }
+
+  return [...byKey.values()]
+}
+
+/**
+ * 收集本次要上报的权限目录（**操作 + 服务级角色**），操作去重 + 稳定排序。
+ *
+ * ## 两个来源，各自唯一
+ *
+ * - **操作**来自 `app.swagger()`（OpenAPI 文档）：不再同时维护一份 `onRoute` 注册表，两套来源
+ *   必然漂移（`HEAD` / 前缀 / 插件路由只要有一处处理不同就对不上）。每条操作的角色引用
+ *   （`permissions: string[]`）就是路由上写的 role key。
+ * - **角色元数据**来自 `defineServer({ permissions: { roles } })`：core 装配时挂到 `app` 上，
+ *   这里读回来做最终归一。它**不在文档里**，因为元数据是服务级事实，不属于某一条路由。
+ *
+ * 返回形状比公开的 `PermissionCatalog` 多一个 `roles`：后者是「从文档里能提取到什么」的产物，
+ * 不该因为多了一个来源就被撑宽——把内部聚合形状和对外提取结果分开，调用方才不会误以为
+ * 文档里也带着角色。
  *
  * 同一 `operationId` 出现两次是路由声明问题（core 的 schema 守卫只保证字段存在，不保证唯一），
  * 按首次出现保留并告警。稳定排序让目录内容不随注册顺序抖动，方便提供方 diff 与缓存。
  */
-function collectPermissionCatalog(app: FastifyInstance, log: LoggerLike): PermissionCatalog {
+function collectPermissionCatalog(app: FastifyInstance, log: LoggerLike): CollectedPermissionCatalog {
+  const roles = normalizeRoleDefinitions(readServerPermissions(app))
+
   const swagger = (app as FastifyInstance & { swagger?: () => unknown }).swagger
   if (typeof swagger !== 'function') {
     log.warn('[PermissionOperation][auth] 未启用 OpenAPI 文档，跳过权限目录自注册')
-    return { operations: [], roles: [] }
+    return { operations: [], roles }
   }
 
   const catalog = extractPermissionCatalog(swagger.call(app))
@@ -193,11 +236,22 @@ function collectPermissionCatalog(app: FastifyInstance, log: LoggerLike): Permis
   }
 
   operations.sort((a, b) => (a.operation < b.operation ? -1 : a.operation > b.operation ? 1 : 0))
-  return { operations, roles: catalog.roles }
+  return { operations, roles }
+}
+
+/**
+ * 内部聚合形状：文档派生的操作 + 槽位声明的角色。
+ *
+ * 不并进公开的 `PermissionCatalog`：那个类型的契约是「从 OpenAPI 文档能提取到什么」，
+ * 角色元数据不在文档里（见上）。混在一起会让读文档的人误以为 `x-permission` 还带元数据。
+ */
+interface CollectedPermissionCatalog {
+  operations: PermissionOperation[]
+  roles: PermissionRoleDefinition[]
 }
 
 /** 提交权限目录（失败**不致命**：只记日志，不中断启动） */
-async function submitPermissionOperations(client: AuthClient, log: LoggerLike, identity: AppIdentity, catalog: PermissionCatalog): Promise<void> {
+async function submitPermissionOperations(client: AuthClient, log: LoggerLike, identity: AppIdentity, catalog: CollectedPermissionCatalog): Promise<void> {
   const { service, version } = identity
   const { operations, roles } = catalog
 

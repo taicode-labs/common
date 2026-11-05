@@ -5,25 +5,33 @@ import { defineServer, generateOpenApi, startServer } from './entries.js'
 import { routerSchema } from './modules/schema/builders.js'
 import { defineResource } from './resource.js'
 
+import type { PermissionRoleDefinition } from './types.js'
+
 const IDENTITY = { service: 'probe', title: 'Probe', version: '0.0.0' }
 
 /** env 扩展测试用的声明类型（具名；也作为 `defineServer<ProbeEnv>` 的显式泛型实参） */
 type ProbeEnv = { SERVICE_TOKEN?: string }
 
-const PROBE_ROLE = {
-  id: '0f1e2d3c-4b5a-4968-8776-655443322110',
-  name: '探测基本权限',
-  description: '允许调用探测路由',
-  global: true,
-}
+/** 服务级角色声明（`defineServer({ permissions })`）：角色元数据声明一次 */
+const PROBE_ROLES = [
+  {
+    key: 'probe.basic',
+    name: '探测基本权限',
+    description: '允许调用探测路由',
+    global: true,
+  },
+]
+
+/** 路由上只写 role key 引用（`x-permission` 是 key 数组） */
+const PROBE_PERMISSION_KEYS = ['probe.basic']
 
 const ROUTE_SCHEMA = routerSchema({
   operationId: 'probeGet',
   summary: '探测',
   description: '探测路由',
   tags: ['探测'],
-  // 角色声明随路由走：出 spec 时进 `x-permission`，运行期由 auth 一并上报
-  permission: { roles: [PROBE_ROLE], grants: [PROBE_ROLE.id] },
+  // 角色引用随路由走：出 spec 时进 `x-permission`，运行期由 auth 与槽位里的元数据一起上报
+  permission: PROBE_PERMISSION_KEYS,
 })
 
 /**
@@ -35,6 +43,8 @@ const ROUTE_SCHEMA = routerSchema({
 function buildServer(registerPermissionOperations: () => Promise<void>, onMiddlewares = vi.fn()) {
   return defineServer({
     app: IDENTITY,
+    // 角色元数据在槽位里声明一次（出 spec 不构造任何东西，所以这里也不该被读取）
+    permissions: { roles: PROBE_ROLES },
     resources: () => ({}),
     config: () => {
       throw new Error('config 不应在出 spec 路径被调用')
@@ -57,9 +67,10 @@ function buildServer(registerPermissionOperations: () => Promise<void>, onMiddle
 }
 
 /** 启动用的定义：`config` 正常返回值（`startServer` 会跑它）。 */
-function buildStartableServer(registerPermissionOperations: () => Promise<void>) {
+function buildStartableServer(registerPermissionOperations: () => Promise<void>, roles: readonly PermissionRoleDefinition[] = PROBE_ROLES) {
   return defineServer({
     app: IDENTITY,
+    permissions: { roles },
     resources: () => ({}),
     config: () => ({ server: { cookieNames: ['token'] } }),
     clients: () => ({}),
@@ -190,8 +201,8 @@ describe('startServer', () => {
       {
         service: string
         version: string
-        operations: { operation: string; roles: string[] }[]
-        roles: { id: string }[]
+        operations: { operation: string; permissions: string[] }[]
+        roles: { key: string; name: string; description: string; global: boolean }[]
       },
     ]
     expect(payload.service).toBe('probe')
@@ -199,9 +210,33 @@ describe('startServer', () => {
     expect(payload.operations.map((item) => item.operation)).toEqual(
       expect.arrayContaining(['probeGet', 'getOpenApiDocument']),
     )
-    // 角色声明与操作目录同源：`x-permission.roles` 聚合进 `roles`，`grants` 落到操作的 `roles`
-    expect(payload.roles).toEqual([PROBE_ROLE])
-    expect(payload.operations.find((item) => item.operation === 'probeGet')?.roles).toEqual([PROBE_ROLE.id])
+    // 两个来源各归各位：操作的角色引用来自文档（`x-permission` 的 key 数组），
+    // 角色元数据来自 `defineServer({ permissions })` 槽位
+    expect(payload.roles).toEqual(PROBE_ROLES)
+    expect(payload.operations.find((item) => item.operation === 'probeGet')?.permissions).toEqual(
+      PROBE_PERMISSION_KEYS,
+    )
+
+    await app.close()
+  })
+
+  it('角色声明按 key 去重（后者覆盖前者），空 key / 空 name 被丢弃', async () => {
+    const registerPermissionOperations = vi.fn(async () => {})
+
+    const app = await startServer(
+      buildStartableServer(registerPermissionOperations, [
+        { key: 'probe.basic', name: '旧名称', description: '旧描述', global: false },
+        { key: '', name: '空 key', description: '', global: true },
+        { key: 'probe.admin', name: '', description: '', global: true },
+        { key: 'probe.basic', name: '探测基本权限', description: '允许调用探测路由', global: true },
+      ]),
+    )
+
+    const [payload] = registerPermissionOperations.mock.calls[0] as unknown as [
+      { roles: { key: string; name: string; description: string; global: boolean }[] },
+    ]
+    // 同一 key 只留一份，且是**后者整条覆盖**（不是字段级 merge）
+    expect(payload.roles).toEqual(PROBE_ROLES)
 
     await app.close()
   })

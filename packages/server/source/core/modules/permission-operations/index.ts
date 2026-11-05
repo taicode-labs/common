@@ -8,55 +8,47 @@
  * 文档里有什么就是什么：框架不给任何路由开「不进文档」的口子，因此也不存在
  * 「路由活着、权限系统里却没有」的隐式状态。
  *
- * ## 角色声明也在这份文档里（`x-permission`）
+ * ## `x-permission` 是角色 key 数组，不是角色声明对象
  *
- * 「这条操作应该授予哪些标准角色」同样随路由走：业务在 `routerSchema({ permission })` 里声明，
- * 框架把它映射成 OpenAPI operation 的 vendor 扩展 `x-permission`（`@fastify/swagger` 会原样
- * 保留 `x-` 前缀字段）。因此角色声明与操作目录**共用同一份唯一真源**，不需要第二套清单。
- *
- * 形状：
+ * 「这条操作应该授予哪些角色」随路由走：业务在 `routerSchema({ permission })` 里写
+ * **角色 key 数组**，框架把它映射成 OpenAPI operation 的 vendor 扩展 `x-permission`
+ * （`@fastify/swagger` 会原样保留 `x-` 前缀字段）：
  *
  * ```ts
  * routerSchema({
- *   operationId: 'getRelease',
+ *   operationId: 'getCurrentUser',
  *   // …
- *   permission: {
- *     roles: [{ id: RELEASE_BASE_ROLE.id, name: '版本基本权限', description: '…', global: true }],
- *     grants: [RELEASE_BASE_ROLE.id],
- *   },
+ *   permission: ['account.basic'],
  * })
  * ```
  *
- * - `roles`：**服务级**角色声明，同一声明重复出现无妨（按 `id` 去重，后者覆盖前者）；
- * - `grants`：**操作级**引用，写 roleId；空/缺省 = 这条操作不自动绑定任何角色（只有管理员能调）。
+ * ## 为什么角色元数据不在这份文档里（旧写法被删的理由）
  *
- * 目录元素形状（`{ operation, summary?, description?, tags? }`）与各仓原自写实现一致：
+ * 这里曾经从 `x-permission` 里同时提取 `roles`（角色元数据，含固定 UUID）与 `grants`
+ * （roleId 引用），汇总成过 `{ operations, roles }` 的目录。删掉的理由：
+ *
+ * 1. **同一角色的元数据被复制到每条引用它的路由上**——改名字要改 N 处，漏改一处就是
+ *    「同名角色两个描述」；而权限中心按 key 幂等写入，最终谁覆盖谁取决于路由注册顺序。
+ * 2. **UUID 属于权限中心分配的身份，不是声明方的输入**——让路由里写死固定 UUID，等于把
+ *    中心侧实现细节复制进每个仓，仓与仓之间也无法协商同一个角色。
+ *
+ * 现在元数据由 `defineServer({ permissions: { roles } })` 声明一次（类型见
+ * `core/types.ts` 的 `PermissionRoleDefinition`），与操作目录一起上报；本模块只负责从文档
+ * 里取**操作清单 + 每条的 key 引用**。这也让「读文档就能知道一条操作要什么角色」仍然成立：
+ * key 就是引用，元数据只是它的定义。
+ *
+ * ## 单位与归一规则
  *
  * - 缺 `operationId` 的条目（如 `parameters` / vendor 扩展）**跳过**；
- * - 缺 `paths` / 空文档 → 返回 `[]`；
- * - `summary` / `description` / `tags` 缺省分别归一为 `''` / `''` / `[]`。
+ * - 缺 `paths` / 空文档 → `{ operations: [] }`；
+ * - `summary` / `description` / `tags` 缺省分别归一为 `''` / `''` / `[]` ；
  *   （正常路径下不会发生：core 的 schema 守卫已在注册期强制四项齐全。）
+ * - `x-permission` **不是数组**时按「没有权限声明」处理（`[]`）——包括旧的对象形状，
+ *   以及任何手写/第三方生成的文档。**不抛错**：目录上报失败会连累整个服务启动，而这里
+ *   能得到的信息已经足够（「这条操作不自动绑定角色」）。
+ * - 数组内的空串 / 非字符串被丢弃，重复 key **保序去重**（首次出现的位置胜出）。
+ *   去重做在这里而不是留给消费方：一份目录里的 key 重复只会让下游做无意义的两遍绑定。
  */
-
-/** 一条标准角色声明（roleId 固定 UUID，由声明方提供；account 侧按 id 幂等 upsert） */
-export interface PermissionRoleDeclaration {
-  /** 角色唯一标识（固定 UUID，一旦分配永不复用） */
-  id: string
-  /** 角色名称（与 account 侧 `PermissionRole.name` 对齐） */
-  name: string
-  /** 角色描述 */
-  description: string
-  /** 是否全局角色（对所有用户自动生效） */
-  global: boolean
-}
-
-/** 路由 schema 里的权限声明（映射到 OpenAPI 的 `x-permission`） */
-export interface PermissionDeclaration {
-  /** 本服务声明的标准角色（按 id 去重） */
-  roles?: readonly PermissionRoleDeclaration[]
-  /** 本操作授予的 roleId（引用 `roles` 或权限中心已存在的角色） */
-  grants?: readonly string[]
-}
 
 /** 单条权限操作（对齐 account `POST /permission/operation/register` 的 `operations` 元素） */
 export interface PermissionOperation {
@@ -64,14 +56,13 @@ export interface PermissionOperation {
   summary: string
   description: string
   tags: string[]
-  /** 该操作应授予的 roleId（`x-permission.grants`）；空 = 不自动绑定 */
-  roles: string[]
+  /** 该操作要求的角色 key（`x-permission`）；空 = 不自动绑定（只有管理员能调） */
+  permissions: string[]
 }
 
-/** 从 OpenAPI 文档提取出的完整目录：操作 + 角色声明 */
+/** 从 OpenAPI 文档提取出的操作目录（**只含操作**；角色元数据来自 `defineServer({ permissions })`） */
 export interface PermissionCatalog {
   operations: PermissionOperation[]
-  roles: PermissionRoleDeclaration[]
 }
 
 /** OpenAPI 操作对象的最小形状（只取提取所需字段） */
@@ -80,7 +71,7 @@ interface OpenApiOperationLike {
   summary?: string
   description?: string
   tags?: string[]
-  'x-permission'?: PermissionDeclaration
+  'x-permission'?: unknown
 }
 
 /** OpenAPI 文档的最小形状（只取 `paths`） */
@@ -88,26 +79,41 @@ interface OpenApiSpecLike {
   paths?: Record<string, Record<string, OpenApiOperationLike | undefined> | undefined>
 }
 
-/** 安全地读一个未知形态的 `x-permission`：只取结构上成立的字段，其余丢弃 */
-function readPermissionDeclaration(value: unknown): PermissionDeclaration {
-  const declaration = (value ?? {}) as Partial<PermissionDeclaration>
-  return {
-    roles: Array.isArray(declaration.roles) ? declaration.roles : undefined,
-    grants: Array.isArray(declaration.grants) ? declaration.grants : undefined,
+/**
+ * 把未知形态的 `x-permission` 归一成角色 key 数组。
+ *
+ * 只接受**数组**：旧的对象形状（`{ roles, grants }`）在这里自然退化为空——它已经是过去式，
+ * 兼容它只会让「还没迁移的路由」看起来一切正常。
+ */
+function readPermissionKeys(value: unknown): string[] {
+  if (!Array.isArray(value)) {
+    return []
   }
+
+  const seen = new Set<string>()
+  const keys: string[] = []
+
+  for (const item of value) {
+    if (typeof item !== 'string' || item === '' || seen.has(item)) {
+      continue
+    }
+    seen.add(item)
+    keys.push(item)
+  }
+
+  return keys
 }
 
 /**
- * 提取权限目录（操作 + 角色声明）。
+ * 提取权限目录（**只有操作**）。
  *
- * 角色按 `id` 去重：同一 roleId 在不同路由上重复声明是**正常**的（复制粘贴不会立刻出错），
- * 后出现的定义覆盖先出现的——与 account 侧「按 id upsert」的语义一致。
+ * 不在这里去重 operationId / 排序：那是「目录对外契约」的决定（首次胜出 + 稳定排序），
+ * 由 `auth` 在提交前统一做；本函数只做**结构提取**，让「文档里有什么」可以被独立断言。
  */
 export function extractPermissionCatalog(openApiSpec: unknown): PermissionCatalog {
   // 出 spec 路径拿到的文档是未知形态；只按结构取字段，缺什么就跳过什么
   const spec = (openApiSpec ?? {}) as OpenApiSpecLike
   const operations: PermissionOperation[] = []
-  const roles = new Map<string, PermissionRoleDeclaration>()
 
   for (const pathItem of Object.values(spec.paths ?? {})) {
     for (const operation of Object.values(pathItem ?? {})) {
@@ -115,39 +121,20 @@ export function extractPermissionCatalog(openApiSpec: unknown): PermissionCatalo
         continue
       }
 
-      const permission = readPermissionDeclaration(operation['x-permission'])
-
-      for (const role of permission.roles ?? []) {
-        if (role && typeof role.id === 'string' && role.id) {
-          roles.set(role.id, {
-            id: role.id,
-            name: typeof role.name === 'string' ? role.name : '',
-            description: typeof role.description === 'string' ? role.description : '',
-            global: role.global === true,
-          })
-        }
-      }
-
       operations.push({
         operation: operation.operationId,
         summary: operation.summary ?? '',
         description: operation.description ?? '',
         tags: operation.tags ?? [],
-        roles: (permission.grants ?? []).filter(
-          (roleId): roleId is string => typeof roleId === 'string' && roleId !== '',
-        ),
+        permissions: readPermissionKeys(operation['x-permission']),
       })
     }
   }
 
-  return { operations, roles: [...roles.values()] }
+  return { operations }
 }
 
-/**
- * 只提取操作（不含服务级角色声明）——保留给只关心「有哪些操作」的调用方。
- *
- * 需要连角色声明一起拿的时候用 `extractPermissionCatalog`。
- */
+/** 只提取操作数组（`extractPermissionCatalog` 的便捷形态；两者是同一份实现） */
 export function extractPermissionOperations(openApiSpec: unknown): PermissionOperation[] {
   return extractPermissionCatalog(openApiSpec).operations
 }
