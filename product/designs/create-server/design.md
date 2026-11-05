@@ -772,6 +772,11 @@ const client: AuthClient = {
 
 ### 5.3 权限声明面：`permissions` 槽位 + `x-permission`
 
+> 注册凭证由**业务侧**解决：框架只规定「`AuthClient.registerPermissionOperations` 由谁实现」，
+> 不内置远程注册的鉴权方式。account 自己的实现是进程内直调（可信）；其它应用按各自
+> `AuthClient` 实现自带凭证（如 account 分配的**服务账号**：标准登录拿 token，调用方
+> 服务端再校验「账号 → 服务名」映射与角色 key 命名空间归属）。
+
 权限相关声明有**两个面**，各自只有一处真源：
 
 | 面 | 声明位置 | 真源 | 内容 |
