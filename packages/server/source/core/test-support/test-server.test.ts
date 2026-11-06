@@ -246,7 +246,68 @@ describe('createTestServer', () => {
     // 而那件事就是 `reprovision()`。外面既没有 `loadTestData` 可以拿它做什么，也没有第二个入口
     // 需要它——挂出去只会让人以为「我该自己编排装载顺序」。
     expect('testData' in testServer).toBe(false)
-    expect(Object.keys(testServer).sort()).toEqual(['app', 'clients', 'config', 'env', 'log', 'reprovision', 'resources', 'services'])
+    expect(Object.keys(testServer).sort()).toEqual(['app', 'clients', 'config', 'env', 'log', 'refreshConfig', 'reprovision', 'resources', 'services'])
+
+    await testServer.app.close()
+  })
+})
+
+describe('TestServer 的 config 是活视图', () => {
+  it('refreshConfig() 之后 testServer.config 立刻是新值（不是装配期快照）', async () => {
+    useEnv({ DATABASE_URL: APP_URL })
+
+    let generation = 0
+    const server = defineServer({
+      app: IDENTITY,
+      resources: () => ({}),
+      configRefresh: { intervalMs: 0 },
+      config: () => {
+        generation += 1
+        return { generation }
+      },
+      clients: () => ({}),
+      services: () => ({}),
+      middlewares: () => [],
+      routers: () => {},
+    })
+
+    const testServer = await createTestServer(server)
+
+    expect(testServer.config.generation).toBe(1)
+
+    await testServer.refreshConfig()
+    expect(generation).toBe(2)
+    // getter 现读：同一个对象、同一次装配，读到的就是新一份
+    expect(testServer.config.generation).toBe(2)
+
+    await testServer.app.close()
+  })
+
+  it('刷新失败时既留旧值、也把错误抛给调用方', async () => {
+    useEnv({ DATABASE_URL: APP_URL })
+
+    let generation = 0
+    const server = defineServer({
+      app: IDENTITY,
+      resources: () => ({}),
+      configRefresh: { intervalMs: 0 },
+      config: () => {
+        generation += 1
+        if (generation === 2) {
+          throw new Error('第 2 次加载失败')
+        }
+        return { generation }
+      },
+      clients: () => ({}),
+      services: () => ({}),
+      middlewares: () => [],
+      routers: () => {},
+    })
+
+    const testServer = await createTestServer(server)
+
+    await expect(testServer.refreshConfig()).rejects.toThrow('第 2 次加载失败')
+    expect(testServer.config.generation).toBe(1)
 
     await testServer.app.close()
   })

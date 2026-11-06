@@ -6,6 +6,7 @@ import {
   createClientsContext,
   createConfigAccess,
   createConfigContext,
+  createConfigRefreshChannel,
   createMiddlewareContext,
   createResourcesContext,
   createRouterContext,
@@ -13,6 +14,7 @@ import {
   liveResources,
   provideConfig,
   readConfigKey,
+  registerConfigRefresh,
   splitResourceUnits,
 } from './context.js'
 import {
@@ -30,7 +32,7 @@ import {
 } from './lifecycle.js'
 import { runShutdown } from './shutdown.js'
 
-import type { ConfigAccess } from './context.js'
+import type { ConfigAccess, ConfigRefreshChannel } from './context.js'
 import type { ResourceSetupUnit } from './lifecycle.js'
 import type { ConfigEnv } from '../env.js'
 import type { AppEnv, AppInstance, ClientsView, ErrorClassifier, LoggerLike, MiddlewareEntry, ResourcesView, Server } from '../types.js'
@@ -90,6 +92,8 @@ export interface BootContext<Resources, Config, Clients, Services, Env> {
   service: string
   /** `config` 槽位的**读取能力**（出 spec 路径未产出 → `read()` 抛错） */
   configAccess: ConfigAccess<Config>
+  /** `config` 的**刷新通道**（`buildConfig` 接上实现；出 spec 路径恒未接上） */
+  configRefresh: ConfigRefreshChannel
   disposers: StageDisposers
 }
 
@@ -111,6 +115,10 @@ export function createDocumentContext<Resources, Config, Clients, Services, Env>
 
 function buildContext<Resources, Config, Clients, Services, Env>(server: Server<Resources, Config, Clients, Services, Env>, env: AppEnv<Env>, app: FastifyInstance): BootContext<Resources, Config, Clients, Services, Env> {
   const log = app.log
+  const configRefresh = createConfigRefreshChannel()
+
+  // 通道按实例登记（旁表，不装饰 app）：入口函数据此暴露 `refreshConfig(app)`
+  registerConfigRefresh(app, configRefresh)
 
   return {
     server,
@@ -120,6 +128,7 @@ function buildContext<Resources, Config, Clients, Services, Env>(server: Server<
     log,
     service: server.app.service,
     configAccess: createConfigAccess<Config>(),
+    configRefresh,
     disposers: {
       resources: new Disposer({ log, label: 'resources' }),
       config: new Disposer({ log, label: 'config' }),
@@ -242,13 +251,63 @@ export async function registerDocumentCoreStep<Resources, Config, Clients, Servi
   await registerDocumentCore(ctx.app, { identity: ctx.server.app, permissions: ctx.server.permissions })
 }
 
-/** `config(ctx)`：**仅运行期**（出 spec 路径不跑） */
-export async function buildConfig<Resources, Config, Clients, Services, Env>(ctx: BootContext<Resources, Config, Clients, Services, Env>, resources: ResourcesView<Resources>): Promise<void> {
-  const config = (await ctx.server.config(
-    createConfigContext({ env: ctx.env, log: ctx.log, disposer: ctx.disposers.config, resources }),
-  )) as Awaited<Config>
+/** `config` 自动更新的默认间隔（毫秒）。用「分钟级节拍 + 原子替换」，不是缓存 TTL 语义。 */
+export const DEFAULT_CONFIG_REFRESH_INTERVAL_MS = 60_000
 
-  provideConfig(ctx.configAccess, config)
+/**
+ * `config(ctx)`：**仅运行期**（出 spec 路径不跑）。
+ *
+ * 工厂先跑一次拿到首份配置，之后按 `configRefresh.intervalMs`（默认 60s）**自动重跑**，
+ * 也可由 `refreshConfig(app)` 手动触发。每次成功的重跑都原子替换 `ConfigAccess` 里的值，
+ * 因此所有 `ctx.config` 消费点（getter）都读到最新一份。
+ *
+ * **失败语义 fail-open**：重跑抛错时保留上一份配置、只 `log.error`——配置源短暂不可用
+ * （库在切换、网络抖动）不应该让整个进程退化成「没有配置」。启动期首次加载失败仍然**抛**：
+ * 那时没有任何「上一份」可留，带着半份配置开门更糟。
+ *
+ * 定时器归 `ctx.disposers.config` 所有，关闭时（`config` 阶段）被清掉；并 `unref()`，
+ * 单独跑脚本时不会因为它在跑而吊住事件循环。
+ */
+export async function buildConfig<Resources, Config, Clients, Services, Env>(ctx: BootContext<Resources, Config, Clients, Services, Env>, resources: ResourcesView<Resources>): Promise<void> {
+  const loadConfigOnce = async (): Promise<void> => {
+    const config = (await ctx.server.config(
+      createConfigContext({ env: ctx.env, log: ctx.log, disposer: ctx.disposers.config, resources }),
+    )) as Awaited<Config>
+
+    // 引用级整体替换：读到的永远是「上一次成功的完整值」，不存在读到半份的窗口
+    provideConfig(ctx.configAccess, config)
+  }
+
+  // 首份配置：失败就抛，启动随之失败（此时没有「上一份」可留）
+  await loadConfigOnce()
+
+  const intervalMs = ctx.server.configRefresh?.intervalMs ?? DEFAULT_CONFIG_REFRESH_INTERVAL_MS
+
+  ctx.configRefresh.attach(async (): Promise<void> => {
+    try {
+      await loadConfigOnce()
+      ctx.log.debug({ service: ctx.service, stage: CONFIG_STAGE }, '[config] refreshed')
+    } catch (error) {
+      // fail-open：保留上一份配置。手动刷新需要**知道**失败，所以这里抛，由调用方决定怎么报
+      ctx.log.error({ service: ctx.service, stage: CONFIG_STAGE, error }, '[config] refresh failed: keep previous value')
+      throw error
+    }
+  })
+
+  if (intervalMs <= 0) {
+    return
+  }
+
+  const timer = setInterval(() => {
+    // 定时触发的失败已经在 attach 的实现里 `log.error` 过了，这里只需吞掉 rejection
+    // （单飞保证重叠节拍复用同一次重跑，不会堆积）
+    void ctx.configRefresh.refresh().catch(() => undefined)
+  }, intervalMs)
+
+  timer.unref()
+  ctx.disposers.config.add(() => {
+    clearInterval(timer)
+  })
 }
 
 /**

@@ -95,7 +95,10 @@ export function splitResourceUnits(resources: object): {
  * 因此这里只暴露读：`available`（有没有产出）+ `read()`（读，未产出即抛）。
  *
  * 写入通道是**私有 Symbol**（本文件内、不导出）：调用方连键名都写不出来，只能通过
- * `provideConfig()` 写，而它只被 `buildConfig` 调用。
+ * `provideConfig()` 写，而它只被 `buildConfig`（含自动 / 手动刷新）调用。
+ *
+ * **值是可变槽位**：刷新时 `provideConfig()` 用新值整体替换旧值（引用级原子替换，永不出现
+ * `undefined` 中间态），因此持有 `access` 的 getter 天然读到最新一份。
  */
 export interface ConfigAccess<Config> {
   /** `config` 槽位是否已产出（出 spec 路径恒为 `false`） */
@@ -142,6 +145,77 @@ export function provideConfig<Config>(access: ConfigAccess<Config>, value: Await
     throw new Error('[config] 非法写入：`ConfigAccess` 只能由 `createConfigAccess()` 产出')
   }
   write(value)
+}
+
+/**
+ * `config` 的**刷新通道**（对外暴露成 `refreshConfig(app)`）。
+ *
+ * 装配期 `buildConfig` 用 `attach()` 接上真正的重跑实现；出 spec 路径不跑 `config` 槽位，
+ * 因此永远停在「未接上」——此时调用它抛 `CONFIG_UNAVAILABLE`，与 `read()` 同一口径。
+ *
+ * 通道本身**不持有配置值**（值仍在 `ConfigAccess` 里），只负责「触发一次重跑」，
+ * 所以在 `buildContext` 阶段就能登记（此时还读不到配置）。
+ */
+export interface ConfigRefreshChannel {
+  /** 立即重跑 `config` 工厂并原子替换；未接上实现时抛 `CONFIG_UNAVAILABLE`。失败**不吞**（抛给调用方） */
+  refresh(): Promise<void>
+  /** 接上重跑实现（只由 `buildConfig` 调用一次） */
+  attach(run: () => Promise<void>): void
+}
+
+export function createConfigRefreshChannel(): ConfigRefreshChannel {
+  let run: (() => Promise<void>) | undefined
+  let inFlight: Promise<void> | undefined
+
+  return {
+    refresh(): Promise<void> {
+      if (run === undefined) {
+        return Promise.reject(
+          new SystemError(
+            'CONFIG_UNAVAILABLE',
+            undefined,
+            '配置尚未就绪（generateOpenApi 路径不跑 config 槽位）：没有可刷新的配置',
+          ),
+        )
+      }
+      // 单飞：同一时刻只允许一次重跑在飞。重叠的触发（定时器撞上手动刷新）**复用**同一次结果，
+      // 既不堆积库查询，也不会让「手动刷新的错误」被后来的定时器覆盖掉。
+      const pending = inFlight
+      if (pending !== undefined) {
+        return pending
+      }
+      // `run` 声明为 `() => Promise<void>`，因此不会同步抛错，`inFlight` 的赋值与清空不会错序
+      const tracked = run().finally(() => {
+        inFlight = undefined
+      })
+      inFlight = tracked
+      return tracked
+    },
+    attach(next: () => Promise<void>): void {
+      run = next
+    },
+  }
+}
+
+/**
+ * `app → 刷新通道` 的旁表：刷新能力**不装饰到 Fastify 实例上**。
+ *
+ * 理由与 `ConfigAccess` 一致——装饰一个 `refreshConfig` 属性等于把「写配置」的入口发给每个
+ * 拿得到 `app` 的单元；旁表只让 `refreshConfig(app)` 这个具名函数能拿到通道。
+ */
+const configRefreshChannels = new WeakMap<object, ConfigRefreshChannel>()
+
+export function registerConfigRefresh(app: object, channel: ConfigRefreshChannel): void {
+  configRefreshChannels.set(app, channel)
+}
+
+/** 取某个实例的刷新通道；没装配过（或出 spec 路径）即抛 `CONFIG_UNAVAILABLE` */
+export function getConfigRefresh(app: object): ConfigRefreshChannel {
+  const channel = configRefreshChannels.get(app)
+  if (channel === undefined) {
+    throw new SystemError('CONFIG_UNAVAILABLE', undefined, '这个实例不是本框架装配出来的：没有可刷新的配置')
+  }
+  return channel
 }
 
 /** 按**已知键**从配置值里取字段（框架内置单元消费配置的单一入口；不做形状校验） */

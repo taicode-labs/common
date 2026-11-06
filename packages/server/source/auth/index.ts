@@ -97,7 +97,8 @@ const DEFAULT_COOKIE_NAMES: readonly string[] = ['token']
 /**
  * 解析 cookie 名：显式参数 → 配置 `server.cookieNames` → 缺省值。
  *
- * **必须请求期调用**：出 spec 路径不跑 `config` 槽位，`ctx.config` 读到即抛 `CONFIG_UNAVAILABLE`。
+ * **必须请求期调用**：一是出 spec 路径不跑 `config` 槽位（`ctx.config` 读到即抛 `CONFIG_UNAVAILABLE`），
+ * 二是配置会被框架自动刷新——请求期现读才能跟上新值。
  */
 function resolveCookieNames(config: unknown, declared?: readonly string[]): readonly string[] {
   if (declared !== undefined && declared.length > 0) {

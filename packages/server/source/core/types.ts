@@ -382,12 +382,25 @@ export type ResourcesFactory<Resources, Env = object> = (ctx: ResourcesContext<E
  *
  * ```ts
  * config: async ({ resources }) => {
- *   const row = await resources.database.systemConfig.findFirst()   // 启动期一次读库
+ *   const row = await resources.database.systemConfig.findFirst()   // 每次重跑都再读一次
  *   return { cors: row?.cors ?? defaultCors, webhook: { url: row?.webhookUrl } }
  * }
  * ```
  *
- * 返回值是**启动期快照**：进程内不再变，没有热更新通道。要能随时改的开关放数据库、请求期现读。
+ * ## 返回值是**可刷新的快照**（自动更新）
+ *
+ * 工厂**会被重复执行**：首次在装配期，之后按 `configRefresh.intervalMs`（默认 60s）自动重跑，
+ * 或由 `refreshConfig(app)` 手动触发（如管理端写入配置后）。每次成功重跑都会**原子替换**读到的
+ * 值，因此所有消费点看到的都是最新一份：
+ *
+ * - `services` / `middlewares` 的 `ctx.config` 是 **getter**，每次读都取当前值；
+ * - 已持有 `ctx.config` 引用（如 `clients` 构造期解构出来的字段）是**旧快照**——要跟随更新就
+ *   在运行期现读，见 `app/index.ts` 的消费范式。
+ *
+ * 失败语义是**fail-open**：重跑抛错时保留上一份配置并 `log.error`，不会让进程带着半份配置运行。
+ *
+ * ⚠️ 工厂里的 `disposer` 是 `config` 阶段的**共享**释放器（不是每次重跑一份）：工厂重复执行期间
+ * 每次都 `disposer.add(...)` 会累积。这里只该读数据 / 拼装值，长生命周期资源放 `resources`。
  */
 export interface ConfigContext<Resources, Env = object> {
   readonly env: AppEnv<Env>
@@ -398,6 +411,12 @@ export interface ConfigContext<Resources, Env = object> {
 }
 
 export type ConfigFactory<Resources, Config, Env = object> = (ctx: ConfigContext<Resources, Env>) => Config
+
+/** `config` 自动更新策略（`ServerConfig.configRefresh`） */
+export interface ConfigRefreshOptions {
+  /** 自动重跑 `config` 工厂的间隔（毫秒）；`0` 关闭自动重跑，只保留 `refreshConfig(app)` */
+  intervalMs?: number
+}
 
 /**
  * `clients(ctx)` 的入参：`log` + `disposer` + `resources` + `config`。
@@ -652,6 +671,19 @@ export interface ServerConfig<Resources, Config, Clients = object, Services = ob
    */
   resources: ResourcesFactory<Resources, Env>
   config: ConfigFactory<NoInfer<Resources>, Config, Env>
+  /**
+   * `config` 的自动更新策略（**可选**，缺省 = 自动、60 秒一次）。
+   *
+   * 工厂会被**重复执行**，成功的重跑原子替换 `ctx.config` 看到的值（见 `ConfigContext`）。
+   *
+   * - `intervalMs`：自动重跑间隔（毫秒）。`0` = **只保留手动刷新**（`refreshConfig(app)`），
+   *   例如配置只在管理端写入时才变的场景，避免无谓的库查询；
+   * - 不做「监听配置文件」之类的外部触发：配置源在工厂里，框架只负责按节拍重跑它。
+   *
+   * ⚠️ 重跑是**异步且不阻塞请求**的：请求始终读到「上一份成功加载的配置」，因此
+   * `intervalMs` 设得比一次加载耗时更短不会堆积（同一时刻只有一个重跑在飞，重叠的节拍直接跳过）。
+   */
+  configRefresh?: ConfigRefreshOptions
   /**
    * 外部服务客户端（**我们调用的、地址/凭证来自业务配置的外部服务**）。
    *

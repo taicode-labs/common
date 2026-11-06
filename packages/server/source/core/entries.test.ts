@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { createAuthMiddleware } from '../auth/index.js'
-import { defineServer, generateOpenApi, startServer } from './entries.js'
+import { defineServer, generateOpenApi, refreshConfig, startServer } from './entries.js'
 import { routerSchema } from './modules/schema/builders.js'
 import { defineResource } from './resource.js'
 
@@ -602,5 +602,144 @@ describe('resources 单元生命周期（setup / dispose）', () => {
     await generateOpenApi(server)
 
     expect(onSetup).not.toHaveBeenCalled()
+  })
+})
+
+describe('config 自动更新（refreshConfig / configRefresh 节拍）', () => {
+  beforeAll(() => {
+    process.env.API_PORT = '0'
+  })
+
+  /** 每次跑 `config` 工厂返回不同的一代，便于区分「读到的是哪一份」 */
+  type RefreshableOptions = { intervalMs?: number; failTimes?: number[] }
+
+  function buildRefreshableServer(options: RefreshableOptions = {}) {
+    let generation = 0
+    const failures = new Set(options.failTimes ?? [])
+
+    const server = defineServer({
+      app: IDENTITY,
+      resources: () => ({}),
+      // `configRefresh` 只影响自动节拍，不影响「首份配置」与手动刷新
+      ...(options.intervalMs === undefined ? {} : { configRefresh: { intervalMs: options.intervalMs } }),
+      config: () => {
+        generation += 1
+        if (failures.has(generation)) {
+          throw new Error(`第 ${generation} 次加载失败`)
+        }
+        return { generation }
+      },
+      clients: () => ({}),
+      // 关键写法：传取值函数，构造期不冻结配置（解构 `config` 就等于拷贝启动时那一份）
+      services: (ctx) => ({ currentGeneration: (): number => ctx.config.generation }),
+      middlewares: () => [],
+      routers: ({ app, services }) => {
+        app.get('/generation', { schema: ROUTE_SCHEMA }, async () => ({ generation: services.currentGeneration() }))
+      },
+    })
+
+    return { server, generation: () => generation }
+  }
+
+  async function readGeneration(app: Awaited<ReturnType<typeof startServer>>): Promise<number> {
+    const response = await app.inject({ method: 'GET', url: '/generation' })
+    // 响应统一走信封：`{ status, message, data }`
+    return (response.json() as { data: { generation: number } }).data.generation
+  }
+
+  it('refreshConfig 后，请求期读到的就是新值（消费点无需重启、无需重建）', async () => {
+    const { server } = buildRefreshableServer()
+    const app = await startServer(server)
+
+    expect(await readGeneration(app)).toBe(1)
+
+    await refreshConfig(app)
+    expect(await readGeneration(app)).toBe(2)
+
+    await refreshConfig(app)
+    expect(await readGeneration(app)).toBe(3)
+
+    await app.close()
+  })
+
+  it('按 configRefresh.intervalMs 自动重跑（不必手动触发）', async () => {
+    const { server, generation } = buildRefreshableServer({ intervalMs: 20 })
+    const app = await startServer(server)
+
+    expect(generation()).toBe(1)
+
+    // 轮询而不是死等固定时长：节拍是 real timer，机器忙时不能假设「等 60ms 一定跑过两轮」
+    await vi.waitFor(() => expect(generation()).toBeGreaterThan(1), { timeout: 2000, interval: 10 })
+    expect(await readGeneration(app)).toBe(generation())
+
+    await app.close()
+  })
+
+  it('configRefresh.intervalMs = 0 关闭自动节拍（只剩手动刷新）', async () => {
+    const { server, generation } = buildRefreshableServer({ intervalMs: 0 })
+    const app = await startServer(server)
+
+    await new Promise((resolve) => setTimeout(resolve, 120))
+    expect(generation()).toBe(1)
+
+    // 关闭自动更新的意思只是「不自动」，手动入口照常可用
+    await refreshConfig(app)
+    expect(generation()).toBe(2)
+
+    await app.close()
+  })
+
+  it('重跑失败时 fail-open：保留上一份配置，只记日志；手动刷新把错误抛给调用方', async () => {
+    const { server } = buildRefreshableServer({ intervalMs: 0, failTimes: [2] })
+    const app = await startServer(server)
+
+    expect(await readGeneration(app)).toBe(1)
+
+    // 第 2 次加载失败 → 值不变
+    await expect(refreshConfig(app)).rejects.toThrow('第 2 次加载失败')
+    expect(await readGeneration(app)).toBe(1)
+
+    // 恢复后再刷，回到正常链路（失败没有污染内部状态）
+    await refreshConfig(app)
+    expect(await readGeneration(app)).toBe(3)
+
+    await app.close()
+  })
+
+  it('first load 失败仍然让启动失败（没有「上一份」可留）', async () => {
+    const { server } = buildRefreshableServer({ failTimes: [1] })
+
+    await expect(startServer(server)).rejects.toThrow('第 1 次加载失败')
+  })
+
+  it('关闭后节拍停止（不再重跑 config 工厂）', async () => {
+    const { server, generation } = buildRefreshableServer({ intervalMs: 20 })
+    const app = await startServer(server)
+
+    await vi.waitFor(() => expect(generation()).toBeGreaterThan(1), { timeout: 2000, interval: 10 })
+
+    await app.close()
+
+    const afterClose = generation()
+    await new Promise((resolve) => setTimeout(resolve, 120))
+    expect(generation()).toBe(afterClose)
+  })
+
+  it('出 spec 路径的实例没有可刷新的配置：refreshConfig 抛 CONFIG_UNAVAILABLE', async () => {
+    // 出 spec 路径同样走 `buildContext`（通道按实例登记），但 `config` 槽位从不运行 →
+    // 通道一直是「未接上」，与 `ctx.config` 读到即抛是同一口径
+    const { createDocumentContext } = await import('./boot/steps.js')
+    const { server } = buildRefreshableServer({ intervalMs: 0 })
+    const ctx = createDocumentContext(server, { ENV: 'development' } as never)
+
+    await expect(refreshConfig(ctx.app)).rejects.toMatchObject({ type: 'CONFIG_UNAVAILABLE' })
+    await ctx.app.close()
+  })
+
+  it('不是本框架装配出来的实例：refreshConfig 抛 CONFIG_UNAVAILABLE（而不是 undefined.refresh）', async () => {
+    const { default: Fastify } = await import('fastify')
+    const app = Fastify()
+    await expect(refreshConfig(app)).rejects.toMatchObject({ type: 'CONFIG_UNAVAILABLE' })
+    await app.close()
   })
 })

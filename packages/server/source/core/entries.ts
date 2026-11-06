@@ -19,6 +19,7 @@ import {
   setupResources,
 } from './boot/steps.js'
 import { loadEnvironment, resolveConfigEnv, CLEANABLE_ENVS } from './env.js'
+import { getConfigRefresh } from './boot/context.js'
 import { SERVER_BRAND } from './types.js'
 import { discoverTestDataModules, loadTestData } from './test-support/testdata.js'
 
@@ -210,7 +211,10 @@ export async function startServer<Resources, Config, Clients, Services, Env>(ser
       const testDataCtx: TestDataContext<Resources, Env, Config, Clients, Services> = {
         env,
         resources,
-        config: ctx.configAccess.read(),
+        // getter：装载脚本期间若恰好撞上一次自动刷新，读到的就是当前那份
+        get config(): Awaited<Config> {
+          return ctx.configAccess.read()
+        },
         clients,
         services,
         log: ctx.log,
@@ -230,6 +234,28 @@ export async function startServer<Resources, Config, Clients, Services, Env>(ser
   detachSignalHandlers = attachSignalHandlers(ctx.app, ctx.log)
 
   return ctx.app
+}
+
+/**
+ * `refreshConfig()`——**立即**重跑 `config` 工厂并原子替换（自动更新之外的显式入口）。
+ *
+ * 典型场景：管理端写完配置表，希望**当前实例立刻生效**，而不是等下一个自动节拍：
+ *
+ * ```ts
+ * const app = await startServer(server)
+ * // …管理端 handler 里，写库成功后
+ * await refreshConfig(app)
+ * ```
+ *
+ * - **成功**：返回后 `ctx.config` 已经是新值（下一次读即生效，无需重启）；
+ * - **失败**：错误**原样抛给调用方**（不像自动节拍那样只 `log.error`），因为手动刷新通常是
+ *   「写完立刻验证」链路的一环——失败必须让调用方看见，而不是静默留旧值；
+ * - 与自动节拍**共享单飞**：撞上正在跑的一次重跑时复用同一次结果，不会并发读库。
+ *
+ * 传 `generateOpenApi` 之类没有装配过 `config` 的实例时抛 `SystemError('CONFIG_UNAVAILABLE')`。
+ */
+export async function refreshConfig(app: FastifyInstance): Promise<void> {
+  await getConfigRefresh(app).refresh()
 }
 
 /**

@@ -85,8 +85,15 @@ export interface TestServer<Resources, Config, Clients, Services, Env> {
   readonly env: AppEnv<Env>
   /** `resources` 槽位产物（`false` 键已按 `Live<Value>` 剔除） */
   readonly resources: ResourcesView<Resources>
-  /** `config` 槽位产物（`Awaited<>` 归一） */
+  /**
+   * `config` 槽位产物（`Awaited<>` 归一）。
+   *
+   * **是 getter，不是快照**：`config` 由框架自动刷新（`configRefresh`）或 `refreshConfig()`
+   * 手动触发后，这里读到的就是新值——需要「刷新前后」对比的用例不必重建实例。
+   */
   readonly config: Awaited<Config>
+  /** 立即重跑 `config` 工厂（与生产入口的 `refreshConfig(app)` 同一实现） */
+  refreshConfig(): Promise<void>
   /** `clients` 槽位产物 */
   readonly clients: ClientsView<Clients>
   /** `services` 槽位产物（已 `init()` 过；测试直接拿它调方法，不 mock） */
@@ -240,7 +247,10 @@ async function assemble<Resources, Config, Clients, Services, Env>(server: Serve
   const testDataCtx: TestDataContext<Resources, Env, Config, Clients, Services> = {
     env,
     resources,
-    config: ctx.configAccess.read(),
+    // getter：脚本跑的过程中若恰好撞上一次自动刷新，读到的就是当前那份
+    get config(): Awaited<Config> {
+      return ctx.configAccess.read()
+    },
     clients,
     services,
     log: ctx.log,
@@ -254,7 +264,10 @@ async function assemble<Resources, Config, Clients, Services, Env>(server: Serve
     app: ctx.app,
     env,
     resources,
-    config: ctx.configAccess.read(),
+    get config(): Awaited<Config> {
+      return ctx.configAccess.read()
+    },
+    refreshConfig: (): Promise<void> => ctx.configRefresh.refresh(),
     clients,
     services,
     log: ctx.log,

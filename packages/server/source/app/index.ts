@@ -21,10 +21,13 @@
 //   // 加载都走内置逻辑，框架不提供自定义加载。
 //   resources: ({ env, disposer }) => ({ database: createDatabase(env.DATABASE_URL) }),
 //
-//   // 启动期的配置快照：可以读库，一次读完、进程内不再变
+//   // 配置：可以读库。**工厂会被重复执行**——首份在装配期，之后按 configRefresh.intervalMs
+//   // （默认 60s）自动重跑，或 app 侧调 refreshConfig(app) 立刻重跑；成功即原子替换。
 //   config: ({ resources }) => loadConfig(resources),
 //
-//   // 可选：我们调用的外部服务（地址 / 凭证来自 config，故排在 config 之后）；没有就省略
+//   // 可选：我们调用的外部服务（地址 / 凭证来自 config，故排在 config 之后）；没有就省略。
+//   // 注意：这里解构出来的是**构造时那一份**——客户端属「连接参数」，本就不该中途变；
+//   // 要能变的开关放 service / middleware 在请求期现读 `ctx.config`。
 //   clients: ({ config }) => ({ webhook: createWebhookClient(config.webhook) }),
 //
 //   // 业务单元：**服务之间禁止互依**，要共享的东西放 clients
@@ -64,9 +67,9 @@
 // |---|---|---|---|
 // | `resources` | `env`（可标注扩展） / `log` / `disposer` / `registerClassifyError` | `config` / `services` / `app` | 资源只依赖 env，从结构上消灭「资源依赖配置」的循环 |
 // | `config` | `env`（可标注扩展） / `log` / `disposer` / `resources` | `services` / `app` | 此时服务还没构造 |
-// | `clients`（可选） | `log` / `disposer` / `resources` / `config` | `env` / `services` / `app` | 运行期不许回头读 env；客户端地址来自 config |
-// | `services` | `log` / `disposer` / `resources` / `config` / `clients` | `env` / `services` / `app` | 服务层属运行期；禁 service 互依 |
-// | `middlewares` | `app` / `log` / `disposer` / `services` / `config` / `clients` | `resources` / `env` | 中间件碰数据必须穿过 service |
+// | `clients`（可选） | `log` / `disposer` / `resources` / `config`（getter） | `env` / `services` / `app` | 运行期不许回头读 env；客户端地址来自 config |
+// | `services` | `log` / `disposer` / `resources` / `config`（getter） / `clients` | `env` / `services` / `app` | 服务层属运行期；禁 service 互依 |
+// | `middlewares` | `app` / `log` / `disposer` / `services` / `config`（getter） / `clients` | `resources` / `env` | 中间件碰数据必须穿过 service |
 // | `routers` | `app` / `log` / `disposer` / `services` / `clients` | `resources` / `env` / `config` | 路由只能穿过 service |
 //
 // 唯一的**可选**槽位是 `clients`（省略即空客户端包）；其余槽位恒定，没有业务路由也要写
@@ -76,6 +79,55 @@
 //
 // 资源释放**在创建处登记**：`ctx.disposer.add(() => closeXxx())`，关闭时框架按阶段逆序 flush，
 // 调用方不需要在任何地方再写一遍 close 逻辑。
+//
+// ─────────────────────────────────────────────────────────────
+// ## 配置怎么消费（`config` 会自动更新，所以你**必须**现读）
+// ─────────────────────────────────────────────────────────────
+//
+// `config` 工厂会被**重复执行**（默认 60s 一次，或 `refreshConfig(app)` 手动触发），每次成功都
+// 原子替换整个配置值。于是有一条硬规则：
+//
+// > **在请求期从 `ctx.config` 现读；不要把配置值拷贝进构造期闭包。**
+//
+// 下面两种写法**都能编译通过**，但只有第二种会跟随更新：
+//
+// ```ts
+// // ❌ 构造期解构 = 冻结成启动时的那一份，之后配置再变也读不到
+// services: ({ config }) => ({ flags: createFlagsService(config.features) }),
+//
+// // ✅ 传取值函数，在用到的那一刻才读
+// services: ({ config }) => ({ flags: createFlagsService(() => config.features) }),
+//
+// // ✅ 更常见的写法：service 根本不认识 config，由中间件 / handler 在请求期取出再传进去
+// services: () => ({ user: createUserService() }),
+// middlewares: (ctx) => [createCorsMiddleware(ctx)],   // 内部：readConfigKey(ctx.config, 'cors')，每次请求现读
+// ```
+//
+// 各槽位的最佳姿势：
+//
+// - **`services` / `middlewares`**：拿到的 `ctx.config` 是 **getter**，`ctx.config` 每次访问都取
+//   当前值——只要不在构造期解构，就自动跟随。框架内置单元（`cors` / `auth` / `cookie` /
+//   系统路由）都是这个写法。
+// - **`clients`**：同样拿到 getter，但客户端通常在构造期就要定地址 / 凭证。这类值本就属于
+//   「连接参数」，不会中途变；要能变的开关（灰度、限流阈值）放 service / middleware 现读。
+// - **`routers`**：**完全拿不到 `config`**（只能穿过 service）。需要配置的路由参数由 service
+//   暴露成方法（内部现读），不要试图在路由层读配置。
+// - **`resources` / 进程启动前的逻辑**：拿不到 `config`。用 `env`。
+//
+// ## `config` 与「配置管理服务」不是一回事
+//
+// `config` 工厂里的数据源由谁维护（写库、缓存、管理端接口、失效通知）是**业务自己的事**，
+// 框架不参与。account 的 `systemConfigService` 就是这样一层：它是 `loadConfig` 的**数据源管理**
+// （事务写入 + 进程内缓存 + 管理端 API），与框架的「按节拍重跑 `config` / getter 现读」是两条
+// 正交的线——前者决定「库里的值是什么」，后者决定「进程什么时候看到它」。两边配合的典型链路是：
+//
+// ```ts
+// // 管理端写完配置 → 立刻让当前实例看到（而不是等下一个自动节拍）
+// await systemConfigService.setupSystem(input)   // 业务：写库 + 自己的缓存
+// await refreshConfig(app)                       // 框架：重跑 config 工厂，原子替换
+// ```
+//
+// 自动节拍负责「别的实例最终也会看到」；`refreshConfig` 负责「本实例立刻看到，且失败要报错」。
 //
 // ─────────────────────────────────────────────────────────────
 // ## 路由怎么写（`operationId` 必须有）
@@ -127,7 +179,7 @@
 import '../core/type-augment.js'
 
 // ── 入口 API（定义 / 启动 / 出文档 / 测试）─────────────────────────
-export { defineServer, startServer, generateOpenApi } from '../core/entries.js'
+export { defineServer, startServer, generateOpenApi, refreshConfig } from '../core/entries.js'
 // 测试对象的**唯一**构造方式：同一份 `defineServer` 定义、同一套装配，不给槽位覆盖入口。
 //
 // env 加载、测试库结算、闸门、`process.env.DATABASE_URL` 改写都是它的**内部步骤**，
@@ -354,6 +406,7 @@ export type {
   ClientsFactory,
   ClientsView,
   ConfigContext,
+  ConfigRefreshOptions,
   LoggerLike,
   Middleware,
   MiddlewareContext,
