@@ -903,7 +903,7 @@ export interface RouterContext<S, CL = unknown> {
 - **`env` 只属引导期**：`services` / `clients` / `middlewares` / `routers` 的 ctx **都没有 `env`** → 运行期读 env 是编译错误。运行期需要的 env 派生值一律经 `resources` / `config`。
 - **`resources` 挂在 `ctx.resources`**、**`clients` 挂在 `ctx.clients`**：不再摊平到 ctx，故不存在保留键 / 交叉 `never` 问题。
 - **`clients` 是共享出口**：`clients` 阶段产物一次构造，`services` / `middlewares` / `routers` 看到的是**同一实例**（`services` 之间仍禁止互依，共享只能经 `clients`）。
-- **`ctx.config` 是可刷新的快照**：`services` / `middlewares` / `clients` 拿到的 `Awaited<C>` 是**同一个可替换槽位上的稳定 Proxy**——每次自动重跑 / 手动刷新都整体换引用，代理的每个陷阱都转发到槽位现读，所以连「把 `config` 交给别的对象持有」也自动跟随（§10-13）。**代理只有一层**：`ctx.config.x` 是活读，但把 `ctx.config.x.y` 取出来长期持有仍是旧对象——要一直最新就每次现取。出 spec 路径下该代理抛 `SystemError('CONFIG_UNAVAILABLE')`（§3.2 规则 B 补充）。
+- **`ctx.config` 是可刷新的快照**：`services` / `middlewares` / `clients` 拿到的 `Awaited<C>` 是**同一个可替换槽位上的稳定 Proxy**——每次自动重跑 / 手动刷新都整体换引用，代理的每个陷阱都转发到槽位现读，所以连「把 `config` 交给别的对象持有」也自动跟随（§10-13）。**代理是深层的**：任意深度的读都回槽位解析，连 `const { x } = ctx.config` 解构出的子对象在整体替换后也读到新值——消费点无需为刷新改写代码。出 spec 路径下该代理抛 `SystemError('CONFIG_UNAVAILABLE')`（§3.2 规则 B 补充）。
 - **`ctx.services` 的键恒等于 `services` 工厂返回对象的键**：`name` 只影响报错里的展示名与逐单元日志（§7.1），不改键名（避免运行期取值错位）。
 - 构造期限制（规则 B）：`resources` / `clients` / `services` / `routers` / `middlewares` 不得在构造期查库 / 连 Redis。
 
@@ -1084,7 +1084,7 @@ generateOpenApi:
 - **必须同步改造的调用点**（env 改由框架固定加载、配置改由 `config` 提供后）：`prisma.config.ts`、`test/global-setup.ts`、`test/prisma.ts`、`scripts/seed-*.ts`（工具进程统一改调 `loadRuntimeEnvironment()`）；`vitest.config.ts` **不再做任何 env / 数据库结算**（全交给 `createTestServer`），只保留 `API_PORT=0`。
 - **测试数据改走 `testdata/`（§4.5 / §10-29）**：各仓把散落在 `test/prisma.ts` / `helpers/database/reset.ts` / `beforeEach` 里的清库与灌样本逻辑，搬成 `packages/server/testdata/*.ts` 的一组脚本（`load(ctx)` / `cleanup(ctx)`，`ctx` = `{ env, resources, config, clients, services, log }`）。测试里不再 `await resetDatabase()`，改 `server = await server.reprovision()`。`testdata/` 的位置固定在**服务包根目录**（`packages/server/testdata`，与 `package.json` 同级），因为 vitest 的 `cwd` 就是服务包根。
 - **测试**：`config.mock.ts` 改为注入 `config`；测试对象一律由 `createTestServer(server)` 产出（不另造 `createTestApp` / `createTestDb`）。每阶段验收统一加一条：**测试用例数不减少、全绿**。
-- **迁移注意（行为变更）**：① 日志**始终开启**（此前 `logger: false`），需确认各环境日志采集 / 轮转并就位，并注入 `LOG_LEVEL`；② `cors` 从此**开始读配置**，迁移前人工核对目标环境 `systemConfig.cors` 行；③ 中间件为「**有序数组**」：**数组位置即注册序**（需保证 `auth` 早于 `rateLimit`，数组写法让它一眼可见，见 §4.2）；④ `routers` 必填，无业务路由也要写 `() => {}`；⑤ `config` **不再是启动期快照**——`ctx.config` 是稳定 Proxy 活视图，每次读都回到槽位取当前一份（§6 / §10-13）；唯一仍会冻结的写法是把嵌套值（如 `const { cors } = ctx.config`）取出来长期持有，要跟随更新就每次现取。管理端写完配置要「立刻生效」时调 `refreshConfig(app)`，框架内部节拍（60s，不可配置）只负责让其它实例最终收敛。
+- **迁移注意（行为变更）**：① 日志**始终开启**（此前 `logger: false`），需确认各环境日志采集 / 轮转并就位，并注入 `LOG_LEVEL`；② `cors` 从此**开始读配置**，迁移前人工核对目标环境 `systemConfig.cors` 行；③ 中间件为「**有序数组**」：**数组位置即注册序**（需保证 `auth` 早于 `rateLimit`，数组写法让它一眼可见，见 §4.2）；④ `routers` 必填，无业务路由也要写 `() => {}`；⑤ `config` **不再是启动期快照**——`ctx.config` 是稳定 Proxy 活视图，每次读都回到槽位取当前一份（§6 / §10-13）；且代理是**深层**的，`const { cors } = ctx.config` 这类解构同样跟随更新，消费点无需为刷新改写代码。管理端写完配置要「立刻生效」时调 `refreshConfig(app)`，框架内部节拍（60s，不可配置）只负责让其它实例最终收敛。
 - **落点顺序**：`M0`（common 落地，含修现状 bug）→ `M1`（`release` + `notice`）→ `M2`（`expense` + `observai`）→ `M3`（`account`）。每仓独立 PR，不跨仓合批。回退靠既有 `account/app.legacy.ts`（保留到 M3 通过）。
 
 ---
@@ -1110,7 +1110,7 @@ generateOpenApi:
 12. **中间件名字正式化 + 逐单元日志（已裁定）**：① **类型层面**中间件就是一个注册函数 `(app) => void | Promise<void>`；`middlewares` 返回**有序数组**，**数组位置即注册序**；标准工厂返回具名 `MiddlewareUnit`（带默认名），裸函数的日志名退路为 `middleware[i]`；**不暴露 `dependsOn`**（§4.1 / §4.2）。② **逐单元日志**：中间件**注册**每个单元一条 `debug`；生命周期 **setup / init / dispose** 逐单元 `debug`（开始 / 完成），失败 `error`；字段名固定为全拼（D5）`{ service, unit, stage }`（生命周期另加 `phase: 'setup' | 'init' | 'dispose'`），`unit` = 有效名字、`stage` ∈ `resources` / `services` / `middlewares`。
 13. **配置自动刷新（已裁定，最终口径）**：`config` **不是**一次加载后就冻结的快照——框架在装配期拿到首份后，按**内部固定节拍**（`DEFAULT_CONFIG_REFRESH_INTERVAL_MS = 60_000`）**自动重跑 `config` 工厂**，并提供 `refreshConfig(app)` 让调用方立刻触发一次。**刷新机制完全由框架持有一—`defineServer` 不提供 `configRefresh` / `intervalMs` 之类的旋钮**：应用只交 `ConfigFactory`，节拍由框架决定。规则如下：
     - **原子替换**：每次成功重跑都整体换掉 `ConfigAccess` 里的引用，任何时刻读到的都是「上一次成功的完整值」，不存在读到半份的窗口。
-    - **Proxy 活视图**：`services` / `middlewares` / `clients` 拿到的 `ctx.config` 是**稳定的 Proxy**（同一引用，所有陷阱转发到槽位现读），所以刷新**不需要**消费点做任何事，连「把 `config` 交给别的对象长期持有」也自动跟随。代理只有**一层**：`ctx.config.x` 是活读，但把 `ctx.config.x.y` 取出长期持有仍是旧对象——要一直最新就每次都从 `ctx.config` 现取。
+    - **Proxy 活视图**：`services` / `middlewares` / `clients` 拿到的 `ctx.config` 是**稳定的 Proxy**（同一引用，所有陷阱转发到槽位现读），所以刷新**不需要**消费点做任何事，连「把 `config` 交给别的对象长期持有」也自动跟随。代理是**深层**的：每个子代理只记**路径**、每次读都从槽位重新解析，因此解构（`const { x } = ctx.config`）与长期持有子对象都自动跟随；只有非容器值（原始值 / `Date` / `Map` / 类实例）按值返回。
     - **失败 fail-open**：重跑失败保留上一份配置并 `log.error`；**首份失败仍然让启动失败**（此时没有「上一份」可留）。手动 `refreshConfig` 的失败**抛给调用方**（写库后立刻验证的链路必须看见错误）。
     - **单飞**：同一时刻只允许一次重跑在飞，节拍撞上手动刷新时复用同一次结果，不堆积数据源查询。
     - **归属**：定时器登记进 `config` 阶段的 `Disposer`，关闭流程 flush 时清除，并 `unref()` 以免吊住事件循环。

@@ -88,31 +88,35 @@
 // `refreshConfig(app)` 可再手动触发一次。**节拍不可配置**——它是框架的内部事务，应用既不需要
 // 也不该关心；你只需要接受「配置随时会变」这个事实。每次成功重跑都原子替换整个配置值。
 //
-// > **在请求期从 `ctx.config` 现读；不要把配置值拷贝进构造期闭包。**
+// > **`ctx.config` 是深层活视图，解构也不会失效；要「冻结一份快照」才必须自己拷贝。**
 //
-// 下面两种写法**都能编译通过**，但只有第二种会跟随更新：
+// 代理只记路径、每次读都回槽位解析，所以下面两种写法**都**跟随更新：
 //
 // ```ts
-// // ❌ 构造期解构 = 冻结成启动时的那一份，之后配置再变也读不到
+// // ✅ 解构：`features` 是按路径解析的代理，配置换了它读到新值
 // services: ({ config }) => ({ flags: createFlagsService(config.features) }),
 //
-// // ✅ 传取值函数，在用到的那一刻才读
+// // ✅ 传取值函数：语义更直白，也便于单测里塞假数据
 // services: ({ config }) => ({ flags: createFlagsService(() => config.features) }),
 //
-// // ✅ 更常见的写法：service 根本不认识 config，由中间件 / handler 在请求期取出再传进去
-// services: () => ({ user: createUserService() }),
+// // ✅ 框架内置单元的做法：只在用到的那一刻读
 // middlewares: (ctx) => [createCorsMiddleware(ctx)],   // 内部：readConfigKey(ctx.config, 'cors')，每次请求现读
 // ```
 //
+// 代理的唯一「意外」是**非容器值按值返回**（原始值 / `Date` / `Map` / 类实例）：它们是终值，
+// 本来就不存在「会被整体替换的嵌套」。真要显式快照就自己拷贝（`{ ...ctx.config.cors }`；
+// `structuredClone` 对代理会抛 `DataCloneError`，请先展开）。
+//
 // 各槽位的最佳姿势：
 //
-// - **`services` / `middlewares`**：拿到的 `ctx.config` 是**稳定的 Proxy 活视图**，
-//   `ctx.config.x` 每次读都回到槽位取当前值；把 `config` 传给别的对象存起来也一样跟随。
+// - **`services` / `middlewares`**：拿到的 `ctx.config` 是**稳定的深层 Proxy 活视图**，
+//   任意深度的一次读都回到槽位取当前值；解构、传给别的对象存起来都照样跟随。
 //   框架内置单元（`cors` / `auth` / `cookie` / 系统路由）都是这个写法。
 // - **`clients`**：同样拿到活视图，但客户端通常在构造期就要定地址 / 凭证。这类值本就属于
 //   「连接参数」，不会中途变；要能变的开关（灰度、限流阈值）放 service / middleware 现读。
-// - **唯一会失效的写法**：`const { cors } = ctx.config` 之后长期只用 `cors`。代理只有**一层**
-//   （`ctx.config.x` 是活读），整体替换配置时旧对象不会原地变——要一直最新就每次都现取。
+// - **没有「必须现取」的写法约束**：`const { cors } = ctx.config` 也用得。唯一要注意的是
+//   把它当**快照**用（例如塞进只在构造期读一次的第三方 SDK）时，那处本来就冻结了——
+//   这类场景请显式拷贝，并在需要时重新初始化。
 // - **`routers`**：**完全拿不到 `config`**（只能穿过 service）。需要配置的路由参数由 service
 //   暴露成方法（内部现读），不要试图在路由层读配置。
 // - **`resources` / 进程启动前的逻辑**：拿不到 `config`。用 `env`。

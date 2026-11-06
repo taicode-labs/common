@@ -100,9 +100,10 @@ export function splitResourceUnits(resources: object): {
  * **值是可变槽位**：刷新时 `provideConfig()` 用新值整体替换旧值（引用级原子替换，永不出现
  * `undefined` 中间态）。
  *
- * 因此对外给消费方的**不是**这个槽位，而是 `view`——一个**稳定的 Proxy**：每次读它的属性都会
- * 回到槽位取当前值。这样连「`config` 被解构成局部变量 / 传进构造函数存起来」的写法也仍然读到
- * 最新一份（getter 只能保证 `ctx.config` 这一层，proxy 才能保证 `ctx.config.x` 这一层）。
+ * 因此对外给消费方的**不是**这个槽位，而是 `view`——一个**稳定的、按路径解析的深层 Proxy**：
+ * 每一次属性读（不管嵌套多深）都从槽位重新解析当前值。这样连「`config` 被解构成局部变量 /
+ * 传进构造函数存起来」的写法也仍然读到最新一份（getter 只覆盖 `ctx.config` 这一层；只要有
+ * 任何一层被抓成对象，就必须靠代理按路径重解析，否则整体替换后它是旧的）。
  */
 export interface ConfigAccess<Config> {
   /** `config` 槽位是否已产出（出 spec 路径恒为 `false`） */
@@ -110,11 +111,14 @@ export interface ConfigAccess<Config> {
   /** 读配置；未产出时抛 `SystemError('CONFIG_UNAVAILABLE')` */
   read(): Awaited<Config>
   /**
-   * **稳定引用**的活视图（Proxy）：`view.x` 恒等于「此刻 `read().x`」。
+   * **稳定引用**的**深层**活视图（Proxy）：任意深度上的一次读都回到槽位取当前值。
    *
-   * 只做**一层**代理——`view.x` 返回的是当前那一份 `x`；若 `x` 本身是对象，拿到后长期持有
-   * 它仍是旧的那份（配置是整体替换，不会原地改）。要永远最新就连着写 `ctx.config.x.y`，
-   * 不要 `const { x } = ctx.config` 之后再反复用 `x`。
+   * 因此 `const { cors } = ctx.config` 这种解构也**不会**失效——`cors` 是一个按路径解析的
+   * 代理，`cors.enabled` 每次读都重新走 `read().cors.enabled`。配置整体替换后旧引用照样读到
+   * 新值，调用方无需为此改写。
+   *
+   * 只有**非容器**（原始值、`Date` / `Map` / 类实例等）按值返回：那些值本身不承载「后续会
+   * 被整体替换」的嵌套结构，拿到即是快照。容器（普通对象 / 数组）才递归代理。
    */
   readonly view: Awaited<Config>
 }
@@ -123,6 +127,30 @@ const CONFIG_WRITE = Symbol('config.write')
 
 interface WritableConfigAccess<Config> extends ConfigAccess<Config> {
   [CONFIG_WRITE](value: Awaited<Config>): void
+}
+
+/**
+ * 普通容器（数组 / 普通对象）才递归代理；其它（原始值、`Date`、`Map`、类实例…）按值透传。
+ *
+ * 判据是**原型**而不是 `typeof`：`Date` 之类自身含内部槽，套代理会被结构化克隆、日期运算
+ * 等路径识别成「不是 Date」，反而制造故障；而它们也不是「会被整体替换的配置嵌套」。
+ */
+function isPlainContainer(value: unknown): boolean {
+  if (value === null || typeof value !== 'object') {
+    return false
+  }
+  if (Array.isArray(value)) {
+    return true
+  }
+  const prototype = Object.getPrototypeOf(value) as object | null
+  return prototype === Object.prototype || prototype === null
+}
+
+/** `util.inspect` 的钩子；不装这个 `console.log(ctx.config)` 只会打出 `{}`（目标对象是空的） */
+const CONFIG_VIEW_INSPECT = Symbol.for('nodejs.util.inspect.custom')
+
+const readonlyWrite = (): never => {
+  throw new TypeError('config 是只读活视图：请写回配置源，而不是写 ctx.config')
 }
 
 export function createConfigAccess<Config>(): ConfigAccess<Config> {
@@ -140,23 +168,105 @@ export function createConfigAccess<Config>(): ConfigAccess<Config> {
   }
 
   /**
-   * 稳定的活视图。代理目标用空对象、所有陷阱都转发到 `read()`：
-   * - `get`：`ctx.config.cors` 恒读当前一份；
-   * - `has` / `ownKeys` / `getOwnPropertyDescriptor`：让 `in` / `Object.keys` / `JSON.stringify`
-   *   看到的是**当前那份**的键，而不是空对象（否则序列化出来是 `{}`，排查时极难发现）。
+   * 按**路径**解析当前值：每次陷阱都从 `read()` 重新走一遍。
+   *
+   * 这是「解构也安全」的全部秘密——代理只记路径、不记对象。若像朴素深代理那样把创建时的
+   * 原始对象闭包进去，整体替换配置后旧闭包仍是旧对象，`const { cors } = ctx.config` 就回到
+   * 了失效状态（一层代理的老毛病只是从一层挪到了两层）。
    */
-  const source = (): Record<PropertyKey, unknown> => read() as unknown as Record<PropertyKey, unknown>
+  const resolveAt = (path: PropertyKey[]): unknown => {
+    let current: unknown = read()
+    for (const key of path) {
+      if (current === null || typeof current !== 'object') {
+        return undefined
+      }
+      current = (current as Record<PropertyKey, unknown>)[key]
+    }
+    return current
+  }
 
-  const view = new Proxy({} as Record<PropertyKey, unknown>, {
-    get: (_target, key) => source()[key],
-    has: (_target, key) => key in source(),
-    ownKeys: () => Reflect.ownKeys(source()),
-    getOwnPropertyDescriptor: (_target, key) => {
-      const descriptor = Reflect.getOwnPropertyDescriptor(source(), key)
-      // `ownKeys` 声称有、但目标对象（空对象）上没有的键：描述符必须可配置，否则违反代理不变量
-      return descriptor === undefined ? undefined : { ...descriptor, configurable: true }
-    },
-  }) as unknown as Awaited<Config>
+  const pathKey = (path: PropertyKey[]): string => path.map((key) => (typeof key === 'symbol' ? `@${String(key)}` : String(key))).join('\u0001')
+
+  /** 路径 → 代理。同一路径恒回同一个代理，`ctx.config.cors === ctx.config.cors` 成立 */
+  const nodes = new Map<string, object>()
+
+  const createNode = (path: PropertyKey[], target: Record<PropertyKey, unknown> | unknown[]): object => {
+    Object.defineProperty(target, CONFIG_VIEW_INSPECT, {
+      value: () => resolveAt(path),
+      enumerable: false,
+      configurable: true,
+    })
+
+    const asObject = (): Record<PropertyKey, unknown> | unknown[] | undefined => {
+      const current = resolveAt(path)
+      return current === null || typeof current !== 'object' ? undefined : (current as Record<PropertyKey, unknown>)
+    }
+
+    return new Proxy(target, {
+      get: (_target, key) => {
+        const current = asObject()
+        if (current === undefined) {
+          return undefined
+        }
+        if (key === CONFIG_VIEW_INSPECT) {
+          return (): unknown => current
+        }
+        if (typeof key === 'symbol') {
+          return Reflect.get(current, key, current)
+        }
+        const child = (current as Record<PropertyKey, unknown>)[key]
+        return isPlainContainer(child) ? nodeAt([...path, key]) : child
+      },
+      // `in` / `Object.keys` / `JSON.stringify` 必须看到**当前那份**的键，否则会退化成 `{}`
+      has: (_target, key) => {
+        const current = asObject()
+        return current !== undefined && Reflect.has(current, key)
+      },
+      ownKeys: () => {
+        const current = asObject()
+        return current === undefined ? [] : Reflect.ownKeys(current)
+      },
+      getOwnPropertyDescriptor: (_target, key) => {
+        const current = asObject()
+        if (current === undefined) {
+          return undefined
+        }
+        // 数组的 `length` 必须按目标数组（`[]`）的口径报告，否则违反代理不变量直接抛
+        if (Array.isArray(current) && key === 'length') {
+          return { value: current.length, writable: true, enumerable: false, configurable: false }
+        }
+        const descriptor = Reflect.getOwnPropertyDescriptor(current, key)
+        return descriptor === undefined ? undefined : { ...descriptor, configurable: true }
+      },
+      getPrototypeOf: () => {
+        const current = asObject()
+        return current === undefined ? null : Object.getPrototypeOf(current) as object | null
+      },
+      set: readonlyWrite,
+      deleteProperty: readonlyWrite,
+      defineProperty: readonlyWrite,
+    })
+  }
+
+  const nodeAt = (path: PropertyKey[]): unknown => {
+    const current = resolveAt(path)
+    if (!isPlainContainer(current)) {
+      return current
+    }
+    const key = pathKey(path)
+    const cached = nodes.get(key)
+    if (cached !== undefined) {
+      return cached
+    }
+    const node = createNode(path, Array.isArray(current) ? [] : {})
+    nodes.set(key, node)
+    return node
+  }
+
+  // 根节点必须先建（`config` 尚未就绪时也要有稳定引用），按「配置是对象」取 `{}` 为目标
+  const root = createNode([], {})
+  nodes.set(pathKey([]), root)
+  const view = root as Awaited<Config>
 
   const access: WritableConfigAccess<Config> = {
     get available(): boolean {

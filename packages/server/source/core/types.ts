@@ -393,10 +393,11 @@ export type ResourcesFactory<Resources, Env = object> = (ctx: ResourcesContext<E
  * 60s）自动重跑，另有 `refreshConfig(app)` 供「写完立刻生效」时手动触发一次。每次成功重跑都会
  * **原子替换**读到的值，因此所有消费点看到的都是最新一份：
  *
- * - `ctx.config` 是**稳定的 Proxy 活视图**：`ctx.config.x` 每次读都回到槽位取当前值，
- *   连「把 `config` 传给别人存起来」的写法也跟随更新；
- * - 唯一失效的写法是**在构造期把嵌套值取出来长期持有**（`const { cors } = ctx.config` 之后再不用
- *   `ctx.config`）：配置是整体替换，旧对象不会原地变。要一直最新就每次都从 `ctx.config` 现取。
+ * - `ctx.config` 是**稳定的 Proxy 活视图**，且是**深层**的：任意深度的读（`ctx.config.cors.origins`）
+ *   都回到槽位取当前值；
+ * - 因此**解构也是安全的**：`const { cors } = ctx.config` 里的 `cors` 是按路径解析的代理，
+ *   配置整体替换后它照样读到新值。把 `config` 或它的任一子对象交给别的对象长期持有同样跟随。
+ *   没有「必须现取」的写法约束——需要显式快照时才自己拷贝（`{ ...ctx.config.cors }`）。
  *
  * 失败语义是**fail-open**：重跑抛错时保留上一份配置并 `log.error`，不会让进程带着半份配置运行。
  *

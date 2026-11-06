@@ -767,7 +767,7 @@ describe('ctx.config 是稳定的 Proxy 活视图', () => {
     process.env.API_PORT = '0'
   })
 
-  it('把 config 存进别的对象、在构造期就抓住它，读到的仍然是当前那一份', async () => {
+  it('深层活视图：存进别的对象、构造期解构出的嵌套值，刷新后都读到当前那一份', async () => {
     let restore = setConfigRefreshIntervalForTesting(0)
     let generation = 0
 
@@ -786,37 +786,99 @@ describe('ctx.config 是稳定的 Proxy 活视图', () => {
       services: (ctx) => {
         holders.proxy = ctx.config as unknown as Record<string, unknown>
         flagsAtConstruction.value = ctx.config.featureFlags
+        // 最尖锐的形态：构造期就把嵌套值解构出来，之后只用这个局部变量
+        const { featureFlags } = ctx.config
         return {
           // 每次现读：跟随更新
           betaNow: (): boolean => (holders.proxy as { featureFlags: { beta: boolean } }).featureFlags.beta,
-          // 构造期取出的嵌套对象：整体替换后不会原地变（代理只有一层）
+          // 构造期取出的嵌套对象：深层代理让它照样跟随（解构不再是陷阱）
           betaHeld: (): boolean => flagsAtConstruction.value?.beta ?? false,
+          betaDestructured: (): boolean => featureFlags.beta,
         }
       },
       middlewares: () => [],
       routers: ({ app, services }) => {
-        app.get('/beta', { schema: ROUTE_SCHEMA }, async () => ({ now: services.betaNow(), held: services.betaHeld() }))
+        app.get('/beta', { schema: ROUTE_SCHEMA }, async () => ({
+          now: services.betaNow(),
+          held: services.betaHeld(),
+          destructured: services.betaDestructured(),
+        }))
       },
     })
 
     const app = await startServer(server)
     restore()
 
-    const read = async (): Promise<{ now: boolean; held: boolean }> => {
+    type Snapshot = { now: boolean; held: boolean; destructured: boolean }
+
+    const read = async (): Promise<Snapshot> => {
       const response = await app.inject({ method: 'GET', url: '/beta' })
-      return (response.json() as { data: { now: boolean; held: boolean } }).data
+      return (response.json() as { data: Snapshot }).data
     }
 
-    expect(await read()).toEqual({ now: false, held: false })
+    expect(await read()).toEqual({ now: false, held: false, destructured: false })
 
     restore = setConfigRefreshIntervalForTesting(0)
     await refreshConfig(app)
 
-    // 现读跟随到第 2 代；构造期抓住的那一份仍是第 1 代（一层代理的边界，已写进文档）
-    expect(await read()).toEqual({ now: true, held: false })
+    // 深层代理：现读、构造期抓住的嵌套对象、构造期解构出的局部变量，三者都跟随到第 2 代
+    expect(await read()).toEqual({ now: true, held: true, destructured: true })
 
     restore()
     await app.close()
+  })
+
+  it('子代理身份稳定、数组照常可用、写入被拒', async () => {
+    const restore = setConfigRefreshIntervalForTesting(0)
+    let seen: Record<string, unknown> = {}
+
+    const server = defineServer({
+      app: IDENTITY,
+      resources: () => ({}),
+      config: () => ({ cors: { enabled: true, origins: ['https://a.example', 'https://b.example'] } }),
+      clients: () => ({}),
+      services: (ctx) => {
+        const { cors } = ctx.config
+        seen = {
+          // 同一路径恒回同一个代理：身份稳定，可以拿去做 WeakMap 键 / 依赖比较
+          sameChild: ctx.config.cors === ctx.config.cors,
+          sameArray: cors.origins === cors.origins,
+          isArray: Array.isArray(cors.origins),
+          spread: [...cors.origins],
+          mapped: cors.origins.map((origin) => origin.toUpperCase()),
+          json: JSON.parse(JSON.stringify(cors)) as unknown,
+          // 读取不是快照的证明：解构出来的 cors 仍然是活视图
+          destructuredEnabled: cors.enabled,
+        }
+        const writeBlocked = ((): boolean => {
+          try {
+            (cors as { enabled: boolean }).enabled = false
+            return false
+          } catch {
+            return true
+          }
+        })()
+        seen.writeBlocked = writeBlocked
+        return {}
+      },
+      middlewares: () => [],
+      routers: () => undefined,
+    })
+
+    const app = await startServer(server)
+    restore()
+    await app.close()
+
+    expect(seen).toEqual({
+      sameChild: true,
+      sameArray: true,
+      isArray: true,
+      spread: ['https://a.example', 'https://b.example'],
+      mapped: ['HTTPS://A.EXAMPLE', 'HTTPS://B.EXAMPLE'],
+      json: { enabled: true, origins: ['https://a.example', 'https://b.example'] },
+      destructuredEnabled: true,
+      writeBlocked: true,
+    })
   })
 
   it('代理转发 ownKeys / in / JSON 序列化（不是一个空对象）', async () => {
