@@ -60,7 +60,7 @@
 
 使用者只接触以下几类导出（`packages/server/source/app/index.ts`）：
 
-1. `defineServer()` / `startServer()` / `generateOpenApi()`（定义 / 启动 / 出文档）
+1. `defineServer()` / `startServer()` / `generateOpenApi()`（定义 / 启动 / 出文档）+ `refreshConfig(app)`（手动重跑 `config` 工厂，§10-13）
 2. **测试入口**：`createTestServer()` ——**唯一**的测试对象构造器。测试连哪个库、跑哪几道闸门、按什么顺序结算、`testdata/` 怎么装载与重置，全部是它内部的步骤，调用方只拿结果（`app` / `env` / `resources` / `config` / `clients` / `services` / `log` / `reprovision`）
 3. `createCorsMiddleware()` / `createAuthMiddleware()` / `createRateLimitMiddleware()`（**标准**中间件工厂，只在要改默认行为时出现）；`defineResource()`（给第三方资源对象包一层 `setup` / `dispose`，§4.4）；`createRedis()` / `createCache()`（请求期 Redis / 缓存 helper，在 `resources` 里自行构造）
 4. **错误类型不在本包导出**：`UserError` / `SystemError` 复用 `@taicode/common-base`，业务直接从 base 导入并抛出二者（框架只负责状态码映射与信封，§5.1）
@@ -118,6 +118,7 @@
 | `defineServer(config)` | **纯定义**，不建连、不起服务，只把配置包成 `Server` | `Server<R, C, S>` |
 | `startServer(server)` | 真正跑起来：构造资源、加载配置、建服务、装中间件、注册路由、ready、**listen**、装信号 | `Promise<FastifyInstance>` |
 | `generateOpenApi(server)` | 只出 spec，跑到能拿到 schema 就停 | `Promise<OpenApiDocument>` |
+| `refreshConfig(app)` | **立刻**重跑一次 `config` 工厂（自动节拍之外的显式入口）；成功原子替换、失败抛给调用方；非本框架装配的实例 / 出 spec 实例抛 `SystemError('CONFIG_UNAVAILABLE')`（§10-13） | `Promise<void>` |
 | `createTestServer(server)` | 与 `startServer` **同一套步序**，只差三处：装配前的防生产运行强制检查（env 强制叠加测试层 + 两道 DB 闸门 + 改写连接串）、**不 listen**（用 `inject`）、**装载 `testdata/` 并给出 `reprovision()`** | `Promise<TestServer>` |
 
 ```ts
@@ -226,10 +227,11 @@ export interface TestServer<R, C, CL, S, E> {
   readonly app: FastifyInstance          // 原生实例（已 ready()，用 inject）
   readonly env: AppEnv<E>                // 装配后的 env 快照（DATABASE_URL 已是 *_test）
   readonly resources: ResourcesView<R>
-  readonly config: Awaited<C>
+  readonly config: Awaited<C>            // **getter**：现读槽位，不是快照
   readonly clients: ClientsView<CL>
   readonly services: Awaited<S>
   readonly log: LoggerLike
+  refreshConfig(): Promise<void>         // 重跑 config 工厂并原子替换（失败抛出）
   reprovision(): Promise<TestServer<R, C, CL, S, E>>  // 清数据 → 关旧实例 → 重新装配（用例间的唯一复位入口）
 }
 ```
@@ -238,6 +240,7 @@ export interface TestServer<R, C, CL, S, E> {
 
 - **`reprovision()` 同时取代 `resetTestData()` 与 `cleanServerData()`**：它先过环境闸门，再 `cleanServerUnits()`（资源在前、服务在后），再 `app.close()`（八步关闭自带逐单元 `dispose()`，缓冲落盘归它），最后用同一份 `env` 快照重新装配。`clean()` 必须在 `close()` **之前**——连接一断就清不了；这条顺序决定了它只能是「一个入口里的一个步骤」，不能是第二个方法。
 
+- **`refreshConfig()` 与 `reprovision()` 是两件事**：前者只重跑 `config` 工厂（自动刷新的手动入口，用于「写完库想让当前实例看到新值」），后者是关实例重装配（用例间复位）。用 `reprovision()` 模拟一次配置更新会连带清库、重建服务，既慢又掩盖真实时序。
 - **签名只有一个必填参数**。不开 `listen` / `appDatabaseUrl` / `env` 之类的入参：一旦允许传入，测试就能绕开生产接线，本入口随即失去证明力。测试库结算全程是内部步骤（§7.4）。
 
 - **`routers` 必填**：七槽位（`app` + 六个工厂）结构恒定，不存在「可省略」分支；没有业务路由也写 `routers: () => {}`。5 条系统路由（`/` / `/health` / `/system/openapi` / `/system/health` / `/system/info`）由框架**自动**注册，且在业务路由**之前**，应用侧不需要 `createSystemRouter`。`clients` 同理必填，无外部客户端时写 `clients: () => ({})`。
@@ -318,7 +321,7 @@ export interface TestServer<R, C, CL, S, E> {
 
 | 层 | 内容 | 谁用 |
 |---|---|---|
-| **L1** | `defineServer({ app, resources, config, clients, services, middlewares, routers })` + `startServer(server)` | 所有服务（5/5） |
+| **L1** | `defineServer({ app, resources, config, clients, services, middlewares, routers })` + `startServer(server)`；需要「写完配置立刻生效」时 `refreshConfig(app)` | 所有服务（5/5） |
 | **L2** | `middlewares: (ctx) => [createCorsMiddleware(ctx), createAuthMiddleware(ctx, { client })]`（换实现 = 换成自己的实现，摆到同一位置） | 所有服务（`middlewares` 必填，无默认预设） |
 | **L3** | `createTestServer(server)` | 测试入口（不 listen，用 `inject`；关闭流程固定八步，不可覆盖） |
 
@@ -552,7 +555,7 @@ export type TestDataScriptOf<S, Env = object> = S extends Server<infer R, infer 
 | --- | --- |
 | `env` | 脚本看到的就是应用看到的那份 env（含 `createTestServer` 结算后的 `*_test` 连接串），不需要自己读 `process.env` / 自己选 `TEST_DATABASE_URL` |
 | `resources` | 内存缓存 / 连接级状态只有一份：清缓存就是清被测服务正在用的那份，而不是新建一份空的去清 |
-| `services` | 绕过服务直接写表会漏掉服务内的失效动作（如写 `SystemConfig` 后清 60s TTL 缓存）——这条通路让「做对」成为默认 |
+| `services` | 绕过服务直接写表会漏掉服务内的失效动作（如写 `SystemConfig` 后清该服务自己的进程内缓存）——这条通路让「做对」成为默认 |
 | `log` | 与装配期同一路输出，脚本失败时的上下文不会丢失 |
 
 > 早期设计让脚本自己建连接（只依赖 env）。那套做法要求每个脚本复制一遍资源的构造参数，且**无法触及进程内状态**（account 为此付出过一个 `globalThis` 重置注册表的代价）。注入 `ctx` 之后这两个问题都消失，因此推翻原口径。
@@ -917,7 +920,7 @@ startServer:
   → resources(统一引导块；构造资源包但不建连，规则 A)
   → setupResourceUnits(资源单元按声明序 setup；失败即中断)
   → registerCore(schema + 路由契约守卫→requestContext→cookie→response→openapi→requestId)
-  → config(await) → clients(构造；需 config) → services(await 构造)
+  → config(await 首份；随后登记自动重跑定时器) → clients(构造；需 config) → services(await 构造)
   → initServiceUnits(services 按声明序 init)
   → middlewares(构造 → 按数组位置注册)
   → 5 条系统路由（含 `GET /system/openapi`）→ routers(业务路由)
@@ -1080,7 +1083,7 @@ generateOpenApi:
 - **必须同步改造的调用点**（env 改由框架固定加载、配置改由 `config` 提供后）：`prisma.config.ts`、`test/global-setup.ts`、`test/prisma.ts`、`scripts/seed-*.ts`（工具进程统一改调 `loadRuntimeEnvironment()`）；`vitest.config.ts` **不再做任何 env / 数据库结算**（全交给 `createTestServer`），只保留 `API_PORT=0`。
 - **测试数据改走 `testdata/`（§4.5 / §10-29）**：各仓把散落在 `test/prisma.ts` / `helpers/database/reset.ts` / `beforeEach` 里的清库与灌样本逻辑，搬成 `packages/server/testdata/*.ts` 的一组脚本（`load(ctx)` / `cleanup(ctx)`，`ctx` = `{ env, resources, config, clients, services, log }`）。测试里不再 `await resetDatabase()`，改 `server = await server.reprovision()`。`testdata/` 的位置固定在**服务包根目录**（`packages/server/testdata`，与 `package.json` 同级），因为 vitest 的 `cwd` 就是服务包根。
 - **测试**：`config.mock.ts` 改为注入 `config`；测试对象一律由 `createTestServer(server)` 产出（不另造 `createTestApp` / `createTestDb`）。每阶段验收统一加一条：**测试用例数不减少、全绿**。
-- **迁移注意（行为变更）**：① 日志**始终开启**（此前 `logger: false`），需确认各环境日志采集 / 轮转并就位，并注入 `LOG_LEVEL`；② `cors` 从此**开始读配置**，迁移前人工核对目标环境 `systemConfig.cors` 行；③ 中间件为「**有序数组**」：**数组位置即注册序**（需保证 `auth` 早于 `rateLimit`，数组写法让它一眼可见，见 §4.2）；④ `routers` 必填，无业务路由也要写 `() => {}`。
+- **迁移注意（行为变更）**：① 日志**始终开启**（此前 `logger: false`），需确认各环境日志采集 / 轮转并就位，并注入 `LOG_LEVEL`；② `cors` 从此**开始读配置**，迁移前人工核对目标环境 `systemConfig.cors` 行；③ 中间件为「**有序数组**」：**数组位置即注册序**（需保证 `auth` 早于 `rateLimit`，数组写法让它一眼可见，见 §4.2）；④ `routers` 必填，无业务路由也要写 `() => {}`；⑤ `config` **不再是启动期快照**——消费点必须在请求期从 `ctx.config` 现读，构造期解构等于冻结成启动那一条（§6 / §10-13）；管理端写完配置要「立刻生效」时调 `refreshConfig(app)`，自动节拍（默认 60s）只负责让其它实例最终收敛。
 - **落点顺序**：`M0`（common 落地，含修现状 bug）→ `M1`（`release` + `notice`）→ `M2`（`expense` + `observai`）→ `M3`（`account`）。每仓独立 PR，不跨仓合批。回退靠既有 `account/app.legacy.ts`（保留到 M3 通过）。
 
 ---
