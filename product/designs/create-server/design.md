@@ -31,7 +31,7 @@
 |---|---|---|
 | **D1** | 默认就在函数里，不在配置里 | 每个横切能力都是一个工厂函数，**零参数或仅需 ctx 调用即完整可用**（`createCorsMiddleware(ctx)`）；不存在「框架没做完，所以你必须写 `false`」这种状态 |
 | **D2** | 单一 `ctx`，全 hook 统一签名 | 所有槽位都是 `(ctx) => ...`，`ctx` 是同一对象的分阶段视图。加依赖不改签名 |
-| **D3** | 配置只给一个方法 | `defineServer` 只要求 `config: (ctx: ConfigContext<NoInfer<R>>) => C`；env 由框架按固定约定加载，`config` 的调用与释放登记全部由框架管理（**配置一次加载、进程内不变，无热更新通道**）；`ctx`（`ConfigContext`）是**配置尚未就绪时的可见视图**，= `env + log + disposer + ctx.resources`（资源包挂在 `ctx.resources` 上）（§3.1 / §3.2 / §6） |
+| **D3** | 配置只给一个方法 | `defineServer` 只要求 `config: (ctx: ConfigContext<NoInfer<R>>) => C`；env 由框架按固定约定加载，`config` 的调用、**重跑（自动刷新）**与释放登记全部由框架管理（**首份在装配期加载，之后按 `configRefresh.intervalMs`（默认 60s）自动重跑，或由 `refreshConfig(app)` 手动触发；每次成功都原子替换整份配置**，见 §10-13）；`ctx`（`ConfigContext`）是**配置尚未就绪时的可见视图**，= `env + log + disposer + ctx.resources`（资源包挂在 `ctx.resources` 上）（§3.1 / §3.2 / §6） |
 | **D4** | 配置分层：env 管「怎么连」，数据库管「怎么跑」 | 基础设施连接（Postgres / Redis / 端口）只走 env；业务运行配置统一从数据库（`SystemConfig`）加载 |
 | **D5** | 命名不用缩写 | 标识符全拼（`requestId` / `database` / `configuration` / `resources`）；HTTP header 用 kebab-case 全拼（`x-request-id`）。仅第三方既定名（`pino` / `jsonc`）例外；类型参数同样固定为 `R` / `C` / `S` 三名 |
 | **D6** | 公共契约不接触框架内部 | 结构上：公共 ctx 只提供 `AppInstance`（带 `ZodTypeProvider` 的 `FastifyInstance` 别名，见 §3.2）与 `LoggerLike`；中间件以 `(app: AppInstance) => void \| Promise<void>` 实现，注册后不再暴露内部钩子名 |
@@ -92,7 +92,7 @@
 | 出 spec | `generateOpenApi` **不加载 .env 文件**，只用 `resolveConfigEnv()` 读进程已注入的值 |
 | 工具进程 | `prisma.config.ts` / `scripts/*.ts` 等**构建工具进程**不受 `startServer` 覆盖，须显式调用 `loadRuntimeEnvironment()` |
 
-**② config：用户只提供 `config`**。业务运行配置（原 `globalConfig`）统一由 `defineServer` 的 `config: (ctx: ConfigContext<NoInfer<R>>) => C` 提供；框架负责调用（仅 `startServer` 路径）并把结果**直接作为 `ctx.config`** 交给 `services` / `middlewares`（`routers` 拿不到配置，见 §6）。**配置一次加载、进程内不变**（无热更新 / 失效通道）。入参 `ctx` 是**配置尚未就绪时的可见视图**（`ConfigContext` = `env` / `log` / `disposer` / `resources`），**不含** `config` / `services` / `app`；函数内可直接读 `process.env`（env 已由框架加载好），也可经 `ctx.resources.database` 读库。
+**② config：用户只提供 `config`**。业务运行配置（原 `globalConfig`）统一由 `defineServer` 的 `config: (ctx: ConfigContext<NoInfer<R>>) => C` 提供；框架负责调用（仅 `startServer` 路径）并把结果**直接作为 `ctx.config`** 交给 `services` / `middlewares`（`routers` 拿不到配置，见 §6）。**配置是可刷新的快照**：首份在装配期加载，之后由框架按 `configRefresh.intervalMs`（默认 60s）自动重跑 `config` 工厂，或由调用方 `refreshConfig(app)` 手动触发；每次成功的重跑**原子替换**整份配置值，因此 `services` / `middlewares` 通过 `ctx.config` getter 读到的永远是最新一份（§10-13）。入参 `ctx` 是**配置尚未就绪时的可见视图**（`ConfigContext` = `env` / `log` / `disposer` / `resources`），**不含** `config` / `services` / `app`；函数内可直接读 `process.env`（env 已由框架加载好），也可经 `ctx.resources.database` 读库。
 
 **连接串在配置前由 `resources` 直接读 env**：`DATABASE_URL` / `REDIS_URL`（及等价连接参数）由 `resources` 在**配置前**直接从 env 读（固定约定；`redis` / `database` 客户端均由各仓在 `resources` 内自行构造），用于构造资源包，**不**取自 `config` 返回值；故 `config` 的 `ctx` 已带上构造好的资源包，既不循环依赖，又能让业务配置从数据库加载（D9）。
 
@@ -109,7 +109,7 @@
 
 > **红线**：`generateOpenApi` 全程**不得要求配置有效**——不 `await config()`、不要求 `DATABASE_URL` / `REDIS_URL` 有效（与 CI / Docker 无 prod 配置一致；结构性保证见 §3.2 规则 A / B）。
 
-`config` 的调用由框架固定（单次、无重试参数面、无热更新通道，见 §10-2 / §10-13），`defineServer` **不提供**覆盖面（与「core 无参数面」同一口径）。
+`config` 的调用由框架固定（首份加载 + 自动重跑节拍 + 手动 `refreshConfig`；无重试参数面、无自定义轮询实现，见 §10-2 / §10-13），`defineServer` **不提供**覆盖面——节奏只有 `configRefresh.intervalMs` 一个旋钮（与「core 无参数面」同一口径）。
 
 ### 3.2 `defineServer()` / `startServer()` / `generateOpenApi()`
 
@@ -510,7 +510,7 @@ export interface TestDataContext<
 > {
   readonly env: AppEnv<Env>                        // 装配快照：脚本不碰 process.env
   readonly resources: ResourcesView<Resources>     // 装配好的资源（单元已解包）
-  readonly config: Awaited<Config>                 // 启动期配置快照（只读）
+  readonly config: Awaited<Config>                 // 当前配置（getter 现读，自动刷新后即新值）
   readonly clients: ClientsView<Clients>           // 外部客户端（只用于预置/清理下游 mock）
   readonly services: Awaited<Services>             // 已 init() 完成的服务实例
   readonly log: LoggerLike
@@ -543,7 +543,7 @@ export type TestDataScriptOf<S, Env = object> = S extends Server<infer R, infer 
 **三条使用边界（写进脚本注释，不是建议）**：
 
 1. **首选 `resources`，`services` 只在「必须满足业务不变量」时用**。同一个目录一半 raw write、一半走 service，数据形状迟早不一致。
-2. **`config` 是快照**：脚本写配置表**不会**刷新当前实例的 `ctx.config`，要生效只能重新装配。account 的「config 读自 `SystemConfig` 表、testdata 又写这张表」在首次装配下没问题，但同一实例 reset 后 `ctx.config` 仍是旧值——这是固有语义，不是 bug。
+2. **`config` 不会因为脚本写表而自动变**：写库只改数据源，`ctx.config` 要等下一次刷新（自动节拍，或显式 `refreshConfig(app)` / `testServer.refreshConfig()`）才更新，刷新失败则保留上一份。account 的「config 读自 `SystemConfig` 表、testdata 又写这张表」因此在同一实例内**可以**生效——但必须显式刷新，而不是假设「写完就读到」。
 3. **`clients` 不得产生真实外部副作用**：`development` 会跑同一批脚本，误发就是真的发出去了。
 
 **`ctx` 与 `resources` 槽位同一个口径**：脚本不读 `process.env`、不另建客户端——它写数据的地方就是被测服务读数据的地方。三件事因此变成结构性的，而不是靠调用方自觉：
@@ -899,7 +899,7 @@ export interface RouterContext<S, CL = unknown> {
 - **`env` 只属引导期**：`services` / `clients` / `middlewares` / `routers` 的 ctx **都没有 `env`** → 运行期读 env 是编译错误。运行期需要的 env 派生值一律经 `resources` / `config`。
 - **`resources` 挂在 `ctx.resources`**、**`clients` 挂在 `ctx.clients`**：不再摊平到 ctx，故不存在保留键 / 交叉 `never` 问题。
 - **`clients` 是共享出口**：`clients` 阶段产物一次构造，`services` / `middlewares` / `routers` 看到的是**同一实例**（`services` 之间仍禁止互依，共享只能经 `clients`）。
-- **`ctx.config` 是快照**：`services` / `middlewares` 拿到的 `Awaited<C>` 是**同一份进程内快照**（配置一次加载、进程内不变，无热更新通道）；出 spec 路径下该 getter 抛 `SystemError('CONFIG_UNAVAILABLE')`（§3.2 规则 B 补充）。
+- **`ctx.config` 是可刷新的快照**：`services` / `middlewares` 拿到的 `Awaited<C>` 来自**同一个可替换槽位**——每次自动重跑 / 手动刷新都整体换引用，getter 永远读当前那份（§10-13）。**因此不得在构造期解构 `ctx.config`**：解构等于把启动时那一份拷进闭包，之后再也不跟着变。出 spec 路径下该 getter 抛 `SystemError('CONFIG_UNAVAILABLE')`（§3.2 规则 B 补充）。
 - **`ctx.services` 的键恒等于 `services` 工厂返回对象的键**：`name` 只影响报错里的展示名与逐单元日志（§7.1），不改键名（避免运行期取值错位）。
 - 构造期限制（规则 B）：`resources` / `clients` / `services` / `routers` / `middlewares` 不得在构造期查库 / 连 Redis。
 
@@ -953,7 +953,8 @@ generateOpenApi:
 - `resources` 是**统一引导块**，排在 **`config` 之前**（连 core 装配之前）：`await server.resources(ResourcesContext)` 只**构造**资源包（**不建连**，规则 A）；返回的资源包（`ResourcesView<R>`）挂到后续每个阶段的 `ctx.resources`。
 - **资源单元 `setup` 紧随其后、`config` 之前**：`resources` 返回的每一项若是 `defineResource(...)` 包过的单元，框架会按**声明序**逐个 `await setup()`（失败即中断装配，§4.4）。这一位置是「数据库迁移 / 同步」的正式归宿：`config` 常从库读，库得先就位。**出 spec 路径不跑 `setup`**（它压根不构造 `resources`）。
 - `clients` 排在 **`config` 之后、`services` 之前**：`await server.clients(ClientsContext)` 一次构造外部客户端包（`ClientsView<CL>`），交给 `services` / `middlewares` / `routers` 共享同一实例；它在关闭流程里排在 `services` **之后**，因为 service 的 `dispose()` 可能还要发一次外部调用。
-- `config` 是 **`await`** 的异步步骤，且**只在 `startServer` 路径执行**：`await server.config(ConfigContext)`，结果写入快照并作为 `ctx.config` 交给 `clients` / `services` / `middlewares`。
+- `config` 是 **`await`** 的异步步骤，且**只在 `startServer` / `createTestServer` 路径执行**：`await server.config(ConfigContext)` 得到**首份**配置并写入可替换槽位，作为 `ctx.config` 交给 `clients` / `services` / `middlewares`；随后框架按 `configRefresh.intervalMs`（默认 60s）**自动重跑**同一工厂，每次成功都原子替换该槽位，直到关闭流程 flush `config` 阶段。
+- **刷新归属 `config` 阶段的 `Disposer`**：定时器与工厂自己 `ctx.disposer.add(...)` 的清理登记在同一个 disposer 上（工厂**会**被重复执行，请勿在每次重跑里重复登记不可累积的清理）。
 - **`services` 前置到 `middlewares` 之前**：中间件可经 `ctx.services` 访问业务单元（account 的 auth 需要 service）。
 - **系统路由先于业务路由**：`registerSystemRoutes` 在 `server.routers(...)` **之前**调用，保证框架路由先就位。
 - **逐单元日志**：框架在**中间件注册**（每个单元注册后一条 `debug`，字段 `{ service, unit, stage: 'middlewares' }`）与**生命周期 `setup` / `init` / `dispose`**（逐单元 `debug` 开始 / 完成，失败 `error`，字段 `{ service, unit, stage, phase }`）**按单元打日志**；`unit` = 有效名字（§4.1 退路），`stage` ∈ `resources` / `services` / `middlewares`，`phase` ∈ `setup` / `init` / `dispose`（全拼，D5）。
@@ -1089,7 +1090,7 @@ generateOpenApi:
 > 本轮原有裁定均已完成，无遗留未决项；实现期新出现的问题另开记录。
 
 1. **`app: AppIdentity` 身份块（已裁定）**：`service` / `title` / `version` 放在 `defineServer` 的 **`app` 字段**（一个身份块），**不进** `config` 返回值。理由：权限注册键 / cache 前缀 / 日志标签均**非 env 派生**，且 `generateOpenApi` **不调 `config`** 也需用到（§3.2 签名已为 `app`）。`defineServer` 不提供第二处声明；`version` 必填、无默认。
-2. **加载参数（已裁定）**：`config` 的调用时机 / 次数由**框架固定**，`defineServer` **不提供**覆盖面（与「core 无参数面」同一口径，§3.1 / §5.1）；**配置一次加载、进程内不变**，无热更新通道（§10-13）。
+2. **加载参数（已裁定）**：`config` 的调用时机 / 次数由**框架固定**（装配期一次 + 自动节拍 + 手动刷新），`defineServer` **不提供**覆盖面（与「core 无参数面」同一口径，§3.1 / §5.1）；**唯一旋钮是 `configRefresh.intervalMs`**（`0` = 只手动），见 §10-13。
 3. **`services` 禁止相互依赖（已裁定，改写原「依赖声明化」）**：
    - **事实前提**：我们的 service **不允许相互依赖**。故生命周期单元**删除 `dependsOn`**，只保留 `name` + `init?()` + `dispose?()`（§4.1）。
    - **顺序语义只有一条**：按**对象声明序** `init`、**倒序** `dispose`（`middlewares` 按**数组位置**注册）；不再有拓扑排序、环检测、缺目标 / 自依赖 / 重名校验，`validateLifecycleDependencies` 与 `LifecycleDependencyError`（`LIFECYCLE_DEPENDENCY_INVALID`）一并删除。
@@ -1100,10 +1101,17 @@ generateOpenApi:
 7. **`config` 接收 `ConfigContext<R>`（已裁定）**：`ServerConfig.config` 签名为 `(ctx: ConfigContext<NoInfer<R>>) => C`；`ConfigContext` 是配置尚未就绪时的可见视图（`env` / `log` / `disposer` / `resources`），**不含** `config` / `services` / `app`，使业务配置**可从数据库加载**。资源包里 `database` / `redis` 的连接串由**引导期 helper 在配置前从 env 读**（`DATABASE_URL` / `REDIS_URL`，固定约定），**不**取自 `config` 返回值，避免「配置需 database、database 需配置」的循环依赖（§3.1 / §3.2 / §6 / D9）。
 8. **实现裁定（差异定稿）**：实现期发现 5 处「实现 vs 设计」差异，本轮统一定稿——① **空白 `x-request-id` 归一**：入站 header 经 `trim` 后为空视为缺失、重新 `randomUUID`，非空则 `trim` 后复用，且入口 `request.id`、日志字段 `requestId`、响应 header 回吐三者一致（§5.1）；② **内置中间件与自定义中间件统一为注册函数**：二者都走**同一个** `(app) => void | Promise<void>` 契约，工厂直接返回该函数、名字来自 `middlewares` 对象的键；适配逻辑在中间件内部（§4.2）；③ **`ctx.resources` 嵌套**：资源包一律挂在 `ctx.resources`，保留键冲突从根上消失（§6）；④ **`createRedis` 两个入口都构造惰性包装、均不建连**（§3.2 跳过集表 / 规则 A）；⑤ **`generateOpenApi` 不跑 `config`**，该路径 `ctx.config` 抛 `CONFIG_UNAVAILABLE`、任何单元不得在构造期读取（§3.2 / §6）。
 9. **`configure` 已删除（已裁定）**：公共契约不再提供 `configure(app)` 逃生口（§3.2 签名、§3.3 L3、§7.2 槽位表均已移除）。替代路径：需要非预置挂载单元（如 `@fastify/websocket`）时，在 `routers(ctx)` 里用 `ctx.app.register(...)` 自行注册。注意 `routers` 在 `middlewares` / `services` 之后执行，故插件的装饰器必须在与路由**同一个 `routers` 函数内**先注册，**不能跨阶段依赖**。
-10. **配置直接以 `ctx.config` 暴露（已裁定，替代旧访问器口径）**：`services` / `middlewares` 拿到的是**同一份 `Awaited<C>` 快照**，不再有 `readConfig(key)` 访问器，也没有 `onConfigChange` / 失效订阅。**配置一次加载、进程内不变**（§10-13）；框架内部（core：cookie / 系统路由 / auth）仍经内部访问器读同一份快照，该访问器**不进公共契约**。`ConfigContext`（`config` 入参）**没有** `config`（此时配置尚未就绪）。
+10. **配置直接以 `ctx.config` 暴露（已裁定，替代旧访问器口径）**：`services` / `middlewares` 拿到的是**同一个可替换槽位上的 `Awaited<C>`**（getter 现读），不再有 `readConfig(key)` 访问器，也没有 `onConfigChange` / 失效订阅——刷新由框架按节拍重跑工厂完成，没有「变更事件」这一层（§10-13）。框架内部（core：cookie / 系统路由 / auth）仍经内部访问器读同一个槽位，该访问器**不进公共契约**。`ConfigContext`（`config` 入参）**没有** `config`（此时配置尚未就绪）。
 11. **权限操作自注册内置且不可关闭（已裁定；原带 `registerPermissions?: boolean` 的版本已删除）**：`createAuthMiddleware` 在 `onReady` **无条件**调用 `client.registerPermissionOperations`，提交本次启动可见的操作目录，体 `{ service, version, operations }`（`service` / `version` 取 `app` 身份块）。权限目录提取内置为 `core/modules/permission-operations` 的 `extractPermissionOperations`，**输入是 `app.swagger()` 生成的 OpenAPI 文档**（机制在 common、权限点在各仓；文档作为唯一来源的理由见决策 26）。**硬化**：按 `operation` 去重（首次声明保留，重复项 `log.warn`）+ 按 `operation` 升序**稳定排序**（目录不随路由注册顺序抖动，方便 account 侧 diff 与缓存）。**失败不致命**（`log.error` 后继续启动）；`version` 为空 / 操作集为空也 `log.warn`。**为什么不开放关闭**：权限目录是 account 侧判权的前提，关掉它只会让本服务的接口在权限系统里变成「未知操作」。**`version` 必填**：身份块的 `version` 为必填字段，删除 `DEFAULT_VERSION`；权限注册与 openapi 均直接取该值。
 12. **中间件名字正式化 + 逐单元日志（已裁定）**：① **类型层面**中间件就是一个注册函数 `(app) => void | Promise<void>`；`middlewares` 返回**有序数组**，**数组位置即注册序**；标准工厂返回具名 `MiddlewareUnit`（带默认名），裸函数的日志名退路为 `middleware[i]`；**不暴露 `dependsOn`**（§4.1 / §4.2）。② **逐单元日志**：中间件**注册**每个单元一条 `debug`；生命周期 **setup / init / dispose** 逐单元 `debug`（开始 / 完成），失败 `error`；字段名固定为全拼（D5）`{ service, unit, stage }`（生命周期另加 `phase: 'setup' | 'init' | 'dispose'`），`unit` = 有效名字、`stage` ∈ `resources` / `services` / `middlewares`。
-13. **配置无热更新通道（已裁定，最终口径）**：先删 60 秒周期轮询（`setInterval` / `CONFIG_REFRESH_INTERVAL_MS`），**再删 Redis 失效通道**（`CONFIG_INVALIDATION_CHANNEL_SUFFIX` 订阅、`onConfigChange` / `unsubscribeConfig` 与 `config-maintenance.ts` 一并删除）。现状口径：**`config` 一次加载、进程内不变；无周期轮询、无变更通知、无失效订阅**。
+13. **配置自动刷新（已裁定，最终口径）**：`config` **不是**一次加载后就冻结的快照——框架在装配期拿到首份后，按 `configRefresh.intervalMs`（默认 `DEFAULT_CONFIG_REFRESH_INTERVAL_MS = 60_000`）**自动重跑 `config` 工厂**，并提供 `refreshConfig(app)` 让调用方立刻触发一次。规则如下：
+    - **原子替换**：每次成功重跑都整体换掉 `ConfigAccess` 里的引用，任何时刻读到的都是「上一次成功的完整值」，不存在读到半份的窗口。
+    - **getter 消费**：`services` / `middlewares` 的 `ctx.config` 是 getter（现读槽位），所以刷新**不需要**消费点做任何事；但**不得在构造期解构** `ctx.config`（解构即冻结成启动那一份）。
+    - **失败 fail-open**：重跑失败保留上一份配置并 `log.error`；**首份失败仍然让启动失败**（此时没有「上一份」可留）。手动 `refreshConfig` 的失败**抛给调用方**（写库后立刻验证的链路必须看见错误）。
+    - **单飞**：同一时刻只允许一次重跑在飞，节拍撞上手动刷新时复用同一次结果，不堆积数据源查询。
+    - **归属**：定时器登记进 `config` 阶段的 `Disposer`，关闭流程 flush 时清除，并 `unref()` 以免吊住事件循环；`configRefresh.intervalMs = 0` 表示**只保留手动刷新**。
+    - **不含**：无变更通知、无 Redis 失效订阅、无 `onConfigChange` / `unsubscribeConfig`、无公共 `readConfig` 访问器——「推送变更」被「按节拍重跑 + getter 现读」整体取代。
+    - **与数据源管理服务的关系**：`config` 工厂读的库表 / 缓存由谁维护（事务写入、管理端接口、进程内缓存）是**业务自己的事**，框架不参与。account 的 `systemConfigService` / `SystemConfigReader` 就是这一层——它决定「库里的值是什么」，框架决定「进程什么时候看到它」。典型链路：管理端 `setupSystem()` 写库后调 `refreshConfig(app)` 让本实例立刻生效，自动节拍负责让其它实例最终跟上。
 14. **删除 `messages`（已裁定）**：见 §10-6。`ServerConfig.messages` 与其下游（core `response` 的码 → 文案映射）一并删除；错误只给稳定**码**，文案归前端 / i18n，框架不再承载 `messages`。
 15. **`createProviderAuthMiddleware` 删除（已裁定）**：该函数与 `ProviderAuthMiddlewareOptions` 从设计中**彻底移除**。理由：`AuthClient` 已是唯一的校验注入点（`createAuthMiddleware(ctx, { client })`，§5.2.1 / §5.2.2），无需另立一套骨架。
 16. **删除装配期依赖守卫（已裁定）**：删除装配期守卫（连同其专用错误码）。理由：`dependsOn` 已从契约与类型中移除（§10-3），**对要求不存在的东西做运行期检查没有意义**；类型层（含 `ServicesShape<S>` 闸门）已足够。
@@ -1183,6 +1191,6 @@ generateOpenApi:
 > 面向 `design.md` 本身与旁证目录（`proposals/*` / `research/*`）的维护规则，防止「已否决方案」以活规格形式残留、误导落地。
 
 1. **提案被否决 → 正文删规格，不留横幅糊弄**。被否决的 `proposals/*` / `research/*`：正文**不得保留任何可照着实现的规格**（类型定义、字段表、代码块、步骤清单、报错文案）。只保留三类内容：① 否决理由；② 仍然有效的现状事实对比；③ 不依赖被删概念的结论。历史由 git 保存，文档不是历史存档。
-2. **已删除概念不得以活规格出现**。凡属已裁定删除者（**旧的 `clients` 配置字段**（外链客户端统一收进 `resources` 的写法，§10-17）—— 注意与现行的 **`clients` 工厂槽位**（§3.2 / §10-28）是两回事：前者指「配置里摆一个 clients 字段」，后者指「一个可注入、可共享、在 `config` 之后构造的工厂槽位」 / `database` / **装配期模块依赖 `dependsOn`**（连同 `validateLifecycleDependencies`，与 `testdata/` 脚本的 `dependsOn` 同名但无关，后者是现行概念，§4.5 / §10-29） / `ServerModule` / `ModuleAssembly` / `CoreOptions` / `ResponseUnit` / `DEFAULT_VERSION` / `messages` / `mapStatus` / `configure(app)` / `defaultMiddlewares` / `readConfig` 公共访问器 / 60 秒周期轮询 / `validateLifecycleDependencies` / 装配期依赖守卫及其错误码 / **资源生命周期 `cleanup()` 与 `cleanupResourceUnits`（改为 `testdata/` 目录约定，§4.5 / §10-29）** / `createProviderAuthMiddleware` / `AccountClient` / `createPrismaDatabaseModule` / `auth` 的 `verify` / `skip` / `mapError` / `registerPermissions` / `AuthSkip` / `__authFailure` 标记（§10-24） / **自建路由注册表（`installRegisteredOperations` / `readRegisteredOperations` / `toPermissionOperations` / `REGISTERED_OPERATIONS`，§10-26）** / `routerSchema` 的默认 `tags` 兜底 / 中间件的「对象键序」形态（改为**有序数组** + 具名 `MiddlewareUnit`，§4.2）/ `app/errors.ts` 里的错误类（改为复用 `@taicode/common-base`，D7） / `schema.hide` 及其豁免（文档即权限目录，无「不进文档」开关） / **`bootServer` / `BootInput` / `BootedServer` 及 `phase` 参数（两个入口各写步序，§10-27）** / `boot/phase.ts`（先入 `boot/entry.ts`，随后随入口标记一並删除）/ **`boot/entry.ts` 与 `attachServerEntry` / `readServerEntry` / `ENTRY_START` / `ENTRY_OPENAPI`（出文档不装中间件，副作用钩子不会被构造，无需入口标记，§10-27）/ `OPTIONS *` 的方法豁免之外的任何守卫口子 等），只能以「已删除 / 已否决 / 不得声明」的**陈述**出现，**不得**出现在代码块、类型签名或表格的规格列中。
+2. **已删除概念不得以活规格出现**。凡属已裁定删除者（**旧的 `clients` 配置字段**（外链客户端统一收进 `resources` 的写法，§10-17）—— 注意与现行的 **`clients` 工厂槽位**（§3.2 / §10-28）是两回事：前者指「配置里摆一个 clients 字段」，后者指「一个可注入、可共享、在 `config` 之后构造的工厂槽位」 / `database` / **装配期模块依赖 `dependsOn`**（连同 `validateLifecycleDependencies`，与 `testdata/` 脚本的 `dependsOn` 同名但无关，后者是现行概念，§4.5 / §10-29） / `ServerModule` / `ModuleAssembly` / `CoreOptions` / `ResponseUnit` / `DEFAULT_VERSION` / `messages` / `mapStatus` / `configure(app)` / `defaultMiddlewares` / `readConfig` 公共访问器 / **旧的无节拍、不可刷新的「`config` 一次加载」口径与其配套的 Redis 失效订阅**（现行口径是 `configRefresh` 自动重跑 + `refreshConfig` 手动刷新，§10-13） / `validateLifecycleDependencies` / 装配期依赖守卫及其错误码 / **资源生命周期 `cleanup()` 与 `cleanupResourceUnits`（改为 `testdata/` 目录约定，§4.5 / §10-29）** / `createProviderAuthMiddleware` / `AccountClient` / `createPrismaDatabaseModule` / `auth` 的 `verify` / `skip` / `mapError` / `registerPermissions` / `AuthSkip` / `__authFailure` 标记（§10-24） / **自建路由注册表（`installRegisteredOperations` / `readRegisteredOperations` / `toPermissionOperations` / `REGISTERED_OPERATIONS`，§10-26）** / `routerSchema` 的默认 `tags` 兜底 / 中间件的「对象键序」形态（改为**有序数组** + 具名 `MiddlewareUnit`，§4.2）/ `app/errors.ts` 里的错误类（改为复用 `@taicode/common-base`，D7） / `schema.hide` 及其豁免（文档即权限目录，无「不进文档」开关） / **`bootServer` / `BootInput` / `BootedServer` 及 `phase` 参数（两个入口各写步序，§10-27）** / `boot/phase.ts`（先入 `boot/entry.ts`，随后随入口标记一並删除）/ **`boot/entry.ts` 与 `attachServerEntry` / `readServerEntry` / `ENTRY_START` / `ENTRY_OPENAPI`（出文档不装中间件，副作用钩子不会被构造，无需入口标记，§10-27）/ `OPTIONS *` 的方法豁免之外的任何守卫口子 等），只能以「已删除 / 已否决 / 不得声明」的**陈述**出现，**不得**出现在代码块、类型签名或表格的规格列中。
 3. **结论变更要改口径，不要双份并存**。若某结论被推翻，**直接改结论本身**并注明现行做法（例如 `createProviderAuthMiddleware` → `createAuthMiddleware({ client })`，§10-15 / §10-24 / §5.2.1），不得让同一文件里旧结论与新注记并存、自相矛盾。
 4. **`design.md` 的修改在 `main` 上 commit + push**（common 不再维护独立设计分支，见 §10-18）。
