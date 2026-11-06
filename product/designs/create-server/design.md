@@ -241,6 +241,7 @@ export interface TestServer<R, C, CL, S, E> {
 - **`reprovision()` 同时取代 `resetTestData()` 与 `cleanServerData()`**：它先过环境闸门，再 `cleanServerUnits()`（资源在前、服务在后），再 `app.close()`（八步关闭自带逐单元 `dispose()`，缓冲落盘归它），最后用同一份 `env` 快照重新装配。`clean()` 必须在 `close()` **之前**——连接一断就清不了；这条顺序决定了它只能是「一个入口里的一个步骤」，不能是第二个方法。
 
 - **`refreshConfig()` 与 `reprovision()` 是两件事**：前者只重跑 `config` 工厂（自动刷新的手动入口，用于「写完库想让当前实例看到新值」），后者是关实例重装配（用例间复位）。用 `reprovision()` 模拟一次配置更新会连带清库、重建服务，既慢又掩盖真实时序。
+
 - **签名只有一个必填参数**。不开 `listen` / `appDatabaseUrl` / `env` 之类的入参：一旦允许传入，测试就能绕开生产接线，本入口随即失去证明力。测试库结算全程是内部步骤（§7.4）。
 
 - **`routers` 必填**：七槽位（`app` + 六个工厂）结构恒定，不存在「可省略」分支；没有业务路由也写 `routers: () => {}`。5 条系统路由（`/` / `/health` / `/system/openapi` / `/system/health` / `/system/info`）由框架**自动**注册，且在业务路由**之前**，应用侧不需要 `createSystemRouter`。`clients` 同理必填，无外部客户端时写 `clients: () => ({})`。
