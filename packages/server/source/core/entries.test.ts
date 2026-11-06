@@ -1,6 +1,7 @@
-import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { createAuthMiddleware } from '../auth/index.js'
+import { setConfigRefreshIntervalForTesting } from './boot/steps.js'
 import { defineServer, generateOpenApi, refreshConfig, startServer } from './entries.js'
 import { routerSchema } from './modules/schema/builders.js'
 import { defineResource } from './resource.js'
@@ -605,13 +606,26 @@ describe('resources 单元生命周期（setup / dispose）', () => {
   })
 })
 
-describe('config 自动更新（refreshConfig / configRefresh 节拍）', () => {
+describe('config 自动更新（内部节拍 + refreshConfig）', () => {
   beforeAll(() => {
     process.env.API_PORT = '0'
   })
 
+  /**
+   * 节拍是**框架内部**的，应用侧没有可配项。测试靠这个仅供测试的入口改它：
+   * 0 = 只保留手动刷新，避免用例去等 60 秒。
+   */
+  let restoreInterval: () => void = () => undefined
+  function useInterval(intervalMs: number): void {
+    restoreInterval = setConfigRefreshIntervalForTesting(intervalMs)
+  }
+  afterEach(() => {
+    restoreInterval()
+    restoreInterval = () => undefined
+  })
+
   /** 每次跑 `config` 工厂返回不同的一代，便于区分「读到的是哪一份」 */
-  type RefreshableOptions = { intervalMs?: number; failTimes?: number[] }
+  type RefreshableOptions = { failTimes?: number[] }
 
   function buildRefreshableServer(options: RefreshableOptions = {}) {
     let generation = 0
@@ -620,14 +634,12 @@ describe('config 自动更新（refreshConfig / configRefresh 节拍）', () => 
     const server = defineServer({
       app: IDENTITY,
       resources: () => ({}),
-      // `configRefresh` 只影响自动节拍，不影响「首份配置」与手动刷新
-      ...(options.intervalMs === undefined ? {} : { configRefresh: { intervalMs: options.intervalMs } }),
       config: () => {
         generation += 1
         if (failures.has(generation)) {
           throw new Error(`第 ${generation} 次加载失败`)
         }
-        return { generation }
+        return { generation, featureFlags: { beta: generation >= 2 } }
       },
       clients: () => ({}),
       // 关键写法：传取值函数，构造期不冻结配置（解构 `config` 就等于拷贝启动时那一份）
@@ -648,6 +660,7 @@ describe('config 自动更新（refreshConfig / configRefresh 节拍）', () => 
   }
 
   it('refreshConfig 后，请求期读到的就是新值（消费点无需重启、无需重建）', async () => {
+    useInterval(0)
     const { server } = buildRefreshableServer()
     const app = await startServer(server)
 
@@ -662,8 +675,9 @@ describe('config 自动更新（refreshConfig / configRefresh 节拍）', () => 
     await app.close()
   })
 
-  it('按 configRefresh.intervalMs 自动重跑（不必手动触发）', async () => {
-    const { server, generation } = buildRefreshableServer({ intervalMs: 20 })
+  it('按内部节拍自动重跑（应用不需要也没法配置它）', async () => {
+    useInterval(20)
+    const { server, generation } = buildRefreshableServer()
     const app = await startServer(server)
 
     expect(generation()).toBe(1)
@@ -675,14 +689,14 @@ describe('config 自动更新（refreshConfig / configRefresh 节拍）', () => 
     await app.close()
   })
 
-  it('configRefresh.intervalMs = 0 关闭自动节拍（只剩手动刷新）', async () => {
-    const { server, generation } = buildRefreshableServer({ intervalMs: 0 })
+  it('节拍为 0 时只剩手动刷新', async () => {
+    useInterval(0)
+    const { server, generation } = buildRefreshableServer()
     const app = await startServer(server)
 
     await new Promise((resolve) => setTimeout(resolve, 120))
     expect(generation()).toBe(1)
 
-    // 关闭自动更新的意思只是「不自动」，手动入口照常可用
     await refreshConfig(app)
     expect(generation()).toBe(2)
 
@@ -690,7 +704,8 @@ describe('config 自动更新（refreshConfig / configRefresh 节拍）', () => 
   })
 
   it('重跑失败时 fail-open：保留上一份配置，只记日志；手动刷新把错误抛给调用方', async () => {
-    const { server } = buildRefreshableServer({ intervalMs: 0, failTimes: [2] })
+    useInterval(0)
+    const { server } = buildRefreshableServer({ failTimes: [2] })
     const app = await startServer(server)
 
     expect(await readGeneration(app)).toBe(1)
@@ -707,13 +722,15 @@ describe('config 自动更新（refreshConfig / configRefresh 节拍）', () => 
   })
 
   it('first load 失败仍然让启动失败（没有「上一份」可留）', async () => {
+    useInterval(0)
     const { server } = buildRefreshableServer({ failTimes: [1] })
 
     await expect(startServer(server)).rejects.toThrow('第 1 次加载失败')
   })
 
   it('关闭后节拍停止（不再重跑 config 工厂）', async () => {
-    const { server, generation } = buildRefreshableServer({ intervalMs: 20 })
+    useInterval(20)
+    const { server, generation } = buildRefreshableServer()
     const app = await startServer(server)
 
     await vi.waitFor(() => expect(generation()).toBeGreaterThan(1), { timeout: 2000, interval: 10 })
@@ -729,7 +746,8 @@ describe('config 自动更新（refreshConfig / configRefresh 节拍）', () => 
     // 出 spec 路径同样走 `buildContext`（通道按实例登记），但 `config` 槽位从不运行 →
     // 通道一直是「未接上」，与 `ctx.config` 读到即抛是同一口径
     const { createDocumentContext } = await import('./boot/steps.js')
-    const { server } = buildRefreshableServer({ intervalMs: 0 })
+    useInterval(0)
+    const { server } = buildRefreshableServer()
     const ctx = createDocumentContext(server, { ENV: 'development' } as never)
 
     await expect(refreshConfig(ctx.app)).rejects.toMatchObject({ type: 'CONFIG_UNAVAILABLE' })
@@ -741,5 +759,95 @@ describe('config 自动更新（refreshConfig / configRefresh 节拍）', () => 
     const app = Fastify()
     await expect(refreshConfig(app)).rejects.toMatchObject({ type: 'CONFIG_UNAVAILABLE' })
     await app.close()
+  })
+})
+
+describe('ctx.config 是稳定的 Proxy 活视图', () => {
+  beforeAll(() => {
+    process.env.API_PORT = '0'
+  })
+
+  it('把 config 存进别的对象、在构造期就抓住它，读到的仍然是当前那一份', async () => {
+    let restore = setConfigRefreshIntervalForTesting(0)
+    let generation = 0
+
+    // 最容易被写坏的形态：构造期把 `ctx.config` 交给别人长期持有（甚至解构出 `flags` 的引用）
+    const holders: { proxy: Record<string, unknown> } = { proxy: {} }
+    const flagsAtConstruction: { value: { beta: boolean } | undefined } = { value: undefined }
+
+    const server = defineServer({
+      app: IDENTITY,
+      resources: () => ({}),
+      config: () => {
+        generation += 1
+        return { generation, featureFlags: { beta: generation >= 2 } }
+      },
+      clients: () => ({}),
+      services: (ctx) => {
+        holders.proxy = ctx.config as unknown as Record<string, unknown>
+        flagsAtConstruction.value = ctx.config.featureFlags
+        return {
+          // 每次现读：跟随更新
+          betaNow: (): boolean => (holders.proxy as { featureFlags: { beta: boolean } }).featureFlags.beta,
+          // 构造期取出的嵌套对象：整体替换后不会原地变（代理只有一层）
+          betaHeld: (): boolean => flagsAtConstruction.value?.beta ?? false,
+        }
+      },
+      middlewares: () => [],
+      routers: ({ app, services }) => {
+        app.get('/beta', { schema: ROUTE_SCHEMA }, async () => ({ now: services.betaNow(), held: services.betaHeld() }))
+      },
+    })
+
+    const app = await startServer(server)
+    restore()
+
+    const read = async (): Promise<{ now: boolean; held: boolean }> => {
+      const response = await app.inject({ method: 'GET', url: '/beta' })
+      return (response.json() as { data: { now: boolean; held: boolean } }).data
+    }
+
+    expect(await read()).toEqual({ now: false, held: false })
+
+    restore = setConfigRefreshIntervalForTesting(0)
+    await refreshConfig(app)
+
+    // 现读跟随到第 2 代；构造期抓住的那一份仍是第 1 代（一层代理的边界，已写进文档）
+    expect(await read()).toEqual({ now: true, held: false })
+
+    restore()
+    await app.close()
+  })
+
+  it('代理转发 ownKeys / in / JSON 序列化（不是一个空对象）', async () => {
+    const restore = setConfigRefreshIntervalForTesting(0)
+    let seen: Record<string, unknown> = {}
+
+    const server = defineServer({
+      app: IDENTITY,
+      resources: () => ({}),
+      config: () => ({ alpha: 1, beta: 'two' }),
+      clients: () => ({}),
+      services: (ctx) => {
+        seen = {
+          keys: Object.keys(ctx.config).sort(),
+          inAlpha: 'alpha' in ctx.config,
+          json: JSON.parse(JSON.stringify(ctx.config)) as unknown,
+        }
+        return {}
+      },
+      middlewares: () => [],
+      routers: () => undefined,
+    })
+
+    const app = await startServer(server)
+    restore()
+    await app.close()
+
+    expect(seen).toEqual({
+      keys: ['alpha', 'beta'],
+      inAlpha: true,
+      json: { alpha: 1, beta: 'two' },
+    })
   })
 })

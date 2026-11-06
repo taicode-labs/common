@@ -21,8 +21,8 @@
 //   // 加载都走内置逻辑，框架不提供自定义加载。
 //   resources: ({ env, disposer }) => ({ database: createDatabase(env.DATABASE_URL) }),
 //
-//   // 配置：可以读库。**工厂会被重复执行**——首份在装配期，之后按 configRefresh.intervalMs
-//   // （默认 60s）自动重跑，或 app 侧调 refreshConfig(app) 立刻重跑；成功即原子替换。
+//   // 配置：可以读库。**工厂会被重复执行**——首份在装配期，之后按框架内部节拍（60s）
+//   // 自动重跑，或 app 侧调 refreshConfig(app) 立刻重跑；成功即原子替换。
 //   config: ({ resources }) => loadConfig(resources),
 //
 //   // 可选：我们调用的外部服务（地址 / 凭证来自 config，故排在 config 之后）；没有就省略。
@@ -67,9 +67,9 @@
 // |---|---|---|---|
 // | `resources` | `env`（可标注扩展） / `log` / `disposer` / `registerClassifyError` | `config` / `services` / `app` | 资源只依赖 env，从结构上消灭「资源依赖配置」的循环 |
 // | `config` | `env`（可标注扩展） / `log` / `disposer` / `resources` | `services` / `app` | 此时服务还没构造 |
-// | `clients`（可选） | `log` / `disposer` / `resources` / `config`（getter） | `env` / `services` / `app` | 运行期不许回头读 env；客户端地址来自 config |
-// | `services` | `log` / `disposer` / `resources` / `config`（getter） / `clients` | `env` / `services` / `app` | 服务层属运行期；禁 service 互依 |
-// | `middlewares` | `app` / `log` / `disposer` / `services` / `config`（getter） / `clients` | `resources` / `env` | 中间件碰数据必须穿过 service |
+// | `clients`（可选） | `log` / `disposer` / `resources` / `config`（Proxy 活视图） | `env` / `services` / `app` | 运行期不许回头读 env；客户端地址来自 config |
+// | `services` | `log` / `disposer` / `resources` / `config`（Proxy 活视图） / `clients` | `env` / `services` / `app` | 服务层属运行期；禁 service 互依 |
+// | `middlewares` | `app` / `log` / `disposer` / `services` / `config`（Proxy 活视图） / `clients` | `resources` / `env` | 中间件碰数据必须穿过 service |
 // | `routers` | `app` / `log` / `disposer` / `services` / `clients` | `resources` / `env` / `config` | 路由只能穿过 service |
 //
 // 唯一的**可选**槽位是 `clients`（省略即空客户端包）；其余槽位恒定，没有业务路由也要写
@@ -84,8 +84,9 @@
 // ## 配置怎么消费（`config` 会自动更新，所以你**必须**现读）
 // ─────────────────────────────────────────────────────────────
 //
-// `config` 工厂会被**重复执行**（默认 60s 一次，或 `refreshConfig(app)` 手动触发），每次成功都
-// 原子替换整个配置值。于是有一条硬规则：
+// `config` 工厂会被**重复执行**：首份在装配期，之后由框架按内部固定节拍（60s）自动重跑，
+// `refreshConfig(app)` 可再手动触发一次。**节拍不可配置**——它是框架的内部事务，应用既不需要
+// 也不该关心；你只需要接受「配置随时会变」这个事实。每次成功重跑都原子替换整个配置值。
 //
 // > **在请求期从 `ctx.config` 现读；不要把配置值拷贝进构造期闭包。**
 //
@@ -105,11 +106,13 @@
 //
 // 各槽位的最佳姿势：
 //
-// - **`services` / `middlewares`**：拿到的 `ctx.config` 是 **getter**，`ctx.config` 每次访问都取
-//   当前值——只要不在构造期解构，就自动跟随。框架内置单元（`cors` / `auth` / `cookie` /
-//   系统路由）都是这个写法。
-// - **`clients`**：同样拿到 getter，但客户端通常在构造期就要定地址 / 凭证。这类值本就属于
+// - **`services` / `middlewares`**：拿到的 `ctx.config` 是**稳定的 Proxy 活视图**，
+//   `ctx.config.x` 每次读都回到槽位取当前值；把 `config` 传给别的对象存起来也一样跟随。
+//   框架内置单元（`cors` / `auth` / `cookie` / 系统路由）都是这个写法。
+// - **`clients`**：同样拿到活视图，但客户端通常在构造期就要定地址 / 凭证。这类值本就属于
 //   「连接参数」，不会中途变；要能变的开关（灰度、限流阈值）放 service / middleware 现读。
+// - **唯一会失效的写法**：`const { cors } = ctx.config` 之后长期只用 `cors`。代理只有**一层**
+//   （`ctx.config.x` 是活读），整体替换配置时旧对象不会原地变——要一直最新就每次都现取。
 // - **`routers`**：**完全拿不到 `config`**（只能穿过 service）。需要配置的路由参数由 service
 //   暴露成方法（内部现读），不要试图在路由层读配置。
 // - **`resources` / 进程启动前的逻辑**：拿不到 `config`。用 `env`。
@@ -118,7 +121,7 @@
 //
 // `config` 工厂里的数据源由谁维护（写库、缓存、管理端接口、失效通知）是**业务自己的事**，
 // 框架不参与。account 的 `systemConfigService` 就是这样一层：它是 `loadConfig` 的**数据源管理**
-// （事务写入 + 进程内缓存 + 管理端 API），与框架的「按节拍重跑 `config` / getter 现读」是两条
+// （事务写入 + 进程内缓存 + 管理端 API），与框架的「按内部节拍重跑 `config` / Proxy 现读」是两条
 // 正交的线——前者决定「库里的值是什么」，后者决定「进程什么时候看到它」。两边配合的典型链路是：
 //
 // ```ts
@@ -127,7 +130,8 @@
 // await refreshConfig(app)                       // 框架：重跑 config 工厂，原子替换
 // ```
 //
-// 自动节拍负责「别的实例最终也会看到」；`refreshConfig` 负责「本实例立刻看到，且失败要报错」。
+// 内部自动节拍负责「别的实例最终也会看到」；`refreshConfig` 负责「本实例立刻看到，且失败要报错」。
+// 只想靠节拍也行（把上面那行 `refreshConfig` 去掉）：代价是本实例最多晚 60s 才生效。
 //
 // ─────────────────────────────────────────────────────────────
 // ## 路由怎么写（`operationId` 必须有）
@@ -406,7 +410,6 @@ export type {
   ClientsFactory,
   ClientsView,
   ConfigContext,
-  ConfigRefreshOptions,
   LoggerLike,
   Middleware,
   MiddlewareContext,

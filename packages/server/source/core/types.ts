@@ -387,15 +387,16 @@ export type ResourcesFactory<Resources, Env = object> = (ctx: ResourcesContext<E
  * }
  * ```
  *
- * ## 返回值是**可刷新的快照**（自动更新）
+ * ## 返回值是**可刷新的快照**（自动更新，机制由框架内部持有）
  *
- * 工厂**会被重复执行**：首次在装配期，之后按 `configRefresh.intervalMs`（默认 60s）自动重跑，
- * 或由 `refreshConfig(app)` 手动触发（如管理端写入配置后）。每次成功重跑都会**原子替换**读到的
- * 值，因此所有消费点看到的都是最新一份：
+ * 工厂**会被重复执行**：首次在装配期，之后由框架按内部固定节拍（`DEFAULT_CONFIG_REFRESH_INTERVAL_MS`，
+ * 60s）自动重跑，另有 `refreshConfig(app)` 供「写完立刻生效」时手动触发一次。每次成功重跑都会
+ * **原子替换**读到的值，因此所有消费点看到的都是最新一份：
  *
- * - `services` / `middlewares` 的 `ctx.config` 是 **getter**，每次读都取当前值；
- * - 已持有 `ctx.config` 引用（如 `clients` 构造期解构出来的字段）是**旧快照**——要跟随更新就
- *   在运行期现读，见 `app/index.ts` 的消费范式。
+ * - `ctx.config` 是**稳定的 Proxy 活视图**：`ctx.config.x` 每次读都回到槽位取当前值，
+ *   连「把 `config` 传给别人存起来」的写法也跟随更新；
+ * - 唯一失效的写法是**在构造期把嵌套值取出来长期持有**（`const { cors } = ctx.config` 之后再不用
+ *   `ctx.config`）：配置是整体替换，旧对象不会原地变。要一直最新就每次都从 `ctx.config` 现取。
  *
  * 失败语义是**fail-open**：重跑抛错时保留上一份配置并 `log.error`，不会让进程带着半份配置运行。
  *
@@ -411,12 +412,6 @@ export interface ConfigContext<Resources, Env = object> {
 }
 
 export type ConfigFactory<Resources, Config, Env = object> = (ctx: ConfigContext<Resources, Env>) => Config
-
-/** `config` 自动更新策略（`ServerConfig.configRefresh`） */
-export interface ConfigRefreshOptions {
-  /** 自动重跑 `config` 工厂的间隔（毫秒）；`0` 关闭自动重跑，只保留 `refreshConfig(app)` */
-  intervalMs?: number
-}
 
 /**
  * `clients(ctx)` 的入参：`log` + `disposer` + `resources` + `config`。
@@ -671,19 +666,6 @@ export interface ServerConfig<Resources, Config, Clients = object, Services = ob
    */
   resources: ResourcesFactory<Resources, Env>
   config: ConfigFactory<NoInfer<Resources>, Config, Env>
-  /**
-   * `config` 的自动更新策略（**可选**，缺省 = 自动、60 秒一次）。
-   *
-   * 工厂会被**重复执行**，成功的重跑原子替换 `ctx.config` 看到的值（见 `ConfigContext`）。
-   *
-   * - `intervalMs`：自动重跑间隔（毫秒）。`0` = **只保留手动刷新**（`refreshConfig(app)`），
-   *   例如配置只在管理端写入时才变的场景，避免无谓的库查询；
-   * - 不做「监听配置文件」之类的外部触发：配置源在工厂里，框架只负责按节拍重跑它。
-   *
-   * ⚠️ 重跑是**异步且不阻塞请求**的：请求始终读到「上一份成功加载的配置」，因此
-   * `intervalMs` 设得比一次加载耗时更短不会堆积（同一时刻只有一个重跑在飞，重叠的节拍直接跳过）。
-   */
-  configRefresh?: ConfigRefreshOptions
   /**
    * 外部服务客户端（**我们调用的、地址/凭证来自业务配置的外部服务**）。
    *

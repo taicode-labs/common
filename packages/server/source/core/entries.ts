@@ -211,10 +211,8 @@ export async function startServer<Resources, Config, Clients, Services, Env>(ser
       const testDataCtx: TestDataContext<Resources, Env, Config, Clients, Services> = {
         env,
         resources,
-        // getter：装载脚本期间若恰好撞上一次自动刷新，读到的就是当前那份
-        get config(): Awaited<Config> {
-          return ctx.configAccess.read()
-        },
+        // 稳定 Proxy 活视图：装载脚本期间若恰好撞上一次自动刷新，读到的就是当前那份
+        config: ctx.configAccess.view,
         clients,
         services,
         log: ctx.log,

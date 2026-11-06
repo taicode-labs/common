@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { setConfigRefreshIntervalForTesting } from '../boot/steps.js'
 import { defineServer } from '../entries.js'
 import { routerSchema } from '../modules/schema/builders.js'
 import { defineResource } from '../resource.js'
@@ -197,10 +198,12 @@ describe('createTestServer', () => {
 
     // 装配产物直接交出来：测试能断言/操作它们本身，而不是再构造一份副本。
     // `resources` / `clients` 经过 `Live<T>` 视图（剔 `false` 键），所以按值比较；
-    // `config` / `services` 就是槽位原始返回值，引用相同。
+    // `config` 是**稳定的 Proxy 活视图**（值相等、引用不同——这是「永远读最新一份」的代价）；
+    // `services` 就是槽位原始返回值，引用相同。
     expect(testServer.resources).toEqual(resources)
     expect(testServer.clients).toEqual(clients)
-    expect(testServer.config).toBe(config)
+    expect(testServer.config).toEqual(config)
+    expect(testServer.config).not.toBe(config)
     expect(testServer.services).toBe(services)
     // env 是**改写后**的快照（resources 看到的就是它）
     expect(testServer.env.DATABASE_URL).toContain('schema=probe_test')
@@ -253,14 +256,21 @@ describe('createTestServer', () => {
 })
 
 describe('TestServer 的 config 是活视图', () => {
+  // 节拍是框架内部的，用例里关掉它（只留手动刷新）——不是应用配置面
+  let restoreInterval: () => void = () => undefined
+  afterEach(() => {
+    restoreInterval()
+    restoreInterval = () => undefined
+  })
+
   it('refreshConfig() 之后 testServer.config 立刻是新值（不是装配期快照）', async () => {
+    restoreInterval = setConfigRefreshIntervalForTesting(0)
     useEnv({ DATABASE_URL: APP_URL })
 
     let generation = 0
     const server = defineServer({
       app: IDENTITY,
       resources: () => ({}),
-      configRefresh: { intervalMs: 0 },
       config: () => {
         generation += 1
         return { generation }
@@ -277,20 +287,20 @@ describe('TestServer 的 config 是活视图', () => {
 
     await testServer.refreshConfig()
     expect(generation).toBe(2)
-    // getter 现读：同一个对象、同一次装配，读到的就是新一份
+    // Proxy 现读：同一个对象、同一次装配，读到的就是新一份
     expect(testServer.config.generation).toBe(2)
 
     await testServer.app.close()
   })
 
   it('刷新失败时既留旧值、也把错误抛给调用方', async () => {
+    restoreInterval = setConfigRefreshIntervalForTesting(0)
     useEnv({ DATABASE_URL: APP_URL })
 
     let generation = 0
     const server = defineServer({
       app: IDENTITY,
       resources: () => ({}),
-      configRefresh: { intervalMs: 0 },
       config: () => {
         generation += 1
         if (generation === 2) {

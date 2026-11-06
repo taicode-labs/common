@@ -88,8 +88,10 @@ export interface TestServer<Resources, Config, Clients, Services, Env> {
   /**
    * `config` 槽位产物（`Awaited<>` 归一）。
    *
-   * **是 getter，不是快照**：`config` 由框架自动刷新（`configRefresh`）或 `refreshConfig()`
-   * 手动触发后，这里读到的就是新值——需要「刷新前后」对比的用例不必重建实例。
+   * **是稳定的 Proxy 活视图，不是快照**：框架内部按固定节拍自动重跑 `config` 工厂，
+   * `refreshConfig()` 也能手动触发一次；两者成功后这里读到的都是新值——需要「刷新前后」
+   * 对比的用例不必重建实例。注意代理只有一层：`server.config.x` 是活读，
+   * 但把 `server.config.x.y` 取出来长期持有仍是旧对象。
    */
   readonly config: Awaited<Config>
   /** 立即重跑 `config` 工厂（与生产入口的 `refreshConfig(app)` 同一实现） */
@@ -247,10 +249,8 @@ async function assemble<Resources, Config, Clients, Services, Env>(server: Serve
   const testDataCtx: TestDataContext<Resources, Env, Config, Clients, Services> = {
     env,
     resources,
-    // getter：脚本跑的过程中若恰好撞上一次自动刷新，读到的就是当前那份
-    get config(): Awaited<Config> {
-      return ctx.configAccess.read()
-    },
+    // 稳定 Proxy 活视图：脚本跑的过程中若恰好撞上一次自动刷新，读到的就是当前那份
+    config: ctx.configAccess.view,
     clients,
     services,
     log: ctx.log,
@@ -264,9 +264,7 @@ async function assemble<Resources, Config, Clients, Services, Env>(server: Serve
     app: ctx.app,
     env,
     resources,
-    get config(): Awaited<Config> {
-      return ctx.configAccess.read()
-    },
+    config: ctx.configAccess.view,
     refreshConfig: (): Promise<void> => ctx.configRefresh.refresh(),
     clients,
     services,

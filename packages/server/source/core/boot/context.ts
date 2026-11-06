@@ -21,7 +21,7 @@ import type {
 /**
  * 分阶段 ctx 的运行时构造（N1 §2）。
  *
- * 每个槽位拿到的是**字段最小集合**的普通对象；`config` 用 getter 暴露，出 spec 路径
+ * 每个槽位拿到的是**字段最小集合**的普通对象；`config` 用稳定 Proxy 暴露，出 spec 路径
  * （`generateOpenApi` 不跑 `config` 槽位）读到它时抛 `SystemError('CONFIG_UNAVAILABLE')`
  * —— 让「构造期不得读配置」有运行期护栏，而不仅是文档规则。
  */
@@ -98,13 +98,25 @@ export function splitResourceUnits(resources: object): {
  * `provideConfig()` 写，而它只被 `buildConfig`（含自动 / 手动刷新）调用。
  *
  * **值是可变槽位**：刷新时 `provideConfig()` 用新值整体替换旧值（引用级原子替换，永不出现
- * `undefined` 中间态），因此持有 `access` 的 getter 天然读到最新一份。
+ * `undefined` 中间态）。
+ *
+ * 因此对外给消费方的**不是**这个槽位，而是 `view`——一个**稳定的 Proxy**：每次读它的属性都会
+ * 回到槽位取当前值。这样连「`config` 被解构成局部变量 / 传进构造函数存起来」的写法也仍然读到
+ * 最新一份（getter 只能保证 `ctx.config` 这一层，proxy 才能保证 `ctx.config.x` 这一层）。
  */
 export interface ConfigAccess<Config> {
   /** `config` 槽位是否已产出（出 spec 路径恒为 `false`） */
   readonly available: boolean
   /** 读配置；未产出时抛 `SystemError('CONFIG_UNAVAILABLE')` */
   read(): Awaited<Config>
+  /**
+   * **稳定引用**的活视图（Proxy）：`view.x` 恒等于「此刻 `read().x`」。
+   *
+   * 只做**一层**代理——`view.x` 返回的是当前那一份 `x`；若 `x` 本身是对象，拿到后长期持有
+   * 它仍是旧的那份（配置是整体替换，不会原地改）。要永远最新就连着写 `ctx.config.x.y`，
+   * 不要 `const { x } = ctx.config` 之后再反复用 `x`。
+   */
+  readonly view: Awaited<Config>
 }
 
 const CONFIG_WRITE = Symbol('config.write')
@@ -116,20 +128,42 @@ interface WritableConfigAccess<Config> extends ConfigAccess<Config> {
 export function createConfigAccess<Config>(): ConfigAccess<Config> {
   let value: Awaited<Config> | undefined
 
+  const read = (): Awaited<Config> => {
+    if (value === undefined) {
+      throw new SystemError(
+        'CONFIG_UNAVAILABLE',
+        undefined,
+        '配置尚未就绪（generateOpenApi 路径不跑 config 槽位）：任何单元不得在构造期读配置',
+      )
+    }
+    return value
+  }
+
+  /**
+   * 稳定的活视图。代理目标用空对象、所有陷阱都转发到 `read()`：
+   * - `get`：`ctx.config.cors` 恒读当前一份；
+   * - `has` / `ownKeys` / `getOwnPropertyDescriptor`：让 `in` / `Object.keys` / `JSON.stringify`
+   *   看到的是**当前那份**的键，而不是空对象（否则序列化出来是 `{}`，排查时极难发现）。
+   */
+  const source = (): Record<PropertyKey, unknown> => read() as unknown as Record<PropertyKey, unknown>
+
+  const view = new Proxy({} as Record<PropertyKey, unknown>, {
+    get: (_target, key) => source()[key],
+    has: (_target, key) => key in source(),
+    ownKeys: () => Reflect.ownKeys(source()),
+    getOwnPropertyDescriptor: (_target, key) => {
+      const descriptor = Reflect.getOwnPropertyDescriptor(source(), key)
+      // `ownKeys` 声称有、但目标对象（空对象）上没有的键：描述符必须可配置，否则违反代理不变量
+      return descriptor === undefined ? undefined : { ...descriptor, configurable: true }
+    },
+  }) as unknown as Awaited<Config>
+
   const access: WritableConfigAccess<Config> = {
     get available(): boolean {
       return value !== undefined
     },
-    read(): Awaited<Config> {
-      if (value === undefined) {
-        throw new SystemError(
-          'CONFIG_UNAVAILABLE',
-          undefined,
-          '配置尚未就绪（generateOpenApi 路径不跑 config 槽位）：任何单元不得在构造期读配置',
-        )
-      }
-      return value
-    },
+    read,
+    view,
     [CONFIG_WRITE](next: Awaited<Config>): void {
       value = next
     },
@@ -266,9 +300,8 @@ export function createClientsContext<Resources, Config>(params: ClientsContextPa
     log: params.log,
     disposer: params.disposer,
     resources: params.resources,
-    get config(): Awaited<Config> {
-      return params.configAccess.read()
-    },
+    // 稳定 Proxy：`ctx.config.x` 每次都取当前一份（见 `ConfigAccess.view`）
+    config: params.configAccess.view,
   }
 }
 
@@ -287,9 +320,8 @@ export function createServiceContext<Resources, Config, Clients>(params: Service
     disposer: params.disposer,
     resources: params.resources,
     clients: params.clients,
-    get config(): Awaited<Config> {
-      return params.configAccess.read()
-    },
+    // 稳定 Proxy：`ctx.config.x` 每次都取当前一份（见 `ConfigAccess.view`）
+    config: params.configAccess.view,
   }
 }
 
@@ -310,9 +342,8 @@ export function createMiddlewareContext<Config, Services, Clients>(params: Middl
     disposer: params.disposer,
     services: params.services,
     clients: params.clients,
-    get config(): Awaited<Config> {
-      return params.configAccess.read()
-    },
+    // 稳定 Proxy：`ctx.config.x` 每次都取当前一份（见 `ConfigAccess.view`）
+    config: params.configAccess.view,
   }
 }
 

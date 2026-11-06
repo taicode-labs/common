@@ -255,11 +255,29 @@ export async function registerDocumentCoreStep<Resources, Config, Clients, Servi
 export const DEFAULT_CONFIG_REFRESH_INTERVAL_MS = 60_000
 
 /**
+ * 当前生效的节拍（默认 `DEFAULT_CONFIG_REFRESH_INTERVAL_MS`）。
+ *
+ * **不是对外配置面**：`defineServer` 不提供 `configRefresh` 之类的开关，节拍由框架内部持有
+ * （`app` 桶也不导出本模块）。这里留一个可调入口只服务于测试——否则验证一次自动重跑要真等 60s。
+ * 传 `0` 即关闭自动节拍（只剩 `refreshConfig(app)`），测试「只手动刷新」的语义时用。
+ */
+let configRefreshIntervalMs = DEFAULT_CONFIG_REFRESH_INTERVAL_MS
+
+/** 仅供测试：调整自动重跑节拍；返回恢复默认值的函数。**不属于对外 API** */
+export function setConfigRefreshIntervalForTesting(intervalMs: number): () => void {
+  const previous = configRefreshIntervalMs
+  configRefreshIntervalMs = intervalMs
+  return () => {
+    configRefreshIntervalMs = previous
+  }
+}
+
+/**
  * `config(ctx)`：**仅运行期**（出 spec 路径不跑）。
  *
- * 工厂先跑一次拿到首份配置，之后按 `configRefresh.intervalMs`（默认 60s）**自动重跑**，
- * 也可由 `refreshConfig(app)` 手动触发。每次成功的重跑都原子替换 `ConfigAccess` 里的值，
- * 因此所有 `ctx.config` 消费点（getter）都读到最新一份。
+ * 工厂先跑一次拿到首份配置，之后由框架按内部节拍（默认 60s）**自动重跑**，也可由
+ * `refreshConfig(app)` 手动触发。每次成功的重跑都原子替换 `ConfigAccess` 里的值，
+ * 因此所有 `ctx.config` 消费点（稳定 Proxy 活视图）都读到最新一份。
  *
  * **失败语义 fail-open**：重跑抛错时保留上一份配置、只 `log.error`——配置源短暂不可用
  * （库在切换、网络抖动）不应该让整个进程退化成「没有配置」。启动期首次加载失败仍然**抛**：
@@ -281,7 +299,8 @@ export async function buildConfig<Resources, Config, Clients, Services, Env>(ctx
   // 首份配置：失败就抛，启动随之失败（此时没有「上一份」可留）
   await loadConfigOnce()
 
-  const intervalMs = ctx.server.configRefresh?.intervalMs ?? DEFAULT_CONFIG_REFRESH_INTERVAL_MS
+  // 节拍来自框架内部（默认 60s），应用无法也不该调它；测试可通过 `setConfigRefreshIntervalForTesting` 调
+  const intervalMs = configRefreshIntervalMs
 
   ctx.configRefresh.attach(async (): Promise<void> => {
     try {
