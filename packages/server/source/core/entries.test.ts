@@ -1,6 +1,8 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { createAuthMiddleware } from '../auth/index.js'
+import { createConfigAccess, createConfigRefreshChannel, provideConfig, splitResourceUnits } from './boot/context.js'
+import { cleanResourceUnits, disposeResourceUnits, setupResourceUnits } from './boot/lifecycle.js'
 import { setConfigRefreshIntervalForTesting } from './boot/steps.js'
 import { defineServer, generateOpenApi, refreshConfig, startServer } from './entries.js'
 import { routerSchema } from './modules/schema/builders.js'
@@ -603,6 +605,117 @@ describe('resources 单元生命周期（setup / dispose）', () => {
     await generateOpenApi(server)
 
     expect(onSetup).not.toHaveBeenCalled()
+  })
+})
+
+describe('boot primitives 直接测试', () => {
+  it('splitResourceUnits：解包资源单元、剔除 false、保留裸对象', () => {
+    const result = splitResourceUnits({
+      database: defineResource({ name: 'db' }, {
+        setup: vi.fn(),
+        clean: vi.fn(),
+        dispose: vi.fn(),
+      }),
+      cache: false,
+      bare: { name: 'plain' },
+    })
+
+    expect(result.view).toEqual({ database: { name: 'db' }, bare: { name: 'plain' } })
+    expect(result.units.map((unit) => unit.name)).toEqual(['database'])
+    expect(result.units[0]?.setup).toBeTypeOf('function')
+    expect(result.units[0]?.dispose).toBeTypeOf('function')
+    expect(result.units[0]?.clean).toBeTypeOf('function')
+  })
+
+  it('createConfigAccess：未就绪时抛 CONFIG_UNAVAILABLE，并在刷新后读到新值', () => {
+    const access = createConfigAccess<{ featureFlags: { beta: boolean } }>()
+
+    try {
+      access.read()
+      throw new Error('expected CONFIG_UNAVAILABLE')
+    } catch (error) {
+      expect(error).toMatchObject({ type: 'CONFIG_UNAVAILABLE' })
+    }
+
+    provideConfig(access, { featureFlags: { beta: false } })
+    expect(access.read()).toEqual({ featureFlags: { beta: false } })
+    expect(access.view.featureFlags.beta).toBe(false)
+
+    provideConfig(access, { featureFlags: { beta: true } })
+    expect(access.view.featureFlags.beta).toBe(true)
+    expect(access.read()).toEqual({ featureFlags: { beta: true } })
+  })
+
+  it('createConfigRefreshChannel：未 attach 前拒绝，attach 后并发 refresh 复用同一 promise', async () => {
+    const channel = createConfigRefreshChannel()
+
+    await expect(channel.refresh()).rejects.toMatchObject({ type: 'CONFIG_UNAVAILABLE' })
+
+    let resolveRefresh!: () => void
+    const run = vi.fn(() => new Promise<void>((resolve) => {
+      resolveRefresh = resolve
+    }))
+
+    channel.attach(run)
+    const first = channel.refresh()
+    const second = channel.refresh()
+
+    expect(run).toHaveBeenCalledTimes(1)
+    expect(first).toBe(second)
+
+    resolveRefresh()
+    await Promise.all([first, second])
+  })
+
+  it('setup / clean / disposeResourceUnits：顺序符合声明顺序与逆序语义，并且 dispose 失败受吞', async () => {
+    const setupCalls: string[] = []
+    const cleanCalls: string[] = []
+    const disposeCalls: string[] = []
+
+    const units = [
+      {
+        name: 'first',
+        setup: async () => { setupCalls.push('first') },
+        clean: async () => { cleanCalls.push('first') },
+        dispose: async () => { disposeCalls.push('first') },
+      },
+      {
+        name: 'second',
+        setup: async () => { setupCalls.push('second') },
+        clean: async () => { cleanCalls.push('second') },
+        dispose: async () => { disposeCalls.push('second') },
+      },
+    ]
+
+    await setupResourceUnits({ units })
+    await cleanResourceUnits({ units })
+    await disposeResourceUnits({ units })
+
+    expect(setupCalls).toEqual(['first', 'second'])
+    expect(cleanCalls).toEqual(['first', 'second'])
+    expect(disposeCalls).toEqual(['second', 'first'])
+
+    const broken = [{
+      name: 'broken',
+      dispose: async () => {
+        disposeCalls.push('broken')
+        throw new Error('disconnect failed')
+      },
+    }]
+
+    await expect(disposeResourceUnits({ units: broken })).resolves.toBeUndefined()
+    expect(disposeCalls).toContain('broken')
+  })
+
+  it('setup / clean 失败时冒泡给调用方', async () => {
+    const units = [{
+      name: 'broken',
+      setup: async () => { throw new Error('setup failed') },
+      clean: async () => { throw new Error('clean failed') },
+    }]
+
+    await expect(setupResourceUnits({ units })).rejects.toThrow('setup failed')
+    await expect(cleanResourceUnits({ units })).rejects.toThrow('clean failed')
   })
 })
 
