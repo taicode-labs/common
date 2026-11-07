@@ -73,6 +73,7 @@ const RootSchema = routerSchema({
   summary: '根路由',
   tags: ['系统'],
   description: '服务可用性检查（无需认证）',
+  permissions: [],
   response: responseEnvelopeSchema(z.string()),
 })
 
@@ -81,6 +82,7 @@ const HealthCheckSchema = routerSchema({
   summary: '健康检查',
   tags: ['系统'],
   description: '检查服务及其依赖是否正常运行（无需认证，用于 k8s readiness/liveness probe）',
+  permissions: [],
   response: responseEnvelopeSchema(z.object({ healthy: z.boolean().describe('服务是否健康') })),
 })
 
@@ -89,6 +91,7 @@ const SystemHealthCheckSchema = routerSchema({
   summary: '健康检查（API）',
   tags: ['系统'],
   description: '检查服务及其依赖是否正常运行（API 调用版）',
+  permissions: [],
   response: responseEnvelopeSchema(z.object({ healthy: z.boolean().describe('服务是否健康') })),
 })
 
@@ -97,6 +100,7 @@ const SystemInfoSchema = routerSchema({
   summary: '获取系统信息',
   tags: ['系统'],
   description: '获取系统版本、运行时配置等信息（无需认证）',
+  permissions: [],
   response: responseEnvelopeSchema(
     z.object({
       version: z
@@ -174,6 +178,7 @@ const OpenApiSpecSchema = routerSchema({
   summary: '获取 OpenAPI 文档',
   tags: ['系统'],
   description: '返回本服务的 OpenAPI 文档（无需认证，原样返回、不套响应信封）',
+  permissions: [],
 })
 
 export interface SystemRoutesOptions {

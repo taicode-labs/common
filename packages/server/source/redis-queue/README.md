@@ -62,7 +62,7 @@ declare module '@taicode/common-server' {
 ### 步骤 1: 发布任务 (Provider)
 
 ```typescript
-import { RedisQueueProvider } from '@taicode/common-server'
+import { RedisQueueProvider } from '@taicode/common-server/redis-queue'
 
 const provider = new RedisQueueProvider({
   redisUrl: 'redis://localhost:6379',
@@ -88,7 +88,7 @@ await provider.enqueue([
 ### 步骤 2: 处理任务 (Consumer)
 
 ```typescript
-import { RedisQueueConsumer, catchIt } from '@taicode/common-server'
+import { RedisQueueConsumer, catchIt } from '@taicode/common-server/redis-queue'
 
 const consumer = new RedisQueueConsumer({
   redisUrl: 'redis://localhost:6379',
@@ -107,7 +107,7 @@ await consumer.connect() // 自动开始消费
 ### 步骤 3: 批量处理 (BatchConsumer)
 
 ```typescript
-import { RedisQueueBatchConsumer } from '@taicode/common-server'
+import { RedisQueueBatchConsumer } from '@taicode/common-server/redis-queue'
 
 const consumer = new RedisQueueBatchConsumer({
   redisUrl: 'redis://localhost:6379',

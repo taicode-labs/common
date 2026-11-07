@@ -20,7 +20,7 @@ export function registerSchema(app: FastifyInstance): void {
 }
 
 /** 每条路由必须声明的 schema 字段（与权限目录同源：OpenAPI 文档就是权限目录的唯一来源） */
-const REQUIRED_SCHEMA_FIELDS = ['operationId', 'summary', 'description', 'tags'] as const
+const REQUIRED_SCHEMA_FIELDS = ['operationId', 'summary', 'description', 'tags', 'x-permissions'] as const
 
 /**
  * 被排除在外的**方法**（结构事实，不是路由声明）。
@@ -62,13 +62,30 @@ export function installRouteSchemaGuard(app: FastifyInstance): void {
     const schema = routeOptions.schema as SchemaWithMeta | undefined
     const missing = REQUIRED_SCHEMA_FIELDS.filter((field) => {
       const value = schema?.[field]
-      return value === undefined || value === null || (Array.isArray(value) ? value.length === 0 : value === '')
+      if (value === undefined || value === null) {
+        return true
+      }
+      if (Array.isArray(value)) {
+        // `x-permissions: []` 表示显式声明「不自动绑定任何角色」，是合法输入。
+        return field === 'x-permissions' ? false : value.length === 0
+      }
+      return value === ''
     })
 
-    if (missing.length > 0) {
+    const permissionValue = schema?.['x-permissions']
+    const permissionShapeError = missing.length === 0 && !Array.isArray(permissionValue)
+
+    if (missing.length > 0 || permissionShapeError) {
+      const missingText = missing.length > 0 ? missing.join(' / schema.') : ''
+      const permissionShapeText = permissionShapeError ? 'schema.x-permissions 不是数组' : ''
+      const reason = [
+        missingText ? `缺少 schema.${missingText}` : '',
+        permissionShapeText,
+      ].filter(Boolean).join('；')
+
       throw new Error(
-        `[schema] 路由 ${methods.join(',')} ${routeOptions.url} 缺少 schema.${missing.join(' / schema.')}：` +
-          '所有业务路由都必须用 `routerSchema({ operationId, summary, description, tags, ... })` 声明，' +
+        `[schema] 路由 ${methods.join(',')} ${routeOptions.url} ${reason}：` +
+          '所有业务路由都必须用 `routerSchema({ operationId, summary, description, tags, permissions, ... })` 声明，' +
           '权限目录直接由 OpenAPI 文档生成，未声明的路由在权限系统里不存在',
       )
     }

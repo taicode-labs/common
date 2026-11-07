@@ -55,7 +55,7 @@ describe('extractPermissionOperations', () => {
 })
 
 describe('extractPermissionCatalog', () => {
-  it('x-permission 是角色 key 数组时原样落到 permissions', () => {
+  it('x-permissions 是角色 key 数组时原样落到 permissions', () => {
     const spec = {
       paths: {
         '/release': {
@@ -64,7 +64,7 @@ describe('extractPermissionCatalog', () => {
             summary: '获取版本',
             description: '获取版本信息',
             tags: ['版本'],
-            'x-permission': ['release.basic', 'release.download'],
+            'x-permissions': ['release.basic', 'release.download'],
           },
         },
       },
@@ -83,7 +83,7 @@ describe('extractPermissionCatalog', () => {
     })
   })
 
-  it('没有 x-permission 时 permissions 归一为空数组', () => {
+  it('没有 x-permissions 时 permissions 归一为空数组', () => {
     const spec = { paths: { '/user': { get: { operationId: 'getUser' } } } }
 
     expect(extractPermissionCatalog(spec)).toEqual({
@@ -91,12 +91,12 @@ describe('extractPermissionCatalog', () => {
     })
   })
 
-  it('x-permission 不是数组时按「没有声明」处理（含旧的对象形状）', () => {
+  it('x-permissions 不是数组时按「没有声明」处理（含旧的对象形状）', () => {
     const spec = {
       paths: {
-        '/a': { get: { operationId: 'opObject', 'x-permission': { roles: [], grants: ['legacy.role'] } } },
-        '/b': { get: { operationId: 'opString', 'x-permission': 'account.basic' } },
-        '/c': { get: { operationId: 'opNull', 'x-permission': null } },
+        '/a': { get: { operationId: 'opObject', 'x-permissions': { roles: [], grants: ['legacy.role'] } } },
+        '/b': { get: { operationId: 'opString', 'x-permissions': 'account.basic' } },
+        '/c': { get: { operationId: 'opNull', 'x-permissions': null } },
       },
     }
 
@@ -109,7 +109,7 @@ describe('extractPermissionCatalog', () => {
         '/a': {
           get: {
             operationId: 'opA',
-            'x-permission': ['', 42, 'account.basic', 'account.admin', 'account.basic', null],
+            'x-permissions': ['', 42, 'account.basic', 'account.admin', 'account.basic', null],
           },
         },
       },
@@ -119,7 +119,7 @@ describe('extractPermissionCatalog', () => {
   })
 
   it('目录只含 operations（角色元数据不在文档里）', () => {
-    const spec = { paths: { '/a': { get: { operationId: 'opA', 'x-permission': ['account.basic'] } } } }
+    const spec = { paths: { '/a': { get: { operationId: 'opA', 'x-permissions': ['account.basic'] } } } }
 
     expect(Object.keys(extractPermissionCatalog(spec))).toEqual(['operations'])
   })

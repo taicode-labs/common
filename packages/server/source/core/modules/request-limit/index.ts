@@ -1,29 +1,19 @@
 import { UserError } from '@taicode/common-base'
 
 import { createRateLimitKey, RateLimiter } from './limiter.js'
-import { MemoryRateLimitStore } from './memory-store.js'
-import { readServerIdentity } from '../core/modules/identity/index.js'
+import { readServerIdentity } from '../identity/index.js'
 
-import type { RateLimitRule } from '../core/type-augment.js'
-import type { Middleware, MiddlewareContext, MiddlewareUnit } from '../core/types.js'
-import type { RateLimitStore } from './types.js'
+import type { RateLimitRule } from '../../type-augment.js'
+import type { Middleware, MiddlewareContext, MiddlewareUnit } from '../../types.js'
 import type { FastifyRequest } from 'fastify'
 
 /**
  * 标准中间件单元 `rateLimit`（可替换；**不在默认预设内**）。
  *
  * **规则只有一个来源：路由的 `config.rateLimit`**（与 `auth` 的 `accessControls` 同一取向）。
- * 存储后端由调用方注入（缺省进程内 memory）。`TOO_MANY_REQUESTS` 经 `UserError` 仍映射 **400**。
+ * 存储后端固定为进程内 memory。`TOO_MANY_REQUESTS` 经 `UserError` 仍映射 **400**。
  * 路由未声明 `config.rateLimit` 时该项空转。
- *
- * 注：中间件的 ctx 看不到 `resources`（中间件不得直连数据层），因此 Redis store 需由调用方
- * 在 `services` 侧构造后注入（`store`），框架不再自行探测 Redis。
  */
-
-export interface RateLimitMiddlewareOptions {
-  /** 存储后端（缺省进程内 memory） */
-  store?: RateLimitStore
-}
 
 function resolveRule(request: FastifyRequest): RateLimitRule | undefined {
   return request.routeOptions?.config?.rateLimit
@@ -75,9 +65,9 @@ function buildKeys(request: FastifyRequest, keys: string[]): string[] {
   })
 }
 
-export function createRateLimitMiddleware<C = unknown, S = unknown>(_ctx: MiddlewareContext<C, S>, options: RateLimitMiddlewareOptions = {}): MiddlewareUnit {
+export function createRateLimitMiddleware<C = unknown, S = unknown>(_ctx: MiddlewareContext<C, S>): MiddlewareUnit {
   const register: Middleware = (app) => {
-    const limiter = new RateLimiter({ store: options.store ?? new MemoryRateLimitStore() })
+    const limiter = new RateLimiter()
     const prefix = `${readServerIdentity(app)?.service ?? ''}:`
 
     app.addHook('preValidation', async (request) => {
@@ -100,6 +90,4 @@ export function createRateLimitMiddleware<C = unknown, S = unknown>(_ctx: Middle
 // ── 限流实现（与中间件同一模块）─────────────────────────────────
 export { RateLimiter, createRateLimitKey } from './limiter.js'
 export { MemoryRateLimitStore } from './memory-store.js'
-export { RedisRateLimitStore } from './redis-store.js'
-export type { RedisRateLimitStoreOptions } from './redis-store.js'
-export type { RateLimitConfig, RateLimitInfo, RateLimiterOptions, RateLimitResult, RateLimitStore } from './types.js'
+export type { RateLimitConfig, RateLimitInfo, RateLimitResult } from './types.js'

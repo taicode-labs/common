@@ -192,17 +192,36 @@ interface RouterSchema extends FastifySchema {
 }
 
 /**
- * 业务在 `routerSchema` 里写的权限声明：**角色 key 数组**（映射成 OpenAPI vendor 扩展 `x-permission`）。
+ * 路由 schema 类型注册表（给业务仓做模块扩展）。
+ *
+ * 业务可 `declare module '@taicode/common-server'` 覆盖 `permission` 的元素类型，
+ * 例如收窄为本仓的角色 key 联合类型；未扩展时默认 `string`。
+ */
+// Declaration-merge hook: downstream services augment this interface with their role-key union.
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type
+export interface RouterSchemaTypeRegistry {}
+
+/** common 内置的基础权限 key（始终并入 RouterPermissionItem） */
+export type BuiltInPermissionKey = 'public' | 'service' | 'banned' | 'frozen'
+
+type ExtendedPermissionItem = RouterSchemaTypeRegistry extends { permissions: infer Permission extends string }
+  ? Permission
+  : (string & {})
+
+export type RouterPermissionItem = BuiltInPermissionKey | ExtendedPermissionItem
+
+/**
+ * 业务在 `routerSchema` 里写的权限声明：**角色 key 数组**（映射成 OpenAPI vendor 扩展 `x-permissions`）。
  *
  * 只写 key（命名空间字符串，如 `account.basic`），不写角色元数据——元数据是服务级事实，
  * 由 `defineServer({ permissions: { roles } })` 声明一次，理由见 `core/types.ts` 的
  * `PermissionRoleDefinition`。
  */
-type RouterPermission = readonly string[]
+export type RouterPermission = readonly RouterPermissionItem[]
 
-/** `routerSchema` 的入参：标准元信息 + 可选的权限声明 */
+/** `routerSchema` 的入参：标准元信息 + 必填的权限声明（可为空数组） */
 interface RouterSchemaInput extends RouterSchema {
-  permission?: RouterPermission
+  permissions: RouterPermission
 }
 
 /**
@@ -220,7 +239,7 @@ interface RouterSchemaInput extends RouterSchema {
  *
  * ## 为什么角色元数据不在路由上（旧写法被删的理由）
  *
- * 这里曾经是 `permission: { roles, grants }`：`roles` 声明角色元数据（含固定 UUID）、
+ * 这里曾经是 `permissions: { roles, grants }`：`roles` 声明角色元数据（含固定 UUID）、
  * `grants` 引用 roleId。两个问题都不是风格问题：
  *
  * 1. **同一角色的元数据会被复制到每条引用它的路由上** —— 改名字要改 N 处，漏改一处就是
@@ -230,7 +249,7 @@ interface RouterSchemaInput extends RouterSchema {
  *
  * 现在元数据搬到 `defineServer` 的 `permissions` 槽位（声明一次），路由上只留 key 引用。
  *
- * ## 为什么映射成 `x-permission`
+ * ## 为什么映射成 `x-permissions`
  *
  * 权限目录的唯一来源是 OpenAPI 文档（`extractPermissionOperations` 直接读文档）。`@fastify/swagger`
  * 只把 schema 里 `x-` 前缀的字段原样带进 operation 对象，所以这里显式改名——业务不必知道
@@ -239,16 +258,16 @@ interface RouterSchemaInput extends RouterSchema {
  */
 export function routerSchema<T extends RouterSchemaInput>(
   schema: T & RouterSchemaInput,
-): Omit<T, 'permission'> & RouterSchema & { 'x-permission'?: string[] } {
+): Omit<T, 'permissions'> & RouterSchema & { 'x-permissions': string[] } {
   // 验证必需字段
   if (!schema.operationId) {
     throw new Error('routerSchema requires operationId')
   }
 
-  const { permission, ...rest } = schema
+  const { permissions, ...rest } = schema
   // 拷贝成普通数组：声明的 `readonly string[]` 不应把只读性带进 OpenAPI 文档对象，
   // 也避免调用方之后改自己的数组时悄悄改变已生成的 schema。
-  const result = permission === undefined ? { ...rest } : { ...rest, 'x-permission': [...permission] }
-  // `Omit<T, 'permission'>` 与剩余字段在运行时一一对应，但 TS 无法从对象展开推出 T 去掉一个键的形状
-  return result as unknown as Omit<T, 'permission'> & RouterSchema & { 'x-permission'?: string[] }
+  const result = { ...rest, 'x-permissions': [...permissions] as string[] }
+  // `Omit<T, 'permissions'>` 与剩余字段在运行时一一对应，但 TS 无法从对象展开推出 T 去掉一个键的形状
+  return result as unknown as Omit<T, 'permissions'> & RouterSchema & { 'x-permissions': string[] }
 }

@@ -1,8 +1,8 @@
 import cors from '@fastify/cors'
 
-import { readConfigKey } from '../core/boot/context.js'
+import { readConfigKey } from '../../boot/context.js'
 
-import type { Middleware, MiddlewareContext, MiddlewareUnit } from '../core/types.js'
+import type { Middleware, MiddlewareContext, MiddlewareUnit } from '../../types.js'
 
 /**
  * 标准中间件单元 `cors`（可替换）。

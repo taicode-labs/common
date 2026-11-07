@@ -8,23 +8,23 @@
  * 文档里有什么就是什么：框架不给任何路由开「不进文档」的口子，因此也不存在
  * 「路由活着、权限系统里却没有」的隐式状态。
  *
- * ## `x-permission` 是角色 key 数组，不是角色声明对象
+ * ## `x-permissions` 是角色 key 数组，不是角色声明对象
  *
- * 「这条操作应该授予哪些角色」随路由走：业务在 `routerSchema({ permission })` 里写
- * **角色 key 数组**，框架把它映射成 OpenAPI operation 的 vendor 扩展 `x-permission`
+ * 「这条操作应该授予哪些角色」随路由走：业务在 `routerSchema({ permissions })` 里写
+ * **角色 key 数组**，框架把它映射成 OpenAPI operation 的 vendor 扩展 `x-permissions`
  * （`@fastify/swagger` 会原样保留 `x-` 前缀字段）：
  *
  * ```ts
  * routerSchema({
  *   operationId: 'getCurrentUser',
  *   // …
- *   permission: ['account.basic'],
+ *   permissions: ['account.basic'],
  * })
  * ```
  *
  * ## 为什么角色元数据不在这份文档里（旧写法被删的理由）
  *
- * 这里曾经从 `x-permission` 里同时提取 `roles`（角色元数据，含固定 UUID）与 `grants`
+ * 这里曾经从 `x-permissions` 里同时提取 `roles`（角色元数据，含固定 UUID）与 `grants`
  * （roleId 引用），汇总成过 `{ operations, roles }` 的目录。删掉的理由：
  *
  * 1. **同一角色的元数据被复制到每条引用它的路由上**——改名字要改 N 处，漏改一处就是
@@ -43,7 +43,7 @@
  * - 缺 `paths` / 空文档 → `{ operations: [] }`；
  * - `summary` / `description` / `tags` 缺省分别归一为 `''` / `''` / `[]` ；
  *   （正常路径下不会发生：core 的 schema 守卫已在注册期强制四项齐全。）
- * - `x-permission` **不是数组**时按「没有权限声明」处理（`[]`）——包括旧的对象形状，
+ * - `x-permissions` **不是数组**时按「没有权限声明」处理（`[]`）——包括旧的对象形状，
  *   以及任何手写/第三方生成的文档。**不抛错**：目录上报失败会连累整个服务启动，而这里
  *   能得到的信息已经足够（「这条操作不自动绑定角色」）。
  * - 数组内的空串 / 非字符串被丢弃，重复 key **保序去重**（首次出现的位置胜出）。
@@ -56,7 +56,7 @@ export interface PermissionOperation {
   summary: string
   description: string
   tags: string[]
-  /** 该操作要求的角色 key（`x-permission`）；空 = 不自动绑定（只有管理员能调） */
+  /** 该操作要求的角色 key（`x-permissions`）；空 = 不自动绑定（只有管理员能调） */
   permissions: string[]
 }
 
@@ -71,7 +71,7 @@ interface OpenApiOperationLike {
   summary?: string
   description?: string
   tags?: string[]
-  'x-permission'?: unknown
+  'x-permissions'?: unknown
 }
 
 /** OpenAPI 文档的最小形状（只取 `paths`） */
@@ -80,7 +80,7 @@ interface OpenApiSpecLike {
 }
 
 /**
- * 把未知形态的 `x-permission` 归一成角色 key 数组。
+ * 把未知形态的 `x-permissions` 归一成角色 key 数组。
  *
  * 只接受**数组**：旧的对象形状（`{ roles, grants }`）在这里自然退化为空——它已经是过去式，
  * 兼容它只会让「还没迁移的路由」看起来一切正常。
@@ -126,7 +126,7 @@ export function extractPermissionCatalog(openApiSpec: unknown): PermissionCatalo
         summary: operation.summary ?? '',
         description: operation.description ?? '',
         tags: operation.tags ?? [],
-        permissions: readPermissionKeys(operation['x-permission']),
+        permissions: readPermissionKeys(operation['x-permissions']),
       })
     }
   }

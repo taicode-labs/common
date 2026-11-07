@@ -1,6 +1,6 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
-import { createAuthMiddleware } from '../auth/index.js'
+import { createAuthMiddleware } from './modules/auth/index.js'
 import { createConfigAccess, createConfigRefreshChannel, provideConfig, splitResourceUnits } from './boot/context.js'
 import { cleanResourceUnits, disposeResourceUnits, setupResourceUnits } from './boot/lifecycle.js'
 import { setConfigRefreshIntervalForTesting } from './boot/steps.js'
@@ -25,7 +25,7 @@ const PROBE_ROLES = [
   },
 ]
 
-/** 路由上只写 role key 引用（`x-permission` 是 key 数组） */
+/** 路由上只写 role key 引用（`x-permissions` 是 key 数组） */
 const PROBE_PERMISSION_KEYS = ['probe.basic']
 
 const ROUTE_SCHEMA = routerSchema({
@@ -33,8 +33,8 @@ const ROUTE_SCHEMA = routerSchema({
   summary: '探测',
   description: '探测路由',
   tags: ['探测'],
-  // 角色引用随路由走：出 spec 时进 `x-permission`，运行期由 auth 与槽位里的元数据一起上报
-  permission: PROBE_PERMISSION_KEYS,
+  // 角色引用随路由走：出 spec 时进 `x-permissions`，运行期由 auth 与槽位里的元数据一起上报
+  permissions: PROBE_PERMISSION_KEYS,
 })
 
 /**
@@ -213,7 +213,7 @@ describe('startServer', () => {
     expect(payload.operations.map((item) => item.operation)).toEqual(
       expect.arrayContaining(['probeGet', 'getOpenApiDocument']),
     )
-    // 两个来源各归各位：操作的角色引用来自文档（`x-permission` 的 key 数组），
+    // 两个来源各归各位：操作的角色引用来自文档（`x-permissions` 的 key 数组），
     // 角色元数据来自 `defineServer({ permissions })` 槽位
     expect(payload.roles).toEqual(PROBE_ROLES)
     expect(payload.operations.find((item) => item.operation === 'probeGet')?.permissions).toEqual(

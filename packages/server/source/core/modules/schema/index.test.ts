@@ -8,6 +8,7 @@ const FULL_SCHEMA = {
   summary: '列表',
   description: '分页列出用户',
   tags: ['用户'],
+  'x-permissions': [],
 }
 
 function buildApp() {
@@ -37,7 +38,7 @@ describe('installRouteSchemaGuard', () => {
     const app = buildApp()
 
     expect(() => app.post('/user', { schema: { operationId: 'createUser' } }, async () => ({ ok: true }))).toThrow(
-      /schema\.summary \/ schema\.description \/ schema\.tags/,
+      /schema\.summary \/ schema\.description \/ schema\.tags \/ schema\.x-permissions/,
     )
     await app.close()
   })
@@ -70,35 +71,29 @@ describe('installRouteSchemaGuard', () => {
 })
 
 describe('routerSchema', () => {
-  it('permission 角色 key 数组被映射成 OpenAPI vendor 扩展 x-permission（文档是权限目录唯一真源）', () => {
+  it('permissions 角色 key 数组被映射成 OpenAPI vendor 扩展 x-permissions（文档是权限目录唯一真源）', () => {
     const schema = routerSchema({
       ...FULL_SCHEMA,
-      permission: ['release.basic', 'release.download'],
+      permissions: ['release.basic', 'release.download'],
     })
 
-    expect(schema['x-permission']).toEqual(['release.basic', 'release.download'])
-    expect('permission' in schema).toBe(false)
+    expect(schema['x-permissions']).toEqual(['release.basic', 'release.download'])
+    expect('permissions' in schema).toBe(false)
     expect(schema.operationId).toBe('listUser')
   })
 
-  it('x-permission 是普通数组，改调用方自己的数组不会影响已生成的 schema', () => {
-    const permission = ['release.basic']
+  it('x-permissions 是普通数组，改调用方自己的数组不会影响已生成的 schema', () => {
+    const permissions = ['release.basic']
 
-    const schema = routerSchema({ ...FULL_SCHEMA, permission })
-    permission.push('release.admin')
+    const schema = routerSchema({ ...FULL_SCHEMA, permissions })
+    permissions.push('release.admin')
 
-    expect(schema['x-permission']).toEqual(['release.basic'])
+    expect(schema['x-permissions']).toEqual(['release.basic'])
   })
 
   it('空数组是「显式声明不需要任何角色」，与未声明（不产生字段）区分', () => {
-    const schema = routerSchema({ ...FULL_SCHEMA, permission: [] })
+    const schema = routerSchema({ ...FULL_SCHEMA, permissions: [] })
 
-    expect(schema['x-permission']).toEqual([])
-  })
-
-  it('没有权限声明时不产生 x-permission', () => {
-    const schema = routerSchema({ ...FULL_SCHEMA })
-
-    expect('x-permission' in schema).toBe(false)
+    expect(schema['x-permissions']).toEqual([])
   })
 })

@@ -15,9 +15,17 @@
       "types": "./output/index.d.ts",
       "default": "./output/index.js"
     },
-    "./*": {
-      "types": "./output/*/index.d.ts",
-      "default": "./output/*/index.js"
+    "./core": {
+      "types": "./output/core/index.d.ts",
+      "default": "./output/core/index.js"
+    },
+    "./redis": {
+      "types": "./output/redis/index.d.ts",
+      "default": "./output/redis/index.js"
+    },
+    "./redis-queue": {
+      "types": "./output/redis-queue/index.d.ts",
+      "default": "./output/redis-queue/index.js"
     }
   },
   "scripts": {

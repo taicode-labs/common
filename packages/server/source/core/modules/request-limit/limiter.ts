@@ -1,11 +1,11 @@
 import { MemoryRateLimitStore } from './memory-store.js'
-import type { RateLimitConfig, RateLimitInfo, RateLimiterOptions, RateLimitResult, RateLimitStore } from './types.js'
+import type { RateLimitConfig, RateLimitInfo, RateLimitResult, RateLimiterOptions, RateLimitStore } from './types.js'
 
 export class RateLimiter {
-  private store: RateLimitStore
+  private readonly store: RateLimitStore
 
   constructor(options: RateLimiterOptions = {}) {
-    this.store = options.store || new MemoryRateLimitStore()
+    this.store = options.store ?? new MemoryRateLimitStore()
   }
 
   async checkLimit(key: string, config: RateLimitConfig): Promise<RateLimitResult> {

@@ -13,6 +13,7 @@ const ROUTE_SCHEMA = routerSchema({
   summary: '探测',
   description: '探测路由',
   tags: ['探测'],
+  permissions: [],
 })
 
 const APP_URL = 'postgresql://postgres:secret@db.internal:5432/taicode-labs?schema=probe'

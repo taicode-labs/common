@@ -109,7 +109,7 @@ export interface AppIdentity {
  *
  * 所以声明拆成两半：
  * - **元数据**（本类型）：在 `permissions.roles` 里声明一次，随权限目录一起上报；
- * - **引用**（`routerSchema({ permission })`）：路由上只写 role key。
+ * - **引用**（`routerSchema({ permissions })`）：路由上只写 role key。
  *
  * ## 为什么 `key` 是字符串，而不是固定 UUID
  *
@@ -512,7 +512,7 @@ export type MiddlewareEntry = MiddlewareUnit | Middleware
  * middlewares: (ctx) => [
  *   createCorsMiddleware(ctx),
  *   createAuthMiddleware(ctx, { client: createAuthClient(ctx.services) }),
- *   createRateLimitMiddleware(ctx, { store: ctx.services.rateLimitStore }),
+ *   createRateLimitMiddleware(ctx),
  * ]
  * ```
  */
@@ -654,7 +654,7 @@ export interface ServerConfig<Resources, Config, Clients = object, Services = ob
   /**
    * 服务级角色声明（**可选**，缺省 = 不声明任何角色）。
    *
-   * **不是工厂、没有依赖**：它是静态契约，与路由上的 `routerSchema({ permission })` 一起构成
+  * **不是工厂、没有依赖**：它是静态契约，与路由上的 `routerSchema({ permissions })` 一起构成
    * 权限目录（元数据在槽位、引用在路由）。`auth` 自注册时把 `roles` 一并上报，由权限中心按
    * `key` 幂等 upsert。**不进分层依赖链**：谁都不依赖它，它也不读任何东西。
    *

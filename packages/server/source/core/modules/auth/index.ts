@@ -1,13 +1,13 @@
 import { catchIt, SystemError, UserError } from '@taicode/common-base'
 
-import { readConfigKey } from '../core/boot/context.js'
-import { readServerIdentity } from '../core/modules/identity/index.js'
-import { extractPermissionCatalog } from '../core/modules/permission-operations/index.js'
-import { readServerPermissions } from '../core/modules/permissions/index.js'
+import { readConfigKey } from '../../boot/context.js'
+import { readServerIdentity } from '../identity/index.js'
+import { extractPermissionCatalog } from '../permission-operations/index.js'
+import { readServerPermissions } from '../permissions/index.js'
 
-import type { AuthClient, AuthVerifyPayload } from '../core/modules/auth-provider/index.js'
-import type { PermissionOperation } from '../core/modules/permission-operations/index.js'
-import type { AccessControl } from '../core/type-augment.js'
+import type { AuthClient, AuthVerifyPayload } from '../auth-provider/index.js'
+import type { PermissionOperation } from '../permission-operations/index.js'
+import type { AccessControl } from '../../type-augment.js'
 import type {
   AppIdentity,
   LoggerLike,
@@ -15,7 +15,7 @@ import type {
   MiddlewareContext,
   MiddlewareUnit,
   PermissionRoleDefinition,
-} from '../core/types.js'
+} from '../../types.js'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 
 /**
@@ -33,7 +33,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify'
  *
  * - **操作清单**从 OpenAPI 文档派生（`app.swagger()`）：core 保证「所有路由必须声明 schema」
  *   （缺失直接启动失败），所以文档里出现什么，权限系统里就有什么，不存在两套来源漂移的可能；
- *   每条操作的角色引用来自路由上的 `routerSchema({ permission })`（`x-permission` 角色 key 数组）。
+ *   每条操作的角色引用来自路由上的 `routerSchema({ permissions })`（`x-permissions` 角色 key 数组）。
  * - **角色元数据**从 `defineServer({ permissions: { roles } })` 读取（core 在装配时挂到 `app` 上，
  *   见 `core/modules/permissions`）。元数据是服务级事实，同一个角色会被多条路由引用，
  *   写在路由上必然出现同一 key 多份副本——理由见 `core/types.ts` 的 `PermissionRoleDefinition`。
@@ -64,7 +64,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify'
 export type AuthVerifyInput = AuthVerifyPayload
 
 /** 请求元信息 / 校验结果（形状定义在 auth-provider 契约里） */
-export type { AuthVerifyMetadata, AuthVerifyResult } from '../core/modules/auth-provider/index.js'
+export type { AuthVerifyMetadata, AuthVerifyResult } from '../auth-provider/index.js'
 
 /**
  * `auth` 中间件的配置面：**只接受输入参数**，不提供行为开关。
@@ -244,7 +244,7 @@ function collectPermissionCatalog(app: FastifyInstance, log: LoggerLike): Collec
  * 内部聚合形状：文档派生的操作 + 槽位声明的角色。
  *
  * 不并进公开的 `PermissionCatalog`：那个类型的契约是「从 OpenAPI 文档能提取到什么」，
- * 角色元数据不在文档里（见上）。混在一起会让读文档的人误以为 `x-permission` 还带元数据。
+ * 角色元数据不在文档里（见上）。混在一起会让读文档的人误以为 `x-permissions` 还带元数据。
  */
 interface CollectedPermissionCatalog {
   operations: PermissionOperation[]

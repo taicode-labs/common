@@ -79,7 +79,7 @@ function resolvePort(env: ConfigEnv): number {
  * })
  * ```
  *
- * 它是**服务级角色声明**（角色元数据），与路由上的 `routerSchema({ permission: ['account.basic'] })`
+ * 它是**服务级角色声明**（角色元数据），与路由上的 `routerSchema({ permissions: ['account.basic'] })`
  * 一起构成权限目录：元数据声明一次、路由上只写 key 引用。缺省 = 不声明角色。
  * 「为什么元数据不能写在路由上」「为什么 key 不是 UUID」见 `PermissionRoleDefinition`。
  * 与 `clients` 的可选不同：`clients` 是**工厂槽位**（省略即空客户端包），`permissions` 是**声明**

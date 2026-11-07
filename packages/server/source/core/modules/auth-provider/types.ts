@@ -58,7 +58,7 @@ export interface AuthVerifyResult {
  * 两部分来源不同、语义互补：
  *
  * - `operations`：**从 OpenAPI 文档提取**（每条操作带 `permissions: string[]`，元素是角色 key，
- *   来自路由上的 `routerSchema({ permission })`）；
+ *   来自路由上的 `routerSchema({ permissions })`）；
  * - `roles`：**从 `defineServer({ permissions: { roles } })` 槽位读取**（角色元数据，按 `key`
  *   去重、后者覆盖前者）。
  *
