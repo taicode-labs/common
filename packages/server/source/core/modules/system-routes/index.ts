@@ -2,7 +2,7 @@ import { catchIt, SystemError } from '@taicode/common-base'
 import { z } from 'zod'
 
 import { createSuccessResponse } from '../response/index.js'
-import { routerSchema } from '../schema/builders.js'
+import { routerSchema } from '../schema/router-schema.js'
 
 import type { AppIdentity, AppInstance, OpenApiDocument } from '../../types.js'
 

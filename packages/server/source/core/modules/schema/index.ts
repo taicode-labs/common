@@ -5,11 +5,14 @@ import type { FastifyInstance, FastifySchema } from 'fastify'
 /**
  * core `schema`（设计 §5.1）——**框架内置、锁定、不可替换/修改**。
  *
- * 三部分：
+ * 两部分（都参与装配，没有第三部分）：
  * 1. `registerSchema`：装配 `fastify-type-provider-zod` 的 validator / serializer compiler；
  * 2. `installRouteSchemaGuard`：**强制每条路由声明 schema**（`operationId` / `summary` /
- *    `description` / `tags` 缺一即启动失败）；
- * 3. `builders`：业务侧构造路由 schema 的约定工厂（`responseSchema` / `routerSchema` / 分页等）。
+ *    `description` / `tags` / `x-permissions` 缺一即启动失败）。
+ *
+ * 业务侧的工厂不在这个目录：路由声明契约（`routerSchema` + 权限类型）在同目录的
+ * `router-schema.js`——它是守卫的对偶（守卫要 `x-permissions`，只有 `routerSchema` 产出它）；
+ * 而查询 / 信封形状只是约定、不需要框架强制，放在 `source/schema/`。
  */
 export function registerSchema(app: FastifyInstance): void {
   type ValidatorCompiler = Parameters<FastifyInstance['setValidatorCompiler']>[0]
@@ -92,4 +95,4 @@ export function installRouteSchemaGuard(app: FastifyInstance): void {
   })
 }
 
-export * from './builders.js'
+export * from './router-schema.js'

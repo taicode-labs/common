@@ -154,7 +154,7 @@ export function defineServer<Env = object, Resources = object, Config = object, 
  *
  * ```ts
  * // source/index.ts —— 整个进程的启动点，只做这一件事
- * import { startServer } from '@taicode/common-server/app'
+ * import { startServer } from '@taicode/common-server'
  * import { server } from './server'
  *
  * const app = await startServer(server)
@@ -289,7 +289,7 @@ export async function refreshConfig(app: FastifyInstance): Promise<void> {
  * ```ts
  * // build/openapi-gen.ts
  * import { writeFile } from 'node:fs/promises'
- * import { generateOpenApi } from '@taicode/common-server/app'
+ * import { generateOpenApi } from '@taicode/common-server'
  * import { server } from '../source/server'
  *
  * const document = await generateOpenApi(server)

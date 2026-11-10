@@ -2,3 +2,4 @@
 export * from './core/index.js'
 export * from './redis/index.js'
 export * from './redis-queue/index.js'
+export * from './schema/index.js'

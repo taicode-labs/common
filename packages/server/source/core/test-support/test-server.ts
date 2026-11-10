@@ -89,13 +89,13 @@ export interface TestServer<Resources, Config, Clients, Services, Env> {
    * `config` 槽位产物（`Awaited<>` 归一）。
    *
    * **是稳定的 Proxy 活视图，不是快照**：框架内部按固定节拍自动重跑 `config` 工厂，
-   * `refreshConfig()` 也能手动触发一次；两者成功后这里读到的都是新值——需要「刷新前后」
-   * 对比的用例不必重建实例。注意代理只有一层：`server.config.x` 是活读，
-   * 但把 `server.config.x.y` 取出来长期持有仍是旧对象。
+   * 每次成功后这里读到的都是新值——需要「刷新前后」对比的用例不必重建实例。
+   * 注意代理只有一层：`server.config.x` 是活读，但把 `server.config.x.y` 取出来长期持有仍是旧对象。
+   *
+   * 要**立刻**重跑一次，那是生产入口的事：`await refreshConfig(testServer.app)`。
+   * 测试对象不提供同名方法——两处各有一个「立即刷新」会让「用哪个」变成需要记的事。
    */
   readonly config: Awaited<Config>
-  /** 立即重跑 `config` 工厂（与生产入口的 `refreshConfig(app)` 同一实现） */
-  refreshConfig(): Promise<void>
   /** `clients` 槽位产物 */
   readonly clients: ClientsView<Clients>
   /** `services` 槽位产物（已 `init()` 过；测试直接拿它调方法，不 mock） */
@@ -265,7 +265,6 @@ async function assemble<Resources, Config, Clients, Services, Env>(server: Serve
     env,
     resources,
     config: ctx.configAccess.view,
-    refreshConfig: (): Promise<void> => ctx.configRefresh.refresh(),
     clients,
     services,
     log: ctx.log,

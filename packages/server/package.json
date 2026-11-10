@@ -19,6 +19,10 @@
       "types": "./output/core/index.d.ts",
       "default": "./output/core/index.js"
     },
+    "./schema": {
+      "types": "./output/schema/index.d.ts",
+      "default": "./output/schema/index.js"
+    },
     "./redis": {
       "types": "./output/redis/index.d.ts",
       "default": "./output/redis/index.js"

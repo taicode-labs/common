@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { setConfigRefreshIntervalForTesting } from '../boot/steps.js'
-import { defineServer } from '../entries.js'
-import { routerSchema } from '../modules/schema/builders.js'
+import { defineServer, refreshConfig } from '../entries.js'
+import { routerSchema } from '../modules/schema/router-schema.js'
 import { defineResource } from '../resource.js'
 import { createTestServer } from './test-server.js'
 
@@ -250,7 +250,9 @@ describe('createTestServer', () => {
     // 而那件事就是 `reprovision()`。外面既没有 `loadTestData` 可以拿它做什么，也没有第二个入口
     // 需要它——挂出去只会让人以为「我该自己编排装载顺序」。
     expect('testData' in testServer).toBe(false)
-    expect(Object.keys(testServer).sort()).toEqual(['app', 'clients', 'config', 'env', 'log', 'refreshConfig', 'reprovision', 'resources', 'services'])
+    // 「立即刷新」是生产入口 `refreshConfig(app)` 的事，测试对象不再另留一个同义方法
+    expect('refreshConfig' in testServer).toBe(false)
+    expect(Object.keys(testServer).sort()).toEqual(['app', 'clients', 'config', 'env', 'log', 'reprovision', 'resources', 'services'])
 
     await testServer.app.close()
   })
@@ -264,7 +266,7 @@ describe('TestServer 的 config 是活视图', () => {
     restoreInterval = () => undefined
   })
 
-  it('refreshConfig() 之后 testServer.config 立刻是新值（不是装配期快照）', async () => {
+  it('refreshConfig(app) 之后 testServer.config 立刻是新值（不是装配期快照）', async () => {
     restoreInterval = setConfigRefreshIntervalForTesting(0)
     useEnv({ DATABASE_URL: APP_URL })
 
@@ -286,7 +288,8 @@ describe('TestServer 的 config 是活视图', () => {
 
     expect(testServer.config.generation).toBe(1)
 
-    await testServer.refreshConfig()
+    // 手动刷新用**生产入口**，测试对象不提供同名方法
+    await refreshConfig(testServer.app)
     expect(generation).toBe(2)
     // Proxy 现读：同一个对象、同一次装配，读到的就是新一份
     expect(testServer.config.generation).toBe(2)
@@ -317,7 +320,7 @@ describe('TestServer 的 config 是活视图', () => {
 
     const testServer = await createTestServer(server)
 
-    await expect(testServer.refreshConfig()).rejects.toThrow('第 2 次加载失败')
+    await expect(refreshConfig(testServer.app)).rejects.toThrow('第 2 次加载失败')
     expect(testServer.config.generation).toBe(1)
 
     await testServer.app.close()

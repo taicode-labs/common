@@ -20,7 +20,7 @@ import type { AppEnv, ClientsView, LoggerLike, ResourcesView, Server } from '../
  *
  * ```ts
  * // packages/server/testdata/01-base.ts（推荐写法）
- * import { defineTestData } from '@taicode/common-server/app'
+ * import { defineTestData } from '@taicode/common-server'
  * import type { AppResources } from '../source/resources'
  *
  * export default defineTestData<AppResources>({
@@ -44,7 +44,7 @@ import type { AppEnv, ClientsView, LoggerLike, ResourcesView, Server } from '../
  *
  * ```ts
  * // packages/server/testdata/02-organization.ts
- * import { defineTestData } from '@taicode/common-server/app'
+ * import { defineTestData } from '@taicode/common-server'
  *
  * export default defineTestData({
  *   dependsOn: ['01-database'],
@@ -177,7 +177,7 @@ export type TestDataDefinitionOf<S, Env = object> = TestDataScriptOf<S, Env>
  *
  * ```ts
  * // packages/server/testdata/03-system-config.ts
- * import { defineTestData } from '@taicode/common-server/app'
+ * import { defineTestData } from '@taicode/common-server'
  * import type { server } from '../source/server' // 纯类型导入，无副作用
  *
  * export default defineTestData<typeof server>({

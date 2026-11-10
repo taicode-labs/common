@@ -5,7 +5,7 @@ import { createConfigAccess, createConfigRefreshChannel, provideConfig, splitRes
 import { cleanResourceUnits, disposeResourceUnits, setupResourceUnits } from './boot/lifecycle.js'
 import { setConfigRefreshIntervalForTesting } from './boot/steps.js'
 import { defineServer, generateOpenApi, refreshConfig, startServer } from './entries.js'
-import { routerSchema } from './modules/schema/builders.js'
+import { routerSchema } from './modules/schema/router-schema.js'
 import { defineResource } from './resource.js'
 
 import type { PermissionRoleDefinition } from './types.js'
