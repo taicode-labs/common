@@ -197,6 +197,21 @@ export class BatchingBuffer<T> {
   }
 
   /**
+   * 非破坏性复位：停定时器、丢弃待处理数据，实例仍可继续使用。
+   *
+   * 与 `destroy()` 的分工：
+   * - `reset()` 是**测试期复位**：实例保持可用，后续 `add()` / `flush()` 照常；
+   * - `destroy()` 是**生产关闭语义**：终态，之后 `add()` 抛错。
+   *
+   * 已销毁的实例不会被 `reset()` 复活（`add()` 仍然抛错）——销毁是单向的。
+   */
+  reset(): void {
+    this.clearTimer()
+    this.buffer = []
+    this.lastFlushTime = Date.now()
+  }
+
+  /**
    * 销毁缓冲区，清理定时器并处理剩余数据
    * @param flushRemaining 是否处理剩余数据，默认为 true
    */

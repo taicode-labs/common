@@ -277,6 +277,58 @@ describe('BatchingBuffer', () => {
     })
   })
 
+  describe('复位功能', () => {
+    let buffer: BatchingBuffer<string>
+
+    beforeEach(() => {
+      buffer = new BatchingBuffer({
+        batchProcessor: batchProcessor,
+        bufferSize: 5,
+        flushInterval: 1000
+      })
+    })
+
+    afterEach(() => {
+      buffer.reset()
+    })
+
+    it('应该丢弃待处理数据，不调用处理器', () => {
+      buffer.add('item1')
+      buffer.add('item2')
+
+      buffer.reset()
+
+      expect(buffer.size).toBe(0)
+      expect(buffer.isEmpty).toBe(true)
+      expect(buffer.destroyed).toBe(false)
+      expect(batchProcessor).not.toHaveBeenCalled()
+    })
+
+    it('应该停止定时器，之后仍可继续添加与刷新', async () => {
+      buffer.add('stale')
+      buffer.reset()
+
+      // 原来的定时器已经清掉：即使时间走到间隔点也不会处理旧数据
+      vi.advanceTimersByTime(2000)
+      expect(batchProcessor).not.toHaveBeenCalled()
+
+      buffer.add('fresh')
+      await buffer.flush()
+
+      expect(batchProcessor).toHaveBeenCalledTimes(1)
+      expect(batchProcessor).toHaveBeenCalledWith(['fresh'])
+    })
+
+    it('不应复活已销毁的实例', async () => {
+      await buffer.destroy(false)
+
+      buffer.reset()
+
+      expect(buffer.destroyed).toBe(true)
+      expect(() => buffer.add('item')).toThrow('BatchingBuffer 已被销毁，不能添加新数据')
+    })
+  })
+
   describe('销毁功能', () => {
     let buffer: BatchingBuffer<string>
 

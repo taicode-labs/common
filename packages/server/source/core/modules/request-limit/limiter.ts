@@ -48,6 +48,17 @@ export class RateLimiter {
     await this.store.delete(key)
   }
 
+  /**
+   * 清空全部计数（保留 store 的 GC 定时器）。
+   *
+   * 测试复位专用：限流计数是**中间件闭包里的进程内状态**，没有被任何 resource / service 的
+   * `clean()` 覆盖。`TestServer.reset()` 经 `ctx.onReset` 调用本方法，用例才能从零配额开始，
+   * 而不必靠伪造 IP 或重建整个实例。
+   */
+  async clear(): Promise<void> {
+    await this.store.clear?.()
+  }
+
   async getLimitInfo(key: string): Promise<RateLimitInfo | null> {
     return await this.store.get(key)
   }

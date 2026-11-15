@@ -16,6 +16,7 @@ import {
   registerRouters,
   registerSystemRoutesStep,
   resolveAppEnv,
+  runReadyTasks,
   setupResources,
 } from './boot/steps.js'
 import { loadEnvironment, resolveConfigEnv, CLEANABLE_ENVS } from './env.js'
@@ -195,6 +196,10 @@ export async function startServer<Resources, Config, Clients, Services, Env>(ser
   })
 
   await ctx.app.ready()
+
+  // 启动期基线（如权限目录自注册）：必须晚于 `ready()`（swagger 就绪），且早于 testdata——
+  // 它们写的是服务能正常判定的前提，不是样本数据。
+  await runReadyTasks(ctx)
 
   // 服务已经完全就绪（路由 / 中间件 / 关闭钩子都装好），现在把开发用样本数据写进去，然后才开门。
   // 顺序是**装配 → 数据 → listen**：端口一旦对外，第一条请求就必须能看到完整数据；反过来

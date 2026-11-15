@@ -96,7 +96,7 @@ common（已就绪，发布版本）
 #### account（签发方）
 
 - `source/server.ts`：`middlewares` 显式写成 `(ctx) => ({ ...defaultMiddlewares(ctx), auth: createAuthMiddleware(ctx, { verify: authorize }), rateLimit: createRateLimitMiddleware(ctx, { defaultLimit }) })`（键序 `cors → context → auth → rateLimit`；design §3.2 示例）。
-- 原鉴权逻辑整体搬进 `verify`（签名 `(input: AuthVerifyInput & { service: string }, ctx: MiddlewareContext<Database, Config>) => Promise<AuthVerifyResult>`，design §5.2.1）。
+- 原鉴权逻辑整体搬进 `verify`（签名 `(input: AuthVerifyInput & { service: string }, ctx: MiddlewareContext) => Promise<AuthVerifyResult>`，design §5.2.1）。
 - `cache.connect()` 删除（规则 A：惰性包装不建连）；`RedisRateLimitStore` 与 `createCookie` 删除（core / 标准单元已覆盖）；cookie 名 / domain 由 `config` 返回的配置提供。
 - LDAP 启停：`init` 放 `services` 单元的 `init()`、`stop()` 放该单元的 `dispose()`（关闭步 4 `disposeServices`；design §7.3）；design §1 点名的「`onClose` 漏 `ldapServerService.stop()`」由此修掉。
 - `app.legacy.ts` 继续保留到 account 迁完并观察一个周期。

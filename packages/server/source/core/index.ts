@@ -58,10 +58,15 @@ export { defineResource } from './resource.js'
 export type { ResourcesContext, ResourceUnit, ServiceContext } from './types.js'
 
 // ── 测试支撑 ──────────────────────────────────────────────────────────────
-// `createTestServer` 装配被测服务、`createTestServiceContext` 装配单测的 `services` 槽位、
-// `defineTestData` 声明测试数据脚本。`loadRuntimeEnvironment` 也在这里：只有
-// `prisma.config.ts` 这类**工具进程**需要它——它们不在 `startServer` 的装配链路里。
+// `createTestServer` 是测试对象的唯一构造入口：它跑完整生产装配，并给出 `reset()` /
+// `reprovision()` 两个原子操作。`defineTestData` 声明测试数据脚本。
+// `loadRuntimeEnvironment` 也在这里：只有 `prisma.config.ts` 这类**工具进程**需要它——
+// 它们不在 `startServer` 的装配链路里。
+//
+// **没有分层测试工具**：没有 `createTestResources` / `createTestConfig` / `createTestClients` /
+// `createTestServices` / `createTestService` / `createTestApp`。测试拿到的是装配产物本身
+// （`testServer.resources` / `services` / `app`），不是另一条装配路径。
 export { loadRuntimeEnvironment } from './test-support/environment.js'
-export { createTestServiceContext } from './test-support/service-context.js'
 export { createTestServer } from './test-support/test-server.js'
+export type { TestServerOf } from './test-support/test-server.js'
 export { defineTestData } from './test-support/testdata.js'

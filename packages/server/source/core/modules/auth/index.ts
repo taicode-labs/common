@@ -27,7 +27,8 @@ import type { FastifyInstance, FastifyRequest } from 'fastify'
  *    请求期展开为「有凭证就解析、解析失败按匿名放行」，**不会**跳过身份解析；
  * 2. 取凭证（`Authorization: Bearer` / `Authorization: apikey-*` / `cookieNames` 声明的 cookie）；
  * 3. 调 `client.verify`，把结果写回 `request.user` / `request.token`；
- * 4. `onReady` 时调 `client.registerPermissionOperations`（**强制**，失败不致命）。
+ * 4. ready 之后调 `client.registerPermissionOperations`（**强制**，失败不致命；经
+ *    `ctx.onReady` 登记，测试复位时与其它启动期基线一起重放）。
  *
  * 权限目录由**两处声明**拼成，各有唯一真源：
  *
@@ -355,13 +356,15 @@ export function createAuthMiddleware<C = unknown, S = unknown>(ctx: MiddlewareCo
 
     // 权限目录自注册：**运行期无条件执行**（唯一前提是有 client，而 client 是必填的）。
     //
-    // 时点必须在 `onReady`：`app.swagger()` 只有在 `ready()` 之后才可用（swagger 自身也挂
-    // `onReady`，且它在 core 阶段先注册，故本钩子执行时文档已就绪）。
+    // 时点必须晚于 `ready()`：`app.swagger()` 只有就绪后才可用（swagger 自身也挂 `onReady`）。
+    // 用 `ctx.onReady` 而不是 `app.addHook('onReady')`，是因为它同样能在测试复位时**重放**：
+    // `TestServer.reset()` 清库会把权限目录一起抹掉，只跑一次的钩子会让复位后的世界
+    // 失去全部已注册操作（所有接口一律 Deny）。注册任务本身是幂等 upsert，重放安全。
     //
     // **为什么不需要区分入口**：`generateOpenApi` 根本不注册中间件（它只装路由与 schema
     // 契约），所以本单元在出文档路径里压根不会被构造，不存在「构建期误写权限系统」的可能。
     // 这也是「出文档不装配运行期能力」的直接收益：副作用随能力一起消失，不需要额外标记。
-    app.addHook('onReady', async () => {
+    ctx.onReady(async () => {
       await submitPermissionOperations(client, ctx.log, identity, collectPermissionCatalog(app, ctx.log))
     })
   }

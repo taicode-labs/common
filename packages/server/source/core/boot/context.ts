@@ -443,6 +443,10 @@ export interface MiddlewareContextParams<Config, Services, Clients> {
   services: Awaited<Services>
   configAccess: ConfigAccess<Config>
   clients: ClientsView<Clients>
+  /** 收集器：`registerMiddlewares` 注入，把 ready 后要执行的基线任务按登记序收起来 */
+  registerReadyTask: (task: () => Promise<void>) => void
+  /** 收集器：`registerMiddlewares` 注入，把用例间复位任务按登记序收起来 */
+  registerResetTask: (task: () => Promise<void>) => void
 }
 
 export function createMiddlewareContext<Config, Services, Clients>(params: MiddlewareContextParams<Config, Services, Clients>): MiddlewareContext<Config, Services, Clients> {
@@ -452,6 +456,8 @@ export function createMiddlewareContext<Config, Services, Clients>(params: Middl
     disposer: params.disposer,
     services: params.services,
     clients: params.clients,
+    onReady: params.registerReadyTask,
+    onReset: params.registerResetTask,
     // 稳定 Proxy：`ctx.config.x` 每次都取当前一份（见 `ConfigAccess.view`）
     config: params.configAccess.view,
   }

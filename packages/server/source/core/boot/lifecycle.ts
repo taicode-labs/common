@@ -19,19 +19,24 @@ import type { LoggerLike } from '../types.js'
  * - `dispose`（终态释放）**逆序**，只出现在关闭流程里；
  * - services 阶段内部**先 flush `ctx.disposer`**（构造期注册的清理），再逐单元 `dispose`。
  *
- * ## 没有 `reset` 相位
+ * ## 单元上没有 `reset` 相位
  *
- * 「只回初始态、不释放实例」曾经存在过（单元上的 `reset?.()`）。它被
- * **整体删除**：不复位实例却想复位世界，必然漏掉装配期只跑一次的东西（`onReady` 副作用、
- * `config` 快照、连接池）。用例间的复位由 `TestServer.reprovision()` 承担——关掉实例、重新
- * 装配一遍，新实例的 `init()` 天然给出初始态。删掉这条路径后，单元上不再有「既要在关闭时
- * 调用、又要能在生命周期中途调用」的双重语义。
+ * 曾经存在过单元级的 `reset?.()`（只回初始态、不释放实例），后来被**整体删除**：单个单元无法
+ * 知道自己该把哪些派生状态拨回去，连接池、路由表这类启动期设施也不归它管。
+ *
+ * 测试复位是**装配层**的原子操作：`TestServer.reset()` 依次跑 `clean()` → 中间件状态复位
+ * （`ctx.onReset`，如限流计数）→ 资源 `setup()` → 重放 ready 基线（`ctx.onReady`，如权限目录
+ * 自注册）→ 重放 `testdata/` → 刷新 `config`。单元只需要实现可复用的 `clean()`，不需要新增
+ * 相位；两类中间件钩子都由中间件自己登记，框架负责在正确的时点各调用一次。
+ *
+ * `middlewares` 因此仍有**两条测试期钩子**：`onReset` 清进程内状态、`onReady` 重建启动期基线
+ * ——它们都不属于生产关闭流程，也不改变中间的注册序。
  *
  * ## `clean` 相位
  *
- * `clean` 是**测试期专属**的「清数据」相位（清行、不清结构），对 `resources` 与 `services`
- * 都成立。它不在关闭流程里，只由 `TestServer.reprovision()` 在重新装配时调用一次，因此
- * 失败**冒泡**（清不干净还继续跑，后面全是伪绿）。
+ * `clean` 是**测试期专属**的「清数据」相位（清行、清缓存、丢弃写入缓冲，不清结构），对
+ * `resources` 与 `services` 都成立。它不在关闭流程里，由 `TestServer.reset()` 与
+ * `TestServer.reprovision()` 调用，因此失败**冒泡**（清不干净还继续跑，后面全是伪绿）。
  *
  * `middlewares` 按**数组顺序**注册；它只有 `disposer`，没有逐单元生命周期。
  */
@@ -168,15 +173,15 @@ export async function initServiceUnits(params: InitServiceUnitsParams): Promise<
  * ## 与 `init` / `dispose` 的关系
  *
  * - `init()` 建状态，`clean()` 只清**数据**、不释放句柄、不重置实例；
- * - `clean()` **不是** `dispose()`：调用后单元仍可用（但数据已空，只适合紧接着重新装配）；
+ * - `clean()` **不是** `dispose()`：调用后单元必须**仍可继续服务下一条用例**（数据已空、缓存
+ *   已失效、缓冲已丢弃，但句柄可用）；把单元置于终态的清理（如 `BatchingBuffer.destroy()`）
+ *   违反这条契约；
  * - 没有 `clean` 的单元被跳过（只有持有库外数据的单元需要实现）；
  * - 失败**冒泡**：清理没做干净就继续跑，后面的断言全是鬼。
  *
- * ## 没有「内存态」相位
- *
- * 内存态（限流桶、进程内缓存、写入缓冲区）不靠任何 `reset?.()` 拨回，而由调用方重新装配——
- * 新实例的 `init()` 天然给出初始态。这比「不复位实例而复位世界」可靠：后者必然漏掉装配期
- * 只跑一次的东西。
+ * 内存态（进程内缓存、写入缓冲区）也属于 `clean()` 的职责：能由外部数据派生或能安全丢弃的，
+ * 都应在这一步复位。只有启动期一次性状态（监听器、连接池、路由表）无法复位——它们属于环境，
+ * 需要换环境时由 `TestServer.reprovision()` 处理。
  */
 export async function cleanServiceUnits(params: InitServiceUnitsParams): Promise<void> {
   for (const key of Object.keys(params.services ?? {})) {
@@ -260,7 +265,8 @@ export interface CleanServerUnitsParams extends LifecycleLogContext {
  * 只有 `initServiceUnits` 的同一份 `services` 对象才知道服务单元有哪些。测试入口只需要知道
  * 「我要一份干净基线」——它不该拿到 `ResourceSetupUnit[]` 这种下层产物，更不该自己拼顺序。
  *
- * 因此本函数是**唯一**的清数据入口；`TestServer.reprovision()` 只调它，不直接碰下面两个分步。
+ * 因此本函数是**唯一**的清数据入口；`TestServer.reset()` 与 `TestServer.reprovision()` 都只调它，
+ * 不直接碰下面两个分步。
  *
  * **失败冒泡**：清不干净还继续装配，后面的断言全是鬼。
  */

@@ -1,4 +1,5 @@
 import { cleanServerUnits, initServiceUnits } from '../boot/lifecycle.js'
+import { refreshConfig } from '../entries.js'
 import {
   buildClients,
   buildConfig,
@@ -11,6 +12,8 @@ import {
   registerRouters,
   registerSystemRoutesStep,
   resolveAppEnv,
+  runReadyTasks,
+  runResetTasks,
   setupResources,
 } from '../boot/steps.js'
 import { assertCleanableEnvironment } from '../env.js'
@@ -69,8 +72,14 @@ import type { FastifyInstance } from 'fastify'
  * 关闭就是 `await app.close()`，走同一套八步流程；连接串就是 `env.DATABASE_URL`。多包一层
  * `close()` 只是在已有接口上再加一个同义名，反而让「用哪个」变成需要记的事。
  *
- * **唯一的例外是 `reprovision()`**：它不是现有接口的同义名，生产入口没有对应物——
- * 「用例之间要一份干净基线」只有测试知道。
+ * **测试期专有的两个原子操作**（生产入口没有对应物，因为「用例之间」只有测试知道）：
+ *
+ * - `reset()`：**状态复位，实例不变**——clean → 中间件复位 → setup → ready 基线 → testdata → refreshConfig；
+ * - `reprovision()`：**换环境，返回新实例**——clean → close → 重新装配。
+ *
+ * 二者都是「一次调用完成一次原子转换」。**不提供 `setup()` / `init()` / `start()` 这类可编排的
+ * 阶段原语**：在已装配实例上重复执行会破坏状态，让测试自己编排阶段又会把装配顺序变成测试契约。
+ * 生命周期效果应当通过 ready 实例、`reset()` 与 `app.close()` 观察，而不是手动驱动。
  */
 export interface TestServer<Resources, Config, Clients, Services, Env> {
   /** 原生 Fastify 实例（已 `ready()`，用 `inject` 发请求；关闭用 `app.close()`） */
@@ -103,34 +112,60 @@ export interface TestServer<Resources, Config, Clients, Services, Env> {
   /** 日志器（与 `app.log` 同一个；关闭阶段仍可用） */
   readonly log: LoggerLike
   /**
+   * **复位状态，实例不变**：清数据 → 中间件状态复位 → 资源 `setup()` → 重放启动期基线
+   * → 重放 `testdata/` → 刷新 `config`。
+   *
+   * 这是用例间的**默认**复位方式：
+   *
+   * ```ts
+   * beforeEach(async () => {
+   *   await testServer.reset()
+   * })
+   * ```
+   *
+   * ## 七个步骤（顺序不可换）
+   *
+   * 1. **闸门**：`ENV` 必须可清理（`development` / `test`），否则直接抛错；
+   * 2. **`cleanServerUnits()`**：资源声明序 → 服务声明序，清掉库行 / 缓存 / 写入缓冲；
+   * 3. **`runResetTasks()`**：复位中间件持有的进程内状态（如限流计数）——资源 / 服务的
+   *    `clean()` 覆盖不到它；
+   * 4. **`setupResources()`**：重新执行资源 `setup()`，恢复权限角色目录这类基线；
+   * 5. **`runReadyTasks()`**：重放中间件登记的启动期基线（如权限操作目录自注册）——
+   *    它们写在会被 `TRUNCATE` 的表里，不重放就等于复位后所有操作都没注册（一律 Deny）；
+   * 6. **`loadTestData()`**：重放 `testdata/`；
+   * 7. **`refreshConfig(app)`**：配置是从数据派生的，数据复位后必须跟着刷新；失败冒泡。
+   *
+   * **不关闭 app、不重新装配、不重跑 `init()`、不重注册路由。** 因此 `app` / `resources` /
+   * `services` 的引用保持不变，suite 级 spy、局部引用、stub 都能跨用例存活。
+   *
+   * ## 前提：`clean()` 必须是可复用的
+   *
+   * 每个 `clean()` 调用后，单元必须在测试意义上等价于 `init()` 刚结束：数据清空、缓存失效、
+   * 缓冲丢弃，但句柄仍可用。把单元置于终态的清理（例如 `BatchingBuffer.destroy()`）只能用于
+   * 生产关闭；测试期复位用 `BatchingBuffer.reset()`。
+   *
+   * 启动期设施（监听器、连接池、路由表）不属于状态，`reset()` 不碰它们。如果某个 suite
+   * 确实需要换掉它们，那是环境变化，用 `reprovision()`。例外是中间件登记的 `ctx.onReady`
+   * 基线任务：它们写的正是会被清掉的数据，`reset()` 必须重放；这要求任务本身幂等。
+   */
+  reset(): Promise<void>
+  /**
    * **重新装配一个新的实例**：清掉旧实例的数据 → 关掉旧实例 → 按同一份 `env` 快照重跑一遍装配。
    *
    * 返回的是一份**新对象**，不是原地重启：
    *
    * ```ts
-   * let server = await createTestServer(server)
-   * beforeEach(async () => {
-   *   server = await server.reprovision()
-   * })
+   * let testServer = await createTestServer(server)
+   * // 只有「装配产物本身必须换掉」时才这样写
+   * testServer = await testServer.reprovision()
    * ```
+   *
+   * **默认用例间复位用 `reset()`**。`reprovision()` 是例外，只在变化会改变**装配产物的身份**时
+   * 使用：env、资源实例、客户端、服务实例、路由表、中间件链。数据库行、缓存、写入缓冲都是状态，
+   * 由 `reset()` 复位，不需要重建世界。
    *
    * 旧对象上的一切（`app` / `resources` / `services`）**已经失效**：连接已断、`app` 已 `close()`。
    * 还在引用旧实例的 `describe` 报错时不要奇怪——它的名字就叫“旧装配”。
-   *
-   * ## 为什么是「重新装配」而不是「复位」
-   *
-   * 状态有两类，而只有一类能被「复位」：
-   *
-   * | 状态 | 在哪 | 能不能拨回去 |
-   * | --- | --- | --- |
-   * | 库里的行 / 队列 key / 临时文件 | 外部 | 能（`clean()`） |
-   * | 限流桶、进程内缓存、连接级状态 | 内存 | **不能可靠地拨回** |
-   *
-   * 第二类覆盖地方、无法可靠拨回（漏清一处就是偶发红），而重新装配不需要「谁记得清」：
-   * `init()` 重跑一次，内存态天然就是初始值。
-   *
-   * 另一层原因在 Fastify：`ready()` 是一次性的，同一实例上无法重跑注册流程。想「不换实例而重跑
-   * 装配」在结构上就不成立。
    *
    * ## 四个步骤（顺序不可换）
    *
@@ -141,8 +176,8 @@ export interface TestServer<Resources, Config, Clients, Services, Env> {
    *
    *    ⚠️ **服务里的写入缓冲区必须在 `clean()` 里丢弃，不能留给 `dispose()` 去 flush**：
    *    本步已经 TRUNCATE 过，`dispose()` 的 flush 会发生在**之后**，等于把上一条用例攒下的
-   *    待写行写进「刚清好的干净库」。`BatchingBuffer.destroy(false)` 是标准写法（停定时器 +
-   *    丢数据），`flush()` 只属于生产关闭语义；
+   *    待写行写进「刚清好的干净库」。测试期用 `BatchingBuffer.reset()`（停定时器 + 丢数据，
+   *    实例仍可用）；`destroy()` 是终态，只属于生产关闭；`flush()` 只属于生产关闭语义；
    * 3. **`app.close()`**：走完整八步关闭（逐单元 `dispose()` 会在这里顺带把**残留**缓冲落盘，
    *    上一步已丢弃待写项的单元这里是 no-op）；
    * 4. **重新装配**：复用同一份 `env` 快照（**不重跑** `prepareTestDatabase()`），重建
@@ -157,11 +192,38 @@ export interface TestServer<Resources, Config, Clients, Services, Env> {
    * ## 耗时
    *
    * 一次完整装配 = 一次 `setup()` + 一次 `init()`。这是**故意的约束**：`setup()` 必须保持在
-   * 几十毫秒量级（只做连接 / 预执 / 极小的结构检查），跑 `prisma migrate` 这类事归 npm script——
-   * `reprovision()` 是**逐用例**跑的，装配慢就等于整个测试套件慢。
+   * 几十毫秒量级（只做连接 / 预执 / 极小的结构检查），跑 `prisma migrate` 这类事归 npm script。
+   * `reprovision()` 只用于结构场景；逐用例跑的是 `reset()`，它的成本是「清库 + 重放 testdata」，
+   * 不包含重新装配。
    */
   reprovision(): Promise<TestServer<Resources, Config, Clients, Services, Env>>
+  /** `await using` 协议入口：等价于 `await app.close()`（八步关闭），不另包同义 `close()` */
+  [Symbol.asyncDispose](): Promise<void>
 }
+
+/**
+ * 由**一个** `Server` 类型推出测试对象类型（`type TestServer = TestServerOf<typeof server>`）。
+ *
+ * 专门用来**给别名赋值**，不要在别处引用它：
+ *
+ * ```ts
+ * import type { server } from '../../server.js'
+ * import { createTestServer, type TestServerOf } from '@taicode/common-server'
+ *
+ * type TestServer = TestServerOf<typeof server>
+ * ```
+ *
+ * 为什么需要它：`TestServer` 的五个槽位泛型要一个个手写，实际写法还得套
+ * `Awaited<ReturnType<typeof createTestServer<…>>>`——一段没人愿意看的类型。每个用例文件都抄
+ * 一遍，抄错一个位置不会报错，只会静默退化成 `object`。给 `server` 就没这个问题。
+ * 与 `TestDataScriptOf<S>` 同一套用法。
+ *
+ * 非 `Server` 类型退化为 `never`——不兜底成 `TestServer<object, …>`：那样会静默放行，
+ * 而这里唯一的错误形态就是「传错了东西」，应该当场报错。
+ */
+export type TestServerOf<S> = S extends Server<infer Resources, infer Config, infer Clients, infer Services, infer Env>
+  ? TestServer<Resources, Config, Clients, Services, Env>
+  : never
 
 /**
  * 构造测试对象。
@@ -207,7 +269,7 @@ export async function createTestServer<Resources, Config, Clients, Services, Env
  * 连接串 / ENV 在一次测试生命周期里不该变，重算只会引入「第二次结算结果不同」的怪异失败。
  *
  * 返回的**只有** `TestServer`：装配期单元（`ResourceSetupUnit[]` 之类）是 boot 层的产物，
- * 只在本函数的闭包里给 `reprovision()` 用，不往测试入口的外面漏。
+ * 只在本函数的闭包里给 `reset()` / `reprovision()` 用，不往测试入口的外面漏。
  */
 async function assemble<Resources, Config, Clients, Services, Env>(server: Server<Resources, Config, Clients, Services, Env>, env: AppEnv<Env>): Promise<TestServer<Resources, Config, Clients, Services, Env>> {
   // 以下步序与 `startServer` 逐行对应，只去掉 listen 与信号处理器
@@ -230,6 +292,8 @@ async function assemble<Resources, Config, Clients, Services, Env>(server: Serve
 
   installShutdownHook(ctx, services, resourceUnits)
   await ctx.app.ready()
+  // 与 `startServer` 同序：ready 之后再建启动期基线（权限目录自注册等）
+  await runReadyTasks(ctx)
 
   ctx.log.info(
     { service: ctx.service, database: maskDatabaseUrl(env.DATABASE_URL), env: env.ENV },
@@ -255,8 +319,8 @@ async function assemble<Resources, Config, Clients, Services, Env>(server: Serve
     services,
     log: ctx.log,
   }
-  // 脚本名单只在本函数的闭包里用：装配时 `load()` 一次就够了。用例之间的复位是
-  // `reprovision()` 的职责（重跑装配 = 重新发现 + 重新 `load`），返回值不需要把它挂在外面。
+  // 脚本名单只在本函数的闭包里用：装配时 `load()` 一次，`reset()` 时再重放一次。
+  // 不挂在返回值上——测试只需要「回基线」这个动作，不需要自己编排装载顺序。
   const testData = await discoverTestDataModules<Resources, Env, Config, Clients, Services>()
   await loadTestData({ ctx: testDataCtx, units: testData, service: ctx.service })
 
@@ -268,6 +332,30 @@ async function assemble<Resources, Config, Clients, Services, Env>(server: Serve
     clients,
     services,
     log: ctx.log,
+    reset: async () => {
+      // 1. 闸门先于一切：非可清理环境下连 `clean()` 都不该跑
+      assertCleanableEnvironment(env.ENV)
+
+      // 2. 清数据：资源在前、服务在后（顺序由 boot 层编排）
+      await cleanServerUnits({ service: ctx.service, log: ctx.log, resources: resourceUnits, services: services as Record<string, unknown> })
+
+      // 3. 复位中间件持有的进程内状态（如限流计数）：资源 / 服务的 `clean()` 碰不到它，
+      //    不清就会让下一条用例继承上一条的配额（登录 5 次/分钟这类上限尤其明显）
+      await runResetTasks(ctx)
+
+      // 4. 重建资源基线（如权限角色目录）；与装配期同一条 `setupResources` 路径
+      await setupResources(ctx, resourceUnits)
+
+      // 5. 重放启动期基线任务（如权限操作目录自注册）：它们写在会被 TRUNCATE 的表里，
+      //    不重放就等于复位后所有操作都没注册（一律 Deny）。与装配期同一条路径。
+      await runReadyTasks(ctx)
+
+      // 6. 重放 testdata/：实例不变，脚本写的就是被测服务读的那份连接
+      await loadTestData({ ctx: testDataCtx, units: testData, service: ctx.service })
+
+      // 7. 配置从数据派生：数据复位后必须刷新，否则下一条用例读到旧配置
+      await refreshConfig(ctx.app)
+    },
     reprovision: async () => {
       // 1. 闸门先于一切：非可清理环境下连 `clean()` 都不该跑
       assertCleanableEnvironment(env.ENV)
@@ -283,6 +371,9 @@ async function assemble<Resources, Config, Clients, Services, Env>(server: Serve
 
       // 4. 用同一份 `env` 快照重新装配（内部照常 `loadTestData`）
       return assemble(server, env)
+    },
+    [Symbol.asyncDispose]: async () => {
+      await ctx.app.close()
     },
   }
 }

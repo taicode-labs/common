@@ -218,7 +218,7 @@ describe('createTestServer', () => {
     expect(createTestServer.length).toBe(1)
   })
 
-  it('不复位入口只留 reprovision 一个：flushServices / resetTestData 都已移除', async () => {
+  it('只保留两个原子操作 reset / reprovision：分步入口都已移除', async () => {
     useEnv({ DATABASE_URL: APP_URL })
 
     const testServer = await createTestServer(buildServer())
@@ -226,6 +226,10 @@ describe('createTestServer', () => {
     expect('flushServices' in testServer).toBe(false)
     expect('resetTestData' in testServer).toBe(false)
     expect('cleanServerData' in testServer).toBe(false)
+    expect('setup' in testServer).toBe(false)
+    expect('init' in testServer).toBe(false)
+    expect('start' in testServer).toBe(false)
+    expect(typeof testServer.reset).toBe('function')
     expect(typeof testServer.reprovision).toBe('function')
 
     await testServer.app.close()
@@ -252,7 +256,7 @@ describe('createTestServer', () => {
     expect('testData' in testServer).toBe(false)
     // 「立即刷新」是生产入口 `refreshConfig(app)` 的事，测试对象不再另留一个同义方法
     expect('refreshConfig' in testServer).toBe(false)
-    expect(Object.keys(testServer).sort()).toEqual(['app', 'clients', 'config', 'env', 'log', 'reprovision', 'resources', 'services'])
+    expect(Object.keys(testServer).sort()).toEqual(['app', 'clients', 'config', 'env', 'log', 'reprovision', 'reset', 'resources', 'services'])
 
     await testServer.app.close()
   })
@@ -324,6 +328,155 @@ describe('TestServer 的 config 是活视图', () => {
     expect(testServer.config.generation).toBe(1)
 
     await testServer.app.close()
+  })
+})
+
+describe('TestServer.reset', () => {
+  it('保留实例：clean → setup → refreshConfig，不关闭 app', async () => {
+    useEnv({ DATABASE_URL: APP_URL })
+    const order: string[] = []
+    let configGeneration = 0
+    let servicesBuilt = 0
+
+    const server = defineServer({
+      ...buildServer(),
+      resources: () => ({
+        database: defineResource({ marker: 'db' }, {
+          setup: () => { order.push('setup:database') },
+          clean: () => { order.push('clean:database') },
+        }),
+      }),
+      config: () => {
+        configGeneration += 1
+        return { server: { cookieNames: ['token'] } }
+      },
+      services: () => {
+        servicesBuilt += 1
+        return { cache: { clean: () => { order.push('clean:cache') } } }
+      },
+    })
+
+    const testServer = await createTestServer(server)
+    const app = testServer.app
+    const resources = testServer.resources
+    const services = testServer.services
+
+    // 装配期本身就跑过一次 `setup()`；这里只看 `reset()` 自己编排的那一轮
+    order.length = 0
+
+    await testServer.reset()
+
+    // 实例不换：suite 级 spy / 局部引用跨用例存活
+    expect(testServer.app).toBe(app)
+    expect(testServer.resources).toBe(resources)
+    expect(testServer.services).toBe(services)
+    expect(servicesBuilt).toBe(1)
+
+    // 资源声明序 → 服务声明序，然后才是资源 setup
+    expect(order).toEqual(['clean:database', 'clean:cache', 'setup:database'])
+    // 装配期 1 次 + reset 刷新 1 次
+    expect(configGeneration).toBe(2)
+    expect(testServer.config).toEqual({ server: { cookieNames: ['token'] } })
+
+    // app 没有被关闭
+    expect((await app.inject({ method: 'GET', url: '/health' })).statusCode).toBe(200)
+
+    await testServer.app.close()
+  })
+
+  it('中间件钩子：reset 先跑 onReset（进程内状态），再跑 onReady（启动期基线）', async () => {
+    useEnv({ DATABASE_URL: APP_URL })
+    const order: string[] = []
+
+    const server = defineServer({
+      ...buildServer(),
+      resources: () => ({
+        database: defineResource({ marker: 'db' }, {
+          setup: () => { order.push('setup') },
+          clean: () => { order.push('clean') },
+        }),
+      }),
+      middlewares: (ctx) => [
+        () => {
+          // 限流计数这类中间件闭包内的状态：reset 必须清掉
+          ctx.onReset(async () => { order.push('reset') })
+          // auth 权限目录自注册这类启动期基线：写入会被 `clean()` 清掉，必须重放
+          ctx.onReady(async () => { order.push('ready') })
+        },
+      ],
+    })
+
+    const testServer = await createTestServer(server)
+    // 装配期：setup → ready（onReset 不参与装配）
+    expect(order).toEqual(['setup', 'ready'])
+
+    order.length = 0
+    await testServer.reset()
+
+    // 复位期：clean → 中间件状态复位 → 资源 setup → 重放 ready 基线
+    expect(order).toEqual(['clean', 'reset', 'setup', 'ready'])
+
+    await testServer.app.close()
+  })
+
+  it('clean() 失败冒泡：不会继续 setup，也不静默继续', async () => {
+    useEnv({ DATABASE_URL: APP_URL })
+    const onSetup = vi.fn()
+
+    const server = defineServer({
+      ...buildServer(),
+      resources: () => ({
+        database: defineResource({ marker: 'db' }, {
+          setup: onSetup,
+          clean: () => { throw new Error('truncate failed') },
+        }),
+      }),
+    })
+
+    const testServer = await createTestServer(server)
+    onSetup.mockClear()
+
+    await expect(testServer.reset()).rejects.toThrow(/truncate failed/)
+    expect(onSetup).not.toHaveBeenCalled()
+
+    // 失败发生在 clean：app 还开着，调用方可以决定怎么收场
+    expect((await testServer.app.inject({ method: 'GET', url: '/health' })).statusCode).toBe(200)
+
+    await testServer.app.close()
+  })
+
+  it('环境闸门：非可清理环境下连 clean() 都不跑', async () => {
+    useEnv({ DATABASE_URL: APP_URL })
+    const onClean = vi.fn()
+
+    const server = defineServer({
+      ...buildServer(),
+      resources: () => ({
+        database: defineResource({ marker: 'db' }, { clean: onClean }),
+      }),
+    })
+
+    const testServer = await createTestServer(server)
+    ;(testServer.env as { ENV: string }).ENV = 'production'
+
+    await expect(testServer.reset()).rejects.toThrow(/ENV="production"/)
+    expect(onClean).not.toHaveBeenCalled()
+
+    await testServer.app.close()
+  })
+
+  it('await using 走 app.close()：作用域结束后实例不可用', async () => {
+    useEnv({ DATABASE_URL: APP_URL })
+
+    let injectAfterClose!: () => Promise<unknown>
+    {
+      await using testServer = await createTestServer(buildServer())
+      const app = testServer.app
+      expect((await app.inject({ method: 'GET', url: '/health' })).statusCode).toBe(200)
+      injectAfterClose = () => app.inject({ method: 'GET', url: '/health' })
+    }
+
+    await expect(injectAfterClose()).rejects.toThrow()
   })
 })
 

@@ -94,6 +94,21 @@ export interface BootContext<Resources, Config, Clients, Services, Env> {
   configAccess: ConfigAccess<Config>
   /** `config` 的**刷新通道**（`buildConfig` 接上实现；出 spec 路径恒未接上） */
   configRefresh: ConfigRefreshChannel
+  /**
+   * `app.ready()` 之后执行的**启动期基线任务**（由中间件经 `ctx.onReady` 登记）。
+   *
+   * 生产在 ready 后执行一次；`TestServer.reset()` 在清库、资源 `setup()` 之后**重放**——
+   * 这些任务写的是「清库会连根拔掉的基线」，不重放等于复位后少了启动副作用。
+   * 因此登记的任务必须**幂等**（重建基线，而不是累加状态）。
+   */
+  readyTasks: Array<() => Promise<void>>
+  /**
+   * 中间件登记的**用例间复位任务**（`ctx.onReset`）：清掉中间件自己持有、又不在
+   * resource / service `clean()` 覆盖范围内的进程内状态（如限流计数）。
+   *
+   * 只在 `TestServer.reset()` 里执行；生产关闭流程不碰它。
+   */
+  resetTasks: Array<() => Promise<void>>
   disposers: StageDisposers
 }
 
@@ -129,6 +144,8 @@ function buildContext<Resources, Config, Clients, Services, Env>(server: Server<
     service: server.app.service,
     configAccess: createConfigAccess<Config>(),
     configRefresh,
+    readyTasks: [],
+    resetTasks: [],
     disposers: {
       resources: new Disposer({ log, label: 'resources' }),
       config: new Disposer({ log, label: 'config' }),
@@ -374,6 +391,8 @@ export async function registerMiddlewares<Resources, Config, Clients, Services, 
       services,
       configAccess: ctx.configAccess,
       clients,
+      registerReadyTask: task => ctx.readyTasks.push(task),
+      registerResetTask: task => ctx.resetTasks.push(task),
     }),
   )
 
@@ -384,6 +403,32 @@ export async function registerMiddlewares<Resources, Config, Clients, Services, 
       { service: ctx.service, unit: middlewareUnitName(ctx.service, name), stage: MIDDLEWARES_STAGE },
       '[middleware] registered',
     )
+  }
+}
+
+/**
+ * 执行中间件登记的启动期基线任务（`ctx.onReady`），**按登记序、逐个 await**。
+ *
+ * 必须在 `app.ready()` 之后调用：任务可能要读 `app.swagger()`（权限目录的来源），
+ * 而 swagger 自身也挂在 `onReady` 上。生产入口只跑一次；`TestServer.reset()` 会重放。
+ *
+ * 失败**冒泡**：基线没建起来就继续，等于后面所有请求都在半成品世界里判定。
+ */
+export async function runReadyTasks<Resources, Config, Clients, Services, Env>(ctx: BootContext<Resources, Config, Clients, Services, Env>): Promise<void> {
+  for (const task of ctx.readyTasks) {
+    await task()
+  }
+}
+
+/**
+ * 执行中间件登记的**用例间复位任务**（`ctx.onReset`），按登记序。
+ *
+ * 只在 `TestServer.reset()` 里调用：清掉资源 / 服务 `clean()` 覆盖不到的进程内状态
+ * （典型：限流计数）。失败冒泡——状态没复位干净，下一条用例的结论不可信。
+ */
+export async function runResetTasks<Resources, Config, Clients, Services, Env>(ctx: BootContext<Resources, Config, Clients, Services, Env>): Promise<void> {
+  for (const task of ctx.resetTasks) {
+    await task()
   }
 }
 

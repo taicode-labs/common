@@ -225,8 +225,11 @@ export interface ResourceUnit<Value> {
   /**
    * 清掉本资源持有的**全部数据**，保留结构（**仅测试期调用**）。
    *
-   * **何时跑**：`TestServer.reprovision()` 的第 0 步，此时连接还没断。清完后实例会被关掉重装，
-   * 所以不必考虑「清完还能不能用」。
+   * **何时跑**：`TestServer.reset()` 的第 2 步与 `TestServer.reprovision()` 的清理步，此时连接还没断。
+   *
+   * **必须可复用**：`reset()` 之后实例继续使用，所以调用后单元要等价于刚 `init()` 完——
+   * 数据清空、缓存失效、缓冲丢弃，但句柄仍可用。只属于终态的清理（如 `BatchingBuffer.destroy()`）
+   * 归 `dispose()`。
    *
    * **不碰结构**：表 / 索引 / 序列的定义不归这里，它在 `setup()` 或 npm script 里建好。
    * `clean()` 只清行——典型实现是 `TRUNCATE ... RESTART IDENTITY CASCADE`。
@@ -280,7 +283,7 @@ type UnwrapResource<Value> = Value extends ResourceUnit<infer Inner> ? Inner : V
  * 整个键保留且类型仍含 `false`（与运行时剔除行为不符）。现版用 `Exclude<Value[K], false>` 对齐。
  */
 export type Live<Value> = {
-  [K in keyof Value as [Exclude<Value[K], false>] extends [never] ? never : K]: Exclude<Value[K], false>
+  [K in keyof Value as[Exclude<Value[K], false>] extends [never] ? never : K]: Exclude<Value[K], false>
 }
 
 /**
@@ -439,10 +442,11 @@ export type ConfigFactory<Resources, Config, Env = object> = (ctx: ConfigContext
  */
 export interface ClientsContext<Resources, Config> {
   readonly log: LoggerLike
-  /** 本阶段的释放器（关闭时在 services 之后、config 之前 flush） */
   readonly disposer: Disposer
-  readonly resources: ResourcesView<Resources>
+
+  /** 本阶段的释放器（关闭时在 services 之后、config 之前 flush） */
   readonly config: Awaited<Config>
+  readonly resources: ResourcesView<Resources>
 }
 
 export type ClientsFactory<Resources, Config, Clients> = (ctx: ClientsContext<NoInfer<Resources>, NoInfer<Config>>) => Clients
@@ -468,11 +472,12 @@ export type ClientsFactory<Resources, Config, Clients> = (ctx: ClientsContext<No
  */
 export interface ServiceContext<Resources, Config, Clients = unknown> {
   readonly log: LoggerLike
-  /** 本阶段的释放器（关闭时**先** flush 它，再逐单元逆序 `dispose`） */
   readonly disposer: Disposer
-  readonly resources: ResourcesView<Resources>
+
   readonly config: Awaited<Config>
   readonly clients: ClientsView<Clients>
+  /** 本阶段的释放器（关闭时**先** flush 它，再逐单元逆序 `dispose`） */
+  readonly resources: ResourcesView<Resources>
 }
 
 /**
@@ -517,13 +522,30 @@ export type MiddlewareEntry = MiddlewareUnit | Middleware
  * ```
  */
 export interface MiddlewareContext<Config, Services, Clients = unknown> {
-  readonly app: AppInstance
   readonly log: LoggerLike
-  /** 本阶段的释放器（关闭时最早 flush：在 services / clients / config / resources 之前） */
+  readonly app: AppInstance
   readonly disposer: Disposer
-  readonly services: Awaited<Services>
+
   readonly config: Awaited<Config>
+  readonly services: Awaited<Services>
   readonly clients: ClientsView<Clients>
+
+  /**
+   * 登记「`app.ready()` 之后执行」的**启动期基线任务**（如权限目录自注册）。
+   *
+   * 生产在 ready 后跑一次；`TestServer.reset()` 在清库、资源 `setup()` 之后**重放**，
+   * 因为清库会把这类基线一起抹掉。登记的任务因此必须**幂等**：写的是可重建的基线，
+   * 不是只能起一次的监听器 / 定时器（那些属于 `services.init()`）。
+   */
+  onReady(task: () => Promise<void>): void
+
+  /**
+   * 登记「用例间复位」任务：`TestServer.reset()` 在 `cleanServerUnits()` 之后执行。
+   *
+   * 用于清掉**中间件自己持有、又不在 resource / service `clean()` 覆盖范围内**的进程内状态
+   * （典型：限流计数）。任务必须可重复执行；生产关闭流程不调用它。
+   */
+  onReset(task: () => Promise<void>): void
 }
 
 /**
@@ -555,12 +577,12 @@ export type MiddlewaresFactory<Config, Services, Clients = unknown> = (ctx: Midd
  * 没业务路由也要写 `routers: () => {}`。
  */
 export interface RouterContext<Services, Clients = unknown> {
-  readonly app: AppInstance
   readonly log: LoggerLike
-  /** 本阶段的释放器（关闭时**最先** flush） */
+  readonly app: AppInstance
   readonly disposer: Disposer
-  readonly services: Awaited<Services>
+
   readonly clients: ClientsView<Clients>
+  readonly services: Awaited<Services>
 }
 
 export type RoutersFactory<Services, Clients = unknown> = (ctx: RouterContext<Services, Clients>) => void | Promise<void>
@@ -664,7 +686,7 @@ export interface ServerConfig<Resources, Config, Clients = object, Services = ob
   /**
    * 资源工厂。`ctx` 类型可写 `ResourcesContext<Env>` 声明应用扩展 env —— `Env` 从这里推导、
    * 并进 `ctx.env`（见 `AppEnv`）。不声明即 `Env = object`（无扩展）。
-   */
+  */
   resources: ResourcesFactory<Resources, Env>
   config: ConfigFactory<NoInfer<Resources>, Config, Env>
   /**

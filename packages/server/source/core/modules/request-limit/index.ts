@@ -65,10 +65,17 @@ function buildKeys(request: FastifyRequest, keys: string[]): string[] {
   })
 }
 
-export function createRateLimitMiddleware<C = unknown, S = unknown>(_ctx: MiddlewareContext<C, S>): MiddlewareUnit {
+export function createRateLimitMiddleware<C = unknown, S = unknown>(ctx: MiddlewareContext<C, S>): MiddlewareUnit {
   const register: Middleware = (app) => {
     const limiter = new RateLimiter()
     const prefix = `${readServerIdentity(app)?.service ?? ''}:`
+
+    // 计数是中间件闭包内的进程内状态：没有资源 / 服务 `clean()` 能碰到它。
+    // 不复位的话，`TestServer.reset()` 之后的用例会继承上一条用例的配额
+    // （登录 5 次/分钟这类上限尤其明显），只能退回重建整个装配。
+    ctx.onReset(async () => {
+      await limiter.clear()
+    })
 
     app.addHook('preValidation', async (request) => {
       const rule = resolveRule(request)
