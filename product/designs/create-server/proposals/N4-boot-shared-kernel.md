@@ -74,7 +74,7 @@ env → stores → config → clients → services → API 装配
 - **ModuleContext**：factory 可见的只读视图（已完成阶段 + 当前 scope），按阶段收窄。名字避开 server 的 `RuntimeBootContext` / `ApiBootContext`。
 - **Definition**：有序的 module 阶段声明；server 用四个槽位，web 用 `config` / `services`。
 
-### 2.2 API 草案
+### 2.2 API（已实现）
 
 ```ts
 // 单元与生命周期复用 server 现有形状
@@ -82,35 +82,55 @@ interface ModuleLifecycle {
   init?(): void | Promise<void>
   clean?(): void | Promise<void>   // 仅测试复位使用；web 忽略
   dispose?(): void | Promise<void>
-  classifyError?(error: unknown): Error | null
 }
 
-function defineModule<Value>(value: Value, lifecycle?: ModuleLifecycle): Module<Value>
+interface LifecycleEntry extends ModuleLifecycle {
+  readonly name: string
+}
 
-// 定义：阶段名 + 工厂；工厂拿到已完成阶段的只读上下文
+// 定义：阶段名 + 模块；模块的 token 可以是字符串 / symbol / 类
+interface BootModule<Value = unknown> {
+  readonly token: unknown
+  readonly create: (ctx: BootContext) => Value | Promise<Value>
+  readonly lifecycle?: ModuleLifecycle
+}
+
+type BootStageModules =
+  | readonly BootModule[]
+  | ((ctx: BootContext) => readonly BootModule[] | Promise<readonly BootModule[]>)
+
+interface BootStage {
+  readonly name: string
+  readonly modules: BootStageModules   // 动态形式：前序阶段完成后产出本阶段模块
+}
+
 interface BootDefinition {
-  stages: Array<{
-    name: string
-    factory: (ctx: ModuleContext) => Record<string, unknown>
-  }>
+  readonly stages: readonly BootStage[]
 }
 
 // 作用域：root + child（web 子树 / SSR 请求 / 局部服务）
-interface BootScope {
-  get<T>(key: string | ModuleToken<T>): T
-  override<T>(key: string | ModuleToken<T>, value: T): void
-  child(): BootScope
+interface BootScope extends BootContext {
+  readonly state: 'idle' | 'initializing' | 'initialized' | 'disposed'
+  get<T>(token: unknown): T
+  override<T>(token: unknown, value: T): void
+  child(definition: BootDefinition, options?: BootOptions): BootScope
   init(): Promise<void>
   clean(): Promise<void>
   dispose(): Promise<void>
 }
 
+function defineModule<Value>(token: unknown, create: (ctx: BootContext) => Value | Promise<Value>, lifecycle?: ModuleLifecycle): BootModule<Value>
+function defineStage(name: string, modules: readonly BootModule[]): BootStage
+
 async function boot(definition: BootDefinition, options?: {
-  log?: LoggerLike
-  env?: unknown          // adapter 提供，内核不解析
-  parent?: BootScope     // 复用父级作用域
+  log?: BootLogger
+  service?: string
+  parent?: BootScope
 }): Promise<BootScope>
 ```
+
+`env` 不在内核 options 里：adapter 在自己的闭包里持有它（server 用 dotenv / `process.env`，web 用构建期 env），
+内核只负责「按阶段创建 + 生命周期 + 作用域」。
 
 约束：
 
@@ -119,6 +139,12 @@ async function boot(definition: BootDefinition, options?: {
 - **child scope**：先初始化父级，再初始化子级；子级可覆盖同名 module；销毁顺序相反。
 - **错误**：`init`/`clean` 失败默认冒泡；`dispose` 逐步聚合（与 server 现有语义一致）。
 - **不引入 `dependsOn`**：module 之间的引用在 creator 内显式传入，顺序由阶段与声明序表达（沿用设计 D8）。
+
+### 2.5 实现状态（2026-11-16）
+
+- **已实现 B1**：`packages/base/source/boot/`（`types.ts` / `lifecycle.ts` / `scope.ts` / `index.ts`），10 条测试覆盖阶段顺序、动态阶段、逆序 dispose、init 失败回滚、子作用域 / override、错误语义。
+- **已接入 server（P5a + P5b）**：`core/runtime/lifecycle.ts` 委托内核生命周期；`runtime/steps.ts` 将 `stores / config / clients / services` 映射为四个 stage，`RuntimeBootContext` 持有 `BootScope`。`ShutdownUnits` 与 `runtime/shutdown.ts` 已删除，关闭 / 复位统一走 `scope.dispose()` / `scope.clean()`。
+- **待 P6**：web adapter（`BootProvider` / `useModule` / `useScopedModule`）与 `ServiceRegistry` 删除。
 
 ### 2.3 与 server 的映射
 
@@ -197,9 +223,9 @@ function fromClass<T>(ServiceClass: new () => T, lifecycle?: ModuleLifecycle): M
 
 | 阶段 | 动作 | 验收 |
 |---|---|---|
-| **B0** | 盘点 web 的 `Service` 子类、`useService` / `useLocalService` / `ServiceProvider` 调用点；确认 init 错误语义 | 清单 + 决策记录 |
-| **B1** | 在 `base/boot` 实现内核（无 Node/React/MobX 依赖），补生命周期 / scope / 错误测试 | 内核单测全绿；`base` 构建不引入新依赖 |
-| **B2** | server adapter 改用内核，公开 API 不变 | 现有 server 测试（含 `reset()` / 配置刷新）全绿 |
+| **B0** | 盘点 web 的 `Service` 子类、`useService` / `useLocalService` / `ServiceProvider` 调用点；确认 init 错误语义 | ✅ 已完成（2026-11-16）：2 个 `Service` 子类、1 处 `ServiceProvider` |
+| **B1** | 在 `base/boot` 实现内核（无 Node/React/MobX 依赖），补生命周期 / scope / 错误测试 | ✅ 已完成（2026-11-16）：7 条测试；`base` 无新增依赖 |
+| **B2** | server adapter 改用内核，公开 API 不变 | ✅ 已完成（2026-11-16）：四个槽位映射为 stages，`RuntimeBootContext` 持有 `BootScope`；server 110 条测试全绿 |
 | **B3** | web adapter：`BootProvider` / `useModule` / `useScopedModule`，旧 `ServiceRegistry` 保留兼容导出 | web 组件测试全绿 |
 | **B4** | 逐个迁移 web 服务（`SigninService`、`CachedFetchService`、`AccessControl`…），类改 creator 或 `fromClass` | 迁移清单归零；无 `new ServiceClass()` 绕过 scope |
 | **B5** | 删除 `ServiceRegistry`、旧 hooks、`Service` 基类；更新导出与文档 | `rg ServiceRegistry` 为空；web 构建通过 |
