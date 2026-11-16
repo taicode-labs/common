@@ -1,7 +1,12 @@
 # `boot` 共享内核：统一 server 运行时与 web ServiceRegistry
 
-> 状态：**方向已定，实现未开始**（2026-11-16）。
-> 关联：`N3-runtime-http-split.md`（server 的运行时 / API 分层）。本文只描述跨端内核与 web 迁移，规格仍以 `../design.md` 为准。
+> 状态：**方向已定，web 实现暂缓**（2026-11-16）。
+> 关联：`N3-runtime-http-split.md`（server 的运行时 / API 分层）、`../../boot/design.md`（内核目标设计）。
+>
+> ⚠️ **设计更新（2026-11-16）**：`boot` 内核的目标设计已收敛到 `product/designs/boot/design.md`——
+> **无 DI、无 token/get/override**，stage 立即执行并返回 typed value。M1（builder）与 M2（server 迁移）
+> 已实现；server 已不再使用 `BootScope` / token。本文中的旧 API 仍保留给 web 原型（M3 删除）；
+> web 的 P6 原型（`BootProvider` + `fromClass`）待按新设计重做。
 >
 > 决策：把服务运行时的**同构内核**放进 `@taicode/common-base/boot`，由它**替换 web 现有的 `ServiceRegistry` + `Service` 机制**；server 的公开 API（`defineServer` / `startServer` / `createTestServer` / `generateOpenApi`）保持不变，只在内部改用同一内核。
 
@@ -144,8 +149,9 @@ async function boot(definition: BootDefinition, options?: {
 
 - **已实现 B1**：`packages/base/source/boot/`（`types.ts` / `lifecycle.ts` / `scope.ts` / `index.ts`），10 条测试覆盖阶段顺序、动态阶段、逆序 dispose、init 失败回滚、子作用域 / override、错误语义。
 - **已接入 server（P5a + P5b）**：`core/runtime/lifecycle.ts` 委托内核生命周期；`runtime/steps.ts` 将 `stores / config / clients / services` 映射为四个 stage，`RuntimeBootContext` 持有 `BootScope`。`ShutdownUnits` 与 `runtime/shutdown.ts` 已删除，关闭 / 复位统一走 `scope.dispose()` / `scope.clean()`。
-- **已完成 web（B3–B5）**：新增 `@taicode/common-web/services/boot`（`BootProvider` / `useModule` / `useScopedModule` / `fromClass` / `fromFactory`），signin 已迁移；旧 `services/service`（`ServiceRegistry` / `useService` / `useLocalService`）与其测试已删除。web 135 条测试通过。
-- **当前语义**：`BootProvider` 在全部模块初始化完成前渲染 `fallback`；init 失败会抛出（交给 error boundary）。`useScopedModule` 初始化完成前返回 `undefined`。
+- **web 原型（B3–B5）**：曾提交 `@taicode/common-web/services/boot`（`BootProvider` / `useModule` / `useScopedModule` / `fromClass`）并删除旧 `ServiceRegistry`。
+  但方向已改为「web service 用 MobX 实现、**没有 DI**」，该原型待按 `../../boot/design.md` 重做。
+- **当前语义**：`BootProvider` 在全部模块初始化完成前渲染 `fallback`；init 失败会抛出（交给 error boundary）。`useScopedModule` 初始化完成前返回 `undefined`。这些语义会在新设计中重新评估。
 
 ### 2.3 与 server 的映射
 
@@ -227,9 +233,9 @@ function fromClass<T>(ServiceClass: new () => T, lifecycle?: ModuleLifecycle): M
 | **B0** | 盘点 web 的 `Service` 子类、`useService` / `useLocalService` / `ServiceProvider` 调用点；确认 init 错误语义 | ✅ 已完成（2026-11-16）：2 个 `Service` 子类、1 处 `ServiceProvider` |
 | **B1** | 在 `base/boot` 实现内核（无 Node/React/MobX 依赖），补生命周期 / scope / 错误测试 | ✅ 已完成（2026-11-16）：7 条测试；`base` 无新增依赖 |
 | **B2** | server adapter 改用内核，公开 API 不变 | ✅ 已完成（2026-11-16）：四个槽位映射为 stages，`RuntimeBootContext` 持有 `BootScope`；server 110 条测试全绿 |
-| **B3** | web adapter：`BootProvider` / `useModule` / `useScopedModule` | ✅ 已完成（2026-11-16）：adapter 测试 5 条 |
-| **B4** | 迁移 web 服务（生产用法只有 `SigninService`；`CachedFetchService` 是基类，不经过 registry） | ✅ 已完成（2026-11-16）：signin 改用 `BootProvider` |
-| **B5** | 删除 `ServiceRegistry`、旧 hooks | ✅ 已完成（2026-11-16）：`services/service` 目录与测试删除；全量 web 135 条测试通过 |
+| **B3** | web adapter：`BootProvider` / `useModule` / `useScopedModule` | 🔁 原型已提交；按 no-DI 设计重做 |
+| **B4** | 迁移 web 服务（MobX service，无 DI） | 🔁 原型迁移了 signin；待按新设计重写 |
+| **B5** | 删除 `ServiceRegistry`、旧 hooks | ✅ 已删除（原型阶段），后续不再恢复 |
 
 **最低验收线**：同一个 `boot` 内核同时驱动 server 的四个槽位与 web 的 `BootProvider`；base/boot 的 import 图中没有任何环境依赖。
 
