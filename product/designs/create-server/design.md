@@ -36,7 +36,7 @@
 | **D5** | 命名不用缩写 | 标识符全拼（`requestId` / `database` / `configuration` / `stores`）；HTTP header 用 kebab-case 全拼（`x-request-id`）。仅第三方既定名（`pino` / `jsonc`）例外；类型参数只用于「让一份定义推导出自己的形状」（`defineServer` 的五个泛型，§3.2.1），不用注册表 / 全局声明合并 |
 | **D6** | 公共契约不接触框架内部 | 结构上：公共 ctx 只提供 `AppInstance`（带 `ZodTypeProvider` 的 `FastifyInstance` 别名，见 §6）与 `LoggerLike`；插件就是 `fastify` 的 `FastifyPluginAsync`，注册后不再暴露内部钩子名 |
 | **D7** | 错误契约强制，不可配置 | 错误类型**复用 `@taicode/common-base` 的 `UserError` / `SystemError`**（单一来源，业务从 base 导入），框架**不重复实现错误类**；框架只负责**状态码映射**（`UserError`→400 / `SystemError`→500）与响应信封，不存在错误类工厂或状态码映射配置 |
-| **D8** | services 禁止相互依赖，顺序由声明决定 | 生命周期单元不声明依赖（**无 `dependsOn`**），名字就是**槽位对象的键**；`services` **不得相互依赖**，顺序语义只有「按对象声明序 `init`、倒序 `dispose`」（业务插件在 `assemble` 里的注册序由书写顺序决定；内置插件由预设按固定序安装）；键名只用于**错误定位 / 日志跟踪**（§4.1 / §7.1） |
+| **D8** | services 相互依赖**允许但不推荐**，顺序由声明决定 | 生命周期单元不声明依赖（**无 `dependsOn`**），名字就是**槽位对象的键**；`services` 之间可以相互引用，但**框架不提供排序**：顺序语义只有「按对象声明序 `init`、倒序 `dispose`」（业务插件在 `assemble` 里的注册序由书写顺序决定；内置插件由预设按固定序安装）。依赖因此必须在**调用期解析**（或惰性取用），不得假设对方在 `init` 时已就绪；循环依赖不被禁止，但没有任何顺序保证。键名只用于**错误定位 / 日志跟踪**（§4.1 / §7.1） |
 | **D9** | 配置前存储从 env 引导，业务配置可来自数据库 | `DATABASE_URL` / `REDIS_URL` 等连接串由**引导期 helper 在配置前**从 env 读（固定约定；`stores` 里调用），用于构造存储包（如 `database` / `redis`），**不**取自 `config` 返回值；`config` 只产出**业务配置值**（可读 env，亦可经存储包里的 `database` 读库），其入参 `ConfigContext` 已带存储包（`ctx.stores`），避免「配置需 database、database 需配置」的循环依赖（§3.1 / §3.2 / §6） |
 | **D10** | **测试友好是第一级支持要求** | 框架自己提供测试对象 `createTestServer(server)`：它跑与生产**逐行相同**的装配，只去掉 listen 与信号处理器；用例间复位由两个原子操作承担——`reset()`（实例不变）与 `reprovision()`（换实例）。测试与生产共用同一份槽位、同一份 core、同一套 `testdata/`；业务不再自建 `test/app.ts` / `createServiceContext` 之类的 harness（§7.5 / §10-32） |
 
@@ -479,7 +479,7 @@ const database = defineStore(new PrismaClient({ adapter }), {
 **顺序规则**（单元与插件都适用）：
 
 - **顺序只由声明决定**：`init()` / `clean()` 按**对象声明序**；`dispose()` 在**同一阶段内逆序**，阶段之间仍按 `services → clients → stores`（§7.3）。插件按 `assemble` 的书写顺序注册。
-- **不得声明依赖**：`dependsOn` 已从契约与类型中移除（D8）。
+- **不提供依赖声明**：`dependsOn` 已从契约与类型中移除（D8）；单元之间的引用关系由业务自己保证——**允许但不推荐**，且必须调用期解析（§10-3）。
 - **边界**：不递归进嵌套对象、不识别 `Symbol.dispose`、数组元素自带的 `dispose()` 不认——保持单一约定，让「谁被关了」可预测。持有常驻资源（timer / consumer / client）写进单元的 `dispose()`。
 
 ### 4.2 内置插件：框架默认安装，业务零注册
@@ -525,7 +525,7 @@ export function asGlobalPlugin<Options extends FastifyPluginOptions>(name: strin
 services: (ctx: ServiceContext<Stores, Config, Clients>) => Services
 ```
 
-- 返回一个扁平对象；**每个值可选是单元**（裸对象带 `init` / `clean` / `dispose`，或需要显式外壳时用 `defineService` 包），框架自动收集，不需要应用层手写。**对象键即单元名字**（§4.1）；按**声明序** `init()`、**逆序** `dispose()`。`services` 之间**不得相互依赖**（`dependsOn` 已移除）。
+- 返回一个扁平对象；**每个值可选是单元**（裸对象带 `init` / `clean` / `dispose`，或需要显式外壳时用 `defineService` 包），框架自动收集，不需要应用层手写。**对象键即单元名字**（§4.1）；按**声明序** `init()`、**逆序** `dispose()`。`services` 之间**可以相互引用，但不推荐**：框架不提供依赖排序，依赖必须在调用期解析（或惰性取用），循环依赖没有顺序保证（§10-3）。
 - **形状闸门 `SlotGate<Services>`**（施加在 `defineServer` 的**入参**上，不是返回类型）：原始类型值（`string` / `number` / `boolean`，防把配置塞进 services）→ 编译失败，报错文案点名违规键（§3.2.1 规则 6）。
 - `services` 的工厂**不包 `NoInfer`**：`assemble` 的 `ctx.services` 依赖它的推断结果（§3.2.1）。
 - `services` 是唯一以**对象**承载顺序的槽位：**对象键序即声明序**，需避开「**纯数字键被引擎重排到最前**」（键名用标识符）。
@@ -1442,8 +1442,10 @@ const session = await testServer.auth.issueSession(TEST_USER)
 
 1. **`app: AppIdentity` 身份块（已裁定）**：`service` / `title` / `version` 放在 `defineServer` 的 **`app` 字段**（一个身份块），**不进** `config` 返回值。理由：权限注册键 / cache 前缀 / 日志标签均**非 env 派生**，且 `generateOpenApi` **不调 `config`** 也需用到（§3.2 签名已为 `app`）。`defineServer` 不提供第二处声明；`version` 必填、无默认。
 2. **加载参数（已裁定）**：`config` 的调用时机 / 次数由**框架固定**（装配期一次 + 内部自动节拍，测试复位末尾再重跑一次），`defineServer` **不提供**覆盖面（与「core 无参数面」同一口径，§3.1 / §5.1）；**节拍也收在框架内部**（`DEFAULT_CONFIG_REFRESH_INTERVAL_MS = 60_000`，不对外暴露开关），见 §10-13。
-3. **`services` 禁止相互依赖（已裁定，改写原「依赖声明化」）**：
-   - **事实前提**：我们的 service **不允许相互依赖**。故生命周期单元**删除 `dependsOn`**，只保留 `init?()` / `clean?()` / `dispose?()` / `classifyError?()`（§4.1）。
+3. **`services` 相互依赖允许但不推荐（已裁定，二次修订）**：
+   - **现状**：creator 的设计让依赖在构造时显式传入，框架看到的是一个扁平对象，**无法也不应**限制 service 之间的关系。因此依赖本身**不禁止**；代价是框架不提供任何顺序保证。
+   - **不恢复 `dependsOn`**：生命周期单元仍只保留 `init?()` / `clean?()` / `dispose?()` / `classifyError?()`（§4.1）。理由不是「禁止依赖」，而是「排序机制会让依赖图成为装配契约」——一旦允许声明依赖，就要引入拓扑排序、环检测、缺目标 / 自依赖校验，`init` 顺序也会变成一条隐式约定。
+   - **使用约束**：依赖必须在**调用期解析**（或惰性取用），不得在 `init` 里假设对方已经就绪；循环依赖不被禁止，但没有任何顺序保证——`init` 按声明序、`dispose` 按倒序，很容易先销毁被依赖者。
    - **顺序语义只有一条**：按**对象声明序** `init` / `clean`、**倒序** `dispose`；不再有拓扑排序、环检测、缺目标 / 自依赖 / 重名校验，`validateLifecycleDependencies` 与 `LifecycleDependencyError`（`LIFECYCLE_DEPENDENCY_INVALID`）一并删除。
    - **名字都来自对象键**：`stores` / `clients` / `services` 一律用对象键，不另设 `name` 字段；键只用于报错定位 / 日志跟踪（§7.1 / §10-12）。插件没有单元名——它在 `assemble` 里按书写顺序注册（§4.2）。
 4. **core 与标准插件的分层（已裁定，二次收敛）**：core 锁 `schema` / `response` / `cookie` / `openapi` / `logging`（+ `requestId` + 系统路由），**禁止替换与修改**；内置插件 `cors` / `auth` / `requestLimit` **一律由预设安装、不从包出口暴露**——`cors` / `requestLimit` 的行为与规则口径固定（限流只留 config 的 `rateLimit` 全局默认 + 路由级 `config.rateLimit`），**没有替换点**；`auth` 的「替换」是换 `services.auth` 的实现，而不是从预设里摘掉插件。错误类型**强制**（复用 `@taicode/common-base` 的 `UserError` / `SystemError`，不可配置）。—— 本次已按此定稿（§5）。
