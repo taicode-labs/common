@@ -95,7 +95,7 @@ export function splitUnits(slots: object, options: SplitUnitsOptions = {}): {
  * `config` 槽位的**读取能力**（不是容器）。
  *
  * 装配期各单元需要的是「能不能读、读到什么」，不是「一个有 `current` 字段的箱子」——
- * 后者把**写入**也一并交给了每个拿到 `BootContext` 的步骤，绕开 `buildConfig` 就能改配置。
+ * 后者把**写入**也一并交给了每个拿到 `ApiBootContext` 的步骤，绕开 `buildConfig` 就能改配置。
  * 因此这里只暴露读：`available`（有没有产出）+ `read()`（读，未产出即抛）。
  *
  * 写入通道是**私有 Symbol**（本文件内、不导出）：调用方连键名都写不出来，只能通过
@@ -286,7 +286,7 @@ export function createConfigAccess<Config>(): ConfigAccess<Config> {
   return access
 }
 
-/** 写入 `config` 产物（唯一的写入口：由 `buildConfig` 调用，不在 `BootContext` 上暴露） */
+/** 写入 `config` 产物（唯一的写入口：由 `buildConfig` 调用，不在 `ApiBootContext` 上暴露） */
 export function provideConfig<Config>(access: ConfigAccess<Config>, value: Awaited<Config>): void {
   const write = (access as WritableConfigAccess<Config>)[CONFIG_WRITE]
   if (write === undefined) {

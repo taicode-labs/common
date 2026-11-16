@@ -306,7 +306,7 @@ describe('startServer', () => {
         },
         services: (ctx) => {
           order.push('services')
-          // 两个 service 拿到的是**同一份**客户端实例：services 之间禁止互依，只能靠这一层共享
+          // 两个 service 拿到的是**同一份**客户端实例：共享实例走 clients 层，而不是 service 互依
           seen.serviceFirst = ctx.clients.account
           seen.serviceSecond = ctx.clients.account
           return {}
@@ -931,12 +931,12 @@ describe('config 自动更新（内部节拍 + 显式重跑）', () => {
   })
 
   it('出 spec 路径的实例没有可重跑的配置：重跑抛 CONFIG_UNAVAILABLE', async () => {
-    // 出 spec 路径同样走 `buildContext`（通道按实例登记），但 `config` 槽位从不运行 →
+    // 出 spec 路径同样走 `buildApiBootContext`（通道按实例登记），但 `config` 槽位从不运行 →
     // 通道一直是「未接上」，与 `ctx.config` 读到即抛是同一口径
-    const { createDocumentContext } = await import('./boot/steps.js')
+    const { createDocumentApiBootContext } = await import('./boot/steps.js')
     useInterval(0)
     const { server } = buildRefreshableServer()
-    const ctx = createDocumentContext(server, { ENV: 'development' } as never)
+    const ctx = createDocumentApiBootContext(server, { ENV: 'development' } as never)
 
     await expect(getConfigRefresh(ctx.app).refresh()).rejects.toMatchObject({ type: 'CONFIG_UNAVAILABLE' })
     await ctx.app.close()

@@ -5,8 +5,8 @@ import {
   buildConfig,
   buildStores,
   buildServices,
-  createBootContext,
-  createDocumentContext,
+  createApiBootContext,
+  createDocumentApiBootContext,
   installShutdownHook,
   registerCoreStep,
   registerDocumentCoreStep,
@@ -186,7 +186,7 @@ export function defineServer<Env = object, Stores = object, Config = object, Cli
 export async function startServer<Stores, Config, Clients, Services, Env>(server: Server<Stores, Config, Clients, Services, Env>): Promise<FastifyInstance> {
   const env = resolveAppEnv<Env>(loadEnvironment())
 
-  const ctx = createBootContext(server, env)
+  const ctx = createApiBootContext(server, env)
 
   // 关闭钩子**在构造任何单元之前**挂上，并复用同一个可变 `units` 记录：
   // 装配中途失败（构造 / `init` / `ready` / 端口占用）时按「已经建好了哪些」释放。
@@ -313,7 +313,7 @@ export async function generateOpenApi<Stores, Config, Clients, Services, Env>(se
   // 不加载 .env 文件、不读配置、不跑 `stores` / `config` 槽位（出 spec 不要求 env 有效，也不构造 stores / config）
   const env = resolveConfigEnv() as AppEnv<Env>
 
-  const ctx = createDocumentContext(server, env)
+  const ctx = createDocumentApiBootContext(server, env)
 
   try {
     await registerDocumentCoreStep(ctx)

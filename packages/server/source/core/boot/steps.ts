@@ -57,14 +57,26 @@ export function resolveAppEnv<Env>(base: ConfigEnv): AppEnv<Env> {
   return { ...passthrough, ...base } as AppEnv<Env>
 }
 
-/** 一次装配的**运行期上下文**（步料之间传递的、不放公共类型里的东西） */
-export interface BootContext<Stores, Config, Clients, Services, Env> {
-  server: Server<Stores, Config, Clients, Services, Env>
+/**
+ * 装配步料之间传递的**运行时定义**：不含 `assemble`。
+ *
+ * `assemble` 是「怎么把服务暴露出去」的代码（当前是 Fastify / HTTP），不属于服务模块运行时。
+ * 收窄到这些字段之后，运行时步骤在类型上不再认识任何传输层。
+ */
+export type RuntimeDefinition<Stores, Config, Clients, Services, Env> = Pick<
+  Server<Stores, Config, Clients, Services, Env>,
+  'app' | 'roles' | 'stores' | 'config' | 'clients' | 'services'
+>
+
+/**
+ * **服务运行时上下文**：`env → stores → config → clients → services` 这一段只依赖这些字段。
+ *
+ * 没有 `app` / `instance`——HTTP（以及任何其它传输）只是消费运行时产物的一种方式，
+ * 运行时本身不假设自己会被怎样暴露。
+ */
+export interface RuntimeBootContext<Stores, Config, Clients, Services, Env> {
+  server: RuntimeDefinition<Stores, Config, Clients, Services, Env>
   env: AppEnv<Env>
-  /** 原生 Fastify 实例（对外返回的就是它） */
-  app: FastifyInstance
-  /** 同一实例的框架视图（`request.ctx` 等类型增强的载体） */
-  instance: AppInstance
   log: LoggerLike
   /** 身份块的 `service`（日志标签用） */
   service: string
@@ -73,7 +85,7 @@ export interface BootContext<Stores, Config, Clients, Services, Env> {
   /** `config` 的**刷新通道**（`buildConfig` 接上实现；出 spec 路径恒未接上） */
   configRefresh: ConfigRefreshChannel
   /**
-   * `app.ready()` 之后执行的**启动期基线任务**（由 `assemble` 经 `ctx.onReady` 登记）。
+   * 启动期基线任务（由 API 层的 `assemble` 经 `ctx.onReady` 登记）。
    *
    * 生产在 ready 后执行一次；`TestServer.reset()` 在单元 `clean()` 之后**重放**——
    * 这些任务写的是「清库会连根拔掉的基线」，不重放等于复位后少了启动副作用。
@@ -88,23 +100,38 @@ export interface BootContext<Stores, Config, Clients, Services, Env> {
   background: Disposer
 }
 
-/** 建 app + 内部释放器（两个入口的**第一步**，内容完全相同） */
-export function createBootContext<Stores, Config, Clients, Services, Env>(server: Server<Stores, Config, Clients, Services, Env>, env: AppEnv<Env>): BootContext<Stores, Config, Clients, Services, Env> {
-  return buildContext(server, env, createFastify(env))
+/**
+ * **API 装配上下文**：在运行时上下文之上增加「请求入口」。
+ *
+ * 当前实现是 Fastify（`app` / `instance`），因此这里是 Fastify 类型唯一进入装配步骤的地方。
+ * 换用其它 HTTP 框架或非 HTTP 传输时，新增的是另一个派生上下文与对应的入口步骤，
+ * 而不是修改 `RuntimeBootContext`。
+ */
+export interface ApiBootContext<Stores, Config, Clients, Services, Env> extends RuntimeBootContext<Stores, Config, Clients, Services, Env> {
+  server: Server<Stores, Config, Clients, Services, Env>
+  /** 原生 Fastify 实例（对外返回的就是它） */
+  app: FastifyInstance
+  /** 同一实例的框架视图（`request.ctx` 等类型增强的载体） */
+  instance: AppInstance
+}
+
+/** 建 API 实例 + 内部释放器（两个入口的**第一步**，内容完全相同） */
+export function createApiBootContext<Stores, Config, Clients, Services, Env>(server: Server<Stores, Config, Clients, Services, Env>, env: AppEnv<Env>): ApiBootContext<Stores, Config, Clients, Services, Env> {
+  return buildApiBootContext(server, env, createFastify(env))
 }
 
 /**
- * 出文档用的上下文：**同一个 `BootContext` 形状，但实例是最小 Fastify**（无 logger /
+ * 出文档用的上下文：**同一个 `ApiBootContext` 形状，但实例是最小 Fastify**（无 logger /
  * 无 requestId / 无 trustProxy，见 `createDocumentFastify`）。
  *
  * 形状不变是刻意的——`buildStores` / `runAssemble` 这些单步实现
  * 因此**不需要知道自己在哪个入口跑**，轻量只体现在「实例怎么造」和「跑哪几步」上。
  */
-export function createDocumentContext<Stores, Config, Clients, Services, Env>(server: Server<Stores, Config, Clients, Services, Env>, env: AppEnv<Env>): BootContext<Stores, Config, Clients, Services, Env> {
-  return buildContext(server, env, createDocumentFastify())
+export function createDocumentApiBootContext<Stores, Config, Clients, Services, Env>(server: Server<Stores, Config, Clients, Services, Env>, env: AppEnv<Env>): ApiBootContext<Stores, Config, Clients, Services, Env> {
+  return buildApiBootContext(server, env, createDocumentFastify())
 }
 
-function buildContext<Stores, Config, Clients, Services, Env>(server: Server<Stores, Config, Clients, Services, Env>, env: AppEnv<Env>, app: FastifyInstance): BootContext<Stores, Config, Clients, Services, Env> {
+function buildApiBootContext<Stores, Config, Clients, Services, Env>(server: Server<Stores, Config, Clients, Services, Env>, env: AppEnv<Env>, app: FastifyInstance): ApiBootContext<Stores, Config, Clients, Services, Env> {
   const log = app.log
   const configRefresh = createConfigRefreshChannel()
 
@@ -175,7 +202,7 @@ export interface StoreBuildResult<Stores> {
  * 只看两件事：调用工厂、拆解单元（视图 + 待执行的 `init` / `clean` / `dispose`）。**不执行**
  * `init` —— 那是入口显式写明的下一步，与整个 `steps.ts` 【步料不是流程】的定位一致。
  */
-export async function buildStores<Stores, Config, Clients, Services, Env>(ctx: BootContext<Stores, Config, Clients, Services, Env>): Promise<StoreBuildResult<Stores>> {
+export async function buildStores<Stores, Config, Clients, Services, Env>(ctx: RuntimeBootContext<Stores, Config, Clients, Services, Env>): Promise<StoreBuildResult<Stores>> {
   const built = (await ctx.server.stores(createStoresContext({ env: ctx.env, log: ctx.log }))) as Stores
 
   const { view, units, classifiers } = splitUnits(built as object)
@@ -193,7 +220,7 @@ export async function buildStores<Stores, Config, Clients, Services, Env>(ctx: B
  *
  * 仅运行期入口执行——它装的是「请求怎么被处理」，构建期没有请求。
  */
-export async function registerCoreStep<Stores, Config, Clients, Services, Env>(ctx: BootContext<Stores, Config, Clients, Services, Env>, classifyStoreError?: ErrorClassifier): Promise<void> {
+export async function registerCoreStep<Stores, Config, Clients, Services, Env>(ctx: ApiBootContext<Stores, Config, Clients, Services, Env>, classifyStoreError?: ErrorClassifier): Promise<void> {
   await registerCore(ctx.app, {
     identity: ctx.server.app,
     roles: ctx.server.roles,
@@ -211,7 +238,7 @@ export async function registerCoreStep<Stores, Config, Clients, Services, Env>(c
  * 守卫仍必须在——文档就是权限目录（§10-26）。角色声明同样挂到 `app` 上，保证两个入口
  * 挂载的是同一份 `defineServer` 产物。
  */
-export async function registerDocumentCoreStep<Stores, Config, Clients, Services, Env>(ctx: BootContext<Stores, Config, Clients, Services, Env>): Promise<void> {
+export async function registerDocumentCoreStep<Stores, Config, Clients, Services, Env>(ctx: ApiBootContext<Stores, Config, Clients, Services, Env>): Promise<void> {
   await registerDocumentCore(ctx.app, { identity: ctx.server.app, roles: ctx.server.roles })
 }
 
@@ -250,7 +277,7 @@ export function setConfigRefreshIntervalForTesting(intervalMs: number): () => vo
  * 定时器归 `ctx.background` 所有，关闭时（第一步 `flushBackground`）被清掉；并 `unref()`，
  * 单独跑脚本时不会因为它在跑而吊住事件循环。
  */
-export async function buildConfig<Stores, Config, Clients, Services, Env>(ctx: BootContext<Stores, Config, Clients, Services, Env>, stores: SlotView<Stores>): Promise<void> {
+export async function buildConfig<Stores, Config, Clients, Services, Env>(ctx: RuntimeBootContext<Stores, Config, Clients, Services, Env>, stores: SlotView<Stores>): Promise<void> {
   const loadConfigOnce = async (): Promise<void> => {
     const config = (await ctx.server.config(createConfigContext({ env: ctx.env, log: ctx.log, stores }))) as Awaited<Config>
 
@@ -303,11 +330,12 @@ export interface SlotBuildResult<Value> {
  * `clients(ctx)`：**仅运行期**（需要 `config`，出 spec 路径不跑）。
  *
  * 外部客户端的地址 / 凭证来自业务配置，所以它必须排在 `config` 之后；
- * 又因为多个 service 要共享同一份实例（而 `services` 之间禁止互依），所以它必须排在 `services` 之前。
+ * 又因为多个 service 要共享同一份实例（`services` 之间允许依赖，但不推荐把它当作共享通道），
+ * 所以它必须排在 `services` 之前。
  *
  * **槽位可选**：应用省略 `clients` 时，这里按「空客户端包」处理（`Clients` 退化为空）。
  */
-export async function buildClients<Stores, Config, Clients, Services, Env>(ctx: BootContext<Stores, Config, Clients, Services, Env>, stores: SlotView<Stores>): Promise<SlotBuildResult<Clients>> {
+export async function buildClients<Stores, Config, Clients, Services, Env>(ctx: RuntimeBootContext<Stores, Config, Clients, Services, Env>, stores: SlotView<Stores>): Promise<SlotBuildResult<Clients>> {
   if (ctx.server.clients === undefined) {
     return { view: {} as SlotView<Clients>, units: [] }
   }
@@ -328,7 +356,7 @@ export async function buildClients<Stores, Config, Clients, Services, Env>(ctx: 
  * 与 `stores` / `clients` 不同，服务是自家对象，**裸对象上的 `init` / `clean` / `dispose`**
  * 也会被识别为生命周期（`detectBare`）。
  */
-export async function buildServices<Stores, Config, Clients, Services, Env>(ctx: BootContext<Stores, Config, Clients, Services, Env>, stores: SlotView<Stores>, clients: SlotView<Clients>): Promise<SlotBuildResult<Services>> {
+export async function buildServices<Stores, Config, Clients, Services, Env>(ctx: RuntimeBootContext<Stores, Config, Clients, Services, Env>, stores: SlotView<Stores>, clients: SlotView<Clients>): Promise<SlotBuildResult<Services>> {
   const built = (await ctx.server.services(
     createServiceContext({ log: ctx.log, stores, configAccess: ctx.configAccess, clients }),
   )) as Services
@@ -358,12 +386,7 @@ export interface AssembleOptions {
  * 为它们写任何 `register`，但仍可在 `assemble` 里放路由 / 自定义插件。core 只认识
  * 「一次预设安装」这个动作，不认识具体插件（见 `plugins/preset.ts`）。
  */
-export async function runAssemble<Stores, Config, Clients, Services, Env>(
-  ctx: BootContext<Stores, Config, Clients, Services, Env>,
-  services: SlotView<Services>,
-  clients: SlotView<Clients>,
-  options: AssembleOptions = {},
-): Promise<void> {
+export async function runAssemble<Stores, Config, Clients, Services, Env>(ctx: ApiBootContext<Stores, Config, Clients, Services, Env>, services: SlotView<Services>, clients: SlotView<Clients>, options: AssembleOptions = {}): Promise<void> {
   const serverContext = createServerContext({
     app: ctx.instance,
     log: ctx.log,
@@ -391,14 +414,14 @@ export async function runAssemble<Stores, Config, Clients, Services, Env>(
  *
  * 失败**冒泡**：基线没建起来就继续，等于后面所有请求都在半成品世界里判定。
  */
-export async function runReadyTasks<Stores, Config, Clients, Services, Env>(ctx: BootContext<Stores, Config, Clients, Services, Env>): Promise<void> {
+export async function runReadyTasks<Stores, Config, Clients, Services, Env>(ctx: RuntimeBootContext<Stores, Config, Clients, Services, Env>): Promise<void> {
   for (const task of ctx.readyTasks) {
     await task()
   }
 }
 
 /** 框架内置系统路由（`/` / `/health` / `/system/health` / `/system/openapi` / `/system/info`） */
-export function registerSystemRoutesStep<Stores, Config, Clients, Services, Env>(ctx: BootContext<Stores, Config, Clients, Services, Env>, services: SlotView<Services>): void {
+export function registerSystemRoutesStep<Stores, Config, Clients, Services, Env>(ctx: ApiBootContext<Stores, Config, Clients, Services, Env>, services: SlotView<Services>): void {
   registerSystemRoutes(ctx.instance, {
     identity: ctx.server.app,
     services: services as Record<string, unknown>,
@@ -451,7 +474,7 @@ function unavailableView(label: string): Record<string, unknown> {
 }
 
 /** 系统路由（出文档路径：不构造 `services`） */
-export function registerDocumentSystemRoutesStep<Stores, Config, Clients, Services, Env>(ctx: BootContext<Stores, Config, Clients, Services, Env>): void {
+export function registerDocumentSystemRoutesStep<Stores, Config, Clients, Services, Env>(ctx: ApiBootContext<Stores, Config, Clients, Services, Env>): void {
   registerSystemRoutesStep(ctx, unavailableView('services') as unknown as SlotView<Services>)
 }
 
@@ -460,7 +483,7 @@ export function registerDocumentSystemRoutesStep<Stores, Config, Clients, Servic
  *
  * `services` / `clients` 换成读即抛的占位；`config` 未产出时 `ctx.config` 本身读即抛。
  */
-export async function runDocumentAssemble<Stores, Config, Clients, Services, Env>(ctx: BootContext<Stores, Config, Clients, Services, Env>): Promise<void> {
+export async function runDocumentAssemble<Stores, Config, Clients, Services, Env>(ctx: ApiBootContext<Stores, Config, Clients, Services, Env>): Promise<void> {
   await runAssemble(
     ctx,
     unavailableView('services') as unknown as SlotView<Services>,
@@ -483,7 +506,7 @@ export interface ShutdownUnits {
  * 由 `onClose` 钩子触发；spec 入口在 `finally` 里 `close()` 同样会走它——
  * 「构造了什么就释放什么」，构建脚本不再留下未释放的存储。
  */
-export function buildShutdownFlow<Stores, Config, Clients, Services, Env>(ctx: BootContext<Stores, Config, Clients, Services, Env>, units: ShutdownUnits = {}): () => Promise<void> {
+export function buildShutdownFlow<Stores, Config, Clients, Services, Env>(ctx: RuntimeBootContext<Stores, Config, Clients, Services, Env>, units: ShutdownUnits = {}): () => Promise<void> {
   return async (): Promise<void> => {
     const base = { service: ctx.service, log: ctx.log }
     await runShutdown(
@@ -499,7 +522,7 @@ export function buildShutdownFlow<Stores, Config, Clients, Services, Env>(ctx: B
 }
 
 /** 把关闭流程挂到 `onClose`（谁 `close()` 谁负责释放） */
-export function installShutdownHook<Stores, Config, Clients, Services, Env>(ctx: BootContext<Stores, Config, Clients, Services, Env>, units: ShutdownUnits = {}): void {
+export function installShutdownHook<Stores, Config, Clients, Services, Env>(ctx: ApiBootContext<Stores, Config, Clients, Services, Env>, units: ShutdownUnits = {}): void {
   const flow = buildShutdownFlow(ctx, units)
   ctx.app.addHook('onClose', () => flow())
 }

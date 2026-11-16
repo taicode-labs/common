@@ -374,7 +374,7 @@ export type ConfigFactory<Stores, Config, Env = object> = (ctx: ConfigContext<St
  * `clients(ctx)` 的入参：`log` + `stores` + `config`。
  *
  * 与 `ServiceContext` 同一依赖集，差别只在**时序与语义**：`clients` 在 `services` 之前构造，
- * 因此服务单元可以共享同一份外部客户端，而**不需要**破「service 之间禁止互依」。
+ * 因此服务单元可以共享同一份外部客户端，而不必让 service 之间互相依赖（即使允许，也不推荐）。
  *
  * ❗**故意没有 `env`**（运行期不得读 env）；❗**故意没有 `services`**（此时尚未构造）；
  * ❗**故意没有 `app`**（拿不到 app 就不可能注册路由）。
@@ -405,7 +405,7 @@ export type ClientsFactory<Stores, Config, Clients> = (ctx: ClientsContext<NoInf
 /**
  * `services(ctx)` 的入参：`log` + `stores` + `config` + `clients`。
  *
- * ❗**故意没有 `env`**（服务层属运行期，不得读 env）；❗**故意没有 `services`**（禁 service 互依）。
+ * ❗**故意没有 `env`**（服务层属运行期，不得读 env）；❗**故意没有 `services`**（框架不保证 service 之间的初始化顺序；依赖须调用期解析，允许但不推荐）。
  *
  * ```ts
  * services: ({ stores, config, clients, log }) => ({
@@ -416,8 +416,9 @@ export type ClientsFactory<Stores, Config, Clients> = (ctx: ClientsContext<NoInf
  *
  * 两个约束：
  * - **不得返回原始类型值**（`string` / `number` / `boolean`）——那是配置，不是服务。
- * - **service 之间不得互依**：要共享的东西放 `clients`；需要常驻存储的单元自己实现
- *   `init()` / `clean()` / `dispose()`（框架按阶段顺序执行）。
+ * - **service 之间允许依赖，但不推荐**：要共享的实例优先放 `clients`；确实需要互相引用时，
+ *   依赖必须在调用期解析（或惰性取用），不能假设对方在 `init` 时已就绪。需要常驻存储的单元
+ *   自己实现 `init()` / `clean()` / `dispose()`（框架按阶段顺序执行）。
  */
 export interface ServiceContext<Stores, Config, Clients = unknown> {
   readonly log: LoggerLike
@@ -599,7 +600,7 @@ export interface ServerDefinition<Stores, Config, Clients = object, Services = o
   /**
    * 外部服务客户端（**我们调用的、地址/凭证来自业务配置的外部服务**）。
    *
-   * 存在的唯一理由是「`services` 之间禁止互依」与「客户端需要 `config`」这两条约束
+   * 存在的唯一理由是「`services` 之间没有可靠的共享通道（允许依赖，但不推荐）」与「客户端需要 `config`」这两条约束
    * 的交集：多个 service / 插件必须共享同一份客户端，而它们之间没有共享通道。
    *
    * **可选**：没有外部客户端就**省略**本槽位（框架默认 `() => ({})`，`Clients` 退化为空）——

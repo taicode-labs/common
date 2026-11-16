@@ -5,7 +5,7 @@ import {
   buildConfig,
   buildStores,
   buildServices,
-  createBootContext,
+  createApiBootContext,
   installShutdownHook,
   registerCoreStep,
   registerSystemRoutesStep,
@@ -265,7 +265,7 @@ export async function createTestServer<Stores, Config, Clients, Services, Env>(s
  */
 async function assemble<Stores, Config, Clients, Services, Env>(server: Server<Stores, Config, Clients, Services, Env>, env: AppEnv<Env>): Promise<TestServer<Stores, Config, Clients, Services, Env>> {
   // 以下步序与 `startServer` 逐行对应，只去掉 listen 与信号处理器
-  const ctx = createBootContext(server, env)
+  const ctx = createApiBootContext(server, env)
 
   const units: ShutdownUnits = {}
   installShutdownHook(ctx, units)
