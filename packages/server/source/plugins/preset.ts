@@ -1,6 +1,6 @@
 import { SystemError } from '@taicode/common-base'
 
-import { registerFrameworkCleanup } from '../core/boot/context.js'
+import { readConfigKey, registerFrameworkCleanup } from '../core/boot/context.js'
 import { authPlugin } from './auth/index.js'
 import { corsPlugin } from './cors/index.js'
 import { createRateLimitService, rateLimitPlugin } from './request-limit/index.js'
@@ -13,13 +13,13 @@ import type { AppInstance, LoggerLike } from '../core/types.js'
  *
  * 三条内置项各有不同的「用户供给」：
  *
- * - `cors`：**零供给**。按请求现读配置的 `cors` 键，没配就只告警一次；装了也不改变任何
- *   未配置服务的行为。
+ * - `cors`：**零供给、零配置**。一律放行任意源（`credentials: true`），没有配置键也没有
+ *   options——CORS 不是访问控制，访问控制是 `auth`。
  * - `auth`：**业务供给校验能力**，即 `services.auth`（契约 `AuthClient`：`verify` +
  *   `registerPermissionOperations`）。这是唯一一处业务必然要碰的地方——框架定义语义
  *   （跳过判定 / 取凭证 / 错误归类 / 权限目录自注册），但不认识任何鉴权地址。
- * - `requestLimit`：**零供给**。规则来自路由声明 `config.rateLimit`，状态由框架自持
- *   （见下面「为什么状态也归框架」）。
+ * - `requestLimit`：**零供给**。规则来自 config 的 `rateLimit` 键（全局默认）+ 路由声明
+ *   `config.rateLimit`（整条覆盖默认），状态由框架自持（见下面「为什么状态也归框架」）。
  *
  * ## 为什么在 core 的装配流程里调用
  *
@@ -38,10 +38,16 @@ import type { AppInstance, LoggerLike } from '../core/types.js'
  * 释放，业务侧一行都不写。
  */
 
-/** 预设需要的装配上下文（结构最小集：不看槽位类型，只看「有没有 auth 能力」） */
+/**
+ * 预设需要的装配上下文（结构最小集：不看槽位类型，只看「有没有 auth 能力」与「配置读得到吗」）。
+ *
+ * `config` 是 `ServerContext` 上的**活视图**（Proxy），因此这里只声明成 `unknown`：预设不
+ * 关心配置形状，只把它原样交给需要「请求期现读」的插件（`readConfigKey`）。
+ */
 export interface PresetContext {
   readonly log: LoggerLike
   readonly services: Record<string, unknown>
+  readonly config: unknown
 }
 
 /**
@@ -102,7 +108,12 @@ export async function installStandardPlugins(app: AppInstance, preset: PresetCon
     await app.register(authPlugin, { client: auth })
   }
 
-  const rateLimit = createRateLimitService()
+  // 全局默认规则：传**读取器**而不是值——配置会在运行期整体替换（节拍刷新 / 测试复位），
+  // 传值等于把默认规则冻结在装配那一刻
+  const rateLimit = createRateLimitService({
+    readDefaultRule: () => readConfigKey(preset.config, 'rateLimit'),
+    log: preset.log,
+  })
   // 复位：计数归零（定时器保留，下一次用例还要用）
   registerFrameworkCleanup(app, () => rateLimit.clean())
   // 关闭：释放 store 的 GC 定时器（否则进程留着一条 unref'd 之外的常驻定时器）

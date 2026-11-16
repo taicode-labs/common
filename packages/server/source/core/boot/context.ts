@@ -117,8 +117,8 @@ export interface ConfigAccess<Config> {
   /**
    * **稳定引用**的**深层**活视图（Proxy）：任意深度上的一次读都回到槽位取当前值。
    *
-   * 因此 `const { cors } = ctx.config` 这种解构也**不会**失效——`cors` 是一个按路径解析的
-   * 代理，`cors.enabled` 每次读都重新走 `read().cors.enabled`。配置整体替换后旧引用照样读到
+   * 因此 `const { webhook } = ctx.config` 这种解构也**不会**失效——`webhook` 是一个按路径解析的
+   * 代理，`webhook.url` 每次读都重新走 `read().webhook.url`。配置整体替换后旧引用照样读到
    * 新值，调用方无需为此改写。
    *
    * 只有**非容器**（原始值、`Date` / `Map` / 类实例等）按值返回：那些值本身不承载「后续会
@@ -175,7 +175,7 @@ export function createConfigAccess<Config>(): ConfigAccess<Config> {
    * 按**路径**解析当前值：每次陷阱都从 `read()` 重新走一遍。
    *
    * 这是「解构也安全」的全部秘密——代理只记路径、不记对象。若像朴素深代理那样把创建时的
-   * 原始对象闭包进去，整体替换配置后旧闭包仍是旧对象，`const { cors } = ctx.config` 就回到
+   * 原始对象闭包进去，整体替换配置后旧闭包仍是旧对象，`const { webhook } = ctx.config` 就回到
    * 了失效状态（一层代理的老毛病只是从一层挪到了两层）。
    */
   const resolveAt = (path: PropertyKey[]): unknown => {
@@ -191,7 +191,7 @@ export function createConfigAccess<Config>(): ConfigAccess<Config> {
 
   const pathKey = (path: PropertyKey[]): string => path.map((key) => (typeof key === 'symbol' ? `@${String(key)}` : String(key))).join('\u0001')
 
-  /** 路径 → 代理。同一路径恒回同一个代理，`ctx.config.cors === ctx.config.cors` 成立 */
+  /** 路径 → 代理。同一路径恒回同一个代理，`ctx.config.webhook === ctx.config.webhook` 成立 */
   const nodes = new Map<string, object>()
 
   const createNode = (path: PropertyKey[], target: Record<PropertyKey, unknown> | unknown[]): object => {

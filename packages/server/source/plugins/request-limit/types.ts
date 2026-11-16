@@ -7,18 +7,13 @@ export interface RateLimitInfo {
 export interface RateLimitResult {
   allowed: boolean
   remaining: number
-  resetAt: Date
-  limit: number
-  window: number // 窗口大小（秒）
 }
 
 export interface RateLimitStore {
   get(key: string): Promise<RateLimitInfo | null>
   set(key: string, info: RateLimitInfo): Promise<void>
-  delete(key: string): Promise<void>
-  cleanup?(): Promise<void>
   /**
-   * **清空全部计数**（不是「删一个键」——那是 `delete`）。
+   * **清空全部计数**。
    *
    * ## 为什么这是存储层的职责，而不是「测试自己换个 key」
    *
@@ -30,10 +25,10 @@ export interface RateLimitStore {
    * 迫描述成「这次请用 10.31.0.7 访问」。有了 `clear()`，`beforeEach` 一行搞定，而且
    * 不再需要任何假 IP——测试与真实请求的差别越小，证明力越强。
    *
-   * ## 可选，但不是可忽略
+   * ## 为什么是可选方法
    *
-   * 声明为可选只为了让**第三方自定义 store** 不必立刻实现它；框架自带的两个实现都有。
-   * 测试里用 `store.clear?.()` 而不是硬调。
+   * store 是内部实现细节：`MemoryRateLimitStore` 实现了它，调用方用 `store.clear?.()`
+   * 而不是硬调，便于替换实现。
    */
   clear?(): Promise<void>
   /**
@@ -47,8 +42,4 @@ export interface RateLimitStore {
 export interface RateLimitConfig {
   limit: number
   window: number // 窗口大小（秒）
-}
-
-export interface RateLimiterOptions {
-  store?: RateLimitStore
 }

@@ -341,7 +341,7 @@ export type StoresFactory<Stores, Env = object> = (ctx: StoresContext<Env>) => S
  * ```ts
  * config: async ({ stores }) => {
  *   const row = await stores.database.systemConfig.findFirst()   // 每次重跑都再读一次
- *   return { cors: row?.cors ?? defaultCors, webhook: { url: row?.webhookUrl } }
+ *   return { rateLimit: row?.rateLimit, webhook: { url: row?.webhookUrl } }
  * }
  * ```
  *
@@ -351,11 +351,11 @@ export type StoresFactory<Stores, Env = object> = (ctx: StoresContext<Env>) => S
  * 60s）自动重跑（测试复位时 `TestServer.reset()` 也会触发一次；没有对业务开放的手动刷新入口）。每次成功重跑都会
  * **原子替换**读到的值，因此所有消费点看到的都是最新一份：
  *
- * - `ctx.config` 是**稳定的 Proxy 活视图**，且是**深层**的：任意深度的读（`ctx.config.cors.origins`）
+ * - `ctx.config` 是**稳定的 Proxy 活视图**，且是**深层**的：任意深度的读（`ctx.config.webhook.url`）
  *   都回到槽位取当前值；
- * - 因此**解构也是安全的**：`const { cors } = ctx.config` 里的 `cors` 是按路径解析的代理，
+ * - 因此**解构也是安全的**：`const { webhook } = ctx.config` 里的 `webhook` 是按路径解析的代理，
  *   配置整体替换后它照样读到新值。把 `config` 或它的任一子对象交给别的对象长期持有同样跟随。
- *   没有「必须现取」的写法约束——需要显式快照时才自己拷贝（`{ ...ctx.config.cors }`）。
+ *   没有「必须现取」的写法约束——需要显式快照时才自己拷贝（`{ ...ctx.config.webhook }`）。
  *
  * 失败语义是**fail-open**：重跑抛错时保留上一份配置并 `log.error`，不会让进程带着半份配置运行。
  *

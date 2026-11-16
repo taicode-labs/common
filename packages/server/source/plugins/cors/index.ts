@@ -1,50 +1,22 @@
 import cors from '@fastify/cors'
 
-import { readConfigKey } from '../../core/boot/context.js'
-import { readServerContext } from '../../core/server-context.js'
 import { asGlobalPlugin } from '../global.js'
 
 import type { FastifyPluginAsync } from 'fastify'
 
 /**
- * 内置插件 `cors`（**框架默认安装**：业务不注册、也没有 options）。
+ * 内置插件 `cors`（**框架默认安装**：业务不注册、也没有 options、也没有配置键）。
  *
- * **唯一的配置来源是 config 的 `cors` 键**：**每次请求现读**（配置加载后即生效，不得缓存）；
- * **未配置即放行任意源 + 首次请求 warn 一次**（对齐四家现状）。构造期**不读配置**，
- * 故出 spec 路径（配置不可用）不受影响。
+ * **一律放行任意源**（`origin: true` 回显请求方 `origin`），`credentials` 固化为 `true`。
  *
- * 允许的源是「输入」，必须由配置给出；`credentials` 是「行为」，四家一律 `true`，
- * 固化为标准行为。因此没有 options 可传：要改行为就去改配置，而不是给插件多开一个开关。
- * 插件从根实例上读回本次装配的 `ServerContext`（`readServerContext`）。
+ * 为什么不做可配置的白名单：CORS 在这里的用途是「让浏览器端能直连本服务」，真正的访问
+ * 控制是 `auth`（token + 权限）。留一份域名清单只会造出「浏览器被挡住、curl 能打通」的
+ * 二等故障，并且每个服务都要维护一遍。因此不读任何配置：**没有配置键、没有 options、
+ * 也没有告警**，装上行为即固定（构造期不读配置，出 spec 路径也不受影响）。
+ *
+ * `credentials: true` 与「放行任意源」并不冲突：`origin: true` 是**逐请求回显**来源，
+ * 而不是返回字面量 `*`（带凭证的响应不允许 `*`）。跨站请求的鉴权安全仍由 `auth` 负责。
  */
 export const corsPlugin: FastifyPluginAsync = asGlobalPlugin('taicode/cors', async (app) => {
-  const ctx = readServerContext(app)
-  let warned = false
-
-  interface CorsConfig {
-    enabled?: boolean
-    origins?: string[]
-  }
-
-  // 请求期现读：`cors` 配置变化立即生效；构造期不读
-  const resolveOrigins = (): string[] | '*' | undefined => {
-    const configured = readConfigKey(ctx.config, 'cors') as CorsConfig | undefined
-    return configured?.enabled ? configured.origins : undefined
-  }
-
-  await app.register(cors, {
-    origin: (origin, callback) => {
-      const origins = resolveOrigins()
-      if (origins === undefined || origins === '*') {
-        if (!warned) {
-          warned = true
-          ctx.log.warn({}, '[cors] origins not configured; allowing any origin')
-        }
-        callback(null, true)
-        return
-      }
-      callback(null, origins.includes(origin ?? ''))
-    },
-    credentials: true,
-  })
+  await app.register(cors, { origin: true, credentials: true })
 })

@@ -38,10 +38,6 @@ export class MemoryRateLimitStore implements RateLimitStore {
     this.store.set(key, { info, expiresAt })
   }
 
-  async delete(key: string): Promise<void> {
-    this.store.delete(key)
-  }
-
   async cleanup(): Promise<void> {
     const now = Date.now()
     for (const [key, entry] of this.store.entries()) {

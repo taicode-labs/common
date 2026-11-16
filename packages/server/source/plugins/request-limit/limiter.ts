@@ -1,12 +1,8 @@
 import { MemoryRateLimitStore } from './memory-store.js'
-import type { RateLimitConfig, RateLimitInfo, RateLimitResult, RateLimiterOptions, RateLimitStore } from './types.js'
+import type { RateLimitConfig, RateLimitResult, RateLimitStore } from './types.js'
 
 export class RateLimiter {
-  private readonly store: RateLimitStore
-
-  constructor(options: RateLimiterOptions = {}) {
-    this.store = options.store ?? new MemoryRateLimitStore()
-  }
+  private readonly store: RateLimitStore = new MemoryRateLimitStore()
 
   async checkLimit(key: string, config: RateLimitConfig): Promise<RateLimitResult> {
     const now = new Date()
@@ -35,17 +31,7 @@ export class RateLimiter {
     const allowed = currentInfo.count <= config.limit
     const remaining = Math.max(0, config.limit - currentInfo.count)
 
-    return {
-      allowed,
-      remaining,
-      resetAt: currentInfo.windowEnd,
-      limit: config.limit,
-      window: config.window,
-    }
-  }
-
-  async resetLimit(key: string): Promise<void> {
-    await this.store.delete(key)
+    return { allowed, remaining }
   }
 
   /**
@@ -69,10 +55,6 @@ export class RateLimiter {
     await this.store.clear?.()
   }
 
-  async getLimitInfo(key: string): Promise<RateLimitInfo | null> {
-    return await this.store.get(key)
-  }
-
   /**
    * 检查多个限流键，取最严格的限制
    */
@@ -91,11 +73,4 @@ export class RateLimiter {
 
     return strictestResult!
   }
-}
-
-/**
- * 创建限流键的辅助函数
- */
-export function createRateLimitKey(prefix: string, ...parts: string[]): string {
-  return `rate-limit:${prefix}:${parts.join(':')}`
 }
