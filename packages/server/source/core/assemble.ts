@@ -74,10 +74,7 @@ export interface CoreRegistrationOptions {
  * `identity` / `roles` 在这里（而不是在各自消费方里）挂到 `app`：装配只有一个出口，
  * 内置单元（`auth`）在 `onReady` 时读到的就一定是本次装配的那份声明。
  */
-export function registerSchemaContract(
-  app: FastifyInstance,
-  options: Pick<CoreRegistrationOptions, 'identity' | 'roles'>,
-): void {
+export function registerSchemaContract(app: FastifyInstance, options: Pick<CoreRegistrationOptions, 'identity' | 'roles'>): void {
   attachServerIdentity(app, options.identity)
   attachServerPermissions(app, options.roles ?? [])
   registerSchema(app) // schema → zod compiler
@@ -92,10 +89,7 @@ export function registerSchemaContract(
  * `requestContext` / `cookie` / `response` / `requestId` 全部**不装**——它们只影响
  * 请求怎么被处理，而构建期一条请求都不会发。
  */
-export async function registerDocumentCore(
-  app: FastifyInstance,
-  options: Pick<CoreRegistrationOptions, 'identity' | 'roles'>,
-): Promise<void> {
+export async function registerDocumentCore(app: FastifyInstance, options: Pick<CoreRegistrationOptions, 'identity' | 'roles'>): Promise<void> {
   registerSchemaContract(app, options)
   // await：确定性冲刷插件队列，保证 swagger 的 root `onRoute` 钩子在路由注册之前就位
   await registerOpenApi(app, {

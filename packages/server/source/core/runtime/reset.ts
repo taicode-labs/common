@@ -1,11 +1,10 @@
 import { assertCleanableEnvironment } from '../env.js'
-import { cleanServerUnits } from './lifecycle.js'
 import { loadTestData } from '../test-support/testdata.js'
 import { getConfigRefresh, runFrameworkCleanups } from './context.js'
-import { runReadyTasks } from './steps.js'
+import { cleanRuntimeSlots, runReadyTasks } from './steps.js'
 
 import type { AppEnv } from './types.js'
-import type { RuntimeBootContext, ShutdownUnits } from './steps.js'
+import type { RuntimeBootContext } from './steps.js'
 import type { TestDataContext, TestDataUnit } from '../test-support/testdata.js'
 
 /**
@@ -25,21 +24,20 @@ import type { TestDataContext, TestDataUnit } from '../test-support/testdata.js'
 export interface ResetRuntimeParams<Stores, Config, Clients, Services, Env> {
   readonly ctx: RuntimeBootContext<Stores, Config, Clients, Services, Env>
   readonly env: AppEnv<Env>
-  readonly units: ShutdownUnits
   readonly testData: readonly TestDataUnit<Stores, Env, Config, Clients, Services>[]
   readonly testDataCtx: TestDataContext<Stores, Env, Config, Clients, Services>
 }
 
 export async function resetRuntime<Stores, Config, Clients, Services, Env>(params: ResetRuntimeParams<Stores, Config, Clients, Services, Env>): Promise<void> {
-  const { ctx, env, units, testData, testDataCtx } = params
+  const { ctx, env, testData, testDataCtx } = params
 
   // 1. 闸门先于一切：非可清理环境下连 `clean()` 都不该跑
   assertCleanableEnvironment(env.ENV)
 
-  // 2. 清数据：stores → clients → services（顺序由 boot 层编排）
-  await cleanServerUnits({ service: ctx.service, log: ctx.log, stores: units.stores, clients: units.clients, services: units.services })
+  // 2. 清数据：stores → config → clients → services（阶段顺序由 `base/boot` 编排）
+  await cleanRuntimeSlots(ctx)
 
-  // 2b. 框架自有状态（限流计数）不在槽位里，`cleanServerUnits` 扫不到；由预设登记、这里执行。
+  // 2b. 框架自有状态（限流计数）不在槽位里，槽位 `clean()` 扫不到；由预设登记、这里执行。
   //     放在单元清理之后：两边都归零才算回基线。
   await runFrameworkCleanups(ctx)
 

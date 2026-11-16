@@ -1,5 +1,4 @@
 import { attachSignalHandlers } from './api/signal.js'
-import { initUnits, CLIENTS_STAGE, SERVICES_STAGE, STORES_STAGE } from './runtime/lifecycle.js'
 import {
   createApiBootContext,
   createDocumentApiBootContext,
@@ -11,13 +10,12 @@ import {
   runAssemble,
   runDocumentAssemble,
 } from './api/steps.js'
-import { buildClients, buildConfig, buildStores, buildServices, resolveAppEnv, runReadyTasks } from './runtime/steps.js'
+import { initRuntimeSlots, resolveAppEnv, runReadyTasks } from './runtime/steps.js'
 import { loadEnvironment, resolveConfigEnv, CLEANABLE_ENVS } from './env.js'
 import { SERVER_BRAND } from './types.js'
 import { discoverTestDataModules, loadTestData } from './test-support/testdata.js'
 
 import type { ConfigEnv } from './env.js'
-import type { ShutdownUnits } from './runtime/steps.js'
 import type { AppEnv, ServerDefinition, SlotGate } from './runtime/types.js'
 import type { Assemble, AuthGate, OpenApiDocument, Server } from './types.js'
 import type { TestDataContext } from './test-support/testdata.js'
@@ -184,10 +182,8 @@ export async function startServer<Stores, Config, Clients, Services, Env>(server
 
   const ctx = createApiBootContext(server, env)
 
-  // 关闭钩子**在构造任何单元之前**挂上，并复用同一个可变 `units` 记录：
-  // 装配中途失败（构造 / `init` / `ready` / 端口占用）时按「已经建好了哪些」释放。
-  const units: ShutdownUnits = {}
-  installShutdownHook(ctx, units)
+  // 关闭钩子**在构造任何单元之前**挂上；作用域会按「已经初始化了哪些槽位」逆序释放。
+  installShutdownHook(ctx)
 
   // 信号处理器「随 listen 装、随 close 卸」。但 Fastify 一旦 listening 就拒绝 `addHook`，
   // 所以 onClose 里的 detach 必须先挂上，处理器本身等 listen 成功后再装。
@@ -197,23 +193,12 @@ export async function startServer<Stores, Config, Clients, Services, Env>(server
   })
 
   try {
-    const storeBuild = await buildStores(ctx)
-    units.stores = storeBuild.units
-    await initUnits({ service: ctx.service, log: ctx.log, stage: STORES_STAGE, units: storeBuild.units })
+    // 四个槽位由同一个 BootDefinition 驱动：stores → config → clients → services
+    const slots = await initRuntimeSlots(ctx)
 
-    await registerCoreStep(ctx, storeBuild.classifyStoreError)
-    await buildConfig(ctx, storeBuild.stores)
-
-    const clientBuild = await buildClients(ctx, storeBuild.stores)
-    units.clients = clientBuild.units
-    await initUnits({ service: ctx.service, log: ctx.log, stage: CLIENTS_STAGE, units: clientBuild.units })
-
-    const serviceBuild = await buildServices(ctx, storeBuild.stores, clientBuild.view)
-    units.services = serviceBuild.units
-    await initUnits({ service: ctx.service, log: ctx.log, stage: SERVICES_STAGE, units: serviceBuild.units })
-
-    registerSystemRoutesStep(ctx, serviceBuild.view)
-    await runAssemble(ctx, serviceBuild.view, clientBuild.view)
+    await registerCoreStep(ctx, slots.stores.classifyStoreError)
+    registerSystemRoutesStep(ctx, slots.services.view)
+    await runAssemble(ctx, slots.services.view, slots.clients.view)
 
     await ctx.app.ready()
 
@@ -235,11 +220,11 @@ export async function startServer<Stores, Config, Clients, Services, Env>(server
         // `app` **不注入**（拿到它就能 `inject()`，等于用业务链路造数据，见 `TestDataContext`）。
         const testDataCtx: TestDataContext<Stores, Env, Config, Clients, Services> = {
           env,
-          stores: storeBuild.stores,
+          stores: slots.stores.stores,
           // 稳定 Proxy 活视图：装载脚本期间若恰好撞上一次自动刷新，读到的就是当前那份
           config: ctx.configAccess.view,
-          clients: clientBuild.view,
-          services: serviceBuild.view,
+          clients: slots.clients.view,
+          services: slots.services.view,
           log: ctx.log,
         }
         await loadTestData({ ctx: testDataCtx, units: testDataUnits, service: ctx.service })

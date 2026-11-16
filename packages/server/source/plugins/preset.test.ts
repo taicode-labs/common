@@ -236,7 +236,7 @@ describe('标准插件预设', () => {
     expect((await testServer.app.inject({ method: 'GET', url: '/probe' })).statusCode).toBe(200)
     expect((await testServer.app.inject({ method: 'GET', url: '/probe' })).statusCode).toBe(400)
 
-    // 计数器由预设创建、经 `registerFrameworkCleanup()` 登记——`cleanServerUnits` 扫不到它
+    // 计数器由预设创建、经 `registerFrameworkCleanup()` 登记——槽位的 `clean()` 扫不到它
     await testServer.reset()
 
     expect((await testServer.app.inject({ method: 'GET', url: '/probe' })).statusCode).toBe(200)

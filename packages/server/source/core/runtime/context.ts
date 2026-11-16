@@ -93,11 +93,11 @@ export function splitUnits(slots: object, options: SplitUnitsOptions = {}): {
  * `config` 槽位的**读取能力**（不是容器）。
  *
  * 装配期各单元需要的是「能不能读、读到什么」，不是「一个有 `current` 字段的箱子」——
- * 后者把**写入**也一并交给了每个拿到 `ApiBootContext` 的步骤，绕开 `buildConfig` 就能改配置。
+ * 后者把**写入**也一并交给了每个拿到 `ApiBootContext` 的步骤，绕开 config 模块就能改配置。
  * 因此这里只暴露读：`available`（有没有产出）+ `read()`（读，未产出即抛）。
  *
  * 写入通道是**私有 Symbol**（本文件内、不导出）：调用方连键名都写不出来，只能通过
- * `provideConfig()` 写，而它只被 `buildConfig`（含自动 / 手动刷新）调用。
+ * `provideConfig()` 写，而它只被 config 模块（含自动 / 手动刷新）调用。
  *
  * **值是可变槽位**：刷新时 `provideConfig()` 用新值整体替换旧值（引用级原子替换，永不出现
  * `undefined` 中间态）。
@@ -284,7 +284,7 @@ export function createConfigAccess<Config>(): ConfigAccess<Config> {
   return access
 }
 
-/** 写入 `config` 产物（唯一的写入口：由 `buildConfig` 调用，不在 `ApiBootContext` 上暴露） */
+/** 写入 `config` 产物（唯一的写入口：由 config 模块调用，不在 `ApiBootContext` 上暴露） */
 export function provideConfig<Config>(access: ConfigAccess<Config>, value: Awaited<Config>): void {
   const write = (access as WritableConfigAccess<Config>)[CONFIG_WRITE]
   if (write === undefined) {
@@ -297,7 +297,7 @@ export function provideConfig<Config>(access: ConfigAccess<Config>, value: Await
  * `config` 的**刷新通道**（框架内部持有：自动节拍与 `TestServer.reset()` 各触发一次，
  * 不对业务暴露「手动刷新」入口）。
  *
- * 装配期 `buildConfig` 用 `attach()` 接上真正的重跑实现；出 spec 路径不跑 `config` 槽位，
+ * 装配期 config 模块用 `attach()` 接上真正的重跑实现；出 spec 路径不跑 `config` 槽位，
  * 因此永远停在「未接上」——此时调用它抛 `CONFIG_UNAVAILABLE`，与 `read()` 同一口径。
  *
  * 通道本身**不持有配置值**（值仍在 `ConfigAccess` 里），只负责「触发一次重跑」，
@@ -306,7 +306,7 @@ export function provideConfig<Config>(access: ConfigAccess<Config>, value: Await
 export interface ConfigRefreshChannel {
   /** 立即重跑 `config` 工厂并原子替换；未接上实现时抛 `CONFIG_UNAVAILABLE`。失败**不吞**（抛给调用方） */
   refresh(): Promise<void>
-  /** 接上重跑实现（只由 `buildConfig` 调用一次） */
+  /** 接上重跑实现（只由 config 模块调用一次） */
   attach(run: () => Promise<void>): void
 }
 
@@ -372,7 +372,7 @@ export function getConfigRefresh(runtime: object): ConfigRefreshChannel {
  * `runtime → 测试复位清理` 的旁表。
  *
  * 标准插件预设持有一些**框架自有状态**（目前是限流计数）：它不是业务槽位里的单元，因而
- * `cleanServerUnits` 扫不到；但 `TestServer.reset()` 又必须把它归零，否则下一条用例会继承
+ * 槽位的 `clean()` 扫不到；但 `TestServer.reset()` 又必须把它归零，否则下一条用例会继承
  * 上一条的配额。旁表让「谁创建状态，谁登记清理」——预设登记，`reset()` 执行。
  *
  * 与配置刷新通道同口径：键是运行时上下文，不是 Fastify 实例。

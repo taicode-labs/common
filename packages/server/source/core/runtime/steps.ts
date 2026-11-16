@@ -1,4 +1,5 @@
 import { Disposer } from '@taicode/common-base'
+import { createBootScope, defineModule, defineStage } from '@taicode/common-base/boot'
 
 import {
   createClientsContext,
@@ -12,10 +13,11 @@ import {
   registerConfigRefresh,
   splitUnits,
 } from './context.js'
-import { CLIENTS_STAGE, CONFIG_STAGE, disposeUnits, SERVICES_STAGE, STORES_STAGE } from './lifecycle.js'
-import { runShutdown } from './shutdown.js'
+import { cleanUnits, CLIENTS_STAGE, CONFIG_STAGE, disposeUnits, initUnits, SERVICES_STAGE, STORES_STAGE } from './lifecycle.js'
 
+import type { BootDefinition, BootScope } from '@taicode/common-base/boot'
 import type { ConfigAccess, ConfigRefreshChannel } from './context.js'
+
 import type { UnitEntry } from './lifecycle.js'
 import type { ConfigEnv } from '../env.js'
 import type { AppEnv, ErrorClassifier, LoggerLike, RuntimeDefinition, SlotView } from './types.js'
@@ -26,9 +28,24 @@ import type { AppEnv, ErrorClassifier, LoggerLike, RuntimeDefinition, SlotView }
  * `env → stores → config → clients → services` 这一段只依赖这些步骤；它们**不认识 Fastify /
  * `app` / HTTP**，也不 import API 层。API 层的装配步骤见 `core/api/steps.ts`。
  *
- * 这里只放「一步」的实现，**不含任何 `phase` / `mode` / 跳过集**——哪个入口跑哪几步，
- * 在入口函数里一眼可见。
+ * 四个槽位在这里被映射成同一个 `BootDefinition`：每个槽位是 `base/boot` 的一个 stage，
+ * 生命周期与阶段顺序由内核执行；槽位内部仍用 `initUnits` / `cleanUnits` / `disposeUnits`
+ * 保留逐单元日志与「对象声明序」语义。
  */
+
+/** 槽位在内核里的 token（Symbol：不与 stores / services 的键冲突） */
+export const STORES_SLOT = Symbol.for('taicode.runtime/stores')
+export const CONFIG_SLOT = Symbol.for('taicode.runtime/config')
+export const CLIENTS_SLOT = Symbol.for('taicode.runtime/clients')
+export const SERVICES_SLOT = Symbol.for('taicode.runtime/services')
+
+/** 一次运行时装配的四个槽位产物 */
+export interface RuntimeSlotBuilds<Stores, Config, Clients, Services> {
+  readonly stores: StoreBuildResult<Stores>
+  readonly config: Awaited<Config>
+  readonly clients: SlotBuildResult<Clients>
+  readonly services: SlotBuildResult<Services>
+}
 
 /**
  * 结算 `ctx.env`：**完全按内置逻辑加载**（dotenv 分层 + 进程注入已由 `loadEnvironment` /
@@ -63,11 +80,13 @@ export interface RuntimeBootContext<Stores, Config, Clients, Services, Env> {
   server: RuntimeDefinition<Stores, Config, Clients, Services, Env>
   env: AppEnv<Env>
   log: LoggerLike
+  /** 四个槽位组成的运行时作用域（生命周期 / 阶段顺序由 `base/boot` 执行） */
+  scope: BootScope
   /** 身份块的 `service`（日志标签用） */
   service: string
   /** `config` 槽位的**读取能力**（出 spec 路径未产出 → `read()` 抛错） */
   configAccess: ConfigAccess<Config>
-  /** `config` 的**刷新通道**（`buildConfig` 接上实现；出 spec 路径恒未接上） */
+  /** `config` 的**刷新通道**（config 模块接上实现；出 spec 路径恒未接上） */
   configRefresh: ConfigRefreshChannel
   /**
    * 启动期基线任务（由 API 层的 `assemble` 经 `ctx.onReady` 登记）。
@@ -96,12 +115,16 @@ export function createRuntimeBootContext<Stores, Config, Clients, Services, Env>
     server: definition,
     env,
     log,
+    // 占位：scope 的定义要在 ctx 建好之后才能引用它（stage 工厂闭包会读 ctx.scope）
+    scope: undefined as unknown as BootScope,
     service: definition.app.service,
     configAccess: createConfigAccess<Config>(),
     configRefresh: createConfigRefreshChannel(),
     readyTasks: [],
     background: new Disposer({ log, label: 'background' }),
   }
+
+  ctx.scope = createBootScope(buildRuntimeDefinition(ctx), { log, service: ctx.service })
 
   // 通道按 runtime 登记（旁表，不装饰任何对外对象）：`TestServer.reset()` 据此重跑配置加载
   registerConfigRefresh(ctx, ctx.configRefresh)
@@ -205,23 +228,20 @@ export function setConfigRefreshIntervalForTesting(intervalMs: number): () => vo
  * 定时器归 `ctx.background` 所有，关闭时（第一步 `flushBackground`）被清掉；并 `unref()`，
  * 单独跑脚本时不会因为它在跑而吊住事件循环。
  */
-export async function buildConfig<Stores, Config, Clients, Services, Env>(ctx: RuntimeBootContext<Stores, Config, Clients, Services, Env>, stores: SlotView<Stores>): Promise<void> {
-  const loadConfigOnce = async (): Promise<void> => {
-    const config = (await ctx.server.config(createConfigContext({ env: ctx.env, log: ctx.log, stores }))) as Awaited<Config>
+/** 调一次 `config` 工厂并原子替换；返回本次产物（config 模块的值） */
+async function loadConfig<Stores, Config, Clients, Services, Env>(ctx: RuntimeBootContext<Stores, Config, Clients, Services, Env>, stores: SlotView<Stores>): Promise<Awaited<Config>> {
+  const config = (await ctx.server.config(createConfigContext({ env: ctx.env, log: ctx.log, stores }))) as Awaited<Config>
 
-    // 引用级整体替换：读到的永远是「上一次成功的完整值」，不存在读到半份的窗口
-    provideConfig(ctx.configAccess, config)
-  }
+  // 引用级整体替换：读到的永远是「上一次成功的完整值」，不存在读到半份的窗口
+  provideConfig(ctx.configAccess, config)
+  return config
+}
 
-  // 首份配置：失败就抛，启动随之失败（此时没有「上一份」可留）
-  await loadConfigOnce()
-
-  // 节拍来自框架内部（默认 60s），应用无法也不该调它；测试可通过 `setConfigRefreshIntervalForTesting` 调
-  const intervalMs = configRefreshIntervalMs
-
+/** 把刷新通道接到「重跑 config 工厂」上（只由 config 模块的 create 调用一次） */
+function attachConfigRefresh<Stores, Config, Clients, Services, Env>(ctx: RuntimeBootContext<Stores, Config, Clients, Services, Env>, stores: SlotView<Stores>): void {
   ctx.configRefresh.attach(async (): Promise<void> => {
     try {
-      await loadConfigOnce()
+      await loadConfig(ctx, stores)
       ctx.log.debug({ service: ctx.service, stage: CONFIG_STAGE }, '[config] refreshed')
     } catch (error) {
       // fail-open：保留上一份配置。手动刷新需要**知道**失败，所以这里抛，由调用方决定怎么报
@@ -229,7 +249,11 @@ export async function buildConfig<Stores, Config, Clients, Services, Env>(ctx: R
       throw error
     }
   })
+}
 
+/** 启动自动节拍（config 模块的 init）；定时器归 `ctx.background`，关闭时先被 flush */
+function startConfigRefreshTimer<Stores, Config, Clients, Services, Env>(ctx: RuntimeBootContext<Stores, Config, Clients, Services, Env>): void {
+  const intervalMs = configRefreshIntervalMs
   if (intervalMs <= 0) {
     return
   }
@@ -295,6 +319,99 @@ export async function buildServices<Stores, Config, Clients, Services, Env>(ctx:
 }
 
 /**
+ * 把四个槽位映射成一个 `BootDefinition`：
+ *
+ * ```
+ * stores → config → clients → services
+ * ```
+ *
+ * 每个槽位是一个 module：`create` 调对应工厂并保留产物；生命周期方法把该槽位的
+ * `initUnits` / `cleanUnits` / `disposeUnits` 接上（槽位内部的逐单元顺序与日志保持不变）。
+ * 阶段顺序、逆序释放、作用域由 `base/boot` 统一执行。
+ */
+function buildRuntimeDefinition<Stores, Config, Clients, Services, Env>(ctx: RuntimeBootContext<Stores, Config, Clients, Services, Env>): BootDefinition {
+  let storesBuild: StoreBuildResult<Stores> | undefined
+  let clientsBuild: SlotBuildResult<Clients> | undefined
+  let servicesBuild: SlotBuildResult<Services> | undefined
+
+  const unitsLifecycle = (stage: string, getUnits: () => readonly UnitEntry[] | undefined) => ({
+    init: async () => initUnits({ service: ctx.service, log: ctx.log, stage, units: getUnits() }),
+    clean: async () => cleanUnits({ service: ctx.service, log: ctx.log, stage, units: getUnits() }),
+    dispose: async () => disposeUnits({ service: ctx.service, log: ctx.log, stage, units: getUnits() }),
+  })
+
+  return {
+    stages: [
+      defineStage(STORES_STAGE, [
+        defineModule(
+          STORES_SLOT,
+          async () => {
+            storesBuild = await buildStores(ctx)
+            return storesBuild
+          },
+          unitsLifecycle(STORES_STAGE, () => storesBuild?.units),
+        ),
+      ]),
+      defineStage(CONFIG_STAGE, [
+        defineModule(
+          CONFIG_SLOT,
+          async () => {
+            const stores = ctx.scope.get<StoreBuildResult<Stores>>(STORES_SLOT).stores
+            const config = await loadConfig(ctx, stores)
+            attachConfigRefresh(ctx, stores)
+            return config
+          },
+          {
+            init: () => startConfigRefreshTimer(ctx),
+            // 装配失败回滚时也要停掉刷新定时器；正常关闭时 `flushBackground` 已先执行
+            dispose: () => ctx.background.dispose(),
+          },
+        ),
+      ]),
+      defineStage(CLIENTS_STAGE, [
+        defineModule(
+          CLIENTS_SLOT,
+          async () => {
+            const stores = ctx.scope.get<StoreBuildResult<Stores>>(STORES_SLOT).stores
+            clientsBuild = await buildClients(ctx, stores)
+            return clientsBuild
+          },
+          unitsLifecycle(CLIENTS_STAGE, () => clientsBuild?.units),
+        ),
+      ]),
+      defineStage(SERVICES_STAGE, [
+        defineModule(
+          SERVICES_SLOT,
+          async () => {
+            const stores = ctx.scope.get<StoreBuildResult<Stores>>(STORES_SLOT).stores
+            const clients = ctx.scope.get<SlotBuildResult<Clients>>(CLIENTS_SLOT).view
+            servicesBuild = await buildServices(ctx, stores, clients)
+            return servicesBuild
+          },
+          unitsLifecycle(SERVICES_STAGE, () => servicesBuild?.units),
+        ),
+      ]),
+    ],
+  }
+}
+
+/** 初始化四个槽位（阶段顺序由 `base/boot` 保证），返回各自产物 */
+export async function initRuntimeSlots<Stores, Config, Clients, Services, Env>(ctx: RuntimeBootContext<Stores, Config, Clients, Services, Env>): Promise<RuntimeSlotBuilds<Stores, Config, Clients, Services>> {
+  await ctx.scope.init()
+  return {
+    stores: ctx.scope.get<StoreBuildResult<Stores>>(STORES_SLOT),
+    config: ctx.scope.get<Awaited<Config>>(CONFIG_SLOT),
+    clients: ctx.scope.get<SlotBuildResult<Clients>>(CLIENTS_SLOT),
+    services: ctx.scope.get<SlotBuildResult<Services>>(SERVICES_SLOT),
+  }
+}
+
+/** 测试复位：按阶段 / 声明序执行槽位的 `clean()` */
+export async function cleanRuntimeSlots<Stores, Config, Clients, Services, Env>(ctx: RuntimeBootContext<Stores, Config, Clients, Services, Env>): Promise<void> {
+  await ctx.scope.clean()
+}
+
+/**
  * 执行 `assemble` 登记的启动期基线任务（`ctx.onReady`），**按登记序、逐个 await**。
  *
  * 必须在 `app.ready()` 之后调用：任务可能要读 `app.swagger()`（权限目录的来源），
@@ -309,29 +426,19 @@ export async function runReadyTasks<Stores, Config, Clients, Services, Env>(ctx:
 }
 
 /** 一次装配拆出的三阶段单元（关闭顺序：services → clients → stores，各阶段逆序） */
-export interface ShutdownUnits {
-  stores?: readonly UnitEntry[]
-  clients?: readonly UnitEntry[]
-  services?: readonly UnitEntry[]
-}
-
 /**
- * 关闭流程（四步，顺序写在 `shutdown.ts` 里，不可覆盖）。
+ * 关闭流程：先 flush 框架后台资源（config 定时器），再让作用域按逆序释放槽位。
  *
  * 由 `onClose` 钩子触发；spec 入口在 `finally` 里 `close()` 同样会走它——
  * 「构造了什么就释放什么」，构建脚本不再留下未释放的存储。
  */
-export function buildShutdownFlow<Stores, Config, Clients, Services, Env>(ctx: RuntimeBootContext<Stores, Config, Clients, Services, Env>, units: ShutdownUnits = {}): () => Promise<void> {
+export function buildShutdownFlow<Stores, Config, Clients, Services, Env>(ctx: RuntimeBootContext<Stores, Config, Clients, Services, Env>): () => Promise<void> {
   return async (): Promise<void> => {
-    const base = { service: ctx.service, log: ctx.log }
-    await runShutdown(
-      {
-        flushBackground: () => ctx.background.dispose(),
-        disposeServices: () => disposeUnits({ ...base, stage: SERVICES_STAGE, units: units.services }),
-        disposeClients: () => disposeUnits({ ...base, stage: CLIENTS_STAGE, units: units.clients }),
-        disposeStores: () => disposeUnits({ ...base, stage: STORES_STAGE, units: units.stores }),
-      },
-      ctx.log,
-    )
+    try {
+      await ctx.background.dispose()
+    } catch (error) {
+      ctx.log.error({ error, step: 'flushBackground', service: ctx.service }, '[shutdown] step failed')
+    }
+    await ctx.scope.dispose()
   }
 }

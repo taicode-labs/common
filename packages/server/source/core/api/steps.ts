@@ -10,7 +10,7 @@ import { buildShutdownFlow, createConfigReader, createRuntimeBootContext } from 
 
 import type { ConfigRefreshChannel } from '../runtime/context.js'
 import type { AppEnv, ErrorClassifier, SlotView } from '../runtime/types.js'
-import type { RuntimeBootContext, ShutdownUnits } from '../runtime/steps.js'
+import type { RuntimeBootContext } from '../runtime/steps.js'
 import type { AppInstance, Server } from '../types.js'
 import type { FastifyInstance } from 'fastify'
 
@@ -216,7 +216,7 @@ export async function runDocumentAssemble<Stores, Config, Clients, Services, Env
 }
 
 /** 把关闭流程挂到 `onClose`（谁 `close()` 谁负责释放） */
-export function installShutdownHook<Stores, Config, Clients, Services, Env>(ctx: ApiBootContext<Stores, Config, Clients, Services, Env>, units: ShutdownUnits = {}): void {
-  const flow = buildShutdownFlow(ctx, units)
+export function installShutdownHook<Stores, Config, Clients, Services, Env>(ctx: ApiBootContext<Stores, Config, Clients, Services, Env>): void {
+  const flow = buildShutdownFlow(ctx)
   ctx.app.addHook('onClose', () => flow())
 }

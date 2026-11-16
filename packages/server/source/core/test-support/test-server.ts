@@ -1,13 +1,11 @@
-import { cleanServerUnits, initUnits, CLIENTS_STAGE, SERVICES_STAGE, STORES_STAGE } from '../runtime/lifecycle.js'
 import { createApiBootContext, installShutdownHook, registerCoreStep, registerSystemRoutesStep, runAssemble } from '../api/steps.js'
 import { resetRuntime } from '../runtime/reset.js'
-import { buildClients, buildConfig, buildStores, buildServices, resolveAppEnv, runReadyTasks } from '../runtime/steps.js'
+import { initRuntimeSlots, resolveAppEnv, runReadyTasks } from '../runtime/steps.js'
 import { assertCleanableEnvironment } from '../env.js'
 import { maskDatabaseUrl } from './database.js'
 import { prepareTestDatabase } from './environment.js'
 import { discoverTestDataModules, loadTestData } from './testdata.js'
 
-import type { ShutdownUnits } from '../runtime/steps.js'
 import type { AppEnv, LoggerLike, SlotView } from '../runtime/types.js'
 import type { Server } from '../types.js'
 import type { TestDataContext } from './testdata.js'
@@ -114,7 +112,7 @@ export interface TestServer<Stores, Config, Clients, Services, Env> {
    * ## 四个步骤（顺序不可换）
    *
    * 1. **闸门**：`ENV` 必须可清理（`development` / `test`），否则直接抛错；
-   * 2. **`cleanServerUnits()`**：`stores` → `clients` → `services` 声明序，清掉库行 / 缓存 /
+   * 2. **槽位 `clean()`**：`stores` → `config` → `clients` → `services` 声明序，清掉库行 / 缓存 /
    *    写入缓冲 / 进程内计数（限流计数由限流服务单元的 `clean()` 负责）；
    * 3. **`runReadyTasks()`**：重放 `assemble` 登记的启动期基线（如权限操作目录自注册）——
    *    它们写在会被 `TRUNCATE` 的表里，不重放就等于复位后所有操作都没注册（一律 Deny）；
@@ -156,7 +154,7 @@ export interface TestServer<Stores, Config, Clients, Services, Env> {
    * ## 四个步骤（顺序不可换）
    *
    * 1. **闸门**：`ENV` 必须可清理（`development` / `test`），否则直接抛错；
-   * 2. **`clean()`**：由 boot 层的 `cleanServerUnits()` 编排——`stores` → `clients` → `services`
+   * 2. **`clean()`**：由 `base/boot` 的阶段编排——`stores` → `config` → `clients` → `services`
    *    逐项清（数据库那个必须在最前，它持有 `TRUNCATE`）；**必须在 `app.close()` 之前**——
    *    关完之后连接就没了；
    *
@@ -256,27 +254,13 @@ export async function createTestServer<Stores, Config, Clients, Services, Env>(s
 async function assemble<Stores, Config, Clients, Services, Env>(server: Server<Stores, Config, Clients, Services, Env>, env: AppEnv<Env>): Promise<TestServer<Stores, Config, Clients, Services, Env>> {
   // 以下步序与 `startServer` 逐行对应，只去掉 listen 与信号处理器
   const ctx = createApiBootContext(server, env)
+  installShutdownHook(ctx)
 
-  const units: ShutdownUnits = {}
-  installShutdownHook(ctx, units)
+  const slots = await initRuntimeSlots(ctx)
 
-  const storeBuild = await buildStores(ctx)
-  units.stores = storeBuild.units
-  await initUnits({ service: ctx.service, log: ctx.log, stage: STORES_STAGE, units: storeBuild.units })
-
-  await registerCoreStep(ctx, storeBuild.classifyStoreError)
-  await buildConfig(ctx, storeBuild.stores)
-
-  const clientBuild = await buildClients(ctx, storeBuild.stores)
-  units.clients = clientBuild.units
-  await initUnits({ service: ctx.service, log: ctx.log, stage: CLIENTS_STAGE, units: clientBuild.units })
-
-  const serviceBuild = await buildServices(ctx, storeBuild.stores, clientBuild.view)
-  units.services = serviceBuild.units
-  await initUnits({ service: ctx.service, log: ctx.log, stage: SERVICES_STAGE, units: serviceBuild.units })
-
-  registerSystemRoutesStep(ctx, serviceBuild.view)
-  await runAssemble(ctx, serviceBuild.view, clientBuild.view)
+  await registerCoreStep(ctx, slots.stores.classifyStoreError)
+  registerSystemRoutesStep(ctx, slots.services.view)
+  await runAssemble(ctx, slots.services.view, slots.clients.view)
 
   await ctx.app.ready()
   // 与 `startServer` 同序：ready 之后再建启动期基线（权限目录自注册等）
@@ -299,11 +283,11 @@ async function assemble<Stores, Config, Clients, Services, Env>(server: Server<S
   // `ctx` 与 `stores` 槽位同一个口径：脚本写数据 / 清缓存用的就是被测服务的那份实例。
   const testDataCtx: TestDataContext<Stores, Env, Config, Clients, Services> = {
     env,
-    stores: storeBuild.stores,
+    stores: slots.stores.stores,
     // 稳定 Proxy 活视图：脚本跑的过程中若恰好撞上一次自动刷新，读到的就是当前那份
     config: ctx.configAccess.view,
-    clients: clientBuild.view,
-    services: serviceBuild.view,
+    clients: slots.clients.view,
+    services: slots.services.view,
     log: ctx.log,
   }
   // 脚本名单只在本函数的闭包里用：装配时 `load()` 一次，`reset()` 时再重放一次。
@@ -314,23 +298,23 @@ async function assemble<Stores, Config, Clients, Services, Env>(server: Server<S
   return {
     app: ctx.app,
     env,
-    stores: storeBuild.stores,
+    stores: slots.stores.stores,
     config: ctx.configAccess.view,
-    clients: clientBuild.view,
-    services: serviceBuild.view,
+    clients: slots.clients.view,
+    services: slots.services.view,
     log: ctx.log,
     reset: async () => {
       // 顺序与失败语义由运行时统一持有（见 `runtime/reset.ts`）：实例不变，只回基线
-      await resetRuntime({ ctx, env, units, testData, testDataCtx })
+      await resetRuntime({ ctx, env, testData, testDataCtx })
     },
     reprovision: async () => {
       // 1. 闸门先于一切：非可清理环境下连 `clean()` 都不该跑
       assertCleanableEnvironment(env.ENV)
 
-      // 2. 清数据**必须在 `close()` 之前**：连接一断就清不了了。顺序由 boot 层编排
-      //    （stores → clients → services），本入口只说「给我一份干净基线」。失败冒泡——
-      //    没清干净就重装，后面全是伪绿。
-      await cleanServerUnits({ service: ctx.service, log: ctx.log, stores: units.stores, clients: units.clients, services: units.services })
+      // 2. 清数据**必须在 `close()` 之前**：连接一断就清不了了。顺序由作用域编排
+      //    （stores → config → clients → services），本入口只说「给我一份干净基线」。
+      //    失败冒泡——没清干净就重装，后面全是伪绿。
+      await ctx.scope.clean()
 
       // 3. 关掉旧实例：四步关闭自带逐单元 `dispose()`（缓冲落盘的归属就是它），
       //    失败只 `log.error`、不阻断——旧实例释放不完美不该拦住下一条用例。
