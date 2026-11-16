@@ -9,12 +9,10 @@ import {
   ClockIcon
 } from '@heroicons/react/24/outline'
 
-import { defineStage } from '@taicode/common-base/boot'
-
 import { SigninService } from './service.js'
 import type { SigninApi } from './types.js'
 import { SigninContext } from './context.js'
-import { BootProvider, fromFactory } from '../../services/boot/index.js'
+import { ServiceProvider } from '../../services/service/index.js'
 
 export { useSignin } from './context.js'
 
@@ -450,19 +448,12 @@ interface SigninDialogProviderProps {
 export const SigninDialogProvider = observer((props: SigninDialogProviderProps) => {
   const { children, apis: apiConfig, texts: customTexts } = props
 
-  // 创建服务实例，使用 useRef 保持引用稳定；初始化交给 BootProvider
+  // 创建服务实例，使用 useRef 保持引用稳定
   const signinService = useRef<SigninService>()
   if (!signinService.current) {
     signinService.current = new SigninService(apiConfig)
+    signinService.current.init()
   }
-
-  const bootDefinition = useMemo(() => ({
-    stages: [
-      defineStage('services', [
-        fromFactory(SigninService, () => signinService.current!),
-      ]),
-    ],
-  }), [])
 
   // 合并默认文案和自定义文案
   const texts = useMemo(() => ({
@@ -483,10 +474,10 @@ export const SigninDialogProvider = observer((props: SigninDialogProviderProps) 
 
   return (
     <SigninContext.Provider value={contextValue}>
-      <BootProvider definition={bootDefinition}>
+      <ServiceProvider services={[{ provide: SigninService, useValue: signinService.current! }]}>
         {children}
         {signinService.current && <SigninDialog service={signinService.current} texts={texts} />}
-      </BootProvider>
+      </ServiceProvider>
     </SigninContext.Provider>
   )
 })
