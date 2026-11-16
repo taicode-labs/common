@@ -23,7 +23,7 @@
 
 **根因**：把「框架自身如何组织」和「服务如何配置」混在同一个 API 里。`modules` / `mode` / `extraPlugins` 都是这一混淆的产物。本设计要把前者彻底收进框架内部。
 
-> **下一阶段（未纳入本规格）**：服务运行时与 API 层的拆分（`proposals/N3-runtime-http-split.md`），以及跨端共享 `boot` 内核（目标设计 `../boot/design.md`；web 迁移历史见 `proposals/N4-boot-shared-kernel.md`）。这些设计被接受并实现之前，本文语义不变。
+> **下一阶段（未纳入本规格）**：服务运行时与 API 层的拆分（`proposals/N3-runtime-http-split.md`），以及共享 `boot` 生命周期内核（目标设计 `../boot/design.md`；server 已迁移，web 暂停并保持原状）。这些设计被接受并实现之前，本文语义不变。
 
 ---
 

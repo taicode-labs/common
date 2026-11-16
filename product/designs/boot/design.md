@@ -1,7 +1,8 @@
 # base/boot：无 DI 的生命周期编排内核
 
-> 状态：**M1 + M2 已实现**（2026-11-16）。`createBoot` / `stage` / `beforeDispose` 已落地；
-> server runtime 已迁移到 builder，公开 API 不变。旧的 `BootScope` / token / `get` 仍保留给 web 原型（M3 删除）。
+> 状态：**M1–M3 已实现**（2026-11-16）。`createBoot` / `stage` / `beforeDispose` 已落地；
+> server runtime 已迁移到 builder，公开 API 不变；旧 `BootScope` / token / `get` 已删除。
+> web 侧**暂停**并回退到原 `ServiceRegistry`，恢复时按本文 §7 重做。
 > 关联：`../create-server/proposals/N3-runtime-http-split.md`（server 分层）、
 > `../create-server/proposals/N4-boot-shared-kernel.md`（跨端迁移与 web 历史）。
 
@@ -217,7 +218,7 @@ const services = await boot.stage('services', () => {
 | **M0** | 本文评审通过 | ✅ 设计定稿（2026-11-16） |
 | **M1** | 实现 `createBoot` / `stage` / `beforeDispose`，补生命周期、回滚、重复 dispose 测试 | ✅ 已完成（2026-11-16）：`base/source/boot/builder.ts`，8 条测试；环境边界测试仍通过 |
 | **M2** | server 从 `BootScope` / token 迁移到 Boot builder | ✅ 已完成（2026-11-16）：server 110 条测试全绿；公开 API 不变 |
-| **M3** | 删除 `BootScope` / `BootContext` / `get` / `override` / token / `defineModule` / `defineStage` | 待 web 重做后删除（server 已无引用） |
+| **M3** | 删除 `BootScope` / `BootContext` / `get` / `override` / token / `defineModule` / `defineStage` | ✅ 已完成（2026-11-16）：`scope.ts` 与旧类型删除；base/server/web 全量验证通过 |
 | **M4** | 按 §7 重做 web（暂缓） | 另行设计 |
 
 ---
@@ -239,7 +240,8 @@ const services = await boot.stage('services', () => {
 - 生命周期方法接收 stage value（`init(value)` / `clean(value)` / `dispose(value)`）。
 - 失败回滚、beforeDispose LIFO、dispose 单条失败不阻断、并发 stage 拒绝。
 - **M2 完成**：server `runtime/steps.ts` 不再有 token / `scope.get`；四个槽位改为 `ctx.boot.stage(...)`，`RuntimeBootContext.boot: Boot`，`buildShutdownFlow` 直接 `boot.dispose()`。
-- 旧 `BootScope` 类型为避免导出冲突，重命名为 `BootScopeOptions` / `ScopeStage`；旧 `boot()` 函数保留到 M3（web 原型仍在用）。
+- **M3 完成**：删除 `scope.ts`、`BootScope` / `BootContext` / `BootModule` / `BootDefinition` / `defineModule` / `defineStage` 及对应测试；`base/boot` 只保留 builder + lifecycle + 公共类型。
+- **web 暂停**：web 已回退到原 `ServiceRegistry`；恢复时按 §7 用 `createBoot` 重新实现，不再使用旧 API。
 
 ---
 

@@ -10,7 +10,7 @@
 
 1. **拆分在概念上成立**，这条缝在工厂层已经存在：`stores → config → clients → services` 的工厂本身不认识 Fastify。但**装配上下文还没有分开**——`BootContext` 同时携带 `app` / `instance`，而所有 `build*` 步骤都收它作参数；这是拆分的主要返工点（§2.4）。
 2. **server 的公开面保持不变**：业务仍然只看到 `defineServer` / `startServer` / `generateOpenApi` / `createTestServer`，避免「标准姿势」分裂成两套搭法；共享内核由 `@taicode/common-base/boot` 提供，是内部实现与跨端复用面。
-3. **消费方已出现**：web 将由同一个内核驱动（service 用 MobX 实现、**没有 DI**）；内核目标设计见 `../boot/design.md`，web 迁移历史见 `N4-boot-shared-kernel.md`。server 的公开 API 保持不变。
+3. **web 侧暂停**：web 已回退到原 `ServiceRegistry`；未来恢复时按 `../boot/design.md` §7 用 MobX service + 无 DI 重做。server 的公开 API 保持不变。
 4. **`services` 之间允许依赖，但不推荐**——已落实到 `design.md`（D8 / §4.1 / §4.3 / §10-3）。
 
 ---
@@ -460,7 +460,7 @@ Service Runtime (layer 1)  ←→  HTTP Transport (layer 2)
 6. ~~拆 `types.ts`、`steps.ts`、`test-server.ts`~~ —— 已完成（P2 / P3，2026-11-16）；复位逻辑收进 `runtime/reset.ts`；
 7. ~~把 `boot/lifecycle.ts` / `boot/shutdown.ts` / `boot/signal.ts` 归入 `core/runtime/` 与 `core/api/`，加依赖图测试~~ —— 已完成（P4，2026-11-16）；`boot/` 目录已删除；
 8. ~~提取 `@taicode/common-base/boot` 内核，server adapter 接入~~ —— P5 过渡实现已完成（`BootScope` 版本）；目标 API 按 `../boot/design.md` 重构（M1–M3）；
-9. ~~web adapter 重建 Provider / hooks，迁移服务后删除 `ServiceRegistry`（N4 的 B0–B5）~~ —— 已完成（P6，2026-11-16）。
+9. web adapter 重建 Provider / hooks（N4 的 B0–B5）—— **暂停**，web 已回退到原 `ServiceRegistry`；恢复时按 boot 设计 §7 重做。
 
 ### 7.4 迁移阶段与验收
 
@@ -472,7 +472,7 @@ Service Runtime (layer 1)  ←→  HTTP Transport (layer 2)
 | **P3** | 拆 `steps.ts`（运行时步骤 / API 步骤）、`test-server.ts`（`resetRuntime` / API 测试对象） | ✅ 已完成（2026-11-16）：`core/runtime/steps.ts` / `reset.ts`、`core/api/steps.ts` / `context.ts` 独立；109 条测试通过 |
 | **P4** | 目录移动 + 依赖图测试 | ✅ 已完成（2026-11-16）：`boot/` 删除；`runtime/boundary.test.ts` 断言 import 图不含 `fastify`、`fastify-type-provider-zod`、`api/**`；110 条测试通过 |
 | **P5** | 提取 `@taicode/common-base/boot` 内核；server adapter 接入 | ✅ 已完成（2026-11-16）：M1 builder + M2 server 迁移；四槽位改为 `createBoot` stage，server 110 条测试全绿 |
-| **P6** | web adapter 重建 Provider/hooks，迁移服务，删除 `ServiceRegistry` | 🔁 原型已提交；web 方向改为 **MobX service + 无 DI**，待按 `../../boot/design.md` 重做 |
+| **P6** | web adapter 重建 Provider/hooks | ⏸ web 暂停：已回退到原 `ServiceRegistry`；恢复时按 `../../boot/design.md` §7 重做 |
 
 **最低验收线**：`createRuntime(definition, { log })` 能在不创建 Fastify 的情况下跑完 `stores → config → clients → services` 的 `init`，并支持 `reset()` / `dispose()`；`RuntimeContext` 类型上没有 `app`。
 
