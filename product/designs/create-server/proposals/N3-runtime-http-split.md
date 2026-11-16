@@ -9,8 +9,8 @@
 ## 0. 结论先行
 
 1. **拆分在概念上成立**，这条缝在工厂层已经存在：`stores → config → clients → services` 的工厂本身不认识 Fastify。但**装配上下文还没有分开**——`BootContext` 同时携带 `app` / `instance`，而所有 `build*` 步骤都收它作参数；这是拆分的主要返工点（§2.4）。
-2. **建议先做成内部分层，不新增公开入口**：公开面仍然只有 `defineServer` / `startServer` / `generateOpenApi` / `createTestServer`，避免「标准姿势」分裂成两套搭法。
-3. **是否把第 1 层升为公共 API，取决于是否出现真实的非 HTTP 消费方**（队列 worker、定时任务、CLI 工具进程）。没有消费方之前，抽象收益主要是概念清晰，成本是多一层间接与两处步序同步。
+2. **server 的公开面保持不变**：业务仍然只看到 `defineServer` / `startServer` / `generateOpenApi` / `createTestServer`，避免「标准姿势」分裂成两套搭法；共享内核由 `@taicode/common-base/boot` 提供，是内部实现与跨端复用面。
+3. **消费方已出现**：web 的 `ServiceRegistry` + `Service` 机制将由同一个内核替换（见 `N4-boot-shared-kernel.md`）。因此第 1 层不再只是「概念分层」，目标形态是 `@taicode/common-base/boot` 的同构内核；server 的公开 API 保持不变。
 4. **`services` 之间允许依赖，但不推荐**——已落实到 `design.md`（D8 / §4.1 / §4.3 / §10-3）。
 
 ---
@@ -40,10 +40,10 @@
 |---|---|
 | `core/env.ts` | dotenv 分层加载、env 归一化 |
 | `core/unit.ts` | `defineStore` / `defineClient` / `defineService` |
-| `core/boot/context.ts` | 分阶段 ctx、`ConfigAccess` 深层 Proxy、`readConfigKey` |
-| `core/boot/lifecycle.ts` | 单元 `init` / `clean` / `dispose` 编排 |
-| `core/boot/shutdown.ts` | 四阶段关闭序 |
-| `core/boot/steps.ts` 的 `buildStores` / `buildConfig` / `buildClients` / `buildServices` | 槽位构建与刷新 |
+| `core/runtime/context.ts` | 分阶段 ctx、`ConfigAccess` 深层 Proxy、`readConfigKey`、旁表（P3 从 `boot/context.ts` 拆出） |
+| `core/runtime/lifecycle.ts` | 单元 `init` / `clean` / `dispose` 编排（P4 移动） |
+| `core/runtime/shutdown.ts` | 四阶段关闭序（P4 移动） |
+| `core/runtime/steps.ts` | `buildStores` / `buildConfig` / `buildClients` / `buildServices`、`runReadyTasks`、`buildShutdownFlow`（P3 从 `boot/steps.ts` 拆出） |
 | `core/test-support/testdata.ts` | `testdata/` 发现与装载（拿到 `env + stores + log`） |
 
 四个工厂的入参也刻意不含 `app`：
@@ -66,8 +66,8 @@ assemble(ctx) = app + log + config + clients + services
 |---|---|
 | `core/assemble.ts` | `createFastify` / `createDocumentFastify` / `registerCore` |
 | `core/entries.ts` | `defineServer`（含 `Assemble` 类型）、`startServer`、`generateOpenApi` |
-| `core/boot/signal.ts` | `SIGTERM` / `SIGINT` → `app.close()` |
-| `core/boot/steps.ts` 的 `registerCoreStep` / `registerSystemRoutesStep` / `runAssemble` | HTTP 装配与系统路由 |
+| `core/api/signal.ts` | `SIGTERM` / `SIGINT` → `app.close()`（P4） |
+| `core/api/steps.ts` | `registerCoreStep` / `registerSystemRoutesStep` / `runAssemble` 等 API 装配步骤（P3 从 `boot/steps.ts` 拆出） |
 | `core/modules/{context,cookie,logging,openapi,request-id,response,schema,system-routes,permission-operations}` | 信封、错误映射、守卫、文档、请求上下文 |
 | `core/types.ts` | `AppInstance`（`FastifyInstance` + zod provider）、`ServerContext`、`Assemble` |
 | `core/test-support/test-server.ts` | `app.inject` / `app.ready` / `app.close` |
@@ -80,7 +80,7 @@ assemble(ctx) = app + log + config + clients + services
 |---|---|---|
 | `services.auth` | 第 1 层槽位里的键，但 `AuthClient` 是第 2 层契约；`AuthGate` 在 `types.ts` 里直接引用它 | 由 **`defineServer`（组合层）** 施加 `AuthGate`；第 1 层只接收任意 `services` 对象，不认识 auth |
 | HTTP 配置键 | `server.cookieNames` / `server.domain` / `rateLimit` 由 HTTP 插件在请求期读取 | 对第 1 层保持不透明（`config` 是 `unknown` 视图），由第 2 层按需读 |
-| `ctx.config` 代理 | 位于 `boot/context.ts`，与 HTTP 无关 | 归第 1 层 |
+| `ctx.config` 代理 | 位于 `runtime/context.ts`，与 HTTP 无关 | 归第 1 层 |
 | `ServerContext` | 同时包含 `app`（HTTP）与 `services`（模块） | 拆成 `RuntimeContext`（层 1）与 `ServerContext extends RuntimeContext + { app }`（层 2） |
 
 ### 2.4 文件级归属（2026-11-16 盘点）
@@ -91,10 +91,10 @@ assemble(ctx) = app + log + config + clients + services
 |---|---|
 | `core/env.ts` | env 加载 / 归一化，零依赖 |
 | `core/unit.ts` | `defineStore` / `defineClient` / `defineService` |
-| `core/boot/context.ts` | 分阶段 ctx、`ConfigAccess`、`readConfigKey`；`registerFrameworkCleanup` / `registerConfigRefresh` 已改为以 runtime 为键（P1） |
-| `core/boot/lifecycle.ts` | `initUnits` / `cleanUnits` / `disposeUnits` |
-| `core/boot/shutdown.ts` | 四阶段关闭顺序 |
-| `core/boot/steps.ts`（部分） | `resolveAppEnv` / `buildStores` / `buildConfig` / `buildClients` / `buildServices` / `runReadyTasks` |
+| `core/runtime/context.ts` | 分阶段 ctx、`ConfigAccess`、`readConfigKey`；旁表以 runtime 为键（P1）；P3 从 `boot/context.ts` 拆出 |
+| `core/runtime/lifecycle.ts` | `initUnits` / `cleanUnits` / `disposeUnits`（P4） |
+| `core/runtime/shutdown.ts` | 四阶段关闭顺序（P4） |
+| `core/runtime/steps.ts` / `core/runtime/reset.ts` | `resolveAppEnv` / `build*` / `runReadyTasks` / `buildShutdownFlow`；复位顺序（P3） |
 | `core/test-support/database.ts` / `environment.ts` / `testdata.ts` | 测试库闸门、env 结算、`testdata/` 装载 |
 
 **层 2：HTTP 标准化**
@@ -102,8 +102,8 @@ assemble(ctx) = app + log + config + clients + services
 | 文件 | 说明 |
 |---|---|
 | `core/assemble.ts` | `createFastify` / `createDocumentFastify` / `registerCore` / `registerDocumentCore` |
-| `core/boot/signal.ts` | `SIGTERM` / `SIGINT` → `app.close()` |
-| `core/boot/steps.ts`（部分） | `createApiBootContext` / `createDocumentApiBootContext`（API 层上下文）、`registerCoreStep` / `registerDocumentCoreStep` / `registerSystemRoutesStep` / `registerDocumentSystemRoutesStep` / `runAssemble` / `runDocumentAssemble` / `installShutdownHook` |
+| `core/api/signal.ts` | `SIGTERM` / `SIGINT` → `app.close()`（P4） |
+| `core/api/steps.ts` / `core/api/context.ts` | `createApiBootContext` / `createDocumentApiBootContext`、`registerCoreStep` / `registerDocumentCoreStep` / `registerSystemRoutesStep` / `registerDocumentSystemRoutesStep` / `runAssemble` / `runDocumentAssemble` / `installShutdownHook`、`createServerContext`（P3） |
 | `core/server-context.ts` | 根实例侧表（插件读 `ServerContext`） |
 | `core/type-augment.ts` | `request.ctx`、`accessControls`、`rateLimit` 等 Fastify 类型增强 |
 | `core/modules/context` / `cookie` / `logging` / `openapi` / `request-id` / `response` / `schema` / `system-routes` | HTTP 信封、守卫、请求上下文、文档、路由 |
@@ -116,7 +116,7 @@ assemble(ctx) = app + log + config + clients + services
 
 | 文件 | 拆法 |
 |---|---|
-| `core/types.ts` | 槽位 / 定义 / 单元 / env / logger 类型 → 层 1；`AppInstance` / `ServerContext` / `Assemble` / `AuthGate` / `OpenApiDocument` → 层 2 |
+| `core/types.ts` | 已拆（P2）：槽位 / 定义 / 单元 / env / logger / `RuntimeDefinition` → `core/runtime/types.ts`（不 import Fastify）；`AppInstance` / `ServerContext` / `Assemble` / `AuthGate` / `Server` / `OpenApiDocument` 留在 `core/types.ts`，并 re-export 运行时类型保持既有导入路径 |
 | `core/test-support/test-server.ts` | 复位四步中的「清单元 → 重放基线 → 重放 testdata → 重跑 config」→ 层 1 的 `Runtime.reset()`；`app.ready` / `inject` / `close` 留在组合层 |
 | `core/index.ts` | 公开面由组合层决定，不按层拆出口 |
 
@@ -267,11 +267,12 @@ async function attachApi(
 ): Promise<FastifyInstance>
 ```
 
-三个需要明确的点（P1 已落地前两项）：
+四个需要明确的点（P1 已落地前两项）：
 
 1. **logger 归属**：采用**组合层注入**。`createRuntimeBootContext(definition, env, log)` 接收 `LoggerLike`；`createApiBootContext` 先建 Fastify（不 listen），把 `app.log` 传进去；worker / CLI 传自己的 logger。层 1 因此不引入 `pino` 依赖，顺序上也不需要「先有 HTTP 才有日志」。
 2. **旁表键**：`registerConfigRefresh` / `registerFrameworkCleanup` 已改为以 **runtime 上下文对象**为键；插件由 `runAssemble` 同时拿到 `app` 与 `runtime`，登记时用 `runtime`。测试若只有 `app`，用组合层的 `getApiConfigRefresh(app)`（内部有 `app → runtime` 别名表，不参与层 1 逻辑）。
 3. **`generateOpenApi` 不经过 `createRuntime`**：出文档路径本来就没有 config / services，它只需要层 2 的最小 Fastify + `registerDocumentCore` + 文档 `assemble`。拆分不得把「文档路径必须有运行时」变成新前提。
+4. **共享内核的命名**：一旦提取到 `base/boot` 并与 web 共用，API 里不再用 `stores`（web 的 store 是状态容器）。共享层用 `module` / `service`；server 的 `stores` 只作为槽位别名保留（N4 §2.3）。
 
 ### 3.5 `AuthGate` 归组合层，而不是「适配器声明要求」
 
@@ -426,41 +427,40 @@ Service Runtime (layer 1)  ←→  HTTP Transport (layer 2)
 
 ## 7. 建议与决策门
 
-### 7.1 决策门
+### 7.1 决策门（已关闭）
 
-先回答一个问题：**是否存在真实的非 HTTP 消费方？**
-
-- 有（队列 worker / 定时任务 / CLI 已在各仓重复出现）→ 拆分从「概念洁癖」变成「必要」，可以按真实消费方定义第 1 层的公共形状；
-- 没有 → 只做内部分层，不新增公开 API。
+消费方已明确：**web 的 `ServiceRegistry` / `Service` 将由同一内核替换**（N4）。因此按「有消费方」的路径推进——先完成 server 内部拆分，再提取 `base/boot` 并迁移 web。队列 worker / CLI 仍是潜在消费方，但不再是前置条件。
 
 ### 7.2 两种落法
 
-**A. 内部分层（默认建议）**
+**A. 内部分层（P0–P4 的过渡阶段）**
 
-- `source/core/runtime/`（层 1）与 `source/core/http/`（层 2）目录边界；
+- `source/core/runtime/`（层 1）与 `source/core/api/`（层 2）目录边界；
 - 新增依赖图测试：
   - `runtime/**` 不得 import `fastify`；
   - `runtime/**` 不得 import `http/**`；
   - `http/**` 只能通过 `RuntimeContext` 使用层 1；
 - 公开面不变；`design.md` 增加一节「运行时 / 传输」说明与依赖图。
 
-**B. 独立包（有消费方后再做）**
+**B. 共享内核（P5–P6 的目标形态）**
 
-- 新增 `@taicode/common-runtime`（或 `@taicode/common-server/runtime` 子路径）；
-- 公共形状：`RuntimeDefinition` / `RuntimeContext` / `createRuntime` / `resetRuntime` / `disposeRuntime`；
-- HTTP 包保留 `defineServer` / `startServer` / `generateOpenApi` / `createTestServer`，内部调用 runtime 包；
-- 仍需保证业务写服务时只看到 `defineServer` 一套姿势。
+- 内核住 `@taicode/common-base/boot`（`base` 的 `exports` 已支持 `./*` 子路径）；
+- 公共形状：`defineModule` / `BootDefinition` / `BootScope` / `boot()`；server 的 `defineStore` / `defineClient` / `defineService` 作为槽位别名保留；
+- server 包保留 `defineServer` / `startServer` / `generateOpenApi` / `createTestServer`，内部调用 `base/boot`；
+- web 适配器用同一内核重建 `ServiceProvider` / `useService` / `useLocalService`，随后删除旧 `ServiceRegistry`；
+- 仍需保证业务写服务时只看到 `defineServer`（server）或 `BootProvider`（web）一套姿势。详见 N4。
 
 ### 7.3 下一步
 
 1. ~~修正 `design.md` 的「services 禁止依赖」口径（§4.1）~~ —— 已完成（2026-11-16）；
 2. ~~盘点并标注层 1 / 层 2 文件归属~~ —— 已完成（§2.4）；
-3. ~~定义 `RuntimeContext` 与适配器契约~~ —— 草案见 §3.4 / §3.5；logger 归属待定；
+3. ~~定义 `RuntimeContext` 与适配器契约~~ —— 草案见 §3.4 / §3.5；logger 已定为组合层注入；
 4. ~~拆 `BootContext`：引入 `RuntimeBootContext` / `ApiBootContext`，把 `build*` 与生命周期步骤的类型收窄~~ —— 已完成（P0，2026-11-16，运行期行为零变化）；
 5. ~~把框架旁表（config 刷新 / framework cleanup）的键从 `app` 改为 runtime~~ —— 已完成（P1，2026-11-16）；logger 改为注入；
-6. 拆 `types.ts`、`boot/steps.ts`、`test-support/test-server.ts`；
-7. 移动到 `core/runtime/` 与 `core/http/`，加依赖图测试；
-8. 找一个真实 worker 场景做 PoC，再决定是否导出第 1 层。
+6. ~~拆 `types.ts`、`steps.ts`、`test-server.ts`~~ —— 已完成（P2 / P3，2026-11-16）；复位逻辑收进 `runtime/reset.ts`；
+7. ~~把 `boot/lifecycle.ts` / `boot/shutdown.ts` / `boot/signal.ts` 归入 `core/runtime/` 与 `core/api/`，加依赖图测试~~ —— 已完成（P4，2026-11-16）；`boot/` 目录已删除；
+8. 提取 `@taicode/common-base/boot` 内核，server adapter 接入（保持公开 API 不变）；
+9. web adapter 重建 `ServiceProvider` / hooks，迁移服务后删除 `ServiceRegistry`（N4 的 B0–B5）。
 
 ### 7.4 迁移阶段与验收
 
@@ -468,10 +468,11 @@ Service Runtime (layer 1)  ←→  HTTP Transport (layer 2)
 |---|---|---|
 | **P0** | 只改类型：`RuntimeBootContext` / `ApiBootContext`，`build*` 步骤收窄入参 | ✅ 已完成（2026-11-16）：`tsc` 通过；运行期行为零变化 |
 | **P1** | 旁表改键；logger 由组合层注入 | ✅ 已完成（2026-11-16）：`test-server` 25 条（含 `reset()` / 配置刷新）全绿 |
-| **P2** | 拆 `types.ts`（层 1 类型 / 层 2 类型） | 层 1 类型文件不 import `fastify` / `fastify-type-provider-zod` |
-| **P3** | 拆 `steps.ts`（运行时步骤 / HTTP 步骤）、`test-server.ts`（`Runtime.reset()` / HTTP 测试对象） | 两个入口行为不变；`createTestServer` 公开面不变 |
-| **P4** | 目录移动 + 依赖图测试 | `runtime/**` 的 import 图不含 `fastify`、`fastify-type-provider-zod`、`http/**` |
-| **P5** | 独立包（仅在 worker PoC 成立后） | 包根公开面不变；新增 runtime 出口经过显式评审 |
+| **P2** | 拆 `types.ts`（层 1 类型 / 层 2 类型） | ✅ 已完成（2026-11-16）：`core/runtime/types.ts` 不 import `fastify` / `fastify-type-provider-zod`；109 条测试通过 |
+| **P3** | 拆 `steps.ts`（运行时步骤 / API 步骤）、`test-server.ts`（`resetRuntime` / API 测试对象） | ✅ 已完成（2026-11-16）：`core/runtime/steps.ts` / `reset.ts`、`core/api/steps.ts` / `context.ts` 独立；109 条测试通过 |
+| **P4** | 目录移动 + 依赖图测试 | ✅ 已完成（2026-11-16）：`boot/` 删除；`runtime/boundary.test.ts` 断言 import 图不含 `fastify`、`fastify-type-provider-zod`、`api/**`；110 条测试通过 |
+| **P5** | 提取 `@taicode/common-base/boot` 内核；server adapter 接入 | 内核无 `node:*` / `react` / `mobx` / `fastify`；server 公开面不变；现有测试全绿 |
+| **P6** | web adapter 重建 Provider/hooks，迁移服务，删除 `ServiceRegistry` | N4 的 B1–B5 验收；`rg ServiceRegistry` 为空 |
 
 **最低验收线**：`createRuntime(definition, { log })` 能在不创建 Fastify 的情况下跑完 `stores → config → clients → services` 的 `init`，并支持 `reset()` / `dispose()`；`RuntimeContext` 类型上没有 `app`。
 
@@ -479,13 +480,13 @@ Service Runtime (layer 1)  ←→  HTTP Transport (layer 2)
 
 ## 8. 待决问题
 
-1. 是否存在真实非 HTTP 消费方？由谁举证？
+1. ~~是否存在真实非 HTTP 消费方？~~ —— 已定：web 的 `ServiceRegistry` 迁移是首个消费方（N4）；
 2. 业务 `assemble` 是否放开 `ctx.stores`？（§4.2）
 3. ~~`RuntimeContext` 是否包含 `env`？~~ —— 已定：层间交接包含 `env`，业务视图不包含（§3.4）；
 4. ~~`AuthGate` 的归属~~ —— 已定：由组合层 `defineServer` 施加，层 1 不认识 auth（§3.5）；
 5. ~~logger 归属~~ —— 已定：组合层注入 `LoggerLike`（API 层传 `app.log`），层 1 不依赖 pino（§3.4）；
 6. `createTestServer` 归「组合层」还是层 2？层 1 是否需要自己的测试入口？
-7. 包边界：目录 / 子路径 / 独立包，哪种能同时满足「边界可检查」与「公开面唯一」？
+7. ~~包边界~~ —— 已定：内核进 `@taicode/common-base/boot` 子路径；server 包保持唯一公开入口（N4）。
 
 ---
 
