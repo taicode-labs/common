@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { getApiConfigRefresh, setConfigRefreshIntervalForTesting } from '../boot/steps.js'
+import { getApiConfigRefresh } from '../api/steps.js'
+import { setConfigRefreshIntervalForTesting } from '../runtime/steps.js'
 import { defineServer } from '../entries.js'
 import { routerSchema } from '../modules/schema/router-schema.js'
 import { defineStore } from '../unit.js'

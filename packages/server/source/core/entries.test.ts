@@ -1,8 +1,9 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
-import { createConfigAccess, createConfigRefreshChannel, provideConfig, splitUnits } from './boot/context.js'
-import { cleanUnits, disposeUnits, initUnits, SERVICES_STAGE, STORES_STAGE } from './boot/lifecycle.js'
-import { getApiConfigRefresh, setConfigRefreshIntervalForTesting } from './boot/steps.js'
+import { getApiConfigRefresh } from './api/steps.js'
+import { cleanUnits, disposeUnits, initUnits, SERVICES_STAGE, STORES_STAGE } from './runtime/lifecycle.js'
+import { createConfigAccess, createConfigRefreshChannel, provideConfig, splitUnits } from './runtime/context.js'
+import { setConfigRefreshIntervalForTesting } from './runtime/steps.js'
 import { defineServer, generateOpenApi, startServer } from './entries.js'
 import { routerSchema } from './modules/schema/router-schema.js'
 import { defineClient, defineService, defineStore } from './unit.js'
@@ -933,7 +934,7 @@ describe('config 自动更新（内部节拍 + 显式重跑）', () => {
   it('出 spec 路径的实例没有可重跑的配置：重跑抛 CONFIG_UNAVAILABLE', async () => {
     // 出 spec 路径同样走 `buildApiBootContext`（通道按实例登记），但 `config` 槽位从不运行 →
     // 通道一直是「未接上」，与 `ctx.config` 读到即抛是同一口径
-    const { createDocumentApiBootContext } = await import('./boot/steps.js')
+    const { createDocumentApiBootContext } = await import('./api/steps.js')
     useInterval(0)
     const { server } = buildRefreshableServer()
     const ctx = createDocumentApiBootContext(server, { ENV: 'development' } as never)

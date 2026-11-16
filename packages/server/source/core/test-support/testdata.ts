@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url'
 
 import { assertCleanableEnvironment } from '../env.js'
 
-import type { AppEnv, LoggerLike, Server, SlotView } from '../types.js'
+import type { AppEnv, LoggerLike, RuntimeDefinition, SlotView } from '../runtime/types.js'
 
 /**
  * **测试数据（testdata）机制**：`packages/server/testdata/*.ts|js` 下的脚本，在 `development` /
@@ -165,7 +165,7 @@ export type TestDataDefinition<Stores = object, Env = object, Config = object, C
  *
  * 非 `Server` 类型（如直接传 `AccountStores`）退化为「只声明 `stores`」的老写法。
  */
-export type TestDataScriptOf<S, Env = object> = S extends Server<infer Stores, infer Config, infer Clients, infer Services, infer AppEnvShape>
+export type TestDataScriptOf<S, Env = object> = S extends RuntimeDefinition<infer Stores, infer Config, infer Clients, infer Services, infer AppEnvShape>
   ? TestDataScript<Stores, AppEnvShape, Config, Clients, Services>
   : TestDataScript<S, Env>
 

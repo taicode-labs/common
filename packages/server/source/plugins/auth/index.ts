@@ -1,6 +1,6 @@
 import { catchIt, SystemError, UserError } from '@taicode/common-base'
 
-import { readConfigKey } from '../../core/boot/context.js'
+import { readConfigKey } from '../../core/runtime/context.js'
 import { readServerContext } from '../../core/server-context.js'
 import { asGlobalPlugin } from '../global.js'
 import { readServerIdentity } from '../../core/modules/identity/index.js'

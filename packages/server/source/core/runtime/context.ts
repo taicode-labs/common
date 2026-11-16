@@ -1,20 +1,18 @@
 import { SystemError } from '@taicode/common-base'
 
-import { UNIT_BRAND } from '../types.js'
+import { UNIT_BRAND } from './types.js'
 import type { UnitEntry } from './lifecycle.js'
 import type {
   AppEnv,
-  AppInstance,
   ClientsContext,
   ConfigContext,
   ErrorClassifier,
   LoggerLike,
-  ServerContext,
   ServiceContext,
   SlotView,
   StoresContext,
   Unit,
-} from '../types.js'
+} from './types.js'
 
 /**
  * 分阶段 ctx 的运行时构造（N1 §2）。
@@ -458,25 +456,4 @@ export function createServiceContext<Stores, Config, Clients>(params: ServiceCon
   }
 }
 
-/** `assemble(ctx)` 入参 */
-export interface ServerContextParams<Config, Clients, Services> {
-  app: AppInstance
-  log: LoggerLike
-  services: SlotView<Services>
-  configAccess: ConfigAccess<Config>
-  clients: SlotView<Clients>
-  /** 收集器：`runAssemble` 注入，把 ready 后要执行的基线任务按登记序收起来 */
-  registerReadyTask: (task: () => Promise<void>) => void
-}
-
-export function createServerContext<Config, Clients, Services>(params: ServerContextParams<Config, Clients, Services>): ServerContext<Config, Clients, Services> {
-  return {
-    app: params.app,
-    log: params.log,
-    services: params.services,
-    clients: params.clients,
-    onReady: params.registerReadyTask,
-    // 稳定 Proxy：`ctx.config.x` 每次都取当前一份（见 `ConfigAccess.view`）
-    config: params.configAccess.view,
-  }
-}
+/** `assemble(ctx)` 的构造在 API 层：见 `core/api/context.ts`（它需要 `AppInstance`）。 */

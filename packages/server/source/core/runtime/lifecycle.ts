@@ -1,4 +1,4 @@
-import type { LoggerLike } from '../types.js'
+import type { LoggerLike } from './types.js'
 
 /**
  * 单元生命周期（`types.ts` 的 `UnitLifecycle` 运行时侧）。

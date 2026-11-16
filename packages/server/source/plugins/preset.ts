@@ -1,6 +1,6 @@
 import { SystemError } from '@taicode/common-base'
 
-import { readConfigKey, registerFrameworkCleanup } from '../core/boot/context.js'
+import { readConfigKey, registerFrameworkCleanup } from '../core/runtime/context.js'
 import { authPlugin } from './auth/index.js'
 import { corsPlugin } from './cors/index.js'
 import { createRateLimitService, rateLimitPlugin } from './request-limit/index.js'
@@ -25,7 +25,7 @@ import type { AppInstance, LoggerLike } from '../core/types.js'
  *
  * 注册顺序有硬约束：`preValidation` 钩子要在业务路由判定之前挂上，`auth` 又要在
  * `attachServerContext()` 之后才读得到 `ServerContext`。这个时机只有 `runAssemble` 有，
- * 因此 `core/boot/steps.ts` 单向依赖本文件——内核**不知道**有哪些插件，只知道「装配前调用一次预设」。
+ * 因此 `core/api/steps.ts` 单向依赖本文件——内核**不知道**有哪些插件，只知道「装配前调用一次预设」。
  * 替掉某个内置插件（例如把 `auth` 换成 OIDC 实现）仍然是换 `services.auth` 的实现，
  * 而不是把插件从预设里摘出来。
  *

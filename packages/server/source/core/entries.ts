@@ -1,10 +1,6 @@
-import { initUnits, CLIENTS_STAGE, SERVICES_STAGE, STORES_STAGE } from './boot/lifecycle.js'
-import { attachSignalHandlers } from './boot/signal.js'
+import { attachSignalHandlers } from './api/signal.js'
+import { initUnits, CLIENTS_STAGE, SERVICES_STAGE, STORES_STAGE } from './runtime/lifecycle.js'
 import {
-  buildClients,
-  buildConfig,
-  buildStores,
-  buildServices,
   createApiBootContext,
   createDocumentApiBootContext,
   installShutdownHook,
@@ -12,18 +8,18 @@ import {
   registerDocumentCoreStep,
   registerDocumentSystemRoutesStep,
   registerSystemRoutesStep,
-  resolveAppEnv,
   runAssemble,
   runDocumentAssemble,
-  runReadyTasks,
-} from './boot/steps.js'
+} from './api/steps.js'
+import { buildClients, buildConfig, buildStores, buildServices, resolveAppEnv, runReadyTasks } from './runtime/steps.js'
 import { loadEnvironment, resolveConfigEnv, CLEANABLE_ENVS } from './env.js'
 import { SERVER_BRAND } from './types.js'
 import { discoverTestDataModules, loadTestData } from './test-support/testdata.js'
 
 import type { ConfigEnv } from './env.js'
-import type { ShutdownUnits } from './boot/steps.js'
-import type { AppEnv, Assemble, AuthGate, OpenApiDocument, Server, ServerDefinition, SlotGate } from './types.js'
+import type { ShutdownUnits } from './runtime/steps.js'
+import type { AppEnv, ServerDefinition, SlotGate } from './runtime/types.js'
+import type { Assemble, AuthGate, OpenApiDocument, Server } from './types.js'
 import type { TestDataContext } from './test-support/testdata.js'
 import type { FastifyInstance } from 'fastify'
 

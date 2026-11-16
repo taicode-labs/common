@@ -1,5 +1,5 @@
-import { UNIT_BRAND } from './types.js'
-import type { Unit, UnitLifecycle } from './types.js'
+import { UNIT_BRAND } from './runtime/types.js'
+import type { Unit, UnitLifecycle } from './runtime/types.js'
 
 /**
  * 槽位单元的三种构造入口：`defineStore` / `defineClient` / `defineService`。
