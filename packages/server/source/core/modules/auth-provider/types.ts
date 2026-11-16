@@ -3,7 +3,7 @@ import type { PermissionRoleDefinition } from '../../types.js'
 import type { AccessControl } from '../../type-augment.js'
 
 /**
- * core `auth-provider` 集成层：**只有最小接口约束，没有实现、没有地址**。
+ * `auth-provider` 集成层：**只有最小接口约束，没有实现、没有地址**。
  *
  * 鉴权提供方（Auth Provider）是**可替换**的——account 只是当前的主要实现之一，
  * 任何能「校验凭证 + 接收权限目录」的系统都可以填进来（自建 IAM、OIDC 网关、
@@ -14,8 +14,8 @@ import type { AccessControl } from '../../type-augment.js'
  * - 客户端的**构造**依赖业务侧才知道的东西——`serviceUrl`（来自配置 / 服务发现 /
  *   私有网络）、端点路径（属于提供方的业务契约，不在 framework）、服务凭证、
  *   以及项目自己的 `fetch` / 拦截器 / 超时 / 重试策略。框架猜不出来，也不该猜。
- * - 所以框架只声明「**调用鉴权提供方需要什么形状**」，由每个服务在自己 `config` /
- *   `resources` 槽位里实现 `AuthClient`，注入给 `auth` 的 `client` 选项。
+ * - 所以框架只声明「**调用鉴权提供方需要什么形状**」，由每个服务在自己的 `services`
+ *   槽位里产出一个 `AuthClient`（键名 `auth`），框架预设把它交给内置 `auth` 插件。
  *
  * 契约本身是冻结的（框架只用到两个能力：校验凭证、注册权限操作）：改形状等于改契约。
  * **地址与路径不进 framework**——它们随部署环境变化，属于业务配置。
@@ -59,7 +59,7 @@ export interface AuthVerifyResult {
  *
  * - `operations`：**从 OpenAPI 文档提取**（每条操作带 `permissions: string[]`，元素是角色 key，
  *   来自路由上的 `routerSchema({ permissions })`）；
- * - `roles`：**从 `defineServer({ permissions: { roles } })` 槽位读取**（角色元数据，按 `key`
+ * - `roles`：**从 `defineServer({ roles })` 读取**（角色元数据，按 `key`
  *   去重、后者覆盖前者）。
  *
  * 这样「我的操作属于哪个角色」只有一处声明（路由），「这个角色叫什么」也只有一处声明
@@ -76,7 +76,7 @@ export interface RegisterPermissionOperationsPayload {
 /**
  * 鉴权客户端契约：框架只需要**两个**方法。
  *
- * 实现归业务服务（`createAuthMiddleware` 的 `client` 选项）：**URL / 路径 / 签名 /
+ * 实现归业务服务（`services.auth`）：**URL / 路径 / 签名 /
  * 协议（HTTP、gRPC、进程内调用）/ 超时 / 重试全在业务侧**，框架不认识任何地址。
  * account 只是其中一种实现，不是唯一一种。
  *

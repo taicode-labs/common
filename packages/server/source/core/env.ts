@@ -98,7 +98,7 @@ function loadLayers(extraLayers: readonly string[] = []): void {
  * `debug` 由 `ENV === 'development'` 派生；**绝不回退 `PORT`**（`PORT` 属 nginx）。
  *
  * **不给索引签名**：访问 `env.XXX` 拼错即编译错误。各仓若有额外 env，不扩展这个类型 ——
- * 走 `process.env.XXX`（在 `resources(ctx)` 里读），框架不背书。
+ * 走 `process.env.XXX`（在 `stores(ctx)` 里读），框架不背书。
  */
 export interface ConfigEnv {
   /** 运行环境标记；`debug` 由 `ENV === 'development'` 派生 */
@@ -107,9 +107,9 @@ export interface ConfigEnv {
   API_PORT: string
   /** 日志级别；默认 `info` */
   LOG_LEVEL: string
-  /** 数据层连接串（`resources` 只读它构造数据层客户端） */
+  /** 数据层连接串（`stores` 只读它构造数据层客户端） */
   DATABASE_URL: string
-  /** Redis 连接串；缺省 → redis 资源为 `undefined` */
+  /** Redis 连接串；缺省 → redis 存储为 `undefined` */
   REDIS_URL?: string
 }
 

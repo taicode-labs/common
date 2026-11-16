@@ -1,6 +1,6 @@
 # M0 落地提案：把「定义 / 启动 / 出文档」落到 common 与 5 个消费仓
 
-> ⚠️ **本文是历史提案，不是现行规格**。落地顺序与「每仓改哪些文件」仍有参考价值，但凡涉及**契约形态**的内容一律以 `../design.md` 为准（本文写作时尚未定案的部分包括：`middlewares` 改为**有序数组**、`clients` 成为第 7 个槽位、`verify` → `AuthClient` 契约、`registerPermissions` → 无条件的 `onReady` 文档提取、`defaultMiddlewares` 已删除、关闭序固定**八步**且新增资源 `setup` / `dispose`）。冲突时**不要按本文实现**。
+> ⚠️ **本文是历史提案，不是现行规格**。落地顺序与「每仓改哪些文件」仍有参考价值，但凡涉及**契约形态**的内容一律以 `../design.md` 为准（本文写作时尚未定案的部分包括：`middlewares` 改为**有序数组**、`clients` 成为第 7 个槽位、`verify` → `AuthClient` 契约、`registerPermissions` → 无条件的 `onReady` 文档提取、`defaultMiddlewares` 已删除、关闭序固定**八步**且新增存储 `setup` / `dispose`；此外文中出现的 `createAuthMiddleware` / `createCorsMiddleware` / `createRateLimitMiddleware` / `createResponseMiddleware` / `createOpenApiMiddleware` 这组 `createXxxMiddleware` 工厂**已全部删除**——现行内置插件（`cors` / `auth` / `requestLimit`）由框架预设默认安装，业务不注册；`refreshConfig(app)` 也已删除）。冲突时**不要按本文实现**。
 >
 > 评审对象：`../design.md`（已合并，§3 / §4 / §6 / §7 / §9）与 `P1-boot-shutdown.md`。
 > 本文只回答一件事：**common 侧还差什么、5 个仓按什么顺序改、每个仓改哪些文件、怎么验、怎么退。**
@@ -59,7 +59,7 @@ common（已就绪，发布版本）
 | # | 动作 | 具体 |
 |---|---|---|
 | 1 | **删手写装配** | 删除 `source/app.ts` 里的 `createApp()` 全流程（`Fastify()` 构造、`loadPostgresConfig` → `PrismaPg` → `PrismaClient`、`setValidatorCompiler` / `setSerializerCompiler`、插件逐个 `register`、`createServices` 收集、`registerRouters` 调用、`onClose` 清理、`listen`）。迁移期可先另存 `source/app.legacy.ts`（仅回退样本，不被任何文件 import），一个发布周期后删除 |
-| 2 | **新增 `source/server.ts`** | 只写 `defineServer({...})`：`app` 身份块（`service` / `title` / `version`，**必填**，`version` 从自身 `package.json` 读入；缺失将编译失败）/ `resources` / `config` / `services` / `middlewares` / `routers`（**六槽位全部必填**，无业务路由写 `() => {}`）。目标 ≤ 30–40 行（design §9） |
+| 2 | **新增 `source/server.ts`** | 只写 `defineServer({...})`：`app` 身份块（`service` / `title` / `version`，**必填**，`version` 从自身 `package.json` 读入；缺失将编译失败）/ `stores` / `config` / `services` / `middlewares` / `routers`（**六槽位全部必填**，无业务路由写 `() => {}`）。目标 ≤ 30–40 行（design §9） |
 | 3 | **改写 `source/index.ts`** | 收缩为 `startServer(server).catch(...)`；删除自建 `app.listen` 与 `process.on('SIGTERM' / 'SIGINT' / 'uncaughtException' / 'unhandledRejection')`（框架在 `listen: true` 时统一装） |
 | 4 | **删 `config/load-env.ts`** | `startServer` 固定加载 `.env.dev < .env < .env.local`（`ENV=test` 追加 `.env.test.local`）；仓内不再有第二份 env 加载实现 |
 | 5 | **`config/global-config.ts` 收敛** | `initGlobalConfig` / `disposeGlobalConfig` / 配置重载（**由 Redis 失效通道主动触发，无周期轮询**）/ 失效订阅全部交给框架；文件只保留**服务专属值 schema**（不删文件，design §3.1 ③ / §10-13） |
@@ -104,9 +104,9 @@ common（已就绪，发布版本）
 #### expense（生产者最多）
 
 - `crontab/*` 与 `queue/` consumer 统一改成返回带可选 `init()` / `dispose()` 的单元对象：`init()` 启动、`dispose()` 停止；或经 `ctx.disposer.add(...)` 登记释放。
-- 关闭序按框架固定 6 步：`flushServices`（consumer / cron 经 `ctx.disposer` 登记）**早于** `flushResources`（修 design §1 的「`redis.disconnect()` 排在 consumer 之前」）。
+- 关闭序按框架固定 6 步：`flushServices`（consumer / cron 经 `ctx.disposer` 登记）**早于** `flushStores`（修 design §1 的「`redis.disconnect()` 排在 consumer 之前」）。
 - `app.test.ts` 的两处 `createApp({ mode: 'test' })` 改为 `startServer(server, { listen: false })`；并确认 worker 不在测试里启动。
-- `queue` / `crontab` 的 Redis 客户端改由 `ctx.resources.redis` 提供（未配置 `REDIS_URL` 时须有明确降级或直接失败，按本仓现状决定，不夹带行为变更）。
+- `queue` / `crontab` 的 Redis 客户端改由 `ctx.stores.redis` 提供（未配置 `REDIS_URL` 时须有明确降级或直接失败，按本仓现状决定，不夹带行为变更）。
 
 #### notice
 
@@ -203,7 +203,7 @@ common（已就绪，发布版本）
 
 ```text
 <仓>/source/
-  server.ts        ← defineServer({ app, resources, config, services, middlewares, routers })
+  server.ts        ← defineServer({ app, stores, config, services, middlewares, routers })
   index.ts         ← startServer(server).catch(...)
   services/        ← 原 createServices 产物，改成返回带可选 `init()` / `dispose()` 的扁平对象
   routers/         ← 原样；错误改抛 UserError / SystemError

@@ -1,0 +1,111 @@
+import { SystemError } from '@taicode/common-base'
+
+import { registerFrameworkCleanup } from '../core/boot/context.js'
+import { authPlugin } from './auth/index.js'
+import { corsPlugin } from './cors/index.js'
+import { createRateLimitService, rateLimitPlugin } from './request-limit/index.js'
+
+import type { AuthClient } from '../core/modules/auth-provider/index.js'
+import type { AppInstance, LoggerLike } from '../core/types.js'
+
+/**
+ * 标准插件预设：**框架自己装，业务不用装**。
+ *
+ * 三条内置项各有不同的「用户供给」：
+ *
+ * - `cors`：**零供给**。按请求现读配置的 `cors` 键，没配就只告警一次；装了也不改变任何
+ *   未配置服务的行为。
+ * - `auth`：**业务供给校验能力**，即 `services.auth`（契约 `AuthClient`：`verify` +
+ *   `registerPermissionOperations`）。这是唯一一处业务必然要碰的地方——框架定义语义
+ *   （跳过判定 / 取凭证 / 错误归类 / 权限目录自注册），但不认识任何鉴权地址。
+ * - `requestLimit`：**零供给**。规则来自路由声明 `config.rateLimit`，状态由框架自持
+ *   （见下面「为什么状态也归框架」）。
+ *
+ * ## 为什么在 core 的装配流程里调用
+ *
+ * 注册顺序有硬约束：`preValidation` 钩子要在业务路由判定之前挂上，`auth` 又要在
+ * `attachServerContext()` 之后才读得到 `ServerContext`。这个时机只有 `runAssemble` 有，
+ * 因此 `core/boot/steps.ts` 单向依赖本文件——内核**不知道**有哪些插件，只知道「装配前调用一次预设」。
+ * 替掉某个内置插件（例如把 `auth` 换成 OIDC 实现）仍然是换 `services.auth` 的实现，
+ * 而不是把插件从预设里摘出来。
+ *
+ * ## 为什么限流状态也归框架
+ *
+ * 计数要能被 `TestServer.reset()` 归零、要在 `app.close()` 时停掉 GC 定时器。上一版把这两件事
+ * 推给业务（「把 `createRateLimitService()` 放进 `services` 槽位」），结果是**为了用一条路由级
+ * 声明，业务得在三个地方各写一行**：服务槽位、插件注册、测试夹具。默认注册意味着状态必须由
+ * 创建者管理——所以预设创建 service、登记复位清理（`registerFrameworkCleanup`）、挂 `onClose`
+ * 释放，业务侧一行都不写。
+ */
+
+/** 预设需要的装配上下文（结构最小集：不看槽位类型，只看「有没有 auth 能力」） */
+export interface PresetContext {
+  readonly log: LoggerLike
+  readonly services: Record<string, unknown>
+}
+
+/**
+ * 从 `services` 槽位取鉴权能力。
+ *
+ * **缺席不致命**：不是每个服务都对外提供需要鉴权的接口，测试里的轻量装配（纯文档、纯路由）
+ * 也不该被迫造一个 `AuthClient`。缺的时候告警一次并跳过 `auth`——**但不会静默放行**：
+ * 告警文本明确写出「带凭证的请求不会被校验」，让「忘配」在日志里可见。
+ *
+ * **形状不对致命**：`services.auth` 存在却不像 `AuthClient`，是装配错误（多半是拼错字段或
+ * 把别的服务命名成 `auth`）。这时抛错而不是降级——装了一个坏掉的鉴权实现比没装更危险。
+ */
+function resolveAuthClient(preset: PresetContext): AuthClient | undefined {
+  const auth = preset.services.auth
+
+  if (auth === undefined || auth === null || auth === false) {
+    preset.log.warn('[auth] 未提供 services.auth：跳过鉴权插件，带凭证的请求不会被校验（公开接口不受影响）')
+    return undefined
+  }
+
+  const candidate = auth as Partial<AuthClient>
+  if (typeof candidate !== 'object' || typeof candidate.verify !== 'function') {
+    throw new SystemError(
+      'INTERNAL_SERVER_ERROR',
+      undefined,
+      '[auth] services.auth 必须实现 AuthClient（verify + registerPermissionOperations）；请检查 services 槽位里的 auth',
+    )
+  }
+
+  // `registerPermissionOperations` 缺失只在权限目录自注册时才会暴露；放在启动期检查，
+  // 免得服务启动成功、日志里却每轮一条「自注册失败」
+  if (typeof candidate.registerPermissionOperations !== 'function') {
+    throw new SystemError(
+      'INTERNAL_SERVER_ERROR',
+      undefined,
+      '[auth] services.auth 缺少 registerPermissionOperations：权限目录无法自注册（契约见 core/modules/auth-provider）',
+    )
+  }
+
+  return candidate as AuthClient
+}
+
+/**
+ * 安装标准插件。**只由 `runAssemble` 调用**（出文档路径不调用：那里没有 `services`、也没有
+ * `config`，预设装上去只会读到「用法即抛」的占位）。
+ *
+ * 顺序固定 `cors → auth → requestLimit`：
+ *
+ * - `cors` 先挂，失败的 CORS 预检不必再花一次鉴权 / 计数；
+ * - `auth` 在 `requestLimit` 之前，是因为限流键 `user` / `userId` / `username` 读 `request.user`
+ *   ——计数必须看到**已解析的身份**，否则同一用户会被拆成 `anonymous` 桶。
+ */
+export async function installStandardPlugins(app: AppInstance, preset: PresetContext): Promise<void> {
+  await app.register(corsPlugin)
+
+  const auth = resolveAuthClient(preset)
+  if (auth !== undefined) {
+    await app.register(authPlugin, { client: auth })
+  }
+
+  const rateLimit = createRateLimitService()
+  // 复位：计数归零（定时器保留，下一次用例还要用）
+  registerFrameworkCleanup(app, () => rateLimit.clean())
+  // 关闭：释放 store 的 GC 定时器（否则进程留着一条 unref'd 之外的常驻定时器）
+  app.addHook('onClose', () => rateLimit.dispose())
+  await app.register(rateLimitPlugin, { service: rateLimit })
+}

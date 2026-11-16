@@ -10,7 +10,7 @@ import type { ErrorClassifier } from '../../types.js'
  * - 成功信封 `{ status: 'SUCCESS', message: 'ok', data }`（由 `preSerialization` 统一包裹）。
  * - 错误信封 `{ status: <错误码字符串>, message, data: null }`。
  * - `setErrorHandler` 固定分支：`UserError`→400 / `SystemError`→500 /
- *   zod→400 / serde→500 / 资源（各资源 `ctx.registerClassifyError` 注册的分类器）→500 / 未知→500；**禁止按 `error.type` 细分**。
+ *   zod→400 / serde→500 / 存储（`stores` 槽位从各单元 `classifyError` 收集的分类器）→500 / 未知→500；**禁止按 `error.type` 细分**。
  * - `setNotFoundHandler` → 404 + `NOT_IMPLEMENTED`（落 `warn`，文案对齐 expense/notice）。
  * - 错误日志分级：`UserError` / zod → `warn`，其余 → `error`（带 stack）。
  * - **错误只给稳定码**（`status` 放错误码字符串），文案不归框架（由前端 / i18n 决定，§10-6）。
@@ -102,16 +102,17 @@ function resolveMessage(error: MessageResolvableError): string {
 }
 
 /**
- * 资源错误分类器（单一来源：`types.ts`）。
+ * 存储错误分类器（单一来源：`types.ts`）。
  *
- * **每个资源注册自己的分类器**（一个资源一个，各管各的错误域）；由服务仓在 `resources(ctx)` 里
- * 通过 `ctx.registerClassifyError` 注册；未注册时错误落 `UNKNOWN_ERROR` 兜底。
+ * **每个存储声明自己的分类器**（一个存储一个，各管各的错误域）：服务仓在 `stores(ctx)` 里用
+ * `defineStore(value, { classifyError })` 产出单元，`stores` 槽位按声明序收集；未声明时错误落
+ * `UNKNOWN_ERROR` 兜底。
  */
 export type { ErrorClassifier }
 
 export interface ResponseCoreOptions {
-  /** 资源错误分类（各资源经 `ctx.registerClassifyError` 注册；缺省 = 不做资源错误分类） */
-  classifyResourceError?: ErrorClassifier
+  /** 存储错误分类（`stores` 槽位从各单元的 `classifyError` 收集；缺省 = 不做存储错误分类） */
+  classifyStoreError?: ErrorClassifier
 }
 
 export function registerResponse(app: FastifyInstance, options: ResponseCoreOptions = {}): void {
@@ -156,13 +157,13 @@ export function registerResponse(app: FastifyInstance, options: ResponseCoreOpti
       return reply.code(500).send(createErrorResponse(SERIALIZATION_ERROR_STATUS, error.message))
     }
 
-    // ⑤ 资源错误（各资源注册的分类器依次认领）→ 500
-    const resourceError = options.classifyResourceError?.(error)
-    if (resourceError) {
-      request.log.error({ err: error }, '[response] resource error')
+    // ⑤ 存储错误（各存储注册的分类器依次认领）→ 500
+    const storeError = options.classifyStoreError?.(error)
+    if (storeError) {
+      request.log.error({ err: error }, '[response] store error')
       return reply
         .code(500)
-        .send(createErrorResponse(resourceError.type, resolveMessage(resourceError)))
+        .send(createErrorResponse(storeError.type, resolveMessage(storeError)))
     }
 
     // ⑥ 未知 → 500

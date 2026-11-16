@@ -1,34 +1,19 @@
 /**
  * 固定关闭步（N1 §5）——**顺序写死在数组里**。
  *
- * `disposer` 是所有槽位 ctx 的标配：每个阶段一个 `Disposer`，在**创建处**注册释放。
- * 关闭时按阶段**逆序 flush**：`routers → middlewares → services → clients → config → resources`
- * （后创建的先销毁；Prisma / Redis 这类资源**最后**才断）。
+ * 只有 `disposer` 的时代已经过去：常驻资源必须**作为单元返回**，由框架按阶段逆序释放。
+ * 框架内部唯一保留的释放器是配置刷新定时器（`flushBackground`），它不属于任何槽位。
  *
- * `services` / `resources` 阶段内部保持同一套语义：先 flush 自己的 `disposer`（构造期注册的
- * 临时产物），再逐单元 `dispose`（声明序**逆序**）。
+ * 四步：`flushBackground` → `disposeServices` → `disposeClients` → `disposeStores`。
  *
- * ❗`resources` 阶段**顺序与 `services` 相反**：先 `disposeResources`（单元自己的连接）再
- * `flushResources`（`ctx.disposer` 里的逃生口清理）。理由：单元 `dispose` 是「资源自身怎么关」
- * 的正事，`disposer` 是临时产物；临时产物可能在 `dispose` 过程中被用到，不能先拆。
- *
- * `clients` 排在 `services` **之后**：服务单元 `dispose()` 时可能还要落一次外部调用。
- *
- * 固定八步：`flushRouters` → `flushMiddlewares` → `flushServices` → `disposeServices`
- * → `flushClients` → `flushConfig` → `disposeResources` → `flushResources`。
+ * - **先停后台**：定时器可能触发 `config` 重跑，必须在拆依赖之前停掉。
+ * - **`services` 先于 `clients`**：服务单元 `dispose()` 时可能还要落一次外部调用。
+ * - **`stores` 最后**：Prisma / Redis 这类连接在其它一切释放完之后才断。
+ * - 每阶段内部**逆序** `dispose()`（后 `init` 的先销毁），单元级失败只记日志。
  *
  * 每步失败记日志、不阻断后续，最后聚合上报。
  */
-const SHUTDOWN_ORDER = [
-  'flushRouters',
-  'flushMiddlewares',
-  'flushServices',
-  'disposeServices',
-  'flushClients',
-  'flushConfig',
-  'disposeResources',
-  'flushResources',
-] as const
+const SHUTDOWN_ORDER = ['flushBackground', 'disposeServices', 'disposeClients', 'disposeStores'] as const
 
 type ShutdownStepName = (typeof SHUTDOWN_ORDER)[number]
 
@@ -40,7 +25,7 @@ export interface ShutdownLogger {
 
 /**
  * 顺序执行关闭步骤；单步抛错记录后**继续**后续步骤，最后聚合上报
- * （避免「一步报错导致后面资源没关」）。
+ * （避免「一步报错导致后面存储没关」）。
  */
 export async function runShutdown(handles: ShutdownHandles, log: ShutdownLogger): Promise<void> {
   const errors: unknown[] = []

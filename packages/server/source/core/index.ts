@@ -11,9 +11,10 @@
 //   列举之后，新增导出必然是一次显式编辑，写的人得先回答「谁会 import 它」。
 
 // ── 生产入口 ──────────────────────────────────────────────────────────────
-// `defineServer` 声明服务、`startServer` 启动；`refreshConfig` 是「改完要立刻生效」时的
-// 手动重跑（装配期已挂 60s 定时刷新，正常路径不用它）；`generateOpenApi` 供构建期出文档。
-export { defineServer, generateOpenApi, refreshConfig, startServer } from './entries.js'
+// `defineServer` 声明服务、`startServer` 启动、`generateOpenApi` 供构建期出文档。
+// 配置的「立即刷新」不再对外导出：正常路径是框架内部的自动节拍，`TestServer.reset()`
+// 内部也会重跑一次；业务侧没有「手动刷新」这个入口。
+export { defineServer, generateOpenApi, startServer } from './entries.js'
 
 // ── 路由声明契约 ──────────────────────────────────────────────────────────
 // `routerSchema` 留在 `core`：它是 `installRouteSchemaGuard` 的对偶（守卫强制
@@ -44,18 +45,36 @@ export { createSuccessResponse } from './modules/response/index.js'
 export { createContext } from './modules/context/index.js'
 export type { RequestContext } from './modules/context/index.js'
 
-// ── 标准中间件单元 ────────────────────────────────────────────────────────
-// 三个工厂都返回 `MiddlewareUnit`，由业务放进 `defineServer({ middlewares })` 自己决定顺序挂载
-// ——顺序是业务的事实，框架不隐式注册任何一条。
-export { createAuthMiddleware } from './modules/auth/index.js'
-export { createCorsMiddleware } from './modules/cors/index.js'
-export { createRateLimitMiddleware } from './modules/request-limit/index.js'
-export type { AuthClient, AuthVerifyMetadata } from './modules/auth-provider/index.js'
-export type { MiddlewareContext, MiddlewareUnit } from './types.js'
+// ── 槽位与单元 ────────────────────────────────────────────────────────────
+// 三个单元构造器**一对一**对应槽位：`defineStore` / `defineClient` / `defineService`。
+// 它们产出同一个单元外壳（品牌 + `value` + 生命周期），分开命名只为让调用点自己说明
+// 「这个生命周期属于哪一层」。自家 service 直接在对象上实现 `init` / `clean` / `dispose`
+// 即可，不必包一层。
+//
+// 四个工厂 ctx 与装配回调 ctx 是**独立文件里的工厂**标注参数的唯一名字
+// （`export function createServices(ctx: ServiceContext<…>)`），因此保留。
+// 装配期形状 `SlotView` / `Unit` / `UnitLifecycle` / `ServerDefinition` 不导出：它们只出现在
+// 推导结果里，业务从不手写；`Server` 同理——测试里用 `typeof testServer` 就够。
+export { defineClient, defineService, defineStore } from './unit.js'
+export type {
+  ClientsContext,
+  ConfigContext,
+  ServerContext,
+  ServiceContext,
+  StoresContext,
+} from './types.js'
 
-// ── 资源与服务槽位 ────────────────────────────────────────────────────────
-export { defineResource } from './resource.js'
-export type { ResourcesContext, ResourceUnit, ServiceContext } from './types.js'
+// ── 鉴权提供方契约 ────────────────────────────────────────────────────────
+// `auth` 是**内置插件**（框架默认安装），业务不注册它；唯一的供给是 `services.auth`，其形状由
+// `AuthGate` 在编译期校验。这里只导出契约类型——实现（地址 / 签名 / HTTP 栈）在业务侧，
+// 框架不提供任何客户端。
+export type {
+  AuthClient,
+  AuthVerifyMetadata,
+  AuthVerifyPayload,
+  AuthVerifyResult,
+  RegisterPermissionOperationsPayload,
+} from './modules/auth-provider/index.js'
 
 // ── 测试支撑 ──────────────────────────────────────────────────────────────
 // `createTestServer` 是测试对象的唯一构造入口：它跑完整生产装配，并给出 `reset()` /
@@ -63,10 +82,12 @@ export type { ResourcesContext, ResourceUnit, ServiceContext } from './types.js'
 // `loadRuntimeEnvironment` 也在这里：只有 `prisma.config.ts` 这类**工具进程**需要它——
 // 它们不在 `startServer` 的装配链路里。
 //
+// 测试对象的类型**不导出推导助手**：测试文件在自己模块里 `const testServer = await createTestServer(server)`
+// 之后直接 `typeof testServer`，比一个 `TestServerOf<typeof server>` 的公共类型更直白。
+//
 // **没有分层测试工具**：没有 `createTestResources` / `createTestConfig` / `createTestClients` /
 // `createTestServices` / `createTestService` / `createTestApp`。测试拿到的是装配产物本身
-// （`testServer.resources` / `services` / `app`），不是另一条装配路径。
+// （`testServer.stores` / `services` / `app`），不是另一条装配路径。
 export { loadRuntimeEnvironment } from './test-support/environment.js'
 export { createTestServer } from './test-support/test-server.js'
-export type { TestServerOf } from './test-support/test-server.js'
 export { defineTestData } from './test-support/testdata.js'

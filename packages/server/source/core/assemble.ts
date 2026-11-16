@@ -12,7 +12,7 @@ import { installRouteSchemaGuard, registerSchema } from './modules/schema/index.
 
 import type { ErrorClassifier } from './modules/response/index.js'
 import type { ConfigEnv } from './env.js'
-import type { AppIdentity, PermissionsConfig } from './types.js'
+import type { AppIdentity, PermissionRoleDefinition } from './types.js'
 import type { FastifyInstance } from 'fastify'
 
 /**
@@ -47,21 +47,21 @@ export interface CoreRegistrationOptions {
   /** 身份块（`service` / `title` / `version`）：openapi + 内置单元从这里读 */
   identity: AppIdentity
   /**
-   * 服务级角色声明（`defineServer({ permissions })`，**可选**）。
+   * 服务级角色声明（`defineServer({ roles })`，**可选**）。
    *
    * 它不进任何分层依赖，只是被挂到 `app` 上、由 `auth` 自注册时与操作目录一并上报
    * （见 `modules/permissions`）。缺省 = 不声明角色。
    */
-  permissions?: PermissionsConfig
+  roles?: readonly PermissionRoleDefinition[]
   env: ConfigEnv
-  /** 资源错误分类（各资源经 `ctx.registerClassifyError` 注册；缺省 = 落 `UNKNOWN_ERROR`） */
-  classifyResourceError?: ErrorClassifier
+  /** 存储错误分类（`stores` 槽位从各单元的 `classifyError` 收集；缺省 = 落 `UNKNOWN_ERROR`） */
+  classifyStoreError?: ErrorClassifier
   /** 取**已加载**配置中某个键的访问器（cookie domain 等**惰性**取值；不得在构造期调用） */
   readConfig: (key: string) => unknown
 }
 
 /**
- * **schema 契约**（固定序，不可替换）：`identity` + `permissions` → `schema`（zod compiler）→ 路由契约守卫。
+ * **schema 契约**（固定序，不可替换）：`identity` + `roles` → `schema`（zod compiler）→ 路由契约守卫。
  *
  * 两个入口都必须有它：
  * - `startServer` 要让 zod 真的校验/序列化请求，并让「路由缺 `schema`」在注册处就失败；
@@ -71,12 +71,15 @@ export interface CoreRegistrationOptions {
  * 单独成函数是为了让「运行期 core」与「文档 core」两条装配路径共用同一段契约，
  * 而不用把整段运行期能力拖进出文档路径。
  *
- * `identity` / `permissions` 在这里（而不是在各自消费方里）挂到 `app`：装配只有一个出口，
+ * `identity` / `roles` 在这里（而不是在各自消费方里）挂到 `app`：装配只有一个出口，
  * 内置单元（`auth`）在 `onReady` 时读到的就一定是本次装配的那份声明。
  */
-export function registerSchemaContract(app: FastifyInstance, options: Pick<CoreRegistrationOptions, 'identity' | 'permissions'>): void {
+export function registerSchemaContract(
+  app: FastifyInstance,
+  options: Pick<CoreRegistrationOptions, 'identity' | 'roles'>,
+): void {
   attachServerIdentity(app, options.identity)
-  attachServerPermissions(app, options.permissions?.roles ?? [])
+  attachServerPermissions(app, options.roles ?? [])
   registerSchema(app) // schema → zod compiler
   installRouteSchemaGuard(app) // 强制所有路由声明 schema（含 operationId / summary / description / tags）
 }
@@ -89,7 +92,10 @@ export function registerSchemaContract(app: FastifyInstance, options: Pick<CoreR
  * `requestContext` / `cookie` / `response` / `requestId` 全部**不装**——它们只影响
  * 请求怎么被处理，而构建期一条请求都不会发。
  */
-export async function registerDocumentCore(app: FastifyInstance, options: Pick<CoreRegistrationOptions, 'identity' | 'permissions'>): Promise<void> {
+export async function registerDocumentCore(
+  app: FastifyInstance,
+  options: Pick<CoreRegistrationOptions, 'identity' | 'roles'>,
+): Promise<void> {
   registerSchemaContract(app, options)
   // await：确定性冲刷插件队列，保证 swagger 的 root `onRoute` 钩子在路由注册之前就位
   await registerOpenApi(app, {
@@ -112,7 +118,7 @@ export async function registerCore(app: FastifyInstance, options: CoreRegistrati
   registerSchemaContract(app, options)
   registerRequestContext(app) // request.ctx（type-augment 承诺的运行期对应物）
   registerCookie(app, { env: options.env, readConfig: options.readConfig })
-  registerResponse(app, { classifyResourceError: options.classifyResourceError })
+  registerResponse(app, { classifyStoreError: options.classifyStoreError })
   // await：确定性冲刷插件队列，保证 swagger 的 root `onRoute` 钩子在路由注册之前就位
   await registerOpenApi(app, {
     title: options.identity.title,

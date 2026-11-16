@@ -36,6 +36,12 @@ export interface RateLimitStore {
    * 测试里用 `store.clear?.()` 而不是硬调。
    */
   clear?(): Promise<void>
+  /**
+   * 释放存储自身持有的常驻资源（目前是 `MemoryRateLimitStore` 的 GC 定时器）。
+   *
+   * 由框架在 `app.close()` 时调用；`clear()` 只清数据、**不**动定时器（测试复位还要继续用）。
+   */
+  destroy?(): void | Promise<void>
 }
 
 export interface RateLimitConfig {

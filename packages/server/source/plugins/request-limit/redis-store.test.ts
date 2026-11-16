@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { createRedisClient } from '../../../redis/cache.js'
+import { createRedisClient } from '../../redis/cache.js'
 import { RateLimiter } from './limiter.js'
 import { RedisRateLimitStore } from './redis-store.js'
 

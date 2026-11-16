@@ -1,21 +1,19 @@
 import { SystemError } from '@taicode/common-base'
 
-import type { ResourceSetupUnit } from './lifecycle.js'
-import type { Disposer } from '@taicode/common-base'
+import { UNIT_BRAND } from '../types.js'
+import type { UnitEntry } from './lifecycle.js'
 import type {
   AppEnv,
   AppInstance,
   ClientsContext,
-  ClientsView,
   ConfigContext,
   ErrorClassifier,
   LoggerLike,
-  MiddlewareContext,
-  ResourceUnit,
-  ResourcesContext,
-  ResourcesView,
-  RouterContext,
+  ServerContext,
   ServiceContext,
+  SlotView,
+  StoresContext,
+  Unit,
 } from '../types.js'
 
 /**
@@ -26,65 +24,71 @@ import type {
  * —— 让「构造期不得读配置」有运行期护栏，而不仅是文档规则。
  */
 
-/**
- * 运行时镜像 `Live<Value>`：剔除值为 `false` 的键（编译期静态关闭）。
- *
- * `resources` 与 `clients` 两个槽位共用这套口径。
- */
-export function liveResources(resources: object): Record<string, unknown> {
-  const result: Record<string, unknown> = {}
-  for (const [key, value] of Object.entries(resources)) {
-    if (value !== false) {
-      result[key] = value
-    }
-  }
-  return result
+/** 单元外壳的运行时识别：唯一依据是 `defineStore` / `defineClient` / `defineService` 打上的品牌键，不做鸭子类型猜测 */
+function isUnit(value: unknown): value is Unit<unknown> {
+  return typeof value === 'object' && value !== null && UNIT_BRAND in value
 }
 
-/** 单元外壳的运行时识别（`defineResource` 产物的唯一形状） */
-function isResourceUnit(value: unknown): value is ResourceUnit<unknown> {
-  return typeof value === 'object' && value !== null && 'value' in value && !('then' in value)
+/** `splitUnits` 的入参口径 */
+export interface SplitUnitsOptions {
+  /**
+   * 识别**裸对象**上自带的 `init` / `clean` / `dispose`（只给 `services` 用）。
+   *
+   * `stores` / `clients` 里常是第三方对象，它们的 `init` / `dispose` 是**人家自己的 API**，
+   * 不能当生命周期调；因此这两层只认 `defineStore` / `defineClient` 的品牌外壳。`services` 是自家对象，
+   * 直接在对象上实现生命周期是自然写法，框架照单全收。
+   */
+  readonly detectBare?: boolean
 }
 
 /**
- * 把 `resources(ctx)` 的返回值拆成「对外视图」与「可执行生命周期列表」。
+ * 把一个槽位的返回值拆成「对外视图」「可执行生命周期列表」「错误分类器」。
  *
- * 三件事：
- * - **解包**：`defineResource(client, …)` → 视图里是 `client` 本身；裸对象原样（单元可选）；
- * - **收集**：有 `setup` / `clean` / `dispose` 的单元按**对象声明序**收集成
- *   `{ name, setup, clean, dispose }`，分别交给 `setupResourceUnits` / `cleanResourceUnits`
- *   / `disposeResourceUnits` 执行；
- * - **剔除**：`false` 键与 `liveResources` 同口径（静态关闭的资源不参与生命周期）。
- *
- * ❗识别靠 `'value' in obj && !('then' in obj)`：`Resources` 允许是 Promise（`Awaited<>`
- * 归一），但**单个资源值本身是 thenable 的极端情况**不当单元——宁可把它当裸值，
- * 也不要把它错当单元。
+ * - **解包**：`defineClient(client, …)` → 视图里是 `client` 本身；裸对象原样（单元可选）；
+ * - **收集**：单元上的 `init` / `clean` / `dispose` 按**对象声明序**收集成
+ *   `{ name, init, clean, dispose }`，交给 `initUnits` / `cleanUnits` / `disposeUnits` 执行；
+ * - **分类器**：单元上的 `classifyError` 按声明序收集（只有 `stores` 阶段会消费）；
+ * - **剔除**：`false`（编译期静态关闭）不进视图、也不进生命周期。
  */
-export function splitResourceUnits(resources: object): {
+export function splitUnits(slots: object, options: SplitUnitsOptions = {}): {
   view: Record<string, unknown>
-  units: ResourceSetupUnit[]
+  units: UnitEntry[]
+  classifiers: ErrorClassifier[]
 } {
   const view: Record<string, unknown> = {}
-  const units: ResourceSetupUnit[] = []
+  const units: UnitEntry[] = []
+  const classifiers: ErrorClassifier[] = []
 
-  for (const [key, value] of Object.entries(resources)) {
+  for (const [key, value] of Object.entries(slots)) {
     if (value === false) {
       continue
     }
-    if (isResourceUnit(value)) {
+    if (isUnit(value)) {
       view[key] = value.value
-      const setup = typeof value.setup === 'function' ? value.setup.bind(value) : undefined
+      const init = typeof value.init === 'function' ? value.init.bind(value) : undefined
       const clean = typeof value.clean === 'function' ? value.clean.bind(value) : undefined
       const dispose = typeof value.dispose === 'function' ? value.dispose.bind(value) : undefined
-      if (setup || clean || dispose) {
-        units.push({ name: key, setup, clean, dispose })
+      if (init || clean || dispose) {
+        units.push({ name: key, init, clean, dispose })
+      }
+      if (typeof value.classifyError === 'function') {
+        classifiers.push(value.classifyError.bind(value))
       }
       continue
+    }
+    const record = value as Record<string, unknown> | null
+    if (options.detectBare && typeof record === 'object' && record !== null) {
+      const init = typeof record.init === 'function' ? (record.init as () => Promise<void>).bind(record) : undefined
+      const clean = typeof record.clean === 'function' ? (record.clean as () => Promise<void>).bind(record) : undefined
+      const dispose = typeof record.dispose === 'function' ? (record.dispose as () => Promise<void>).bind(record) : undefined
+      if (init || clean || dispose) {
+        units.push({ name: key, init, clean, dispose })
+      }
     }
     view[key] = value
   }
 
-  return { view, units }
+  return { view, units, classifiers }
 }
 
 /**
@@ -292,7 +296,8 @@ export function provideConfig<Config>(access: ConfigAccess<Config>, value: Await
 }
 
 /**
- * `config` 的**刷新通道**（对外暴露成 `refreshConfig(app)`）。
+ * `config` 的**刷新通道**（框架内部持有：自动节拍与 `TestServer.reset()` 各触发一次，
+ * 不对业务暴露「手动刷新」入口）。
  *
  * 装配期 `buildConfig` 用 `attach()` 接上真正的重跑实现；出 spec 路径不跑 `config` 槽位，
  * 因此永远停在「未接上」——此时调用它抛 `CONFIG_UNAVAILABLE`，与 `read()` 同一口径。
@@ -344,8 +349,8 @@ export function createConfigRefreshChannel(): ConfigRefreshChannel {
 /**
  * `app → 刷新通道` 的旁表：刷新能力**不装饰到 Fastify 实例上**。
  *
- * 理由与 `ConfigAccess` 一致——装饰一个 `refreshConfig` 属性等于把「写配置」的入口发给每个
- * 拿得到 `app` 的单元；旁表只让 `refreshConfig(app)` 这个具名函数能拿到通道。
+ * 理由与 `ConfigAccess` 一致——装饰一个 `refresh` 属性等于把「重跑配置」的入口发给每个
+ * 拿得到 `app` 的单元；旁表只让框架内部的调用点（自动节拍 / `reset()`）能拿到通道。
  */
 const configRefreshChannels = new WeakMap<object, ConfigRefreshChannel>()
 
@@ -362,122 +367,113 @@ export function getConfigRefresh(app: object): ConfigRefreshChannel {
   return channel
 }
 
+/**
+ * `app → 测试复位清理` 的旁表。
+ *
+ * 标准插件预设持有一些**框架自有状态**（目前是限流计数）：它不是业务槽位里的单元，因而
+ * `cleanServerUnits` 扫不到；但 `TestServer.reset()` 又必须把它归零，否则下一条用例会继承
+ * 上一条的配额。旁表让「谁创建状态，谁登记清理」——预设登记，`reset()` 执行。
+ *
+ * 与配置刷新通道同口径：不装饰到 Fastify 实例上，只有框架内部的调用点能拿到。
+ */
+const frameworkCleanups = new WeakMap<object, Array<() => Promise<void>>>()
+
+/** 登记一次「测试复位时归零」的清理（只由框架内置设施调用） */
+export function registerFrameworkCleanup(app: object, cleanup: () => Promise<void>): void {
+  const cleanups = frameworkCleanups.get(app)
+  if (cleanups === undefined) {
+    frameworkCleanups.set(app, [cleanup])
+    return
+  }
+  cleanups.push(cleanup)
+}
+
+/** 执行某个实例登记的全部清理，**按登记序逐个 await**（失败冒泡：没清干净不能让复位假装成功） */
+export async function runFrameworkCleanups(app: object): Promise<void> {
+  for (const cleanup of frameworkCleanups.get(app) ?? []) {
+    await cleanup()
+  }
+}
+
 /** 按**已知键**从配置值里取字段（框架内置单元消费配置的单一入口；不做形状校验） */
 export function readConfigKey(config: unknown, key: string): unknown {
   return (config as Record<string, unknown> | undefined)?.[key]
 }
 
-/** `resources(ctx)` 入参 */
-export interface ResourcesContextParams<Env = object> {
+/** `stores(ctx)` 入参 */
+export interface StoresContextParams<Env = object> {
   env: AppEnv<Env>
   log: LoggerLike
-  disposer: Disposer
-  /** 收集器：`buildResources` 注入，把各资源注册的分类器按注册顺序收起来 */
-  registerClassifyError: (classifier: ErrorClassifier) => void
 }
 
-export function createResourcesContext<Env = object>(params: ResourcesContextParams<Env>): ResourcesContext<Env> {
-  return {
-    env: params.env,
-    log: params.log,
-    disposer: params.disposer,
-    registerClassifyError: params.registerClassifyError,
-  }
+export function createStoresContext<Env = object>(params: StoresContextParams<Env>): StoresContext<Env> {
+  return { env: params.env, log: params.log }
 }
 
 /** `config(ctx)` 入参 */
-export interface ConfigContextParams<Resources, Env = object> {
+export interface ConfigContextParams<Stores, Env = object> {
   env: AppEnv<Env>
   log: LoggerLike
-  disposer: Disposer
-  resources: ResourcesView<Resources>
+  stores: SlotView<Stores>
 }
 
-export function createConfigContext<Resources, Env = object>(params: ConfigContextParams<Resources, Env>): ConfigContext<Resources, Env> {
-  return { env: params.env, log: params.log, disposer: params.disposer, resources: params.resources }
+export function createConfigContext<Stores, Env = object>(params: ConfigContextParams<Stores, Env>): ConfigContext<Stores, Env> {
+  return { env: params.env, log: params.log, stores: params.stores }
 }
 
-/** `clients(ctx)` 入参（与 `services` 同依赖集：`resources` + `config`） */
-export interface ClientsContextParams<Resources, Config> {
+/** `clients(ctx)` 入参（与 `services` 同依赖集：`stores` + `config`） */
+export interface ClientsContextParams<Stores, Config> {
   log: LoggerLike
-  disposer: Disposer
-  resources: ResourcesView<Resources>
+  stores: SlotView<Stores>
   configAccess: ConfigAccess<Config>
 }
 
-export function createClientsContext<Resources, Config>(params: ClientsContextParams<Resources, Config>): ClientsContext<Resources, Config> {
+export function createClientsContext<Stores, Config>(params: ClientsContextParams<Stores, Config>): ClientsContext<Stores, Config> {
   return {
     log: params.log,
-    disposer: params.disposer,
-    resources: params.resources,
+    stores: params.stores,
     // 稳定 Proxy：`ctx.config.x` 每次都取当前一份（见 `ConfigAccess.view`）
     config: params.configAccess.view,
   }
 }
 
 /** `services(ctx)` 入参 */
-export interface ServiceContextParams<Resources, Config, Clients> {
+export interface ServiceContextParams<Stores, Config, Clients> {
   log: LoggerLike
-  disposer: Disposer
-  resources: ResourcesView<Resources>
+  stores: SlotView<Stores>
   configAccess: ConfigAccess<Config>
-  clients: ClientsView<Clients>
+  clients: SlotView<Clients>
 }
 
-export function createServiceContext<Resources, Config, Clients>(params: ServiceContextParams<Resources, Config, Clients>): ServiceContext<Resources, Config, Clients> {
+export function createServiceContext<Stores, Config, Clients>(params: ServiceContextParams<Stores, Config, Clients>): ServiceContext<Stores, Config, Clients> {
   return {
     log: params.log,
-    disposer: params.disposer,
-    resources: params.resources,
+    stores: params.stores,
     clients: params.clients,
     // 稳定 Proxy：`ctx.config.x` 每次都取当前一份（见 `ConfigAccess.view`）
     config: params.configAccess.view,
   }
 }
 
-/** `middlewares(ctx)` 入参 */
-export interface MiddlewareContextParams<Config, Services, Clients> {
+/** `assemble(ctx)` 入参 */
+export interface ServerContextParams<Config, Clients, Services> {
   app: AppInstance
   log: LoggerLike
-  disposer: Disposer
-  services: Awaited<Services>
+  services: SlotView<Services>
   configAccess: ConfigAccess<Config>
-  clients: ClientsView<Clients>
-  /** 收集器：`registerMiddlewares` 注入，把 ready 后要执行的基线任务按登记序收起来 */
+  clients: SlotView<Clients>
+  /** 收集器：`runAssemble` 注入，把 ready 后要执行的基线任务按登记序收起来 */
   registerReadyTask: (task: () => Promise<void>) => void
-  /** 收集器：`registerMiddlewares` 注入，把用例间复位任务按登记序收起来 */
-  registerResetTask: (task: () => Promise<void>) => void
 }
 
-export function createMiddlewareContext<Config, Services, Clients>(params: MiddlewareContextParams<Config, Services, Clients>): MiddlewareContext<Config, Services, Clients> {
+export function createServerContext<Config, Clients, Services>(params: ServerContextParams<Config, Clients, Services>): ServerContext<Config, Clients, Services> {
   return {
     app: params.app,
     log: params.log,
-    disposer: params.disposer,
     services: params.services,
     clients: params.clients,
     onReady: params.registerReadyTask,
-    onReset: params.registerResetTask,
     // 稳定 Proxy：`ctx.config.x` 每次都取当前一份（见 `ConfigAccess.view`）
     config: params.configAccess.view,
-  }
-}
-
-/** `routers(ctx)` 入参 */
-export interface RouterContextParams<Services, Clients> {
-  app: AppInstance
-  log: LoggerLike
-  disposer: Disposer
-  services: Awaited<Services>
-  clients: ClientsView<Clients>
-}
-
-export function createRouterContext<Services, Clients>(params: RouterContextParams<Services, Clients>): RouterContext<Services, Clients> {
-  return {
-    app: params.app,
-    log: params.log,
-    disposer: params.disposer,
-    services: params.services,
-    clients: params.clients,
   }
 }

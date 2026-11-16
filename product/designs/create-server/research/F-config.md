@@ -306,7 +306,7 @@
 
 > **发现（设计未记录）**：
 > 1. **expense / observai 静默吞掉启动加载失败** —— 这正是 design §5.8 「⑥ 定时刷新失败必须打日志（不可静默）」想修的问题，但设计只提了定时刷新，**没提启动期静默**（比定时刷新更严重：启动就带着空配置对外服务）。
-> 2. `channelPrefix` 默认值写死 `'account'`（`account/config/global-config.ts:144`）。若多个服务复用同一条失效通道，会**互相触发无谓重载** —— 这也是现行设计放弃「Redis 失效订阅」改成「框架按节拍重跑 + `refreshConfig`」的原因之一（§10-13），通道命名问题随之消失。
+> 2. `channelPrefix` 默认值写死 `'account'`（`account/config/global-config.ts:144`）。若多个服务复用同一条失效通道，会**互相触发无谓重载** —— 这也是现行设计放弃「Redis 失效订阅」、改成「框架按内部节拍重跑 `config` 工厂」的原因之一（§10-13；业务侧没有任何手动刷新入口），通道命名问题随之消失。
 > 3. 只有 account 的 `dispose` 会退订/quit Redis 连接；其余仓无 Redis，无此问题；但 expense/notice 的 `dispose` 会把配置**重置为空**，account/release/observai 保留旧值 → 统一实现必须选定一种（建议「保留旧值」，与 account 一致，避免关闭序中业务读到 `null` 崩）。
 
 ---
@@ -428,13 +428,13 @@ globalConfig: {
 | `refreshGlobalConfig` | ❌ **语义冲突** | account：未初始化 **throw** + 广播；其余 4 家：静默 no-op。account 的 `refreshGlobalConfigAndVerifyAdmin`（`modules/system/config/router.ts:32-56`，3 次全量重试 + 校验 `isAdmin`）**依赖 throw**。若统一成 no-op，`/system/setup` 会在未初始化时「假成功」 |
 | `getConfig(key)` | ❌ | 五家 `config/global-config.ts` **都没有**；只有 account `SystemConfigService`（另一层，带 LRU）。设计把它写进并集是**层次混淆** |
 | 重试 | ✅ | 框架统一 3×500ms 是纯增强；但要接受「原来静默失败的 expense/observai 现在会启动直接崩」（这正是设计意图，需列为 breaking） |
-| Redis 失效 | ⚠️ | 只有 account 用；其余 4 家**根本没有 Redis**。这条能力**没有被采纳**：现行设计用「框架按内部节拍重跑 + `refreshConfig(app)` 立刻生效」替代失效订阅（§10-13），其余 4 家不再需要为此补 Redis |
+| Redis 失效 | ⚠️ | 只有 account 用；其余 4 家**根本没有 Redis**。这条能力**没有被采纳**：现行设计用「框架按内部节拍重跑 `config` 工厂 + `ctx.config` 现读」替代失效订阅（§10-13），其余 4 家不再需要为此补 Redis |
 
 **裁定（已被现行设计整体取代，此处只留结论）**：本节曾主张「框架提供 `getGlobalConfig()` / `subscribe(cb)` / `refreshGlobalConfig()` / 便利方法」的统一访问器面。**现行设计不采用这一面**：
 
 - 不再有 `getGlobalConfig()` 之类的读取函数——配置就是 `config` 工厂的返回值，经 `ctx.config` 暴露（§10-10）；
-- 不再有 `subscribe(cb)` 变更回调与 Redis 失效订阅——「让消费点看到新值」由**框架按内部节拍重跑工厂 + `ctx.config`（稳定 Proxy）现读**完成，「本实例立刻生效」用 `refreshConfig(app)`（§10-13）；
-- `refreshGlobalConfig()` 的 `throw-on-failure` 语义被保留下来并收进 `refreshConfig(app)`：手动刷新失败**抛给调用方**，自动节拍失败则 fail-open 保留旧值；
+- 不再有 `subscribe(cb)` 变更回调与 Redis 失效订阅——「让消费点看到新值」由**框架按内部节拍重跑工厂 + `ctx.config`（稳定 Proxy）现读**完成；业务侧**没有**「立刻生效」的入口（`refreshConfig(app)` 已删除），需要立即生效的只有测试，那是 `reset()` 末尾的一次重跑（§10-13 / §10-37）；
+- `refreshGlobalConfig()` 的 `throw-on-failure` 语义不进入公共面：自动节拍失败一律 fail-open 保留旧值并 `log.error`；管理端「写完立刻校验」的链路改为「写库 → 下一拍看到新值」的收敛语义（§10-13），不再由业务编排刷新；
 - `getCookieNames()` / `getCorsOrigins()` / `isCorsEnabled()` 这类便利方法不进公共面：框架内部经 `readConfigKey` 直接读，业务的便利函数就是自己 `config` 返回值上的一行 getter。
 
 `getConfig(key)` 与 6 个服务专属 getter 同样**不进公共 API**——类型推导来自 `config` 工厂的返回值类型本身，不需要额外的 `keys` 声明。
@@ -452,7 +452,7 @@ globalConfig: {
 | 5 | **account `refreshGlobalConfigAndVerifyAdmin` 的「刷新必须抛」契约** | `modules/system/config/router.ts:32-56` | 不是 env 校验，但属于「消费点语义」。若框架把 `refreshGlobalConfig` 统一成静默 no-op（expense/notice/release/observai 现状），`/system/setup` 的「写 admin 配置 → 刷新 → 校验生效」链条**会假成功**，用户随后 60s 内全部 `PROHIBITED_BY_PERMISSION`。注释里明确写了这个历史事故（`router.ts:26-31`） | 🔴 |
 | 6 | **`SERVER_URL` 被 `generateOpenApi` 路径间接需要** | `release/plugins/openapi.ts:13` | 它**有默认值**，所以不违反「generateOpenApi 不得要求 env」红线。但若迁移时把它声明成必填（因为「生产要正确的 servers.url」），`generateOpenApi` 会立刻违反红线 | 🟡 |
 
-> 注：本表第 5 行所述「60s 窗口」正是这条「刷新必须抛」契约要防的东西。现行设计用两条正交机制替代 Redis 失效通道：框架按内部固定节拍（默认 60s）自动重跑 `config`，并提供 `refreshConfig(app)` 让**本实例立刻生效**、且**失败抛给调用方**（自动节拍则 fail-open 保留旧值）；`/system/setup` 这类「写完立刻校验」的链路应显式调 `refreshConfig(app)`，而不是等节拍（`../design.md` §10-13）。
+> 注：本表第 5 行所述「60s 窗口」正是这条「刷新必须抛」契约要防的东西。现行设计放弃 Redis 失效通道，也**放弃了「手动刷新 + 失败抛给调用方」这层接口**（`refreshConfig(app)` 已删除）：`config` 只由框架按内部固定节拍（默认 60s）重跑，失败 fail-open 保留旧值并 `log.error`。因此 `/system/setup` 这类链路改为「写库 → 下一拍收敛」——若业务需要「写完立刻校验」，校验必须落在写入方自己的读路径（同一数据源现读），不能指望进程内 `ctx.config` 立刻更新（`../design.md` §10-13）。
 
 **没有被漏掉的（设计是对的）**
 

@@ -10,7 +10,7 @@ import type { RequestContext } from './modules/context/index.js'
 /** 路由级访问控制声明（各服务在 `routeOptions.config.accessControls` 里写） */
 export type AccessControl = 'NoLoginRequired' | 'IgnorePermission' | 'RequiredSecurityCode'
 
-/** 路由级限流规则（`createRateLimitMiddleware` 消费，另有路由级 `config.rateLimit`） */
+/** 路由级限流规则（`rateLimitPlugin` 消费） */
 export interface RateLimitRule {
   limit: number
   /** 窗口大小（秒） */

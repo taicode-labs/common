@@ -34,8 +34,8 @@ export function loadRuntimeEnvironment(): ConfigEnv {
  *
  * **为什么不再改写 `process.env.DATABASE_URL`**：那是进程级副作用——同一进程里并行跑多个
  * `createTestServer`（或测试与被测代码共享进程）时会互相覆写，谁最后写谁赢。测试目标应当
- * 只属于**本次装配**：框架把它注入到返回的 `env` 快照里，`resources` 槽位从 `ctx.env.DATABASE_URL`
- * 读取（框架契约：资源只读 `ctx.env`，不读 `process.env`），因此每个实例各连各的，互不干扰。
+ * 只属于**本次装配**：框架把它注入到返回的 `env` 快照里，`stores` 槽位从 `ctx.env.DATABASE_URL`
+ * 读取（框架契约：存储只读 `ctx.env`，不读 `process.env`），因此每个实例各连各的，互不干扰。
  *
  * 隔离比较不在这里：返回的 `env.DATABASE_URL` 此时就是测试目标，比对恒等于「自比自」。
  * 防止测试清空应用数据靠的是**派生 + `_test` schema 闸门**——派生只会追加后缀，schema 闸门

@@ -2,6 +2,7 @@
 
 > 前置：`N1-define-server-slots.md`（槽位口径）。本文只做**接口与类型**的精化，逐条给出签名、类型安全机制、负向用例。
 > 状态：已并入 `design.md`（§3.2 / §3.2.1 / §6），**规格以 design.md 为准**；本文保留逐接口解释与负向用例。
+> **2026-11-15 修订（`defineServer` 落定后）**：本文的**类型来源已改回泛型推导**——`defineServer<Env, Stores, Config, Clients, Services>` 从工厂推断，`ServerTypeRegistry` 与 `AppStores` / `AppConfig` / `AppClients` / `AppServices` / `AppEnv` **撤销**（`design.md` §10-31 / §10-35）；`ServerConfig` 已改名 `ServerDefinition`，且**没有 `middlewares` / `routers` 槽位**（第二个入参 `assemble` 承载插件与路由），`MiddlewareUnit` / `MiddlewareEntry` 一并不存在。本文中凡涉及这些名字的段落只作**历史推导**；现行签名以 `packages/server/source/core/types.ts` 与 `design.md` §3.2 / §3.2.1 / §6 为准。
 > TS 目标版本 **5.9.3**（可用 `Awaited` / `satisfies`）。
 
 ---
@@ -9,7 +10,7 @@
 ## 0. 命名与总原则
 
 - 标识符**全拼**：`requestId` / `database` / `configuration` / `service` / `Config` / `Services`（不用 `db` / `cfg`）。
-- **不写泛型**：五个槽位类型由项目级 `ServerTypeRegistry` 声明合并给出（`design.md` §3.2.1）。框架侧导出 `AppResources` / `AppConfig` / `AppClients` / `AppServices` / `AppEnv` 作为唯一类型来源；`defineServer` / `Server` / `startServer` / `generateOpenApi` / `createTestServer` / `TestServer` / 全部阶段 `ctx` / `TestDataContext` 都**没有 Server 槽位类型参数**（`createTestServer` 的返回值类型由注册表推出，不再需要 `TestServerOf<typeof server>`）。
+- **不写泛型**：五个槽位类型由项目级 `ServerTypeRegistry` 声明合并给出（`design.md` §3.2.1）。框架侧导出 `AppStores` / `AppConfig` / `AppClients` / `AppServices` / `AppEnv` 作为唯一类型来源；`defineServer` / `Server` / `startServer` / `generateOpenApi` / `createTestServer` / `TestServer` / 全部阶段 `ctx` / `TestDataContext` 都**没有 Server 槽位类型参数**（该方案已撤销；现行由工厂泛型推导，测试对象类型用 `typeof testServer`，不导出 `TestServerOf`）。
 - **零 `as`**：公共面不出现 `as SomeType` 的手写强转（治 account `auth.ts:85`）。
 
 ## 1. 类型安全总策略（8 条机制）
@@ -18,7 +19,7 @@
 |---|---|---|
 | **M1** | **分阶段 ctx（最小可见性）** | 每个工厂只拿到「该阶段该看的字段」；越层访问是**编译错误**，不是运行时惊喜 |
 | **M2** | **`Awaited<>` 归一** | 工厂可同步可异步，**下游一律用 `Awaited<AppConfig>` / `Awaited<AppServices>`** —— 消除 `T \| Promise<T>` 的推断歧义，且**无需手写返回标注** |
-| **M3** | **资源嵌套 `ctx.resources`** | 资源包不再是「摊平到 ctx 的键」，**保留键冲突从根上消失** |
+| **M3** | **存储嵌套 `ctx.stores`** | 存储包不再是「摊平到 ctx 的键」，**保留键冲突从根上消失** |
 | **M4** | **`Live<T>` 静态开关** | `cache: false` → 该键在类型上**不存在**（编译失败）；`cache: T \| undefined` → 运行期缺省 |
 | **M5** | **强类型 `services`** | `middlewares` / `routers` 的 `ctx.services` 是 `AppServices` 实体（**不是 `unknown`**） |
 | **M6** | **品牌 + 类型守卫** | `Server` 带品牌，`isServer()` 是类型收窄守卫；裸对象混入被拒 |
@@ -27,7 +28,7 @@
 
 **M8 是相对泛型签名的核心改进**：泛型让「一份代码支持多种 Server 形状」成为前提，而每个服务程序只有一个 Server。注册表把类型声明从每个工厂签名挪到**项目的一处声明**，于是：
 
-- `defineServer` / 各阶段 `ctx` / `TestServer` / `testdata/` 脚本共享同一份类型，不再出现 `defineTestData<typeof server>` / `TestServer<...>` / `ResourcesContext<Env>` 这类逐点重复；
+- `defineServer` / 各阶段 `ctx` / `TestServer` / `testdata/` 脚本共享同一份类型，不再出现 `defineTestData<typeof server>` / `TestServer<...>` / `StoresContext<Env>` 这类逐点重复；
 - 不存在「`Env` 手写 → 其余泛型退化为 `object`」，也因此不需要 `NoInfer`；
 - 同项目里第二个形状不同的 Server 是**编译错误**（声明合并只能补全，不能并列）。
 
@@ -37,17 +38,17 @@
 
 ```
 app            (无依赖)
-resources      ← env                        ← 引导期：唯一读 env 的地方
-config         ← env + resources          ← 引导期；❗ 不依赖 services（结构性解耦）
-clients        ← resources + config       ← 外部客户端；在 services 之前构造
-services       ← resources + config + clients  ← 运行期开始：❗ 不给 env
-middlewares    ← app + services + config + clients   (不给 resources / env)
-routers        ← app + services + clients            (不给 resources / env / config)
+stores         ← env                   ← 引导期：唯一读 env 的地方
+config         ← env + stores          ← 引导期；❗ 不依赖 services（结构性解耦）
+clients        ← stores + config       ← 外部客户端；在 services 之前构造
+services       ← stores + config + clients  ← 运行期开始：❗ 不给 env
+middlewares    ← app + services + config + clients   (不给 stores / env)
+routers        ← app + services + clients            (不给 stores / env / config)
 ```
 
-- **类型层面天然生效**：ctx 是**按阶段逐个收窄**的（`ResourcesContext` → `ConfigContext` → `ClientsContext` → `ServiceContext` → `MiddlewareContext` → `RouterContext`），所以「顺序 = 分层」不是文档约定，是**类型构造顺序**本身。
+- **类型层面天然生效**：ctx 是**按阶段逐个收窄**的（`StoresContext` → `ConfigContext` → `ClientsContext` → `ServiceContext` → `MiddlewareContext` → `RouterContext`），所以「顺序 = 分层」不是文档约定，是**类型构造顺序**本身。
 - **`config ⊥ services`**：`ConfigContext` 里没有 `services` 字段 → 引用即报错（负向用例 #3 / #4）。
-- **`env` 只属引导期**：`clients` / `services` / `middlewares` / `routers` 的 ctx **都没有 `env`** → 运行期读 env 是编译错误（负向用例 #14 / #15）。运行期需要的 env 派生值一律经 `resources` / `config`。
+- **`env` 只属引导期**：`clients` / `services` / `middlewares` / `routers` 的 ctx **都没有 `env`** → 运行期读 env 是编译错误（负向用例 #14 / #15）。运行期需要的 env 派生值一律经 `stores` / `config`。
 - **可见性按需收窄，非单调**：`middlewares` 有 `config`、`routers` 没有；这是能力最小化，不是遗漏。
 
 ---
@@ -76,8 +77,8 @@ export interface ConfigEnv {
   ENV: string
   API_PORT: string          // 只读 API_PORT，绝不回退 PORT
   LOG_LEVEL: string
-  DATABASE_URL: string      // 资源构造用（resources 只读它）
-  REDIS_URL?: string        // 缺省 → redis 资源为 undefined
+  DATABASE_URL: string      // 存储构造用（stores 只读它）
+  REDIS_URL?: string        // 缺省 → redis 存储为 undefined
 }
 
 /** 应用扩展字段：注册表 `env` 槽位（不含框架固定约定） */
@@ -89,46 +90,46 @@ export type AppEnv = ConfigEnv & AppEnvExtension
 - **不给索引签名**（不写 `[key: string]: string`）：访问 `env.XXX` 拼错即编译错误。
 - 各仓的额外 env **写在注册表 `env` 槽位里**（`declare module '@taicode/common-server' { interface ServerTypeRegistry { env: { REDIS_KEY_PREFIX?: string } } }`），`ctx.env` 因此有类型。**运行期值仍来自框架内置加载**：注册表只声明类型，不改变加载。
 
-### 2.3 `resources` —— 只读 env（引导期最底层）
+### 2.3 `stores` —— 只读 env（引导期最底层）
 
 ```ts
-/** 入参：`env` + `log` + `disposer`（+ resources 槽位专属的 `registerClassifyError`） */
+/** 入参：`env` + `log` + `disposer`（+ stores 槽位专属的 `registerClassifyError`） */
 export type ErrorClassifier = (error: unknown) => SystemError | null
 
-export interface ResourcesContext {
+export interface StoresContext {
   readonly env: AppEnv
   readonly log: LoggerLike
   readonly disposer: Disposer
   /**
-   * resources 槽位专属：**每个资源注册自己的错误分类器**（响应层用）。
-   * 一个资源一个，各管各的错误域：只认领自己域内的错误，认领不了返回 `null` 交给下一个。
+   * stores 槽位专属：**每个存储注册自己的错误分类器**（响应层用）。
+   * 一个存储一个，各管各的错误域：只认领自己域内的错误，认领不了返回 `null` 交给下一个。
    * 多个分类器按注册顺序求值，取第一个非 `null`；全部未命中 / 零注册 → 响应层落 `UNKNOWN_ERROR` 兜底。
    */
   registerClassifyError(classifier: ErrorClassifier): void
 }
 
-export type ResourcesFactory = (ctx: ResourcesContext) => AppResources
+export type StoresFactory = (ctx: StoresContext) => AppStores
 ```
 
-- **关键类型安全**：`ResourcesContext` 里**没有** `config` / `services` / `app` →
-  「资源依赖配置」这类循环在**编译期就写不出来**（不是靠约定）。
-- **返回类型来自注册表**：工厂被上下文类型检查为 `=> AppResources`，`ctx` 与返回值从参数位置起就有完整类型；独立命名工厂需要标注时用 `AppResources`。
-- 资源值可以是同步或 `Promise`；下游统一 `Awaited<AppResources>`。
-- **`registerClassifyError` 是 resources 槽位专属能力**：每个资源注册自己的错误分类器（如 `prisma` 认领 Prisma 错误、`cache` / `redis` 认领缓存 / 连接错误），认领不了返回 `null` 交给下一个。boot 层按注册顺序串成链短路，全部返回 `null`（或零注册）则落 `UNKNOWN_ERROR` 兜底。其他槽位的 ctx 不提供此方法（访问是编译错误）。
+- **关键类型安全**：`StoresContext` 里**没有** `config` / `services` / `app` →
+  「存储依赖配置」这类循环在**编译期就写不出来**（不是靠约定）。
+- **返回类型来自注册表**：工厂被上下文类型检查为 `=> AppStores`，`ctx` 与返回值从参数位置起就有完整类型；独立命名工厂需要标注时用 `AppStores`。
+- 存储值可以是同步或 `Promise`；下游统一 `Awaited<AppStores>`。
+- **`registerClassifyError` 是 stores 槽位专属能力**：每个存储注册自己的错误分类器（如 `prisma` 认领 Prisma 错误、`cache` / `redis` 认领缓存 / 连接错误），认领不了返回 `null` 交给下一个。boot 层按注册顺序串成链短路，全部返回 `null`（或零注册）则落 `UNKNOWN_ERROR` 兜底。其他槽位的 ctx 不提供此方法（访问是编译错误）。
 
-**推荐范式：一个资源一个分类器，各管各的错误域**：
+**推荐范式：一个存储一个分类器，各管各的错误域**：
 
 ```ts
 defineServer({
   // ...
-  resources: (ctx) => {
-    // prisma 资源：只认领自己域内的数据库错误
+  stores: (ctx) => {
+    // prisma 存储：只认领自己域内的数据库错误
     ctx.registerClassifyError((error) =>
       error instanceof Prisma.PrismaClientKnownRequestError
         ? new SystemError('DATABASE_ERROR', { operation: 'query' }, '数据库错误')
         : null, // 不是我的域 → 交给下一个
     )
-    // cache / redis 资源：只认领缓存 / 连接 / 命令错误
+    // cache / redis 存储：只认领缓存 / 连接 / 命令错误
     ctx.registerClassifyError((error) =>
       error instanceof RedisError
         ? new SystemError('CACHE_ERROR', { operation: 'command' }, '缓存错误')
@@ -140,12 +141,12 @@ defineServer({
 })
 ```
 
-**缺省资源的两种写法（M4）**：
+**缺省存储的两种写法（M4）**：
 
 ```ts
 // ① 运行期缺省：键存在，值为 undefined（推荐）
 redis: RedisHandle | undefined
-// ② 编译期静态关闭：键在 ctx.resources 上不存在，写 ctx.resources.cache 直接编译失败
+// ② 编译期静态关闭：键在 ctx.stores 上不存在，写 ctx.stores.cache 直接编译失败
 cache: false
 ```
 
@@ -153,24 +154,24 @@ cache: false
 
 ```ts
 export type Live<T> = { [K in keyof T as T[K] extends false ? never : K]: T[K] }
-/** 框架在 ctx 上暴露的资源视图 */
-export type ResourcesView<Resources> = Live<Awaited<Resources>>
+/** 框架在 ctx 上暴露的存储视图 */
+export type StoresView<Stores> = Live<Awaited<Stores>>
 ```
 
-### 2.4 `config` —— 可读 resources
+### 2.4 `config` —— 可读 stores
 
 ```ts
 export interface ConfigContext {
   readonly env: AppEnv
   readonly log: LoggerLike
   readonly disposer: Disposer
-  readonly resources: ResourcesView<AppResources>
+  readonly stores: StoresView<AppStores>
 }
 
 export type ConfigFactory = (ctx: ConfigContext) => AppConfig
 ```
 
-- `ctx.resources` 是**强类型 `Live<Awaited<AppResources>>`** → `ctx.resources.database` 有类型。
+- `ctx.stores` 是**强类型 `Live<Awaited<AppStores>>`** → `ctx.stores.database` 有类型。
 - **没有** `services`（还没建）/ `app`（还没装配）/ `config`（尚未就绪）→ 编译期禁止。
 - 同步 / 异步均可（返回值也可为 `Promise<X>`，下游 `Awaited<AppConfig>`）。
 
@@ -180,7 +181,7 @@ export type ConfigFactory = (ctx: ConfigContext) => AppConfig
 export interface ServiceContext {
   readonly log: LoggerLike
   readonly disposer: Disposer
-  readonly resources: ResourcesView<AppResources>
+  readonly stores: StoresView<AppStores>
   readonly config: Awaited<AppConfig>
   readonly clients: ClientsView<AppClients>
   // ❗ 故意没有 env —— 服务层属运行期，不得读 env
@@ -193,7 +194,7 @@ export type ServicesFactory = (ctx: ServiceContext) => AppServices & ServicesSha
 **类型安全点**：
 
 - `ServiceContext` 无 `services` 字段 → `ctx.services.foo` 是 **`Property 'services' does not exist`**，**编译期**挡住互依（诉求②）。
-- `ServiceContext` 无 `env` 字段 → `ctx.env.DATABASE_URL` 是 **编译错误**；运行期拿 env 派生值只能经 `ctx.resources` / `ctx.config`。
+- `ServiceContext` 无 `env` 字段 → `ctx.env.DATABASE_URL` 是 **编译错误**；运行期拿 env 派生值只能经 `ctx.stores` / `ctx.config`。
 - **已删除**：`ServiceUnit` / `AssertNoDependencies` 均不存在；`dependsOn` 闸门靠「类型里根本没有 `dependsOn`」实现，互依仍由 `ServiceContext` 无 `services` 字段挡住。
 
 - `AppServices` 的键即单元名（对象键天然唯一）；框架按**声明序** `init()` / **逆序** `dispose()`，只检测 `init` / `dispose` 是否为函数。
@@ -215,10 +216,10 @@ export interface MiddlewareContext {
   readonly services: Awaited<AppServices> // ✅ 强类型，不是 unknown
   readonly config: Awaited<AppConfig>     // ✅ 中间件可直接读配置（cors origins / 限流上限）
   readonly clients: ClientsView<AppClients>
-  // ❗ 故意没有 resources / env —— 中间件要访问数据层必须穿过 service
+  // ❗ 故意没有 stores / env —— 中间件要访问数据层必须穿过 service
 }
 
-/** 一个已构造好的中间件：接收 app 的注册函数；不参与生命周期（要常驻资源放 services） */
+/** 一个已构造好的中间件：接收 app 的注册函数；不参与生命周期（要常驻存储放 services） */
 export type Middleware = (app: AppInstance) => void | Promise<void>
 
 export interface MiddlewareUnit {
@@ -232,11 +233,11 @@ export type MiddlewareEntry = MiddlewareUnit | Middleware
 export type MiddlewaresFactory = (ctx: MiddlewareContext) => MiddlewareEntry[]
 ```
 
-- **可见性**：`middlewares` 比 `routers` **多一个 `config`**，但**同样没有 `resources`** —— 中间件不得直连数据层。
+- **可见性**：`middlewares` 比 `routers` **多一个 `config`**，但**同样没有 `stores`** —— 中间件不得直连数据层。
 - **返回数组，不是对象**：注册序是安全属性（`cors` 必须在 `auth` 之前、`auth` 在限流之前），而对象枚举序由 JS 引擎决定；数组把顺序交还给书写顺序。裸函数由框架补占位名 `middleware[i]`。
-- **标准工厂返回具名 `MiddlewareUnit`**（`createCorsMiddleware` / `createRateLimitMiddleware` / `createAuthMiddleware`），调用方摆进数组即可。
+- **标准工厂返回具名 `MiddlewareUnit`**（`createCorsMiddleware` / `createRateLimitMiddleware` / `createAuthMiddleware`），调用方摆进数组即可。—— **已否决**：`middlewares` 数组与这组 `createXxxMiddleware` 工厂均已删除，现行内置插件由框架预设默认安装、业务不注册（`auth` 的能力来自 `services.auth`），见 `design.md` §4.2 / §5.2 / §10-38。
 
-### 2.7 `routers` —— `app + services + clients`（**无 resources / config**）
+### 2.7 `routers` —— `app + services + clients`（**无 stores / config**）
 
 ```ts
 export interface RouterContext {
@@ -250,7 +251,7 @@ export interface RouterContext {
 export type RoutersFactory = (ctx: RouterContext) => void | Promise<void>
 ```
 
-- **没有 `resources` / `env` / `config`** → 路由**绕不过 service**（想直连 `ctx.resources.database` 是编译错误）。
+- **没有 `stores` / `env` / `config`** → 路由**绕不过 service**（想直连 `ctx.stores.database` 是编译错误）。
 - `ctx.services` 强类型 → 路由里 `services.user.get(...)` 有完整签名与返回类型。
 
 ### 2.8 `ServerConfig` / `Server` / `defineServer`
@@ -259,7 +260,7 @@ export type RoutersFactory = (ctx: RouterContext) => void | Promise<void>
 export interface ServerConfig {
   app: AppIdentity
   permissions?: PermissionsConfig
-  resources: ResourcesFactory
+  stores: StoresFactory
   config: ConfigFactory
   clients: ClientsFactory
   services: ServicesFactory
@@ -405,7 +406,7 @@ export interface ServerTypeRegistry {}
 type RegistrySlot<Key extends string, Fallback> =
   ServerTypeRegistry extends Record<Key, infer Value> ? Value : Fallback
 
-export type AppResources = RegistrySlot<'resources', object>
+export type AppStores = RegistrySlot<'stores', object>
 export type AppConfig = RegistrySlot<'config', object>
 export type AppClients = RegistrySlot<'clients', object>
 export type AppServices = RegistrySlot<'services', object>
@@ -413,12 +414,12 @@ export type AppEnvExtension = RegistrySlot<'env', object>
 export type AppEnv = ConfigEnv & AppEnvExtension
 
 export type Live<T> = { [K in keyof T as T[K] extends false ? never : K]: T[K] }
-export type ResourcesView<Resources> = Live<Awaited<Resources>>
+export type StoresView<Stores> = Live<Awaited<Stores>>
 export type ClientsView<Clients> = Live<Awaited<Clients>>
 ```
 
 - **不再需要 `NoInfer`**：槽位类型不参与推导，也就没有「下游 ctx 反推污染上游」的问题。
-- 注册表为空（框架自身 / 未声明）时槽位回落 `object`；错误出现在第一次使用槽位类型的地方（`ctx.resources.database` 报「属性不存在」），运行期行为不变。
+- 注册表为空（框架自身 / 未声明）时槽位回落 `object`；错误出现在第一次使用槽位类型的地方（`ctx.stores.database` 报「属性不存在」），运行期行为不变。
 
 ---
 
@@ -428,26 +429,26 @@ export type ClientsView<Clients> = Live<Awaited<Clients>>
 
 | # | 写法 | 期望错误 |
 |---|---|---|
-| 1 | `resources: ({ config }) => ...` | `config` 不存在于 `ResourcesContext` |
-| 2 | `resources: ({ services }) => ...` | `services` 不存在 |
+| 1 | `stores: ({ config }) => ...` | `config` 不存在于 `StoresContext` |
+| 2 | `stores: ({ services }) => ...` | `services` 不存在 |
 | 3 | `config: (ctx) => ctx.services.x` | `services` 不存在于 `ConfigContext` |
 | 4 | `services: (ctx) => ctx.services.a` | **`services` 不存在于 `ServiceContext`** ← 禁互依 |
-| 5 | `routers: (ctx) => ctx.resources.database` | **`resources` 不存在于 `RouterContext`** ← 禁绕层 |
+| 5 | `routers: (ctx) => ctx.stores.database` | **`stores` 不存在于 `RouterContext`** ← 禁绕层 |
 | 6 | `routers: (ctx) => ctx.config` | `config` 不存在 |
 | 7 | `services: () => ({ count: 1 })` | 原始类型值被拒 |
 | 8 | `startServer({ ...裸 ServerConfig })` | 缺 `__brand`，不是 `Server` |
 | 9 | `defineServer({ ... })` 缺 `version` | `AppIdentity.version` 必填 |
-| 10 | `ctx.resources.cache`（当 `cache: false`） | 键被 `Live<>` 剔除 |
+| 10 | `ctx.stores.cache`（当 `cache: false`） | 键被 `Live<>` 剔除 |
 | 11 | `config: (ctx) => ctx.app` | `app` 不存在 |
-| 12 | `middlewares: (ctx) => ctx.resources.database` | **`resources` 不存在于 `MiddlewareContext`** ← 中间件禁直连数据层 |
+| 12 | `middlewares: (ctx) => ctx.stores.database` | **`stores` 不存在于 `MiddlewareContext`** ← 中间件禁直连数据层 |
 | 13 | `middlewares: (ctx) => ctx.env` | `env` 不存在 |
 | 14 | **`services: (ctx) => ctx.env.DATABASE_URL`** | **`env` 不存在于 `ServiceContext`** ← 服务层禁读 env |
-| 15 | `config: (ctx) => ctx.registerClassifyError` | **`registerClassifyError` 是 resources 槽位专属能力** ← `ConfigContext` 不存在 |
+| 15 | `config: (ctx) => ctx.registerClassifyError` | **`registerClassifyError` 是 stores 槽位专属能力** ← `ConfigContext` 不存在 |
 | 16 | `services: (ctx) => ctx.registerClassifyError` | **`registerClassifyError` 不存在于 `ServiceContext`** |
 | 17 | `middlewares: (ctx) => ctx.registerClassifyError` | **`registerClassifyError` 不存在于 `MiddlewareContext`** |
 | 18 | `routers: (ctx) => ctx.registerClassifyError` | **`registerClassifyError` 不存在于 `RouterContext`** |
 | 19 | 同项目再声明一份形状不同的 `ServerTypeRegistry` | 声明合并冲突（同一槽位不可声明成不同类型） |
-| 20 | 漏声明注册表后读 `ctx.resources.database` / `testServer.services.xxx` | 槽位为 `object` → 属性不存在 |
+| 20 | 漏声明注册表后读 `ctx.stores.database` / `testServer.services.xxx` | 槽位为 `object` → 属性不存在 |
 
 ---
 
@@ -457,4 +458,4 @@ export type ClientsView<Clients> = Live<Awaited<Clients>>
 2. **`TestServer`**：无泛型，槽位类型来自注册表（`design.md` §3.2）。
 3. **配置刷新**：`ctx.config` 是深层 Proxy 活视图；节拍 / 手动刷新归框架（`design.md` §10-13）。
 4. **信封类型（`envelope` + 自定义 `SerializerReply`）**：仍需 spike 验证可行（`design.md` §5）。这是本文件唯一保留的未决项。
-5. **测试对象与类型**：`createTestServer` 的返回值 `TestServer` 无 Server 槽位泛型（槽位类型来自注册表），`TestServerOf<typeof server>` 随注册表迁移退场；逐用例复位是 `reset()`，换环境才 `reprovision()`（`design.md` §7.5 / §10-32）。曾裁定的单元句柄与 `createTest*Context` 已撤销（`T2-layered-test-toolkit.md`）；负向用例沿用本文件的 §4 口径：测试拿到的 ctx 同样不得越层。
+5. **测试对象与类型**：`createTestServer` 的返回值 `TestServer` 带工厂推导出的泛型，测试侧类型用 `typeof testServer`（不导出 `TestServerOf`）；逐用例复位是 `reset()`，换环境才 `reprovision()`（`design.md` §7.5 / §10-32）。曾裁定的单元句柄与 `createTest*Context` 已撤销（`T2-layered-test-toolkit.md`）；负向用例沿用本文件的 §4 口径：测试拿到的 ctx 同样不得越层。

@@ -45,21 +45,21 @@
 | `source/app.ts` | 119 | 手工装配：Fastify 构造（`logger: config.debug` / `trustProxy: true`，:40-43）、Prisma adapter（:46-48）、`mode` 跳过 globalConfig/clients（:51-58）、注册 zod compiler（:60-61）、注册 4 个插件（:63-70）、创建 7 个 service（:72-88）、注册 7 个 router（:93-99）、`onClose` 手工清理（:102-115）、`ready()`（:117） | **删除** → `server.ts`（定义） |
 | `source/index.ts` | 47 | `createApp()` → `listen` → 手写 4 个信号/异常处理（:27-39）→ 日志 | **删除** → 7 行 `startServer(server)` |
 | `source/plugins/auth.ts` | 270 | 下游 token 校验：cookie/header 解析（:54-69）、`accessControls` 与 `/reference` 补丁（:71-87）、`operationId` 补丁（:89-107）、组装 gateway body（:109-129）、`extractPermissionOperations`（:131-153）、`onRequest` 校验 + 错误码映射 + `request.id/user/token` 覆写（:160-237）、`onReady` 权限注册（:239-268，吞错 :261-266） | **删除**（能力进 common；类型增强必须由 common 提供，见 B4） |
-| `source/plugins/cors.ts` | 9 | `@fastify/cors`，`origin: true, credentials: true`（:7），**完全不读配置** | **删除**（`createCorsMiddleware` 默认） |
-| `source/plugins/openapi.ts` | 50 | swagger + scalar `/reference`；`version` 取 `config.version`（:19）、`servers` 取 `process.env.SERVER_URL \|\| localhost:3000`（:13）、`onListen` 打印 | **删除**（`createOpenApiMiddleware`） |
-| `source/plugins/response.ts` | 176 | 404（:12-16，**直接 `send(error)` → 信封破损，D-R1**）、`UserError/SystemError` 分支（:19-36）、zod 校验错（:38-52）、序列化错（:54-69）、**5 个 Prisma 错误分支**（:72-154）、未知错误（:156-173） | **删除**（`createResponseMiddleware` + `database.classifyError()`） |
+| `source/plugins/cors.ts` | 9 | `@fastify/cors`，`origin: true, credentials: true`（:7），**完全不读配置** | **删除**（改由 `corsPlugin` 提供；原 `createCorsMiddleware` 工厂已删除，见 `../design.md` §10-37） |
+| `source/plugins/openapi.ts` | 50 | swagger + scalar `/reference`；`version` 取 `config.version`（:19）、`servers` 取 `process.env.SERVER_URL \|\| localhost:3000`（:13）、`onListen` 打印 | **删除**（core 内置；原 `createOpenApiMiddleware` 工厂已删除） |
+| `source/plugins/response.ts` | 176 | 404（:12-16，**直接 `send(error)` → 信封破损，D-R1**）、`UserError/SystemError` 分支（:19-36）、zod 校验错（:38-52）、序列化错（:54-69）、**5 个 Prisma 错误分支**（:72-154）、未知错误（:156-173） | **删除**（core 响应层 + `defineStore` 的 `classifyError`；原 `createResponseMiddleware` 工厂已删除） |
 | `source/plugins/auth.test.ts` | 45 | 仅测 `extractPermissionOperations`（3 个用例） | **删除**（用例迁 common；见 §4 B5/测试计数） |
 | `source/config/index.ts` | 6 | `loadConfig()` + `loadPostgresConfig` + `export * from './global-config'` | **改写** → `defineConfig()`（36 行） |
 | `source/config/config.ts` | 130 | port（:18-34，`API_PORT`，默认 **8428**）、debug 派生（:48）、`version` 取 `SERVICE_VERSION \|\| '3.0.0-beta.10'`（:49）、URL/schema 解析（:56-116）、`loadPostgresConfig` / `loadTestPostgresConfig`（:121-130）、占位 DSN（:13-14） | **删除**（能力进 `defineConfig`/`preset`；URL 访问器见 F6） |
 | `source/config/load-env.ts` | 39 | 三层 `.env` 加载 + 外部注入最高（与 notice md5 相同） | **删除**（`defineConfig` 自动执行；但 tooling 仍需要 `loadEnvFiles`，见 F6） |
-| `source/config/global-config.ts` | 148 | 进程级单例：`server/cors/account/storage` 四 key（:9-22, :35）、`findMany` 加载（:34-48）、60s 定时刷新（:62-68）、`refreshGlobalConfig`（:75-79）、`disposeGlobalConfig`（:84-90）、便捷 getter（:95-148，其中 `getCookieNames`/`getCorsOrigins`/`isCorsEnabled`/`getServerUrl` **全仓零调用**） | **删除**（`createGlobalConfigMiddleware` + 声明；但 service 侧访问路径是 B1） |
+| `source/config/global-config.ts` | 148 | 进程级单例：`server/cors/account/storage` 四 key（:9-22, :35）、`findMany` 加载（:34-48）、60s 定时刷新（:62-68）、`refreshGlobalConfig`（:75-79）、`disposeGlobalConfig`（:84-90）、便捷 getter（:95-148，其中 `getCookieNames`/`getCorsOrigins`/`isCorsEnabled`/`getServerUrl` **全仓零调用**） | **删除**（改由 `config` 槽位的 `ConfigFactory` 承担；原 `createGlobalConfigMiddleware` 工厂已删除；但 service 侧访问路径是 B1） |
 | `source/config/config.mock.ts` | 15 | 测试用 `createMockConfig()` | **改写**（跟随新 config 形状） |
 | `source/config/global-config.mock.ts` | 77 | 独立的假 globalConfig（含 storage 假值） | **删除**（改为注入假 API） |
 | `source/helpers/config-loader.ts` | 55 | 废弃包装类，申明「已废弃」，构造参数 `_systemConfigService` **完全未使用**（:13），实际是 `await import('@root/config/global-config')` + null 检查（:20-53） | **删除**（archive 直接读 globalConfig；见 B1） |
 | `source/helpers/context/index.ts` | 35 | `{ log }` 版 `RequestContext` + `createContext`（no-op logger 兜底） | **可删**（改用 `request.ctx`；否则保留） |
 | `source/test/mock-context.ts` | 21 | `createMockRequestContext` | **删除**（全仓零调用点，已是死文件） |
 
-> 注：「改为」列中的 v2.1 API（`defineConfig` / `preset` / `createGlobalConfigMiddleware` / `createOpenApiMiddleware` / `createResponseMiddleware` 等）多数已被现行 `../design.md` 取代或删除（§3.1 / §5.1），本表仅作 v1 文件盘点与迁移历史记录。
+> 注：「改为」列中的 v2.1 API（`defineConfig` / `preset` / `createGlobalConfigMiddleware` / `createOpenApiMiddleware` / `createResponseMiddleware` 等）多数已被现行 `../design.md` 取代；其中 `createXxxMiddleware` 这组工厂**已全部删除**（现行是标准 Fastify 插件值 + `config` 槽位，`../design.md` §10-37）。本表仅作 v1 文件盘点与迁移历史记录。
 
 ### 1.2 客户端与生成代码
 
@@ -87,7 +87,7 @@
 
 | 文件 | 行 | 职责 | v2.1 处置 |
 |---|---:|---|---|
-| `source/test/app.ts` | 74 | 自建 lite Fastify（zod compiler + response handler + 可选 `withAuth` 用户装饰 + 路由注入） | **保留并改写**（换 v2 response middleware；见 F13） |
+| `source/test/app.ts` | 74 | 自建 lite Fastify（zod compiler + response handler + 可选伪造用户装饰 + 路由注入） | **保留并改写**（换 v2 response middleware；见 F13） |
 | `source/test/setup.ts` | 7 | `vi.mock('@root/config')` + `vi.mock('@root/config/global-config')` | **重写**（后者模块将不存在） |
 | `source/test/global-setup.ts` | 26 | `prisma db push` 到 `*_test`；import 被删的 `config/config` | **必须改**（F6） |
 | `source/test/prisma.ts` | 36 | `createTestDb()` 用 `loadTestPostgresConfig()`（:3,:9） | **改 import** |
@@ -321,7 +321,7 @@ clients: ({ globalConfig }) => {
 },
 ```
 
-同时 `middleware.auth` 必须写 `createAuthMiddleware({ verify })`（把 `gatewayVerify` + 错误码映射包成 `verify`），**不能再吃默认值**。这等于把 `plugins/auth.ts` 的 270 行搬进 `server.ts`，与「server.ts ≤ 30 行」的验收目标冲突 → 变体 B 实际只能把 adapter 留在 `source/auth/verify.ts`。见 F12。
+同时 auth 侧必须交出 `AuthClient`（把 `gatewayVerify` + 错误码映射包成 `verify`，作为 `services.auth` 产出、由框架预设交给内置 `auth` 插件，`../design.md` §10-23 / §10-24 / §10-38），**不能再吃默认值**。这等于把 `plugins/auth.ts` 的 270 行搬进 `server.ts`，与「server.ts ≤ 30 行」的验收目标冲突 → 变体 B 实际只能把 adapter 留在 `source/auth/verify.ts`。见 F12。
 
 ### 2.6 附录 B：测试基建的最小改法（不在任务要求的 4 个文件内，但不改则测试跑不起来）
 
@@ -547,7 +547,7 @@ declare module 'fastify' {
 
 建议：
 1. M1 前必须在每个环境执行 `select key,value from "SystemConfig" where key='cors'`，无值则先写入 `{enabled:true, origins:[console 域]}`；把这条写进 §10 风险表（现在只写了「核对 globalConfig.cors.origins 是否已配置」，没写「release 从来没有写入方」这个事实）。
-2. 或 release 首版显式 `middleware: { cors: createCorsMiddleware({ origins: '*' , credentials: true }) }` 保持现状，再单独一次变更收紧（推荐：把行为变更与框架迁移解耦，避免排障时两个变量同时动）。
+2. 或 release 首版保留 `corsPlugin` 的默认全开行为（现行 `corsPlugin` 不接受 options，收紧要另立决策），再单独一次变更收紧（推荐：把行为变更与框架迁移解耦，避免排障时两个变量同时动）。
 
 ---
 
@@ -573,7 +573,7 @@ declare module 'fastify' {
 **F11｜`preset.passthrough()` 丢掉配置值校验**
 
 现状：写入时校验（`system/config/service.ts:83-102` → `s.parseSystemConfig`），读取时只判 null（`config-loader.ts:24-27`）。v2 §5.8 承诺「值 schema 校验后使用，非法配置启动期 warn 到具体 key」——但 §4.1 示例全用 `passthrough()`，等于放弃。
-建议：允许 `globalConfig.keys` 直接放 zod schema（`createGlobalConfigMiddleware({ keys: Record<string, ZodType> })` 本来就允许），release 传 `StorageConfigSchema` / `AccountServiceConfigSchema` / `ServerConfigSchema` / `CorsConfigSchema`。代价是 `config/index.ts` 会 import `modules/system/config/schema.ts`（该文件又 import `@taicode/common-server` 的 `routerSchema`）→ **配置层依赖业务路由 schema**，分层难看。替代：把 4 个纯值 schema 从 `modules/system/config/schema.ts` 抽到 `source/config/schema.ts`（业务无感，纯粹搬家）。这条不阻塞，但会影响「启动期校验」这个卖点是否兑现。
+建议：在 `config` 槽位的 `ConfigFactory` 里直接返回经 zod 解析的值（该工厂本来就能 import 业务 schema），release 传 `StorageConfigSchema` / `AccountServiceConfigSchema` / `ServerConfigSchema` / `CorsConfigSchema`。代价是 `config` 工厂所在文件会 import `modules/system/config/schema.ts`（该文件又 import `@taicode/common-server` 的 `routerSchema`）→ **配置层依赖业务路由 schema**，分层难看。替代：把 4 个纯值 schema 从 `modules/system/config/schema.ts` 抽到 `source/config/schema.ts`（业务无感，纯粹搬家）。这条不阻塞，但会影响「启动期校验」这个卖点是否兑现。
 
 ---
 
@@ -594,9 +594,9 @@ declare module 'fastify' {
 **F13｜`createTestApp` 与 v2 的「测试入口」
 
 release **没有** `createApp({mode:'test'})`；取而代之是自建 lite app（`test/app.ts:21-73`），只装 zod compiler + response handler + 假用户，**不碰 DB、不碰 auth、不 listen**，7 个调用点共用。改成 `startServer(server,{listen:false})` 会：连 `DATABASE_URL`（不是 `TEST_DATABASE_URL`）、装全量 auth（需要 account 可达）、注册全部 router（慢 3-5 倍）、`request.user` 变成真实的 undefined 而非测试假用户。→ **这 7 个调用点不应迁**。
-建议：`test/app.ts` 只做一处替换（`createResponseHandler()` → `createResponseMiddleware()`），并在设计里承认「**仓库自有测试 harness 是正当的 L3 用法**」，不要把它写进 migration checklist 强制迁移。
+建议：`test/app.ts` 不做替换（响应层归 core，自建 lite app 若保留则继续用自己的 handler），并在设计里承认「**仓库自有测试 harness 是正当的 L3 用法**」，不要把它写进 migration checklist 强制迁移。
 
-> 注：`createResponseMiddleware` 已收回 core、不再对外提供（`../design.md` §5.1 / §5.2）；该项替换建议不再适用。
+> 注：`createResponseMiddleware` 已收回 core、不再对外提供（`../design.md` §5.1 / §5.2），该工厂本身也已删除（§10-37）；该项替换建议不再适用。
 
 ---
 

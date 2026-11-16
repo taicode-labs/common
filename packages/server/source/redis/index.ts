@@ -6,13 +6,13 @@ import type { LoggerLike, RedisHandle } from '../core/types.js'
 /**
  * 引导期 Redis / cache helper（N2 §2.13）。
  *
- * 在 `resources(ctx)` 槽位里按需调用（框架自己**不**创建 Redis）；释放**在创建处**登记：
+ * 在 `stores(ctx)` 槽位里按需调用（框架自己**不**创建 Redis）；释放**在创建处**登记：
  *
  * ```ts
- * resources: (ctx) => {
+ * stores: (ctx) => {
  *   const redis = createRedis(ctx.env, ctx.log)          // 无 REDIS_URL → undefined
  *   if (redis) {
- *     ctx.disposer.add(() => redis.dispose())            // 关闭时 resources 阶段最后 flush
+ *     ctx.disposer.add(() => redis.dispose())            // 关闭时 stores 阶段最后 flush
  *   }
  *   return { redis, cache: createCache({ env: ctx.env, prefix: 'account', redis }) }
  * }
@@ -20,13 +20,13 @@ import type { LoggerLike, RedisHandle } from '../core/types.js'
  *
  * `REDIS_URL` 由 helper 直接读 `env`（固定约定），**不**取自 `config`；`redis` / `cache` 一律是
  * **惰性包装**：构造时不建连、不 ping，首次真正使用才建连 —— 「出 spec 不连库/Redis」结构性成立。
- * 释放永远走调用方在 `ctx.disposer` 里的登记，框架不替资源持有句柄。
+ * 释放永远走调用方在 `ctx.disposer` 里的登记，框架不替存储持有句柄。
  */
 
 /**
  * 构造 Redis 句柄（惰性包装：不建连、不 ping）。
  *
- * 无 `REDIS_URL` 时返回 `undefined` —— 资源包里写成 `redis: RedisHandle | undefined` 即可
+ * 无 `REDIS_URL` 时返回 `undefined` —— 存储包里写成 `redis: RedisHandle | undefined` 即可
  * （显式可选，运行时缺省）。
  */
 export function createRedis(env: ConfigEnv, log?: LoggerLike): RedisHandle | undefined {

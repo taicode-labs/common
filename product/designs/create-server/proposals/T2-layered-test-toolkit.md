@@ -30,7 +30,7 @@
 
 ## 3. 为什么撤销
 
-1. **它把「依赖」重新做成了可勾选的输入。** partial `resources` / `config` / `clients` 加缺键 Proxy 读即抛，等于承认「测试可以用半套资源、假 service」——这正是要消灭的虚假 mock；真实服务的配置从 DB 派生、权限目录在 ready 时注册、缓存失效发生在服务内部，手拼 ctx 把这些链路全部绕开。
+1. **它把「依赖」重新做成了可勾选的输入。** partial `stores` / `config` / `clients` 加缺键 Proxy 读即抛，等于承认「测试可以用半套存储、假 service」——这正是要消灭的虚假 mock；真实服务的配置从 DB 派生、权限目录在 ready 时注册、缓存失效发生在服务内部，手拼 ctx 把这些链路全部绕开。
 2. **单路由层的「真实」是假的。** core-only app 保留了信封与 schema 守卫，却把真实中间件链、真实鉴权、真实 `services` 全部拿掉；而这三者恰恰是最容易配错、最需要被验证的部分。用 `requestUser` 直接塞用户，更让「路由是否真的受保护」无法被证明。
 3. **单元句柄不自动跑 `setup()` / `init()` 是把生产语义切成了两半。** 生产装配一定跑它们；测试要证明的是「这套装配跑起来对不对」，不是「工厂被调用一次对不对」。需要观察生命周期，就在真实装配上观察。
 4. **多套装配必然漂移。** 分层工具一旦成为公共 API，就要与 core 的每次契约变更同步；它本身会变成一个需要维护的平行实现。
@@ -38,12 +38,14 @@
 
 ## 4. 现行做法（规格在 §7.5）
 
-- **唯一构造器** `createTestServer(server)`：service / resource 单元、单路由 / 中间件、集成都用它；跑与 `startServer` 逐行相同的装配，只去掉 listen 与信号处理器，不接受槽位覆盖。
-- **单测 = 跑完整槽位再取一个**：`testServer.services.*` / `testServer.resources.*` 是真实装配产物；外部叶子从生产工厂的参数缝注入。
-- **单路由 / 中间件 = 真实 app**：`testServer.app.inject()`，登录走真实 `signIn()`。
-- **用例间复位**：`reset()`（七步，实例不变）默认；`reprovision()`（四步，返回新实例）只用于换环境。
+- **唯一构造器** `createTestServer(server)`：service / store 单元、单路由 / 中间件、集成都用它；跑与 `startServer` 逐行相同的装配，只去掉 listen 与信号处理器，不接受槽位覆盖。
+- **单测 = 跑完整槽位再取一个**：`testServer.services.*` / `testServer.stores.*` 是真实装配产物；外部叶子从生产工厂的参数缝注入。
+- **单路由 / 中间件 = 真实 app**：`testServer.app.inject()`，身份走真实 `testServer.auth.issueSession()`。
+- **用例间复位**：`reset()`（闸门 + 四步，实例不变）默认；`reprovision()`（四步，返回新实例）只用于换环境。
 - **同一套 `testdata/`**：所有用例共享基线，`clean()` + `load()` 在 `reset()` 里按固定顺序串起来。
 
 ## 5. 因此不得再出现
 
 `createTestResources` / `createTestConfig` / `createTestClients` / `createTestService` 句柄，`createTestMiddlewareContext` / `createTestRouterContext` / core-only app，ctx-only 单元构造器，partial 依赖 + 缺键 Proxy，`requestUser` / `requestToken`，`autoInit`、显式阶段驱动——都只能以「已撤销」的陈述出现（`design.md` §11-2 已登记）。
+
+`T3-shared-test-auth.md` 的 `testServer.auth` / `services` 槽位 `auth` 键组合定义 / `testAuth` 替身**不是**分层工具：它们跑在 `createTestServer` 的同一台真实装配上，不提供阶段句柄、不提供 core-only app、不 partial 依赖，**不恢复**本文任何已撤销方案（`design.md` §10-33）。

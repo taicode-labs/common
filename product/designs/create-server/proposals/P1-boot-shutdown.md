@@ -42,7 +42,7 @@
 - **openapi**：`servers`/`version`/transform/`/reference` 基座 —— P2。P1 的 openapi 仍由各服务 `plugins/openapi.ts` 原样注册。
 - **schema**：只搬「`setValidatorCompiler` + `setSerializerCompiler`」这两行机制；`responseSchema`/错误响应 schema（release D-R2 的雷）不动 —— P3。
 - **cors**：语义与默认值一律不动（notice 版原样留在各服务）—— P3。
-- **auth**：只搬「注册位置」不搬实现；`createAuthMiddleware()` 仍由各服务自行提供 —— P4。
+- **auth**：只搬「注册位置」不搬实现；`authPlugin` 与 `AuthClient` 的接线由框架预设完成，业务只提供 `services.auth`（`../design.md` §5.2 / §10-38）—— P4。
 - **rate-limit**：账号侧限流插件与 `RedisRateLimitStore` 接线 —— P3。
 - **database 的 Prisma 默认实现**：`createPrismaDatabaseModule`（含 `PrismaPg` 适配、`classifyError`）—— P3 随 response 一起落。P1 只提供**端口**，`createClient` 由各服务注入（现状 `loadPostgresConfig → PrismaPg → PrismaClient` 三行原样保留在仓内）。
 - **测试库隔离脚本下沉**（notice D-N1）—— 独立小 PR，不夹带。

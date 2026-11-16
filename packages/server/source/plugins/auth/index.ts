@@ -1,27 +1,24 @@
 import { catchIt, SystemError, UserError } from '@taicode/common-base'
 
-import { readConfigKey } from '../../boot/context.js'
-import { readServerIdentity } from '../identity/index.js'
-import { extractPermissionCatalog } from '../permission-operations/index.js'
-import { readServerPermissions } from '../permissions/index.js'
+import { readConfigKey } from '../../core/boot/context.js'
+import { readServerContext } from '../../core/server-context.js'
+import { asGlobalPlugin } from '../global.js'
+import { readServerIdentity } from '../../core/modules/identity/index.js'
+import { extractPermissionCatalog } from '../../core/modules/permission-operations/index.js'
+import { readServerPermissions } from '../../core/modules/permissions/index.js'
 
-import type { AuthClient, AuthVerifyPayload } from '../auth-provider/index.js'
-import type { PermissionOperation } from '../permission-operations/index.js'
-import type { AccessControl } from '../../type-augment.js'
-import type {
-  AppIdentity,
-  LoggerLike,
-  Middleware,
-  MiddlewareContext,
-  MiddlewareUnit,
-  PermissionRoleDefinition,
-} from '../../types.js'
-import type { FastifyInstance, FastifyRequest } from 'fastify'
+import type { AuthClient, AuthVerifyPayload } from '../../core/modules/auth-provider/index.js'
+import type { PermissionOperation } from '../../core/modules/permission-operations/index.js'
+import type { AccessControl } from '../../core/type-augment.js'
+import type { AppIdentity, LoggerLike, PermissionRoleDefinition } from '../../core/types.js'
+import type { FastifyInstance, FastifyPluginAsync, FastifyRequest } from 'fastify'
 
 /**
- * 标准中间件单元 `auth`（可替换）。
+ * 内置插件 `auth`（**框架默认安装**；鉴权提供方可替换）。
  *
- * 本单元只做「**框架语义**」，不碰任何鉴权提供方的 HTTP：
+ * 业务不注册本插件，唯一的供给是 `services.auth`（形状闸门 `AuthGate`）：
+ * 预设从槽位取出它传给本插件，缺席时告警并跳过。本单元只做「**框架语义**」，不碰任何鉴权
+ * 提供方的 HTTP：
  *
  * 1. 跳过判定（**固定**：`OPTIONS` → 无匹配路由）；`NoLoginRequired` 的免登录语义在
  *    请求期展开为「有凭证就解析、解析失败按匿名放行」，**不会**跳过身份解析；
@@ -35,12 +32,12 @@ import type { FastifyInstance, FastifyRequest } from 'fastify'
  * - **操作清单**从 OpenAPI 文档派生（`app.swagger()`）：core 保证「所有路由必须声明 schema」
  *   （缺失直接启动失败），所以文档里出现什么，权限系统里就有什么，不存在两套来源漂移的可能；
  *   每条操作的角色引用来自路由上的 `routerSchema({ permissions })`（`x-permissions` 角色 key 数组）。
- * - **角色元数据**从 `defineServer({ permissions: { roles } })` 读取（core 在装配时挂到 `app` 上，
+ * - **角色元数据**从 `defineServer({ roles })` 读取（core 在装配时挂到 `app` 上，
  *   见 `core/modules/permissions`）。元数据是服务级事实，同一个角色会被多条路由引用，
  *   写在路由上必然出现同一 key 多份副本——理由见 `core/types.ts` 的 `PermissionRoleDefinition`。
  *
- * **提供方是业务注入的，且可替换**（本文件的 `client`，类型见
- * `core/modules/auth-provider`）：account 只是当前的主要实现，不是框架的预设——
+ * **提供方是业务注入的，且可替换**（`services.auth`，契约见 `core/modules/auth-provider`）：
+ * account 只是当前的主要实现，不是框架的预设——
  * 自建 IAM、OIDC 网关、进程内静态校验都可以填进来。客户端构造需要地址、凭证、
  * 协议与 HTTP 栈，这些只有业务侧才知道怎么配，框架不提供实现（设计 §5.2.2）。
  *
@@ -65,7 +62,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify'
 export type AuthVerifyInput = AuthVerifyPayload
 
 /** 请求元信息 / 校验结果（形状定义在 auth-provider 契约里） */
-export type { AuthVerifyMetadata, AuthVerifyResult } from '../auth-provider/index.js'
+export type { AuthVerifyMetadata, AuthVerifyResult } from '../../core/modules/auth-provider/index.js'
 
 /**
  * `auth` 中间件的配置面：**只接受输入参数**，不提供行为开关。
@@ -73,11 +70,11 @@ export type { AuthVerifyMetadata, AuthVerifyResult } from '../auth-provider/inde
  * 标准行为（跳过判定 / 错误归类 / 权限自注册）由框架固定，不开放覆盖——
  * 见文件头的「为什么配置面只有两个字段」。
  */
-export interface AuthMiddlewareOptions {
+export type AuthPluginOptions = {
   /**
    * 鉴权提供方客户端（**必填**，业务服务实现；框架只定义契约，**允许任意实现替换**）。
    *
-   * 由业务在自己的 `middlewares` 槽位里构造（可读 `ctx.config` / `ctx.services`），
+   * 由框架预设从 `services` 槽位取出（`services.auth`，可读 `ctx.config` / `ctx.client`），
    * 职责：校验凭证 + 上报权限目录。account 只是其中一种实现——自带校验逻辑的服务
    * （如 account 自己）实现同一个接口走进程内调用即可，不必绕 HTTP 回自己。
    * 契约见 `core/modules/auth-provider`。
@@ -197,7 +194,7 @@ function normalizeRoleDefinitions(roles: readonly PermissionRoleDefinition[]): P
  * - **操作**来自 `app.swagger()`（OpenAPI 文档）：不再同时维护一份 `onRoute` 注册表，两套来源
  *   必然漂移（`HEAD` / 前缀 / 插件路由只要有一处处理不同就对不上）。每条操作的角色引用
  *   （`permissions: string[]`）就是路由上写的 role key。
- * - **角色元数据**来自 `defineServer({ permissions: { roles } })`：core 装配时挂到 `app` 上，
+ * - **角色元数据**来自 `defineServer({ roles })`：core 装配时挂到 `app` 上，
  *   这里读回来做最终归一。它**不在文档里**，因为元数据是服务级事实，不属于某一条路由。
  *
  * 返回形状比公开的 `PermissionCatalog` 多一个 `roles`：后者是「从文档里能提取到什么」的产物，
@@ -285,89 +282,96 @@ async function submitPermissionOperations(client: AuthClient, log: LoggerLike, i
 }
 
 /**
- * 构造标准 `auth` 中间件（具名单元 `name: 'auth'`）。
+ * 内置 `auth` 插件。
  *
- * `client` **必填**（类型上）且必须有运行期实现：装了鉴权却没有校验实现是配置错误，
- * 构造期直接抛错——不留「请求期才 fail-closed」的窗口，也不允许静默放行。
+ * 它是一个**普通 Fastify 插件**，但**只由 `plugins/preset.ts` 注册**（业务不碰它）：
+ *
+ * ```ts
+ * services: () => ({ auth: createAccountAuthClient(...) })   // 业务只做这一件事
+ * ```
+ *
+ * 插件从根实例上读回本次装配的 `ServerContext`（`readServerContext`），因此调用点只传
+ * options，不传 `ctx`。`client` **必填**（类型上）且必须有运行期实现：装了鉴权却没有
+ * 校验实现是配置错误，注册后执行插件体时直接抛错——不留「请求期才 fail-closed」的窗口，
+ * 也不允许静默放行。
  */
-export function createAuthMiddleware<C = unknown, S = unknown>(ctx: MiddlewareContext<C, S>, options: AuthMiddlewareOptions): MiddlewareUnit {
+export const authPlugin: FastifyPluginAsync<AuthPluginOptions> = asGlobalPlugin('taicode/auth', async (app, options) => {
   const client = options?.client
 
   if (!client || typeof client.verify !== 'function') {
-    throw new Error(
-      '[auth] auth 中间件缺少校验实现：请通过 `createAuthMiddleware(ctx, { client })` 注入鉴权提供方',
+    throw new SystemError(
+      'INTERNAL_SERVER_ERROR',
+      undefined,
+      '[auth] 缺少校验实现：请提供 `services.auth`（实现 AuthClient）；本插件由框架预设注册，勿手工注册',
     )
   }
 
-  const register: Middleware = (app: FastifyInstance) => {
-    const identity = readServerIdentity(app)
-    if (!identity) {
-      throw new Error('[auth] 读不到身份块：`createAuthMiddleware` 必须挂在 `startServer` / `generateOpenApi` 的 app 上')
-    }
-
-    app.addHook('preValidation', async (request) => {
-      if (shouldSkip(request)) {
-        return
-      }
-
-      const optionalLogin = request.routeOptions.config?.accessControls?.includes('NoLoginRequired') === true
-
-      // cookie 名**请求期**解析：显式参数优先，其次现读配置（配置可被运维改动）
-      const { token, apiKey } = extractAuth(request, resolveCookieNames(ctx.config, options.cookieNames))
-      if (!token && !apiKey) {
-        // 免登录路由：没有凭证就直接匿名，不必白跑一次校验（探针 / 文档抓取都属于这一类）
-        if (optionalLogin) {
-          return
-        }
-        throw new UserError('INVALID_TOKEN', undefined, '缺少访问凭证')
-      }
-
-      const verifyInput: AuthVerifyInput = {
-        token,
-        apiKey,
-        service: identity.service,
-        // 权限目录同源、与 url 解耦：优先路由 `schema.operationId`，未声明时回落 url
-        operation: request.routeOptions?.schema?.operationId ?? request.routeOptions?.url,
-        resource: request.params as Record<string, unknown>,
-        accessControls: request.routeOptions?.config?.accessControls as AccessControl[] | undefined,
-        metadata: {
-          requestId: request.id,
-          method: request.method,
-          url: request.url,
-          ip: request.ip,
-          ips: request.ips,
-          userAgent: request.headers['user-agent'],
-          referrer: request.headers.referer,
-        },
-      }
-
-      try {
-        const result = await client.verify(verifyInput)
-        request.user = result.user
-        request.token = result.token ?? token
-      } catch (error) {
-        // 免登录路由：凭证坏了也只是「没有身份」，不能因为一个过期 cookie 把公开接口变成 400
-        if (optionalLogin) {
-          return
-        }
-        throw toStandardAuthError(error)
-      }
-    })
-
-    // 权限目录自注册：**运行期无条件执行**（唯一前提是有 client，而 client 是必填的）。
-    //
-    // 时点必须晚于 `ready()`：`app.swagger()` 只有就绪后才可用（swagger 自身也挂 `onReady`）。
-    // 用 `ctx.onReady` 而不是 `app.addHook('onReady')`，是因为它同样能在测试复位时**重放**：
-    // `TestServer.reset()` 清库会把权限目录一起抹掉，只跑一次的钩子会让复位后的世界
-    // 失去全部已注册操作（所有接口一律 Deny）。注册任务本身是幂等 upsert，重放安全。
-    //
-    // **为什么不需要区分入口**：`generateOpenApi` 根本不注册中间件（它只装路由与 schema
-    // 契约），所以本单元在出文档路径里压根不会被构造，不存在「构建期误写权限系统」的可能。
-    // 这也是「出文档不装配运行期能力」的直接收益：副作用随能力一起消失，不需要额外标记。
-    ctx.onReady(async () => {
-      await submitPermissionOperations(client, ctx.log, identity, collectPermissionCatalog(app, ctx.log))
-    })
+  const ctx = readServerContext(app)
+  const identity = readServerIdentity(app)
+  if (!identity) {
+    throw new Error('[auth] 读不到身份块：`authPlugin` 必须注册在 `startServer` / `generateOpenApi` 的 app 上')
   }
 
-  return { name: 'auth', register }
-}
+    app.addHook('preValidation', async (request) => {
+    if (shouldSkip(request)) {
+      return
+    }
+
+    const optionalLogin = request.routeOptions.config?.accessControls?.includes('NoLoginRequired') === true
+
+    // cookie 名**请求期**解析：显式参数优先，其次现读配置（配置可被运维改动）
+    const { token, apiKey } = extractAuth(request, resolveCookieNames(ctx.config, options.cookieNames))
+    if (!token && !apiKey) {
+      // 免登录路由：没有凭证就直接匿名，不必白跑一次校验（探针 / 文档抓取都属于这一类）
+      if (optionalLogin) {
+        return
+      }
+      throw new UserError('INVALID_TOKEN', undefined, '缺少访问凭证')
+    }
+
+    const verifyInput: AuthVerifyInput = {
+      token,
+      apiKey,
+      service: identity.service,
+      // 权限目录同源、与 url 解耦：优先路由 `schema.operationId`，未声明时回落 url
+      operation: request.routeOptions?.schema?.operationId ?? request.routeOptions?.url,
+      resource: request.params as Record<string, unknown>,
+      accessControls: request.routeOptions?.config?.accessControls as AccessControl[] | undefined,
+      metadata: {
+        requestId: request.id,
+        method: request.method,
+        url: request.url,
+        ip: request.ip,
+        ips: request.ips,
+        userAgent: request.headers['user-agent'],
+        referrer: request.headers.referer,
+      },
+    }
+
+    try {
+      const result = await client.verify(verifyInput)
+      request.user = result.user
+      request.token = result.token ?? token
+    } catch (error) {
+      // 免登录路由：凭证坏了也只是「没有身份」，不能因为一个过期 cookie 把公开接口变成 400
+      if (optionalLogin) {
+        return
+      }
+      throw toStandardAuthError(error)
+    }
+  })
+
+  // 权限目录自注册：**运行期无条件执行**（唯一前提是有 client，而 client 是必填的）。
+  //
+  // 时点必须晚于 `ready()`：`app.swagger()` 只有就绪后才可用（swagger 自身也挂 `onReady`）。
+  // 用 `ctx.onReady` 而不是 `app.addHook('onReady')`，是因为它同样能在测试复位时**重放**：
+  // `TestServer.reset()` 清库会把权限目录一起抹掉，只跑一次的钩子会让复位后的世界
+  // 失去全部已注册操作（所有接口一律 Deny）。注册任务本身是幂等 upsert，重放安全。
+  //
+  // **出文档路径不会写权限系统**：`generateOpenApi` 虽然也执行 `assemble`（文档的唯一业务来源），
+  // 但它只跑「文档 core → 系统路由 → 路由声明 → `ready()` → `swagger()`」，**从不执行
+  // `ctx.onReady` 登记的任务**。副作用随 `runReadyTasks` 一起缺席，不需要额外标记。
+  ctx.onReady(async () => {
+    await submitPermissionOperations(client, ctx.log, identity, collectPermissionCatalog(app, ctx.log))
+  })
+})
