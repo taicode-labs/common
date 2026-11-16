@@ -91,7 +91,7 @@ assemble(ctx) = app + log + config + clients + services
 |---|---|
 | `core/env.ts` | env 加载 / 归一化，零依赖 |
 | `core/unit.ts` | `defineStore` / `defineClient` / `defineService` |
-| `core/boot/context.ts` | 分阶段 ctx、`ConfigAccess`、`readConfigKey`；**副作用**：`registerFrameworkCleanup` / `registerConfigRefresh` 目前以 `app` 为键，要改为 runtime 键 |
+| `core/boot/context.ts` | 分阶段 ctx、`ConfigAccess`、`readConfigKey`；`registerFrameworkCleanup` / `registerConfigRefresh` 已改为以 runtime 为键（P1） |
 | `core/boot/lifecycle.ts` | `initUnits` / `cleanUnits` / `disposeUnits` |
 | `core/boot/shutdown.ts` | 四阶段关闭顺序 |
 | `core/boot/steps.ts`（部分） | `resolveAppEnv` / `buildStores` / `buildConfig` / `buildClients` / `buildServices` / `runReadyTasks` |
@@ -127,7 +127,7 @@ assemble(ctx) = app + log + config + clients + services
 **四个真正的返工点**（其余都是移动文件）：
 
 1. **`BootContext` 带着 `app` / `instance`**，而所有 `build*` 步骤都收它作参数——即使这些步骤只用到 `server` / `env` / `log`。已拆成 `RuntimeBootContext`（层 1）与 `ApiBootContext extends RuntimeBootContext`（层 2）。命名为 `ApiBootContext` 而不是 `HttpBootContext`：core 面向的是「服务如何被暴露」，HTTP 只是 API 层当前的第一种实现，非 HTTP 传输（worker / CLI）不需要这个派生上下文。
-2. **旁表以 `app` 为键**（`registerConfigRefresh` / `getConfigRefresh` / `registerFrameworkCleanup` / `runFrameworkCleanups`）——层 1 没有 `app`，键要换成 runtime 对象或内部 token。
+2. ~~**旁表以 `app` 为键**（`registerConfigRefresh` / `getConfigRefresh` / `registerFrameworkCleanup` / `runFrameworkCleanups`）——层 1 没有 `app`，键要换成 runtime 对象或内部 token。~~ 已完成（P1）：键是 runtime 上下文对象；`app → runtime` 别名只存在于组合层的 `getApiConfigRefresh`。
 3. **logger 借自 `app.log`**——层 1 不能创建 Fastify，因此要么由组合层注入 `LoggerLike`，要么层 1 自带 logger 工厂（见 §3.4）。
 4. **`types.ts` / `steps.ts` / `test-server.ts` 是混合文件**——不能靠移动目录完成，必须先拆类型与函数。
 
@@ -267,12 +267,10 @@ async function attachApi(
 ): Promise<FastifyInstance>
 ```
 
-三个需要明确的点：
+三个需要明确的点（P1 已落地前两项）：
 
-1. **logger 归属**：`createApiBootContext` 当前用 `app.log`，顺序上「先有 Fastify 才有 log」。层 1 独立运行需要自己的 logger。两种做法：
-   - **组合层注入**（推荐先做）：`startServer` 先建 Fastify（此时不 listen），把 `app.log` 传给 `createRuntime`；worker 场景传自己的 logger。层 1 不引入 `pino` 依赖。
-   - **层 1 自带 logger 工厂**：用 `pino` 直建，再以 `loggerInstance` 传给 Fastify（Fastify 5 支持该选项）。多一个直接依赖，但层 1 完全自足。
-2. **旁表键**：`registerConfigRefresh` / `registerFrameworkCleanup` 改成以 `runtime`（或其内部 token）为键；插件由组合层同时拿到 `app` 与 `runtime`，登记时用 `runtime`。
+1. **logger 归属**：采用**组合层注入**。`createRuntimeBootContext(definition, env, log)` 接收 `LoggerLike`；`createApiBootContext` 先建 Fastify（不 listen），把 `app.log` 传进去；worker / CLI 传自己的 logger。层 1 因此不引入 `pino` 依赖，顺序上也不需要「先有 HTTP 才有日志」。
+2. **旁表键**：`registerConfigRefresh` / `registerFrameworkCleanup` 已改为以 **runtime 上下文对象**为键；插件由 `runAssemble` 同时拿到 `app` 与 `runtime`，登记时用 `runtime`。测试若只有 `app`，用组合层的 `getApiConfigRefresh(app)`（内部有 `app → runtime` 别名表，不参与层 1 逻辑）。
 3. **`generateOpenApi` 不经过 `createRuntime`**：出文档路径本来就没有 config / services，它只需要层 2 的最小 Fastify + `registerDocumentCore` + 文档 `assemble`。拆分不得把「文档路径必须有运行时」变成新前提。
 
 ### 3.5 `AuthGate` 归组合层，而不是「适配器声明要求」
@@ -459,7 +457,7 @@ Service Runtime (layer 1)  ←→  HTTP Transport (layer 2)
 2. ~~盘点并标注层 1 / 层 2 文件归属~~ —— 已完成（§2.4）；
 3. ~~定义 `RuntimeContext` 与适配器契约~~ —— 草案见 §3.4 / §3.5；logger 归属待定；
 4. ~~拆 `BootContext`：引入 `RuntimeBootContext` / `ApiBootContext`，把 `build*` 与生命周期步骤的类型收窄~~ —— 已完成（P0，2026-11-16，运行期行为零变化）；
-5. 把框架旁表（config 刷新 / framework cleanup）的键从 `app` 改为 runtime；
+5. ~~把框架旁表（config 刷新 / framework cleanup）的键从 `app` 改为 runtime~~ —— 已完成（P1，2026-11-16）；logger 改为注入；
 6. 拆 `types.ts`、`boot/steps.ts`、`test-support/test-server.ts`；
 7. 移动到 `core/runtime/` 与 `core/http/`，加依赖图测试；
 8. 找一个真实 worker 场景做 PoC，再决定是否导出第 1 层。
@@ -469,7 +467,7 @@ Service Runtime (layer 1)  ←→  HTTP Transport (layer 2)
 | 阶段 | 动作 | 验收 |
 |---|---|---|
 | **P0** | 只改类型：`RuntimeBootContext` / `ApiBootContext`，`build*` 步骤收窄入参 | ✅ 已完成（2026-11-16）：`tsc` 通过；运行期行为零变化 |
-| **P1** | 旁表改键；logger 由组合层注入 | 测试（含 `reset()` / 定时器）全绿 |
+| **P1** | 旁表改键；logger 由组合层注入 | ✅ 已完成（2026-11-16）：`test-server` 25 条（含 `reset()` / 配置刷新）全绿 |
 | **P2** | 拆 `types.ts`（层 1 类型 / 层 2 类型） | 层 1 类型文件不 import `fastify` / `fastify-type-provider-zod` |
 | **P3** | 拆 `steps.ts`（运行时步骤 / HTTP 步骤）、`test-server.ts`（`Runtime.reset()` / HTTP 测试对象） | 两个入口行为不变；`createTestServer` 公开面不变 |
 | **P4** | 目录移动 + 依赖图测试 | `runtime/**` 的 import 图不含 `fastify`、`fastify-type-provider-zod`、`http/**` |
@@ -485,7 +483,7 @@ Service Runtime (layer 1)  ←→  HTTP Transport (layer 2)
 2. 业务 `assemble` 是否放开 `ctx.stores`？（§4.2）
 3. ~~`RuntimeContext` 是否包含 `env`？~~ —— 已定：层间交接包含 `env`，业务视图不包含（§3.4）；
 4. ~~`AuthGate` 的归属~~ —— 已定：由组合层 `defineServer` 施加，层 1 不认识 auth（§3.5）；
-5. logger 归属：组合层注入 `app.log`，还是层 1 自带 logger 工厂（`pino` + `loggerInstance`）？（§3.4）
+5. ~~logger 归属~~ —— 已定：组合层注入 `LoggerLike`（API 层传 `app.log`），层 1 不依赖 pino（§3.4）；
 6. `createTestServer` 归「组合层」还是层 2？层 1 是否需要自己的测试入口？
 7. 包边界：目录 / 子路径 / 独立包，哪种能同时满足「边界可检查」与「公开面唯一」？
 

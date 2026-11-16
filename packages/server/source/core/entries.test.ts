@@ -1,8 +1,8 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
-import { createConfigAccess, createConfigRefreshChannel, getConfigRefresh, provideConfig, splitUnits } from './boot/context.js'
+import { createConfigAccess, createConfigRefreshChannel, provideConfig, splitUnits } from './boot/context.js'
 import { cleanUnits, disposeUnits, initUnits, SERVICES_STAGE, STORES_STAGE } from './boot/lifecycle.js'
-import { setConfigRefreshIntervalForTesting } from './boot/steps.js'
+import { getApiConfigRefresh, setConfigRefreshIntervalForTesting } from './boot/steps.js'
 import { defineServer, generateOpenApi, startServer } from './entries.js'
 import { routerSchema } from './modules/schema/router-schema.js'
 import { defineClient, defineService, defineStore } from './unit.js'
@@ -854,10 +854,10 @@ describe('config 自动更新（内部节拍 + 显式重跑）', () => {
 
     expect(await readGeneration(app)).toBe(1)
 
-    await getConfigRefresh(app).refresh()
+    await getApiConfigRefresh(app).refresh()
     expect(await readGeneration(app)).toBe(2)
 
-    await getConfigRefresh(app).refresh()
+    await getApiConfigRefresh(app).refresh()
     expect(await readGeneration(app)).toBe(3)
 
     await app.close()
@@ -885,7 +885,7 @@ describe('config 自动更新（内部节拍 + 显式重跑）', () => {
     await new Promise((resolve) => setTimeout(resolve, 120))
     expect(generation()).toBe(1)
 
-    await getConfigRefresh(app).refresh()
+    await getApiConfigRefresh(app).refresh()
     expect(generation()).toBe(2)
 
     await app.close()
@@ -899,11 +899,11 @@ describe('config 自动更新（内部节拍 + 显式重跑）', () => {
     expect(await readGeneration(app)).toBe(1)
 
     // 第 2 次加载失败 → 值不变
-    await expect(getConfigRefresh(app).refresh()).rejects.toThrow('第 2 次加载失败')
+    await expect(getApiConfigRefresh(app).refresh()).rejects.toThrow('第 2 次加载失败')
     expect(await readGeneration(app)).toBe(1)
 
     // 恢复后再刷，回到正常链路（失败没有污染内部状态）
-    await getConfigRefresh(app).refresh()
+    await getApiConfigRefresh(app).refresh()
     expect(await readGeneration(app)).toBe(3)
 
     await app.close()
@@ -938,7 +938,7 @@ describe('config 自动更新（内部节拍 + 显式重跑）', () => {
     const { server } = buildRefreshableServer()
     const ctx = createDocumentApiBootContext(server, { ENV: 'development' } as never)
 
-    await expect(getConfigRefresh(ctx.app).refresh()).rejects.toMatchObject({ type: 'CONFIG_UNAVAILABLE' })
+    await expect(getApiConfigRefresh(ctx.app).refresh()).rejects.toMatchObject({ type: 'CONFIG_UNAVAILABLE' })
     await ctx.app.close()
   })
 
@@ -946,7 +946,7 @@ describe('config 自动更新（内部节拍 + 显式重跑）', () => {
     const { default: Fastify } = await import('fastify')
     const app = Fastify()
     // 旁表里没有登记：`getConfigRefresh` 同步抛（不会退化成一个没有通道的 undefined）
-    expect(() => getConfigRefresh(app)).toThrow(expect.objectContaining({ type: 'CONFIG_UNAVAILABLE' }))
+    expect(() => getApiConfigRefresh(app)).toThrow(expect.objectContaining({ type: 'CONFIG_UNAVAILABLE' }))
     await app.close()
   })
 })
@@ -1009,7 +1009,7 @@ describe('ctx.config 是稳定的 Proxy 活视图', () => {
     expect(await read()).toEqual({ now: false, held: false, destructured: false })
 
     restore = setConfigRefreshIntervalForTesting(0)
-    await getConfigRefresh(app).refresh()
+    await getApiConfigRefresh(app).refresh()
 
     // 深层代理：现读、构造期抓住的嵌套对象、构造期解构出的局部变量，三者都跟随到第 2 代
     expect(await read()).toEqual({ now: true, held: true, destructured: true })

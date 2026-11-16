@@ -347,50 +347,53 @@ export function createConfigRefreshChannel(): ConfigRefreshChannel {
 }
 
 /**
- * `app → 刷新通道` 的旁表：刷新能力**不装饰到 Fastify 实例上**。
+ * `runtime → 刷新通道` 的旁表：刷新能力**不装饰到任何对外对象上**。
  *
  * 理由与 `ConfigAccess` 一致——装饰一个 `refresh` 属性等于把「重跑配置」的入口发给每个
- * 拿得到 `app` 的单元；旁表只让框架内部的调用点（自动节拍 / `reset()`）能拿到通道。
+ * 拿得到上下文的单元；旁表只让框架内部的调用点（自动节拍 / `reset()`）能拿到通道。
+ *
+ * 键是**运行时上下文对象**，不是 Fastify 实例：layer 1 不认识 `app`，配置刷新也不依赖 HTTP。
+ * API 层若只有 `app`，用 `getApiConfigRefresh(app)` 解析；那是组合层的便利函数。
  */
 const configRefreshChannels = new WeakMap<object, ConfigRefreshChannel>()
 
-export function registerConfigRefresh(app: object, channel: ConfigRefreshChannel): void {
-  configRefreshChannels.set(app, channel)
+export function registerConfigRefresh(runtime: object, channel: ConfigRefreshChannel): void {
+  configRefreshChannels.set(runtime, channel)
 }
 
-/** 取某个实例的刷新通道；没装配过（或出 spec 路径）即抛 `CONFIG_UNAVAILABLE` */
-export function getConfigRefresh(app: object): ConfigRefreshChannel {
-  const channel = configRefreshChannels.get(app)
+/** 取某个运行时的刷新通道；没装配过（或出 spec 路径）即抛 `CONFIG_UNAVAILABLE` */
+export function getConfigRefresh(runtime: object): ConfigRefreshChannel {
+  const channel = configRefreshChannels.get(runtime)
   if (channel === undefined) {
-    throw new SystemError('CONFIG_UNAVAILABLE', undefined, '这个实例不是本框架装配出来的：没有可刷新的配置')
+    throw new SystemError('CONFIG_UNAVAILABLE', undefined, '这个运行时不是本框架装配出来的：没有可刷新的配置')
   }
   return channel
 }
 
 /**
- * `app → 测试复位清理` 的旁表。
+ * `runtime → 测试复位清理` 的旁表。
  *
  * 标准插件预设持有一些**框架自有状态**（目前是限流计数）：它不是业务槽位里的单元，因而
  * `cleanServerUnits` 扫不到；但 `TestServer.reset()` 又必须把它归零，否则下一条用例会继承
  * 上一条的配额。旁表让「谁创建状态，谁登记清理」——预设登记，`reset()` 执行。
  *
- * 与配置刷新通道同口径：不装饰到 Fastify 实例上，只有框架内部的调用点能拿到。
+ * 与配置刷新通道同口径：键是运行时上下文，不是 Fastify 实例。
  */
 const frameworkCleanups = new WeakMap<object, Array<() => Promise<void>>>()
 
 /** 登记一次「测试复位时归零」的清理（只由框架内置设施调用） */
-export function registerFrameworkCleanup(app: object, cleanup: () => Promise<void>): void {
-  const cleanups = frameworkCleanups.get(app)
+export function registerFrameworkCleanup(runtime: object, cleanup: () => Promise<void>): void {
+  const cleanups = frameworkCleanups.get(runtime)
   if (cleanups === undefined) {
-    frameworkCleanups.set(app, [cleanup])
+    frameworkCleanups.set(runtime, [cleanup])
     return
   }
   cleanups.push(cleanup)
 }
 
-/** 执行某个实例登记的全部清理，**按登记序逐个 await**（失败冒泡：没清干净不能让复位假装成功） */
-export async function runFrameworkCleanups(app: object): Promise<void> {
-  for (const cleanup of frameworkCleanups.get(app) ?? []) {
+/** 执行某个运行时登记的全部清理，**按登记序逐个 await**（失败冒泡：没清干净不能让复位假装成功） */
+export async function runFrameworkCleanups(runtime: object): Promise<void> {
+  for (const cleanup of frameworkCleanups.get(runtime) ?? []) {
     await cleanup()
   }
 }

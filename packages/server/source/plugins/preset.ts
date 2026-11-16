@@ -94,13 +94,16 @@ function resolveAuthClient(preset: PresetContext): AuthClient | undefined {
  * 安装标准插件。**只由 `runAssemble` 调用**（出文档路径不调用：那里没有 `services`、也没有
  * `config`，预设装上去只会读到「用法即抛」的占位）。
  *
+ * `runtime` 是本次装配的运行时上下文：框架自有状态（限流计数）的测试复位清理以它为键登记，
+ * 而不是以 `app` 为键——这样 layer 1 的 `reset()` 不需要 Fastify 实例。
+ *
  * 顺序固定 `cors → auth → requestLimit`：
  *
  * - `cors` 先挂，失败的 CORS 预检不必再花一次鉴权 / 计数；
  * - `auth` 在 `requestLimit` 之前，是因为限流键 `user` / `userId` / `username` 读 `request.user`
  *   ——计数必须看到**已解析的身份**，否则同一用户会被拆成 `anonymous` 桶。
  */
-export async function installStandardPlugins(app: AppInstance, preset: PresetContext): Promise<void> {
+export async function installStandardPlugins(app: AppInstance, preset: PresetContext, runtime: object): Promise<void> {
   await app.register(corsPlugin)
 
   const auth = resolveAuthClient(preset)
@@ -114,8 +117,9 @@ export async function installStandardPlugins(app: AppInstance, preset: PresetCon
     readDefaultRule: () => readConfigKey(preset.config, 'rateLimit'),
     log: preset.log,
   })
-  // 复位：计数归零（定时器保留，下一次用例还要用）
-  registerFrameworkCleanup(app, () => rateLimit.clean())
+  // 复位：计数归零（定时器保留，下一次用例还要用）。
+  // 键是 runtime 而不是 app：旁表归 layer 1 的测试复位使用，不依赖 Fastify 实例。
+  registerFrameworkCleanup(runtime, () => rateLimit.clean())
   // 关闭：释放 store 的 GC 定时器（否则进程留着一条 unref'd 之外的常驻定时器）
   app.addHook('onClose', () => rateLimit.dispose())
   await app.register(rateLimitPlugin, { service: rateLimit })

@@ -12,6 +12,7 @@ import {
   createServerContext,
   createServiceContext,
   createStoresContext,
+  getConfigRefresh,
   provideConfig,
   readConfigKey,
   registerConfigRefresh,
@@ -115,7 +116,33 @@ export interface ApiBootContext<Stores, Config, Clients, Services, Env> extends 
   instance: AppInstance
 }
 
-/** 建 API 实例 + 内部释放器（两个入口的**第一步**，内容完全相同） */
+/**
+ * 建**运行时**上下文：只依赖定义 + env + log，不创建任何传输层对象。
+ *
+ * `log` 由调用方注入（组合层用 API 实例的 `app.log`；非 HTTP 进程传自己的 logger）。
+ * 层 1 因此不需要知道 pino / Fastify 的存在。
+ */
+export function createRuntimeBootContext<Stores, Config, Clients, Services, Env>(definition: RuntimeDefinition<Stores, Config, Clients, Services, Env>, env: AppEnv<Env>, log: LoggerLike): RuntimeBootContext<Stores, Config, Clients, Services, Env> {
+  const ctx: RuntimeBootContext<Stores, Config, Clients, Services, Env> = {
+    server: definition,
+    env,
+    log,
+    service: definition.app.service,
+    configAccess: createConfigAccess<Config>(),
+    configRefresh: createConfigRefreshChannel(),
+    readyTasks: [],
+    background: new Disposer({ log, label: 'background' }),
+  }
+
+  // 通道按 runtime 登记（旁表，不装饰任何对外对象）：`TestServer.reset()` 据此重跑配置加载
+  registerConfigRefresh(ctx, ctx.configRefresh)
+  return ctx
+}
+
+/** `app → runtime` 的别名表：只给组合层 / 测试从 API 实例找回运行时，不参与层 1 的逻辑 */
+const apiRuntimeAliases = new WeakMap<object, object>()
+
+/** 建 API 实例（Fastify）+ 运行时上下文（两个入口的**第一步**，内容完全相同） */
 export function createApiBootContext<Stores, Config, Clients, Services, Env>(server: Server<Stores, Config, Clients, Services, Env>, env: AppEnv<Env>): ApiBootContext<Stores, Config, Clients, Services, Env> {
   return buildApiBootContext(server, env, createFastify(env))
 }
@@ -132,24 +159,23 @@ export function createDocumentApiBootContext<Stores, Config, Clients, Services, 
 }
 
 function buildApiBootContext<Stores, Config, Clients, Services, Env>(server: Server<Stores, Config, Clients, Services, Env>, env: AppEnv<Env>, app: FastifyInstance): ApiBootContext<Stores, Config, Clients, Services, Env> {
-  const log = app.log
-  const configRefresh = createConfigRefreshChannel()
+  // 同一对象既是 runtime 键、也是 API 上下文：旁表在 `createRuntimeBootContext` 里按它登记，
+  // 因此这里必须原地扩展，而不是 spread 出一个新对象。
+  const runtime = createRuntimeBootContext(server, env, app.log)
 
-  // 通道按实例登记（旁表，不装饰 app）：`TestServer.reset()` 据此重跑一次配置加载
-  registerConfigRefresh(app, configRefresh)
-
-  return {
+  const ctx = Object.assign(runtime, {
     server,
-    env,
     app,
     instance: app as unknown as AppInstance,
-    log,
-    service: server.app.service,
-    configAccess: createConfigAccess<Config>(),
-    configRefresh,
-    readyTasks: [],
-    background: new Disposer({ log, label: 'background' }),
-  }
+  }) as ApiBootContext<Stores, Config, Clients, Services, Env>
+
+  apiRuntimeAliases.set(app, ctx)
+  return ctx
+}
+
+/** 由 API 实例取配置刷新通道（组合层便利函数；层 1 用 `getConfigRefresh(runtime)`） */
+export function getApiConfigRefresh(app: object): ConfigRefreshChannel {
+  return getConfigRefresh(apiRuntimeAliases.get(app) ?? app)
 }
 
 /**
@@ -400,7 +426,7 @@ export async function runAssemble<Stores, Config, Clients, Services, Env>(ctx: A
   attachServerContext(ctx.instance, serverContext)
 
   if (options.standardPlugins !== false) {
-    await installStandardPlugins(ctx.instance, serverContext)
+    await installStandardPlugins(ctx.instance, serverContext, ctx)
   }
 
   await ctx.server.assemble(serverContext)

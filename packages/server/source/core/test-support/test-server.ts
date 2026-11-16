@@ -338,7 +338,7 @@ async function assemble<Stores, Config, Clients, Services, Env>(server: Server<S
 
       // 2b. 框架自有状态（限流计数）不在槽位里，`cleanServerUnits` 扫不到；由预设登记、
       //     这里执行。放在单元清理之后：两边都归零才算回基线。
-      await runFrameworkCleanups(ctx.app)
+      await runFrameworkCleanups(ctx)
 
       // 3. 重放启动期基线任务（如权限操作目录自注册）：它们写在会被 TRUNCATE 的表里，
       //    不重放就等于复位后所有操作都没注册（一律 Deny）。与装配期同一条路径。
@@ -349,7 +349,7 @@ async function assemble<Stores, Config, Clients, Services, Env>(server: Server<S
 
       // 5. 配置从数据派生：数据复位后必须刷新，否则下一条用例读到旧配置。
       //    这是框架内部节拍的一次显式触发，不对业务暴露「手动刷新」入口。
-      await getConfigRefresh(ctx.app).refresh()
+      await getConfigRefresh(ctx).refresh()
     },
     reprovision: async () => {
       // 1. 闸门先于一切：非可清理环境下连 `clean()` 都不该跑

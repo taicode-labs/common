@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { getConfigRefresh } from '../boot/context.js'
-import { setConfigRefreshIntervalForTesting } from '../boot/steps.js'
+import { getApiConfigRefresh, setConfigRefreshIntervalForTesting } from '../boot/steps.js'
 import { defineServer } from '../entries.js'
 import { routerSchema } from '../modules/schema/router-schema.js'
 import { defineStore } from '../unit.js'
@@ -305,7 +304,7 @@ describe('TestServer 的 config 是活视图', () => {
     expect(testServer.config.generation).toBe(1)
 
     // 重跑走框架内部的刷新通道（不对业务暴露「手动刷新」入口），测试对象也不另包同名方法
-    await getConfigRefresh(testServer.app).refresh()
+    await getApiConfigRefresh(testServer.app).refresh()
     expect(generation).toBe(2)
     // Proxy 现读：同一个对象、同一次装配，读到的就是新一份
     expect(testServer.config.generation).toBe(2)
@@ -337,7 +336,7 @@ describe('TestServer 的 config 是活视图', () => {
 
     const testServer = await createTestServer(server)
 
-    await expect(getConfigRefresh(testServer.app).refresh()).rejects.toThrow('第 2 次加载失败')
+    await expect(getApiConfigRefresh(testServer.app).refresh()).rejects.toThrow('第 2 次加载失败')
     expect(testServer.config.generation).toBe(1)
 
     await testServer.app.close()
