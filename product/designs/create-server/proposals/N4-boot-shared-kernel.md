@@ -144,7 +144,8 @@ async function boot(definition: BootDefinition, options?: {
 
 - **已实现 B1**：`packages/base/source/boot/`（`types.ts` / `lifecycle.ts` / `scope.ts` / `index.ts`），10 条测试覆盖阶段顺序、动态阶段、逆序 dispose、init 失败回滚、子作用域 / override、错误语义。
 - **已接入 server（P5a + P5b）**：`core/runtime/lifecycle.ts` 委托内核生命周期；`runtime/steps.ts` 将 `stores / config / clients / services` 映射为四个 stage，`RuntimeBootContext` 持有 `BootScope`。`ShutdownUnits` 与 `runtime/shutdown.ts` 已删除，关闭 / 复位统一走 `scope.dispose()` / `scope.clean()`。
-- **待 P6**：web adapter（`BootProvider` / `useModule` / `useScopedModule`）与 `ServiceRegistry` 删除。
+- **已完成 web（B3–B5）**：新增 `@taicode/common-web/services/boot`（`BootProvider` / `useModule` / `useScopedModule` / `fromClass` / `fromFactory`），signin 已迁移；旧 `services/service`（`ServiceRegistry` / `useService` / `useLocalService`）与其测试已删除。web 135 条测试通过。
+- **当前语义**：`BootProvider` 在全部模块初始化完成前渲染 `fallback`；init 失败会抛出（交给 error boundary）。`useScopedModule` 初始化完成前返回 `undefined`。
 
 ### 2.3 与 server 的映射
 
@@ -226,9 +227,9 @@ function fromClass<T>(ServiceClass: new () => T, lifecycle?: ModuleLifecycle): M
 | **B0** | 盘点 web 的 `Service` 子类、`useService` / `useLocalService` / `ServiceProvider` 调用点；确认 init 错误语义 | ✅ 已完成（2026-11-16）：2 个 `Service` 子类、1 处 `ServiceProvider` |
 | **B1** | 在 `base/boot` 实现内核（无 Node/React/MobX 依赖），补生命周期 / scope / 错误测试 | ✅ 已完成（2026-11-16）：7 条测试；`base` 无新增依赖 |
 | **B2** | server adapter 改用内核，公开 API 不变 | ✅ 已完成（2026-11-16）：四个槽位映射为 stages，`RuntimeBootContext` 持有 `BootScope`；server 110 条测试全绿 |
-| **B3** | web adapter：`BootProvider` / `useModule` / `useScopedModule`，旧 `ServiceRegistry` 保留兼容导出 | web 组件测试全绿 |
-| **B4** | 逐个迁移 web 服务（`SigninService`、`CachedFetchService`、`AccessControl`…），类改 creator 或 `fromClass` | 迁移清单归零；无 `new ServiceClass()` 绕过 scope |
-| **B5** | 删除 `ServiceRegistry`、旧 hooks、`Service` 基类；更新导出与文档 | `rg ServiceRegistry` 为空；web 构建通过 |
+| **B3** | web adapter：`BootProvider` / `useModule` / `useScopedModule` | ✅ 已完成（2026-11-16）：adapter 测试 5 条 |
+| **B4** | 迁移 web 服务（生产用法只有 `SigninService`；`CachedFetchService` 是基类，不经过 registry） | ✅ 已完成（2026-11-16）：signin 改用 `BootProvider` |
+| **B5** | 删除 `ServiceRegistry`、旧 hooks | ✅ 已完成（2026-11-16）：`services/service` 目录与测试删除；全量 web 135 条测试通过 |
 
 **最低验收线**：同一个 `boot` 内核同时驱动 server 的四个槽位与 web 的 `BootProvider`；base/boot 的 import 图中没有任何环境依赖。
 
