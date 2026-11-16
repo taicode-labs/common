@@ -4,10 +4,10 @@ import type {
   BootContext,
   BootDefinition,
   BootModule,
-  BootOptions,
+  BootScopeOptions,
   BootScope,
   BootScopeState,
-  BootStage,
+  ScopeStage,
   BootStageModules,
   LifecycleParams,
   ModuleLifecycle,
@@ -49,17 +49,17 @@ function isDynamicStage(modules: BootStageModules): modules is (ctx: BootContext
 }
 
 class BootScopeImpl implements BootScope {
-  private readonly stages: readonly BootStage[]
+  private readonly stages: readonly ScopeStage[]
   private readonly stageEntries: ScopeEntry[][] = []
   private readonly resolvedStages: boolean[] = []
   private readonly entries = new Map<unknown, ScopeEntry>()
   private readonly overrides = new Map<unknown, unknown>()
   private readonly parent?: BootScope
-  private readonly log?: BootOptions['log']
+  private readonly log?: BootScopeOptions['log']
   private readonly service?: string
   private currentState: BootScopeState = 'idle'
 
-  constructor(definition: BootDefinition, options: BootOptions = {}) {
+  constructor(definition: BootDefinition, options: BootScopeOptions = {}) {
     this.stages = definition.stages
     this.parent = options.parent
     this.log = options.log
@@ -112,7 +112,7 @@ class BootScopeImpl implements BootScope {
     this.overrides.set(token, value)
   }
 
-  child(definition: BootDefinition, options: BootOptions = {}): BootScope {
+  child(definition: BootDefinition, options: BootScopeOptions = {}): BootScope {
     return new BootScopeImpl(definition, { ...options, parent: this })
   }
 
@@ -227,12 +227,12 @@ class BootScopeImpl implements BootScope {
 }
 
 /** 构造一个未初始化的作用域（web adapter 可先建好、在挂载时再 `init()`） */
-export function createBootScope(definition: BootDefinition, options?: BootOptions): BootScope {
+export function createBootScope(definition: BootDefinition, options?: BootScopeOptions): BootScope {
   return new BootScopeImpl(definition, options)
 }
 
 /** 构造并初始化根作用域：绝大多数入口用这个 */
-export async function boot(definition: BootDefinition, options?: BootOptions): Promise<BootScope> {
+export async function boot(definition: BootDefinition, options?: BootScopeOptions): Promise<BootScope> {
   const scope = createBootScope(definition, options)
   await scope.init()
   return scope
@@ -249,6 +249,6 @@ export function defineValueModules(entries: ReadonlyArray<readonly [unknown, unk
 }
 
 /** 阶段声明辅助（只做类型收敛，不改变顺序） */
-export function defineStage(name: string, modules: BootStageModules): BootStage {
+export function defineStage(name: string, modules: BootStageModules): ScopeStage {
   return { name, modules }
 }

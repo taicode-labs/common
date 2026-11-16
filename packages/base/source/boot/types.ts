@@ -64,13 +64,13 @@ export interface BootModule<Value = unknown> {
 export type BootStageModules = readonly BootModule[] | ((ctx: BootContext) => readonly BootModule[] | Promise<readonly BootModule[]>)
 
 /** 阶段：一组模块；阶段顺序决定 init/clean 顺序，dispose 反向 */
-export interface BootStage {
+export interface ScopeStage {
   readonly name: string
   readonly modules: BootStageModules
 }
 
 export interface BootDefinition {
-  readonly stages: readonly BootStage[]
+  readonly stages: readonly ScopeStage[]
 }
 
 export type BootScopeState = 'idle' | 'initializing' | 'initialized' | 'disposed'
@@ -80,7 +80,7 @@ export interface BootScope extends BootContext {
   /** 用现成值覆盖 token（相当于 web 的 `useValue` / server 的测试替身） */
   override<Value = unknown>(token: unknown, value: Value): void
   /** 创建子作用域；子作用域先查自己，再回落到父级 */
-  child(definition: BootDefinition, options?: BootOptions): BootScope
+  child(definition: BootDefinition, options?: BootScopeOptions): BootScope
   /** 按阶段 / 声明序创建并初始化全部模块 */
   init(): Promise<void>
   /** 按阶段 / 声明序执行 `clean`（server 测试复位） */
@@ -89,7 +89,7 @@ export interface BootScope extends BootContext {
   dispose(): Promise<void>
 }
 
-export interface BootOptions {
+export interface BootScopeOptions {
   readonly log?: BootLogger
   readonly service?: string
   /** 子作用域的父级；一般通过 `scope.child()` 设置 */
