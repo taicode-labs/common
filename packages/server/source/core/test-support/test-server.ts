@@ -1,6 +1,6 @@
 import { createApiBootContext, installShutdownHook, registerCoreStep, registerSystemRoutesStep, runAssemble } from '../api/steps.js'
 import { resetRuntime } from '../runtime/reset.js'
-import { initRuntimeSlots, resolveAppEnv, runReadyTasks } from '../runtime/steps.js'
+import { cleanRuntimeSlots, initRuntimeSlots, resolveAppEnv, runReadyTasks } from '../runtime/steps.js'
 import { assertCleanableEnvironment } from '../env.js'
 import { maskDatabaseUrl } from './database.js'
 import { prepareTestDatabase } from './environment.js'
@@ -314,7 +314,7 @@ async function assemble<Stores, Config, Clients, Services, Env>(server: Server<S
       // 2. 清数据**必须在 `close()` 之前**：连接一断就清不了了。顺序由作用域编排
       //    （stores → config → clients → services），本入口只说「给我一份干净基线」。
       //    失败冒泡——没清干净就重装，后面全是伪绿。
-      await ctx.scope.clean()
+      await cleanRuntimeSlots(ctx)
 
       // 3. 关掉旧实例：四步关闭自带逐单元 `dispose()`（缓冲落盘的归属就是它），
       //    失败只 `log.error`、不阻断——旧实例释放不完美不该拦住下一条用例。
