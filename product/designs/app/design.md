@@ -352,6 +352,8 @@ export function createStandardPluginsModule(options) {
 
 ## 9. 待决问题
 
+> 这些问题的完整评审、证据与修复顺序见 [`module-server-gaps.md`](./module-server-gaps.md)。
+
 1. **可选模块**：闭包即全集；需要可选时，要么不把它放进任何根的依赖，要么让 value 为 `T | undefined`
    由依赖方处理（`redis` 就是这样：没有 `REDIS_URL` 时值为 `undefined`）。不引入隐式 optional。
 2. **同层聚合的推荐规范**：policy 允许 service → service，但建议只聚合少量基础 service，避免把 services 当全局变量。
