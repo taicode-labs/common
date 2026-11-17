@@ -1,4 +1,6 @@
-import { defineLayers } from '@taicode/common-base/app'
+import { bindLayers, defineLayers } from '@taicode/common-base/app'
+
+import type { AppLogger, BoundModuleFactories } from '@taicode/common-base/app'
 
 /**
  * server 的标准分层。
@@ -13,3 +15,11 @@ export const serverLayers = defineLayers({
   client: { dependsOn: ['store', 'config'], inputs: ['log'] },
   service: { dependsOn: ['store', 'config', 'client', 'service'], inputs: ['log'] },
 })
+
+/** 绑定 `serverLayers` 的模块工厂：模块定义处只写 layer 名 */
+type ServerModuleFactories = BoundModuleFactories<typeof serverLayers.rules, { readonly log: AppLogger }>
+
+const factories: ServerModuleFactories = bindLayers(serverLayers)
+
+export const defineModule: ServerModuleFactories['defineModule'] = factories.defineModule
+export const defineValueModule: ServerModuleFactories['defineValueModule'] = factories.defineValueModule

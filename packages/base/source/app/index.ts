@@ -1,8 +1,9 @@
 export { start, defineApp, planApp } from './app.js'
 export type { AppPlan } from './app.js'
 export { defineLayers } from './layers.js'
-export { defineModule, defineValueModule } from './module.js'
+export { bindLayers } from './module.js'
 export type { AppDefinition } from './app.js'
+export type { BoundModuleFactories } from './module.js'
 export type {
   AnyModule,
   AppHandle,

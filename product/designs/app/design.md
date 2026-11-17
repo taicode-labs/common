@@ -77,7 +77,10 @@ interface ModuleContext<Layers extends LayerPolicy, Layer extends keyof Layers &
 - `deps` 的 key 来自依赖 Module 的 `name`，类型由 `Value` 推导。
 - `classifyError` 让 stores 这类模块把错误分类器交给响应层；start 按模块名收集。返回值只能是
   `UserError` / `SystemError`（`ClassifiedError`）或 `null`，分类器不返回字符串 / 普通 `Error`。
-- `defineModule(layers, layer, definition)` 负责类型化 ctx；`defineValueModule` 是无生命周期简写。
+- 模块定义处不传 layer 策略：adapter 用 `bindLayers(layers)` 绑定出 `defineModule(layer, definition)` /
+  `defineValueModule(layer, definition)`，ctx 的 `deps` / `inputs` 由绑定时的那份策略推导。
+- 整个 app 只有一个地方持有策略：`defineApp(layers, modules)`。装配校验（未知层、依赖越层、重名、环）
+  也在那里统一执行。
 
 ---
 
@@ -108,19 +111,38 @@ export const serverLayers = defineLayers({
   启动时通过 `start(app, { log, inputs: { app } })` 提供。
 - 未来新增层只需往 policy 加一条，Module 接口和执行器不变。
 
+### 命名约定
+
+层名同时承担「这是哪类模块」与「它能依赖谁」，因此只有两个概念：
+
+| 概念 | 含义 | 例子 |
+|---|---|---|
+| `layer` | 模块类型 + 依赖约束 | `store`、`service`、`fastify:router`、`react:page` |
+| `name` | 实例标识，全局唯一，`deps` 的 key | `database`、`accountService`、`signinPage` |
+
+- **适配器层**用 `<tech>` 或 `<tech>:<role>` 命名：`fastify`、`fastify:plugin`、`fastify:router`、
+  `react:app`、`react:router`、`react:page`。冒号读作「宿主 + 在宿主里的角色」。
+- **领域层**用普通名词：`env` / `store` / `config` / `client` / `service`。
+- 目录名与层名**不要求一一相等**：功能的 `view/` 目录放 `react:page` 模块是允许的。
+- **单例不是 layer 能表达的**：`fastify` / `react:app` 是否唯一，需要时在装配校验里按 layer 计数，
+  或用测试约束；不要为它新增概念。
+
 ---
 
 ## 4. 定义与启动
 
 ```ts
+// packages/server/source/core/runtime/layers.ts —— 策略只在这里绑一次
+export const { defineModule, defineValueModule } = bindLayers(serverLayers)
+
 // env 由入口结算（需要读 process.env / 测试快照），再登记成值模块
-const env = defineValueModule(serverLayers, 'env', {
+const env = defineValueModule('env', {
   name: 'env',
   dependencies: [],
   value: resolvedEnv,
 })
 
-const database = defineModule(serverLayers, 'store', {
+const database = defineModule('store', {
   name: 'database',
   dependencies: [env],
   setup: ({ deps }) => {
@@ -135,7 +157,7 @@ const database = defineModule(serverLayers, 'store', {
   },
 })
 
-const config = defineModule(serverLayers, 'config', {
+const config = defineModule('config', {
   name: 'config',
   dependencies: [env, database],
   setup: ({ log, deps }) => {
@@ -153,7 +175,7 @@ const config = defineModule(serverLayers, 'config', {
   },
 })
 
-const upstream = defineModule(serverLayers, 'client', {
+const upstream = defineModule('client', {
   name: 'upstream',
   dependencies: [config],
   setup: ({ deps, log }) => {
@@ -162,13 +184,13 @@ const upstream = defineModule(serverLayers, 'client', {
   },
 })
 
-const user = defineModule(serverLayers, 'service', {
+const user = defineModule('service', {
   name: 'user',
   dependencies: [database, config, upstream],
   setup: ({ deps, log }) => ({ value: createUserService({ ...deps, log }) }),
 })
 
-const billing = defineModule(serverLayers, 'service', {
+const billing = defineModule('service', {
   name: 'billing',
   dependencies: [user, upstream],
   setup: ({ deps, log }) => ({ value: createBillingService({ ...deps, log }) }),
@@ -193,6 +215,8 @@ await handle.dispose()
   因此测试装配可以给每个用例传不同快照，彼此隔离（server 的 `prepareTestDatabase()` 正是这样做的）。
 - `deps.env` 的类型是 `AppEnv<Env>`，由依赖的 `env` 模块的 `Value` 推导；client / service 拿不到它，因为 `env` 不在它们的 `dependsOn` 里。
 - `start` 的第二个参数只承载**输入**（`log` 与自定义 inputs），不再是「全局环境」。
+- 解构导出的工厂在开启 `declaration` 的包里需要标注类型（TS2742）：
+  `const factories: BoundModuleFactories<typeof serverLayers.rules, { readonly log: AppLogger }> = bindLayers(serverLayers)`。
 
 ---
 
@@ -238,7 +262,7 @@ await handle.dispose()
 
 - base **不内置**任何层或环境概念；`defineLayers` 只负责把规则变成类型。
 - server：env / store / config / client / service，定义在同包 `runtime/layers.ts`。
-- web：暂停；恢复时自行声明 `webLayers`（config / client / service）。
+- web：暂停；恢复时自行声明 `webLayers`（client / service / react:page / react:router / react:app）。
 - 其他进程（worker / CLI）直接 `defineLayers({...})`，不需要改 app。
 - 输入由 adapter 决定：base 只预置 `log`；额外输入通过 `defineLayers<{ app: AppInfo }>()` 声明，
   并以 `start(app, { log, inputs: { app } })` 提供。未声明该输入的层，`ctx` 上不存在对应字段。
@@ -283,5 +307,5 @@ server runtime 的 `RuntimeBootContext` 持有 `graph` 与 `handle`；`initRunti
 ## 11. 使用文档
 
 - [`usage-server.md`](./usage-server.md)：server 的标准写法——槽位映射、按功能分目录、服务 / 路由 / 存储、测试。
-- [`usage-web.md`](./usage-web.md)：web 的目标写法——`client` / `service` / `view` 三层，view 也是 Module，
-  功能目录下按 layer 分子目录；含 `ServiceRegistry` 迁移步骤。
+- [`usage-web.md`](./usage-web.md)：web 的目标写法——`client` / `service` / `react:page` /
+  `react:router` / `react:app`，view 也是 Module，功能目录下按职责分子目录；含 `ServiceRegistry` 迁移步骤。

@@ -8,7 +8,7 @@ import { SystemError, UserError } from '../error/index.js'
 
 import { start, defineApp, planApp } from './app.js'
 import { defineLayers } from './layers.js'
-import { defineModule, defineValueModule } from './module.js'
+import { bindLayers } from './module.js'
 import * as appPublic from './index.js'
 
 import type { AnyModule } from './types.js'
@@ -20,6 +20,8 @@ const testLayers = defineLayers({
   service: { dependsOn: ['store', 'config', 'client', 'service'], inputs: ['log'] },
 })
 
+const test = bindLayers(testLayers)
+
 function asModule(module: unknown): AnyModule {
   return module as AnyModule
 }
@@ -28,7 +30,7 @@ describe('defineApp + start', () => {
   it('按依赖拓扑执行 setup / init，数组顺序只做 tie-break', async () => {
     const events: string[] = []
 
-    const database = defineModule(testLayers, 'store', {
+    const database = test.defineModule('store', {
       name: 'database',
       dependencies: [],
       setup: ctx => {
@@ -40,7 +42,7 @@ describe('defineApp + start', () => {
       },
     })
 
-    const config = defineModule(testLayers, 'config', {
+    const config = test.defineModule('config', {
       name: 'config',
       dependencies: [database],
       setup: ({ deps }) => ({
@@ -49,7 +51,7 @@ describe('defineApp + start', () => {
       }),
     })
 
-    const upstream = defineModule(testLayers, 'client', {
+    const upstream = test.defineModule('client', {
       name: 'upstream',
       dependencies: [config],
       setup: ctx => {
@@ -61,7 +63,7 @@ describe('defineApp + start', () => {
       },
     })
 
-    const user = defineModule(testLayers, 'service', {
+    const user = test.defineModule('service', {
       name: 'user',
       dependencies: [database, config, upstream],
       setup: ctx => {
@@ -90,7 +92,7 @@ describe('defineApp + start', () => {
     const gateA = new Promise<void>(resolve => { releaseA = resolve })
     const gateB = new Promise<void>(resolve => { releaseB = resolve })
 
-    const a = defineModule(testLayers, 'store', {
+    const a = test.defineModule('store', {
       name: 'a',
       dependencies: [],
       setup: async () => {
@@ -101,7 +103,7 @@ describe('defineApp + start', () => {
       },
     })
 
-    const b = defineModule(testLayers, 'store', {
+    const b = test.defineModule('store', {
       name: 'b',
       dependencies: [],
       setup: async () => {
@@ -112,7 +114,7 @@ describe('defineApp + start', () => {
       },
     })
 
-    const c = defineModule(testLayers, 'config', {
+    const c = test.defineModule('config', {
       name: 'c',
       dependencies: [a, b],
       setup: () => ({
@@ -136,10 +138,10 @@ describe('defineApp + start', () => {
   })
 
   it('planApp 在 start 前给出批次与结构', () => {
-    const a = defineValueModule(testLayers, 'store', { name: 'a', dependencies: [], value: 'a' })
-    const b = defineValueModule(testLayers, 'store', { name: 'b', dependencies: [], value: 'b' })
-    const c = defineValueModule(testLayers, 'config', { name: 'c', dependencies: [a, b], value: 'c' })
-    const d = defineValueModule(testLayers, 'service', { name: 'd', dependencies: [c], value: 'd' })
+    const a = test.defineValueModule('store', { name: 'a', dependencies: [], value: 'a' })
+    const b = test.defineValueModule('store', { name: 'b', dependencies: [], value: 'b' })
+    const c = test.defineValueModule('config', { name: 'c', dependencies: [a, b], value: 'c' })
+    const d = test.defineValueModule('service', { name: 'd', dependencies: [c], value: 'd' })
 
     const plan = planApp(defineApp(testLayers, [d, c, b, a]))
 
@@ -153,7 +155,7 @@ describe('defineApp + start', () => {
   it('同批中一个 setup 失败时，已初始化的同批模块也会被释放', async () => {
     const events: string[] = []
 
-    const a = defineModule(testLayers, 'store', {
+    const a = test.defineModule('store', {
       name: 'a',
       dependencies: [],
       setup: () => ({
@@ -163,7 +165,7 @@ describe('defineApp + start', () => {
       }),
     })
 
-    const b = defineModule(testLayers, 'store', {
+    const b = test.defineModule('store', {
       name: 'b',
       dependencies: [],
       setup: () => {
@@ -180,7 +182,7 @@ describe('defineApp + start', () => {
     const events: string[] = []
 
     const make = (name: string, dependencies: AnyModule[] = []) =>
-      defineModule(testLayers, 'store', {
+      test.defineModule('store', {
         name,
         dependencies: dependencies as never,
         setup: () => ({
@@ -208,7 +210,7 @@ describe('defineApp + start', () => {
   it('init 失败时逆序释放已初始化模块', async () => {
     const events: string[] = []
 
-    const database = defineModule(testLayers, 'store', {
+    const database = test.defineModule('store', {
       name: 'database',
       dependencies: [],
       setup: () => ({
@@ -218,7 +220,7 @@ describe('defineApp + start', () => {
       }),
     })
 
-    const config = defineModule(testLayers, 'config', {
+    const config = test.defineModule('config', {
       name: 'config',
       dependencies: [database],
       setup: () => ({
@@ -237,7 +239,7 @@ describe('defineApp + start', () => {
   })
 
   it('收集 module 的 classifyError', async () => {
-    const database = defineModule(testLayers, 'store', {
+    const database = test.defineModule('store', {
       name: 'database',
       dependencies: [],
       setup: () => ({
@@ -254,13 +256,13 @@ describe('defineApp + start', () => {
   })
 
   it('类型层拒绝跨 layer 依赖；运行期也拒绝被 as 绕过的模块', () => {
-    const service = defineValueModule(testLayers, 'service', {
+    const service = test.defineValueModule('service', {
       name: 'service',
       dependencies: [],
       value: 'service',
     })
 
-    const badClient = defineModule(testLayers, 'client', {
+    const badClient = test.defineModule('client', {
       name: 'bad-client',
       dependencies: [service],
       setup: () => ({ value: 'bad' }),
@@ -282,8 +284,9 @@ describe('defineApp + start', () => {
       meta: { dependsOn: [], inputs: ['app', 'log'] },
       service: { dependsOn: ['meta'], inputs: ['log'] },
     })
+    const local = bindLayers(layers)
 
-    const meta = defineModule(layers, 'meta', {
+    const meta = local.defineModule('meta', {
       name: 'meta',
       dependencies: [],
       setup: ({ app, log: moduleLog }) => {
@@ -292,14 +295,14 @@ describe('defineApp + start', () => {
       },
     })
 
-    const service = defineModule(layers, 'service', {
+    const service = local.defineModule('service', {
       name: 'service',
       dependencies: [meta],
       setup: ({ deps }) => ({ value: deps.meta }),
     })
 
     const typeCheck = (): void => {
-      defineModule(layers, 'service', {
+      local.defineModule('service', {
         name: 'invalid-service',
         dependencies: [],
         setup: ctx => {
@@ -320,7 +323,7 @@ describe('defineApp + start', () => {
   })
 
   it('拒绝缺失依赖、重复名字和环', () => {
-    const database = defineValueModule(testLayers, 'store', {
+    const database = test.defineValueModule('store', {
       name: 'database',
       dependencies: [],
       value: 'database',
@@ -334,7 +337,7 @@ describe('defineApp + start', () => {
     })
     expect(() => defineApp(testLayers, [database, missing])).toThrow(/未提供/)
 
-    const duplicate = defineValueModule(testLayers, 'store', {
+    const duplicate = test.defineValueModule('store', {
       name: 'database',
       dependencies: [],
       value: 'duplicate',
@@ -351,18 +354,18 @@ describe('defineApp + start', () => {
     const unknownLayer = asModule({ layer: 'unknown', name: 'bad', dependencies: [], setup: () => ({ value: 'bad' }) })
     expect(() => planApp({ layers: testLayers, modules: [unknownLayer] } as never)).toThrow(/未知 layer/)
 
-    const service = defineValueModule(testLayers, 'service', { name: 'service', dependencies: [], value: 'service' })
+    const service = test.defineValueModule('service', { name: 'service', dependencies: [], value: 'service' })
     const badClient = asModule({ layer: 'client', name: 'bad-client', dependencies: [service], setup: () => ({ value: 'bad' }) })
     await expect(start({ layers: testLayers, modules: [service, badClient] } as never)).rejects.toThrow(/不能依赖/)
   })
 
   it('service 允许依赖同层 service，并按依赖分层执行', async () => {
-    const base = defineValueModule(testLayers, 'service', {
+    const base = test.defineValueModule('service', {
       name: 'base',
       dependencies: [],
       value: 'base',
     })
-    const aggregate = defineModule(testLayers, 'service', {
+    const aggregate = test.defineModule('service', {
       name: 'aggregate',
       dependencies: [base],
       setup: ({ deps }) => ({ value: `aggregate:${deps.base}` }),
@@ -384,17 +387,17 @@ describe('start 生命周期', () => {
       dispose: () => { events.push(`dispose:${name}`) },
     })
 
-    const a = defineModule(testLayers, 'store', {
+    const a = test.defineModule('store', {
       name: 'a',
       dependencies: [],
       setup: () => ({ value: 'a', ...lifecycle('a') }),
     })
-    const b = defineModule(testLayers, 'config', {
+    const b = test.defineModule('config', {
       name: 'b',
       dependencies: [a],
       setup: () => ({ value: 'b', ...lifecycle('b') }),
     })
-    const c = defineModule(testLayers, 'client', {
+    const c = test.defineModule('client', {
       name: 'c',
       dependencies: [b],
       setup: () => ({ value: 'c', ...lifecycle('c') }),
@@ -411,7 +414,7 @@ describe('start 生命周期', () => {
 
   it('dispose 可重复调用，只释放一次', async () => {
     const dispose = vi.fn()
-    const module = defineModule(testLayers, 'store', {
+    const module = test.defineModule('store', {
       name: 'a',
       dependencies: [],
       setup: () => ({ value: 'a', dispose }),
@@ -428,7 +431,7 @@ describe('start 生命周期', () => {
     const events: string[] = []
     const log = { debug: vi.fn(), error: vi.fn() }
 
-    const broken = defineModule(testLayers, 'store', {
+    const broken = test.defineModule('store', {
       name: 'broken',
       dependencies: [],
       setup: () => ({
@@ -436,7 +439,7 @@ describe('start 生命周期', () => {
         dispose: () => { throw new Error('dispose-boom') },
       }),
     })
-    const healthy = defineModule(testLayers, 'store', {
+    const healthy = test.defineModule('store', {
       name: 'healthy',
       dependencies: [],
       setup: () => ({
@@ -455,7 +458,7 @@ describe('start 生命周期', () => {
   })
 
   it('classifyError 绑定在模块实例上，并接受 UserError / SystemError', async () => {
-    const database = defineModule(testLayers, 'store', {
+    const database = test.defineModule('store', {
       name: 'database',
       dependencies: [],
       setup: () => {
@@ -478,7 +481,7 @@ describe('start 生命周期', () => {
   })
 
   it('没有 classifyError 的模块在 classifiers 中为 undefined', async () => {
-    const value = defineValueModule(testLayers, 'store', {
+    const value = test.defineValueModule('store', {
       name: 'value',
       dependencies: [],
       value: 'value',
@@ -494,9 +497,10 @@ describe('输入可见性', () => {
     const layers = defineLayers({
       env: { dependsOn: [], inputs: [] },
     })
+    const local = bindLayers(layers)
 
     let received: boolean | undefined
-    const env = defineModule(layers, 'env', {
+    const env = local.defineModule('env', {
       name: 'env',
       dependencies: [],
       setup: ctx => {
@@ -513,7 +517,8 @@ describe('输入可见性', () => {
     const layers = defineLayers<{ a: string, b: string }>()({
       meta: { dependsOn: [], inputs: ['log', 'a', 'b'] },
     })
-    const meta = defineModule(layers, 'meta', {
+    const local = bindLayers(layers)
+    const meta = local.defineModule('meta', {
       name: 'meta',
       dependencies: [],
       setup: ({ a, b }) => ({ value: `${a}:${b}` }),
@@ -529,8 +534,7 @@ describe('公开入口', () => {
     expect(typeof appPublic.planApp).toBe('function')
     expect(typeof appPublic.start).toBe('function')
     expect(typeof appPublic.defineLayers).toBe('function')
-    expect(typeof appPublic.defineModule).toBe('function')
-    expect(typeof appPublic.defineValueModule).toBe('function')
+    expect(typeof appPublic.bindLayers).toBe('function')
   })
 })
 

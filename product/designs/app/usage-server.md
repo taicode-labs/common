@@ -21,13 +21,16 @@ env → store → config → client → service
 | `config` | `config` | `env` / `store` | `env` / `log` / `stores` |
 | `clients` | `client` | `store` / `config` | `log` / `config` / `stores` |
 | `services` | `service` | `store` / `config` / `client` / `service` | `log` / `config` / `stores` / `clients` |
-| `assemble` | HTTP（未来收敛为 `http`） | `config` / `client` / `service` | 原生 Fastify `app` / `log` / `config` / `clients` / `services` |
+| `assemble` | 无（HTTP 入口，未来拆为 `fastify` 系列层） | `config` / `client` / `service` | 原生 Fastify `app` / `log` / `config` / `clients` / `services` |
 
 这份映射就是 `serverLayers` 的现行定义。业务**不要**手写 `defineApp`——server 的运行时已经替你完成；
-你只需要按槽位提供工厂，并遵守下面的依赖规则。
+你只需要按槽位提供工厂，并遵守下面的依赖规则。layer 名只在
+[`packages/server/source/core/runtime/layers.ts`](../../../packages/server/source/core/runtime/layers.ts)
+声明一次，业务代码里不出现 `defineApp(layers, …)`。
 
-> HTTP 层目前仍是 `assemble` 中的原生 Fastify 代码。后续会收敛为 `fastify:plugin` / `fastify:router`
-> 两个 Module（layer 为 `http`），但**目录组织和依赖规则不变**，只换注册入口。
+> HTTP 层目前仍是 `assemble` 中的原生 Fastify 代码。后续会收敛为三个 Module：`fastify`（宿主实例）、
+> `fastify:plugin`（内置 / 业务插件）、`fastify:router`（路由注册）；层名按「宿主 + 角色」命名，
+> 但**目录组织和依赖规则不变**，只换注册入口。
 
 ---
 
@@ -133,9 +136,10 @@ source/
 
 规则：
 
-1. **子目录名对应一个 layer**（`store` / `config` / `client` / `service`）。需要新的业务子目录，先在
-   `serverLayers` 里加规则，再建目录——目录不是自由命名空间。`router/` 是当前 HTTP 尚未 Module 化时
-   的唯一例外；HTTP 收敛为 `http` layer 后，它与其他子目录遵循同一规则。
+1. **子目录承载哪一层是明确的**（`store/` → `store`、`config/` → `config`、`client/` → `client`、
+   `service/` → `service`）。需要新的业务子目录，先在 `serverLayers` 里加规则，再建目录——目录不是
+   自由命名空间。`router/` 是当前 HTTP 尚未 Module 化时的唯一例外；HTTP 收敛为 `fastify:router` 后，
+   它与其他子目录遵循同一规则（目录名仍可叫 `router/`，不必与层名相同）。
 2. **`index.ts` 是功能的唯一出口**。跨功能只允许 `import … from '../account/index.js'`，不得深入
    `../account/service/xxx.js`。这样功能内部调整不会散成全局 diff。
 3. **`platform/` 只放共享基础设施**（数据库、配置、上游客户端）。业务逻辑留在 `features/`。
@@ -336,7 +340,7 @@ describe('account', () => {
 
 ## 6. 检查清单
 
-- [ ] 功能目录下每个子目录都对应一个 layer；跨功能只从 `index.ts` 引用。
+- [ ] 功能目录下每个子目录的 layer 归属明确；跨功能只从 `index.ts` 引用。
 - [ ] 工厂不建连、不读库、不发请求；常驻动作放 `init()`。
 - [ ] 运行期代码没有 `process.env` / `ctx.env`；env 派生值在 `config` 里。
 - [ ] 错误只抛 `UserError` / `SystemError`；存储分类器只返回这两者或 `null`。

@@ -1,6 +1,4 @@
-import { defineValueModule } from '@taicode/common-base/app'
-
-import { serverLayers } from './layers.js'
+import { defineValueModule } from './layers.js'
 
 import type { AppEnv } from './types.js'
 
@@ -11,5 +9,5 @@ import type { AppEnv } from './types.js'
  * 不读 `process.env`，测试装配传入的快照因此彼此隔离。
  */
 export function createEnvModule<Env>(env: AppEnv<Env>) {
-  return defineValueModule(serverLayers, 'env', { name: 'env', dependencies: [], value: env })
+  return defineValueModule('env', { name: 'env', dependencies: [], value: env })
 }

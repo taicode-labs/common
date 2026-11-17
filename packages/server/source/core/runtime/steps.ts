@@ -1,4 +1,4 @@
-import { defineApp, defineModule, start } from '@taicode/common-base/app'
+import { defineApp, start } from '@taicode/common-base/app'
 
 import {
   createClientsContext,
@@ -13,7 +13,7 @@ import {
   splitUnits,
 } from './context.js'
 import { createEnvModule } from './env-module.js'
-import { serverLayers } from './layers.js'
+import { defineModule, serverLayers } from './layers.js'
 import { cleanUnits, CLIENTS_STAGE, CONFIG_STAGE, disposeUnits, initUnits, SERVICES_STAGE, STORES_STAGE } from './lifecycle.js'
 
 import type { AnyModule, AppDefinition, AppHandle, LayerPolicy } from '@taicode/common-base/app'
@@ -331,7 +331,7 @@ function createRuntimeGraph<Stores, Config, Clients, Services, Env>(ctx: Runtime
 
   const env = createEnvModule(ctx.env)
 
-  const stores = defineModule(serverLayers, 'store', {
+  const stores = defineModule('store', {
     name: 'stores',
     dependencies: [env],
     setup: async ({ deps }) => {
@@ -340,7 +340,7 @@ function createRuntimeGraph<Stores, Config, Clients, Services, Env>(ctx: Runtime
     },
   })
 
-  const config = defineModule(serverLayers, 'config', {
+  const config = defineModule('config', {
     name: 'config',
     dependencies: [env, stores],
     setup: async ({ deps }) => {
@@ -361,7 +361,7 @@ function createRuntimeGraph<Stores, Config, Clients, Services, Env>(ctx: Runtime
     },
   })
 
-  const clients = defineModule(serverLayers, 'client', {
+  const clients = defineModule('client', {
     name: 'clients',
     dependencies: [stores, config],
     setup: async ({ deps }) => {
@@ -370,7 +370,7 @@ function createRuntimeGraph<Stores, Config, Clients, Services, Env>(ctx: Runtime
     },
   })
 
-  const services = defineModule(serverLayers, 'service', {
+  const services = defineModule('service', {
     name: 'services',
     dependencies: [stores, config, clients],
     setup: async ({ deps }) => {
