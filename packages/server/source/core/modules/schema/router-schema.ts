@@ -39,7 +39,7 @@ export type RouterPermissionItem = BuiltInPermissionKey | ExtendedPermissionItem
  * 业务在 `routerSchema` 里写的权限声明：**角色 key 数组**（映射成 OpenAPI vendor 扩展 `x-permissions`）。
  *
  * 只写 key（命名空间字符串，如 `account.basic`），不写角色元数据——元数据是服务级事实，
- * 由 `defineServer({ roles })` 声明一次，理由见 `core/types.ts` 的
+ * 由 `startServer` 的 `identity.roles` 声明一次，理由见 `core/identity.ts` 的
  * `PermissionRoleDefinition`。
  */
 export type RouterPermission = readonly RouterPermissionItem[]
@@ -72,7 +72,7 @@ interface RouterSchemaInput extends RouterSchema {
  * 2. **UUID 是权限中心分配的身份，不是声明方的输入** —— 让路由里写死固定 UUID，等于把
  *    中心侧实现细节复制进每个仓，仓与仓之间也无法协商同一个角色。
  *
- * 现在元数据搬到 `defineServer` 的 `roles` 槽位（声明一次），路由上只留 key 引用。
+ * 现在元数据搬到 `startServer` 的 `identity.roles`（声明一次），路由上只留 key 引用。
  *
  * ## 为什么映射成 `x-permissions`
  *

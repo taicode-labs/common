@@ -1,6 +1,9 @@
 import { LruCache, logger } from '@taicode/common-base'
 import { createClient, type RedisClientType } from 'redis'
 
+import type { ConfigEnv } from '../core/env.js'
+import type { LoggerLike } from '../core/logger.js'
+
 /**
  * 进程内一级缓存配置。
  *
@@ -378,4 +381,78 @@ export function createRedisClient(options: CreateRedisClientOptions): RedisClien
   // 带 socket 配置调用 createClient 时 TS 会把 RESP 推断成联合类型，
   // 与默认的 RESP2 客户端类型不等价，这里收敛回公开的 RedisClientType。
   return client as RedisClientType
+}
+
+/**
+ * Redis 句柄（惰性包装）。
+ *
+ * 框架**不操作** Redis 命令，只持有并在关闭时透传 dispose；构造时不建连、不 ping。
+ * 因此保持开放类型，各仓注入自己的客户端实现不受约束。
+ */
+export interface RedisHandle {
+  client: unknown
+  dispose: () => void | Promise<void>
+}
+
+/**
+ * 按 `env.REDIS_URL` 构造 Redis 句柄（惰性包装：不建连、不 ping）。
+ *
+ * 无 `REDIS_URL` 时返回 `undefined` —— 缓存退回纯进程内 L1，队列这类「必须有 Redis」的
+ * 模块则据此抛装配错误（显式可选，运行时缺省）。
+ */
+export function createRedis(env: ConfigEnv, log?: LoggerLike): RedisHandle | undefined {
+  const redisUrl = env.REDIS_URL
+
+  if (!redisUrl) {
+    log?.debug({}, '[redis] REDIS_URL not configured; cache falls back to in-process L1')
+    return undefined
+  }
+
+  const client = createRedisClient({ url: redisUrl })
+  return {
+    client,
+    dispose: async () => {
+      if (client.isOpen) {
+        await client.quit().catch(() => undefined)
+      } else {
+        // 未建连（从未使用过）时 `destroy()` 会抛 "The client is closed"；释放必须是幂等的
+        try {
+          client.destroy()
+        } catch {
+          // 已关闭：无事可做
+        }
+      }
+    },
+  }
+}
+
+/** `createCache` 入参 */
+export interface CacheSetupParams {
+  env: ConfigEnv
+  /** 键前缀（通常形如 `<service>:`），避免不同服务 / 环境互相污染 */
+  prefix: string
+  /** 复用既有 Redis 句柄（**推荐**：一条连接同时给 cache 与其它消费者） */
+  redis?: RedisHandle
+  log?: LoggerLike
+}
+
+/**
+ * 构造缓存（前缀由调用方给出）。
+ *
+ * - 传 `redis` → 复用同一个客户端；
+ * - 未传 `redis` 但有 `REDIS_URL` → 自建客户端（由 `RedisCache` 自己持有并断开）；
+ * - 都没有 → 纯进程内一级缓存（不建连）。
+ */
+export function createCache(params: CacheSetupParams): RedisCache {
+  if (params.redis) {
+    return new RedisCache({ prefix: params.prefix, redisClient: params.redis.client as never })
+  }
+
+  const redisUrl = params.env.REDIS_URL
+  if (redisUrl) {
+    return new RedisCache({ prefix: params.prefix, redisUrl })
+  }
+
+  params.log?.debug({}, '[redis] REDIS_URL not configured; cache falls back to in-process L1')
+  return new RedisCache({ prefix: params.prefix })
 }

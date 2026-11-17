@@ -1,4 +1,4 @@
-import type { LoggerLike } from '../../types.js'
+import type { LoggerLike } from '../../logger.js'
 import type { FastifyBaseLogger, FastifyInstance, FastifyRequest } from 'fastify'
 
 /**

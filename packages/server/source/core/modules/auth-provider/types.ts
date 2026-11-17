@@ -1,6 +1,6 @@
+import type { AccessControl } from '../../fastify.js'
+import type { PermissionRoleDefinition } from '../../identity.js'
 import type { PermissionOperation } from '../permission-operations/index.js'
-import type { PermissionRoleDefinition } from '../../types.js'
-import type { AccessControl } from '../../type-augment.js'
 
 /**
  * `auth-provider` 集成层：**只有最小接口约束，没有实现、没有地址**。
@@ -59,11 +59,11 @@ export interface AuthVerifyResult {
  *
  * - `operations`：**从 OpenAPI 文档提取**（每条操作带 `permissions: string[]`，元素是角色 key，
  *   来自路由上的 `routerSchema({ permissions })`）；
- * - `roles`：**从 `defineServer({ roles })` 读取**（角色元数据，按 `key`
+ * - `roles`：**从 `startServer` 的 `identity.roles` 读取**（角色元数据，按 `key`
  *   去重、后者覆盖前者）。
  *
  * 这样「我的操作属于哪个角色」只有一处声明（路由），「这个角色叫什么」也只有一处声明
- * （槽位），不再由权限中心手工维护别服务的 operationId 或角色元数据。
+ * （身份块），不再由权限中心手工维护别服务的 operationId 或角色元数据。
  */
 export interface RegisterPermissionOperationsPayload {
   service: string

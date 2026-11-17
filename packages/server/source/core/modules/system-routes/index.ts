@@ -4,7 +4,8 @@ import { z } from 'zod'
 import { createSuccessResponse } from '../response/index.js'
 import { routerSchema } from '../schema/router-schema.js'
 
-import type { AppIdentity, AppInstance, OpenApiDocument } from '../../types.js'
+import type { AppInstance, OpenApiDocument } from '../../fastify.js'
+import type { AppIdentity } from '../../identity.js'
 
 /**
  * 框架内置系统路由（`app/core/system-routes.ts`）——**框架自动注册、应用侧零注册**。

@@ -22,7 +22,7 @@
  *
  * 本模块被两类进程共用：
  *
- * - `createTestServer`（vitest worker 内）：退出码由 vitest 决定，抛错即该文件失败；
+ * - 测试装配（vitest worker 内）：退出码由 vitest 决定，抛错即该文件失败；
  * - `vitest.config.ts` / `global-setup.ts`（配置与全局初始化）：抛错同样以非零状态结束进程。
  *
  * 抛错在两处都能得到「立刻失败」，而 `process.exit(1)` 在 worker 内会杀掉整个进程池、

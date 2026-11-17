@@ -3,13 +3,17 @@
 import type { AnyModule, AppHandle, AppLogger, LayerPolicy, LayersDefinition, Module, ModuleInstance, StartOptions } from './types.js'
 
 /**
- * 模块图：LayerPolicy + 一组 Module。
+ * 模块图：LayerPolicy + 根模块 + 依赖闭包。
+ *
+ * `defineApp` 只接收**根模块**，把它们的 `dependencies` 递归展开成 `modules`（按对象身份去重、
+ * 依赖先入列）；`roots` 原样保留，供「由根决定导出面」这类上层设计直接使用。
  *
  * `defineApp` 会做一次装配校验（名字 / 依赖存在 / layer 规则 / 环）；
  * `start` 在真正执行前再校验一次，防止外部模块绕过类型。
  */
 export interface AppDefinition<Layers extends LayerPolicy, Modules extends readonly AnyModule[], Inputs extends Record<string, unknown> = Record<never, never>> {
   readonly layers: LayersDefinition<Layers, Inputs>
+  readonly roots: readonly AnyModule[]
   readonly modules: Modules
 }
 
@@ -35,9 +39,61 @@ type ValidModules<Layers extends LayerPolicy, Modules extends readonly AnyModule
   [I in keyof Modules]: Modules[I] extends AnyModule ? InvalidModule<Layers, Modules[I]> : never
 }
 
-export function defineApp<Layers extends LayerPolicy, Inputs extends Record<string, unknown>, const Modules extends readonly AnyModule[]>(layers: LayersDefinition<Layers, Inputs>, modules: Modules & ValidModules<Layers, Modules>): AppDefinition<Layers, Modules, Inputs> {
+/**
+ * 依赖闭包（类型层）：从根模块出发，按 `name` 记忆已访问模块。
+ *
+ * 重名或成环时因为 `Seen` 命中而终止，不会产生无限递归；运行期由 `collectClosure` 给出明确报错。
+ */
+export type ModuleClosure<Roots extends readonly AnyModule[], Seen extends string = never> = Roots extends readonly (infer M extends AnyModule)[]
+  ? M['name'] extends Seen
+    ? never
+    : M | ModuleClosure<ModuleDeps<M>, Seen | M['name']>
+  : never
+
+/** 闭包以数组形式承载，`AppHandle` 继续用 `Modules[number]` 推导 `values` / `classifiers` */
+type ClosureModules<Roots extends readonly AnyModule[]> = readonly ModuleClosure<Roots>[]
+
+/**
+ * 定义 app：只传根模块，依赖闭包自动收集。
+ *
+ * 后序 DFS（依赖先入列）保证同层 tie-break 稳定：依赖靠前，根与根之间保持传入顺序。
+ */
+export function defineApp<Layers extends LayerPolicy, Inputs extends Record<string, unknown>, const Roots extends readonly AnyModule[]>(layers: LayersDefinition<Layers, Inputs>, roots: Roots & ValidModules<Layers, Roots>): AppDefinition<Layers, ClosureModules<Roots>, Inputs> {
+  const modules = collectClosure(roots)
   assertApp(layers.rules, modules)
-  return { layers, modules }
+  return { layers, roots, modules: modules as unknown as ClosureModules<Roots> }
+}
+
+/**
+ * 把根模块展开成依赖闭包：后序 DFS + 按对象身份去重。
+ *
+ * 同一 `name` 指向不同对象是装配错误（先到者胜出会让「引用了哪个模块」变成隐式事实）。
+ */
+function collectClosure(roots: readonly AnyModule[]): AnyModule[] {
+  const byName = new Map<string, AnyModule>()
+  const ordered: AnyModule[] = []
+
+  const visit = (module: AnyModule): void => {
+    const existing = byName.get(module.name)
+    if (existing !== undefined) {
+      if (existing !== module) {
+        throw new Error(`[app] module 名字重复："${module.name}"`)
+      }
+      return
+    }
+
+    byName.set(module.name, module)
+    for (const dependency of module.dependencies) {
+      visit(dependency)
+    }
+    ordered.push(module)
+  }
+
+  for (const root of roots) {
+    visit(root)
+  }
+
+  return ordered
 }
 
 const NOOP_LOGGER: AppLogger = {

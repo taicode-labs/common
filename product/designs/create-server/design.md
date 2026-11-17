@@ -1,6 +1,20 @@
 # 服务框架设计：定义 / 启动 / 出文档，三件事分开
 
-> 本文是**当前有效设计**（不含任何历史版本链）。证据与调研在旁证目录，本文只引用、不复述：
+> ## ⛔ 已废弃（2026-11-17）
+>
+> 本文描述的 `defineServer(definition, assemble)` + 四槽位 + 单元 + `generateOpenApi` 体系**已从
+> `packages/server` 移除**，仅作为历史记录保留，**不要据此写代码**。
+>
+> 现行设计见：
+> - [`../app/design.md`](../app/design.md)：Module 图 + LayerPolicy（`defineApp(layers, roots)`、依赖闭包）。
+> - [`../app/usage-server.md`](../app/usage-server.md)：server 的标准写法（模块工厂、`startServer`、测试）。
+>
+> 与本文的主要差异：没有槽位 / 单元 / `Assemble`；每个资源一个 Module，依赖显式写进 `dependencies`；
+> HTTP 是 `fastify` / `fastify:plugin` / `fastify:router` 三层普通模块；测试直接组装模块，
+> 不再有 `createTestServer` / `reset()`；出文档入口（`generateOpenApi`）已删除，待以
+> `generateLocalOpenApi(modules)` 重新设计。
+>
+> 以下为原文，**内容不再维护**。证据与调研在旁证目录，本文只引用、不复述：
 > `research/{A,B,C,D}.md`（v1 调研）、`research/{E,F,G,H}.md`（后续补充）、`proposals/N2-define-server-interface-types.md`、`proposals/P1-boot-shutdown.md`（已废弃）；`proposals/N1-define-server-slots.md` 已并入本文并标记为被取代（§10-35）。
 >
 > **语义基准（与 `packages/server/source/core/types.ts` 逐字一致）**：三入口 API（`defineServer` / `startServer` / `generateOpenApi`）、框架**固定加载 env** + 用户提供 `config(ctx)`、`defineServer(definition, assemble)` 的**两个入参**——`definition` = **一个身份块 `app: AppIdentity` + 四个工厂槽位（`stores` / `config` / `clients?` / `services`）**（`permissions` 是可选的静态声明，不是工厂），`assemble` = **一段普通 Fastify 代码**（`addHook` / `register` / 路由 / `onReady`）；**没有 `middlewares` / `routers` 槽位**——插件与路由本身就是 Fastify 的能力，框架不再包一层；core **锁定**（`schema` / `response` / `cookie` / `openapi` / `logging`）、错误契约**强制**（复用 `@taicode/common-base` 的 `UserError` / `SystemError`，框架只做状态码映射，不可配置）、生命周期归**单元**（`init` / `clean` / `dispose` / `classifyError`，没有 `setup`，没有 `disposer`）。

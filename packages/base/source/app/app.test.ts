@@ -75,7 +75,11 @@ describe('defineApp + start', () => {
       },
     })
 
-    const app = defineApp(testLayers, [user, upstream, config, database])
+    // 只传根模块：closure 按后序 DFS 展开成 database → config → upstream → user
+    const app = defineApp(testLayers, [user])
+    expect(app.roots).toEqual([user])
+    expect(app.modules.map(module => module.name)).toEqual(['database', 'config', 'upstream', 'user'])
+
     const handle = await start(app, {
       log: { debug: vi.fn(), error: vi.fn() },
     })
@@ -123,7 +127,7 @@ describe('defineApp + start', () => {
       }),
     })
 
-    const promise = start(defineApp(testLayers, [c, a, b]))
+    const promise = start(defineApp(testLayers, [c]))
 
     // 第一批（a/b）已经同时开始；c 依赖它们，不能开始
     expect(events).toEqual(['a:setup:start', 'b:setup:start'])
@@ -143,10 +147,13 @@ describe('defineApp + start', () => {
     const c = test.defineValueModule('config', { name: 'c', dependencies: [a, b], value: 'c' })
     const d = test.defineValueModule('service', { name: 'd', dependencies: [c], value: 'd' })
 
-    const plan = planApp(defineApp(testLayers, [d, c, b, a]))
+    const app = defineApp(testLayers, [d])
+    expect(app.modules.map(module => module.name)).toEqual(['a', 'b', 'c', 'd'])
+
+    const plan = planApp(app)
 
     expect(plan.levels.map(level => level.map(module => module.name))).toEqual([
-      ['b', 'a'],
+      ['a', 'b'],
       ['c'],
       ['d'],
     ])
@@ -255,7 +262,7 @@ describe('defineApp + start', () => {
     expect(handle.classifiers.database?.('x')).toBeNull()
   })
 
-  it('类型层拒绝跨 layer 依赖；运行期也拒绝被 as 绕过的模块', () => {
+  it('定义期拒绝跨 layer 依赖；运行期也拒绝被 as 绕过的模块', () => {
     const service = test.defineValueModule('service', {
       name: 'service',
       dependencies: [],
@@ -264,18 +271,13 @@ describe('defineApp + start', () => {
 
     const badClient = test.defineModule('client', {
       name: 'bad-client',
+      // @ts-expect-error client 不能依赖 service
       dependencies: [service],
       setup: () => ({ value: 'bad' }),
     })
 
-    const typeCheck = (): void => {
-      // @ts-expect-error client 不能依赖 service
-      defineApp(testLayers, [service, badClient])
-    }
-    void typeCheck
-
     // 运行期校验：用类型断言绕过上面的编译期闸门
-    expect(() => defineApp(testLayers, [service, badClient] as never)).toThrow(/不能依赖/)
+    expect(() => defineApp(testLayers, [badClient] as never)).toThrow(/不能依赖/)
   })
 
   it('支持自定义 inputs；缺失输入启动失败；无权限的层看不到 input', async () => {
@@ -322,20 +324,42 @@ describe('defineApp + start', () => {
     await expect(start(app, { log })).rejects.toThrow(/缺少输入/)
   })
 
-  it('拒绝缺失依赖、重复名字和环', () => {
+  it('共享依赖只进入闭包一次、只 setup 一次', async () => {
+    const setup = vi.fn()
+
+    const database = test.defineModule('store', {
+      name: 'database',
+      dependencies: [],
+      setup: () => {
+        setup()
+        return { value: 'database' }
+      },
+    })
+    const userRepo = test.defineModule('config', {
+      name: 'userRepo',
+      dependencies: [database],
+      setup: ({ deps }) => ({ value: `user:${deps.database}` }),
+    })
+    const orderRepo = test.defineModule('config', {
+      name: 'orderRepo',
+      dependencies: [database],
+      setup: ({ deps }) => ({ value: `order:${deps.database}` }),
+    })
+
+    const app = defineApp(testLayers, [userRepo, orderRepo])
+    expect(app.modules.map(module => module.name)).toEqual(['database', 'userRepo', 'orderRepo'])
+
+    const handle = await start(app)
+    expect(setup).toHaveBeenCalledTimes(1)
+    expect(handle.values).toMatchObject({ userRepo: 'user:database', orderRepo: 'order:database' })
+  })
+
+  it('拒绝重复名字和环', () => {
     const database = test.defineValueModule('store', {
       name: 'database',
       dependencies: [],
       value: 'database',
     })
-
-    const missing = asModule({
-      layer: 'config',
-      name: 'config',
-      dependencies: [asModule({ layer: 'store', name: 'missing', dependencies: [], setup: () => ({ value: 1 }) })],
-      setup: () => ({ value: 'config' }),
-    })
-    expect(() => defineApp(testLayers, [database, missing])).toThrow(/未提供/)
 
     const duplicate = test.defineValueModule('store', {
       name: 'database',
@@ -347,12 +371,20 @@ describe('defineApp + start', () => {
     const a = asModule({ layer: 'service', name: 'a', dependencies: [], setup: () => ({ value: 'a' }) })
     const b = asModule({ layer: 'service', name: 'b', dependencies: [a], setup: () => ({ value: 'b' }) })
     ;(a as unknown as { dependencies: AnyModule[] }).dependencies = [b]
-    expect(() => defineApp(testLayers, [a, b])).toThrow(/环/)
+    expect(() => defineApp(testLayers, [a])).toThrow(/环/)
   })
 
   it('planApp 与 start 都会重新校验绕过 defineApp 的装配', async () => {
     const unknownLayer = asModule({ layer: 'unknown', name: 'bad', dependencies: [], setup: () => ({ value: 'bad' }) })
     expect(() => planApp({ layers: testLayers, modules: [unknownLayer] } as never)).toThrow(/未知 layer/)
+
+    const missingDependency = asModule({
+      layer: 'config',
+      name: 'config',
+      dependencies: [asModule({ layer: 'store', name: 'missing', dependencies: [], setup: () => ({ value: 1 }) })],
+      setup: () => ({ value: 'config' }),
+    })
+    expect(() => planApp({ layers: testLayers, modules: [missingDependency] } as never)).toThrow(/未提供/)
 
     const service = test.defineValueModule('service', { name: 'service', dependencies: [], value: 'service' })
     const badClient = asModule({ layer: 'client', name: 'bad-client', dependencies: [service], setup: () => ({ value: 'bad' }) })

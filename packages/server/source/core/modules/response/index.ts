@@ -2,7 +2,7 @@ import { SystemError, UserError } from '@taicode/common-base'
 import { hasZodFastifySchemaValidationErrors, isResponseSerializationError } from 'fastify-type-provider-zod'
 
 import type { FastifyInstance } from 'fastify'
-import type { ErrorClassifier } from '../../types.js'
+import type { ErrorClassifier } from '../../fastify.js'
 
 /**
  * core `response`（设计 §5.1 / §8，错误契约 D7）——**框架内置、锁定、不可替换/修改**。
@@ -105,9 +105,9 @@ function resolveMessage(error: MessageResolvableError): string {
 /**
  * 存储错误分类器（单一来源：`types.ts`）。
  *
- * **每个存储声明自己的分类器**（一个存储一个，各管各的错误域）：服务仓在 `stores(ctx)` 里用
- * `defineStore(value, { classifyError })` 产出单元，`stores` 槽位按声明序收集；未声明时错误落
- * `UNKNOWN_ERROR` 兜底。
+ * **每个存储声明自己的分类器**（一个存储一个，各管各的错误域）：`store` 层的模块在
+ * `defineModule(..., { setup })` 里返回 `classifyError`，内核按模块收集后交给 `core` 串联；
+ * 全部不认领时错误落 `UNKNOWN_ERROR` 兜底。
  */
 export type { ErrorClassifier }
 

@@ -3,6 +3,17 @@ export { RedisQueueProvider } from './redis-queue-provider.js'
 export { RedisQueueConsumer } from './redis-queue-consumer.js'
 export { RedisQueueBatchConsumer } from './redis-queue-batch-consumer.js'
 
+// 模块工厂（`defineApp` 里当普通依赖用；连接取自 `createRedisModule()`）
+export { createQueueProviderModule, createQueueConsumerModule, createQueueBatchConsumerModule } from './modules.js'
+export type {
+  QueueBatchConsumerModule,
+  QueueBatchConsumerModuleOptions,
+  QueueConsumerModule,
+  QueueConsumerModuleOptions,
+  QueueProviderModule,
+  QueueProviderModuleOptions,
+} from './modules.js'
+
 // 核心配置类型导出
 export type { RedisQueueProviderConfig, RedisQueueConsumerConfig, BatchConsumerConfig } from './types.js'
 

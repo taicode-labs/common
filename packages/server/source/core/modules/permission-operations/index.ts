@@ -32,8 +32,8 @@
  * 2. **UUID 属于权限中心分配的身份，不是声明方的输入**——让路由里写死固定 UUID，等于把
  *    中心侧实现细节复制进每个仓，仓与仓之间也无法协商同一个角色。
  *
- * 现在元数据由 `defineServer({ roles })` 声明一次（类型见
- * `core/types.ts` 的 `PermissionRoleDefinition`），与操作目录一起上报；本模块只负责从文档
+ * 现在元数据由 `startServer(app, { identity })` 的 `identity.roles` 声明一次（类型见
+ * `core/identity.ts` 的 `PermissionRoleDefinition`），与操作目录一起上报；本模块只负责从文档
  * 里取**操作清单 + 每条的 key 引用**。这也让「读文档就能知道一条操作要什么角色」仍然成立：
  * key 就是引用，元数据只是它的定义。
  *
@@ -60,7 +60,7 @@ export interface PermissionOperation {
   permissions: string[]
 }
 
-/** 从 OpenAPI 文档提取出的操作目录（**只含操作**；角色元数据来自 `defineServer({ roles })`） */
+/** 从 OpenAPI 文档提取出的操作目录（**只含操作**；角色元数据来自 `identity.roles`） */
 export interface PermissionCatalog {
   operations: PermissionOperation[]
 }

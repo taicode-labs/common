@@ -37,8 +37,8 @@ export class RateLimiter {
   /**
    * 清空全部计数（保留 store 的 GC 定时器）。
    *
-   * 测试复位专用：`createRateLimitService()` 把它接成服务的 `clean()`，预设再登记到
-   * `registerFrameworkCleanup()`，`TestServer.reset()` 据此归零——用例才能从零配额开始，
+   * 测试复位专用：`createRateLimitService()` 把它接成服务的 `clean()`，再由私有
+   * `rateLimit` 模块挂到模块生命周期上，`handle.clean()` 据此归零——用例才能从零配额开始，
    * 而不必靠伪造 IP 或重建整个实例。
    */
   async clear(): Promise<void> {

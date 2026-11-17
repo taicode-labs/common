@@ -97,8 +97,8 @@ function loadLayers(extraLayers: readonly string[] = []): void {
  * 只读固定约定值：`ENV` / `API_PORT` / `LOG_LEVEL` / `DATABASE_URL` / `REDIS_URL`；
  * `debug` 由 `ENV === 'development'` 派生；**绝不回退 `PORT`**（`PORT` 属 nginx）。
  *
- * **不给索引签名**：访问 `env.XXX` 拼错即编译错误。各仓若有额外 env，不扩展这个类型 ——
- * 走 `process.env.XXX`（在 `stores(ctx)` 里读），框架不背书。
+ * **不给索引签名**：访问 `env.XXX` 拼错即编译错误。各仓若有额外 env，用 `AppEnv<Env>`
+ * 声明扩展字段（见下），框架不对它们做映射 / 校验 / 默认值。
  */
 export interface ConfigEnv {
   /** 运行环境标记；`debug` 由 `ENV === 'development'` 派生 */
@@ -107,10 +107,39 @@ export interface ConfigEnv {
   API_PORT: string
   /** 日志级别；默认 `info` */
   LOG_LEVEL: string
-  /** 数据层连接串（`stores` 只读它构造数据层客户端） */
+  /** 数据层连接串（`store` 层模块只读它构造数据层客户端） */
   DATABASE_URL: string
-  /** Redis 连接串；缺省 → redis 存储为 `undefined` */
+  /** Redis 连接串；缺省 → `redis` 模块的值为 `undefined` */
   REDIS_URL?: string
+}
+
+/**
+ * 应用可见的 env：固定约定键 + 业务声明的扩展字段。
+ *
+ * `Env` 只声明类型，不参与加载；扩展字段的运行期值来自 `resolveAppEnv()` 的
+ * `process.env` 字符串直通。
+ */
+export type AppEnv<Env = object> = ConfigEnv & Env
+
+/**
+ * 结算应用 env：**完全按内置逻辑加载**（dotenv 分层 + 进程注入已由 `loadEnvironment` /
+ * `prepareTestDatabase` 做完，结果在 `base` 与 `process.env` 里），这里只把两者合成最终视图。
+ *
+ * - `base`：框架固定约定值（`ENV` / `API_PORT` / `DATABASE_URL` / ...，已归一化）；
+ * - 应用声明的扩展字段（`Env`）：运行期取**内置加载后的** `process.env[key]` 字符串直通——
+ *   框架不提供自定义加载，也不对扩展字段做映射 / 校验 / 默认值。
+ *
+ * 返回「`process.env` 直通 + 固定约定覆盖」：固定键以归一化后的 `base` 为准（放最后覆盖），
+ * 其余键保持内置加载后的原始字符串。类型上窄化为 `AppEnv<Env>`。
+ */
+export function resolveAppEnv<Env>(base: ConfigEnv): AppEnv<Env> {
+  const passthrough: Record<string, string> = {}
+  for (const [key, value] of Object.entries(process.env)) {
+    if (typeof value === 'string') {
+      passthrough[key] = value
+    }
+  }
+  return { ...passthrough, ...base } as AppEnv<Env>
 }
 
 /** 读取固定 env（不加载文件）；入口会先 `loadEnvironment()` 再调用本函数 */
@@ -127,7 +156,7 @@ export function resolveConfigEnv(): ConfigEnv {
 /**
  * env 加载模式：
  *
- * - `runtime`（默认）`startServer` 与工具进程用：三层开发分层，`ENV=test` 时再叠测试层。
+ * - `runtime`（默认）业务入口与工具进程用：三层开发分层，`ENV=test` 时再叠测试层。
  * - `test` 测试入口用：**无条件**叠测试层，且三/五层都没给出 `ENV` 时兜底成 `test`。
  */
 export type EnvironmentMode = 'runtime' | 'test'
@@ -144,10 +173,10 @@ export interface LoadEnvironmentOptions {
  * 「我要运行期 env」还是「我要测试 env」（`mode: 'test'`），不接触 `.env.dev` /
  * `.env.test.local` 这些文件名。
  *
- * 三种调用方：
+ * 两类调用方：
  *
- * - `startServer`：`loadEnvironment()`（最早阶段固定调用）；
- * - `createTestServer`：经 `prepareTestDatabase()` 间接调用（再跑两道闸门）；
+ * - 业务入口：`loadEnvironment()` → `resolveAppEnv()` → `createEnvModule()`，env 模块因此
+ *   在**建图之前**就结算完毕（`startServer` 自己不加载 env）；
  * - 工具进程（`vitest.config.ts` / `prisma.config.ts` / `scripts/*.ts`）：调
  *   `loadRuntimeEnvironment()`（它只是本函数的具名包装）—— 它们不被任何入口覆盖。
  *
@@ -158,8 +187,6 @@ export interface LoadEnvironmentOptions {
  *    `ENV=production` 一定压过仓库里的 `.env.test`，随后的环境闸门照旧拒绕启动；
  * 3. 前面都没给出 `ENV` 时才兜底成 `test`：测试入口的默认身份就是测试，不该要求调用方
  *    额外声明一次（否则漏写就变成「环境必须是 development/test」的莫名报错）。
- *
- * `generateOpenApi` **不**调用本函数（它不要求配置有效，设计 §3.2 规则 A/B）。
  */
 export function loadEnvironment(options: LoadEnvironmentOptions = {}): ConfigEnv {
   const test = options.mode === 'test'

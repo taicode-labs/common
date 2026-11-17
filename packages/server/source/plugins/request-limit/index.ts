@@ -3,8 +3,8 @@ import { SystemError, UserError } from '@taicode/common-base'
 import { asGlobalPlugin } from '../global.js'
 import { RateLimiter } from './limiter.js'
 
-import type { RateLimitRule } from '../../core/type-augment.js'
-import type { LoggerLike } from '../../core/types.js'
+import type { RateLimitRule } from '../../core/fastify.js'
+import type { LoggerLike } from '../../core/logger.js'
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify'
 
 /**
@@ -27,9 +27,9 @@ import type { FastifyPluginAsync, FastifyRequest } from 'fastify'
  *
  * 计数是**状态**，而不是装配期设施；它需要两个生命周期钩子，而插件本身不持有它们：
  *
- * - `TestServer.reset()` 必须能把计数归零，否则下一条用例会继承上一条的配额
- *   （登录 5 次/分钟这类上限尤其明显）——由 `plugins/preset.ts` 登记到
- *   `registerFrameworkCleanup()`，复位时执行 `clean()`。
+ * - `handle.clean()`（测试）必须能把计数归零，否则下一条用例会继承上一条的配额
+ *   （登录 5 次/分钟这类上限尤其明显）——服务由私有 `rateLimit` 模块持有，
+ *   内核按模块调用它的 `clean()`。
  * - `app.close()` 必须停掉 memory store 的 GC 定时器，否则测试进程不退出——`dispose()`。
  *
  * 这两个钩子都只有**持有 `RateLimiter` 的那一半**做得到，所以状态留在 `createRateLimitService()`
@@ -126,13 +126,13 @@ function buildKeys(request: FastifyRequest, keys: string[]): string[] {
   })
 }
 
-/** 限流判定 + 两个生命周期钩子（由 `plugins/preset.ts` 持有，**不进业务槽位**） */
+/** 限流判定 + 两个生命周期钩子（由私有 `rateLimit` 模块持有，**不进业务依赖**） */
 export interface RateLimitService {
   /** 按当前生效规则（路由声明 > 全局默认）判定一次；超限抛 `TOO_MANY_REQUESTS`，两处都没规则时直接放行 */
   check(request: FastifyRequest): Promise<void>
-  /** 清空全部计数（`TestServer.reset()` 调用；store 的 GC 定时器保留） */
+  /** 清空全部计数（`handle.clean()` 调用；store 的 GC 定时器保留） */
   clean(): Promise<void>
-  /** 释放 store 的 GC 定时器（`app.close()` 调用） */
+  /** 释放 store 的 GC 定时器（`handle.dispose()` 调用） */
   dispose(): Promise<void>
 }
 
@@ -190,7 +190,7 @@ export type RateLimitPluginOptions = {
  * 内置 `rateLimit` 插件：**只做一件事**——把每个请求交给 `service.check()`。
  *
  * 计数与两个生命周期钩子在服务里（见文件头），这里不做任何判定，也不持有状态。
- * 只由 `plugins/preset.ts` 注册；业务不直接使用它。
+ * 只由 `standardPlugins` 模块注册；业务不直接使用它。
  */
 export const rateLimitPlugin: FastifyPluginAsync<RateLimitPluginOptions> = asGlobalPlugin(
   'taicode/rate-limit',

@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url'
 
 import { assertCleanableEnvironment } from '../env.js'
 
-import type { AppEnv, LoggerLike, RuntimeDefinition, SlotView } from '../runtime/types.js'
+import type { LoggerLike } from '../logger.js'
 
 /**
  * **测试数据（testdata）机制**：`packages/server/testdata/*.ts|js` 下的脚本，在 `development` /
@@ -20,10 +20,9 @@ import type { AppEnv, LoggerLike, RuntimeDefinition, SlotView } from '../runtime
  *
  * ```ts
  * // packages/server/testdata/01-base.ts（推荐写法）
- * import { defineTestData } from '@taicode/common-server'
- * import type { AppStores } from '../source/stores'
+ * import { defineTestData, type AppValues } from '@taicode/common-server'
  *
- * export default defineTestData<AppStores>({
+ * export default defineTestData<AppValues>({
  *   async load(ctx) { …插入样本数据… },
  * })
  * ```
@@ -34,7 +33,7 @@ import type { AppEnv, LoggerLike, RuntimeDefinition, SlotView } from '../runtime
  *
  * 1. **目录固定**：`<cwd>/testdata`（`tsx watch ./source/index.ts` 与 `vitest` 的 cwd 都是
  *    `packages/server`）。目录不存在 = 没有脚本。
- * 2. **`load` 必需，`cleanup` 可选**：只写 `load` 的脚本是**合法**的——它的数据由存储单元的
+ * 2. **`load` 必需，`cleanup` 可选**：只写 `load` 的脚本是**合法**的——它的数据由存储模块的
  *    `clean()`（典型实现 `TRUNCATE ... CASCADE`）在重装前清掉。需要「存储清不掉的东西」
  *    （下游 mock 预置、临时文件）时才写 `cleanup`。
  * 3. **顺序**：文件名（字典序升序）是默认序；需要「我必须排在某脚本之后」时用
@@ -53,8 +52,8 @@ import type { AppEnv, LoggerLike, RuntimeDefinition, SlotView } from '../runtime
  * ```
  *
  * - **引用名 = 去扩展名的文件名**（`01-base.ts` → `'01-base'`），与 `TestDataUnit.name` 一致。
- * - **只影响顺序，不注入任何东西**：声明依赖**不会**把前一个脚本的客户端/数据递给你——需要共享
- *   存储时用 `ctx.stores`（框架注入的装配产物），而不是依赖另一个脚本。
+ * - **只影响顺序，不注入任何东西**：声明依赖**不会**把前一个脚本的模块值递给你——需要共享
+ *   资源时用 `ctx.values.<name>`（框架注入的模块值），而不是依赖另一个脚本。
  * - **`cleanup` 不用声明**：它是装配序的逆序，依赖自动反向成立（后建的先拆）。
  * - **同层按文件名升序**：没有依赖关系的脚本之间的相对顺序由文件名决定，结果确定可复现。
  * - **缺依赖 / 自依赖 / 环一律报错**（不是跳过、不是猜测顺序）：顺序是安全属性，猜错只会
@@ -63,16 +62,13 @@ import type { AppEnv, LoggerLike, RuntimeDefinition, SlotView } from '../runtime
  * 为什么要有这个字段：数字前缀是「顺序的替身」，中间插一个脚本就得重命名后面全部文件——
  * 纯噪音改动，还会切断 git 历史。依赖声明让「谁必须在谁之后」贴着原因写。
  *
- * > 字段名与已删除的**模块装配期** `dependsOn`（连同 `validateLifecycleDependencies`，§11-2）
- * > 无关：那个是存储/模块之间的构造依赖，这个是数据脚本之间的**执行顺序**。
- *
  * ## 两条与「安全」有关的约定
  *
  * - **`_` 开头的文件不是脚本**：它们是脚本之间共享的 helper（`_client.ts`），不会被 `load` /
  *   `cleanup`。否则扫描目录就会把工具文件也当成脚本执行。
- * - **只在可清理环境执行**：`load` / `cleanup` 两个执行入口的**第 0 步**都是
- *   `assertCleanableEnvironment(ctx.env.ENV)`。判据是装配期的 `ctx.env` 快照（事后改写
- *   `process.env` 不影响结论）。
+ * - **只在可清理环境执行**：`load` / `cleanup` 两个执行入口的**第 0 步**都是读取
+ *   `ctx.values.env.ENV` 并交给 `assertCleanableEnvironment`。判据是装配期的 env 模块值
+ *   （事后改写 `process.env` 不影响结论）。
  *
  * ## 执行顺序与失败语义
  *
@@ -88,20 +84,15 @@ import type { AppEnv, LoggerLike, RuntimeDefinition, SlotView } from '../runtime
  *
  * ## 脚本拿到什么：`ctx`
  *
- * 脚本不再自己读 env、不再自己建连接——框架把装配好的东西注入进来。`load` 跑在
- * `app.ready()` 之后、`listen` 之前，所以装配产物**全部已经存在**：
+ * 脚本拿到的是 `start()` 之后的**模块值表**与同一路日志：
  *
  * | 字段 | 是什么 | 为什么给 |
  * | --- | --- | --- |
- * | `env` | 装配快照 `AppEnv<Env>` | 脚本不碰 `process.env`；看到的就是应用看到的那份 |
- * | `stores` | `SlotView<Stores>`（单元已解包） | 脚本写数据的地方就是被测服务读数据的地方 |
- * | `config` | 启动期配置快照 `Awaited<Config>`（只读） | 有些基线必须以配置为输入（按配置里的管理员名单造账号） |
- * | `clients` | `SlotView<Clients>` | 预置 / 清理下游 mock 状态的唯一正当通道 |
- * | `services` | `SlotView<Services>`（已 `init()`） | 走服务造数据才会自动满足业务不变量（哈希、缓存失效、审计） |
- * | `log` | `ctx.log` | 日志与装配期同一路输出 |
+ * | `values` | `AppHandle['values']`（模块名 → 模块值） | 脚本写数据的地方就是被测服务读数据的地方；`values.env` 同时用于环境闸门 |
+ * | `log` | `LoggerLike` | 日志与装配期同一路输出 |
  *
  * 「脚本自己建一份客户端」是**错的**：同一份数据经两条连接写/读，缓存与连接级状态对不上
- * （account 曾经的 `globalThis` 重置注册表就是这个坑的产物）。所以注入 `stores` 是结构性的，
+ * （account 曾经的 `globalThis` 重置注册表就是这个坑的产物）。所以注入模块值是结构性的，
  * 不是便利。
  *
  * **为什么不给 `app`**：拿到 `app` 就能 `inject()`，等于「跑一条业务链路来造数据」。那会一次性
@@ -110,40 +101,33 @@ import type { AppEnv, LoggerLike, RuntimeDefinition, SlotView } from '../runtime
  *
  * ## 三条使用边界
  *
- * 1. **首选 `stores`，`services` 只在「必须满足业务不变量」时用**，并在文件头写明原因。
- *    同一个目录里一半 raw write、一半走 service，数据形状迟早会不一致。
- * 2. **`config` 是快照**：脚本写配置表**不会**刷新当前实例的 `ctx.config`，要生效只能重新装配。
- * 3. **`clients` 只用于预置 / 清理下游 mock**：`development` 会跑同一批脚本，误发就是真的发出去了。
+ * 1. **首选 store 模块的原始写，service 模块只在「必须满足业务不变量」时用**，并在文件头写明
+ *    原因。同一个目录里一半 raw write、一半走 service，数据形状迟早会不一致。
+ * 2. **config 模块值是活视图**：请求期改配置表对已启动实例生效，但脚本读到的仍是当前视图，
+ *    需要「装配期快照」时自行拷贝。
+ * 3. **client 模块只用于预置 / 清理下游 mock**：`development` 会跑同一批脚本，误发就是真的发出去了。
  */
-export interface TestDataContext<Stores = object, Env = object, Config = object, Clients = object, Services = object> {
-  /** 本次装配的 env 快照（框架固定约定 + 应用扩展字段）；脚本**不必也不该**再读 `process.env` */
-  readonly env: AppEnv<Env>
-  /** 装配好的存储（单元已解包）：写数据 / 清缓存都用它，而不是另建一份客户端 */
-  readonly stores: SlotView<Stores>
-  /** 启动期配置快照（只读）：写配置表不会刷新它，要生效需重新装配 */
-  readonly config: Awaited<Config>
-  /** 外部客户端：只用于预置 / 清理下游 mock，不得产生真实外部副作用 */
-  readonly clients: SlotView<Clients>
-  /** 已 `init()` 完成的服务实例：走它造数据才会满足业务不变量 */
-  readonly services: SlotView<Services>
+export interface TestDataContext<Values = Record<string, unknown>> {
+  /** `start()` 之后的模块值表（模块名 → 模块值）；环境闸门读 `values.env.ENV` */
+  readonly values: Values
   /** 记录型 logger（与装配期同一个） */
   readonly log: LoggerLike
 }
 
 /** 一个测试数据脚本（`testdata/*.ts` 的约定导出） */
-export interface TestDataScript<Stores = object, Env = object, Config = object, Clients = object, Services = object> {
+export interface TestDataScript<Values = Record<string, unknown>> {
   /** 加载本脚本负责的测试数据（可重复执行） */
-  load(ctx: TestDataContext<Stores, Env, Config, Clients, Services>): void | Promise<void>
+  load(ctx: TestDataContext<Values>): void | Promise<void>
   /**
    * 清理本脚本负责的测试数据（可选）。
    *
-   * **大多数脚本不需要它**：内存数据库的行由存储单元的 `clean()`（典型实现
+   * **大多数脚本不需要它**：内存数据库的行由存储模块的 `clean()`（典型实现
    * `TRUNCATE ... CASCADE`）在重新装配前清掉。只有「存储清不掉的东西」才需要自己写
    * `cleanup`——下游 mock 的预置状态、临时文件、外部队列的 key。
    *
    * 提供时必须能把 `load()` 的效果完全撤销；不提供时重装前由存储兜底。
    */
-  cleanup?(ctx: TestDataContext<Stores, Env, Config, Clients, Services>): void | Promise<void>
+  cleanup?(ctx: TestDataContext<Values>): void | Promise<void>
   /**
    * 必须在哪些脚本**之后**执行（去扩展名的文件名；缺省 = 无要求）。
    *
@@ -154,39 +138,21 @@ export interface TestDataScript<Stores = object, Env = object, Config = object, 
 }
 
 /**
- * 由**一个** `Server` 类型推出脚本类型（`defineTestData<typeof server>({ … })` 用的就是这个）。
- *
- * 五个槽位泛型本来要一个个手写、顺序还得对上（`Stores, Env, Config, Clients, Services` 与
- * `Server` 的 `Stores, Config, Clients, Services, Env` 不同序）；直接给 `server` 就没这个问题：
- * 写错泛型名会当场报错，而不是静默拿到 `object`。
- *
- * 非 `Server` 类型（如直接传 `AccountStores`）退化为「只声明 `stores`」的老写法。
- */
-export type TestDataScriptOf<S, Env = object> = S extends RuntimeDefinition<infer Stores, infer Config, infer Clients, infer Services, infer AppEnvShape>
-  ? TestDataScript<Stores, AppEnvShape, Config, Clients, Services>
-  : TestDataScript<S, Env>
-
-/** `defineTestData<S>()` 的入参（`TestDataScriptOf` 的别名，语义更贴近调用处） */
-export type TestDataDefinitionOf<S, Env = object> = TestDataScriptOf<S, Env>
-
-/**
  * 声明一个测试数据脚本（**唯一正当的写法**）。
  *
  * ```ts
  * // packages/server/testdata/03-system-config.ts
- * import { defineTestData } from '@taicode/common-server'
- * import type { server } from '../source/server' // 纯类型导入，无副作用
+ * import { defineTestData, type AppValues } from '@taicode/common-server'
  *
- * export default defineTestData<typeof server>({
+ * export default defineTestData<AppValues>({
  *   dependsOn: ['01-database'],
  *   async load(ctx) { …插入样本数据… },
  *   async cleanup(ctx) { …删掉自己插入的数据… },
  * })
  * ```
  *
- * 泛型写 `typeof server` 而不是逐个槽位：`ctx` 上的 `stores` / `config` / `clients` /
- * `services` / `env` 类型一次到位。只想声明 `stores` 时也可以写
- * `defineTestData<AccountStores>({ … })`（其余槽位退化为 `object`）。
+ * 泛型写应用侧导出的 `AppValues`（= `AppHandle<...>['values']`）：`ctx.values` 上的每个模块值
+ * 一次到位。只想声明局部时也可以写 `defineTestData<{ database: Database }>({ … })`。
  *
  * ## 它解决什么
  *
@@ -198,26 +164,22 @@ export type TestDataDefinitionOf<S, Env = object> = TestDataScriptOf<S, Env>
  *    环属于跨文件问题，仍在装载期由 `sortByDependencies()` 统一判定）；
  * 3. **结果冻结**：脚本之间不会互相改写 `load` / `cleanup`（执行器拿到的就是定义时那份）。
  *
- * `ctx` 的类型由 `S` 一次性带进来：`defineTestData<typeof server>({ load(ctx) {…} })` 里
- * `ctx.services` / `ctx.stores` / `ctx.config` 全部有类型，不需要每个脚本再手写
- * `type Ctx = TestDataContext<…>`。
- *
  * ## 与「命名导出」的关系
  *
  * 两种写法都合法，`defineTestData` 只是把结构显式化：
  *
  * ```ts
  * // 推荐：默认导出一个定义对象
- * export default defineTestData<typeof server>({ load })
+ * export default defineTestData<AppValues>({ load })
  *
  * // 等价：命名导出（旧写法，继续支持）
- * export async function load(ctx: TestDataContext<AccountStores>) { … }
+ * export async function load(ctx: TestDataContext<AppValues>) { … }
  * export const dependsOn = ['01-database']
  * ```
  *
  * 同一个文件里两者都有时，**默认导出优先**——避免「改了默认导出、命名导出还在生效」的歧义。
  */
-export function defineTestData<S = object, Env = object>(definition: TestDataDefinitionOf<S, Env>): TestDataScriptOf<S, Env> {
+export function defineTestData<Values = Record<string, unknown>>(definition: TestDataScript<Values>): TestDataScript<Values> {
   // 类型上 `load` 必填，但脚本是纯 JS 生态：运行期仍要挡一次（写错时在定义期就炸，而不是装载期）
   const script = definition as unknown as Record<string, unknown>
 
@@ -230,8 +192,7 @@ export function defineTestData<S = object, Env = object>(definition: TestDataDef
 
   const dependsOn = script.dependsOn
   if (dependsOn === undefined) {
-    // `TestDataScriptOf<S, Env>` 是条件类型，裸泛型参数上无法自动归约；这里的结构已经由入参约束过
-    return Object.freeze({ load: definition.load, cleanup: definition.cleanup }) as TestDataScriptOf<S, Env>
+    return Object.freeze({ load: definition.load, cleanup: definition.cleanup })
   }
   if (!Array.isArray(dependsOn) || dependsOn.some((item) => typeof item !== 'string' || item.length === 0)) {
     throw new Error('[testdata] defineTestData 的 dependsOn 必须是非空字符串数组（引用其它脚本的去扩展名文件名）')
@@ -244,27 +205,27 @@ export function defineTestData<S = object, Env = object>(definition: TestDataDef
     load: definition.load,
     cleanup: definition.cleanup,
     dependsOn: Object.freeze([...dependsOn]),
-  }) as TestDataScriptOf<S, Env>
+  })
 }
 
 /** 一个已从磁盘装载好的脚本单元（含名字，用于日志与报错定位） */
-export interface TestDataUnit<Stores = object, Env = object, Config = object, Clients = object, Services = object> extends TestDataScript<Stores, Env, Config, Clients, Services> {
+export interface TestDataUnit<Values = Record<string, unknown>> extends TestDataScript<Values> {
   /** 脚本文件名去掉扩展名（`01-base.ts` → `01-base`） */
   readonly name: string
 }
 
 /** 两个执行入口的共同入参 */
-export interface TestDataRunParams<Stores = object, Env = object, Config = object, Clients = object, Services = object> {
+export interface TestDataRunParams<Values = Record<string, unknown>> {
   /**
-   * 本次装配的 ctx（`env` + `stores` + `config` + `clients` + `services` + `log`）。**必填**：
+   * 本次装配的 ctx（`values` + `log`）。**必填**：
    *
-   * - 闸门读 `ctx.env.ENV`：非 `CLEANABLE_ENVS`（`development` / `test`）一律抛错，一个脚本都不跑；
-   * - 脚本拿到的就是这份 ctx，所以它看到的环境 / 存储与本次装配完全一致。
+   * - 闸门读 `ctx.values.env.ENV`：非 `CLEANABLE_ENVS`（`development` / `test`）一律抛错，一个脚本都不跑；
+   * - 脚本拿到的就是这份 ctx，所以它看到的模块与本次装配完全一致。
    */
-  ctx: TestDataContext<Stores, Env, Config, Clients, Services>
+  ctx: TestDataContext<Values>
   /** 已装载的脚本（`discoverTestDataModules()` 的产物）；缺省 = 没有脚本 */
-  units?: readonly TestDataUnit<Stores, Env, Config, Clients, Services>[]
-  /** 日志标签（`defineServer({ app: { service } })`） */
+  units?: readonly TestDataUnit<Values>[]
+  /** 日志标签（装配该实例的服务名） */
   service?: string
 }
 
@@ -331,7 +292,7 @@ function readScript(file: string, loaded: Record<string, unknown>): Record<strin
  * - **坏图直接报错**：未知依赖 / 自依赖 / 循环依赖都在装载期抛错，不猜顺序——
  *   猜错只会变成偶发的外键冲突，比当场失败难查得多。
  */
-function sortByDependencies<Stores, Env, Config, Clients, Services>(units: readonly TestDataUnit<Stores, Env, Config, Clients, Services>[]): TestDataUnit<Stores, Env, Config, Clients, Services>[] {
+function sortByDependencies<Values>(units: readonly TestDataUnit<Values>[]): TestDataUnit<Values>[] {
   const known = new Set(units.map((unit) => unit.name))
   const pending = new Map<string, number>()
   const dependents = new Map<string, string[]>()
@@ -376,7 +337,7 @@ function sortByDependencies<Stores, Env, Config, Clients, Services>(units: reado
     throw new Error(`[testdata] 存在循环依赖：${stuck.join(' → ')}`)
   }
 
-  return order.map((name) => units.find((unit) => unit.name === name) as TestDataUnit<Stores, Env, Config, Clients, Services>)
+  return order.map((name) => units.find((unit) => unit.name === name) as TestDataUnit<Values>)
 }
 
 /**
@@ -388,7 +349,7 @@ function sortByDependencies<Stores, Env, Config, Clients, Services>(units: reado
  * 返回的顺序就是**执行序**：`dependsOn` 拓扑序 + 同层文件名升序（`load` 直接正序跑，
  * `cleanup` 直接逆序跑）。
  */
-export async function discoverTestDataModules<Stores = object, Env = object, Config = object, Clients = object, Services = object>(directory: string = resolveTestDataDirectory()): Promise<TestDataUnit<Stores, Env, Config, Clients, Services>[]> {
+export async function discoverTestDataModules<Values = Record<string, unknown>>(directory: string = resolveTestDataDirectory()): Promise<TestDataUnit<Values>[]> {
   let entries: string[]
   try {
     entries = (await readdir(directory, { withFileTypes: true }))
@@ -403,7 +364,7 @@ export async function discoverTestDataModules<Stores = object, Env = object, Con
 
   const files = entries.filter(isTestDataFile).sort()
 
-  const units: TestDataUnit<Stores, Env, Config, Clients, Services>[] = []
+  const units: TestDataUnit<Values>[] = []
   for (const file of files) {
     const name = basename(file, extname(file))
     const moduleUrl = pathToFileURL(join(directory, file)).href
@@ -433,8 +394,8 @@ export async function discoverTestDataModules<Stores = object, Env = object, Con
     units.push({
       name,
       dependsOn: readDependsOn(file, script),
-      load: script.load as TestDataScript<Stores, Env, Config, Clients, Services>['load'],
-      cleanup: script.cleanup as TestDataScript<Stores, Env, Config, Clients, Services>['cleanup'],
+      load: script.load as TestDataScript<Values>['load'],
+      cleanup: script.cleanup as TestDataScript<Values>['cleanup'],
     })
   }
 
@@ -442,10 +403,10 @@ export async function discoverTestDataModules<Stores = object, Env = object, Con
 }
 
 /** 跑一个脚本步骤（统一日志，失败冒泡给调用方决定） */
-async function runTestDataUnit<Stores, Env, Config, Clients, Services>(params: TestDataRunParams<Stores, Env, Config, Clients, Services>, unit: TestDataUnit<Stores, Env, Config, Clients, Services>, phase: 'load' | 'cleanup'): Promise<void> {
+async function runTestDataUnit<Values>(params: TestDataRunParams<Values>, unit: TestDataUnit<Values>, phase: 'load' | 'cleanup'): Promise<void> {
   const step = unit[phase]
   if (!step) {
-    // `cleanup` 可选：没写的脚本由存储单元的 `clean()` 兜底
+    // `cleanup` 可选：没写的脚本由存储模块的 `clean()` 兜底
     return
   }
 
@@ -461,13 +422,27 @@ async function runTestDataUnit<Stores, Env, Config, Clients, Services>(params: T
 }
 
 /**
+ * 从模块值表里读环境名（`env` 模块的 `ENV`）。
+ *
+ * 缺 `env` 模块说明装配里根本没带环境，**拒绝执行**：静默放行会让 `production` 也跑一遍
+ * 造数据脚本，那是这套机制最不能接受的失败。
+ */
+function readCleanableEnvironment(values: Record<string, unknown>): string {
+  const env = values.env as { ENV?: unknown } | undefined
+  if (env === undefined || env === null || typeof env.ENV !== 'string') {
+    throw new Error('[testdata] values 里没有 env 模块（或缺少 ENV）：无法判定环境，拒绝执行 load / cleanup')
+  }
+  return env.ENV
+}
+
+/**
  * 加载测试数据：按**执行序**逐项 `await load(ctx)`（依赖在前，同层按文件名升序）。
  *
- * 在 `createTestServer()` / `startServer()` 装配完成后自动执行一次；也可以由测试自己再调。
+ * 在 `startServer()` 装配完成后自动执行一次；也可以由测试自己再调。
  */
-export async function loadTestData<Stores, Env, Config, Clients, Services>(params: TestDataRunParams<Stores, Env, Config, Clients, Services>): Promise<void> {
+export async function loadTestData<Values>(params: TestDataRunParams<Values>): Promise<void> {
   // 闸门先于一切：非可清理环境下一个脚本都不许跑
-  assertCleanableEnvironment(params.ctx.env.ENV)
+  assertCleanableEnvironment(readCleanableEnvironment(params.ctx.values as Record<string, unknown>))
 
   for (const unit of sortByDependencies(params.units ?? [])) {
     await runTestDataUnit(params, unit, 'load')
@@ -479,10 +454,10 @@ export async function loadTestData<Stores, Env, Config, Clients, Services>(param
  *
  * 依赖不必反向声明：`load` 的拓扑序取逆就是安全的拆除序。没有 `cleanup` 的脚本直接跳过。
  *
- * 注意：它只负责「把脚本插入的东西撤掉」，不是「把整个库清空」——库由存储单元的 `clean()` 清。
+ * 注意：它只负责「把脚本插入的东西撤掉」，不是「把整个库清空」——库由存储模块的 `clean()` 清。
  */
-export async function cleanupTestData<Stores, Env, Config, Clients, Services>(params: TestDataRunParams<Stores, Env, Config, Clients, Services>): Promise<void> {
-  assertCleanableEnvironment(params.ctx.env.ENV)
+export async function cleanupTestData<Values>(params: TestDataRunParams<Values>): Promise<void> {
+  assertCleanableEnvironment(readCleanableEnvironment(params.ctx.values as Record<string, unknown>))
 
   for (const unit of sortByDependencies(params.units ?? []).reverse()) {
     await runTestDataUnit(params, unit, 'cleanup')

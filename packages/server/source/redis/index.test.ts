@@ -4,7 +4,7 @@ import { RedisCache } from './cache.js'
 import { createCache, createRedis } from './index.js'
 
 import type { ConfigEnv } from '../core/env.js'
-import type { LoggerLike } from '../core/types.js'
+import type { LoggerLike } from '../core/logger.js'
 
 /**
  * 引导期 Redis / cache helper（N2 §2.13）。
