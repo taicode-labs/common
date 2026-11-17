@@ -79,7 +79,10 @@ env → stores → config → clients → services → API 装配
 - **ModuleContext**：factory 可见的只读视图（已完成阶段 + 当前 scope），按阶段收窄。名字避开 server 的 `RuntimeBootContext` / `ApiBootContext`。
 - **Definition**：有序的 module 阶段声明；server 用四个槽位，web 用 `config` / `services`。
 
-### 2.2 API（已实现）
+### 2.2 早期 API 草案（已废弃，勿据此实现）
+
+> 下面是收敛到 Module 图之前的 scope/token 方案，`BootScope` / `createBoot(stage)` / `LifecycleEntry`
+> 均已删除；现行 API 见 `../../boot/design.md` §2–§4。
 
 ```ts
 // 单元与生命周期复用 server 现有形状
@@ -147,22 +150,27 @@ async function boot(definition: BootDefinition, options?: {
 
 ### 2.5 实现状态（2026-11-16）
 
-- **已实现**：`packages/base/source/boot/` 现在是 `types` / `layers` / `module` / `core` / `lifecycle`；
+- **已实现**：`packages/base/source/boot/` 现在是 `types` / `layers` / `module` / `core`；
   `defineCore` + `boot` 按 Module 依赖图执行，LayerPolicy 约束依赖层与输入可见性。
-- **已接入 server**：`stores / config / clients / services` 映射为 `serverLayers` 下的四个 Module；
+  单元级生命周期执行器（`initUnits` / `cleanUnits` / `disposeUnits`）属于 server adapter，
+  在 `packages/server/source/core/runtime/lifecycle.ts`，不进内核。
+- **已接入 server**：`env / stores / config / clients / services` 映射为 `serverLayers` 下的五个 Module；
+  `env` 是值模块（入口结算快照），只被 `store` / `config` 依赖。
   `RuntimeBootContext` 持有 `CoreDefinition` 与 `BootHandle`；关闭 / 复位走 `handle.dispose()` / `handle.clean()`。
   旧的 `BootScope` / `createBoot(stage)` / `ShutdownUnits` / `runtime/shutdown.ts` 均已删除。
 - **web（B3–B5）**：原型已撤销；web 代码回退到 P6 之前的 `ServiceRegistry`，旧 adapter 文件与测试删除。
   未来恢复时按 `../../boot/design.md` §7 实现（MobX service、无 DI、`useServices`），不再使用 `fromClass` / token。
-- **当前语义**：server 使用 `createBoot`；web 暂时保持原状。
+- **当前语义**：server 使用 Module 图；web 暂时保持原状。
 
 ### 2.3 与 server 的映射
 
+> 下表是早期的 scope 草案，已被 Module 图取代；最终映射见 `../../boot/design.md` §8。
+
 | server 概念 | boot 内核 |
 |---|---|
-| `env` | `boot({ env })` 的输入，内核不解析 |
-| `stores` / `clients` / `services` | 三个 stage，stage 内键即 module 名 |
-| `config` | stage；刷新由 server adapter 持有定时器并原子替换上下文视图 |
+| `env` | `defineValueModule` 登记的值模块，只被 `store` / `config` 依赖 |
+| `stores` / `clients` / `services` | layer 为 `store` / `client` / `service` 的 Module；实例生命周期按 unit 展开 |
+| `config` | layer `config` 的 Module；`init` 启动刷新定时器 |
 | `defineStore` / `defineClient` / `defineService` | `defineModule` 的槽位别名（保留现有导出） |
 | `RuntimeBootContext` | `BootContext` + server 专属字段（env/configAccess/...） |
 | `cleanServerUnits` / `disposeUnits` | `BootScope.clean()` / `.dispose()` |

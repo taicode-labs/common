@@ -5,9 +5,6 @@
  */
 /* eslint-disable @typescript-eslint/no-explicit-any -- 类型级提取（ValueOf / AnyModule / 依赖图）需要放宽 */
 
-/** adapter 提供的最小 env 形状；业务扩展字段由 adapter 自己收窄 */
-export type BootEnv = Readonly<Record<string, string | undefined>>
-
 /** 内核只要求这两级日志 */
 export interface BootLogger {
   debug: (fields: unknown, message?: string) => void
@@ -28,7 +25,7 @@ export interface ModuleInstance<Value> {
 export interface LayerRule {
   /** 本层允许依赖哪些层；包含自身表示允许同层依赖 */
   readonly dependsOn: readonly string[]
-  /** 本层 setup 能拿到哪些输入（env / log / adapter 自定义输入） */
+  /** 本层 setup 能拿到哪些输入（log / adapter 自定义输入） */
   readonly inputs: readonly string[]
 }
 
@@ -46,8 +43,6 @@ export type DepsView<Deps extends readonly AnyModule[]> = {
 }
 
 export type ValueOf<M> = M extends Module<any, any, any, infer Value, any, any> ? Value : never
-export type NameOf<M> = M extends Module<any, any, infer Name, any, any, any> ? Name : never
-export type LayerOf<M> = M extends Module<any, infer Layer, any, any, any, any> ? Layer : never
 
 export type InputsOf<Layers extends LayerPolicy, Layer extends keyof Layers> = Layers[Layer] extends {
   inputs: infer Inputs extends readonly string[]
@@ -81,10 +76,9 @@ export interface Module<
 export type AnyModule = Module<any, any, string, unknown, readonly AnyModule[], any>
 
 export interface BootOptions<Inputs extends Record<string, unknown> = Record<never, never>> {
-  readonly env?: BootEnv
   readonly log?: BootLogger
-  /** adapter 自定义输入（env/log 单独传，不重复出现在这里） */
-  readonly inputs?: Omit<Inputs, 'env' | 'log'>
+  /** adapter 自定义输入（log 单独传，不重复出现在这里） */
+  readonly inputs?: Omit<Inputs, 'log'>
 }
 
 export interface BootHandle<Modules extends readonly AnyModule[]> {
@@ -94,21 +88,4 @@ export interface BootHandle<Modules extends readonly AnyModule[]> {
   }
   clean(): Promise<void>
   dispose(): Promise<void>
-}
-
-/** 生命周期执行器（server 的 unit 适配使用） */
-export interface LifecycleEntry {
-  readonly name: string
-  init?(): void | Promise<void>
-  clean?(): void | Promise<void>
-  dispose?(): void | Promise<void>
-}
-
-export type LifecyclePhase = 'init' | 'clean' | 'dispose'
-
-export interface LifecycleParams {
-  readonly stage: string
-  readonly service?: string
-  readonly log?: BootLogger
-  readonly units?: readonly LifecycleEntry[]
 }

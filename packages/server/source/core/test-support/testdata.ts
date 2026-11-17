@@ -153,9 +153,6 @@ export interface TestDataScript<Stores = object, Env = object, Config = object, 
   readonly dependsOn?: readonly string[]
 }
 
-/** `defineTestData()` 的入参：与 `TestDataScript` 同形（只有 `load` 必需） */
-export type TestDataDefinition<Stores = object, Env = object, Config = object, Clients = object, Services = object> = TestDataScript<Stores, Env, Config, Clients, Services>
-
 /**
  * 由**一个** `Server` 类型推出脚本类型（`defineTestData<typeof server>({ … })` 用的就是这个）。
  *

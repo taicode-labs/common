@@ -1,4 +1,4 @@
-import { boot, defineCore, defineModule, serverLayers } from '@taicode/common-base/boot'
+import { boot, defineCore, defineModule } from '@taicode/common-base/boot'
 
 import {
   createClientsContext,
@@ -12,9 +12,11 @@ import {
   registerConfigRefresh,
   splitUnits,
 } from './context.js'
+import { createEnvModule } from './env-module.js'
+import { serverLayers } from './layers.js'
 import { cleanUnits, CLIENTS_STAGE, CONFIG_STAGE, disposeUnits, initUnits, SERVICES_STAGE, STORES_STAGE } from './lifecycle.js'
 
-import type { AnyModule, BootEnv, BootHandle, CoreDefinition, LayerPolicy } from '@taicode/common-base/boot'
+import type { AnyModule, BootHandle, CoreDefinition, LayerPolicy } from '@taicode/common-base/boot'
 import type { ConfigAccess, ConfigRefreshChannel } from './context.js'
 
 import type { UnitEntry } from './lifecycle.js'
@@ -27,8 +29,9 @@ import type { AppEnv, ErrorClassifier, LoggerLike, RuntimeDefinition, SlotView }
  * `env → stores → config → clients → services` 这一段只依赖这些步骤；它们**不认识 Fastify /
  * `app` / HTTP**，也不 import API 层。API 层的装配步骤见 `core/api/steps.ts`。
  *
- * 四个槽位被映射成 `serverLayers` 下的四个 module：
- * `stores`（store）→ `config`（config）→ `clients`（client）→ `services`（service）。
+ * 入口结算好的 env 与四个槽位被映射成 `serverLayers` 下的五个 module：
+ * `env`（env）→ `stores`（store）→ `config`（config）→ `clients`（client）→ `services`（service）。
+ * `env` 只出现在 `store` / `config` 的依赖里——`client` / `service` 在类型上拿不到它。
  * 依赖由 module 的 `dependencies` 显式声明，boot 按拓扑序执行；槽位内部仍用
  * `initUnits` / `cleanUnits` / `disposeUnits`，保留逐单元日志与声明序语义。
  */
@@ -74,7 +77,7 @@ export interface RuntimeBootContext<Stores, Config, Clients, Services, Env> {
   server: RuntimeDefinition<Stores, Config, Clients, Services, Env>
   env: AppEnv<Env>
   log: LoggerLike
-  /** 四个槽位组成的 module 图（store → config → client → service） */
+  /** module 图（env → store → config → client → service） */
   core: CoreDefinition<LayerPolicy, readonly AnyModule[]>
   /** `boot(core)` 的执行结果；`initRuntimeSlots` 之前为空 */
   handle?: BootHandle<readonly AnyModule[]>
@@ -171,8 +174,8 @@ export interface StoreBuildResult<Stores> {
  * 只看两件事：调用工厂、拆解单元（视图 + 待执行的 `init` / `clean` / `dispose`）。**不执行**
  * `init` —— 那是入口显式写明的下一步，与整个 `steps.ts` 【步料不是流程】的定位一致。
  */
-export async function buildStores<Stores, Config, Clients, Services, Env>(ctx: RuntimeBootContext<Stores, Config, Clients, Services, Env>): Promise<StoreBuildResult<Stores>> {
-  const built = (await ctx.server.stores(createStoresContext({ env: ctx.env, log: ctx.log }))) as Stores
+export async function buildStores<Stores, Config, Clients, Services, Env>(ctx: RuntimeBootContext<Stores, Config, Clients, Services, Env>, env: AppEnv<Env>): Promise<StoreBuildResult<Stores>> {
+  const built = (await ctx.server.stores(createStoresContext({ env, log: ctx.log }))) as Stores
 
   const { view, units, classifiers } = splitUnits(built as object)
 
@@ -205,11 +208,12 @@ export function setConfigRefreshIntervalForTesting(intervalMs: number): () => vo
 }
 
 /**
- * `config(ctx)`：**仅运行期**（出 spec 路径不跑）。
+ * 调一次 `config` 工厂并原子替换；返回本次产物（config 模块的值）。
  *
- * 工厂先跑一次拿到首份配置，之后由框架按内部节拍（默认 60s）**自动重跑**；测试复位时
- * 由 `TestServer.reset()` 内部再触发一次（业务侧没有手动刷新入口）。每次成功的重跑都原子替换 `ConfigAccess` 里的值，
- * 因此所有 `ctx.config` 消费点（稳定 Proxy 活视图）都读到最新一份。
+ * `config` 模块只在运行期存在（出 spec 路径不跑）。工厂先跑一次拿到首份配置，之后由框架按
+ * 内部节拍（默认 60s）**自动重跑**；测试复位时由 `TestServer.reset()` 再触发一次（业务侧没有
+ * 手动刷新入口）。每次成功的重跑都原子替换 `ConfigAccess` 里的值，因此所有 `ctx.config`
+ * 消费点（稳定 Proxy 活视图）都读到最新一份。
  *
  * **失败语义 fail-open**：重跑抛错时保留上一份配置、只 `log.error`——配置源短暂不可用
  * （库在切换、网络抖动）不应该让整个进程退化成「没有配置」。启动期首次加载失败仍然**抛**：
@@ -218,9 +222,8 @@ export function setConfigRefreshIntervalForTesting(intervalMs: number): () => vo
  * 定时器归 config module 的实例生命周期所有，`dispose()` 时清除；并 `unref()`，
  * 单独跑脚本时不会因为它在跑而吊住事件循环。
  */
-/** 调一次 `config` 工厂并原子替换；返回本次产物（config 模块的值） */
-async function loadConfig<Stores, Config, Clients, Services, Env>(ctx: RuntimeBootContext<Stores, Config, Clients, Services, Env>, stores: SlotView<Stores>): Promise<Awaited<Config>> {
-  const config = (await ctx.server.config(createConfigContext({ env: ctx.env, log: ctx.log, stores }))) as Awaited<Config>
+async function loadConfig<Stores, Config, Clients, Services, Env>(ctx: RuntimeBootContext<Stores, Config, Clients, Services, Env>, env: AppEnv<Env>, stores: SlotView<Stores>): Promise<Awaited<Config>> {
+  const config = (await ctx.server.config(createConfigContext({ env, log: ctx.log, stores }))) as Awaited<Config>
 
   // 引用级整体替换：读到的永远是「上一次成功的完整值」，不存在读到半份的窗口
   provideConfig(ctx.configAccess, config)
@@ -228,10 +231,10 @@ async function loadConfig<Stores, Config, Clients, Services, Env>(ctx: RuntimeBo
 }
 
 /** 把刷新通道接到「重跑 config 工厂」上（只由 config 模块的 create 调用一次） */
-function attachConfigRefresh<Stores, Config, Clients, Services, Env>(ctx: RuntimeBootContext<Stores, Config, Clients, Services, Env>, stores: SlotView<Stores>): void {
+function attachConfigRefresh<Stores, Config, Clients, Services, Env>(ctx: RuntimeBootContext<Stores, Config, Clients, Services, Env>, env: AppEnv<Env>, stores: SlotView<Stores>): void {
   ctx.configRefresh.attach(async (): Promise<void> => {
     try {
-      await loadConfig(ctx, stores)
+      await loadConfig(ctx, env, stores)
       ctx.log.debug({ service: ctx.service, stage: CONFIG_STAGE }, '[config] refreshed')
     } catch (error) {
       // fail-open：保留上一份配置。手动刷新需要**知道**失败，所以这里抛，由调用方决定怎么报
@@ -309,12 +312,13 @@ export async function buildServices<Stores, Config, Clients, Services, Env>(ctx:
 }
 
 /**
- * 初始化四个槽位：`serverLayers` 下的四个 Module。
+ * 建立 module 图：`serverLayers` 下的五个 Module。
  *
  * ```
- * stores(store) → config(config) → clients(client) → services(service)
+ * env(env) → stores(store) → config(config) → clients(client) → services(service)
  * ```
  *
+ * `env` 是入口结算好的值模块，只被 `store` / `config` 声明为依赖。
  * 依赖由 module 的 `dependencies` 显式声明，boot 按拓扑序执行；每个 module 的实例生命周期
  * 把 `initUnits` / `cleanUnits` / `disposeUnits` 接上（逐单元顺序与日志保持不变）。
  */
@@ -325,21 +329,23 @@ function createRuntimeCore<Stores, Config, Clients, Services, Env>(ctx: RuntimeB
     dispose: () => disposeUnits({ service: ctx.service, log: ctx.log, stage, units: value.units }),
   })
 
+  const env = createEnvModule(ctx.env)
+
   const stores = defineModule(serverLayers, 'store', {
     name: 'stores',
-    dependencies: [],
-    setup: async () => {
-      const value = await buildStores(ctx)
+    dependencies: [env],
+    setup: async ({ deps }) => {
+      const value = await buildStores(ctx, deps.env)
       return { value, ...unitsLifecycle<StoreBuildResult<Stores>>(STORES_STAGE, value) }
     },
   })
 
   const config = defineModule(serverLayers, 'config', {
     name: 'config',
-    dependencies: [stores],
+    dependencies: [env, stores],
     setup: async ({ deps }) => {
-      const value = await loadConfig(ctx, deps.stores.stores)
-      attachConfigRefresh(ctx, deps.stores.stores)
+      const value = await loadConfig(ctx, deps.env, deps.stores.stores)
+      attachConfigRefresh(ctx, deps.env, deps.stores.stores)
 
       let stopTimer: (() => void) | undefined
       return {
@@ -373,15 +379,12 @@ function createRuntimeCore<Stores, Config, Clients, Services, Env>(ctx: RuntimeB
     },
   })
 
-  return defineCore(serverLayers, [stores, config, clients, services]) as CoreDefinition<LayerPolicy, readonly AnyModule[]>
+  return defineCore(serverLayers, [env, stores, config, clients, services]) as CoreDefinition<LayerPolicy, readonly AnyModule[]>
 }
 
-/** 初始化四个槽位（module 图按依赖拓扑执行），返回各自产物 */
+/** 初始化 module 图（按依赖拓扑执行），返回各槽位产物 */
 export async function initRuntimeSlots<Stores, Config, Clients, Services, Env>(ctx: RuntimeBootContext<Stores, Config, Clients, Services, Env>): Promise<RuntimeSlotBuilds<Stores, Config, Clients, Services>> {
-  const handle = await boot(ctx.core, {
-    env: ctx.env as unknown as BootEnv,
-    log: ctx.log,
-  })
+  const handle = await boot(ctx.core, { log: ctx.log })
   ctx.handle = handle
   return handle.values as unknown as RuntimeSlotBuilds<Stores, Config, Clients, Services>
 }
@@ -405,9 +408,8 @@ export async function runReadyTasks<Stores, Config, Clients, Services, Env>(ctx:
   }
 }
 
-/** 一次装配拆出的三阶段单元（关闭顺序：services → clients → stores，各阶段逆序） */
 /**
- * 关闭流程：先 flush 框架后台资源（config 定时器），再让作用域按逆序释放槽位。
+ * 关闭流程：按 boot 的依赖图**逆序**释放模块（services → clients → config → stores → env）。
  *
  * 由 `onClose` 钩子触发；spec 入口在 `finally` 里 `close()` 同样会走它——
  * 「构造了什么就释放什么」，构建脚本不再留下未释放的存储。

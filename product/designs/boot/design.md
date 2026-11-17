@@ -10,7 +10,7 @@
 
 1. **boot 是模块图执行器，不是 DI 容器**：模块之间的依赖是显式 Module 引用，不是 token / `get`。
 2. **每个模块自己拥有 lifecycle**：`init` / `clean` / `dispose` 挂在 `ModuleInstance` 上，不共享层生命周期。
-3. **分层由 LayerPolicy 约束**：`dependsOn` 规定「哪层能依赖哪层」，`inputs` 规定「哪层能看 env/log」。
+3. **分层由 LayerPolicy 约束**：`dependsOn` 规定「哪层能依赖哪层」，`inputs` 规定「哪层能看哪些输入」（base 只预置 `log`）。
 4. **装配在定义期固定**：`defineCore(layers, modules)` 之后拓扑与规则不可变；`planCore(core)` 可在 boot 前拿到批次结构。
 5. **按依赖层级分批**：无依赖模块同批并行初始化；依赖全部 ready 后才进入下一批，数组顺序只做同层 tie-break。
 6. **没有 `beforeXxx` / 外挂资源**：定时器、连接、订阅都是某个 Module 的 lifecycle。
@@ -25,7 +25,7 @@
 - 类型级 + 运行期双重校验：
   - 依赖的 module 必须存在；
   - 依赖的 layer 必须符合策略；
-  - 该层能看到的输入（env/log）在类型上存在、否则不存在；
+  - 该层能看到的输入（`log` 及 adapter 声明的输入）在类型上存在、否则不存在；
   - 无环。
 - 每个模块独立构造、独立释放，支持 service 聚合 service。
 - 零环境依赖：base/boot 不 import Node / React / MobX / Fastify。
@@ -66,8 +66,7 @@ interface ModuleInstance<Value> {
 
 interface ModuleContext<Layers extends LayerPolicy, Layer extends keyof Layers & string, Deps extends readonly AnyModule[]> {
   readonly deps: DepsView<Deps>   // 只含显式声明的依赖
-  // 只有当 layer policy 的 inputs 包含时才存在：
-  readonly env?: BootEnv
+  // 只有当 layer policy 的 inputs 包含时才存在；base 预置 log，adapter 可声明更多：
   readonly log?: BootLogger
 }
 ```
@@ -85,27 +84,27 @@ interface ModuleContext<Layers extends LayerPolicy, Layer extends keyof Layers &
 
 ```ts
 interface LayerRule {
-  readonly dependsOn: readonly string[]        // 本层允许依赖哪些层；含自身 = 允许同层聚合
-  readonly inputs: readonly ('env' | 'log')[] // 本层 setup 能拿到哪些输入
+  readonly dependsOn: readonly string[]   // 本层允许依赖哪些层；含自身 = 允许同层聚合
+  readonly inputs: readonly string[]      // 本层 setup 能拿到哪些输入；base 预置 'log'
 }
 
-const serverLayers = defineLayers({
-  store:   { dependsOn: [],                                  inputs: ['env', 'log'] },
-  config:  { dependsOn: ['store'],                           inputs: ['env', 'log'] },
-  client:  { dependsOn: ['store', 'config'],                 inputs: ['log'] },
+// server 自己声明的分层，见 packages/server/source/core/runtime/layers.ts
+export const serverLayers = defineLayers({
+  env:     { dependsOn: [],                                       inputs: [] },
+  store:   { dependsOn: ['env'],                                  inputs: ['log'] },
+  config:  { dependsOn: ['env', 'store'],                         inputs: ['log'] },
+  client:  { dependsOn: ['store', 'config'],                      inputs: ['log'] },
   service: { dependsOn: ['store', 'config', 'client', 'service'], inputs: ['log'] },
-})
-
-const webLayers = defineLayers({
-  config:  { dependsOn: [],                          inputs: ['env', 'log'] },
-  client:  { dependsOn: ['config'],                  inputs: ['log'] },
-  service: { dependsOn: ['config', 'client', 'service'], inputs: ['log'] },
 })
 ```
 
-- **server 标准层**：store → config → client → service；service 允许依赖 service（聚合）。
-- **web 标准层**：config → client → service；无 store（MobX state 属于 service）。
-- `env` 只对 store / config 可见；client / service 的 ctx 里没有 `env`。
+- **base 不内置任何分层**：`defineLayers` 只是校验工具，层名、层数、规则都由 adapter 决定。
+- **server 标准层**：env → store → config → client → service；service 允许依赖 service（聚合）。
+- **web 暂停**：web 仍用原 `ServiceRegistry`，恢复时自带 `webLayers`（无 store，MobX state 属于 service）。
+- **`env` 是普通 Module，不是内核输入**：`env` 层 `inputs` 为空，它的值由入口结算后通过 `defineValueModule` 登记；
+  store / config 用 `dependencies: [env]` 显式声明即可消费，client / service 即使拿到引用也会被类型层拒绝（`env` 不在它们的 `dependsOn` 里）。
+- 输入仍由 policy 控制：`inputs` 里没有的 key，`ctx` 上就不存在。自定义输入用 `defineLayers<{ app: AppInfo }>()` 声明，
+  启动时通过 `boot(core, { log, inputs: { app } })` 提供。
 - 未来新增层只需往 policy 加一条，Module 接口和执行器不变。
 
 ---
@@ -113,11 +112,18 @@ const webLayers = defineLayers({
 ## 4. 定义与启动
 
 ```ts
+// env 由入口结算（需要读 process.env / 测试快照），再登记成值模块
+const env = defineValueModule(serverLayers, 'env', {
+  name: 'env',
+  dependencies: [],
+  value: resolvedEnv,
+})
+
 const database = defineModule(serverLayers, 'store', {
   name: 'database',
-  dependencies: [],
-  setup: ({ env }) => {
-    const db = new PrismaClient(...)
+  dependencies: [env],
+  setup: ({ deps }) => {
+    const db = new PrismaClient(deps.env.databaseUrl)
     return {
       value: db,
       init: () => db.$connect(),
@@ -130,11 +136,11 @@ const database = defineModule(serverLayers, 'store', {
 
 const config = defineModule(serverLayers, 'config', {
   name: 'config',
-  dependencies: [database],
-  setup: ({ env, log, deps }) => {
+  dependencies: [env, database],
+  setup: ({ log, deps }) => {
     const access = createConfigAccess()
     let timer
-    const load = async () => provideConfig(access, await loadConfig(env, deps.database))
+    const load = async () => provideConfig(access, await loadConfig(deps.env, deps.database))
     return {
       value: access.view,
       init: async () => {
@@ -167,17 +173,25 @@ const billing = defineModule(serverLayers, 'service', {
   setup: ({ deps, log }) => ({ value: createBillingService({ ...deps, log }) }),
 })
 
-const core = defineCore(serverLayers, [database, config, upstream, user, billing])
+const core = defineCore(serverLayers, [env, database, config, upstream, user, billing])
 
-// 可在 boot 前检查批次：level 0 是 database（无依赖），之后依次是 config / upstream / user / billing
+// 可在 boot 前检查批次：level 0 是 env，之后依次是 database / config / upstream / user / billing
 const plan = planCore(core)
-const handle = await boot(core, { env, log })
+const handle = await boot(core, { log })
 
+handle.values.env
 handle.values.user
 handle.values.billing
 await handle.clean()
 await handle.dispose()
 ```
+
+要点：
+
+- `env` 是**值模块**：`setup` 只返回 `{ value }`，不读环境、不持有资源；
+  因此测试装配可以给每个用例传不同快照，彼此隔离（server 的 `prepareTestDatabase()` 正是这样做的）。
+- `deps.env` 的类型是 `AppEnv<Env>`，由依赖的 `env` 模块的 `Value` 推导；client / service 拿不到它，因为 `env` 不在它们的 `dependsOn` 里。
+- `boot` 的第二个参数只承载**输入**（`log` 与自定义 inputs），不再是「全局环境」。
 
 ---
 
@@ -209,7 +223,7 @@ await handle.dispose()
 
 **类型级（定义期）**
 
-- `defineModule` 根据 `layer` 和 policy 决定 `ctx` 是否有 `env/log`；service 读 `ctx.env` 是编译错误。
+- `defineModule` 根据 `layer` 和 policy 决定 `ctx` 是否有 `log`（及自定义输入）；service 读 `ctx.log` 只在 policy 声明了 `log` 时可用。
 - `defineCore` 检查每个模块的依赖层是否在 `layers[layer].dependsOn` 里；client 依赖 service 是编译错误。
 
 **运行期（启动期）**
@@ -219,22 +233,26 @@ await handle.dispose()
 
 ---
 
-## 7. 内置策略
+## 7. 分层与输入
 
-- `serverLayers`：store / config / client / service。
-- `webLayers`：config / client / service。
-- 其他进程（worker / CLI）可以自定义 `defineLayers({...})`；不需要改 boot。
+- base **不内置**任何层或环境概念；`defineLayers` 只负责把规则变成类型。
+- server：env / store / config / client / service，定义在同包 `runtime/layers.ts`。
+- web：暂停；恢复时自行声明 `webLayers`（config / client / service）。
+- 其他进程（worker / CLI）直接 `defineLayers({...})`，不需要改 boot。
+- 输入由 adapter 决定：base 只预置 `log`；额外输入通过 `defineLayers<{ app: AppInfo }>()` 声明，
+  并以 `boot(core, { log, inputs: { app } })` 提供。未声明该输入的层，`ctx` 上不存在对应字段。
 
 ---
 
 ## 8. 与 server 的映射
 
-| 旧槽位 | Module |
-|---|---|
-| `stores` | layer `store`，deps `[]`；实例生命周期按 unit 展开 |
-| `config` | layer `config`，deps `[stores]`；`init` 启动刷新定时器 |
-| `clients` | layer `client`，deps `[stores, config]`；实例生命周期按 unit 展开 |
-| `services` | layer `service`，deps `[stores, config, clients]`；实例生命周期按 unit 展开 |
+| 模块 | layer | deps | 说明 |
+|---|---|---|---|
+| `env` | `env` | `[]` | 值模块，value = 入口结算的 `AppEnv<Env>` 快照 |
+| `stores` | `store` | `[env]` | 实例生命周期按 unit 展开 |
+| `config` | `config` | `[env, stores]` | `init` 启动刷新定时器 |
+| `clients` | `client` | `[stores, config]` | 实例生命周期按 unit 展开 |
+| `services` | `service` | `[stores, config, clients]` | 实例生命周期按 unit 展开 |
 
 server runtime 的 `RuntimeBootContext` 持有 `core` 与 `handle`；`initRuntimeSlots` 调 `boot`，
 `cleanRuntimeSlots` / `buildShutdownFlow` 调 `handle.clean()` / `handle.dispose()`。
@@ -245,9 +263,10 @@ server runtime 的 `RuntimeBootContext` 持有 `core` 与 `handle`；`initRuntim
 
 1. **可选模块**：当前数组即全集；需要可选时，要么组合不同的 arrays，要么让 value 为 `T | undefined` 由依赖方处理。不引入隐式 optional。
 2. **同层聚合的推荐规范**：policy 允许 service → service，但建议只聚合少量基础 service，避免把 services 当全局变量。
-3. **env 类型**：base 使用 `BootEnv = Record<string, string | undefined>`；server 在 adapter 内收窄为 `AppEnv<Env>`。
+3. **env 的形态**：base 不认识 env；server 把入口结算的 `AppEnv<Env>` 登记为值模块，
+   因此「谁能看到 env」完全由 `serverLayers.dependsOn` 决定，而不是内核开关。
 4. **classifyError 的收集范围**：当前按模块名返回；如果未来需要「按错误域排序」，再扩展。
-5. **web 恢复**：web 仍使用原 `ServiceRegistry`；恢复时按 `webLayers` 重做，不恢复旧 boot adapter。
+5. **web 恢复**：web 仍使用原 `ServiceRegistry`；恢复时声明自己的层，不恢复旧 boot adapter。
 
 ---
 

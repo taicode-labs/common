@@ -60,8 +60,7 @@ export async function boot<Layers extends LayerPolicy, Inputs extends Record<str
   const plan = planCore(core)
 
   const log = options.log ?? NOOP_LOGGER
-  const env = options.env ?? {}
-  const provided: Record<string, unknown> = { env, log, ...(options.inputs ?? {}) }
+  const provided: Record<string, unknown> = { log, ...(options.inputs ?? {}) }
   const rules = core.layers.rules
   const levels = plan.levels
 

@@ -1,14 +1,15 @@
-import { cleanModules, disposeModules, initModules } from '@taicode/common-base/boot'
-
-import type { LifecycleEntry, LifecycleParams } from '@taicode/common-base/boot'
 import type { LoggerLike } from './types.js'
 
 /**
  * 单元生命周期（`types.ts` 的 `UnitLifecycle` 运行时侧）。
  *
+ * 单元是**模块内部**的粒度：一个 module 的 `setup` 把槽位拆成若干单元，再由该 module 的
+ * `ModuleInstance` 把 init / clean / dispose 接到这里。模块之间的顺序由 boot 的依赖图决定，
+ * 本文件只负责「一个模块内部、按声明序」的执行。
+ *
  * ## 三个阶段
  *
- * - **`init`**：本阶段构造完成后、下一阶段工厂之前；按**对象声明序**逐项 `await`。
+ * - **`init`**：模块 setup 完成后、依赖它的模块开始之前；按**对象声明序**逐项 `await`。
  * - **`dispose`**：关闭时**逆序**执行（后 `init` 的先销毁）；单元级失败只记日志、不阻断后续。
  * - **`clean`**：**测试期专属**（`TestServer.reset()` / `reprovision()`）；失败**冒泡**。
  *
@@ -43,33 +44,47 @@ export const CLIENTS_STAGE = 'clients'
 export const SERVICES_STAGE = 'services'
 
 /**
- * 逐单元生命周期日志上下文。
- *
- * `log` / `service` 缺省时**不打日志**（纯单测可直接调用生命周期函数，不注入假 logger）。
- * 字段名固定为全拼：`service` + `unit` + `stage` + `phase`。
- */
-export interface LifecycleLogContext {
-  /** 日志标签（`defineServer({ app: { service } })`）；缺省时退路名字失去前缀 */
-  service?: string
-  /** 记录型 logger（`ctx.log`）；缺省 = 不打日志 */
-  log?: LoggerLike
-}
-
-/**
  * 一个单元的可执行生命周期（含名字与所属阶段，用于日志）。
  *
  * 由 `splitUnits()` 在解包槽位时生成：`defineStore` / `defineClient` / `defineService` 的品牌外壳、
  * 或 `services` 裸对象上的同名方法。
  */
-/** 单元的可执行生命周期；实现与日志由 `@taicode/common-base/boot` 统一提供 */
-export type UnitEntry = LifecycleEntry
+export interface UnitEntry {
+  readonly name: string
+  init?(): void | Promise<void>
+  clean?(): void | Promise<void>
+  dispose?(): void | Promise<void>
+}
 
 /** 单阶段单元操作入参 */
-export interface UnitLifecycleParams extends LifecycleParams {
+export interface UnitLifecycleParams {
   /** 阶段名（`stores` / `clients` / `services`）——只用于日志 */
   readonly stage: string
+  /** 日志标签（`defineServer({ app: { service } })`）；缺省时退路名字失去前缀 */
+  readonly service?: string
+  /** 记录型 logger（`ctx.log`）；缺省 = 不打日志 */
+  readonly log?: LoggerLike
   /** 该阶段的单元（**按槽位对象声明序**） */
   readonly units?: readonly UnitEntry[]
+}
+
+type LifecyclePhase = 'init' | 'clean' | 'dispose'
+
+async function runPhase(params: UnitLifecycleParams, entry: UnitEntry, phase: LifecyclePhase): Promise<void> {
+  const step = entry[phase]
+  if (typeof step !== 'function') {
+    return
+  }
+
+  const fields = { service: params.service ?? '', stage: params.stage, unit: entry.name, phase }
+  params.log?.debug(fields, `[lifecycle] ${phase} "${entry.name}" start`)
+  try {
+    await step()
+    params.log?.debug(fields, `[lifecycle] ${phase} "${entry.name}" done`)
+  } catch (error) {
+    params.log?.error({ ...fields, error }, `[lifecycle] ${phase} "${entry.name}" failed`)
+    throw error
+  }
 }
 
 /**
@@ -79,7 +94,9 @@ export interface UnitLifecycleParams extends LifecycleParams {
  * 直接冒泡给入口，由入口把已构造的阶段释放掉。
  */
 export async function initUnits(params: UnitLifecycleParams): Promise<void> {
-  await initModules(params)
+  for (const entry of params.units ?? []) {
+    await runPhase(params, entry, 'init')
+  }
 }
 
 /**
@@ -88,15 +105,23 @@ export async function initUnits(params: UnitLifecycleParams): Promise<void> {
  * **失败冒泡**：清不干净还继续跑，后面的断言全是鬼。
  */
 export async function cleanUnits(params: UnitLifecycleParams): Promise<void> {
-  await cleanModules(params)
+  for (const entry of params.units ?? []) {
+    await runPhase(params, entry, 'clean')
+  }
 }
 
 /**
  * 按声明序**逆序**逐项 `await dispose()`。
  *
- * 单元级失败已 `log.error`，此处吞掉以保证单个单元不阻断其他单元；槽位之间的关闭顺序由
- * `base/boot` 的阶段编排负责。
+ * 单元级失败已 `log.error`，此处吞掉以保证单个单元不阻断其他单元；模块之间的关闭顺序由
+ * boot 的依赖图负责。
  */
 export async function disposeUnits(params: UnitLifecycleParams): Promise<void> {
-  await disposeModules(params)
+  for (const entry of [...(params.units ?? [])].reverse()) {
+    try {
+      await runPhase(params, entry, 'dispose')
+    } catch {
+      // 单条已 log.error；这里只保证关闭流程继续
+    }
+  }
 }
