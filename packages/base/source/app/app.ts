@@ -1,14 +1,14 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- 模块图类型级校验需要放宽 */
 
-import type { AnyModule, BootHandle, BootLogger, BootOptions, LayerPolicy, LayersDefinition, Module, ModuleInstance } from './types.js'
+import type { AnyModule, AppHandle, AppLogger, LayerPolicy, LayersDefinition, Module, ModuleInstance, StartOptions } from './types.js'
 
 /**
  * 模块图：LayerPolicy + 一组 Module。
  *
- * `defineCore` 会做一次装配校验（名字 / 依赖存在 / layer 规则 / 环）；
- * `boot` 在真正执行前再校验一次，防止外部模块绕过类型。
+ * `defineApp` 会做一次装配校验（名字 / 依赖存在 / layer 规则 / 环）；
+ * `start` 在真正执行前再校验一次，防止外部模块绕过类型。
  */
-export interface CoreDefinition<Layers extends LayerPolicy, Modules extends readonly AnyModule[], Inputs extends Record<string, unknown> = Record<never, never>> {
+export interface AppDefinition<Layers extends LayerPolicy, Modules extends readonly AnyModule[], Inputs extends Record<string, unknown> = Record<never, never>> {
   readonly layers: LayersDefinition<Layers, Inputs>
   readonly modules: Modules
 }
@@ -35,33 +35,33 @@ type ValidModules<Layers extends LayerPolicy, Modules extends readonly AnyModule
   [I in keyof Modules]: Modules[I] extends AnyModule ? InvalidModule<Layers, Modules[I]> : never
 }
 
-export function defineCore<Layers extends LayerPolicy, Inputs extends Record<string, unknown>, const Modules extends readonly AnyModule[]>(layers: LayersDefinition<Layers, Inputs>, modules: Modules & ValidModules<Layers, Modules>): CoreDefinition<Layers, Modules, Inputs> {
-  assertCore(layers.rules, modules)
+export function defineApp<Layers extends LayerPolicy, Inputs extends Record<string, unknown>, const Modules extends readonly AnyModule[]>(layers: LayersDefinition<Layers, Inputs>, modules: Modules & ValidModules<Layers, Modules>): AppDefinition<Layers, Modules, Inputs> {
+  assertApp(layers.rules, modules)
   return { layers, modules }
 }
 
-const NOOP_LOGGER: BootLogger = {
+const NOOP_LOGGER: AppLogger = {
   debug: () => undefined,
   error: () => undefined,
 }
 
-export interface CorePlan {
+export interface AppPlan {
   /** 依赖层级：同一层互相无依赖，可并行初始化；下一层要等上一层 init 完成 */
   readonly levels: readonly (readonly AnyModule[])[]
 }
 
 /** 只做装配校验与批次规划，不执行任何 setup/init */
-export function planCore<Layers extends LayerPolicy, Inputs extends Record<string, unknown>, Modules extends readonly AnyModule[]>(core: CoreDefinition<Layers, Modules, Inputs>): CorePlan {
-  assertCore(core.layers.rules, core.modules)
-  return { levels: topologicalLevels(core.modules) }
+export function planApp<Layers extends LayerPolicy, Inputs extends Record<string, unknown>, Modules extends readonly AnyModule[]>(app: AppDefinition<Layers, Modules, Inputs>): AppPlan {
+  assertApp(app.layers.rules, app.modules)
+  return { levels: topologicalLevels(app.modules) }
 }
 
-export async function boot<Layers extends LayerPolicy, Inputs extends Record<string, unknown>, const Modules extends readonly AnyModule[]>(core: CoreDefinition<Layers, Modules, Inputs>, options: BootOptions<Inputs> = {}): Promise<BootHandle<Modules>> {
-  const plan = planCore(core)
+export async function start<Layers extends LayerPolicy, Inputs extends Record<string, unknown>, const Modules extends readonly AnyModule[]>(app: AppDefinition<Layers, Modules, Inputs>, options: StartOptions<Inputs> = {}): Promise<AppHandle<Modules>> {
+  const plan = planApp(app)
 
   const log = options.log ?? NOOP_LOGGER
   const provided: Record<string, unknown> = { log, ...(options.inputs ?? {}) }
-  const rules = core.layers.rules
+  const rules = app.layers.rules
   const levels = plan.levels
 
   const values = new Map<string, unknown>()
@@ -75,7 +75,7 @@ export async function boot<Layers extends LayerPolicy, Inputs extends Record<str
       } catch (error) {
         log.error(
           { module: entry.module.name, layer: entry.module.layer, error },
-          `[boot] dispose "${entry.module.name}" failed`,
+          `[app] dispose "${entry.module.name}" failed`,
         )
       }
     }
@@ -97,7 +97,7 @@ export async function boot<Layers extends LayerPolicy, Inputs extends Record<str
 
         const missing = inputs.filter(input => !(input in provided))
         if (missing.length > 0) {
-          throw new Error(`[boot] module "${module.name}" 缺少输入：${missing.join(', ')}`)
+          throw new Error(`[app] module "${module.name}" 缺少输入：${missing.join(', ')}`)
         }
 
         const ctx = {
@@ -150,11 +150,11 @@ export async function boot<Layers extends LayerPolicy, Inputs extends Record<str
     throw error
   }
 
-  const handle: BootHandle<Modules> = {
-    values: Object.fromEntries(values) as BootHandle<Modules>['values'],
+  const handle: AppHandle<Modules> = {
+    values: Object.fromEntries(values) as AppHandle<Modules>['values'],
     classifiers: Object.fromEntries(
       instances.map(entry => [entry.module.name, entry.instance.classifyError?.bind(entry.instance)]),
-    ) as BootHandle<Modules>['classifiers'],
+    ) as AppHandle<Modules>['classifiers'],
     async clean(): Promise<void> {
       for (const entry of instances) {
         await entry.instance.clean?.()
@@ -177,15 +177,15 @@ export async function boot<Layers extends LayerPolicy, Inputs extends Record<str
  * - 依赖的 layer 必须在该 layer 的 `dependsOn` 里；
  * - 依赖图无环。
  */
-function assertCore(rules: LayerPolicy, modules: readonly AnyModule[]): void {
+function assertApp(rules: LayerPolicy, modules: readonly AnyModule[]): void {
   const byName = new Map<string, AnyModule>()
 
   for (const module of modules) {
     if (!(module.layer in rules)) {
-      throw new Error(`[boot] module "${module.name}" 使用了未知 layer "${module.layer}"`)
+      throw new Error(`[app] module "${module.name}" 使用了未知 layer "${module.layer}"`)
     }
     if (byName.has(module.name)) {
-      throw new Error(`[boot] module 名字重复："${module.name}"`)
+      throw new Error(`[app] module 名字重复："${module.name}"`)
     }
     byName.set(module.name, module)
   }
@@ -195,11 +195,11 @@ function assertCore(rules: LayerPolicy, modules: readonly AnyModule[]): void {
     for (const dependency of module.dependencies) {
       const target = byName.get(dependency.name)
       if (target === undefined) {
-        throw new Error(`[boot] module "${module.name}" 依赖了未提供的 module "${dependency.name}"`)
+        throw new Error(`[app] module "${module.name}" 依赖了未提供的 module "${dependency.name}"`)
       }
       if (!rule.dependsOn.includes(target.layer)) {
         throw new Error(
-          `[boot] module "${module.name}"（layer "${module.layer}"）不能依赖 "${target.name}"（layer "${target.layer}"）；允许的层：${rule.dependsOn.join(', ') || '无'}`,
+          `[app] module "${module.name}"（layer "${module.layer}"）不能依赖 "${target.name}"（layer "${target.layer}"）；允许的层：${rule.dependsOn.join(', ') || '无'}`,
         )
       }
     }
@@ -253,7 +253,7 @@ function topologicalLevels(modules: readonly AnyModule[]): AnyModule[][] {
 
   if (processed !== modules.length) {
     const cycle = findCycle(modules, byName)
-    throw new Error(`[boot] module 依赖存在环：${cycle.join(' -> ')}`)
+    throw new Error(`[app] module 依赖存在环：${cycle.join(' -> ')}`)
   }
 
   return levels

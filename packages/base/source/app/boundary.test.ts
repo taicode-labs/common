@@ -5,13 +5,13 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
 /**
- * `base/boot` 的**环境无关闸门**：内核不得依赖 Node / React / MobX / Fastify / dotenv。
+ * `base/app` 的**环境无关闸门**：内核不得依赖 Node / React / MobX / Fastify / dotenv。
  *
  * 这些依赖只能出现在 adapter 里（server 的 env/HTTP、web 的 React/MobX）。
  * 后续任何往内核里塞环境依赖的改动都会让这条测试失败。
  */
 
-const BOOT_DIR = dirname(fileURLToPath(import.meta.url))
+const APP_DIR = dirname(fileURLToPath(import.meta.url))
 const SPECIFIER_PATTERN = /(?:from\s*|import\s*\(\s*|import\s+)['"]([^'"]+)['"]/g
 
 function listTypeScriptFiles(directory: string): string[] {
@@ -29,14 +29,14 @@ function listTypeScriptFiles(directory: string): string[] {
   return files
 }
 
-describe('base/boot 环境边界', () => {
+describe('base/app 环境边界', () => {
   it('内核只使用相对导入，不引入任何环境依赖', () => {
-    const files = listTypeScriptFiles(BOOT_DIR)
+    const files = listTypeScriptFiles(APP_DIR)
     expect(files.length).toBeGreaterThan(0)
 
     const violations: string[] = []
     for (const file of files) {
-      const label = relative(BOOT_DIR, file)
+      const label = relative(APP_DIR, file)
       const source = readFileSync(file, 'utf8')
 
       for (const match of source.matchAll(SPECIFIER_PATTERN)) {

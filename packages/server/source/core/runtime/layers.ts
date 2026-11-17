@@ -1,4 +1,4 @@
-import { defineLayers } from '@taicode/common-base/boot'
+import { defineLayers } from '@taicode/common-base/app'
 
 /**
  * server 的标准分层。

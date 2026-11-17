@@ -9,8 +9,8 @@
 ## 0. 结论先行
 
 1. **拆分在概念上成立**，这条缝在工厂层已经存在：`stores → config → clients → services` 的工厂本身不认识 Fastify。但**装配上下文还没有分开**——`BootContext` 同时携带 `app` / `instance`，而所有 `build*` 步骤都收它作参数；这是拆分的主要返工点（§2.4）。
-2. **server 的公开面保持不变**：业务仍然只看到 `defineServer` / `startServer` / `generateOpenApi` / `createTestServer`，避免「标准姿势」分裂成两套搭法；共享内核由 `@taicode/common-base/boot` 提供，是内部实现与跨端复用面。
-3. **web 侧暂停**：web 已回退到原 `ServiceRegistry`；未来恢复时按 `../boot/design.md` §7 用 MobX service + 无 DI 重做。server 的公开 API 保持不变。
+2. **server 的公开面保持不变**：业务仍然只看到 `defineServer` / `startServer` / `generateOpenApi` / `createTestServer`，避免「标准姿势」分裂成两套搭法；共享模块层由 `@taicode/common-base/app` 提供，是内部实现与跨端复用面。
+3. **web 侧暂停**：web 已回退到原 `ServiceRegistry`；未来恢复时按 `../../app/design.md` §7 用 MobX service + 无 DI 重做。server 的公开 API 保持不变。
 4. **`services` 之间允许依赖，但不推荐**——已落实到 `design.md`（D8 / §4.1 / §4.3 / §10-3）。
 
 ---
@@ -272,7 +272,7 @@ async function attachApi(
 1. **logger 归属**：采用**组合层注入**。`createRuntimeBootContext(definition, env, log)` 接收 `LoggerLike`；`createApiBootContext` 先建 Fastify（不 listen），把 `app.log` 传进去；worker / CLI 传自己的 logger。层 1 因此不引入 `pino` 依赖，顺序上也不需要「先有 HTTP 才有日志」。
 2. **旁表键**：`registerConfigRefresh` / `registerFrameworkCleanup` 已改为以 **runtime 上下文对象**为键；插件由 `runAssemble` 同时拿到 `app` 与 `runtime`，登记时用 `runtime`。测试若只有 `app`，用组合层的 `getApiConfigRefresh(app)`（内部有 `app → runtime` 别名表，不参与层 1 逻辑）。
 3. **`generateOpenApi` 不经过 `createRuntime`**：出文档路径本来就没有 config / services，它只需要层 2 的最小 Fastify + `registerDocumentCore` + 文档 `assemble`。拆分不得把「文档路径必须有运行时」变成新前提。
-4. **共享内核的命名**：一旦提取到 `base/boot` 并与 web 共用，API 里不再用 `stores`（web 的 store 是状态容器）。共享层用 `module` / `service`；server 的 `stores` 只作为槽位别名保留（N4 §2.3）。
+4. **共享模块层的命名**：一旦提取到 `base/app` 并与 web 共用，API 里不再用 `stores`（web 的 store 是状态容器）。共享层用 `module` / `service`；server 的 `stores` 只作为槽位别名保留（N4 §2.3）。
 
 ### 3.5 `AuthGate` 归组合层，而不是「适配器声明要求」
 
@@ -339,7 +339,7 @@ async function attachApi(
 | **NestJS** | module / provider + IoC 容器 | `onModuleInit` → `onApplicationBootstrap` → `onModuleDestroy` → `beforeApplicationShutdown` → `onApplicationShutdown`，关闭逆序 | HTTP 是「适配器」之一；`NestFactory.createApplicationContext` 可在**不监听端口**的情况下跑完整容器（CLI / worker） | 最接近「第 1 层可独立运行」的证明：同一份 DI 与生命周期既服务 HTTP，也服务 worker；代价是装饰器 + 反射 + 较重的容器 |
 | **AdonisJS** | IoC 容器 + service providers | `register → boot → start → ready → shutdown`，每个阶段对**所有 provider** 跑完再进下一阶段 | `start` 阶段注册路由；`ready` 在 HTTP 开始接受连接后（或 Ace 命令 `run` 前）执行；provider 可按环境（`web` / `console` / `repl`）过滤 | 分阶段 provider 与「HTTP 与 CLI 共用容器」的思路可直接借鉴；我们的四槽位相当于把 provider 阶段固定成数据流 |
 | **Effect（TS）** | `Layer` / `Context` / `ManagedRuntime` | `Layer` 构造期声明依赖；`acquireRelease` / `addFinalizer` 管资源释放；`Layer.launch` 让整层存活到中断 | 完全不关心传输；示例里 `HTTPServer` 只是一个普通服务 | 与「运行时 = 依赖图 + 作用域」最纯粹的表达；但它引入 effect 系统与新的编程范式，不适合作为本框架的实现基础，只借鉴「构造期接线 + 作用域释放」 |
-| **LoopBack 4** | Application Context + Booter | `configure → discover → load` 三阶段，之后 `app.boot()` → `app.start()` | Controller booter 负责 HTTP；其他 booter 负责 model / repository / datasource / service | 「发现」作为独立阶段值得参考；本设计明确**不做目录约定扫描**（显式槽位），只借鉴「boot 与 start 分离」 |
+| **LoopBack 4** | Application Context + Booter | `configure → discover → load` 三阶段，之后 `app.start()` → `app.start()` | Controller booter 负责 HTTP；其他 booter 负责 model / repository / datasource / service | 「发现」作为独立阶段值得参考；本设计明确**不做目录约定扫描**（显式槽位），只借鉴「boot 与 start 分离」 |
 | **Moleculer** | Service Broker + Transporter + Service | `created` / `started` / `stopped`；mixin 组合 | HTTP 是一个独立服务（`moleculer-web` API Gateway），挂在 broker 之上 | **最接近本提案的两层结构**：核心是服务网格，HTTP 只是网关；但它以远程调用/服务发现为中心，本设计是单进程库，不需要 registry / transporter |
 | **Kratos（Go）** | `kratos.New` Application 持有多个 `Server`（transport） | 应用统一 `Run()`，集中优雅关闭 | `http.Server` / `grpc.Server` 可同时挂载，业务代码在 `internal/service`，middleware 独立 | 直接证明「应用宿主 transport」的模型；可借鉴「一个应用挂多个传输、关闭集中」；不借鉴 protobuf 代码生成 |
 | **Encore.ts** | 服务 + 代码内声明基础设施 | 由平台/运行时管理 | API 是服务导出的类型化函数，框架负责路由与校验 | 声明式程度更高（连数据库/队列都声明），与「服务仓自己构造 stores」不同；借鉴「一份模型同时驱动本地与生产」 |
@@ -429,7 +429,7 @@ Service Runtime (layer 1)  ←→  HTTP Transport (layer 2)
 
 ### 7.1 决策门（已关闭）
 
-消费方已明确：**web 的 `ServiceRegistry` / `Service` 将由同一内核替换**（N4）。因此按「有消费方」的路径推进——先完成 server 内部拆分，再提取 `base/boot` 并迁移 web。队列 worker / CLI 仍是潜在消费方，但不再是前置条件。
+消费方已明确：**web 的 `ServiceRegistry` / `Service` 将由同一模块层替换**（N4）。因此按「有消费方」的路径推进——先完成 server 内部拆分，再提取 `base/app` 并迁移 web。队列 worker / CLI 仍是潜在消费方，但不再是前置条件。
 
 ### 7.2 两种落法
 
@@ -442,12 +442,12 @@ Service Runtime (layer 1)  ←→  HTTP Transport (layer 2)
   - `http/**` 只能通过 `RuntimeContext` 使用层 1；
 - 公开面不变；`design.md` 增加一节「运行时 / 传输」说明与依赖图。
 
-**B. 共享内核（P5–P6 的目标形态）**
+**B. 共享模块层（P5–P6 的目标形态）**
 
-- 内核住 `@taicode/common-base/boot`（`base` 的 `exports` 已支持 `./*` 子路径）；
-- 公共形状：`defineLayers` / `defineModule` / `defineCore` / `boot`（见 `../boot/design.md`）；**无 DI、无 token/get**；
-- server 包保留 `defineServer` / `startServer` / `generateOpenApi` / `createTestServer`，内部调用 `base/boot`；`RuntimeBootContext` 持有 `Boot`（四个槽位 = 四个 stage）；
-- web 适配器用同一内核提供 `BootProvider` / `useModule` / `useScopedModule`，旧 `ServiceRegistry` 已删除；
+- 模块层住 `@taicode/common-base/app`（`base` 的 `exports` 已支持 `./*` 子路径）；
+- 公共形状：`defineLayers` / `defineModule` / `defineApp` / `start`（见 `../../app/design.md`）；**无 DI、无 token/get**；
+- server 包保留 `defineServer` / `startServer` / `generateOpenApi` / `createTestServer`，内部调用 `base/app`；`RuntimeBootContext` 持有 `Boot`（四个槽位 = 四个 stage）；
+- web 适配器用同一模块层提供 `BootProvider` / `useModule` / `useScopedModule`，旧 `ServiceRegistry` 已删除；
 - 仍需保证业务写服务时只看到 `defineServer`（server）或 `BootProvider`（web）一套姿势。详见 N4。
 
 ### 7.3 下一步
@@ -459,7 +459,7 @@ Service Runtime (layer 1)  ←→  HTTP Transport (layer 2)
 5. ~~把框架旁表（config 刷新 / framework cleanup）的键从 `app` 改为 runtime~~ —— 已完成（P1，2026-11-16）；logger 改为注入；
 6. ~~拆 `types.ts`、`steps.ts`、`test-server.ts`~~ —— 已完成（P2 / P3，2026-11-16）；复位逻辑收进 `runtime/reset.ts`；
 7. ~~把 `boot/lifecycle.ts` / `boot/shutdown.ts` / `boot/signal.ts` 归入 `core/runtime/` 与 `core/api/`，加依赖图测试~~ —— 已完成（P4，2026-11-16）；`boot/` 目录已删除；
-8. ~~提取 `@taicode/common-base/boot` 内核，server adapter 接入~~ —— 已完成：Module 图 + `serverLayers`，server 的 `env / stores / config / clients / services` 映射为 Module；
+8. ~~提取 `@taicode/common-base/app` 内核，server adapter 接入~~ —— 已完成：Module 图 + `serverLayers`，server 的 `env / stores / config / clients / services` 映射为 Module；
 9. web adapter 重建 Provider / hooks（N4 的 B0–B5）—— **暂停**，web 已回退到原 `ServiceRegistry`；恢复时按 boot 设计 §7 重做。
 
 ### 7.4 迁移阶段与验收
@@ -471,8 +471,8 @@ Service Runtime (layer 1)  ←→  HTTP Transport (layer 2)
 | **P2** | 拆 `types.ts`（层 1 类型 / 层 2 类型） | ✅ 已完成（2026-11-16）：`core/runtime/types.ts` 不 import `fastify` / `fastify-type-provider-zod`；109 条测试通过 |
 | **P3** | 拆 `steps.ts`（运行时步骤 / API 步骤）、`test-server.ts`（`resetRuntime` / API 测试对象） | ✅ 已完成（2026-11-16）：`core/runtime/steps.ts` / `reset.ts`、`core/api/steps.ts` / `context.ts` 独立；109 条测试通过 |
 | **P4** | 目录移动 + 依赖图测试 | ✅ 已完成（2026-11-16）：`boot/` 删除；`runtime/boundary.test.ts` 断言 import 图不含 `fastify`、`fastify-type-provider-zod`、`api/**`；110 条测试通过 |
-| **P5** | 提取 `@taicode/common-base/boot` 内核；server adapter 接入 | ✅ 已完成（2026-11-17）：Module 图 + `serverLayers`，五个模块（含 `env` 值模块）映射为 Module |
-| **P6** | web adapter 重建 Provider/hooks | ⏸ web 暂停：已回退到原 `ServiceRegistry`；恢复时按 `../../boot/design.md` §7 重做 |
+| **P5** | 提取 `@taicode/common-base/app` 内核；server adapter 接入 | ✅ 已完成（2026-11-17）：Module 图 + `serverLayers`，五个模块（含 `env` 值模块）映射为 Module |
+| **P6** | web adapter 重建 Provider/hooks | ⏸ web 暂停：已回退到原 `ServiceRegistry`；恢复时按 `../../app/design.md` §7 重做 |
 
 **最低验收线**：`createRuntime(definition, { log })` 能在不创建 Fastify 的情况下跑完 `stores → config → clients → services` 的 `init`，并支持 `reset()` / `dispose()`；`RuntimeContext` 类型上没有 `app`。
 
@@ -486,7 +486,7 @@ Service Runtime (layer 1)  ←→  HTTP Transport (layer 2)
 4. ~~`AuthGate` 的归属~~ —— 已定：由组合层 `defineServer` 施加，层 1 不认识 auth（§3.5）；
 5. ~~logger 归属~~ —— 已定：组合层注入 `LoggerLike`（API 层传 `app.log`），层 1 不依赖 pino（§3.4）；
 6. `createTestServer` 归「组合层」还是层 2？层 1 是否需要自己的测试入口？
-7. ~~包边界~~ —— 已定：内核进 `@taicode/common-base/boot` 子路径；server 包保持唯一公开入口（N4）。
+7. ~~包边界~~ —— 已定：模块层进 `@taicode/common-base/app` 子路径；server 包保持唯一公开入口（N4）。
 
 ---
 

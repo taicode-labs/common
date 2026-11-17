@@ -15,7 +15,7 @@ export interface DefineValueModuleParams<Deps extends readonly AnyModule[], Name
 /**
  * 声明一个模块。`setup` 的 ctx 只包含：
  * - `deps`：显式声明的依赖（typed）；
- * - `inputs`：由 layer policy 的 `inputs` 决定，来自 boot options。
+ * - `inputs`：由 layer policy 的 `inputs` 决定，来自 start options。
  */
 export function defineModule<Layers extends LayerPolicy, Inputs extends Record<string, unknown>, Layer extends keyof Layers & string, Name extends string, const Deps extends readonly AnyModule[], Value>(layers: LayersDefinition<Layers, Inputs>, layer: Layer, definition: DefineModuleParams<Layers, Layer, Name, Deps, Value, Inputs>): Module<Layers, Layer, Name, Value, Deps, Inputs> {
   return {

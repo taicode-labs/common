@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest'
 /**
  * 运行时层的**依赖图闸门**：`core/runtime/**` 不得依赖 Fastify / API 层 / 浏览器或 Node 环境。
  *
- * 这是 P4 的验收条件：边界不靠约定，靠一条会失败的测试。后续提取 `base/boot` 时，
+ * 这是 P4 的验收条件：边界不靠约定，靠一条会失败的测试。`base/app` 的边界检查，
  * 这条测试可以直接搬过去；届时再把 `../env.js` / `../test-support/` 这两个过渡依赖
  * 换成 adapter 注入。
  */

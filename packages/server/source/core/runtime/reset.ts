@@ -34,7 +34,7 @@ export async function resetRuntime<Stores, Config, Clients, Services, Env>(param
   // 1. 闸门先于一切：非可清理环境下连 `clean()` 都不该跑
   assertCleanableEnvironment(env.ENV)
 
-  // 2. 清数据：stores → config → clients → services（阶段顺序由 `base/boot` 编排）
+  // 2. 清数据：stores → config → clients → services（阶段顺序由 `base/app` 编排）
   await cleanRuntimeSlots(ctx)
 
   // 2b. 框架自有状态（限流计数）不在槽位里，槽位 `clean()` 扫不到；由预设登记、这里执行。

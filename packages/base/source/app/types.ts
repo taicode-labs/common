@@ -1,12 +1,12 @@
 /**
- * `boot` 内核的公共类型：模块图 + 分层策略 + 生命周期。
+ * `app` 的公共类型：模块图 + 分层策略 + 生命周期。
  *
  * 不依赖任何环境：没有 Node API、React / MobX、Fastify。
  */
 /* eslint-disable @typescript-eslint/no-explicit-any -- 类型级提取（ValueOf / AnyModule / 依赖图）需要放宽 */
 
 /** 内核只要求这两级日志 */
-export interface BootLogger {
+export interface AppLogger {
   debug: (fields: unknown, message?: string) => void
   error: (fields: unknown, message?: string) => void
 }
@@ -17,7 +17,7 @@ export interface ModuleInstance<Value> {
   init?(): void | Promise<void>
   clean?(): void | Promise<void>
   dispose?(): void | Promise<void>
-  /** 仅 stores 这类需要错误分类的模块使用；boot 会按模块名收集 */
+  /** 仅 stores 这类需要错误分类的模块使用；start 会按模块名收集 */
   classifyError?(error: unknown): unknown | null
 }
 
@@ -75,13 +75,13 @@ export interface Module<
 
 export type AnyModule = Module<any, any, string, unknown, readonly AnyModule[], any>
 
-export interface BootOptions<Inputs extends Record<string, unknown> = Record<never, never>> {
-  readonly log?: BootLogger
+export interface StartOptions<Inputs extends Record<string, unknown> = Record<never, never>> {
+  readonly log?: AppLogger
   /** adapter 自定义输入（log 单独传，不重复出现在这里） */
   readonly inputs?: Omit<Inputs, 'log'>
 }
 
-export interface BootHandle<Modules extends readonly AnyModule[]> {
+export interface AppHandle<Modules extends readonly AnyModule[]> {
   readonly values: { [M in Modules[number] as M['name']]: ValueOf<M> }
   readonly classifiers: {
     [M in Modules[number] as M['name']]: ((error: unknown) => unknown | null) | undefined

@@ -1,4 +1,4 @@
-import { boot, defineCore, defineModule } from '@taicode/common-base/boot'
+import { defineApp, defineModule, start } from '@taicode/common-base/app'
 
 import {
   createClientsContext,
@@ -16,7 +16,7 @@ import { createEnvModule } from './env-module.js'
 import { serverLayers } from './layers.js'
 import { cleanUnits, CLIENTS_STAGE, CONFIG_STAGE, disposeUnits, initUnits, SERVICES_STAGE, STORES_STAGE } from './lifecycle.js'
 
-import type { AnyModule, BootHandle, CoreDefinition, LayerPolicy } from '@taicode/common-base/boot'
+import type { AnyModule, AppDefinition, AppHandle, LayerPolicy } from '@taicode/common-base/app'
 import type { ConfigAccess, ConfigRefreshChannel } from './context.js'
 
 import type { UnitEntry } from './lifecycle.js'
@@ -32,7 +32,7 @@ import type { AppEnv, ErrorClassifier, LoggerLike, RuntimeDefinition, SlotView }
  * 入口结算好的 env 与四个槽位被映射成 `serverLayers` 下的五个 module：
  * `env`（env）→ `stores`（store）→ `config`（config）→ `clients`（client）→ `services`（service）。
  * `env` 只出现在 `store` / `config` 的依赖里——`client` / `service` 在类型上拿不到它。
- * 依赖由 module 的 `dependencies` 显式声明，boot 按拓扑序执行；槽位内部仍用
+ * 依赖由 module 的 `dependencies` 显式声明，start 按拓扑序执行；槽位内部仍用
  * `initUnits` / `cleanUnits` / `disposeUnits`，保留逐单元日志与声明序语义。
  */
 
@@ -78,9 +78,9 @@ export interface RuntimeBootContext<Stores, Config, Clients, Services, Env> {
   env: AppEnv<Env>
   log: LoggerLike
   /** module 图（env → store → config → client → service） */
-  core: CoreDefinition<LayerPolicy, readonly AnyModule[]>
-  /** `boot(core)` 的执行结果；`initRuntimeSlots` 之前为空 */
-  handle?: BootHandle<readonly AnyModule[]>
+  graph: AppDefinition<LayerPolicy, readonly AnyModule[]>
+  /** `start(graph)` 的执行结果；`initRuntimeSlots` 之前为空 */
+  handle?: AppHandle<readonly AnyModule[]>
   /** 身份块的 `service`（日志标签用） */
   service: string
   /** `config` 槽位的**读取能力**（出 spec 路径未产出 → `read()` 抛错） */
@@ -109,7 +109,7 @@ export function createRuntimeBootContext<Stores, Config, Clients, Services, Env>
     env,
     log,
     // 占位：module 的 setup 闭包会引用 ctx（configAccess / log / ...）
-    core: undefined as unknown as CoreDefinition<LayerPolicy, readonly AnyModule[]>,
+    graph: undefined as unknown as AppDefinition<LayerPolicy, readonly AnyModule[]>,
     handle: undefined,
     service: definition.app.service,
     configAccess: createConfigAccess<Config>(),
@@ -117,7 +117,7 @@ export function createRuntimeBootContext<Stores, Config, Clients, Services, Env>
     readyTasks: [],
   }
 
-  ctx.core = createRuntimeCore(ctx)
+  ctx.graph = createRuntimeGraph(ctx)
 
   // 通道按 runtime 登记（旁表，不装饰任何对外对象）：`TestServer.reset()` 据此重跑配置加载
   registerConfigRefresh(ctx, ctx.configRefresh)
@@ -319,10 +319,10 @@ export async function buildServices<Stores, Config, Clients, Services, Env>(ctx:
  * ```
  *
  * `env` 是入口结算好的值模块，只被 `store` / `config` 声明为依赖。
- * 依赖由 module 的 `dependencies` 显式声明，boot 按拓扑序执行；每个 module 的实例生命周期
+ * 依赖由 module 的 `dependencies` 显式声明，start 按拓扑序执行；每个 module 的实例生命周期
  * 把 `initUnits` / `cleanUnits` / `disposeUnits` 接上（逐单元顺序与日志保持不变）。
  */
-function createRuntimeCore<Stores, Config, Clients, Services, Env>(ctx: RuntimeBootContext<Stores, Config, Clients, Services, Env>): CoreDefinition<LayerPolicy, readonly AnyModule[]> {
+function createRuntimeGraph<Stores, Config, Clients, Services, Env>(ctx: RuntimeBootContext<Stores, Config, Clients, Services, Env>): AppDefinition<LayerPolicy, readonly AnyModule[]> {
   const unitsLifecycle = <Value extends { units: UnitEntry[] }>(stage: string, value: Value) => ({
     init: () => initUnits({ service: ctx.service, log: ctx.log, stage, units: value.units }),
     clean: () => cleanUnits({ service: ctx.service, log: ctx.log, stage, units: value.units }),
@@ -379,12 +379,12 @@ function createRuntimeCore<Stores, Config, Clients, Services, Env>(ctx: RuntimeB
     },
   })
 
-  return defineCore(serverLayers, [env, stores, config, clients, services]) as CoreDefinition<LayerPolicy, readonly AnyModule[]>
+  return defineApp(serverLayers, [env, stores, config, clients, services]) as AppDefinition<LayerPolicy, readonly AnyModule[]>
 }
 
 /** 初始化 module 图（按依赖拓扑执行），返回各槽位产物 */
 export async function initRuntimeSlots<Stores, Config, Clients, Services, Env>(ctx: RuntimeBootContext<Stores, Config, Clients, Services, Env>): Promise<RuntimeSlotBuilds<Stores, Config, Clients, Services>> {
-  const handle = await boot(ctx.core, { log: ctx.log })
+  const handle = await start(ctx.graph, { log: ctx.log })
   ctx.handle = handle
   return handle.values as unknown as RuntimeSlotBuilds<Stores, Config, Clients, Services>
 }
@@ -409,7 +409,7 @@ export async function runReadyTasks<Stores, Config, Clients, Services, Env>(ctx:
 }
 
 /**
- * 关闭流程：按 boot 的依赖图**逆序**释放模块（services → clients → config → stores → env）。
+ * 关闭流程：按 app 的依赖图**逆序**释放模块（services → clients → config → stores → env）。
  *
  * 由 `onClose` 钩子触发；spec 入口在 `finally` 里 `close()` 同样会走它——
  * 「构造了什么就释放什么」，构建脚本不再留下未释放的存储。

@@ -1,6 +1,6 @@
-import type { BootLogger, LayerPolicy, LayersDefinition } from './types.js'
+import type { AppLogger, LayerPolicy, LayersDefinition } from './types.js'
 
-type DefaultInputs = { readonly log: BootLogger }
+type DefaultInputs = { readonly log: AppLogger }
 
 function assertLayers(rules: LayerPolicy): void {
   const names = new Set(Object.keys(rules))
@@ -8,7 +8,7 @@ function assertLayers(rules: LayerPolicy): void {
   for (const [layer, rule] of Object.entries(rules)) {
     for (const dependency of rule.dependsOn) {
       if (!names.has(dependency)) {
-        throw new Error(`[boot] layer "${layer}" 依赖了未知 layer "${dependency}"`)
+        throw new Error(`[app] layer "${layer}" 依赖了未知 layer "${dependency}"`)
       }
     }
   }

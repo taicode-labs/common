@@ -154,7 +154,7 @@ export interface TestServer<Stores, Config, Clients, Services, Env> {
    * ## 四个步骤（顺序不可换）
    *
    * 1. **闸门**：`ENV` 必须可清理（`development` / `test`），否则直接抛错；
-   * 2. **`clean()`**：由 `base/boot` 的阶段编排——`stores` → `config` → `clients` → `services`
+   * 2. **`clean()`**：由 `base/app` 的模块图编排——`stores` → `config` → `clients` → `services`
    *    逐项清（数据库那个必须在最前，它持有 `TRUNCATE`）；**必须在 `app.close()` 之前**——
    *    关完之后连接就没了；
    *

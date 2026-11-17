@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { boot, defineCore, planCore } from './core.js'
+import { start, defineApp, planApp } from './app.js'
 import { defineLayers } from './layers.js'
 import { defineModule, defineValueModule } from './module.js'
 
@@ -17,7 +17,7 @@ function asModule(module: unknown): AnyModule {
   return module as AnyModule
 }
 
-describe('defineCore + boot', () => {
+describe('defineApp + start', () => {
   it('按依赖拓扑执行 setup / init，数组顺序只做 tie-break', async () => {
     const events: string[] = []
 
@@ -66,8 +66,8 @@ describe('defineCore + boot', () => {
       },
     })
 
-    const core = defineCore(testLayers, [user, upstream, config, database])
-    const handle = await boot(core, {
+    const app = defineApp(testLayers, [user, upstream, config, database])
+    const handle = await start(app, {
       log: { debug: vi.fn(), error: vi.fn() },
     })
 
@@ -114,7 +114,7 @@ describe('defineCore + boot', () => {
       }),
     })
 
-    const promise = boot(defineCore(testLayers, [c, a, b]))
+    const promise = start(defineApp(testLayers, [c, a, b]))
 
     // 第一批（a/b）已经同时开始；c 依赖它们，不能开始
     expect(events).toEqual(['a:setup:start', 'b:setup:start'])
@@ -128,13 +128,13 @@ describe('defineCore + boot', () => {
     expect(events.indexOf('c:init')).toBeGreaterThan(events.indexOf('b:init'))
   })
 
-  it('planCore 在 boot 前给出批次与结构', () => {
+  it('planApp 在 start 前给出批次与结构', () => {
     const a = defineValueModule(testLayers, 'store', { name: 'a', dependencies: [], value: 'a' })
     const b = defineValueModule(testLayers, 'store', { name: 'b', dependencies: [], value: 'b' })
     const c = defineValueModule(testLayers, 'config', { name: 'c', dependencies: [a, b], value: 'c' })
     const d = defineValueModule(testLayers, 'service', { name: 'd', dependencies: [c], value: 'd' })
 
-    const plan = planCore(defineCore(testLayers, [d, c, b, a]))
+    const plan = planApp(defineApp(testLayers, [d, c, b, a]))
 
     expect(plan.levels.map(level => level.map(module => module.name))).toEqual([
       ['b', 'a'],
@@ -164,7 +164,7 @@ describe('defineCore + boot', () => {
       },
     })
 
-    await expect(boot(defineCore(testLayers, [a, b]))).rejects.toThrow('b-boom')
+    await expect(start(defineApp(testLayers, [a, b]))).rejects.toThrow('b-boom')
     expect(events).toContain('init:a')
     expect(events).toContain('dispose:a')
   })
@@ -186,8 +186,8 @@ describe('defineCore + boot', () => {
     const a = make('a')
     const b = make('b')
 
-    const core = defineCore(testLayers, [a, b])
-    const handle = await boot(core)
+    const app = defineApp(testLayers, [a, b])
+    const handle = await start(app)
     events.length = 0
 
     await handle.clean()
@@ -224,8 +224,8 @@ describe('defineCore + boot', () => {
       }),
     })
 
-    const core = defineCore(testLayers, [database, config])
-    await expect(boot(core)).rejects.toThrow('config-boom')
+    const app = defineApp(testLayers, [database, config])
+    await expect(start(app)).rejects.toThrow('config-boom')
     expect(events).toEqual(['init:database', 'init:config', 'dispose:config', 'dispose:database'])
   })
 
@@ -239,8 +239,8 @@ describe('defineCore + boot', () => {
       }),
     })
 
-    const core = defineCore(testLayers, [database])
-    const handle = await boot(core)
+    const app = defineApp(testLayers, [database])
+    const handle = await start(app)
 
     expect(handle.classifiers.database?.(new Error('x'))).toBe('DB_ERROR')
     expect(handle.classifiers.database?.('x')).toBeNull()
@@ -261,22 +261,22 @@ describe('defineCore + boot', () => {
 
     const typeCheck = (): void => {
       // @ts-expect-error client 不能依赖 service
-      defineCore(testLayers, [service, badClient])
+      defineApp(testLayers, [service, badClient])
     }
     void typeCheck
 
     // 运行期校验：用类型断言绕过上面的编译期闸门
-    expect(() => defineCore(testLayers, [service, badClient] as never)).toThrow(/不能依赖/)
+    expect(() => defineApp(testLayers, [service, badClient] as never)).toThrow(/不能依赖/)
   })
 
   it('支持自定义 inputs；缺失输入启动失败；无权限的层看不到 input', async () => {
     const log = { debug: vi.fn(), error: vi.fn() }
     const layers = defineLayers<{ app: { name: string } }>()({
-      core: { dependsOn: [], inputs: ['app', 'log'] },
-      service: { dependsOn: ['core'], inputs: ['log'] },
+      meta: { dependsOn: [], inputs: ['app', 'log'] },
+      service: { dependsOn: ['meta'], inputs: ['log'] },
     })
 
-    const meta = defineModule(layers, 'core', {
+    const meta = defineModule(layers, 'meta', {
       name: 'meta',
       dependencies: [],
       setup: ({ app, log: moduleLog }) => {
@@ -304,12 +304,12 @@ describe('defineCore + boot', () => {
     }
     void typeCheck
 
-    const core = defineCore(layers, [service, meta])
-    const handle = await boot(core, { log, inputs: { app: { name: 'account' } } })
+    const app = defineApp(layers, [service, meta])
+    const handle = await start(app, { log, inputs: { app: { name: 'account' } } })
     expect(handle.values.meta).toBe('account')
     expect(handle.values.service).toBe('account')
 
-    await expect(boot(core, { log })).rejects.toThrow(/缺少输入/)
+    await expect(start(app, { log })).rejects.toThrow(/缺少输入/)
   })
 
   it('拒绝缺失依赖、重复名字和环', () => {
@@ -325,18 +325,18 @@ describe('defineCore + boot', () => {
       dependencies: [asModule({ layer: 'store', name: 'missing', dependencies: [], setup: () => ({ value: 1 }) })],
       setup: () => ({ value: 'config' }),
     })
-    expect(() => defineCore(testLayers, [database, missing])).toThrow(/未提供/)
+    expect(() => defineApp(testLayers, [database, missing])).toThrow(/未提供/)
 
     const duplicate = defineValueModule(testLayers, 'store', {
       name: 'database',
       dependencies: [],
       value: 'duplicate',
     })
-    expect(() => defineCore(testLayers, [database, duplicate])).toThrow(/名字重复/)
+    expect(() => defineApp(testLayers, [database, duplicate])).toThrow(/名字重复/)
 
     const a = asModule({ layer: 'service', name: 'a', dependencies: [], setup: () => ({ value: 'a' }) })
     const b = asModule({ layer: 'service', name: 'b', dependencies: [a], setup: () => ({ value: 'b' }) })
     ;(a as unknown as { dependencies: AnyModule[] }).dependencies = [b]
-    expect(() => defineCore(testLayers, [a, b])).toThrow(/环/)
+    expect(() => defineApp(testLayers, [a, b])).toThrow(/环/)
   })
 })
