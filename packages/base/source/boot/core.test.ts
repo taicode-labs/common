@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { boot, defineCore } from './core.js'
-import { serverLayers } from './layers.js'
+import { boot, defineCore, planCore } from './core.js'
+import { defineLayers, serverLayers } from './layers.js'
 import { defineModule, defineValueModule } from './module.js'
 
 import type { AnyModule } from './types.js'
@@ -69,6 +69,99 @@ describe('defineCore + boot', () => {
     expect(events).toEqual(['init:database', 'init:config', 'init:upstream', 'init:user'])
     expect(handle.values.user).toMatchObject({ database: { name: 'database' } })
     expect(handle.values.upstream).toEqual({ baseUrl: 'localhost' })
+  })
+
+  it('无依赖模块同批并行，依赖 ready 后才进入下一批', async () => {
+    const events: string[] = []
+    let releaseA: (() => void) | undefined
+    let releaseB: (() => void) | undefined
+    const gateA = new Promise<void>(resolve => { releaseA = resolve })
+    const gateB = new Promise<void>(resolve => { releaseB = resolve })
+
+    const a = defineModule(serverLayers, 'store', {
+      name: 'a',
+      dependencies: [],
+      setup: async () => {
+        events.push('a:setup:start')
+        await gateA
+        events.push('a:setup:end')
+        return { value: 'a', init: () => { events.push('a:init') } }
+      },
+    })
+
+    const b = defineModule(serverLayers, 'store', {
+      name: 'b',
+      dependencies: [],
+      setup: async () => {
+        events.push('b:setup:start')
+        await gateB
+        events.push('b:setup:end')
+        return { value: 'b', init: () => { events.push('b:init') } }
+      },
+    })
+
+    const c = defineModule(serverLayers, 'config', {
+      name: 'c',
+      dependencies: [a, b],
+      setup: () => ({
+        value: 'c',
+        init: () => { events.push('c:init') },
+      }),
+    })
+
+    const promise = boot(defineCore(serverLayers, [c, a, b]))
+
+    // 第一批（a/b）已经同时开始；c 依赖它们，不能开始
+    expect(events).toEqual(['a:setup:start', 'b:setup:start'])
+    expect(events).not.toContain('c:init')
+
+    releaseA?.()
+    releaseB?.()
+    await promise
+
+    expect(events.indexOf('c:init')).toBeGreaterThan(events.indexOf('a:init'))
+    expect(events.indexOf('c:init')).toBeGreaterThan(events.indexOf('b:init'))
+  })
+
+  it('planCore 在 boot 前给出批次与结构', () => {
+    const a = defineValueModule(serverLayers, 'store', { name: 'a', dependencies: [], value: 'a' })
+    const b = defineValueModule(serverLayers, 'store', { name: 'b', dependencies: [], value: 'b' })
+    const c = defineValueModule(serverLayers, 'config', { name: 'c', dependencies: [a, b], value: 'c' })
+    const d = defineValueModule(serverLayers, 'service', { name: 'd', dependencies: [c], value: 'd' })
+
+    const plan = planCore(defineCore(serverLayers, [d, c, b, a]))
+
+    expect(plan.levels.map(level => level.map(module => module.name))).toEqual([
+      ['b', 'a'],
+      ['c'],
+      ['d'],
+    ])
+  })
+
+  it('同批中一个 setup 失败时，已初始化的同批模块也会被释放', async () => {
+    const events: string[] = []
+
+    const a = defineModule(serverLayers, 'store', {
+      name: 'a',
+      dependencies: [],
+      setup: () => ({
+        value: 'a',
+        init: () => { events.push('init:a') },
+        dispose: () => { events.push('dispose:a') },
+      }),
+    })
+
+    const b = defineModule(serverLayers, 'store', {
+      name: 'b',
+      dependencies: [],
+      setup: () => {
+        throw new Error('b-boom')
+      },
+    })
+
+    await expect(boot(defineCore(serverLayers, [a, b]))).rejects.toThrow('b-boom')
+    expect(events).toContain('init:a')
+    expect(events).toContain('dispose:a')
   })
 
   it('clean 按拓扑序、dispose 按逆序执行', async () => {
@@ -169,6 +262,49 @@ describe('defineCore + boot', () => {
 
     // 运行期校验：用类型断言绕过上面的编译期闸门
     expect(() => defineCore(serverLayers, [service, badClient] as never)).toThrow(/不能依赖/)
+  })
+
+  it('支持自定义 inputs；缺失输入启动失败；无权限的层看不到 input', async () => {
+    const log = { debug: vi.fn(), error: vi.fn() }
+    const layers = defineLayers<{ app: { name: string } }>()({
+      core: { dependsOn: [], inputs: ['app', 'log'] },
+      service: { dependsOn: ['core'], inputs: ['log'] },
+    })
+
+    const meta = defineModule(layers, 'core', {
+      name: 'meta',
+      dependencies: [],
+      setup: ({ app, log: moduleLog }) => {
+        moduleLog.debug({ app: app.name }, 'meta')
+        return { value: app.name }
+      },
+    })
+
+    const service = defineModule(layers, 'service', {
+      name: 'service',
+      dependencies: [meta],
+      setup: ({ deps }) => ({ value: deps.meta }),
+    })
+
+    const typeCheck = (): void => {
+      defineModule(layers, 'service', {
+        name: 'invalid-service',
+        dependencies: [],
+        setup: ctx => {
+          // @ts-expect-error service 层没有 app input
+          void ctx.app
+          return { value: 'invalid' }
+        },
+      })
+    }
+    void typeCheck
+
+    const core = defineCore(layers, [service, meta])
+    const handle = await boot(core, { log, inputs: { app: { name: 'account' } } })
+    expect(handle.values.meta).toBe('account')
+    expect(handle.values.service).toBe('account')
+
+    await expect(boot(core, { log })).rejects.toThrow(/缺少输入/)
   })
 
   it('拒绝缺失依赖、重复名字和环', () => {

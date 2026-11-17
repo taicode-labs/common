@@ -1,13 +1,8 @@
-import type { LayerPolicy, LayersDefinition } from './types.js'
+import type { BootEnv, BootLogger, LayerPolicy, LayersDefinition } from './types.js'
 
-/**
- * 声明一份 layer 策略。
- *
- * - `dependsOn` 只能引用同一份策略里的 layer；
- * - `inputs` 决定该层 setup 的 ctx 是否出现 `env` / `log`；
- * - 规则本身在定义期校验一次，boot 时还会再校验一次（防止外部模块绕过类型）。
- */
-export function defineLayers<const Rules extends LayerPolicy>(rules: Rules): LayersDefinition<Rules> {
+type DefaultInputs = { readonly env: BootEnv; readonly log: BootLogger }
+
+function assertLayers(rules: LayerPolicy): void {
   const names = new Set(Object.keys(rules))
 
   for (const [layer, rule] of Object.entries(rules)) {
@@ -16,17 +11,32 @@ export function defineLayers<const Rules extends LayerPolicy>(rules: Rules): Lay
         throw new Error(`[boot] layer "${layer}" 依赖了未知 layer "${dependency}"`)
       }
     }
-    for (const input of rule.inputs) {
-      if (input !== 'env' && input !== 'log') {
-        throw new Error(`[boot] layer "${layer}" 声明了未知输入 "${input}"`)
-      }
+  }
+}
+
+/**
+ * 声明一份 layer 策略。
+ *
+ * - `dependsOn` 只能引用同一份策略里的 layer；
+ * - `inputs` 决定该层 setup 的 ctx 出现哪些输入；
+ * - 不带泛型时默认输入为 `{ env, log }`；带泛型时用于 adapter 自定义输入：
+ *   `defineLayers<ServerInputs>()({ ... })`。
+ */
+export function defineLayers<const Rules extends LayerPolicy>(rules: Rules): LayersDefinition<Rules, DefaultInputs>
+export function defineLayers<Inputs extends Record<string, unknown>>(): <const Rules extends LayerPolicy>(rules: Rules) => LayersDefinition<Rules, DefaultInputs & Inputs>
+export function defineLayers(rules?: LayerPolicy): LayersDefinition<LayerPolicy, Record<string, unknown>> | ((rules: LayerPolicy) => LayersDefinition<LayerPolicy, Record<string, unknown>>) {
+  if (rules === undefined) {
+    return (next: LayerPolicy) => {
+      assertLayers(next)
+      return { rules: next }
     }
   }
 
+  assertLayers(rules)
   return { rules }
 }
 
-/** server 标准分层：store → config → client → service（service 可聚合 service） */
+/** server 标准分层（base 默认输入版）：store → config → client → service */
 export const serverLayers = defineLayers({
   store: {
     dependsOn: [],
@@ -46,7 +56,7 @@ export const serverLayers = defineLayers({
   },
 })
 
-/** web 标准分层：config → client → service（service 可聚合 service） */
+/** web 标准分层：config → client → service */
 export const webLayers = defineLayers({
   config: {
     dependsOn: [],

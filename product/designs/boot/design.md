@@ -11,8 +11,8 @@
 1. **boot 是模块图执行器，不是 DI 容器**：模块之间的依赖是显式 Module 引用，不是 token / `get`。
 2. **每个模块自己拥有 lifecycle**：`init` / `clean` / `dispose` 挂在 `ModuleInstance` 上，不共享层生命周期。
 3. **分层由 LayerPolicy 约束**：`dependsOn` 规定「哪层能依赖哪层」，`inputs` 规定「哪层能看 env/log」。
-4. **装配在定义期固定**：`defineCore(layers, modules)` 之后拓扑与规则不可变。
-5. **boot 自动拓扑排序**：执行顺序由依赖图决定，数组顺序只做同层 tie-break。
+4. **装配在定义期固定**：`defineCore(layers, modules)` 之后拓扑与规则不可变；`planCore(core)` 可在 boot 前拿到批次结构。
+5. **按依赖层级分批**：无依赖模块同批并行初始化；依赖全部 ready 后才进入下一批，数组顺序只做同层 tie-break。
 6. **没有 `beforeXxx` / 外挂资源**：定时器、连接、订阅都是某个 Module 的 lifecycle。
 
 ---
@@ -168,6 +168,9 @@ const billing = defineModule(serverLayers, 'service', {
 })
 
 const core = defineCore(serverLayers, [database, config, upstream, user, billing])
+
+// 可在 boot 前检查批次：level 0 是 database（无依赖），之后依次是 config / upstream / user / billing
+const plan = planCore(core)
 const handle = await boot(core, { env, log })
 
 handle.values.user
@@ -178,20 +181,25 @@ await handle.dispose()
 
 ---
 
-## 5. 执行语义
+## 5. 执行语义：按依赖层级分批，批内并行
 
 ```
-1. defineCore：校验名字唯一 / 依赖存在 / layer 规则 / 无环；冻结图。
+1. defineCore / planCore：
+   校验名字唯一 / 依赖存在 / layer 规则 / 无环；
+   计算 levels：level 0 = 无依赖模块，level n = 所有依赖都在更早 level 的模块。
 2. boot：
-   拓扑排序（同层按数组顺序 tie-break）
-   → 逐个 setup（只拿 deps + 允许的 inputs）
-   → 记录 value、收集 classifyError
-   → init
-3. clean：按拓扑序
-4. dispose：按逆拓扑序
+   for level of levels:
+     同一 level 的模块互相无依赖 → 并行 setup + init
+     记录 value、收集 classifyError
+   下一 level 必须等上一 level 的全部 init 完成
+3. clean：level 顺序，level 内声明序
+4. dispose：level 逆序，level 内逆序
 ```
 
-- `setup` / `init` 失败：按已初始化模块逆序 `dispose`，然后拒绝。
+- **没有依赖的模块就是第一批**，不需要等待任何东西；它们同时初始化。
+- 某个模块依赖的模块全部 init 完成后，它才会进入下一批；批次是依赖图的分层，不是人为阶段。
+- `planCore(core)` 只做校验和分层，返回 `{ levels }`，不执行任何 setup/init；可以在 boot 前检查结构。
+- 同一批内 `setup` / `init` 用 `Promise.allSettled`：一个失败不会中断同批其它模块的执行，但整批结束后会按已创建模块逆序 `dispose`，然后拒绝。
 - `dispose` 单条失败只 `log.error`，不阻断后续。
 - `boot` 返回 `{ values, classifiers, clean, dispose }`；`values` 的 key 是模块名。
 
@@ -245,7 +253,7 @@ server runtime 的 `RuntimeBootContext` 持有 `core` 与 `handle`；`initRuntim
 
 ## 10. 与其它设计的关系
 
-- **N3**：server runtime / api 分层不变；boot 从 stage builder 换成 Module 图。
+- **N3**：server runtime / api 分层不变；旧的 stage builder 已删除，boot 使用 Module 图。
 - **N4**：web 迁移历史保留；旧 `BootScope` / `fromClass` 已删除，web 暂停。
 - **依赖约束工具**：建议配合 dependency-cruiser / ESLint boundaries，对 module 文件做 import 层约束；
   类型系统已经约束 `ctx` 与 `dependencies`，但跨文件的直接 import 仍需要工具兜底。

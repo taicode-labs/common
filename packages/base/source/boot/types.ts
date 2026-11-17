@@ -28,15 +28,16 @@ export interface ModuleInstance<Value> {
 export interface LayerRule {
   /** 本层允许依赖哪些层；包含自身表示允许同层依赖 */
   readonly dependsOn: readonly string[]
-  /** 本层 setup 能拿到哪些输入 */
-  readonly inputs: readonly ('env' | 'log')[]
+  /** 本层 setup 能拿到哪些输入（env / log / adapter 自定义输入） */
+  readonly inputs: readonly string[]
 }
 
 export type LayerPolicy = Readonly<Record<string, LayerRule>>
 
-/** `defineLayers` 的产物：值 + 携带的规则类型 */
-export interface LayersDefinition<Rules extends LayerPolicy = LayerPolicy> {
+/** `defineLayers` 的产物：规则 + 输入类型 */
+export interface LayersDefinition<Rules extends LayerPolicy = LayerPolicy, Inputs extends Record<string, unknown> = Record<never, never>> {
   readonly rules: Rules
+  readonly __inputs?: Inputs
 }
 
 /** 依赖链上的类型视图：只包含显式声明的依赖 */
@@ -44,9 +45,9 @@ export type DepsView<Deps extends readonly AnyModule[]> = {
   [M in Deps[number] as M['name']]: ValueOf<M>
 }
 
-export type ValueOf<M> = M extends Module<any, any, any, infer Value, any> ? Value : never
-export type NameOf<M> = M extends Module<any, any, infer Name, any, any> ? Name : never
-export type LayerOf<M> = M extends Module<any, infer Layer, any, any, any> ? Layer : never
+export type ValueOf<M> = M extends Module<any, any, any, infer Value, any, any> ? Value : never
+export type NameOf<M> = M extends Module<any, any, infer Name, any, any, any> ? Name : never
+export type LayerOf<M> = M extends Module<any, infer Layer, any, any, any, any> ? Layer : never
 
 export type InputsOf<Layers extends LayerPolicy, Layer extends keyof Layers> = Layers[Layer] extends {
   inputs: infer Inputs extends readonly string[]
@@ -54,32 +55,36 @@ export type InputsOf<Layers extends LayerPolicy, Layer extends keyof Layers> = L
   ? Inputs[number]
   : never
 
-type NoInput = Record<never, never>
+type SelectedInputs<Inputs extends Record<string, unknown>, Names> = {
+  readonly [K in Extract<Names, keyof Inputs>]: Inputs[K]
+}
 
-export type ModuleContext<Layers extends LayerPolicy, Layer extends keyof Layers & string, Deps extends readonly AnyModule[]> = {
+export type ModuleContext<Layers extends LayerPolicy, Layer extends keyof Layers & string, Deps extends readonly AnyModule[], Inputs extends Record<string, unknown> = Record<never, never>> = {
   readonly deps: DepsView<Deps>
-} & ('env' extends InputsOf<Layers, Layer> ? { readonly env: BootEnv } : NoInput) &
-  ('log' extends InputsOf<Layers, Layer> ? { readonly log: BootLogger } : NoInput)
+} & SelectedInputs<Inputs, InputsOf<Layers, Layer>>
 
-/** 模块定义：同层/跨层依赖由 `dependencies` 与 LayerPolicy 共同约束 */
+/** 模块定义：依赖由 `dependencies` 与 LayerPolicy 共同约束 */
 export interface Module<
   Layers extends LayerPolicy,
   Layer extends keyof Layers & string,
   Name extends string,
   Value,
   Deps extends readonly AnyModule[] = readonly [],
+  Inputs extends Record<string, unknown> = Record<never, never>,
 > {
   readonly layer: Layer
   readonly name: Name
   readonly dependencies: Deps
-  readonly setup: (ctx: ModuleContext<Layers, Layer, Deps>) => ModuleInstance<Value> | Promise<ModuleInstance<Value>>
+  readonly setup: (ctx: ModuleContext<Layers, Layer, Deps, Inputs>) => ModuleInstance<Value> | Promise<ModuleInstance<Value>>
 }
 
-export type AnyModule = Module<any, any, string, unknown, readonly AnyModule[]>
+export type AnyModule = Module<any, any, string, unknown, readonly AnyModule[], any>
 
-export interface BootOptions {
+export interface BootOptions<Inputs extends Record<string, unknown> = Record<never, never>> {
   readonly env?: BootEnv
   readonly log?: BootLogger
+  /** adapter 自定义输入（env/log 单独传，不重复出现在这里） */
+  readonly inputs?: Omit<Inputs, 'env' | 'log'>
 }
 
 export interface BootHandle<Modules extends readonly AnyModule[]> {

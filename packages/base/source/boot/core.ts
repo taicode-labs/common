@@ -8,14 +8,14 @@ import type { AnyModule, BootHandle, BootLogger, BootOptions, LayerPolicy, Layer
  * `defineCore` 会做一次装配校验（名字 / 依赖存在 / layer 规则 / 环）；
  * `boot` 在真正执行前再校验一次，防止外部模块绕过类型。
  */
-export interface CoreDefinition<Layers extends LayerPolicy, Modules extends readonly AnyModule[]> {
-  readonly layers: LayersDefinition<Layers>
+export interface CoreDefinition<Layers extends LayerPolicy, Modules extends readonly AnyModule[], Inputs extends Record<string, unknown> = Record<never, never>> {
+  readonly layers: LayersDefinition<Layers, Inputs>
   readonly modules: Modules
 }
 
-type ModuleLayer<M> = M extends Module<any, infer Layer, any, any, any> ? Layer : never
-type ModuleDeps<M> = M extends Module<any, any, any, any, infer Deps extends readonly AnyModule[]> ? Deps : readonly []
-type DependencyLayerOf<Dep> = Dep extends Module<any, infer Layer, any, any, any> ? Layer : never
+type ModuleLayer<M> = M extends Module<any, infer Layer, any, any, any, any> ? Layer : never
+type ModuleDeps<M> = M extends Module<any, any, any, any, infer Deps extends readonly AnyModule[], any> ? Deps : readonly []
+type DependencyLayerOf<Dep> = Dep extends Module<any, infer Layer, any, any, any, any> ? Layer : never
 type DepLayers<Deps extends readonly AnyModule[]> = DependencyLayerOf<Deps[number]>
 
 type InvalidModule<Layers extends LayerPolicy, M> = ModuleLayer<M> extends keyof Layers
@@ -23,7 +23,7 @@ type InvalidModule<Layers extends LayerPolicy, M> = ModuleLayer<M> extends keyof
     ? unknown
     : {
         readonly __invalidLayerDependency: {
-          readonly module: M extends Module<any, any, infer Name, any, any> ? Name : never
+          readonly module: M extends Module<any, any, infer Name, any, any, any> ? Name : never
           readonly dependencyLayers: DepLayers<ModuleDeps<M>>
           readonly allowed: Layers[ModuleLayer<M>]['dependsOn']
         }
@@ -35,7 +35,7 @@ type ValidModules<Layers extends LayerPolicy, Modules extends readonly AnyModule
   [I in keyof Modules]: Modules[I] extends AnyModule ? InvalidModule<Layers, Modules[I]> : never
 }
 
-export function defineCore<Layers extends LayerPolicy, const Modules extends readonly AnyModule[]>(layers: LayersDefinition<Layers>, modules: Modules & ValidModules<Layers, Modules>): CoreDefinition<Layers, Modules> {
+export function defineCore<Layers extends LayerPolicy, Inputs extends Record<string, unknown>, const Modules extends readonly AnyModule[]>(layers: LayersDefinition<Layers, Inputs>, modules: Modules & ValidModules<Layers, Modules>): CoreDefinition<Layers, Modules, Inputs> {
   assertCore(layers.rules, modules)
   return { layers, modules }
 }
@@ -45,13 +45,25 @@ const NOOP_LOGGER: BootLogger = {
   error: () => undefined,
 }
 
-export async function boot<Layers extends LayerPolicy, const Modules extends readonly AnyModule[]>(core: CoreDefinition<Layers, Modules>, options: BootOptions = {}): Promise<BootHandle<Modules>> {
+export interface CorePlan {
+  /** 依赖层级：同一层互相无依赖，可并行初始化；下一层要等上一层 init 完成 */
+  readonly levels: readonly (readonly AnyModule[])[]
+}
+
+/** 只做装配校验与批次规划，不执行任何 setup/init */
+export function planCore<Layers extends LayerPolicy, Inputs extends Record<string, unknown>, Modules extends readonly AnyModule[]>(core: CoreDefinition<Layers, Modules, Inputs>): CorePlan {
   assertCore(core.layers.rules, core.modules)
+  return { levels: topologicalLevels(core.modules) }
+}
+
+export async function boot<Layers extends LayerPolicy, Inputs extends Record<string, unknown>, const Modules extends readonly AnyModule[]>(core: CoreDefinition<Layers, Modules, Inputs>, options: BootOptions<Inputs> = {}): Promise<BootHandle<Modules>> {
+  const plan = planCore(core)
 
   const log = options.log ?? NOOP_LOGGER
   const env = options.env ?? {}
+  const provided: Record<string, unknown> = { env, log, ...(options.inputs ?? {}) }
   const rules = core.layers.rules
-  const order = topologicalOrder(core.modules)
+  const levels = plan.levels
 
   const values = new Map<string, unknown>()
   const instances: Array<{ module: AnyModule; instance: ModuleInstance<unknown> }> = []
@@ -73,27 +85,66 @@ export async function boot<Layers extends LayerPolicy, const Modules extends rea
     disposed = true
   }
 
+  /**
+   * 一批「依赖已经全部 ready」的模块并行初始化。
+   *
+   * 批内模块之间没有依赖，因此可以同时 setup/init；下一批要等这一批全部 init 完成。
+   */
+  const initLevel = async (level: readonly AnyModule[]): Promise<{ module: AnyModule; instance: ModuleInstance<unknown> }[]> => {
+    const results = await Promise.allSettled(
+      level.map(async module => {
+        const deps = Object.fromEntries(module.dependencies.map(dependency => [dependency.name, values.get(dependency.name)]))
+        const inputs = rules[module.layer]?.inputs ?? []
+
+        const missing = inputs.filter(input => !(input in provided))
+        if (missing.length > 0) {
+          throw new Error(`[boot] module "${module.name}" 缺少输入：${missing.join(', ')}`)
+        }
+
+        const ctx = {
+          deps,
+          ...Object.fromEntries(inputs.map(input => [input, provided[input]])),
+        }
+
+        const instance = (await module.setup(ctx as never)) as ModuleInstance<unknown>
+        values.set(module.name, instance.value)
+
+        try {
+          await instance.init?.()
+        } catch (error) {
+          return { module, instance, error }
+        }
+
+        return { module, instance, error: undefined }
+      }),
+    )
+
+    const levelInstances: Array<{ module: AnyModule; instance: ModuleInstance<unknown> }> = []
+    let firstError: unknown
+
+    results.forEach(result => {
+      if (result.status === 'fulfilled') {
+        levelInstances.push({ module: result.value.module, instance: result.value.instance })
+        if (result.value.error !== undefined && firstError === undefined) {
+          firstError = result.value.error
+        }
+      } else if (firstError === undefined) {
+        firstError = result.reason
+      }
+    })
+
+    instances.push(...levelInstances)
+
+    if (firstError !== undefined) {
+      throw firstError
+    }
+
+    return levelInstances
+  }
+
   try {
-    for (const module of order) {
-      const deps = Object.fromEntries(module.dependencies.map(dependency => [dependency.name, values.get(dependency.name)]))
-      const inputs = rules[module.layer]?.inputs ?? []
-
-      const ctx = {
-        deps,
-        ...(inputs.includes('env') ? { env } : {}),
-        ...(inputs.includes('log') ? { log } : {}),
-      }
-
-      const instance = (await module.setup(ctx as never)) as ModuleInstance<unknown>
-      values.set(module.name, instance.value)
-      instances.push({ module, instance })
-
-      try {
-        await instance.init?.()
-      } catch (error) {
-        await disposeInstances()
-        throw error
-      }
+    for (const level of levels) {
+      await initLevel(level)
     }
   } catch (error) {
     await disposeInstances()
@@ -155,11 +206,14 @@ function assertCore(rules: LayerPolicy, modules: readonly AnyModule[]): void {
     }
   }
 
-  topologicalOrder(modules)
+  topologicalLevels(modules)
 }
 
-/** 稳定的拓扑排序：同层按输入数组顺序 */
-function topologicalOrder(modules: readonly AnyModule[]): AnyModule[] {
+/**
+ * 按依赖层级分组：同一层内的模块互相没有依赖，可以并行初始化；
+ * 下一层必须等上一层的 init 全部完成。同层顺序按输入数组稳定排序。
+ */
+function topologicalLevels(modules: readonly AnyModule[]): AnyModule[][] {
   const index = new Map(modules.map((module, position) => [module.name, position]))
   const byName = new Map(modules.map(module => [module.name, module]))
   const indegree = new Map<string, number>()
@@ -174,31 +228,36 @@ function topologicalOrder(modules: readonly AnyModule[]): AnyModule[] {
     }
   }
 
-  const ready = modules.filter(module => indegree.get(module.name) === 0).map(module => module.name)
+  let ready = modules.filter(module => indegree.get(module.name) === 0).map(module => module.name)
   ready.sort((a, b) => (index.get(a) ?? 0) - (index.get(b) ?? 0))
 
-  const order: AnyModule[] = []
-  while (ready.length > 0) {
-    const name = ready.shift()!
-    const module = byName.get(name)!
-    order.push(module)
+  const levels: AnyModule[][] = []
+  let processed = 0
 
-    for (const dependentName of dependents.get(name) ?? []) {
-      const next = (indegree.get(dependentName) ?? 0) - 1
-      indegree.set(dependentName, next)
-      if (next === 0) {
-        ready.push(dependentName)
+  while (ready.length > 0) {
+    levels.push(ready.map(name => byName.get(name)!))
+    const next: string[] = []
+
+    for (const name of ready) {
+      processed += 1
+      for (const dependentName of dependents.get(name) ?? []) {
+        const remaining = (indegree.get(dependentName) ?? 0) - 1
+        indegree.set(dependentName, remaining)
+        if (remaining === 0) {
+          next.push(dependentName)
+        }
       }
     }
-    ready.sort((a, b) => (index.get(a) ?? 0) - (index.get(b) ?? 0))
+
+    ready = next.sort((a, b) => (index.get(a) ?? 0) - (index.get(b) ?? 0))
   }
 
-  if (order.length !== modules.length) {
+  if (processed !== modules.length) {
     const cycle = findCycle(modules, byName)
     throw new Error(`[boot] module 依赖存在环：${cycle.join(' -> ')}`)
   }
 
-  return order
+  return levels
 }
 
 function findCycle(modules: readonly AnyModule[], byName: Map<string, AnyModule>): string[] {
