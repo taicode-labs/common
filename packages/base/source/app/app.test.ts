@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { start, defineApp, planApp } from './app.js'
 import { defineLayers } from './layers.js'
 import { defineModule, defineValueModule } from './module.js'
+import * as appPublic from './index.js'
 
 import type { AnyModule } from './types.js'
 
@@ -338,5 +339,188 @@ describe('defineApp + start', () => {
     const b = asModule({ layer: 'service', name: 'b', dependencies: [a], setup: () => ({ value: 'b' }) })
     ;(a as unknown as { dependencies: AnyModule[] }).dependencies = [b]
     expect(() => defineApp(testLayers, [a, b])).toThrow(/环/)
+  })
+
+  it('planApp 与 start 都会重新校验绕过 defineApp 的装配', async () => {
+    const unknownLayer = asModule({ layer: 'unknown', name: 'bad', dependencies: [], setup: () => ({ value: 'bad' }) })
+    expect(() => planApp({ layers: testLayers, modules: [unknownLayer] } as never)).toThrow(/未知 layer/)
+
+    const service = defineValueModule(testLayers, 'service', { name: 'service', dependencies: [], value: 'service' })
+    const badClient = asModule({ layer: 'client', name: 'bad-client', dependencies: [service], setup: () => ({ value: 'bad' }) })
+    await expect(start({ layers: testLayers, modules: [service, badClient] } as never)).rejects.toThrow(/不能依赖/)
+  })
+
+  it('service 允许依赖同层 service，并按依赖分层执行', async () => {
+    const base = defineValueModule(testLayers, 'service', {
+      name: 'base',
+      dependencies: [],
+      value: 'base',
+    })
+    const aggregate = defineModule(testLayers, 'service', {
+      name: 'aggregate',
+      dependencies: [base],
+      setup: ({ deps }) => ({ value: `aggregate:${deps.base}` }),
+    })
+
+    const app = defineApp(testLayers, [aggregate, base])
+    expect(planApp(app).levels.map(level => level.map(module => module.name))).toEqual([['base'], ['aggregate']])
+
+    const handle = await start(app)
+    expect(handle.values.aggregate).toBe('aggregate:base')
+  })
+})
+
+describe('start 生命周期', () => {
+  it('clean 跨层按拓扑序、dispose 跨层按逆序', async () => {
+    const events: string[] = []
+    const lifecycle = (name: string) => ({
+      clean: () => { events.push(`clean:${name}`) },
+      dispose: () => { events.push(`dispose:${name}`) },
+    })
+
+    const a = defineModule(testLayers, 'store', {
+      name: 'a',
+      dependencies: [],
+      setup: () => ({ value: 'a', ...lifecycle('a') }),
+    })
+    const b = defineModule(testLayers, 'config', {
+      name: 'b',
+      dependencies: [a],
+      setup: () => ({ value: 'b', ...lifecycle('b') }),
+    })
+    const c = defineModule(testLayers, 'client', {
+      name: 'c',
+      dependencies: [b],
+      setup: () => ({ value: 'c', ...lifecycle('c') }),
+    })
+
+    const handle = await start(defineApp(testLayers, [a, b, c]))
+    await handle.clean()
+    expect(events).toEqual(['clean:a', 'clean:b', 'clean:c'])
+
+    events.length = 0
+    await handle.dispose()
+    expect(events).toEqual(['dispose:c', 'dispose:b', 'dispose:a'])
+  })
+
+  it('dispose 可重复调用，只释放一次', async () => {
+    const dispose = vi.fn()
+    const module = defineModule(testLayers, 'store', {
+      name: 'a',
+      dependencies: [],
+      setup: () => ({ value: 'a', dispose }),
+    })
+
+    const handle = await start(defineApp(testLayers, [module]))
+    await handle.dispose()
+    await handle.dispose()
+
+    expect(dispose).toHaveBeenCalledTimes(1)
+  })
+
+  it('单个 dispose 失败只记录错误，不阻断其它模块', async () => {
+    const events: string[] = []
+    const log = { debug: vi.fn(), error: vi.fn() }
+
+    const broken = defineModule(testLayers, 'store', {
+      name: 'broken',
+      dependencies: [],
+      setup: () => ({
+        value: 'broken',
+        dispose: () => { throw new Error('dispose-boom') },
+      }),
+    })
+    const healthy = defineModule(testLayers, 'store', {
+      name: 'healthy',
+      dependencies: [],
+      setup: () => ({
+        value: 'healthy',
+        dispose: () => { events.push('dispose:healthy') },
+      }),
+    })
+
+    const handle = await start(defineApp(testLayers, [broken, healthy]), { log })
+    await handle.dispose()
+
+    expect(events).toEqual(['dispose:healthy'])
+    expect(log.error).toHaveBeenCalledTimes(1)
+    expect(log.error.mock.calls[0]?.[0]).toMatchObject({ module: 'broken' })
+    expect(log.error.mock.calls[0]?.[1]).toMatch(/dispose "broken" failed/)
+  })
+
+  it('classifyError 绑定在模块实例上', async () => {
+    const database = defineModule(testLayers, 'store', {
+      name: 'database',
+      dependencies: [],
+      setup: () => {
+        const instance = {
+          value: 'database',
+          state: 'DB_STATE',
+          classifyError(): string {
+            return this.state
+          },
+        }
+        return instance
+      },
+    })
+
+    const handle = await start(defineApp(testLayers, [database]))
+    expect(handle.classifiers.database?.(new Error('x'))).toBe('DB_STATE')
+  })
+
+  it('没有 classifyError 的模块在 classifiers 中为 undefined', async () => {
+    const value = defineValueModule(testLayers, 'store', {
+      name: 'value',
+      dependencies: [],
+      value: 'value',
+    })
+
+    const handle = await start(defineApp(testLayers, [value]))
+    expect(handle.classifiers.value).toBeUndefined()
+  })
+})
+
+describe('输入可见性', () => {
+  it('没有声明 log 的层拿不到 log', async () => {
+    const layers = defineLayers({
+      env: { dependsOn: [], inputs: [] },
+    })
+
+    let received: boolean | undefined
+    const env = defineModule(layers, 'env', {
+      name: 'env',
+      dependencies: [],
+      setup: ctx => {
+        received = 'log' in ctx
+        return { value: 'env' }
+      },
+    })
+
+    await start(defineApp(layers, [env]))
+    expect(received).toBe(false)
+  })
+
+  it('缺少多个输入时一次列出全部', async () => {
+    const layers = defineLayers<{ a: string, b: string }>()({
+      meta: { dependsOn: [], inputs: ['log', 'a', 'b'] },
+    })
+    const meta = defineModule(layers, 'meta', {
+      name: 'meta',
+      dependencies: [],
+      setup: ({ a, b }) => ({ value: `${a}:${b}` }),
+    })
+
+    await expect(start(defineApp(layers, [meta]))).rejects.toThrow('缺少输入：a, b')
+  })
+})
+
+describe('公开入口', () => {
+  it('导出定义、规划与执行 API', () => {
+    expect(typeof appPublic.defineApp).toBe('function')
+    expect(typeof appPublic.planApp).toBe('function')
+    expect(typeof appPublic.start).toBe('function')
+    expect(typeof appPublic.defineLayers).toBe('function')
+    expect(typeof appPublic.defineModule).toBe('function')
+    expect(typeof appPublic.defineValueModule).toBe('function')
   })
 })
