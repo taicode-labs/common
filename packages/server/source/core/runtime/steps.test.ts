@@ -4,12 +4,12 @@ import { fileURLToPath } from 'node:url'
 
 import { describe, expect, it } from 'vitest'
 
+import { resolveAppEnv } from './steps.js'
+
 /**
  * 运行时层的**依赖图闸门**：`core/runtime/**` 不得依赖 Fastify / API 层 / 浏览器或 Node 环境。
  *
- * 这是 P4 的验收条件：边界不靠约定，靠一条会失败的测试。`base/app` 的边界检查，
- * 这条测试可以直接搬过去；届时再把 `../env.js` / `../test-support/` 这两个过渡依赖
- * 换成 adapter 注入。
+ * 这是 P4 的验收条件：边界不靠约定，靠一条会失败的测试。
  */
 
 const RUNTIME_DIR = dirname(fileURLToPath(import.meta.url))
@@ -77,5 +77,29 @@ describe('core/runtime 依赖边界', () => {
     )
 
     expect(violations).toEqual([])
+  })
+})
+
+describe('resolveAppEnv', () => {
+  it('透传 process.env 字符串，并由 base 覆盖固定约定键', () => {
+    process.env.TAICODE_TEST_EXTRA = 'extra'
+    process.env.TAICODE_TEST_OVERRIDE = 'from-env'
+    try {
+      const base = {
+        ENV: 'test',
+        API_PORT: '3001',
+        LOG_LEVEL: 'debug',
+        DATABASE_URL: 'file:test.db',
+        TAICODE_TEST_OVERRIDE: 'from-base',
+      }
+      const env = resolveAppEnv<Record<string, string>>(base)
+
+      expect(env.TAICODE_TEST_EXTRA).toBe('extra')
+      expect(env.TAICODE_TEST_OVERRIDE).toBe('from-base')
+      expect(env.API_PORT).toBe('3001')
+    } finally {
+      delete process.env.TAICODE_TEST_EXTRA
+      delete process.env.TAICODE_TEST_OVERRIDE
+    }
   })
 })

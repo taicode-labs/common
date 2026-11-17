@@ -1,3 +1,5 @@
+import type { SystemError, UserError } from '../error/index.js'
+
 /**
  * `app` 的公共类型：模块图 + 分层策略 + 生命周期。
  *
@@ -11,6 +13,9 @@ export interface AppLogger {
   error: (fields: unknown, message?: string) => void
 }
 
+/** 分类错误只允许这两种：用户可见错误或系统错误；`null` 表示不认领 */
+export type ClassifiedError = UserError | SystemError
+
 /** 一个模块运行期的实例：值 + 自己的生命周期 */
 export interface ModuleInstance<Value> {
   readonly value: Value
@@ -18,7 +23,7 @@ export interface ModuleInstance<Value> {
   clean?(): void | Promise<void>
   dispose?(): void | Promise<void>
   /** 仅 stores 这类需要错误分类的模块使用；start 会按模块名收集 */
-  classifyError?(error: unknown): unknown | null
+  classifyError?(error: unknown): ClassifiedError | null
 }
 
 /** 一个 layer 的约束 */
@@ -84,7 +89,7 @@ export interface StartOptions<Inputs extends Record<string, unknown> = Record<ne
 export interface AppHandle<Modules extends readonly AnyModule[]> {
   readonly values: { [M in Modules[number] as M['name']]: ValueOf<M> }
   readonly classifiers: {
-    [M in Modules[number] as M['name']]: ((error: unknown) => unknown | null) | undefined
+    [M in Modules[number] as M['name']]: ((error: unknown) => ClassifiedError | null) | undefined
   }
   clean(): Promise<void>
   dispose(): Promise<void>

@@ -1,4 +1,4 @@
-import type { SystemError } from '@taicode/common-base'
+import type { SystemError, UserError } from '@taicode/common-base'
 
 import type { ConfigEnv } from '../env.js'
 
@@ -245,10 +245,12 @@ export type AppEnv<Env> = ConfigEnv & Env
  * 存储错误分类器（响应层用）。
  *
  * **每个存储声明自己的分类器**（一个存储一个）：只认领自己错误域内的错误，认领不了返回 `null`
- * 交给下一个。由存储在 `defineStore(value, { classifyError })` 上声明；按声明序求值取第一个非
- * `null` 的结果；全部未命中 / 一个都没声明 → 响应层落 `UNKNOWN_ERROR` 兜底。
+ * 交给下一个。返回值只能是 `UserError`（→400）或 `SystemError`（→500）：分类器不负责决定
+ * 状态码，也不允许返回字符串 / 普通 `Error`。由存储在 `defineStore(value, { classifyError })`
+ * 上声明；按声明序求值取第一个非 `null` 的结果；全部未命中 / 一个都没声明 → 响应层落
+ * `UNKNOWN_ERROR` 兜底。
  */
-export type ErrorClassifier = (error: unknown) => SystemError | null
+export type ErrorClassifier = (error: unknown) => UserError | SystemError | null
 
 /**
  * `stores(ctx)` 的入参：**`env` + `log`**。

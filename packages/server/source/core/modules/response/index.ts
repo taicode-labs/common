@@ -10,7 +10,8 @@ import type { ErrorClassifier } from '../../types.js'
  * - 成功信封 `{ status: 'SUCCESS', message: 'ok', data }`（由 `preSerialization` 统一包裹）。
  * - 错误信封 `{ status: <错误码字符串>, message, data: null }`。
  * - `setErrorHandler` 固定分支：`UserError`→400 / `SystemError`→500 /
- *   zod→400 / serde→500 / 存储（`stores` 槽位从各单元 `classifyError` 收集的分类器）→500 / 未知→500；**禁止按 `error.type` 细分**。
+ *   zod→400 / serde→500 / 存储（`stores` 槽位从各单元 `classifyError` 收集的分类器：
+ *   `UserError`→400、`SystemError`→500）/ 未知→500；**禁止按 `error.type` 细分**。
  * - `setNotFoundHandler` → 404 + `NOT_IMPLEMENTED`（落 `warn`，文案对齐 expense/notice）。
  * - 错误日志分级：`UserError` / zod → `warn`，其余 → `error`（带 stack）。
  * - **错误只给稳定码**（`status` 放错误码字符串），文案不归框架（由前端 / i18n 决定，§10-6）。
@@ -110,6 +111,11 @@ function resolveMessage(error: MessageResolvableError): string {
  */
 export type { ErrorClassifier }
 
+/** 分类器只允许返回框架错误；运行期再挡一次，避免 JS 调用方绕过类型 */
+function isClassifiedError(error: unknown): error is UserError | SystemError {
+  return UserError.is(error) || SystemError.is(error)
+}
+
 export interface ResponseCoreOptions {
   /** 存储错误分类（`stores` 槽位从各单元的 `classifyError` 收集；缺省 = 不做存储错误分类） */
   classifyStoreError?: ErrorClassifier
@@ -157,12 +163,22 @@ export function registerResponse(app: FastifyInstance, options: ResponseCoreOpti
       return reply.code(500).send(createErrorResponse(SERIALIZATION_ERROR_STATUS, error.message))
     }
 
-    // ⑤ 存储错误（各存储注册的分类器依次认领）→ 500
-    const storeError = options.classifyStoreError?.(error)
-    if (storeError) {
-      request.log.error({ err: error }, '[response] store error')
+    // ⑤ 存储错误（各存储注册的分类器依次认领）：分类器只返回 UserError / SystemError
+    const storeError: unknown = options.classifyStoreError?.(error)
+    if (storeError != null && !isClassifiedError(storeError)) {
+      request.log.error(
+        { err: error, classified: storeError },
+        '[response] store classifier must return UserError / SystemError or null',
+      )
+    } else if (storeError) {
+      // `UserError` / `SystemError` 结构一致，布尔收窄会互相排斥成 `never`，因此只收窄状态码
+      const isUserError = UserError.is(storeError)
+      request.log[isUserError ? 'warn' : 'error'](
+        { err: error },
+        isUserError ? '[response] store user error' : '[response] store error',
+      )
       return reply
-        .code(500)
+        .code(isUserError ? USER_ERROR_STATUS : SYSTEM_ERROR_STATUS)
         .send(createErrorResponse(storeError.type, resolveMessage(storeError)))
     }
 

@@ -61,7 +61,7 @@ interface ModuleInstance<Value> {
   init?(): void | Promise<void>
   clean?(): void | Promise<void>
   dispose?(): void | Promise<void>
-  classifyError?(error: unknown): unknown | null
+  classifyError?(error: unknown): ClassifiedError | null   // UserError | SystemError
 }
 
 interface ModuleContext<Layers extends LayerPolicy, Layer extends keyof Layers & string, Deps extends readonly AnyModule[]> {
@@ -75,7 +75,8 @@ interface ModuleContext<Layers extends LayerPolicy, Layer extends keyof Layers &
 
 - `setup` 是唯一的构造入口；`init/clean/dispose` 闭包引用 `setup` 内的局部变量（db、timer、cache）。
 - `deps` 的 key 来自依赖 Module 的 `name`，类型由 `Value` 推导。
-- `classifyError` 让 stores 这类模块把错误分类器交给响应层；start 按模块名收集。
+- `classifyError` 让 stores 这类模块把错误分类器交给响应层；start 按模块名收集。返回值只能是
+  `UserError` / `SystemError`（`ClassifiedError`）或 `null`，分类器不返回字符串 / 普通 `Error`。
 - `defineModule(layers, layer, definition)` 负责类型化 ctx；`defineValueModule` 是无生命周期简写。
 
 ---
@@ -276,3 +277,11 @@ server runtime 的 `RuntimeBootContext` 持有 `graph` 与 `handle`；`initRunti
 - **N4**：web 迁移历史保留；旧 `BootScope` / `fromClass` 已删除，web 暂停。
 - **依赖约束工具**：建议配合 dependency-cruiser / ESLint boundaries，对 module 文件做 import 层约束；
   类型系统已经约束 `ctx` 与 `dependencies`，但跨文件的直接 import 仍需要工具兜底。
+
+---
+
+## 11. 使用文档
+
+- [`usage-server.md`](./usage-server.md)：server 的标准写法——槽位映射、按功能分目录、服务 / 路由 / 存储、测试。
+- [`usage-web.md`](./usage-web.md)：web 的目标写法——`client` / `service` / `view` 三层，view 也是 Module，
+  功能目录下按 layer 分子目录；含 `ServiceRegistry` 迁移步骤。

@@ -7,6 +7,7 @@ export type {
   AnyModule,
   AppHandle,
   AppLogger,
+  ClassifiedError,
   StartOptions,
   DepsView,
   InputsOf,
