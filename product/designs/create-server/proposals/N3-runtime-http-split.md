@@ -445,7 +445,7 @@ Service Runtime (layer 1)  ←→  HTTP Transport (layer 2)
 **B. 共享内核（P5–P6 的目标形态）**
 
 - 内核住 `@taicode/common-base/boot`（`base` 的 `exports` 已支持 `./*` 子路径）；
-- 公共形状（目标）：`createBoot` / `boot.stage(...)` / `beforeDispose`（见 `../boot/design.md`）；**无 DI、无 token/get**；
+- 公共形状：`defineLayers` / `defineModule` / `defineCore` / `boot`（见 `../boot/design.md`）；**无 DI、无 token/get**；
 - server 包保留 `defineServer` / `startServer` / `generateOpenApi` / `createTestServer`，内部调用 `base/boot`；`RuntimeBootContext` 持有 `Boot`（四个槽位 = 四个 stage）；
 - web 适配器用同一内核提供 `BootProvider` / `useModule` / `useScopedModule`，旧 `ServiceRegistry` 已删除；
 - 仍需保证业务写服务时只看到 `defineServer`（server）或 `BootProvider`（web）一套姿势。详见 N4。
@@ -459,7 +459,7 @@ Service Runtime (layer 1)  ←→  HTTP Transport (layer 2)
 5. ~~把框架旁表（config 刷新 / framework cleanup）的键从 `app` 改为 runtime~~ —— 已完成（P1，2026-11-16）；logger 改为注入；
 6. ~~拆 `types.ts`、`steps.ts`、`test-server.ts`~~ —— 已完成（P2 / P3，2026-11-16）；复位逻辑收进 `runtime/reset.ts`；
 7. ~~把 `boot/lifecycle.ts` / `boot/shutdown.ts` / `boot/signal.ts` 归入 `core/runtime/` 与 `core/api/`，加依赖图测试~~ —— 已完成（P4，2026-11-16）；`boot/` 目录已删除；
-8. ~~提取 `@taicode/common-base/boot` 内核，server adapter 接入~~ —— P5 过渡实现已完成（`BootScope` 版本）；目标 API 按 `../boot/design.md` 重构（M1–M3）；
+8. ~~提取 `@taicode/common-base/boot` 内核，server adapter 接入~~ —— 已完成：Module 图 + `serverLayers`，server 四槽位映射为 Module；
 9. web adapter 重建 Provider / hooks（N4 的 B0–B5）—— **暂停**，web 已回退到原 `ServiceRegistry`；恢复时按 boot 设计 §7 重做。
 
 ### 7.4 迁移阶段与验收
@@ -471,7 +471,7 @@ Service Runtime (layer 1)  ←→  HTTP Transport (layer 2)
 | **P2** | 拆 `types.ts`（层 1 类型 / 层 2 类型） | ✅ 已完成（2026-11-16）：`core/runtime/types.ts` 不 import `fastify` / `fastify-type-provider-zod`；109 条测试通过 |
 | **P3** | 拆 `steps.ts`（运行时步骤 / API 步骤）、`test-server.ts`（`resetRuntime` / API 测试对象） | ✅ 已完成（2026-11-16）：`core/runtime/steps.ts` / `reset.ts`、`core/api/steps.ts` / `context.ts` 独立；109 条测试通过 |
 | **P4** | 目录移动 + 依赖图测试 | ✅ 已完成（2026-11-16）：`boot/` 删除；`runtime/boundary.test.ts` 断言 import 图不含 `fastify`、`fastify-type-provider-zod`、`api/**`；110 条测试通过 |
-| **P5** | 提取 `@taicode/common-base/boot` 内核；server adapter 接入 | ✅ 已完成（2026-11-16）：M1 builder + M2 server 迁移；四槽位改为 `createBoot` stage，server 110 条测试全绿 |
+| **P5** | 提取 `@taicode/common-base/boot` 内核；server adapter 接入 | ✅ 已完成（2026-11-17）：Module 图 + `serverLayers`，四槽位映射为 Module；base 405、server 110 条测试全绿 |
 | **P6** | web adapter 重建 Provider/hooks | ⏸ web 暂停：已回退到原 `ServiceRegistry`；恢复时按 `../../boot/design.md` §7 重做 |
 
 **最低验收线**：`createRuntime(definition, { log })` 能在不创建 Fastify 的情况下跑完 `stores → config → clients → services` 的 `init`，并支持 `reset()` / `dispose()`；`RuntimeContext` 类型上没有 `app`。

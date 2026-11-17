@@ -4,9 +4,9 @@
 > 关联：`N3-runtime-http-split.md`（server 的运行时 / API 分层）、`../../boot/design.md`（内核目标设计）。
 >
 > ⚠️ **设计更新（2026-11-16）**：`boot` 内核的目标设计已收敛到 `product/designs/boot/design.md`——
-> **无 DI、无 token/get/override**，stage 立即执行并返回 typed value。M1（builder）、M2（server 迁移）、
-> M3（删除旧 API）均已实现；server 已使用 `createBoot`，旧 `BootScope` / token 已删除。
-> **web 已回退到原 `ServiceRegistry` 并暂停**；P6 原型撤销，恢复时按 boot 设计 §7 重做。
+> **无 DI、无 token/get/override**：目标是 Module 依赖图 + LayerPolicy。当前实现已收敛为
+> `defineCore(layers, modules)` + `boot(core)`，server 已迁移，旧 `BootScope` / `createBoot(stage)`
+> 均已删除。**web 已回退到原 `ServiceRegistry` 并暂停**；P6 原型撤销，恢复时按 boot 设计重做。
 >
 > 决策：把服务运行时的**同构内核**放进 `@taicode/common-base/boot`，由它**替换 web 现有的 `ServiceRegistry` + `Service` 机制**；server 的公开 API（`defineServer` / `startServer` / `createTestServer` / `generateOpenApi`）保持不变，只在内部改用同一内核。
 
@@ -147,8 +147,11 @@ async function boot(definition: BootDefinition, options?: {
 
 ### 2.5 实现状态（2026-11-16）
 
-- **已实现 B1**：`packages/base/source/boot/`（`types.ts` / `lifecycle.ts` / `scope.ts` / `index.ts`），10 条测试覆盖阶段顺序、动态阶段、逆序 dispose、init 失败回滚、子作用域 / override、错误语义。
-- **已接入 server（P5a + P5b）**：`core/runtime/lifecycle.ts` 委托内核生命周期；`runtime/steps.ts` 将 `stores / config / clients / services` 映射为四个 stage，`RuntimeBootContext` 持有 `BootScope`。`ShutdownUnits` 与 `runtime/shutdown.ts` 已删除，关闭 / 复位统一走 `scope.dispose()` / `scope.clean()`。
+- **已实现**：`packages/base/source/boot/` 现在是 `types` / `layers` / `module` / `core` / `lifecycle`；
+  `defineCore` + `boot` 按 Module 依赖图执行，LayerPolicy 约束依赖层与输入可见性。
+- **已接入 server**：`stores / config / clients / services` 映射为 `serverLayers` 下的四个 Module；
+  `RuntimeBootContext` 持有 `CoreDefinition` 与 `BootHandle`；关闭 / 复位走 `handle.dispose()` / `handle.clean()`。
+  旧的 `BootScope` / `createBoot(stage)` / `ShutdownUnits` / `runtime/shutdown.ts` 均已删除。
 - **web（B3–B5）**：原型已撤销；web 代码回退到 P6 之前的 `ServiceRegistry`，旧 adapter 文件与测试删除。
   未来恢复时按 `../../boot/design.md` §7 实现（MobX service、无 DI、`useServices`），不再使用 `fromClass` / token。
 - **当前语义**：server 使用 `createBoot`；web 暂时保持原状。
