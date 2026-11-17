@@ -1,38 +1,109 @@
 /**
- * `boot` 生命周期内核的公共类型。
+ * `boot` 内核的公共类型：模块图 + 分层策略 + 生命周期。
  *
- * 这些类型**不依赖任何环境**：没有 Node API、没有 React / MobX、没有 Fastify。
- * 环境差异由 adapter 提供（server：env/DB/HTTP；web：构建期 env/React）。
+ * 不依赖任何环境：没有 Node API、React / MobX、Fastify。
  */
+/* eslint-disable @typescript-eslint/no-explicit-any -- 类型级提取（ValueOf / AnyModule / 依赖图）需要放宽 */
 
-/** 内核只要求这两级日志；`@taicode/common-base` 的 `Logger` 与 server 的 `LoggerLike` 都满足 */
+/** adapter 提供的最小 env 形状；业务扩展字段由 adapter 自己收窄 */
+export type BootEnv = Readonly<Record<string, string | undefined>>
+
+/** 内核只要求这两级日志 */
 export interface BootLogger {
   debug: (fields: unknown, message?: string) => void
   error: (fields: unknown, message?: string) => void
 }
 
-/** 模块生命周期：`clean` 只在需要测试复位的场景使用 */
-export interface ModuleLifecycle {
+/** 一个模块运行期的实例：值 + 自己的生命周期 */
+export interface ModuleInstance<Value> {
+  readonly value: Value
+  init?(): void | Promise<void>
+  clean?(): void | Promise<void>
+  dispose?(): void | Promise<void>
+  /** 仅 stores 这类需要错误分类的模块使用；boot 会按模块名收集 */
+  classifyError?(error: unknown): unknown | null
+}
+
+/** 一个 layer 的约束 */
+export interface LayerRule {
+  /** 本层允许依赖哪些层；包含自身表示允许同层依赖 */
+  readonly dependsOn: readonly string[]
+  /** 本层 setup 能拿到哪些输入 */
+  readonly inputs: readonly ('env' | 'log')[]
+}
+
+export type LayerPolicy = Readonly<Record<string, LayerRule>>
+
+/** `defineLayers` 的产物：值 + 携带的规则类型 */
+export interface LayersDefinition<Rules extends LayerPolicy = LayerPolicy> {
+  readonly rules: Rules
+}
+
+/** 依赖链上的类型视图：只包含显式声明的依赖 */
+export type DepsView<Deps extends readonly AnyModule[]> = {
+  [M in Deps[number] as M['name']]: ValueOf<M>
+}
+
+export type ValueOf<M> = M extends Module<any, any, any, infer Value, any> ? Value : never
+export type NameOf<M> = M extends Module<any, any, infer Name, any, any> ? Name : never
+export type LayerOf<M> = M extends Module<any, infer Layer, any, any, any> ? Layer : never
+
+export type InputsOf<Layers extends LayerPolicy, Layer extends keyof Layers> = Layers[Layer] extends {
+  inputs: infer Inputs extends readonly string[]
+}
+  ? Inputs[number]
+  : never
+
+type NoInput = Record<never, never>
+
+export type ModuleContext<Layers extends LayerPolicy, Layer extends keyof Layers & string, Deps extends readonly AnyModule[]> = {
+  readonly deps: DepsView<Deps>
+} & ('env' extends InputsOf<Layers, Layer> ? { readonly env: BootEnv } : NoInput) &
+  ('log' extends InputsOf<Layers, Layer> ? { readonly log: BootLogger } : NoInput)
+
+/** 模块定义：同层/跨层依赖由 `dependencies` 与 LayerPolicy 共同约束 */
+export interface Module<
+  Layers extends LayerPolicy,
+  Layer extends keyof Layers & string,
+  Name extends string,
+  Value,
+  Deps extends readonly AnyModule[] = readonly [],
+> {
+  readonly layer: Layer
+  readonly name: Name
+  readonly dependencies: Deps
+  readonly setup: (ctx: ModuleContext<Layers, Layer, Deps>) => ModuleInstance<Value> | Promise<ModuleInstance<Value>>
+}
+
+export type AnyModule = Module<any, any, string, unknown, readonly AnyModule[]>
+
+export interface BootOptions {
+  readonly env?: BootEnv
+  readonly log?: BootLogger
+}
+
+export interface BootHandle<Modules extends readonly AnyModule[]> {
+  readonly values: { [M in Modules[number] as M['name']]: ValueOf<M> }
+  readonly classifiers: {
+    [M in Modules[number] as M['name']]: ((error: unknown) => unknown | null) | undefined
+  }
+  clean(): Promise<void>
+  dispose(): Promise<void>
+}
+
+/** 生命周期执行器（server 的 unit 适配使用） */
+export interface LifecycleEntry {
+  readonly name: string
   init?(): void | Promise<void>
   clean?(): void | Promise<void>
   dispose?(): void | Promise<void>
 }
 
-/** 生命周期执行器看到的模块条目（`name` 只用于日志 / 报错） */
-export interface LifecycleEntry extends ModuleLifecycle {
-  readonly name: string
-}
-
 export type LifecyclePhase = 'init' | 'clean' | 'dispose'
 
-/** 生命周期执行参数 */
 export interface LifecycleParams {
-  /** 阶段名（如 `stores` / `clients` / `services`）——只用于日志 */
   readonly stage: string
-  /** 服务 / 应用名；缺省时日志字段为空字符串 */
   readonly service?: string
-  /** 记录型 logger；缺省时不打日志 */
   readonly log?: BootLogger
-  /** 该阶段的模块（按声明序） */
   readonly units?: readonly LifecycleEntry[]
 }
