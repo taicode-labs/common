@@ -2,8 +2,7 @@
 
 > 状态：**目标标准用法，尚未落地**。web 目前暂停在 `ServiceRegistry` + `Service`（类为键、无依赖声明）；
 > 恢复迁移时按本文执行。内核 `@taicode/common-base/app` 已可用，本文只依赖它。
-> 关联：[`design.md`](./design.md)（Module 图与 LayerPolicy）、
-> [`../create-server/proposals/N4-boot-shared-kernel.md`](../create-server/proposals/N4-boot-shared-kernel.md)（共享模块层的决策背景）。
+> 关联：[`design.md`](./design.md)（Module 图与 LayerPolicy）。
 
 ---
 

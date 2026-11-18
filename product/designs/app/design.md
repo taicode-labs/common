@@ -1,9 +1,10 @@
 # base/app：Module 图 + LayerPolicy
 
-> 状态：**已实现**（2026-11-17）。`@taicode/common-base/app` 现在是「Module 依赖图 + 分层策略」的执行器；
-> server runtime 已迁移，web 暂停并保持原 `ServiceRegistry`。
+> 状态：**已实现**（2026-11-17）。`@taicode/common-base/app` 是「Module 依赖图 + 分层策略」的执行器；
+> web 暂停并保持原 `ServiceRegistry`。
 > 问题基线：本文每个决策要解决的问题都记在 [`problems.md`](./problems.md)；新增概念前先对照它。
-> 关联：`../create-server/proposals/N3-runtime-http-split.md`、`../create-server/proposals/N4-boot-shared-kernel.md`。
+>
+> **本文只描述 `base/app` 这个通用执行器本身，不涉及任何具体运行时的服务装配设计。**
 
 ---
 
@@ -24,7 +25,7 @@
 
 ### 目标
 
-- 一套可复用的模块生命周期执行器：server / worker / CLI / web 共用。
+- 一套可复用的模块生命周期执行器：worker / CLI / web 共用。
 - 类型级 + 运行期双重校验：
   - 依赖的 module 必须存在；
   - 依赖的 layer 必须符合策略；
@@ -95,8 +96,8 @@ interface LayerRule {
   readonly inputs: readonly string[]      // 本层 setup 能拿到哪些输入；base 预置 'log'
 }
 
-// server 自己声明的分层，见 packages/server/source/core/runtime/layers.ts
-export const serverLayers = defineLayers<ServerInputs>()({
+// 示例：某个运行时自己声明的分层（层名与规则完全由 adapter 决定）
+export const sampleLayers = defineLayers<SampleInputs>()({
   env:              { dependsOn: [],                                                       inputs: [] },
   store:            { dependsOn: ['env'],                                                  inputs: ['log'] },
   config:           { dependsOn: ['env', 'store'],                                         inputs: ['log'] },
@@ -109,11 +110,11 @@ export const serverLayers = defineLayers<ServerInputs>()({
 ```
 
 - **base 不内置任何分层**：`defineLayers` 只是校验工具，层名、层数、规则都由 adapter 决定。
-- **server 标准层**：env → store → config → client → service；service 允许依赖 service（聚合）。
-  HTTP 按「宿主 + 角色」再分三层：`fastify` / `fastify:plugin` / `fastify:router`。
+- **分层只是示例**：上面的层名不是框架约定，任何运行时都可以定义自己的一套；
+  service 允许依赖 service（聚合），HTTP 常按「宿主 + 角色」再分层。
 - **`fastify:plugin` 允许依赖 `service`**：插件常常需要一个不对外暴露的伴侣服务（如限流的计数状态）。
   插件工厂在自己的 `dependencies` 里带上那个私有模块即可，调用者只登记插件模块；分层（plugin → service → config）
-  与生命周期（内核按模块调 `clean` / `dispose`）都不因此破例。见 §8「私有服务」。`fastify:plugin`
+  与生命周期（内核按模块调 `clean` / `dispose`）都不因此破例。见 §8「私有伴侣模块」。`fastify:plugin`
   同时允许依赖自身，因为插件可以叠在已装好的插件模块之上（`core` → `standardPlugins`）。
 - **web 暂停**：web 仍用原 `ServiceRegistry`，恢复时自带 `webLayers`（无 store，MobX state 属于 service）。
 - **`env` 是普通 Module，不是 app 输入**：`env` 层 `inputs` 为空，它的值由入口结算后通过 `defineValueModule` 登记；
@@ -143,8 +144,8 @@ export const serverLayers = defineLayers<ServerInputs>()({
 ## 4. 定义与启动
 
 ```ts
-// packages/server/source/core/runtime/layers.ts —— 策略只在这里绑一次
-export const { defineModule, defineValueModule } = bindLayers(serverLayers)
+// 策略只在这里绑一次
+export const { defineModule, defineValueModule } = bindLayers(sampleLayers)
 
 // env 由入口结算（需要读 process.env / 测试快照），再登记成值模块
 const env = defineValueModule('env', {
@@ -208,7 +209,7 @@ const billing = defineModule('service', {
 })
 
 // 只传根：billing → user / upstream → database / config → env 由依赖闭包补齐
-const app = defineApp(serverLayers, [billing])
+const app = defineApp(sampleLayers, [billing])
 // app.modules 是闭包后的数组（依赖在前、根序稳定）；app.roots 原样保留
 
 // 可在 start 前检查批次：level 0 是 env，之后依次是 database / config / upstream / user / billing
@@ -225,7 +226,7 @@ await handle.dispose()
 要点：
 
 - `env` 是**值模块**：`setup` 只返回 `{ value }`，不读环境、不持有资源；
-  因此测试装配可以给每个用例传不同快照，彼此隔离（server 的 `prepareTestDatabase()` 正是这样做的）。
+  因此测试装配可以给每个用例传不同快照，彼此隔离。
 - `deps.env` 的类型是 `AppEnv<Env>`，由依赖的 `env` 模块的 `Value` 推导；client / service 拿不到它，因为 `env` 不在它们的 `dependsOn` 里。
 - `start` 的第二个参数只承载**输入**（`log` 与自定义 inputs），不再是「全局环境」。
 - **根列表只写「入口模块」**：`defineApp` 从每根后序 DFS（依赖先入列），按**模块对象身份**去重，
@@ -233,7 +234,7 @@ await handle.dispose()
 - 闭包里同一 `name` 指向两个不同模块对象 → 定义期报错（`values` 是按名索引的，静默覆盖不可接受）。
 - `roots` 是 `AppDefinition` 的一等字段，为下一阶段「由根决定导出面」保留；`values` 仍然包含闭包里全部模块名。
 - 解构导出的工厂在开启 `declaration` 的包里需要标注类型（TS2742）：
-  `const factories: BoundModuleFactories<typeof serverLayers.rules, { readonly log: AppLogger }> = bindLayers(serverLayers)`。
+  `const factories: BoundModuleFactories<typeof sampleLayers.rules, { readonly log: AppLogger }> = bindLayers(sampleLayers)`。
 
 ---
 
@@ -284,8 +285,6 @@ await handle.dispose()
 ## 7. 分层与输入
 
 - base **不内置**任何层或环境概念；`defineLayers` 只负责把规则变成类型。
-- server：env / store / config / client / service + fastify / fastify:plugin / fastify:router，
-  定义在同包 `runtime/layers.ts`（`inputs` 额外声明了 `identity`，由 `startServer` 传入）。
 - web：暂停；恢复时自行声明 `webLayers`（client / service / react:page / react:router / react:app）。
 - 其他进程（worker / CLI）直接 `defineLayers({...})`，不需要改 app。
 - 输入由 adapter 决定：base 只预置 `log`；额外输入通过 `defineLayers<{ app: AppInfo }>()` 声明，
@@ -293,78 +292,37 @@ await handle.dispose()
 
 ---
 
-## 8. 与 server 的映射
+## 8. 私有伴侣模块
 
-server 不再有槽位、单元或第二套装配路径：**一个资源一个 Module**，依赖写在 `dependencies` 里，
-`defineApp` 只接收入口模块。框架提供的工厂如下（`@taicode/common-server` 的 `core` 出口）：
-
-| 模块工厂 | layer / name | deps | value |
-|---|---|---|---|
-| `createEnvModule(env)` | `env` / `env` | `[]` | `AppEnv<Env>` 快照（入口结算后登记） |
-| `createRedisModule(env)` | `store` / `redis` | `[env]` | `RedisHandle \| undefined`（无 `REDIS_URL` 即 `undefined`） |
-| `createConfigModule({ env, stores?, load })` | `config` / `config` | `[env, ...stores]` | 配置**活视图**；`init` 起刷新定时器 |
-| `createCacheModule({ name, redis, prefix, … })` | `client` / 调用者指定 | `[redis]` | `RedisCache`（无 Redis 时退化为纯 L1） |
-| `createQueueProviderModule({ name, redis, queueKey })` | `client` / 调用者指定 | `[redis]` | `RedisQueueProvider` |
-| `createQueueConsumerModule({ … })` | `service` / 调用者指定 | `[redis]` | `RedisQueueConsumer`；`init` 连接、`dispose` 停止轮询 |
-| `createQueueBatchConsumerModule({ … })` | `service` / 调用者指定 | `[redis]` | `RedisQueueBatchConsumer`，生命周期同上 |
-| `createFastifyModule(env)` | `fastify` / `fastify` | `[env]` | Fastify 实例（只建实例，不注册任何东西） |
-| `createCoreModule({ fastify, env, config })` | `fastify:plugin` / `core` | `[fastify, env, config]` | `{ fastify, setClassifiers }` |
-| `createStandardPluginsModule({ http, config, auth?, cors? })` | `fastify:plugin` / `standardPlugins` | `[http, config, auth?, rateLimit]` | `{ fastify }` |
-| `createSystemRoutesModule({ http, config, healthServices? })` | `fastify:router` / `systemRoutes` | `[http, config, ...health]` | `{ fastify }` |
-| 业务路由（自己写 `defineModule`） | `fastify:router` / 调用者指定 | `[http, …service]` | `{ fastify }` |
-
-HTTP 三层是**同一张图上的普通模块**：
-
-```
-env → fastify → core → standardPlugins ─┐
-                    ↘                   ├→ systemRoutes / 业务路由
-                      config / client / service ┘
-```
-
-- 所有 HTTP 模块的 value 都带 `fastify` 字段；业务路由只依赖「已经装好的最后一个 HTTP 模块」
-  （装了标准插件就是 `standardPlugins`，否则 `core`），因此不需要知道插件顺序。
-- `fastify` 是唯一持有实例的模块：`dispose` → `fastify.close()`；其余 HTTP 模块不持有连接。
-
-**私有服务（`fastify:plugin` 依赖自己的 `service`）**
-
-插件常需要一个不对外暴露的伴侣服务（限流计数、缓存连接池）。做法是**在插件工厂内部创建那个 service 模块**，
-并把它放进插件的 `dependencies`，但不从包里导出：
+模块常需要一个不对外暴露的伴侣（消费者 + 它的计数器、插件 + 它的连接池）。做法是
+**在工厂内部创建那个模块**，并放进 `dependencies`，但不从包里导出：
 
 ```ts
-export function createStandardPluginsModule(options) {
-  const rateLimit = createRateLimitModule(options.config)   // 私有，不导出
-  return defineModule('fastify:plugin', {
-    name: 'standardPlugins',
-    dependencies: [options.http, options.config, rateLimit],
-    setup: ({ deps }) => { /* deps.rateLimit 归自己用 */ },
+export function createWorkerModule(options) {
+  const counter = createCounterModule(options.config)   // 私有，不导出
+  return defineModule('service', {
+    name: 'worker',
+    dependencies: [options.config, counter],
+    setup: ({ deps }) => { /* deps.counter 归自己用 */ },
   })
 }
 ```
 
-调用者只登记 `standardPlugins`，闭包自动带进 `rateLimit`；分层（plugin → service → config）和生命周期
-（内核按模块调 `clean` / `dispose`）都不破例。**不要**为了这个把服务值塞进插件 value 再让业务传回来——
-那就是把内部结构变成公开契约。
-
-`startServer(app, options)` 在 `start` 之后只做四件事：把 `handle.classifiers` 写进 `core`、`ready()`、
-可清理环境加载 `testdata/`、`listen` 或（`listen: false` 时）把 `inject()` 留给测试。
+调用者只登记 `worker`，闭包自动带进 `counter`；分层与生命周期都不破例。**不要**为了这个把内部值塞进
+模块 value 再让调用者传回来——那就是把内部结构变成公开契约。
 
 ---
 
 ## 9. 待决问题
 
-> 这些问题的完整评审、证据与修复顺序见 [`module-server-gaps.md`](./module-server-gaps.md)。
-
 1. **可选模块**：闭包即全集；需要可选时，要么不把它放进任何根的依赖，要么让 value 为 `T | undefined`
    由依赖方处理（`redis` 就是这样：没有 `REDIS_URL` 时值为 `undefined`）。不引入隐式 optional。
 2. **同层聚合的推荐规范**：policy 允许 service → service，但建议只聚合少量基础 service，避免把 services 当全局变量。
-3. **env 的形态**：base 不认识 env；server 把入口结算的 `AppEnv<Env>` 登记为值模块，
-   因此「谁能看到 env」完全由 `serverLayers.dependsOn` 决定，而不是 app 开关。
+3. **env 的形态**：base 不认识 env；某个运行时若要把 env 暴露给模块，就把它登记为值模块，
+   「谁能看到 env」由该运行时的 `dependsOn` 决定，而不是 app 开关。
 4. **classifyError 的收集范围**：当前按模块名返回；如果未来需要「按错误域排序」，再扩展。
 5. **web 恢复**：web 仍使用原 `ServiceRegistry`；恢复时声明自己的层，不恢复旧 adapter。
-6. **OpenAPI 出文档**：`generateOpenApi` 已随旧装配路径删除。目标形态是
-   `generateLocalOpenApi(modules)`——只挑出文档所需的最小模块集（`env` / `config` / `fastify` / `core` / 路由）
-   启动一次、取 `app.swagger()`，不构造 store / client / service。尚未实现。
-7. **根决定导出面**：`AppDefinition.roots` 已经保留，下一阶段讨论「默认根」与 `defineRoot`
+6. **根决定导出面**：`AppDefinition.roots` 已经保留，下一阶段讨论「默认根」与 `defineRoot`
    （`values` 只暴露根的 value，而不是整张图）。本次不实现。
 
 ---
@@ -373,9 +331,6 @@ export function createStandardPluginsModule(options) {
 
 - **[`problems.md`](./problems.md) 是本文的问题基线**：六个原始问题、三个根因、验收判据都记在那里；
   本文只写方案。评审新概念时先回答「它解决 problems.md 的哪一条」。
-- **`../create-server/design.md` 已标记废弃**：它描述的 `defineServer` + 槽位 + 单元体系已从代码移除，
-  现行设计就是本文与 [`usage-server.md`](./usage-server.md)。
-- **N3**：server runtime / api 分层不变；旧的 stage builder 已删除，start 使用 Module 图。
 - **N4**：web 迁移历史保留；旧 `BootScope` / `fromClass` 已删除，web 暂停。
 - **依赖约束工具**：建议配合 dependency-cruiser / ESLint boundaries，对 module 文件做 import 层约束；
   类型系统已经约束 `ctx` 与 `dependencies`，但跨文件的直接 import 仍需要工具兜底。
@@ -384,7 +339,5 @@ export function createStandardPluginsModule(options) {
 
 ## 11. 使用文档
 
-- [`usage-server.md`](./usage-server.md)：server 的标准写法——模块工厂、按功能分目录、服务 / 路由 / 存储、
-  redis / 队列、私有服务、测试。
 - [`usage-web.md`](./usage-web.md)：web 的目标写法——`client` / `service` / `react:page` /
   `react:router` / `react:app`，view 也是 Module，功能目录下按职责分子目录；含 `ServiceRegistry` 迁移步骤。
