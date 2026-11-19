@@ -84,8 +84,14 @@ export function defineClient<Value>(definition: ClientDefinition<Value>): Client
 export function defineService<Value>(
   definition: ServiceDefinition<Value>,
 ): ServiceUnit<Value>
-export function defineRouter<Params, Query, Body, Response>(
-  definition: RouterDefinition<Params, Query, Body, Response, Config, Clients, Services>,
+export function defineRouter<
+  Request extends RequestSchemas,
+  ResponseSchema extends ZodType,
+  Config,
+  Clients,
+  Services,
+>(
+  definition: RouterDefinition<Request, ResponseSchema, Config, Clients, Services>,
 ): Router<Config, Clients, Services>
 
 export function startServer(server): Promise<AppInstance>
@@ -328,7 +334,34 @@ export type RouterAccess =
   | { readonly securityCode: true; readonly roles?: readonly RoleKey[] }
   | { readonly ignorePermission: true; readonly roles?: readonly RoleKey[] }
 
-export interface RouterDefinition<Params, Query, Body, Response, Config, Clients, Services> {
+/** zod schema → 输出类型 */
+type InferSchema<S> = S extends ZodType<infer Output> ? Output : undefined
+
+/** `request` 上声明了某个键才推导，没声明就是 `undefined` */
+type InferKey<R extends RequestSchemas, K extends keyof RequestSchemas> =
+  R extends Record<K, infer S> ? InferSchema<S> : undefined
+
+export interface RequestSchemas {
+  params?: ZodType
+  query?: ZodType
+  headers?: ZodType<Record<string, string | undefined>>
+  body?: ZodType
+}
+
+/**
+ * 泛型参数是 **schema 本身**，不是它的输出类型。
+ *
+ * handler 的输入与返回都从这两个 schema 推出来：`request.params` 换掉，`request.params` 的类型就跟着变；
+ * `response` 换掉，handler 的返回值不对就编译不过。若泛型写成 `Params, Query, Body, Response`，
+ * 它们与 schema 之间只是「两边都能推」的约束，写错一处可能双双退化，而不是报错。
+ */
+export interface RouterDefinition<
+  Request extends RequestSchemas,
+  ResponseSchema extends ZodType,
+  Config,
+  Clients,
+  Services,
+> {
   // —— 接口身份 ——
   method: HttpMethod
   /** 完整路径，含业务前缀；Fastify 的 :param / * 语法 */
@@ -346,13 +379,8 @@ export interface RouterDefinition<Params, Query, Body, Response, Config, Clients
   access: RouterAccess
 
   // —— 输入输出 ——
-  request?: {
-    params?: ZodType<Params>
-    query?: ZodType<Query>
-    headers?: ZodType<Record<string, string | undefined>>
-    body?: ZodType<Body>
-  }
-  response: ZodType<Response>     // 必填：没有它就没有序列化与类型
+  request?: Request
+  response: ResponseSchema     // 必填：没有它就没有序列化与类型
   status?: 200 | 201
 
   // —— 运维 ——
@@ -360,14 +388,37 @@ export interface RouterDefinition<Params, Query, Body, Response, Config, Clients
 
   // —— 实现 ——
   handler: (
-    request: RouteRequest<Params, Query, Body>,
+    request: RouteRequest<
+      InferKey<Request, 'params'>,
+      InferKey<Request, 'query'>,
+      InferKey<Request, 'body'>
+    >,
     ctx: RouteContext<Config, Clients, Services>,
-  ) => Response | Promise<Response> | RawResponse
+  ) => HandlerReturn<InferSchema<ResponseSchema>>
+}
+
+/** handler 的合法返回：数据 / 201 包装 / 显式接管响应；`async` 时整体再包一层 Promise */
+export type HandlerReturn<Response> =
+  | Response
+  | Created<Response>
+  | RawResponse
+  | Promise<Response | Created<Response> | RawResponse>
+
+/** 只由 `created()` 产出；带上 `response` 的类型，`created()` 的参数写错就编译不过 */
+declare const createdBrand: unique symbol
+export interface Created<Response> {
+  readonly [createdBrand]: Response
 }
 
 /** 纯数据：不读 env、不构造任何东西，可以在任何环境求值 */
-export function defineRouter<Params, Query, Body, Response, Config, Clients, Services>(
-  definition: RouterDefinition<Params, Query, Body, Response, Config, Clients, Services>,
+export function defineRouter<
+  Request extends RequestSchemas,
+  ResponseSchema extends ZodType,
+  Config,
+  Clients,
+  Services,
+>(
+  definition: RouterDefinition<Request, ResponseSchema, Config, Clients, Services>,
 ): Router<Config, Clients, Services>
 ```
 
@@ -427,7 +478,8 @@ routes: [getAccountRouter, createAccountRouter, deleteAccountRouter]
 - **路径写全**：没有 `group` / `prefix`，`/accounts/:id` 在文件里就能直接搜到。代价是前缀重复；
   收益是「一条路由一个文件、URL 与文件一一对应」，且路由表不再依赖装配顺序拼接。
 - **`operationId` 必填且全局唯一**；`method + path` 重复在注册期报错，错误信息带两个 `operationId`。
-- **handler 的参数类型来自它自己那个对象**：`request` 里声明了什么，`params` / `query` / `body` 就是什么。
+- **handler 的输入与返回都由 schema 决定**：`request` 里声明了什么，`params` / `query` / `body` 就是什么；
+  返回值必须是 `response` 的输出类型（或 `created()` / `raw()`）。写错是编译错误，不是运行期才发现。
 - **Router 是纯数据**：`handler` 只是闭包，注册期不执行，因此出文档 / 生成前端类型 / 核对权限目录都只读数组。
 - **数组顺序即路由表顺序**，只影响 `testServer.routes` 的呈现与 OpenAPI 的输出顺序，不影响匹配。
 - 路径语法就是 Fastify 的 `:param` / `*`；不发明第二套。
@@ -462,18 +514,21 @@ export interface RouteContext<Config, Clients, Services> {
 }
 ```
 
-- **第一个参数是输入**：`params` / `query` / `body` 的类型由 `request` 里的 zod schema 推导；没声明的字段是 `undefined`。
+- **第一个参数是输入**：`params` / `query` / `body` 的类型由 `request` 里声明的 zod schema 推导，没声明的字段是 `undefined`；schema 与 handler 对不上是编译错误，不是运行期才发现。
 - **第二个参数是运行期上下文**：只有 handler 请求期才存在。声明期拿不到，出文档路径也不会构造。
-- **返回普通数据**：框架套成功信封、按 `response` schema 序列化。
-- **`created(data)`**：HTTP 201，信封仍是 `SUCCESS`。
-- **`raw(reply => ...)`**：跳过信封与序列化，用于 SSE / 流 / 文件 / 自定义 `content-type` / 204。
+- **返回普通数据**：框架套成功信封、按 `response` schema 序列化；返回值类型就是 `z.infer<typeof response>`。
+- **`created(data)`**：HTTP 201，信封仍是 `SUCCESS`；`data` 必须匹配 `response`，返回类型是 `Created<InferSchema<ResponseSchema>>`。
+- **`raw(reply => ...)`**：跳过信封与序列化，用于 SSE / 流 / 文件 / 自定义 `content-type` / 204；这是唯一不参与类型校验的返回口。
 - **抛错**：`UserError` → 400，`SystemError` → 500，zod → 400，未知 → 500；路由层不自己映射状态码。
 
-`raw` 的签名：
+两个返回包装的签名：
 
 ```ts
+export function created<Response>(data: Response): Created<Response>
 export function raw(respond: (reply: FastifyReply) => void | Promise<void>): RawResponse
 ```
+
+`created` 的 `Response` 由调用处的返回类型约束决定：写成 `created(wrongShape)` 时，`Created<wrongShape>` 不是 `HandlerReturn<实际 Response>` 的分支，编译失败。
 
 ### 4.4 校验、序列化、信封
 
@@ -837,6 +892,7 @@ expect(
 | 服务依赖 | `uses: [otherUnit]`，声明序即依赖序；被依赖者必须排在数组前面 |
 | 路由注册 | 只有 `routes`；`plugins` 注册路由即启动失败 |
 | 路由声明 | 唯一形态是一条路由一个 `defineRouter` 对象（handler 在对象里）；`access` / `response` / `operationId` / `summary` 必填，`description` / `tags` 可选 |
+| 路由类型 | handler 的 `params` / `query` / `body` 与返回值分别由 `request` / `response` 推导；schema 与实现不一致即编译错误 |
 | 信封 | `{ status, message, data }`；成功 `status: 'SUCCESS'`，错误 `status` 是错误码字符串 |
 | 状态码 | `UserError→400`、`SystemError→500`、zod→400、serde→500、存储分类器→500、未知→500、404→`NOT_IMPLEMENTED` |
 | 错误判定 | `UserError.is()` / `SystemError.is()`，不用 `instanceof` |
@@ -867,6 +923,8 @@ expect(
 - 声明式路由表让「校验 / 类型 / 文档 / 权限」来自同一份数据，出文档也不再需要第二条装配路径。
 - 一个对象就是一条路由：元信息与 handler 在同一处，`operationId` 显式唯一，不存在「契约改了实现没改」的错位。
   `Router` 仍是纯数据（handler 只是闭包），所以出文档、生成前端类型、核对权限目录都只读数组。
+- handler 的类型从 schema 长出来：`params` / `query` / `body` 由 `request` 推导，返回值由 `response` 推导；
+  契约与实现错位是编译错误，而不是等测试或线上才暴露。
 - 「谁能调」是一个 `access` 字段：旧的 `permissions` + `access` 是两个平级字段，既能写出矛盾组合，
   又让同一个角色 key 在两处叫两个名字。
 - 元信息是一等字段但只写必要的：`operationId` / `summary` 必填（文档与权限目录的下限），`description` 按需，
