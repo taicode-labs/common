@@ -17,7 +17,6 @@ export type {
   ServerEnv,
   ServerServices,
   ServerStores,
-  ServerSurfaces,
 } from './server.js'
 
 // ── 单元定义 ──────────────────────────────────────────────────────────────

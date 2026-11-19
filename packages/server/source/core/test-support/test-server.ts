@@ -38,10 +38,10 @@ import type { ClientUnit, ConfigUnit, ServiceUnit, StoreUnit, ViewOf } from '../
  *
  * ```ts
  * const stubNotice = defineService({ name: 'notice', create: () => createNoticeService({ … }) })
- * const serverWithStub = defineServer(
- *   { ...definition, services: [accountService, billingService, stubNotice] },
- *   surfaces,
- * )
+ * const serverWithStub = defineServer({
+ *   ...definition,
+ *   services: [accountService, billingService, stubNotice],
+ * })
  * await createTestServer(serverWithStub)
  * ```
  *
@@ -115,8 +115,8 @@ async function assemble<Env, Stores extends readonly StoreUnit[], Configs extend
   await buildClients(registry)
   await buildServices(registry)
 
-  await registerSurfacesOn(app, server.surfaces, registry)
-  registerRoutersOn(app, server.surfaces.routes, registry)
+  await registerSurfacesOn(app, server.definition, registry)
+  registerRoutersOn(app, server.definition.routes, registry)
 
   app.addHook('onClose', async () => {
     await registry.close()

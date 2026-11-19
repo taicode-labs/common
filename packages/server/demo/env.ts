@@ -1,8 +1,8 @@
 /**
  * 演示应用自己的 env 扩展。
  *
- * 框架固定 env 之外的东西不进 `ConfigEnv`：应用在 `defineServer` 的定义里用 `env` 类型载体
- * 把它带进类型（见 `app.ts`），config / store 单元通过 `ctx.env` 读到「框架固定值 + 应用扩展值」
+ * 框架固定 env 之外的东西不进 `ConfigEnv`：应用在 `defineServer` 上显式给出 `DemoEnv`
+ * 泛型（见 `app.ts`），config / store 单元通过 `ctx.env` 读到「框架固定值 + 应用扩展值」
  * 的同一份快照。
  */
 export interface DemoEnv {

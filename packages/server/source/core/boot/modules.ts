@@ -7,7 +7,7 @@ import type { ConfigEnv } from '../modules/env/index.js'
 import type { ClientUnit, ConfigUnit, ModuleKind, ModuleUnit, ServiceUnit, StoreUnit } from '../units.js'
 import type { AnyRouter, CompiledViews, HttpMethod, RouterAccess } from '../router.js'
 import type { AppIdentity, AppInstance, AppEnv, LoggerLike, PermissionRoleDefinition } from '../types.js'
-import type { PluginContext, ServerSurfaces } from '../server.js'
+import type { PluginContext, ServerDefinition } from '../server.js'
 import type { FastifyInstance } from 'fastify'
 
 /**
@@ -338,8 +338,8 @@ export function registerRoutersOn(app: FastifyInstance, routers: readonly AnyRou
 }
 
 /** `plugins(app, ctx)`：视图与 `onReady` 交给应用，运行期依赖只在真实装配路径存在 */
-export async function registerSurfacesOn<Configs extends readonly ConfigUnit[], Clients extends readonly ClientUnit[], Services extends readonly ServiceUnit[]>(app: FastifyInstance, surfaces: ServerSurfaces<Configs, Clients, Services>, registry: UnitRegistry): Promise<void> {
-  const plugins = surfaces.plugins
+export async function registerSurfacesOn<Configs extends readonly ConfigUnit[], Clients extends readonly ClientUnit[], Services extends readonly ServiceUnit[]>(app: FastifyInstance, definition: Pick<ServerDefinition<readonly StoreUnit[], Configs, Clients, Services>, 'plugins'>, registry: UnitRegistry): Promise<void> {
+  const plugins = definition.plugins
   if (plugins === undefined) {
     return
   }

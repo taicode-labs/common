@@ -159,17 +159,19 @@ function createDemo() {
     },
   })
 
-  const server = defineServer(
-    { app: { service: 'demo', title: 'Demo', version: '1.0.0' }, stores: [database], configs: [settings], clients: [webhook], services: [userService] },
-    {
-      routes: [helloRouter, createWidgetRouter, rawRouter, boomRouter],
-      plugins: async (_app, ctx) => {
-        ctx.onReady(() => {
-          state.readyTasks += 1
-        })
-      },
+  const server = defineServer({
+    app: { service: 'demo', title: 'Demo', version: '1.0.0' },
+    stores: [database],
+    configs: [settings],
+    clients: [webhook],
+    services: [userService],
+    routes: [helloRouter, createWidgetRouter, rawRouter, boomRouter],
+    plugins: async (_app, ctx) => {
+      ctx.onReady(() => {
+        state.readyTasks += 1
+      })
     },
-  )
+  })
 
   return { server, state }
 }
@@ -179,10 +181,13 @@ describe('generateOpenApi', () => {
     let storeCreated = false
     const database = defineStore({ name: 'database', create: () => { storeCreated = true; return {} } })
     const { server } = createDemo()
-    const withExplodingStore = defineServer(
-      { app: server.definition.app, stores: [database], configs: [], services: [] },
-      { routes: server.surfaces.routes },
-    )
+    const withExplodingStore = defineServer({
+      app: server.definition.app,
+      stores: [database],
+      configs: [],
+      services: [],
+      routes: server.definition.routes,
+    })
 
     const document = await generateOpenApi(withExplodingStore)
     const paths = document.paths as Record<string, Record<string, Record<string, unknown>>>

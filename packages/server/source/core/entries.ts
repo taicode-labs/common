@@ -66,8 +66,8 @@ export async function startServer<Env, Stores extends readonly StoreUnit[], Conf
     await buildClients(registry)
     await buildServices(registry)
 
-    await registerSurfacesOn(app, server.surfaces, registry)
-    registerRoutersOn(app, server.surfaces.routes, registry)
+    await registerSurfacesOn(app, server.definition, registry)
+    registerRoutersOn(app, server.definition.routes, registry)
   } catch (error) {
     // 装配中途失败：还没挂 `onClose`，手动释放已经构造出来的单元
     await registry.close()
@@ -139,7 +139,7 @@ export async function generateOpenApi<Env, Stores extends readonly StoreUnit[], 
       identity: server.definition.app,
     })
 
-    registerRoutersOn(app, server.surfaces.routes, {
+    registerRoutersOn(app, server.definition.routes, {
       configs: {},
       clients: {},
       services: {},
