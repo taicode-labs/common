@@ -83,17 +83,22 @@ export interface ServerSurfaces<
   plugins?: (app: AppInstance, ctx: PluginContext<Configs, Clients, Services>) => void | Promise<void>
 }
 
-export function defineStore<Value>(definition: StoreDefinition<Value>): StoreUnit<Value>
-export function defineConfig<Value, Uses extends readonly StoreUnit[] = []>(
-  definition: ConfigDefinition<Value, Uses>,
-): ConfigUnit<Value>
-export function defineClient<Value, Uses extends readonly (StoreUnit | ConfigUnit)[] = []>(
-  definition: ClientDefinition<Value, Uses>,
-): ClientUnit<Value>
+export function defineStore<Name extends string, Value>(
+  definition: StoreDefinition<Name, Value>,
+): StoreUnit<Name, Value>
+export function defineConfig<Name extends string, Value, Uses extends readonly StoreUnit[] = []>(
+  definition: ConfigDefinition<Name, Value, Uses>,
+): ConfigUnit<Name, Value>
+export function defineClient<
+  Name extends string,
+  Value,
+  Uses extends readonly (StoreUnit | ConfigUnit)[] = [],
+>(definition: ClientDefinition<Name, Value, Uses>): ClientUnit<Name, Value>
 export function defineService<
+  Name extends string,
   Value,
   Uses extends readonly (StoreUnit | ConfigUnit | ClientUnit | ServiceUnit)[] = [],
->(definition: ServiceDefinition<Value, Uses>): ServiceUnit<Value>
+>(definition: ServiceDefinition<Name, Value, Uses>): ServiceUnit<Name, Value>
 
 export function defineRouter<
   Request extends RequestSchemas,
@@ -143,7 +148,7 @@ export interface ServerDefinition<
 }
 ```
 
-四类模块都由单元数组推导：框架按每个单元的 `name` 聚成 `ctx.stores` / `ctx.config` / `ctx.clients` /
+四类模块都由单元数组推导：框架按每个单元的 `name` 聚成 `ctx.stores` / `ctx.configs` / `ctx.clients` /
 `ctx.services` 视图，`ctx.stores.database` 读到的就是 `PrismaClient` 本身，不是单元包装。
 视图里有谁由消费方自己的 `uses` 决定——**声明什么，就只拿到什么**（§3.2）。
 
@@ -254,10 +259,10 @@ export const upstreamConfig = defineConfig({
 })
 ```
 
-- `ctx.config.<name>` 就是该单元的 `create` 返回值；`server` 与 `upstream` 各占一个键。
+- `ctx.configs.<name>` 就是该单元的 `create` 返回值；`server` 与 `upstream` 各占一个键。
 - 首份在装配期 `await`；之后每个单元按内部固定节拍（60s）各自重跑，成功一次就原子替换自己那一份。
-- 视图是**稳定、深层 Proxy 活视图**：`ctx.config.upstream.baseUrl` 任意深度读取都回到当前一份。
-- `config` 的 ctx 只有 `env` / `log` 和 `uses` 里的 stores；config / clients / services 视图都是空的，
+- 视图是**稳定、深层 Proxy 活视图**：`ctx.configs.upstream.baseUrl` 任意深度读取都回到当前一份。
+- config 单元的 ctx 只有 `env` / `log` 和 `uses` 里的 stores；config / clients / services 视图都是空的，
   也没有 `app`。
 - 配置单元的 `create` 会被重复执行，因此不要在每次重跑里登记不可累积的清理；定时器归框架自己管。
 - 业务侧没有「手动刷新配置」入口。测试复位末尾的那次重跑是框架内部通道，不是公开 API。
@@ -269,13 +274,17 @@ export const upstreamConfig = defineConfig({
 export const upstreamClient = defineClient({
   name: 'upstream',
   uses: [upstreamConfig],
-  create: ({ config, log }) =>
-    createHttpClient({ baseUrl: config.upstream.baseUrl, log, timeoutMs: config.upstream.timeoutMs }),
+  create: ({ configs, log }) =>
+    createHttpClient({
+      baseUrl: configs.upstream.baseUrl,
+      log,
+      timeoutMs: configs.upstream.timeoutMs,
+    }),
   dispose: http => http.close(),
 })
 ```
 
-- 地址 / 凭证来自声明的 config（`uses` 里写 `upstreamConfig`，ctx 上才有 `config.upstream`），
+- 地址 / 凭证来自声明的 config（`uses` 里写 `upstreamConfig`，ctx 上才有 `configs.upstream`），
   在 `services` 之前构造一次，多个 service / 插件共享同一实例。
 - `uses` 只能引用 stores 与 configs；client 之间不能互相引用。
 - 框架一个字节都不读 `clients`；它的意义就是「在 `services` 之前构造好」。
@@ -300,7 +309,7 @@ export const billingService = defineService({
 })
 ```
 
-- `create` 的 ctx 有 `log` 和 `uses` 里各层的视图：`stores` / `config` / `clients` / `services`；
+- `create` 的 ctx 有 `log` 和 `uses` 里各层的视图：`stores` / `configs` / `clients` / `services`；
   哪一层没在 `uses` 里出现，那一层视图就是空的，没有键可读。
 - `uses` 里写的是单元对象本身；它在视图上以对方的 `name` 出现。依赖必须排在数组前面，
   否则启动期报错——**声明序即依赖序**，不做拓扑排序。
@@ -315,17 +324,18 @@ export const billingService = defineService({
 ```ts
 export type ModuleKind = 'store' | 'config' | 'client' | 'service'
 
-export interface ModuleUnit<Kind extends ModuleKind, Value> {
+export interface ModuleUnit<Kind extends ModuleKind, Name extends string, Value> {
   readonly kind: Kind
-  readonly name: string
+  /** 保留字面量类型：视图的键就是它 */
+  readonly name: Name
   /** 仅类型：`create` 的返回值，视图解包用 */
   readonly value?: Value
 }
 
-export type StoreUnit<Value = unknown> = ModuleUnit<'store', Value>
-export type ConfigUnit<Value = unknown> = ModuleUnit<'config', Value>
-export type ClientUnit<Value = unknown> = ModuleUnit<'client', Value>
-export type ServiceUnit<Value = unknown> = ModuleUnit<'service', Value>
+export type StoreUnit<Name extends string = string, Value = unknown> = ModuleUnit<'store', Name, Value>
+export type ConfigUnit<Name extends string = string, Value = unknown> = ModuleUnit<'config', Name, Value>
+export type ClientUnit<Name extends string = string, Value = unknown> = ModuleUnit<'client', Name, Value>
+export type ServiceUnit<Name extends string = string, Value = unknown> = ModuleUnit<'service', Name, Value>
 
 /** 每层允许的 `uses` 元素；写错层在定义处就是编译错误 */
 export interface ModuleUses {
@@ -336,31 +346,32 @@ export interface ModuleUses {
 }
 
 /** 按 `name` 聚合 `uses` 里声明的模块；没声明的键在类型上不存在 */
-export type ViewOf<Uses extends readonly ModuleUnit<any, any>[], Kind extends ModuleKind> = {
-  readonly [U in Uses[number] as U extends ModuleUnit<Kind, any> ? U['name'] : never]:
-    U extends ModuleUnit<any, infer Value> ? Value : never
+export type ViewOf<Uses extends readonly ModuleUnit<any, any, any>[], Kind extends ModuleKind> = {
+  readonly [U in Uses[number] as U extends ModuleUnit<Kind, any, any> ? U['name'] : never]:
+    U extends ModuleUnit<any, any, infer Value> ? Value : never
 }
 
 /** `create` 的 ctx：固定部分 + `uses` 推出的视图；未声明的层没有键可读 */
 export type ModuleContext<
   Kind extends ModuleKind,
-  Uses extends readonly ModuleUnit<any, any>[],
+  Uses extends readonly ModuleUnit<any, any, any>[],
 > = {
   readonly log: LoggerLike
   /** 只有 store / config 的 ctx 有 env */
   readonly env: Kind extends 'store' | 'config' ? AppEnv : never
   readonly stores: ViewOf<Uses, 'store'>
-  readonly config: ViewOf<Uses, 'config'>
+  readonly configs: ViewOf<Uses, 'config'>
   readonly clients: ViewOf<Uses, 'client'>
   readonly services: ViewOf<Uses, 'service'>
 }
 
 export interface ModuleDefinition<
   Kind extends ModuleKind,
+  Name extends string,
   Value,
-  Uses extends readonly ModuleUnit<any, any>[] = [],
+  Uses extends readonly ModuleUnit<any, any, any>[] = [],
 > {
-  name: string
+  name: Name
   /** 只能写本层允许的层（§3.2 第 3 条） */
   uses?: Uses & readonly ModuleUses[Kind][]
   create(ctx: ModuleContext<Kind, Uses>): Value | Promise<Value>
@@ -370,18 +381,27 @@ export interface ModuleDefinition<
   classifyError?(error: unknown): ClassifiedError | null
 }
 
-export type StoreDefinition<Value> = ModuleDefinition<'store', Value>
-export type ConfigDefinition<Value, Uses extends readonly StoreUnit[] = []> =
-  ModuleDefinition<'config', Value, Uses>
-export type ClientDefinition<Value, Uses extends readonly (StoreUnit | ConfigUnit)[] = []> =
-  ModuleDefinition<'client', Value, Uses>
+export type StoreDefinition<Name extends string, Value> = ModuleDefinition<'store', Name, Value>
+export type ConfigDefinition<Name extends string, Value, Uses extends readonly StoreUnit[] = []> =
+  ModuleDefinition<'config', Name, Value, Uses>
+export type ClientDefinition<
+  Name extends string,
+  Value,
+  Uses extends readonly (StoreUnit | ConfigUnit)[] = [],
+> = ModuleDefinition<'client', Name, Value, Uses>
 export type ServiceDefinition<
+  Name extends string,
   Value,
   Uses extends readonly (StoreUnit | ConfigUnit | ClientUnit | ServiceUnit)[] = [],
-> = ModuleDefinition<'service', Value, Uses>
+> = ModuleDefinition<'service', Name, Value, Uses>
 
 /** 路由的 `uses`：不给 store */
 export type RouteUses = readonly (ConfigUnit | ClientUnit | ServiceUnit)[]
+
+// `defineService({ name: 'account', … })` 返回 ServiceUnit<'account', Value>：
+// 名字留在类型里，`uses: [serverConfig, accountService, billingService]` 就直接聚成
+// `ctx.configs.server` / `ctx.services.account` / `ctx.services.billing`，
+// 声明了什么才有哪个键，没声明的连键都不存在。
 ```
 
 | 方法 | 谁调 | 何时 | 做什么 |
@@ -397,7 +417,7 @@ export type RouteUses = readonly (ConfigUnit | ClientUnit | ServiceUnit)[]
 - `reset()` 不重跑 `init()`；基线数据由 `onReady` 任务重放，因此那些任务必须幂等。
 - 四个构造器形状相同，分开命名只为让调用点自己说明生命周期属于哪一层；`defineRouter` 只有 `uses` + `handler`，没有生命周期。
 - `StoreDefinition` / `ConfigDefinition` / `ClientDefinition` / `ServiceDefinition` 都是
-  `ModuleDefinition<Kind, Value, Uses>` 的别名；`Kind` 决定 `uses` 能写什么、`create` 的 ctx 里除视图外还有什么。
+  `ModuleDefinition<Kind, Name, Value, Uses>` 的别名；`Kind` 决定 `uses` 能写什么、`create` 的 ctx 里除视图外还有什么。
 - `name` 在同一层内唯一；视图按 `name` 聚合并解包，消费方读 `ctx.stores.database` 拿到的是 `PrismaClient` 本身。
 
 ---
@@ -627,8 +647,8 @@ export interface RouteRequest<Params, Query, Body> {
 }
 
 export interface RouteContext<Uses extends RouteUses> {
-  /** 稳定 Proxy 活视图：配置刷新后自动读到新值；只含 `uses` 里声明的 config */
-  readonly config: ViewOf<Uses, 'config'>
+  /** 稳定 Proxy 活视图：配置刷新后自动读到新值；只含 `uses` 里声明的 config 单元 */
+  readonly configs: ViewOf<Uses, 'config'>
   readonly clients: ViewOf<Uses, 'client'>
   readonly services: ViewOf<Uses, 'service'>
   readonly log: LoggerLike
@@ -799,7 +819,7 @@ export interface PluginContext<
   Services extends readonly ServiceUnit[],
 > {
   readonly log: LoggerLike
-  readonly config: ViewOf<Configs, 'config'>
+  readonly configs: ViewOf<Configs, 'config'>
   readonly clients: ViewOf<Clients, 'client'>
   readonly services: ViewOf<Services, 'service'>
   onReady(task: () => Promise<void>): void
@@ -978,7 +998,7 @@ export default defineTestData({
 - `load` / `cleanup` 必须同时存在，缺一个在定义期报错。
 - 执行序：`dependsOn` 拓扑序，同层按文件名升序；`cleanup` 逆序。
 - 坏图（未知依赖 / 自依赖 / 环）直接报错。
-- `ctx` = `{ env, stores, config, clients, services, log }`，四类视图都按 `name` 键控（同 §3.2），不含 `app`；写数据的地方就是被测服务读数据的地方。
+- `ctx` = `{ env, stores, configs, clients, services, log }`，四类视图都按 `name` 键控（同 §3.2），不含 `app`；写数据的地方就是被测服务读数据的地方。
 - 首选 `stores`；只有必须满足业务不变量时才走 `services`。`clients` 不得产生真实外部副作用。
 - 环境闸门：不在 `development` / `test` 里直接失败，不降级成静默跳过。
 
@@ -1023,7 +1043,7 @@ expect(
 | 路由注册 | 只有 `routes`；`plugins` 注册路由即启动失败 |
 | 路由声明 | 唯一形态是一条路由一个 `defineRouter` 对象（handler 在对象里）；`access` / `response` / `operationId` / `summary` 必填，`description` / `tags` 可选 |
 | 路由类型 | handler 的 `params` / `query` / `body` 与返回值分别由 `request` / `response` 推导；schema 与实现不一致即编译错误 |
-| ctx 类型 | 路由 `ctx` 由这条路由的 `uses` 推出：写什么依赖就有什么视图，没写的不存在；不用全局类型注册表，也没有项目级绑定 |
+| ctx 类型 | 路由 `ctx` 由这条路由的 `uses` 推出：模块按 `kind` 落到 `configs` / `clients` / `services`，键是它的 `name`；没声明的视图与键都不存在。不用全局类型注册表，也没有项目级绑定 |
 | 信封 | `{ status, message, data }`；成功 `status: 'SUCCESS'`，错误 `status` 是错误码字符串 |
 | 状态码 | `UserError→400`、`SystemError→500`、zod→400、serde→500、存储分类器→500、未知→500、404→`NOT_IMPLEMENTED` |
 | 错误判定 | `UserError.is()` / `SystemError.is()`，不用 `instanceof` |
@@ -1257,8 +1277,8 @@ import { createHttpClient } from '../infra/clients.js'
 export const upstreamClient = defineClient({
   name: 'upstream',
   uses: [upstreamConfig],
-  create: ({ config, log }) =>
-    createHttpClient({ baseUrl: config.upstream.baseUrl, log, timeoutMs: 5_000 }),
+  create: ({ configs, log }) =>
+    createHttpClient({ baseUrl: configs.upstream.baseUrl, log, timeoutMs: 5_000 }),
   dispose: http => http.close(),
 })
 ```
@@ -1273,8 +1293,8 @@ import { createMailClient } from '../infra/clients.js'
 export const mailerClient = defineClient({
   name: 'mailer',
   uses: [noticeConfig],
-  create: ({ config, log }) =>
-    createMailClient({ endpoint: config.notice.mailEndpoint, log, timeoutMs: 3_000 }),
+  create: ({ configs, log }) =>
+    createMailClient({ endpoint: configs.notice.mailEndpoint, log, timeoutMs: 3_000 }),
   dispose: mailer => mailer.close(),
 })
 ```
@@ -1324,8 +1344,8 @@ import { noticeService } from './notice.js'
 export const dispatcherService = defineService({
   name: 'dispatcher',
   uses: [noticeService, noticeConfig],
-  create: ({ services, config, log }) =>
-    createNoticeDispatcher({ notice: services.notice, config: config.notice, log }),
+  create: ({ services, configs, log }) =>
+    createNoticeDispatcher({ notice: services.notice, config: configs.notice, log }),
   init: dispatcher => dispatcher.start(),
   dispose: dispatcher => dispatcher.stop(),
 })
