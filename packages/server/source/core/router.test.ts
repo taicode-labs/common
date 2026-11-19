@@ -3,6 +3,13 @@ import { z } from 'zod'
 
 import { compileRouter, created, defineRouter, deriveTags, raw, toAccessControls, toRoleKeys } from './router.js'
 
+// 应用侧扩展路由级声明的写法（`defineRouter({ config: { flags } })` 因此有类型）
+declare module 'fastify' {
+  interface FastifyContextConfig {
+    flags?: readonly string[]
+  }
+}
+
 const helloRouter = defineRouter({
   method: 'GET',
   path: '/hello',
@@ -79,6 +86,22 @@ describe('compileRouter', () => {
 
   it('config 里的访问控制与限流规则来自声明', () => {
     expect(compiled.config).toEqual({ accessControls: [], rateLimit: undefined })
+  })
+
+  it('自定义 config 原样进 route.config，请求期可用 routeOptions.config 读回', async () => {
+    const flagged = defineRouter({
+      method: 'GET',
+      path: '/beta',
+      operationId: 'getBeta',
+      summary: '灰度',
+      access: 'public',
+      config: { flags: ['beta'] },
+      response: z.object({ ok: z.boolean() }),
+      handler: () => ({ ok: true }),
+    })
+
+    const route = compileRouter(flagged, { configs: {}, clients: {}, services: {} })
+    expect(route.config).toMatchObject({ flags: ['beta'], accessControls: ['NoLoginRequired'] })
   })
 })
 
