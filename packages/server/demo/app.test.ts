@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { createTestServer, refreshConfig } from '../output/index.js'
 
 import { server } from './app.ts'
+import { DEMO_DURATION_HEADER } from './plugins/request-timing.ts'
 
 /**
  * demo 的单测示例：**用 `createTestServer` 跑生产同一条装配**。
@@ -90,6 +91,26 @@ describe('Todo Demo · 单测入口', () => {
       expect(second.services.todo.list()).toHaveLength(0)
     } finally {
       await second.app.close()
+    }
+  })
+
+  it('plugin：装饰器挂到 app，钩子给每条响应加耗时 header', async () => {
+    const ts = await createTestServer(server)
+
+    try {
+      // app.decorate 的值在测试拿到的就是生产那个实例上的值
+      expect(ts.app.demoStartedAt).toBeGreaterThan(0)
+
+      const health = await ts.app.inject({ method: 'GET', url: '/health' })
+      expect(health.statusCode).toBe(200)
+      // onSend 钩子对每条响应生效（含错误响应）
+      expect(health.headers[DEMO_DURATION_HEADER]).toMatch(/^\d+$/)
+
+      const missing = await ts.app.inject({ method: 'GET', url: '/not-exist' })
+      expect(missing.statusCode).toBe(404)
+      expect(missing.headers[DEMO_DURATION_HEADER]).toMatch(/^\d+$/)
+    } finally {
+      await ts.app.close()
     }
   })
 

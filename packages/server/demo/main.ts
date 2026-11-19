@@ -20,6 +20,7 @@ process.env.API_PORT = '0'
 
 const { generateOpenApi, refreshConfig, startServer } = await import('../output/index.js')
 const { server } = await import('./app.ts')
+const { DEMO_DURATION_HEADER } = await import('./plugins/request-timing.ts')
 
 interface Envelope {
   status: string
@@ -39,12 +40,15 @@ async function call(method: string, path: string, payload?: unknown): Promise<En
     body: payload === undefined ? undefined : JSON.stringify(payload),
   })
   const envelope = (await response.json()) as Envelope
-  console.log(`\n${method} ${path} → ${response.status}`)
+  // 这个 header 来自 plugins（`onSend` 钩子），不是路由自己写的
+  const duration = response.headers.get(DEMO_DURATION_HEADER)
+  console.log(`\n${method} ${path} → ${response.status}${duration === null ? '' : `（${duration}ms）`}`)
   console.log(JSON.stringify(envelope, null, 2))
   return envelope
 }
 
 console.log(`\n[demo] listening on ${base}`)
+console.log(`[demo] plugin decorated app.demoStartedAt = ${new Date(app.demoStartedAt).toISOString()}`)
 
 console.log('\n── 基础 ───────────────────────────────')
 await call('GET', '/health')

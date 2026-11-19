@@ -9,6 +9,7 @@ import {
   removeTodoRoute,
   settingsRoute,
 } from './routes.ts'
+import { requestTimingPlugin } from './plugins/request-timing.ts'
 import { memoryStore } from './units/memory-store.ts'
 import { profileClient } from './units/profile-client.ts'
 import { settings } from './units/settings.ts'
@@ -20,6 +21,9 @@ import { todoService } from './units/todo-service.ts'
  *
  * 不需要写泛型：槽位从数组字面量推断，`DemoEnv` 由 `settings` 单元上的
  * `defineConfig<..., DemoEnv>` 合并上来（`createTestServer(...).env` 因此能看见应用扩展字段）。
+ *
+ * `plugins` 是唯一的 Fastify 逃生口（装饰器 / 钩子 / `onReady`），运行在 services 之后、
+ * routes 之前；出文档路径不执行它。
  */
 export const server = defineServer({
   app: { service: 'todo-demo', title: 'Todo Demo', version: '0.1.0' },
@@ -28,6 +32,7 @@ export const server = defineServer({
   configs: [settings],
   clients: [profileClient],
   services: [todoService],
+  plugins: requestTimingPlugin,
   routes: [
     healthRoute,
     settingsRoute,
