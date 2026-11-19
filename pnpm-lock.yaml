@@ -94,7 +94,7 @@ importers:
         specifier: ^2.32.0
         version: 2.32.0(@typescript-eslint/parser@8.72.0(eslint@9.39.5(jiti@2.7.0))(typescript@5.9.3))(eslint-import-resolver-typescript@4.4.5)(eslint@9.39.5(jiti@2.7.0))
       fastify:
-        specifier: ^5.7.4
+        specifier: ^5.11.0
         version: 5.11.3
       globals:
         specifier: ^16.5.0

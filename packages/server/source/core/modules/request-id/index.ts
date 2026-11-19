@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
 
-import type { FastifyInstance } from 'fastify'
+import { LogController } from 'fastify'
+
+import type { FastifyInstance, FastifyServerOptions } from 'fastify'
 
 export const REQUEST_ID_HEADER = 'x-request-id'
 const REQUEST_ID_LOG_LABEL = 'requestId'
@@ -15,16 +17,17 @@ function normalizeInboundRequestId(inbound: string | string[] | undefined): stri
   return trimmed === '' ? undefined : trimmed
 }
 
-/** 传给 `Fastify()` 的 requestId 选项：复用入站 header，缺失时生成 `randomUUID` */
-export function createRequestIdOptions(): {
-  requestIdHeader: string
-  requestIdLogLabel: string
-  genReqId: (request: { headers: Record<string, string | string[] | undefined> }) => string
-} {
+/**
+ * 传给 `Fastify()` 的 requestId 选项：复用入站 header，缺失时生成 `randomUUID`。
+ *
+ * 日志字段名走 `logController`（fastify 5.11 起 `requestIdLogLabel` 顶层选项废弃，
+ * `fastify@6` 会移除）。`logController` 必须是 `LogController` 实例，传 class 会被 fastify 拒绝。
+ */
+export function createRequestIdOptions(): Pick<FastifyServerOptions, 'requestIdHeader' | 'genReqId' | 'logController'> {
   return {
     requestIdHeader: REQUEST_ID_HEADER,
-    requestIdLogLabel: REQUEST_ID_LOG_LABEL,
     genReqId: (request) => normalizeInboundRequestId(request.headers[REQUEST_ID_HEADER]) ?? randomUUID(),
+    logController: new LogController({ requestIdLogLabel: REQUEST_ID_LOG_LABEL }),
   }
 }
 
