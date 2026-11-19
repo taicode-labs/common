@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { routerSchema } from './modules/schema/index.js'
 
 import type { AuthCookieOptions } from './modules/cookie/index.js'
-import type { AccessControl, RateLimitRule, RouteConfig } from './type-augment.js'
+import type { AccessControl, RateLimitRule } from './type-augment.js'
 import type { LoggerLike } from './types.js'
 import type { ViewOf, RouteUses } from './units.js'
 import type { FastifyReply, FastifyRequest, FastifySchema } from 'fastify'
@@ -118,17 +118,6 @@ export interface RouterDefinition<Request extends RequestSchemas, ResponseSchema
   readonly status?: 200 | 201
   /** 限流规则；`false` = 显式关闭（与省略同义，仅为可读性保留） */
   readonly rateLimit?: RateLimitRule | false
-  /**
-   * 路由级自定义声明：原样进 `app.route({ config })`，插件 / 钩子在请求期用
-   * `request.routeOptions.config` 读回。
-   *
-   * 字段先在包里 `declare module 'fastify'` 扩 `FastifyContextConfig`（见 `type-augment.ts`）：
-   *
-   * ```ts
-   * defineRouter({ …, config: { flags: ['beta'] } })
-   * ```
-   */
-  readonly config?: RouteConfig
   handler(
     request: RouteRequest<InferKey<Request, 'params'>, InferKey<Request, 'query'>, InferKey<Request, 'body'>>,
     ctx: RouteContext<Uses>,
@@ -178,7 +167,7 @@ export interface CompiledRoute {
   readonly method: HttpMethod
   readonly url: string
   readonly schema: FastifySchema
-  readonly config: RouteConfig & { accessControls: AccessControl[]; rateLimit?: RateLimitRule }
+  readonly config: { accessControls: AccessControl[]; rateLimit?: RateLimitRule }
   readonly handler: (request: FastifyRequest, reply: FastifyReply) => Promise<unknown>
 }
 
@@ -302,8 +291,6 @@ export function compileRouter(router: AnyRouter, views: CompiledViews): Compiled
     url: definition.path,
     schema,
     config: {
-      // 应用自定义声明在前：保留键永远以 access / rateLimit 的声明为准（类型上也不允许写）
-      ...definition.config,
       accessControls: toAccessControls(definition.access),
       rateLimit: definition.rateLimit === false ? undefined : definition.rateLimit,
     },
