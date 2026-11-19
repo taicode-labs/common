@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { defineClient, defineConfig, defineService, defineStore, getModuleDefinition } from './units.js'
 
-import type { ViewOf } from './units.js'
+import type { ClientContextFor, ConfigContextFor, ServiceContextFor, StoreContext, ViewOf } from './units.js'
 
 describe('defineStore', () => {
   it('返回不可变的单元：kind / name 就位，定义收在 WeakMap 里', () => {
@@ -54,6 +54,23 @@ export type ViewOfChecks = [
   Assert<Equals<ViewOf<readonly [typeof settings, typeof userService], 'service'>, { readonly user: { run(): string } }>>,
   Assert<Equals<ViewOf<readonly [typeof database], 'store'>, { readonly database: { marker: string } }>>,
   Assert<Equals<keyof ViewOf<readonly [typeof settings], 'service'>, never>>,
+]
+
+interface ContextEnv {
+  readonly APP_TOKEN?: string
+}
+
+// 编译期断言：每层 ctx 只存在它能用的键；拿不到的键不是 never、也不是空对象，而是不存在
+export type ModuleContextChecks = [
+  Assert<Equals<keyof StoreContext<ContextEnv>, 'log' | 'env'>>,
+  Assert<Equals<keyof ConfigContextFor<readonly [typeof database], ContextEnv>, 'log' | 'env' | 'stores'>>,
+  Assert<Equals<keyof ClientContextFor<readonly [typeof database, typeof settings]>, 'log' | 'stores' | 'configs'>>,
+  Assert<
+    Equals<
+      keyof ServiceContextFor<readonly [typeof database, typeof settings, typeof userService]>,
+      'log' | 'stores' | 'configs' | 'clients' | 'services'
+    >
+  >,
 ]
 
 describe('ViewOf', () => {

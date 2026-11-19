@@ -82,18 +82,22 @@ export type ViewOf<Uses extends readonly ModuleUnit[], Kind extends ModuleKind> 
 /**
  * 单元工厂拿到的上下文。
  *
- * - `stores` / `configs` / `clients` / `services` 只含 `uses` 里声明过的键（声明即依赖）；
- * - `env` 只在 store / config 层可见——运行期三层（client / service / route）不得读 env；
- * - `log` 是装配期的同一个 logger。
+ * 每层**只出现它能用的键**——拿不到的东西在类型上根本不存在，而不是类型化成 `never` /
+ * 空对象再让人误以为可以用：
+ *
+ * | 层 | `log` | `env` | `stores` | `configs` | `clients` | `services` |
+ * | --- | --- | --- | --- | --- | --- | --- |
+ * | store | ✓ | ✓ | — | — | — | — |
+ * | config | ✓ | ✓ | ✓ | — | — | — |
+ * | client | ✓ | — | ✓ | ✓ | — | — |
+ * | service | ✓ | — | ✓ | ✓ | ✓ | ✓ |
+ *
+ * 视图键本身也只含 `uses` 里声明过的单元（声明即依赖）。
  */
-export type ModuleContext<Kind extends ModuleKind, Uses extends readonly ModuleUnit[] = [], Env = object> = {
-  readonly log: LoggerLike
-  readonly env: Kind extends 'store' | 'config' ? AppEnv<Env> : never
-  readonly stores: ViewOf<Uses, 'store'>
-  readonly configs: ViewOf<Uses, 'config'>
-  readonly clients: ViewOf<Uses, 'client'>
-  readonly services: ViewOf<Uses, 'service'>
-}
+export type ModuleContext<Kind extends ModuleKind, Uses extends readonly ModuleUnit[] = [], Env = object> = { readonly log: LoggerLike } & (Kind extends 'store' | 'config' ? { readonly env: AppEnv<Env> } : unknown) &
+  (Kind extends 'config' | 'client' | 'service' ? { readonly stores: ViewOf<Uses, 'store'> } : unknown) &
+  (Kind extends 'client' | 'service' ? { readonly configs: ViewOf<Uses, 'config'> } : unknown) &
+  (Kind extends 'service' ? { readonly clients: ViewOf<Uses, 'client'>; readonly services: ViewOf<Uses, 'service'> } : unknown)
 
 /** store 的 `create` 入参（无 `uses`） */
 export type StoreContext<Env = object> = ModuleContext<'store', [], Env>

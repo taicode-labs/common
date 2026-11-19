@@ -272,20 +272,30 @@ async function buildLayer(registry: UnitRegistry, kind: ModuleKind, units: reado
   }
 }
 
-/** `create` 的 ctx：固定部分 + `uses` 推出的视图；未声明的层没有键 */
+/**
+ * `create` 的 ctx：只放该层能用的键（与 `ModuleContext` 的类型表逐行对应）。
+ *
+ * 运行期不放「空视图」：store 的 ctx 上不存在 `services`，client 的 ctx 上不存在 `env`。
+ * 类型与运行期同一条边界，`Object.keys(ctx)` 断言才有意义。
+ */
 function createModuleContext(registry: UnitRegistry, unit: ModuleUnit): Record<string, unknown> {
   const unitDefinition = getModuleDefinition(unit)
   const uses = unitDefinition.uses
+  const kind = unitDefinition.kind
 
-  const context: Record<string, unknown> = {
-    log: registry.log,
-    stores: pickViews(registry.stores, uses, 'store'),
-    configs: pickViews(registry.configs, uses, 'config'),
-    clients: pickViews(registry.clients, uses, 'client'),
-    services: pickViews(registry.services, uses, 'service'),
-  }
-  if (unitDefinition.kind === 'store' || unitDefinition.kind === 'config') {
+  const context: Record<string, unknown> = { log: registry.log }
+  if (kind === 'store' || kind === 'config') {
     context.env = registry.env
+  }
+  if (kind !== 'store') {
+    context.stores = pickViews(registry.stores, uses, 'store')
+  }
+  if (kind === 'client' || kind === 'service') {
+    context.configs = pickViews(registry.configs, uses, 'config')
+  }
+  if (kind === 'service') {
+    context.clients = pickViews(registry.clients, uses, 'client')
+    context.services = pickViews(registry.services, uses, 'service')
   }
   return context
 }

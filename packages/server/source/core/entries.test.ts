@@ -29,15 +29,32 @@ interface DemoState {
   storeDisposes: number
   serviceInits: number
   readyTasks: number
+  /** 各层 `create(ctx)` 实际拿到的键（验证类型隔离在运行期同样成立） */
+  storeContextKeys: string[]
+  configContextKeys: string[]
+  clientContextKeys: string[]
+  serviceContextKeys: string[]
 }
 
 function createDemo() {
-  const state: DemoState = { version: 1, storeCreates: 0, storeCleans: 0, storeDisposes: 0, serviceInits: 0, readyTasks: 0 }
+  const state: DemoState = {
+    version: 1,
+    storeCreates: 0,
+    storeCleans: 0,
+    storeDisposes: 0,
+    serviceInits: 0,
+    readyTasks: 0,
+    storeContextKeys: [],
+    configContextKeys: [],
+    clientContextKeys: [],
+    serviceContextKeys: [],
+  }
 
   const database = defineStore({
     name: 'database',
-    create: () => {
+    create: (ctx) => {
       state.storeCreates += 1
+      state.storeContextKeys = Object.keys(ctx)
       return { marker: `db#${state.storeCreates}` }
     },
     clean: () => {
@@ -50,23 +67,32 @@ function createDemo() {
 
   const settings = defineConfig({
     name: 'settings',
-    create: () => ({ version: state.version }),
+    create: (ctx) => {
+      state.configContextKeys = Object.keys(ctx)
+      return { version: state.version }
+    },
   })
 
   const webhook = defineClient({
     name: 'webhook',
     uses: [settings] as const,
-    create: (ctx) => ({ url: `https://hook.test/v${ctx.configs.settings.version}`, send: (): string => 'sent' }),
+    create: (ctx) => {
+      state.clientContextKeys = Object.keys(ctx)
+      return { url: `https://hook.test/v${ctx.configs.settings.version}`, send: (): string => 'sent' }
+    },
   })
 
   const userService = defineService({
     name: 'user',
     uses: [database, settings, webhook] as const,
-    create: (ctx) => ({
-      describe: (): string => `user@v${ctx.configs.settings.version}`,
-      marker: (): string => ctx.stores.database.marker,
-      notify: (): string => ctx.clients.webhook.send(),
-    }),
+    create: (ctx) => {
+      state.serviceContextKeys = Object.keys(ctx)
+      return {
+        describe: (): string => `user@v${ctx.configs.settings.version}`,
+        marker: (): string => ctx.stores.database.marker,
+        notify: (): string => ctx.clients.webhook.send(),
+      }
+    },
     init: () => {
       state.serviceInits += 1
     },
@@ -192,6 +218,38 @@ describe('createTestServer', () => {
       expect(ts.routes.map((route) => `${route.method} ${route.path}`)).toEqual(['GET /hello', 'POST /widgets', 'GET /raw', 'GET /boom'])
       expect(ts.services.user.describe()).toBe('user@v1')
       expect(ts.stores.database.marker).toBe('db#1')
+      // 不 listen：测试入口只装配，请求走 inject
+      expect(ts.app.server.listening).toBe(false)
+    } finally {
+      await ts.app.close()
+    }
+  })
+
+  it('每层 create(ctx) 只拿到自己能用的键', async () => {
+    const { server, state } = createDemo()
+    const ts = await createTestServer(server)
+
+    try {
+      expect([...state.storeContextKeys].sort()).toEqual(['env', 'log'])
+      expect([...state.configContextKeys].sort()).toEqual(['env', 'log', 'stores'])
+      expect([...state.clientContextKeys].sort()).toEqual(['configs', 'log', 'stores'])
+      expect([...state.serviceContextKeys].sort()).toEqual(['clients', 'configs', 'log', 'services', 'stores'])
+    } finally {
+      await ts.app.close()
+    }
+  })
+
+  it('env 快照只属于本次装配：测试连接串不会写回 process.env', async () => {
+    const { server } = createDemo()
+    delete process.env.TEST_DATABASE_URL
+    process.env.DATABASE_URL = 'postgres://user:pass@localhost:5432/app?schema=app'
+
+    const ts = await createTestServer(server)
+
+    try {
+      expect(ts.env.ENV).toBe('test')
+      expect(ts.env.DATABASE_URL).toBe('postgres://user:pass@localhost:5432/app?schema=app_test')
+      expect(process.env.DATABASE_URL).toBe('postgres://user:pass@localhost:5432/app?schema=app')
     } finally {
       await ts.app.close()
     }
@@ -252,6 +310,7 @@ describe('createTestServer', () => {
     try {
       expect(state.readyTasks).toBe(1)
       expect(state.serviceInits).toBe(1)
+      state.version = 2
 
       await ts.reset()
 
@@ -259,6 +318,8 @@ describe('createTestServer', () => {
       expect(state.readyTasks).toBe(2)
       expect(state.serviceInits).toBe(1)
       expect(state.storeCreates).toBe(1)
+      // 除了 clean()，还要重跑 configs：活视图立刻读到新的一份
+      expect(ts.configs.settings.version).toBe(2)
     } finally {
       await ts.app.close()
     }
@@ -275,6 +336,8 @@ describe('createTestServer', () => {
       expect(state.storeCreates).toBe(2)
       expect(state.serviceInits).toBe(2)
       expect(second.stores.database.marker).toBe('db#2')
+      // 重新装配沿用同一份 env 快照：测试目标不因 re-provision 漂移
+      expect(second.env).toEqual(first.env)
     } finally {
       await second.app.close()
     }
