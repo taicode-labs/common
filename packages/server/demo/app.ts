@@ -23,7 +23,7 @@ import { todoService } from './units/todo-service.ts'
  * `defineConfig<..., DemoEnv>` 合并上来（`createTestServer(...).env` 因此能看见应用扩展字段）。
  *
  * `plugins` 是唯一的 Fastify 逃生口（装饰器 / 钩子 / `onReady`），运行在 services 之后、
- * routes 之前；出文档路径不执行它。
+ * routes 之前；插件自己用 `uses` 声明依赖，出文档路径不执行它。
  */
 export const server = defineServer({
   app: { service: 'todo-demo', title: 'Todo Demo', version: '0.1.0' },

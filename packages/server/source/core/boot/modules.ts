@@ -8,7 +8,7 @@ import type { ConfigEnv } from '../modules/env/index.js'
 import type { ClientUnit, ConfigUnit, ModuleKind, ModuleUnit, ServiceUnit, StoreUnit } from '../units.js'
 import type { AnyRouter, CompiledViews, HttpMethod, RouterAccess } from '../router.js'
 import type { AppIdentity, AppInstance, AppEnv, LoggerLike, PermissionRoleDefinition } from '../types.js'
-import type { PluginContext, PluginUnit, ServerDefinition } from '../server.js'
+import type { AnyPlugin, PluginContext, ServerDefinition } from '../server.js'
 import type { FastifyInstance } from 'fastify'
 
 /**
@@ -63,7 +63,7 @@ export interface UnitSource {
     readonly configs: readonly ConfigUnit[]
     readonly clients?: readonly ClientUnit[]
     readonly services: readonly ServiceUnit[]
-    readonly plugins?: readonly PluginUnit[]
+    readonly plugins?: readonly AnyPlugin[]
   }
 }
 
@@ -103,7 +103,8 @@ export interface UnitRegistry<Env = unknown> {
  * 1. 每一层内 `name` 唯一（视图按 `name` 聚合，重名等于静默覆盖）；
  * 2. `uses` 只能引用本层允许的层（与编译期的 `ModuleUses` 同一张表）；
  * 3. 同层只能引用**声明更早**的单元——声明序即依赖序，装配只跑一遍；
- * 4. `plugins` 里 `name` 唯一（日志按 name 归属，重名无法区分）。
+ * 4. `plugins` 里 `name` 唯一（日志按 name 归属，重名无法区分），且插件的 `uses`
+ *    只能穿过本次定义里的 config / clients / services（与路由同一道边界）。
  */
 export function validateDefinition(definition: ModuleSlots): void {
   const layers: Record<ModuleKind, readonly ModuleUnit[]> = {
@@ -152,6 +153,16 @@ export function validateDefinition(definition: ModuleSlots): void {
       throw new Error(`[plugin] plugins 数组里有重复的 name "${pluginDefinition.name}"：日志按 name 归属，重名无法区分`)
     }
     pluginNames.add(pluginDefinition.name)
+
+    for (const target of pluginDefinition.uses) {
+      const targetDefinition = getModuleDefinition(target)
+      if (targetDefinition.kind === 'store') {
+        throw new Error(`[plugin] "${pluginDefinition.name}" 不能引用 store "${targetDefinition.name}"：插件只能穿过 config / clients / services`)
+      }
+      if (!layers[targetDefinition.kind].includes(target)) {
+        throw new Error(`[plugin] "${pluginDefinition.name}" 引用的 ${targetDefinition.kind} "${targetDefinition.name}" 不在本次定义里`)
+      }
+    }
   }
 }
 
@@ -350,32 +361,36 @@ export function registerRoutersOn(app: FastifyInstance, routers: readonly AnyRou
 }
 
 /**
- * `plugins` 数组：**按数组序**逐个执行，共用同一份上下文（视图 + `onReady`）。
+ * `plugins` 数组：**按数组序**逐个执行，每个插件拿一份按自己 `uses` 收窄的上下文。
  *
  * 视图只在真实装配路径存在；`generateOpenApi` 不调用这里，所以插件里的装饰器 / 钩子
  * 不会进文档路径。
  */
-export async function registerSurfacesOn<Configs extends readonly ConfigUnit[], Clients extends readonly ClientUnit[], Services extends readonly ServiceUnit[]>(app: FastifyInstance, definition: Pick<ServerDefinition<readonly StoreUnit[], Configs, Clients, Services>, 'plugins'>, registry: UnitRegistry): Promise<void> {
+export async function registerSurfacesOn(app: FastifyInstance, definition: Pick<ServerDefinition, 'plugins'>, registry: UnitRegistry): Promise<void> {
   const plugins = definition.plugins ?? []
   if (plugins.length === 0) {
     return
   }
 
-  const context: PluginContext<Configs, Clients, Services> = {
+  for (const plugin of plugins) {
+    const pluginDefinition = getPluginDefinition(plugin)
+    await pluginDefinition.setup(app as unknown as AppInstance, createPluginContext(registry, pluginDefinition.uses))
+    registry.log.debug({ service: registry.service, unit: `plugin:${pluginDefinition.name}`, stage: 'plugins' }, '[plugin] setup')
+  }
+}
+
+/** 插件的 ctx：视图按 `uses` 挑键；`config` 与 `configs` 是同一份（内置中间件按整份配置读约定键） */
+function createPluginContext(registry: UnitRegistry, uses: readonly ModuleUnit[]): PluginContext {
+  const configs = pickViews(registry.configs, uses, 'config')
+  return {
     log: registry.log,
-    configs: registry.configs as PluginContext<Configs, Clients, Services>['configs'],
-    config: registry.configAccess.view as PluginContext<Configs, Clients, Services>['config'],
-    clients: registry.clients as PluginContext<Configs, Clients, Services>['clients'],
-    services: registry.services as PluginContext<Configs, Clients, Services>['services'],
+    configs,
+    config: configs,
+    clients: pickViews(registry.clients, uses, 'client'),
+    services: pickViews(registry.services, uses, 'service'),
     onReady(task: () => void | Promise<void>): void {
       registry.readyTasks.push(task)
     },
-  }
-
-  for (const plugin of plugins) {
-    const pluginDefinition = getPluginDefinition(plugin)
-    await pluginDefinition.setup(app as unknown as AppInstance, context)
-    registry.log.debug({ service: registry.service, unit: `plugin:${pluginDefinition.name}`, stage: 'plugins' }, '[plugin] setup')
   }
 }
 

@@ -50,6 +50,11 @@ describe('defineServer', () => {
 
     expect(() => definePlugin({ name: '', setup: () => {} })).toThrow(/缺少 name/)
     expect(() => definePlugin({ name: 'timing' } as never)).toThrow(/缺少 setup/)
+    expect(() => definePlugin({ name: 'timing', uses: 'nope', setup: () => {} } as never)).toThrow(/uses 必须是数组/)
+  })
+
+  it('plugins 必须是数组（省略不合法，用 [] 或直接不写）', () => {
+    expect(() => defineServer({ app: identity, stores: [], configs: [], services: [], routes: [], plugins: {} } as never)).toThrow(/plugins 必须是数组/)
   })
 
   it('Env 由 store / config 单元推导，调用处不写泛型', () => {

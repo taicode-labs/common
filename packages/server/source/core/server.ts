@@ -1,5 +1,5 @@
 import type { AppIdentity, AppInstance, LoggerLike, PermissionRoleDefinition } from './types.js'
-import type { ClientUnit, ConfigUnit, ModuleKind, ModuleUnit, ServiceUnit, StoreUnit, ViewOf } from './units.js'
+import type { ClientUnit, ConfigUnit, ModuleKind, ModuleUnit, RouteUses, ServiceUnit, StoreUnit, ViewOf } from './units.js'
 import type { AnyRouter } from './router.js'
 
 /**
@@ -30,82 +30,71 @@ export interface ServerDefinition<
    * Fastify 逃生口：只挂钩子 / 装饰器 / `onReady`，**不得注册路由**。
    *
    * 有序数组，**数组位置即执行序**（与单元数组同一取向）；每一项都必须是
-   * `definePlugin` 的产物。
-   *
-   * `NoInfer`：插件的上下文泛型只做**校验**，不参与推导——否则插件声明的宽类型会把
-   * 单元槽位从元组退化成 `readonly ConfigUnit[]`，`ts.configs.settings` 就丢了。
+   * `definePlugin` 的产物。插件自己用 `uses` 声明依赖，`ctx` 只出现声明过的单元。
    */
-  readonly plugins?: readonly PluginUnit<NoInfer<Configs>, NoInfer<Clients>, NoInfer<Services>>[]
+  readonly plugins?: readonly AnyPlugin[]
 }
 
 /**
- * 插件上下文：**只给视图 + `onReady`**。
+ * 插件上下文：**只给 `uses` 里的视图 + `onReady`**。
  *
- * - `configs` 是各 config 单元解包后的视图（按 `name` 键控）；
+ * - `configs` / `clients` / `services` 按 `uses` 收窄（键就是声明的单元名）；
  * - `config` 是同一份视图的别名：内置中间件（cors / auth）按「整份配置」读取 `cors` /
  *   `server` 这些约定键，它们不知道自己被拆成了几个 config 单元；
  * - `onReady` 登记基线任务（`ready()` 之后跑一次，`reset()` 会重放，必须幂等）。
  *
  * ❗没有 `env`、没有 `stores`：插件是运行期层，只能穿过 config / clients / services。
  */
-export interface PluginContext<
-  Configs extends readonly ConfigUnit[] = readonly ConfigUnit[],
-  Clients extends readonly ClientUnit[] = readonly ClientUnit[],
-  Services extends readonly ServiceUnit[] = readonly ServiceUnit[],
-> {
+export interface PluginContext<Uses extends RouteUses = RouteUses> {
   readonly log: LoggerLike
-  readonly configs: ViewOf<Configs, 'config'>
+  readonly configs: ViewOf<Uses, 'config'>
   /** `configs` 的别名（内置中间件按整份配置读取约定键） */
-  readonly config: ViewOf<Configs, 'config'>
-  readonly clients: ViewOf<Clients, 'client'>
-  readonly services: ViewOf<Services, 'service'>
+  readonly config: ViewOf<Uses, 'config'>
+  readonly clients: ViewOf<Uses, 'client'>
+  readonly services: ViewOf<Uses, 'service'>
   onReady(task: () => void | Promise<void>): void
 }
 
 /** 插件的注册函数：拿根实例与视图，**不参与生命周期** */
-export type PluginSetup<
-  Configs extends readonly ConfigUnit[] = readonly ConfigUnit[],
-  Clients extends readonly ClientUnit[] = readonly ClientUnit[],
-  Services extends readonly ServiceUnit[] = readonly ServiceUnit[],
-> = (app: AppInstance, ctx: PluginContext<Configs, Clients, Services>) => void | Promise<void>
+export type PluginSetup<Uses extends RouteUses = RouteUses> = (app: AppInstance, ctx: PluginContext<Uses>) => void | Promise<void>
 
-export interface PluginDefinition<
-  Name extends string = string,
-  Configs extends readonly ConfigUnit[] = readonly ConfigUnit[],
-  Clients extends readonly ClientUnit[] = readonly ClientUnit[],
-  Services extends readonly ServiceUnit[] = readonly ServiceUnit[],
-> {
+export interface PluginDefinition<Name extends string = string, Uses extends RouteUses = RouteUses> {
   /** 唯一名字：日志字段与重名校验用（`plugins` 数组里不得重复） */
   readonly name: Name
-  setup: PluginSetup<Configs, Clients, Services>
+  /** 声明依赖的单元：`ctx` 上的视图键由它推出来（与路由的 `uses` 同一张表） */
+  readonly uses?: Uses
+  setup: PluginSetup<Uses>
 }
 
 /**
  * 插件的运行时形状：与单元一样是「值对象」——只带 `kind` / `name`，定义收在 `WeakMap` 里。
  *
- * 三个视图泛型只是类型载体（`setup` 永不赋值），作用是把插件声明的上下文与
- * `defineServer` 推断出的槽位对齐：声明得比服务窄 / 宽都会在这一步报编译错误。
+ * `uses` 泛型只是类型载体（`setup` 永不赋值），作用是把 `ctx` 收窄成声明过的视图。
  */
-export interface PluginUnit<
-  Configs extends readonly ConfigUnit[] = readonly ConfigUnit[],
-  Clients extends readonly ClientUnit[] = readonly ClientUnit[],
-  Services extends readonly ServiceUnit[] = readonly ServiceUnit[],
-> {
+export interface PluginUnit<Uses extends RouteUses = RouteUses> {
   readonly kind: 'plugin'
   readonly name: string
-  /** 仅类型载体（永不赋值）：插件上下文的槽位声明 */
-  readonly setup?: PluginSetup<Configs, Clients, Services>
+  /** 仅类型载体（永不赋值）：`uses` 声明，决定 `ctx` 的视图键 */
+  readonly setup?: PluginSetup<Uses>
 }
+
+/**
+ * 集合位置的类型擦除：`plugins` 数组不参与槽位推导，任何 `uses` 的插件都算数。
+ * 与 `AnyRouter` 同一取向。
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- 见上
+export type AnyPlugin = PluginUnit<any>
 
 const pluginDefinitions = new WeakMap<object, CompiledPluginDefinition>()
 
 interface CompiledPluginDefinition {
   readonly name: string
+  readonly uses: RouteUses
   readonly setup: (app: unknown, ctx: unknown) => void | Promise<void>
 }
 
 /** 读取插件定义；不是 `definePlugin` 产出的对象直接报错 */
-export function getPluginDefinition(unit: PluginUnit): CompiledPluginDefinition {
+export function getPluginDefinition(unit: AnyPlugin): CompiledPluginDefinition {
   const definition = pluginDefinitions.get(unit)
   if (definition === undefined) {
     throw new Error(`[plugin] "${String(unit?.name)}" 不是 definePlugin 的产物`)
@@ -119,26 +108,31 @@ export function getPluginDefinition(unit: PluginUnit): CompiledPluginDefinition 
  * ```ts
  * export const requestTimingPlugin = definePlugin({
  *   name: 'request-timing',
- *   setup(app, ctx: DemoPluginContext) {
+ *   uses: [settings, todoService] as const,
+ *   setup(app, ctx) {
  *     app.addHook('onSend', …)
+ *     ctx.services.todo.list() // ctx 上只有 uses 里声明过的单元
  *   },
  * })
  * ```
  *
- * `ctx` 的注解（如 `PluginContext<[typeof settings], …, …>`）决定槽位泛型；
- * 不写注解则按最宽的视图处理（键退化为索引签名）。
+ * `uses` 同时是运行期依赖声明：装配器按它挑视图，未声明的单元在 `ctx` 上不存在。
  */
-export function definePlugin<Name extends string, Configs extends readonly ConfigUnit[], Clients extends readonly ClientUnit[], Services extends readonly ServiceUnit[]>(definition: PluginDefinition<Name, Configs, Clients, Services>): PluginUnit<Configs, Clients, Services> {
+export function definePlugin<Name extends string, Uses extends RouteUses = []>(definition: PluginDefinition<Name, Uses>): PluginUnit<Uses> {
   if (typeof definition?.name !== 'string' || definition.name === '') {
     throw new Error('[plugin] 缺少 name：插件必须有非空名字（它同时是日志字段）')
   }
   if (typeof definition.setup !== 'function') {
     throw new Error(`[plugin] "${definition.name}" 缺少 setup 注册函数`)
   }
+  if (definition.uses !== undefined && !Array.isArray(definition.uses)) {
+    throw new Error(`[plugin] "${definition.name}" 的 uses 必须是数组（没有依赖就省略）`)
+  }
 
-  const unit: PluginUnit<Configs, Clients, Services> = { kind: 'plugin', name: definition.name }
+  const unit: PluginUnit<Uses> = { kind: 'plugin', name: definition.name }
   pluginDefinitions.set(unit, {
     name: definition.name,
+    uses: definition.uses ?? [],
     setup: definition.setup as (app: unknown, ctx: unknown) => void | Promise<void>,
   })
   Object.freeze(unit)
@@ -226,6 +220,9 @@ export function defineServer<Stores extends readonly StoreUnit[] = readonly Stor
   }
   if (!Array.isArray(definition.routes)) {
     throw new Error('[server] defineServer 的 routes 必须是数组（没有业务路由就写 []）')
+  }
+  if (definition.plugins !== undefined && !Array.isArray(definition.plugins)) {
+    throw new Error('[server] defineServer 的 plugins 必须是数组（没有插件就省略）')
   }
 
   return { __brand: SERVER_BRAND, definition }

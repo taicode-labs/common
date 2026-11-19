@@ -380,6 +380,48 @@ describe('plugins', () => {
 
     await expect(createTestServer(server)).rejects.toThrow(/重复的 name/)
   })
+
+  it('ctx 只给 uses 里声明过的单元', async () => {
+    const settings = defineConfig({ name: 'settings', create: () => ({ greeting: 'hi' }) })
+    const seen: { configs: string[]; services: string[]; greeting: string } = { configs: [], services: [], greeting: '' }
+    const scoped = definePlugin({
+      name: 'scoped',
+      uses: [settings] as const,
+      setup: (_app, ctx) => {
+        seen.configs = Object.keys(ctx.configs)
+        seen.services = Object.keys(ctx.services)
+        seen.greeting = ctx.configs.settings.greeting
+      },
+    })
+
+    const server = defineServer({ app: identity, stores: [], configs: [settings], services: [], routes: [], plugins: [scoped] })
+    const ts = await createTestServer(server)
+
+    try {
+      expect(seen).toEqual({ configs: ['settings'], services: [], greeting: 'hi' })
+    } finally {
+      await ts.app.close()
+    }
+  })
+
+  it('uses 引用了本次定义之外的单元 → 装配期报错', async () => {
+    const settings = defineConfig({ name: 'settings', create: () => ({}) })
+    const orphan = definePlugin({ name: 'orphan', uses: [settings] as const, setup: () => {} })
+
+    const server = defineServer({ app: identity, stores: [], configs: [], services: [], routes: [], plugins: [orphan] })
+
+    await expect(createTestServer(server)).rejects.toThrow(/不在本次定义里/)
+  })
+
+  it('uses 引用 store → 装配期报错（插件只能穿过 config / clients / services）', async () => {
+    const database = defineStore({ name: 'database', create: () => ({}) })
+    // 编译期已禁止；这里绕过类型确认运行期同样兜底
+    const bad = definePlugin({ name: 'bad', uses: [database] as never, setup: () => {} })
+
+    const server = defineServer({ app: identity, stores: [database], configs: [], services: [], routes: [], plugins: [bad] })
+
+    await expect(createTestServer(server)).rejects.toThrow(/不能引用 store/)
+  })
 })
 
 describe('startServer', () => {

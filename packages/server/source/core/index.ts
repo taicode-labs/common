@@ -7,7 +7,8 @@
 
 // ── 服务定义 ──────────────────────────────────────────────────────────────
 // `defineServer` 只把「有哪些单元 + 路由 / 插件面」收拢成一个值：不建连、不启动、不读配置。
-// `definePlugin` 产出的插件与单元同一形状（`kind` + `name`），列进 `plugins` 数组即可。
+// `definePlugin` 产出的插件与单元同一形状（`kind` + `name`），列进 `plugins` 数组即可；
+// 插件的依赖用 `uses` 声明，`ctx` 只出现声明过的单元（与路由同一道边界）。
 export { definePlugin, defineServer } from './server.js'
 export type {
   PluginContext,
