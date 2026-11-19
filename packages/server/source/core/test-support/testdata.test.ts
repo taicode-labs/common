@@ -7,7 +7,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { cleanupTestData, defineTestData, discoverTestDataModules, loadTestData, resolveTestDataDirectory } from './testdata.js'
 
 import type { TestDataContext, TestDataUnit } from './testdata.js'
-import type { Server } from '../types.js'
+import type { Server } from '../server.js'
+import type { ClientUnit, ConfigUnit, ServiceUnit, StoreUnit } from '../units.js'
 
 const ORIGINAL_ENV = { ...process.env }
 const tempDirs: string[] = []
@@ -259,11 +260,11 @@ describe('defineTestData', () => {
 
   it('泛型写 typeof server 时 ctx 带上全部槽位的类型', async () => {
     type FakeServer = Server<
-      { database: { marker: string } },
-      { feature: boolean },
-      { webhook: { send(): void } },
-      { user: { create(): void } },
-      { FOO?: string }
+      { FOO?: string },
+      readonly [StoreUnit<'database', { marker: string }>],
+      readonly [ConfigUnit<'feature', { enabled: boolean }>],
+      readonly [ClientUnit<'webhook', { send(): void }>],
+      readonly [ServiceUnit<'user', { create(): void }>]
     >
 
     const calls: string[] = []
@@ -271,8 +272,8 @@ describe('defineTestData', () => {
       load(ctx) {
         // 五个字段都有类型：写错（如 services.user.remove）会在 tsc 阶段报错
         calls.push(
-          ctx.resources.database.marker,
-          String(ctx.config.feature),
+          ctx.stores.database.marker,
+          String(ctx.configs.feature.enabled),
           ctx.env.FOO ?? 'none',
         )
         ctx.clients.webhook.send()
@@ -284,8 +285,8 @@ describe('defineTestData', () => {
     // 类型正确还不够：真跑一遍，确认运行时拿到的就是这些字段
     await script.load({
       env: { ENV: 'test' } as never,
-      resources: { database: { marker: 'db' } } as never,
-      config: { feature: true } as never,
+      stores: { database: { marker: 'db' } } as never,
+      configs: { feature: { enabled: true } } as never,
       clients: { webhook: { send: () => { calls.push('webhook') } } } as never,
       services: { user: { create: () => { calls.push('user') } } } as never,
       log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} },
@@ -295,14 +296,14 @@ describe('defineTestData', () => {
   })
 })
 
-/** 造一个最小 ctx（`resources` 用不着时给空对象；`log` 静默） */
-function makeCtx(env: string, resources: Record<string, unknown> = {}): TestDataContext<Record<string, unknown>> {
+/** 造一个最小 ctx（`stores` 用不着时给空对象；`log` 静默） */
+function makeCtx(env: string, stores: Record<string, unknown> = {}): TestDataContext<object, Record<string, unknown>> {
   return {
-    env: { ENV: env } as TestDataContext<Record<string, unknown>>['env'],
-    resources: resources as TestDataContext<Record<string, unknown>>['resources'],
-    config: {} as TestDataContext<Record<string, unknown>>['config'],
-    clients: {} as TestDataContext<Record<string, unknown>>['clients'],
-    services: {} as TestDataContext<Record<string, unknown>>['services'],
+    env: { ENV: env } as TestDataContext<object>['env'],
+    stores,
+    configs: {},
+    clients: {},
+    services: {},
     log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} },
   }
 }
@@ -346,19 +347,19 @@ describe('testdata 执行语义', () => {
     expect(order).toEqual(['cleanup:b', 'cleanup:a', 'load:a', 'load:b'])
   })
 
-  it('每个脚本收到的就是同一个 ctx（env / resources / log 都是装配产物）', async () => {
+  it('每个脚本收到的就是同一个 ctx（env / stores / log 都是装配产物）', async () => {
     const seen: unknown[] = []
-    const resources = { database: { marker: 'live-db' } }
-    const ctx = makeCtx('test', resources)
-    const units: TestDataUnit<typeof resources>[] = [
+    const stores = { database: { marker: 'live-db' } }
+    const ctx = makeCtx('test', stores)
+    const units: TestDataUnit<object, typeof stores>[] = [
       { name: 'a', load: (received) => { seen.push(received) }, cleanup: () => {} },
     ]
 
     await loadTestData({ ctx, units })
 
-    // 同一个对象：脚本里 `ctx.resources.database` 就是被测服务用的那个实例，不是副本
+    // 同一个对象：脚本里 `ctx.stores.database` 就是被测服务用的那个实例，不是副本
     expect(seen[0]).toBe(ctx)
-    expect((seen[0] as typeof ctx).resources.database).toBe(resources.database)
+    expect((seen[0] as typeof ctx).stores.database).toBe(stores.database)
   })
 
   it('执行器自己按 dependsOn 定序，不信任调用方传入的顺序', async () => {

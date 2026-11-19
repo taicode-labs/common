@@ -1,0 +1,216 @@
+import type { SystemError } from '@taicode/common-base'
+
+import type { AppEnv, LoggerLike } from './types.js'
+
+/**
+ * 模块层（设计 §3）——store / config / client / service 四层的**统一单元**。
+ *
+ * ## 为什么是一套而不是四套
+ *
+ * 四条层的差别只在「能 `uses` 什么」与「能不能读 env」，其余（名字、构造、生命周期、
+ * 错误分类）完全一致。四套独立的类型只会让装配器写四遍同样的循环，并让
+ * `ctx.configs.A` / `ctx.services.A` 的映射各自漂移。
+ *
+ * ## 名字是字面量，不是 `string`
+ *
+ * `ModuleUnit<Kind, Name, Value>` 的 `Name` 必须是调用方写下的字面量（`'settings'`），
+ * 否则 `ViewOf` 只能退化成一个索引签名——`uses: [configA]` 就映射不出 `ctx.configs.A`
+ * 这个具体键。`defineConfig` 的 `Name extends string` 参数负责把字面量守住。
+ *
+ * ## `value` 永远不赋值
+ *
+ * 它是**类型载体**：`ViewOf` 从它身上取 `Value`。运行期的值只在装配器里存在，
+ * 单元对象本身保持不可变、可安全共享。
+ */
+
+export type ModuleKind = 'store' | 'config' | 'client' | 'service'
+
+export interface ModuleUnit<Kind extends ModuleKind = ModuleKind, Name extends string = string, Value = unknown> {
+  readonly kind: Kind
+  readonly name: Name
+  /** 仅类型载体（永不赋值）：`ViewOf` 从这里取 `Value` */
+  readonly value?: Value
+}
+
+export type StoreUnit<Name extends string = string, Value = unknown> = ModuleUnit<'store', Name, Value>
+export type ConfigUnit<Name extends string = string, Value = unknown> = ModuleUnit<'config', Name, Value>
+export type ClientUnit<Name extends string = string, Value = unknown> = ModuleUnit<'client', Name, Value>
+export type ServiceUnit<Name extends string = string, Value = unknown> = ModuleUnit<'service', Name, Value>
+
+/**
+ * 每一层**允许** `uses` 的单元类型（设计 §3.2）。
+ *
+ * | 层 | 允许引用 |
+ * | --- | --- |
+ * | store | 无（`never`） |
+ * | config | store |
+ * | client | store / config |
+ * | service | store / config / client / service（同层只能引用**声明更早**的单元） |
+ *
+ * 同层的服务互依只允许「向后」：装配按声明序执行，向后引用意味着它已经被构造出来。
+ */
+export interface ModuleUses {
+  store: never
+  config: StoreUnit
+  client: StoreUnit | ConfigUnit
+  service: StoreUnit | ConfigUnit | ClientUnit | ServiceUnit
+}
+
+/** 路由能引用的单元（没有 store：路由只穿过 service） */
+export type RouteUses = readonly (ConfigUnit | ClientUnit | ServiceUnit)[]
+
+/**
+ * `uses` → `ctx` 的键映射。
+ *
+ * ```ts
+ * const configA = defineConfig({ name: 'A', … })
+ * const serviceA = defineService({ name: 'A', … })
+ * type Ctx = ModuleContext<'service', [typeof configA, typeof serviceA]>
+ * // Ctx['configs'] = { readonly A: ConfigA }
+ * // Ctx['services'] = { readonly A: ServiceA }
+ * ```
+ *
+ * 只映射**该层**的单元：`configA` 不会出现在 `services` 里，反之亦然；同名的两个单元
+ * 各归各层，不会互相覆盖。
+ */
+type UnitName<Unit, Kind extends ModuleKind> = Unit extends ModuleUnit<Kind, infer Name extends string, unknown> ? Name : never
+
+type UnitValue<Unit, Kind extends ModuleKind> = Unit extends ModuleUnit<Kind, string, infer Value> ? Value : never
+
+export type ViewOf<Uses extends readonly ModuleUnit[], Kind extends ModuleKind> = {
+  readonly [Unit in Uses[number] as UnitName<Unit, Kind>]: UnitValue<Unit, Kind>
+}
+
+/**
+ * 单元工厂拿到的上下文。
+ *
+ * - `stores` / `configs` / `clients` / `services` 只含 `uses` 里声明过的键（声明即依赖）；
+ * - `env` 只在 store / config 层可见——运行期三层（client / service / route）不得读 env；
+ * - `log` 是装配期的同一个 logger。
+ */
+export type ModuleContext<Kind extends ModuleKind, Uses extends readonly ModuleUnit[] = [], Env = object> = {
+  readonly log: LoggerLike
+  readonly env: Kind extends 'store' | 'config' ? AppEnv<Env> : never
+  readonly stores: ViewOf<Uses, 'store'>
+  readonly configs: ViewOf<Uses, 'config'>
+  readonly clients: ViewOf<Uses, 'client'>
+  readonly services: ViewOf<Uses, 'service'>
+}
+
+/** store 的 `create` 入参（无 `uses`） */
+export type StoreContext<Env = object> = ModuleContext<'store', [], Env>
+/** config 的 `create` 入参 */
+export type ConfigContextFor<Uses extends readonly StoreUnit[] = [], Env = object> = ModuleContext<'config', Uses, Env>
+/** client 的 `create` 入参 */
+export type ClientContextFor<Uses extends readonly (StoreUnit | ConfigUnit)[] = []> = ModuleContext<'client', Uses>
+/** service 的 `create` 入参 */
+export type ServiceContextFor<Uses extends readonly ModuleUnit[] = []> = ModuleContext<'service', Uses>
+
+/**
+ * 错误分类器（与响应层同一形状）。
+ *
+ * 只认领自己错误域内的错误：认领不了返回 `null` 交给下一个；全部未命中时响应层落
+ * `UNKNOWN_ERROR`。各单元的分类器按声明序求值。
+ */
+export type ClassifiedError = SystemError
+
+export interface ModuleDefinition<
+  Kind extends ModuleKind,
+  Name extends string,
+  Value,
+  Uses extends readonly ModuleUnit[] = [],
+  Env = object,
+> {
+  readonly name: Name
+  /** 本单元依赖的其它单元；同一层只能引用声明在它之前的（设计 §3.2） */
+  readonly uses?: Uses & readonly ModuleUses[Kind][]
+  create(ctx: ModuleContext<Kind, Uses, Env>): Value | Promise<Value>
+  /** 全部单元构造完成后调用（按层、按声明序）；失败中断启动 */
+  init?(value: Value): void | Promise<void>
+  /** 清空本单元持有的数据（仅测试路径；`reset()` / `reprovision()` 调用） */
+  clean?(value: Value): void | Promise<void>
+  /** 释放本单元（关闭流程，逆声明序） */
+  dispose?(value: Value): void | Promise<void>
+  /** 本单元的错误分类器（响应层按声明序求值） */
+  classifyError?(error: unknown): ClassifiedError | null
+}
+
+export type StoreDefinition<Name extends string, Value, Env = object> = ModuleDefinition<'store', Name, Value, [], Env>
+export type ConfigDefinition<Name extends string, Value, Uses extends readonly StoreUnit[] = [], Env = object> = ModuleDefinition<'config', Name, Value, Uses, Env>
+export type ClientDefinition<Name extends string, Value, Uses extends readonly (StoreUnit | ConfigUnit)[] = []> = ModuleDefinition<'client', Name, Value, Uses>
+export type ServiceDefinition<Name extends string, Value, Uses extends readonly (StoreUnit | ConfigUnit | ClientUnit | ServiceUnit)[] = []> = ModuleDefinition<'service', Name, Value, Uses>
+
+/**
+ * 运行期可见的单元定义（装配器专用）。
+ *
+ * 不能从 `ModuleUnit` 上读——公开单元只带 `kind` / `name`；定义收在 `WeakMap` 里，
+ * 单元因此保持「值对象」的形状（可自由传递、`Object.freeze`）。
+ */
+export interface CompiledModuleDefinition {
+  readonly kind: ModuleKind
+  readonly name: string
+  readonly uses: readonly ModuleUnit[]
+  readonly create: (ctx: unknown) => unknown
+  readonly init?: (value: unknown) => void | Promise<void>
+  readonly clean?: (value: unknown) => void | Promise<void>
+  readonly dispose?: (value: unknown) => void | Promise<void>
+  readonly classifyError?: (error: unknown) => ClassifiedError | null
+}
+
+const definitions = new WeakMap<object, CompiledModuleDefinition>()
+
+/** 读取单元的定义；不是 `define*` 产出的对象直接报错 */
+export function getModuleDefinition(unit: ModuleUnit): CompiledModuleDefinition {
+  const definition = definitions.get(unit)
+  if (definition === undefined) {
+    throw new Error(`[module] "${String(unit?.name)}" 不是 defineStore / defineConfig / defineClient / defineService 的产物`)
+  }
+  return definition
+}
+
+function register(unit: object, definition: CompiledModuleDefinition): void {
+  definitions.set(unit, definition)
+  Object.freeze(unit)
+}
+
+function defineUnit<Kind extends ModuleKind, Name extends string, Value, Uses extends readonly ModuleUnit[], Env>(kind: Kind, definition: ModuleDefinition<Kind, Name, Value, Uses, Env>): ModuleUnit<Kind, Name, Value> {
+  if (typeof definition?.name !== 'string' || definition.name === '') {
+    throw new Error(`[module] ${kind} 缺少 name：每个单元必须有非空名字（它同时是 ctx 上的键）`)
+  }
+  if (typeof definition.create !== 'function') {
+    throw new Error(`[module] ${kind} "${definition.name}" 缺少 create 工厂`)
+  }
+
+  const unit: ModuleUnit<Kind, Name, Value> = { kind, name: definition.name }
+  register(unit, {
+    kind,
+    name: definition.name,
+    uses: definition.uses ?? [],
+    create: definition.create as (ctx: unknown) => unknown,
+    init: definition.init as ((value: unknown) => void | Promise<void>) | undefined,
+    clean: definition.clean as ((value: unknown) => void | Promise<void>) | undefined,
+    dispose: definition.dispose as ((value: unknown) => void | Promise<void>) | undefined,
+    classifyError: definition.classifyError,
+  })
+  return unit
+}
+
+/** 声明一个 store：我们拥有的基础设施（连接串来自 env），谁都不依赖它 */
+export function defineStore<Name extends string, Value, Env = object>(definition: StoreDefinition<Name, Value, Env>): StoreUnit<Name, Value> {
+  return defineUnit('store', definition)
+}
+
+/** 声明一个 config：可刷新、可被下游层读取的配置单元（可以有多份） */
+export function defineConfig<Name extends string, Value, Uses extends readonly StoreUnit[] = [], Env = object>(definition: ConfigDefinition<Name, Value, Uses, Env>): ConfigUnit<Name, Value> {
+  return defineUnit('config', definition)
+}
+
+/** 声明一个 client：我们调用的外部服务（地址 / 凭证来自 config） */
+export function defineClient<Name extends string, Value, Uses extends readonly (StoreUnit | ConfigUnit)[] = []>(definition: ClientDefinition<Name, Value, Uses>): ClientUnit<Name, Value> {
+  return defineUnit('client', definition)
+}
+
+/** 声明一个 service：业务单元（可引用更早声明的 store / config / client / service） */
+export function defineService<Name extends string, Value, Uses extends readonly (StoreUnit | ConfigUnit | ClientUnit | ServiceUnit)[] = []>(definition: ServiceDefinition<Name, Value, Uses>): ServiceUnit<Name, Value> {
+  return defineUnit('service', definition)
+}
