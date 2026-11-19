@@ -1,5 +1,3 @@
-import type { SystemError } from '@taicode/common-base'
-
 import type { AppEnv, LoggerLike } from './types.js'
 
 /**
@@ -7,8 +5,8 @@ import type { AppEnv, LoggerLike } from './types.js'
  *
  * ## 为什么是一套而不是四套
  *
- * 四条层的差别只在「能 `uses` 什么」与「能不能读 env」，其余（名字、构造、生命周期、
- * 错误分类）完全一致。四套独立的类型只会让装配器写四遍同样的循环，并让
+ * 四条层的差别只在「能 `uses` 什么」与「能不能读 env」，其余（名字、构造、生命周期）
+ * 完全一致。四套独立的类型只会让装配器写四遍同样的循环，并让
  * `ctx.configs.A` / `ctx.services.A` 的映射各自漂移。
  *
  * ## 名字是字面量，不是 `string`
@@ -107,13 +105,15 @@ export type ClientContextFor<Uses extends readonly (StoreUnit | ConfigUnit)[] = 
 export type ServiceContextFor<Uses extends readonly ModuleUnit[] = []> = ModuleContext<'service', Uses>
 
 /**
- * 错误分类器（与响应层同一形状）。
+ * 错误归属：**每个单元负责把自己的错误翻译成框架错误**。
  *
- * 只认领自己错误域内的错误：认领不了返回 `null` 交给下一个；全部未命中时响应层落
- * `UNKNOWN_ERROR`。各单元的分类器按声明序求值。
+ * 框架不做任何集中分类——单元在依赖调用边界（DB / Redis / 下游 HTTP）catch 到的东西，
+ * 由它自己翻译成 `UserError` / `SystemError` 再抛出。这样错误码与它的领域贴着写，
+ * 不存在「别人先把自己的错误认领走」这种依赖声明顺序的隐式耦合。
+ *
+ * 响应层只负责**已经翻译好的**错误：`UserError` → 400、`SystemError` → 500；
+ * 未翻译的异常一律落 `UNKNOWN_ERROR`（500），并且说明该单元漏做了这一步。
  */
-export type ClassifiedError = SystemError
-
 export interface ModuleDefinition<
   Kind extends ModuleKind,
   Name extends string,
@@ -131,8 +131,6 @@ export interface ModuleDefinition<
   clean?(value: Value): void | Promise<void>
   /** 释放本单元（关闭流程，逆声明序） */
   dispose?(value: Value): void | Promise<void>
-  /** 本单元的错误分类器（响应层按声明序求值） */
-  classifyError?(error: unknown): ClassifiedError | null
 }
 
 export type StoreDefinition<Name extends string, Value, Env = object> = ModuleDefinition<'store', Name, Value, [], Env>
@@ -154,7 +152,6 @@ export interface CompiledModuleDefinition {
   readonly init?: (value: unknown) => void | Promise<void>
   readonly clean?: (value: unknown) => void | Promise<void>
   readonly dispose?: (value: unknown) => void | Promise<void>
-  readonly classifyError?: (error: unknown) => ClassifiedError | null
 }
 
 const definitions = new WeakMap<object, CompiledModuleDefinition>()
@@ -190,7 +187,6 @@ function defineUnit<Kind extends ModuleKind, Name extends string, Value, Uses ex
     init: definition.init as ((value: unknown) => void | Promise<void>) | undefined,
     clean: definition.clean as ((value: unknown) => void | Promise<void>) | undefined,
     dispose: definition.dispose as ((value: unknown) => void | Promise<void>) | undefined,
-    classifyError: definition.classifyError,
   })
   return unit
 }

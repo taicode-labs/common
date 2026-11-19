@@ -1,4 +1,4 @@
-import { createFastify, registerCore } from '../base/assemble.js'
+import { createFastify, registerCore } from '../assemble.js'
 import {
   attachRegistry,
   buildClients,
@@ -11,7 +11,7 @@ import {
   resolveAppEnv,
   runReadyTasks,
 } from '../boot/modules.js'
-import { assertCleanableEnvironment } from '../env.js'
+import { assertCleanableEnvironment } from '../modules/env/index.js'
 import { maskDatabaseUrl } from './database.js'
 import { prepareTestDatabase } from './environment.js'
 
@@ -109,7 +109,6 @@ async function assemble<Env, Stores extends readonly StoreUnit[], Configs extend
   await registerCore(app, {
     identity: server.definition.app,
     env,
-    classifyError: registry.classifyError,
     readConfig: (key: string) => (registry.configAccess.view as Record<string, unknown>)[key],
   })
   await buildConfigs(registry)

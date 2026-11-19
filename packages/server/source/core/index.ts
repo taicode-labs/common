@@ -71,7 +71,7 @@ export { generateOpenApi, refreshConfig, startServer } from './entries.js'
 // ── 路由 schema 契约 ──────────────────────────────────────────────────────
 // `routerSchema` 是 `installRouteSchemaGuard` 的对偶（守卫强制 `x-permissions`，只有它产出
 // 这个字段），不是可选的省事工厂。
-export { routerSchema } from './base/schema.js'
+export { routerSchema } from './modules/schema/index.js'
 // `routerSchema` 的签名里就写着 `RouterPermission` / `RouterPermissionItem`，它们因此是
 // 公开类型契约的一部分。
 export type {
@@ -79,28 +79,29 @@ export type {
   RouterPermission,
   RouterPermissionItem,
   RouterSchemaTypeRegistry,
-} from './base/schema.js'
+} from './modules/schema/index.js'
 
 // ── 响应构造 ──────────────────────────────────────────────────────────────
 // 只有成功侧：错误响应由框架的 error handler 统一产出。
-export { createSuccessResponse } from './base/response.js'
+export { createSuccessResponse } from './modules/response/index.js'
 
 // ── 基础类型 ──────────────────────────────────────────────────────────────
 export type {
   AppEnv,
   AppIdentity,
   AppInstance,
-  ErrorClassifier,
   LoggerLike,
   OpenApiDocument,
   PermissionRoleDefinition,
   PermissionsConfig,
 } from './types.js'
 
-// ── 测试支撑 ──────────────────────────────────────────────────────────────
-// `createTestServer` 装配被测服务。
+// ── env ──────────────────────────────────────────────────────────────────
 // `loadRuntimeEnvironment` 只有 `prisma.config.ts` 这类**工具进程**需要——它们不在
 // `startServer` 的装配链路里。
-export { loadRuntimeEnvironment } from './test-support/environment.js'
+export { loadRuntimeEnvironment } from './modules/env/index.js'
+
+// ── 测试支撑 ──────────────────────────────────────────────────────────────
+// `createTestServer` 装配被测服务。
 export { createTestServer } from './test-support/test-server.js'
 export type { TestServer } from './test-support/test-server.js'

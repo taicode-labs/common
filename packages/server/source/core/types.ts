@@ -1,9 +1,8 @@
-import type { SystemError } from '@taicode/common-base'
 import type { FastifyBaseLogger, FastifyInstance, RawServerDefault } from 'fastify'
 import type { ZodTypeProvider } from 'fastify-type-provider-zod'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 
-import type { ConfigEnv } from './env.js'
+import type { ConfigEnv } from './modules/env/index.js'
 
 /**
  * 框架基础设施类型：**入口、装配器与内置模块共用，但不属于任何一个可替换单元**。
@@ -84,15 +83,6 @@ export interface PermissionsConfig {
  * 的字符串直通，不映射 / 不校验 / 不给默认值——要默认值 / 归一化就在单元工厂里自己做。
  */
 export type AppEnv<Env> = ConfigEnv & Env
-
-/**
- * 单元错误分类器（响应层用）。
- *
- * **每个单元可以注册自己的分类器**：只认领自己错误域内的错误，认领不了返回 `null` 交给
- * 下一个。装配器按层、按声明序收集，请求期取第一个非 `null` 的结果；全部未命中落
- * `UNKNOWN_ERROR` 兜底。
- */
-export type ErrorClassifier = (error: unknown) => SystemError | null
 
 /** `generateOpenApi()` 的返回（OpenAPI 文档对象） */
 export type OpenApiDocument = Record<string, unknown>

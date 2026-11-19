@@ -1,21 +1,7 @@
-import { loadEnvironment, resolveConfigEnv } from '../env.js'
+import { loadEnvironment, resolveConfigEnv } from '../modules/env/index.js'
 import { resolveTestDatabase } from './database.js'
 
-import type { ConfigEnv } from '../env.js'
-
-/**
- * **工具进程**的环境出口。
- *
- * `startServer` / `createTestServer` 覆盖不到的进程（`prisma.config.ts`、`scripts/*.ts`、以及被
- * 它们静态 import 的配置模块）只能自己开口要 env：ES 模块顶层求值早于入口函数执行，所以
- * 「入口里加载 env」救不了这些文件。
- *
- * 只加载、不做任何闸门——运行期配置不该带上测试闸门，那会给正常启动平白加一道无关检查。
- * 幂等：重复调用只是重复读 `dotenv`。
- */
-export function loadRuntimeEnvironment(): ConfigEnv {
-  return loadEnvironment()
-}
+import type { ConfigEnv } from '../modules/env/index.js'
 
 /**
  * 结算**测试**数据库目标：加载测试层 → 闸门 → 结算 → 把测试连接串注入返回的 env 快照。

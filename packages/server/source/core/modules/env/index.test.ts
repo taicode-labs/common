@@ -4,7 +4,7 @@ import { join } from 'node:path'
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { loadEnvironment } from './env.js'
+import { loadEnvironment } from './index.js'
 
 const ORIGINAL_ENV = { ...process.env }
 const ORIGINAL_CWD = process.cwd()
@@ -117,7 +117,7 @@ describe('外部注入优先级（两种模式都必须成立）', () => {
     // 同上：外部注入的快照在模块 import 时建立，重新 import 才能模拟真实注入时机
     vi.resetModules()
     process.env.PROBE_LAYER = 'from-process'
-    const fresh = await import('./env.js')
+    const fresh = await import('./index.js')
 
     fresh.loadEnvironment()
 
@@ -129,7 +129,7 @@ describe('外部注入优先级（两种模式都必须成立）', () => {
     // EXTERNAL_ENV 是模块首次 import 时的快照，重新 import 才能模拟「进程启动前注入」
     vi.resetModules()
     process.env.ENV = 'production'
-    const fresh = await import('./env.js')
+    const fresh = await import('./index.js')
 
     expect(fresh.loadEnvironment({ mode: 'test' }).ENV).toBe('production')
   })

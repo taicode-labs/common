@@ -1,7 +1,6 @@
 import { SystemError, UserError } from '@taicode/common-base'
 import { hasZodFastifySchemaValidationErrors, isResponseSerializationError } from 'fastify-type-provider-zod'
 
-import type { ErrorClassifier } from '../types.js'
 import type { FastifyInstance } from 'fastify'
 
 /**
@@ -9,7 +8,10 @@ import type { FastifyInstance } from 'fastify'
  * `{ status: <错误码>, message, data: null }`。
  *
  * 状态码映射固定：`UserError` → 400 / `SystemError` → 500 / zod → 400 / 序列化 → 500 /
- * 单元分类器 → 500 / 未知 → 500。文案不归框架，只给稳定错误码。
+ * 未知 → 500。文案不归框架，只给稳定错误码。
+ *
+ * **这里不做任何「错误分类」**：模块必须在自己调用依赖的边界把底层异常翻译成
+ * `UserError` / `SystemError`；没翻译的异常落 `UNKNOWN_ERROR`，属于该模块的缺陷。
  */
 
 const SUCCESS_STATUS = 'SUCCESS'
@@ -59,12 +61,7 @@ function resolveMessage(error: MessageResolvableError): string {
   return explicit || DEFAULT_SYSTEM_MESSAGE
 }
 
-export interface ResponseOptions {
-  /** 单元错误分类（各单元定义里声明的分类器按声明序求值；缺省 = 不做分类） */
-  classifyError?: ErrorClassifier
-}
-
-export function registerResponse(app: FastifyInstance, options: ResponseOptions = {}): void {
+export function registerResponse(app: FastifyInstance): void {
   // 成功信封：统一包裹非信封载荷（错误 / 404 已自带信封，不会被二次包裹）
   app.addHook('preSerialization', (_request, _reply, payload, done) => {
     if (payload === undefined || payload === null || isEnvelope(payload)) {
@@ -100,12 +97,6 @@ export function registerResponse(app: FastifyInstance, options: ResponseOptions 
     if (isResponseSerializationError(error)) {
       request.log.error({ err: error }, '[response] response serialization error')
       return reply.code(500).send(createErrorResponse(SERIALIZATION_ERROR_STATUS, error.message))
-    }
-
-    const classified = options.classifyError?.(error)
-    if (classified) {
-      request.log.error({ err: error }, '[response] classified error')
-      return reply.code(500).send(createErrorResponse(classified.type, resolveMessage(classified)))
     }
 
     request.log.error({ err: error }, '[response] unknown error')

@@ -1,4 +1,4 @@
-import { createDocumentFastify, createFastify, registerCore, registerDocumentCore } from './base/assemble.js'
+import { createDocumentFastify, createFastify, registerCore, registerDocumentCore } from './assemble.js'
 import { getConfigRefresh } from './modules/config/index.js'
 import {
   attachRegistry,
@@ -13,11 +13,11 @@ import {
   runReadyTasks,
 } from './boot/modules.js'
 import { attachSignalHandlers } from './boot/signal.js'
-import { loadEnvironment, resolveConfigEnv } from './env.js'
+import { loadEnvironment, resolveConfigEnv } from './modules/env/index.js'
 
 import type { RouteInfo } from './boot/modules.js'
 import type { ClientUnit, ConfigUnit, ServiceUnit, StoreUnit } from './units.js'
-import type { ConfigEnv } from './env.js'
+import type { ConfigEnv } from './modules/env/index.js'
 import type { AppEnv, AppInstance, OpenApiDocument } from './types.js'
 import type { Server } from './server.js'
 import type { FastifyInstance } from 'fastify'
@@ -60,7 +60,6 @@ export async function startServer<Env, Stores extends readonly StoreUnit[], Conf
     await registerCore(app, {
       identity: server.definition.app,
       env,
-      classifyError: registry.classifyError,
       readConfig: (key: string) => readConfigKey(registry.configAccess.view, key),
     })
     await buildConfigs(registry)

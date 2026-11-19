@@ -1,14 +1,12 @@
-import { SystemError } from '@taicode/common-base'
-
 import { compileRouter } from '../router.js'
 import { getModuleDefinition } from '../units.js'
 import { createConfigAccess, createConfigRefreshChannel, provideConfig, registerConfigRefresh, scheduleConfigRefresh } from '../modules/config/index.js'
 
 import type { ConfigAccess, ConfigRefreshChannel } from '../modules/config/index.js'
-import type { ConfigEnv } from '../env.js'
-import type { ClientUnit, CompiledModuleDefinition, ConfigUnit, ModuleKind, ModuleUnit, ServiceUnit, StoreUnit } from '../units.js'
+import type { ConfigEnv } from '../modules/env/index.js'
+import type { ClientUnit, ConfigUnit, ModuleKind, ModuleUnit, ServiceUnit, StoreUnit } from '../units.js'
 import type { AnyRouter, CompiledViews, HttpMethod, RouterAccess } from '../router.js'
-import type { AppIdentity, AppInstance, AppEnv, ErrorClassifier, LoggerLike, PermissionRoleDefinition } from '../types.js'
+import type { AppIdentity, AppInstance, AppEnv, LoggerLike, PermissionRoleDefinition } from '../types.js'
 import type { PluginContext, ServerSurfaces } from '../server.js'
 import type { FastifyInstance } from 'fastify'
 
@@ -90,7 +88,6 @@ export interface UnitRegistry<Env = unknown> {
   readonly configRefresh: ConfigRefreshChannel
   readonly readyTasks: (() => void | Promise<void>)[]
   readonly routes: RouteInfo[]
-  readonly classifyError: ErrorClassifier
   /** 停掉自动刷新并逐层逆序 `dispose()` */
   close(): Promise<void>
   /** 测试复位：逐层正序 `clean()`，再重跑 configs（不重跑 `init()`） */
@@ -159,14 +156,6 @@ export function createUnitRegistry<Env>(server: UnitSource, env: AppEnv<Env>, lo
   const clients: Record<string, unknown> = {}
   const services: Record<string, unknown> = {}
 
-  const classifiers: NonNullable<CompiledModuleDefinition['classifyError']>[] = []
-  for (const unit of [...definition.stores, ...definition.configs, ...(definition.clients ?? []), ...definition.services]) {
-    const classifier = getModuleDefinition(unit).classifyError
-    if (classifier !== undefined) {
-      classifiers.push(classifier)
-    }
-  }
-
   let closed = false
 
   const registry: UnitRegistry<Env> = {
@@ -182,15 +171,6 @@ export function createUnitRegistry<Env>(server: UnitSource, env: AppEnv<Env>, lo
     configRefresh,
     readyTasks: [],
     routes: [],
-    classifyError(error: unknown): SystemError | null {
-      for (const classifier of classifiers) {
-        const classified = classifier(error)
-        if (classified !== null) {
-          return classified
-        }
-      }
-      return null
-    },
     async close(): Promise<void> {
       if (closed) {
         return

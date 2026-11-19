@@ -1,14 +1,14 @@
 import Fastify from 'fastify'
 
-import { registerCookie } from './cookie.js'
-import { createLoggerOptions } from './logging.js'
-import { registerOpenApi } from './openapi.js'
-import { createRequestIdOptions, registerRequestId } from './request-id.js'
-import { registerResponse } from './response.js'
-import { installRouteSchemaGuard, registerSchema } from './schema.js'
+import { registerCookie } from './modules/cookie/index.js'
+import { createLoggerOptions } from './modules/logging/index.js'
+import { registerOpenApi } from './modules/openapi/index.js'
+import { createRequestIdOptions, registerRequestId } from './modules/request-id/index.js'
+import { registerResponse } from './modules/response/index.js'
+import { installRouteSchemaGuard, registerSchema } from './modules/schema/index.js'
 
-import type { ConfigEnv } from '../env.js'
-import type { AppIdentity, ErrorClassifier } from '../types.js'
+import type { ConfigEnv } from './modules/env/index.js'
+import type { AppIdentity } from './types.js'
 import type { FastifyInstance } from 'fastify'
 
 /**
@@ -34,8 +34,6 @@ export function createDocumentFastify(): FastifyInstance {
 export interface CoreRegistrationOptions {
   identity: AppIdentity
   env: ConfigEnv
-  /** 单元错误分类（各单元定义里声明的分类器按声明序求值） */
-  classifyError?: ErrorClassifier
   /** 取最新配置中某个键的访问器（cookie domain 等惰性取值） */
   readConfig: (key: string) => unknown
 }
@@ -59,7 +57,7 @@ export async function registerDocumentCore(app: FastifyInstance, options: Pick<C
 export async function registerCore(app: FastifyInstance, options: CoreRegistrationOptions): Promise<void> {
   registerSchemaContract(app)
   registerCookie(app, { env: options.env, readConfig: options.readConfig })
-  registerResponse(app, { classifyError: options.classifyError })
+  registerResponse(app)
   await registerOpenApi(app, {
     title: options.identity.title,
     version: options.identity.version,
