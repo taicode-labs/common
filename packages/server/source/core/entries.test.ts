@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { createTestServer } from './test-support/test-server.js'
 import { generateOpenApi, refreshConfig, startServer } from './entries.js'
 import { created, defineRouter, raw } from './router.js'
-import { defineServer } from './server.js'
+import { definePlugin, defineServer } from './server.js'
 import { defineClient, defineConfig, defineService, defineStore } from './units.js'
 
 const ORIGINAL_ENV = { ...process.env }
@@ -159,6 +159,15 @@ function createDemo() {
     },
   })
 
+  const readyPlugin = definePlugin({
+    name: 'ready',
+    setup: (_app, ctx) => {
+      ctx.onReady(() => {
+        state.readyTasks += 1
+      })
+    },
+  })
+
   const server = defineServer({
     app: { service: 'demo', title: 'Demo', version: '1.0.0' },
     stores: [database],
@@ -166,11 +175,7 @@ function createDemo() {
     clients: [webhook],
     services: [userService],
     routes: [helloRouter, createWidgetRouter, rawRouter, boomRouter],
-    plugins: async (_app, ctx) => {
-      ctx.onReady(() => {
-        state.readyTasks += 1
-      })
-    },
+    plugins: [readyPlugin],
   })
 
   return { server, state }
@@ -346,6 +351,34 @@ describe('createTestServer', () => {
     } finally {
       await second.app.close()
     }
+  })
+})
+
+describe('plugins', () => {
+  const identity = { service: 'demo', title: 'Demo', version: '1.0.0' }
+
+  it('按数组序执行，且都在路由注册之前', async () => {
+    const order: string[] = []
+    const first = definePlugin({ name: 'first', setup: () => { order.push('first') } })
+    const second = definePlugin({ name: 'second', setup: () => { order.push('second') } })
+
+    const server = defineServer({ app: identity, stores: [], configs: [], services: [], routes: [], plugins: [first, second] })
+    const ts = await createTestServer(server)
+
+    try {
+      expect(order).toEqual(['first', 'second'])
+    } finally {
+      await ts.app.close()
+    }
+  })
+
+  it('重名在装配期直接报错', async () => {
+    const a = definePlugin({ name: 'dup', setup: () => {} })
+    const b = definePlugin({ name: 'dup', setup: () => {} })
+
+    const server = defineServer({ app: identity, stores: [], configs: [], services: [], routes: [], plugins: [a, b] })
+
+    await expect(createTestServer(server)).rejects.toThrow(/重复的 name/)
   })
 })
 

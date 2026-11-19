@@ -1,4 +1,4 @@
-import type { AppIdentity, LoggerLike, PermissionRoleDefinition } from './types.js'
+import type { AppIdentity, AppInstance, LoggerLike, PermissionRoleDefinition } from './types.js'
 import type { ClientUnit, ConfigUnit, ModuleKind, ModuleUnit, ServiceUnit, StoreUnit, ViewOf } from './units.js'
 import type { AnyRouter } from './router.js'
 
@@ -26,8 +26,16 @@ export interface ServerDefinition<
   readonly services: Services
   /** 唯一的路由面：一条 `defineRouter` 就是一条路由 */
   readonly routes: readonly AnyRouter[]
-  /** Fastify 逃生口：只挂钩子 / 装饰器 / `onReady`，**不得注册路由** */
-  readonly plugins?: (app: import('./types.js').AppInstance, ctx: PluginContext<Configs, Clients, Services>) => void | Promise<void>
+  /**
+   * Fastify 逃生口：只挂钩子 / 装饰器 / `onReady`，**不得注册路由**。
+   *
+   * 有序数组，**数组位置即执行序**（与单元数组同一取向）；每一项都必须是
+   * `definePlugin` 的产物。
+   *
+   * `NoInfer`：插件的上下文泛型只做**校验**，不参与推导——否则插件声明的宽类型会把
+   * 单元槽位从元组退化成 `readonly ConfigUnit[]`，`ts.configs.settings` 就丢了。
+   */
+  readonly plugins?: readonly PluginUnit<NoInfer<Configs>, NoInfer<Clients>, NoInfer<Services>>[]
 }
 
 /**
@@ -52,6 +60,89 @@ export interface PluginContext<
   readonly clients: ViewOf<Clients, 'client'>
   readonly services: ViewOf<Services, 'service'>
   onReady(task: () => void | Promise<void>): void
+}
+
+/** 插件的注册函数：拿根实例与视图，**不参与生命周期** */
+export type PluginSetup<
+  Configs extends readonly ConfigUnit[] = readonly ConfigUnit[],
+  Clients extends readonly ClientUnit[] = readonly ClientUnit[],
+  Services extends readonly ServiceUnit[] = readonly ServiceUnit[],
+> = (app: AppInstance, ctx: PluginContext<Configs, Clients, Services>) => void | Promise<void>
+
+export interface PluginDefinition<
+  Name extends string = string,
+  Configs extends readonly ConfigUnit[] = readonly ConfigUnit[],
+  Clients extends readonly ClientUnit[] = readonly ClientUnit[],
+  Services extends readonly ServiceUnit[] = readonly ServiceUnit[],
+> {
+  /** 唯一名字：日志字段与重名校验用（`plugins` 数组里不得重复） */
+  readonly name: Name
+  setup: PluginSetup<Configs, Clients, Services>
+}
+
+/**
+ * 插件的运行时形状：与单元一样是「值对象」——只带 `kind` / `name`，定义收在 `WeakMap` 里。
+ *
+ * 三个视图泛型只是类型载体（`setup` 永不赋值），作用是把插件声明的上下文与
+ * `defineServer` 推断出的槽位对齐：声明得比服务窄 / 宽都会在这一步报编译错误。
+ */
+export interface PluginUnit<
+  Configs extends readonly ConfigUnit[] = readonly ConfigUnit[],
+  Clients extends readonly ClientUnit[] = readonly ClientUnit[],
+  Services extends readonly ServiceUnit[] = readonly ServiceUnit[],
+> {
+  readonly kind: 'plugin'
+  readonly name: string
+  /** 仅类型载体（永不赋值）：插件上下文的槽位声明 */
+  readonly setup?: PluginSetup<Configs, Clients, Services>
+}
+
+const pluginDefinitions = new WeakMap<object, CompiledPluginDefinition>()
+
+interface CompiledPluginDefinition {
+  readonly name: string
+  readonly setup: (app: unknown, ctx: unknown) => void | Promise<void>
+}
+
+/** 读取插件定义；不是 `definePlugin` 产出的对象直接报错 */
+export function getPluginDefinition(unit: PluginUnit): CompiledPluginDefinition {
+  const definition = pluginDefinitions.get(unit)
+  if (definition === undefined) {
+    throw new Error(`[plugin] "${String(unit?.name)}" 不是 definePlugin 的产物`)
+  }
+  return definition
+}
+
+/**
+ * 声明一个插件：装饰器 / 钩子 / `onReady` 都挂在这里，**按 `plugins` 数组序执行**。
+ *
+ * ```ts
+ * export const requestTimingPlugin = definePlugin({
+ *   name: 'request-timing',
+ *   setup(app, ctx: DemoPluginContext) {
+ *     app.addHook('onSend', …)
+ *   },
+ * })
+ * ```
+ *
+ * `ctx` 的注解（如 `PluginContext<[typeof settings], …, …>`）决定槽位泛型；
+ * 不写注解则按最宽的视图处理（键退化为索引签名）。
+ */
+export function definePlugin<Name extends string, Configs extends readonly ConfigUnit[], Clients extends readonly ClientUnit[], Services extends readonly ServiceUnit[]>(definition: PluginDefinition<Name, Configs, Clients, Services>): PluginUnit<Configs, Clients, Services> {
+  if (typeof definition?.name !== 'string' || definition.name === '') {
+    throw new Error('[plugin] 缺少 name：插件必须有非空名字（它同时是日志字段）')
+  }
+  if (typeof definition.setup !== 'function') {
+    throw new Error(`[plugin] "${definition.name}" 缺少 setup 注册函数`)
+  }
+
+  const unit: PluginUnit<Configs, Clients, Services> = { kind: 'plugin', name: definition.name }
+  pluginDefinitions.set(unit, {
+    name: definition.name,
+    setup: definition.setup as (app: unknown, ctx: unknown) => void | Promise<void>,
+  })
+  Object.freeze(unit)
+  return unit
 }
 
 export const SERVER_BRAND = 'taicode.server'

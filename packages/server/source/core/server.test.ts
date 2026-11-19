@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { defineServer } from './server.js'
+import { definePlugin, defineServer } from './server.js'
 import { defineConfig, defineService, defineStore } from './units.js'
 
 import type { ServerEnv } from './server.js'
@@ -39,6 +39,17 @@ describe('defineServer', () => {
     expect(server.definition.stores).toEqual([database])
     expect(server.definition.roles).toEqual([role])
     expect(server.definition.routes).toEqual([])
+  })
+
+  it('definePlugin 产出与单元同形状的值对象，并校验 name / setup', () => {
+    const plugin = definePlugin({ name: 'timing', setup: () => {} })
+
+    expect(plugin.kind).toBe('plugin')
+    expect(plugin.name).toBe('timing')
+    expect(Object.isFrozen(plugin)).toBe(true)
+
+    expect(() => definePlugin({ name: '', setup: () => {} })).toThrow(/缺少 name/)
+    expect(() => definePlugin({ name: 'timing' } as never)).toThrow(/缺少 setup/)
   })
 
   it('Env 由 store / config 单元推导，调用处不写泛型', () => {

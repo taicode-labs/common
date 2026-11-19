@@ -32,7 +32,7 @@ export const server = defineServer({
   configs: [settings],
   clients: [profileClient],
   services: [todoService],
-  plugins: requestTimingPlugin,
+  plugins: [requestTimingPlugin],
   routes: [
     healthRoute,
     settingsRoute,
