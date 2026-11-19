@@ -25,6 +25,7 @@
     "prepublishOnly": "npm run build",
     "dev": "tsc -p tsconfig.json --watch",
     "demo": "pnpm run build && node demo/main.ts",
+    "demo:test": "pnpm run build && vitest run --config demo/vitest.config.ts",
     "demo:typecheck": "tsc -p demo --noEmit"
   },
   "files": [

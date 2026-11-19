@@ -16,7 +16,10 @@ export interface Todo {
  */
 export const memoryStore = defineStore({
   name: 'memory',
-  create() {
+  create(ctx) {
+    // store / config 才能读 env；本 demo 用不到，这里保留引用以演示位置
+    void ctx.env
+
     return {
       connected: false,
       todos: new Map<string, Todo>(),

@@ -31,7 +31,9 @@ export const healthRoute = defineRouter({
     storeConnected: z.boolean(),
     uptimeSeconds: z.number(),
   }),
-  handler: (_request, ctx) => ctx.services.todo.health(),
+  handler: (_request, ctx) => {
+     return ctx.services.todo.health()
+  },
 })
 
 export const settingsRoute = defineRouter({
