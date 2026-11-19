@@ -295,9 +295,8 @@ Fastify 的路由本身很快，问题在**注册面**：
 |---|---|---|
 | 注册方式 | `app.get(path, { schema }, handler)`，命令式、有副作用 | `routes: [getAccountRouter, …]`，一条路由一个 `defineRouter` 对象 |
 | schema | 可选，且与 handler 类型分离 | 必填；params / query / body / response 从 schema 推导类型 |
-| 元信息 | `operationId` / `tags` / `x-permissions` 塞在 `schema` 里，漏写只在启动期报错 | 一等字段，路由声明处补全 |
-| 权限 | `routerSchema()` 手工产出 `x-permissions` | `permissions` 字段自动映射 |
-| 访问控制 | `routeOptions.config.accessControls` 无类型袋子 | `access` 字段，取值受约束 |
+| 元信息 | `operationId` / `tags` 塞在 `schema` 里，漏写只在启动期报错 | 一个 `openapi` 键，路由声明处补全 |
+| 权限与访问 | `routerSchema()` 手工产出 `x-permissions`；`config.accessControls` 是另一个无类型袋子 | 一个 `access` 字段同时回答「要不要登录」与「谁能调」 |
 | 限流 | `config.rateLimit` 无类型袋子 | `rateLimit` 字段 |
 | 出文档 | 依赖已注册的 Fastify 实例；第二条装配路径 | 同一份路由表；不启动服务 |
 | 测试 | 需要 boot 实例才能检查路由 | 路由表可单独检查 |
@@ -310,18 +309,45 @@ Fastify 的路由本身很快，问题在**注册面**：
 ```ts
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
-export interface RouterDefinition<Params, Query, Body, Response, Config, Clients, Services> {
-  method: HttpMethod
-  /** 完整路径，含业务前缀；Fastify 的 :param / * 语法 */
-  path: string
-  /** 必填，全局唯一；OpenAPI 的 operationId 与测试里的路由定位键 */
+/** 角色 key：与 `definition.roles[].key`、`AuthUser.roles` 是同一套词汇 */
+export type RoleKey = string
+
+/**
+ * 「谁能调」——一条路由只回答这一个问题。
+ *
+ * - `'public'`：不需要登录
+ * - `'authenticated'`：登录即可，不绑定角色
+ * - `{ roles }`：登录，且由权限中心按角色 key 判定；`[]` = 不自动绑定任何角色
+ * - `{ securityCode: true, roles? }`：在登录之上再加安全码
+ * - `{ ignorePermission: true, roles? }`：登录但跳过权限中心判定（系统 / 内部调用）
+ */
+export type RouterAccess =
+  | 'public'
+  | 'authenticated'
+  | { readonly roles: readonly RoleKey[] }
+  | { readonly securityCode: true; readonly roles?: readonly RoleKey[] }
+  | { readonly ignorePermission: true; readonly roles?: readonly RoleKey[] }
+
+/** 出文档需要的全部信息：集中一个键，注册期原样展开进 Fastify schema */
+export interface RouterOpenApi {
+  /** 必填，全局唯一；文档的 operationId，也是测试里定位路由的键 */
   operationId: string
   summary: string
   description: string
   tags?: readonly string[]
-  permissions: RouterPermission   // 必填；[] = 不自动绑定任何角色
-  access?: AccessControl
-  rateLimit?: RateLimitRule | false
+  deprecated?: boolean
+}
+
+export interface RouterDefinition<Params, Query, Body, Response, Config, Clients, Services> {
+  // —— HTTP 事实 ——
+  method: HttpMethod
+  /** 完整路径，含业务前缀；Fastify 的 :param / * 语法 */
+  path: string
+
+  // —— 谁能调 ——
+  access: RouterAccess
+
+  // —— 输入输出 ——
   request?: {
     params?: ZodType<Params>
     query?: ZodType<Query>
@@ -330,6 +356,14 @@ export interface RouterDefinition<Params, Query, Body, Response, Config, Clients
   }
   response: ZodType<Response>     // 必填：没有它就没有序列化与类型
   status?: 200 | 201
+
+  // —— 运维 ——
+  rateLimit?: RateLimitRule | false
+
+  // —— 文档 ——
+  openapi: RouterOpenApi
+
+  // —— 实现 ——
   handler: (
     request: RouteRequest<Params, Query, Body>,
     ctx: RouteContext<Config, Clients, Services>,
@@ -349,13 +383,15 @@ export function defineRouter<Params, Query, Body, Response, Config, Clients, Ser
 export const getAccountRouter = defineRouter({
   method: 'GET',
   path: '/accounts/:id',
-  operationId: 'getAccount',
-  summary: '读取账户',
-  description: '按 id 返回账户详情',
-  tags: ['account'],
-  permissions: ['account.basic'],
+  access: { roles: ['account.basic'] },
   request: { params: z.object({ id: z.string().uuid() }) },
   response: accountSchema,
+  openapi: {
+    operationId: 'getAccount',
+    summary: '读取账户',
+    description: '按 id 返回账户详情',
+    tags: ['account'],
+  },
   handler: async ({ params }, { services }) => services.account.get(params.id),
 })
 ```
@@ -365,13 +401,15 @@ export const getAccountRouter = defineRouter({
 export const createAccountRouter = defineRouter({
   method: 'POST',
   path: '/accounts',
-  operationId: 'createAccount',
-  summary: '创建账户',
-  description: '创建后返回完整账户',
-  tags: ['account'],
-  permissions: ['account.admin'],
+  access: { roles: ['account.admin'] },
   request: { body: createAccountSchema },
   response: accountSchema,
+  openapi: {
+    operationId: 'createAccount',
+    summary: '创建账户',
+    description: '创建后返回完整账户',
+    tags: ['account'],
+  },
   handler: async ({ body }, { services }) => created(await services.account.create(body)),
 })
 ```
@@ -382,11 +420,23 @@ export const createAccountRouter = defineRouter({
 routes: [getAccountRouter, createAccountRouter, deleteAccountRouter]
 ```
 
+字段顺序就是阅读顺序：**HTTP 事实 → 谁能调 → 输入输出 → 运维 → 文档 → 实现**。看一个对象时先知道
+「这是什么接口、谁能调」，再看契约，最后才是实现。
+
+字段按职责分组，每组只有一个归属，没有第二处可写：
+
+- `access`：权限与登录要求。不再有独立的 `permissions` 字段——「要不要登录」和「谁能调」本来就是
+  同一个问题的两半，拆成两个字段只会写出 `permissions: []` + `access: 'public'` 这类互相矛盾的值。
+- `openapi`：全部文档信息（`operationId` / `summary` / `description` / `tags` / `deprecated`）。
+  注册期展开写进 Fastify schema，不再散落在路由对象的顶层。
+- `request` / `response` / `status`：输入输出契约。
+- `rateLimit`：只影响运行期计数，与文档、权限无关。
+
 规则：
 
 - **路径写全**：没有 `group` / `prefix`，`/accounts/:id` 在文件里就能直接搜到。代价是前缀重复；
   收益是「一条路由一个文件、URL 与文件一一对应」，且路由表不再依赖装配顺序拼接。
-- **`operationId` 必填且全局唯一**；`method + path` 重复在注册期报错，错误信息带两个 `operationId`。
+- **`openapi.operationId` 必填且全局唯一**；`method + path` 重复在注册期报错，错误信息带两个 `operationId`。
 - **handler 的参数类型来自它自己那个对象**：`request` 里声明了什么，`params` / `query` / `body` 就是什么。
 - **Router 是纯数据**：`handler` 只是闭包，注册期不执行，因此出文档 / 生成前端类型 / 核对权限目录都只读数组。
 - **数组顺序即路由表顺序**，只影响 `testServer.routes` 的呈现与 OpenAPI 的输出顺序，不影响匹配。
@@ -440,20 +490,25 @@ export function raw(respond: (reply: FastifyReply) => void | Promise<void>): Raw
 每条 Router 在启动期被编译成 Fastify 的 `routeOptions`：
 
 ```ts
+const { operationId, summary, description, tags, deprecated } = openapi
+
 app.route({
   method,
   url: path,
   schema: {
+    // 文档信息原样展开；类型层面就要求写全，不存在「运行时才发现漏了」
     operationId,
     summary,
     description,
     tags,
-    'x-permissions': permissions,
-    params,
-    querystring: query,
-    headers,
-    body,
-    response: { [status]: responseEnvelopeSchema(response) },
+    deprecated,
+    // 线格式不变：权限中心读的仍是角色 key 数组 x-permissions
+    'x-permissions': toRoleKeys(access),
+    params: request?.params,
+    querystring: request?.query,
+    headers: request?.headers,
+    body: request?.body,
+    response: { [status ?? 200]: responseEnvelopeSchema(response) },
   },
   config: {
     accessControls: toAccessControls(access),
@@ -464,19 +519,51 @@ app.route({
 })
 ```
 
+`access` 在这里被拆成两份给 Fastify，拆分规则只有两条：
+
+```ts
+/** 角色 key 只出现在 `{ roles }` / `{ securityCode }` / `{ ignorePermission }` 里 */
+function toRoleKeys(access: RouterAccess): readonly RoleKey[] {
+  return typeof access === 'object' ? (access.roles ?? []) : []
+}
+
+function toAccessControls(access: RouterAccess): AccessControl[] {
+  if (access === 'public') return ['NoLoginRequired']
+  if (access === 'authenticated') return []
+  if ('securityCode' in access) return ['RequiredSecurityCode']
+  if ('ignorePermission' in access) return ['IgnorePermission']
+  return []
+}
+```
+
 - `request` 的四个 schema 直接交给 `fastify-type-provider-zod` 的 validator；校验失败由统一错误处理映射成 400 `INVALID_INPUT`。
 - `response` 是**数据 schema**，路由层自动套上 `{ status: 'SUCCESS', message: 'ok', data }` 信封后再交给 serializer。
 - 信封与错误映射属于 core，业务不可替换（§6）。
-- `operationId` / `summary` / `description` / `tags` / `permissions` 由路由层自动写进 schema，`installRouteSchemaGuard` 因此不会因为「业务忘写元信息」而在启动期失败。
+- `openapi` 的四项由路由层展开进 schema，`installRouteSchemaGuard` 因此不会因为「业务忘写元信息」而在启动期失败。
+- `x-permissions` / `accessControls` 只由 `access` 编译而来，业务不会再手写这两个字段。
 
 ### 4.5 权限与访问控制
 
-- `permissions`：角色 key 数组，映射为 `x-permissions`。空数组表示「不自动绑定任何角色」。
-- `access`：
-  - `'authenticated'`（默认）：需要登录，按 `permissions` 判定。
-  - `'public'`：`NoLoginRequired`。
-  - `'ignorePermission'`：`IgnorePermission`。
-  - `'securityCode'`：`RequiredSecurityCode`。
+「谁能调」只有 `access` 一个声明处。注册期按 §4.4 的映射拆成两份交给 Fastify：
+
+| `access` | 需要登录 | `x-permissions` | `accessControls` |
+|---|---|---|---|
+| `'public'` | 否 | `[]` | `['NoLoginRequired']` |
+| `'authenticated'` | 是 | `[]` | `[]` |
+| `{ roles }` | 是 | `roles` | `[]` |
+| `{ securityCode: true, roles? }` | 是 | `roles ?? []` | `['RequiredSecurityCode']` |
+| `{ ignorePermission: true, roles? }` | 是 | `roles ?? []` | `['IgnorePermission']` |
+
+**为什么合并成一个字段**：旧的 `permissions` + `access` 是两个正交的平级字段，能写出互相矛盾的值
+（`permissions: []` + `access: 'public'`），读一条路由要在两处拼出完整策略。现在三种「没有角色」的
+情形各自有名字——不登录、登录即可、登录但跳过判定——类型上就写不出矛盾组合。
+
+**为什么叫 `roles` 不叫 `permissions`**：同一个 key 在 `definition.roles[].key`、`AuthUser.roles`
+里都叫角色，唯独路由上叫 `permissions`，读的人得在脑子里做一次翻译。现在路由上也写 `roles`，
+只在写给权限中心的线格式处沿用 `x-permissions`（那是既有协议，不改）。
+
+- `roles` 的元素是**角色 key**，命中后由权限中心完成判定；`[]` 表示不自动绑定任何角色（只有管理员能调）。
+- `'authenticated'` 与 `{ roles: [] }` 编译结果完全相同，前者只是给人读的简写。
 - 角色元数据只在 `definition.roles` 声明一次；路由上只写 key 引用。
 - 权限目录的唯一来源仍是 OpenAPI 文档；路由层保证每条路由都出现在文档里，因此不会出现「接口活着、权限系统里没有」。
 
@@ -492,12 +579,19 @@ app.route({
 路由层在注册时收集 `RouteRecord[]`：
 
 ```ts
+export type RouteAccessMode = 'public' | 'authenticated' | 'securityCode' | 'ignorePermission'
+
+/** 归一后的访问策略：声明期的字符串简写被展开成 mode，角色 key 单独列出 */
+export interface RouteAccessRecord {
+  readonly mode: RouteAccessMode
+  readonly roles: readonly RoleKey[]
+}
+
 export interface RouteRecord {
   readonly method: HttpMethod
   readonly path: string
   readonly operationId: string
-  readonly permissions: readonly string[]
-  readonly access: AccessControl
+  readonly access: RouteAccessRecord
   readonly source: 'system' | 'business'
 }
 ```
@@ -723,7 +817,11 @@ export default defineTestData({
 `testServer.routes` 可用于路由表断言：
 
 ```ts
-expect(testServer.routes.every(route => route.source === 'system' || route.permissions.length > 0)).toBe(true)
+expect(
+  testServer.routes.every(
+    route => route.source === 'system' || route.access.roles.length > 0,
+  ),
+).toBe(true)
 ```
 
 ### 8.5 认证
@@ -745,7 +843,7 @@ expect(testServer.routes.every(route => route.source === 'system' || route.permi
 | 单元 | `defineStore` / `defineClient` / `defineService` 形状一致：`name` + `create` + 可选 `init` / `clean` / `dispose` / `classifyError`；`name` 在槽位内唯一 |
 | 服务依赖 | `uses: [otherUnit]`，声明序即依赖序；被依赖者必须排在数组前面 |
 | 路由注册 | 只有 `routes`；`plugins` 注册路由即启动失败 |
-| 路由声明 | 唯一形态是一条路由一个 `defineRouter` 对象（handler 在对象里）；`operationId` / `summary` / `description` / `permissions` / `response` 必填 |
+| 路由声明 | 唯一形态是一条路由一个 `defineRouter` 对象（handler 在对象里）；`access` / `response` / `openapi.operationId` / `openapi.summary` / `openapi.description` 必填 |
 | 信封 | `{ status, message, data }`；成功 `status: 'SUCCESS'`，错误 `status` 是错误码字符串 |
 | 状态码 | `UserError→400`、`SystemError→500`、zod→400、serde→500、存储分类器→500、未知→500、404→`NOT_IMPLEMENTED` |
 | 错误判定 | `UserError.is()` / `SystemError.is()`，不用 `instanceof` |
@@ -776,6 +874,9 @@ expect(testServer.routes.every(route => route.source === 'system' || route.permi
 - 声明式路由表让「校验 / 类型 / 文档 / 权限」来自同一份数据，出文档也不再需要第二条装配路径。
 - 一个对象就是一条路由：元信息与 handler 在同一处，`operationId` 显式唯一，不存在「契约改了实现没改」的错位。
   `Router` 仍是纯数据（handler 只是闭包），所以出文档、生成前端类型、核对权限目录都只读数组。
+- 「谁能调」是一个 `access` 字段：旧的 `permissions` + `access` 是两个平级字段，既能写出矛盾组合，
+  又让同一个角色 key 在两处叫两个名字。
+- 文档信息收进 `openapi` 一个键：注册期整体展开，路由对象顶层只留 HTTP 事实、访问策略、契约与实现。
 - 抽象的是注册面，不是 HTTP 引擎；路径匹配仍由 Fastify 负责。
 
 代价：多一层学习成本；`defineRouter` 里字段较多，单条路由的书写量略增；路径写全，前缀重复；
@@ -1001,13 +1102,15 @@ import { accountSchema } from '../infra/schemas.js'
 export const getAccountRouter = defineRouter({
   method: 'GET',
   path: '/accounts/:id',
-  operationId: 'getAccount',
-  summary: '读取账户',
-  description: '按 id 返回账户详情；不存在时返回 404',
-  tags: ['account'],
-  permissions: ['account.basic'],
+  access: { roles: ['account.basic'] },
   request: { params: z.object({ id: z.string().uuid() }) },
   response: accountSchema,
+  openapi: {
+    operationId: 'getAccount',
+    summary: '读取账户',
+    description: '按 id 返回账户详情；不存在时返回 404',
+    tags: ['account'],
+  },
   handler: async ({ params }, { services }) => services.account.get(params.id),
 })
 ```
@@ -1021,11 +1124,7 @@ import { accountSchema } from '../infra/schemas.js'
 export const listAccountsRouter = defineRouter({
   method: 'GET',
   path: '/accounts',
-  operationId: 'listAccounts',
-  summary: '分页查询账户',
-  description: '按关键字与状态分页，游标式翻页',
-  tags: ['account'],
-  permissions: ['account.admin'],
+  access: { roles: ['account.admin'] },
   rateLimit: { limit: 60, window: 60 },
   request: {
     query: z.object({
@@ -1036,6 +1135,12 @@ export const listAccountsRouter = defineRouter({
     }),
   },
   response: z.object({ items: z.array(accountSchema), nextCursor: z.string().nullable() }),
+  openapi: {
+    operationId: 'listAccounts',
+    summary: '分页查询账户',
+    description: '按关键字与状态分页，游标式翻页',
+    tags: ['account'],
+  },
   handler: async ({ query }, { services }) => services.account.list(query),
 })
 ```
@@ -1049,15 +1154,17 @@ import { accountSchema } from '../infra/schemas.js'
 export const createAccountRouter = defineRouter({
   method: 'POST',
   path: '/accounts',
-  operationId: 'createAccount',
-  summary: '创建账户',
-  description: '创建后返回完整账户',
-  tags: ['account'],
-  permissions: ['account.admin'],
+  access: { roles: ['account.admin'] },
   request: {
     body: z.object({ email: z.string().email(), password: z.string().min(8).max(72) }),
   },
   response: accountSchema,
+  openapi: {
+    operationId: 'createAccount',
+    summary: '创建账户',
+    description: '创建后返回完整账户',
+    tags: ['account'],
+  },
   handler: async ({ body }, { services }) => created(await services.account.create(body)),
 })
 ```
@@ -1069,13 +1176,15 @@ import { defineRouter, raw, z } from '@taicode/common-server'
 export const deleteAccountRouter = defineRouter({
   method: 'DELETE',
   path: '/accounts/:id',
-  operationId: 'deleteAccount',
-  summary: '删除账户',
-  description: '软删除；成功返回 204',
-  tags: ['account'],
-  permissions: ['account.admin'],
+  access: { roles: ['account.admin'] },
   request: { params: z.object({ id: z.string().uuid() }) },
   response: z.null(),
+  openapi: {
+    operationId: 'deleteAccount',
+    summary: '删除账户',
+    description: '软删除；成功返回 204',
+    tags: ['account'],
+  },
   handler: async ({ params }, { services }) => {
     await services.account.remove(params.id)
     return raw(reply => reply.code(204).send())
@@ -1090,13 +1199,15 @@ import { defineRouter, z } from '@taicode/common-server'
 export const issueAccountSessionRouter = defineRouter({
   method: 'POST',
   path: '/accounts/:id/session',
-  operationId: 'issueAccountSession',
-  summary: '为账户签发会话',
-  description: '管理端代登录，写入 httpOnly cookie',
-  tags: ['account'],
-  permissions: ['account.admin'],
+  access: { roles: ['account.admin'] },
   request: { params: z.object({ id: z.string().uuid() }) },
   response: z.object({ token: z.string() }),
+  openapi: {
+    operationId: 'issueAccountSession',
+    summary: '为账户签发会话',
+    description: '管理端代登录，写入 httpOnly cookie',
+    tags: ['account'],
+  },
   handler: async ({ params }, { services, setCookie }) => {
     const { token } = await services.account.issueSession(params.id)
     setCookie('session', token, { httpOnly: true, sameSite: 'lax', path: '/' })
@@ -1106,19 +1217,20 @@ export const issueAccountSessionRouter = defineRouter({
 ```
 
 ```ts
-// routes/runtime-clock.ts —— 公开路由，permissions 写 []
+// routes/runtime-clock.ts —— 公开路由，access 一个字段说清
 import { defineRouter, z } from '@taicode/common-server'
 
 export const runtimeClockRouter = defineRouter({
   method: 'GET',
   path: '/runtime/clock',
-  operationId: 'getRuntimeClock',
-  summary: '读取服务器时间',
-  description: '公开接口，用于探活与时钟偏差检查',
-  tags: ['runtime'],
   access: 'public',
-  permissions: [],
   response: z.object({ now: z.string().datetime() }),
+  openapi: {
+    operationId: 'getRuntimeClock',
+    summary: '读取服务器时间',
+    description: '公开接口，用于探活与时钟偏差检查',
+    tags: ['runtime'],
+  },
   handler: async () => ({ now: new Date().toISOString() }),
 })
 ```
@@ -1130,11 +1242,7 @@ import { defineRouter, z } from '@taicode/common-server'
 export const sendNoticeRouter = defineRouter({
   method: 'POST',
   path: '/notices',
-  operationId: 'sendNotice',
-  summary: '发送通知',
-  description: '异步投递，立即返回受理回执',
-  tags: ['notice'],
-  permissions: ['notice.admin'],
+  access: { roles: ['notice.admin'] },
   request: {
     body: z.object({
       accountId: z.string().uuid(),
@@ -1143,6 +1251,12 @@ export const sendNoticeRouter = defineRouter({
     }),
   },
   response: z.object({ id: z.string().uuid(), acceptedAt: z.string().datetime() }),
+  openapi: {
+    operationId: 'sendNotice',
+    summary: '发送通知',
+    description: '异步投递，立即返回受理回执',
+    tags: ['notice'],
+  },
   // 只返回受理回执：真正的投递由 services.dispatcher 在后台完成
   handler: async ({ body }, { services }) => services.notice.send(body),
 })
@@ -1155,12 +1269,14 @@ import { defineRouter, raw, z } from '@taicode/common-server'
 export const streamNoticesRouter = defineRouter({
   method: 'GET',
   path: '/notices/stream',
-  operationId: 'streamNotices',
-  summary: '订阅通知流',
-  description: 'SSE 长连接；客户端断开即结束',
-  tags: ['notice'],
-  permissions: ['notice.admin'],
+  access: { roles: ['notice.admin'] },
   response: z.null(),
+  openapi: {
+    operationId: 'streamNotices',
+    summary: '订阅通知流',
+    description: 'SSE 长连接；客户端断开即结束',
+    tags: ['notice'],
+  },
   handler: async (_request, { services, requestId }) =>
     raw(async reply => {
       reply.raw.writeHead(200, {
@@ -1383,7 +1499,7 @@ describe('GET /accounts/:id', () => {
 describe('路由表', () => {
   it('每条业务路由都有权限声明', () => {
     const business = testServer.routes.filter(route => route.source === 'business')
-    expect(business.every(route => route.access === 'public' || route.permissions.length > 0)).toBe(true)
+    expect(business.every(route => route.access.mode === 'public' || route.access.roles.length > 0)).toBe(true)
   })
 })
 
