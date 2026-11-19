@@ -1,0 +1,34 @@
+import { defineStore } from '../../output/index.js'
+
+/** 一条待办 */
+export interface Todo {
+  readonly id: string
+  readonly title: string
+  readonly done: boolean
+  readonly createdAt: string
+}
+
+/**
+ * store 层：**我们拥有的基础设施**，谁都不依赖它。
+ *
+ * 演示里是进程内一张表；换成数据库时，这里就是连接池 / 客户端的位置，`dispose` 负责关连接。
+ * `connected` 只是把生命周期暴露出来，方便在 `/health` 里看到 `init` / `dispose` 确实被执行。
+ */
+export const memoryStore = defineStore({
+  name: 'memory',
+  create() {
+    return {
+      connected: false,
+      todos: new Map<string, Todo>(),
+    }
+  },
+  init(store) {
+    store.connected = true
+  },
+  clean(store) {
+    store.todos.clear()
+  },
+  dispose(store) {
+    store.connected = false
+  },
+})
