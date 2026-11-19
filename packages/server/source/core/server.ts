@@ -1,5 +1,5 @@
 import type { AppIdentity, LoggerLike, PermissionRoleDefinition } from './types.js'
-import type { ClientUnit, ConfigUnit, ServiceUnit, StoreUnit, ViewOf } from './units.js'
+import type { ClientUnit, ConfigUnit, ModuleKind, ModuleUnit, ServiceUnit, StoreUnit, ViewOf } from './units.js'
 import type { AnyRouter } from './router.js'
 
 /**
@@ -94,6 +94,20 @@ export type ServerServices<S> = S extends Server<AnySlot, AnySlot, AnySlot, AnyS
 /** 装配器只需「某个」定义：槽位全部擦除（`Env` 由入口单独传） */
 export type AnyServer = Server<AnySlot, AnySlot, AnySlot, AnySlot, AnySlot>
 
+type UnionToIntersection<Union> = (Union extends unknown ? (value: Union) => void : never) extends (value: infer Intersection) => void ? Intersection : never
+
+/** 单元上标注的 `Env`（`defineStore` / `defineConfig` 的最后一个泛型） */
+type UnitEnv<Unit> = Unit extends ModuleUnit<ModuleKind, string, unknown, infer Env> ? Env : object
+
+/**
+ * 服务级 env：**由 `stores` / `configs` 单元的 `Env` 泛型合并得出**。
+ *
+ * 只有 store / config 能读 env，所以只合并这两层；交集正是「每个单元都能拿到的字段」，
+ * 应用侧因此在 `defineServer` 上什么都不用写。
+ */
+type DefinitionEnv<Stores extends readonly StoreUnit[], Configs extends readonly ConfigUnit[]> =
+  [UnitEnv<Stores[number]> | UnitEnv<Configs[number]>] extends [never] ? object : UnionToIntersection<UnitEnv<Stores[number]> | UnitEnv<Configs[number]>>
+
 /**
  * 声明一个服务。
  *
@@ -107,17 +121,11 @@ export type AnyServer = Server<AnySlot, AnySlot, AnySlot, AnySlot, AnySlot>
  * })
  * ```
  *
- * `Env` 排在第一（与既有文档一致）：泛型参数一旦显式给出，TypeScript 就不再推断其余参数，
- * 所以应用侧通常不写泛型、让 `stores` / `configs` / `clients` / `services` 从数组字面量推断；
- * 需要把应用 env 的类型带到 `Server`（`createTestServer(...).env`）时，把槽位一起写全：
- *
- * ```ts
- * defineServer<DemoEnv, [typeof memoryStore], [typeof settings], [typeof profileClient], [typeof todoService]>(
- *   { … },
- * )
- * ```
+ * **不需要写任何泛型**：`stores` / `configs` / `clients` / `services` 从数组字面量推断，
+ * `Env` 由各单元自己的 `Env` 泛型合并（在 `defineStore` / `defineConfig` 上标注一次，
+ * `Server` 与 `createTestServer(...).env` 就自动拿到 `AppEnv<Env>`）。
  */
-export function defineServer<Env = object, Stores extends readonly StoreUnit[] = readonly StoreUnit[], Configs extends readonly ConfigUnit[] = readonly ConfigUnit[], Clients extends readonly ClientUnit[] = readonly ClientUnit[], Services extends readonly ServiceUnit[] = readonly ServiceUnit[]>(definition: ServerDefinition<Stores, Configs, Clients, Services>): Server<Env, Stores, Configs, Clients, Services> {
+export function defineServer<Stores extends readonly StoreUnit[] = readonly StoreUnit[], Configs extends readonly ConfigUnit[] = readonly ConfigUnit[], Clients extends readonly ClientUnit[] = readonly ClientUnit[], Services extends readonly ServiceUnit[] = readonly ServiceUnit[]>(definition: ServerDefinition<Stores, Configs, Clients, Services>): Server<DefinitionEnv<Stores, Configs>, Stores, Configs, Clients, Services> {
   const identity = definition?.app
   if (identity === undefined || !identity.service || !identity.title || !identity.version) {
     throw new Error('[server] defineServer 缺少 app：必须声明 { service, title, version }')

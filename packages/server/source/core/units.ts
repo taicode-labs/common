@@ -11,7 +11,7 @@ import type { AppEnv, LoggerLike } from './types.js'
  *
  * ## 名字是字面量，不是 `string`
  *
- * `ModuleUnit<Kind, Name, Value>` 的 `Name` 必须是调用方写下的字面量（`'settings'`），
+ * `ModuleUnit<Kind, Name, Value, Env>` 的 `Name` 必须是调用方写下的字面量（`'settings'`），
  * 否则 `ViewOf` 只能退化成一个索引签名——`uses: [configA]` 就映射不出 `ctx.configs.A`
  * 这个具体键。`defineConfig` 的 `Name extends string` 参数负责把字面量守住。
  *
@@ -23,17 +23,19 @@ import type { AppEnv, LoggerLike } from './types.js'
 
 export type ModuleKind = 'store' | 'config' | 'client' | 'service'
 
-export interface ModuleUnit<Kind extends ModuleKind = ModuleKind, Name extends string = string, Value = unknown> {
+export interface ModuleUnit<Kind extends ModuleKind = ModuleKind, Name extends string = string, Value = unknown, Env = object> {
   readonly kind: Kind
   readonly name: Name
   /** 仅类型载体（永不赋值）：`ViewOf` 从这里取 `Value` */
   readonly value?: Value
+  /** `Env` 的声明位（永不赋值）：`defineServer` 从这里推导服务级 env 类型 */
+  readonly env?: Env
 }
 
-export type StoreUnit<Name extends string = string, Value = unknown> = ModuleUnit<'store', Name, Value>
-export type ConfigUnit<Name extends string = string, Value = unknown> = ModuleUnit<'config', Name, Value>
-export type ClientUnit<Name extends string = string, Value = unknown> = ModuleUnit<'client', Name, Value>
-export type ServiceUnit<Name extends string = string, Value = unknown> = ModuleUnit<'service', Name, Value>
+export type StoreUnit<Name extends string = string, Value = unknown, Env = object> = ModuleUnit<'store', Name, Value, Env>
+export type ConfigUnit<Name extends string = string, Value = unknown, Env = object> = ModuleUnit<'config', Name, Value, Env>
+export type ClientUnit<Name extends string = string, Value = unknown, Env = object> = ModuleUnit<'client', Name, Value, Env>
+export type ServiceUnit<Name extends string = string, Value = unknown, Env = object> = ModuleUnit<'service', Name, Value, Env>
 
 /**
  * 每一层**允许** `uses` 的单元类型（设计 §3.2）。
@@ -174,7 +176,7 @@ function register(unit: object, definition: CompiledModuleDefinition): void {
   Object.freeze(unit)
 }
 
-function defineUnit<Kind extends ModuleKind, Name extends string, Value, Uses extends readonly ModuleUnit[], Env>(kind: Kind, definition: ModuleDefinition<Kind, Name, Value, Uses, Env>): ModuleUnit<Kind, Name, Value> {
+function defineUnit<Kind extends ModuleKind, Name extends string, Value, Uses extends readonly ModuleUnit[], Env>(kind: Kind, definition: ModuleDefinition<Kind, Name, Value, Uses, Env>): ModuleUnit<Kind, Name, Value, Env> {
   if (typeof definition?.name !== 'string' || definition.name === '') {
     throw new Error(`[module] ${kind} 缺少 name：每个单元必须有非空名字（它同时是 ctx 上的键）`)
   }
@@ -182,7 +184,7 @@ function defineUnit<Kind extends ModuleKind, Name extends string, Value, Uses ex
     throw new Error(`[module] ${kind} "${definition.name}" 缺少 create 工厂`)
   }
 
-  const unit: ModuleUnit<Kind, Name, Value> = { kind, name: definition.name }
+  const unit: ModuleUnit<Kind, Name, Value, Env> = { kind, name: definition.name }
   register(unit, {
     kind,
     name: definition.name,
@@ -196,12 +198,12 @@ function defineUnit<Kind extends ModuleKind, Name extends string, Value, Uses ex
 }
 
 /** 声明一个 store：我们拥有的基础设施（连接串来自 env），谁都不依赖它 */
-export function defineStore<Name extends string, Value, Env = object>(definition: StoreDefinition<Name, Value, Env>): StoreUnit<Name, Value> {
+export function defineStore<Name extends string, Value, Env = object>(definition: StoreDefinition<Name, Value, Env>): StoreUnit<Name, Value, Env> {
   return defineUnit('store', definition)
 }
 
 /** 声明一个 config：可刷新、可被下游层读取的配置单元（可以有多份） */
-export function defineConfig<Name extends string, Value, Uses extends readonly StoreUnit[] = [], Env = object>(definition: ConfigDefinition<Name, Value, Uses, Env>): ConfigUnit<Name, Value> {
+export function defineConfig<Name extends string, Value, Uses extends readonly StoreUnit[] = [], Env = object>(definition: ConfigDefinition<Name, Value, Uses, Env>): ConfigUnit<Name, Value, Env> {
   return defineUnit('config', definition)
 }
 

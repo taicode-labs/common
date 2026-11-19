@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest'
 import { defineServer } from './server.js'
 import { defineConfig, defineService, defineStore } from './units.js'
 
+import type { ServerEnv } from './server.js'
+
 const identity = { service: 'demo', title: 'Demo', version: '1.0.0' }
 
 describe('defineServer', () => {
@@ -37,5 +39,28 @@ describe('defineServer', () => {
     expect(server.definition.stores).toEqual([database])
     expect(server.definition.roles).toEqual([role])
     expect(server.definition.routes).toEqual([])
+  })
+
+  it('Env 由 store / config 单元推导，调用处不写泛型', () => {
+    interface DemoEnv {
+      readonly APP_GREETING?: string
+    }
+
+    const database = defineStore<'database', object, DemoEnv>({ name: 'database', create: () => ({}) })
+    const settings = defineConfig<'settings', { readonly greeting: string }, [], DemoEnv>({
+      name: 'settings',
+      create: () => ({ greeting: 'hi' }),
+    })
+
+    const server = defineServer({ app: identity, stores: [database], configs: [settings], services: [], routes: [] })
+
+    type Env = ServerEnv<typeof server>
+    // 编译期：Env 必须真的是 DemoEnv（若退化成 object，keyof 会是 never）
+    const key: keyof Env = 'APP_GREETING'
+    const env: Env = { APP_GREETING: 'hi' }
+
+    expect(server.__brand).toBe('taicode.server')
+    expect(key).toBe('APP_GREETING')
+    expect(env.APP_GREETING).toBe('hi')
   })
 })
