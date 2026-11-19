@@ -1,5 +1,5 @@
 import { createDocumentFastify, createFastify, registerCore, registerDocumentCore } from './base/assemble.js'
-import { getConfigRefresh } from './boot/context.js'
+import { getConfigRefresh } from './modules/config/index.js'
 import {
   attachRegistry,
   buildClients,
@@ -13,15 +13,13 @@ import {
   runReadyTasks,
 } from './boot/modules.js'
 import { attachSignalHandlers } from './boot/signal.js'
-import { CLEANABLE_ENVS, loadEnvironment, resolveConfigEnv } from './env.js'
-import { discoverTestDataModules, loadTestData } from './test-support/testdata.js'
+import { loadEnvironment, resolveConfigEnv } from './env.js'
 
-import type { RouteInfo, UnitRegistry } from './boot/modules.js'
+import type { RouteInfo } from './boot/modules.js'
 import type { ClientUnit, ConfigUnit, ServiceUnit, StoreUnit } from './units.js'
 import type { ConfigEnv } from './env.js'
 import type { AppEnv, AppInstance, OpenApiDocument } from './types.js'
 import type { Server } from './server.js'
-import type { TestDataContext } from './test-support/testdata.js'
 import type { FastifyInstance } from 'fastify'
 
 /** 默认监听地址 */
@@ -43,8 +41,7 @@ function resolvePort(env: ConfigEnv): number {
  * `listen` 与信号处理器：
  * ```
  * env → stores(create+init) → core → configs(首份 + 60s 重跑) → clients → services
- *     → plugins → routes → onClose → ready → readyTasks
- *     → testdata（仅 development / test）→ listen(+ signal)
+ *     → plugins → routes → onClose → ready → readyTasks → listen(+ signal)
  * ```
  *
  * 返回**原生 `FastifyInstance`**：不包 `fastify-plugin`、不返回包装对象。
@@ -93,11 +90,6 @@ export async function startServer<Env, Stores extends readonly StoreUnit[], Conf
 
   await app.ready()
   await runReadyTasks(registry)
-
-  // 装配 → 基线任务 → 数据 → listen：端口一旦对外，第一条请求就必须看到完整数据
-  if (CLEANABLE_ENVS.includes(env.ENV)) {
-    await loadTestDataFor(registry)
-  }
 
   try {
     await app.listen({ port: resolvePort(env), host: DEFAULT_HOST })
@@ -171,22 +163,4 @@ export async function generateOpenApi<Env, Stores extends readonly StoreUnit[], 
 /** `readConfig('server')` 的取值口径：配置单元的 `name` 就是键 */
 function readConfigKey(view: Record<string, unknown>, key: string): unknown {
   return view[key]
-}
-
-/** 装配完成后装载 `testdata/`（`startServer` 专用；测试入口在每次装配/重放时各自调用） */
-export async function loadTestDataFor(registry: UnitRegistry): Promise<void> {
-  const units = await discoverTestDataModules()
-  if (units.length === 0) {
-    return
-  }
-
-  const context: TestDataContext = {
-    env: registry.env,
-    stores: registry.stores,
-    configs: registry.configs,
-    clients: registry.clients,
-    services: registry.services,
-    log: registry.log,
-  }
-  await loadTestData({ ctx: context, units, service: registry.service })
 }

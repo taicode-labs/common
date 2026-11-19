@@ -14,13 +14,11 @@ import {
 import { assertCleanableEnvironment } from '../env.js'
 import { maskDatabaseUrl } from './database.js'
 import { prepareTestDatabase } from './environment.js'
-import { discoverTestDataModules, loadTestData } from './testdata.js'
 
 import type { RouteInfo } from '../boot/modules.js'
 import type { Server } from '../server.js'
 import type { AppEnv, AppInstance, LoggerLike } from '../types.js'
 import type { ClientUnit, ConfigUnit, ServiceUnit, StoreUnit, ViewOf } from '../units.js'
-import type { TestDataContext, TestDataUnit } from './testdata.js'
 
 /**
  * `createTestServer()` ——**测试对象的唯一构造方式**（设计 §8.1）。
@@ -76,7 +74,7 @@ export interface TestServer<Env, Stores extends readonly StoreUnit[], Configs ex
    *
    * ```
    * 闸门 → clean()（stores → clients → services，各按声明序）
-   *   → 重放 onReady 基线任务 → 重放 testdata/ → 重跑 configs
+   *   → 重放 onReady 基线任务 → 重跑 configs
    * ```
    *
    * 不重跑 `init()`：限流桶、进程内缓存这类**内存态**拨不回去，要清它们请用 `reprovision()`
@@ -130,24 +128,6 @@ async function assemble<Env, Stores extends readonly StoreUnit[], Configs extend
 
   log.info({ service: registry.service, database: maskDatabaseUrl(env.DATABASE_URL), env: env.ENV }, '[test-server] ready（测试实例不会监听端口）')
 
-  const testDataContext: TestDataContext = {
-    env,
-    stores: registry.stores,
-    configs: registry.configs,
-    clients: registry.clients,
-    services: registry.services,
-    log,
-  }
-
-  const loadData = async (): Promise<void> => {
-    const units: TestDataUnit[] = await discoverTestDataModules()
-    if (units.length > 0) {
-      await loadTestData({ ctx: testDataContext, units, service: registry.service })
-    }
-  }
-
-  await loadData()
-
   return {
     app: app as unknown as AppInstance,
     env,
@@ -163,7 +143,6 @@ async function assemble<Env, Stores extends readonly StoreUnit[], Configs extend
       await registry.clean()
       // 基线任务写的是「服务能正常判定的前提」，重放必须幂等
       await runReadyTasks(registry)
-      await loadData()
     },
     async reprovision(): Promise<TestServer<Env, Stores, Configs, Clients, Services>> {
       assertCleanableEnvironment(env.ENV)

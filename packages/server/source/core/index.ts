@@ -98,18 +98,9 @@ export type {
 } from './types.js'
 
 // ── 测试支撑 ──────────────────────────────────────────────────────────────
-// `createTestServer` 装配被测服务、`defineTestData` 声明测试数据脚本。
+// `createTestServer` 装配被测服务。
 // `loadRuntimeEnvironment` 只有 `prisma.config.ts` 这类**工具进程**需要——它们不在
 // `startServer` 的装配链路里。
 export { loadRuntimeEnvironment } from './test-support/environment.js'
 export { createTestServer } from './test-support/test-server.js'
 export type { TestServer } from './test-support/test-server.js'
-export { defineTestData } from './test-support/testdata.js'
-export type {
-  TestDataContext,
-  TestDataDefinition,
-  TestDataDefinitionOf,
-  TestDataScript,
-  TestDataScriptOf,
-  TestDataUnit,
-} from './test-support/testdata.js'

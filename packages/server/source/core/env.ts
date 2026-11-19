@@ -36,10 +36,7 @@ export const DEFAULT_LOG_LEVEL = 'info'
 /**
  * 允许执行**破坏性 / 不可逆**操作的环境（`ENV` 取值）。
  *
- * 覆盖两类动作，两者共用同一份判定：
- *
- * - 测试数据库清理（`assertTestDatabaseSchema` 那道闸门的同伴）；
- * - `testdata/` 脚本的 `load()` / `cleanup()`（`test-support/testdata.ts`）。
+ * 目前覆盖测试数据库清理（`assertTestDatabaseSchema` 那道闸门的同伴）。
  *
  * `development` 是本地开发，`test` 是 vitest 入口显式声明的环境开关。除此之外一律拒绝——
  * 只看 `NODE_ENV`、CI 标志或变量名都不构成证明：`NODE_ENV=test` 完全可能连着生产库。

@@ -2,9 +2,9 @@ import { SystemError } from '@taicode/common-base'
 
 import { compileRouter } from '../router.js'
 import { getModuleDefinition } from '../units.js'
-import { createConfigAccess, createConfigRefreshChannel, provideConfig, registerConfigRefresh } from './context.js'
+import { createConfigAccess, createConfigRefreshChannel, provideConfig, registerConfigRefresh, scheduleConfigRefresh } from '../modules/config/index.js'
 
-import type { ConfigAccess, ConfigRefreshChannel } from './context.js'
+import type { ConfigAccess, ConfigRefreshChannel } from '../modules/config/index.js'
 import type { ConfigEnv } from '../env.js'
 import type { ClientUnit, CompiledModuleDefinition, ConfigUnit, ModuleKind, ModuleUnit, ServiceUnit, StoreUnit } from '../units.js'
 import type { AnyRouter, CompiledViews, HttpMethod, RouterAccess } from '../router.js'
@@ -29,19 +29,6 @@ const ALLOWED_USES: Record<ModuleKind, readonly ModuleKind[]> = {
   config: ['store'],
   client: ['store', 'config'],
   service: ['store', 'config', 'client', 'service'],
-}
-
-export const DEFAULT_CONFIG_REFRESH_INTERVAL_MS = 60_000
-
-let configRefreshIntervalMs = DEFAULT_CONFIG_REFRESH_INTERVAL_MS
-
-/** 仅供测试：调整自动重跑节拍；返回恢复原值的函数。**不属于对外 API** */
-export function setConfigRefreshIntervalForTesting(intervalMs: number): () => void {
-  const previous = configRefreshIntervalMs
-  configRefreshIntervalMs = intervalMs
-  return () => {
-    configRefreshIntervalMs = previous
-  }
 }
 
 /** 把 `process.env` 直通与框架固定约定值合成装配期快照 */
@@ -180,7 +167,6 @@ export function createUnitRegistry<Env>(server: UnitSource, env: AppEnv<Env>, lo
     }
   }
 
-  let stopRefresh: (() => void) | undefined
   let closed = false
 
   const registry: UnitRegistry<Env> = {
@@ -210,7 +196,7 @@ export function createUnitRegistry<Env>(server: UnitSource, env: AppEnv<Env>, lo
         return
       }
       closed = true
-      stopRefresh?.()
+      stopRefresh()
       await disposeUnits(registry)
     },
     async clean(): Promise<void> {
@@ -218,16 +204,8 @@ export function createUnitRegistry<Env>(server: UnitSource, env: AppEnv<Env>, lo
     },
   }
 
-  // 自动刷新不是对外配置面：节拍由框架内部持有，测试可以调小
-  const intervalMs = configRefreshIntervalMs
-  if (intervalMs > 0) {
-    const timer = setInterval(() => {
-      // 定时触发的失败已在通道实现里 `log.error` 过；单飞保证重叠节拍复用同一次重跑
-      void configRefresh.refresh().catch(() => undefined)
-    }, intervalMs)
-    timer.unref()
-    stopRefresh = () => clearInterval(timer)
-  }
+  // 自动刷新不是对外配置面：节拍由 config 模块内部持有，测试可以调小
+  const stopRefresh = scheduleConfigRefresh(configRefresh)
 
   return registry
 }
