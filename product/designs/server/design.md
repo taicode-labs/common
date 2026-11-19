@@ -14,11 +14,11 @@
 ## 0. 结论
 
 1. **服务只有一个入口**：`defineServer(definition, { routes, plugins? })`。
-2. **分层固定**：`stores → config → clients → services → plugins → routes`。
+2. **分层固定**：`stores → configs → clients → services → plugins → routes`。
 3. **路由要抽象，但不重写 HTTP**：在 Fastify 的路由器之上做一层 schema-first 的声明式路由；
    Fastify 仍是执行引擎。
 4. **路由是一个标准对象**：`defineRouter({...})` 定义一条路由（handler 是它的最后一个字段），
-   `routes` 就是这些对象的数组。注册期不执行 handler、读不到 `config` / `services` / `clients`，
+   `routes` 就是这些对象的数组。注册期不执行 handler、读不到 `configs` / `services` / `clients`，
    依赖只在请求期上下文里取得。出文档因此不再需要第二条装配路径，也不需要「读即抛」的代理。
 5. **只有一个装配入口**：不提供第二套 API；实现内部复用任何通用执行器都只是细节，
    不从 server 包出口泄漏。
@@ -32,7 +32,7 @@
 ### 目标
 
 - 一个服务文件能读完全部装配：身份、存储、配置、客户端、服务、路由。
-- 平台层顺序由框架固定，业务不写平台依赖声明。
+- 层顺序由框架固定；每层的 `uses` 只能引用允许的层，写错层在定义处就是编译错误（§3.2）。
 - 路由的 **schema、类型、校验、序列化、OpenAPI、权限目录** 来自同一份声明。
 - 测试与生产走同一套装配；测试套件是框架成品，不是各仓手写。
 - 出文档不启动服务、不连接任何外部资源。
@@ -48,13 +48,13 @@
 
 | 问题 | 本设计的落点 |
 |---|---|
-| P3 依赖不是一等 | 平台五段固定；功能之间通过 `uses` 对服务单元的显式引用；不再要求逐资源模块化 |
+| P3 依赖不是一等 | 四层固定；模块之间通过 `uses` 显式引用（store / config / client / service 各有允许范围）；不再要求逐资源模块化 |
 | P4 三条装配路径 | `defineServer` 唯一入口；`startServer` / `createTestServer` / `generateOpenApi` 共享同一份定义与同一份路由表 |
-| P5 生命周期归属 | 生命周期只在 `Unit` 上；配置刷新与限流计数是框架内部设施，不出现在业务面 |
+| P5 生命周期归属 | 生命周期只在模块单元上；配置刷新与限流计数是框架内部设施，不出现在业务面 |
 | P6 HTTP 游离在图外 | 路由是声明式数据，进入定义本身；`plugins` 只能挂钩子，不能注册路由 |
 
-P3 的精度是有意让步：平台资源是单例、构造顺序天然固定，逐项声明只增加噪声；功能之间的依赖由
-`uses` 显式表达，且只按数组顺序解析（§3.6）。
+P3 的精度是有意让步：模块粒度粗（一个 store、一个 service），但依赖不省略——`uses` 同时是
+类型来源与装配来源，且只按「层 + 数组顺序」解析，不做拓扑排序（§3.2）。
 
 ---
 
@@ -63,44 +63,52 @@ P3 的精度是有意让步：平台资源是单例、构造顺序天然固定�
 ```ts
 export function defineServer<
   Env = object,
-  Stores = object,
-  Config = object,
-  Clients = object,
-  Services = object,
+  Stores extends readonly StoreUnit[] = [],
+  Configs extends readonly ConfigUnit[] = [],
+  Clients extends readonly ClientUnit[] = [],
+  Services extends readonly ServiceUnit[] = [],
 >(
-  definition: ServerDefinition<Env, Stores, Config, Clients, Services>,
-  surfaces: ServerSurfaces<Config, Clients, Services>,
-): Server<Env, Stores, Config, Clients, Services>
+  definition: ServerDefinition<Env, Stores, Configs, Clients, Services>,
+  surfaces: ServerSurfaces<Configs, Clients, Services>,
+): Server<Env, Stores, Configs, Clients, Services>
 
-export interface ServerSurfaces<Config, Clients, Services> {
+export interface ServerSurfaces<
+  Configs extends readonly ConfigUnit[],
+  Clients extends readonly ClientUnit[],
+  Services extends readonly ServiceUnit[],
+> {
   /** 唯一的路由面：一个 Router 就是一条路由 */
-  routes: readonly Router<Config, Clients, Services>[]
+  routes: readonly Router[]
   /** Fastify 逃生口：只挂钩子 / 装饰器 / onReady，不得注册路由 */
-  plugins?: (app: AppInstance, ctx: PluginContext<Config, Clients, Services>) => void | Promise<void>
+  plugins?: (app: AppInstance, ctx: PluginContext<Configs, Clients, Services>) => void | Promise<void>
 }
 
 export function defineStore<Value>(definition: StoreDefinition<Value>): StoreUnit<Value>
-export function defineClient<Value>(definition: ClientDefinition<Value>): ClientUnit<Value>
-export function defineService<Value>(
-  definition: ServiceDefinition<Value>,
-): ServiceUnit<Value>
+export function defineConfig<Value, Uses extends readonly StoreUnit[] = []>(
+  definition: ConfigDefinition<Value, Uses>,
+): ConfigUnit<Value>
+export function defineClient<Value, Uses extends readonly (StoreUnit | ConfigUnit)[] = []>(
+  definition: ClientDefinition<Value, Uses>,
+): ClientUnit<Value>
+export function defineService<
+  Value,
+  Uses extends readonly (StoreUnit | ConfigUnit | ClientUnit | ServiceUnit)[] = [],
+>(definition: ServiceDefinition<Value, Uses>): ServiceUnit<Value>
+
 export function defineRouter<
   Request extends RequestSchemas,
   ResponseSchema extends ZodType,
-  Config,
-  Clients,
-  Services,
->(
-  definition: RouterDefinition<Request, ResponseSchema, Config, Clients, Services>,
-): Router<Config, Clients, Services>
+  Uses extends RouteUses = [],
+>(definition: RouterDefinition<Request, ResponseSchema, Uses>): Router<Uses>
 
 export function startServer(server): Promise<AppInstance>
 export function generateOpenApi(server): Promise<OpenApiDocument>
 export function createTestServer(server): Promise<TestServer>
 ```
 
-四个 `define*` 形状一致：`name` + `create`（或 `handler`）+ 可选生命周期。槽位只接收它们的数组，
-按数组顺序构造，按逆序清理。
+四个**模块构建器**形状一致：`name` + `uses` + `create` + 可选生命周期；差异只有「`uses` 能引用哪些层」
+与「`create` 的 ctx 里除 `uses` 视图外还有什么」（§3.2）。槽位只接收它们的数组，按数组顺序构造，
+按逆序清理。`defineRouter` 是第五个构建器：只有 `uses` + `handler`，没有 `create`，也没有生命周期。
 
 `defineServer` 是**纯定义**：不建连、不启动、不读配置。三个入口消费同一份定义：
 
@@ -119,21 +127,28 @@ export function createTestServer(server): Promise<TestServer>
 ### 3.1 形状
 
 ```ts
-export interface ServerDefinition<Env, Stores, Config, Clients, Services> {
+export interface ServerDefinition<
+  Env,
+  Stores extends readonly StoreUnit[],
+  Configs extends readonly ConfigUnit[],
+  Clients extends readonly ClientUnit[],
+  Services extends readonly ServiceUnit[],
+> {
   app: AppIdentity
   roles?: readonly PermissionRoleDefinition[]
-  stores: readonly StoreUnit[]
-  config: (ctx: ConfigContext<Stores, Env>) => Config | Promise<Config>
-  clients?: readonly ClientUnit[]
-  services: readonly ServiceUnit[]
+  stores: Stores
+  configs: Configs
+  clients?: Clients
+  services: Services
 }
 ```
 
-`Stores` / `Clients` / `Services` 由单元数组推导：框架按每个单元的 `name` 聚成视图，`ctx.stores.database`
-读到的就是 `PrismaClient` 本身，不是单元包装。
+四类模块都由单元数组推导：框架按每个单元的 `name` 聚成 `ctx.stores` / `ctx.config` / `ctx.clients` /
+`ctx.services` 视图，`ctx.stores.database` 读到的就是 `PrismaClient` 本身，不是单元包装。
+视图里有谁由消费方自己的 `uses` 决定——**声明什么，就只拿到什么**（§3.2）。
 
 ```ts
-// 每个单元在自己的文件里定义（§3.3 / §3.5 / §3.6 / §4.2）；这里只按顺序组装
+// 每个单元在自己的文件里定义（§3.3–§3.6 / §4.2）；这里只按层组装
 export const server = defineServer(
   {
     app: {
@@ -146,11 +161,7 @@ export const server = defineServer(
     ],
 
     stores: [databaseStore, cacheStore],
-    config: async ({ env, stores }) => ({
-      server: { domain: env.SERVER_DOMAIN },
-      rateLimit: { limit: 300, window: 60 },
-      upstream: { baseUrl: await readUpstreamBaseUrl(stores.database) },
-    }),
+    configs: [serverConfig, upstreamConfig, noticeConfig],
     clients: [upstreamClient, mailerClient],
     services: [permissionService, accountService, billingService, noticeService, dispatcherService],
   },
@@ -168,28 +179,33 @@ export const server = defineServer(
 )
 ```
 
-### 3.2 阶段与可见性
+### 3.2 `uses` 规则：每层能引用什么
 
-顺序不是排版，每一段由前一段的能力决定：
+层顺序不变，`uses` 只决定「这一层能引用哪些层」。`ctx` 里只有 `uses` 声明的模块（按 `name` 聚合），
+外加该层固定的 `env` / `log`：
 
-| 序 | 槽位 | 形态 | `ctx` 里有什么 | 故意没有什么 | 必填 |
+| 序 | 层 | 形态 | `uses` 可引用 | 固定 ctx | 必填 |
 |---|---|---|---|---|---|
-| 0 | `stores` | `StoreUnit[]` | `env`、`log` | `config`、`clients`、`services`、`app` | 是 |
-| 1 | `config` | 单个函数 | `env`、`log`、`stores` | `clients`、`services`、`app` | 是 |
-| 2 | `clients` | `ClientUnit[]` | `log`、`stores`、`config` | `env`、`services`、`app` | 否（省略 = `[]`） |
-| 3 | `services` | `ServiceUnit[]` | `log`、`stores`、`config`、`clients`、`uses` 声明的同级服务 | `env`、其余服务、`app` | 是 |
-| 4 | `plugins` | 单个函数 | `app`、`log`、`config`、`clients`、`services`、`onReady` | `stores`、`env` | 否 |
-| 5 | `routes` | `Router[]` | 无：只有静态声明；运行期依赖在 handler 的第二个参数里 | `app`、`env`、`stores`、运行期值 | 是（可为 `[]`） |
+| 0 | `stores` | `StoreUnit[]` | ——（只拿 `env` / `log`） | `env`、`log` | 是 |
+| 1 | `configs` | `ConfigUnit[]` | `stores` | `env`、`log` | 是 |
+| 2 | `clients` | `ClientUnit[]` | `stores`、`configs` | `log` | 否（省略 = `[]`） |
+| 3 | `services` | `ServiceUnit[]` | `stores`、`configs`、`clients`、`services` | `log` | 是 |
+| 4 | `plugins` | 单个函数 | ——（不写 `uses`） | `app`、`log`、config / clients / services 视图、`onReady` | 否 |
+| 5 | `routes` | `Router[]` | `configs`、`clients`、`services` | 无：请求期才有 ctx | 是（可为 `[]`） |
 
-四条硬规则：
+五条硬规则：
 
-1. **连接串只在 `stores` 里从 `env` 读**。`config` 的 ctx 也有 `env`（`SERVER_DOMAIN`、外部服务地址这类引导期配置），
-   但 `DATABASE_URL` / `REDIS_URL` 是引导期约定，不得来自业务配置。
-2. **`services` 之间只能通过 `uses` 引用**。`uses` 里的单元必须排在数组前面，「声明序即依赖序」；
-   没有 token、没有延迟查找，也拿不到数组里没声明的服务。
-3. **`plugins` 没有 `stores` / `env`**。装配期只能穿过 `services`，绕不过层直连数据层。
-4. **`routes` 是静态数组，注册期不执行 handler**。handler 的第二个参数才是 `config` / `clients` / `services`
-   的唯一入口。这条规则让出文档路径结构性安全（见 §4.7、§10 D3）。
+1. **声明什么，就只拿到什么**。`uses` 的元素按 `name` 出现在 `ctx` 上；没声明的模块在类型上不存在，
+   也没有「顺手从整个视图里拿」的入口。
+2. **只能向后引用**。`uses` 里的单元必须属于本层或更早的层；同层只能引用数组里排在前面的，
+   「声明序即依赖序」，不做拓扑排序。注册与顺序都在启动期逐条校验，错误信息带两端名字。
+3. **层决定 `uses` 的元素类型**。`defineClient` 引用 service、`defineRouter` 引用 store 这类写法
+   在定义处就是编译错误，不是启动期才发现。
+4. **连接串只在 `stores` 里从 `env` 读**。`configs` 的 ctx 也有 `env`（`SERVER_DOMAIN`、外部服务地址
+   这类引导期配置），但 `DATABASE_URL` / `REDIS_URL` 是引导期约定，不得来自业务配置。
+5. **`plugins` 没有 `stores` / `env`；`routes` 连 `stores` 也没有**。装配期只能穿过 `services`，
+   路由层只能穿过 `services` / `clients` / `configs`——两者都绕不过层直连数据层。
+   `routes` 还是静态数组，注册期不执行 handler，这条让出文档路径结构性安全（见 §4.7、§10 D3）。
 
 ### 3.3 `stores`
 
@@ -210,28 +226,58 @@ export const databaseStore = defineStore({
 - 生命周期回调都收到 `create` 的返回值，单元文件因此自洽，不需要在 `defineServer` 处再写闭包。
 - 可选存储让 `create` 返回 `undefined`，`ctx.stores.cache` 的类型就是 `Cache | undefined`；不按 env 过滤数组。
 - 存储错误分类由单元自己的 `classifyError` 声明；框架按数组顺序串成链，第一个非 `null` 生效。
+- 没有 `uses`：存储只拿 `env` / `log`，不读任何模块（§3.2）。
 - `name` 在 `stores` 内唯一；重复在启动期报错。
 
-### 3.4 `config`
+### 3.4 `configs`
 
-- 首份在装配期 `await`；之后框架按内部固定节拍（60s）自动重跑，应用不可配置。
-- 每次成功都原子替换整份配置；`ctx.config` 是**稳定、深层 Proxy 活视图**，任意深度的读取都回到当前一份。
-- `config` 的 ctx 是「配置尚未就绪时的视图」：`env` / `log` / `stores`，没有 `config` / `services` / `app`。
-- 配置工厂会被重复执行，因此不要在每次重跑里登记不可累积的清理；定时器归框架自己管。
+配置是模块，不是「一个函数」：一个服务可以有多个配置单元，各有 `name`，互不覆盖。
+
+```ts
+// configs/server.ts
+export const serverConfig = defineConfig({
+  name: 'server',
+  create: ({ env }) => ({
+    domain: env.SERVER_DOMAIN,
+    rateLimit: { limit: 300, window: 60 },
+  }),
+})
+
+// configs/upstream.ts —— 配置本身可以来自 store
+export const upstreamConfig = defineConfig({
+  name: 'upstream',
+  uses: [databaseStore],
+  create: async ({ stores }) => ({
+    baseUrl: await readUpstreamBaseUrl(stores.database),
+    timeoutMs: 5_000,
+  }),
+})
+```
+
+- `ctx.config.<name>` 就是该单元的 `create` 返回值；`server` 与 `upstream` 各占一个键。
+- 首份在装配期 `await`；之后每个单元按内部固定节拍（60s）各自重跑，成功一次就原子替换自己那一份。
+- 视图是**稳定、深层 Proxy 活视图**：`ctx.config.upstream.baseUrl` 任意深度读取都回到当前一份。
+- `config` 的 ctx 只有 `env` / `log` 和 `uses` 里的 stores；config / clients / services 视图都是空的，
+  也没有 `app`。
+- 配置单元的 `create` 会被重复执行，因此不要在每次重跑里登记不可累积的清理；定时器归框架自己管。
 - 业务侧没有「手动刷新配置」入口。测试复位末尾的那次重跑是框架内部通道，不是公开 API。
+- `name` 在 `configs` 内唯一；重复在启动期报错。
 
 ### 3.5 `clients`
 
 ```ts
 export const upstreamClient = defineClient({
   name: 'upstream',
+  uses: [upstreamConfig],
   create: ({ config, log }) =>
-    createHttpClient({ baseUrl: config.upstream.baseUrl, log, timeoutMs: 5_000 }),
+    createHttpClient({ baseUrl: config.upstream.baseUrl, log, timeoutMs: config.upstream.timeoutMs }),
   dispose: http => http.close(),
 })
 ```
 
-- 地址 / 凭证来自 `config`，在 `services` 之前构造一次，多个 service / 插件共享同一实例。
+- 地址 / 凭证来自声明的 config（`uses` 里写 `upstreamConfig`，ctx 上才有 `config.upstream`），
+  在 `services` 之前构造一次，多个 service / 插件共享同一实例。
+- `uses` 只能引用 stores 与 configs；client 之间不能互相引用。
 - 框架一个字节都不读 `clients`；它的意义就是「在 `services` 之前构造好」。
 - 省略即空数组，不写 `clients: []` 也可以。
 - 语义分界：`stores` 是我们拥有的基础设施（连接串来自 env），`clients` 是我们调用的外部服务（地址 / 凭证来自业务配置）。
@@ -241,36 +287,101 @@ export const upstreamClient = defineClient({
 ```ts
 export const accountService = defineService({
   name: 'account',
+  uses: [databaseStore, cacheStore],
   create: ({ stores, log }) =>
     createAccountService({ database: stores.database, cache: stores.cache, log }),
 })
 
 export const billingService = defineService({
   name: 'billing',
-  uses: [accountService],
-  create: ({ account, stores, log }) =>
-    createBillingService({ account, database: stores.database, log }),
+  uses: [accountService, databaseStore],
+  create: ({ services, stores, log }) =>
+    createBillingService({ account: services.account, database: stores.database, log }),
 })
 ```
 
-- `create` 的 ctx 有 `stores` / `config` / `clients` / `log`，以及 `uses` 里声明的同级服务。
-- `uses` 里写的是单元对象本身；它在 `create` 的 ctx 上以对方的 `name` 出现。依赖必须排在数组前面，
+- `create` 的 ctx 有 `log` 和 `uses` 里各层的视图：`stores` / `config` / `clients` / `services`；
+  哪一层没在 `uses` 里出现，那一层视图就是空的，没有键可读。
+- `uses` 里写的是单元对象本身；它在视图上以对方的 `name` 出现。依赖必须排在数组前面，
   否则启动期报错——**声明序即依赖序**，不做拓扑排序。
-- 只拿到 `uses` 里写明的服务；数组里其它服务在类型上不存在。
+- 只拿到 `uses` 里写明的模块；数组里其它服务、其它配置在类型上不存在。
 - 有副作用的服务（消费者、定时器）在单元上写 `init` / `dispose`，拿到的就是 `create` 的返回值。
 - `create` 必须返回对象；返回原始类型在定义处就是编译错误，防止把配置塞进服务槽。
 
-### 3.7 `Unit` 生命周期
+### 3.7 模块生命周期
+
+四类模块共用一个形状，`Kind` 只决定 `uses` 与 `create` ctx 的可见范围（§3.2）：
 
 ```ts
-export interface UnitDefinition<Value, CreateContext> {
+export type ModuleKind = 'store' | 'config' | 'client' | 'service'
+
+export interface ModuleUnit<Kind extends ModuleKind, Value> {
+  readonly kind: Kind
+  readonly name: string
+  /** 仅类型：`create` 的返回值，视图解包用 */
+  readonly value?: Value
+}
+
+export type StoreUnit<Value = unknown> = ModuleUnit<'store', Value>
+export type ConfigUnit<Value = unknown> = ModuleUnit<'config', Value>
+export type ClientUnit<Value = unknown> = ModuleUnit<'client', Value>
+export type ServiceUnit<Value = unknown> = ModuleUnit<'service', Value>
+
+/** 每层允许的 `uses` 元素；写错层在定义处就是编译错误 */
+export interface ModuleUses {
+  store: never
+  config: StoreUnit
+  client: StoreUnit | ConfigUnit
+  service: StoreUnit | ConfigUnit | ClientUnit | ServiceUnit
+}
+
+/** 按 `name` 聚合 `uses` 里声明的模块；没声明的键在类型上不存在 */
+export type ViewOf<Uses extends readonly ModuleUnit<any, any>[], Kind extends ModuleKind> = {
+  readonly [U in Uses[number] as U extends ModuleUnit<Kind, any> ? U['name'] : never]:
+    U extends ModuleUnit<any, infer Value> ? Value : never
+}
+
+/** `create` 的 ctx：固定部分 + `uses` 推出的视图；未声明的层没有键可读 */
+export type ModuleContext<
+  Kind extends ModuleKind,
+  Uses extends readonly ModuleUnit<any, any>[],
+> = {
+  readonly log: LoggerLike
+  /** 只有 store / config 的 ctx 有 env */
+  readonly env: Kind extends 'store' | 'config' ? AppEnv : never
+  readonly stores: ViewOf<Uses, 'store'>
+  readonly config: ViewOf<Uses, 'config'>
+  readonly clients: ViewOf<Uses, 'client'>
+  readonly services: ViewOf<Uses, 'service'>
+}
+
+export interface ModuleDefinition<
+  Kind extends ModuleKind,
+  Value,
+  Uses extends readonly ModuleUnit<any, any>[] = [],
+> {
   name: string
-  create(ctx: CreateContext): Value | Promise<Value>
+  /** 只能写本层允许的层（§3.2 第 3 条） */
+  uses?: Uses & readonly ModuleUses[Kind][]
+  create(ctx: ModuleContext<Kind, Uses>): Value | Promise<Value>
   init?(value: Value): void | Promise<void>
   clean?(value: Value): void | Promise<void>
   dispose?(value: Value): void | Promise<void>
   classifyError?(error: unknown): ClassifiedError | null
 }
+
+export type StoreDefinition<Value> = ModuleDefinition<'store', Value>
+export type ConfigDefinition<Value, Uses extends readonly StoreUnit[] = []> =
+  ModuleDefinition<'config', Value, Uses>
+export type ClientDefinition<Value, Uses extends readonly (StoreUnit | ConfigUnit)[] = []> =
+  ModuleDefinition<'client', Value, Uses>
+export type ServiceDefinition<
+  Value,
+  Uses extends readonly (StoreUnit | ConfigUnit | ClientUnit | ServiceUnit)[] = [],
+> = ModuleDefinition<'service', Value, Uses>
+
+/** 路由的 `uses`：不给 store */
+export type RouteUses = readonly (ConfigUnit | ClientUnit | ServiceUnit)[]
 ```
 
 | 方法 | 谁调 | 何时 | 做什么 |
@@ -284,10 +395,10 @@ export interface UnitDefinition<Value, CreateContext> {
 - 没有 `setup`，没有 `ctx.disposer`，没有 `registerClassifyError`。
 - `clean()` 必须可复用：调用后等价于 `init()` 刚结束。把单元置于终态的清理只属于生产关闭。
 - `reset()` 不重跑 `init()`；基线数据由 `onReady` 任务重放，因此那些任务必须幂等。
-- 三个构造器形状相同，分开命名只为让调用点自己说明生命周期属于哪一层；`defineRouter` 只有 `handler`，没有生命周期。
-- `StoreDefinition` / `ClientDefinition` / `ServiceDefinition` 都是 `UnitDefinition` 加各自的 `create` ctx
-  （`env` / `config` / `clients` / `uses` 的可见性不同，§3.2）；名字分开也让类型报错能说清是哪一层写错了。
-- `name` 在同一槽位内唯一；`SlotView` 按 `name` 聚合并解包，消费方读 `ctx.stores.database` 拿到的是 `PrismaClient` 本身。
+- 四个构造器形状相同，分开命名只为让调用点自己说明生命周期属于哪一层；`defineRouter` 只有 `uses` + `handler`，没有生命周期。
+- `StoreDefinition` / `ConfigDefinition` / `ClientDefinition` / `ServiceDefinition` 都是
+  `ModuleDefinition<Kind, Value, Uses>` 的别名；`Kind` 决定 `uses` 能写什么、`create` 的 ctx 里除视图外还有什么。
+- `name` 在同一层内唯一；视图按 `name` 聚合并解包，消费方读 `ctx.stores.database` 拿到的是 `PrismaClient` 本身。
 
 ---
 
@@ -358,9 +469,7 @@ export interface RequestSchemas {
 export interface RouterDefinition<
   Request extends RequestSchemas,
   ResponseSchema extends ZodType,
-  Config,
-  Clients,
-  Services,
+  Uses extends RouteUses = [],
 > {
   // —— 接口身份 ——
   method: HttpMethod
@@ -378,6 +487,10 @@ export interface RouterDefinition<
   // —— 谁能调 ——
   access: RouterAccess
 
+  // —— 依赖 ——
+  /** 只写这条路由用到的 configs / clients / services；ctx 上只出现这些名字（§3.2） */
+  uses?: Uses
+
   // —— 输入输出 ——
   request?: Request
   response: ResponseSchema     // 必填：没有它就没有序列化与类型
@@ -393,7 +506,7 @@ export interface RouterDefinition<
       InferKey<Request, 'query'>,
       InferKey<Request, 'body'>
     >,
-    ctx: RouteContext<Config, Clients, Services>,
+    ctx: RouteContext<Uses>,
   ) => HandlerReturn<InferSchema<ResponseSchema>>
 }
 
@@ -414,18 +527,18 @@ export interface Created<Response> {
 export function defineRouter<
   Request extends RequestSchemas,
   ResponseSchema extends ZodType,
-  Config,
-  Clients,
-  Services,
->(
-  definition: RouterDefinition<Request, ResponseSchema, Config, Clients, Services>,
-): Router<Config, Clients, Services>
+  Uses extends RouteUses = [],
+>(definition: RouterDefinition<Request, ResponseSchema, Uses>): Router<Uses>
 ```
 
-一条路由一个文件，元信息与 handler 放在一起：
+依赖写在路由上，`ctx` 的类型从 `uses` 推导——不需要项目级绑定，也不需要 `defineRouter` 的调用方知道装配了什么：
 
 ```ts
 // packages/account/source/routes/get-account.ts
+import { defineRouter, z } from '@taicode/common-server'
+
+import { accountService } from '../services/account.js'
+
 export const getAccountRouter = defineRouter({
   method: 'GET',
   path: '/accounts/:id',
@@ -433,6 +546,7 @@ export const getAccountRouter = defineRouter({
   summary: '读取账户',
   description: '按 id 返回账户详情',
   access: { roles: ['account.basic'] },
+  uses: [accountService],
   request: { params: z.object({ id: z.string().uuid() }) },
   response: accountSchema,
   handler: async ({ params }, { services }) => services.account.get(params.id),
@@ -441,6 +555,10 @@ export const getAccountRouter = defineRouter({
 
 ```ts
 // packages/account/source/routes/create-account.ts
+import { created, defineRouter, z } from '@taicode/common-server'
+
+import { accountService } from '../services/account.js'
+
 export const createAccountRouter = defineRouter({
   method: 'POST',
   path: '/accounts',
@@ -448,6 +566,7 @@ export const createAccountRouter = defineRouter({
   summary: '创建账户',
   description: '创建后返回完整账户',
   access: { roles: ['account.admin'] },
+  uses: [accountService],
   request: { body: createAccountSchema },
   response: accountSchema,
   handler: async ({ body }, { services }) => created(await services.account.create(body)),
@@ -460,7 +579,12 @@ export const createAccountRouter = defineRouter({
 routes: [getAccountRouter, createAccountRouter, deleteAccountRouter]
 ```
 
-字段顺序就是阅读顺序：**接口身份 → 谁能调 → 输入输出 → 运维 → 实现**。看一个对象时先知道
+- `ctx.services.account` 之所以有类型，是因为 `uses` 里有 `accountService`；没声明的模块在类型上不存在。
+- `uses` 的元素类型按 `defineRouter` 收窄：只能写 config / client / service，写 store 在定义处就是编译错误。
+- 用到一个没注册的单元，启动期报错并带两端名字——装配关系不靠猜（§3.2）。
+- `uses` 只是对象引用，`Router` 仍是纯数据；注册期不执行 handler，也不构造任何单元。
+
+字段顺序就是阅读顺序：**接口身份 → 谁能调 → 依赖 → 输入输出 → 运维 → 实现**。看一个对象时先知道
 「这是什么接口、谁能调」，再看契约，最后才是实现。
 
 字段按职责分组，每组只有一个归属，没有第二处可写：
@@ -470,6 +594,8 @@ routes: [getAccountRouter, createAccountRouter, deleteAccountRouter]
   说不完时才写，`tags` 缺省由路径第一段推导，不让同一个值在每条路由上抄一遍。
 - `access`：权限与登录要求。不再有独立的 `permissions` 字段——「要不要登录」和「谁能调」本来就是
   同一个问题的两半，拆成两个字段只会写出 `permissions: []` + `access: 'public'` 这类互相矛盾的值。
+- `uses`：这条路由用到的 config / client / service。它同时是依赖声明和 `ctx` 的类型来源，
+  不是可选的「顺手写一下」——没有它，`ctx.services` 里就什么都没有。
 - `request` / `response` / `status`：输入输出契约。
 - `rateLimit`：只影响运行期计数，与文档、权限无关。
 
@@ -500,11 +626,11 @@ export interface RouteRequest<Params, Query, Body> {
   readonly raw: FastifyRequest
 }
 
-export interface RouteContext<Config, Clients, Services> {
-  /** 稳定 Proxy 活视图：配置刷新后自动读到新值 */
-  readonly config: Awaited<Config>
-  readonly clients: SlotView<Clients>
-  readonly services: SlotView<Services>
+export interface RouteContext<Uses extends RouteUses> {
+  /** 稳定 Proxy 活视图：配置刷新后自动读到新值；只含 `uses` 里声明的 config */
+  readonly config: ViewOf<Uses, 'config'>
+  readonly clients: ViewOf<Uses, 'client'>
+  readonly services: ViewOf<Uses, 'service'>
   readonly log: LoggerLike
   readonly requestId: string
   readonly user: AuthUser | undefined
@@ -515,7 +641,7 @@ export interface RouteContext<Config, Clients, Services> {
 ```
 
 - **第一个参数是输入**：`params` / `query` / `body` 的类型由 `request` 里声明的 zod schema 推导，没声明的字段是 `undefined`；schema 与 handler 对不上是编译错误，不是运行期才发现。
-- **第二个参数是运行期上下文**：只有 handler 请求期才存在。声明期拿不到，出文档路径也不会构造。
+- **第二个参数是运行期上下文**：只有 handler 请求期才存在。声明期拿不到，出文档路径也不会构造；三块视图由路由自己的 `uses` 推出（§4.2），`ctx` 上没有 `stores`。
 - **返回普通数据**：框架套成功信封、按 `response` schema 序列化；返回值类型就是 `z.infer<typeof response>`。
 - **`created(data)`**：HTTP 201，信封仍是 `SUCCESS`；`data` 必须匹配 `response`，返回类型是 `Created<InferSchema<ResponseSchema>>`。
 - **`raw(reply => ...)`**：跳过信封与序列化，用于 SSE / 流 / 文件 / 自定义 `content-type` / 204；这是唯一不参与类型校验的返回口。
@@ -617,7 +743,7 @@ function toAccessControls(access: RouterAccess): AccessControl[] {
 
 ### 4.6 限流
 
-- 省略 `rateLimit`：使用 `config.rateLimit` 的全局默认，请求期现读，配置刷新即生效。
+- 省略 `rateLimit`：使用 `server` 配置单元里的 `rateLimit`，请求期现读，配置刷新即生效。
 - `rateLimit: false`：这条路由不限制。
 - `rateLimit: { limit, window, keys? }`：整条覆盖默认，不合并字段。
 - 计数状态由框架自持；`reset()` 归零，`close()` 释放定时器。
@@ -646,8 +772,8 @@ export interface RouteRecord {
 
 - `generateOpenApi(server)` 创建一个**最小 Fastify 实例**（`logger: false`，只装 schema + swagger），
   把 `server.routes` 这个静态数组里的每条 Router 编译注册，再注册系统路由，最后 `ready()` + `swagger()`。
-- 它**不构造** `stores` / `config` / `clients` / `services`，也不执行 `plugins`；`handler` 一次都不会被调用。
-- 路由声明期读不到运行期依赖（§3.2 第 4 条），所以不需要「读即抛」代理，也不会因为缺配置失败。
+- 它**不构造** `stores` / `configs` / `clients` / `services`，也不执行 `plugins`；`handler` 一次都不会被调用。
+- 路由声明期读不到运行期依赖（§3.2 第 5 条），所以不需要「读即抛」代理，也不会因为缺配置失败。
 - 文档与运行时使用**同一个** `routes` 数组，不存在「生产一套、文档一套」的漂移。
 - `testServer.routes` 暴露同一份 `RouteRecord[]`，测试可以直接断言「每条业务路由都有权限声明」。
 
@@ -667,11 +793,15 @@ export interface RouteRecord {
 ## 5. `plugins`：只挂钩子，不挂路由
 
 ```ts
-export interface PluginContext<Config, Clients, Services> {
+export interface PluginContext<
+  Configs extends readonly ConfigUnit[],
+  Clients extends readonly ClientUnit[],
+  Services extends readonly ServiceUnit[],
+> {
   readonly log: LoggerLike
-  readonly config: Awaited<Config>
-  readonly clients: SlotView<Clients>
-  readonly services: SlotView<Services>
+  readonly config: ViewOf<Configs, 'config'>
+  readonly clients: ViewOf<Clients, 'client'>
+  readonly services: ViewOf<Services, 'service'>
   onReady(task: () => Promise<void>): void
 }
 ```
@@ -698,7 +828,7 @@ core 是框架机械，**既不能替换也不能修改**：
 | `schema` | `fastify-type-provider-zod` 的 validator / serializer；`onRoute` 守卫要求每条业务路由带完整元信息 |
 | `response` | 成功信封 `{ status: 'SUCCESS', message: 'ok', data }`；错误信封 `{ status: <错误码>, message, data: null }`；`UserError`→400 / `SystemError`→500 / zod→400 / serde→500 / 存储分类器→500 / 未知→500 / 404→`NOT_IMPLEMENTED` |
 | `context` | 装配 `request.ctx`（`requestId` / `log` / `user` / `token`）；类型增强总有运行期对应物 |
-| `cookie` | `@fastify/cookie`；domain 在请求期从 `config.server.domain` 现读 |
+| `cookie` | `@fastify/cookie`；domain 在请求期从 `server` 配置单元的 `domain` 现读 |
 | `openapi` | `@fastify/swagger`，只出文档、不注册路由；`GET /system/openapi` 是唯一出口，原样返回不套信封 |
 | `requestId` | 入站 `x-request-id` 复用或 `randomUUID`；回吐响应 header，不进响应体 |
 | 系统路由 | `GET /`、`GET /health`、`GET /system/openapi`、`POST /system/health`、`POST /system/info`；与业务路由走同一套路由层 |
@@ -708,7 +838,7 @@ core 是框架机械，**既不能替换也不能修改**：
 
 1. `cors`：零配置，一律放行任意源（`origin: true`，`credentials: true`）。
 2. `auth`：业务供给 `services.auth`（`AuthClient`）；跳过判定、取凭证、错误归类、权限目录自注册全部固定。缺席时告警跳过，形状不对则启动失败。
-3. `requestLimit`：全局默认来自 `config.rateLimit`，路由级 `rateLimit` 整条覆盖；计数由框架自持。
+3. `requestLimit`：全局默认来自 `server` 配置单元的 `rateLimit`，路由级 `rateLimit` 整条覆盖；计数由框架自持。
 
 错误类型复用 `@taicode/common-base` 的 `UserError` / `SystemError`；框架只做状态码映射与信封，不重复实现错误类。
 
@@ -723,7 +853,7 @@ resolveAppEnv(loadEnvironment()) + createApp(logger + requestId + trustProxy)
 → installShutdownHook（先挂，复用同一个可变 units 记录）
 → stores.create（只构造，不建连）→ stores.init（数组顺序，失败即中断）
 → core（schema + 守卫 → requestContext → cookie → response → openapi → requestId）
-→ config（await 首份；随后登记 60s 自动重跑）
+→ configs.create（逐单元 await 首份）→ 登记 60s 重跑
 → clients.create → clients.init
 → services.create → services.init（`uses` 保证被依赖者已就绪）
 → 系统路由
@@ -820,7 +950,7 @@ export const serverWithStubNotice = defineServer(
 | 1b | `runFrameworkCleanups()` | 限流计数归零等框架自有状态 |
 | 2 | 重放 `readyTasks` | 权限目录等基线任务 |
 | 3 | `loadTestData()` | 重放 `testdata/` |
-| 4 | 重跑 `config` | 从复位后的数据重新派生配置 |
+| 4 | 重跑 `configs` | 逐单元从复位后的数据重新派生配置 |
 
 它不关闭 app、不重新装配、不重跑 `init()`、不重建连接；`app` / `stores` / `services` 引用跨用例保持同一份。
 
@@ -848,7 +978,7 @@ export default defineTestData({
 - `load` / `cleanup` 必须同时存在，缺一个在定义期报错。
 - 执行序：`dependsOn` 拓扑序，同层按文件名升序；`cleanup` 逆序。
 - 坏图（未知依赖 / 自依赖 / 环）直接报错。
-- `ctx` = `{ env, stores, config, clients, services, log }`，不含 `app`；写数据的地方就是被测服务读数据的地方。
+- `ctx` = `{ env, stores, config, clients, services, log }`，四类视图都按 `name` 键控（同 §3.2），不含 `app`；写数据的地方就是被测服务读数据的地方。
 - 首选 `stores`；只有必须满足业务不变量时才走 `services`。`clients` 不得产生真实外部副作用。
 - 环境闸门：不在 `development` / `test` 里直接失败，不降级成静默跳过。
 
@@ -887,12 +1017,13 @@ expect(
 | 契约 | 内容 |
 |---|---|
 | 入口 | `defineServer(definition, { routes, plugins? })`；没有第二套装配 API |
-| 槽位 | 每个槽位都是单元数组：`stores` / `services` / `routes` 必填（可为空数组），`clients` 可省略 |
-| 单元 | `defineStore` / `defineClient` / `defineService` 形状一致：`name` + `create` + 可选 `init` / `clean` / `dispose` / `classifyError`；`name` 在槽位内唯一 |
-| 服务依赖 | `uses: [otherUnit]`，声明序即依赖序；被依赖者必须排在数组前面 |
+| 槽位 | 每个槽位都是单元数组：`stores` / `configs` / `services` / `routes` 必填（可为空数组），`clients` 可省略 |
+| 单元 | `defineStore` / `defineConfig` / `defineClient` / `defineService` 形状一致：`name` + `create` + 可选 `init` / `clean` / `dispose` / `classifyError`；`name` 在同层内唯一，config 可有多份 |
+| 模块依赖 | `uses: [otherUnit]`，声明序即依赖序；被依赖者必须排在数组前面；每类 `defineXxx` 的 `uses` 元素类型固定（§3.2） |
 | 路由注册 | 只有 `routes`；`plugins` 注册路由即启动失败 |
 | 路由声明 | 唯一形态是一条路由一个 `defineRouter` 对象（handler 在对象里）；`access` / `response` / `operationId` / `summary` 必填，`description` / `tags` 可选 |
 | 路由类型 | handler 的 `params` / `query` / `body` 与返回值分别由 `request` / `response` 推导；schema 与实现不一致即编译错误 |
+| ctx 类型 | 路由 `ctx` 由这条路由的 `uses` 推出：写什么依赖就有什么视图，没写的不存在；不用全局类型注册表，也没有项目级绑定 |
 | 信封 | `{ status, message, data }`；成功 `status: 'SUCCESS'`，错误 `status` 是错误码字符串 |
 | 状态码 | `UserError→400`、`SystemError→500`、zod→400、serde→500、存储分类器→500、未知→500、404→`NOT_IMPLEMENTED` |
 | 错误判定 | `UserError.is()` / `SystemError.is()`，不用 `instanceof` |
@@ -910,9 +1041,9 @@ expect(
 ### D1 为什么回到 `defineServer`
 
 - 单服务写法成本最低：一个定义、五段固定顺序、服务不声明平台依赖。
-- 平台层顺序是常识：store → config → client → service 本来就是固定的，逐项声明只增加噪声。
+- 平台层顺序是固定的（store → config → client → service），模块只声明自己直接用到谁，不写装配步骤。
 - 测试套件是成品：`createTestServer` / `reset()` / `reprovision()` / `testdata/` 一次提供。
-- 配置只有一个工厂：没有「配置对象 + 各消费方读 key」这一层。
+- 配置不是特例：它就是一类模块，同样用 `defineConfig` 声明、同样进 `uses`，只是允许有多份。
 
 代价：平台资源是粗粒度替换，不能只换一个 `database`；功能之间的依赖精度靠 `services` 对象。
 
@@ -925,6 +1056,9 @@ expect(
   `Router` 仍是纯数据（handler 只是闭包），所以出文档、生成前端类型、核对权限目录都只读数组。
 - handler 的类型从 schema 长出来：`params` / `query` / `body` 由 `request` 推导，返回值由 `response` 推导；
   契约与实现错位是编译错误，而不是等测试或线上才暴露。
+- `ctx` 的类型由路由自己的 `uses` 推出，不用项目级工厂、也不用全局类型注册表：声明了什么依赖就有什么视图，
+  路由文件 import 的是真实模块而不是纯类型，读文件就能看出上下文来源；`defineXxx` 各自收窄 `uses` 的元素类型，
+  写错层（例如路由引用 store）在定义处就是编译错误。
 - 「谁能调」是一个 `access` 字段：旧的 `permissions` + `access` 是两个平级字段，既能写出矛盾组合，
   又让同一个角色 key 在两处叫两个名字。
 - 元信息是一等字段但只写必要的：`operationId` / `summary` 必填（文档与权限目录的下限），`description` 按需，
@@ -964,7 +1098,7 @@ expect(
 ## 11. 落地顺序
 
 1. **路由层**：`defineRouter` / `RouterDefinition` / `Router` / `RouteRecord`、Fastify 适配、信封与错误对接、`raw`。
-2. **defineServer 槽位**：env、`UnitDefinition`、stores / clients / services 三个 `define*`、`SlotView`、`uses` 校验、四阶段关闭。
+2. **defineServer 槽位**：env、`ModuleDefinition`、四个 `define*`（store / config / client / service）、`ViewOf` 视图、`uses` 的元素类型收窄与启动期校验、四阶段关闭。
 3. **core 与标准插件**：schema、response、cookie、openapi、requestId、系统路由、cors / auth / requestLimit。
 4. **出文档**：最小实例 + 同一份 `routes`；`generateOpenApi`。
 5. **测试套件**：`createTestServer` / `reset()` / `reprovision()` / `testdata/` / 认证辅助。
@@ -987,9 +1121,13 @@ packages/account/
     stores/
       database.ts             # defineStore：prisma
       cache.ts                # defineStore：redis（可选，create 可返回 undefined）
+    configs/
+      server.ts               # defineConfig：domain / rateLimit，只读 env
+      upstream.ts             # defineConfig：uses: [databaseStore]，地址来自库
+      notice.ts               # defineConfig：邮件端点
     clients/
-      upstream.ts             # defineClient：HTTP
-      mailer.ts               # defineClient：邮件
+      upstream.ts             # defineClient：HTTP，uses: [upstreamConfig]
+      mailer.ts               # defineClient：邮件，uses: [noticeConfig]
     services/
       permission.ts           # defineService
       auth.ts
@@ -998,7 +1136,7 @@ packages/account/
       notice.ts
       dispatcher.ts           # uses: [noticeService]，带 init / dispose
     routes/
-      get-account.ts          # 一条路由一个文件，元信息 + handler 在一起
+      get-account.ts          # 一条路由一个文件，元信息 + handler 在一起；uses 决定 ctx
       list-accounts.ts
       create-account.ts
       delete-account.ts
@@ -1022,7 +1160,7 @@ packages/account/
 每个单元一个文件：单元自带 `name`、`create` 与生命周期，在哪都能求值；`definition.ts` 只是把
 它们排成数组。
 
-### 12.2 `source/stores/`
+### 12.2 `source/stores/` 与 `source/configs/`
 
 ```ts
 // stores/database.ts
@@ -1061,16 +1199,64 @@ export const cacheStore = defineStore({
 })
 ```
 
+配置也是模块：同样 `name` + `create`，同样进 `uses`，只是允许有多份。
+
+```ts
+// configs/server.ts
+import { defineConfig } from '@taicode/common-server'
+
+export const serverConfig = defineConfig({
+  name: 'server',
+  // 框架内置插件（cookie domain、限流默认值）读的就是这一份
+  create: ({ env }) => ({
+    domain: env.SERVER_DOMAIN,
+    rateLimit: { limit: 300, window: 60 },
+  }),
+})
+```
+
+```ts
+// configs/upstream.ts —— 配置本身可以来自 store
+import { defineConfig } from '@taicode/common-server'
+
+import { readUpstreamBaseUrl } from '../infra/config-source.js'
+import { databaseStore } from '../stores/database.js'
+
+export const upstreamConfig = defineConfig({
+  name: 'upstream',
+  uses: [databaseStore],
+  create: async ({ stores }) => ({
+    baseUrl: await readUpstreamBaseUrl(stores.database),
+  }),
+})
+```
+
+```ts
+// configs/notice.ts
+import { defineConfig } from '@taicode/common-server'
+
+export const noticeConfig = defineConfig({
+  name: 'notice',
+  create: ({ env }) => ({
+    batchSize: 200,
+    retry: 3,
+    mailEndpoint: env.MAIL_ENDPOINT,
+  }),
+})
+```
+
 ### 12.3 `source/clients/`
 
 ```ts
 // clients/upstream.ts
 import { defineClient } from '@taicode/common-server'
 
+import { upstreamConfig } from '../configs/upstream.js'
 import { createHttpClient } from '../infra/clients.js'
 
 export const upstreamClient = defineClient({
   name: 'upstream',
+  uses: [upstreamConfig],
   create: ({ config, log }) =>
     createHttpClient({ baseUrl: config.upstream.baseUrl, log, timeoutMs: 5_000 }),
   dispose: http => http.close(),
@@ -1081,10 +1267,12 @@ export const upstreamClient = defineClient({
 // clients/mailer.ts
 import { defineClient } from '@taicode/common-server'
 
+import { noticeConfig } from '../configs/notice.js'
 import { createMailClient } from '../infra/clients.js'
 
 export const mailerClient = defineClient({
   name: 'mailer',
+  uses: [noticeConfig],
   create: ({ config, log }) =>
     createMailClient({ endpoint: config.notice.mailEndpoint, log, timeoutMs: 3_000 }),
   dispose: mailer => mailer.close(),
@@ -1098,9 +1286,12 @@ export const mailerClient = defineClient({
 import { defineService } from '@taicode/common-server'
 
 import { createAccountService } from '../infra/account-service.js'
+import { cacheStore } from '../stores/cache.js'
+import { databaseStore } from '../stores/database.js'
 
 export const accountService = defineService({
   name: 'account',
+  uses: [databaseStore, cacheStore],
   create: ({ stores, log }) =>
     createAccountService({ database: stores.database, cache: stores.cache, log }),
 })
@@ -1111,13 +1302,14 @@ export const accountService = defineService({
 import { defineService } from '@taicode/common-server'
 
 import { createBillingService } from '../infra/billing-service.js'
+import { databaseStore } from '../stores/database.js'
 import { accountService } from './account.js'
 
 export const billingService = defineService({
   name: 'billing',
-  uses: [accountService],
-  create: ({ account, stores, log }) =>
-    createBillingService({ account, database: stores.database, log }),
+  uses: [accountService, databaseStore],
+  create: ({ services, stores, log }) =>
+    createBillingService({ account: services.account, database: stores.database, log }),
 })
 ```
 
@@ -1125,13 +1317,15 @@ export const billingService = defineService({
 // services/dispatcher.ts —— 有后台循环的服务自己带生命周期
 import { defineService } from '@taicode/common-server'
 
+import { noticeConfig } from '../configs/notice.js'
 import { createNoticeDispatcher } from '../infra/notice-dispatcher.js'
 import { noticeService } from './notice.js'
 
 export const dispatcherService = defineService({
   name: 'dispatcher',
-  uses: [noticeService],
-  create: ({ notice, config, log }) => createNoticeDispatcher({ notice, config, log }),
+  uses: [noticeService, noticeConfig],
+  create: ({ services, config, log }) =>
+    createNoticeDispatcher({ notice: services.notice, config: config.notice, log }),
   init: dispatcher => dispatcher.start(),
   dispose: dispatcher => dispatcher.stop(),
 })
@@ -1143,13 +1337,14 @@ export const dispatcherService = defineService({
 
 ### 12.5 `source/routes/`
 
-一条路由一个文件，元信息与 handler 在同一处：
+一条路由一个文件，元信息与 handler 在同一处；`uses` 既声明依赖，也决定 `ctx` 的类型：
 
 ```ts
 // routes/get-account.ts
 import { defineRouter, z } from '@taicode/common-server'
 
 import { accountSchema } from '../infra/schemas.js'
+import { accountService } from '../services/account.js'
 
 export const getAccountRouter = defineRouter({
   method: 'GET',
@@ -1158,6 +1353,7 @@ export const getAccountRouter = defineRouter({
   summary: '读取账户',
   description: '按 id 返回账户详情；不存在时返回 404',
   access: { roles: ['account.basic'] },
+  uses: [accountService],
   request: { params: z.object({ id: z.string().uuid() }) },
   response: accountSchema,
   handler: async ({ params }, { services }) => services.account.get(params.id),
@@ -1169,6 +1365,7 @@ export const getAccountRouter = defineRouter({
 import { defineRouter, z } from '@taicode/common-server'
 
 import { accountSchema } from '../infra/schemas.js'
+import { accountService } from '../services/account.js'
 
 export const listAccountsRouter = defineRouter({
   method: 'GET',
@@ -1178,6 +1375,7 @@ export const listAccountsRouter = defineRouter({
   description: '按关键字与状态分页，游标式翻页',
   access: { roles: ['account.admin'] },
   rateLimit: { limit: 60, window: 60 },
+  uses: [accountService],
   request: {
     query: z.object({
       keyword: z.string().max(64).optional(),
@@ -1196,6 +1394,7 @@ export const listAccountsRouter = defineRouter({
 import { created, defineRouter, z } from '@taicode/common-server'
 
 import { accountSchema } from '../infra/schemas.js'
+import { accountService } from '../services/account.js'
 
 export const createAccountRouter = defineRouter({
   method: 'POST',
@@ -1204,6 +1403,7 @@ export const createAccountRouter = defineRouter({
   summary: '创建账户',
   description: '创建后返回完整账户',
   access: { roles: ['account.admin'] },
+  uses: [accountService],
   request: {
     body: z.object({ email: z.string().email(), password: z.string().min(8).max(72) }),
   },
@@ -1216,6 +1416,8 @@ export const createAccountRouter = defineRouter({
 // routes/delete-account.ts —— 204：raw() 跳过信封与序列化
 import { defineRouter, raw, z } from '@taicode/common-server'
 
+import { accountService } from '../services/account.js'
+
 export const deleteAccountRouter = defineRouter({
   method: 'DELETE',
   path: '/accounts/:id',
@@ -1223,6 +1425,7 @@ export const deleteAccountRouter = defineRouter({
   summary: '删除账户',
   description: '软删除；成功返回 204',
   access: { roles: ['account.admin'] },
+  uses: [accountService],
   request: { params: z.object({ id: z.string().uuid() }) },
   response: z.null(),
   handler: async ({ params }, { services }) => {
@@ -1236,6 +1439,8 @@ export const deleteAccountRouter = defineRouter({
 // routes/issue-session.ts —— 写 cookie 走 ctx
 import { defineRouter, z } from '@taicode/common-server'
 
+import { accountService } from '../services/account.js'
+
 export const issueAccountSessionRouter = defineRouter({
   method: 'POST',
   path: '/accounts/:id/session',
@@ -1243,6 +1448,7 @@ export const issueAccountSessionRouter = defineRouter({
   summary: '为账户签发会话',
   description: '管理端代登录，写入 httpOnly cookie',
   access: { roles: ['account.admin'] },
+  uses: [accountService],
   request: { params: z.object({ id: z.string().uuid() }) },
   response: z.object({ token: z.string() }),
   handler: async ({ params }, { services, setCookie }) => {
@@ -1254,7 +1460,7 @@ export const issueAccountSessionRouter = defineRouter({
 ```
 
 ```ts
-// routes/runtime-clock.ts —— 公开路由，access 一个字段说清
+// routes/runtime-clock.ts —— 公开路由，access 一个字段说清，没有依赖
 import { defineRouter, z } from '@taicode/common-server'
 
 export const runtimeClockRouter = defineRouter({
@@ -1273,6 +1479,8 @@ export const runtimeClockRouter = defineRouter({
 // routes/send-notice.ts
 import { defineRouter, z } from '@taicode/common-server'
 
+import { noticeService } from '../services/notice.js'
+
 export const sendNoticeRouter = defineRouter({
   method: 'POST',
   path: '/notices',
@@ -1280,6 +1488,7 @@ export const sendNoticeRouter = defineRouter({
   summary: '发送通知',
   description: '异步投递，立即返回受理回执',
   access: { roles: ['notice.admin'] },
+  uses: [noticeService],
   request: {
     body: z.object({
       accountId: z.string().uuid(),
@@ -1297,6 +1506,8 @@ export const sendNoticeRouter = defineRouter({
 // routes/stream-notices.ts —— SSE 完全接管响应
 import { defineRouter, raw, z } from '@taicode/common-server'
 
+import { noticeService } from '../services/notice.js'
+
 export const streamNoticesRouter = defineRouter({
   method: 'GET',
   path: '/notices/stream',
@@ -1304,6 +1515,7 @@ export const streamNoticesRouter = defineRouter({
   summary: '订阅通知流',
   description: 'SSE 长连接；客户端断开即结束',
   access: { roles: ['notice.admin'] },
+  uses: [noticeService],
   response: z.null(),
   handler: async (_request, { services, requestId }) =>
     raw(async reply => {
@@ -1326,7 +1538,9 @@ import packageJson from '../package.json' with { type: 'json' }
 
 import { mailerClient } from './clients/mailer.js'
 import { upstreamClient } from './clients/upstream.js'
-import { readUpstreamBaseUrl } from './infra/config-source.js'
+import { noticeConfig } from './configs/notice.js'
+import { serverConfig } from './configs/server.js'
+import { upstreamConfig } from './configs/upstream.js'
 import { createAccountRouter } from './routes/create-account.js'
 import { deleteAccountRouter } from './routes/delete-account.js'
 import { getAccountRouter } from './routes/get-account.js'
@@ -1357,14 +1571,9 @@ export const definition = {
 
   stores: [databaseStore, cacheStore],
 
-  // 首份装配期 await，之后框架每 60s 自动重跑；返回值被包成稳定 Proxy
-  config: async ({ env, stores }) => ({
-    server: { domain: env.SERVER_DOMAIN },
-    rateLimit: { limit: 300, window: 60 },
-    // 业务配置来自数据库：这正是「连接串在 env、其余在 store」的分界
-    upstream: { baseUrl: await readUpstreamBaseUrl(stores.database) },
-    notice: { batchSize: 200, retry: 3, mailEndpoint: env.MAIL_ENDPOINT },
-  }),
+  // 每份配置首份装配期 await，之后框架每 60s 逐单元重跑；返回值被包成稳定 Proxy
+  // upstream 要读 database，所以它的 uses 里写了 databaseStore
+  configs: [serverConfig, upstreamConfig, noticeConfig],
 
   clients: [upstreamClient, mailerClient],
 
@@ -1377,7 +1586,7 @@ export const definition = {
     noticeService,
     dispatcherService,
   ],
-} satisfies ServerDefinition<Env, …>
+} satisfies ServerDefinition<Env, Stores, Configs, Clients, Services>
 
 export const surfaces = {
   // 唯一的路由注册面：数组顺序即路由表 / 文档顺序
@@ -1408,7 +1617,7 @@ export const surfaces = {
       await ctx.services.permission.registerOperations()
     })
   },
-} satisfies ServerSurfaces<Config, Clients, Services>
+} satisfies ServerSurfaces<Configs, Clients, Services>
 ```
 
 ```ts
@@ -1486,7 +1695,7 @@ beforeAll(async () => {
 })
 
 beforeEach(async () => {
-  // 清数据 + 重放 onReady 任务 + 重放 testdata + 重跑 config；实例不变
+  // 清数据 + 重放 onReady 任务 + 重放 testdata + 重跑 configs；实例不变
   await testServer.reset()
 })
 
@@ -1593,7 +1802,7 @@ process.once('SIGTERM', () => void app.close())
 process.once('SIGINT', () => void app.close())
 ```
 
-`startServer` 负责 env → app → `stores` → core → `config` → `clients` → `services` → 系统路由 →
+`startServer` 负责 env → app → `stores` → core → `configs` → `clients` → `services` → 系统路由 →
 标准插件 → `plugins` → `routes` → `ready` → `onReady` 任务 → testdata（仅 dev / test）→ `listen`。
 业务入口不写任何装配步骤。
 
@@ -1609,7 +1818,7 @@ const document = await generateOpenApi(server)
 await writeFile(new URL('../openapi.json', import.meta.url), JSON.stringify(document, null, 2))
 ```
 
-这条路径不构造 `stores` / `config` / `clients` / `services`，不执行 `plugins`，不连数据库——
+这条路径不构造 `stores` / `configs` / `clients` / `services`，不执行 `plugins`，不连数据库——
 `surfaces.routes` 是静态数组，注册期一个 `handler` 都不会被调用。
 
 ### 12.11 这份定义里没写、但框架会自动装的东西
@@ -1621,7 +1830,7 @@ await writeFile(new URL('../openapi.json', import.meta.url), JSON.stringify(docu
 | core：schema、response、cookie、openapi、requestId、context | 框架 | 否 |
 | 系统路由 `/`、`/health`、`/system/openapi`、`/system/health`、`/system/info` | 框架 | 否 |
 | 标准插件 `cors → auth → requestLimit` | 框架 | 否（顺序固定） |
-| 配置 60s 刷新 | 框架 | 否 |
+| `configs` 逐单元 60s 刷新 | 框架 | 否 |
 | 关闭四阶段 `flushBackground → disposeServices → disposeClients → disposeStores` | 框架 | 否 |
 | `testdata/` 装载 | `startServer`（仅 dev / test）与 `reset()` | 由文件决定 |
 | 请求 ID 响应头、信封序列化、错误状态码映射 | core | 否 |
