@@ -71,7 +71,7 @@ export { generateOpenApi, refreshConfig, startServer } from './entries.js'
 // ── 路由 schema 契约 ──────────────────────────────────────────────────────
 // `routerSchema` 是 `installRouteSchemaGuard` 的对偶（守卫强制 `x-permissions`，只有它产出
 // 这个字段），不是可选的省事工厂。
-export { routerSchema } from './modules/schema/router-schema.js'
+export { routerSchema } from './base/schema.js'
 // `routerSchema` 的签名里就写着 `RouterPermission` / `RouterPermissionItem`，它们因此是
 // 公开类型契约的一部分。
 export type {
@@ -79,15 +79,11 @@ export type {
   RouterPermission,
   RouterPermissionItem,
   RouterSchemaTypeRegistry,
-} from './modules/schema/router-schema.js'
+} from './base/schema.js'
 
 // ── 响应构造 ──────────────────────────────────────────────────────────────
 // 只有成功侧：错误响应由框架的 error handler 统一产出。
-export { createSuccessResponse } from './modules/response/index.js'
-
-// ── 认证提供方契约 ────────────────────────────────────────────────────────
-// `services.auth` 是**唯一**约定的服务名：实现 `verify()`，框架的 auth 中间件就会装上。
-export type { AuthClient, AuthVerifyMetadata, AuthVerifyPayload, AuthVerifyResult } from './modules/auth-provider/index.js'
+export { createSuccessResponse } from './base/response.js'
 
 // ── 基础类型 ──────────────────────────────────────────────────────────────
 export type {

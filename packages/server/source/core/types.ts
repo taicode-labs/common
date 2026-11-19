@@ -1,4 +1,4 @@
-import type { Disposer, SystemError } from '@taicode/common-base'
+import type { SystemError } from '@taicode/common-base'
 import type { FastifyBaseLogger, FastifyInstance, RawServerDefault } from 'fastify'
 import type { ZodTypeProvider } from 'fastify-type-provider-zod'
 import type { IncomingMessage, ServerResponse } from 'node:http'
@@ -77,16 +77,6 @@ export interface PermissionsConfig {
 }
 
 /**
- * Redis 句柄（惰性包装）。
- *
- * 框架**不操作** Redis 命令，只持有并在关闭时透传 dispose；构造时不建连、不 ping。
- */
-export interface RedisHandle {
-  client: unknown
-  dispose: () => void | Promise<void>
-}
-
-/**
  * 应用扩展后的 env 类型（固定 env + 应用声明的扩展字段）。
  *
  * ⚠️ **只是类型声明，不影响加载**：env 的加载完全走框架内置逻辑（dotenv 分层 + 进程注入，
@@ -103,42 +93,6 @@ export type AppEnv<Env> = ConfigEnv & Env
  * `UNKNOWN_ERROR` 兜底。
  */
 export type ErrorClassifier = (error: unknown) => SystemError | null
-
-/**
- * 一个已构造好的中间件注册函数：接收 app，挂钩子 / 注册插件。
- *
- * 中间件**不参与生命周期**（要常驻资源就放 service 单元）；注册后不再暴露内部钩子名。
- */
-export type Middleware = (app: AppInstance) => void | Promise<void>
-
-/**
- * 具名中间件单元：`register` + 一个仅用于日志 / 报错定位的 `name`。
- *
- * 标准中间件工厂（`createCorsMiddleware` / `createAuthMiddleware` /
- * `createRateLimitMiddleware`）直接返回带默认名字的单元。
- */
-export interface MiddlewareUnit {
-  /** 名字：仅用于注册期日志 / 报错定位，**不参与生命周期、不影响注册序** */
-  readonly name: string
-  /** 注册函数 */
-  readonly register: Middleware
-}
-
-/**
- * 内置中间件工厂的入参。
- *
- * `config` 是**整份配置的稳定活视图**（各 config 单元按 `name` 聚合）：内置中间件读
- * `cors` / `server` 这些约定键时，不需要知道应用把它们拆成了几个 config 单元。
- */
-export interface MiddlewareContext<Config = unknown, Services = unknown, Clients = unknown> {
-  readonly app: AppInstance
-  readonly log: LoggerLike
-  /** 本阶段的释放器（关闭时最早 flush） */
-  readonly disposer: Disposer
-  readonly services: Services
-  readonly config: Config
-  readonly clients: Clients
-}
 
 /** `generateOpenApi()` 的返回（OpenAPI 文档对象） */
 export type OpenApiDocument = Record<string, unknown>

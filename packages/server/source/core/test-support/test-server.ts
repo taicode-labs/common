@@ -1,4 +1,4 @@
-import { createFastify, registerCore } from '../assemble.js'
+import { createFastify, registerCore } from '../base/assemble.js'
 import {
   attachRegistry,
   buildClients,
@@ -6,10 +6,8 @@ import {
   buildServices,
   buildStores,
   createUnitRegistry,
-  registerBuiltinMiddlewares,
   registerRoutersOn,
   registerSurfacesOn,
-  registerSystemRoutesOn,
   resolveAppEnv,
   runReadyTasks,
 } from '../boot/modules.js'
@@ -112,17 +110,14 @@ async function assemble<Env, Stores extends readonly StoreUnit[], Configs extend
   await buildStores(registry)
   await registerCore(app, {
     identity: server.definition.app,
-    permissions: { roles: server.definition.roles ?? [] },
     env,
-    classifyResourceError: registry.classifyError,
+    classifyError: registry.classifyError,
     readConfig: (key: string) => (registry.configAccess.view as Record<string, unknown>)[key],
   })
   await buildConfigs(registry)
   await buildClients(registry)
   await buildServices(registry)
 
-  registerSystemRoutesOn(app, registry)
-  await registerBuiltinMiddlewares(app, registry)
   await registerSurfacesOn(app, server.surfaces, registry)
   registerRoutersOn(app, server.surfaces.routes, registry)
 

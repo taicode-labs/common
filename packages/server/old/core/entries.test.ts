@@ -1,0 +1,298 @@
+import { UserError } from '@taicode/common-base'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { z } from 'zod'
+
+import { createTestServer } from './test-support/test-server.js'
+import { generateOpenApi, refreshConfig, startServer } from './entries.js'
+import { created, defineRouter, raw } from './router.js'
+import { defineServer } from './server.js'
+import { defineClient, defineConfig, defineService, defineStore } from './units.js'
+
+const ORIGINAL_ENV = { ...process.env }
+
+beforeEach(() => {
+  // 测试入口只做 env 结算与闸门，不真的连库：假连接串足够让闸门通过
+  process.env.TEST_DATABASE_URL = 'postgres://user:pass@localhost:5432/app?schema=app_test'
+  process.env.ENV = 'test'
+  process.env.LOG_LEVEL = 'silent'
+  process.env.API_PORT = '0'
+})
+
+afterEach(() => {
+  process.env = { ...ORIGINAL_ENV }
+})
+
+interface DemoState {
+  version: number
+  storeCreates: number
+  storeCleans: number
+  storeDisposes: number
+  serviceInits: number
+  readyTasks: number
+}
+
+function createDemo() {
+  const state: DemoState = { version: 1, storeCreates: 0, storeCleans: 0, storeDisposes: 0, serviceInits: 0, readyTasks: 0 }
+
+  const database = defineStore({
+    name: 'database',
+    create: () => {
+      state.storeCreates += 1
+      return { marker: `db#${state.storeCreates}` }
+    },
+    clean: () => {
+      state.storeCleans += 1
+    },
+    dispose: () => {
+      state.storeDisposes += 1
+    },
+  })
+
+  const settings = defineConfig({
+    name: 'settings',
+    create: () => ({ version: state.version }),
+  })
+
+  const webhook = defineClient({
+    name: 'webhook',
+    uses: [settings] as const,
+    create: (ctx) => ({ url: `https://hook.test/v${ctx.configs.settings.version}`, send: (): string => 'sent' }),
+  })
+
+  const userService = defineService({
+    name: 'user',
+    uses: [database, settings, webhook] as const,
+    create: (ctx) => ({
+      describe: (): string => `user@v${ctx.configs.settings.version}`,
+      marker: (): string => ctx.stores.database.marker,
+      notify: (): string => ctx.clients.webhook.send(),
+    }),
+    init: () => {
+      state.serviceInits += 1
+    },
+  })
+
+  const helloRouter = defineRouter({
+    method: 'GET',
+    path: '/hello',
+    operationId: 'getHello',
+    summary: '打招呼',
+    access: { roles: ['account.basic'] },
+    uses: [settings, userService] as const,
+    response: z.object({
+      greeting: z.string(),
+      marker: z.string(),
+      notified: z.string(),
+      configKeys: z.array(z.string()),
+      serviceKeys: z.array(z.string()),
+    }),
+    handler: (_request, ctx) => ({
+      greeting: ctx.services.user.describe(),
+      marker: ctx.services.user.marker(),
+      notified: ctx.services.user.notify(),
+      configKeys: Object.keys(ctx.configs),
+      serviceKeys: Object.keys(ctx.services),
+    }),
+  })
+
+  const createWidgetRouter = defineRouter({
+    method: 'POST',
+    path: '/widgets',
+    operationId: 'createWidget',
+    summary: '新建组件',
+    access: 'public',
+    status: 201,
+    request: { body: z.object({ name: z.string() }) },
+    response: z.object({ id: z.string() }),
+    handler: ({ body }) => created({ id: `w-${body.name}` }),
+  })
+
+  const rawRouter = defineRouter({
+    method: 'GET',
+    path: '/raw',
+    operationId: 'rawPing',
+    summary: '原样响应',
+    access: 'public',
+    response: z.object({}),
+    handler: () =>
+      raw((reply) => {
+        reply.type('text/plain')
+        reply.send('pong')
+      }),
+  })
+
+  const boomRouter = defineRouter({
+    method: 'GET',
+    path: '/boom',
+    operationId: 'boom',
+    summary: '用户错误',
+    access: 'public',
+    response: z.object({}),
+    handler: () => {
+      throw new UserError('BOOM', undefined, 'boom!')
+    },
+  })
+
+  const server = defineServer(
+    { app: { service: 'demo', title: 'Demo', version: '1.0.0' }, stores: [database], configs: [settings], clients: [webhook], services: [userService] },
+    {
+      routes: [helloRouter, createWidgetRouter, rawRouter, boomRouter],
+      plugins: async (_app, ctx) => {
+        ctx.onReady(() => {
+          state.readyTasks += 1
+        })
+      },
+    },
+  )
+
+  return { server, state }
+}
+
+describe('generateOpenApi', () => {
+  it('只出 spec：不构造任何单元、不需要数据库', async () => {
+    let storeCreated = false
+    const database = defineStore({ name: 'database', create: () => { storeCreated = true; return {} } })
+    const { server } = createDemo()
+    const withExplodingStore = defineServer(
+      { app: server.definition.app, stores: [database], configs: [], services: [] },
+      { routes: server.surfaces.routes },
+    )
+
+    const document = await generateOpenApi(withExplodingStore)
+    const paths = document.paths as Record<string, Record<string, Record<string, unknown>>>
+
+    expect(storeCreated).toBe(false)
+    expect(paths['/hello']?.get?.operationId).toBe('getHello')
+    expect(paths['/hello']?.get?.['x-permissions']).toEqual(['account.basic'])
+    expect(paths['/hello']?.get?.tags).toEqual(['hello'])
+    expect(Object.keys(paths['/hello']?.get?.responses ?? {})).toEqual(expect.arrayContaining(['200', '400', '500']))
+  })
+})
+
+describe('createTestServer', () => {
+  it('装配出的路由按 uses 只拿到声明过的键', async () => {
+    const { server } = createDemo()
+    const ts = await createTestServer(server)
+
+    try {
+      const response = await ts.app.inject({ method: 'GET', url: '/hello' })
+
+      expect(response.statusCode).toBe(200)
+      expect(response.json()).toEqual({
+        status: 'SUCCESS',
+        message: 'ok',
+        data: {
+          greeting: 'user@v1',
+          marker: 'db#1',
+          notified: 'sent',
+          configKeys: ['settings'],
+          serviceKeys: ['user'],
+        },
+      })
+      expect(ts.routes.map((route) => `${route.method} ${route.path}`)).toEqual(['GET /hello', 'POST /widgets', 'GET /raw', 'GET /boom'])
+      expect(ts.services.user.describe()).toBe('user@v1')
+      expect(ts.stores.database.marker).toBe('db#1')
+    } finally {
+      await ts.app.close()
+    }
+  })
+
+  it('created() → 201；错误走统一错误信封', async () => {
+    const { server } = createDemo()
+    const ts = await createTestServer(server)
+
+    try {
+      const createResponse = await ts.app.inject({ method: 'POST', url: '/widgets', payload: { name: 'a' } })
+      expect(createResponse.statusCode).toBe(201)
+      expect(createResponse.json()).toEqual({ status: 'SUCCESS', message: 'ok', data: { id: 'w-a' } })
+
+      const boomResponse = await ts.app.inject({ method: 'GET', url: '/boom' })
+      expect(boomResponse.statusCode).toBe(400)
+      expect(boomResponse.json()).toEqual({ status: 'BOOM', message: 'boom!', data: null })
+    } finally {
+      await ts.app.close()
+    }
+  })
+
+  it('raw() 接管响应：不套信封', async () => {
+    const { server } = createDemo()
+    const ts = await createTestServer(server)
+
+    try {
+      const response = await ts.app.inject({ method: 'GET', url: '/raw' })
+
+      expect(response.statusCode).toBe(200)
+      expect(response.body).toBe('pong')
+      expect(response.headers['content-type']).toMatch(/text\/plain/)
+    } finally {
+      await ts.app.close()
+    }
+  })
+
+  it('refreshConfig 后活视图立刻读到新值', async () => {
+    const { server, state } = createDemo()
+    const ts = await createTestServer(server)
+
+    try {
+      state.version = 2
+      await refreshConfig(ts.app)
+
+      const response = await ts.app.inject({ method: 'GET', url: '/hello' })
+
+      expect(response.json()).toMatchObject({ data: { greeting: 'user@v2' } })
+    } finally {
+      await ts.app.close()
+    }
+  })
+
+  it('reset 清数据、重放基线任务、重跑配置，但不重跑 init()', async () => {
+    const { server, state } = createDemo()
+    const ts = await createTestServer(server)
+
+    try {
+      expect(state.readyTasks).toBe(1)
+      expect(state.serviceInits).toBe(1)
+
+      await ts.reset()
+
+      expect(state.storeCleans).toBe(1)
+      expect(state.readyTasks).toBe(2)
+      expect(state.serviceInits).toBe(1)
+      expect(state.storeCreates).toBe(1)
+    } finally {
+      await ts.app.close()
+    }
+  })
+
+  it('reprovision 关掉旧实例并重新装配（init 重跑、内存态归零）', async () => {
+    const { server, state } = createDemo()
+    const first = await createTestServer(server)
+
+    const second = await first.reprovision()
+
+    try {
+      expect(second).not.toBe(first)
+      expect(state.storeCreates).toBe(2)
+      expect(state.serviceInits).toBe(2)
+      expect(second.stores.database.marker).toBe('db#2')
+    } finally {
+      await second.app.close()
+    }
+  })
+})
+
+describe('startServer', () => {
+  it('走完整装配 + listen，关闭时逆序释放单元', async () => {
+    const { server, state } = createDemo()
+
+    const app = await startServer(server)
+    const response = await app.inject({ method: 'GET', url: '/hello' })
+
+    expect(response.statusCode).toBe(200)
+    expect(response.json()).toMatchObject({ data: { greeting: 'user@v1' } })
+
+    await app.close()
+
+    expect(state.storeDisposes).toBe(1)
+  })
+})

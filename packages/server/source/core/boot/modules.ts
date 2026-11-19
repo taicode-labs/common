@@ -1,18 +1,14 @@
-import { Disposer, SystemError } from '@taicode/common-base'
+import { SystemError } from '@taicode/common-base'
 
 import { compileRouter } from '../router.js'
-import { createCorsMiddleware } from '../modules/cors/index.js'
-import { createAuthMiddleware } from '../modules/auth/index.js'
-import { createRateLimitMiddleware } from '../modules/request-limit/index.js'
-import { registerSystemRoutes } from '../modules/system-routes/index.js'
 import { getModuleDefinition } from '../units.js'
-import { createConfigAccess, createConfigRefreshChannel, provideConfig, readConfigKey, registerConfigRefresh } from './context.js'
+import { createConfigAccess, createConfigRefreshChannel, provideConfig, registerConfigRefresh } from './context.js'
 
 import type { ConfigAccess, ConfigRefreshChannel } from './context.js'
 import type { ConfigEnv } from '../env.js'
 import type { ClientUnit, CompiledModuleDefinition, ConfigUnit, ModuleKind, ModuleUnit, ServiceUnit, StoreUnit } from '../units.js'
 import type { AnyRouter, CompiledViews, HttpMethod, RouterAccess } from '../router.js'
-import type { AppIdentity, AppInstance, AppEnv, ErrorClassifier, LoggerLike, MiddlewareContext, PermissionRoleDefinition } from '../types.js'
+import type { AppIdentity, AppInstance, AppEnv, ErrorClassifier, LoggerLike, PermissionRoleDefinition } from '../types.js'
 import type { PluginContext, ServerSurfaces } from '../server.js'
 import type { FastifyInstance } from 'fastify'
 
@@ -348,51 +344,8 @@ function pickViews(source: Record<string, unknown>, uses: readonly ModuleUnit[],
 }
 
 // ────────────────────────────────────────────────────────────
-// 装配面：系统路由 / 内置中间件 / 插件 / 业务路由 / 基线任务
+// 装配面：插件 / 业务路由 / 基线任务
 // ────────────────────────────────────────────────────────────
-
-/** 框架内置系统路由（`/` / `/health` / `/system/*`）：与业务路由同一套信封与错误映射 */
-export function registerSystemRoutesOn(app: FastifyInstance, registry: UnitRegistry): void {
-  registerSystemRoutes(app, {
-    identity: registry.definition.app,
-    services: registry.services,
-    readConfig: (key: string) => readConfigKey(registry.configAccess.view, key),
-  })
-}
-
-/**
- * 内置中间件（固定序）：`cors` → `auth` → `requestLimit`。
- *
- * `cors` 零配置（每次请求现读配置里的 `cors` 键）；`auth` 只在 `services.auth` 存在时安装
- * （缺省告警跳过，形状不对直接失败）；`requestLimit` 只认路由级规则。
- */
-export async function registerBuiltinMiddlewares(app: FastifyInstance, registry: UnitRegistry): Promise<void> {
-  const context: MiddlewareContext<unknown, unknown> = {
-    app: app as unknown as AppInstance,
-    log: registry.log,
-    disposer: new Disposer(),
-    services: registry.services,
-    config: registry.configAccess.view,
-    clients: registry.clients,
-  }
-
-  const middlewares = [createCorsMiddleware(context)]
-
-  const auth = registry.services.auth as { verify?: unknown } | undefined
-  if (auth === undefined) {
-    registry.log.warn({ service: registry.service }, '[auth] services.auth 缺席：跳过 auth 中间件（路由的 access 策略不会被执行）')
-  } else if (typeof auth.verify !== 'function') {
-    throw new Error('[auth] services.auth 形状不对：必须实现 verify()')
-  } else {
-    middlewares.push(createAuthMiddleware(context, { client: auth as never }))
-  }
-
-  middlewares.push(createRateLimitMiddleware(context))
-
-  for (const middleware of middlewares) {
-    await middleware.register(app)
-  }
-}
 
 /** 编译并注册业务路由（`generateOpenApi` 也走这里，只是视图为空） */
 export function registerRoutersOn(app: FastifyInstance, routers: readonly AnyRouter[], registry: Pick<UnitRegistry, 'configs' | 'clients' | 'services' | 'routes'>): void {

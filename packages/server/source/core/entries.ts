@@ -1,4 +1,4 @@
-import { createDocumentFastify, createFastify, registerCore, registerDocumentCore } from './assemble.js'
+import { createDocumentFastify, createFastify, registerCore, registerDocumentCore } from './base/assemble.js'
 import { getConfigRefresh } from './boot/context.js'
 import {
   attachRegistry,
@@ -7,15 +7,12 @@ import {
   buildServices,
   buildStores,
   createUnitRegistry,
-  registerBuiltinMiddlewares,
   registerRoutersOn,
   registerSurfacesOn,
-  registerSystemRoutesOn,
   resolveAppEnv,
   runReadyTasks,
 } from './boot/modules.js'
 import { attachSignalHandlers } from './boot/signal.js'
-import { registerSystemRoutes } from './modules/system-routes/index.js'
 import { CLEANABLE_ENVS, loadEnvironment, resolveConfigEnv } from './env.js'
 import { discoverTestDataModules, loadTestData } from './test-support/testdata.js'
 
@@ -46,7 +43,7 @@ function resolvePort(env: ConfigEnv): number {
  * `listen` 与信号处理器：
  * ```
  * env → stores(create+init) → core → configs(首份 + 60s 重跑) → clients → services
- *     → systemRoutes → 内置中间件 → plugins → routes → onClose → ready → readyTasks
+ *     → plugins → routes → onClose → ready → readyTasks
  *     → testdata（仅 development / test）→ listen(+ signal)
  * ```
  *
@@ -65,17 +62,14 @@ export async function startServer<Env, Stores extends readonly StoreUnit[], Conf
     await buildStores(registry)
     await registerCore(app, {
       identity: server.definition.app,
-      permissions: { roles: server.definition.roles ?? [] },
       env,
-      classifyResourceError: registry.classifyError,
+      classifyError: registry.classifyError,
       readConfig: (key: string) => readConfigKey(registry.configAccess.view, key),
     })
     await buildConfigs(registry)
     await buildClients(registry)
     await buildServices(registry)
 
-    registerSystemRoutesOn(app, registry)
-    await registerBuiltinMiddlewares(app, registry)
     await registerSurfacesOn(app, server.surfaces, registry)
     registerRoutersOn(app, server.surfaces.routes, registry)
   } catch (error) {
@@ -134,7 +128,7 @@ export async function refreshConfig(app: FastifyInstance): Promise<void> {
  * `generateOpenApi()`——只出 spec。
  *
  * **文档只由「路由声明 + zod → JSON Schema 变换」决定**：最小 Fastify（无 logger / 无 requestId）
- * → schema 契约 + swagger → 系统路由 → 业务路由 → `ready()` → `swagger()` → `close()`。
+ * → schema 契约 + swagger → 业务路由 → `ready()` → `swagger()` → `close()`。
  *
  * **不构造任何单元**（stores / configs / clients / services 一个都不跑），因此构建期不需要
  * 数据库、Redis、任何 env。这也意味着一条契约：路由的 `handler` 不得在**注册期**读取
@@ -152,13 +146,6 @@ export async function generateOpenApi<Env, Stores extends readonly StoreUnit[], 
   try {
     await registerDocumentCore(app, {
       identity: server.definition.app,
-      permissions: { roles: server.definition.roles ?? [] },
-    })
-
-    registerSystemRoutes(app, {
-      identity: server.definition.app,
-      services: {},
-      readConfig: () => undefined,
     })
 
     registerRoutersOn(app, server.surfaces.routes, {
