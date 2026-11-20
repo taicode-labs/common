@@ -1,0 +1,358 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+
+import { startServer } from './entries.js'
+import { defineServer } from './server.js'
+import { compileStoreSeed } from './store-seed.js'
+import { createTestServer } from './test-support/test-server.js'
+import { defineConfig, defineStore } from './units.js'
+
+const ORIGINAL_ENV = { ...process.env }
+
+beforeEach(() => {
+  process.env.TEST_DATABASE_URL = 'postgres://user:pass@localhost:5432/app?schema=app_test'
+  process.env.ENV = 'test'
+  process.env.LOG_LEVEL = 'silent'
+  process.env.API_PORT = '0'
+})
+
+afterEach(() => {
+  process.env = { ...ORIGINAL_ENV }
+})
+
+const identity = { service: 'demo', title: 'Demo', version: '1.0.0' }
+
+function defineMemory() {
+  return defineStore({
+    name: 'memory',
+    create: () => ({ items: [] as string[] }),
+    clean: (store) => {
+      store.items.length = 0
+    },
+  })
+}
+
+describe('compileStoreSeed', () => {
+  it('校验 name / load / deps，产物冻结', () => {
+    expect(() => compileStoreSeed({ name: '', load: () => {} })).toThrow(/缺少 name/)
+    expect(() => compileStoreSeed({ name: 'seed' } as never)).toThrow(/缺少 load/)
+    expect(() => compileStoreSeed({ name: 'seed', deps: 'nope', load: () => {} } as never)).toThrow(/deps 必须是数组/)
+    expect(() => compileStoreSeed({ name: 'seed', deps: [''], load: () => {} })).toThrow(/非空字符串/)
+    expect(() => compileStoreSeed({ name: 'seed', deps: ['seed'], load: () => {} })).toThrow(/不能依赖自己/)
+
+    const seed = compileStoreSeed({ name: 'seed', deps: ['other'], load: () => {} })
+    expect(seed.name).toBe('seed')
+    expect(seed.deps).toEqual(['other'])
+    expect(Object.isFrozen(seed)).toBe(true)
+    expect(Object.isFrozen(seed.deps)).toBe(true)
+  })
+})
+
+describe('store seeds', () => {
+  it('seeds 必须是数组', () => {
+    expect(() =>
+      defineStore({
+        name: 'memory',
+        create: () => ({}),
+        seeds: {} as never,
+      }),
+    ).toThrow(/seeds 必须是数组/)
+  })
+
+  it('按数组序装载；load 拿到本 store 的值与 env / log', async () => {
+    const order: string[] = []
+    let seen: { env: string; hasLog: boolean } | undefined
+
+    const memory = defineStore({
+      name: 'memory',
+      create: () => ({ items: [] as string[] }),
+      clean: (store) => {
+        store.items.length = 0
+      },
+      seeds: [
+        {
+          name: 'first',
+          load(value, ctx) {
+            order.push('first')
+            seen = { env: ctx.env.ENV, hasLog: typeof ctx.log.info === 'function' }
+            value.items.push('a')
+          },
+        },
+        {
+          name: 'second',
+          load(value) {
+            order.push('second')
+            value.items.push('b')
+          },
+        },
+      ],
+    })
+
+    const server = defineServer({ app: identity, stores: [memory], configs: [], services: [], routes: [] })
+    const ts = await createTestServer(server)
+
+    try {
+      expect(order).toEqual(['first', 'second'])
+      expect(ts.stores.memory.items).toEqual(['a', 'b'])
+      expect(seen).toEqual({ env: 'test', hasLog: true })
+    } finally {
+      await ts.app.close()
+    }
+  })
+
+  it('deps 优先于数组序，并可以跨 store', async () => {
+    const order: string[] = []
+
+    const users = defineStore({
+      name: 'users',
+      create: () => ({ items: [] as string[] }),
+      clean: (store) => {
+        store.items.length = 0
+      },
+      seeds: [
+        {
+          name: 'users',
+          deps: ['roles'],
+          load() {
+            order.push('users')
+          },
+        },
+      ],
+    })
+    const roles = defineStore({
+      name: 'roles',
+      create: () => ({ items: [] as string[] }),
+      clean: (store) => {
+        store.items.length = 0
+      },
+      seeds: [
+        {
+          name: 'roles',
+          // 数组里 users 先声明，这里再让 users 依赖它，验证 deps 不是「数组序恰好正确」
+          load() {
+            order.push('roles')
+          },
+        },
+      ],
+    })
+
+    const server = defineServer({ app: identity, stores: [users, roles], configs: [], services: [], routes: [] })
+    const ts = await createTestServer(server)
+
+    try {
+      expect(order).toEqual(['roles', 'users'])
+    } finally {
+      await ts.app.close()
+    }
+  })
+
+  it('重复 name 在装配期报错', async () => {
+    const first = defineStore({
+      name: 'first',
+      create: () => ({}),
+      seeds: [{ name: 'dup', load: () => {} }],
+    })
+    const second = defineStore({
+      name: 'second',
+      create: () => ({}),
+      seeds: [{ name: 'dup', load: () => {} }],
+    })
+    const server = defineServer({ app: identity, stores: [first, second], configs: [], services: [], routes: [] })
+
+    await expect(createTestServer(server)).rejects.toThrow(/重复的 name/)
+  })
+
+  it('deps 指向不存在的 seed → 装配期报错', async () => {
+    const memory = defineStore({
+      name: 'memory',
+      create: () => ({}),
+      seeds: [{ name: 'orphan', deps: ['missing'], load: () => {} }],
+    })
+    const server = defineServer({ app: identity, stores: [memory], configs: [], services: [], routes: [] })
+
+    await expect(createTestServer(server)).rejects.toThrow(/依赖的 seed "missing" 不在本次定义里/)
+  })
+
+  it('循环依赖在装配期报错', async () => {
+    const memory = defineStore({
+      name: 'memory',
+      create: () => ({}),
+      seeds: [
+        { name: 'a', deps: ['b'], load: () => {} },
+        { name: 'b', deps: ['a'], load: () => {} },
+      ],
+    })
+    const server = defineServer({ app: identity, stores: [memory], configs: [], services: [], routes: [] })
+
+    await expect(createTestServer(server)).rejects.toThrow(/循环依赖/)
+  })
+
+  it('seeds 元素缺少 load → 定义期报错', () => {
+    expect(() =>
+      defineStore({
+        name: 'memory',
+        create: () => ({}),
+        seeds: [{ name: 'fake' } as never],
+      }),
+    ).toThrow(/缺少 load/)
+  })
+
+  it('某个 seed 失败即中断，后续 seed 不再执行', async () => {
+    let afterRan = false
+    const memory = defineStore({
+      name: 'memory',
+      create: () => ({}),
+      seeds: [
+        {
+          name: 'bad',
+          load() {
+            throw new Error('seed boom')
+          },
+        },
+        {
+          name: 'after',
+          load() {
+            afterRan = true
+          },
+        },
+      ],
+    })
+    const server = defineServer({ app: identity, stores: [memory], configs: [], services: [], routes: [] })
+
+    await expect(createTestServer(server)).rejects.toThrow('seed boom')
+    expect(afterRan).toBe(false)
+  })
+
+  it('reset 回到基线（含 store seeds），不是空库', async () => {
+    const memory = defineStore({
+      name: 'memory',
+      create: () => ({ items: [] as string[] }),
+      clean: (store) => {
+        store.items.length = 0
+      },
+      seeds: [
+        {
+          name: 'seed',
+          load(value) {
+            value.items.push('seed')
+          },
+        },
+      ],
+    })
+    const server = defineServer({ app: identity, stores: [memory], configs: [], services: [], routes: [] })
+    const ts = await createTestServer(server)
+
+    try {
+      ts.stores.memory.items.push('manual')
+      expect(ts.stores.memory.items).toEqual(['seed', 'manual'])
+
+      await ts.reset()
+
+      expect(ts.stores.memory.items).toEqual(['seed'])
+    } finally {
+      await ts.app.close()
+    }
+  })
+
+  it('reprovision 重新装配时重放 seeds', async () => {
+    let loads = 0
+    const memory = defineStore({
+      name: 'memory',
+      create: () => ({ items: [] as string[] }),
+      clean: (store) => {
+        store.items.length = 0
+      },
+      seeds: [
+        {
+          name: 'seed',
+          load(value) {
+            loads += 1
+            value.items.push('seed')
+          },
+        },
+      ],
+    })
+    const server = defineServer({ app: identity, stores: [memory], configs: [], services: [], routes: [] })
+
+    const first = await createTestServer(server)
+    expect(loads).toBe(1)
+
+    const second = await first.reprovision()
+
+    try {
+      expect(loads).toBe(2)
+      expect(second.stores.memory.items).toEqual(['seed'])
+    } finally {
+      await second.app.close()
+    }
+  })
+
+  it('装载后 configs 已重跑：seed 写数据后，同一次装配内读到新值', async () => {
+    const memory = defineStore({
+      name: 'memory',
+      create: () => ({ items: [] as string[] }),
+      clean: (store) => {
+        store.items.length = 0
+      },
+      seeds: [
+        {
+          name: 'seed',
+          load(value) {
+            value.items.push('seeded')
+          },
+        },
+      ],
+    })
+    const metrics = defineConfig({
+      name: 'metrics',
+      uses: [memory] as const,
+      create: (ctx) => ({ count: ctx.stores.memory.items.length }),
+    })
+    const server = defineServer({ app: identity, stores: [memory], configs: [metrics], services: [], routes: [] })
+    const ts = await createTestServer(server)
+
+    try {
+      expect(ts.configs.metrics.count).toBe(1)
+    } finally {
+      await ts.app.close()
+    }
+  })
+
+  it('没有 seeds 时行为不变', async () => {
+    const server = defineServer({ app: identity, stores: [defineMemory()], configs: [], services: [], routes: [] })
+    const ts = await createTestServer(server)
+
+    try {
+      expect(ts.stores.memory.items).toEqual([])
+    } finally {
+      await ts.app.close()
+    }
+  })
+})
+
+describe('startServer 的环境闸门', () => {
+  it('不可清理环境跳过 store seeds，不抛错', async () => {
+    process.env.ENV = 'production'
+    delete process.env.TEST_DATABASE_URL
+    process.env.DATABASE_URL = ''
+
+    let loaded = false
+    const memory = defineStore({
+      name: 'memory',
+      create: () => ({}),
+      seeds: [
+        {
+          name: 'seed',
+          load() {
+            loaded = true
+          },
+        },
+      ],
+    })
+    const server = defineServer({ app: identity, stores: [memory], configs: [], services: [], routes: [] })
+
+    const app = await startServer(server)
+    await app.close()
+
+    expect(loaded).toBe(false)
+  })
+})

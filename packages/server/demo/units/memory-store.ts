@@ -34,4 +34,21 @@ export const memoryStore = defineStore({
   dispose(store) {
     store.connected = false
   },
+  seeds: [
+    {
+      name: 'baseline-todos',
+      load(value, ctx) {
+        const { env } = ctx
+        const createdAt = '2026-01-01T00:00:00.000Z'
+        // 直接写 store 而不是走 todoService.add()：种子要确定性 id 与固定顺序。
+        value.todos.set('seed-milk', { id: 'seed-milk', title: '买牛奶', done: false, createdAt })
+        value.todos.set('seed-docs', { id: 'seed-docs', title: '写文档', done: true, createdAt })
+
+        // 预置数据可以按 env 分支：开发环境多一条，测试断言仍只有上面两条。
+        if (env.ENV === 'development') {
+          value.todos.set('seed-dev', { id: 'seed-dev', title: '开发环境专属待办', done: false, createdAt })
+        }
+      },
+    },
+  ],
 })

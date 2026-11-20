@@ -24,6 +24,9 @@ import { todoService } from './units/todo-service.ts'
  *
  * `plugins` 是唯一的 Fastify 逃生口（装饰器 / 钩子 / `onReady`），运行在 services 之后、
  * routes 之前；插件自己用 `uses` 声明依赖，出文档路径不执行它。
+ *
+ * 预置数据定义在 store 自己的 `seeds` 上：`development` / `test` 下装配完成后装载，
+ * `reset()` 之后回到的也是它。
  */
 export const server = defineServer({
   app: { service: 'todo-demo', title: 'Todo Demo', version: '0.1.0' },

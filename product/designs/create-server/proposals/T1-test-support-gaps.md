@@ -26,7 +26,8 @@
 
 ### 0.1 已满足、只差「采用」的（不属于本文）
 
-`createTestServer` / `createTestServiceContext` / `defineTestData` / `RateLimitStore.clear` 已在 beta.8→beta.9 落地。
+`createTestServer` / store seeds（store 定义的 `seeds` 数组）/ `RateLimitStore.clear` 已在 beta 系列落地。
+单 store / 单 service 的单元层入口见 `T5-unit-testing.md`（`createTestStore` / `createTestService`；旧架构的 `createTestServiceContext` 已随 define* 重构删除）。
 （`syncTestSchemaStructure` 也在 beta.9 落地，但本轮裁定要**撤销**它，见 §2.3；`resetTestData()` / `flushServices()` 同理，见 §4。）
 三仓（`expense` 3.7.11、`observai` 3.7.11、`release` 3.7.13）**尚未升级**，故仍各自持有 `source/test/*`（764 行）+ 配置 mock（127 行）+ 三份字节相同的 135 行自检（405 行）+ vitest DB 闸门（≈120 行）≈ **1,450 行重复**。
 本文只处理「升级之后仍然缺」的部分。
@@ -126,7 +127,7 @@
 
 - account 的 `testdata/01-database.ts` 用 138 行做「`current_schema()` 闸门 → `information_schema` 读表 → `TRUNCATE ... CASCADE`」，刻意**不维护表清单**；
 - 三仓各自维护**手写 `deleteMany` 清单**（expense 26 张、observai 14 张、release 5 张），已经出现「新增表忘了改」的漂移；
-- `defineTestData` 要求每个脚本自带 `cleanup()`，但 `cleanup` **只能删掉脚本自己插进去的东西**——测试里手工 `create` 的行、上一次失败留下的半套数据，它一概看不见。
+- 旧的 `defineTestData` 要求每个脚本自带 `cleanup()`，但 `cleanup` **只能删掉脚本自己插进去的东西**——测试里手工 `create` 的行、上一次失败留下的半套数据，它一概看不见。
 
 所以真正的缺口不是「缺一个 truncate 函数」，而是**框架没有「清数据」这个契约**：谁拥有数据，谁才知道怎么清；框架负责在正确的时机、按正确的顺序把所有人叫一遍。
 
@@ -176,19 +177,19 @@ export async function cleanServerUnits(params: CleanServerUnitsParams): Promise<
 - **闸门不变**：`reprovision()` 先过 `assertCleanableEnvironment(env.ENV)`，且看的是**装配快照**（事后改 `process.env.ENV` 不改变结论）。
 - **失败即抛出**：清理没做干净还继续跑，后面全是伪绿。
 - **不碰结构**：任何 `DROP` / `ALTER` / `prisma db push` 都不属于这里。表结构在资源 `setup()` / npm script 里建，`clean()` 只清行（详见 §2.3 的撤销裁定）。
-- **`defineTestData` 的 `cleanup` 降级为可选**：`clean()` 覆盖数据库之后，脚本级 `cleanup` 只在「清不掉的外部数据」上还需要。默认由框架的清理负责，脚本不必再写一遍 `deleteMany`。
+- **预置数据不再声明 `cleanup`**：`clean()` 覆盖数据库之后，复位由「单元 `clean()` + 重放 store seeds」完成，seed 只负责 `load`，不必再写一遍 `deleteMany`。
 
 ### 3.5 验收
 
 | 用例 | 期望 |
 |---|---|
-| 测试里手工 `create` 一行（不经 testdata）后 `reprovision()` | 该行消失（脚本 `cleanup` 做不到这件事） |
+| 测试里手工 `create` 一行（不经 seed）后 `reprovision()` | 该行消失（seed 级清理做不到这件事） |
 | 有自引用外键的表 | 清空成功（`CASCADE`），不报 FK 错 |
 | 序列 | `RESTART IDENTITY` 后新插入 id 从 1 开始 |
 | 声明了 `clean()` 的单元抛错 | 冒泡，不静默继续 |
 | `ENV=production` | 抛错，一个 `clean()` 都不跑 |
 | 资源 `clean()` 与服务 `clean()` | 资源在前（持 `TRUNCATE` 的那个排最前），服务在后 |
-| `TestServer` 的键集 | **只有** `app / env / resources / config / clients / services / log / reprovision`，没有 `resourceUnits` / `testData` / `cleanServerData` / `flushServices` |
+| `TestServer` 的键集 | **只有** `app / env / stores / configs / clients / services / log / routes / api / reset / reprovision`（`api` 由 T3 提案追加），没有 `resourceUnits` / `testData` / `cleanServerData` / `flushServices` |
 | `defineResource(…, { clean })` 声明的 `clean()` | 会被 `reprovision()` 真的调到（依赖 `splitResourceUnits` 收集 `clean`） |
 
 ---
@@ -211,8 +212,8 @@ export async function cleanServerUnits(params: CleanServerUnitsParams): Promise<
 - `TestServer.resetTestData()` **从接口删除**；`core/test-support/testdata.ts` 里的 `resetTestData()` 内部函数一并删除（其能力被 §3 的 `clean()` 契约与 §5 的 `reprovision()` 完整覆盖）；
 - `TestServer.cleanServerData()` **不存在**：清理是 `reprovision()` 内部的第 2 步，不是第二个入口（§3.3）；
 - `flushServices()` **也不存在**：「先把缓冲写入落库」由 `app.close()` 里的逐单元 `dispose()` 承担——那是同一件事的同一个位置；
-- `loadTestData()` 保留为**内部装载原语**（`TestDataContext` 不变），只被 `startServer` 与 `createTestServer` / `reprovision()` 调用；**不从包里导出**；
-- `TestServer.testData`（已发现的脚本名单）**不存在**：它是装配期的中间产物，而它唯一的用法「再装一遍基线」正是 `reprovision()` 本身。外面既没有 `loadTestData` 可拿它做什么，也没有第二个入口需要它——挂出去只会让人以为「我该自己编排装载顺序」，与 `resourceUnits` 是同一类外漏；
+- 装载原语保留为**内部函数**（`core/boot/seeds.ts` 的 `runSeeds()`），只被装配链路与 `reset()` 调用；**不从包里导出**（业务侧只写 store 的 `seeds` 数组，见 `design.md` §4.5）；
+- `TestServer.seeds`（已发现的 seed 名单）**不存在**：它是装配期的中间产物，而它唯一的用法「再装一遍基线」正是 `reprovision()` 本身。外面既没有 `runSeeds` 可拿它做什么，也没有第二个入口需要它——挂出去只会让人以为「我该自己编排装载顺序」，与 `resourceUnits` 是同一类外漏；
 
 ### 4.3 迁移：32 处 `beforeEach` 怎么写
 
@@ -403,16 +404,16 @@ signIn: async (credentials) => {
 
 两点必须写进 docblock：
 
-- **凭据由 `testdata/` 提供**：基线脚本里插的是一个**真实用户**（真实密码哈希，走应用自己的 `sign-up` / 哈希逻辑，不是伪造行）。`signIn()` 拿到的就是这份明文密码——所以密码必须写在 `testdata` 脚本里，或由脚本 `load` 时返回并登记。**不用假密码**：假密码会让「登录失败」与「鉴权失败」在测试里长得一样；
+- **凭据由 store seed 提供**：基线 seed 里插的是一个**真实用户**（真实密码哈希，走应用自己的 `sign-up` / 哈希逻辑，不是伪造行）。`signIn()` 拿到的就是这份明文密码——所以密码必须写在 seed 里，或由 `load` 时返回并登记。**不用假密码**：假密码会让「登录失败」与「鉴权失败」在测试里长得一样；
 - **会话的 cookie 名走 `resolveCookieNames(config, declared)`**（与 auth 中间件同一个解析），所以 `session.headers` / `session.cookies` 与生产请求同形。
 
 `signOut()` 同理 `POST` 到登出路由，并把 `session.headers` 带上——不动用任何内部服务。
 
 ### 6.4 边界
 
-- **不提供 `signInAs(user)`**：那是领域夹具（C2 不满足），进各仓 `testdata/`；
+- **不提供 `signInAs(user)`**：那是领域夹具（C2 不满足），进各仓的 store seeds；
 - **不替换 auth 中间件**：`signIn()` 打真实路由，`AuthClient` 仍是业务注入的那一个。`createTestAuthClient` **不做**——它会让测试绕开整条鉴权链路，与「测试必须跑在生产同一套装配上」冲突；
-- **不提供 `defineTestAuth` / `testdata/auth.ts`**：上一版设计想在应用侧写一个登录适配器（`ctx.services.auth.login()`）。**这个间接层不该存在**——它绕过了路由、绕过了中间件、还要顺手重写一遍 cookie 装配，是第三条路径。真实路由就是唯一入口；
+- **不提供 `defineTestAuth` / 单独的 auth seed**：上一版设计想在应用侧写一个登录适配器（`ctx.services.auth.login()`）。**这个间接层不该存在**——它绕过了路由、绕过了中间件、还要顺手重写一遍 cookie 装配，是第三条路径。真实路由就是唯一入口；
 - **不缓存会话**：每次 `signIn()` 都真登一次，避免「共享 session 导致登出互相影响」这类跨用例耦合。
 
 ### 6.5 验收
@@ -547,7 +548,7 @@ export function createTestClock(options?: { start?: Date | string }): Clock & {
 
 - 每个新增导出都要有**行为测试**（不是快照），并且覆盖 §各节的负向用例；
 - 每个新增导出都要在 `app/index.ts` / `redis-queue/index.ts` 的 docblock 里写「谁提供功能谁提供测试工具」这一条理由（C1–C4 判据的具体命中项）；
-- 不破坏既有语义：`createTestServer` 返回类型只增不改、`defineTestData` 的 `cleanup` 从必填降为**可选**（既存脚本无需改动）；
+- 不破坏既有语义：`createTestServer` 返回类型只增不改、store `seeds` 是可选槽位（不写就与以前完全一致）；
 - **本轮是破坏性变更**：`resetTestData()` / `syncTestSchemaStructure` / `flushServices()` 三个 API 消失，仓库不升版就不能升 common；迁移说明必须与代码同一 PR；
 - `reprovision()` 是本轮唯一会**让旧实例失效**的 API，文档与示例必须成对出现（`let server` 而非 `const`）；
 - `createTestServer()` 的返回值保持「只有测试真正需要的东西」：**不得**往外挂装配期内部句柄（`ResourceSetupUnit[]` 之类）。要新的能力，先问它是不是该落在 boot 层。
@@ -555,7 +556,7 @@ export function createTestClock(options?: { start?: Date | string }): Clock & {
 ### 10.3 与 account 侧的关系
 
 account 的 `packages/server/testing/`（装配/身份/请求/`given.*`）**不依赖**本文任何一项，可以先做。
-交叉点只有两个：T4 落地后 `given.permissionOperation()` 与 `permission/router.test.ts:461-467` 的手工补数据可以删；T5 落地后 17 份 `signToken` 收口成一份「`testdata/` 里插一个真实用户 + `server.signIn({ username, password })`」。
+交叉点只有两个：T4 落地后 `given.permissionOperation()` 与 `permission/router.test.ts:461-467` 的手工补数据可以删；T5 落地后 17 份 `signToken` 收口成一份「store seed 里插一个真实用户 + `server.signIn({ username, password })`」。
 
 ---
 
@@ -571,12 +572,12 @@ account 的 `packages/server/testing/`（装配/身份/请求/`given.*`）**不�
 | `TestServer.resourceUnits`（装配期句柄） | 把 boot 层的 `ResourceSetupUnit[]` 变成上层公开契约，测试就能绕过 `reprovision()` 自己编清理流程 | **不提供**（§5.2）。单元只活在 `assemble()` 的闭包里 |
 | `truncateTestSchema` | 不存在「只清一部分」的合法场景（§3.4） | 不提供；由 `clean()` 契约替代 |
 | `createTestAuthClient`（测试用 `AuthClient`） | 让测试绕开整条鉴权链路，与「同一套装配」冲突 | 不提供；改 `signIn()` / `signOut()` |
-| `defineTestAuth` / `testdata/auth.ts` | 登录就是应用自己的路由，再加一层适配器等于绕过路由与中间件，还要重写 cookie 装配 | **不提供**（§6.3/6.4）。`signIn()` 直接 `inject` 真实登录路由 + 真实账号密码 |
+| `defineTestAuth` / 单独的 auth seed | 登录就是应用自己的路由，再加一层适配器等于绕过路由与中间件，还要重写 cookie 装配 | **不提供**（§6.3/6.4）。`signIn()` 直接 `inject` 真实登录路由 + 真实账号密码 |
 | 框架接管 `Date` 的可替换性（T9） | 不是 common 该考虑的；vitest 对 `Date` / 定时器的 mock 已足够 | 不做 |
 | 装配末尾自动 reset（本文件上一版的 §6） | 与 `clean()` + `reprovision()` 的显式模型重复；「干净世界」交给 `beforeEach` 一句 `reprovision()` | 不做；写进迁移文档 |
 | `inject` / `post` 请求语法糖 | C1 不满足（只有 account 有 15 份） | 进 account 仓内 kit |
 | `waitFor` / `pollUntil` | C1/C4 不满足（四仓共 5 处 `setTimeout` 且非轮询） | 不做；队列已有 `waitQueueCompletion` |
 | 确定性 ID 生成器 | C1 不满足（四仓 0 处 `randomUUID` 冲突证据；requestId 已有 `x-request-id` 注入缝） | 不做 |
-| 领域夹具（用户/权限/组织/配置） | C2 不满足 | 进各仓 `testdata/` 与 `testing/` |
+| 领域夹具（用户/权限/组织/配置） | C2 不满足 | 进各仓的 store seeds 与 `testing/` |
 | 各仓 lite harness（`test/app.ts`） | `H-release-migration.md` F13 已裁定为「正当 L3」 | 迁移后由 T5 替代，但不进框架 API |
 | 跨文件共享装配（`isolate: false`） | 收益（35–70s）远小于偶发红风险 | 不做；提速走 reset 粒度/分片（另开卡） |

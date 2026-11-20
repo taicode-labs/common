@@ -37,10 +37,13 @@ describe('Todo Demo · 单测入口', () => {
 
       // 视图中看到的就是请求里操作的那份实例
       expect(ts.stores.memory.todos.get(todo.id)).toMatchObject({ title: '写一条 demo 测试' })
-      expect(ts.services.todo.list()).toHaveLength(1)
+      // 两条来自 store seeds 基线，一条是刚创建的
+      expect(ts.services.todo.list()).toHaveLength(3)
 
       const list = await ts.app.inject({ method: 'GET', url: '/todos' })
-      expect(list.json()).toMatchObject({ data: [{ id: todo.id, done: false }] })
+      const data = list.json().data as { id: string; done: boolean }[]
+      expect(data).toHaveLength(3)
+      expect(data).toContainEqual(expect.objectContaining({ id: todo.id, done: false }))
     } finally {
       await ts.app.close()
     }
@@ -62,17 +65,31 @@ describe('Todo Demo · 单测入口', () => {
     }
   })
 
-  it('reset 清数据：实例不变、连接不断', async () => {
+  it('reset 回到基线：用例新增的行消失，样本数据仍在', async () => {
     const ts = await createTestServer(server)
 
     try {
       ts.services.todo.add('会被 reset 清掉')
-      expect(ts.services.todo.list()).toHaveLength(1)
+      expect(ts.services.todo.list()).toHaveLength(3)
 
       await ts.reset()
 
-      expect(ts.services.todo.list()).toHaveLength(0)
+      const titles = ts.services.todo.list().map((todo) => todo.title)
+      expect(titles).toEqual(['买牛奶', '写文档'])
       expect(ts.stores.memory.connected).toBe(true)
+    } finally {
+      await ts.app.close()
+    }
+  })
+
+  it('store seeds：装配完成即有基线数据，顺序确定', async () => {
+    const ts = await createTestServer(server)
+
+    try {
+      expect(ts.services.todo.list().map(({ id, title, done }) => ({ id, title, done }))).toEqual([
+        { id: 'seed-milk', title: '买牛奶', done: false },
+        { id: 'seed-docs', title: '写文档', done: true },
+      ])
     } finally {
       await ts.app.close()
     }
@@ -88,7 +105,8 @@ describe('Todo Demo · 单测入口', () => {
       expect(second).not.toBe(first)
       expect(first.stores.memory.connected).toBe(false)
       expect(second.stores.memory.connected).toBe(true)
-      expect(second.services.todo.list()).toHaveLength(0)
+      // 重新装配会重放 store seeds：新实例看到的是基线，而不是旧实例留下的数据
+      expect(second.services.todo.list().map((todo) => todo.title)).toEqual(['买牛奶', '写文档'])
     } finally {
       await second.app.close()
     }

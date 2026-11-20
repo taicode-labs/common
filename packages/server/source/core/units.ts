@@ -1,3 +1,5 @@
+import { compileStoreSeed } from './store-seed.js'
+import type { CompiledStoreSeedDefinition, StoreSeedDefinition } from './store-seed.js'
 import type { AppEnv, LoggerLike } from './types.js'
 
 /**
@@ -139,7 +141,22 @@ export interface ModuleDefinition<
   dispose?(value: Value): void | Promise<void>
 }
 
-export type StoreDefinition<Name extends string, Value, Env = object> = ModuleDefinition<'store', Name, Value, [], Env>
+/**
+ * store 定义比其它层多一个 `seeds` 槽位。
+ *
+ * `seeds` 是普通数组：数组位置就是默认执行序，`deps` 再按 name 调整。元素直接写普通对象，
+ * 元素类型 `StoreSeedDefinition<Value, Env>` 让 `load` 的参数从 `create` 的返回类型推出，
+ * 不需要手写泛型，也不需要再包一层工厂函数。
+ */
+export type StoreDefinition<Name extends string, Value, Env = object> = ModuleDefinition<'store', Name, Value, [], Env> & {
+  /**
+   * 本 store 的预置数据；只在可清理环境装载，`deps` 决定跨 seed 的执行顺序。
+   *
+   * `NoInfer` 让 `Value` / `Env` 只由 `create` 推断：`seeds` 里的 `load` 是逆变位置，
+   * 若参与推断，TS 会把 `Value` 收敛成 `unknown`，`load` 里反而拿不到 store 类型。
+   */
+  readonly seeds?: readonly StoreSeedDefinition<NoInfer<Value>, NoInfer<Env>>[]
+}
 export type ConfigDefinition<Name extends string, Value, Uses extends readonly StoreUnit[] = [], Env = object> = ModuleDefinition<'config', Name, Value, Uses, Env>
 export type ClientDefinition<Name extends string, Value, Uses extends readonly (StoreUnit | ConfigUnit)[] = []> = ModuleDefinition<'client', Name, Value, Uses>
 export type ServiceDefinition<Name extends string, Value, Uses extends readonly (StoreUnit | ConfigUnit | ClientUnit | ServiceUnit)[] = []> = ModuleDefinition<'service', Name, Value, Uses>
@@ -158,6 +175,8 @@ export interface CompiledModuleDefinition {
   readonly init?: (value: unknown) => void | Promise<void>
   readonly clean?: (value: unknown) => void | Promise<void>
   readonly dispose?: (value: unknown) => void | Promise<void>
+  /** store 专用；其它层恒为 `[]` */
+  readonly seeds: readonly CompiledStoreSeedDefinition[]
 }
 
 const definitions = new WeakMap<object, CompiledModuleDefinition>()
@@ -185,6 +204,12 @@ function defineUnit<Kind extends ModuleKind, Name extends string, Value, Uses ex
   }
 
   const unit: ModuleUnit<Kind, Name, Value, Env> = { kind, name: definition.name }
+  const rawSeeds = kind === 'store' ? ((definition as unknown as StoreDefinition<Name, Value, Env>).seeds ?? []) : []
+  if (!Array.isArray(rawSeeds)) {
+    throw new Error(`[module] store "${definition.name}" 的 seeds 必须是数组`)
+  }
+  const seeds = rawSeeds.map((seed) => compileStoreSeed(seed))
+
   register(unit, {
     kind,
     name: definition.name,
@@ -193,6 +218,7 @@ function defineUnit<Kind extends ModuleKind, Name extends string, Value, Uses ex
     init: definition.init as ((value: unknown) => void | Promise<void>) | undefined,
     clean: definition.clean as ((value: unknown) => void | Promise<void>) | undefined,
     dispose: definition.dispose as ((value: unknown) => void | Promise<void>) | undefined,
+    seeds,
   })
   return unit
 }

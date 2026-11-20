@@ -11,6 +11,7 @@ import {
   resolveAppEnv,
   runReadyTasks,
 } from '../boot/modules.js'
+import { runSeeds } from '../boot/seeds.js'
 import { assertCleanableEnvironment } from '../modules/env/index.js'
 import { maskDatabaseUrl } from './database.js'
 import { prepareTestDatabase } from './environment.js'
@@ -74,8 +75,11 @@ export interface TestServer<Env, Stores extends readonly StoreUnit[], Configs ex
    *
    * ```
    * 闸门 → clean()（stores → clients → services，各按声明序）
-   *   → 重放 onReady 基线任务 → 重跑 configs
+   *   → 重放 onReady 基线任务 → 重放 store seeds → 重跑 configs
    * ```
+   *
+   * 回到的是**装配后的基线**（含 store 预置数据），不是空服务：`clean()` 会把种子一起清掉，
+   * 不重放就和新装配出来的实例不一致。
    *
    * 不重跑 `init()`：限流桶、进程内缓存这类**内存态**拨不回去，要清它们请用 `reprovision()`
    * ——重新装配一次，`init()` 重跑，内存态天然是初始值。
@@ -124,6 +128,8 @@ async function assemble<Env, Stores extends readonly StoreUnit[], Configs extend
 
   await app.ready()
   await runReadyTasks(registry)
+  // 入口闸门已经保证可清理环境：这里无条件装载，失败即整个入口失败
+  await runSeeds(registry)
 
   log.info({ service: registry.service, database: maskDatabaseUrl(env.DATABASE_URL), env: env.ENV }, '[test-server] ready（测试实例不会监听端口）')
 
@@ -142,6 +148,8 @@ async function assemble<Env, Stores extends readonly StoreUnit[], Configs extend
       await registry.clean()
       // 基线任务写的是「服务能正常判定的前提」，重放必须幂等
       await runReadyTasks(registry)
+      // store seeds 同样是基线的一部分（`clean()` 已把它清掉）；`reprovision()` 经重新装配自然重放
+      await runSeeds(registry)
     },
     async reprovision(): Promise<TestServer<Env, Stores, Configs, Clients, Services>> {
       assertCleanableEnvironment(env.ENV)

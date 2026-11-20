@@ -12,8 +12,9 @@ import {
   resolveAppEnv,
   runReadyTasks,
 } from './boot/modules.js'
+import { runSeeds } from './boot/seeds.js'
 import { attachSignalHandlers } from './boot/signal.js'
-import { loadEnvironment, resolveConfigEnv } from './modules/env/index.js'
+import { CLEANABLE_ENVS, loadEnvironment, resolveConfigEnv } from './modules/env/index.js'
 
 import type { RouteInfo } from './boot/modules.js'
 import type { ClientUnit, ConfigUnit, ServiceUnit, StoreUnit } from './units.js'
@@ -41,7 +42,8 @@ function resolvePort(env: ConfigEnv): number {
  * `listen` 与信号处理器：
  * ```
  * env → stores(create+init) → core → configs(首份 + 60s 重跑) → clients → services
- *     → plugins → routes → onClose → ready → readyTasks → listen(+ signal)
+ *     → plugins → routes → onClose → ready → readyTasks
+ *     → seeds(仅可清理环境) → listen(+ signal)
  * ```
  *
  * 返回**原生 `FastifyInstance`**：不包 `fastify-plugin`、不返回包装对象。
@@ -89,6 +91,11 @@ export async function startServer<Env, Stores extends readonly StoreUnit[], Conf
 
   await app.ready()
   await runReadyTasks(registry)
+
+  // 生产环境本来就不该有预置数据：跳过而不是抛错（`createTestServer` 由闸门决定）
+  if (CLEANABLE_ENVS.includes(env.ENV)) {
+    await runSeeds(registry)
+  }
 
   try {
     await app.listen({ port: resolvePort(env), host: DEFAULT_HOST })

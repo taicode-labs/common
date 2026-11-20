@@ -1,5 +1,6 @@
 import { compileRouter } from '../router.js'
 import { getPluginDefinition } from '../server.js'
+import { resolveSeedOrder } from '../store-seed.js'
 import { getModuleDefinition } from '../units.js'
 import { createConfigAccess, createConfigRefreshChannel, provideConfig, registerConfigRefresh, scheduleConfigRefresh } from '../modules/config/index.js'
 
@@ -104,7 +105,8 @@ export interface UnitRegistry<Env = unknown> {
  * 2. `uses` 只能引用本层允许的层（与编译期的 `ModuleUses` 同一张表）；
  * 3. 同层只能引用**声明更早**的单元——声明序即依赖序，装配只跑一遍；
  * 4. `plugins` 里 `name` 唯一（日志按 name 归属，重名无法区分），且插件的 `uses`
- *    只能穿过本次定义里的 config / clients / services（与路由同一道边界）。
+ *    只能穿过本次定义里的 config / clients / services（与路由同一道边界）；
+ * 5. store 的 seeds 图合法：`name` 全定义唯一、`deps` 存在且无环。
  */
 export function validateDefinition(definition: ModuleSlots): void {
   const layers: Record<ModuleKind, readonly ModuleUnit[]> = {
@@ -164,6 +166,8 @@ export function validateDefinition(definition: ModuleSlots): void {
       }
     }
   }
+
+  resolveSeedOrder(definition)
 }
 
 /** 建运行期单元表（校验 + 空槽位；此时还没有任何单元被构造） */
