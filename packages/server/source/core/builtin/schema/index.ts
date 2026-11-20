@@ -56,8 +56,8 @@ export function routerSchema<T extends RouterSchemaInput>(
   return result as unknown as Omit<T, 'permissions'> & RouterSchema & { 'x-permissions': string[] }
 }
 
-/** 装配 zod 的 validator / serializer compiler */
-export function registerSchema(app: FastifyInstance): void {
+/** 装配 zod 的 validator / serializer compiler（与 `registerSchemaContract` 的守卫职责分开） */
+export function registerSchemaCompilers(app: FastifyInstance): void {
   type ValidatorCompiler = Parameters<FastifyInstance['setValidatorCompiler']>[0]
   type SerializerCompiler = Parameters<FastifyInstance['setSerializerCompiler']>[0]
 

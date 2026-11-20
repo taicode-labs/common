@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+import { responseEnvelopeSchema } from '../builtin/response/index.js'
 import { routerSchema } from '../builtin/schema/index.js'
 
 import type { AuthCookieOptions } from '../builtin/cookie/index.js'
@@ -166,6 +167,8 @@ export function defineRouter<Request extends RequestSchemas = RequestSchemas, Re
 export interface CompiledRoute {
   readonly method: HttpMethod
   readonly url: string
+  readonly operationId: string
+  readonly access: RouterAccess
   readonly schema: FastifySchema
   readonly config: { accessControls: AccessControl[]; rateLimit?: RateLimitRule }
   readonly handler: (request: FastifyRequest, reply: FastifyReply) => Promise<unknown>
@@ -182,15 +185,6 @@ export interface CompiledViews {
 interface RouteUnitRef {
   readonly kind: string
   readonly name: string
-}
-
-/** 成功信封（与 `core/response` 同一形状） */
-function successEnvelope<Data extends z.ZodType>(data: Data) {
-  return z.object({ status: z.enum(['SUCCESS']), message: z.string(), data })
-}
-
-function errorEnvelope() {
-  return z.object({ status: z.string(), message: z.string(), data: z.null() })
 }
 
 /** 无 tag 时按路径首段派生（`/users/:id` → `users`） */
@@ -250,11 +244,7 @@ export function compileRouterSchema(router: AnyRouter): FastifySchema {
     tags,
     permissions: toRoleKeys(definition.access),
     ...requestSchemas,
-    response: {
-      [status]: successEnvelope(definition.response),
-      400: errorEnvelope(),
-      500: errorEnvelope(),
-    },
+    response: responseEnvelopeSchema(definition.response, status),
   }) as FastifySchema
 }
 
@@ -268,7 +258,7 @@ export function compileRouter(router: AnyRouter, views: CompiledViews): Compiled
   const definition = router.definition as unknown as RouterDefinition<RequestSchemas, z.ZodType, RouteUses>
   const schema = compileRouterSchema(router)
 
-  const selected = pickViews((definition.uses ?? []) as readonly RouteUnitRef[], views)
+  const selected = pickRouteViews((definition.uses ?? []) as readonly RouteUnitRef[], views)
 
   const handler = async (request: FastifyRequest, reply: FastifyReply): Promise<unknown> => {
     // 具体入参 / 返回类型已在 `defineRouter` 里逐项校验过；这里只剩运行期搬运
@@ -300,6 +290,8 @@ export function compileRouter(router: AnyRouter, views: CompiledViews): Compiled
   return {
     method: definition.method,
     url: definition.path,
+    operationId: definition.operationId,
+    access: definition.access,
     schema,
     config: {
       accessControls: toAccessControls(definition.access),
@@ -309,7 +301,7 @@ export function compileRouter(router: AnyRouter, views: CompiledViews): Compiled
   }
 }
 
-function pickViews(uses: readonly RouteUnitRef[], views: CompiledViews): CompiledViews {
+function pickRouteViews(uses: readonly RouteUnitRef[], views: CompiledViews): CompiledViews {
   const configs: Record<string, unknown> = {}
   const clients: Record<string, unknown> = {}
   const services: Record<string, unknown> = {}

@@ -220,19 +220,8 @@ export interface ConfigRefreshChannel {
   attach(run: () => Promise<void>): void
 }
 
-/** config 自动重跑的默认节拍 */
+/** config 自动重跑的节拍 */
 export const DEFAULT_CONFIG_REFRESH_INTERVAL_MS = 60_000
-
-let refreshIntervalMs = DEFAULT_CONFIG_REFRESH_INTERVAL_MS
-
-/** 仅供测试：调整自动重跑节拍；返回恢复原值的函数。**不属于对外 API** */
-export function setConfigRefreshIntervalForTesting(intervalMs: number): () => void {
-  const previous = refreshIntervalMs
-  refreshIntervalMs = intervalMs
-  return () => {
-    refreshIntervalMs = previous
-  }
-}
 
 /**
  * 挂上框架内部的自动重跑节拍，返回停止函数。
@@ -240,12 +229,9 @@ export function setConfigRefreshIntervalForTesting(intervalMs: number): () => vo
  * 定时触发的失败已在通道里 `log.error` 过；单飞保证重叠节拍复用同一次重跑。
  */
 export function scheduleConfigRefresh(channel: ConfigRefreshChannel): () => void {
-  if (refreshIntervalMs <= 0) {
-    return () => undefined
-  }
   const timer = setInterval(() => {
     void channel.refresh().catch(() => undefined)
-  }, refreshIntervalMs)
+  }, DEFAULT_CONFIG_REFRESH_INTERVAL_MS)
   timer.unref()
   return () => clearInterval(timer)
 }

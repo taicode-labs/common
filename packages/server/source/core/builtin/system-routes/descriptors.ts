@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+import { responseEnvelopeSchema } from '../response/index.js'
 import { routerSchema } from '../schema/index.js'
 
 import type { HttpMethod } from '../../design/router.js'
@@ -12,30 +13,6 @@ import type { RouterSchema } from '../schema/index.js'
  * 运行期注册（`index.ts`）与 OpenAPI 文档（`builtin/openapi`）都从这份描述读，
  * 所以系统路由与业务路由在文档里是同一套投影，不存在「运行期有、文档没有」的端点。
  */
-
-function successEnvelope<T extends z.ZodType>(data: T): z.ZodObject<{ status: z.ZodEnum<{ SUCCESS: 'SUCCESS' }>; message: z.ZodString; data: T }> {
-  return z.object({
-    status: z.enum(['SUCCESS']),
-    message: z.string(),
-    data,
-  })
-}
-
-function errorEnvelope(): z.ZodObject<{ status: z.ZodString; message: z.ZodString; data: z.ZodNull }> {
-  return z.object({
-    status: z.string(),
-    message: z.string(),
-    data: z.null(),
-  })
-}
-
-function responseEnvelopeSchema<T extends z.ZodType>(data: T) {
-  return {
-    200: successEnvelope(data),
-    400: errorEnvelope(),
-    500: errorEnvelope(),
-  }
-}
 
 export const RootSchema = routerSchema({
   operationId: 'getRoot',

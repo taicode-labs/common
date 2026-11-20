@@ -9,10 +9,10 @@ import { createConfigAccess, createConfigRefreshChannel, provideConfig, readConf
 
 import type { ConfigAccess, ConfigRefreshChannel } from '../../config/index.js'
 import type { ConfigEnv } from '../../env/index.js'
-import type { CapabilityUnit, ClientUnit, ConfigUnit, ModuleKind, ModuleUnit, ServiceUnit, StoreUnit } from '../../unit/define.js'
+import type { CapabilityUnit, ModuleKind, ModuleUnit } from '../../unit/define.js'
 import type { AnyRouter, CompiledViews, HttpMethod, RouterAccess } from '../../router.js'
-import type { AppIdentity, AppInstance, AppEnv, LoggerLike, PermissionRoleDefinition } from '../../unit/types.js'
-import type { AnyPlugin, PluginContext } from '../define.js'
+import type { AppInstance, AppEnv, LoggerLike } from '../../unit/types.js'
+import type { AnyPlugin, PluginContext, ServerDefinition } from '../define.js'
 import type { AuthServerConfig } from '../../../builtin/auth/plugin.js'
 import type { RateLimitStore } from '../../../builtin/rate-limit/index.js'
 
@@ -76,20 +76,11 @@ export interface RouteInfo {
  * 的类型载体，装配器不需要，也就不用为它的逆变买单。
  */
 export interface UnitSource {
-  readonly definition: {
-    readonly app: AppIdentity
-    readonly roles?: readonly PermissionRoleDefinition[]
-    readonly stores: readonly StoreUnit[]
-    readonly configs: readonly ConfigUnit[]
-    readonly clients?: readonly ClientUnit[]
-    readonly services: readonly ServiceUnit[]
-    readonly plugins?: readonly AnyPlugin[]
-    readonly routes: readonly AnyRouter[]
-  }
+  readonly definition: ServerDefinition
 }
 
 /** `validateDefinition` 的入参（`UnitSource` 的槽位部分） */
-export type ModuleSlots = UnitSource['definition']
+export type ModuleSlots = ServerDefinition
 
 /**
  * 归一后的层内槽位。
@@ -510,19 +501,19 @@ function createModuleContext(registry: UnitRegistry, unit: ModuleUnit): Record<s
     context.env = registry.env
   }
   if (kind !== 'store') {
-    context.stores = pickViews(registry.stores, uses, 'store')
+    context.stores = pickModuleViews(registry.stores, uses, 'store')
   }
   if (kind === 'client' || kind === 'service') {
-    context.configs = pickViews(registry.configs, uses, 'config')
+    context.configs = pickModuleViews(registry.configs, uses, 'config')
   }
   if (kind === 'service') {
-    context.clients = pickViews(registry.clients, uses, 'client')
-    context.services = pickViews(registry.services, uses, 'service')
+    context.clients = pickModuleViews(registry.clients, uses, 'client')
+    context.services = pickModuleViews(registry.services, uses, 'service')
   }
   return context
 }
 
-function pickViews(source: Record<string, unknown>, uses: readonly ModuleUnit[], kind: ModuleKind): Record<string, unknown> {
+function pickModuleViews(source: Record<string, unknown>, uses: readonly ModuleUnit[], kind: ModuleKind): Record<string, unknown> {
   const view: Record<string, unknown> = {}
   for (const unit of uses) {
     const unitDefinition = getModuleDefinition(unit)
@@ -554,8 +545,8 @@ export function registerRoutersOn(app: FastifyInstance, routers: readonly AnyRou
     registry.routes.push({
       method: compiled.method,
       path: compiled.url,
-      operationId: (router.definition as { operationId: string }).operationId,
-      access: (router.definition as { access: RouterAccess }).access,
+      operationId: compiled.operationId,
+      access: compiled.access,
     })
   }
 }
@@ -576,13 +567,13 @@ export async function registerSurfacesOn(app: FastifyInstance, registry: UnitReg
 
 /** 插件的 ctx：视图按 `uses` 挑键；`config` 与 `configs` 是同一份 */
 function createPluginContext(registry: UnitRegistry, uses: readonly ModuleUnit[]): PluginContext {
-  const configs = pickViews(registry.configs, uses, 'config')
+  const configs = pickModuleViews(registry.configs, uses, 'config')
   return {
     log: registry.log,
     configs,
     config: configs,
-    clients: pickViews(registry.clients, uses, 'client'),
-    services: pickViews(registry.services, uses, 'service'),
+    clients: pickModuleViews(registry.clients, uses, 'client'),
+    services: pickModuleViews(registry.services, uses, 'service'),
     onReady(task: () => void | Promise<void>): void {
       registry.readyTasks.push(task)
     },

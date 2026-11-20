@@ -8,7 +8,7 @@ import { createLoggerOptions } from '../../builtin/logging/index.js'
 import { attachOpenApiSource } from '../../builtin/openapi/index.js'
 import { createRequestIdOptions, registerRequestId } from '../../builtin/request-id/index.js'
 import { registerResponse } from '../../builtin/response/index.js'
-import { installRouteSchemaGuard, registerSchema } from '../../builtin/schema/index.js'
+import { installRouteSchemaGuard, registerSchemaCompilers } from '../../builtin/schema/index.js'
 
 import type { CorsConfig } from '../../builtin/cors/index.js'
 import type { AnyRouter } from '../router.js'
@@ -48,7 +48,7 @@ export interface CoreRegistrationOptions {
 export function registerSchemaContract(app: FastifyInstance, options: Pick<CoreRegistrationOptions, 'identity' | 'roles'>): void {
   attachServerIdentity(app, options.identity)
   attachServerPermissions(app, options.roles ?? [])
-  registerSchema(app)
+  registerSchemaCompilers(app)
   installRouteSchemaGuard(app)
 }
 

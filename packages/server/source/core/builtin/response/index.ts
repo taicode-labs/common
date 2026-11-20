@@ -1,5 +1,6 @@
 import { SystemError, UserError } from '@taicode/common-base'
 import { hasZodFastifySchemaValidationErrors, isResponseSerializationError } from 'fastify-type-provider-zod'
+import { z } from 'zod'
 
 import type { FastifyInstance } from 'fastify'
 
@@ -40,6 +41,28 @@ export function createSuccessResponse<T>(data: T): SuccessResponse<T> {
 
 export function createErrorResponse(status: string, message: string): ResponseEnvelope<null> {
   return { status, message, data: null }
+}
+
+/**
+ * 响应信封的 schema 构造：业务路由（`compileRouterSchema`）与系统路由（`descriptors`）
+ * 共用这一份，避免两处 zod 定义各自漂移。
+ *
+ * 成功码由路由声明决定（200 / 201），错误固定 400 / 500；错误 `data` 恒为 `null`。
+ */
+export function successEnvelopeSchema<Data extends z.ZodType>(data: Data) {
+  return z.object({ status: z.enum([SUCCESS_STATUS]), message: z.string(), data })
+}
+
+export function errorEnvelopeSchema() {
+  return z.object({ status: z.string(), message: z.string(), data: z.null() })
+}
+
+export function responseEnvelopeSchema<Data extends z.ZodType>(data: Data, successStatus: 200 | 201 = 200): Record<string, z.ZodType> {
+  return {
+    [String(successStatus)]: successEnvelopeSchema(data),
+    '400': errorEnvelopeSchema(),
+    '500': errorEnvelopeSchema(),
+  }
 }
 
 function isEnvelope(payload: unknown): boolean {

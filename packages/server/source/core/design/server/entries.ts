@@ -1,5 +1,5 @@
 import { createFastify, registerCore } from './assemble.js'
-import { getConfigRefresh } from '../config/index.js'
+import { getConfigRefresh, readConfigKey } from '../config/index.js'
 import {
   attachRegistry,
   buildClients,
@@ -142,9 +142,4 @@ export async function generateOpenApi<Env, Stores extends readonly StoreUnit[], 
   server: Server<Env, Stores, Configs, Clients, Services>,
 ): Promise<OpenApiDocument> {
   return buildOpenApi(server.definition)
-}
-
-/** `readConfig('server')` 的取值口径：配置单元的 `name` 就是键 */
-function readConfigKey(view: Record<string, unknown>, key: string): unknown {
-  return view[key]
 }
