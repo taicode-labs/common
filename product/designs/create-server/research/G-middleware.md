@@ -182,12 +182,12 @@
 - 插件语义：**无 `config.rateLimit` 的路由直接 return**（`plugin.ts:62-64`）⇒ 默认装上但没配规则 = **no-op**。
 - **account 现状**：注入 `rateLimitService` + `RedisRateLimitStore`（`prefix: ${resolveCachePrefix()}:rate-limit:`，`app.ts:258-261`）——多副本全局生效；`TOO_MANY_REQUESTS` 经 `UserError` → **400**（`plugin.ts:95-102`，契约 §7 红线）。
 - **装配默认**：现行 `rateLimit` 是内置能力，恒装配；**无规则的路由直接放行**，所以「装上」不等于「开限流」（`../design.md` §5.2）。
-- 结论：**恒装配不造成行为变更**（无规则的 3 家保持 no-op；有规则的 2 家用 `override: 'rateLimit'` 的 store 接上 Redis）。
+- 结论：**恒装配不造成行为变更**（无规则的 3 家保持 no-op；有规则的 2 家用同名（`rateLimit`）、带 `override: 'rateLimit'` 的 store 接上 Redis）。
 
 ### 5.3 结论
 
 - 规则只有一个来源：路由的 `config.rateLimit`；没有规则就是 no-op。
-- 存储后端由 `override: 'rateLimit'` 的 store 单元提供（通常是同一个 Redis 连接），缺省进程内 memory；键前缀固定 `<service>:`。现行契约见 `../design.md` §5.2。
+- 存储后端由同名（`rateLimit`）、带 `override: 'rateLimit'` 的 store 单元提供（通常是同一个 Redis 连接），缺省进程内 memory；键前缀固定 `<service>:`。现行契约见 `../design.md` §5.2。
 
 ---
 
