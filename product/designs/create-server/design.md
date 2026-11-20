@@ -296,7 +296,7 @@ export type RouteUses = readonly (ConfigUnit | ClientUnit | ServiceUnit)[]
 三条规则：
 
 1. **同层只能引用前面声明的单元**。service A 要依赖 service B，B 必须在数组里排在 A 前面。原因：`create` 按声明序执行，后面的单元此时还不存在；顺序就是依赖声明，不再需要拓扑排序与环检测。
-2. **视图只含声明过的键**。`uses: [settings, todoService]` → `ctx.configs.settings` / `ctx.services.todoService`，**不会有** `ctx.services.other`。类型上（`ViewOf`）与运行期（`createModuleContext` 的 `pickViews`）用同一份规则，两边不会漂移。
+2. **视图只含声明过的键**。`uses: [settings, todoService]` → `ctx.configs.settings` / `ctx.services.todoService`，**不会有** `ctx.services.other`。类型上（`ViewOf`）与运行期（`createModuleContext` 的 `pickModuleViews`）用同一份规则，两边不会漂移。
 3. **`env` 只属 store 与 config**。client / service / plugin / route 的 ctx 里没有 `env`——运行期读 env 是编译错误。需要的 env 派生值经 store 或 config 单元提供。
 
 **能力单元的生效位置**：没有覆盖时，框架把能力单元（它自带默认实现）排在该层最前面，后面的单元都能直接 `uses`；有覆盖时，能力在覆盖单元**声明的位置**就位（覆盖单元参与声明序），依赖它的单元排在它后面——这与「同层只能引用前面的单元」是同一条规则。`auth` 在 services 层，按表 service / plugin / route 都能引用；`rateLimit` 在 stores 层，按表只有 config / client 能引用。内置的 `rateLimit` 插件拿不到它（plugin 不能 `uses` store），由框架直接注入值——这是唯一破例（§5.2）。
@@ -450,7 +450,7 @@ core 是**框架集成能力，禁止替换与修改**，也没有用户可覆�
 | core 项 | 现状行为 | 状态 |
 |---|---|---|
 | `schema` | `fastify-type-provider-zod` 的 validator / serializer compiler；**装配期强制每条非 HEAD/OPTIONS 路由声明 `operationId` / `summary` / `description` / `tags` / `x-permissions`**，缺一项即注册处抛错 `[schema] 路由 … 缺少 schema.…`。`defineRouter` 自动满足（`compileRouter` 生成完整 schema）；绕过工厂直接注册的路由用 `routerSchema(...)`（它只把 `permissions` 改名成 `x-permissions`） | ✅ |
-| `response` | 成功信封 `{ status: 'SUCCESS', message: 'ok', data }`；错误 `{ status: <码>, message, data: null }`；404 → `NOT_IMPLEMENTED`（`warn`）；错误分支固定：`UserError.is()`→400 / `SystemError.is()`→500 / zod→400 `INVALID_INPUT` / 序列化→500 `RESPONSE_SERIALIZATION_ERROR` / 未知→500 `UNKNOWN_ERROR`（message `系统错误`）。`created()` → 201；`raw()` 经 `preSerialization` 标记跳过信封 | ✅ |
+| `response` | 成功信封 `{ status: 'SUCCESS', message: 'ok', data }`；错误 `{ status: <码>, message, data: null }`；404 → `NOT_IMPLEMENTED`（`warn`）；错误分支固定：`UserError.is()`→400 / `SystemError.is()`→500 / zod→400 `INVALID_INPUT` / 序列化→500 `RESPONSE_SERIALIZATION_ERROR` / 未知→500 `UNKNOWN_ERROR`（message `系统错误`）。`created()` → 201；`raw()` 经 `preSerialization` 标记跳过信封。**信封的 zod schema 也只在本模块构造一次**（`responseEnvelopeSchema`），业务路由（`compileRouterSchema`）与系统路由描述共用 | ✅ |
 | `requestId` | 入站 `x-request-id` 存在且非空 → `trim` 后复用，否则 `randomUUID`；**统一回吐响应 header**，进日志，**不进响应体** | ✅ |
 | `cookie` | `@fastify/cookie`；domain 从 `server.domain` **请求期现读**（经 `readConfig` 闭包）；`sameSite: 'lax'`，`secure` 由 `ENV === 'production'` 决定 | ✅ |
 | `cors` | `@fastify/cors`；**没有 options**：允许来源只由 config 的 `cors` 键给出、**请求期现读**，`credentials` 固定 `true` | ✅ |
@@ -562,7 +562,7 @@ defineRouter({ /* … */ access: { roles: ['account.basic', 'account.banned'] } 
 | **plugin** | ✅ | — | — | ✅（仅 `uses`） | ✅（仅 `uses`） | ✅（仅 `uses`） |
 | **route** | ✅ | — | — | ✅（仅 `uses`） | ✅（仅 `uses`） | ✅（仅 `uses`） |
 
-- 键的裁剪规则只有一份：`createModuleContext` 按层的允许集 + `pickViews(uses, kind)` 过滤；插件与路由共用同一份 `pickViews`。
+- 键的裁剪是同一份语义：单元 / 插件用 `pickModuleViews(uses, kind)` 按层过滤已构造的视图，路由用 `pickRouteViews(uses, views)` 从同一份视图里挑键；两者都只保留 `uses` 声明过的键。
 - **视图 = 声明过的键**：没写进 `uses` 的单元在类型上不存在，运行期也不会出现在 `ctx` 里。
 - **`env` 只属 store / config**：其余层读 env 是编译错误。
 - **出 spec 路径**给路由传 `Object.freeze({})` 作为 `configs` / `clients` / `services`，`routes: []`。任何注册期读取都会立刻失败（规则 C）。
