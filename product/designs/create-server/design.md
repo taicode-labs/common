@@ -347,7 +347,7 @@ const profileClient = defineClient({
 - **语义分界**：store = 我们拥有的基础设施（连接串来自 env）；client = 我们调用的外部服务（地址 / 凭证来自 config）。
 - **没有 `clean`**：client 不持有要复位的数据；内部缓存 / 连接池属于装配态，清它们用 `reprovision()`。
 - **`dispose` 在 services 之后**：service 的 `dispose` 可能还要发一次外部调用。
-- **依赖 store 的 client 是常态**：`@taicode/common-server/redis-queue` 的 `defineRedisQueueProvider` / `defineRedisQueueConsumer` / `defineRedisQueueBatchConsumer` 都是 client，`uses: [redisStore]` 拿共享连接——client 视图里没有 env，装配期拿不到连接就直接报错（队列不提供「降级成进程内」的语义）。连接由 store 统一关闭：`dispose` 逆序执行，队列先停轮询、等在途任务收尾，然后才轮到 store 的 `quit()`。
+- **依赖 store 的 client 是常态**：`@taicode/common-server/redis-queue` 的 producer 工厂是 client，`uses: [redisStore]` 拿共享连接——client 视图里没有 env，装配期拿不到连接就直接报错（队列不提供「降级成进程内」的语义）。consumer 不是 client：它是 service（§4.6），但同样 `uses` `redisStore`。
 
 ### 4.6 services ✅
 
@@ -371,6 +371,7 @@ const todoService = defineService({
 - **同层可以被依赖**（这是与旧设计的关键差异）：编排类 service 直接 `uses` 更细粒度的 service，顺序写在数组里。仍然不允许环（同层只能向前），因此 CQRS / 领域服务分层不需要额外机制。
 - **错误翻译归自己**（D7）：service 捕获 Prisma / Redis / 下游错误，翻译成 `UserError` / `SystemError`，框架不做集中分类。
 - **`init` 用于有副作用的启动**（consumer、cron、预热），`dispose` 与之成对；两者都只在运行期入口执行。
+- **后台循环是 service，不是 client**：queue consumer / cron 这类「一直跑到关闭」的业务过程写在 service 单元里——`init` 启动、`dispose` 停止。它们是 service 而不是 client 的实际理由有两条：① handler 是业务逻辑，需要 `uses` 别的 service，而 client 的 `uses` 只能到 store / config；② service 先于 clients 关闭，后台循环停掉时出站句柄和连接都还在，收尾动作能完整做完。`@taicode/common-server/redis-queue` 的 `defineRedisQueueConsumer` / `defineRedisQueueBatchConsumer` 就是这种 service，handler 的第二个参数直接是本单元的 `ctx`。
 - **没有 `clean`**：service 在 store 之后执行，代管不了（也不该代管）store 的数据；`init` 里建立的内存态归 `reprovision()`。
 
 ### 4.7 plugins ✅
