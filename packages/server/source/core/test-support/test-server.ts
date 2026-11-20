@@ -12,8 +12,8 @@ import {
   runReadyTasks,
 } from '../boot/modules.js'
 import { cleanSeeds, runSeeds } from '../boot/seeds.js'
-import { assertCleanableEnvironment } from '../modules/env/index.js'
-import { registerSystemRoutes } from '../modules/system-routes/index.js'
+import { assertCleanableEnvironment } from '../env/index.js'
+import { registerSystemRoutes } from '../system-routes/index.js'
 import { maskDatabaseUrl } from './database.js'
 import { prepareTestDatabase } from './environment.js'
 

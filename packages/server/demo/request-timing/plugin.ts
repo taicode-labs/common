@@ -1,7 +1,7 @@
 import { definePlugin } from '../../output/index.js'
 
-import { settings } from '../units/settings.ts'
-import { todoService } from '../units/todo-service.ts'
+import { settings } from '../settings/config.ts'
+import { todoService } from '../todo/service.ts'
 
 /**
  * 装饰器是应用自己的名字，框架不预先声明：在 fastify 的接口上扩一次，

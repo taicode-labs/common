@@ -1,8 +1,8 @@
 import { z } from 'zod'
 
-import { routerSchema } from './modules/schema/index.js'
+import { routerSchema } from './schema/index.js'
 
-import type { AuthCookieOptions } from './modules/cookie/index.js'
+import type { AuthCookieOptions } from './cookie/index.js'
 import type { AccessControl, RateLimitRule } from './type-augment.js'
 import type { LoggerLike } from './types.js'
 import type { ViewOf, RouteUses } from './units.js'

@@ -1,5 +1,10 @@
 import { defineServer } from '../output/index.js'
 
+import { demoAuthService } from './auth/service.ts'
+import { profileClient } from './profile/client.ts'
+import { requestTimingPlugin } from './request-timing/plugin.ts'
+import { settings } from './settings/config.ts'
+import { settingsRoute } from './settings/routes.ts'
 import {
   completeTodoRoute,
   createTodoRoute,
@@ -7,14 +12,9 @@ import {
   helloRoute,
   listTodosRoute,
   removeTodoRoute,
-  settingsRoute,
-} from './routes.ts'
-import { requestTimingPlugin } from './plugins/request-timing.ts'
-import { demoAuthService } from './units/auth-service.ts'
-import { memoryStore } from './units/memory-store.ts'
-import { profileClient } from './units/profile-client.ts'
-import { settings } from './units/settings.ts'
-import { todoService } from './units/todo-service.ts'
+} from './todo/routes.ts'
+import { todoService } from './todo/service.ts'
+import { memoryStore } from './todo/store.ts'
 
 /**
  * 「这个服务由哪些单元组成」——纯定义，不建连、不启动、不读配置。

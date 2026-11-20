@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { createSuccessResponse } from '../response/index.js'
 import { routerSchema } from '../schema/index.js'
 
-import type { AppIdentity, AppInstance, OpenApiDocument } from '../../types.js'
+import type { AppIdentity, AppInstance, OpenApiDocument } from '../types.js'
 
 /**
  * 框架内置系统路由（设计 §5.1）——**框架自动注册、应用侧零注册**。

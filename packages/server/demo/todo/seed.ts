@@ -1,6 +1,6 @@
 import { defineStoreSeed } from '../../output/index.js'
 
-import type { MemoryStore } from '../units/memory-store.ts'
+import type { MemoryStore } from './store.ts'
 
 /**
  * seed 是独立声明的模块：放进哪个 store 的 `seeds` 数组，就写哪个 store。

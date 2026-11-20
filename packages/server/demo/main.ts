@@ -20,7 +20,7 @@ process.env.API_PORT = '0'
 
 const { generateOpenApi, refreshConfig, startServer } = await import('../output/index.js')
 const { server } = await import('./app.ts')
-const { DEMO_DURATION_HEADER } = await import('./plugins/request-timing.ts')
+const { DEMO_DURATION_HEADER } = await import('./request-timing/plugin.ts')
 
 interface Envelope {
   status: string
@@ -36,7 +36,7 @@ const base = `http://127.0.0.1:${port}`
 async function call(method: string, path: string, payload?: unknown): Promise<Envelope> {
   const response = await fetch(`${base}${path}`, {
     method,
-    // 内置 auth 生效后，受保护路由需要凭证；demo 的实现接受任意 token（见 units/auth-service.ts）
+    // 内置 auth 生效后，受保护路由需要凭证；demo 的实现接受任意 token（见 auth/service.ts）
     headers: {
       authorization: 'Bearer demo-token',
       ...(payload === undefined ? {} : { 'content-type': 'application/json' }),

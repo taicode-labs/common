@@ -1,9 +1,8 @@
 import { z } from 'zod'
 
-import { created, defineRouter } from '../output/index.js'
+import { created, defineRouter } from '../../output/index.js'
 
-import { settings } from './units/settings.ts'
-import { todoService } from './units/todo-service.ts'
+import { todoService } from './service.ts'
 
 const todoSchema = z.object({
   id: z.string(),
@@ -34,23 +33,6 @@ export const healthRoute = defineRouter({
   handler: (_request, ctx) => {
      return ctx.services.todo.health()
   },
-})
-
-export const settingsRoute = defineRouter({
-  method: 'GET',
-  path: '/settings',
-  operationId: 'getSettings',
-  summary: '当前配置（每次重跑 revision +1）',
-  tags: ['system'],
-  access: 'public',
-  uses: [settings] as const,
-  response: z.object({
-    greeting: z.string(),
-    pageSize: z.number(),
-    profileServiceUrl: z.string(),
-    revision: z.number(),
-  }),
-  handler: (_request, ctx) => ctx.configs.settings,
 })
 
 export const listTodosRoute = defineRouter({

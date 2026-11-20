@@ -2,14 +2,14 @@ import { UserError } from '@taicode/common-base'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { z } from 'zod'
 
-import { auth } from './capabilities/index.js'
+import { auth } from './auth/index.js'
 import { createTestServer } from './test-support/test-server.js'
 import { generateOpenApi, refreshConfig, startServer } from './entries.js'
 import { created, defineRouter, raw } from './router.js'
 import { definePlugin, defineServer } from './server.js'
 import { defineClient, defineConfig, defineService, defineStore } from './units.js'
 
-import type { AuthVerifyPayload } from './capabilities/index.js'
+import type { AuthVerifyPayload } from './auth/index.js'
 
 const ORIGINAL_ENV = { ...process.env }
 

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { createTestServer, refreshConfig } from '../output/index.js'
 
 import { server } from './app.ts'
-import { DEMO_DURATION_HEADER } from './plugins/request-timing.ts'
+import { DEMO_DURATION_HEADER } from './request-timing/plugin.ts'
 
 /**
  * demo 的单测示例：**用 `createTestServer` 跑生产同一条装配**。

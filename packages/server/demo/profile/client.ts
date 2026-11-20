@@ -2,7 +2,7 @@ import { SystemError } from '@taicode/common-base'
 
 import { defineClient } from '../../output/index.js'
 
-import { settings } from './settings.ts'
+import { settings } from '../settings/config.ts'
 
 /** 下游资料服务的返回 */
 export interface Profile {

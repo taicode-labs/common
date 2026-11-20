@@ -4,12 +4,12 @@ import { UserError } from '@taicode/common-base'
 
 import { defineService } from '../../output/index.js'
 
-import { memoryStore } from './memory-store.ts'
-import { profileClient } from './profile-client.ts'
-import { settings } from './settings.ts'
+import { memoryStore } from './store.ts'
+import { profileClient } from '../profile/client.ts'
+import { settings } from '../settings/config.ts'
 
-import type { Todo } from './memory-store.ts'
-import type { Profile } from './profile-client.ts'
+import type { Todo } from './store.ts'
+import type { Profile } from '../profile/client.ts'
 
 export interface Health {
   readonly service: string

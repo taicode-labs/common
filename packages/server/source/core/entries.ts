@@ -1,5 +1,5 @@
 import { createDocumentFastify, createFastify, registerCore, registerDocumentCore } from './assemble.js'
-import { getConfigRefresh } from './modules/config/index.js'
+import { getConfigRefresh } from './config/index.js'
 import {
   attachRegistry,
   buildClients,
@@ -14,12 +14,12 @@ import {
 } from './boot/modules.js'
 import { runSeeds } from './boot/seeds.js'
 import { attachSignalHandlers } from './boot/signal.js'
-import { CLEANABLE_ENVS, loadEnvironment, resolveConfigEnv } from './modules/env/index.js'
-import { registerSystemRoutes } from './modules/system-routes/index.js'
+import { CLEANABLE_ENVS, loadEnvironment, resolveConfigEnv } from './env/index.js'
+import { registerSystemRoutes } from './system-routes/index.js'
 
 import type { RouteInfo } from './boot/modules.js'
 import type { ClientUnit, ConfigUnit, ServiceUnit, StoreUnit } from './units.js'
-import type { ConfigEnv } from './modules/env/index.js'
+import type { ConfigEnv } from './env/index.js'
 import type { AppEnv, AppInstance, OpenApiDocument } from './types.js'
 import type { Server } from './server.js'
 import type { FastifyInstance } from 'fastify'

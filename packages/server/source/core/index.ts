@@ -56,16 +56,17 @@ export type {
 // `auth` / `rateLimit` 是框架声明的固定视图键：契约由这里导出，默认实现随能力单元提供。
 // 服务仓用 `defineService({ name, override: auth, … })` / `defineStore({ name, override: rateLimit, … })`
 // 接管实现，`create` 的返回类型由能力单元推出。
-export { auth, rateLimit } from './capabilities/index.js'
+export { auth } from './auth/index.js'
+export { rateLimit } from './rate-limit/index.js'
 export type {
   AuthService,
   AuthVerifyMetadata,
   AuthVerifyPayload,
   AuthVerifyResult,
   PermissionOperation,
-  RateLimitStore,
   RegisterPermissionOperationsPayload,
-} from './capabilities/index.js'
+} from './auth/index.js'
+export type { RateLimitStore } from './rate-limit/index.js'
 
 // ── store 预置数据 ────────────────────────────────────────────────────────
 // seed 是独立声明的模块：`defineStoreSeed<StoreValue>({ name, deps, load })`，再列进对应
@@ -98,7 +99,7 @@ export { generateOpenApi, refreshConfig, startServer } from './entries.js'
 // ── 路由 schema 契约 ──────────────────────────────────────────────────────
 // `routerSchema` 是 `installRouteSchemaGuard` 的对偶（守卫强制 `x-permissions`，只有它产出
 // 这个字段），不是可选的省事工厂。
-export { routerSchema } from './modules/schema/index.js'
+export { routerSchema } from './schema/index.js'
 // `routerSchema` 的签名里就写着 `RouterPermission` / `RouterPermissionItem`，它们因此是
 // 公开类型契约的一部分。
 export type {
@@ -106,11 +107,11 @@ export type {
   RouterPermission,
   RouterPermissionItem,
   RouterSchemaTypeRegistry,
-} from './modules/schema/index.js'
+} from './schema/index.js'
 
 // ── 响应构造 ──────────────────────────────────────────────────────────────
 // 只有成功侧：错误响应由框架的 error handler 统一产出。
-export { createSuccessResponse } from './modules/response/index.js'
+export { createSuccessResponse } from './response/index.js'
 
 // ── 基础类型 ──────────────────────────────────────────────────────────────
 export type {
@@ -126,7 +127,7 @@ export type {
 // ── env ──────────────────────────────────────────────────────────────────
 // `loadRuntimeEnvironment` 只有 `prisma.config.ts` 这类**工具进程**需要——它们不在
 // `startServer` 的装配链路里。
-export { loadRuntimeEnvironment } from './modules/env/index.js'
+export { loadRuntimeEnvironment } from './env/index.js'
 
 // ── 测试支撑 ──────────────────────────────────────────────────────────────
 // `createTestServer` 装配被测服务。

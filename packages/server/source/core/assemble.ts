@@ -1,24 +1,24 @@
 import Fastify from 'fastify'
 
-import { registerCors } from './modules/cors/index.js'
-import { registerCookie } from './modules/cookie/index.js'
-import { attachServerIdentity } from './modules/identity/index.js'
-import { createLoggerOptions } from './modules/logging/index.js'
-import { registerOpenApi } from './modules/openapi/index.js'
-import { attachServerPermissions } from './modules/permissions/index.js'
-import { createRequestIdOptions, registerRequestId } from './modules/request-id/index.js'
-import { registerResponse } from './modules/response/index.js'
-import { installRouteSchemaGuard, registerSchema } from './modules/schema/index.js'
+import { attachServerIdentity } from './auth/identity.js'
+import { attachServerPermissions } from './auth/permissions.js'
+import { registerCookie } from './cookie/index.js'
+import { registerCors } from './cors/index.js'
+import { createLoggerOptions } from './logging/index.js'
+import { registerOpenApi } from './openapi/index.js'
+import { createRequestIdOptions, registerRequestId } from './request-id/index.js'
+import { registerResponse } from './response/index.js'
+import { installRouteSchemaGuard, registerSchema } from './schema/index.js'
 
-import type { CorsConfig } from './modules/cors/index.js'
-import type { ConfigEnv } from './modules/env/index.js'
+import type { CorsConfig } from './cors/index.js'
+import type { ConfigEnv } from './env/index.js'
 import type { AppIdentity, LoggerLike, PermissionRoleDefinition } from './types.js'
 import type { FastifyInstance } from 'fastify'
 
 /**
  * 最小底层装配：建实例 + 固定契约（schema / 响应信封 / cookie / CORS / requestId / OpenAPI 文档）。
  *
- * 业务侧的能力单元与插件（auth、rateLimit）在 `capabilities/`，系统路由在 `modules/system-routes`。
+ * 业务侧的能力单元与插件（auth、rateLimit）各有功能目录，系统路由在 `system-routes/`。
  */
 
 /** 运行期实例：pino logger + requestId + `trustProxy` */

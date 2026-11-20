@@ -1,5 +1,5 @@
 import { defineStore } from '../../output/index.js'
-import { baselineTodosSeed } from '../seeds/baseline-todos.ts'
+import { baselineTodosSeed } from './seed.ts'
 
 /** 一条待办 */
 export interface Todo {

@@ -29,7 +29,7 @@
  * 丢掉其余文件的报告。错误信息本身必须足够定位，不能靠退出码表达。
  */
 
-import { assertCleanableEnvironment } from '../modules/env/index.js'
+import { assertCleanableEnvironment } from '../env/index.js'
 
 /** 测试 schema 的强制后缀（`account` → `account_test`） */
 export const TEST_SCHEMA_SUFFIX = '_test'
@@ -111,7 +111,7 @@ export function deriveTestDatabaseUrl(appDatabaseUrl: string): string {
 }
 
 /** 环境闸门（实现在 `core/env.ts`，这里**只转出**：判定只有一份） */
-export { CLEANABLE_ENVS, assertCleanableEnvironment } from '../modules/env/index.js'
+export { CLEANABLE_ENVS, assertCleanableEnvironment } from '../env/index.js'
 /** schema 闸门：目标 schema 必须以 `_test` 结尾（在**任何**同步 / 迁移 / 清理之前执行） */
 export function assertTestDatabaseSchema(testDatabaseUrl: string): void {
   const { schema } = resolveDatabaseTarget(testDatabaseUrl)

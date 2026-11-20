@@ -2,7 +2,7 @@ import type { FastifyBaseLogger, FastifyInstance, RawServerDefault } from 'fasti
 import type { ZodTypeProvider } from 'fastify-type-provider-zod'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 
-import type { ConfigEnv } from './modules/env/index.js'
+import type { ConfigEnv } from './env/index.js'
 
 /**
  * 框架基础设施类型：**入口、装配器与内置模块共用，但不属于任何一个可替换单元**。

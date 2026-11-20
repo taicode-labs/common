@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
-import { auth } from '../../capabilities/index.js'
-import { defineServer } from '../../server.js'
-import { createTestServer } from '../../test-support/test-server.js'
-import { defineConfig, defineService } from '../../units.js'
+import { auth } from '../auth/index.js'
+import { defineServer } from '../server.js'
+import { createTestServer } from '../test-support/test-server.js'
+import { defineConfig, defineService } from '../units.js'
 
-import type { AuthVerifyResult } from '../../capabilities/index.js'
+import type { AuthVerifyResult } from '../auth/index.js'
 
 const ORIGINAL_ENV = { ...process.env }
 

@@ -6,7 +6,7 @@
 /** 路由级访问控制声明 */
 export type AccessControl = 'NoLoginRequired' | 'IgnorePermission' | 'RequiredSecurityCode'
 
-/** 限流键维度：每个取值都有框架定义好的语义（见 `capabilities/rate-limit.ts`） */
+/** 限流键维度：每个取值都有框架定义好的语义（见 `rate-limit/index.ts`） */
 export type RateLimitKey = 'ip' | 'user' | 'userId' | 'username' | 'path'
 
 export interface RateLimitRule {
