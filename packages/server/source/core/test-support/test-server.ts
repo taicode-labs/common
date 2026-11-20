@@ -123,6 +123,7 @@ async function assemble<Env, Stores extends readonly StoreUnit[], Configs extend
   await registerCore(app, {
     identity: server.definition.app,
     roles: server.definition.roles,
+    routes: server.definition.routes,
     env,
     readConfig: (key: string) => (registry.configAccess.view as Record<string, unknown>)[key],
   })

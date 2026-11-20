@@ -1,6 +1,7 @@
 import { catchIt, SystemError, UserError } from '@taicode/common-base'
 
 import { definePlugin } from '../../design/server/define.js'
+import { readOpenApiDocument } from '../openapi/index.js'
 import { readServerIdentity } from './identity.js'
 import { extractPermissionCatalog } from './permission-operations.js'
 import { readServerPermissions } from './permissions.js'
@@ -92,18 +93,19 @@ interface CollectedPermissionCatalog {
 }
 
 /**
- * 收集权限目录：操作来自 `app.swagger()`（去重 + 稳定排序），角色来自 `defineServer({ roles })`。
+ * 收集权限目录：操作来自 OpenAPI 文档（路由声明的纯投影，去重 + 稳定排序），
+ * 角色来自 `defineServer({ roles })`。
  */
 function collectPermissionCatalog(app: FastifyInstance, log: LoggerLike): CollectedPermissionCatalog {
   const roles = normalizeRoleDefinitions(readServerPermissions(app))
 
-  const swagger = (app as FastifyInstance & { swagger?: () => unknown }).swagger
-  if (typeof swagger !== 'function') {
-    log.warn({ stage: 'ready' }, '[auth] 未启用 OpenAPI 文档，跳过权限目录自注册')
+  const document = readOpenApiDocument(app)
+  if (document === undefined) {
+    log.warn({ stage: 'ready' }, '[auth] 未挂载 OpenAPI 文档来源，跳过权限目录自注册')
     return { operations: [], roles }
   }
 
-  const catalog = extractPermissionCatalog(swagger.call(app))
+  const catalog = extractPermissionCatalog(document)
   const seen = new Set<string>()
   const operations: PermissionOperation[] = []
   const duplicates: string[] = []

@@ -5,12 +5,13 @@ import { attachServerPermissions } from '../../builtin/auth/permissions.js'
 import { registerCookie } from '../../builtin/cookie/index.js'
 import { registerCors } from '../../builtin/cors/index.js'
 import { createLoggerOptions } from '../../builtin/logging/index.js'
-import { registerOpenApi } from '../../builtin/openapi/index.js'
+import { attachOpenApiSource } from '../../builtin/openapi/index.js'
 import { createRequestIdOptions, registerRequestId } from '../../builtin/request-id/index.js'
 import { registerResponse } from '../../builtin/response/index.js'
 import { installRouteSchemaGuard, registerSchema } from '../../builtin/schema/index.js'
 
 import type { CorsConfig } from '../../builtin/cors/index.js'
+import type { AnyRouter } from '../router.js'
 import type { ConfigEnv } from '../env/index.js'
 import type { AppIdentity, LoggerLike, PermissionRoleDefinition } from '../unit/types.js'
 import type { FastifyInstance } from 'fastify'
@@ -30,15 +31,12 @@ export function createFastify(env: ConfigEnv): FastifyInstance {
   })
 }
 
-/** 出文档用的最小实例：没有 logger / requestId / trustProxy（构建期一条请求都不会发） */
-export function createDocumentFastify(): FastifyInstance {
-  return Fastify({ logger: false })
-}
-
 export interface CoreRegistrationOptions {
   identity: AppIdentity
   /** 服务级角色声明（`defineServer({ roles })`）；未声明按空数组挂载 */
   roles?: readonly PermissionRoleDefinition[]
+  /** 业务路由声明：OpenAPI 文档与权限目录的来源（不构造任何单元） */
+  routes: readonly AnyRouter[]
   env: ConfigEnv
   /** 取最新配置中某个键的访问器（cookie domain 等惰性取值） */
   readConfig: (key: string) => unknown
@@ -46,9 +44,6 @@ export interface CoreRegistrationOptions {
 
 /**
  * schema 契约 + 装配期元数据：zod compiler、路由 schema 守卫、身份块 / 角色声明挂载。
- *
- * 两个入口（`startServer` / `generateOpenApi`）都经过这里，所以「挂在 app 上」只有一处，
- * 不会出现「运行期有、出文档没有」的分叉。
  */
 export function registerSchemaContract(app: FastifyInstance, options: Pick<CoreRegistrationOptions, 'identity' | 'roles'>): void {
   attachServerIdentity(app, options.identity)
@@ -57,27 +52,16 @@ export function registerSchemaContract(app: FastifyInstance, options: Pick<CoreR
   installRouteSchemaGuard(app)
 }
 
-/** 文档 core：schema 契约 + swagger（`generateOpenApi` 专用） */
-export async function registerDocumentCore(app: FastifyInstance, options: Pick<CoreRegistrationOptions, 'identity' | 'roles'>): Promise<void> {
-  registerSchemaContract(app, options)
-  await registerOpenApi(app, {
-    title: options.identity.title,
-    version: options.identity.version,
-  })
-}
-
-/** 运行期 core：schema 契约 → cookie → CORS → 响应信封 / 错误映射 → swagger → requestId 回吐 */
+/** 运行期 core：schema 契约 → 文档来源 → cookie → CORS → 响应信封 / 错误映射 → requestId 回吐 */
 export async function registerCore(app: FastifyInstance, options: CoreRegistrationOptions): Promise<void> {
   registerSchemaContract(app, options)
+  // 文档是路由声明的纯投影：挂在实例上供 `/system/openapi` 与 auth 权限目录共用
+  attachOpenApiSource(app, { app: options.identity, routes: options.routes })
   registerCookie(app, { env: options.env, readConfig: options.readConfig })
   await registerCors(app, {
     log: app.log as unknown as LoggerLike,
     readCorsConfig: () => options.readConfig('cors') as CorsConfig | undefined,
   })
   registerResponse(app)
-  await registerOpenApi(app, {
-    title: options.identity.title,
-    version: options.identity.version,
-  })
   registerRequestId(app)
 }

@@ -9,7 +9,8 @@ import type { FastifyInstance, FastifySchema } from 'fastify'
  * 而 `routerSchema` 是唯一会产出 `x-permissions` 的入口——两者必须同处一份文件。
  */
 
-interface RouterSchema extends FastifySchema {
+/** `routerSchema()` 产出的元信息形状（业务路由与系统路由共用） */
+export interface RouterSchema extends FastifySchema {
   tags: string[]
   summary: string
   operationId: string
@@ -38,8 +39,8 @@ interface RouterSchemaInput extends RouterSchema {
 /**
  * 路由 schema 工厂：四项元信息全部必填，权限声明可为空数组。
  *
- * `permissions` 在这里改名为 `x-permissions`：`@fastify/swagger` 只原样保留 `x-` 前缀字段，
- * 而权限目录直接由 OpenAPI 文档派生。
+ * `permissions` 在这里改名为 `x-permissions`：这是 OpenAPI 的 vendor 扩展位，
+ * 文档（`buildOpenApi`）与权限目录都直接读它。
  */
 export function routerSchema<T extends RouterSchemaInput>(
   schema: T & RouterSchemaInput,

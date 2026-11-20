@@ -223,12 +223,12 @@ export function toAccessControls(access: RouterAccess): AccessControl[] {
 }
 
 /**
- * 把 `Router` 编译成 `app.route()` 的入参。
+ * 路由 schema 的唯一构造点：Fastify 注册与 OpenAPI 文档读同一份结果。
  *
- * `views` 是**已经构造好**的各层视图；这里只按 `uses` 挑出路由声明过的那几个键，
- * 多余的东西不会进 `ctx`。
+ * 拆出来是因为文档不再经过 Fastify（`buildOpenApi` 直接投影 `Router`）；两处各拼一次
+ * 必然漂移，所以状态码、信封、`x-permissions` 的规则只写在这里。
  */
-export function compileRouter(router: AnyRouter, views: CompiledViews): CompiledRoute {
+export function compileRouterSchema(router: AnyRouter): FastifySchema {
   const definition = router.definition as unknown as RouterDefinition<RequestSchemas, z.ZodType, RouteUses>
   const status = definition.status ?? 200
   const tags = definition.tags === undefined ? deriveTags(definition.path) : [...definition.tags]
@@ -243,7 +243,7 @@ export function compileRouter(router: AnyRouter, views: CompiledViews): Compiled
     ...(request.body === undefined ? {} : { body: request.body }),
   }
 
-  const schema = routerSchema({
+  return routerSchema({
     operationId: definition.operationId,
     summary: definition.summary,
     description: definition.description ?? definition.summary,
@@ -256,6 +256,17 @@ export function compileRouter(router: AnyRouter, views: CompiledViews): Compiled
       500: errorEnvelope(),
     },
   }) as FastifySchema
+}
+
+/**
+ * 把 `Router` 编译成 `app.route()` 的入参。
+ *
+ * `views` 是**已经构造好**的各层视图；这里只按 `uses` 挑出路由声明过的那几个键，
+ * 多余的东西不会进 `ctx`。
+ */
+export function compileRouter(router: AnyRouter, views: CompiledViews): CompiledRoute {
+  const definition = router.definition as unknown as RouterDefinition<RequestSchemas, z.ZodType, RouteUses>
+  const schema = compileRouterSchema(router)
 
   const selected = pickViews((definition.uses ?? []) as readonly RouteUnitRef[], views)
 

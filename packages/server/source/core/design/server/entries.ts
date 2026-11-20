@@ -1,4 +1,4 @@
-import { createDocumentFastify, createFastify, registerCore, registerDocumentCore } from './assemble.js'
+import { createFastify, registerCore } from './assemble.js'
 import { getConfigRefresh } from '../config/index.js'
 import {
   attachRegistry,
@@ -14,13 +14,13 @@ import {
 } from './boot/modules.js'
 import { runSeeds } from './boot/seeds.js'
 import { attachSignalHandlers } from './boot/signal.js'
-import { CLEANABLE_ENVS, loadEnvironment, resolveConfigEnv } from '../env/index.js'
+import { CLEANABLE_ENVS, loadEnvironment } from '../env/index.js'
+import { buildOpenApi } from '../../builtin/openapi/index.js'
 import { registerSystemRoutes } from '../../builtin/system-routes/index.js'
 
-import type { RouteInfo } from './boot/modules.js'
 import type { ClientUnit, ConfigUnit, ServiceUnit, StoreUnit } from '../unit/define.js'
 import type { ConfigEnv } from '../env/index.js'
-import type { AppEnv, AppInstance, OpenApiDocument } from '../unit/types.js'
+import type { AppInstance, OpenApiDocument } from '../unit/types.js'
 import type { Server } from './define.js'
 import type { FastifyInstance } from 'fastify'
 
@@ -63,6 +63,7 @@ export async function startServer<Env, Stores extends readonly StoreUnit[], Conf
     await registerCore(app, {
       identity: server.definition.app,
       roles: server.definition.roles,
+      routes: server.definition.routes,
       env,
       readConfig: (key: string) => readConfigKey(registry.configAccess.view, key),
     })
@@ -133,52 +134,14 @@ export async function refreshConfig(app: FastifyInstance): Promise<void> {
 /**
  * `generateOpenApi()`——只出 spec。
  *
- * **文档只由「路由声明 + zod → JSON Schema 变换」决定**：最小 Fastify（无 logger / 无 requestId）
- * → schema 契约 + swagger → 业务路由 → `ready()` → `swagger()` → `close()`。
- *
- * **不构造任何单元**（stores / configs / clients / services 一个都不跑），因此构建期不需要
- * 数据库、Redis、任何 env。这也意味着一条契约：路由的 `handler` 不得在**注册期**读取
- * `ctx`——它只会在请求期被调用，而这条路径一条请求都不会发。
+ * 文档 = **身份块 + 路由声明**的纯投影（`buildOpenApi`）：不建 Fastify、不读 env / config、
+ * 不构造任何单元，因此构建期不需要数据库、Redis 或任何运行期配置。
+ * 路由的 `handler` 完全不会被执行。
  */
 export async function generateOpenApi<Env, Stores extends readonly StoreUnit[], Configs extends readonly ConfigUnit[], Clients extends readonly ClientUnit[], Services extends readonly ServiceUnit[]>(
   server: Server<Env, Stores, Configs, Clients, Services>,
 ): Promise<OpenApiDocument> {
-  // 不加载 .env 文件、不读配置；`resolveConfigEnv()` 只给 Fastify 一个可用的环境形状
-  const env = resolveConfigEnv() as AppEnv<Env>
-  void env
-
-  const app = createDocumentFastify()
-
-  try {
-    await registerDocumentCore(app, {
-      identity: server.definition.app,
-      roles: server.definition.roles,
-    })
-
-    registerSystemRoutes(app as unknown as AppInstance, {
-      identity: server.definition.app,
-      services: {},
-      readConfig: () => undefined,
-    })
-
-    registerRoutersOn(app, server.definition.routes, {
-      configs: {},
-      clients: {},
-      services: {},
-      routes: [] as RouteInfo[],
-    })
-
-    await app.ready()
-
-    const swagger = (app as FastifyInstance & { swagger?: () => OpenApiDocument }).swagger
-    if (typeof swagger !== 'function') {
-      throw new Error('[generateOpenApi] @fastify/swagger is not registered')
-    }
-
-    return swagger.call(app) as unknown as OpenApiDocument
-  } finally {
-    await app.close()
-  }
+  return buildOpenApi(server.definition)
 }
 
 /** `readConfig('server')` 的取值口径：配置单元的 `name` 就是键 */
