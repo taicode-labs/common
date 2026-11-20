@@ -47,7 +47,7 @@
 | `source/app.ts` | 119 | 手工装配：Fastify 构造（`logger: config.debug` / `trustProxy: true`，:40-43）、Prisma adapter（:46-48）、`mode` 跳过 globalConfig/clients（:51-58）、注册 zod compiler（:60-61）、注册 4 个插件（:63-70）、创建 7 个 service（:72-88）、注册 7 个 router（:93-99）、`onClose` 手工清理（:102-115）、`ready()`（:117） | **删除** → `server.ts`（定义） |
 | `source/index.ts` | 47 | `createApp()` → `listen` → 手写 4 个信号/异常处理（:27-39）→ 日志 | **删除** → 7 行 `startServer(server)` |
 | `source/plugins/auth.ts` | 270 | 下游 token 校验：cookie/header 解析（:54-69）、`accessControls` 与 `/reference` 补丁（:71-87）、`operationId` 补丁（:89-107）、组装 gateway body（:109-129）、`extractPermissionOperations`（:131-153）、`onRequest` 校验 + 错误码映射 + `request.id/user/token` 覆写（:160-237）、`onReady` 权限注册（:239-268，吞错 :261-266） | **删除**（能力进 common；类型增强必须由 common 提供，见 B4） |
-| `source/plugins/cors.ts` | 9 | `@fastify/cors`，`origin: true, credentials: true`（:7），**完全不读配置** | **删除**（改用 `createCorsPlugin`；来源只读 config 的 `cors` 键） |
+| `source/plugins/cors.ts` | 9 | `@fastify/cors`，`origin: true, credentials: true`（:7），**完全不读配置** | **删除**（cors 收进 core；来源只读 config 的 `cors` 键） |
 | `source/plugins/openapi.ts` | 50 | swagger + scalar `/reference`；`version` 取 `config.version`（:19）、`servers` 取 `process.env.SERVER_URL \|\| localhost:3000`（:13）、`onListen` 打印 | **删除**（openapi 由 core 内置） |
 | `source/plugins/response.ts` | 176 | 404（:12-16，**直接 `send(error)` → 信封破损，D-R1**）、`UserError/SystemError` 分支（:19-36）、zod 校验错（:38-52）、序列化错（:54-69）、**5 个 Prisma 错误分支**（:72-154）、未知错误（:156-173） | **删除**（response 由 core 内置；Prisma 错误改由本仓单元自己翻译，`../design.md` D7） |
 | `source/plugins/auth.test.ts` | 45 | 仅测 `extractPermissionOperations`（3 个用例） | **删除**（用例迁 common；见 §4 B5/测试计数） |
@@ -156,7 +156,7 @@
 2. 若为了保住 1 而把 `NoLoginRequired` 从 skip 里去掉，则**首次部署**必挂：`/system/setup` 是 `NoLoginRequired`（`modules/system/config/router.ts:94-103`），此时 DB 里没有 `account` 配置，SDK baseUrl 为空 → verify 直接网络错误 → 引导页永远进不去。
 3. `request.id` 覆写不在 §5.9 的「decorateRequest('user'/'token')」里，日志关联会变。
 
-> 裁定（现行口径）：auth plugin 的跳过判定与错误归类都**固定不可配**（`../design.md` §5.2），`request.user` / `request.token` / `request.id` 的类型增强由 common 统一提供（§8）。上面两条现状约束（release 的公开读接口依赖匿名归因、首次部署的 setup 引导页必须匿名可用）是迁移时要逐条验证的验收点，不能靠框架开关绕开。
+> 裁定（现行口径）：内置 `auth` 能力的跳过判定与错误归类都**固定不可配**（`../design.md` §5.2），`request.user` / `request.token` / `request.id` 的类型增强由 common 统一提供（§8）。上面两条现状约束（release 的公开读接口依赖匿名归因、首次部署的 setup 引导页必须匿名可用）是迁移时要逐条验证的验收点，不能靠框架开关绕开。
 
 ---
 
@@ -209,7 +209,7 @@ declare module 'fastify' {
 
 **B6｜account SDK 去留未定，删除清单有两套**
 
-见 §1 现状结构清单。当时的 design 稿只有「倾向」，两套删除清单的代价见下文 F12。**现行裁定：保留 account SDK**——它作为 client 单元实现 `AuthClient`，由 auth plugin 注入（`../design.md` §4.5 / §5.2），19,271 行生成代码不删。
+见 §1 现状结构清单。当时的 design 稿只有「倾向」，两套删除清单的代价见下文 F12。**现行裁定：保留 account SDK**——它作为 `override: 'auth'` 的 service 单元的 `uses`（实现 `AuthService`，`../design.md` §4.6 / §5.2），19,271 行生成代码不删。
 
 ---
 
@@ -307,10 +307,10 @@ release **没有** `createApp({mode:'test'})`；取而代之是自建 lite app�
 1. **`dispose` 没被 await**（现状 bug，v2 自动修）：`app.ts:107-111` 的 `map` 回调**不返回** `service.dispose()` 的 promise，`Promise.allSettled` 等的是 `[undefined,...]` → 实际没等任何清理。现行设计按层逆声明序逐个 `await dispose`（`../design.md` §7.2），正好覆盖这里。
 2. **`S3Client` 没有 dispose 路径**：`archive/service.ts:32-47` 持有 `s3Client`，现状 onClose 不关；框架只调单元自己的 `dispose()`，而 AWS SDK v3 是 `destroy()`。迁移时 archive service 必须自己补 `dispose()`，否则连接一直不关。
 3. **`env` 里的死变量**：`SERVICE_VERSION`（`config.ts:49`、`.env.dev:16`、`.env.example:19`）迁移后无人读；`SERVER_URL`（`plugins/openapi.ts:13`）不进 `Config` 类型也不进 `loadConfig()`，是 shadow 变量（F 线已记）。两个都该删。
-4. **`getCookieNames()` 死代码**：`global-config.ts:125-127` 与 `auth.ts:63` 的硬编码 `request.cookies.token` 并存。现行 auth plugin 的 `cookieNames` 按「显式参数 → `server.cookieNames` → `['token']`」请求期解析，若某环境 `server.cookieNames=['session']`，行为会**变**（现状仍读 `token`）。属于修正，但要写进变更说明。
+4. **`getCookieNames()` 死代码**：`global-config.ts:125-127` 与 `auth.ts:63` 的硬编码 `request.cookies.token` 并存。现行 `auth` 的 cookie 名按「config `server.cookieNames` → `['token']`」请求期解析，若某环境 `server.cookieNames=['session']`，行为会**变**（现状仍读 `token`）。属于修正，但要写进变更说明。
 5. **404 信封**（D-R1）：`plugins/response.ts:12-16` `reply.send(error)` 发的是 `Error` 实例 → JSON 序列化为 `{}`。v2 修；release 现有测试**没有 404 断言**（`rg 404 source --glob '*.test.ts'` 零命中），所以不会有测试失败，但这是行为变更，需人工确认前端容错。
-6. **`system/router.ts:110`** 硬编码 `cookieNames: ['token']`（注释「固定配置」），与 `getCookieNames()` 并存 → 迁移时改成走 auth plugin 的 `cookieNames` 解析。
-7. **cookie 重复注册**：release 的 `@fastify/cookie` 现由 auth 内部注册（`auth.ts:159`，`hook:'onRequest'`）；v2 cookie 中间件恒装。现行设计里 cookie 由 core 恒装、auth plugin 不再自己注册（`../design.md` §5.1 / §5.2），迁移时去掉 auth 里的注册，否则 Fastify 抛 `FST_ERR_DEC_ALREADY_PRESENT`。
+6. **`system/router.ts:110`** 硬编码 `cookieNames: ['token']`（注释「固定配置」），与 `getCookieNames()` 并存 → 迁移时改成走框架的 cookie 名解析。
+7. **cookie 重复注册**：release 的 `@fastify/cookie` 现由 auth 内部注册（`auth.ts:159`，`hook:'onRequest'`）；v2 cookie 中间件恒装。现行设计里 cookie 由 core 恒装、`auth` 能力不再自己注册（`../design.md` §5.1 / §5.2），迁移时去掉 auth 里的注册，否则 Fastify 抛 `FST_ERR_DEC_ALREADY_PRESENT`。
 
 ---
 

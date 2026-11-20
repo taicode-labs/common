@@ -21,7 +21,7 @@
 
 「能内置」分两层（当时 design 稿的注解）：
 - **代码层内置**：工厂函数 + 零参默认结果存在 common；
-- **装配层默认**：当时指 `DEFAULT_MIDDLEWARE` 里写不写这个 key。现行没有默认预设——`plugins` 里不写 = 不装（`../design.md` §3.3 / §5.2）。
+- **装配层默认**：当时指 `DEFAULT_MIDDLEWARE` 里写不写这个 key。现行没有默认插件预设——普通插件不写就不装；`auth` / `rateLimit` 是内置能力，恒装配（`../design.md` §5.2）。
 
 ---
 
@@ -109,7 +109,7 @@
 - 若某环境 `cors.enabled=true`：现状四家**忽略**它（D-E10），合并后**开始生效** ⇒ origin 不在白名单的调用方会被拒（更严，但属**线上行为变更**）。
 - ⚠️ **与 v1 已记录决策冲突**：`create-server/design.md:604`「cors 收紧默认改变现网 → 先保持『配置未启用＝全放行』，收紧留独立变更（B §5.3-2、D-N6）」；v1 调研 B:225 同结论。**v2 §5.3 的「同源+warn」与这条决策直接矛盾。**
 
-**依赖 / 暴露参数**：`@fastify/cors`。现行装配是 `createCorsPlugin(ctx)`，**没有 options**：允许来源只由 config 的 `cors` 键给出、请求期现读，`credentials` 固定 `true`（`../design.md` §5.2）。上面关于「缺省该放行还是同源」的取舍已随「读配置」定案作废。
+**依赖 / 暴露参数**：`@fastify/cors`。现行口径是 cors 收进 core（`../design.md` §5.1），**没有 options**：允许来源只由 config 的 `cors` 键给出、请求期现读，`credentials` 固定 `true`。上面关于「缺省该放行还是同源」的取舍已随「读配置」定案作废。
 
 ---
 
@@ -174,20 +174,20 @@
 | `service.ts` | account 254 行（含 legacy signIn/signUp，依赖 `systemConfigService`）；observai 无参版 | ⚠️ 分叉：legacy 部分不建议进 common |
 | `index.ts` | account 5 行 re-export；observai 同 | — |
 
-> **D-A1 判定：成立**。`rate-limiter.ts`/`memory-store.ts` 与 common 逐行同源、`types.ts` 为超集，`RedisRateLimitStore` 已是 common 能力且 account 已消费。**唯一缺口**：`createRateLimitPlugin`（`buildKey` + `preHandler` + `TOO_MANY_REQUESTS` 映射 **400**）只在 account/observai 各有一份 —— common 需新增该插件。
+> **D-A1 判定：成立**。`rate-limiter.ts`/`memory-store.ts` 与 common 逐行同源、`types.ts` 为超集，`RedisRateLimitStore` 已是 common 能力且 account 已消费。**唯一缺口**：粘合层（`buildKey` + `preHandler` + `TOO_MANY_REQUESTS` 映射 **400**）只在 account/observai 各有一份 —— common 需新增这段逻辑（现行形态是内置能力 `rateLimit`，不是插件，`../design.md` §5.2）。
 
 ### 5.2 装配默认与行为变更（关键）
 
 - 现状注册方：**仅 account、observai**（account `app.ts:258-261`；observai `app.ts:122`）。expense/notice/release **无任何限流**（D-E8/D-N5/D-R12）。
 - 插件语义：**无 `config.rateLimit` 的路由直接 return**（`plugin.ts:62-64`）⇒ 默认装上但没配规则 = **no-op**。
 - **account 现状**：注入 `rateLimitService` + `RedisRateLimitStore`（`prefix: ${resolveCachePrefix()}:rate-limit:`，`app.ts:258-261`）——多副本全局生效；`TOO_MANY_REQUESTS` 经 `UserError` → **400**（`plugin.ts:95-102`，契约 §7 红线）。
-- **默认关闭**：现行设计里没有「默认装」这回事——`rateLimit` 插件只在显式列进 `plugins` 时装（`../design.md` §3.3 / §5.2）。
-- 结论：**「默认关闭」不造成行为变更**（现状未装的 3 家保持未装；装的 2 家显式声明即可）。若强行默认打开，也不会改变任何路由行为（无规则），但会改变「新服务默认限流阈值」这一定义 —— 不推荐。
+- **装配默认**：现行 `rateLimit` 是内置能力，恒装配；**无规则的路由直接放行**，所以「装上」不等于「开限流」（`../design.md` §5.2）。
+- 结论：**恒装配不造成行为变更**（无规则的 3 家保持 no-op；有规则的 2 家用 `override: 'rateLimit'` 的 store 接上 Redis）。
 
 ### 5.3 结论
 
 - 规则只有一个来源：路由的 `config.rateLimit`；没有规则就是 no-op。
-- 存储后端由调用方注入（各仓的 store 提供 Redis 连接），缺省进程内 memory；键前缀固定 `<service>:`。现行签名见 `../design.md` §5.2。
+- 存储后端由 `override: 'rateLimit'` 的 store 单元提供（通常是同一个 Redis 连接），缺省进程内 memory；键前缀固定 `<service>:`。现行契约见 `../design.md` §5.2。
 
 ---
 
@@ -198,7 +198,7 @@
 - **`diff account/plugins/cookie.ts observai/plugins/cookie.ts` → rc=0（逐字相同，80 行）** ⇒ 合并零分歧。
 - 依赖：`@fastify/cookie`（`hook:'onRequest'`）+ `globalConfig.server.cookieNames`（`getCookieNames()`）；`decorateReply('setAuthCookie')`；域名层级推导（`extractDomainLevels`，`cookie.ts:16-38`）。
 - **drift/缺口**：`setAuthCookie` **未设 `sameSite`/`secure` 默认**（D-A2，安全缺口）——调用点只传 `expires`。
-- 现行口径：`cookie` 收在 core（`../design.md` §5.1），不暴露 `names` / `domainFrom` / `sameSite` / `secure` 参数；auth 需要的 cookieNames 由 `createAuthPlugin` 的 `cookieNames?` 给出，按「显式 → `server.cookieNames` → `['token']`」解析（§5.2）。
+- 现行口径：`cookie` 收在 core（`../design.md` §5.1），不暴露 `names` / `domainFrom` / `sameSite` / `secure` 参数；`auth` 用的 cookie 名按「config `server.cookieNames` → `['token']`」请求期解析（§5.2）。
 - 顺序：cookie 属于 core、先于业务插件注册，auth 读得到。
 
 ### 6.2 `schema`
@@ -223,10 +223,10 @@
 ## 9. Verdict 摘要
 
 - **response**：✅ 可合一（基准 = expense 骨架 + 404 文案；Prisma 错误由各仓单元自己翻译成 `SystemError`，框架不做集中分类，`../design.md` D7）。release 的 404 `send(error)` 是**必须修**的破信封缺陷（D-R1），非「分家行为」。
-- **cors**：✅ 代码可合一（基准 = notice 配置驱动）；❌ **默认「同源+warn」不成立** —— 与 v1 决策冲突且有破坏跨源 console 风险。现行口径：允许来源只由 config 的 `cors` 键给出、请求期现读，`credentials` 固定 `true`，不存在「未启用＝放行」的默认（`../design.md` §5.2）。
+- **cors**：✅ 代码可合一（基准 = notice 配置驱动）；❌ **默认「同源+warn」不成立** —— 与 v1 决策冲突且有破坏跨源 console 风险。现行口径：cors 收进 core，允许来源只由 config 的 `cors` 键给出、请求期现读，`credentials` 固定 `true`，不存在「未启用＝放行」的默认（`../design.md` §5.1）。
 - **openapi**：✅ 可内置；⚠️ **必须传 `version`（pkg.version）** 并支持 transform 扩展点（observai `schemaRegistry`）；`generateOpenApi` 不连 Redis **已验证可行**；console 读的是**构建期落盘 spec**，跨服务 client 读**活服务 URL**。
-- **rate-limit**：✅ D-A1 去重成立（memory-store 字节相同 / limiter 逐行同源 / types 超集 / `RedisRateLimitStore` 已在 common）；⚠️ 缺口是**插件粘合层**需上移；**装配默认不装**，默认关闭**不造成行为变更**。
+- **rate-limit**：✅ D-A1 去重成立（memory-store 字节相同 / limiter 逐行同源 / types 超集 / `RedisRateLimitStore` 已在 common）；⚠️ 缺口是**粘合层**需上移；现行形态是内置能力（恒装配、无规则即 no-op），**不造成行为变更**。
 - **cookie**：✅ 完全可合一（account≡observai 逐字相同）；新增 `sameSite`/`secure` 默认（D-A2）属有意修复，需公示。
 - **schema**：✅ 零风险合一（零行为差异）。
 
-> **一句话**：六个中间件都能进 common；**唯二的硬约束是 `openapi` 不能零参、`rate-limit` 不能默认装**；`cors` 的问题只在**默认值**（不在代码），且必须回到 v1 已记录决策。
+> **一句话**：六个中间件都能进 common；**唯二的硬约束是 `openapi` 不能零参、`rate-limit` 的存储后端必须可注入**；`cors` 的问题只在**默认值**（不在代码），且必须回到 v1 已记录决策。

@@ -13,8 +13,8 @@
 | 问题 | 裁定 |
 |---|---|
 | **Q1** 四家下游调的是否同一端点？ | **是同一端点**（`POST /gateway/verify`、`POST /permission/operation/register`），**请求/响应 JSON 形状一致**，但**客户端传输层与配置字段名不一致**。抽一个内置客户端**技术上可行**，但「配置读取」和「错误码映射」必须留给各仓。 |
-| **Q2** 旧稿的 `verify` 签名是否够用？ | **不够**：`VerifyInput` / `VerifyResult` 当时从未定义，调用点漏了 `token` / `apiKey`，返回漏了 `id`，也无法区分「系统错误 vs 用户错误」。该签名已随改稿作废；现行契约是 `AuthClient`（`../design.md` §5.2），上述缺口已在那里补齐。 |
-| **Q3** 工厂式 auth 单元能否承载 account 全部逻辑？ | **不能，已否决**。GitHub OAuth / LDAP 根本不在 auth 中间件里（是普通路由）；account 的 gateway 校验需要 8 个 service + cache，超出当时中间件 ctx 的能力。现行做法是各仓在 client 单元实现 `AuthClient`，由 auth plugin 注入。 |
+| **Q2** 旧稿的 `verify` 签名是否够用？ | **不够**：`VerifyInput` / `VerifyResult` 当时从未定义，调用点漏了 `token` / `apiKey`，返回漏了 `id`，也无法区分「系统错误 vs 用户错误」。该签名已随改稿作废；现行契约是 `AuthService`（`../design.md` §5.2），上述缺口已在那里补齐。 |
+| **Q3** 工厂式 auth 单元能否承载 account 全部逻辑？ | **不能，已否决**。GitHub OAuth / LDAP 根本不在 auth 中间件里（是普通路由）；account 的 gateway 校验需要 8 个 service + cache，超出当时中间件 ctx 的能力。现行做法是各仓写一个 `override: 'auth'` 的 service 单元实现 `AuthService`（外部客户端作为它的 `uses`）。 |
 | **Q4** 有没有『无法默认化』的行为？ | **有**，见 §5：account 多域名 cookie 写入、release 的 skip 条件与错误分支缺失、notice 的 `SYSTEM_NOT_INITIALIZED` 前置拦截、observai 的 `skipAuth`/服务凭证签名/本地缓存。 |
 
 ---
@@ -62,7 +62,7 @@
 2. **错误码映射每家不同**（见 §1 ⑥ 列）：release **没有** `SECURITY_CODE_REQUIRED` 分支；expense 把一切非常规错归 `EXTERNAL_SERVICE_ERROR`；observai 用 `EXTERNAL_API_ERROR` 且额外有 `USER_SUSPENDED`。**旧稿承诺的「完整错误码映射统一行为」与现状不符**，必须逐仓裁定，不能直接内置。
 3. **observai 的传输语义不同**：签名放 header、走 env 配置，并且 `verifyEmployeeApiKey` 复用 `/gateway/verify` + `accessControls:['NoLoginRequired']`（clients/account:290-294）做「员工 API Key」，这是 **auth 中间件之外**的调用（属 §11-3 网关协议场景）。
 
-**结论**：内置可覆盖的只有**「传输 + 信封解析」**；**baseUrl/凭证来源** 与 **错误码映射** 必须留给各仓。现行落点是各仓在 client 单元实现 `AuthClient`（地址与凭证来自 config），框架只在 auth plugin 里注入并固定错误归类（`../design.md` §5.2）。
+**结论**：内置可覆盖的只有**「传输 + 信封解析」**；**baseUrl/凭证来源** 与 **错误码映射** 必须留给各仓。现行落点是各仓在 service 单元实现 `AuthService` 并 `override: 'auth'`（地址与凭证来自它 `uses` 的 config / client），框架固定调用点与错误归类（`../design.md` §5.2）。
 
 ---
 
@@ -75,7 +75,7 @@
 3. **返回值漏了 `id`**。四家下游都写 `request.id = verifyResult.data.data.id`（expense :309；notice :311；release :236；observai auth :164 写 `request.user/token`，`id` 在 client 内部）。
 4. **无法表达「系统错误 vs 用户错误」的区分**。现状里「account 不可达 / 非 JSON / HTTP≥400 且无 error body」全部映射成系统错误（expense:200-215 `createGatewaySystemError`；notice 同；observai `throwAccountError`），单入口签名表达不了。
 
-**结论**：单入口的 `verify` 不够用，该形态已被摒弃。现行 `AuthClient` 把「校验」与「权限操作注册」拆成两个方法，并给出显式的入参/返回类型（`../design.md` §5.2）。
+**结论**：单入口的 `verify` 不够用，该形态已被摒弃。现行 `AuthService` 把「校验」与「权限操作注册」拆成两个方法，并给出显式的入参/返回类型（`../design.md` §5.2）。
 
 ---
 
@@ -91,7 +91,7 @@
 3. **依赖超出中间件 ctx**：account 的鉴权需要 8 个 service + cache（`plugins/auth/auth.ts:19-29`；装配处 `app.ts:250-254` `createAuth({...serviceMap, cache, mode})`），而当时的中间件 ctx 不含 services。
 4. **闭包/时序冲突**：工厂在 `server.ts` **顶层**调用（当时 db/redis/globalConfig 都还不存在），而 services 是在 `services: (ctx)=>S` 运行时回调里创建的。顶层闭包抓不到 services；改在内部现建又与单例/dispose 归属冲突。
 
-**结论**：工厂式 `check` 无法承载 account 全部逻辑，**已否决**。现行做法是各仓在 client 单元实现 `AuthClient`（account 自身用进程内实现，不绕 HTTP 回自己），由 auth plugin 注入；见 `../design.md` §4.5 / §4.7 / §5.2。
+**结论**：工厂式 `check` 无法承载 account 全部逻辑，**已否决**。现行做法是各仓在 service 单元实现 `AuthService` 并 `override: 'auth'`（account 自身用进程内实现，不绕 HTTP 回自己）；见 `../design.md` §4.6 / §5.2 / §10.1-20。
 
 ---
 
@@ -123,7 +123,7 @@
 ## 7. verdict 摘要
 
 1. **端点同、传输与映射不同**：四家下游都打 `POST /gateway/verify` + `POST /permission/operation/register`，请求体与响应信封一致；但 expense/notice/release 用生成客户端、observai 用手写 fetch，且**配置字段名（4 种）与错误码映射（4 套）各不相同** → 可内置的只有「传输 + 信封」。
-2. **单入口 `verify` 不够用**：当时缺 `token`/`apiKey`、缺 `id`，也区分不了系统错误与用户错误；现行 `AuthClient` 已把这两件事拆成两个方法并给全类型。
+2. **单入口 `verify` 不够用**：当时缺 `token`/`apiKey`、缺 `id`，也区分不了系统错误与用户错误；现行 `AuthService` 已把这两件事拆成两个方法并给全类型。
 3. **工厂式 `check` 前提错误**：GitHub OAuth / LDAP 是 `NoLoginRequired` 普通路由，不在 auth 中间件里；account 的鉴权需要 8 services + cache，超出中间件 ctx。
 4. **默认化边界**：可内置的 = cookie 解析 + token/apikey 抽取 + `OPTIONS`/未匹配/`NoLoginRequired`/`docPath` skip + 权限注册骨架；**必须外置**的 = release 的 skip 与缺失分支、notice 的 `SYSTEM_NOT_INITIALIZED`、account 多域名 cookie、observai 网关协议场景。
-5. **内置实现的成立条件**：配置形状与错误码映射必须在仓内定死（现行落点是 client 单元里的 `AuthClient` 实现），否则内置默认值会与 release / observai 的现状冲突。
+5. **内置实现的成立条件**：配置形状与错误码映射必须在仓内定死（现行落点是 `override: 'auth'` 的 service 单元里的 `AuthService` 实现），否则内置默认值会与 release / observai 的现状冲突。

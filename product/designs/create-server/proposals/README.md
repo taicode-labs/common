@@ -35,7 +35,7 @@
 | `B-plugins-auth.md` | 各仓插件与鉴权装配的实测 | 鉴权差异点、插件注册时机的事实清单 |
 | `C-bootstrap-config.md` | 各仓启动与配置加载的实测 | 各仓实际初始化顺序 |
 | `D-modular-architecture.md` | 模块化现状概述 | 现状描述；结论已并入单元模型 |
-| `E-auth.md` | 鉴权方案与 `AuthClient` 的依据 | 现状事实与 `AuthClient` 契约的动因（行号引用已失效） |
+| `E-auth.md` | 鉴权方案与 `AuthService` 的依据 | 现状事实与 `AuthService` 契约的动因（行号引用已失效） |
 | `F-config.md` | 配置来源与刷新机制的实测 | env / 文件 / 远程配置的来源盘点、刷新时机 |
 | `G-middleware.md` | 中间件与 cors 默认值的实测 | 各仓中间件清单、cors 现状 |
 | `H-release-migration.md` | release 仓迁移摩擦的实测 | 现状结构清单、迁移摩擦与结论；目标形态与删除清单已删 |

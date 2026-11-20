@@ -201,7 +201,7 @@ export async function cleanUnits(registry: UnitRegistry): Promise<void> {
 
 ### 4.1 现状（真实 bug，不只是脏）
 
-框架 auth 中间件在 `onReady` 里把 swagger 收集到的权限目录**注册一次**（`source/auth/index.ts:299-300`，`submitPermissionOperations`）。
+框架内置 `auth` 能力在 `onReady` 里把 swagger 收集到的权限目录**注册一次**（`submitPermissionOperations`）。
 `resetTestData()` 清空 `PermissionOperation` 表之后 **`onReady` 不会重跑** → 第一次 reset 之后权限目录永久为空。
 
 后果：account `permission/router.test.ts:461-467` 手工 `permissionOperation.createMany` 补数据；四个接 auth 的仓都会踩。这是「框架能力缺口转嫁给测试」的典型。
@@ -361,7 +361,7 @@ accessControls: ['InvalidControl'] as any   // `as unknown as` 被交接 §1 禁
 - 三仓用 `createTestApp({ withAuth: true })` 手工 `decorateRequest('user'/'token')` + `onRequest` 塞假用户，调用点 **30 处**（expense 23 / release 4 / observai 3），还有 `token: {} as Token`；
 - account 走真链路（`secretService.createSecret` + `signToken`），同一段签 token 的代码抄了 **17 份**。
 
-`AuthClient` 是**业务注入**的外部契约，框架不知道账号密码怎么校验——但它完全可以知道「登录之后这次请求带上什么」。所以框架该提供的是**会话的产物流**，而不是登录实现。
+`AuthService` 是**业务注入**的外部契约，框架不知道账号密码怎么校验——但它完全可以知道「登录之后这次请求带上什么」。所以框架该提供的是**会话的产物流**，而不是登录实现。
 
 ### 6.2 API
 
@@ -414,14 +414,14 @@ signIn: async (credentials) => {
 两点必须写进 docblock：
 
 - **凭据由 store seed 提供**：基线 seed 里插的是一个**真实用户**（真实密码哈希，走应用自己的 `sign-up` / 哈希逻辑，不是伪造行）。`signIn()` 拿到的就是这份明文密码——所以密码必须写在 seed 里，或由 `load` 时返回并登记。**不用假密码**：假密码会让「登录失败」与「鉴权失败」在测试里长得一样；
-- **会话的 cookie 名走 `resolveCookieNames(config, declared)`**（与 auth 中间件同一个解析），所以 `session.headers` / `session.cookies` 与生产请求同形。
+- **会话的 cookie 名走 `resolveCookieNames(config)`**（与内置 `auth` 能力同一个解析），所以 `session.headers` / `session.cookies` 与生产请求同形。
 
 `signOut()` 同理 `POST` 到登出路由，并把 `session.headers` 带上——不动用任何内部服务。
 
 ### 6.4 边界
 
 - **不提供 `signInAs(user)`**：那是领域夹具（C2 不满足），进各仓的 store seeds；
-- **不替换 auth 中间件**：`signIn()` 打真实路由，`AuthClient` 仍是业务注入的那一个。`createTestAuthClient` **不做**——它会让测试绕开整条鉴权链路，与「测试必须跑在生产同一套装配上」冲突；
+- **不替换 auth 能力**：`signIn()` 打真实路由，`AuthService` 仍是业务注入的那一个。`createTestAuthService` **不做**——它会让测试绕开整条鉴权链路，与「测试必须跑在生产同一套装配上」冲突；
 - **不提供 `defineTestAuth` / 单独的 auth seed**：上一版设计想在应用侧写一个登录适配器（`ctx.services.auth.login()`）。**这个间接层不该存在**——它绕过了路由、绕过了中间件、还要顺手重写一遍 cookie 装配，是第三条路径。真实路由就是唯一入口；
 - **不缓存会话**：每次 `signIn()` 都真登一次，避免「共享 session 导致登出互相影响」这类跨用例耦合。
 
@@ -584,7 +584,7 @@ account 的 `packages/server/testing/`（装配/身份/请求/`given.*`）**不�
 | **`flushServices()`（已存在的公开方法）** | 它只是在代替单元 `dispose()` 做落盘，而 `app.close()` 已经会跑 `dispose()`；且它的失败被吞，是偶发红最难查的形态 | **撤销**（§4.2 / §5.4） |
 | `TestServer.registry`（装配期单元表） | 把 boot 层的 `UnitRegistry` 变成上层公开契约，测试就能绕过 `reprovision()` 自己编清理流程 | **不提供**（§5.2）。单元只活在 `assemble()` 的闭包里 |
 | `truncateTestSchema` | 不存在「只清一部分」的合法场景（§3.4） | 不提供；由 `clean()` 契约替代 |
-| `createTestAuthClient`（测试用 `AuthClient`） | 让测试绕开整条鉴权链路，与「同一套装配」冲突 | 不提供；改 `signIn()` / `signOut()` |
+| `createTestAuthService`（测试用 `AuthService`） | 让测试绕开整条鉴权链路，与「同一套装配」冲突 | 不提供；改 `signIn()` / `signOut()` |
 | `defineTestAuth` / 单独的 auth seed | 登录就是应用自己的路由，再加一层适配器等于绕过路由与中间件，还要重写 cookie 装配 | **不提供**（§6.3/6.4）。`signIn()` 直接 `inject` 真实登录路由 + 真实账号密码 |
 | 框架接管 `Date` 的可替换性（T9） | 不是 common 该考虑的；vitest 对 `Date` / 定时器的 mock 已足够 | 不做 |
 | 装配末尾自动 reset（本文件上一版的 §6） | 与 `clean()` + `reset()` / `reprovision()` 的显式模型重复；复位是真实 IO，不能默认每用例执行 | 不做；迁移文档要求文件级装配、按需复位 |
