@@ -100,7 +100,7 @@
 - **`LoggerLike` 只是结构类型**：logger 由框架内部创建（§7.5），没有创建函数、没有配置面；业务只用 `ctx.log` / `request.log`，需要标注类型时才用 `LoggerLike`。
 - **barrel 只再导出被业务实际用到的符号**：`SERVER_BRAND` / `isServer` / `DEFAULT_LOG_LEVEL` / `REQUEST_ID_HEADER` / `DOC_SPEC_ROUTE` / `signServiceToken` 等**不从包根导出**。
 - **`source/` 的模块组织规则**：顶层目录是**能力域**（一个外部系统、一类协议或框架的一层机制），不是「一个导出子路径一个目录」。`core/` 之外，`http/` 是 HTTP 契约域（`http/schema/` 提供查询 / 响应 zod 工厂，随根导出 + `./schema`）；`redis/` 是 Redis 域（域根提供 store / cache / client，`redis/queue/` 提供队列，走 `./redis-queue`）。域根放基础能力，子目录放派生能力；依赖只能 `子能力 → 域根 → core`，域与域之间不得互相依赖，`core/` 不得反向依赖任何域。导出名以能力为准，不要求与目录逐字一致（`./redis-queue` → `redis/queue/`，`./schema` → `http/schema/`）。是否进根出口只由依赖决定——不把新的运行时依赖带进根入口的域可随根导出（`http`），否则只走子路径（`redis`）。顶层按**功能域**归档，不按 `modules/` / `capabilities/` 这类类型分桶。
-- **`core/` 内部不铺平**：根只留 `index.ts`，其余按机制域归档——`unit/`（单元模型与定义：`define.ts` / `store-seed.ts` / `types.ts` / `type-augment.ts`）、`server/`（`defineServer` + 装配 + 启动 + `boot/`）、`http/`（`router.ts` + `cookie/` / `cors/` / `request-id/` / `response/` / `schema/` / `openapi/` / `system-routes/`），以及独立的 `env/` / `config/` / `logging/` / `auth/` / `rate-limit/` / `test-support/`。依赖方向为 `server/ → http/ → unit/`，`env/` / `config/` / `logging/` 作为基础能力可被各机制引用；`unit/` 不得反向依赖 `http/` 或 `server/`。
+- **`core/` 先分「核心设计组件」与「内置模块」两层**：`design/` 放机制本身——`unit/`（单元模型与定义：`define.ts` / `store-seed.ts` / `types.ts` / `type-augment.ts`）、`server/`（`defineServer` + 装配 + 启动 + `boot/`）、`router.ts`（路由声明）、`env/` / `config/`（配置层）；`builtin/` 放框架自带、随装配自动挂载的模块与能力——§5.1 的内置装配（`logging/` / `cookie/` / `cors/` / `request-id/` / `response/` / `schema/` / `openapi/` / `system-routes/`）与 §5.2 的内置能力（`auth/` / `rate-limit/`）。`test-support/` 与 `index.ts` 留在 `core/` 根。`design/unit` 是其余一切的地基，`design/server` 需要列举并装配 `builtin/` 里的模块，因此目录层面 `design/server ↔ builtin` 有双向引用，但文件之间不成环。
 - **域内文件角色**：`index.ts` 只转出（不写实现）、`define.ts` / `units.ts` 放定义工厂、`types.ts` 放公开类型、`test-helpers.ts` 放测试辅助；其余一概念一文件，文件名不重复模块名（`provider.ts` 而不是 `redis-queue-provider.ts`）。测试与被测文件同目录。
 - `cors` 已归 core（零输入，§5.1）；`auth` / `rateLimit` 已是内置能力（能力单元 + 默认实现 + `override` 指向该单元，§5.2），**不导出 `createXxxPlugin` 工厂**。
 
@@ -563,7 +563,7 @@ defineRouter({ /* … */ access: { roles: ['account.basic', 'account.banned'] } 
 - **`env` 只属 store / config**：其余层读 env 是编译错误。
 - **出 spec 路径**给路由传 `Object.freeze({})` 作为 `configs` / `clients` / `services`，`routes: []`。任何注册期读取都会立刻失败（规则 C）。
 
-### 6.2 单元 ctx（逐字对齐 `unit/define.ts`）
+### 6.2 单元 ctx（逐字对齐 `design/unit/define.ts`）
 
 ```ts
 export type ModuleContext<Kind, Uses = [], Env = object> = { readonly log: LoggerLike } &
@@ -630,7 +630,7 @@ export interface TestServer<Env, Stores, Configs, Clients, Services> {
 
 ### 7.1 装配序 ✅
 
-`startServer`（`core/server/entries.ts`，步序**写在本函数里**）：
+`startServer`（`core/design/server/entries.ts`，步序**写在本函数里**）：
 
 ```text
 resolveAppEnv(loadEnvironment())
