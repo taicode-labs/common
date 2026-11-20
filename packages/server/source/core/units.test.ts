@@ -27,6 +27,22 @@ describe('defineStore', () => {
   })
 })
 
+describe('clean 只属于 store', () => {
+  it('store 定义带上 clean', () => {
+    const clean = (): void => {}
+    const store = defineStore({ name: 'database', create: () => ({}), clean })
+
+    expect(getModuleDefinition(store).clean).toBe(clean)
+  })
+
+  it('其它层即使带 clean 也不承接', () => {
+    const clean = (): void => {}
+    const service = defineService({ name: 'user', create: () => ({}), clean } as never)
+
+    expect(getModuleDefinition(service).clean).toBeUndefined()
+  })
+})
+
 describe('defineConfig / defineClient / defineService', () => {
   it('kind 各归各层，uses 被记录', () => {
     const store = defineStore({ name: 'database', create: () => ({}) })

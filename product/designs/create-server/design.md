@@ -34,7 +34,7 @@
 | # | 原则 | 落地 |
 |---|---|---|
 | **D1** | 声明一个服务，不组装一个服务器 | 入口只有一份定义；框架没做完的部分由框架补齐，不存在「你写 `false` 跳过某一步」的状态 |
-| **D2** | 四层单元 + 一套生命周期 | `store` / `config` / `client` / `service` 都是 `define*({ name, uses?, create, init?, clean?, dispose? })`；`create` 只构造，`init` 做「构造之后必须做一次」的事（建连、预热、启动 consumer） |
+| **D2** | 四层单元 + 一套生命周期 | `store` / `config` / `client` / `service` 都是 `define*({ name, uses?, create, init?, dispose? })`，只有 store 多一个 `clean?`；`create` 只构造，`init` 做「构造之后必须做一次」的事（建连、预热、启动 consumer） |
 | **D3** | 依赖用 `uses` 声明，声明序即依赖序 | 不用 `dependsOn`、不做拓扑排序。`uses` 是**单元引用数组**，同层只能引用**前面**声明的单元；可见性在编译期与运行期**双重**约束（§4.2） |
 | **D4** | env 管「怎么连」，config 单元管「怎么跑」 | 连接信息（Postgres / Redis / 端口）只走 env，由 store 单元的 `ctx.env` 读取；业务运行配置是独立的 config 单元，从配置源（`SystemConfig` 表等）加载并可刷新 |
 | **D5** | 命名不用缩写 | 标识符全拼（`requestId` / `database` / `configuration` / `stores`）；HTTP header 用 kebab-case 全拼（`x-request-id`）。仅第三方既定名（`pino` / `jsonc`）例外 |
@@ -206,14 +206,13 @@ export interface ServerDefinition<Stores, Configs, Clients, Services> {
 ```ts
 export type ModuleKind = 'store' | 'config' | 'client' | 'service'
 
-export interface ModuleDefinition<Kind, Name extends string, Value, Uses = [], Env = object> {
+export type ModuleDefinition<Kind, Name extends string, Value, Uses = [], Env = object> = {
   readonly name: Name
   readonly uses?: Uses & readonly ModuleUses[Kind][]
   create(ctx: ModuleContext<Kind, Uses, Env>): Value | Promise<Value>
   init?(value: Value): void | Promise<void>
-  clean?(value: Value): void | Promise<void>
   dispose?(value: Value): void | Promise<void>
-}
+} & (Kind extends 'store' ? { clean?(value: Value): void | Promise<void> } : unknown)
 
 export interface ModuleUnit<Kind, Name extends string, Value, Env = object> {
   readonly kind: Kind
@@ -233,10 +232,12 @@ export interface ModuleUnit<Kind, Name extends string, Value, Env = object> {
 |---|---|---|---|
 | `create` | 该层装配时 | 该层**声明序**；**整层 create 跑完才跑 init** | 抛错即装配失败，已构造单元被释放 |
 | `init` | `create` 之后（同层全部 create 完成后） | 声明序 | 同上 |
-| `clean` | `reset()` / `reprovision()` | stores → clients → services，各按声明序 | 冒泡，让用例看见 |
+| `clean` | `reset()` / `reprovision()`（**仅 store**） | stores 按声明序 | 冒泡，让用例看见 |
 | `dispose` | `app.close()` / 装配失败回滚 | services → clients → configs → stores，各按**逆序** | 单元内 `log.error` 后吞掉，不阻断其它单元 |
 
 **为什么整层 create 先跑完再 init**：`create` 是纯构造，`init` 是有副作用的启动。先把整层构造完，任何构造失败都发生在**任何初始化副作用之前**（回滚只需要释放已构造的值）；`init` 再按声明序执行，被依赖的单元（声明在前）一定先完成初始化。
+
+**为什么只有 store 有 `clean`**：要复位的持久数据只归 store。service 在 store 之后清理，即使给了它 `clean` 也无法（也不该）代管别人家的表；client 没有自己的数据；config 由 `reset()` 整体重跑，`clean` 永远不会被调用。client / service 的内存态（限流桶、进程内缓存）不是「清数据」而是「重新装配」，归 `reprovision()`。
 
 ### 4.2 `uses` 与可见性 ✅
 
@@ -282,7 +283,7 @@ const database = defineStore({
 
 - **唯一能读 `env` 的单元**（与 config 一起）。连接串（`DATABASE_URL` / `REDIS_URL`）在这里读取，**不经过 config**——否则「配置需要数据库、数据库需要配置」就成环。
 - **框架不持有任何资源**：Prisma / Redis / 缓存客户端都归各仓；框架只负责构造顺序、生命周期与视图传递。
-- **`clean` 是测试复位的一部分**：`reset()` 按 `stores → clients → services` 调用 `clean`（§7.3）。生产路径不调用。
+- **`clean` 是测试复位的一部分**：`reset()` 按声明序对每个 store 调用 `clean`（§7.3）。生产路径不调用；其它三层没有这个槽位。
 - **`dispose` 在最后执行**：service 关闭时若还要落库，连接仍然在（§7.2）。
 - **store 之间不能依赖**：跨 store 的协调放到 service 层。
 
@@ -301,7 +302,7 @@ const settings = defineConfig({
 - **值就是业务配置对象**；每份 config 独立刷新，互不影响。
 - **首份 await**，自动节拍 60s，`refreshConfig(app)` 手动，全部**原子替换** + **深层 Proxy**（§3.2）。
 - **不要在 `create` 里做重活**：这个函数会被周期性重跑；重跑期间旧值仍然可用（原子替换），但耗时直接体现在刷新延迟上。
-- **`clean` 一般不需要**（配置不是「用例数据」）；复位时 config 会被**整体重跑一次**（`reset()` 的最后一步），这正是「配置写的是库里的数据」这一事实的体现。
+- **没有 `clean`**：配置不是「用例数据」；复位时 config 会被**整体重跑一次**（`reset()` 的最后一步），这正是「配置写的是库里的数据」这一事实的体现。
 
 ### 4.5 clients ✅
 
@@ -317,6 +318,7 @@ const profileClient = defineClient({
 - **存在的理由**：外部客户端需要**配置**才能构造，又需要被多个 service 共享。没有这一层，每个 service 只能私建连接池、重复鉴权。
 - **框架一个字节都不读 clients**：它只提供构造位置与共享实例。`clients` 在 `defineServer` 里**可省略**（无外部客户端时不必写 `clients: []`）。
 - **语义分界**：store = 我们拥有的基础设施（连接串来自 env）；client = 我们调用的外部服务（地址 / 凭证来自 config）。
+- **没有 `clean`**：client 不持有要复位的数据；内部缓存 / 连接池属于装配态，清它们用 `reprovision()`。
 - **`dispose` 在 services 之后**：service 的 `dispose` 可能还要发一次外部调用。
 
 ### 4.6 services ✅
@@ -341,6 +343,7 @@ const todoService = defineService({
 - **同层可以被依赖**（这是与旧设计的关键差异）：编排类 service 直接 `uses` 更细粒度的 service，顺序写在数组里。仍然不允许环（同层只能向前），因此 CQRS / 领域服务分层不需要额外机制。
 - **错误翻译归自己**（D7）：service 捕获 Prisma / Redis / 下游错误，翻译成 `UserError` / `SystemError`，框架不做集中分类。
 - **`init` 用于有副作用的启动**（consumer、cron、预热），`dispose` 与之成对；两者都只在运行期入口执行。
+- **没有 `clean`**：service 在 store 之后执行，代管不了（也不该代管）store 的数据；`init` 里建立的内存态归 `reprovision()`。
 
 ### 4.7 plugins ✅
 
@@ -622,7 +625,7 @@ stopRefresh()            // 清掉 config 自动重跑定时器
 ```text
 assertCleanableEnvironment(env.ENV)
 → cleanSeeds()          // seed 逆声明序，各自按标记回滚（store 数据还在）
-→ registry.clean()      // cleanUnits：stores → clients → services，各按声明序
+→ registry.clean()      // cleanUnits：只清 stores，按声明序
 → runReadyTasks()       // 基线任务必须幂等
 → runSeeds()            // 预置数据是基线的一部分
 → configRefresh.refresh()  // 无论有没有 seed 都刷一次；整条路径只刷新一次
@@ -724,6 +727,7 @@ loadEnvironment({ mode: 'test' })
 16. **装配期五条不变量**（`validateDefinition`）：每层名唯一 / `uses` 层合法 / 同层向前 / 插件名唯一且不能引用 store 且引用必须在本次定义内 / seed 图（唯一、存在、无环）。
 17. **插件是功能中间件的唯一归属**：`setup(app, ctx)` 拿到 `app` 做注册；`onReady` 是启动后副作用的唯一位置；`uses` 不能含 store；出 spec 不执行插件。
 18. **`generateOpenApi` 不构造任何单元**：不跑 stores / configs / clients / services / plugins / seeds，不加载 `.env`；路由注册期不得读取视图（规则 C）。
+19. **`clean` 只属于 store**：持久数据只归 store，service / client 的 `clean` 无主（service 在 store 之后执行，client 不持有数据），config 的 `clean` 永远不被调用。内存态复位归 `reprovision()`；类型上只有 store 定义能写 `clean`。
 
 ### 10.2 已被取代的裁定（只作历史，不得照着实现）
 

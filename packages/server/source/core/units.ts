@@ -121,24 +121,32 @@ export type ServiceContextFor<Uses extends readonly ModuleUnit[] = []> = ModuleC
  * 响应层只负责**已经翻译好的**错误：`UserError` → 400、`SystemError` → 500；
  * 未翻译的异常一律落 `UNKNOWN_ERROR`（500），并且说明该单元漏做了这一步。
  */
-export interface ModuleDefinition<
+export type ModuleDefinition<
   Kind extends ModuleKind,
   Name extends string,
   Value,
   Uses extends readonly ModuleUnit[] = [],
   Env = object,
-> {
+> = {
   readonly name: Name
   /** 本单元依赖的其它单元；同一层只能引用声明在它之前的（设计 §3.2） */
   readonly uses?: Uses & readonly ModuleUses[Kind][]
   create(ctx: ModuleContext<Kind, Uses, Env>): Value | Promise<Value>
   /** 全部单元构造完成后调用（按层、按声明序）；失败中断启动 */
   init?(value: Value): void | Promise<void>
-  /** 清空本单元持有的数据（仅测试路径；`reset()` / `reprovision()` 调用） */
-  clean?(value: Value): void | Promise<void>
   /** 释放本单元（关闭流程，逆声明序） */
   dispose?(value: Value): void | Promise<void>
-}
+} & (Kind extends 'store'
+  ? {
+      /**
+       * 清空本 store 持有的数据（仅测试路径；`reset()` / `reprovision()` 调用）。
+       *
+       * 只有 store 拥有要复位的持久数据。config 由 `reset()` 整体重跑；
+       * client / service 的 `init` 内存态（限流桶、缓存）属于「重新装配」，那是 `reprovision()` 的事。
+       */
+      clean?(value: Value): void | Promise<void>
+    }
+  : unknown)
 
 /**
  * store 定义比其它层多一个 `seeds` 槽位。
@@ -170,6 +178,7 @@ export interface CompiledModuleDefinition {
   readonly uses: readonly ModuleUnit[]
   readonly create: (ctx: unknown) => unknown
   readonly init?: (value: unknown) => void | Promise<void>
+  /** store 专用；其它层恒为 `undefined`（即使定义上带了） */
   readonly clean?: (value: unknown) => void | Promise<void>
   readonly dispose?: (value: unknown) => void | Promise<void>
   /** store 专用；其它层恒为 `[]` */
@@ -212,7 +221,8 @@ function defineUnit<Kind extends ModuleKind, Name extends string, Value, Uses ex
     uses: definition.uses ?? [],
     create: definition.create as (ctx: unknown) => unknown,
     init: definition.init as ((value: unknown) => void | Promise<void>) | undefined,
-    clean: definition.clean as ((value: unknown) => void | Promise<void>) | undefined,
+    // `clean` 只在 store 层的定义上存在；其它层即使从对象展开带进来也不承接
+    clean: kind === 'store' ? ((definition as { clean?: (value: unknown) => void | Promise<void> }).clean) : undefined,
     dispose: definition.dispose as ((value: unknown) => void | Promise<void>) | undefined,
     seeds,
   })

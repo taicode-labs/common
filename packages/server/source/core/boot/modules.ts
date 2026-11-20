@@ -93,7 +93,7 @@ export interface UnitRegistry<Env = unknown> {
   readonly routes: RouteInfo[]
   /** 停掉自动刷新并逐层逆序 `dispose()` */
   close(): Promise<void>
-  /** 测试复位：逐层正序 `clean()`（不重跑 `init()`；configs 由 reset 在重放 seeds 后刷新） */
+  /** 测试复位：按声明序 `clean()` 各 store（不重跑 `init()`；configs 由 reset 在重放 seeds 后刷新） */
   clean(): Promise<void>
 }
 
@@ -434,29 +434,19 @@ export async function disposeUnits(registry: UnitRegistry): Promise<void> {
 }
 
 /**
- * 测试复位：`stores` → `clients` → `services` 各按声明序 `clean()`。
+ * 测试复位：`stores` 按声明序 `clean()`。
  *
- * 不重跑 `init()`、不重建连接：内存态（限流桶、缓存）的复位属于「重新装配」，
- * 那是 `reprovision()` 的事；这里只做**数据行 / 缓存 / 缓冲**的清理。
- *
- * 不刷新 configs：`reset()` 在重放 seeds 之后统一刷新一次（config 可能依赖 seed 数据，
- * 在清空与重放之间刷新既浪费又可能读到半成品）。
+ * 只有 store 拥有要复位的持久数据。不重跑 `init()`、不重建连接：client / service 的内存态
+ * （限流桶、缓存）属于「重新装配」，那是 `reprovision()` 的事；config 由 `reset()` 在重放
+ * seeds 之后整体重跑——在清空与重放之间刷新既浪费又可能读到半成品。
  */
 export async function cleanUnits(registry: UnitRegistry): Promise<void> {
-  const layers: [ModuleKind, readonly ModuleUnit[], Record<string, unknown>][] = [
-    ['store', registry.definition.stores, registry.stores],
-    ['client', registry.definition.clients ?? [], registry.clients],
-    ['service', registry.definition.services, registry.services],
-  ]
-
-  for (const [kind, units, values] of layers) {
-    for (const unit of units) {
-      const unitDefinition = getModuleDefinition(unit)
-      if (unitDefinition.clean === undefined) {
-        continue
-      }
-      await unitDefinition.clean(values[unitDefinition.name])
-      registry.log.debug({ service: registry.service, unit: `${kind}:${unitDefinition.name}`, stage: 'clean' }, '[module] cleaned')
+  for (const unit of registry.definition.stores) {
+    const unitDefinition = getModuleDefinition(unit)
+    if (unitDefinition.clean === undefined) {
+      continue
     }
+    await unitDefinition.clean(registry.stores[unitDefinition.name])
+    registry.log.debug({ service: registry.service, unit: `store:${unitDefinition.name}`, stage: 'clean' }, '[module] cleaned')
   }
 }
