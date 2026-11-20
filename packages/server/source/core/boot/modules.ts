@@ -83,6 +83,7 @@ export interface UnitSource {
     readonly clients?: readonly ClientUnit[]
     readonly services: readonly ServiceUnit[]
     readonly plugins?: readonly AnyPlugin[]
+    readonly routes: readonly AnyRouter[]
   }
 }
 
@@ -376,13 +377,23 @@ export function createUnitRegistry<Env>(server: UnitSource, env: AppEnv<Env>, lo
   // 自动刷新不是对外配置面：节拍由 config 模块内部持有，测试可以调小
   const stopRefresh = scheduleConfigRefresh(configRefresh)
 
+  // 结构行：只读声明，不读 env / config / 单元值；层序 + 声明序，一次一条（设计 §7.5）
   log.info(
     {
       service: definition.app.service,
       version: definition.app.version,
       stage: 'structure',
-      layers: Object.fromEntries(LAYER_ORDER.map((kind) => [kind, describeLayer(kind, normalized.layers[kind])])),
+      stores: describeLayer(normalized.layers.store),
+      configs: describeLayer(normalized.layers.config),
+      clients: describeLayer(normalized.layers.client),
+      services: describeLayer(normalized.layers.service),
       plugins: normalized.plugins.map((slot) => ({ name: getPluginDefinition(slot.plugin).name, source: slot.source })),
+      routes: definition.routes.map((router) => ({
+        method: router.definition.method,
+        path: router.definition.path,
+        operationId: router.definition.operationId,
+        access: router.definition.access,
+      })),
     },
     '[boot] structure',
   )
@@ -390,14 +401,13 @@ export function createUnitRegistry<Env>(server: UnitSource, env: AppEnv<Env>, lo
   return registry
 }
 
-function describeLayer(kind: ModuleKind, slots: readonly LayerSlot[]): readonly Record<string, unknown>[] {
+function describeLayer(slots: readonly LayerSlot[]): readonly Record<string, unknown>[] {
   return slots.map((slot) => {
     const unitDefinition = getModuleDefinition(slot.unit)
     return {
       name: slot.key,
       ...(slot.capability === undefined ? {} : { implementedBy: slot.implementedBy }),
       uses: unitDefinition.uses.map((unit) => getModuleDefinition(unit).name),
-      ...(kind === 'store' ? { seeds: unitDefinition.seeds.length } : {}),
     }
   })
 }
