@@ -181,19 +181,22 @@ export interface ServerDefinition<Stores, Configs, Clients, Services> {
 
 | 内部步骤 | `startServer` | `generateOpenApi` | `createTestServer` |
 |---|:---:|:---:|:---:|
-| env 结算 | ✅ `loadEnvironment` | ✅ `resolveConfigEnv`（不读文件） | ✅ `prepareTestDatabase`（含测试层与闸门） |
-| 实例 | `createFastify`（logger / trustProxy / requestId） | `createDocumentFastify`（`logger: false`） | 同 `startServer` |
+| env 结算 | ✅ `loadEnvironment` | ❌ | ✅ `prepareTestDatabase`（含测试层与闸门） |
+| 实例 | `createFastify`（logger / trustProxy / requestId） | ❌ 不建 Fastify | 同 `startServer` |
 | 单元注册表 + 定义校验 | ✅ | ❌ | ✅ |
 | stores（create + init） | ✅ | ❌ | ✅ |
-| core 装配 | `registerCore` | `registerDocumentCore` | `registerCore` |
+| core 装配 | `registerCore` | ❌ | `registerCore` |
 | configs（首份 await） | ✅ | ❌ | ✅ |
-| clients → services（create + init） | ✅ | ❌（传空视图） | ✅ |
+| clients → services（create + init） | ✅ | ❌ | ✅ |
 | plugins | ✅ | ❌ | ✅ |
-| routes | ✅ | ✅（空视图） | ✅ |
-| 关闭序挂载 | ✅ | `finally close` | ✅ |
-| `ready()` → readyTasks | ✅ | ✅（无 readyTasks） | ✅ |
+| routes | ✅ 注册到 Fastify | ❌ 只读声明 | ✅ |
+| 关闭序挂载 | ✅ | ❌ | ✅ |
+| `ready()` → readyTasks | ✅ | ❌ | ✅ |
 | seeds | ✅ 仅可清理环境 | ❌ | ✅ |
 | `listen` + 信号 | ✅ | ❌ | ❌（测试用 `inject`） |
+
+`generateOpenApi` 是**纯投影**：`buildOpenApi({ app, routes })` 只把身份块与路由声明映射成文档对象，
+上面这些步骤一步都不跑——不建实例、不读 env / config、不构造任何单元。
 
 **四条硬约束**（不分入口）：
 
@@ -450,7 +453,7 @@ core 是**框架集成能力，禁止替换与修改**，也没有用户可覆�
 | `requestId` | 入站 `x-request-id` 存在且非空 → `trim` 后复用，否则 `randomUUID`；**统一回吐响应 header**，进日志，**不进响应体** | ✅ |
 | `cookie` | `@fastify/cookie`；domain 从 `server.domain` **请求期现读**（经 `readConfig` 闭包）；`sameSite: 'lax'`，`secure` 由 `ENV === 'production'` 决定 | ✅ |
 | `cors` | `@fastify/cors`；**没有 options**：允许来源只由 config 的 `cors` 键给出、**请求期现读**，`credentials` 固定 `true` | ✅ |
-| `openapi` | `@fastify/swagger`，**不含任何 UI 插件**，**不注册路由**；`servers: [{ url: '/' }]`，`info.version` 取 `app.version`（必填） | ✅ |
+| `openapi` | **纯投影**（`buildOpenApi`）：身份块 + 路由声明 → 文档对象，不经 Fastify、**不含任何 UI 插件**、**不注册路由**。业务路由与系统路由读同一份 schema（`compileRouterSchema()`）；文档挂在实例的 Symbol 槽上，`/system/openapi` 与 auth 权限目录共用同一份。`servers: [{ url: '/' }]`，`info.version` 取 `app.version`（必填） | ✅ |
 | `logging` | logger 是**框架内部对象**（与 env 同一性质）：`createFastify(env, service)` 内建 pino，level 取 `LOG_LEVEL`（默认 `info`），固定 `redact` 凭证类字段；`development` / `test` 自动 `pino-pretty`，其余输出原始 NDJSON。没有 logging 单元 / config 键 / 插件 / 开关，业务不创建、不配置、不替换。`ctx.log` / `request.log` 是同一实例的派生，`LoggerLike` 只是结构类型。输出口径见 §7.5 | ✅（auto pretty 🚧） |
 | 文档出口 | `GET /system/openapi`（`NoLoginRequired`，原样返回、不套信封） | ✅ |
 | 系统路由 | 另外 4 条：`GET /`、`GET /health`、`POST /system/health`、`POST /system/info`（公开接口不得输出管理员 / 内部配置） | ✅ |
@@ -506,7 +509,7 @@ export interface AuthService {
 
 - 提供方**可替换**：account 只是当前主要实现；自建 IAM / OIDC 网关 / 进程内校验都可以实现同一接口。类型命名因此提供方中性（`Auth*`，不是 `Account*`）。
 - 凭证提取顺序：`Authorization: Bearer` → `Authorization: apikey-` → cookie 名列表中的第一个非空值；cookie 名请求期解析（config `server.cookieNames` → `['token']`）。
-- 权限目录：`onReady` **无条件**读 `app.swagger()` 提取操作（文档是唯一来源），按 `operation` 去重 + 升序排序后调 `registerPermissionOperations`；**失败不致命**（`log.error` 后继续启动）。出 spec 不装配内置能力，这段根本不会执行。
+- 权限目录：`onReady` **无条件**读 `readOpenApiDocument(app)`（与 `/system/openapi` 同一份纯投影）提取操作，按 `operation` 去重 + 升序排序后调 `registerPermissionOperations`；**失败不致命**（`log.error` 后继续启动）。出 spec 不装配内置能力，这段根本不会执行。
 
 **`RateLimitStore` 契约**：
 
@@ -524,7 +527,7 @@ export interface RateLimitStore {
 
 | 面 | 声明位置 | 真源 | 内容 |
 |---|---|---|---|
-| **操作清单** | 路由 `access` → `compileRouter` → `x-permissions` | OpenAPI 文档 | 每条 operation 的角色 key 引用 |
+| **操作清单** | 路由 `access` → `compileRouterSchema` → `x-permissions` | OpenAPI 文档 | 每条 operation 的角色 key 引用 |
 | **角色元数据** | `defineServer({ roles })`（**顶层**，不是 `permissions` 槽位） | `AppIdentity` 所在的服务级声明 | `PermissionRoleDefinition[]`：`{ key, name, description, global }` |
 
 ```ts
@@ -658,12 +661,7 @@ resolveAppEnv(loadEnvironment())
 `generateOpenApi`（同文件，独立一段）：
 
 ```text
-resolveConfigEnv()（不读 .env、不用其结果）
-→ createDocumentFastify()               // logger: false
-→ registerDocumentCore                  // schema + 守卫 / openapi
-→ registerRoutersOn(routes, 空视图 { configs:{}, clients:{}, services:{}, routes:[] })
-→ app.ready() → swagger()
-→ finally: app.close()                  // 仅释放 Fastify 自身句柄
+→ buildOpenApi({ app: definition.app, routes: definition.routes })   // 纯投影，到此结束
 ```
 
 **两个入口各写各的步序**：共用的是「一步怎么做」（`buildStores` / `registerCore` / `registerRoutersOn` 等单步函数），不是「跑哪几步」。没有 `phase` / `mode` / 跳过集参数。
@@ -810,7 +808,7 @@ loadEnvironment({ mode: 'test' })
 
 - **失败只报一次**：入口在每个装配步外面兜住错误，先打一条 `[boot] failed`（`stage` + 出错单元 `unit`，如果有），再回滚并原样抛出；单元内部不重复刷 `error`。
 - **`createTestServer` 同两套输出**：结构行 + 阶段行照打（要安静就设 `LOG_LEVEL`），「测试看到的结构」必须与生产同源。
-- **`generateOpenApi` 不打这两套**：`createDocumentFastify()` 没有 logger，出 spec 路径一条请求都不发；它的结构产物就是文档本身。
+- **`generateOpenApi` 不打这两套**：它连 Fastify 实例都不建，出 spec 路径一条请求都不发；它的结构产物就是文档本身。
 
 ---
 
