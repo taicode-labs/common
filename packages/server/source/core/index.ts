@@ -50,6 +50,12 @@ export type {
   ViewOf,
 } from './units.js'
 
+// ── store 预置数据 ────────────────────────────────────────────────────────
+// seed 是独立声明的模块：`defineStoreSeed<StoreValue>({ name, deps, load })`，再列进对应
+// store 的 `seeds` 数组。能放单独文件、可复用；只在可清理环境（development / test）装载。
+export { defineStoreSeed } from './store-seed.js'
+export type { StoreSeedContext, StoreSeedDefinition, StoreSeedUnit } from './store-seed.js'
+
 // ── 路由声明 ──────────────────────────────────────────────────────────────
 // 一条 `defineRouter` 就是一条路由：method / path / operationId / access / request / response
 // 与 handler 的入参与返回类型**逐项对齐**。`created()` 表示 201，`raw()` 是逃生口。

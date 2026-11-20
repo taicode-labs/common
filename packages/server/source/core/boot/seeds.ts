@@ -1,4 +1,4 @@
-import { resolveSeedOrder } from '../store-seed.js'
+import { getStoreSeedDefinition, resolveSeedOrder } from '../store-seed.js'
 
 import type { UnitRegistry } from './modules.js'
 
@@ -16,8 +16,9 @@ export async function runSeeds(registry: UnitRegistry): Promise<void> {
   }
 
   for (const entry of order) {
-    await entry.seed.load(registry.stores[entry.storeName], { env: registry.env, log: registry.log })
-    registry.log.debug({ service: registry.service, unit: `seed:${entry.seed.name}`, stage: 'seeds' }, '[seed] loaded')
+    const seedDefinition = getStoreSeedDefinition(entry.seed)
+    await seedDefinition.load(registry.stores[entry.storeName], { env: registry.env, log: registry.log })
+    registry.log.debug({ service: registry.service, unit: `seed:${seedDefinition.name}`, stage: 'seeds' }, '[seed] loaded')
   }
 
   await registry.configRefresh.refresh()

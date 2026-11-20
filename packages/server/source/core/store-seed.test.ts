@@ -2,9 +2,11 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { startServer } from './entries.js'
 import { defineServer } from './server.js'
-import { compileStoreSeed } from './store-seed.js'
+import { defineStoreSeed, getStoreSeedDefinition } from './store-seed.js'
 import { createTestServer } from './test-support/test-server.js'
 import { defineConfig, defineStore } from './units.js'
+
+import type { StoreSeedContext } from './store-seed.js'
 
 const ORIGINAL_ENV = { ...process.env }
 
@@ -21,29 +23,52 @@ afterEach(() => {
 
 const identity = { service: 'demo', title: 'Demo', version: '1.0.0' }
 
+interface MemoryValue {
+  items: string[]
+}
+
+/** seed 模块都是独立声明的，测试里用一个薄封装省掉重复泛型 */
+function seed(name: string, load: (value: MemoryValue, ctx: StoreSeedContext) => void | Promise<void>, deps?: readonly string[]) {
+  return defineStoreSeed<MemoryValue>({ name, deps, load })
+}
+
 function defineMemory() {
   return defineStore({
     name: 'memory',
-    create: () => ({ items: [] as string[] }),
+    create: (): MemoryValue => ({ items: [] }),
     clean: (store) => {
       store.items.length = 0
     },
   })
 }
 
-describe('compileStoreSeed', () => {
+describe('defineStoreSeed', () => {
   it('校验 name / load / deps，产物冻结', () => {
-    expect(() => compileStoreSeed({ name: '', load: () => {} })).toThrow(/缺少 name/)
-    expect(() => compileStoreSeed({ name: 'seed' } as never)).toThrow(/缺少 load/)
-    expect(() => compileStoreSeed({ name: 'seed', deps: 'nope', load: () => {} } as never)).toThrow(/deps 必须是数组/)
-    expect(() => compileStoreSeed({ name: 'seed', deps: [''], load: () => {} })).toThrow(/非空字符串/)
-    expect(() => compileStoreSeed({ name: 'seed', deps: ['seed'], load: () => {} })).toThrow(/不能依赖自己/)
+    expect(() => defineStoreSeed({ name: '', load: () => {} })).toThrow(/缺少 name/)
+    expect(() => defineStoreSeed({ name: 'seed' } as never)).toThrow(/缺少 load/)
+    expect(() => defineStoreSeed({ name: 'seed', deps: 'nope', load: () => {} } as never)).toThrow(/deps 必须是数组/)
+    expect(() => defineStoreSeed({ name: 'seed', deps: [''], load: () => {} })).toThrow(/非空字符串/)
+    expect(() => defineStoreSeed({ name: 'seed', deps: ['seed'], load: () => {} })).toThrow(/不能依赖自己/)
 
-    const seed = compileStoreSeed({ name: 'seed', deps: ['other'], load: () => {} })
-    expect(seed.name).toBe('seed')
-    expect(seed.deps).toEqual(['other'])
-    expect(Object.isFrozen(seed)).toBe(true)
-    expect(Object.isFrozen(seed.deps)).toBe(true)
+    const unit = defineStoreSeed({ name: 'seed', deps: ['other'], load: () => {} })
+    expect(unit.kind).toBe('store-seed')
+    expect(unit.name).toBe('seed')
+    expect(Object.isFrozen(unit)).toBe(true)
+
+    const definition = getStoreSeedDefinition(unit)
+    expect(definition.name).toBe('seed')
+    expect(definition.deps).toEqual(['other'])
+  })
+
+  it('普通对象不是 seed 模块，装配期报错', async () => {
+    const memory = defineStore({
+      name: 'memory',
+      create: () => ({}),
+      seeds: [{ name: 'fake', load: () => {} }] as never,
+    })
+    const server = defineServer({ app: identity, stores: [memory], configs: [], services: [], routes: [] })
+
+    await expect(createTestServer(server)).rejects.toThrow(/不是 defineStoreSeed 的产物/)
   })
 })
 
@@ -64,26 +89,20 @@ describe('store seeds', () => {
 
     const memory = defineStore({
       name: 'memory',
-      create: () => ({ items: [] as string[] }),
+      create: (): MemoryValue => ({ items: [] }),
       clean: (store) => {
         store.items.length = 0
       },
       seeds: [
-        {
-          name: 'first',
-          load(value, ctx) {
-            order.push('first')
-            seen = { env: ctx.env.ENV, hasLog: typeof ctx.log.info === 'function' }
-            value.items.push('a')
-          },
-        },
-        {
-          name: 'second',
-          load(value) {
-            order.push('second')
-            value.items.push('b')
-          },
-        },
+        seed('first', (value, ctx) => {
+          order.push('first')
+          seen = { env: ctx.env.ENV, hasLog: typeof ctx.log.info === 'function' }
+          value.items.push('a')
+        }),
+        seed('second', (value) => {
+          order.push('second')
+          value.items.push('b')
+        }),
       ],
     })
 
@@ -104,34 +123,27 @@ describe('store seeds', () => {
 
     const users = defineStore({
       name: 'users',
-      create: () => ({ items: [] as string[] }),
+      create: (): MemoryValue => ({ items: [] }),
       clean: (store) => {
         store.items.length = 0
       },
       seeds: [
-        {
-          name: 'users',
-          deps: ['roles'],
-          load() {
-            order.push('users')
-          },
-        },
+        seed('users', () => {
+          order.push('users')
+        }, ['roles']),
       ],
     })
     const roles = defineStore({
       name: 'roles',
-      create: () => ({ items: [] as string[] }),
+      create: (): MemoryValue => ({ items: [] }),
       clean: (store) => {
         store.items.length = 0
       },
+      // 数组里 users 先声明，这里再让 users 依赖它，验证 deps 不是「数组序恰好正确」
       seeds: [
-        {
-          name: 'roles',
-          // 数组里 users 先声明，这里再让 users 依赖它，验证 deps 不是「数组序恰好正确」
-          load() {
-            order.push('roles')
-          },
-        },
+        seed('roles', () => {
+          order.push('roles')
+        }),
       ],
     })
 
@@ -149,12 +161,12 @@ describe('store seeds', () => {
     const first = defineStore({
       name: 'first',
       create: () => ({}),
-      seeds: [{ name: 'dup', load: () => {} }],
+      seeds: [seed('dup', () => {})],
     })
     const second = defineStore({
       name: 'second',
       create: () => ({}),
-      seeds: [{ name: 'dup', load: () => {} }],
+      seeds: [seed('dup', () => {})],
     })
     const server = defineServer({ app: identity, stores: [first, second], configs: [], services: [], routes: [] })
 
@@ -165,7 +177,7 @@ describe('store seeds', () => {
     const memory = defineStore({
       name: 'memory',
       create: () => ({}),
-      seeds: [{ name: 'orphan', deps: ['missing'], load: () => {} }],
+      seeds: [seed('orphan', () => {}, ['missing'])],
     })
     const server = defineServer({ app: identity, stores: [memory], configs: [], services: [], routes: [] })
 
@@ -176,24 +188,11 @@ describe('store seeds', () => {
     const memory = defineStore({
       name: 'memory',
       create: () => ({}),
-      seeds: [
-        { name: 'a', deps: ['b'], load: () => {} },
-        { name: 'b', deps: ['a'], load: () => {} },
-      ],
+      seeds: [seed('a', () => {}, ['b']), seed('b', () => {}, ['a'])],
     })
     const server = defineServer({ app: identity, stores: [memory], configs: [], services: [], routes: [] })
 
     await expect(createTestServer(server)).rejects.toThrow(/循环依赖/)
-  })
-
-  it('seeds 元素缺少 load → 定义期报错', () => {
-    expect(() =>
-      defineStore({
-        name: 'memory',
-        create: () => ({}),
-        seeds: [{ name: 'fake' } as never],
-      }),
-    ).toThrow(/缺少 load/)
   })
 
   it('某个 seed 失败即中断，后续 seed 不再执行', async () => {
@@ -202,18 +201,12 @@ describe('store seeds', () => {
       name: 'memory',
       create: () => ({}),
       seeds: [
-        {
-          name: 'bad',
-          load() {
-            throw new Error('seed boom')
-          },
-        },
-        {
-          name: 'after',
-          load() {
-            afterRan = true
-          },
-        },
+        seed('bad', () => {
+          throw new Error('seed boom')
+        }),
+        seed('after', () => {
+          afterRan = true
+        }),
       ],
     })
     const server = defineServer({ app: identity, stores: [memory], configs: [], services: [], routes: [] })
@@ -225,17 +218,14 @@ describe('store seeds', () => {
   it('reset 回到基线（含 store seeds），不是空库', async () => {
     const memory = defineStore({
       name: 'memory',
-      create: () => ({ items: [] as string[] }),
+      create: (): MemoryValue => ({ items: [] }),
       clean: (store) => {
         store.items.length = 0
       },
       seeds: [
-        {
-          name: 'seed',
-          load(value) {
-            value.items.push('seed')
-          },
-        },
+        seed('seed', (value) => {
+          value.items.push('seed')
+        }),
       ],
     })
     const server = defineServer({ app: identity, stores: [memory], configs: [], services: [], routes: [] })
@@ -257,18 +247,15 @@ describe('store seeds', () => {
     let loads = 0
     const memory = defineStore({
       name: 'memory',
-      create: () => ({ items: [] as string[] }),
+      create: (): MemoryValue => ({ items: [] }),
       clean: (store) => {
         store.items.length = 0
       },
       seeds: [
-        {
-          name: 'seed',
-          load(value) {
-            loads += 1
-            value.items.push('seed')
-          },
-        },
+        seed('seed', (value) => {
+          loads += 1
+          value.items.push('seed')
+        }),
       ],
     })
     const server = defineServer({ app: identity, stores: [memory], configs: [], services: [], routes: [] })
@@ -289,17 +276,14 @@ describe('store seeds', () => {
   it('装载后 configs 已重跑：seed 写数据后，同一次装配内读到新值', async () => {
     const memory = defineStore({
       name: 'memory',
-      create: () => ({ items: [] as string[] }),
+      create: (): MemoryValue => ({ items: [] }),
       clean: (store) => {
         store.items.length = 0
       },
       seeds: [
-        {
-          name: 'seed',
-          load(value) {
-            value.items.push('seeded')
-          },
-        },
+        seed('seed', (value) => {
+          value.items.push('seeded')
+        }),
       ],
     })
     const metrics = defineConfig({
@@ -340,12 +324,9 @@ describe('startServer 的环境闸门', () => {
       name: 'memory',
       create: () => ({}),
       seeds: [
-        {
-          name: 'seed',
-          load() {
-            loaded = true
-          },
-        },
+        seed('seed', () => {
+          loaded = true
+        }),
       ],
     })
     const server = defineServer({ app: identity, stores: [memory], configs: [], services: [], routes: [] })

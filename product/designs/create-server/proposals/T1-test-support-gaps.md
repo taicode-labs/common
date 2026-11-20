@@ -26,7 +26,7 @@
 
 ### 0.1 已满足、只差「采用」的（不属于本文）
 
-`createTestServer` / store seeds（store 定义的 `seeds` 数组）/ `RateLimitStore.clear` 已在 beta 系列落地。
+`createTestServer` / store seeds（`defineStoreSeed` 模块 + store 定义的 `seeds` 数组）/ `RateLimitStore.clear` 已在 beta 系列落地。
 单 store / 单 service 的单元层入口见 `T5-unit-testing.md`（`createTestStore` / `createTestService`；旧架构的 `createTestServiceContext` 已随 define* 重构删除）。
 （`syncTestSchemaStructure` 也在 beta.9 落地，但本轮裁定要**撤销**它，见 §2.3；`resetTestData()` / `flushServices()` 同理，见 §4。）
 三仓（`expense` 3.7.11、`observai` 3.7.11、`release` 3.7.13）**尚未升级**，故仍各自持有 `source/test/*`（764 行）+ 配置 mock（127 行）+ 三份字节相同的 135 行自检（405 行）+ vitest DB 闸门（≈120 行）≈ **1,450 行重复**。
@@ -212,7 +212,7 @@ export async function cleanServerUnits(params: CleanServerUnitsParams): Promise<
 - `TestServer.resetTestData()` **从接口删除**；`core/test-support/testdata.ts` 里的 `resetTestData()` 内部函数一并删除（其能力被 §3 的 `clean()` 契约与 §5 的 `reprovision()` 完整覆盖）；
 - `TestServer.cleanServerData()` **不存在**：清理是 `reprovision()` 内部的第 2 步，不是第二个入口（§3.3）；
 - `flushServices()` **也不存在**：「先把缓冲写入落库」由 `app.close()` 里的逐单元 `dispose()` 承担——那是同一件事的同一个位置；
-- 装载原语保留为**内部函数**（`core/boot/seeds.ts` 的 `runSeeds()`），只被装配链路与 `reset()` 调用；**不从包里导出**（业务侧只写 store 的 `seeds` 数组，见 `design.md` §4.5）；
+- 装载原语保留为**内部函数**（`core/boot/seeds.ts` 的 `runSeeds()`），只被装配链路与 `reset()` 调用；**不从包里导出**（业务侧只写 `defineStoreSeed` 模块并列进 store 的 `seeds` 数组，见 `design.md` §4.5）；
 - `TestServer.seeds`（已发现的 seed 名单）**不存在**：它是装配期的中间产物，而它唯一的用法「再装一遍基线」正是 `reprovision()` 本身。外面既没有 `runSeeds` 可拿它做什么，也没有第二个入口需要它——挂出去只会让人以为「我该自己编排装载顺序」，与 `resourceUnits` 是同一类外漏；
 
 ### 4.3 迁移：32 处 `beforeEach` 怎么写

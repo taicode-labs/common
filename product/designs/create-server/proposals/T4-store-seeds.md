@@ -1,10 +1,10 @@
-# Store 预置数据：`seeds` 数组（T4）
+# Store 预置数据：`seeds` + `defineStoreSeed`（T4）
 
 > 前置：`design.md` §4.5、`T1-test-support-gaps.md`、`T3-test-client.md`。
 > 状态：**已实现**（`source/core/store-seed.ts`、`source/core/boot/seeds.ts`；测试 `source/core/store-seed.test.ts`）。
-> 结论：预置数据定义在 **store 自己**的 `seeds` 数组里，元素是 `{ name, deps, load }` 对象字面量；
-> `deps` 是其它 seed 的 `name`，可跨 store，用来表达「等别的数据先加载」。`defineServer`
-> 不再有 `testdata` 槽位，也没有目录扫描，也没有额外的种子工厂函数。
+> 结论：预置数据是独立声明的 **seed 模块**（`defineStoreSeed<StoreValue>({ name, deps, load })`），
+> 列进 **store 自己**的 `seeds` 数组；`deps` 是其它 seed 的 `name`，可跨 store，用来表达
+> 「等别的数据先加载」。`defineServer` 不再有 `testdata` 槽位，也没有目录扫描。
 
 ---
 
@@ -12,7 +12,7 @@
 
 预置数据只有一条路径：
 
-- **定义**：`defineStore({ …, seeds: [{ name, deps, load }] })`；
+- **定义**：`defineStoreSeed<StoreValue>({ name, deps, load })` 声明 seed 模块，再列进 `defineStore({ …, seeds: [seedModule] })`；
 - **装载**：`core/boot/seeds.ts` 的 `runSeeds(registry)`；
 - **入口**：`startServer`（仅可清理环境）、`createTestServer` / `reprovision()`；
 - **复位**：`TestServer.reset()` 重放 seeds。
@@ -24,24 +24,27 @@
 ## 1. 形态：store 的 `seeds`
 
 ```ts
+// seeds/baseline.ts —— seed 是独立模块，可以放在单独文件、被复用
+export const baselineTodosSeed = defineStoreSeed<MemoryStore>({
+  name: 'baseline-todos',
+  load(value, { env }) {
+    value.todos.set('seed-milk', { … })
+    if (env.ENV === 'development') value.todos.set('seed-dev', { … })
+  },
+})
+
+export const baselineDocsSeed = defineStoreSeed<MemoryStore>({
+  name: 'baseline-docs',
+  deps: ['baseline-todos'],   // 等 baseline-todos 先装载
+  load(value) { … },
+})
+
+// units/memory-store.ts —— 与 stores / configs / services 同一写法：声明单元，再列进数组
 export const memoryStore = defineStore({
   name: 'memory',
   create: (ctx) => createMemoryStore(ctx.env),
   clean: (store) => store.todos.clear(),
-  seeds: [
-    {
-      name: 'baseline-todos',
-      load(value, { env }) {
-        value.todos.set('seed-milk', { … })
-        if (env.ENV === 'development') value.todos.set('seed-dev', { … })
-      },
-    },
-    {
-      name: 'baseline-docs',
-      deps: ['baseline-todos'],   // 等 baseline-todos 先装载
-      load(value) { … },
-    },
-  ],
+  seeds: [baselineTodosSeed, baselineDocsSeed],
 })
 ```
 
@@ -51,23 +54,28 @@ export const memoryStore = defineStore({
 |---|---|
 | 所有权正确 | 种子写的是某一个 store 的数据；放在服务级槽位会让「谁的数据」变成一段约定 |
 | 开发也要 | `pnpm dev` 起来就该有基线数据；只放在测试入口或叫 `testdata`，开发环境要么没有数据、要么另写一份 |
-| 类型直接 | `seeds` 的元素类型是 `StoreSeedDefinition<Value, Env>`，`load(value)` 直接从 `create` 的返回类型推出，不需要 `typeof server`（避免循环推断），也不需要手写泛型 |
+| 类型直接 | seed 模块用 `defineStoreSeed<Value>` 声明 store 值类型（或标注 `load` 的第一个参数），`load(value)` 自带类型；不需要 `typeof server`，也不会因为 seed 在数组里而把 store 的 `Value` 推断带偏 |
 | 生命周期成对 | `clean` 清数据、`seeds` 建数据；两者写在同一个定义里，复位语义完整 |
 
-### 1.2 为什么 `seeds` 是数组，且元素是普通对象
+### 1.2 为什么 `seeds` 是数组，元素是 `defineStoreSeed(...)` 模块
 
-数组位置就是默认执行序，读起来最短。元素直接写对象字面量即可：`Value` 由 `seeds` 槽位的
-元素类型从 `create` 的返回类型推出，`load(value)` 因此自带类型。
+与其余槽位同构：先声明单元，再列进数组。数组位置就是默认执行序，读起来最短；seed 模块可以
+放在单独文件、被多个 store 引用，也能像其它单元一样在定义期完成校验。
 
-**不要用 `defineStoreSeed(...)` 包一层**：泛型函数的类型参数不会从数组元素的上下文反推，
-包了反而会让 `Value` 收敛成 `unknown`（TS18046），`load` 里拿不到 store 类型。`StoreDefinition.seeds`
-的元素类型写成 `StoreSeedDefinition<NoInfer<Value>, NoInfer<Env>>`——`load` 的 store 参数是逆变
-位置，若参与 `defineStore` 的泛型推断会把 `Value` 拉成 `unknown`；`NoInfer` 让 `Value` / `Env`
-只由 `create` 决定，同时保留元素字面量的上下文类型。
+泛型函数的类型参数不会从数组元素的上下文反推，所以 seed 模块自己写
+`defineStoreSeed<StoreValue>({ … })`（或者直接标注 `load` 的参数，由它反推）。
+`StoreDefinition.seeds` 的元素类型写成 `StoreSeedUnit<NoInfer<Value>, NoInfer<Env>>`：把 seed
+单元排除在 `defineStore` 的泛型推断之外，`Value` / `Env` 仍然只由 `create` 决定。
+
+回调形态（`seeds: (store) => [...]`）已否决：它没有名字、无法被 `deps` 引用，也无法单独复用。
 
 ### 1.3 API
 
 ```ts
+export function defineStoreSeed<Value = unknown, Env = object>(
+  definition: StoreSeedDefinition<Value, Env>,
+): StoreSeedUnit<Value, Env>
+
 export interface StoreSeedDefinition<Value, Env = object> {
   readonly name: string
   readonly deps?: readonly string[]   // 其它 seed 的 name，可跨 store
@@ -78,16 +86,25 @@ export interface StoreSeedContext<Env = object> {
   readonly env: AppEnv<Env>
   readonly log: LoggerLike
 }
+
+/** 只带 `kind` / `name` 的值对象；定义收在 WeakMap 里 */
+export interface StoreSeedUnit<Value = unknown, Env = object> {
+  readonly kind: 'store-seed'
+  readonly name: string
+  readonly value?: Value   // 仅类型载体
+  readonly env?: Env       // 仅类型载体
+}
 ```
 
-这些类型只是推断用的载体，**不从包里导出**。`defineStore` 在**定义期**校验每条 seed：
+`defineStoreSeed` 在**定义期**校验：
 
-1. `seeds` 必须是数组；
-2. `name` 非空；
-3. `load` 是函数；
-4. `deps` 若是数组则每项非空，且不能依赖自己；
-5. 校验后编译成冻结的 `CompiledStoreSeedDefinition`（`load` 的 store 参数擦成 `unknown`），
-   运行期只认这份产物。
+1. `name` 非空；
+2. `load` 是函数；
+3. `deps` 若是数组则每项非空，且不能依赖自己；
+4. 校验后把定义收进 WeakMap、产物冻结；编译产物 `CompiledStoreSeedDefinition` 留在内部。
+
+`defineStore` 另外校验 `seeds` 必须是数组；数组里出现不是 `defineStoreSeed` 产出的对象，
+装配期直接报错。
 
 **`load` 的范围**：只拿**自己的 store 值**与 `{ env, log }`。不拿其它 store / config / client /
 service，也不给 `app`：
@@ -165,28 +182,29 @@ service，也不给 `app`：
 ### 3.1 demo 的 store seeds
 
 ```ts
+// packages/server/demo/seeds/baseline-todos.ts
+export const baselineTodosSeed = defineStoreSeed<MemoryStore>({
+  name: 'baseline-todos',
+  load(value, { env }) {
+    const createdAt = '2026-01-01T00:00:00.000Z'
+    value.todos.set('seed-milk', { id: 'seed-milk', title: '买牛奶', done: false, createdAt })
+    value.todos.set('seed-docs', { id: 'seed-docs', title: '写文档', done: true, createdAt })
+    if (env.ENV === 'development') {
+      value.todos.set('seed-dev', { id: 'seed-dev', title: '开发环境专属待办', done: false, createdAt })
+    }
+  },
+})
+
 // packages/server/demo/units/memory-store.ts
 export const memoryStore = defineStore({
   name: 'memory',
-  create(ctx) {
+  create(ctx): MemoryStore {
     return { connected: false, todos: new Map<string, Todo>() }
   },
   init(store) { store.connected = true },
   clean(store) { store.todos.clear() },
   dispose(store) { store.connected = false },
-  seeds: [
-    {
-      name: 'baseline-todos',
-      load(value, { env }) {
-        const createdAt = '2026-01-01T00:00:00.000Z'
-        value.todos.set('seed-milk', { id: 'seed-milk', title: '买牛奶', done: false, createdAt })
-        value.todos.set('seed-docs', { id: 'seed-docs', title: '写文档', done: true, createdAt })
-        if (env.ENV === 'development') {
-          value.todos.set('seed-dev', { id: 'seed-dev', title: '开发环境专属待办', done: false, createdAt })
-        }
-      },
-    },
-  ],
+  seeds: [baselineTodosSeed],
 })
 ```
 
@@ -214,12 +232,12 @@ expect(ts.services.todo.list()).toHaveLength(2)   // 回到基线，不是空库
 |---|---|
 | `packages/server/testdata/` 目录 + 扩展名扫描 + `_` 前缀 | **撤销**：显式 `seeds` 数组，不读 cwd |
 | `dependsOn` + 文件名拓扑序 | **撤销**：`deps: [seedName]` 只排 seed 顺序，不注入数据 |
-| `defineTestData<typeof server>` | **撤销**：`seeds: [{ … }]` 的元素类型让 `load` 从 `create` 推出 |
+| `defineTestData<typeof server>` | **撤销**：`defineStoreSeed<StoreValue>` 让 `load` 拿到 store 类型，不需要 `typeof server` |
 | `defineServer({ testdata: [...] })` 服务级槽位 | **撤销**：数据属于 store；开发与测试都从 store 定义装载 |
 | `ctx` 由 `uses` 推出，四层视图可用 | **收窄**：`load(value, { env, log })` 只给本 store 的值 |
 | `cleanup` / `cleanupTestData` | **撤销**：复位归单元 `clean()`，随后重放 seeds |
 | `runTestData()` / `core/boot/testdata.ts` | **改名**：`runSeeds()` / `core/boot/seeds.ts` |
-| `TestData*` 类型不对外导出 | **保留**：`StoreSeed*` 类型留在框架内部；也没有额外的种子工厂要导出 |
+| `TestData*` 类型不对外导出 | **保留**：只导出 `defineStoreSeed` 及其定义类型；`CompiledStoreSeedDefinition` 留在内部 |
 | `reset()` 重放预置数据 | **保留**：重放 store seeds（§2.3） |
 
 ---
@@ -243,8 +261,8 @@ expect(ts.services.todo.list()).toHaveLength(2)   // 回到基线，不是空库
 
 **定义期**
 
-1. `defineStore` 校验 `name` / `load` / `deps`，产物冻结；`seeds` 元素缺 `load` → 调用时报错。
-2. `seeds` 不是数组 → `defineStore` 调用时报错。
+1. `defineStoreSeed` 校验 `name` / `load` / `deps`，产物冻结；缺 `load` → 调用时报错。
+2. `seeds` 不是数组 → `defineStore` 调用时报错；数组里放非 `defineStoreSeed` 产物 → 装配期报错。
 
 **装配期**
 
@@ -275,8 +293,8 @@ expect(ts.services.todo.list()).toHaveLength(2)   // 回到基线，不是空库
 
 | 步 | 内容 | 波及 |
 |---|---|---|
-| 1 | `StoreSeedDefinition` + `StoreDefinition.seeds` + 定义期校验 | 新 `core/store-seed.ts`、`core/units.ts` |
+| 1 | `defineStoreSeed` + `StoreSeedUnit` + `StoreDefinition.seeds` + 定义期校验 | 新 `core/store-seed.ts`、`core/units.ts`、`core/index.ts` |
 | 2 | `resolveSeedOrder` + `runSeeds(registry)`，接进装配与 `startServer` / `createTestServer` | `core/store-seed.ts`、新 `core/boot/seeds.ts`、`core/boot/modules.ts`、`core/entries.ts`、`core/test-support/test-server.ts` |
 | 3 | `reset()` 追加 `runSeeds`；补 `store-seed.test.ts` | `core/test-support/test-server.ts`、新测试 |
-| 4 | demo 把基线搬到 `memory-store.ts` 的 `seeds`，删除 `demo/testdata/` | `demo/` |
+| 4 | demo 把基线搬成 `seeds/baseline-todos.ts`，列进 `memory-store.ts` 的 `seeds`，删除 `demo/testdata/` | `demo/` |
 | 5 | 文档同步：§4.5 改写、T3 §2.1 步序、T1 入口表 | 设计文档 |
