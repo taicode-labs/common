@@ -4,7 +4,7 @@
 >
 > **落地标记**（全文有效）：
 > **✅ 已实现** —— 代码里就是这个行为，可以用测试验证；
-> **🚧 目标** —— 已定案、尚未实现（旧实现在 `old/` 或历史提交里）；
+> **🚧 目标** —— 已定案、尚未实现（旧实现见历史提交）；
 > **📋 提案** —— 只是候选，未定案，不得当成规格实现。
 >
 > **语义基准**：`defineServer` 产出一份**纯定义**（`stores / configs / clients / services` 四层单元 + `plugins` + `routes`）；`startServer` / `generateOpenApi` / `createTestServer` 三个入口消费同一份定义。单元的依赖用 `uses` 显式声明，**声明序即依赖序**。
@@ -404,7 +404,7 @@ export function definePlugin<Name extends string, Uses extends RouteUses = []>(d
 - **`uses` 不能包含 store**：插件拿不到数据层，只能穿过 service；这是「中间件不应直接查库」的结构表达。
 - **没有 `init` / `dispose`**：插件只在装配期执行一次；它注册的东西随 `app.close()` 消失。需要常驻资源的，放进 service。
 - **出 spec 不执行插件**：`generateOpenApi` 不装配 plugins，因此有外部副作用的插件（如权限自注册）**根本不会被构造**——副作用随能力一起消失，不需要「入口标记」。
-- **插件里注册的路由同样受 schema 守卫**：不能用 `defineRouter` 时，必须用 `routerSchema({...})` 手写完整 schema（`operationId` / `summary` / `description` / `tags` / `x-permissions`）。
+- **插件里注册的路由同样受 schema 守卫**：不能用 `defineRouter` 时，必须用 `routerSchema({...})` 手写完整 schema（`operationId` / `summary` / `description` / `tags` / `x-roles`）。
 
 ### 4.8 store `seeds`：预置数据 ✅（详见 T4）
 
@@ -449,7 +449,7 @@ core 是**框架集成能力，禁止替换与修改**，也没有用户可覆�
 
 | core 项 | 现状行为 | 状态 |
 |---|---|---|
-| `schema` | `fastify-type-provider-zod` 的 validator / serializer compiler；**装配期强制每条非 HEAD/OPTIONS 路由声明 `operationId` / `summary` / `description` / `tags` / `x-permissions`**，缺一项即注册处抛错 `[schema] 路由 … 缺少 schema.…`。`defineRouter` 自动满足（`compileRouter` 生成完整 schema）；绕过工厂直接注册的路由用 `routerSchema(...)`（它只把 `permissions` 改名成 `x-permissions`） | ✅ |
+| `schema` | `fastify-type-provider-zod` 的 validator / serializer compiler；**装配期强制每条非 HEAD/OPTIONS 路由声明 `operationId` / `summary` / `description` / `tags` / `x-roles`**，缺一项即注册处抛错 `[schema] 路由 … 缺少 schema.…`。`defineRouter` 自动满足（`compileRouter` 生成完整 schema）；绕过工厂直接注册的路由用 `routerSchema(...)`（它只把 `permissions` 改名成 `x-roles`） | ✅ |
 | `response` | 成功信封 `{ status: 'SUCCESS', message: 'ok', data }`；错误 `{ status: <码>, message, data: null }`；404 → `NOT_IMPLEMENTED`（`warn`）；错误分支固定：`UserError.is()`→400 / `SystemError.is()`→500 / zod→400 `INVALID_INPUT` / 序列化→500 `RESPONSE_SERIALIZATION_ERROR` / 未知→500 `UNKNOWN_ERROR`（message `系统错误`）。`created()` → 201；`raw()` 经 `preSerialization` 标记跳过信封。**信封的 zod schema 也只在本模块构造一次**（`responseEnvelopeSchema`），业务路由（`compileRouterSchema`）与系统路由描述共用 | ✅ |
 | `requestId` | 入站 `x-request-id` 存在且非空 → `trim` 后复用，否则 `randomUUID`；**统一回吐响应 header**，进日志，**不进响应体** | ✅ |
 | `cookie` | `@fastify/cookie`；domain 从 `server.domain` **请求期现读**（经 `readConfig` 闭包）；`sameSite: 'lax'`，`secure` 由 `ENV === 'production'` 决定 | ✅ |
@@ -528,7 +528,7 @@ export interface RateLimitStore {
 
 | 面 | 声明位置 | 真源 | 内容 |
 |---|---|---|---|
-| **操作清单** | 路由 `access` → `compileRouterSchema` → `x-permissions` | OpenAPI 文档 | 每条 operation 的角色 key 引用 |
+| **操作清单** | 路由 `access` → `compileRouterSchema` → `x-roles` | OpenAPI 文档 | 每条 operation 的角色 key 引用 |
 | **角色元数据** | `defineServer({ roles })`（**顶层**，不是 `permissions` 槽位） | `AppIdentity` 所在的服务级声明 | `PermissionRoleDefinition[]`：`{ key, name, description, global }` |
 
 ```ts
@@ -539,11 +539,11 @@ defineServer({
 })
 
 defineRouter({ /* … */ access: { roles: ['account.basic', 'account.banned'] } })
-// → OpenAPI operation['x-permissions'] = ['account.basic', 'account.banned']
+// → OpenAPI operation['x-roles'] = ['account.basic', 'account.banned']
 ```
 
 - 元素是**角色 key**（命名空间字符串，如 `account.basic`），不是元数据、也不是 UUID。
-- `access: 'public'` / `'authenticated'` / `{ ignorePermission: true }` → `x-permissions: []`；`{ roles }` → 数组；`{ securityCode: true, roles? }` 同时表达「额外安全码 + 角色」。
+- `access: 'public'` / `'authenticated'` / `{ ignorePermission: true }` → `x-roles: []`；`{ roles }` → 数组；`{ securityCode: true, roles? }` 同时表达「额外安全码 + 角色」。
 - **为什么角色元数据不在路由上**：同一角色会被多条路由引用，写在路由上就是 N 份副本；UUID 是权限中心分配的身份，不该成为声明方的输入。
 - **为什么操作清单从文档取**：schema 守卫保证「路由存在 ⇒ 文档里有 ⇒ 权限目录里有」，另建注册表必然漂移。
 
@@ -871,10 +871,10 @@ loadEnvironment({ mode: 'test' })
 7. **文档出口收到 `/system/openapi`，删除 UI**：文档是机器可读契约，包信封就不是合法 OpenAPI；消费方是 `api-gen`，没有人在浏览器里看。路由**不隐藏自己**（文档即权限目录）。
 8. **公开接口不得输出内部配置**：`POST /system/info` 永远不返回管理员账号 / 内部列表。
 9. **`auth` 没有选项面**：实现由 `override: auth` 的 service 单元给出，凭证 cookie 名由 config `server.cookieNames` 决定；`client` / `cookieNames` / `skip` / `mapError` / `verify` / `registerPermissions` / `defaultLimit` / `CorsMiddlewareOptions` 一律不给——能由配置回答的不再给参数，只能是一种语义的不给开关。
-10. **权限目录只从 OpenAPI 文档提取 + 强制所有路由声明 schema**：`installRouteSchemaGuard` 在 `onRoute` 校验 `operationId` / `summary` / `description` / `tags` / `x-permissions`，只按**方法**排除 HEAD / OPTIONS；`defineRouter` 自动满足，手写路由用 `routerSchema`；`routerSchema` 不补默认 `tags`。
+10. **权限目录只从 OpenAPI 文档提取 + 强制所有路由声明 schema**：`installRouteSchemaGuard` 在 `onRoute` 校验 `operationId` / `summary` / `description` / `tags` / `x-roles`，只按**方法**排除 HEAD / OPTIONS；`defineRouter` 自动满足，手写路由用 `routerSchema`；`routerSchema` 不补默认 `tags`。
 11. **两个入口各写各的步序**：单步函数可以共用，「跑哪几步」必须写在入口里；没有 `phase` / `mode` / 跳过集，也没有入口标记（出 spec 不装插件，副作用随能力消失）。
 12. **预置数据走 store 的 `seeds`**：`defineStoreSeed` 模块列进 store 定义；`deps` 只排顺序；`runSeeds` / `cleanSeeds` 是内部步骤；`reset()` 回到基线（不是空库）；`reprovision()` 才重置内存态。
-13. **权限声明改为「角色 key 数组 + 顶层 `roles`」**：路由只写 key，元数据服务级声明一次；`x-permissions` 非数组（含旧对象形状）归一为 `[]`。
+13. **权限声明改为「角色 key 数组 + 顶层 `roles`」**：路由只写 key，元数据服务级声明一次；`x-roles` 非数组（含旧对象形状）归一为 `[]`。
 14. **单元模型取代槽位模型**（2026-11-20）：四层单元 `stores → configs → clients → services` + `plugins` + `routes`；单元是「声明 + 数组」，不是工厂返回对象。环境连接归 store，运行期配置归 config 单元，功能中间件归 plugin。旧的 `resources` / `middlewares` / `routers` 槽位、`defineResource`、`ResourceUnit`、`ServicesShape`、`MiddlewareUnit`、`Live<T>` / `ResourcesView` / `ClientsView` 全部删除。
 15. **声明序即依赖序**：`uses` 是单元引用数组；同层只能引用前面声明的单元；可见性在类型与运行期双重约束。因此同层 service **可以**互相依赖（取代旧决策「services 禁止互依」），但依赖方向必须与数组顺序一致。
 16. **装配期五条不变量**（`validateDefinition`）：每层名唯一（能力单元占用了能力键）/ `uses` 层合法 / 同层向前 / 插件名唯一且不能引用 store 且引用必须在本次定义内 / seed 图（唯一、存在、无环）。
