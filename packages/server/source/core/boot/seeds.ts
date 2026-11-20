@@ -23,3 +23,23 @@ export async function runSeeds(registry: UnitRegistry): Promise<void> {
 
   await registry.configRefresh.refresh()
 }
+
+/**
+ * 清理 store 预置数据（`reset()` / `reprovision()` 调用，**在单元 `clean()` 之前**）。
+ *
+ * 按 seed 执行序的**逆序**逐个调用 `clean`：后装载的先清理，依赖方先于被依赖方回滚。
+ * 此时 store 的数据还没被清掉，seed 可以按自己写下的标记精确回滚；没写 `clean` 的 seed
+ * 交给所属 store 的 `clean()` 整体清理。
+ */
+export async function cleanSeeds(registry: UnitRegistry): Promise<void> {
+  const order = resolveSeedOrder(registry.definition)
+
+  for (const entry of [...order].reverse()) {
+    const seedDefinition = getStoreSeedDefinition(entry.seed)
+    if (seedDefinition.clean === undefined) {
+      continue
+    }
+    await seedDefinition.clean(registry.stores[entry.storeName], { env: registry.env, log: registry.log })
+    registry.log.debug({ service: registry.service, unit: `seed:${seedDefinition.name}`, stage: 'seeds' }, '[seed] cleaned')
+  }
+}

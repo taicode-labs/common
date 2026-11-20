@@ -28,8 +28,8 @@ interface MemoryValue {
 }
 
 /** seed 模块都是独立声明的，测试里用一个薄封装省掉重复泛型 */
-function seed(name: string, load: (value: MemoryValue, ctx: StoreSeedContext) => void | Promise<void>, deps?: readonly string[]) {
-  return defineStoreSeed<MemoryValue>({ name, deps, load })
+function seed(name: string, load: (value: MemoryValue, ctx: StoreSeedContext) => void | Promise<void>, deps?: readonly string[], clean?: (value: MemoryValue, ctx: StoreSeedContext) => void | Promise<void>) {
+  return defineStoreSeed<MemoryValue>({ name, deps, load, clean })
 }
 
 function defineMemory() {
@@ -49,6 +49,7 @@ describe('defineStoreSeed', () => {
     expect(() => defineStoreSeed({ name: 'seed', deps: 'nope', load: () => {} } as never)).toThrow(/deps 必须是数组/)
     expect(() => defineStoreSeed({ name: 'seed', deps: [''], load: () => {} })).toThrow(/非空字符串/)
     expect(() => defineStoreSeed({ name: 'seed', deps: ['seed'], load: () => {} })).toThrow(/不能依赖自己/)
+    expect(() => defineStoreSeed({ name: 'seed', load: () => {}, clean: 'nope' } as never)).toThrow(/clean 必须是函数/)
 
     const unit = defineStoreSeed({ name: 'seed', deps: ['other'], load: () => {} })
     expect(unit.kind).toBe('store-seed')
@@ -240,6 +241,91 @@ describe('store seeds', () => {
       expect(ts.stores.memory.items).toEqual(['seed'])
     } finally {
       await ts.app.close()
+    }
+  })
+
+  it('reset 逆序调用 seed.clean，且发生在 store.clean 之前', async () => {
+    const events: string[] = []
+    let seen: { env: string; hasLog: boolean } | undefined
+
+    const memory = defineStore({
+      name: 'memory',
+      create: (): MemoryValue => ({ items: [] }),
+      clean(store) {
+        events.push(`store:clean:${store.items.join(',')}`)
+        store.items.length = 0
+      },
+      seeds: [
+        seed(
+          'first',
+          (value) => {
+            value.items.push('a')
+          },
+          undefined,
+          (value) => {
+            events.push(`first:clean:${value.items.join(',')}`)
+          },
+        ),
+        seed(
+          'second',
+          (value) => {
+            value.items.push('b')
+          },
+          undefined,
+          (value, ctx) => {
+            seen = { env: ctx.env.ENV, hasLog: typeof ctx.log.info === 'function' }
+            events.push(`second:clean:${value.items.join(',')}`)
+          },
+        ),
+      ],
+    })
+    const server = defineServer({ app: identity, stores: [memory], configs: [], services: [], routes: [] })
+    const ts = await createTestServer(server)
+
+    try {
+      await ts.reset()
+
+      // 后装载的先清理；两边都能看到 store.clean 之前的完整数据
+      expect(events).toEqual(['second:clean:a,b', 'first:clean:a,b', 'store:clean:a,b'])
+      expect(seen).toEqual({ env: 'test', hasLog: true })
+      // 清理之后重新装载，回到基线
+      expect(ts.stores.memory.items).toEqual(['a', 'b'])
+    } finally {
+      await ts.app.close()
+    }
+  })
+
+  it('reprovision 也先清理再重新装配', async () => {
+    let cleans = 0
+    const memory = defineStore({
+      name: 'memory',
+      create: (): MemoryValue => ({ items: [] }),
+      clean: (store) => {
+        store.items.length = 0
+      },
+      seeds: [
+        seed(
+          'seed',
+          (value) => {
+            value.items.push('seed')
+          },
+          undefined,
+          () => {
+            cleans += 1
+          },
+        ),
+      ],
+    })
+    const server = defineServer({ app: identity, stores: [memory], configs: [], services: [], routes: [] })
+
+    const first = await createTestServer(server)
+    const second = await first.reprovision()
+
+    try {
+      expect(cleans).toBe(1)
+      expect(second.stores.memory.items).toEqual(['seed'])
+    } finally {
+      await second.app.close()
     }
   })
 

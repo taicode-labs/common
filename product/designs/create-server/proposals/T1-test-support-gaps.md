@@ -177,7 +177,7 @@ export async function cleanServerUnits(params: CleanServerUnitsParams): Promise<
 - **闸门不变**：`reprovision()` 先过 `assertCleanableEnvironment(env.ENV)`，且看的是**装配快照**（事后改 `process.env.ENV` 不改变结论）。
 - **失败即抛出**：清理没做干净还继续跑，后面全是伪绿。
 - **不碰结构**：任何 `DROP` / `ALTER` / `prisma db push` 都不属于这里。表结构在资源 `setup()` / npm script 里建，`clean()` 只清行（详见 §2.3 的撤销裁定）。
-- **预置数据不再声明 `cleanup`**：`clean()` 覆盖数据库之后，复位由「单元 `clean()` + 重放 store seeds」完成，seed 只负责 `load`，不必再写一遍 `deleteMany`。
+- **预置数据不再声明 `cleanup`**：复位由「`cleanSeeds()`（seed 逆序）→ 单元 `clean()` → 重放 store seeds」完成。seed 的 `clean` 是可选的：store 的 `clean()` 能整体清掉的就不写，只有需要按自己写下的标记精确回滚时才补上，不必再写一遍 `deleteMany`。
 
 ### 3.5 验收
 
@@ -212,7 +212,7 @@ export async function cleanServerUnits(params: CleanServerUnitsParams): Promise<
 - `TestServer.resetTestData()` **从接口删除**；`core/test-support/testdata.ts` 里的 `resetTestData()` 内部函数一并删除（其能力被 §3 的 `clean()` 契约与 §5 的 `reprovision()` 完整覆盖）；
 - `TestServer.cleanServerData()` **不存在**：清理是 `reprovision()` 内部的第 2 步，不是第二个入口（§3.3）；
 - `flushServices()` **也不存在**：「先把缓冲写入落库」由 `app.close()` 里的逐单元 `dispose()` 承担——那是同一件事的同一个位置；
-- 装载原语保留为**内部函数**（`core/boot/seeds.ts` 的 `runSeeds()`），只被装配链路与 `reset()` 调用；**不从包里导出**（业务侧只写 `defineStoreSeed` 模块并列进 store 的 `seeds` 数组，见 `design.md` §4.5）；
+- 装载 / 清理原语保留为**内部函数**（`core/boot/seeds.ts` 的 `runSeeds()` / `cleanSeeds()`），只被装配链路与 `reset()` / `reprovision()` 调用；**不从包里导出**（业务侧只写 `defineStoreSeed` 模块并列进 store 的 `seeds` 数组，见 `design.md` §4.5）；
 - `TestServer.seeds`（已发现的 seed 名单）**不存在**：它是装配期的中间产物，而它唯一的用法「再装一遍基线」正是 `reprovision()` 本身。外面既没有 `runSeeds` 可拿它做什么，也没有第二个入口需要它——挂出去只会让人以为「我该自己编排装载顺序」，与 `resourceUnits` 是同一类外漏；
 
 ### 4.3 迁移：32 处 `beforeEach` 怎么写

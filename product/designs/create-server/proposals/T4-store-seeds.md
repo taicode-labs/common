@@ -2,7 +2,7 @@
 
 > 前置：`design.md` §4.5、`T1-test-support-gaps.md`、`T3-test-client.md`。
 > 状态：**已实现**（`source/core/store-seed.ts`、`source/core/boot/seeds.ts`；测试 `source/core/store-seed.test.ts`）。
-> 结论：预置数据是独立声明的 **seed 模块**（`defineStoreSeed<StoreValue>({ name, deps, load })`），
+> 结论：预置数据是独立声明的 **seed 模块**（`defineStoreSeed<StoreValue>({ name, deps, load, clean? })`），
 > 列进 **store 自己**的 `seeds` 数组；`deps` 是其它 seed 的 `name`，可跨 store，用来表达
 > 「等别的数据先加载」。`defineServer` 不再有 `testdata` 槽位，也没有目录扫描。
 
@@ -12,10 +12,10 @@
 
 预置数据只有一条路径：
 
-- **定义**：`defineStoreSeed<StoreValue>({ name, deps, load })` 声明 seed 模块，再列进 `defineStore({ …, seeds: [seedModule] })`；
+- **定义**：`defineStoreSeed<StoreValue>({ name, deps, load, clean? })` 声明 seed 模块，再列进 `defineStore({ …, seeds: [seedModule] })`；
 - **装载**：`core/boot/seeds.ts` 的 `runSeeds(registry)`；
 - **入口**：`startServer`（仅可清理环境）、`createTestServer` / `reprovision()`；
-- **复位**：`TestServer.reset()` 重放 seeds。
+- **复位**：`TestServer.reset()` 先逆序调用 seed 的 `clean`，再重放 seeds。
 
 没有 `defineTestData`、没有 `defineServer({ testdata })`、没有 `packages/server/testdata/` 目录约定。
 
@@ -30,6 +30,11 @@ export const baselineTodosSeed = defineStoreSeed<MemoryStore>({
   load(value, { env }) {
     value.todos.set('seed-milk', { … })
     if (env.ENV === 'development') value.todos.set('seed-dev', { … })
+  },
+  clean(value) {
+    // 复位时逆序执行，早于 store.clean
+    value.todos.delete('seed-milk')
+    value.todos.delete('seed-dev')
   },
 })
 
@@ -55,7 +60,7 @@ export const memoryStore = defineStore({
 | 所有权正确 | 种子写的是某一个 store 的数据；放在服务级槽位会让「谁的数据」变成一段约定 |
 | 开发也要 | `pnpm dev` 起来就该有基线数据；只放在测试入口或叫 `testdata`，开发环境要么没有数据、要么另写一份 |
 | 类型直接 | seed 模块用 `defineStoreSeed<Value>` 声明 store 值类型（或标注 `load` 的第一个参数），`load(value)` 自带类型；不需要 `typeof server`，也不会因为 seed 在数组里而把 store 的 `Value` 推断带偏 |
-| 生命周期成对 | `clean` 清数据、`seeds` 建数据；两者写在同一个定义里，复位语义完整 |
+| 生命周期成对 | store 的 `clean` 清整体数据、seed 的 `clean` 精确回滚自己写下的东西；`load` / `clean` 成对写在 seed 模块里，复位语义完整 |
 
 ### 1.2 为什么 `seeds` 是数组，元素是 `defineStoreSeed(...)` 模块
 
@@ -80,6 +85,8 @@ export interface StoreSeedDefinition<Value, Env = object> {
   readonly name: string
   readonly deps?: readonly string[]   // 其它 seed 的 name，可跨 store
   load(store: Value, ctx: StoreSeedContext<Env>): void | Promise<void>
+  /** 复位时逆序调用，早于 store.clean；store.clean 能整体清掉的可以省略 */
+  clean?(store: Value, ctx: StoreSeedContext<Env>): void | Promise<void>
 }
 
 export interface StoreSeedContext<Env = object> {
@@ -100,8 +107,9 @@ export interface StoreSeedUnit<Value = unknown, Env = object> {
 
 1. `name` 非空；
 2. `load` 是函数；
-3. `deps` 若是数组则每项非空，且不能依赖自己；
-4. 校验后把定义收进 WeakMap、产物冻结；编译产物 `CompiledStoreSeedDefinition` 留在内部。
+3. `clean` 若存在必须是函数；
+4. `deps` 若是数组则每项非空，且不能依赖自己；
+5. 校验后把定义收进 WeakMap、产物冻结；编译产物 `CompiledStoreSeedDefinition` 留在内部。
 
 `defineStore` 另外校验 `seeds` 必须是数组；数组里出现不是 `defineStoreSeed` 产出的对象，
 装配期直接报错。
@@ -114,6 +122,13 @@ service，也不给 `app`：
 - `app.inject()` 等于用业务链路造数据，失败语义、顺序、耗时都会失控，基线不再确定。
 
 `env` 的类型由 store 的 `Env` 泛型给出，可以按环境分支（`development` 多几条、`test` 保持确定）。
+
+**`clean` 的范围与顺序**：与 `load` 同一个签名、同一份上下文。`reset()` / `reprovision()`
+在单元 `clean()` **之前**按 seed 执行序**逆序**调用它（后装载的先清理，依赖方先于被依赖方）。
+
+- 此时 store 的数据还在，seed 可以按自己写下的标记精确回滚（删掉 `seed-*` 这几行）；
+- 不写 `clean` 也可以：所属 store 的 `clean()` 会整体清掉，之后 seeds 重新装载；
+- 写了就必须和 `load` 对称、可重复执行（清两次不报错）。
 
 ---
 
@@ -155,20 +170,24 @@ service，也不给 `app`：
 ### 2.3 `reset()` 回到基线
 
 ```
-闸门 → clean()（stores → clients → services，configs 重跑）
+闸门 → cleanSeeds()（seed 逆序，各自回滚自己写下的数据）
+     → clean()（stores → clients → services，configs 重跑）
      → 重放 readyTasks
      → 重放 store seeds    ← 预置数据是基线的一部分
      → 重跑 configs
 ```
 
-`clean()` 会把种子一起清掉，不重放就丢基线——「reset 回到初始现场」必须对新
-`createTestServer()` 出来的实例同样成立。`reprovision()` 不用额外做什么：重新装配走同一条
-路径，预置数据自然重放。
+`cleanSeeds()` 先跑：store 数据还在，seed 才能按自己的标记精确回滚；随后 `clean()` 再整体
+清一遍，所以没写 `clean` 的 seed 也不会留下残留。两者都会把种子清掉，不重放就丢基线——
+「reset 回到初始现场」必须对新 `createTestServer()` 出来的实例同样成立。`reprovision()` 走
+同样的口径（cleanSeeds → clean → close → 重新装配），预置数据在重新装配时自然重放。
 
 ### 2.4 失败、幂等与 config 刷新
 
 - **失败冒泡**：任一 `load` 抛错即整个入口失败（启动失败 / `createTestServer` reject），后续
   seed 不再执行。不做半滚——`load` 是任意代码，记不准已经写了哪些。
+- **`clean` 失败同样冒泡**：`reset()` / `reprovision()` reject，后续 seed 与单元 `clean()` 都
+  不再执行。清理是基线的一部分，吞掉错误只会让下一次用例踩在不确定的数据上。
 - **必须幂等**：development 每次启动都会重跑且**不会先清空数据**；契约按这个最严情况写
   （upsert / 先删后写）。测试里因为先 `clean()` 所以看起来无所谓，但不能依赖它。
 - **装载后刷新 configs**：`runSeeds` 结束时走一次 `configRefresh.refresh()`，让写配置源
@@ -234,8 +253,8 @@ expect(ts.services.todo.list()).toHaveLength(2)   // 回到基线，不是空库
 | `dependsOn` + 文件名拓扑序 | **撤销**：`deps: [seedName]` 只排 seed 顺序，不注入数据 |
 | `defineTestData<typeof server>` | **撤销**：`defineStoreSeed<StoreValue>` 让 `load` 拿到 store 类型，不需要 `typeof server` |
 | `defineServer({ testdata: [...] })` 服务级槽位 | **撤销**：数据属于 store；开发与测试都从 store 定义装载 |
-| `ctx` 由 `uses` 推出，四层视图可用 | **收窄**：`load(value, { env, log })` 只给本 store 的值 |
-| `cleanup` / `cleanupTestData` | **撤销**：复位归单元 `clean()`，随后重放 seeds |
+| `ctx` 由 `uses` 推出，四层视图可用 | **收窄**：`load(value, { env, log })` / `clean(value, { env, log })` 只给本 store 的值 |
+| `cleanup` / `cleanupTestData` 钩子名 | **改成** seed 的可选 `clean`：与其它单元同名叫 `clean`，由 `cleanSeeds()` 统一逆序调用 |
 | `runTestData()` / `core/boot/testdata.ts` | **改名**：`runSeeds()` / `core/boot/seeds.ts` |
 | `TestData*` 类型不对外导出 | **保留**：只导出 `defineStoreSeed` 及其定义类型；`CompiledStoreSeedDefinition` 留在内部 |
 | `reset()` 重放预置数据 | **保留**：重放 store seeds（§2.3） |
@@ -252,7 +271,7 @@ expect(ts.services.todo.list()).toHaveLength(2)   // 回到基线，不是空库
 | `load` 注入其它 store / config / client / service | seed 只写自己的 store；跨 store 的数据放到那个 store 上 |
 | `ctx.app` / `ctx.inject` | 预置数据走 store，不走 HTTP，避免耦合路由契约 |
 | 按用例选择 / 跳过某几个 seed、`SKIP_SEEDS` 之类开关 | 基线是「装配的一部分」，不是 per-test 参数；环境闸门已经表达全部意图 |
-| `cleanup` / `cleanupSeeds` | 没有调用方；单元 `clean()` 是唯一的复位契约 |
+| seed 的 `init` / `dispose` 生命周期 | 预置数据只有 `load` / `clean` 两个时点；`init` / `dispose` 是单元自己的阶段 |
 | `TestServer.seeds` 字段 | 装配期中间产物；暴露出去等于把「我该自己编排装载」变成公开契约 |
 
 ---
@@ -261,7 +280,7 @@ expect(ts.services.todo.list()).toHaveLength(2)   // 回到基线，不是空库
 
 **定义期**
 
-1. `defineStoreSeed` 校验 `name` / `load` / `deps`，产物冻结；缺 `load` → 调用时报错。
+1. `defineStoreSeed` 校验 `name` / `load` / `clean` / `deps`，产物冻结；缺 `load` → 调用时报错。
 2. `seeds` 不是数组 → `defineStore` 调用时报错；数组里放非 `defineStoreSeed` 产物 → 装配期报错。
 
 **装配期**
@@ -270,11 +289,12 @@ expect(ts.services.todo.list()).toHaveLength(2)   // 回到基线，不是空库
 
 **运行期**
 
-5. 多个 seed 按数组序执行；`load` 拿到本 store 的值与 `env` / `log`。
-6. `deps` 优先于数组序，并可跨 store。
-7. 某个 `load` 抛错 → 整个入口失败，后续 seed 不再执行。
+4. 多个 seed 按数组序执行；`load` 拿到本 store 的值与 `env` / `log`。
+5. `deps` 优先于数组序，并可跨 store。
+6. 某个 `load` 抛错 → 整个入口失败，后续 seed 不再执行。
+7. `reset()` 逆序调用 `clean`，且发生在 store `clean()` 之前（两边看到的都是完整数据）。
 8. `reset()` 后数据回到基线（种子在场、用例新增的行消失）。
-9. `reprovision()` 后新实例看到基线，且 `load` 被执行了第二次。
+9. `reprovision()` 先 `clean` 再重新装配：`clean` 只执行一次、新实例看到基线、`load` 执行了第二次。
 10. 装载后 configs 已重跑（seed 写数据 → 同一次装配内读到新值）。
 11. 没有 `seeds` 时行为完全不变（既有测试原样通过）。
 
@@ -293,8 +313,8 @@ expect(ts.services.todo.list()).toHaveLength(2)   // 回到基线，不是空库
 
 | 步 | 内容 | 波及 |
 |---|---|---|
-| 1 | `defineStoreSeed` + `StoreSeedUnit` + `StoreDefinition.seeds` + 定义期校验 | 新 `core/store-seed.ts`、`core/units.ts`、`core/index.ts` |
+| 1 | `defineStoreSeed` + `StoreSeedUnit` + `StoreDefinition.seeds` + 定义期校验（含 `clean`） | 新 `core/store-seed.ts`、`core/units.ts`、`core/index.ts` |
 | 2 | `resolveSeedOrder` + `runSeeds(registry)`，接进装配与 `startServer` / `createTestServer` | `core/store-seed.ts`、新 `core/boot/seeds.ts`、`core/boot/modules.ts`、`core/entries.ts`、`core/test-support/test-server.ts` |
-| 3 | `reset()` 追加 `runSeeds`；补 `store-seed.test.ts` | `core/test-support/test-server.ts`、新测试 |
+| 3 | `cleanSeeds(registry)`；`reset()` / `reprovision()` 先逆序清理再重放；补 `store-seed.test.ts` | `core/boot/seeds.ts`、`core/test-support/test-server.ts`、测试 |
 | 4 | demo 把基线搬成 `seeds/baseline-todos.ts`，列进 `memory-store.ts` 的 `seeds`，删除 `demo/testdata/` | `demo/` |
 | 5 | 文档同步：§4.5 改写、T3 §2.1 步序、T1 入口表 | 设计文档 |

@@ -46,6 +46,14 @@ export interface StoreSeedDefinition<Value, Env = object> {
   readonly deps?: readonly string[]
   /** 装载本 store 的预置数据；失败即整个入口失败。**必须幂等**（dev 重启会重跑，不清库） */
   load(store: Value, ctx: StoreSeedContext<Env>): void | Promise<void>
+  /**
+   * 清理 `load` 写下的东西（`reset()` / `reprovision()` 调用）。
+   *
+   * 在 store 自己的 `clean()` **之前**、按 seed 执行序的**逆序**运行：此时 store 数据还在，
+   * 需要按 seed 自己写的标记精确回滚时用得上。store 的 `clean()` 能整体清掉的简单数据
+   * 可以不写；写了就必须能重复调用。
+   */
+  clean?(store: Value, ctx: StoreSeedContext<Env>): void | Promise<void>
 }
 
 /**
@@ -70,6 +78,7 @@ export interface CompiledStoreSeedDefinition {
   readonly name: string
   readonly deps: readonly string[]
   readonly load: (store: unknown, ctx: StoreSeedContext) => void | Promise<void>
+  readonly clean?: (store: unknown, ctx: StoreSeedContext) => void | Promise<void>
 }
 
 const seedDefinitions = new WeakMap<object, CompiledStoreSeedDefinition>()
@@ -96,6 +105,9 @@ export function defineStoreSeed<Value = unknown, Env = object>(definition: Store
   if (typeof definition.load !== 'function') {
     throw new Error(`[seed] "${definition.name}" 缺少 load 函数`)
   }
+  if (definition.clean !== undefined && typeof definition.clean !== 'function') {
+    throw new Error(`[seed] "${definition.name}" 的 clean 必须是函数（没有清理就省略）`)
+  }
   if (definition.deps !== undefined) {
     if (!Array.isArray(definition.deps)) {
       throw new Error(`[seed] "${definition.name}" 的 deps 必须是数组（没有依赖就省略）`)
@@ -115,6 +127,7 @@ export function defineStoreSeed<Value = unknown, Env = object>(definition: Store
     name: definition.name,
     deps: definition.deps ?? [],
     load: definition.load as (store: unknown, ctx: StoreSeedContext) => void | Promise<void>,
+    clean: definition.clean as ((store: unknown, ctx: StoreSeedContext) => void | Promise<void>) | undefined,
   })
   Object.freeze(unit)
   return unit
