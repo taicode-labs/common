@@ -4,7 +4,7 @@
 >
 > **落地标记**（全文有效）：
 > **✅ 已实现** —— 代码里就是这个行为，可以用测试验证；
-> **🚧 目标** —— 已定案、尚未实现（当前仓库 `old/` 里是旧实现，未迁回）；
+> **🚧 目标** —— 已定案、尚未实现（旧实现在 `old/` 或历史提交里）；
 > **📋 提案** —— 只是候选，未定案，不得当成规格实现。
 >
 > **语义基准**：`defineServer` 产出一份**纯定义**（`stores / configs / clients / services` 四层单元 + `plugins` + `routes`）；`startServer` / `generateOpenApi` / `createTestServer` 三个入口消费同一份定义。单元的依赖用 `uses` 显式声明，**声明序即依赖序**。
@@ -62,7 +62,7 @@
 
 **`database` / `redis` / `cache` 不在 core 里**：框架不持有它们，也不提供 Prisma 工厂；各仓在 store 单元里自行构造（§4.3）。**外部服务客户端也不在 core 里**：由各仓在 client 单元里构造（它们需要配置单元才能拿到地址 / 凭证，§4.5）。
 
-**「框架提供的工厂」不等于 core**：core 的判据是「框架替你**强制**、你**不能**替换」，不是「框架写了这段代码」。查询 / 列表 / 信封这些 zod 工厂虽然在 `old/schema/`，却**不在 core**——业务完全可以不用它们，不会有任何机制失效。
+**「框架提供的工厂」不等于 core**：core 的判据是「框架替你**强制**、你**不能**替换」，不是「框架写了这段代码」。查询 / 列表 / 信封这些 zod 工厂虽然由框架提供（`source/schema/`），却**不在 core**——业务完全可以不用它们，不会有任何机制失效。
 
 ---
 
@@ -70,7 +70,13 @@
 
 ### 3.1 导出面 ✅
 
-包根 `packages/server/source/index.ts` 当前只有一行 `export * from './core/index.js'`（注释：**只产出新的 `define*` 设计，暂不兼容旧导出**）。`core/index.ts` **逐项列举**，不写 `export *`：
+包根 `packages/server/source/index.ts` 导出 **core + schema**：`export * from './core/index.js'` 与 `export * from './schema/index.js'`（沿用「只产出新的 `define*` 设计，不兼容旧导出」的约定）。`core/index.ts` **逐项列举**，不写 `export *`。`redis` / `redis-queue` 带 redis 依赖，走子路径 `@taicode/common-server/redis` / `@taicode/common-server/redis-queue`，**不进根出口**：
+
+| 子路径 | 导出 |
+|---|---|
+| `@taicode/common-server/schema` | `responseSchema` + 查询 / 列表 / 分页 zod 工厂（纯函数，无副作用） |
+| `@taicode/common-server/redis` | `redisStore` / `RedisCache` / `createRedisClient` 及相关类型 |
+| `@taicode/common-server/redis-queue` | `defineRedisQueueProvider` / `defineRedisQueueConsumer` / `defineRedisQueueBatchConsumer`、三个队列类、`RedisQueueRegistry` 等类型、`test` 命名空间 |
 
 | 类别 | 导出 |
 |---|---|
@@ -93,7 +99,7 @@
 - **框架内部形状不导出**：`ConfigAccess` / `ConfigRefreshChannel` / `CompiledModuleDefinition` / `CompiledStoreSeedDefinition` / `createModuleContext` / `runSeeds` / `cleanSeeds` 都留在内部。`RouteInfo` 同样不从包根导出，只作为 `TestServer.routes` 的元素类型出现。
 - **`LoggerLike` 只是结构类型**：logger 由框架内部创建（§7.5），没有创建函数、没有配置面；业务只用 `ctx.log` / `request.log`，需要标注类型时才用 `LoggerLike`。
 - **barrel 只再导出被业务实际用到的符号**：`SERVER_BRAND` / `isServer` / `DEFAULT_LOG_LEVEL` / `REQUEST_ID_HEADER` / `DOC_SPEC_ROUTE` / `signServiceToken` 等**不从包根导出**。
-- **`source/` 目前只有 `core/` 与 `index.ts`**：`schema/` / `redis/` / `redis-queue/` 还在 `old/`（eslint 忽略），**尚未迁回、也未导出**。`core/` 按功能分目录（`auth/`、`rate-limit/`、`cors/`、`system-routes/`、`schema/`、`response/` …），不按「模块 / 能力」这类类型归档；`cors` 已归 core（零输入，§5.1）；`auth` / `rateLimit` 已是内置能力（能力单元 + 默认实现 + `override` 指向该单元，§5.2），**不导出 `createXxxPlugin` 工厂**。
+- **`source/` 是「core + 三个平级功能目录」**：`schema/`（zod 工厂）、`redis/`（store）、`redis-queue/`（client）。目录按**功能**归档，不按 `modules/` / `capabilities/` 这类类型分桶；`core/` 内部同理（`auth/`、`rate-limit/`、`cors/`、`system-routes/`、`schema/`、`response/` …）。`cors` 已归 core（零输入，§5.1）；`auth` / `rateLimit` 已是内置能力（能力单元 + 默认实现 + `override` 指向该单元，§5.2），**不导出 `createXxxPlugin` 工厂**。
 
 > **导出原则**：只导出调用方**真的需要握在手里的东西**。能被封装成「一个函数做完」的步骤就不要拆开导出——一旦导出，调用方就要负责调用时机与顺序，而**顺序本身就是安全属性**。测试库的闸门、`DATABASE_URL` 结算都属于这种情况：它们是 `createTestServer()` 的内部步骤。
 
@@ -306,6 +312,7 @@ const database = defineStore({
 - **`clean` 是测试复位的一部分**：`reset()` 按声明序对每个 store 调用 `clean`（§7.3）。生产路径不调用；其它三层没有这个槽位。
 - **`dispose` 在最后执行**：service 关闭时若还要落库，连接仍然在（§7.2）。
 - **store 之间不能依赖**：跨 store 的协调放到 service 层。
+- **框架自带的参考 store**：`redisStore`（`@taicode/common-server/redis`）是 Redis 连接的唯一持有者——`env.REDIS_URL` 只在这里读，`init` 里发起建连（不阻塞启动，连不上时自动重连），`createCache()` 复用同一条连接；没有 `REDIS_URL` 时客户端为 `null`，缓存降级为纯进程内 L1。
 
 ### 4.4 configs ✅
 
@@ -340,6 +347,7 @@ const profileClient = defineClient({
 - **语义分界**：store = 我们拥有的基础设施（连接串来自 env）；client = 我们调用的外部服务（地址 / 凭证来自 config）。
 - **没有 `clean`**：client 不持有要复位的数据；内部缓存 / 连接池属于装配态，清它们用 `reprovision()`。
 - **`dispose` 在 services 之后**：service 的 `dispose` 可能还要发一次外部调用。
+- **依赖 store 的 client 是常态**：`@taicode/common-server/redis-queue` 的 `defineRedisQueueProvider` / `defineRedisQueueConsumer` / `defineRedisQueueBatchConsumer` 都是 client，`uses: [redisStore]` 拿共享连接——client 视图里没有 env，装配期拿不到连接就直接报错（队列不提供「降级成进程内」的语义）。连接由 store 统一关闭：`dispose` 逆序执行，队列先停轮询、等在途任务收尾，然后才轮到 store 的 `quit()`。
 
 ### 4.6 services ✅
 
