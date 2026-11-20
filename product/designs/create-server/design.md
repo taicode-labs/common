@@ -622,7 +622,7 @@ export interface TestServer<Env, Stores, Configs, Clients, Services> {
 
 ```text
 resolveAppEnv(loadEnvironment())
-→ createFastify(env)                      // logger / trustProxy / requestId 选项
+→ createFastify(env, service)             // pino（base: service / env）/ trustProxy / requestId 选项
 → createUnitRegistry(server, env, log)    // validateDefinition；未被覆盖的能力注入默认实现到各层头部；打 [boot] structure；启动自动重跑定时器（unref）
 → attachRegistry(app, registry)           // refreshConfig(app) 的通道
 → buildStores          // create 全部 → init 全部
@@ -717,7 +717,28 @@ loadEnvironment({ mode: 'test' })
 
 ### 7.5 启动日志：结构与过程（结构与阶段行 🚧）
 
-**logger 归框架内部，与 env 同一性质**：`createFastify(env)` 里建 pino；`LOG_LEVEL` 是唯一能影响它的 env；`redact` 固定。没有 logging 单元、没有 config 键、没有插件、没有开关——业务代码不创建 logger、不注入 logger、不换 transport。单元 / 插件拿到的是同一实例派生的 `ctx.log`，路由拿 `request.log`；`LoggerLike` 只是方法形状的类型，公共契约里没有「怎么建」。
+**logger 归框架内部，与 env 同一性质**：`createFastify(env, service)` 里建 pino；`LOG_LEVEL` 是唯一能影响它的 env；`redact` 固定。没有 logging 单元、没有 config 键、没有插件、没有开关——业务代码不创建 logger、不注入 logger、不换 transport。单元 / 插件拿到的是同一实例派生的 `ctx.log`，路由拿 `request.log`；`LoggerLike` 只是方法形状的类型，公共契约里没有「怎么建」。
+
+**采集格式：JSON Lines（锁定）**。日志直接给采集端（pino + Grafana / Loki 面板），框架不做任何面向人的再渲染：
+
+- **一行一条完整 JSON**（pino 默认 NDJSON）写 stdout；**不 pretty、不加颜色、不换行、`msg` 不写多行文本**。任何环境同一种格式；本地要看颜色只能在进程外接 `pino-pretty` 管道，框架不提供开关。
+- **保留 pino 默认顶层字段**：`level`（数字）、`time`（epoch ms）、`pid`、`hostname`；不改 `messageKey`、不改 level 形状、不删 base 字段。`service` / `env` 作为**每条日志的 base 字段**由框架写入（`app.service` / `ENV`），调用点不再重复传。
+- **信息进字段，不进 `msg`**：`msg` 只放固定的短标签（`[boot] structure` / `[boot] services` / `[module] created`），动态值（`stage` / `unit` / `elapsedMs` / 计数 / `requestId`）一律顶层字段；不把名字、路径、错误信息拼进 `msg`。
+- **错误只走 `err`**：`log.error({ err, ... })`，用 pino 标准错误序列化（`type` / `message` / `stack`）；不用 `error` 键，不把堆栈字符串塞进 `msg`。
+- **唯一输出通道**：框架与业务统一用 `ctx.log` / `app.log` / `request.log`，不另起 `console.*` 或第三方 logger，采集端只解析一种格式。
+- **采集端约定**：Loki 标签只用低基数字段（`service` / `env` / `level`）；`stage` / `unit` / `requestId` 留在日志行里做过滤，**不做 label**。字段名与大小写固定，改名等于让面板失效。
+
+固定字段：
+
+| 字段 | 取值 | 写入方 |
+|---|---|---|
+| `service` | `app.service` | 框架（logger base） |
+| `env` | `ENV` | 框架（logger base） |
+| `stage` | `env` / `stores` / `core` / `configs` / `clients` / `services` / `plugins` / `routes` / `ready` / `seeds` / `listen`（另加 `config` / `shutdown` / `clean`） | 各步 |
+| `unit` | `store:database` / `service:todo` / `plugin:auth` | 单元 / 插件明细 |
+| `elapsedMs` | 毫秒数（`number`） | 各步 |
+| `requestId` | 入站 header 或 `randomUUID` | `LogController` + `request.log` |
+| `err` | 错误对象（标准序列化） | 失败路径 |
 
 **两个输出面，先结构、后过程**：装配开始先给「这个服务由什么组成、彼此怎么依赖」，装配与初始化各步再给「现在走到哪、花了多久」。两面都是 `info`，同一次启动里连续输出。
 
@@ -726,7 +747,7 @@ loadEnvironment({ mode: 'test' })
 | 结构 | `createUnitRegistry` 之后、任何单元 `create` 之前 | `msg='[boot] structure'`：`service` / `version` / `stores` / `configs` / `clients` / `services` / `plugins` / `routes` | **只读声明**（不读 env / config / 单元值）；层序 + 声明序；**一次一条**，不逐单元刷屏；只有名字 / `uses` / 标记，没有配置值与凭证 |
 | 过程 | 每个装配步 | `msg='[boot] <stage>'`：`stage` / `elapsedMs` / 该步计数（`units=3`、`routes=12`…）；`listen` 行带地址；`plugins` 行带各能力的实现来源 | 步名固定：`env` / `stores` / `core` / `configs` / `clients` / `services` / `plugins` / `routes` / `ready` / `seeds` / `listen`；单元明细 `[module] created` / `[module] initialized` 保持 `debug` |
 
-结构行的字段形状（关系由每个单元的 `uses` 表达，不画 ASCII 树——一条记录既干净又能按字段查）：
+结构行的字段形状（实际输出是**单行** JSON，`level` / `time` / `pid` / `hostname` / `env` 这些 base 字段同时存在；关系由每个单元的 `uses` 表达，不画 ASCII 树——一条记录既干净又能按字段查）：
 
 ```jsonc
 {
@@ -746,7 +767,7 @@ loadEnvironment({ mode: 'test' })
 - `access` 原样来自路由声明（`public` / 角色 key 数组）。
 - 字段名全拼且固定：`service` / `stage` / `unit` / `elapsedMs` / `requestId`。
 
-过程行样例（部署时读这一段就知道卡在哪）：
+过程行样例（下面按字段对齐便于阅读，部署时读这一段就知道卡在哪；实际每条都是一行 JSON）：
 
 ```text
 [boot] env       ENV=development  API_PORT=8080
@@ -762,10 +783,15 @@ loadEnvironment({ mode: 'test' })
 [boot] listen    0.0.0.0:8080  1.4s
 ```
 
+一条真实记录的形态（采集端收到的就是这一行）：
+
+```json
+{"level":30,"time":1763630000000,"pid":1,"hostname":"account-7d9f8b6c5-x2m4p","service":"account","env":"production","stage":"services","units":4,"elapsedMs":25,"msg":"[boot] services"}
+```
+
 - **失败只报一次**：入口在每个装配步外面兜住错误，先打一条 `[boot] failed`（`stage` + 出错单元 `unit`，如果有），再回滚并原样抛出；单元内部不重复刷 `error`。
 - **`createTestServer` 同两套输出**：结构行 + 阶段行照打（要安静就设 `LOG_LEVEL`），「测试看到的结构」必须与生产同源。
 - **`generateOpenApi` 不打这两套**：`createDocumentFastify()` 没有 logger，出 spec 路径一条请求都不发；它的结构产物就是文档本身。
-- **没有 pretty / transport 开关**：输出给采集端，格式化与投递留给部署侧。
 
 ---
 
@@ -780,7 +806,7 @@ loadEnvironment({ mode: 'test' })
 | 错误码字面量 | `NOT_IMPLEMENTED` / `INVALID_INPUT` / `UNKNOWN_ERROR` / `CONFIG_UNAVAILABLE` 等不得重命名 |
 | 服务名 | `account` / `expense` / `notice` / `release` / `observai`（权限注册键） |
 | 请求 ID | 进日志 + 进响应 header `x-request-id`；不进响应体；日志字段键名全拼 `requestId` |
-| 日志 | 由框架内部创建（`LOG_LEVEL` 是唯一入口），业务不创建 / 不配置 / 不替换；启动固定输出一条结构行 + 每阶段一条过程行；字段 `stage` / `unit` / `elapsedMs` 固定；凭证打码；失败必须带 `stage`（§7.5） |
+| 日志 | 由框架内部创建（`LOG_LEVEL` 是唯一入口），业务不创建 / 不配置 / 不替换；输出锁定 pino 默认 JSON Lines（单行、无 pretty / transport），`service` / `env` 为 base 字段；启动固定输出一条结构行 + 每阶段一条过程行；字段 `stage` / `unit` / `elapsedMs` 固定；错误只走 `err`；凭证打码；失败必须带 `stage`（§7.5） |
 | 错误判定 | `UserError.is()` / `SystemError.is()`（品牌守卫），**不用 `instanceof`** |
 | 单元可见性 | `ctx` 只含 `uses` 声明过的键；`env` 只属 store / config；路由拿不到 `stores` |
 | 声明序 | 同层只能引用前面声明的单元；关闭按层逆序 + 层内逆序 |
@@ -838,7 +864,7 @@ loadEnvironment({ mode: 'test' })
 18. **`generateOpenApi` 不构造任何单元**：不跑 stores / configs / clients / services / plugins / seeds，不加载 `.env`；路由注册期不得读取视图（规则 C）。
 19. **`clean` 只属于 store**：持久数据只归 store，service / client 的 `clean` 无主（service 在 store 之后执行，client 不持有数据），config 的 `clean` 永远不被调用。内存态复位归 `reprovision()`；类型上只有 store 定义能写 `clean`。
 20. **内置能力 = 能力单元 + `override` 指向该单元 + 自动前置的 plugin**（2026-11-20，override 形态同日改为对象引用）：`auth`（service 单元）/ `rateLimit`（store 单元）由框架导出，单元的 `Value` 就是能力契约（`AuthService` / `RateLimitStore`），默认实现由单元自带；框架把它排在该层最前面，所以 `ctx.services.auth` / `ctx.stores.rateLimit` 可读、`uses: [auth]` 永远指向当前生效实现。覆盖只能通过 `override: <能力单元>` 声明目标（不是字符串），**单元名自取**，`create` 返回类型由目标单元推导，指错单元 / 指错层都是编译错误；`name` 恰好等于能力键 → 装配期重复名错误，同一能力两个覆盖 → 装配期报错。两个能力都按普通 plugin 实现并由框架放在 `plugins` 头部（auth → rateLimit → 业务插件），没有独立注册步骤；`defineServer` 的形状不变。
-21. **logger 是框架内部对象，日志分「结构 / 过程」两个面**（2026-11-20）：与 env 同级，由 `createFastify(env)` 建好（`LOG_LEVEL` 是唯一旋钮），没有 logging 单元 / 配置键 / 插件 / 开关；业务只用 `ctx.log` / `request.log`。装配开始打一条 `[boot] structure`（层序、`uses`、能力实现来源、插件执行序、路由与 `access`，只读声明），此后每步一条 `[boot] <stage>`（`info`，带 `elapsedMs` 与计数），单元明细留 `debug`；失败由入口记一次 `[boot] failed`（带 `stage` / `unit`）后回滚并原样抛出。
+21. **logger 是框架内部对象，日志分「结构 / 过程」两个面，格式锁定 JSON Lines**（2026-11-20）：与 env 同级，由 `createFastify(env, service)` 建好（`LOG_LEVEL` 是唯一旋钮），没有 logging 单元 / 配置键 / 插件 / 开关；业务只用 `ctx.log` / `request.log`。输出就是 pino 默认 NDJSON（单行、无 pretty / transport），保留 `level` / `time` / `pid` / `hostname`，`service` / `env` 作为每条日志的 base 字段，错误只走 `err`——这套格式直接供 Loki + Grafana 面板采集，因此字段名与形状不得按环境或按仓变化。装配开始打一条 `[boot] structure`（层序、`uses`、能力实现来源、插件执行序、路由与 `access`，只读声明），此后每步一条 `[boot] <stage>`（`info`，带 `elapsedMs` 与计数），单元明细留 `debug`；失败由入口记一次 `[boot] failed`（带 `stage` / `unit`）后回滚并原样抛出。
 
 ### 10.2 已被取代的裁定（只作历史，不得照着实现）
 
