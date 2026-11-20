@@ -2,7 +2,7 @@ import { catchIt, SystemError } from '@taicode/common-base'
 
 import { readOpenApiDocument } from '../openapi/index.js'
 import { createSuccessResponse } from '../response/index.js'
-import { HealthCheckSchema, OpenApiSpecSchema, RootSchema, SystemHealthCheckSchema, SystemInfoSchema } from './descriptors.js'
+import { systemRouteDescriptor } from './descriptors.js'
 
 import type { AppIdentity, AppInstance } from '../../design/unit/types.js'
 
@@ -78,23 +78,28 @@ export interface SystemRoutesOptions {
 /** 注册框架内置系统路由（5 个端点）；必须在业务路由之前调用 */
 export function registerSystemRoutes(app: AppInstance, options: SystemRoutesOptions): void {
   const { identity, services, readConfig } = options
+  const root = systemRouteDescriptor('GET', '/')
+  const health = systemRouteDescriptor('GET', '/health')
+  const apiHealth = systemRouteDescriptor('POST', '/system/health')
+  const openapi = systemRouteDescriptor('GET', '/system/openapi')
+  const info = systemRouteDescriptor('POST', '/system/info')
 
-  app.get('/', { config: { accessControls: ['NoLoginRequired'] }, schema: RootSchema }, async () => {
+  app.get('/', { config: { accessControls: [...root.accessControls] }, schema: root.schema }, async () => {
     return createSuccessResponse(identity.service)
   })
 
-  app.get('/health', { config: { accessControls: ['NoLoginRequired'] }, schema: HealthCheckSchema }, async () => {
+  app.get('/health', { config: { accessControls: [...health.accessControls] }, schema: health.schema }, async () => {
     await assertHealthy(services)
     return createSuccessResponse({ healthy: true })
   })
 
-  app.post('/system/health', { schema: SystemHealthCheckSchema }, async () => {
+  app.post('/system/health', { config: { accessControls: [...apiHealth.accessControls] }, schema: apiHealth.schema }, async () => {
     await assertHealthy(services)
     return createSuccessResponse({ healthy: true })
   })
 
   // 原样返回、不套信封：文档是机器可读契约。返回已序列化字符串，`preSerialization` 不会介入
-  app.get('/system/openapi', { config: { accessControls: ['NoLoginRequired'] }, schema: OpenApiSpecSchema }, async (_request, reply) => {
+  app.get('/system/openapi', { config: { accessControls: [...openapi.accessControls] }, schema: openapi.schema }, async (_request, reply) => {
     const document = readOpenApiDocument(app)
     if (document === undefined) {
       throw new SystemError('UNKNOWN_ERROR', { operation: 'getOpenApiDocument', cause: 'OpenAPI 文档未挂载' })
@@ -103,7 +108,7 @@ export function registerSystemRoutes(app: AppInstance, options: SystemRoutesOpti
   })
 
   // ⚠️ 公开接口：任何从这里出去的字段都等于公开；管理员配置永远不返回
-  app.post('/system/info', { config: { accessControls: ['NoLoginRequired'] }, schema: SystemInfoSchema }, async () => {
+  app.post('/system/info', { config: { accessControls: [...info.accessControls] }, schema: info.schema }, async () => {
     const server = readConfig('server') as ServerConfigLike | null | undefined
 
     return createSuccessResponse({

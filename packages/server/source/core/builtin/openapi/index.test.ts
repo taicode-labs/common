@@ -34,8 +34,19 @@ const createRouter = defineRouter({
   handler: () => ({ id: 'u_1' }),
 })
 
+const regexRouter = defineRouter({
+  method: 'GET',
+  path: '/reports/:id(\\d+)',
+  operationId: 'getReport',
+  summary: '取报表',
+  access: 'authenticated',
+  request: { params: z.object({ id: z.string() }) },
+  response: z.object({ id: z.string() }),
+  handler: () => ({ id: '1' }),
+})
+
 function build() {
-  return buildOpenApi({ app: identity, routes: [listRouter, createRouter] })
+  return buildOpenApi({ app: identity, routes: [listRouter, createRouter, regexRouter] })
 }
 
 type Paths = Record<string, Record<string, Record<string, unknown>>>
@@ -57,7 +68,7 @@ describe('buildOpenApi', () => {
     const operation = (build().paths as Paths)['/users/{id}/posts']!.get!
     const path = (operation.parameters as Record<string, unknown>[]).filter((item) => item['in'] === 'path')
 
-    expect(path).toEqual([{ name: 'id', in: 'path', required: true, schema: { type: 'string' }, description: '用户 id' }])
+    expect(path).toEqual([{ name: 'id', in: 'path', required: true, description: '用户 id', schema: { type: 'string', description: '用户 id' } }])
   })
 
   it('query 按字段展开：有默认值即非必填，无默认值且非 optional 即必填', () => {
@@ -65,7 +76,7 @@ describe('buildOpenApi', () => {
     const query = (operation.parameters as Record<string, unknown>[]).filter((item) => item['in'] === 'query')
 
     expect(query).toEqual([
-      { name: 'page', in: 'query', required: false, schema: { type: 'number', minimum: 1, default: 1 } },
+      { name: 'page', in: 'query', schema: { type: 'number', minimum: 1, default: 1 } },
       { name: 'keyword', in: 'query', required: true, schema: { type: 'string' } },
     ])
   })
@@ -94,6 +105,29 @@ describe('buildOpenApi', () => {
 
     expect(paths['/users/{id}/posts']!.get!['x-permissions']).toEqual(['account.basic'])
     expect(paths['/users']!.post!['x-permissions']).toEqual([])
+  })
+
+  it('免登录路由显式覆盖全局 security，其余继承', () => {
+    const paths = build().paths as Paths
+
+    expect(paths['/users']!.post!['security']).toEqual([])
+    expect(paths['/users/{id}/posts']!.get!['security']).toBeUndefined()
+    expect(paths['/health']!.get!['security']).toEqual([])
+    expect(paths['/system/health']!.post!['security']).toBeUndefined()
+  })
+
+  it('Fastify 路径里的正则约束被剥掉', () => {
+    const paths = build().paths as Paths
+
+    expect(paths['/reports/{id}']).toBeDefined()
+    expect(paths['/reports/:id(\\d+)']).toBeUndefined()
+  })
+
+  it('`z.null()` 不退化成 string（3.0 没有 null 类型，只留 nullable）', () => {
+    const operation = (build().paths as Paths)['/users']!.post!
+    const responses = operation.responses as Record<string, { content: Record<string, { schema: { properties: Record<string, unknown> } }> }>
+
+    expect(responses['400']!.content['application/json']!.schema.properties['data']).toEqual({ nullable: true })
   })
 
   it('系统路由与业务路由读同一份投影', () => {

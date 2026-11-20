@@ -15,6 +15,7 @@ export interface RouterSchema extends FastifySchema {
   summary: string
   operationId: string
   description: string
+  'x-permissions'?: string[]
 }
 
 // Declaration-merge hook: downstream services augment this interface with their role-key union.

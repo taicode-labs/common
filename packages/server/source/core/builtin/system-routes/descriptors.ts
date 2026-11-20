@@ -3,7 +3,8 @@ import { z } from 'zod'
 import { routerSchema } from '../schema/index.js'
 
 import type { HttpMethod } from '../../design/router.js'
-import type { FastifySchema } from 'fastify'
+import type { AccessControl } from '../../design/unit/type-augment.js'
+import type { RouterSchema } from '../schema/index.js'
 
 /**
  * 系统路由的**静态描述**：方法 / 路径 / schema。
@@ -106,13 +107,26 @@ export const OpenApiSpecSchema = routerSchema({
 export interface SystemRouteDescriptor {
   readonly method: HttpMethod
   readonly path: string
-  readonly schema: FastifySchema
+  /** 访问控制：运行期注册与 OpenAPI 文档读同一份 */
+  readonly accessControls: readonly AccessControl[]
+  readonly schema: RouterSchema
 }
 
+const PUBLIC: readonly AccessControl[] = ['NoLoginRequired']
+
 export const SYSTEM_ROUTE_DESCRIPTORS: readonly SystemRouteDescriptor[] = [
-  { method: 'GET', path: '/', schema: RootSchema },
-  { method: 'GET', path: '/health', schema: HealthCheckSchema },
-  { method: 'GET', path: '/system/openapi', schema: OpenApiSpecSchema },
-  { method: 'POST', path: '/system/health', schema: SystemHealthCheckSchema },
-  { method: 'POST', path: '/system/info', schema: SystemInfoSchema },
+  { method: 'GET', path: '/', accessControls: PUBLIC, schema: RootSchema },
+  { method: 'GET', path: '/health', accessControls: PUBLIC, schema: HealthCheckSchema },
+  { method: 'GET', path: '/system/openapi', accessControls: PUBLIC, schema: OpenApiSpecSchema },
+  { method: 'POST', path: '/system/health', accessControls: [], schema: SystemHealthCheckSchema },
+  { method: 'POST', path: '/system/info', accessControls: PUBLIC, schema: SystemInfoSchema },
 ]
+
+/** 按方法 + 路径取描述（注册处与文档处不各写一份） */
+export function systemRouteDescriptor(method: HttpMethod, path: string): SystemRouteDescriptor {
+  const descriptor = SYSTEM_ROUTE_DESCRIPTORS.find((item) => item.method === method && item.path === path)
+  if (descriptor === undefined) {
+    throw new Error(`[system-routes] 未声明的系统路由：${method} ${path}`)
+  }
+  return descriptor
+}
