@@ -1,4 +1,4 @@
-import { defineStore } from '../core/units.js'
+import { defineStore } from '../core/unit/define.js'
 import { createRedisClient, RedisCache } from './cache.js'
 
 import type { RedisEnv, RedisStore } from './types.js'

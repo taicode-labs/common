@@ -2,10 +2,10 @@ import { UserError } from '@taicode/common-base'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { z } from 'zod'
 
-import { defineRouter } from '../router.js'
-import { defineServer } from '../server.js'
+import { defineRouter } from '../http/router.js'
+import { defineServer } from '../server/define.js'
 import { createTestServer } from '../test-support/test-server.js'
-import { defineService } from '../units.js'
+import { defineService } from '../unit/define.js'
 import { auth } from './index.js'
 
 import type { AuthVerifyPayload, AuthVerifyResult, RegisterPermissionOperationsPayload } from './index.js'

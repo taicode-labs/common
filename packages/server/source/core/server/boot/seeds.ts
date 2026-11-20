@@ -1,4 +1,4 @@
-import { getStoreSeedDefinition, resolveSeedOrder } from '../store-seed.js'
+import { getStoreSeedDefinition, resolveSeedOrder } from '../../unit/store-seed.js'
 
 import type { UnitRegistry } from './modules.js'
 

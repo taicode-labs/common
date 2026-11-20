@@ -2,12 +2,12 @@ import type { FastifyBaseLogger, FastifyInstance, RawServerDefault } from 'fasti
 import type { ZodTypeProvider } from 'fastify-type-provider-zod'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 
-import type { ConfigEnv } from './env/index.js'
+import type { ConfigEnv } from '../env/index.js'
 
 /**
  * 框架基础设施类型：**入口、装配器与内置模块共用，但不属于任何一个可替换单元**。
  *
- * 单元层（`units.ts`）与路由层（`router.ts`）的公开类型在各自模块里；
+ * 单元层（`unit/define.ts`）与路由层（`http/router.ts`）的公开类型在各自模块里；
  * 这里只留下「没有它们，装配器与内置中间件就写不出来」的那几个。
  */
 

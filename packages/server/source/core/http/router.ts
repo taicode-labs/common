@@ -3,9 +3,9 @@ import { z } from 'zod'
 import { routerSchema } from './schema/index.js'
 
 import type { AuthCookieOptions } from './cookie/index.js'
-import type { AccessControl, RateLimitRule } from './type-augment.js'
-import type { LoggerLike } from './types.js'
-import type { ViewOf, RouteUses } from './units.js'
+import type { AccessControl, RateLimitRule } from '../unit/type-augment.js'
+import type { LoggerLike } from '../unit/types.js'
+import type { ViewOf, RouteUses } from '../unit/define.js'
 import type { FastifyReply, FastifyRequest, FastifySchema } from 'fastify'
 
 /**

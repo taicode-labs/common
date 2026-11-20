@@ -1,6 +1,6 @@
-import { getModuleDefinition } from './units.js'
+import { getModuleDefinition } from './define.js'
 import type { AppEnv, LoggerLike } from './types.js'
-import type { StoreUnit } from './units.js'
+import type { StoreUnit } from './define.js'
 
 /**
  * store 预置数据（设计 §4.5）——**seed 是独立声明的单元**，挂在 store 自己的 `seeds` 数组上。

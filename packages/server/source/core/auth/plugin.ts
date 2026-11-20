@@ -1,13 +1,13 @@
 import { catchIt, SystemError, UserError } from '@taicode/common-base'
 
-import { definePlugin } from '../server.js'
+import { definePlugin } from '../server/define.js'
 import { readServerIdentity } from './identity.js'
 import { extractPermissionCatalog } from './permission-operations.js'
 import { readServerPermissions } from './permissions.js'
 import { auth } from './index.js'
 
 import type { AuthService, AuthVerifyPayload, AuthVerifyResult, PermissionOperation } from './index.js'
-import type { AppIdentity, LoggerLike, PermissionRoleDefinition } from '../types.js'
+import type { AppIdentity, LoggerLike, PermissionRoleDefinition } from '../unit/types.js'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 
 const DEFAULT_COOKIE_NAMES: readonly string[] = ['token']

@@ -1,4 +1,4 @@
-import { createFastify, registerCore } from '../assemble.js'
+import { createFastify, registerCore } from '../server/assemble.js'
 import {
   attachRegistry,
   buildClients,
@@ -10,17 +10,17 @@ import {
   registerSurfacesOn,
   resolveAppEnv,
   runReadyTasks,
-} from '../boot/modules.js'
-import { cleanSeeds, runSeeds } from '../boot/seeds.js'
+} from '../server/boot/modules.js'
+import { cleanSeeds, runSeeds } from '../server/boot/seeds.js'
 import { assertCleanableEnvironment } from '../env/index.js'
-import { registerSystemRoutes } from '../system-routes/index.js'
+import { registerSystemRoutes } from '../http/system-routes/index.js'
 import { maskDatabaseUrl } from './database.js'
 import { prepareTestDatabase } from './environment.js'
 
-import type { RouteInfo } from '../boot/modules.js'
-import type { Server } from '../server.js'
-import type { AppEnv, AppInstance, LoggerLike } from '../types.js'
-import type { ClientUnit, ConfigUnit, ServiceUnit, StoreUnit, ViewOf } from '../units.js'
+import type { RouteInfo } from '../server/boot/modules.js'
+import type { Server } from '../server/define.js'
+import type { AppEnv, AppInstance, LoggerLike } from '../unit/types.js'
+import type { ClientUnit, ConfigUnit, ServiceUnit, StoreUnit, ViewOf } from '../unit/define.js'
 
 /**
  * `createTestServer()` ——**测试对象的唯一构造方式**（设计 §8.1）。

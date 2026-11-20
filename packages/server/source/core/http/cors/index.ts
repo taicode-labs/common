@@ -1,6 +1,6 @@
 import cors from '@fastify/cors'
 
-import type { LoggerLike } from '../types.js'
+import type { LoggerLike } from '../../unit/types.js'
 import type { FastifyInstance } from 'fastify'
 
 /**

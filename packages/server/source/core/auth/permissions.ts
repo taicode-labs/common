@@ -1,4 +1,4 @@
-import type { PermissionRoleDefinition } from '../types.js'
+import type { PermissionRoleDefinition } from '../unit/types.js'
 
 /**
  * 服务级角色声明在 `app` 上的存放键（Symbol，**不进公共契约**）。

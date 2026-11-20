@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
-import { defineServer } from '../server.js'
-import { createTestServer } from '../test-support/test-server.js'
-import { defineConfig } from '../units.js'
+import { defineServer } from '../../server/define.js'
+import { createTestServer } from '../../test-support/test-server.js'
+import { defineConfig } from '../../unit/define.js'
 
 const ORIGINAL_ENV = { ...process.env }
 

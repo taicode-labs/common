@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
-import { defineClient, defineConfig, defineService, defineStore, getModuleDefinition } from './units.js'
+import { defineClient, defineConfig, defineService, defineStore, getModuleDefinition } from './define.js'
 
-import type { ClientContextFor, ConfigContextFor, ServiceContextFor, StoreContext, ViewOf } from './units.js'
+import type { ClientContextFor, ConfigContextFor, ServiceContextFor, StoreContext, ViewOf } from './define.js'
 
 describe('defineStore', () => {
   it('返回不可变的单元：kind / name 就位，定义收在 WeakMap 里', () => {

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 
-import { definePlugin, defineServer } from './server.js'
-import { defineConfig, defineService, defineStore } from './units.js'
+import { definePlugin, defineServer } from './define.js'
+import { defineConfig, defineService, defineStore } from '../unit/define.js'
 
-import type { ServerEnv } from './server.js'
+import type { ServerEnv } from './define.js'
 
 const identity = { service: 'demo', title: 'Demo', version: '1.0.0' }
 

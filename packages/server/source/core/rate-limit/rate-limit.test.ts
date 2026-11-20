@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { z } from 'zod'
 
-import { defineRouter } from '../router.js'
-import { defineServer } from '../server.js'
+import { defineRouter } from '../http/router.js'
+import { defineServer } from '../server/define.js'
 import { createTestServer } from '../test-support/test-server.js'
-import { defineStore } from '../units.js'
+import { defineStore } from '../unit/define.js'
 import { rateLimit } from './index.js'
 
 const ORIGINAL_ENV = { ...process.env }

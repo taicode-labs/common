@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
-import { startServer } from './entries.js'
-import { defineServer } from './server.js'
+import { startServer } from '../server/entries.js'
+import { defineServer } from '../server/define.js'
 import { defineStoreSeed, getStoreSeedDefinition } from './store-seed.js'
-import { createTestServer } from './test-support/test-server.js'
-import { defineConfig, defineStore } from './units.js'
+import { createTestServer } from '../test-support/test-server.js'
+import { defineConfig, defineStore } from './define.js'
 
 import type { StoreSeedContext } from './store-seed.js'
 

@@ -1,6 +1,6 @@
-import type { AppIdentity, AppInstance, LoggerLike, PermissionRoleDefinition } from './types.js'
-import type { ClientUnit, ConfigUnit, ModuleKind, ModuleUnit, RouteUses, ServiceUnit, StoreUnit, ViewOf } from './units.js'
-import type { AnyRouter } from './router.js'
+import type { AppIdentity, AppInstance, LoggerLike, PermissionRoleDefinition } from '../unit/types.js'
+import type { ClientUnit, ConfigUnit, ModuleKind, ModuleUnit, RouteUses, ServiceUnit, StoreUnit, ViewOf } from '../unit/define.js'
+import type { AnyRouter } from '../http/router.js'
 
 /**
  * 服务定义层（设计 §2 / §3.1）——**`defineServer` 是纯定义**。

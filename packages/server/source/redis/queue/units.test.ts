@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest'
 
-import { defineConfig, getModuleDefinition } from '../../core/units.js'
+import { defineConfig, getModuleDefinition } from '../../core/unit/define.js'
 import { redisStore } from '../units.js'
 import { defineRedisQueueBatchConsumer, defineRedisQueueConsumer, defineRedisQueueProvider } from './units.js'
 import { RedisQueueBatchConsumer } from './batch-consumer.js'
 import { RedisQueueConsumer } from './consumer.js'
 import { RedisQueueProvider } from './provider.js'
 
-import type { LoggerLike } from '../../core/types.js'
+import type { LoggerLike } from '../../core/unit/types.js'
 import type { RedisClientType } from '../types.js'
 
 // 队列单元的分层：producer 是出站句柄（client），consumer 是有生命周期的业务过程（service）

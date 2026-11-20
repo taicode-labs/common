@@ -1,11 +1,11 @@
 import { SystemError } from '@taicode/common-base'
 
-import { defineCapabilityUnit } from '../units.js'
+import { defineCapabilityUnit } from '../unit/define.js'
 
 import type { PermissionOperation } from './permission-operations.js'
-import type { AccessControl } from '../type-augment.js'
-import type { PermissionRoleDefinition } from '../types.js'
-import type { CapabilityUnit } from '../units.js'
+import type { AccessControl } from '../unit/type-augment.js'
+import type { PermissionRoleDefinition } from '../unit/types.js'
+import type { CapabilityUnit } from '../unit/define.js'
 
 /**
  * `auth` 能力（设计 §5.2）——框架声明**契约**与**默认实现**，服务仓可用

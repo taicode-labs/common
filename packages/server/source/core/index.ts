@@ -9,7 +9,7 @@
 // `defineServer` 只把「有哪些单元 + 路由 / 插件面」收拢成一个值：不建连、不启动、不读配置。
 // `definePlugin` 产出的插件与单元同一形状（`kind` + `name`），列进 `plugins` 数组即可；
 // 插件的依赖用 `uses` 声明，`ctx` 只出现声明过的单元（与路由同一道边界）。
-export { definePlugin, defineServer } from './server.js'
+export { definePlugin, defineServer } from './server/define.js'
 export type {
   PluginContext,
   PluginDefinition,
@@ -22,12 +22,12 @@ export type {
   ServerEnv,
   ServerServices,
   ServerStores,
-} from './server.js'
+} from './server/define.js'
 
 // ── 单元定义 ──────────────────────────────────────────────────────────────
 // 四层固定顺序：stores → configs → clients → services；`uses` 的类型只允许「本层能引用的层」，
 // 顺带推出 ctx 上的视图键。
-export { defineClient, defineConfig, defineService, defineStore } from './units.js'
+export { defineClient, defineConfig, defineService, defineStore } from './unit/define.js'
 export type {
   CapabilityUnit,
   CapabilityValue,
@@ -50,7 +50,7 @@ export type {
   StoreDefinition,
   StoreUnit,
   ViewOf,
-} from './units.js'
+} from './unit/define.js'
 
 // ── 能力单元 ──────────────────────────────────────────────────────────────
 // `auth` / `rateLimit` 是框架声明的固定视图键：契约由这里导出，默认实现随能力单元提供。
@@ -71,13 +71,13 @@ export type { RateLimitStore } from './rate-limit/index.js'
 // ── store 预置数据 ────────────────────────────────────────────────────────
 // seed 是独立声明的模块：`defineStoreSeed<StoreValue>({ name, deps, load })`，再列进对应
 // store 的 `seeds` 数组。能放单独文件、可复用；只在可清理环境（development / test）装载。
-export { defineStoreSeed } from './store-seed.js'
-export type { StoreSeedContext, StoreSeedDefinition, StoreSeedUnit } from './store-seed.js'
+export { defineStoreSeed } from './unit/store-seed.js'
+export type { StoreSeedContext, StoreSeedDefinition, StoreSeedUnit } from './unit/store-seed.js'
 
 // ── 路由声明 ──────────────────────────────────────────────────────────────
 // 一条 `defineRouter` 就是一条路由：method / path / operationId / access / request / response
 // 与 handler 的入参与返回类型**逐项对齐**。`created()` 表示 201，`raw()` 是逃生口。
-export { created, defineRouter, raw } from './router.js'
+export { created, defineRouter, raw } from './http/router.js'
 export type {
   Created,
   HandlerReturn,
@@ -89,17 +89,17 @@ export type {
   Router,
   RouterAccess,
   RouterDefinition,
-} from './router.js'
+} from './http/router.js'
 
 // ── 生产入口 ──────────────────────────────────────────────────────────────
 // `startServer` 启动；`refreshConfig` 是「改完要立刻生效」时的手动重跑（装配期已挂定时刷新）；
 // `generateOpenApi` 供构建期出文档（不构造任何单元）。
-export { generateOpenApi, refreshConfig, startServer } from './entries.js'
+export { generateOpenApi, refreshConfig, startServer } from './server/entries.js'
 
 // ── 路由 schema 契约 ──────────────────────────────────────────────────────
 // `routerSchema` 是 `installRouteSchemaGuard` 的对偶（守卫强制 `x-permissions`，只有它产出
 // 这个字段），不是可选的省事工厂。
-export { routerSchema } from './schema/index.js'
+export { routerSchema } from './http/schema/index.js'
 // `routerSchema` 的签名里就写着 `RouterPermission` / `RouterPermissionItem`，它们因此是
 // 公开类型契约的一部分。
 export type {
@@ -107,11 +107,11 @@ export type {
   RouterPermission,
   RouterPermissionItem,
   RouterSchemaTypeRegistry,
-} from './schema/index.js'
+} from './http/schema/index.js'
 
 // ── 响应构造 ──────────────────────────────────────────────────────────────
 // 只有成功侧：错误响应由框架的 error handler 统一产出。
-export { createSuccessResponse } from './response/index.js'
+export { createSuccessResponse } from './http/response/index.js'
 
 // ── 基础类型 ──────────────────────────────────────────────────────────────
 export type {
@@ -122,7 +122,7 @@ export type {
   OpenApiDocument,
   PermissionRoleDefinition,
   PermissionsConfig,
-} from './types.js'
+} from './unit/types.js'
 
 // ── env ──────────────────────────────────────────────────────────────────
 // `loadRuntimeEnvironment` 只有 `prisma.config.ts` 这类**工具进程**需要——它们不在
