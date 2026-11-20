@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
-import { getModuleDefinition } from '../core/unit/define.js'
+import { getModuleDefinition } from '../core/design/unit/define.js'
 import { RedisCache } from './cache.js'
 import { redisStore } from './index.js'
 
-import type { LoggerLike } from '../core/unit/types.js'
+import type { LoggerLike } from '../core/design/unit/types.js'
 import type { RedisEnv, RedisStore } from './index.js'
 
 /**

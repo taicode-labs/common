@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { CLEANABLE_ENVS, assertCleanableEnvironment } from '../env/index.js'
+import { CLEANABLE_ENVS, assertCleanableEnvironment } from '../design/env/index.js'
 import {
   assertTestDatabaseSchema,
   deriveTestDatabaseUrl,

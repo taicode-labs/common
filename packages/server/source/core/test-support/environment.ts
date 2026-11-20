@@ -1,7 +1,7 @@
-import { loadEnvironment, resolveConfigEnv } from '../env/index.js'
+import { loadEnvironment, resolveConfigEnv } from '../design/env/index.js'
 import { resolveTestDatabase } from './database.js'
 
-import type { ConfigEnv } from '../env/index.js'
+import type { ConfigEnv } from '../design/env/index.js'
 
 /**
  * 结算**测试**数据库目标：加载测试层 → 闸门 → 结算 → 把测试连接串注入返回的 env 快照。
