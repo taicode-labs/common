@@ -195,7 +195,8 @@ export interface ServerDefinition<Stores, Configs, Clients, Services> {
 | seeds | ✅ 仅可清理环境 | ❌ | ✅ |
 | `listen` + 信号 | ✅ | ❌ | ❌（测试用 `inject`） |
 
-`generateOpenApi` 是**纯投影**：`buildOpenApi({ app, routes })` 只把身份块与路由声明映射成文档对象，
+`generateOpenApi` 是**纯投影**：`buildOpenApi({ app, routes })` 只把身份块与路由声明投影成 `zod-openapi` 的
+`createDocument` 入参（schemas / parameters / requestBody / responses / 3.0 差异由它产出），
 上面这些步骤一步都不跑——不建实例、不读 env / config、不构造任何单元。
 
 **四条硬约束**（不分入口）：
@@ -453,7 +454,7 @@ core 是**框架集成能力，禁止替换与修改**，也没有用户可覆�
 | `requestId` | 入站 `x-request-id` 存在且非空 → `trim` 后复用，否则 `randomUUID`；**统一回吐响应 header**，进日志，**不进响应体** | ✅ |
 | `cookie` | `@fastify/cookie`；domain 从 `server.domain` **请求期现读**（经 `readConfig` 闭包）；`sameSite: 'lax'`，`secure` 由 `ENV === 'production'` 决定 | ✅ |
 | `cors` | `@fastify/cors`；**没有 options**：允许来源只由 config 的 `cors` 键给出、**请求期现读**，`credentials` 固定 `true` | ✅ |
-| `openapi` | **纯投影**（`buildOpenApi`）：身份块 + 路由声明 → 文档对象，不经 Fastify、**不含任何 UI 插件**、**不注册路由**。业务路由与系统路由读同一份 schema（`compileRouterSchema()`）；文档挂在实例的 Symbol 槽上，`/system/openapi` 与 auth 权限目录共用同一份。`servers: [{ url: '/' }]`，`info.version` 取 `app.version`（必填） | ✅ |
+| `openapi` | **纯投影**（`buildOpenApi`）：身份块 + 路由声明 → 文档对象，不经 Fastify、**不含任何 UI 插件**、**不注册路由**。文档结构交给 `zod-openapi` 的 `createDocument`（`openapi: '3.0.3'`，`z.null()` 等 3.0 无法表达的类型由 `override` 归一），本仓只做 `Router → 入参` 的小适配。业务路由与系统路由读同一份 schema（`compileRouterSchema()`），系统路由的方法 / 路径 / 访问控制来自 `SYSTEM_ROUTE_DESCRIPTORS`（运行期注册与文档同源）；文档挂在实例的 Symbol 槽上，`/system/openapi` 与 auth 权限目录共用同一份。全局 `security: [{ bearerAuth: [] }]` 只是默认值，`NoLoginRequired` 路由逐条覆盖成 `security: []`。`servers: [{ url: '/' }]`，`info.version` 取 `app.version`（必填） | ✅ |
 | `logging` | logger 是**框架内部对象**（与 env 同一性质）：`createFastify(env, service)` 内建 pino，level 取 `LOG_LEVEL`（默认 `info`），固定 `redact` 凭证类字段；`development` / `test` 自动 `pino-pretty`，其余输出原始 NDJSON。没有 logging 单元 / config 键 / 插件 / 开关，业务不创建、不配置、不替换。`ctx.log` / `request.log` 是同一实例的派生，`LoggerLike` 只是结构类型。输出口径见 §7.5 | ✅（auto pretty 🚧） |
 | 文档出口 | `GET /system/openapi`（`NoLoginRequired`，原样返回、不套信封） | ✅ |
 | 系统路由 | 另外 4 条：`GET /`、`GET /health`、`POST /system/health`、`POST /system/info`（公开接口不得输出管理员 / 内部配置） | ✅ |
