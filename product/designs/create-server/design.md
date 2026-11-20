@@ -93,7 +93,7 @@
 - **框架内部形状不导出**：`ConfigAccess` / `ConfigRefreshChannel` / `CompiledModuleDefinition` / `CompiledStoreSeedDefinition` / `createModuleContext` / `runSeeds` / `cleanSeeds` 都留在内部。`RouteInfo` 同样不从包根导出，只作为 `TestServer.routes` 的元素类型出现。
 - **`LoggerLike` 只是结构类型**：logger 由框架内部创建（§7.5），没有创建函数、没有配置面；业务只用 `ctx.log` / `request.log`，需要标注类型时才用 `LoggerLike`。
 - **barrel 只再导出被业务实际用到的符号**：`SERVER_BRAND` / `isServer` / `DEFAULT_LOG_LEVEL` / `REQUEST_ID_HEADER` / `DOC_SPEC_ROUTE` / `signServiceToken` 等**不从包根导出**。
-- **`source/` 目前只有 `core/` 与 `index.ts`**：`schema/` / `redis/` / `redis-queue/` 还在 `old/`（eslint 忽略），**尚未迁回、也未导出**。`cors` 已归 core（零输入，§5.1）；`auth` / `rateLimit` 已是内置能力（`core/capabilities/`：能力单元 + 默认实现 + `override` 指向该单元，§5.2），**不导出 `createXxxPlugin` 工厂**。
+- **`source/` 目前只有 `core/` 与 `index.ts`**：`schema/` / `redis/` / `redis-queue/` 还在 `old/`（eslint 忽略），**尚未迁回、也未导出**。`core/` 按功能分目录（`auth/`、`rate-limit/`、`cors/`、`system-routes/`、`schema/`、`response/` …），不按「模块 / 能力」这类类型归档；`cors` 已归 core（零输入，§5.1）；`auth` / `rateLimit` 已是内置能力（能力单元 + 默认实现 + `override` 指向该单元，§5.2），**不导出 `createXxxPlugin` 工厂**。
 
 > **导出原则**：只导出调用方**真的需要握在手里的东西**。能被封装成「一个函数做完」的步骤就不要拆开导出——一旦导出，调用方就要负责调用时机与顺序，而**顺序本身就是安全属性**。测试库的闸门、`DATABASE_URL` 结算都属于这种情况：它们是 `createTestServer()` 的内部步骤。
 
