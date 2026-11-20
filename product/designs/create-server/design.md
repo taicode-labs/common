@@ -62,7 +62,7 @@
 
 **`database` / `redis` / `cache` 不在 core 里**：框架不持有它们，也不提供 Prisma 工厂；各仓在 store 单元里自行构造（§4.3）。**外部服务客户端也不在 core 里**：由各仓在 client 单元里构造（它们需要配置单元才能拿到地址 / 凭证，§4.5）。
 
-**「框架提供的工厂」不等于 core**：core 的判据是「框架替你**强制**、你**不能**替换」，不是「框架写了这段代码」。查询 / 列表 / 信封这些 zod 工厂虽然由框架提供（`source/schema/`），却**不在 core**——业务完全可以不用它们，不会有任何机制失效。
+**「框架提供的工厂」不等于 core**：core 的判据是「框架替你**强制**、你**不能**替换」，不是「框架写了这段代码」。查询 / 列表 / 信封这些 zod 工厂虽然由框架提供（`source/http/schema/`），却**不在 core**——业务完全可以不用它们，不会有任何机制失效。
 
 ---
 
@@ -99,8 +99,8 @@
 - **框架内部形状不导出**：`ConfigAccess` / `ConfigRefreshChannel` / `CompiledModuleDefinition` / `CompiledStoreSeedDefinition` / `createModuleContext` / `runSeeds` / `cleanSeeds` 都留在内部。`RouteInfo` 同样不从包根导出，只作为 `TestServer.routes` 的元素类型出现。
 - **`LoggerLike` 只是结构类型**：logger 由框架内部创建（§7.5），没有创建函数、没有配置面；业务只用 `ctx.log` / `request.log`，需要标注类型时才用 `LoggerLike`。
 - **barrel 只再导出被业务实际用到的符号**：`SERVER_BRAND` / `isServer` / `DEFAULT_LOG_LEVEL` / `REQUEST_ID_HEADER` / `DOC_SPEC_ROUTE` / `signServiceToken` 等**不从包根导出**。
-- **`source/` 的模块组织规则**：`core/` 之外，一个顶层目录 = 一个非内置模块 = `package.json` 的一个导出子路径，目录名与子路径同名（`schema/`、`redis/`、`redis-queue/`，后者 producer 是 client、consumer 是 service）；新增模块只建目录并注册 `exports`，不改 `core/`。依赖只能单向指向更底层：`redis-queue` → `redis` → `core`，`core/` 不得反向依赖任何模块。是否进根出口只由依赖决定——不把新的运行时依赖带进根入口的模块可随根导出（`schema`），否则只走子路径（`redis` / `redis-queue`）。目录按**功能**归档，不按 `modules/` / `capabilities/` 这类类型分桶；`core/` 内部同理（`auth/`、`rate-limit/`、`cors/`、`system-routes/`、`schema/`、`response/` …）。
-- **非内置模块内部沿用 core 的文件角色**：`index.ts` 只转出（不写实现）、`units.ts` 放单元工厂、`types.ts` 放公开类型、`test-helpers.ts` 放测试辅助；其余一概念一文件，文件名不重复模块名（`provider.ts` 而不是 `redis-queue-provider.ts`）。测试与被测文件同目录。
+- **`source/` 的模块组织规则**：`core/` 之外，顶层目录是**能力域**（一个外部系统或一类协议），不是「一个导出子路径一个目录」。`http/` 是 HTTP 契约域（`http/schema/` 提供查询 / 响应 zod 工厂，随根导出 + `./schema`）；`redis/` 是 Redis 域（域根提供 store / cache / client，`redis/queue/` 提供队列，走 `./redis-queue`）。域根放基础能力，子目录放派生能力；依赖只能 `子能力 → 域根 → core`，域与域之间不得互相依赖，`core/` 不得反向依赖任何域。导出名以能力为准，不要求与目录逐字一致（`./redis-queue` → `redis/queue/`，`./schema` → `http/schema/`）。是否进根出口只由依赖决定——不把新的运行时依赖带进根入口的域可随根导出（`http`），否则只走子路径（`redis`）。顶层仍按**功能域**归档，不按 `modules/` / `capabilities/` 这类类型分桶；`core/` 内部同理（`auth/`、`rate-limit/`、`cors/`、`system-routes/`、`schema/`、`response/` …）。
+- **域内沿用 core 的文件角色**：`index.ts` 只转出（不写实现）、`units.ts` 放单元工厂、`types.ts` 放公开类型、`test-helpers.ts` 放测试辅助；其余一概念一文件，文件名不重复模块名（`provider.ts` 而不是 `redis-queue-provider.ts`）。测试与被测文件同目录。
 - `cors` 已归 core（零输入，§5.1）；`auth` / `rateLimit` 已是内置能力（能力单元 + 默认实现 + `override` 指向该单元，§5.2），**不导出 `createXxxPlugin` 工厂**。
 
 > **导出原则**：只导出调用方**真的需要握在手里的东西**。能被封装成「一个函数做完」的步骤就不要拆开导出——一旦导出，调用方就要负责调用时机与顺序，而**顺序本身就是安全属性**。测试库的闸门、`DATABASE_URL` 结算都属于这种情况：它们是 `createTestServer()` 的内部步骤。
