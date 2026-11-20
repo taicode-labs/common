@@ -439,7 +439,7 @@ core 是**框架集成能力，禁止替换与修改**，也没有用户可覆�
 | `cookie` | `@fastify/cookie`；domain 从 `server.domain` **请求期现读**（经 `readConfig` 闭包）；`sameSite: 'lax'`，`secure` 由 `ENV === 'production'` 决定 | ✅ |
 | `cors` | `@fastify/cors`；**没有 options**：允许来源只由 config 的 `cors` 键给出、**请求期现读**，`credentials` 固定 `true` | 🚧 |
 | `openapi` | `@fastify/swagger`，**不含任何 UI 插件**，**不注册路由**；`servers: [{ url: '/' }]`，`info.version` 取 `app.version`（必填） | ✅ |
-| `logging` | logger 是**框架内部对象**（与 env 同一性质）：`createFastify(env)` 内建 pino，level 取 `LOG_LEVEL`（默认 `info`），固定 `redact` 凭证类字段；没有 logging 单元 / config 键 / 插件 / 开关，业务不创建、不配置、不替换。`ctx.log` / `request.log` 是同一实例的派生，`LoggerLike` 只是结构类型。输出口径见 §7.5 | ✅ |
+| `logging` | logger 是**框架内部对象**（与 env 同一性质）：`createFastify(env, service)` 内建 pino，level 取 `LOG_LEVEL`（默认 `info`），固定 `redact` 凭证类字段；`development` / `test` 自动 `pino-pretty`，其余输出原始 NDJSON。没有 logging 单元 / config 键 / 插件 / 开关，业务不创建、不配置、不替换。`ctx.log` / `request.log` 是同一实例的派生，`LoggerLike` 只是结构类型。输出口径见 §7.5 | ✅（auto pretty 🚧） |
 | 文档出口 | `GET /system/openapi`（`NoLoginRequired`，原样返回、不套信封） | 🚧 |
 | 系统路由 | 另外 4 条：`GET /`、`GET /health`、`POST /system/health`、`POST /system/info`（公开接口不得输出管理员 / 内部配置） | 🚧 |
 
@@ -622,7 +622,7 @@ export interface TestServer<Env, Stores, Configs, Clients, Services> {
 
 ```text
 resolveAppEnv(loadEnvironment())
-→ createFastify(env, service)             // pino（base: service / env）/ trustProxy / requestId 选项
+→ createFastify(env, service)             // pino（base: service / env；dev/test 自动 pretty）/ trustProxy / requestId 选项
 → createUnitRegistry(server, env, log)    // validateDefinition；未被覆盖的能力注入默认实现到各层头部；打 [boot] structure；启动自动重跑定时器（unref）
 → attachRegistry(app, registry)           // refreshConfig(app) 的通道
 → buildStores          // create 全部 → init 全部
@@ -715,13 +715,20 @@ loadEnvironment({ mode: 'test' })
 - **无 override 参数**：测试要替换依赖时**改组合，不改装配**（换一份 `defineServer` 传入 stub 单元）。一旦允许覆盖，测试就绕过了生产接线，绿得没有证明力。
 - **测试支撑的出口**：装配层 `createTestServer`；单元层 `createTestStore` / `createTestService`（📋 T5，未实现）；工具进程 env 出口 `loadRuntimeEnvironment`。**闸门 / 派生函数一律不导出**。
 
-### 7.5 启动日志：结构与过程（结构与阶段行 🚧）
+### 7.5 启动日志：结构与过程（结构与阶段行、auto pretty 🚧）
 
 **logger 归框架内部，与 env 同一性质**：`createFastify(env, service)` 里建 pino；`LOG_LEVEL` 是唯一能影响它的 env；`redact` 固定。没有 logging 单元、没有 config 键、没有插件、没有开关——业务代码不创建 logger、不注入 logger、不换 transport。单元 / 插件拿到的是同一实例派生的 `ctx.log`，路由拿 `request.log`；`LoggerLike` 只是方法形状的类型，公共契约里没有「怎么建」。
 
-**采集格式：JSON Lines（锁定）**。日志直接给采集端（pino + Grafana / Loki 面板），框架不做任何面向人的再渲染：
+**输出格式：按 `ENV` 自动二选一，业务无开关**。字段永远是同一套，只有渲染不同：
 
-- **一行一条完整 JSON**（pino 默认 NDJSON）写 stdout；**不 pretty、不加颜色、不换行、`msg` 不写多行文本**。任何环境同一种格式；本地要看颜色只能在进程外接 `pino-pretty` 管道，框架不提供开关。
+| `ENV` | 格式 | 用途 |
+|---|---|---|
+| `development` / `test` | `pino-pretty`（自动启用；`colorize` 只在 TTY 下开） | 本地开发与 vitest：可读、按字段对齐，不需要任何配置 |
+| 其他（`production` / 未设置 / 其他值） | pino 默认 NDJSON：一行一条完整 JSON | Loki + Grafana 采集；**不 pretty、不加颜色、不换行** |
+
+- **判定只看 `ENV`**：`development` / `test` → pretty，其余（含未设置）→ NDJSON；不看 `NODE_ENV`、CI 标志或 TTY（TTY 只决定 pretty 是否上色）。
+- **生产采集格式锁定 JSON Lines**：一行一条完整 JSON 写 stdout，`msg` 不写多行文本；开发用的可读格式不进入采集链路。
+- **`pino-pretty` 是框架自带依赖**（`dependencies`，不是 devDependencies）——业务仓和 CI 在 test 模式下也要解析得到它，业务不用安装、不用配置。实现用**同进程的 pretty 流**，不起 worker（测试退出时不会挂住事件循环）；要闭嘴只调 `LOG_LEVEL`。
 - **保留 pino 默认顶层字段**：`level`（数字）、`time`（epoch ms）、`pid`、`hostname`；不改 `messageKey`、不改 level 形状、不删 base 字段。`service` / `env` 作为**每条日志的 base 字段**由框架写入（`app.service` / `ENV`），调用点不再重复传。
 - **信息进字段，不进 `msg`**：`msg` 只放固定的短标签（`[boot] structure` / `[boot] services` / `[module] created`），动态值（`stage` / `unit` / `elapsedMs` / 计数 / `requestId`）一律顶层字段；不把名字、路径、错误信息拼进 `msg`。
 - **错误只走 `err`**：`log.error({ err, ... })`，用 pino 标准错误序列化（`type` / `message` / `stack`）；不用 `error` 键，不把堆栈字符串塞进 `msg`。
@@ -747,7 +754,7 @@ loadEnvironment({ mode: 'test' })
 | 结构 | `createUnitRegistry` 之后、任何单元 `create` 之前 | `msg='[boot] structure'`：`service` / `version` / `stores` / `configs` / `clients` / `services` / `plugins` / `routes` | **只读声明**（不读 env / config / 单元值）；层序 + 声明序；**一次一条**，不逐单元刷屏；只有名字 / `uses` / 标记，没有配置值与凭证 |
 | 过程 | 每个装配步 | `msg='[boot] <stage>'`：`stage` / `elapsedMs` / 该步计数（`units=3`、`routes=12`…）；`listen` 行带地址；`plugins` 行带各能力的实现来源 | 步名固定：`env` / `stores` / `core` / `configs` / `clients` / `services` / `plugins` / `routes` / `ready` / `seeds` / `listen`；单元明细 `[module] created` / `[module] initialized` 保持 `debug` |
 
-结构行的字段形状（实际输出是**单行** JSON，`level` / `time` / `pid` / `hostname` / `env` 这些 base 字段同时存在；关系由每个单元的 `uses` 表达，不画 ASCII 树——一条记录既干净又能按字段查）：
+结构行的字段形状（生产下是**单行** JSON，开发 / 测试下同一记录由 pino-pretty 展开；`level` / `time` / `pid` / `hostname` / `env` 这些 base 字段同时存在；关系由每个单元的 `uses` 表达，不画 ASCII 树——一条记录既干净又能按字段查）：
 
 ```jsonc
 {
@@ -767,7 +774,7 @@ loadEnvironment({ mode: 'test' })
 - `access` 原样来自路由声明（`public` / 角色 key 数组）。
 - 字段名全拼且固定：`service` / `stage` / `unit` / `elapsedMs` / `requestId`。
 
-过程行样例（下面按字段对齐便于阅读，部署时读这一段就知道卡在哪；实际每条都是一行 JSON）：
+过程行样例（下面按字段对齐便于阅读，部署时读这一段就知道卡在哪；生产下每条都是一行 JSON，开发 / 测试下由 pino-pretty 渲染）：
 
 ```text
 [boot] env       ENV=development  API_PORT=8080
@@ -806,7 +813,7 @@ loadEnvironment({ mode: 'test' })
 | 错误码字面量 | `NOT_IMPLEMENTED` / `INVALID_INPUT` / `UNKNOWN_ERROR` / `CONFIG_UNAVAILABLE` 等不得重命名 |
 | 服务名 | `account` / `expense` / `notice` / `release` / `observai`（权限注册键） |
 | 请求 ID | 进日志 + 进响应 header `x-request-id`；不进响应体；日志字段键名全拼 `requestId` |
-| 日志 | 由框架内部创建（`LOG_LEVEL` 是唯一入口），业务不创建 / 不配置 / 不替换；输出锁定 pino 默认 JSON Lines（单行、无 pretty / transport），`service` / `env` 为 base 字段；启动固定输出一条结构行 + 每阶段一条过程行；字段 `stage` / `unit` / `elapsedMs` 固定；错误只走 `err`；凭证打码；失败必须带 `stage`（§7.5） |
+| 日志 | 由框架内部创建（`LOG_LEVEL` 是唯一入口），业务不创建 / 不配置 / 不替换；输出按 `ENV` 自动选择——`development` / `test` 为 pino-pretty，其余为 pino 默认 JSON Lines（单行、无 pretty / transport）；`service` / `env` 为 base 字段；启动固定输出一条结构行 + 每阶段一条过程行；字段 `stage` / `unit` / `elapsedMs` 固定；错误只走 `err`；凭证打码；失败必须带 `stage`（§7.5） |
 | 错误判定 | `UserError.is()` / `SystemError.is()`（品牌守卫），**不用 `instanceof`** |
 | 单元可见性 | `ctx` 只含 `uses` 声明过的键；`env` 只属 store / config；路由拿不到 `stores` |
 | 声明序 | 同层只能引用前面声明的单元；关闭按层逆序 + 层内逆序 |
@@ -835,7 +842,7 @@ loadEnvironment({ mode: 'test' })
 - **后台资源仓**：queue consumer / cron 经 service 的 `init()` / `dispose()` 承接。
 - **测试数据改走 store `seeds`**（§4.8）：把散落在 `test/prisma.ts` / `helpers/database/reset.ts` / `beforeEach` 里的清库与灌样本逻辑搬成 seed 模块，列进所属 store 的 `seeds`。文件级装配一次，用例靠唯一数据隔离。
 - **必须同步改造的调用点**：`prisma.config.ts`、`test/global-setup.ts`、`test/prisma.ts`、`scripts/seed-*.ts` 改调 `loadRuntimeEnvironment()`；`vitest.config.ts` 不再做 env / 数据库结算，只保留 `API_PORT=0`。
-- **迁移注意（行为变更）**：① 日志**始终开启且输出口径固定**（结构行 + 阶段行，§7.5），需注入 `LOG_LEVEL`，业务仓不接 logger；② `cors` 开始读配置，迁移前核对各环境 `cors` 行；③ 配置**不再是启动期快照**（Proxy 活视图 + 节拍刷新），管理端写完配置要立刻生效时调 `refreshConfig(app)`；④ 同层 service 可以互相依赖，但**只能向前**。
+- **迁移注意（行为变更）**：① 日志**始终开启且输出口径固定**（结构行 + 阶段行，§7.5）：`development` / `test` 自动 pino-pretty，其余输出 JSON Lines；需注入 `LOG_LEVEL`，业务仓不接 logger；② `cors` 开始读配置，迁移前核对各环境 `cors` 行；③ 配置**不再是启动期快照**（Proxy 活视图 + 节拍刷新），管理端写完配置要立刻生效时调 `refreshConfig(app)`；④ 同层 service 可以互相依赖，但**只能向前**。
 - **落点顺序**：`M0`（common 落地）→ `M1`（`release` + `notice`）→ `M2`（`expense` + `observai`）→ `M3`（`account`）。每仓独立 PR，不跨仓合批。
 
 ---
@@ -864,7 +871,7 @@ loadEnvironment({ mode: 'test' })
 18. **`generateOpenApi` 不构造任何单元**：不跑 stores / configs / clients / services / plugins / seeds，不加载 `.env`；路由注册期不得读取视图（规则 C）。
 19. **`clean` 只属于 store**：持久数据只归 store，service / client 的 `clean` 无主（service 在 store 之后执行，client 不持有数据），config 的 `clean` 永远不被调用。内存态复位归 `reprovision()`；类型上只有 store 定义能写 `clean`。
 20. **内置能力 = 能力单元 + `override` 指向该单元 + 自动前置的 plugin**（2026-11-20，override 形态同日改为对象引用）：`auth`（service 单元）/ `rateLimit`（store 单元）由框架导出，单元的 `Value` 就是能力契约（`AuthService` / `RateLimitStore`），默认实现由单元自带；框架把它排在该层最前面，所以 `ctx.services.auth` / `ctx.stores.rateLimit` 可读、`uses: [auth]` 永远指向当前生效实现。覆盖只能通过 `override: <能力单元>` 声明目标（不是字符串），**单元名自取**，`create` 返回类型由目标单元推导，指错单元 / 指错层都是编译错误；`name` 恰好等于能力键 → 装配期重复名错误，同一能力两个覆盖 → 装配期报错。两个能力都按普通 plugin 实现并由框架放在 `plugins` 头部（auth → rateLimit → 业务插件），没有独立注册步骤；`defineServer` 的形状不变。
-21. **logger 是框架内部对象，日志分「结构 / 过程」两个面，格式锁定 JSON Lines**（2026-11-20）：与 env 同级，由 `createFastify(env, service)` 建好（`LOG_LEVEL` 是唯一旋钮），没有 logging 单元 / 配置键 / 插件 / 开关；业务只用 `ctx.log` / `request.log`。输出就是 pino 默认 NDJSON（单行、无 pretty / transport），保留 `level` / `time` / `pid` / `hostname`，`service` / `env` 作为每条日志的 base 字段，错误只走 `err`——这套格式直接供 Loki + Grafana 面板采集，因此字段名与形状不得按环境或按仓变化。装配开始打一条 `[boot] structure`（层序、`uses`、能力实现来源、插件执行序、路由与 `access`，只读声明），此后每步一条 `[boot] <stage>`（`info`，带 `elapsedMs` 与计数），单元明细留 `debug`；失败由入口记一次 `[boot] failed`（带 `stage` / `unit`）后回滚并原样抛出。
+21. **logger 是框架内部对象，日志分「结构 / 过程」两个面，格式按 `ENV` 自动选择**（2026-11-20）：与 env 同级，由 `createFastify(env, service)` 建好（`LOG_LEVEL` 是唯一旋钮），没有 logging 单元 / 配置键 / 插件 / 开关；业务只用 `ctx.log` / `request.log`。`development` / `test` 自动用 `pino-pretty`（同进程流，不额外配置）；其余环境输出 pino 默认 NDJSON（单行、无 pretty / transport），保留 `level` / `time` / `pid` / `hostname`，`service` / `env` 作为每条日志的 base 字段，错误只走 `err`——这套格式直接供 Loki + Grafana 面板采集，因此字段名与形状不得按环境或按仓变化，**只有渲染方式随 `ENV` 变**。装配开始打一条 `[boot] structure`（层序、`uses`、能力实现来源、插件执行序、路由与 `access`，只读声明），此后每步一条 `[boot] <stage>`（`info`，带 `elapsedMs` 与计数），单元明细留 `debug`；失败由入口记一次 `[boot] failed`（带 `stage` / `unit`）后回滚并原样抛出。
 
 ### 10.2 已被取代的裁定（只作历史，不得照着实现）
 
