@@ -1,5 +1,6 @@
 import { auth } from '../../../builtin/auth/index.js'
 import { createAuthPlugin } from '../../../builtin/auth/plugin.js'
+import { withFailureUnit } from '../../../builtin/logging/stage.js'
 import { createRateLimitPlugin, rateLimit } from '../../../builtin/rate-limit/index.js'
 import { compileRouter } from '../../router.js'
 import { getPluginDefinition } from '../define.js'
@@ -370,9 +371,9 @@ export function createUnitRegistry<Env>(server: UnitSource, env: AppEnv<Env>, lo
   const stopRefresh = scheduleConfigRefresh(configRefresh)
 
   // 结构行：只读声明，不读 env / config / 单元值；层序 + 声明序，一次一条（设计 §7.5）
+  // `service` / `env` 由 logger base 提供，这里不重复传
   log.info(
     {
-      service: definition.app.service,
       version: definition.app.version,
       stage: 'structure',
       stores: describeLayer(normalized.layers.store),
@@ -391,6 +392,17 @@ export function createUnitRegistry<Env>(server: UnitSource, env: AppEnv<Env>, lo
   )
 
   return registry
+}
+
+/**
+ * `[boot] plugins` 行：两个内置能力当前生效的实现来源（默认 / 接管单元名）。
+ *
+ * `rateLimit` 的默认实现是进程内存储，标签写成 `default/memory`；被接管时就是接管单元名。
+ */
+export function describeCapabilities(registry: UnitRegistry): Record<string, string> {
+  const auth = registry.layers.service.find((slot) => slot.capability === 'auth')?.implementedBy ?? 'default'
+  const rateLimit = registry.layers.store.find((slot) => slot.capability === 'rateLimit')?.implementedBy ?? 'default'
+  return { auth, rateLimit: rateLimit === 'default' ? 'default/memory' : rateLimit }
 }
 
 function describeLayer(slots: readonly LayerSlot[]): readonly Record<string, unknown>[] {
@@ -430,7 +442,11 @@ export async function buildConfigs(registry: UnitRegistry): Promise<void> {
     const values: Record<string, unknown> = {}
     for (const slot of slots) {
       const unitDefinition = getModuleDefinition(slot.unit)
-      values[slot.key] = await unitDefinition.create(createModuleContext(registry, slot.unit))
+      try {
+        values[slot.key] = await unitDefinition.create(createModuleContext(registry, slot.unit))
+      } catch (error) {
+        throw withFailureUnit(error, `config:${slot.key}`)
+      }
     }
     return values
   }
@@ -454,10 +470,10 @@ export async function buildConfigs(registry: UnitRegistry): Promise<void> {
   registry.configRefresh.attach(async (): Promise<void> => {
     try {
       apply(await loadOnce())
-      registry.log.debug({ service: registry.service, stage: 'config' }, '[config] refreshed')
+      registry.log.debug({ stage: 'config' }, '[config] refreshed')
     } catch (error) {
       // 手动刷新需要知道失败，所以这里抛；定时触发的那条路径在调用处吞掉
-      registry.log.error({ service: registry.service, stage: 'config', error }, '[config] refresh failed: keep previous value')
+      registry.log.error({ stage: 'config', err: error }, '[config] refresh failed: keep previous value')
       throw error
     }
   })
@@ -475,14 +491,22 @@ async function buildLayer(registry: UnitRegistry, kind: ModuleKind, slots: reado
   // 先全部 create，再全部 init：`init` 里可以依赖同层的全部实例都已存在
   for (const slot of slots) {
     const unitDefinition = getModuleDefinition(slot.unit)
-    target[slot.key] = await unitDefinition.create(createModuleContext(registry, slot.unit))
-    registry.log.debug({ service: registry.service, unit: `${kind}:${slot.key}`, stage: kind }, '[module] created')
+    try {
+      target[slot.key] = await unitDefinition.create(createModuleContext(registry, slot.unit))
+    } catch (error) {
+      throw withFailureUnit(error, `${kind}:${slot.key}`)
+    }
+    registry.log.debug({ unit: `${kind}:${slot.key}`, stage: kind }, '[module] created')
   }
 
   for (const slot of slots) {
     const unitDefinition = getModuleDefinition(slot.unit)
-    await unitDefinition.init?.(target[slot.key])
-    registry.log.debug({ service: registry.service, unit: `${kind}:${slot.key}`, stage: kind }, '[module] initialized')
+    try {
+      await unitDefinition.init?.(target[slot.key])
+    } catch (error) {
+      throw withFailureUnit(error, `${kind}:${slot.key}`)
+    }
+    registry.log.debug({ unit: `${kind}:${slot.key}`, stage: kind }, '[module] initialized')
   }
 }
 
@@ -560,8 +584,12 @@ export function registerRoutersOn(app: FastifyInstance, routers: readonly AnyRou
 export async function registerSurfacesOn(app: FastifyInstance, registry: UnitRegistry): Promise<void> {
   for (const slot of registry.plugins) {
     const pluginDefinition = getPluginDefinition(slot.plugin)
-    await pluginDefinition.setup(app as unknown as AppInstance, createPluginContext(registry, pluginDefinition.uses))
-    registry.log.debug({ service: registry.service, unit: `plugin:${pluginDefinition.name}`, stage: 'plugins' }, '[plugin] setup')
+    try {
+      await pluginDefinition.setup(app as unknown as AppInstance, createPluginContext(registry, pluginDefinition.uses))
+    } catch (error) {
+      throw withFailureUnit(error, `plugin:${pluginDefinition.name}`)
+    }
+    registry.log.debug({ unit: `plugin:${pluginDefinition.name}`, stage: 'plugins' }, '[plugin] setup')
   }
 }
 
@@ -609,7 +637,7 @@ export async function disposeUnits(registry: UnitRegistry): Promise<void> {
       try {
         await unitDefinition.dispose(values[kind][slot.key])
       } catch (error) {
-        registry.log.error({ service: registry.service, unit: `${kind}:${slot.key}`, stage: 'shutdown', error }, '[module] dispose failed')
+        registry.log.error({ unit: `${kind}:${slot.key}`, stage: 'shutdown', err: error }, '[module] dispose failed')
       }
     }
   }
@@ -628,6 +656,6 @@ export async function cleanUnits(registry: UnitRegistry): Promise<void> {
       continue
     }
     await unitDefinition.clean(registry.stores[slot.key])
-    registry.log.debug({ service: registry.service, unit: `store:${slot.key}`, stage: 'clean' }, '[module] cleaned')
+    registry.log.debug({ unit: `store:${slot.key}`, stage: 'clean' }, '[module] cleaned')
   }
 }

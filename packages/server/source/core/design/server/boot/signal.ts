@@ -25,7 +25,7 @@ export function attachSignalHandlers(app: FastifyInstance, log: LoggerLike): () 
         process.exit(code)
       },
       (error: unknown) => {
-        log.error({ error }, '[server] error during shutdown')
+        log.error({ err: error }, '[server] error during shutdown')
         process.exit(1)
       },
     )
@@ -34,7 +34,7 @@ export function attachSignalHandlers(app: FastifyInstance, log: LoggerLike): () 
   const onSigterm = (): void => shutdown('SIGTERM', 0)
   const onSigint = (): void => shutdown('SIGINT', 0)
   const onUncaught = (error: unknown): void => {
-    log.error({ error }, '[server] uncaught exception')
+    log.error({ err: error }, '[server] uncaught exception')
     shutdown('uncaughtException', 1)
   }
   const onRejection = (reason: unknown): void => {

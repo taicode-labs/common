@@ -1,3 +1,4 @@
+import { withFailureUnit } from '../../../builtin/logging/stage.js'
 import { getStoreSeedDefinition, resolveSeedOrder } from '../../unit/store-seed.js'
 
 import type { UnitRegistry } from './modules.js'
@@ -9,21 +10,25 @@ import type { UnitRegistry } from './modules.js'
  * 只拿自己的 store 值与 `{ env, log }`。
  *
  * 不在这里刷新 configs：`reset()` 与装配入口的刷新时机不同（reset 无论有没有 seed 都要
- * 回到当前配置）。返回**是否有 seed 被装载**，入口据此决定要不要多跑一次 config。
+ * 回到当前配置）。返回**装载的 seed 数量**（`0` 表示没有 seed），入口据此决定要不要多跑一次 config。
  */
-export async function runSeeds(registry: UnitRegistry): Promise<boolean> {
+export async function runSeeds(registry: UnitRegistry): Promise<number> {
   const order = resolveSeedOrder(registry.definition)
   if (order.length === 0) {
-    return false
+    return 0
   }
 
   for (const entry of order) {
     const seedDefinition = getStoreSeedDefinition(entry.seed)
-    await seedDefinition.load(registry.stores[entry.storeName], { env: registry.env, log: registry.log })
-    registry.log.debug({ service: registry.service, unit: `seed:${seedDefinition.name}`, stage: 'seeds' }, '[seed] loaded')
+    try {
+      await seedDefinition.load(registry.stores[entry.storeName], { env: registry.env, log: registry.log })
+    } catch (error) {
+      throw withFailureUnit(error, `seed:${seedDefinition.name}`)
+    }
+    registry.log.debug({ unit: `seed:${seedDefinition.name}`, stage: 'seeds' }, '[seed] loaded')
   }
 
-  return true
+  return order.length
 }
 
 /**
@@ -42,6 +47,6 @@ export async function cleanSeeds(registry: UnitRegistry): Promise<void> {
       continue
     }
     await seedDefinition.clean(registry.stores[entry.storeName], { env: registry.env, log: registry.log })
-    registry.log.debug({ service: registry.service, unit: `seed:${seedDefinition.name}`, stage: 'seeds' }, '[seed] cleaned')
+    registry.log.debug({ unit: `seed:${seedDefinition.name}`, stage: 'seeds' }, '[seed] cleaned')
   }
 }

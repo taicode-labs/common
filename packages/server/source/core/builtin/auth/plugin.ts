@@ -133,21 +133,21 @@ async function submitPermissionOperations(service: AuthService, log: LoggerLike,
   const { operations, roles } = catalog
 
   if (!version) {
-    log.warn({ stage: 'ready', service: serviceName }, '[auth] 身份块 version 为空：权限目录将无法按版本归组')
+    log.warn({ stage: 'ready' }, '[auth] 身份块 version 为空：权限目录将无法按版本归组')
   }
 
   if (operations.length === 0) {
-    log.warn({ stage: 'ready', service: serviceName, version }, '[auth] 未采集到任何带 operationId 的路由，跳过权限目录自注册（请检查路由 schema）')
+    log.warn({ stage: 'ready', version }, '[auth] 未采集到任何带 operationId 的路由，跳过权限目录自注册（请检查路由 schema）')
     return
   }
 
   const result = await catchIt(service.registerPermissionOperations({ service: serviceName, version, operations, roles }))
   if (result.isError()) {
-    log.error({ stage: 'ready', err: result.error, service: serviceName, version, count: operations.length, roles: roles.length }, '[auth] 权限目录自注册失败（不阻断启动）')
+    log.error({ stage: 'ready', err: result.error, version, count: operations.length, roles: roles.length }, '[auth] 权限目录自注册失败（不阻断启动）')
     return
   }
 
-  log.info({ stage: 'ready', service: serviceName, version, count: operations.length, roles: roles.length }, '[auth] 权限目录自注册完成')
+  log.info({ stage: 'ready', version, count: operations.length, roles: roles.length }, '[auth] 权限目录自注册完成')
 }
 
 export interface AuthPluginOptions {

@@ -7,6 +7,7 @@ import {
   buildServices,
   buildStores,
   createUnitRegistry,
+  describeCapabilities,
   registerRoutersOn,
   registerSurfacesOn,
   resolveAppEnv,
@@ -14,13 +15,14 @@ import {
 } from './boot/modules.js'
 import { runSeeds } from './boot/seeds.js'
 import { attachSignalHandlers } from './boot/signal.js'
+import { runBootStage } from '../../builtin/logging/stage.js'
 import { CLEANABLE_ENVS, loadEnvironment } from '../env/index.js'
 import { buildOpenApi } from '../../builtin/openapi/index.js'
 import { registerSystemRoutes } from '../../builtin/system-routes/index.js'
 
 import type { ClientUnit, ConfigUnit, ServiceUnit, StoreUnit } from '../unit/define.js'
 import type { ConfigEnv } from '../env/index.js'
-import type { AppInstance, OpenApiDocument } from '../unit/types.js'
+import type { AppInstance, LoggerLike, OpenApiDocument } from '../unit/types.js'
 import type { Server } from './define.js'
 import type { FastifyInstance } from 'fastify'
 
@@ -36,6 +38,13 @@ function resolvePort(env: ConfigEnv): number {
   return parsed
 }
 
+/** `[boot] listen` 行里的实际地址（`API_PORT=0` 时是内核分配的端口） */
+function formatAddress(app: FastifyInstance): string {
+  const address = app.server.address()
+  return typeof address === 'object' && address !== null ? `${address.address}:${address.port}` : String(address)
+}
+
+
 /**
  * `startServer()`——真正跑起来：构造单元、装 core / 内置中间件 / 插件 / 路由、`listen`、装信号。
  *
@@ -43,9 +52,12 @@ function resolvePort(env: ConfigEnv): number {
  * `listen` 与信号处理器：
  * ```
  * env → stores(create+init) → core → configs(首份 + 60s 重跑) → clients → services
- *     → system routes → plugins → routes → onClose → ready → readyTasks
+ *     → plugins → routes(系统路由 + 业务路由) → ready → readyTasks
  *     → seeds(仅可清理环境) → listen(+ signal)
  * ```
+ *
+ * 每一步都经 `runBootStage` 打一条 `[boot] <stage>`（`info`，带 `elapsedMs` 与计数）；失败时
+ * 只打**一条** `[boot] failed`（`stage` + 出错 `unit`），随后回滚并原样抛出（设计 §7.5）。
  *
  * 返回**原生 `FastifyInstance`**：不包 `fastify-plugin`、不返回包装对象。
  * 失败时已构造的单元按关闭序释放，不会漏掉连接池；错误原样抛给调用方。
@@ -53,37 +65,18 @@ function resolvePort(env: ConfigEnv): number {
 export async function startServer<Env, Stores extends readonly StoreUnit[], Configs extends readonly ConfigUnit[], Clients extends readonly ClientUnit[], Services extends readonly ServiceUnit[]>(
   server: Server<Env, Stores, Configs, Clients, Services>,
 ): Promise<AppInstance> {
+  const envStartedAt = performance.now()
   const env = resolveAppEnv<Env>(loadEnvironment())
-  const app = createFastify(env)
-  const registry = createUnitRegistry(server, env, app.log)
+  const envElapsedMs = Math.round(performance.now() - envStartedAt)
+
+  const app = createFastify(env, server.definition.app.service)
+  const log = app.log as unknown as LoggerLike
+
+  // env 阶段还没有 logger：这一行在实例建成之后补报；加载失败只能直接抛给调用方
+  log.info({ stage: 'env', apiPort: Number(env.API_PORT), elapsedMs: envElapsedMs }, '[boot] env')
+
+  const registry = createUnitRegistry(server, env, log)
   attachRegistry(app, registry)
-
-  try {
-    await buildStores(registry)
-    await registerCore(app, {
-      identity: server.definition.app,
-      roles: server.definition.roles,
-      routes: server.definition.routes,
-      env,
-      readConfig: (key: string) => readConfigKey(registry.configAccess.view, key),
-    })
-    await buildConfigs(registry)
-    await buildClients(registry)
-    await buildServices(registry)
-
-    registerSystemRoutes(app as unknown as AppInstance, {
-      identity: server.definition.app,
-      services: registry.services,
-      readConfig: (key: string) => readConfigKey(registry.configAccess.view, key),
-    })
-    await registerSurfacesOn(app, registry)
-    registerRoutersOn(app, server.definition.routes, registry)
-  } catch (error) {
-    // 装配中途失败：还没挂 `onClose`，手动释放已经构造出来的单元
-    await registry.close()
-    await app.close()
-    throw error
-  }
 
   // 关闭序挂在 `onClose` 上：`app.close()` 与信号处理器走的都是这一条
   app.addHook('onClose', async () => {
@@ -97,23 +90,68 @@ export async function startServer<Env, Stores extends readonly StoreUnit[], Conf
     detachSignalHandlers()
   })
 
-  await app.ready()
-  await runReadyTasks(registry)
-
-  // 生产环境本来就不该有预置数据：跳过而不是抛错（`createTestServer` 由闸门决定）
-  if (CLEANABLE_ENVS.includes(env.ENV) && (await runSeeds(registry))) {
-    // seed 可能写配置源（如 SystemConfig 表）：同一次装配内读到的必须已经是新值
-    await registry.configRefresh.refresh()
-  }
-
   try {
-    await app.listen({ port: resolvePort(env), host: DEFAULT_HOST })
+    await runBootStage(log, 'stores', () => buildStores(registry), () => ({ units: registry.layers.store.length }))
+    await runBootStage(log, 'core', () =>
+      registerCore(app, {
+        identity: server.definition.app,
+        roles: server.definition.roles,
+        routes: server.definition.routes,
+        env,
+        readConfig: (key: string) => readConfigKey(registry.configAccess.view, key),
+      }),
+    )
+    await runBootStage(log, 'configs', () => buildConfigs(registry), () => ({ units: registry.layers.config.length }))
+    await runBootStage(log, 'clients', () => buildClients(registry), () => ({ units: registry.layers.client.length }))
+    await runBootStage(log, 'services', () => buildServices(registry), () => ({ units: registry.layers.service.length }))
+
+    // 内置能力插件（auth → rateLimit）由 `registerSurfacesOn` 前置，业务插件按声明序执行
+    await runBootStage(log, 'plugins', () => registerSurfacesOn(app, registry), () => ({
+      plugins: registry.plugins.length,
+      ...describeCapabilities(registry),
+    }))
+
+    // 系统路由先于业务路由（设计 §8）：两者都不进 `TestServer.routes` 之外的注册表
+    await runBootStage(
+      log,
+      'routes',
+      async () => {
+        registerSystemRoutes(app as unknown as AppInstance, {
+          identity: server.definition.app,
+          services: registry.services,
+          readConfig: (key: string) => readConfigKey(registry.configAccess.view, key),
+        })
+        registerRoutersOn(app, server.definition.routes, registry)
+      },
+      () => ({ routes: registry.routes.length }),
+    )
+
+    await runBootStage(
+      log,
+      'ready',
+      async () => {
+        await app.ready()
+        await runReadyTasks(registry)
+      },
+      () => ({ tasks: registry.readyTasks.length }),
+    )
+
+    // 生产环境本来就不该有预置数据：跳过而不是抛错（`createTestServer` 由闸门决定）
+    const seeds = await runBootStage(log, 'seeds', () => (CLEANABLE_ENVS.includes(env.ENV) ? runSeeds(registry) : 0), (count) => ({ seeds: count }))
+    if (seeds > 0) {
+      // seed 可能写配置源（如 SystemConfig 表）：同一次装配内读到的必须已经是新值
+      await registry.configRefresh.refresh()
+    }
+
+    await runBootStage(log, 'listen', () => app.listen({ port: resolvePort(env), host: DEFAULT_HOST }), () => ({ address: formatAddress(app) }))
   } catch (error) {
+    // `[boot] failed` 已由 `runBootStage` 打过一次：这里只负责释放已构造的单元并原样抛出
+    await registry.close()
     await app.close()
     throw error
   }
 
-  detachSignalHandlers = attachSignalHandlers(app, app.log)
+  detachSignalHandlers = attachSignalHandlers(app, log)
 
   return app as unknown as AppInstance
 }
@@ -136,7 +174,7 @@ export async function refreshConfig(app: FastifyInstance): Promise<void> {
  *
  * 文档 = **身份块 + 路由声明**的纯投影（`buildOpenApi`）：不建 Fastify、不读 env / config、
  * 不构造任何单元，因此构建期不需要数据库、Redis 或任何运行期配置。
- * 路由的 `handler` 完全不会被执行。
+ * 路由的 `handler` 完全不会被执行；这里也不打任何 `[boot]` 行。
  */
 export async function generateOpenApi<Env, Stores extends readonly StoreUnit[], Configs extends readonly ConfigUnit[], Clients extends readonly ClientUnit[], Services extends readonly ServiceUnit[]>(
   server: Server<Env, Stores, Configs, Clients, Services>,

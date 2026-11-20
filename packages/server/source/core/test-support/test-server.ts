@@ -6,12 +6,14 @@ import {
   buildServices,
   buildStores,
   createUnitRegistry,
+  describeCapabilities,
   registerRoutersOn,
   registerSurfacesOn,
   resolveAppEnv,
   runReadyTasks,
 } from '../design/server/boot/modules.js'
 import { cleanSeeds, runSeeds } from '../design/server/boot/seeds.js'
+import { runBootStage } from '../builtin/logging/stage.js'
 import { assertCleanableEnvironment } from '../design/env/index.js'
 import { registerSystemRoutes } from '../builtin/system-routes/index.js'
 import { maskDatabaseUrl } from './database.js'
@@ -107,51 +109,81 @@ export async function createTestServer<Env, Stores extends readonly StoreUnit[],
   server: Server<Env, Stores, Configs, Clients, Services>,
 ): Promise<TestServer<Env, Stores, Configs, Clients, Services>> {
   // 闸门 + 结算测试连接串全在框架内部：测试目标只注入本次装配的 env 快照，不改写全局 process.env
+  const envStartedAt = performance.now()
   const env = resolveAppEnv<Env>(prepareTestDatabase())
+  const envElapsedMs = Math.round(performance.now() - envStartedAt)
 
-  return assemble(server, env)
+  return assemble(server, env, envElapsedMs)
 }
 
 /** 一次完整装配（`createTestServer` 与 `reprovision()` 共用**同一条**路径） */
-async function assemble<Env, Stores extends readonly StoreUnit[], Configs extends readonly ConfigUnit[], Clients extends readonly ClientUnit[], Services extends readonly ServiceUnit[]>(server: Server<Env, Stores, Configs, Clients, Services>, env: AppEnv<Env>): Promise<TestServer<Env, Stores, Configs, Clients, Services>> {
-  const app = createFastify(env)
+async function assemble<Env, Stores extends readonly StoreUnit[], Configs extends readonly ConfigUnit[], Clients extends readonly ClientUnit[], Services extends readonly ServiceUnit[]>(server: Server<Env, Stores, Configs, Clients, Services>, env: AppEnv<Env>, envElapsedMs = 0): Promise<TestServer<Env, Stores, Configs, Clients, Services>> {
+  const app = createFastify(env, server.definition.app.service)
   const log = app.log as unknown as LoggerLike
+
+  // 与 `startServer` 同一套结构行 / 过程行：测试看到的结构必须与生产同源
+  log.info({ stage: 'env', apiPort: Number(env.API_PORT), elapsedMs: envElapsedMs }, '[boot] env')
+
   const registry = createUnitRegistry(server, env, log)
   attachRegistry(app, registry)
-
-  await buildStores(registry)
-  await registerCore(app, {
-    identity: server.definition.app,
-    roles: server.definition.roles,
-    routes: server.definition.routes,
-    env,
-    readConfig: (key: string) => (registry.configAccess.view as Record<string, unknown>)[key],
-  })
-  await buildConfigs(registry)
-  await buildClients(registry)
-  await buildServices(registry)
-
-  registerSystemRoutes(app as unknown as AppInstance, {
-    identity: server.definition.app,
-    services: registry.services,
-    readConfig: (key: string) => (registry.configAccess.view as Record<string, unknown>)[key],
-  })
-  await registerSurfacesOn(app, registry)
-  registerRoutersOn(app, server.definition.routes, registry)
 
   app.addHook('onClose', async () => {
     await registry.close()
   })
 
-  await app.ready()
-  await runReadyTasks(registry)
-  // 入口闸门已经保证可清理环境：这里无条件装载，失败即整个入口失败
-  if (await runSeeds(registry)) {
-    // seed 可能写配置源：同一次装配内读到的必须已经是新值
-    await registry.configRefresh.refresh()
+  try {
+    await runBootStage(log, 'stores', () => buildStores(registry), () => ({ units: registry.layers.store.length }))
+    await runBootStage(log, 'core', () =>
+      registerCore(app, {
+        identity: server.definition.app,
+        roles: server.definition.roles,
+        routes: server.definition.routes,
+        env,
+        readConfig: (key: string) => (registry.configAccess.view as Record<string, unknown>)[key],
+      }),
+    )
+    await runBootStage(log, 'configs', () => buildConfigs(registry), () => ({ units: registry.layers.config.length }))
+    await runBootStage(log, 'clients', () => buildClients(registry), () => ({ units: registry.layers.client.length }))
+    await runBootStage(log, 'services', () => buildServices(registry), () => ({ units: registry.layers.service.length }))
+    await runBootStage(log, 'plugins', () => registerSurfacesOn(app, registry), () => ({ plugins: registry.plugins.length, ...describeCapabilities(registry) }))
+    await runBootStage(
+      log,
+      'routes',
+      async () => {
+        registerSystemRoutes(app as unknown as AppInstance, {
+          identity: server.definition.app,
+          services: registry.services,
+          readConfig: (key: string) => (registry.configAccess.view as Record<string, unknown>)[key],
+        })
+        registerRoutersOn(app, server.definition.routes, registry)
+      },
+      () => ({ routes: registry.routes.length }),
+    )
+
+    await runBootStage(
+      log,
+      'ready',
+      async () => {
+        await app.ready()
+        await runReadyTasks(registry)
+      },
+      () => ({ tasks: registry.readyTasks.length }),
+    )
+
+    // 入口闸门已经保证可清理环境：这里无条件装载，失败即整个入口失败
+    const seeds = await runBootStage(log, 'seeds', () => runSeeds(registry), (count) => ({ seeds: count }))
+    if (seeds > 0) {
+      // seed 可能写配置源：同一次装配内读到的必须已经是新值
+      await registry.configRefresh.refresh()
+    }
+  } catch (error) {
+    // `[boot] failed` 已由 `runBootStage` 打过一次：这里只负责释放已构造的单元并原样抛出
+    await registry.close()
+    await app.close()
+    throw error
   }
 
-  log.info({ service: registry.service, database: maskDatabaseUrl(env.DATABASE_URL), env: env.ENV }, '[test-server] ready（测试实例不会监听端口）')
+  log.info({ database: maskDatabaseUrl(env.DATABASE_URL) }, '[test-server] ready（测试实例不会监听端口）')
 
   return {
     app: app as unknown as AppInstance,

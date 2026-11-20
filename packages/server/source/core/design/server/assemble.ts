@@ -22,11 +22,11 @@ import type { FastifyInstance } from 'fastify'
  * 内置模块与能力（auth、rateLimit、system-routes 等）在 `builtin/` 下各有功能目录。
  */
 
-/** 运行期实例：pino logger + requestId + `trustProxy` */
-export function createFastify(env: ConfigEnv): FastifyInstance {
+/** 运行期实例：pino logger（`service` / `env` 是 base 字段）+ requestId + `trustProxy` */
+export function createFastify(env: ConfigEnv, service: string): FastifyInstance {
   return Fastify({
     trustProxy: true,
-    logger: createLoggerOptions(env),
+    logger: createLoggerOptions(env, service),
     ...createRequestIdOptions(),
   })
 }
