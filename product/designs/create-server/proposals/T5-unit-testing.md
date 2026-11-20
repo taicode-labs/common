@@ -3,8 +3,8 @@
 > 前置：`design.md` §7（测试支撑）、`T1-test-support-gaps.md`、`T4-store-seeds.md`。
 > 状态：**提案**（helpers 尚未实现；`createTestServiceContext` 是旧架构的遗留名字，已不存在）。
 > 结论：保留 `createTestServer` 作为**装配层**唯一入口；新增 `createTestStore` / `createTestService`
-> 两个**单元层**入口——同一套 `create` / `init` 工厂、同一份 ctx 构造，不走 env / DB 闸门、
-> 不发 HTTP，依赖由调用方显式给值。两者之间还有一层「真实装配但不发 HTTP」
+> 两个**单元层**入口——同一套 `create` / `init` 工厂、同一份 ctx 构造、同一份 env 结算，
+> 不要求数据库、不发 HTTP，依赖由调用方显式给值。两者之间还有一层「真实装配但不发 HTTP」
 > （`createTestServer` + `ts.services.x`），不在本提案的新增范围内，但要在文档里说清楚。
 
 ---
@@ -23,7 +23,7 @@
 
 | 层 | 入口 | 证明什么 | 代价 |
 |---|---|---|---|
-| 单元层 | `createTestStore` / `createTestService` | 这个单元的规则、状态变化、错误分支 | 毫秒级，无 env / DB / HTTP |
+| 单元层 | `createTestStore` / `createTestService` | 这个单元的规则、状态变化、错误分支 | 毫秒级，不要求数据库、不发 HTTP；env 与装配层同一份结算 |
 | 装配层 | `createTestServer` | 接线、路由、信封、中间件、seeds、关闭序 | 需要测试环境，慢一些 |
 
 **两层用同一份 `create` / `init` / `clean` / `dispose`**，单元层只是「替调用方把 ctx 拼出来」，
@@ -51,8 +51,8 @@ export interface TestUnit<Value> {
 }
 
 export interface TestStoreOptions<Env = object> {
-  /** 覆盖 `ctx.env` 的字段（默认取当前 `process.env` 的字符串快照，不过任何闸门） */
-  env?: Partial<AppEnv<Env>>
+  /** 叠在测试 env 结算之上的代码覆盖（最高一层）；`ENV` 身份不在这里改 */
+  env?: Partial<Omit<AppEnv<Env>, 'ENV'>>
   /** 默认是静默 logger；需要断言日志时传入 */
   log?: LoggerLike
 }
@@ -84,6 +84,23 @@ export function createTestService<Name extends string, Value, Env, Uses extends 
   ...args: ServiceDepsArg<Uses>
 ): Promise<TestUnit<Value>>
 ```
+
+### 1.1 env 结算
+
+`ctx.env` 与装配层同源：`createTestStore` 调 `prepareTestEnvironment()`（与 `createTestServer`
+同一个函数，见 §5 第 0 步），再用 `resolveAppEnv` 展开扩展字段，最后合并 `options.env`。
+优先级（低 → 高）：
+
+```
+框架默认 < 进程 / CI 注入 < .env.dev < .env < .env.local < .env.test < .env.test.local < options.env
+```
+
+- **`ENV` 是唯一例外**：始终以进程注入为准（没注入时才由文件决定，文件也没有就是 `test`）。
+  否则 `.env.test` 里的 `ENV=test` 会遮住 CI 注入的 `ENV=production`，可清理环境闸门就看不到
+  真实身份。`options.env` 的类型也把 `ENV` 排除在外。
+- `mode: 'runtime'`（`startServer` / 工具进程）不变：进程注入仍高于任何文件。
+- CI 想改测试目标：写 `.env.test.local`（机器级、gitignored）或给 `options.env`；两者同时写
+  同一个键时 `options.env` 赢。
 
 `uses` 以只读幻影字段留在 `ServiceUnit` 上（永不赋值，与 `value?` / `env?` 同一手法），
 `defineService` 的返回值因此带着 `Uses` 元组。它加在**第 4 个泛型**上，`ModuleUnit` 本身不用动：
@@ -134,9 +151,10 @@ await dispose()          // 调 store 自己的 dispose()
 
 - **默认不装载 seeds**：seeds 属于装配期（`T4`），依赖 `deps` 拓扑与其它 store；单元测试直接
   构造自己需要的状态，比「跑一遍种子再断言」更小、更明确。
-- 需要固定 env 时：`createTestStore(dbStore, { env: { DATABASE_URL: '…' } })`。这一步**不过**
-  测试库闸门——闸门保护的是「别连到生产库」，单元层默认不连任何东西；真连库的 store 测试
-  应该走装配层。
+- 需要固定 env 时：`createTestStore(dbStore, { env: { DATABASE_URL: '…' } })`——代码覆盖是最高
+  一层。默认按测试 env 结算（进程注入 + `.env*` 文件），没有连接串时 `DATABASE_URL` 就是 `''`，
+  不需要伪造；有连接串时与装配层走同一条 `_test` 派生与 schema 闸门。真连库的 store 测试仍应
+  优先走装配层。
 
 ### 2.2 单 service
 
@@ -208,8 +226,9 @@ expect(ts.services.todo.list()).toHaveLength(3)
 4. `createTestService`：先按 `uses` 把 deps 校验成四份视图（不缺、不多，报错点名
    `clients.profile` 这样的完整键），再同上面一样构造。
 5. 默认 logger：`{ debug() {}, info() {}, warn() {}, error() {} }`；`log` 可覆盖。
-6. env 默认：`process.env` 里的字符串字段直接作为 `AppEnv<Env>`；**不调用**
-   `prepareTestDatabase()`、`assertCleanableEnvironment()` 或任何派生逻辑。
+6. env 结算：调 `prepareTestEnvironment()`（T3 §3.2 第 1 步），再 `resolveAppEnv` 展开扩展字段，
+   最后合并 `options.env`。为此 `mode: 'test'` 的 `loadLayers` 改成「进程 env 铺底 → 文件逐层
+   覆盖」，`ENV` 仍从进程注入恢复；`mode: 'runtime'` 不变（§1.1）。
 7. 两个 helper 与 `TestUnit` / `TestStoreOptions` / `TestServiceDeps` 从 `core/index.ts` 导出；
    `seed` 装载器仍不导出。
 
@@ -220,7 +239,7 @@ expect(ts.services.todo.list()).toHaveLength(3)
 | `createTestConfig` / `createTestClient` | config/client 通常就是普通对象，直接写字面量更短；需要真实工厂时走装配层 |
 | 自动递归构造 `uses` 里的 service | 会变成第二个装配器，隐藏依赖顺序；依赖显式给值更清楚 |
 | 在单元层跑 seeds / `readyTasks` | 属于装配期；单元层要状态就自己构造 |
-| 直连数据库的 store 单测 | 测试库闸门在装配层；需要真实连接的 store 用 `createTestServer` + `ts.stores.x` |
+| 直连数据库的 store 的单测 | 单元层不替它管理连接；需要真实连接的 store 用 `createTestServer` + `ts.stores.x` |
 | `vi.mock` / 模块级替换 | 绕开 `uses` 声明，测试测到的是另一套接线 |
 | `as unknown as XxxContext` | helper 的作用就是让这句话不再出现 |
 
@@ -239,14 +258,18 @@ expect(ts.services.todo.list()).toHaveLength(3)
 
 4. `createTestStore` 返回 `create` 的返回值，`init` 已调用；`clean()` / `dispose()` 调的是定义里
    那两个函数，未定义时是 no-op。
-5. `createTestStore` 的 `env` 覆盖生效，未覆盖字段来自 `process.env` 快照。
+5. `options.env` 覆盖生效；未覆盖字段按测试 env 阶梯结算（进程 env < 文件），没有 `.env` 文件时
+   等于进程 env。
 6. `createTestService` 缺一个 `uses` 依赖 → 抛错并点名完整键；多给一个键 → 抛错。
 7. `createTestService` 的 `ctx` 只含 `uses` 里的键，且与装配器构造出的 `ctx` 逐键一致
    （两边调的是同一个 `createModuleContext`）。
-8. 两个 helper 都不触发 env / schema 闸门（不设置 `TEST_DATABASE_URL` 也能跑）。
-9. 用 helper 写的 demo 测试能覆盖一个 store 和一个 service，且与同名的 `createTestServer`
-   测试结论一致。
-10. 既有测试不改、全绿。
+8. 两个 helper 不要求 `TEST_DATABASE_URL`：没有连接串时 `DATABASE_URL === ''`；有连接串时
+   `_test` 派生与 schema 闸门与装配层一致。
+9. `mode: 'test'` 下文件覆盖进程注入，`ENV` 仍以进程注入为准；`mode: 'runtime'` 下进程注入
+   覆盖文件（既有行为不变）。
+10. 用 helper 写的 demo 测试能覆盖一个 store 和一个 service，且与同名的 `createTestServer`
+    测试结论一致。
+11. 既有测试不改、全绿。
 
 ---
 
@@ -254,11 +277,14 @@ expect(ts.services.todo.list()).toHaveLength(3)
 
 | 步 | 内容 | 波及 |
 |---|---|---|
+| 0 | `mode: 'test'` 的 env 阶梯（进程 env 铺底、文件逐层覆盖、`ENV` 例外）；`prepareTestDatabase` → `prepareTestEnvironment`（无 URL 不拒绝，T3 §3.2） | `modules/env`、`test-support/environment.ts`、`demo/vitest.config.ts` |
 | 1 | `createModuleContext` 入参放宽为 `ModuleContextSource` | `core/boot/modules.ts`（无行为变化） |
 | 2 | `ServiceUnit` 幻影 `Uses` + `defineService` 返回类型 | `core/units.ts`（纯类型） |
 | 3 | `core/test-support/units.ts` + 单测 | 新文件 |
 | 4 | `core/index.ts` 导出 helper 与 `TestUnit` / `TestStoreOptions` / `TestServiceDeps` | 出口 |
 | 5 | demo 增加一条 store 单测与一条 service 单测，作为用法样例 | `demo/` |
-| 6 | `design.md` §7「测试支撑的出口」与 T1 入口表按本提案改写；删除 `createTestServiceContext` 的遗留说法 | 设计文档 |
+| 6 | `design.md` §7.4（env 优先级按第 0 步改写）、§7「测试支撑的出口」与 T1 入口表按本提案改写；删除 `createTestServiceContext` 的遗留说法 | 设计文档 |
 
-第 1、2 步各自都是纯重构 / 纯类型，可单独提交且不改变行为；第 3 步依赖它们；第 5 步只加示例。
+第 0 步是唯一改变既有入口行为的一步：`createTestServer` 在 `mode: 'test'` 下的 env 优先级随之
+变化（本仓没有 `.env*` 文件，现有测试不受影响）。第 1、2 步各自都是纯重构 / 纯类型，可单独提交
+且不改变行为；第 3 步依赖它们；第 5 步只加示例。

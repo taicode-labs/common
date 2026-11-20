@@ -267,6 +267,10 @@ await built.app.close()
   框架**不替它编一个**；
 - `resolveTestDatabase()` 本身不变：只要给了 URL，派生规则、`_test` schema 闸门、显式优先全部照旧。
 
+**env 优先级（T5 §1.1）**：`mode: 'test'` 下由「进程注入最高」改为「进程注入铺底 → `.env*`
+逐层覆盖」，只有 `ENV` 仍以进程注入为准；`mode: 'runtime'` 不变。这一改动与
+`prepareTestDatabase` → `prepareTestEnvironment` 同一步落地（T5 §5 第 0 步）。
+
 ### 3.3 连带清理
 
 `demo/vitest.config.ts` 删掉 `TEST_DATABASE_URL` 注入。demo 的测试就是「无数据库应用」的
