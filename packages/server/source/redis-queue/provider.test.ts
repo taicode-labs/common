@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest'
-import { RedisQueueProvider } from './redis-queue-provider.js'
+import { RedisQueueProvider } from './provider.js'
 import { clearQueue, getQueueTasks } from './test-helpers.js'
 import type { RedisQueueProviderConfig, RedisQueueRegistry } from './types.js'
 

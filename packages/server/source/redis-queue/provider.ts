@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 
 import { logger } from '@taicode/common-base'
-import { RedisQueueCommon } from './redis-queue-common.js'
+import { RedisQueueCommon } from './common.js'
 import type { AnyRegistry, RedisQueueRegistry, RedisQueueProviderConfig, Task, QueueStats } from './types.js'
 
 /**

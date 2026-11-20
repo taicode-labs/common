@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { catchIt } from '@taicode/common-base'
-import { RedisQueueProvider } from './redis-queue-provider.js'
-import { RedisQueueConsumer } from './redis-queue-consumer.js'
-import { RedisQueueBatchConsumer } from './redis-queue-batch-consumer.js'
+import { RedisQueueProvider } from './provider.js'
+import { RedisQueueConsumer } from './consumer.js'
+import { RedisQueueBatchConsumer } from './batch-consumer.js'
 import {
   dispatchQueueTask,
   waitQueueCompletion,

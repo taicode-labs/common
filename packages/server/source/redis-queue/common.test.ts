@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { RedisQueueCommon } from './redis-queue-common.js'
+import { RedisQueueCommon } from './common.js'
 import type { TaskData, Task, RedisQueueRegistry } from './types.js'
 
 // 集成测试：只在显式提供 REDIS_URL 时运行（CI 默认不启用，避免依赖本机 Redis）

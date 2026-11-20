@@ -2,9 +2,9 @@ import { logger } from '@taicode/common-base'
 
 import { defineClient, defineService } from '../core/units.js'
 import { redisStore } from '../redis/index.js'
-import { RedisQueueBatchConsumer } from './redis-queue-batch-consumer.js'
-import { RedisQueueConsumer } from './redis-queue-consumer.js'
-import { RedisQueueProvider } from './redis-queue-provider.js'
+import { RedisQueueBatchConsumer } from './batch-consumer.js'
+import { RedisQueueConsumer } from './consumer.js'
+import { RedisQueueProvider } from './provider.js'
 
 import type { ClientUnit, ConfigUnit, ServiceContextFor, ServiceUnit, StoreUnit } from '../core/units.js'
 import type { AnyRegistry, BatchConsumerConfig, RedisQueueConsumerConfig, RedisQueueProviderConfig, RedisQueueRegistry, TaskData } from './types.js'

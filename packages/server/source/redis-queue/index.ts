@@ -1,7 +1,7 @@
 // 核心类导出
-export { RedisQueueProvider } from './redis-queue-provider.js'
-export { RedisQueueConsumer } from './redis-queue-consumer.js'
-export { RedisQueueBatchConsumer } from './redis-queue-batch-consumer.js'
+export { RedisQueueProvider } from './provider.js'
+export { RedisQueueConsumer } from './consumer.js'
+export { RedisQueueBatchConsumer } from './batch-consumer.js'
 
 // 服务内装配：client 单元工厂（依赖 redisStore）
 export { defineRedisQueueBatchConsumer, defineRedisQueueConsumer, defineRedisQueueProvider } from './units.js'

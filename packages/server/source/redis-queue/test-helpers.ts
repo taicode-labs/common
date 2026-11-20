@@ -1,6 +1,6 @@
-import { RedisQueueConsumer } from './redis-queue-consumer.js'
-import type { RedisQueueBatchConsumer } from './redis-queue-batch-consumer.js'
-import type { RedisQueueProvider } from './redis-queue-provider.js'
+import { RedisQueueConsumer } from './consumer.js'
+import type { RedisQueueBatchConsumer } from './batch-consumer.js'
+import type { RedisQueueProvider } from './provider.js'
 import type { AnyRegistry, QueueStats, RedisQueueRegistry, Task } from './types.js'
 
 /**

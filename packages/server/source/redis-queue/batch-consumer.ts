@@ -1,5 +1,5 @@
 import { catchIt , logger } from '@taicode/common-base'
-import { RedisQueueCommon } from './redis-queue-common.js'
+import { RedisQueueCommon } from './common.js'
 import type { AnyRegistry, BatchConsumerConfig, BatchTaskHandler, Task, QueueStats, RedisQueueRegistry } from './types.js'
 
 /**
