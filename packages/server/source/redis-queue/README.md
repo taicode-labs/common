@@ -2,8 +2,9 @@
 
 基于 Redis 的分布式任务队列：生产者 / 消费者分离，支持单任务与批量处理，类型由 registry 自动推断。
 
-队列在本框架里是 **client**：它不读 env、不持有连接串，依赖 `redisStore` 拿共享的 Redis 连接。
-`init` 里启动消费（不阻塞启动），`dispose` 里先停轮询、等在途任务收尾；连接由 store 关闭。
+角色按职责分层：**producer 是 client**（出站句柄，被 service / route 通过 `uses` 取用）；
+**consumer / batch consumer 是 service**（有生命周期的业务过程：`init` 起轮询、`dispose` 停轮询并等在途任务）。
+两者都不读 env、不持有连接串，依赖 `redisStore` 拿共享连接；连接由 store 关闭。
 
 ## 安装
 
@@ -33,23 +34,25 @@ declare module '@taicode/common-server/redis-queue' {
 ## 服务内用法（推荐）
 
 ```ts
-import { catchIt } from '@taicode/common-base'
 import { defineServer } from '@taicode/common-server'
 import { redisStore } from '@taicode/common-server/redis'
 import { defineRedisQueueConsumer, defineRedisQueueProvider } from '@taicode/common-server/redis-queue'
+
+import { mailService } from './mail/service.ts'
 
 export const emailProvider = defineRedisQueueProvider({
   name: 'emailProvider',
   queue: 'email:send',
 })
 
+// consumer 是 service：handler 是业务逻辑，可以声明额外依赖并从 ctx 取用
 export const emailConsumer = defineRedisQueueConsumer({
   name: 'emailConsumer',
   queue: 'email:send',
   concurrency: 5,
-  handler: async (data) => {
-    await sendEmail(data.to, data.subject, data.body)
-    return catchIt(() => {})
+  uses: [mailService] as const,
+  handler: async (data, ctx) => {
+    await ctx.services.mailService.send(data.to, data.subject, data.body)
   },
 })
 
@@ -69,20 +72,24 @@ export const sendEmailRoute = defineRouter({
 export const server = defineServer({
   app: { service: 'mailer', title: 'Mailer', version: '1.0.0' },
   stores: [redisStore],
-  clients: [emailProvider, emailConsumer],
+  clients: [emailProvider],
+  services: [mailService, emailConsumer],
   routes: [sendEmailRoute],
 })
 ```
 
 `init` 在装配期调用，连接与轮询都不阻塞启动；Redis 暂时不可用时任务留在队列里，连上后继续消费。
 `REDIS_URL` 缺失会在装配期直接报错（队列没有「降级成进程内」的语义）。
+关闭序由层决定：services 先停（consumer 停轮询、等在途任务）→ clients → store 关连接。
+
+handler 正常返回即完成，抛错触发重试（返回值不参与判断）。第二个参数是本 service 的 `ctx`：
+`uses` 里声明的单元出现在对应视图里（`ctx.services.x` / `ctx.clients.y` / `ctx.configs.z`）。
 
 ## 独立脚本 / 测试里用类
 
 单元工厂之外，三个类可以脱离 framework 单独使用：
 
 ```ts
-import { catchIt } from '@taicode/common-base'
 import { RedisQueueConsumer, RedisQueueProvider } from '@taicode/common-server/redis-queue'
 
 const provider = new RedisQueueProvider('email:send', { redisUrl: 'redis://localhost:6379' })
@@ -94,7 +101,6 @@ const consumer = new RedisQueueConsumer('email:send', {
   concurrency: 5,
   handler: async (data) => {
     await sendEmail(data)
-    return catchIt(() => {})
   },
 })
 await consumer.connect()
@@ -111,12 +117,14 @@ export const exportConsumer = defineRedisQueueBatchConsumer({
   name: 'exportConsumer',
   queue: 'export:user',
   batchSize: 50,
-  handler: async (tasks) => {
-    await exportUsers(tasks.map((task) => task.userId))
-    return catchIt(() => {})
+  handler: async (tasks, ctx) => {
+    await ctx.services.exportService.exportUsers(tasks.map((task) => task.userId))
   },
 })
 ```
+
+批量消费者同样是 service：`init` 起轮询、`dispose` 停轮询并等当前批次处理完；一批里任何一个任务抛错，整批按
+`maxRetries` 重试。
 
 ## 常用语义
 
@@ -170,7 +178,8 @@ await test.waitQueueCompletion(provider, (stats) => stats.completed === 3)
 |------|------|------|--------|------|
 | `name` | string | ✅ | - | ctx 上的键 |
 | `queue` | string | ✅ | - | 队列键 |
-| `handler` | function | ✅ | - | 返回 `CatchResult<unknown, string>` |
+| `handler` | function | ✅ | - | async 函数；正常返回即完成，抛错触发重试 |
+| `uses` | 单元数组 | ❌ | `[]` | handler 额外依赖的单元（从第二个参数 `ctx` 取用） |
 | `maxRetries` | number | ❌ | 3 | 最大重试次数 |
 | `concurrency` | number | ❌ | 1 | 并发处理数量 |
 | `consumerInterval` | number | ❌ | 1000 | 轮询间隔（毫秒） |

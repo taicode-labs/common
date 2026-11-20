@@ -1,4 +1,3 @@
-import type { CatchResult } from '@taicode/common-base'
 import type { RedisClientType } from 'redis'
 
 /**
@@ -134,9 +133,9 @@ export interface RedisQueueConsumerConfig<T extends TaskData = TaskData> extends
 }
 
 /**
- * 任务处理器函数
+ * 任务处理器函数：正常返回即完成；抛错触发重试（返回值不参与判断）。
  */
-export type TaskHandler<T extends TaskData = TaskData> = (data: T) => Promise<CatchResult<unknown, string>>
+export type TaskHandler<T extends TaskData = TaskData> = (data: T) => Promise<unknown>
 
 /**
  * 批量消费者配置
@@ -151,6 +150,6 @@ export interface BatchConsumerConfig<T extends TaskData = TaskData> extends Redi
 }
 
 /**
- * 批量任务处理器函数
+ * 批量任务处理器函数：正常返回即整批完成；抛错整批重试（返回值不参与判断）。
  */
-export type BatchTaskHandler<T extends TaskData = TaskData> = (dataList: T[]) => Promise<CatchResult<unknown, string>>
+export type BatchTaskHandler<T extends TaskData = TaskData> = (dataList: T[]) => Promise<unknown>
