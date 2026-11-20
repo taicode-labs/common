@@ -1,6 +1,8 @@
-import { createClient, type RedisClientType } from 'redis'
+import { createClient } from 'redis'
 import { logger } from '@taicode/common-base'
+
 import type { Status, Task, RedisQueueCommonConfig } from './types.js'
+import type { RedisClientType } from 'redis'
 
 /**
  * Redis 队列基础类

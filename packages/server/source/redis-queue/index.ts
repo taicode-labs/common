@@ -3,6 +3,10 @@ export { RedisQueueProvider } from './redis-queue-provider.js'
 export { RedisQueueConsumer } from './redis-queue-consumer.js'
 export { RedisQueueBatchConsumer } from './redis-queue-batch-consumer.js'
 
+// 服务内装配：client 单元工厂（依赖 redisStore）
+export { defineRedisQueueBatchConsumer, defineRedisQueueConsumer, defineRedisQueueProvider } from './units.js'
+export type { RedisQueueBatchConsumerUnitOptions, RedisQueueConsumerUnitOptions, RedisQueueProviderUnitOptions } from './units.js'
+
 // 核心配置类型导出
 export type { RedisQueueProviderConfig, RedisQueueConsumerConfig, BatchConsumerConfig } from './types.js'
 

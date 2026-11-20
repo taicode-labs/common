@@ -31,9 +31,10 @@ declare module './types.js' {
   }
 }
 
-const REDIS_URL = process.env.REDIS_URL || 'redis://localhost:6379'
+// 集成测试：只在显式提供 REDIS_URL 时运行（CI 默认不启用，避免依赖本机 Redis）
+const REDIS_URL = process.env.REDIS_URL ?? ''
 
-describe('RedisQueueProvider', () => {
+describe.skipIf(REDIS_URL === '')('RedisQueueProvider', () => {
   type QueueKey = keyof RedisQueueRegistry
   const providers: RedisQueueProvider<RedisQueueRegistry, QueueKey>[] = []
 

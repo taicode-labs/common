@@ -2,7 +2,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { RedisQueueCommon } from './redis-queue-common.js'
 import type { TaskData, Task, RedisQueueRegistry } from './types.js'
 
-const REDIS_URL = process.env.REDIS_URL || 'redis://localhost:6379'
+// 集成测试：只在显式提供 REDIS_URL 时运行（CI 默认不启用，避免依赖本机 Redis）
+const REDIS_URL = process.env.REDIS_URL ?? ''
 
 // 测试队列载荷类型（使用 unknown 而非 any，避免 no-explicit-any）
 type TestQueueData = { id?: string; [key: string]: unknown }
@@ -62,7 +63,7 @@ class TestRedisQueueCommon extends RedisQueueCommon {
   }
 }
 
-describe('RedisQueueCommon', () => {
+describe.skipIf(REDIS_URL === '')('RedisQueueCommon', () => {
   let instance: TestRedisQueueCommon
   const queueKey = `test:common:${Date.now()}:${Math.random()}` as keyof RedisQueueRegistry
 

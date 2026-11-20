@@ -1,5 +1,7 @@
 import { LruCache, logger } from '@taicode/common-base'
-import { createClient, type RedisClientType } from 'redis'
+import { createClient } from 'redis'
+
+import type { RedisClientType } from 'redis'
 
 /**
  * 进程内一级缓存配置。

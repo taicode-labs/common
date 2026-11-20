@@ -2,7 +2,9 @@
 //
 // 与 `./query.js` 同属「接口长什么样」，因此同样不在 `core` 里。
 
-import { z, ZodEnum, ZodType } from 'zod'
+import { z } from 'zod'
+
+import type { ZodEnum, ZodType } from 'zod'
 
 /**
  * 标准响应数据内容 Schema

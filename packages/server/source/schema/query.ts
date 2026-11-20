@@ -4,7 +4,9 @@
 // 因此它们不属于 `core`（`core` 是框架拥有、不可替换的运行时机制），而是可以被业务仓
 // 自由取舍的约定——用得上就用，用不上直接写自己的 zod schema 也不会破坏任何东西。
 
-import { z, ZodEnum, ZodType } from 'zod'
+import { z } from 'zod'
+
+import type { ZodEnum, ZodType } from 'zod'
 
 /**
  * 分页查询参数 Schema

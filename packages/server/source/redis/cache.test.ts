@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { RedisCache, createRedisClient } from './cache.js'
 
-const REDIS_URL = process.env.REDIS_URL || 'redis://localhost:6379'
+// 二级缓存用例需要真实 Redis：只在显式提供 REDIS_URL 时运行；一级缓存用例始终运行
+const REDIS_URL = process.env.REDIS_URL ?? ''
 
 describe('RedisCache', () => {
   describe('纯一级缓存（未配置 Redis）', () => {
@@ -88,13 +89,13 @@ describe('RedisCache', () => {
     })
   })
 
-  describe('二级缓存（Redis）', () => {
+  describe.skipIf(REDIS_URL === '')('二级缓存（Redis）', () => {
     let redis: ReturnType<typeof createRedisClient>
     let cache: RedisCache
     let other: RedisCache
 
     beforeEach(async () => {
-      redis = createRedisClient({ url: REDIS_URL })
+      redis = createRedisClient({ url: REDIS_URL }) // REDIS_URL 非空由 describe.skipIf 保证
       await redis.connect()
 
       cache = new RedisCache({ prefix: 'test:redis-cache:', redisClient: redis, defaultTtlSeconds: 60 })
