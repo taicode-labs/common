@@ -1,14 +1,14 @@
 import { logger } from '@taicode/common-base'
 
-import { defineClient, defineService } from '../core/units.js'
-import { redisStore } from '../redis/index.js'
+import { defineClient, defineService } from '../../core/units.js'
+import { redisStore } from '../units.js'
 import { RedisQueueBatchConsumer } from './batch-consumer.js'
 import { RedisQueueConsumer } from './consumer.js'
 import { RedisQueueProvider } from './provider.js'
 
-import type { ClientUnit, ConfigUnit, ServiceContextFor, ServiceUnit, StoreUnit } from '../core/units.js'
+import type { ClientUnit, ConfigUnit, ServiceContextFor, ServiceUnit, StoreUnit } from '../../core/units.js'
 import type { AnyRegistry, BatchConsumerConfig, RedisQueueConsumerConfig, RedisQueueProviderConfig, RedisQueueRegistry, TaskData } from './types.js'
-import type { RedisClientType } from '../redis/index.js'
+import type { RedisClientType } from '../types.js'
 
 /**
  * 队列的装配入口（`@taicode/common-server/redis-queue`）。

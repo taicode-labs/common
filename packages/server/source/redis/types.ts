@@ -1,6 +1,8 @@
 import type { RedisCache, RedisCacheOptions } from './cache.js'
 import type { RedisClientType } from 'redis'
 
+export type { RedisClientType } from 'redis'
+
 /** `redisStore` 读取的 env 面（`REDIS_URL` 缺省 → 不建连，cache 退化为纯进程内 L1） */
 export interface RedisEnv {
   REDIS_URL?: string

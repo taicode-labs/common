@@ -16,16 +16,16 @@
       "default": "./output/index.js"
     },
     "./schema": {
-      "types": "./output/schema/index.d.ts",
-      "default": "./output/schema/index.js"
+      "types": "./output/http/schema/index.d.ts",
+      "default": "./output/http/schema/index.js"
     },
     "./redis": {
       "types": "./output/redis/index.d.ts",
       "default": "./output/redis/index.js"
     },
     "./redis-queue": {
-      "types": "./output/redis-queue/index.d.ts",
-      "default": "./output/redis-queue/index.js"
+      "types": "./output/redis/queue/index.d.ts",
+      "default": "./output/redis/queue/index.js"
     }
   },
   "scripts": {
