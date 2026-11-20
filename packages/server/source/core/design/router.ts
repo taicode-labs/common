@@ -33,7 +33,7 @@ type InferKey<Request, Key extends keyof RequestSchemas> = Request extends Recor
  * 路由访问策略。
  *
  * - `'public'` / `'authenticated'`：登录与否；
- * - `{ roles }`：要求角色（角色 key 数组，进 OpenAPI `x-permissions`）；
+ * - `{ roles }`：要求角色（角色 key 数组，进 OpenAPI `x-roles`）；
  * - `{ securityCode: true, roles? }`：额外要求安全码；
  * - `{ ignorePermission: true, roles? }`：免权限校验（仅登录）。
  */
@@ -220,7 +220,7 @@ export function toAccessControls(access: RouterAccess): AccessControl[] {
  * 路由 schema 的唯一构造点：Fastify 注册与 OpenAPI 文档读同一份结果。
  *
  * 拆出来是因为文档不再经过 Fastify（`buildOpenApi` 直接投影 `Router`）；两处各拼一次
- * 必然漂移，所以状态码、信封、`x-permissions` 的规则只写在这里。
+ * 必然漂移，所以状态码、信封、`x-roles` 的规则只写在这里。
  */
 export function compileRouterSchema(router: AnyRouter): FastifySchema {
   const definition = router.definition as unknown as RouterDefinition<RequestSchemas, z.ZodType, RouteUses>

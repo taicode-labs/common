@@ -4,7 +4,7 @@
  * **唯一来源是 OpenAPI 文档**：文档里的 `paths` 就是本服务对外的完整操作面。权限目录直接
  * 从文档提取，不再自建第二份路由注册表——两套来源必然漂移。
  *
- * `x-permissions` 是**角色 key 数组**（来自 `routerSchema({ permissions })`），不是角色
+ * `x-roles` 是**角色 key 数组**（来自 `routerSchema({ permissions })`），不是角色
  * 声明对象：元数据由 `defineServer({ roles })` 声明一次，与操作目录一起上报。
  */
 
@@ -14,7 +14,7 @@ export interface PermissionOperation {
   summary: string
   description: string
   tags: string[]
-  /** 该操作要求的角色 key（`x-permissions`）；空 = 不自动绑定 */
+  /** 该操作要求的角色 key（`x-roles`）；空 = 不自动绑定 */
   permissions: string[]
 }
 
@@ -28,14 +28,14 @@ interface OpenApiOperationLike {
   summary?: string
   description?: string
   tags?: string[]
-  'x-permissions'?: unknown
+  'x-roles'?: unknown
 }
 
 interface OpenApiSpecLike {
   paths?: Record<string, Record<string, OpenApiOperationLike | undefined> | undefined>
 }
 
-/** 把未知形态的 `x-permissions` 归一成角色 key 数组（保序去重、丢弃空值） */
+/** 把未知形态的 `x-roles` 归一成角色 key 数组（保序去重、丢弃空值） */
 function readPermissionKeys(value: unknown): string[] {
   if (!Array.isArray(value)) {
     return []
@@ -73,7 +73,7 @@ export function extractPermissionCatalog(openApiSpec: unknown): PermissionCatalo
         summary: operation.summary ?? '',
         description: operation.description ?? '',
         tags: operation.tags ?? [],
-        permissions: readPermissionKeys(operation['x-permissions']),
+        permissions: readPermissionKeys(operation['x-roles']),
       })
     }
   }

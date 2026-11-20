@@ -215,7 +215,7 @@ describe('generateOpenApi', () => {
 
     expect(storeCreated).toBe(false)
     expect(paths['/hello']?.get?.operationId).toBe('getHello')
-    expect(paths['/hello']?.get?.['x-permissions']).toEqual(['account.basic'])
+    expect(paths['/hello']?.get?.['x-roles']).toEqual(['account.basic'])
     expect(paths['/hello']?.get?.tags).toEqual(['hello'])
     expect(Object.keys(paths['/hello']?.get?.responses ?? {})).toEqual(expect.arrayContaining(['200', '400', '500']))
   })

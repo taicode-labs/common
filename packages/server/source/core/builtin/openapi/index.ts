@@ -65,7 +65,7 @@ function toOperation(schema: RouterSchema, publicRoute: boolean): ZodOpenApiOper
     summary: schema.summary,
     description: schema.description,
     tags: schema.tags === undefined ? undefined : [...schema.tags],
-    'x-permissions': schema['x-permissions'] === undefined ? [] : [...schema['x-permissions']],
+    'x-roles': schema['x-roles'] === undefined ? [] : [...schema['x-roles']],
     // 全局 security 只表达默认值；免登录路由必须显式覆盖成空
     ...(publicRoute ? { security: [] } : {}),
     ...(Object.keys(requestParams).length === 0 ? {} : { requestParams }),

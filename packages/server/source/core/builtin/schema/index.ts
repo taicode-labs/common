@@ -5,8 +5,8 @@ import type { FastifyInstance, FastifySchema } from 'fastify'
 /**
  * schema 契约：zod 的 validator / serializer compiler + 路由 schema 守卫 + `routerSchema` 工厂。
  *
- * 守卫强制每条业务路由带齐 `operationId` / `summary` / `description` / `tags` / `x-permissions`，
- * 而 `routerSchema` 是唯一会产出 `x-permissions` 的入口——两者必须同处一份文件。
+ * 守卫强制每条业务路由带齐 `operationId` / `summary` / `description` / `tags` / `x-roles`，
+ * 而 `routerSchema` 是唯一会产出 `x-roles` 的入口——两者必须同处一份文件。
  */
 
 /** `routerSchema()` 产出的元信息形状（业务路由与系统路由共用） */
@@ -15,7 +15,7 @@ export interface RouterSchema extends FastifySchema {
   summary: string
   operationId: string
   description: string
-  'x-permissions'?: string[]
+  'x-roles'?: string[]
 }
 
 // Declaration-merge hook: downstream services augment this interface with their role-key union.
@@ -30,7 +30,7 @@ type ExtendedPermissionItem = RouterSchemaTypeRegistry extends { permissions: in
 
 export type RouterPermissionItem = BuiltInPermissionKey | ExtendedPermissionItem
 
-/** 角色 key 数组：映射成 OpenAPI vendor 扩展 `x-permissions` */
+/** 角色 key 数组：映射成 OpenAPI vendor 扩展 `x-roles` */
 export type RouterPermission = readonly RouterPermissionItem[]
 
 interface RouterSchemaInput extends RouterSchema {
@@ -40,20 +40,20 @@ interface RouterSchemaInput extends RouterSchema {
 /**
  * 路由 schema 工厂：四项元信息全部必填，权限声明可为空数组。
  *
- * `permissions` 在这里改名为 `x-permissions`：这是 OpenAPI 的 vendor 扩展位，
+ * `permissions` 在这里改名为 `x-roles`：这是 OpenAPI 的 vendor 扩展位，
  * 文档（`buildOpenApi`）与权限目录都直接读它。
  */
 export function routerSchema<T extends RouterSchemaInput>(
   schema: T & RouterSchemaInput,
-): Omit<T, 'permissions'> & RouterSchema & { 'x-permissions': string[] } {
+): Omit<T, 'permissions'> & RouterSchema & { 'x-roles': string[] } {
   if (!schema.operationId) {
     throw new Error('routerSchema requires operationId')
   }
 
   const { permissions, ...rest } = schema
   // 拷贝成普通数组：声明的只读性不应带进已生成的 schema
-  const result = { ...rest, 'x-permissions': [...permissions] as string[] }
-  return result as unknown as Omit<T, 'permissions'> & RouterSchema & { 'x-permissions': string[] }
+  const result = { ...rest, 'x-roles': [...permissions] as string[] }
+  return result as unknown as Omit<T, 'permissions'> & RouterSchema & { 'x-roles': string[] }
 }
 
 /** 装配 zod 的 validator / serializer compiler（与 `registerSchemaContract` 的守卫职责分开） */
@@ -65,7 +65,7 @@ export function registerSchemaCompilers(app: FastifyInstance): void {
   app.setSerializerCompiler(serializerCompiler as unknown as SerializerCompiler)
 }
 
-const REQUIRED_SCHEMA_FIELDS = ['operationId', 'summary', 'description', 'tags', 'x-permissions'] as const
+const REQUIRED_SCHEMA_FIELDS = ['operationId', 'summary', 'description', 'tags', 'x-roles'] as const
 
 const NON_OPERATION_METHODS: ReadonlySet<string> = new Set(['HEAD', 'OPTIONS'])
 
@@ -86,17 +86,17 @@ export function installRouteSchemaGuard(app: FastifyInstance): void {
         return true
       }
       if (Array.isArray(value)) {
-        return field === 'x-permissions' ? false : value.length === 0
+        return field === 'x-roles' ? false : value.length === 0
       }
       return value === ''
     })
 
-    const permissionValue = schema?.['x-permissions']
+    const permissionValue = schema?.['x-roles']
     const permissionShapeError = missing.length === 0 && !Array.isArray(permissionValue)
 
     if (missing.length > 0 || permissionShapeError) {
       const missingText = missing.length > 0 ? missing.join(' / schema.') : ''
-      const permissionShapeText = permissionShapeError ? 'schema.x-permissions 不是数组' : ''
+      const permissionShapeText = permissionShapeError ? 'schema.x-roles 不是数组' : ''
       const reason = [missingText ? `缺少 schema.${missingText}` : '', permissionShapeText].filter(Boolean).join('；')
 
       throw new Error(

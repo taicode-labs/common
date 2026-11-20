@@ -100,11 +100,11 @@ describe('buildOpenApi', () => {
     expect((responses['201']!.content as Record<string, unknown>)['application/json']).toBeDefined()
   })
 
-  it('权限声明进 `x-permissions`，字符串策略为空数组', () => {
+  it('权限声明进 `x-roles`，字符串策略为空数组', () => {
     const paths = build().paths as Paths
 
-    expect(paths['/users/{id}/posts']!.get!['x-permissions']).toEqual(['account.basic'])
-    expect(paths['/users']!.post!['x-permissions']).toEqual([])
+    expect(paths['/users/{id}/posts']!.get!['x-roles']).toEqual(['account.basic'])
+    expect(paths['/users']!.post!['x-roles']).toEqual([])
   })
 
   it('免登录路由显式覆盖全局 security，其余继承', () => {

@@ -61,13 +61,13 @@ describe('compileRouter', () => {
     expect(typeof compiled.handler).toBe('function')
   })
 
-  it('schema 带齐 operationId / summary / tags / x-permissions', () => {
+  it('schema 带齐 operationId / summary / tags / x-roles', () => {
     expect(compiled.schema).toMatchObject({
       operationId: 'getHello',
       summary: '打招呼',
       description: '打招呼',
       tags: ['hello'],
-      'x-permissions': ['account.basic'],
+      'x-roles': ['account.basic'],
     })
   })
 

@@ -97,7 +97,7 @@ export type {
 export { generateOpenApi, refreshConfig, startServer } from './design/server/entries.js'
 
 // ── 路由 schema 契约 ──────────────────────────────────────────────────────
-// `routerSchema` 是 `installRouteSchemaGuard` 的对偶（守卫强制 `x-permissions`，只有它产出
+// `routerSchema` 是 `installRouteSchemaGuard` 的对偶（守卫强制 `x-roles`，只有它产出
 // 这个字段），不是可选的省事工厂。
 export { routerSchema } from './builtin/schema/index.js'
 // `routerSchema` 的签名里就写着 `RouterPermission` / `RouterPermissionItem`，它们因此是

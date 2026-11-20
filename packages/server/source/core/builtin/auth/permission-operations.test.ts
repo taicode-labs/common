@@ -10,12 +10,12 @@ const spec = {
         summary: '列出用户',
         description: '分页列出用户',
         tags: ['users'],
-        'x-permissions': ['account.basic', 'account.basic', '', 42],
+        'x-roles': ['account.basic', 'account.basic', '', 42],
       },
       post: {
         operationId: 'createUser',
         summary: '创建用户',
-        'x-permissions': 'account.basic',
+        'x-roles': 'account.basic',
       },
     },
     '/health': {
