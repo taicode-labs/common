@@ -1,7 +1,7 @@
 # `defineServer` 槽位口径（阿来口述版 · 待拍板）
 
 > **来源**：2026-10-29 阿来口述 + 「middleware 也得加上」修订。此前仓里的 `design.md` 是**另一套口径**（扁平 `service`/`setup`/`loadConfig`/`middlewares`），两者**不是一回事**。
-> **状态**：草案，**未提交**。经你确认后再决定是否折进 `design.md §3.2`（替换旧口径）或独立成文。
+> **状态**：**已被取代（2026-11-20）**，只作历史。`resources / config / clients / services / middlewares / routers` 这套槽位没有落地：现行规格是 `../design.md` 的**单元模型**（`stores / configs / clients / services` + `uses` + `plugins` + `routes`），环境连接归 store、运行期配置归 config 单元、功能中间件归 plugin。冲突时以 `../design.md` 为准。
 > **目的**：把「服务仓怎么声明一个服务」的形状定死，并用类型把**分层可见性**变成编译期约束。
 
 ---

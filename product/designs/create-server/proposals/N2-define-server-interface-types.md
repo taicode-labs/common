@@ -1,7 +1,7 @@
 # `defineServer` 接口逐个细化（类型安全规格）
 
 > 前置：`N1-define-server-slots.md`（槽位口径）。本文只做**接口与类型**的精化，逐条给出签名、类型安全机制、负向用例。
-> 状态：草案，**未提交**。TS 目标版本 **5.9.3**（可用 `Awaited` / `NoInfer` / `satisfies` / `const` 泛型）。
+> **状态**：**已被取代（2026-11-20）**，只作历史。分相 `M1–M7` 的 ctx 类型与 `R / C / S` 泛型都没有落地；现行 ctx 契约见 `../design.md` §6。TS 目标版本 **5.9.3**（可用 `Awaited` / `NoInfer` / `satisfies` / `const` 泛型）。
 
 ---
 
