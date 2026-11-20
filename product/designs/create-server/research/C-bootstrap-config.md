@@ -1,5 +1,7 @@
 # 调研 C：启动骨架 / config 与 env / 测试防御 / openapi-build
 
+> ⚠️ **历史证据，不是规格。** 本文写于单元模型定案前，hook 名单 / 固定顺序等实现方案已随设计改稿被否决或改写，**不得照此实现**；现行装配顺序见 [`../design.md`](../design.md) §3.3 / §7。下文只保留仓内实测事实与其支撑的结论。
+
 > 对象：`account` / `expense` / `notice` / `release` 四仓的 `packages/server`（只读，未改一字）。
 > 目的：为把公共骨架抽成 `@taicode/common-server/app` 的 `defineServer()` 提供事实基线。
 > 每条结论带 `file:line`；无法看准的一律标注「待确认」。
@@ -92,7 +94,7 @@
 | 18 | 优雅关闭信号 | try/catch + `console.*`（index.ts:11-38） | `catchIt` + `logger`（index.ts:12-42） | 同 expense | try/catch + `logger`（index.ts:12-39） | **等价/漂移** | account 用 console 属风格落后 |
 | 19 | 关闭钩子的资源顺序 | config→services→cache(redis)→db（200-212） | disposer(redis→consumers→crons)→services→db（429-441） | emailProcessor→disposer→db（196-204） | config→services→db（102-115） | **滞后** | 见 §5 详表；expense 有次序瑕疵，account 漏 LDAP |
 | 20 | 后台资源抽象 | 无 | `Disposer`（common-base） | `Disposer` | 无 | **有意** | expense 独有 queue/cron，需要统一释放器 |
-| 21 | 只有本仓才有的步骤 | account cache+LDAP+rate-limit store+cookie 插件 | 11 个 queue consumer + 10 个 cron + `initMemoryServices` | `emailProcessor` start/stop | 无 | **有意** | 见 §6，必须做成 hook |
+| 21 | 只有本仓才有的步骤 | account cache+LDAP+rate-limit store+cookie 插件 | 11 个 queue consumer + 10 个 cron + `initMemoryServices` | `emailProcessor` start/stop | 无 | **有意** | 见 §2 各仓初始化顺序 |
 | 22 | `test/` 目录 | app/global-setup/mock-context/prisma/setup | + `redis.ts`、`prisma.test.ts`（226 行业务种子） | 同 account 基础集 | 同 account 基础集 | **有意** | expense 独有 redis 清理助手，因 queue 用例 |
 
 ---
@@ -138,7 +140,7 @@
 | 3 | `cache.dispose()`（redis.disconnect，helpers/cache/cache.ts:106-108） | `db.$disconnect()` | `disposeGlobalConfig()`（重复） | `db.$disconnect()` |
 | 4 | `db.$disconnect()` | — | `db.$disconnect()` | — |
 
-> 注：表中 `disposeGlobalConfig` 的「停 60s 刷新」为 v1 现状。现行设计里刷新节拍**由框架持有，应用侧没有任何开关**（内部固定 60s），定时器登记在 `config` 阶段的 `Disposer` 上随关闭流程自动清除，业务不再自己 `setInterval` / `disposeGlobalConfig`；「立刻生效」改用 `refreshConfig(app)`，也不再需要 Redis 失效订阅（`../design.md` §10-13）。
+> 注：表中 `disposeGlobalConfig` 的「停 60s 刷新」为 v1 现状。现行设计里刷新节拍**由框架持有，应用侧没有任何开关**（内部固定 60s，`DEFAULT_CONFIG_REFRESH_INTERVAL_MS`），定时器随关闭一并清除，业务不再自己 `setInterval` / `disposeGlobalConfig`；「立刻生效」改用 `refreshConfig(app)`，也不再需要 Redis 失效订阅（`../design.md` §10-13）。
 
 expense 的 `disposer.dispose()` 实际执行顺序 = **add 的注册顺序**（`common-base` Disposer 按序执行，`disposer.ts:18-24`）：
 1. `unsubscribeGlobalConfig()` + `resetExternalClients()`（app.ts:399-402）
@@ -153,105 +155,5 @@ expense 的 `disposer.dispose()` 实际执行顺序 = **add 的注册顺序**（
 - notice 覆盖 mail 处理器 + config + db，资源少所以无暴露问题；但 disposeGlobalConfig 重复调用。
 - release 覆盖最少（无 redis/queue/cron，也无 clients 清理）。
 
-**抽取建议**：采用 **account 的顺序骨架 + expense 的 Disposer 覆盖面**，并把「停生产者（cron/worker/processor）→ 退订配置 → dispose 服务 → 断 Redis → 断 DB」固化为不可变次序。
+**结论**：四家共用同一组资源，但释放次序各自为政且都有瑕疵。现行设计不再固定关闭步数，改由单元模型按层逆声明序 `dispose`（`../design.md` §7.2）；本文的「哪一个仓的顺序最合理」只用于说明现状，不构成规格。
 
----
-
-## 6. 只有某一家才有的步骤（必须成为 hook）
-
-| 仓 | 独有步骤 | 位置 | 抽取形态 |
-|---|---|---|---|
-| account | `createAccountCache({redisUrl,prefix})` + `cache.connect()` | app.ts:95-103 | `createRedisCache?` hook（返回 `{connect,dispose,redis}`） |
-| account | LDAP server 启动 | app.ts:146-155 | `afterInit` hook + 返回 disposer（**必须补 `stop()`**） |
-| account | `RedisRateLimitStore` 限流插件 | app.ts:165-168 | `extraPlugins` hook |
-| account | `createCookie()` 插件 | app.ts:106 | `extraPlugins` hook |
-| expense | `createClient({url: config.redisUrl})` | app.ts:385 | `createRedis` hook（可空） |
-| expense | 11 个 queue consumer 连接 | app.ts:182-228 | `backgroundWorkers` hook（返回 disposer 列表） |
-| expense | 10 个 cron 启动 | app.ts:230-255 | 同上（cron 与 queue 可同一 hook） |
-| expense | `initMemoryServices(services)` | app.ts:158-167 | `initServices` hook |
-| expense | `subscribeGlobalConfig` → `syncExternalClients` | app.ts:392-402 | `onGlobalConfigChange` hook（默认空） |
-| notice | `emailProcessor` 创建 / `start()` / `stop()` | app.ts:190,209,199 | `createWorkers` + `afterReady` + `disposeWorkers` hook |
-| notice | 显式二次 `syncExternalClients` | app.ts:178-180 | 由 `initClients` hook 覆盖，无需单独暴露 |
-| release | `initClients()`（仅 account 客户端） | app.ts:56-58 | 归入统一 `initClients` hook |
-
----
-
-## 7. 抽象建议：`defineServer()` 的固定顺序与 hook 边界
-
-### 7.1 固定（不可被 hook 打乱）的骨架顺序
-
-```
-0. loadEnvFiles()                      // 必须在任何 config 读取前；默认 .env.dev < .env < .env.local，外部注入最高
-1. Fastify({ logger: config.debug, trustProxy: true })
-2. setupCompilers(app)                 // 默认 zod（validator+serializer）
-3. db  = createPrismaClient(await loadPostgresConfig())
-4. redis = createRedis?.(config)       // 可空；返回 client + disposer
-5. initGlobalConfig(db, { redisUrl, channelPrefix })   // 仅 !openapi-build
-6. initClients({ db, redis, globalConfig })            // 仅 !openapi-build；必须在 5 之后
-7. registerCorePlugins(app)            // cors / openapi({serverUrl: getServerUrl()}) / response  [+ extraPlugins]
-8. services = createServices({ db, redis })
-9. initServices({ services })          // 仅 !openapi-build
-10. startBackgroundWorkers({...})      // 仅 !openapi-build && !test；返回 disposer[]
-11. registerRouters(app, { services }) // 固定最后
-12. app.addHook('onClose', shutdown)   // 次序见 7.3
-13. await app.ready()
-14. afterReady({ app, services })      // notice emailProcessor.start() 落在这里
-15. listen({ port: config.port, host: '0.0.0.0' }) + 信号处理（内置）
-```
-
-### 7.2 Hook 名单（建议命名）
-
-| hook | 签名（建议） | 谁用 |
-|---|---|---|
-| `config` | `ConfigModule`（`loadConfig/loadPostgresConfig/resolveRedisUrl?/resolveCachePrefix?`） | 全部 |
-| `setupCompilers` | `(app) => void` | 覆盖默认 zod |
-| `createPrismaClient` | `(postgresConfig) => PrismaClient` | 全部 |
-| `createRedis` | `(config) => { client, dispose } \| undefined` | expense |
-| `createCache` | `({ redisUrl, prefix }) => { connect, dispose, redis? }` | account |
-| `initGlobalConfig` | `(db, { redisUrl, channelPrefix }) => void` | 需覆盖行为时 |
-| `onGlobalConfigChange` | `(config) => void` | expense / notice（syncExternalClients） |
-| `initClients` | `({ db, redis, globalConfig }) => void` | 全部 |
-| `extraPlugins` | `FastifyPluginAsync[]` | account（cookie / rate-limit） |
-| `createServices` | `({ db, redis, globalConfig }) => S` | 全部 |
-| `initServices` | `({ services }) => Promise<void>` | expense |
-| `backgroundWorkers` | `({ db, redis, services, disposer }) => Promise<void>` | expense |
-| `registerRouters` | `(app, { services, ctx }) => void` | 全部 |
-| `afterInit` | `({ db, services, ctx }) => Promise<disposer>` | account（LDAP） |
-| `afterReady` | `({ app, services }) => Promise<void>` | notice（emailProcessor.start） |
-| `beforeShutdown` | `() => Promise<void>` | 需要时 |
-| `disposeServices` | `({ services }) => Promise<void>` | 覆盖默认 allSettled |
-| `shutdown` | `(signal) => Promise<void>` | 覆盖信号处理 |
-| `serverOptions` | `{ port, host='0.0.0.0' }` | 全部（端口来自 `config.port`） |
-| `mode` | `'openapi-build' \| 'test' \| 'production'` | 统一（消除 release 的死类型） |
-
-### 7.3 固定的关闭次序（hook 只能插入，不能重排）
-
-```
-1. stopProducers        // cron.stop / workers.disconnect / emailProcessor.stop / rateLimit 定时器
-2. unsubscribeConfig    // unsubscribeGlobalConfig + resetExternalClients
-3. disposeConfig        // disposeGlobalConfig
-4. disposeServices      // services[].dispose()（Promise.allSettled）
-5. disposeClients       // 外链客户端 interceptors 清理
-6. disposeRedis         // cache.dispose() / redis.disconnect()
-7. disposeDb            // db.$disconnect()
-```
-> 关键修正（相对现状）：**Redis 必须晚于 queue/cache 消费者**（修 expense 的次序瑕疵）；**LDAP 等 afterInit 资源必须进第 1/4 步**（补 account 的泄漏）。
-
-### 7.4 env / 测试防御的抽取形态（建议随 `app` 一起下沉）
-
-- 把 `load-env.ts`（三份 md5 相同）原样搬进 `@taicode/common-server/app`，并让 `config.ts` / `prisma.config.ts` / `vitest.config.ts` 统一调用 `loadEnvFiles()`；**expense 只需补一行调用 + 提交 `.env.dev`** 即可对齐。
-- 把 `check-test-database-isolation.ts`（三份 md5 相同）+ `vitest.config.ts` 的两道闸门 + `global-setup.ts` 的 Schema 闸门作为**模板/共享脚本**下沉；notice 只要挂回 `check:test-isolation` 即可补齐。
-
-### 7.5 `openapi-build` 的统一语义
-
-固定：`isOpenapiBuild => 跳过 [5,6,9,10] 与一切连库/连 Redis 的动作，但仍注册 [7,8,11] 以保证 `.swagger()` 完整`。
-- account 额外跳过 GitHub OAuth 路由（app.ts:189）→ 统一为「路由自判」或 hook 开关。
-- release 需要补 `'test'` 的 `isTestMode` 判定（对齐 expense/notice 的 app.ts:373/148）。
-
----
-
-## 8. 待确认（未看准，不猜）
-
-1. `@taicode/common-server` 当前安装版（3.7.12，`node_modules/@taicode/common-server/output/`）已含 `redis-cache`（`createRedisClient`）与 `rate-limiter/redis-store`（`RedisRateLimitStore`），但**本地 `common/packages/server/source` 尚未含这两个目录** —— 说明 common 源落后于已发布版本，抽取 `app` 时需先确认发布基线（**待确认**：SOURCE 与 PUBLISHED 哪个为准）。
-2. account 未在 `onClose` 调 LDAP `stop()`，是否会真正导致进程/端口泄漏（index.ts 有 `process.exit(0)` 兜底），**待确认**（未实际起服验证）。
-3. release `initClients` 的 try/catch 是否掩盖了「配置缺失」的真实故障，**待确认**（未追调用点）。

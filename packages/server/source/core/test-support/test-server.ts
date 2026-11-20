@@ -74,7 +74,7 @@ export interface TestServer<Env, Stores extends readonly StoreUnit[], Configs ex
    * **回到装配后的基线**：实例不变、连接不断。
    *
    * ```
-   * 闸门 → cleanSeeds()（seed 逆序）→ clean()（stores → clients → services，各按声明序）
+   * 闸门 → cleanSeeds()（seed 逆序）→ clean()（只有 stores，按声明序）
    *   → 重放 onReady 基线任务 → 重放 store seeds → 重跑 configs（一次）
    * ```
    *

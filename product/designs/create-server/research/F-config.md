@@ -1,7 +1,9 @@
 # 调研 F：config / globalConfig 现状
 
-> 目标：裁定设计稿 §3.1 `preset.systemConfig()` 与 `defineConfig` 声明式方案是否成立。
-> 依据：`common/product/designs/create-server-v2/design.md` §3.1 / §5.8 / §11-1。
+> ⚠️ **历史证据，不是规格。** 本文写于单元模型定案前，其中的预设方案与问题清单已随设计改稿被否决或改写，**不得照此实现**；现行规格见 [`../design.md`](../design.md)。下文只保留仓内实测事实与其支撑的结论。
+
+> 目标：裁定当时的 config 设计（`preset.systemConfig()` 与声明式方案）是否成立。
+> 依据：当时的 `design.md`（`create-server-v2` 目录，现为 [`../design.md`](../design.md)）。文中 `§x.y` 指向旧稿，编号已随改稿作废；现行对应见 `../design.md` §3.2 / §4.4 / §10.1。
 > 方法：只读通读五家 `config/` 全部文件 + 各自 `modules/system/config/schema.ts` + 全部调用点（`app.ts`、`clients/`、`plugins/`、`prisma.config.ts`、`vitest.config.ts`、`scripts/`、`test/`）。
 > 红线遵守：**未修改任何仓库、未写入仓内文件、未 push**。本文件仅落在 workspace `state/`。
 
@@ -307,7 +309,7 @@
 > **发现（设计未记录）**：
 > 1. **expense / observai 静默吞掉启动加载失败** —— 这正是 design §5.8 「⑥ 定时刷新失败必须打日志（不可静默）」想修的问题，但设计只提了定时刷新，**没提启动期静默**（比定时刷新更严重：启动就带着空配置对外服务）。
 > 2. `channelPrefix` 默认值写死 `'account'`（`account/config/global-config.ts:144`）。若多个服务复用同一条失效通道，会**互相触发无谓重载** —— 这也是现行设计放弃「Redis 失效订阅」改成「框架按节拍重跑 + `refreshConfig`」的原因之一（§10-13），通道命名问题随之消失。
-> 3. 只有 account 的 `dispose` 会退订/quit Redis 连接；其余仓无 Redis，无此问题；但 expense/notice 的 `dispose` 会把配置**重置为空**，account/release/observai 保留旧值 → 统一实现必须选定一种（建议「保留旧值」，与 account 一致，避免关闭序中业务读到 `null` 崩）。
+> 3. 只有 account 的 `dispose` 会退订/quit Redis 连接；其余仓无 Redis，无此问题；但 expense/notice 的 `dispose` 会把配置**重置为空**，account/release/observai 保留旧值。现行口径：config 单元没有 `dispose`，自动重跑失败时保留上一份（`../design.md` §4.4），不存在「重置为空」的路径。
 
 ---
 
@@ -341,159 +343,26 @@
 > **迁移时必改但设计未列的文件**：五家的 `prisma.config.ts` 与 `vitest.config.ts`、`test/global-setup.ts`、`test/prisma.ts`、`scripts/seed-*.ts` 都直接 import `source/config/config`。设计 §4.1 的删除清单里只有 `config/config.ts` / `load-env.ts` / `global-config.ts`，**没有把这 5 类调用点纳入改造范围**。其中 `prisma.config.ts` 尤为关键：它由 Prisma CLI 在**独立进程**加载，不能依赖 `defineConfig` 的模块副作用顺序。
 
 ---
-
-## 6. 四个必答问题
-
-### Q1：哪些 `globalConfig` key 是五家通用的？能否给 `preset.systemConfig({...})`？
-
-**答案：通用 key 只有 2 个 —— `server` 与 `cors`。`preset.systemConfig()` 只能预设这 2 个，且这两个也需要参数化。**
-
-| key | 覆盖仓数 | 是否可做预设 | 阻断原因 |
-|---|---|---|---|
-| `server` | **5/5** | ⚠️ 部分 | notice 全可选（含 `enabled`）、release `cookieNames.min(1).default(['token'])`、其余三家两者必填。**可用参数化 schema：`preset.serverConfig({ optional: boolean, cookieDefaults: boolean })`**，但单一默认形态会改变某家行为 |
-| `cors` | **5/5** | ⚠️ 部分 | notice `origins: z.array(z.url())` 且全可选；其余四家 `z.array(z.string())` 且必填 |
-| `account` | 3/5（expense/notice/release） | ❌ **不可** | 两种结构不兼容（嵌套 vs 扁平）+ 字段交叉命名（见 §2.2） |
-| `admin` | 1/5（account） | ❌ | 单家 |
-| `ldap` | 1/5（account） | ❌ | 单家 |
-| `email` | 1/5（account） | ❌ | 单家 |
-| `githubOAuth` | 1/5（account） | ❌ | 单家 |
-| `notice` | 1/5（expense） | ❌ | 单家 |
-| `storage` | 1/5（release） | ❌ | 单家 |
-| `emailProviderFailover` | 1/5（notice） | ❌ | 单家 |
-
-**建议形态（可落地）**
-
-```ts
-globalConfig: {
-  keys: {
-    server: preset.serverConfig(),           // { serverUrl: url, cookieNames: string[]，默认 ['token'] }
-    cors:   preset.corsConfig(),             // { enabled: bool=false, origins: url[]=[] }
-    // 其余一律 passthrough 或按仓自定义
-    admin: preset.passthrough(),
-    ...
-  },
-}
-```
-
-即 **§11-1 的「倾向提供 `preset.systemConfig({...})`」应缩小为「提供 `preset.serverConfig()` + `preset.corsConfig()` 两个原子预设」**。一个覆盖 6 个 key 的 `systemConfig()` 会诱导各仓声明它们并不存在的 key，并迫使 `account` key 走 `passthrough()`（等于没预设）。
-
-**另有一条独立建议**：`account` key 的两种形状应在迁移中**统一为嵌套形态**（expense/notice 的形态），release 侧做一次数据迁移 + 代码映射（`accessKey→private.secretKey`、`secretKey→private.secretValue`）。否则这个漂移会永远留在 SystemConfig 表里。
-
-### Q2：`defineConfig` 的 `env` 声明能否表达全部现有变量（含 expense 缺失 `load-env` 的补偿）？有没有 expr 无法表达的怪变量？
-
-**答案：能表达约 12/18 类；剩下 6 类需要 `expr` 之外的新能力，其中 4 个是明确的「怪变量」，另 2 个是校验语义/文件层问题。**
-
-**可表达（✅）**
-
-| 变量 | 声明 |
-|---|---|
-| `API_PORT` | `preset.port(8427\|8428)` |
-| `ENV` | `preset.enum([...], 'production')` ⚠️ 见下 |
-| `DATABASE_URL` | `preset.postgres(default)` |
-| `TEST_DATABASE_URL` | `preset.optionalPostgres()`（需隐含 `_test` 派生） |
-| `REDIS_URL` | account/notice/release：`preset.optionalUrl()`；**expense：`preset.url('redis://localhost:6379')`** |
-| `REDIS_KEY_PREFIX` | `preset.string('account')` |
-| `SERVICE_VERSION` | `preset.string('3.0.0-beta.10')` |
-| `SERVER_URL` | `preset.url('http://localhost:3000')`（但需先把 `plugins/openapi.ts:13` 改为读 config） |
-| `GLOBAL_CONFIG_REFRESH_MS` | `preset.number(60000)`（**顺便修掉 NaN→1ms**） |
-| `STORAGE_DRIVER` / `STORAGE_PREFIX` / `STORAGE_S3_REGION` | `preset.enum` / `preset.string` |
-| `OBSERVAI_CREDENTIAL_KEY` | `preset.optionalString()`（消费点在 crypto） |
-
-**expr 无法表达（❌ 需新能力）**
-
-| # | 怪变量 / 怪规则 | 为什么 expr 表达不了 | 需要的机制 |
-|---|---|---|---|
-| 1 | `ACCOUNT_SERVICE_URL` + `ACCOUNT_ACCESS_KEY` + `ACCOUNT_SECRET_KEY`（observai） | **跨字段 all-or-nothing**：三个必须同时存在，否则整体 `null`。逐变量 schema 无法表达「要么全有、要么全无」 | `preset.optionalGroup({ ... })` 或 group 级 `.refine()` |
-| 2 | `STORAGE_*`（observai，10 个变量 / 3 个 driver 分支） | **判别式联合**：`driver` 决定哪些 key 必填；缺失时**返回 `null` 而非报错**（业务语义是「未配置存储 ≠ 配置错误」） | `preset.discriminatedBy('STORAGE_DRIVER', {...})` 或直接 `env: { STORAGE: { parse: () => loadStorageConfig() } }` 逃生口 |
-| 3 | `STORAGE_S3_FORCE_PATH_STYLE` | **布尔反义**：`!== 'false'` 即 `true`。`z.coerce.boolean()` 会把 `'0'`/`'no'`/`'FALSE'` 都判为 `true` —— 恰好**与现状一致**，但 `'FALSE'` 现状也是 `true`，多数人以为 `false`。语义脆弱，schema 化前必须显式改名或加注释 | `preset.booleanishTrue()`（只有字面量 `'false'` 为 false） |
-| 4 | `TEST_DATABASE_URL` | **派生规则**（app schema → 非 `_test` 则加 `_test`），不是默认值。expr 只能给常量默认 | `preset.optionalPostgres({ deriveTest: true })`，即 preset 内部持有「从 app 连接串派生」的逻辑 |
-| 5 | `ENV` | 现状**不做枚举校验**：`ENV=staging` 今天合法（只是 `debug=false`）。改成 `preset.enum([...])` 会**新增校验并让既有部署直接启动失败** | 要么保持宽松 `preset.string('production')`，要么在迁移说明里标为 breaking |
-| 6 | expense 的 `load-env` 补偿 | **不是变量问题**。expense 缺 `.env.dev`（文件不存在）且 `.env` 未跟踪 | `defineConfig` 自动 `loadEnvFiles()` **不够**：必须同时**给 expense/observai 补 `.env.dev`**，否则分层加载对它们是空转 |
-
-**expense 补偿的正负效应（需写进迁移说明）**
-
-- ✅ 修复：`.env.local` 分层、外部注入优先、`.env.dev` 开箱即用（补齐后）
-- ⚠️ 变更：现状 `dotenv config()`（`override=false`）只读 `.env` 且**不覆盖任何已存在变量**；`loadEnvFiles` 会在 `.env` 之上叠加 `.env.local`。expense 仓库内**没有** `.env.local`，故无实际变化；但 CI 若注入 `REDIS_URL` 空串，现状 `process.env.REDIS_URL=''` → `'' || 'redis://localhost:6379'` → 默认值；迁移后若 `preset.url()` 将空串判为非法，会从「静默降级」变成「启动报错」—— **这是行为变更，需确认可接受**。
-
-### Q3：`globalConfig` 的 API 并集是否真的能覆盖五家（特别是 release 无 subscribe、account 有重试+失效）？
-
-**答案：8 项并集只能覆盖「读」的一半；「写/订阅/服务专属读」都不能覆盖。设计 §5.8 的并集描述有两处事实错误。**
-
-| 能力 | 并集能否覆盖 | 说明 |
-|---|---|---|
-| 读 `server`/`cors`（通用） | ✅ | 5/5 都有 `getCookieNames`/`getCorsOrigins`/`isCorsEnabled`/`getGlobalConfig` |
-| 读服务专属 key | ❌ | `getStorageConfig`(release)、`getAccountServiceConfig`(3 家)、`getEmailProviderFailoverConfig`(notice)、`isAdmin`(account) **全部不在并集里**，且 6 处业务代码直接依赖。必须改为泛型 `getGlobalConfig().<key>`（带声明 schema 推导）或保留业务侧 getter |
-| `getServerUrl` | ⚠️ | 3/5 有；account/observai 用 `http://localhost:${config.port}` 代替（`account/plugins/openapi.ts:44`、`observai/plugins/openapi.ts:49`）。框架提供它**是纯增量**，不破坏，但会引入「两处都说 serverUrl」的歧义 |
-| `subscribe` | ⚠️ | 2/5。框架给全部 5 家是**纯增量**（不订阅就无行为变化）。但**必须保留返回 `() => void` 的签名**，并保证「初始化完成后立刻回调一次」或明确「只在变更时回调」—— 现状 expense/notice 是**变更才回调**（`:83-88` / `:108-113`），初始同步靠 `app.ts` 里手动再调一次 `syncExternalClients`。设计 §5.8 没写这个语义，**这是最容易踩的不兼容点** |
-| `refreshGlobalConfig` | ❌ **语义冲突** | account：未初始化 **throw** + 广播；其余 4 家：静默 no-op。account 的 `refreshGlobalConfigAndVerifyAdmin`（`modules/system/config/router.ts:32-56`，3 次全量重试 + 校验 `isAdmin`）**依赖 throw**。若统一成 no-op，`/system/setup` 会在未初始化时「假成功」 |
-| `getConfig(key)` | ❌ | 五家 `config/global-config.ts` **都没有**；只有 account `SystemConfigService`（另一层，带 LRU）。设计把它写进并集是**层次混淆** |
-| 重试 | ✅ | 框架统一 3×500ms 是纯增强；但要接受「原来静默失败的 expense/observai 现在会启动直接崩」（这正是设计意图，需列为 breaking） |
-| Redis 失效 | ⚠️ | 只有 account 用；其余 4 家**根本没有 Redis**。这条能力**没有被采纳**：现行设计用「框架按内部节拍重跑 + `refreshConfig(app)` 立刻生效」替代失效订阅（§10-13），其余 4 家不再需要为此补 Redis |
-
-**裁定（已被现行设计整体取代，此处只留结论）**：本节曾主张「框架提供 `getGlobalConfig()` / `subscribe(cb)` / `refreshGlobalConfig()` / 便利方法」的统一访问器面。**现行设计不采用这一面**：
-
-- 不再有 `getGlobalConfig()` 之类的读取函数——配置就是 `config` 工厂的返回值，经 `ctx.config` 暴露（§10-10）；
-- 不再有 `subscribe(cb)` 变更回调与 Redis 失效订阅——「让消费点看到新值」由**框架按内部节拍重跑工厂 + `ctx.config`（稳定 Proxy）现读**完成，「本实例立刻生效」用 `refreshConfig(app)`（§10-13）；
-- `refreshGlobalConfig()` 的 `throw-on-failure` 语义被保留下来并收进 `refreshConfig(app)`：手动刷新失败**抛给调用方**，自动节拍失败则 fail-open 保留旧值；
-- `getCookieNames()` / `getCorsOrigins()` / `isCorsEnabled()` 这类便利方法不进公共面：框架内部经 `readConfigKey` 直接读，业务的便利函数就是自己 `config` 返回值上的一行 getter。
-
-`getConfig(key)` 与 6 个服务专属 getter 同样**不进公共 API**——类型推导来自 `config` 工厂的返回值类型本身，不需要额外的 `keys` 声明。
-
-### Q4：「env 校验延后到消费点」会不会漏掉某个现有校验（比如启动时就要用的必填项）？
-
-**答案：会漏 5 处。其中 2 处会静默失效（比报错更糟），3 处需要显式纳入消费点清单。**
-
-| # | 漏掉的校验 | 现状位置 | 延后后的后果 | 严重度 |
-|---|---|---|---|---|
-| 1 | **测试环境闸门** `process.env.ENV !== 'development'` 在 `vitest.config.ts` **模块顶层**执行，早于任何 `config` 模块加载 | `account/vitest.config.ts:22-27`、`expense:22-27`、`notice:22-27`、`release:22-27`、`observai:15-20` | 该闸门属于**构建工具进程**，不是 `startServer()` 的消费点；`defineConfig` 的「消费点校验」完全不覆盖它。若 `loadEnvFiles` 的自动执行时机改变（见 #2），闸门可能在 env 未加载时读到 `undefined` → **直接 `process.exit(1)`，CI 全挂** | 🔴 |
-| 2 | **`.env.test.local` 额外层** | `account/vitest.config.ts:8`、`notice:8`、`release:8`（`loadEnvFiles(['.env.test.local'])`）；expense/observai 用 `dotenv config({path:[...]})` | 设计说「导入 `defineConfig` 时自动执行 `loadEnvFiles()`」——**零参数**。`vitest.config.ts` 需要**追加一层**。若 `defineConfig` 在 `config/index.ts` 被 import 时就自动跑（且不可参数化），则 vitest 的测试层要么失效、要么必须仍手动再调一次（与自动执行重复）。**设计 §3.1 没有给 `defineConfig` 传 `envLayers` 的口子** | 🔴 |
-| 3 | **测试库隔离结构性守卫** | `account/scripts/check-test-database-isolation.ts:57-63`：`expectContains(configSource, 'process.env.ENV', ...)` 与 `expectContains(configSource, 'getPostgresSchema', ...)` | 这是**对源码文本的断言**。`config.ts` 删除后 `getPostgresSchema` 不再出现在 `vitest.config.ts` 里 → 守卫**报失败**（好在是显式失败，不是静默）。但若有人顺手把守卫的 needle 改宽松，隔离能力就无声退化。设计 §4.1 的删除清单没提这个脚本 | 🟡 |
-| 4 | **`OBSERVAI_CREDENTIAL_KEY` 的启动期可用性** | `helpers/crypto.ts:16-20`，首次加/解密时抛 | 今天也是延后到消费点，**无回归**。但它**不在 `config.ts` 里**，若 `env` 声明只覆盖 `config.ts` 的变量，这个必填项会**游离在声明之外**（既不被聚合校验，也不出现在 `env.example` 之外的地方）。设计 §3.1 的「必填/合法性校验一律发生在消费点」应显式包含「非 config.ts 来源的 env」 | 🟡 |
-| 5 | **account `refreshGlobalConfigAndVerifyAdmin` 的「刷新必须抛」契约** | `modules/system/config/router.ts:32-56` | 不是 env 校验，但属于「消费点语义」。若框架把 `refreshGlobalConfig` 统一成静默 no-op（expense/notice/release/observai 现状），`/system/setup` 的「写 admin 配置 → 刷新 → 校验生效」链条**会假成功**，用户随后 60s 内全部 `PROHIBITED_BY_PERMISSION`。注释里明确写了这个历史事故（`router.ts:26-31`） | 🔴 |
-| 6 | **`SERVER_URL` 被 `generateOpenApi` 路径间接需要** | `release/plugins/openapi.ts:13` | 它**有默认值**，所以不违反「generateOpenApi 不得要求 env」红线。但若迁移时把它声明成必填（因为「生产要正确的 servers.url」），`generateOpenApi` 会立刻违反红线 | 🟡 |
-
-> 注：本表第 5 行所述「60s 窗口」正是这条「刷新必须抛」契约要防的东西。现行设计用两条正交机制替代 Redis 失效通道：框架按内部固定节拍（默认 60s）自动重跑 `config`，并提供 `refreshConfig(app)` 让**本实例立刻生效**、且**失败抛给调用方**（自动节拍则 fail-open 保留旧值）；`/system/setup` 这类「写完立刻校验」的链路应显式调 `refreshConfig(app)`，而不是等节拍（`../design.md` §10-13）。
-
-**没有被漏掉的（设计是对的）**
-
-- `DATABASE_URL`：消费点 = `database.createClient`（步骤 3）/ `initGlobalConfig`（步骤 5），`generateOpenApi` 走 §3.2 规则 A/B 跳过 → ✅ 红线可守。
-- `API_PORT`：消费点 = `listen` → ✅。
-- `REDIS_URL`：account 的「无默认、返回 undefined」已是延后语义 → ✅。
-- `PORT` 绝不回退：现状 `getPortFromEnv` 只读 `API_PORT`，设计已固化 → ✅。
-
----
-
 ## 7. 结论（verdict）
 
 | 判定项 | 结论 |
 |---|---|
-| §11-1 `preset.systemConfig({...})` 预设集 | **部分成立，需缩小范围**。只有 `server` + `cors` 可用；建议改为 `preset.serverConfig()` + `preset.corsConfig()` 两个原子预设。`account` key 因两种不兼容形状**不能预设**，须先统一数据形状 |
-| §3.1 `defineConfig` 的 `env` 声明 | **可覆盖 ~70%**。4 个怪 case 需要新能力：跨字段 all-or-nothing（`ACCOUNT_*`）、判别式联合（`STORAGE_*`）、派生默认（`TEST_DATABASE_URL`）、反义布尔（`FORCE_PATH_STYLE`）。`ENV` 枚举化是 breaking |
-| `defineConfig` 自动 `loadEnvFiles()` | **方向对，但缺两个口子**：① 必须支持 `envLayers` 额外层（否则 vitest 测试层冲突）；② 必须同时给 expense/observai 补 `.env.dev`，否则补偿是空转 |
-| §5.8 `globalConfig` 的 8 项并集 | **不成立**。`getConfig(key)` 越层（属 account `SystemConfigService`）；6 个服务专属 getter 被业务直接消费却不在并集；`refreshGlobalConfig` 存在 throw/no-op 语义冲突；`subscribe` 只有 2/5 且签名/回调时机未定义 |
+| 旧稿的 `preset.systemConfig({...})` 预设集 | **不成立**：只有 `server` + `cors` 可以共用；`account` key 有三种互不兼容的形状，无法预设，只能由各仓自定义 |
+| 旧稿「用 `defineConfig` 声明 env」 | **可覆盖约七成**。4 个怪 case 超出表达力：跨字段 all-or-nothing（`ACCOUNT_*`）、判别式联合（`STORAGE_*`）、派生默认（`TEST_DATABASE_URL`）、反义布尔（`FORCE_PATH_STYLE`）；`ENV` 枚举化是 breaking |
+| 旧稿「自动 `loadEnvFiles()`」 | 方向对。当时缺的额外 env 层在现行设计里由固定的分层阶梯覆盖（runtime 三层、test 再叠 `.env.test` / `.env.test.local`，外部注入最高，`../design.md` §3.2） |
+| 旧稿 `globalConfig` 的 8 项并集 | **不成立**。`getConfig(key)` 越层（属 account `SystemConfigService`）；6 个服务专属 getter 被业务直接消费却不在并集；`refreshGlobalConfig` 存在 throw/no-op 语义冲突；`subscribe` 只有 2/5 且签名/回调时机未定义 |
 | 「校验延后到消费点」 | **基本成立，但漏 5 处**，其中 2 处 🔴：vitest 的 `ENV` 闸门（构建工具进程，非 `startServer` 消费点）、`.env.test.local` 额外层无入口。另有 account `refresh` 必须 throw 的契约需单列 |
-| 设计 §4.1 的「删除文件清单」 | **不完整**：五家的 `prisma.config.ts`、`vitest.config.ts`、`test/global-setup.ts`、`test/prisma.ts`、`scripts/seed-*.ts` 都直接 import `source/config/*`，必须一并改造；`account/scripts/check-test-database-isolation.ts` 的源码文本断言需同步更新 |
+| 旧稿的「删除文件清单」 | **不完整**：五家的 `prisma.config.ts`、`vitest.config.ts`、`test/global-setup.ts`、`test/prisma.ts`、`scripts/seed-*.ts` 都直接 import `source/config/*`，必须一并改造；`account/scripts/check-test-database-isolation.ts` 的源码文本断言需同步更新 |
 
-**最低可落地修订建议（按优先级）**
-
-1. `preset.systemConfig()` → `preset.serverConfig()` + `preset.corsConfig()`；`account`/`storage`/`notice`/`emailProviderFailover` 保持 `passthrough()` 或业务自定义。
-2. `defineConfig({ env, envLayers?, globalConfig })` 增加 `envLayers`（默认 `[]`），并明确「自动执行」发生在 `defineConfig` 调用时而非模块 import 时。
-3. `globalConfig` API 定为：`getGlobalConfig()`（泛型） + `subscribe()` + `refreshGlobalConfig()`（统一 throw） + 3 个便利方法；`getConfig(key)` 与 6 个服务 getter 明确**不迁入**。
-4. `refreshGlobalConfig` 统一为「未初始化 → throw」，并在 §5.8 补 `subscribe` 的回调时机（仅变更时）与返回 `() => void`。
-5. 迁移清单补 `prisma.config.ts` / `vitest.config.ts` / `test/*` / `scripts/*` / `check-test-database-isolation.ts`。
-6. 新增 4 个 preset 原语：`optionalGroup`、`discriminatedBy`、`booleanishTrue`、`optionalPostgres({ deriveTest })`。
+> 上述 `preset.*` / `globalConfig` 形态已被单元模型取代，只作历史；现行口径是 config 单元声明 + `ctx.configs` 活视图（`../design.md` §4.4），env 分层与校验见 §3.2，迁移口径见 §9。
 
 ---
 
-## 8. 未确认项（需人工拍板）
+## 8. 仓内疑点（仅迁移时需要确认）
 
-| # | 未确认 | 为什么重要 | 建议动作 |
-|---|---|---|---|
-| U1 | review 的 `account` key 是否允许**数据迁移**（扁平 → 嵌套） | 不迁移，则 `preset.accountService()` 永远不可能存在，`account` 永远 `passthrough` | 找 release 维护者确认 SystemConfig 表可否一次性迁移 |
-| U2 | `ENV` 是否要枚举化 | 会 break 任何 `ENV=staging` 的部署（当前合法） | 查 helm / deploy 模板里的 `ENV` 取值 |
-| U3 | `subscribe` 的回调时机（仅变更 vs 含初始） | 决定 expense/notice 的 `syncExternalClients` 是否需要保留手动初始调用；写错会导致「配置为空 → 客户端无 baseUrl → 永远报未配置」（`account/clients/index.ts:105-122` 记录过同类事故） | 设计 §5.8 明确一种，并在迁移指南给出对应改法 |
-| U4 | `GLOBAL_CONFIG_REFRESH_MS` 是否保留为可配 | 现状有 `NaN → 1ms` 隐患；若保留必须加 schema | 产品层决定 |
-| U5 | observai 的 `getPostgresSchema` 缺省 `'public'` 是不是 bug | 若 `DATABASE_URL` 无 `schema=`，app 与 test 会打到不同 schema | 找 observai 维护者确认；`preset.postgres()` 应强制「schema 单一来源」 |
-| U6 | observai 的 `STORAGE_*` 是否纳入 `env` 声明 | 10 个变量 + 3 分支，若强行逐变量声明会丢失「driver 决定必填」语义 | 倾向 `env: { STORAGE: { parse: loadStorageConfig } }` 逃生口，需设计层认可 |
-| U7 | `admin`/`ldap`/`email`/`githubOAuth` 这些 account 独有 key 是否在 v2 仍由 account 自管 | 若框架 `keys` 只声明 `server`/`cors`，account 的 4 个 key 会「不在框架视野内」，§5.8 的「启动期 warn 到具体 key + 原因」就覆盖不到它们 | 确认是「框架只管声明的 key」还是「框架校验全表」 |
-| U8 | 设计 §5.8 提到的 D-A2（cookie 无 `sameSite`/`secure`） | `cookieNames` 只是名字列表，`sameSite`/`secure` 是 cookie 中间件行为，与 `server` key 无 schema 关联 | 转交 cookie 中间件调研线（G）核实 |
+| # | 疑点 | 为什么重要 |
+|---|---|---|
+| U1 | release 的 `account` key 是否允许**数据迁移**（扁平 → 嵌套） | 不迁移就无法统一配置形状，各仓只能各写一份 |
+| U2 | `ENV` 是否要枚举化 | 会 break 任何 `ENV=staging` 的部署（当前合法） |
+| U5 | observai 的 `getPostgresSchema` 缺省 `'public'` 是不是 bug | 若 `DATABASE_URL` 无 `schema=`，app 与 test 会打到不同 schema |
+| U6 | observai 的 `STORAGE_*`（10 个变量 + 3 分支）如何声明 | driver 决定必填项，逐变量声明会丢失这层语义，需要逃生口 |

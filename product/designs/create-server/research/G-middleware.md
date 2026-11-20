@@ -1,6 +1,8 @@
 # 调研 G：中间件合并可行性
 
-> 范围：设计稿 `common/product/designs/create-server-v2/design.md` §5（内置中间件清单）+ §7（不可动契约）。
+> ⚠️ **历史证据，不是规格。** 本文写于单元模型定案前，其中的实现建议已随设计改稿被否决或改写，**不得照此实现**；现行插件面见 [`../design.md`](../design.md) §5.2。下文只保留仓内实测事实与其支撑的结论。
+
+> 范围：当时设计稿（`create-server-v2` 目录，现为 [`../design.md`](../design.md)）的中间件清单与不可动契约。
 > 代码基线：`account` / `expense` / `notice` / `release` / `observai` **只读**；`common/packages/{base,server}` 只读。
 > 方法：逐文件对读 + `diff` 逐行比对（非 md5）；所有结论带 `file:line`。
 > **红线确认**：本调研**只读**，未修改任何仓库、未写仓内文件、未 push。本文件是唯一产物。
@@ -17,9 +19,9 @@
 3. **依赖**（globalConfig / cache / db / 外部包 / 错误类）；
 4. **默认值可统一性 + 合并后需暴露的参数**。
 
-「能内置」分两层（沿用 §5.7 的注解）：
+「能内置」分两层（当时 design 稿的注解）：
 - **代码层内置**：工厂函数 + 零参默认结果存在 common；
-- **装配层默认**：`DEFAULT_MIDDLEWARE` 里写不写这个 key（不写 = 默认不装）。
+- **装配层默认**：当时指 `DEFAULT_MIDDLEWARE` 里写不写这个 key。现行没有默认预设——`plugins` 里不写 = 不装（`../design.md` §3.3 / §5.2）。
 
 ---
 
@@ -45,7 +47,7 @@
 | 中间件 | 代码可内置 | 默认值可统一 | 装配默认 | 关键前置/风险 |
 |---|---|---|---|---|
 | `schema` | ✅ 零行为差异 | ✅ | 装 | 无 |
-| `response` | ✅（基准 = expense 形态 + account 的 404） | ✅ | 装 | **不得 import Prisma**，改走注入的 `database.classifyError()`（契约 #8） |
+| `response` | ✅（基准 = expense 形态 + account 的 404） | ✅ | 装 | **不得 import Prisma**；Prisma 错误由各仓单元自己翻译成 `SystemError`（`../design.md` D7） |
 | `cors` | ✅（基准 = notice 形态） | ⚠️ **「同源+warn」不能作首发默认** | 装 | 与 v1 已记录决策冲突（design.md:604 / B §5.3-2） |
 | `cookie` | ✅（account≡observai 逐字相同） | ✅（仅 `sameSite`/`secure` 为新增默认，D-A2） | 装（但只有 2 家需要） | 新增 `sameSite`/`secure` 默认会改变 cookie 属性 |
 | `openapi` | ✅ | ❌ **不能零参** | 装 | 必须传 `version`（pkg.version）+ observai 需 transform 扩展点 |
@@ -78,16 +80,13 @@
 |---|---|---|
 | `@errors`（`UserError`/`SystemError`，来自 `@taicode/common-base` 的 `.define()`） | `UserError.is()`/`SystemError.is()` 判定 | ✅ 判定走 `Symbol.for` 品牌（`base/source/error/error.ts:54-60,78-80,107-109`），跨 define 子类可识别 |
 | `@helpers/response`（`createErrorResponse`/`createSuccessResponse`） | 信封 | ✅ 需一并上移（common 目前**没有**；`createSuccessResponse` 五家逐字相同；`createErrorResponse` 仅 expense 带兜底表） |
-| `Prisma` 命名空间 | `instanceof` 判 5 类 Prisma 错误 | ❌ **改为注入** `database.classifyError()`（`common/packages/server/source/app/database.ts:63-73` 已实现，返回 `SystemError('DATABASE_ERROR',{operation},label)`） |
+| `Prisma` 命名空间 | `instanceof` 判 5 类 Prisma 错误 | ❌ 框架不做集中分类：Prisma 错误由各仓单元自己翻译成 `SystemError`（`../design.md` D7） |
 | `zod-validation-error` / `fastify-type-provider-zod` | zod 校验错、序列化错判定 | ✅ 纯外部包 |
 
-### 2.3 默认值与暴露参数（呼应 §5.2）
+### 2.3 结论
 
-- 默认：信封（§7 契约 `{status,message,data}`；错误 `data:null`）+ 404（`NOT_IMPLEMENTED`，**采纳 expense 的 message 文案**）+ errorHandler 六分支。
-- **opts 暴露**：`envelope`（极少用）；原先建议的文案表 / 状态码映射参数化均已作废（见下方注）。
-- `database.classifyError()` 由注册期 `MiddlewareContext` 提供，**替换掉 R-5 的 Prisma import**。
-
-> 注：`opts` 里的 `messages` / `mapStatus` 均已删除，`response` 不可替换（`../design.md` §5.1 / §10-6 / §10-14）。
+- 信封（`{status,message,data}`，错误 `data:null`）、404（`NOT_IMPLEMENTED`，文案以 expense 为准）与状态码映射都是**固定行为**，不暴露参数。
+- 当时建议过的文案表 / 状态码映射参数化已作废：`messages` / `mapStatus` 均已删除，`response` 不可替换（`../design.md` §5.1 / §10-6 / §10-14）。
 
 ---
 
@@ -104,13 +103,13 @@
 - **默认值**：`isCorsEnabled()` 默认 `false` ⇒ notice 在「配置缺失/禁用」时走 `!isCorsEnabled()` 分支 = **放行任意源**（D-N6）。
 - 四家 `origin:true` = **反射任意 Origin + `credentials:true`**。⇒ **五家当前的有效行为高度接近**（都≈放行任意源），差别只在 notice 在配置启用时会收紧。
 
-**是否破坏现线行为（Q2 核心）**：
+**是否破坏现线行为（cors 默认问题的核心）**：
 - v2 §5.3 默认 = 「同源 + 启动期 warn」（`origin:false`）。`origin:false` = 不发 CORS 头 ⇒ **跨源浏览器请求会被浏览器拦下**。
 - 若某环境 `systemConfig` 无 `cors` 行：现状四家=反射任意源、notice=放行；改为「同源」会**直接破坏跨源 console**。
 - 若某环境 `cors.enabled=true`：现状四家**忽略**它（D-E10），合并后**开始生效** ⇒ origin 不在白名单的调用方会被拒（更严，但属**线上行为变更**）。
 - ⚠️ **与 v1 已记录决策冲突**：`create-server/design.md:604`「cors 收紧默认改变现网 → 先保持『配置未启用＝全放行』，收紧留独立变更（B §5.3-2、D-N6）」；v1 调研 B:225 同结论。**v2 §5.3 的「同源+warn」与这条决策直接矛盾。**
 
-**依赖 / 暴露参数**：`@fastify/cors` + `globalConfig.cors`（`{enabled,origins}`）。opts：`origins` / `credentials`。
+**依赖 / 暴露参数**：`@fastify/cors`。现行装配是 `createCorsPlugin(ctx)`，**没有 options**：允许来源只由 config 的 `cors` 键给出、请求期现读，`credentials` 固定 `true`（`../design.md` §5.2）。上面关于「缺省该放行还是同源」的取舍已随「读配置」定案作废。
 
 ---
 
@@ -182,13 +181,13 @@
 - 现状注册方：**仅 account、observai**（account `app.ts:258-261`；observai `app.ts:122`）。expense/notice/release **无任何限流**（D-E8/D-N5/D-R12）。
 - 插件语义：**无 `config.rateLimit` 的路由直接 return**（`plugin.ts:62-64`）⇒ 默认装上但没配规则 = **no-op**。
 - **account 现状**：注入 `rateLimitService` + `RedisRateLimitStore`（`prefix: ${resolveCachePrefix()}:rate-limit:`，`app.ts:258-261`）——多副本全局生效；`TOO_MANY_REQUESTS` 经 `UserError` → **400**（`plugin.ts:95-102`，契约 §7 红线）。
-- **默认关闭**：design §5.7「装配默认不装」。因当前只有 2 家装、且需要注入 store/service，默认装会把「是否限流」变成框架替你做的决定 —— 影响面虽小（无规则=no-op），但**语义上不宜默认为开**。
+- **默认关闭**：现行设计里没有「默认装」这回事——`rateLimit` 插件只在显式列进 `plugins` 时装（`../design.md` §3.3 / §5.2）。
 - 结论：**「默认关闭」不造成行为变更**（现状未装的 3 家保持未装；装的 2 家显式声明即可）。若强行默认打开，也不会改变任何路由行为（无规则），但会改变「新服务默认限流阈值」这一定义 —— 不推荐。
 
-### 5.3 依赖 / 暴露参数
+### 5.3 结论
 
-- 依赖：common `rate-limiter`（store/limiter）、`UserError`、可选 Redis client（经 `MiddlewareContext.cache`）。
-- opts（§5.7）：`store: 'redis'|'memory'`（默认 `redis`，未配 Redis 自动降级 memory + warn）、`defaultLimit`；按路由 `config.rateLimit` 覆盖（`RateLimitRule`：`limit/window/keys(默认['ip'])`）。
+- 规则只有一个来源：路由的 `config.rateLimit`；没有规则就是 no-op。
+- 存储后端由调用方注入（各仓的 store 提供 Redis 连接），缺省进程内 memory；键前缀固定 `<service>:`。现行签名见 `../design.md` §5.2。
 
 ---
 
@@ -199,8 +198,8 @@
 - **`diff account/plugins/cookie.ts observai/plugins/cookie.ts` → rc=0（逐字相同，80 行）** ⇒ 合并零分歧。
 - 依赖：`@fastify/cookie`（`hook:'onRequest'`）+ `globalConfig.server.cookieNames`（`getCookieNames()`）；`decorateReply('setAuthCookie')`；域名层级推导（`extractDomainLevels`，`cookie.ts:16-38`）。
 - **drift/缺口**：`setAuthCookie` **未设 `sameSite`/`secure` 默认**（D-A2，安全缺口）——调用点只传 `expires`。
-- 暴露参数（§5.4）：`names` / `domainFrom` / `sameSite`（默认 `'lax'`）/ `secure`（默认 `ENV==='production'`）。**新增这两个默认会改变 cookie 实际属性**（属有意修复；需列入变更说明）。
-- 顺序：必须早于 `auth`（auth 读 cookie），由 `MIDDLEWARE_ORDER` 保证。
+- 现行口径：`cookie` 收在 core（`../design.md` §5.1），不暴露 `names` / `domainFrom` / `sameSite` / `secure` 参数；auth 需要的 cookieNames 由 `createAuthPlugin` 的 `cookieNames?` 给出，按「显式 → `server.cookieNames` → `['token']`」解析（§5.2）。
+- 顺序：cookie 属于 core、先于业务插件注册，auth 读得到。
 
 ### 6.2 `schema`
 
@@ -208,63 +207,9 @@
 - **零行为差异**，纯结构性欠债 ⇒ 合并**零风险**。修正项：release 的错误响应 schema 过期（D-R2）由框架统一生成 `responseSchema(z.enum(UserError.types), z.enum(SystemError.types))`（common `schema/index.ts:179-185` 已有该工具）。
 
 ---
-
-## 7. 必须回答（Q1–Q5）
-
-### Q1 `response` 能否合成一个？有无「必须保留的分家行为」？
-
-**能合成一个**，基准 = expense 的处理器骨架（含 404 第三参 message、无冗余 import 差异）+ `database.classifyError()`。**必须保留/处理的分家点**（都可参数化，不构成「必须分家」）：
-
-| 分家点 | 处理方式 |
-|---|---|
-| 404 文案：account/observai 为空；expense/notice 有文案 | 统一采纳 **expense 文案**（修 D-A8）；release 的 `send(error)` 是**缺陷**，必须改（D-R1） |
-| Prisma operation 标签（account 独异，A-R5） | 已由 `database` 模块 `operationLabels` 参数承载（`app/database.ts:55`），common 不硬编码 |
-| 直接 import Prisma | **禁止**（契约 #8）→ `database.classifyError()`（`app/database.ts:63-73`） |
-| 入口 `log.info({error})`（expense/notice，D-E13/D-N8） | 删除 |
-
-结论：**无「必须分家」行为**；`mapStatus` 默认禁用是契约 §7 红线，不得打开。
-
-### Q2 `cors` 默认「同源+warn」会不会破坏现线行为？
-
-**会（有破坏风险），且与 v1 记录决策冲突**：
-
-1. 现状四家 = `origin:true`（反射任意源 + credentials），notice 在配置未启用时 = 放行 ⇒ 改成 `origin:false`（同源）会**移除 CORS 头**，跨源浏览器（console）请求被拦。
-2. 四家一直**忽略** `cors.enabled/origins`（D-E10）；合并后开始生效 ⇒ 即便保留放行默认，只要某环境配了 `cors.enabled=true`，行为也会从「全放行」变「白名单」。
-3. `design.md:604` + 调研 B:225 明确：**先保持「配置未启用＝全放行」，收紧留独立变更**。v2 §5.3 的「同源+warn」默认**违背**该决策。
-4. 无法确认各环境 `systemConfig` 里 `cors` 行的真实值（仓内 grep 零命中，见 §8）⇒ 不能断言「同源默认」安全。
-
-**建议**（供 v2 收敛）：首发默认 = **配置缺失/禁用时放行 + 启动期 warn**（保持现状语义，同时修 D-E10「配置形同虚设」），把「同源收紧」做成**显式 opts / 独立变更**。
-
-### Q3 `openapi` 真实取值 + console 消费 + `generateOpenApi` 不连 Redis 可行性
-
-- **取值**：见 §4.1（servers：account/observai=`'/'`，其余=localhost 占位；version：仅 release 取 `config.version` 且值错 D-R4；`openapi` 字段：仅 expense 钉 `3.0.0`；docPath 统一 `/reference`）。
-- **console 消费**：见 §4.2 —— 同仓 console 读**构建期落盘的 `packages/console/build/openapi.json`**（非活服务）；跨服务 client 读**活服务 URL**（account/notice/expense 互调）。
-- **不连 Redis 可行**：**是**（§4.3，已核到 `steps.ts:38-45` + `app.ts:224` + `redis-cache.ts:363-381` + `config.ts` 兜底）。唯一前置：需能构造 Prisma client（懒连接，不建连）。
-- **内置约束**：工厂**必须**接受 `version`（pkg.version）与 transform 扩展点（observai 的 `schemaRegistry`/`transformObject`），否则 observai 递归 `$ref` 回归、release 版本号继续错。
-
-### Q4 `rate-limit` 去重成立 + 默认关闭是否造成行为变更
-
-- **D-A1 去重成立**：`memory-store.ts` 字节相同、`rate-limiter.ts` 仅差 re-export 行、`types.ts` 为超集、`RedisRateLimitStore` 已在 common 且 account 已用（§5.1）。缺口 = 插件粘合层（`plugin.ts`）需上移 common。
-- **默认关闭 = 无行为变更**：未装的 3 家保持未装；已装的 2 家保持显式声明（account 需继续注入 Redis store + service）。即便默认打开，也因「无 `config.rateLimit` 即 no-op」而不改路由行为 —— 但**定义上不该默认**（是否限流属服务决策）。
-
-### Q5 是否有中间件「不适合默认内置」？
-
-**没有「完全不能内置」的**，但有 **2 个不能按「零配置默认」落地**，另有 1 个默认值必须收回：
-
-| 中间件 | 裁定 | 理由 |
-|---|---|---|
-| `openapi` | ⚠️ **内置工厂，但不能零参默认** | ① `version` 必须来自各仓 `package.json`（release 现状取错，D-R4）；② observai 必须传 `schemaRegistry`（`openapi.ts:12-15`），否则递归 schema 的 `$ref` 指向不存在的 `schema0`；③ 与各仓 build/console/cross-service codegen 脚本绑定。⇒ 必须暴露 `version` + transform 扩展点。 |
-| `rate-limit` | ⚠️ **内置工厂，但装配默认「不装」** | 仅 account/observai 现状有；需注入 store/service；「新服务默认是否限流」是产品决策，不该由框架替你开（§5.7 已如此定）。 |
-| `cors` | ⚠️ **代码可内置，默认值不可收紧** | 「同源+warn」与 v1 决策（`design.md:604`/B §5.3-2）冲突，且可能破坏跨源 console（Q2）。 |
-| `response` | ✅ 最适合内置 | 最大去重收益；注意事项已在 Q1（`classifyError` + 禁 Prisma）。 |
-| `cookie` | ✅ 适合 | account≡observai 逐字相同；仅新增 `sameSite`/`secure` 默认需公示。 |
-| `schema` | ✅ 最适合（零风险） | 零行为差异，纯结构欠债。 |
-
----
-
 ## 8. 未确认项（需运行期/部署侧信息，仓内无法证实）
 
-1. **各环境 `systemConfig` 表里 `cors` 行**的 `{enabled,origins}` 实际值 —— 仓内 seed/migration grep **零命中**，故无法判定「同源默认」或「配置生效」是否破坏现网（**Q2 的直接阻塞项**）。
+1. **各环境 `systemConfig` 表里 `cors` 行**的 `{enabled,origins}` 实际值 —— 仓内 seed/migration grep **零命中**，故无法判定「同源默认」或「配置生效」是否破坏现网（**cors 默认问题的直接阻塞项**）。
 2. 各环境 `server.serverUrl` 实际值（决定 notice/release 运行期 spec 的 `servers`）。
 3. 生产是否注入 `REDIS_URL`（决定 rate-limit 的 Redis store 是否真全局生效；account 现阶段靠 `cache.redis` 存在性决定 —— `app.ts:260`）。
 4. `release/packages/console/build/openapi.json` 与 source 是否同一次构建产物（v1 A:239 遗留）。
@@ -277,8 +222,8 @@
 
 ## 9. Verdict 摘要
 
-- **response**：✅ 可合一（基准 = expense 骨架 + 404 文案；Prisma 走 `database.classifyError()`，禁 import）。release 的 404 `send(error)` 是**必须修**的破信封缺陷（D-R1），非「分家行为」。
-- **cors**：✅ 代码可合一（基准 = notice 配置驱动）；❌ **默认「同源+warn」不能首发** —— 与 v1 决策冲突且有破坏跨源 console 风险。建议默认「配置未启用＝放行 + warn」。
+- **response**：✅ 可合一（基准 = expense 骨架 + 404 文案；Prisma 错误由各仓单元自己翻译成 `SystemError`，框架不做集中分类，`../design.md` D7）。release 的 404 `send(error)` 是**必须修**的破信封缺陷（D-R1），非「分家行为」。
+- **cors**：✅ 代码可合一（基准 = notice 配置驱动）；❌ **默认「同源+warn」不成立** —— 与 v1 决策冲突且有破坏跨源 console 风险。现行口径：允许来源只由 config 的 `cors` 键给出、请求期现读，`credentials` 固定 `true`，不存在「未启用＝放行」的默认（`../design.md` §5.2）。
 - **openapi**：✅ 可内置；⚠️ **必须传 `version`（pkg.version）** 并支持 transform 扩展点（observai `schemaRegistry`）；`generateOpenApi` 不连 Redis **已验证可行**；console 读的是**构建期落盘 spec**，跨服务 client 读**活服务 URL**。
 - **rate-limit**：✅ D-A1 去重成立（memory-store 字节相同 / limiter 逐行同源 / types 超集 / `RedisRateLimitStore` 已在 common）；⚠️ 缺口是**插件粘合层**需上移；**装配默认不装**，默认关闭**不造成行为变更**。
 - **cookie**：✅ 完全可合一（account≡observai 逐字相同）；新增 `sameSite`/`secure` 默认（D-A2）属有意修复，需公示。

@@ -1,6 +1,6 @@
 # 测试客户端与纯装配（方案 C）
 
-> 前置：`design.md` §7.4 / §8.1、`T1-test-support-gaps.md`、`N1-define-server-slots.md`。
+> 前置：`design.md` §7.3 / §7.4、`T1-test-support-gaps.md`。
 > 状态：**提案，未实现**。本文只设计 API、类型改动与示例，不改代码。
 > 结论：在 T1 的边界内补两件事——测试里**按路由定义类型安全地发请求**（`createTestServer(...).api`，
 > 由测试入口在装配完成后产出），以及**不监听、env 由调用方给的纯装配**（`buildApp`）；
@@ -532,7 +532,7 @@ T1 的「三个入口消费同一份定义」在本文变成四个：`startServe
 | 2 | `Router` 四泛型 + `Server` 第六泛型（`Routers`）+ `ServerRoutes` + `operationId` 唯一校验 | `router.ts`、`server.ts`、`entries.ts`、`test-server.ts` 的类型签名 |
 | 3 | 抽 `assembleApp()`；`startServer` / `createTestServer` 改为复用；新增公开 `buildApp` | 新 `core/build-app.ts`、`entries.ts`、`test-server.ts`、`index.ts` |
 | 4 | 类型化客户端：`createTestServer` 在装配结果上追加 `api`，导出 `TestClient` / `TestHttpError` 等类型 + 测试 | 新 `core/test-support/client.ts`、`boot/modules.ts`、`test-server.ts`、`index.ts` |
-| 5 | demo 测试迁移一段到客户端写法（其余保留 `inject` 作对照）；文档同步（`design.md` §7.4 / §8.1、T1 入口表） | `demo/app.test.ts`、`design.md` |
+| 5 | demo 测试迁移一段到客户端写法（其余保留 `inject` 作对照）；文档同步（`design.md` §7.4、T1 入口表） | `demo/app.test.ts`、`design.md` |
 
 第 1 步单独就消除了 demo 的伪造连接串；第 2 步是纯类型改动，可用现有测试兜住；第 4 步依赖
 第 2、3 步（客户端挂在装配产物上，且要路由元组才能推类型）；第 5 步只改文档与示例，不动框架行为。

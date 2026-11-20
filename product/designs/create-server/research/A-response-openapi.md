@@ -1,5 +1,7 @@
 # 调研 A：response / openapi
 
+> ⚠️ **历史证据，不是规格。** 本文写于单元模型定案前，抽象建议 / 迁移顺序等实现方案已随设计改稿被否决或改写，**不得照此实现**；现行规格见 [`../design.md`](../design.md)。下文只保留仓内实测事实与其支撑的结论。
+
 范围：`account`、`expense`、`notice`、`release` 四个服务仓的 `packages/server/source/plugins/{response,openapi}.ts`，以及它们实际依赖的 `helpers/response`、`helpers/schema`、`errors.ts`、`app.ts`、`build/openapi-gen.ts`。
 
 目标：为抽 `@taicode/common-server/app` 的 `defineServer()` 定基准。
@@ -185,56 +187,3 @@ O2 的产物证据：`release/packages/console/build/openapi.json:4` = `"version
 ### 不属于“落后”的两处，别误判
 - **错误码集合不同**（`errors.ts`）：有意差异，各服务业务不同，common 不能统一。
 - **`openapi.ts` 的 title/description**：有意差异，必须参数化。
-
----
-
-## 4. 抽象建议：哪些直接提、哪些必须留 hook
-
-### 4.1 可以直接进 `common-server/app`（零参数、零分歧）
-
-1. **schema compiler 插件**：`setValidatorCompiler` + `setSerializerCompiler`（account `plugins/schema.ts:8-11` 原样）。
-2. **404 handler 骨架**：`setNotFoundHandler` → `createErrorResponse(SystemError('NOT_IMPLEMENTED', { feature: url }, message))`。
-3. **错误处理主流程**：`UserError → 400`、`SystemError → 500`、zod 校验 → 400、序列化 → 500、未知 → 500 的固定顺序（这是四家逐行一致的部分，也是对外契约）。
-4. **`createSuccessResponse` / `createErrorResponse` 的信封形状**：`{ status, message, data }`，错误 `data: null`。
-5. **openapi 基座**：transform、`securitySchemes.bearerAuth`、`/reference` + `/reference/openapi.json`、`onListen` 日志（用 `app.log`）。
-
-### 4.2 必须参数化（缺一个就会踩上面某个坑）
-
-| Hook | 形态建议 | 解决哪个坑 |
-|---|---|---|
-| `errors: { UserError, SystemError }` | 传服务 `define()` 出来的类 | 错误码必须分服务。**注意**：`define()` 返回的是 `class extends Error`，不是 `UserError` 的子类（`common/packages/base/source/error/error.ts`），所以 common 内部必须用 `UserError.is()`（`Symbol.for` 品牌）而不是 `instanceof` |
-| `version` | 显式传入，默认 `pkg.version`；**不要**从 env/DB 推导 | L4（release 版本号错） |
-| `serverUrl: string \| (() => string \| null)` | 默认 `'/'`；函数在**注册时**求值（此时运行期配置已就绪） | L3（build 期 localhost） |
-| `title` / `description` | 必填 | 四家都硬编码自己的服务名 |
-| `openapiVersion?` | 默认 `'3.0.3'` | L9（expense 钉 3.0.0） |
-| `docPath?` | 默认 `'/reference'` | 目前四家一致，留口子即可 |
-| `log?` | 默认 `app.log`，可注入 common-base `logger` | O4（release 用 `console.info`） |
-| `database?` | **不能直接 `import { Prisma } from '@prisma/generated/client'`**：四家都是各仓生成的 client（各自 `tsconfig` alias）。要么传 `Prisma` 命名空间，要么提供 `mapDatabaseError(error): SystemError \| null` | 这是把 `response.ts` 搬进 common 的最大硬阻塞（**已定**：design §3.3 采用 `database` 模块——默认 Prisma 实现 + 生成 client 经**模块参数**注入） |
-
-> 注：**本表所列参数多数最终未采纳**——`errors` / `messages` / `mapStatus` **已删除**；`openapi`（`serverUrl` / `openapiVersion` / `docPath`）与 `log` 随 core 锁定**不再参数化**（无参数面）；仅 `version`（必填、无默认）、`title` / `description`（必填）、`database`（模块参数注入）采纳。**凡「已删除 / 不再参数化」之项，均不得再作为可传参数声明或实现。** 现行设计见 `../design.md` §3.2 / §5.1 / §10-6 / §10-14。
-
-### 4.3 必须留在各服务（不能进 common）
-
-- `errors.ts` 的错误码定义与 `context` 形状（公共 API 的一部分，前端按码分支）。
-- `helpers/response` 里的业务文案表（expense 的 70+ 条）。
-- `auth` / `cookie` / `rate-limit` 插件（account 域特定，且 rate-limit 与 common 已发布的 `rate-limiter` 有重复，见调研 B）。
-- `title`/`description`/`docPath` 之外的一切品牌信息。
-
-### 4.4 迁移顺序建议（风险从低到高）
-
-1. `schema.ts`（零行为变化）→ 2. `createSuccessResponse`/`createErrorResponse`（先保持字节级输出不变，兜底表留空）→ 3. 404 + error handler（此时才引入 `database` hook）→ 4. openapi（最后做，因为要改 `servers` 语义，会影响 console 的 try-it 与生成客户端）。
-
-### 4.5 不能动的东西（回归红线）
-
-1. **信封字段名与错误时的 `data: null`**：console、account/expense/notice 的生成客户端都按 `status/message/data` 解析。
-2. **`status` 里放的是错误码字符串**（不是 `"ERROR"`），且 `400/500` 的粗粒度映射不能细化——大量前端逻辑依赖“业务错误=400”。
-3. **文档路径 `/reference` 与 `/reference/openapi.json`**：`notice/build/openapi-gen.ts:41`、`release/build/openapi-gen.ts:39` 在构建期硬编码拉取这些 URL。
-4. **错误码本身**：`INVALID_TOKEN`、`SECURITY_CODE_REQUIRED` 等被下游用作重新登录/二次验证的触发条件，不能在抽公共层时顺手重命名。
-
----
-
-## 5. 待确认
-
-- `common` 本地仓 source 是 `3.1.0`（`common/packages/server/package.json`），而四个服务实际解析到已发布的 `@taicode/common-server@3.7.12`（`account/node_modules/@taicode/common-server/package.json`）。新增 `./app` 时以哪条版本线为准，需要确认；`responseSchema` 的 API 两边一致（本地 `common/packages/server/source/schema/index.ts:179-185`，已发布版 `output/schema/index.js:163-169`），暂无兼容风险。
-- `release` 的 `console/build/openapi.json` 与 `source` 是否同一次构建产物未验证（版本号与 `config.ts:49` 的默认值一致，倾向于是同源，但严格说只能确认“产物与源码默认值一致”）。
-- 四家 `openapi-build` 模式是否还有别处依赖 DB（本次只核对了 `initGlobalConfig`/`initClients`/cache 三处，auth 的 `onReady` 已确认会跳过）。

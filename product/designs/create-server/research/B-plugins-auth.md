@@ -1,5 +1,7 @@
 # 调研 B：cors / cookie / schema / auth / rate-limit
 
+> ⚠️ **历史证据，不是规格。** 本文写于单元模型定案前，抽象建议 / 迁移顺序等实现方案已随设计改稿被否决或改写，**不得照此实现**；现行规格见 [`../design.md`](../design.md)。下文只保留仓内实测事实与其支撑的结论。
+
 范围：`account`、`expense`、`notice`、`release` 四个服务仓的 `packages/server/source/plugins/`。
 目标：为抽 `@taicode/common-server/app` 的 `defineServer()` 定基准。
 
@@ -192,46 +194,3 @@ account/.../modules/auth/cross/router.ts:115     reply.setAuthCookie(token, { ex
 | **expense** | ① auth 无未匹配路由守卫（404→500）；② 无任何限流；③ 不传 apiKey；④ cors 忽略 `cors.enabled/origins` | `plugins/auth.ts:224-236`；`plugins/cors.ts:6-8`；`config/global-config.ts:186,193` |
 | **notice** | ① 不传 apiKey；② 无任何限流；③ cors 默认仍全放行（配置默认 `enabled=false`） | `plugins/auth.ts:137-151`；`plugins/cors.ts:11` |
 | **account** | ① `rate-limit/{rate-limiter,memory-store,types}.ts` 与 `@taicode/common-server` 重复；② cookie 未设 `sameSite/secure` 默认；③ `accessControls` 类型为 optional（另三家 required）；④ `types.ts` 注释重复 | `plugins/rate-limit/*`；`plugins/cookie.ts:44-77` |
-| 四家共有 | `routeAccessControlsPatch`/`routerOperationIdPatch` 逐字重复；hook 时机不统一 | 见 3.5 第 7、10 条 |
-
----
-
-## 5. 抽象建议
-
-### 5.1 可直接提升到 common（`@taicode/common-server/app`）
-
-1. **`schema`**：`account/plugins/schema.ts` 原样提升（`setValidatorCompiler/serializerCompiler`），零风险。
-2. **`cors`**：以 **notice 版**为基准（`plugins/cors.ts:9-19`），把 `isCorsEnabled/getCorsOrigins` 改成注入项（`options.getCorsOrigins()`），并**收紧默认**（`credentials: true` 时不应默认放行任意源）。四家的 `config/global-config.ts` 里的同名函数可作为默认实现适配。
-3. **`rate-limit`**：核心用 **common 现有 `rate-limiter/*`**（含 `RedisRateLimitStore`），把 account 的 `plugin.ts`（preHandler + `config.rateLimit` 契约 + `buildKey`）提升；`RateLimitRule`/`RateLimitKeyType` 从 account `types.ts` 并入 common 类型。**删除 account 的 `rate-limiter.ts/memory-store.ts/types.ts` 重复文件**，统一 import。存储后端保持「可选注入：memory / redis」。
-4. **`auth` 下游骨架**：以 **notice 版**为基准提升，包含：`extractTokenFromRequest`、`expectAccessControlsFromRequest`（含 `/reference` 补丁，补丁常量也提到 common）、`expectOperationIdFromRequest`、`getGatewayVerifyRequest`、`preValidation/onRequest` 钩子、`decorateRequest('user'/'token')`、错误码映射、`onReady` 自注册。参数化为 `defineServer({ serviceName, verifyGateway, registerPermissionOperation, errors, accessControlsPatch, mode, ... })`。
-5. **常量**：`/reference` 的 `routeAccessControlsPatch`、`routerOperationIdPatch`。
-
-### 5.2 必须留 hook / 留各服务
-
-| 项 | 理由 |
-|---|---|
-| **权限点注册的「内容」** | 各服务各自的 OpenAPI `operationId`（3.5 证据链）。common 只给机制，不给权限码清单 |
-| **`service` 名 + 版本** | 注册键的一部分（`account|expense|notice|release`），各服务自带 |
-| **gateway 验证实现** | account 是**本地**（`createGateway`，`helpers/gateway/gateway.ts`），下游是**HTTP 客户端**（`clients/account`）——同一契约、两种实现，必须注入 |
-| **错误类型/错误码目录** | 各服务 `errors.ts` 独立演进（`account/errors.ts` 60+ 项 vs `release/errors.ts`） |
-| **「account 未配置」策略** | 只有 notice 需要 `SYSTEM_NOT_INITIALIZED` 语义（`:250-256`），属于业务决策 |
-| **cookie 签发策略** | 只在 account（`setAuthCookie` + 多级域名 + cookie 名），下游只读——不要为了「统一」把它塞给无关服务 |
-| **`cors` 源清单来源** | 各服务配置系统的实际值 |
-| **apiKey 能力开关** | 是否向网关下发 apiKey 目前只有 account 需要；建议做成 `defineServer` 选项（默认关），顺便为 expense/notice/release 补齐能力（见 3.5-2，待确认） |
-
-### 5.3 迁移顺序建议（低风险 → 高收益）
-
-1. `schema`（纯搬运，零行为变化）
-2. `cors`（以 notice 为基准；先保持「配置未启用＝全放行」的现状语义，收紧留独立变更）
-3. `rate-limit`（先让 account 用 common core 去重，再把插件下发给另外三家——**这是目前最大的安全缺口**）
-4. `auth` 下游骨架（先拿 release 做试点：它落后最多，替换后可直接补齐 5 处守卫/映射缺陷）
-5. 统一 `/reference` 补丁常量与 hook 时机
-
----
-
-## 6. 待确认
-
-- expense/notice/release 不向网关下发 `apiKey`：业务上确实不需要，还是只是没同步？（倾向滞后）
-- 本地 `common` 仓 source 停在 `3.1.0`，而已发布 `@taicode/common-server` 为 `3.7.x`（含 `redis-store`）——本地仓是否为落后分支？
-- `@taicode/auth-sdk` `1.0.8` vs account `1.0.9` 是否存在行为差异。
-- release 的 `NoLoginRequired` 短路写法（`:162-167`）是刻意为之还是历史遗留。

@@ -1,12 +1,13 @@
-# 测试支撑能力缺口（beta.10 候选）
+# 测试支撑能力缺口（T1，已落地）
 
-> 前置：`design.md` / `N1-define-server-slots.md` / `H-release-migration.md`。
+> 前置：`design.md` §7（测试支撑）、`research/H-release-migration.md`（历史证据）。
 > 来源：2026-11-04 四仓测试脚手架审计（`account/product/server-test-hygiene-audit.md`）。
-> 状态：**已在 2026-11-04 评审中逐条裁定（§0.2），待设计签字后进 beta.10**。本文只设计 API 与行为，不改代码。
-> **2026-11-04 复核后修订（三处方向性修正）**：① 撤销 `syncTestSchemaStructure`（结构归 npm script + 资源 `setup()`，§2.3）；② 撤销 `resetTestData()`（重置只留 `reprovision()` 一条路，§4）；③ `signIn()`/`signOut()` 直接打**真实登录/登出路由 + 真实账号密码**，不设 `defineTestAuth` 适配层（§6.3）。
+> 状态：**已裁定并已实现**——`createTestServer` / `reprovision()` / `reset()` 已落地，现行契约以 `design.md` §7 为准；本文保留逐条裁定理由与尚未落地的部分（§7 交付项）。
+> **2026-11-04 复核后修订（三处方向性修正）**：① 撤销 `syncTestSchemaStructure`（结构归 npm script，§2.3）；② 撤销 `resetTestData()`（重置只留 `reprovision()` 一条路，§4）；③ `signIn()`/`signOut()` 直接打**真实登录/登出路由 + 真实账号密码**，不设 `defineTestAuth` 适配层（§6.3）。
 >
-> **落地后二次修订（beta.10 实现真相）**：重置入口定名 **`reprovision()`**（不是 `resetServer()`——它已经在 `TestServer` 下面，不必重复 `server`）；`flushServices()` 与 `cleanServerData()` **都不作为公开 API 存在**：前者被 `app.close()` 里的逐单元 `dispose()` 完全替代，后者的职责下沉为 boot 层的 `cleanServerUnits()`（§3.3）；`reset` 相位**整体删除**（§3.2）；`createTestServer()` 的返回值**不得外漏装配期产物**（如 `ResourceSetupUnit[]`，§5.2）。
-> 命名：`T*` = test-support 系列提案（与 `N*` 接口细化、`M*` 落地、`P*` 引导关闭并列）。
+> **落地后二次修订（beta.10 实现真相）**：重置入口定名 **`reprovision()`**（不是 `resetServer()`——它已经在 `TestServer` 下面，不必重复 `server`）；`flushServices()` 与 `cleanServerData()` **都不作为公开 API 存在**：前者被 `app.close()` 里的逐单元 `dispose()` 完全替代，后者的职责下沉为 boot 层的 `cleanUnits()`（§3.3）；`reset` 相位**整体删除**（§3.2）；`createTestServer()` 的返回值**不得外漏装配期产物**（如 `UnitRegistry`，§5.2）。
+> **2026-11-20 口径同步**：`clean` 已收敛为 **store 专用**（config 由 `reset()` 重跑，client / service 的内存态归 `reprovision()`），见 `design.md` §4.1；`cleanUnits()` 取代了早期草案里的 `cleanServerUnits()`；本文早期章节的 `resources` / `setup()` 等旧生命周期名词，现行等价物是 store 的 `create` / `init`。
+> 命名：`T*` = test-support 系列提案；同期的 `N*`（接口细化）、`M*`（落地）、`P*`（引导关闭）系列均已取代归档，见 `README.md`。
 
 ---
 
@@ -37,13 +38,13 @@
 | # | 原主张 | 裁定 | 落点 |
 |---|---|---|---|
 | **T1** | 导出 `loadTestEnvironment` / `resolveTestDatabase` / `assertTestDatabaseSchema` / `deriveTestDatabaseUrl` 给工具进程 | **否**。业务只提供基础 ENV，其余 `.env` 分层由 common 按场景自动加载；不导出这一堆、也不定义「common 会自动加载哪些环境变量」的清单 | §2 |
-| **T1b** | `syncTestSchemaStructure` 作为框架 API 存在 | **删除该 API**。数据库结构初始化本来就是 npm script 里跑 prisma 的事；资源单元的 `setup()` 会在服务启动时执行一次，同样能做这件事。框架不需要第三条路径 | §2.3 |
-| **T2** | 新增通用 `truncateTestSchema` | **改为契约**：清数据本来就是实例重置的一部分；**不单独暴露公开方法**，能力下沉为 boot 层的 `cleanServerUnits()`，语义是「清掉**所有服务数据**、保留结构」 | §3 |
+| **T1b** | `syncTestSchemaStructure` 作为框架 API 存在 | **删除该 API**。数据库结构初始化本来就是 npm script 里跑 prisma 的事；store 的 `create` / `init` 每次装配都会执行一次，同样能做这件事。框架不需要第三条路径 | §2.3 |
+| **T2** | 新增通用 `truncateTestSchema` | **改为契约**：清数据本来就是实例重置的一部分；**不单独暴露公开方法**，能力下沉为 boot 层的 `cleanUnits()`，语义是「清掉**所有服务数据**、保留结构」 | §3 |
 | **T3** | `truncateTestSchema` 作为独立场景 / 独立代码存在 | **删除**。不存在这个场景，也不存在这个 API | §3.4 |
 | **T3b** | `resetTestData()` 吸收清理与 `onReady` 副作用重放 | **删除该方法**。清理、ready 重放与内存态重置都归 `reprovision()`——只清数据必然漏掉 ready 副作用与内存态，那正是原 bug 的根因 | §4 |
 | **T4** | `resetServer()`：清数据 **+** 重跑 server 完整生命周期，把实例恢复到「刚装配完」 | **采纳并改名 `reprovision()`**，作为「重置的唯一入口」——**它同时取代 `resetTestData()` 与 `cleanServerData()`**（两者都不存在，见 T3b） | §5 |
 | **T5** | —（新增） | `TestServer` 提供 `signIn()` / `signOut()`，走**真实登录/登出路由**与真实账号密码，不做任何替身 | §6 |
-| **T6** | `clearQueueNamespace` 上提框架 | **降级**：队列 key 属于「服务数据」，归各仓资源单元的 `clean()`；框架只留 `redis-queue` 的 `test` 出口 | §7 |
+| **T6** | `clearQueueNamespace` 上提框架 | **降级**：队列 key 属于「服务数据」，归各仓 store 的 `clean()`；框架只留 `redis-queue` 的 `test` 出口 | §7 |
 | **T7** | `verify()` 的 `accessControls` 放宽 | **并入 T4**：它是「构造非法值验证降级」的连带需求，跟 `reprovision()` 的验收一起做 | §5.5 |
 | **T8** | 可注入 `Clock` | **符合预期**，维持设计卡，不进 beta.10 | §9 |
 | **T9** | 框架接管 `Date` 的可替换性 | **不做**。不是 common 该考虑的；vitest 对 `Date` 的 mock 支持已经够用 | §11 |
@@ -54,8 +55,8 @@
 
 | ID | 缺口 | 判据 | 优先级 | 风险 | 预估 |
 |---|---|---|---|---|---|
-| **T1** | 环境加载收口（**不新增导出**）+ **删除 `syncTestSchemaStructure`**（结构归 npm script / 资源 `setup()`） | C4 | **P0** | 低 | 净减 ~120 行 |
-| **T2** | 数据清理契约 `clean()` + boot 层 `cleanServerUnits()`（**无公开方法**） | C1+C4 | **P0** | 中 | ~120 行 + 测试 |
+| **T1** | 环境加载收口（**不新增导出**）+ **删除 `syncTestSchemaStructure`**（结构归 npm script） | C4 | **P0** | 低 | 净减 ~120 行 |
+| **T2** | 数据清理契约 `clean()` + boot 层 `cleanUnits()`（**无公开方法**） | C1+C4 | **P0** | 中 | ~120 行 + 测试 |
 | **T3** | `ready` 副作用重放（`reprovision()` 的内部环节，**不再有 `resetTestData()`**） | C1+C4 | **P1** | 中 | 并入 T4 |
 | **T4** | `TestServer.reprovision()`（**取代 `resetTestData()` / `cleanServerData()`**：清理 + ready 重放 + 重新装配） | C1+C4 | **P1（已实现）** | 高 | ~170 行 + 测试 |
 | **T5** | `TestServer.signIn()` / `signOut()` | C1+C4 | **P1** | 中 | ~80 行 + 测试 |
@@ -99,14 +100,14 @@
 数据库结构的初始化本来就有两条现成通道，不需要框架再造第三条：
 
 1. **npm script**：`prisma migrate deploy` / `prisma db push`——这是仓库自己的构建/开发流程，结构什么时候建、按什么 migration 建，是仓库的事；
-2. **资源单元的 `setup()`**：`setupResources` 在装配期必跑一次（`ResourceUnit.setup()`，见 `core/boot/` 的装配序），写在里面的逻辑天然「服务启动时执行一次」。
+2. **store 的 `init()`**：`buildStores` 在每个 store `create` 之后按声明序调用一次，写在里面的逻辑天然「每次装配执行一次」。
 
-两条通道都成立。**测试场景优先第一条**：`reprovision()` 会重跑装配（§5.3），所以 `setup()` 里的东西会被逐用例触发一次，只适合放毫秒级动作（开连接、预热）。这条约束写在 §4.3。
+两条通道都成立。**测试场景优先第一条**：`reprovision()` 会重跑装配（§5.3），所以 `init()` 里的东西会被逐用例触发一次，只适合放毫秒级动作（开连接、预热）。这条约束写在 §4.3。
 
 所以：
 
 - **删除 `syncTestSchemaStructure`**（现导出在 `source/app/index.ts:244`，实现 `core/test-support/schema-sync.ts`）——它是「框架判断该不该同步结构」的越界：同步策略（跑什么命令、要不要 `db push`）永远是仓库的决定，框架只该提供「启动时有个地方能跑一次」。
-- 各仓现有的 `setup: () => syncTestSchemaStructure(connectionString)` 改成**直接跑自己的同步脚本**（或干脆什么都不写，交给 npm script）：
+- 各仓现有的 `setup: () => syncTestSchemaStructure(connectionString)` 改成**直接跑自己的同步脚本**（或干脆什么都不写，交给 npm script；store 不再有 `setup` 槽位）：
   - `account/packages/server/source/resources.ts:139`
   - `account/packages/server/source/helpers/database/index.ts:37`（本地包装层一并删除）
 - `_test` 后缀闸门不该由框架的代用函数承担：它是**连接串结算**的一部分，已经在 `resolveTestDatabase` / `assertTestDatabaseSchema` 里，`prepareTestDatabase()` 每次装配都会过。
@@ -117,7 +118,7 @@
 
 - `vitest.config.ts` **不再需要** `DATABASE_URL`：测试目标由 `createTestServer()` 内部结算，配置里再写一份就是第二份事实来源。`pool` / `hookTimeout` 这类与本提案无关的配置照旧。
 - `check-test-database-isolation.ts` **删除**，不要缩成字符串匹配——行为断言已由 `database.test.ts` 覆盖。
-- 验收：`database.test.ts` 现有用例全复用；`schema-sync.test.ts` **随实现一起删除**；各仓装配后「表已存在」（由资源 `setup()` 或 npm script 保证，不再是框架断言）。
+- 验收：`database.test.ts` 现有用例全复用；`schema-sync.test.ts` **随实现一起删除**；各仓装配后「表已存在」（由 npm script 保证，不再是框架断言）。
 
 ---
 
@@ -131,37 +132,39 @@
 
 所以真正的缺口不是「缺一个 truncate 函数」，而是**框架没有「清数据」这个契约**：谁拥有数据，谁才知道怎么清；框架负责在正确的时机、按正确的顺序把所有人叫一遍。
 
-### 3.2 契约：单元声明 `clean()`，框架负责编排
+### 3.2 契约：store 声明 `clean()`，框架负责编排
 
 ```ts
-// resources 单元（与 setup / dispose 并列）
-defineResource(prisma, {
-  /** 仅测试期调用：清掉本单元持有的**全部**数据，保留结构 */
+defineStore({
+  name: 'database',
+  create: (ctx) => createPrismaClient(ctx.env),
+  /** 仅测试期调用：清掉本 store 持有的**全部**数据，保留结构 */
   clean: (client) => truncateAllTables(client),
   dispose: (client) => client.$disconnect(),
 })
 ```
 
-结构（表 / 索引 / 序列）不归 `clean()` 管：它在资源 `setup()` 或 npm script 里就已经被建好了（§2.3）。
+只有 store 拥有要复位的持久数据：config 由 `reset()` 在重放 seeds 之后整体重跑；client / service 的内存态（限流桶、缓存）属于「重新装配」，那是 `reprovision()` 的事。其它层即使定义上带 `clean` 也不承接（`defineUnit` 直接丢弃，见 `design.md` §4.1）。
 
-`LifecyclePhase` 从 `setup | init | dispose` 扩到含 `clean`——同一族生命周期方法，不是新概念。
+结构（表 / 索引 / 序列）不归 `clean()` 管：它在 store 的 `create` / `init` 或 npm script 里就已经被建好了（§2.3）。
+
 （旧的 `reset` 相位**整体删除**：不复位实例却想复位世界，必然漏掉装配期只跑一次的东西；内存态一律交给重新装配。）
 
-### 3.3 编排在 boot 层：`cleanServerUnits()`，没有公开方法
+### 3.3 编排在 boot 层：`cleanUnits()`，没有公开方法
 
-清理需要两件事：知道有哪些单元、知道先清谁。**这两件事都是装配层的事实**，所以编排就落在 `core/boot/lifecycle.ts`：
+清理需要两件事：知道有哪些单元、知道先清谁。**这两件事都是装配层的事实**，所以编排就落在 `core/boot/modules.ts`：
 
 ```ts
-// 框架内部（core/boot/lifecycle.ts），不从包对外导出
-export interface CleanServerUnitsParams extends LifecycleLogContext {
-  resources?: readonly ResourceSetupUnit[]
-  services?: Record<string, unknown>
-}
-
-/** 顺序固定：资源声明序 → 服务声明序。失败冒泡。 */
-export async function cleanServerUnits(params: CleanServerUnitsParams): Promise<void> {
-  await cleanResourceUnits({ …params, units: params.resources })
-  await cleanServiceUnits({ …params, services: params.services })
+// 框架内部（core/boot/modules.ts），不从包对外导出
+/** 顺序固定：stores 按声明序。失败冒泡。 */
+export async function cleanUnits(registry: UnitRegistry): Promise<void> {
+  for (const unit of registry.definition.stores) {
+    const unitDefinition = getModuleDefinition(unit)
+    if (unitDefinition.clean === undefined) {
+      continue
+    }
+    await unitDefinition.clean(registry.stores[unitDefinition.name])
+  }
 }
 ```
 
@@ -171,12 +174,12 @@ export async function cleanServerUnits(params: CleanServerUnitsParams): Promise<
 
 ### 3.4 边界
 
-- **不提供 `truncateTestSchema`**：不存在「只清某张表 / 某个 schema」的合法场景。清理对象永远是「这个实例持有的**全部**服务数据」，粒度由单元自己界定。SQL 属于各仓的 DB 资源定义（它才认识自己的连接对象与方言），框架只认 `clean()` 这个契约——这正是 C2 的界。
+- **不提供 `truncateTestSchema`**：不存在「只清某张表 / 某个 schema」的合法场景。清理对象永远是「这个实例持有的**全部**服务数据」，粒度由单元自己界定。SQL 属于各仓的 DB store 定义（它才认识自己的连接对象与方言），框架只认 `clean()` 这个契约——这正是 C2 的界。
 - **不提供 `cleanServerData()`**：见 §3.3，它的职责就是 `reprovision()` 的第 2 步。
 - **不保留 `flushServices()`**：它原本的唯一用途是「在 truncate 之前把缓冲区写入落库」，而这件事在 `app.close()` 里已经白送了——关闭流程的 `disposeServices()` 逐单元调 `dispose()`，缓冲落盘本来就归 `dispose()`。保留 `flushServices()` 会造出「`dispose()` 兼任 flush」这条靠人自觉的隐含契约，删掉它反而把语义理清了。
 - **闸门不变**：`reprovision()` 先过 `assertCleanableEnvironment(env.ENV)`，且看的是**装配快照**（事后改 `process.env.ENV` 不改变结论）。
 - **失败即抛出**：清理没做干净还继续跑，后面全是伪绿。
-- **不碰结构**：任何 `DROP` / `ALTER` / `prisma db push` 都不属于这里。表结构在资源 `setup()` / npm script 里建，`clean()` 只清行（详见 §2.3 的撤销裁定）。
+- **不碰结构**：任何 `DROP` / `ALTER` / `prisma db push` 都不属于这里。表结构在 store 的 `create` / `init` 或 npm script 里建，`clean()` 只清行（详见 §2.3 的撤销裁定）。
 - **预置数据不再声明 `cleanup`**：复位由「`cleanSeeds()`（seed 逆序）→ 单元 `clean()` → 重放 store seeds」完成。seed 的 `clean` 是可选的：store 的 `clean()` 能整体清掉的就不写，只有需要按自己写下的标记精确回滚时才补上，不必再写一遍 `deleteMany`。
 
 ### 3.5 验收
@@ -188,9 +191,9 @@ export async function cleanServerUnits(params: CleanServerUnitsParams): Promise<
 | 序列 | `RESTART IDENTITY` 后新插入 id 从 1 开始 |
 | 声明了 `clean()` 的单元抛错 | 冒泡，不静默继续 |
 | `ENV=production` | 抛错，一个 `clean()` 都不跑 |
-| 资源 `clean()` 与服务 `clean()` | 资源在前（持 `TRUNCATE` 的那个排最前），服务在后 |
-| `TestServer` 的键集 | **只有** `app / env / stores / configs / clients / services / log / routes / api / reset / reprovision`（`api` 由 T3 提案追加），没有 `resourceUnits` / `testData` / `cleanServerData` / `flushServices` |
-| `defineResource(…, { clean })` 声明的 `clean()` | 会被 `reprovision()` 真的调到（依赖 `splitResourceUnits` 收集 `clean`） |
+| 多个 store 声明了 `clean()` | 按声明序执行；未声明 `clean` 的 store 跳过 |
+| `TestServer` 的键集 | **只有** `app / env / stores / configs / clients / services / log / routes / api / reset / reprovision`（`api` 由 T3 提案追加），没有 `registry` / `testData` / `cleanServerData` / `flushServices` |
+| `defineStore({ clean })` 声明的 `clean()` | 会被 `reset()` / `reprovision()` 真的调到 |
 
 ---
 
@@ -212,8 +215,8 @@ export async function cleanServerUnits(params: CleanServerUnitsParams): Promise<
 - `TestServer.resetTestData()` **从接口删除**；`core/test-support/testdata.ts` 里的 `resetTestData()` 内部函数一并删除（其能力被 §3 的 `clean()` 契约与 §5 的 `reprovision()` 完整覆盖）；
 - `TestServer.cleanServerData()` **不存在**：清理是 `reprovision()` 内部的第 2 步，不是第二个入口（§3.3）；
 - `flushServices()` **也不存在**：「先把缓冲写入落库」由 `app.close()` 里的逐单元 `dispose()` 承担——那是同一件事的同一个位置；
-- 装载 / 清理原语保留为**内部函数**（`core/boot/seeds.ts` 的 `runSeeds()` / `cleanSeeds()`），只被装配链路与 `reset()` / `reprovision()` 调用；**不从包里导出**（业务侧只写 `defineStoreSeed` 模块并列进 store 的 `seeds` 数组，见 `design.md` §4.5）；
-- `TestServer.seeds`（已发现的 seed 名单）**不存在**：它是装配期的中间产物，而它唯一的用法「再装一遍基线」正是 `reprovision()` 本身。外面既没有 `runSeeds` 可拿它做什么，也没有第二个入口需要它——挂出去只会让人以为「我该自己编排装载顺序」，与 `resourceUnits` 是同一类外漏；
+- 装载 / 清理原语保留为**内部函数**（`core/boot/seeds.ts` 的 `runSeeds()` / `cleanSeeds()`），只被装配链路与 `reset()` / `reprovision()` 调用；**不从包里导出**（业务侧只写 `defineStoreSeed` 模块并列进 store 的 `seeds` 数组，见 `design.md` §4.8）；
+- `TestServer.seeds`（已发现的 seed 名单）**不存在**：它是装配期的中间产物，而它唯一的用法「再装一遍基线」正是 `reprovision()` 本身。外面既没有 `runSeeds` 可拿它做什么，也没有第二个入口需要它——挂出去只会让人以为「我该自己编排装载顺序」，与 `registry` 是同一类外漏；
 
 ### 4.3 迁移：32 处 `beforeEach` 怎么改
 
@@ -229,9 +232,9 @@ afterAll(async () => { await server.app.close() })
 
 1. **默认不在 `beforeEach` 里复位**：用例靠唯一数据（唯一 email / 业务键 / `randomUUID()`）互相隔离，读基线数据的断言不受影响。
 2. **只有需要基线的用例才 `await server.reset()`**：放在最小的 `describe` 里，一次 `beforeEach` 覆盖该组；`reset()` 仍是真实清库 + 重放 seed，不能当全局默认动作。
-3. **`reprovision()` 只在确实要清内存态（限流桶、缓存、客户端连接）时用**：它返回新实例，所以 `server` 不能是 `const`；用例内一律读 `server`，旧引用属于已关闭资源。结构同步（`prisma migrate deploy` / `db push`）仍然只能在 **npm script / `globalSetup`** 里跑一次，绝不放进 `resources.setup()`。
+3. **`reprovision()` 只在确实要清内存态（限流桶、缓存、客户端连接）时用**：它返回新实例，所以 `server` 不能是 `const`；用例内一律读 `server`，旧引用属于已关闭单元。结构同步（`prisma migrate deploy` / `db push`）仍然只能在 **npm script / `globalSetup`** 里跑一次，绝不放进 store 的 `create` / `init`。
 
-> 换言之：`setup()` 里能放什么，由「它会不会被 `reset()` / `reprovision()` 反复执行」倒推。逐用例路径只允许 `reset()`，而 `reset()` 也必须保持最小：`clean()` 用一条 `TRUNCATE … CASCADE` / `deleteMany`，seed 只放基线必需的数据。
+> 换言之：store 的 `create` / `init` 里能放什么，由「它会不会被 `reset()` / `reprovision()` 反复执行」倒推。逐用例路径只允许 `reset()`，而 `reset()` 也必须保持最小：`clean()` 用一条 `TRUNCATE … CASCADE` / `deleteMany`，seed 只放基线必需的数据。
 
 ### 4.4 验收
 
@@ -252,10 +255,10 @@ afterAll(async () => { await server.app.close() })
 
 清数据只能把**数据**拨回去。但装配期还发生过一堆**只跑一次**的事：
 
-- `resources` 的 `setup()`（建连接池、预热）；
-- `config` 快照（内存里的配置对象）；
-- `clients` / `services` 的实例与 `init()`；
-- `middlewares` / 系统路由 / `routers` 的注册；
+- store 的 `create` / `init`（建连接池、预热）；
+- config 的取值与活视图（内存里的配置对象）；
+- clients / services 的实例与 `init()`；
+- `plugins` / 系统路由 / 业务路由的注册；
 - `onReady` 的钩子（swagger 文档、权限目录上报）；
 - `app.ready()` 本身。
 
@@ -264,31 +267,31 @@ afterAll(async () => { await server.app.close() })
 ### 5.2 API
 
 ```ts
-interface TestServer<Resources, Config, Clients, Services, Env> {
+interface TestServer<Env, Stores, Configs, Clients, Services> {
   /**
-   * 重新装配一个新的实例：清数据 → 关闭旧实例（完整八步） → 重新装配 → 重新装载基线。
+   * 重新装配一个新的实例：清数据 → 关闭旧实例（units 逆序 dispose） → 重新装配 → 重新装载基线。
    *
-   * 返回**新的** `TestServer`；调用之后旧实例作废（`app` 已 close，资源已 dispose）。
+   * 返回**新的** `TestServer`；调用之后旧实例作废（`app` 已 close，单元已 dispose）。
    */
-  reprovision(): Promise<TestServer<Resources, Config, Clients, Services, Env>>
+  reprovision(): Promise<TestServer<Env, Stores, Configs, Clients, Services>>
 }
 ```
 
 为什么叫 `reprovision` 而不是 `resetServer`：它已经在 `TestServer.reprovision()` 下面，`Server` 是重复的；而且它的语义是「重新供给一份新的」，不是「把同一个拨回去」——`reset` 会误导人以为还是同一个实例。
 
-**返回值里没有装配期产物**。`reprovision()` 内部需要 `ResourceSetupUnit[]` 排清理序，但那是 **boot 层的类型**：
+**返回值里没有装配期产物**。`reprovision()` 内部需要 `UnitRegistry`（单元定义与实例表）来排清理序，但那是 **boot 层的类型**：
 
 ```ts
 // ❌ 曾经这样（错）：装配产物往外漏
 interface Assembly<...> extends TestServer<...> {
-  readonly resourceUnits: readonly ResourceSetupUnit[]   // 下层实现细节变成上层公开契约
+  readonly registry: UnitRegistry   // 下层实现细节变成上层公开契约
 }
 
 // ✅ 现在：单元只活在 assemble() 的闭包里
 async function assemble(...): Promise<TestServer<...>> { … }
 ```
 
-理由是**分层职责**：`resourceUnits` 存在唯一意义是给 `reprovision()` 排清理序，而这个能力已经下沉为 `cleanServerUnits()`（§3.3）。一旦它在返回值上，测试就能绕过 `reprovision()` 自己拼清理流程——那又是「两条路径」的老问题。
+理由是**分层职责**：`UnitRegistry` 存在唯一意义是给 `reprovision()` 排清理序，而这个能力已经下沉为 `cleanUnits()`（§3.3）。一旦它在返回值上，测试就能绕过 `reprovision()` 自己拼清理流程——那又是「两条路径」的老问题。
 
 用法（**只在需要重新供给内存态时调用**，不是 `beforeEach` 的默认动作）：
 
@@ -308,17 +311,18 @@ it('限流桶从零开始', async () => {
 ### 5.3 执行序（固定）
 
 ```
-cleanServerUnits()        用**旧实例**的连接清数据（此时它还没关）：资源声明序 → 服务声明序
-  → app.close()         走完整八步（routers → middlewares → services → clients → config → resources）
-  → 重新装配          resources → setup → core → config → clients → services → init
-                       → middlewares → 系统路由 → routers → 关闭钩子 → app.ready()
-  → loadTestData()       基线装载
+cleanSeeds()              用**旧实例**的连接按 seed 逆序回滚（此时它还没关）
+  → cleanUnits()         用旧实例的连接按声明序清各 store
+  → app.close()          services → clients → configs → stores，各按逆声明序 dispose
+  → 重新装配          createFastify → stores → core → configs → clients → services
+                       → plugins → 系统路由 → 业务路由 → app.ready() → onReady 基线任务
+  → runSeeds()           基线装载（写数据后刷新一次 configs）
 ```
 
 四点必须写进 docblock：
 
 1. **env 快照沿用**，不重跑 `prepareTestDatabase()`：实例的身份就是测试，身份不该在生命周期中途被重新结算；重跑还会二次加载 `.env`，引入与「这次装配实际连的是哪个库」无关的漂移。
-2. **`app.close()` 失败不阻断重装**：八步是 continue-on-error + 聚合上报（`core/boot/shutdown.ts`），`reprovision()` 沿用同一语义——旧实例关不干净也要给出新实例，否则一次偶发关闭失败会让整个文件无法继续。
+2. **`app.close()` 失败不阻断重装**：`disposeUnits()` 是 continue-on-error（单点失败记录后继续），`reprovision()` 沿用同一语义——旧实例关不干净也要给出新实例，否则一次偶发关闭失败会让整个文件无法继续。
 3. **数据清理必须在 close 之前**：close 之后连接已断，`clean()` 无从执行。
 4. **ready 副作用不必单独重放**：`reprovision()` 紧接着就重新装配，新的 `onReady` 天然跑一遍——不需要一个独立的 `replayReadyEffects()`。
 
@@ -328,7 +332,7 @@ cleanServerUnits()        用**旧实例**的连接清数据（此时它还没�
 |---|---|---|
 | `flushServices()` 的失败被吞 | 曾经靠 `flushServices()` 把缓冲落库，而它的失败被 `disposeServices` 的 `try/catch` 吞掉 → `P2003` 类偶发红最难查 | **已解决**：`flushServices()` **删除**。缓冲落盘本就属于单元 `dispose()`，`app.close()` 会跑它 |
 | `reset()` 与 `dispose()` 混用 | 两者都是「逐单元调某个方法」，`dispose()` 被要求幂等、可在中途执行（隐含契约靠各仓自觉） | **已解决**：`reset` 相位整体删除，`clean()` 是**可重复**相位，`dispose()` 只在 close 里 |
-| 资源句柄失效 | 测试里缓存的 `server.resources.database` 在 close 后不可用 | 文档写明：`reprovision()` 之后只能用**返回的新实例**；旧引用属于已关闭资源 |
+| 单元句柄失效 | 测试里缓存的 `server.stores.database` 在 close 后不可用 | 文档写明：`reprovision()` 之后只能用**返回的新实例**；旧引用属于已关闭单元 |
 
 ### 5.5 连带项（原 T7）：`accessControls` 的入参类型
 
@@ -442,11 +446,13 @@ signIn: async (credentials) => {
 
 ### 7.2 结论
 
-上一版把它当成框架级缺口，**判断偏了**：队列 key 属于「服务数据」，和数据库表是同一层东西。按 T2 的契约，它应该由**持有 Redis 的那个资源单元**声明：
+上一版把它当成框架级缺口，**判断偏了**：队列 key 属于「服务数据」，和数据库表是同一层东西。按现行设计，它由**持有 Redis 的那个 store** 在自己的 `clean` 里声明（`design.md` §4.1）：
 
 ```ts
-// 各仓自己的 resources 定义里（一处，不是每个测试文件一处）
-defineResource(redis, {
+// 各仓自己的 store 定义里（一处，不是每个测试文件一处）
+defineStore({
+  name: 'redis',
+  create: (ctx) => createRedisClient(ctx.env),
   clean: async (client) => {
     await clearQueueNamespace(client, `${env.REDIS_KEY_PREFIX}`)
     await clearQueueNamespace(client, `${env.REDIS_KEY_PREFIX}:cache`)
@@ -472,7 +478,7 @@ export function clearQueueNamespace(
 
 - **不猜前缀**：调用方显式传（`'expense-service/'`），避免误清同库其它服务；
 - **`KEYS` vs `SCAN`**：测试库数据量小，`KEYS` 的简单性优先，配文档警告；要保守就 `SCAN` 分批（多 15 行）；
-- **不新增 `TestServer.clearQueue*` 方法**：`clean()` 已经把资源与服务单元全叫一遍（`cleanServerUnits()`），再开一个同义方法只会让「该调哪个」变成需要记的事。
+- **不新增 `TestServer.clearQueue*` 方法**：`clean()` 已经把各 store 叫一遍（`cleanUnits()`），再开一个同义方法只会让「该调哪个」变成需要记的事。
 
 ---
 
@@ -541,6 +547,8 @@ export function createTestClock(options?: { start?: Date | string }): Clock & {
 
 ### 10.1 顺序（每步独立可发）
 
+> 下面的 `beta.10-*` 批次是当时的排期记录，已按 beta 系列落地；未落地的项见 §9.4（`Clock`）与 `T3` / `T5`。
+
 | 批 | 内容 | 为什么这个顺序 |
 |---|---|---|
 | **beta.10-a** | T1（取消 `syncTestSchemaStructure` 导出） | 三仓迁移的**前置**；纯删减，无新增 API |
@@ -556,7 +564,7 @@ export function createTestClock(options?: { start?: Date | string }): Clock & {
 - 不破坏既有语义：`createTestServer` 返回类型只增不改、store `seeds` 是可选槽位（不写就与以前完全一致）；
 - **本轮是破坏性变更**：`resetTestData()` / `syncTestSchemaStructure` / `flushServices()` 三个 API 消失，仓库不升版就不能升 common；迁移说明必须与代码同一 PR；
 - `reprovision()` 是本轮唯一会**让旧实例失效**的 API，文档与示例必须成对出现（`let server` 而非 `const`）；
-- `createTestServer()` 的返回值保持「只有测试真正需要的东西」：**不得**往外挂装配期内部句柄（`ResourceSetupUnit[]` 之类）。要新的能力，先问它是不是该落在 boot 层。
+- `createTestServer()` 的返回值保持「只有测试真正需要的东西」：**不得**往外挂装配期内部句柄（`UnitRegistry` 之类）。要新的能力，先问它是不是该落在 boot 层。
 
 ### 10.3 与 account 侧的关系
 
@@ -570,11 +578,11 @@ account 的 `packages/server/testing/`（装配/身份/请求/`given.*`）**不�
 | 项 | 判据 | 结论 |
 |---|---|---|
 | 工具进程的环境结算 API（`loadTestEnvironment` / `resolveTestDatabase` / …） | 与 §2 裁定冲突：顺序即安全前提，不能交回调用方 | 不导出 |
-| **`syncTestSchemaStructure`（已存在的导出）** | 结构初始化是 npm script / 资源 `setup()` 的事，框架不该再供第三条路径；且「同步策略」属于仓库 | **撤销**（§2.3）。各仓改用自家同步脚本，`schema-sync.ts` 与测试一起删 |
+| **`syncTestSchemaStructure`（已存在的导出）** | 结构初始化是 npm script 的事，框架不该再供第三条路径；且「同步策略」属于仓库 | **撤销**（§2.3）。各仓改用自家同步脚本，`schema-sync.ts` 与测试一起删 |
 | **`resetTestData()`（已存在的方法与内部函数）** | 它与 `reprovision()` 是两条并行重置路径，选错必漏 ready 副作用与内存态（§4.1 的真 bug） | **撤销**（§4）。重置只留 `reprovision()` |
-| **`cleanServerData()`（上一版提案里的公开方法）** | 清理必须在 `app.close()` 之前，注定是 `reprovision()` 的第 2 步；开成公开方法就是“两条路径”重演 | **不提供**（§3.3）。能力下沉为 `core/boot/lifecycle.ts` 的 `cleanServerUnits()` |
+| **`cleanServerData()`（上一版提案里的公开方法）** | 清理必须在 `app.close()` 之前，注定是 `reprovision()` 的第 2 步；开成公开方法就是“两条路径”重演 | **不提供**（§3.3）。能力下沉为 `core/boot/lifecycle.ts` 的 `cleanUnits()` |
 | **`flushServices()`（已存在的公开方法）** | 它只是在代替单元 `dispose()` 做落盘，而 `app.close()` 已经会跑 `dispose()`；且它的失败被吞，是偶发红最难查的形态 | **撤销**（§4.2 / §5.4） |
-| `TestServer.resourceUnits`（装配期句柄） | 把 boot 层的 `ResourceSetupUnit[]` 变成上层公开契约，测试就能绕过 `reprovision()` 自己编清理流程 | **不提供**（§5.2）。单元只活在 `assemble()` 的闭包里 |
+| `TestServer.registry`（装配期单元表） | 把 boot 层的 `UnitRegistry` 变成上层公开契约，测试就能绕过 `reprovision()` 自己编清理流程 | **不提供**（§5.2）。单元只活在 `assemble()` 的闭包里 |
 | `truncateTestSchema` | 不存在「只清一部分」的合法场景（§3.4） | 不提供；由 `clean()` 契约替代 |
 | `createTestAuthClient`（测试用 `AuthClient`） | 让测试绕开整条鉴权链路，与「同一套装配」冲突 | 不提供；改 `signIn()` / `signOut()` |
 | `defineTestAuth` / 单独的 auth seed | 登录就是应用自己的路由，再加一层适配器等于绕过路由与中间件，还要重写 cookie 装配 | **不提供**（§6.3/6.4）。`signIn()` 直接 `inject` 真实登录路由 + 真实账号密码 |

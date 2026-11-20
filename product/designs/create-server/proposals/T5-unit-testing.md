@@ -26,7 +26,7 @@
 | 单元层 | `createTestStore` / `createTestService` | 这个单元的规则、状态变化、错误分支 | 毫秒级，不要求数据库、不发 HTTP；env 与装配层同一份结算 |
 | 装配层 | `createTestServer` | 接线、路由、信封、中间件、seeds、关闭序 | 需要测试环境，慢一些 |
 
-**两层用同一份 `create` / `init` / `clean` / `dispose`**，单元层只是「替调用方把 ctx 拼出来」，
+**两层用同一份 `create` / `init` / `dispose`**（store 另有 `clean`），单元层只是「替调用方把 ctx 拼出来」，
 不是第二套构造逻辑。拼 ctx 也**不能**另写一份：`uses` 的键裁剪规则由装配器的
 `createModuleContext` 提供，helper 与装配器调同一个函数（§3），否则两边会在「ctx 上有什么」
 这件事上漂移。测试里能绿的，装配层不会因为换了入口而变红。
@@ -44,10 +44,14 @@
 
 export interface TestUnit<Value> {
   readonly value: Value
-  /** 调用单元自己的 `clean(value)`；定义里没有就是 no-op */
-  clean(): Promise<void>
   /** 调用单元自己的 `dispose(value)`；定义里没有就是 no-op */
   dispose(): Promise<void>
+}
+
+/** store 额外带 `clean()`：只有 store 声明它（`design.md` §4.1） */
+export interface TestStoreUnit<Value> extends TestUnit<Value> {
+  /** 调用 store 自己的 `clean(value)`；定义里没有就是 no-op */
+  clean(): Promise<void>
 }
 
 export interface TestStoreOptions<Env = object> {
@@ -61,7 +65,7 @@ export interface TestStoreOptions<Env = object> {
 export function createTestStore<Name extends string, Value, Env = object>(
   unit: StoreUnit<Name, Value, Env>,
   options?: TestStoreOptions<Env>,
-): Promise<TestUnit<Value>>
+): Promise<TestStoreUnit<Value>>
 
 /** 空视图 → 该层可以整个省略；非空 → 必须给全 */
 type OptionalIfEmpty<Key extends PropertyKey, View> =
@@ -79,8 +83,8 @@ type ServiceDepsArg<Uses extends readonly ModuleUnit[]> =
   Record<never, never> extends TestServiceDeps<Uses> ? [deps?: TestServiceDeps<Uses>] : [deps: TestServiceDeps<Uses>]
 
 /** 构造一个 service 实例（`create` + `init`）；依赖必须按 `uses` 给全 */
-export function createTestService<Name extends string, Value, Env, Uses extends readonly ModuleUnit[]>(
-  unit: ServiceUnit<Name, Value, Env, Uses>,
+export function createTestService<Name extends string, Value, Uses extends readonly ModuleUnit[]>(
+  unit: ServiceUnit<Name, Value>,
   ...args: ServiceDepsArg<Uses>
 ): Promise<TestUnit<Value>>
 ```

@@ -1,7 +1,9 @@
 # 调研 H：release 纸面迁移
 
-> 目标：把 v2.1 的目标形态**完整落到 release 上**，验证「这份设计在真实仓里能不能干净落地」。
-> 依据：`common/product/designs/create-server-v2/design.md` 全文（重点 §3.1 / §3.2 / §4.1 / §5 / §6 / §9），以及 `common/product/designs/create-server-v2/research/{E,F,G}` 的既有结论（本文不重复其论据，只引用并补 release 侧证据）。
+> ⚠️ **历史证据，不是规格。** 本文写于单元模型定案前，其中的目标形态代码、删除清单与设计修订建议已随设计改稿被否决或删除，**不得照此实现**；现行规格见 [`../design.md`](../design.md)，迁移口径见其 §9。下文只保留 release 仓的实测事实、摩擦清单与其支撑的结论。
+
+> 目标：把当时的目标形态落到 release 上，验证「这份设计在真实仓里能不能干净落地」。
+> 依据：当时的 `design.md`（`create-server-v2` 目录，现为 [`../design.md`](../design.md)）全文，以及同目录 `research/{E,F,G}` 的既有结论（本文不重复其论据，只引用并补 release 侧证据）。文中 `§4.1` / `§5.8` / `§5.9` 等是旧稿编号，旧稿已被 `../design.md` 取代、编号不再对应，一律以现行文档为准。
 > 方法：只读通读 `release/packages/server/source/` 全量 + `build/` + `package.json` + `vitest.config.ts` + `prisma.config.ts` + `tsconfig.json` + `scripts/`。
 > 基线：`release@main f538b14`，`@taicode/common-server 3.7.11`。
 > 红线：**未修改 release 或任何仓库，未写仓内文件，未 push**。本文件只落在 workspace `state/`。
@@ -24,7 +26,7 @@
 | B6 | account 客户端去留未定（§11-2）：删掉 `clients/` 19,271 行（其中 19,233 行是生成代码） vs 保留并写 `verify` 适配器，两条路的删除清单、测试、构建脚本完全不同 | **待决**（纸面迁移无法单方面拍板） |
 
 另有一个**上线即事故**的业务风险（不是设计错误，是迁移副作用）：
-**release 现在 `origin: true` 全开，且全仓没有任何代码/脚本写入 `SystemConfig.cors`**（setup 只写 `storage`/`account`/`server`，`setup/service.ts:65-77`）。切到 v2 默认「读 `globalConfig.cors`，无值 → 同源 + warn」后，**console 与第三方客户端的跨域会立刻全灭**。见 §4 F8。
+**release 现在 `origin: true` 全开，且全仓没有任何代码/脚本写入 `SystemConfig.cors`**（setup 只写 `storage`/`account`/`server`，`setup/service.ts:65-77`）。切到 v2 后**允许来源只由 config 的 `cors` 键给出**（`../design.md` §5.2），生产库没有这一行就等于没有来源，**console 与第三方客户端的跨域会立刻全灭**。见 §4 F8。
 
 **净减行数**（只算 release 包内）：
 - 变体 B（保留自生成 account SDK）：**-1,101 行**
@@ -45,17 +47,17 @@
 | `source/app.ts` | 119 | 手工装配：Fastify 构造（`logger: config.debug` / `trustProxy: true`，:40-43）、Prisma adapter（:46-48）、`mode` 跳过 globalConfig/clients（:51-58）、注册 zod compiler（:60-61）、注册 4 个插件（:63-70）、创建 7 个 service（:72-88）、注册 7 个 router（:93-99）、`onClose` 手工清理（:102-115）、`ready()`（:117） | **删除** → `server.ts`（定义） |
 | `source/index.ts` | 47 | `createApp()` → `listen` → 手写 4 个信号/异常处理（:27-39）→ 日志 | **删除** → 7 行 `startServer(server)` |
 | `source/plugins/auth.ts` | 270 | 下游 token 校验：cookie/header 解析（:54-69）、`accessControls` 与 `/reference` 补丁（:71-87）、`operationId` 补丁（:89-107）、组装 gateway body（:109-129）、`extractPermissionOperations`（:131-153）、`onRequest` 校验 + 错误码映射 + `request.id/user/token` 覆写（:160-237）、`onReady` 权限注册（:239-268，吞错 :261-266） | **删除**（能力进 common；类型增强必须由 common 提供，见 B4） |
-| `source/plugins/cors.ts` | 9 | `@fastify/cors`，`origin: true, credentials: true`（:7），**完全不读配置** | **删除**（`createCorsMiddleware` 默认） |
-| `source/plugins/openapi.ts` | 50 | swagger + scalar `/reference`；`version` 取 `config.version`（:19）、`servers` 取 `process.env.SERVER_URL \|\| localhost:3000`（:13）、`onListen` 打印 | **删除**（`createOpenApiMiddleware`） |
-| `source/plugins/response.ts` | 176 | 404（:12-16，**直接 `send(error)` → 信封破损，D-R1**）、`UserError/SystemError` 分支（:19-36）、zod 校验错（:38-52）、序列化错（:54-69）、**5 个 Prisma 错误分支**（:72-154）、未知错误（:156-173） | **删除**（`createResponseMiddleware` + `database.classifyError()`） |
+| `source/plugins/cors.ts` | 9 | `@fastify/cors`，`origin: true, credentials: true`（:7），**完全不读配置** | **删除**（改用 `createCorsPlugin`；来源只读 config 的 `cors` 键） |
+| `source/plugins/openapi.ts` | 50 | swagger + scalar `/reference`；`version` 取 `config.version`（:19）、`servers` 取 `process.env.SERVER_URL \|\| localhost:3000`（:13）、`onListen` 打印 | **删除**（openapi 由 core 内置） |
+| `source/plugins/response.ts` | 176 | 404（:12-16，**直接 `send(error)` → 信封破损，D-R1**）、`UserError/SystemError` 分支（:19-36）、zod 校验错（:38-52）、序列化错（:54-69）、**5 个 Prisma 错误分支**（:72-154）、未知错误（:156-173） | **删除**（response 由 core 内置；Prisma 错误改由本仓单元自己翻译，`../design.md` D7） |
 | `source/plugins/auth.test.ts` | 45 | 仅测 `extractPermissionOperations`（3 个用例） | **删除**（用例迁 common；见 §4 B5/测试计数） |
 | `source/config/index.ts` | 6 | `loadConfig()` + `loadPostgresConfig` + `export * from './global-config'` | **改写** → `defineConfig()`（36 行） |
-| `source/config/config.ts` | 130 | port（:18-34，`API_PORT`，默认 **8428**）、debug 派生（:48）、`version` 取 `SERVICE_VERSION \|\| '3.0.0-beta.10'`（:49）、URL/schema 解析（:56-116）、`loadPostgresConfig` / `loadTestPostgresConfig`（:121-130）、占位 DSN（:13-14） | **删除**（能力进 `defineConfig`/`preset`；URL 访问器见 F6） |
+| `source/config/config.ts` | 130 | port（:18-34，`API_PORT`，默认 **8428**）、debug 派生（:48）、`version` 取 `SERVICE_VERSION \|\| '3.0.0-beta.10'`（:49）、URL/schema 解析（:56-116）、`loadPostgresConfig` / `loadTestPostgresConfig`（:121-130）、占位 DSN（:13-14） | **删除**（能力进 config 单元与环境阶梯；URL 访问器见 F6） |
 | `source/config/load-env.ts` | 39 | 三层 `.env` 加载 + 外部注入最高（与 notice md5 相同） | **删除**（`defineConfig` 自动执行；但 tooling 仍需要 `loadEnvFiles`，见 F6） |
-| `source/config/global-config.ts` | 148 | 进程级单例：`server/cors/account/storage` 四 key（:9-22, :35）、`findMany` 加载（:34-48）、60s 定时刷新（:62-68）、`refreshGlobalConfig`（:75-79）、`disposeGlobalConfig`（:84-90）、便捷 getter（:95-148，其中 `getCookieNames`/`getCorsOrigins`/`isCorsEnabled`/`getServerUrl` **全仓零调用**） | **删除**（`createGlobalConfigMiddleware` + 声明；但 service 侧访问路径是 B1） |
+| `source/config/global-config.ts` | 148 | 进程级单例：`server/cors/account/storage` 四 key（:9-22, :35）、`findMany` 加载（:34-48）、60s 定时刷新（:62-68）、`refreshGlobalConfig`（:75-79）、`disposeGlobalConfig`（:84-90）、便捷 getter（:95-148，其中 `getCookieNames`/`getCorsOrigins`/`isCorsEnabled`/`getServerUrl` **全仓零调用**） | **删除**（配置改由 config 单元声明、经 `ctx.configs` 读取；service 侧访问路径见 B1） |
 | `source/config/config.mock.ts` | 15 | 测试用 `createMockConfig()` | **改写**（跟随新 config 形状） |
 | `source/config/global-config.mock.ts` | 77 | 独立的假 globalConfig（含 storage 假值） | **删除**（改为注入假 API） |
-| `source/helpers/config-loader.ts` | 55 | 废弃包装类，申明「已废弃」，构造参数 `_systemConfigService` **完全未使用**（:13），实际是 `await import('@root/config/global-config')` + null 检查（:20-53） | **删除**（archive 直接读 globalConfig；见 B1） |
+| `source/helpers/config-loader.ts` | 55 | 废弃包装类，申明「已废弃」，构造参数 `_systemConfigService` **完全未使用**（:13），实际是 `await import('@root/config/global-config')` + null 检查（:20-53） | **删除**（archive 改读 config 单元；见 B1） |
 | `source/helpers/context/index.ts` | 35 | `{ log }` 版 `RequestContext` + `createContext`（no-op logger 兜底） | **可删**（改用 `request.ctx`；否则保留） |
 | `source/test/mock-context.ts` | 21 | `createMockRequestContext` | **删除**（全仓零调用点，已是死文件） |
 
@@ -114,289 +116,6 @@
 | §1.2 称 global-config「294～415 行/仓」 | release **148 行** | `wc -l` |
 | §4.1 `routers` 示例 `createSystemRouter({ services: Object.values(services) })` | 该工厂**必填** `systemConfigService`，否则 TS 报错 | `modules/system/router.ts:14-20` |
 
----
-
-## 2. 目标形态（v2.1 纸面，可直接照抄）
-
-> 前提：`@taicode/common-server@4.0.0` 已发布且导出 `./app`。**注意现状 3.7.11 根本没有 `app/` 子路径**（`release/node_modules/@taicode/common-server/package.json` 的 `exports` 仅 `./*`，`output/` 下无 `app/`），所以 M0 不过、release 一行都编译不了。
-
-### 2.1 `source/config/index.ts`（6 → 36 行）
-
-```ts
-import { defineConfig, preset } from '@taicode/common-server/app'
-
-/**
- * release 的配置声明。
- *
- * 与设计稿 §4.1 的差异（均为实测修正，见 H §1.5）：
- *  - API_PORT 默认 8428（不是 8410）
- *  - globalConfig 必须含 `storage`（archive service 依赖）
- *  - env 必须含 TEST_DATABASE_URL（测试派生 + 隔离闸门）
- *  - 不声明 REDIS_URL / REDIS_KEY_PREFIX：release 全仓零 Redis 消费
- */
-export const { config, loadPostgresConfig, loadTestPostgresConfig, globalConfig } = defineConfig({
-  service: 'release',
-
-  env: {
-    ENV: preset.enum(['development', 'production', 'test'], 'production'),
-    API_PORT: preset.port(8428),
-    DATABASE_URL: preset.postgres(
-      'postgresql://postgres:***@localhost:5432/taicode-labs?schema=release',
-    ),
-    TEST_DATABASE_URL: preset.optionalPostgres(),
-  },
-
-  globalConfig: {
-    keys: {
-      server: preset.passthrough(),
-      cors: preset.passthrough(),
-      account: preset.passthrough(),
-      storage: preset.passthrough(),
-    },
-    refreshIntervalMs: 60_000,
-    startupRetries: 3,
-    redisInvalidation: false, // 无 Redis
-  },
-})
-
-export type Config = typeof config
-```
-
-**注 1**：`DATABASE_URL` 的默认值应保留仓库现状（`config/config.ts:13-14` 的 dev 集群 DSN），上面写成 localhost 只是脱敏占位；**迁移时不要换值**，否则 `build:openapi` 在无 env 的 CI/Docker 里行为改变。
-**注 2**：`preset.passthrough()` 会**丢掉 release 现在对 `storage`/`account`/`server` 的 zod 校验能力**（现状写入时校验、读取时不校验）。若要保留「校验后使用」，需 §11-1 的 `preset.systemConfig()` 或允许 `keys: { storage: StorageConfigSchema }`。见 §4 F11。
-**注 3**：`TEST_DATABASE_URL` 的「空字符串 = 未设置」语义必须由 `preset.optionalPostgres()` 保留（现状 `config/config.ts:87` 用 truthy 判断，隔离自检的探针正是注入空串）。见 §4 F7。
-
-### 2.2 `source/server.ts`（新增，62 行）
-
-```ts
-import { Prisma, PrismaClient } from '@prisma/generated/client'
-import { PrismaPg } from '@prisma/adapter-pg'
-
-import { createPrismaDatabaseModule, defineServer } from '@taicode/common-server/app'
-import { config } from '@root/config'
-import { SystemError, UserError } from '@root/errors'
-import { createProductRouter, createProductService } from '@modules/product'
-import {
-  createArchiveRouter,
-  createArchiveService,
-  createContentRouter,
-  createContentService,
-  createReleaseRouter,
-  createReleaseService,
-} from '@modules/release'
-import { createSystemRouter } from '@modules/system'
-import { createSystemConfigRouter, createSystemConfigService } from '@modules/system/config'
-import { createSystemSetupService } from '@modules/system/setup'
-import { createUpdateRouter, createUpdateService } from '@modules/update'
-import packageJson from '../package.json'
-
-/** 一份定义：index.ts 拿去启动，build/openapi-gen.ts 拿去出 spec */
-export const server = defineServer({
-  title: 'Taicode Release Service',
-  description: 'Basic Release services', // 保持现值（openapi.ts:21），不要顺手改文案
-  version: packageJson.version, // ← 与现状 config.version(=SERVICE_VERSION) 不同，见 F9
-
-  config,
-
-  database: createPrismaDatabaseModule({
-    PrismaClient,
-    PrismaNamespace: Prisma,
-    createClientArgs: ({ postgres }) => [{ adapter: new PrismaPg(postgres, { schema: postgres.schema }) }],
-  }),
-
-  errors: { UserError, SystemError },
-
-  // middleware 全部省略：
-  //   schema / response / cors / cookie / openapi / context / globalConfig 走默认；
-  //   rateLimit 不写 = 不装（现状本来就没有）。
-  // ⚠️ 但 CORS 默认值会从「全开」变「读 globalConfig.cors → 无值即同源」，见 F8。
-
-  services: ({ db }) => {
-    // ⚠️ B1：archive / system-config / setup 在运行期需要 globalConfig；
-    //        v2.1 的 ServiceContext 没有这个字段。见 §4 B1 的三种处置。
-    const systemConfigService = createSystemConfigService(db)
-    const systemSetupService = createSystemSetupService(db)
-
-    return {
-      releaseService: createReleaseService(db),
-      updateService: createUpdateService(db),
-      archiveService: createArchiveService(db),
-      productService: createProductService(db),
-      contentService: createContentService(db),
-      systemConfigService,
-      systemSetupService,
-    }
-  },
-
-  routers: ({ app, services }) => {
-    const {
-      productService,
-      releaseService,
-      archiveService,
-      contentService,
-      updateService,
-      systemConfigService,
-      systemSetupService,
-    } = services
-
-    app.register(createProductRouter({ productService }))
-    app.register(createReleaseRouter({ releaseService, productService, archiveService, contentService }))
-    app.register(createArchiveRouter({ archiveService }))
-    app.register(createContentRouter({ contentService }))
-    app.register(createUpdateRouter({ updateService, releaseService }))
-
-    // 注意：systemConfigService 是必填项（modules/system/router.ts:14-20），
-    // 设计稿 §4.1 的 `createSystemRouter({ services: Object.values(services) })` 编译不过。
-    app.register(createSystemRouter({
-      services: [releaseService, updateService, archiveService, productService, contentService],
-      systemConfigService,
-    }))
-    app.register(createSystemConfigRouter({ systemConfigService, systemSetupService }))
-  },
-})
-```
-
-**关于 `trustProxy: true`**：v1 在 `common/packages/server/source/app/define-server.ts:75` 写死 `Fastify({ logger: ..., trustProxy: true })`，release 也写死（`app.ts:42`）。v2 的 `ServerConfig` 没有该字段，`configure(app)` 也**改不了构造函数选项**。若 v2 不保留这个写死值，release 的 `request.ip`（鉴权 body 的 `requestContext.ip`）与限流 key 全部失真。见 §4 F5。
->
-> 注：`configure(app)` 逃生口已删除（`../design.md` §10-9）；本节所述限制仍成立，Fastify 构造选项无公共逃生口。
-
-**关于注册顺序**：不需要额外的 `origin.ts` / 路由清单文件；`routers` 里 `app.register` 的书写顺序就是现状顺序（`app.ts:93-99`），且 `ready` 在 `routers` 之后（§6.1），Fastify 自己保证注册与 `inject` 顺序一致。
-
-### 2.3 `source/index.ts`（47 → 7 行）
-
-```ts
-import { startServer } from '@taicode/common-server/app'
-import { server } from './server'
-
-startServer(server).catch((error) => {
-  console.error(error)
-  process.exit(1)
-})
-```
-
-现状 `index.ts:27-39` 的 4 个信号/异常处理在 v1 的 `app/signal.ts:13-55` 已有等价实现（`SIGTERM/SIGINT/uncaughtException/unhandledRejection` → `app.close()` → `exit`），**唯一行为差异**：崩溃路径现状 `exit(0)`，v2 是 `exit(1)`（修正，不是回退）。
-
-### 2.4 `build/openapi-gen.ts`（104 → 22 行；变体 A 的完整形态）
-
-```ts
-import { mkdir, writeFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
-
-import { generateOpenApi } from '@taicode/common-server/app'
-import { server } from '../source/server'
-
-const spec = await generateOpenApi(server)
-
-const outputDir = resolve(process.cwd(), '../console/build')
-const outputPath = join(outputDir, 'openapi.json')
-
-await mkdir(outputDir, { recursive: true })
-await writeFile(outputPath, JSON.stringify(spec, null, 2), 'utf-8')
-
-console.log(`   Output: ${outputPath}`)
-console.log(`   Version: ${spec.info.version} | Endpoints: ${Object.keys(spec.paths ?? {}).length}`)
-```
-
-**变体 B**（保留自生成 SDK）必须在同一 PR 里补一个 `scripts/generate-account-client.ts`，把现状 `build/openapi-gen.ts:30-69` + `:90-102` 原样搬过去，并保留 `CI=true` 防交互（:35-36）。否则 `build` 不再刷新 SDK，客户端会**静默变旧**。见 §4 F12。
-
-### 2.5 附录 A：`clients` hook（仅变体 B）
-
-```ts
-// source/server.ts 里追加
-clients: ({ globalConfig }) => {
-  const accountConfig = globalConfig.getConfig<AccountServiceConfig>('account')
-  if (!accountConfig?.serviceUrl) return
-
-  client.setConfig({ baseUrl: accountConfig.serviceUrl })
-  client.interceptors.request.clear()
-  client.interceptors.request.use((request) => {
-    if (request.headers.has('Authorization')) return request
-    const token = auth.signToken(
-      { secretKey: accountConfig.accessKey, secretValue: accountConfig.secretKey },
-      { createdTime: dayjs().toISOString(), data: {} },
-    )
-    request.headers.append('Authorization', `Bearer ${token}`)
-    return request
-  })
-},
-```
-
-同时 `middleware.auth` 必须写 `createAuthMiddleware({ verify })`（把 `gatewayVerify` + 错误码映射包成 `verify`），**不能再吃默认值**。这等于把 `plugins/auth.ts` 的 270 行搬进 `server.ts`，与「server.ts ≤ 30 行」的验收目标冲突 → 变体 B 实际只能把 adapter 留在 `source/auth/verify.ts`。见 F12。
-
-### 2.6 附录 B：测试基建的最小改法（不在任务要求的 4 个文件内，但不改则测试跑不起来）
-
-```ts
-// vitest.config.ts —— 现状 :4-11 的四个符号两个模块都没了
-import { config, loadPostgresConfig, loadTestPostgresConfig } from './source/config'  // defineConfig 产物
-import { loadEnvFiles } from '@taicode/common-server/app'             // 需要框架继续导出（F7）
-
-loadEnvFiles(['.env.test.local'])
-
-// 隔离闸门改为消费解析后的结构，而不是 URL 字符串：
-const appConfig = await loadPostgresConfig()   // 或 config.databaseUrl
-const testConfig = await loadTestPostgresConfig()
-const sameTarget =
-  appConfig.host === testConfig.host &&
-  (appConfig.port ?? 5432) === (testConfig.port ?? 5432) &&
-  appConfig.database === testConfig.database &&
-  appConfig.schema === testConfig.schema
-```
-
-```ts
-// scripts/check-test-database-isolation.ts:62 的断言必须同步改：
-// - 现状 expectContains(configSource, 'getPostgresSchema', ...)
-// - 改为检查 'schema' / 'loadTestPostgresConfig' 等新符号
-// 否则 `pnpm test` 的第一条命令（package.json:7）结构性判失败。
-```
-
-`source/test/global-setup.ts:12-13` 需要的**是 URL 字符串**（喂给 `prisma db push` 的 `DATABASE_URL`），而 `loadTestPostgresConfig()` 返回的是 `ClientConfig` 字段（无原始密码编码）。这是纸面迁移里唯一「必须由 common 增加 API」才能等价重写的地方 → 见 F6 的建议：`defineConfig` 至少额外返回 `databaseUrl` / `testDatabaseUrl` 两个字符串。
-
----
-
-## 3. 删除清单与净减行数
-
-### 3.1 变体 B（保留 account SDK，改 `verify` 适配）— 推荐先走这条
-
-| 删除 | 行 |
-|---|---:|
-| `source/app.ts` | 119 |
-| `source/plugins/auth.ts` | 270 |
-| `source/plugins/auth.test.ts` | 45 |
-| `source/plugins/cors.ts` | 9 |
-| `source/plugins/openapi.ts` | 50 |
-| `source/plugins/response.ts` | 176 |
-| `source/config/config.ts` | 130 |
-| `source/config/load-env.ts` | 39 |
-| `source/config/global-config.ts` | 148 |
-| `source/config/config.mock.ts` | 15 |
-| `source/config/global-config.mock.ts` | 77 |
-| `source/helpers/config-loader.ts` | 55 |
-| `source/helpers/context/index.ts` | 35 |
-| `source/test/mock-context.ts` | 21 |
-| `source/test/setup.ts` | 7 |
-| `build/openapi-gen.ts`（改写为 22 行 + 迁移 SDK 生成） | 104 |
-| **删除合计** | **1,300** |
-
-新增/改写：`server.ts` 62 + `config/index.ts` 36（原 6）+ `index.ts` 7（原 47）+ `openapi-gen.ts` 22 + `test/app.ts` 60（原 74）+ `errors.ts` +12（吸收 augmentation）= **199 行**。
-
-**净减 ≈ 1,101 行**（改造面骨架共 1,503 行，净减约 73%；`modules/` 9,178 行不动）。
-
-### 3.2 变体 A（改用框架内置 auth 客户端）— 额外收益与代价
-
-在 3.1 基础上再删：
-
-| 删除 | 行 |
-|---|---:|
-| `source/clients/**`（含 `index.ts` 38、`sdk.gen.ts` 3,555、`types.gen.ts` 13,746、`client/*` 843、`core/*` 1,069） | 19,271 |
-
-**净减 ≈ 20,372 行**。同时可移除依赖：`@taicode/auth-sdk`、`@hey-api/openapi-ts`；`build` 不再需要网络（现状 `build:openapi` 会去 `https://account.taicode.app` 拉 spec，CI 无网时**静默跳过**，见 `build/openapi-gen.ts:54-68`）。
-
-**但代价**：release 的 `FastifyRequest.user` 类型来自 `clients/account` 的生成类型（`plugins/auth.ts:7,40-41`；`test/app.ts:3,7`），删掉后必须由 common 导出 `GatewayUser` / `GatewayToken`；`onReady` 权限注册必须完全由框架接管（release 现在**吞错不失败**，`:261-266`，框架默认行为未在 §5.9 定义）。
-
-> 结论：**变体选择应由 E 线（auth）的裁定先落定**，否则本文件的删除清单只能是两套。
-
----
-
 ## 4. 摩擦 / 阻塞清单
 
 ### P0（不补设计/不改范围就迁不动）
@@ -414,14 +133,7 @@ const sameTarget =
 
 影响：这是「配置声明化」与「业务服务读配置」之间的唯一缺口。现状靠模块级单例（`@root/config/global-config`）绕过，而 v2.1 正是删掉这个模块。若不补，release 只有两条歪路：让 archive 自己再 `findMany` 一次（复制框架逻辑），或把 storage 配置塞进 `config`（那是 DB 配置，不是 env）。
 
-建议（三选一，按推荐度）：
-1. **把 `globalConfig` 加进 `ServiceContext`**（一行类型改动；§6.2 表里 `services` 的 ctx 字段补上即可）。release 侧签名变成 `createServices(db, globalConfig)`，archive 的 `ConfigLoader` 可以整类删除（`helpers/config-loader.ts:20` 换成 `globalConfig.getConfig('storage')` + 现有的 null 抛错文案）。
-2. 框架从 `@taicode/common-server/app` 导出进程级 `getGlobalConfig()`（等价现状 `@root/config/global-config`，迁移成本最低，但把单例暴露成公共 API）。
-3. 不改类型，允许 service 直接 `import { getGlobalConfig } from '@taicode/common-server/app'` —— 等价 2，只是不写进 ctx。
-
-**同时**：`GlobalConfigApi` 必须包含 `refreshGlobalConfig()`（§5.8 已列），且 **`services` 层能拿到它**（同上缺口）。否则 `setConfig`/`deleteConfig`/`setupSystem` 写库后进程缓存 60s 才更新，是**功能回归**。
-
-> 注：本项建议最终未采纳——现行设计无 `globalConfig` / `ctx.config` 快照，配置一律 `ctx.readConfig(key)`（每次现读）；配置变更由 Redis 失效通道主动触发，无 60s 轮询（`../design.md` §6 / §10-10 / §10-13）。
+> 裁定（现行口径）：当时的三条补法均未采纳，缺口由 config 单元本身解决——没有 `globalConfig` 快照，也没有 `ctx.readConfig` 访问器；配置由 config 单元声明、以 Proxy 活视图暴露在 `ctx.configs`，框架按内部固定 60s 节拍重跑，需要「写完立刻生效」时调 `refreshConfig(app)`（`../design.md` §4.4 / §10-13）。release 的 `ConfigLoader` 因此可以整类删除：`storage` 由 config 单元声明，archive 直接读 `ctx.configs.storage`，`setConfig` / `deleteConfig` / `setupSystem` 写库后调 `refreshConfig(app)` 即可。
 
 ---
 
@@ -444,10 +156,7 @@ const sameTarget =
 2. 若为了保住 1 而把 `NoLoginRequired` 从 skip 里去掉，则**首次部署**必挂：`/system/setup` 是 `NoLoginRequired`（`modules/system/config/router.ts:94-103`），此时 DB 里没有 `account` 配置，SDK baseUrl 为空 → verify 直接网络错误 → 引导页永远进不去。
 3. `request.id` 覆写不在 §5.9 的「decorateRequest('user'/'token')」里，日志关联会变。
 
-建议：
-- `skip` 签名改为 `(request, ctx: MiddlewareContext) => boolean`（与 `verify` 一致）；或者加一个显式选项 `verifyPublicRoutes?: boolean`（release 传 `true`）。
-- §5.9 的默认规则补一条：**`NoLoginRequired` 只表示「不强制权限」，不等于「不验证明文 token」**；默认仍尝试 verify，失败时若 `NoLoginRequired` 则降级为匿名而**不抛错**。这一条能同时满足 release 的归因需求和 setup 引导（account 未配置 → verify 不可用 → 匿名放行）。
-- 明确 `request.id = accountRequestId` 是否保留（release 依赖它做日志/审计串联，`:231-235`）。
+> 裁定（现行口径）：auth plugin 的跳过判定与错误归类都**固定不可配**（`../design.md` §5.2），`request.user` / `request.token` / `request.id` 的类型增强由 common 统一提供（§8）。上面两条现状约束（release 的公开读接口依赖匿名归因、首次部署的 setup 引导页必须匿名可用）是迁移时要逐条验证的验收点，不能靠框架开关绕开。
 
 ---
 
@@ -458,7 +167,7 @@ const sameTarget =
 - 示例 `services: ({ db, cache }) => createServices(db, cache)`：release 的 `createServices` 不存在，且**不消费 cache**；照抄会引入一个未用参数和一层多余抽象。
 - 示例 `version: pkg.version`：现状 openapi 的 version 来自 `SERVICE_VERSION`（默认 `3.0.0-beta.10`，`config.ts:49`），而 package.json 是 `3.0.0-beta.17`。**迁移后 openapi `info.version` 会从 beta.10 跳到 beta.17**（这是修正，但必须写进 M1 的预期 diff 白名单，并删掉 `.env.dev:16` 的 `SERVICE_VERSION`）。
 
-建议：把 §4.1 的 release 段整体替换为本文 §2.1–§2.4 的内容（含 `systemConfigService` 与 `storage` key）。
+> 结论：release 的真实取值以本文 §1.5 为准（端口 8428、`storage` key、`TEST_DATABASE_URL`、`systemConfigService` 必填、description 不改），旧稿示例里的数字不可照抄。
 
 ---
 
@@ -475,7 +184,7 @@ declare module 'fastify' {
 
 影响：删掉即 **tsc 红一片**，且 `createTestApp` 的 `overrideUser: Partial<User>` 失去 `User` 类型来源（`test/app.ts:3,7` 从 `clients/account` 取 `GatewayVerifyResponses`，变体 A 下该模块也没了）。
 
-建议：§5.9 明确「框架交付物」包含 ① `fastify` module augmentation；② 导出 `GatewayUser` / `GatewayToken` / `AccessControl` 类型；③ `accessControls` 三值常量。release 的 `test/app.ts` 改为引用框架类型。
+> 裁定（现行口径）：`request.user` / `request.token` / `request.id` 与 `routeOptions.config.accessControls` 的 `fastify` module augmentation 由 common 统一提供（`../design.md` §8），迁移时删掉 release 自己那份；`GatewayUser` / `GatewayToken` 这类提供方类型仍归 release 的 client 单元。
 
 ---
 
@@ -490,18 +199,17 @@ declare module 'fastify' {
 - **硬闸门**：`package.json:7` 的 `test` 先跑 `scripts/check-test-database-isolation.ts`，该脚本 `:62` 断言 `vitest.config.ts` 源码含 `getPostgresSchema`、`:59-61` 断言 `hostname`/`port`/`pathname`、`:64-68` 数 `process.exit(1)` 出现次数、`:71` 断言 `global-setup.ts` 含 `endsWith('_test')`。删 `config/config.ts` 后这些断言**必然失败**，`pnpm test` 连 vitest 都进不去。
 - 依赖被删配置模块的 5 类工具入口：`vitest.config.ts:4-8`、`prisma.config.ts:3-6`、`test/global-setup.ts:3,12`、`scripts/seed-test-data.ts:4,73`、`build/openapi-gen.ts:6,9`（F 线 §5 已列同一结论，release 侧全部命中）。
 
-建议（按序）：
-1. `defineConfig` 额外返回 `databaseUrl` / `testDatabaseUrl`（字符串），让 `global-setup`（要喂 `prisma db push`）与隔离闸门能等价重写；否则 F6 的「URL 不可达」是硬阻塞。
-2. `loadEnvFiles(extraLayers)` 从框架导出（`vitest.config.ts:8` 需要 `.env.test.local` 这一层，`defineConfig` 自动加载做不到）。
-3. mock 落点改成两件：`config.mock.ts`（新形状：`{ config, loadPostgresConfig, loadTestPostgresConfig, globalConfig }`）+ **把 globalConfig 作为 service 入参注入**（B1），测试直接传假对象，不再 `vi.mock` 一个不存在的模块。
-4. 隔离自检脚本与 vitest 配置**同 PR 改**，并保留 `endsWith('_test')` 字面量（脚本 `:71` 的结构断言靠它）。
-5. 测试计数口径：现在 **202** 个用例；`plugins/auth.test.ts` 的 3 个（`extractPermissionOperations`）随插件删除 → release 侧剩 **199**。M1 验收「测试用例数不减少」需改为「**业务用例不减少（199/199）** + auth 语义的 3 条断言迁到 common 并计入 common 套件」，否则这条验收天然不可能满足。
+迁移落点（按现行设计）：
+1. 五类工具进程（`vitest.config.ts` / `prisma.config.ts` / `test/global-setup.ts` / `scripts/seed-*` / `build/openapi-gen.ts`）改调 `loadRuntimeEnvironment()`，不再 import 被删的 `source/config/*`（`../design.md` §3.2 / §9）。
+2. 12 个 `vi.mock('@root/config')` 改为从测试入口的 `server.configs.*` 取配置；`config.mock.ts` 的假对象只留给不装配的纯单元测试。
+3. 隔离自检脚本与 vitest 配置**同 PR 改**，并保留 `endsWith('_test')` 字面量（脚本 `:71` 的结构断言靠它）。
+4. 测试计数口径：现在 **202** 个用例；`plugins/auth.test.ts` 的 3 个（`extractPermissionOperations`）随插件删除 → release 侧剩 **199**。验收「测试用例数不减少」需改为「**业务用例不减少（199/199）** + auth 语义的 3 条断言迁到 common 并计入 common 套件」。
 
 ---
 
 **B6｜account SDK 去留未定，删除清单有两套**
 
-见 §3.2 / §2.5。设计 §11-2 只有「倾向」。这不是 release 能决定的：它决定 19,271 行是否删除、`build` 是否需要网络、`request.user` 类型从哪来、`onReady` 权限注册由谁负责。**建议在 M1 开始前由 E 线裁定**，本文两套清单都保留。
+见 §1 现状结构清单。当时的 design 稿只有「倾向」，两套删除清单的代价见下文 F12。**现行裁定：保留 account SDK**——它作为 client 单元实现 `AuthClient`，由 auth plugin 注入（`../design.md` §4.5 / §5.2），19,271 行生成代码不删。
 
 ---
 
@@ -515,9 +223,7 @@ declare module 'fastify' {
 
 证据：`app.ts:42`（release）、`common/.../app/define-server.ts:75`（v1 写死）。v2 `ServerConfig` 无该字段；`configure(app)` 在 `createFastify` 之后，**Fastify 构造选项不可后改**。
 影响：反代后 `request.ip` 变成代理 IP → 鉴权 body 的 `requestContext.ip`（`plugins/auth.ts:121-127`）和限流 key 失真。
-建议：设计里把 `trustProxy: true` 写成**固定行为**（与 v1 一致），或加 `fastifyOptions?: FastifyServerOptions`（比 `configure` 更诚实的 escape hatch）。
-
-> 注：`configure` 已删除，且 core 无参数面（`../design.md` §10-5 / §10-9）；`fastifyOptions` 未采纳。
+> 裁定（现行口径）：`trustProxy: true` 是 `createFastify(env)` 的固定行为，不开放入口；core 没有参数面（`../design.md` §10-5 / §10-9），迁移时删掉 release 自己的那一行即可。
 
 ---
 
@@ -541,13 +247,11 @@ declare module 'fastify' {
 - 现状 `plugins/cors.ts:7`：`origin: true, credentials: true`（全开）。
 - `config/global-config.ts:132-141` 有 `getCorsOrigins()` / `isCorsEnabled()`，**全仓零调用**（`rg` 只有定义）。
 - `SystemConfig` 允许 key `cors`（`modules/system/config/schema.ts:161-168`），但**唯一写入方 `setupSystem` 只写 `storage`/`account`/`server`**（`setup/service.ts:65-77`）；`scripts/` 与 `prisma/` 也没有插入 `cors`。→ **生产库大概率没有 `cors` 这一行**。
-- v2 默认：读 `globalConfig.cors` → `{enabled:false}` → `origin:false`（同源）+ warn（§5.3）。
+- v2 口径：CORS 来源只读 config 的 `cors` 键（`../design.md` §5.2）；本仓不写这一行 = 没有来源。
 
 影响：`packages/console`（独立前端域）与所有第三方 release 客户端跨域请求全部被浏览器拦。这不是「行为微调」，是**对外可用性中断**。
 
-建议：
-1. M1 前必须在每个环境执行 `select key,value from "SystemConfig" where key='cors'`，无值则先写入 `{enabled:true, origins:[console 域]}`；把这条写进 §10 风险表（现在只写了「核对 globalConfig.cors.origins 是否已配置」，没写「release 从来没有写入方」这个事实）。
-2. 或 release 首版显式 `middleware: { cors: createCorsMiddleware({ origins: '*' , credentials: true }) }` 保持现状，再单独一次变更收紧（推荐：把行为变更与框架迁移解耦，避免排障时两个变量同时动）。
+> 迁移动作：M1 前在每个环境查 `select key,value from "SystemConfig" where key='cors'`，无值则先写入 `{enabled:true, origins:[console 域]}`。现行设计的 cors 允许来源只由 config 的 `cors` 键给出（`../design.md` §5.2），缺这一行就是「没有来源」，release 的 console 与第三方客户端会被浏览器拦。
 
 ---
 
@@ -564,20 +268,20 @@ declare module 'fastify' {
 - `systemErrorStatus` 只有 2 项（`:73-76`），实际 `SystemError.types` 有 9 项（`errors.ts:55-79`）。
 
 影响：任何抛出 `TOO_MANY_REQUESTS` 或 `DATABASE_ERROR` 之外错误类型的接口，其错误响应在**序列化**阶段会被 400/500 的 `status` 枚举拒绝 → 变成 `RESPONSE_SERIALIZATION_ERROR` 500（现状已有潜在 bug，只是没人触发）。v2 改成 `z.enum(UserError.types)` 后：① openapi 枚举变化；② 部分此前被掩盖的错误开始正常返回 400/500（**这是修复**，但会让若干现有测试的预期文案/状态码需要复核）。
-建议：M1 单独一条 commit「响应 schema 枚举与 errors.ts 对齐」，并在迁移前后跑一遍全量 router 测试做对照。
+迁移动作：M1 单独一条 commit「响应 schema 枚举与 errors.ts 对齐」，并在迁移前后跑一遍全量 router 测试做对照。
 
-补充（低成本落法）：`common-server 3.7.11` **已经导出**三参版 `responseSchema(t, u: ZodEnum, e: ZodEnum)`（`common-server/output/schema/index.d.ts:150`），release 却自己写了一份单参版（`helpers/schema/index.ts:68-90`），共 **26 个调用点**分布在 8 个 `*.schema.ts`（另有 2 处在 `helpers/schema` 内部包装里）。若照 §5.1「各仓不再手写」直接换三参版 = 26 处机械改动；更稳的做法是**保留 `helpers/schema` 的单参包装，内部改为** `responseSchema(t, z.enum(UserError.types), z.enum(SystemError.types))`——1 个文件、零调用点 churn，同时兑现「枚举只有一个真相」。建议把这个「包装仍可留在仓内」写进 §5.1，否则 §5.1 与 §4.1 的删除清单会互相矛盾。
+补充：`common-server 3.7.11` **已经导出**三参版 `responseSchema(t, u: ZodEnum, e: ZodEnum)`（`common-server/output/schema/index.d.ts:150`），release 却自己写了一份单参版（`helpers/schema/index.ts:68-90`），共 **26 个调用点**分布在 8 个 `*.schema.ts`（另有 2 处在 `helpers/schema` 内部包装里）。逐个改调用点没必要：保留 `helpers/schema` 的单参包装，内部改为 `responseSchema(t, z.enum(UserError.types), z.enum(SystemError.types))` 即可——1 个文件、零调用点 churn。
 
 ---
 
 **F11｜`preset.passthrough()` 丢掉配置值校验**
 
 现状：写入时校验（`system/config/service.ts:83-102` → `s.parseSystemConfig`），读取时只判 null（`config-loader.ts:24-27`）。v2 §5.8 承诺「值 schema 校验后使用，非法配置启动期 warn 到具体 key」——但 §4.1 示例全用 `passthrough()`，等于放弃。
-建议：允许 `globalConfig.keys` 直接放 zod schema（`createGlobalConfigMiddleware({ keys: Record<string, ZodType> })` 本来就允许），release 传 `StorageConfigSchema` / `AccountServiceConfigSchema` / `ServerConfigSchema` / `CorsConfigSchema`。代价是 `config/index.ts` 会 import `modules/system/config/schema.ts`（该文件又 import `@taicode/common-server` 的 `routerSchema`）→ **配置层依赖业务路由 schema**，分层难看。替代：把 4 个纯值 schema 从 `modules/system/config/schema.ts` 抽到 `source/config/schema.ts`（业务无感，纯粹搬家）。这条不阻塞，但会影响「启动期校验」这个卖点是否兑现。
+> 裁定（现行口径）：值 schema 校验写在各仓的 config 单元解析里（`../design.md` §3.2 / §4.4）。把 `storage` / `account` / `server` / `cors` 四个纯值 schema 从 `modules/system/config/schema.ts` 抽到 release 自己的 config 模块，避免配置层反向依赖业务路由 schema。
 
 ---
 
-**F12｜账户 SDK 两条路的具体代价（供裁定）**
+**F12｜账户 SDK 两条路的具体代价（当时供裁定；现行取变体 B）**
 
 变体 A（框架内置）：
 - 删 19,271 行 + 2 个依赖；`build` 不再联网（现状 `build/openapi-gen.ts:39` 拉远端 spec，失败**静默**，`:64-68`）。
@@ -586,7 +290,7 @@ declare module 'fastify' {
 
 变体 B（保留）：
 - `server.ts` 写不下（要带 270 行 verify 适配），需新增 `source/auth/verify.ts` 或 `source/clients/verify.ts`；`server.ts ≤ 30 行` 的验收目标需改为 `≤ 45 行`。
-- 仍要 `clients` hook（§2.5），仍要另置 SDK 生成脚本。
+- 仍要当时的 `clients` hook，仍要另置 SDK 生成脚本。
 - 好处：`request.id` 覆写、错误码映射、权限注册的**行为零变更**，可先止血上线。
 
 ---
@@ -594,21 +298,19 @@ declare module 'fastify' {
 **F13｜`createTestApp` 与 v2 的「测试入口」
 
 release **没有** `createApp({mode:'test'})`；取而代之是自建 lite app（`test/app.ts:21-73`），只装 zod compiler + response handler + 假用户，**不碰 DB、不碰 auth、不 listen**，7 个调用点共用。改成 `startServer(server,{listen:false})` 会：连 `DATABASE_URL`（不是 `TEST_DATABASE_URL`）、装全量 auth（需要 account 可达）、注册全部 router（慢 3-5 倍）、`request.user` 变成真实的 undefined 而非测试假用户。→ **这 7 个调用点不应迁**。
-建议：`test/app.ts` 只做一处替换（`createResponseHandler()` → `createResponseMiddleware()`），并在设计里承认「**仓库自有测试 harness 是正当的 L3 用法**」，不要把它写进 migration checklist 强制迁移。
-
-> 注：`createResponseMiddleware` 已收回 core、不再对外提供（`../design.md` §5.1 / §5.2）；该项替换建议不再适用。
+> 裁定（现行口径）：这 7 个调用点不迁。框架的测试入口是 `createTestServer`（`../design.md` §7.4），但它要装配全量单元；`test/app.ts` 这类不碰 DB / auth 的轻量 harness 仍是仓内正当做法，不进迁移清单。
 
 ---
 
 ### P2（顺带修，值得在 M1 同 PR 处理）
 
-1. **`dispose` 没被 await**（现状 bug，v2 自动修）：`app.ts:107-111` 的 `map` 回调**不返回** `service.dispose()` 的 promise，`Promise.allSettled` 等的是 `[undefined,...]` → 实际没等任何清理。v2 §6.5 的正确性正好覆盖这里。
-2. **`S3Client` 没有 dispose 路径**：`archive/service.ts:32-47` 持有 `s3Client`，现状 onClose 不关；v2 的自动扫描只认 `dispose()`，而 AWS SDK v3 是 `destroy()`。→ 给 archive service 加 `dispose() { this.s3Client?.destroy() }` 才能被 §6.5 接住。**设计稿没有这条，建议补进 §6.5 的「迁移注意」。**
+1. **`dispose` 没被 await**（现状 bug，v2 自动修）：`app.ts:107-111` 的 `map` 回调**不返回** `service.dispose()` 的 promise，`Promise.allSettled` 等的是 `[undefined,...]` → 实际没等任何清理。现行设计按层逆声明序逐个 `await dispose`（`../design.md` §7.2），正好覆盖这里。
+2. **`S3Client` 没有 dispose 路径**：`archive/service.ts:32-47` 持有 `s3Client`，现状 onClose 不关；框架只调单元自己的 `dispose()`，而 AWS SDK v3 是 `destroy()`。迁移时 archive service 必须自己补 `dispose()`，否则连接一直不关。
 3. **`env` 里的死变量**：`SERVICE_VERSION`（`config.ts:49`、`.env.dev:16`、`.env.example:19`）迁移后无人读；`SERVER_URL`（`plugins/openapi.ts:13`）不进 `Config` 类型也不进 `loadConfig()`，是 shadow 变量（F 线已记）。两个都该删。
-4. **`getCookieNames()` 死代码**：`global-config.ts:125-127` 与 `auth.ts:63` 的硬编码 `request.cookies.token` 并存。v2 默认 auth 改读 `globalConfig.server.cookieNames` 后，若某环境 `server.cookieNames=['session']`，行为会**变**（现状仍读 `token`）。属于修正，但要写进变更说明。
+4. **`getCookieNames()` 死代码**：`global-config.ts:125-127` 与 `auth.ts:63` 的硬编码 `request.cookies.token` 并存。现行 auth plugin 的 `cookieNames` 按「显式参数 → `server.cookieNames` → `['token']`」请求期解析，若某环境 `server.cookieNames=['session']`，行为会**变**（现状仍读 `token`）。属于修正，但要写进变更说明。
 5. **404 信封**（D-R1）：`plugins/response.ts:12-16` `reply.send(error)` 发的是 `Error` 实例 → JSON 序列化为 `{}`。v2 修；release 现有测试**没有 404 断言**（`rg 404 source --glob '*.test.ts'` 零命中），所以不会有测试失败，但这是行为变更，需人工确认前端容错。
-6. **`system/router.ts:110`** 硬编码 `cookieNames: ['token']`（注释「固定配置」），与 `getCookieNames()` 并存 → 迁移时顺手改成读 globalConfig，或保留并记录。
-7. **cookie 重复注册**：release 的 `@fastify/cookie` 现由 auth 内部注册（`auth.ts:159`，`hook:'onRequest'`）；v2 cookie 中间件恒装。注意 auth 骨架**不要重复注册** `@fastify/cookie`，否则 Fastify 抛 `FST_ERR_DEC_ALREADY_PRESENT`。设计 §5.4 与 §5.9 交界处应写明「auth 不再自己注册 cookie」。
+6. **`system/router.ts:110`** 硬编码 `cookieNames: ['token']`（注释「固定配置」），与 `getCookieNames()` 并存 → 迁移时改成走 auth plugin 的 `cookieNames` 解析。
+7. **cookie 重复注册**：release 的 `@fastify/cookie` 现由 auth 内部注册（`auth.ts:159`，`hook:'onRequest'`）；v2 cookie 中间件恒装。现行设计里 cookie 由 core 恒装、auth plugin 不再自己注册（`../design.md` §5.1 / §5.2），迁移时去掉 auth 里的注册，否则 Fastify 抛 `FST_ERR_DEC_ALREADY_PRESENT`。
 
 ---
 
@@ -632,23 +334,6 @@ release **没有** `createApp({mode:'test'})`；取而代之是自建 lite app�
 | 12 | **`/reference` 上的 accessControls 补丁** | `plugins/auth.ts:71-87` | 属于**框架自带的文档路径**，反而**应该**进框架（不是「不适合」，是「必须进」）；列在此处是为了提醒：它现在在业务仓里，迁移时不能丢 |
 
 **一句话**：`defineServer` 应该只关心「**什么时候、用什么依赖、按什么顺序**调用业务代码」；凡是回答「**这些字段是什么意思、这段数据长什么样**」的，都留在仓内。release 恰好是这句话的最干净样本——它的 4 个插件零特殊，特殊全在「业务怎么读配置」上。
-
----
-
-## 6. 对 `design.md` 的具体修订建议（可直接替换）
-
-1. **§4.1 release 段整体替换**为本文 §2.1–§2.4（8428 / `storage` key / `TEST_DATABASE_URL` / `systemConfigService` 必填 / 不改 description）。
-2. **§6.3 `ServiceContext` 增加 `globalConfig`**（或明确「框架导出进程级 `getGlobalConfig()`」）。同时 §6.2 表格 `services` 行的 ctx 字段补 `globalConfig`。
-3. **§5.9 `skip` 签名加 ctx**，并补「`NoLoginRequired` ≠ 不 verify」的默认语义；补 `request.id` 覆写是否保留。
-4. **§5.9 交付物**补：fastify module augmentation（`user`/`token`/`accessControls`）+ `GatewayUser`/`GatewayToken`/`AccessControl` 类型导出。
-5. **§3.1/§3.2 的 `defineConfig` 返回值**补 `databaseUrl` / `testDatabaseUrl`（或明确等价访问器），并保留 `loadEnvFiles(extraLayers)` 导出——否则 vitest/prisma/global-setup 无法等价重写。
-6. **§10 迁移范围**补 release 的 5 类工具入口 + `scripts/check-test-database-isolation.ts` 的结构断言；把「`createApp({mode:'test'})` 调用点」改为「各仓自建 test harness（release 7 处、notice/expense 另有）不强制迁移」。
-7. **§10 验收**「测试用例数不减少」改为「业务用例不减少；随插件删除的用例须在 common 有等价覆盖」。
-8. **§10 风险表**补「release 从未写入 `SystemConfig.cors`」→ 迁移前必须预置 CORS 行。
-9. **§6.5** 补「`destroy()` 不认、需业务自己包 `dispose()`」的例子（archive S3Client）。
-10. **§1.1/§5.9 的数字修正**：release response 176（非 202）、auth 270（非 346）、global-config 148（非 294-415）、无 `plugins/schema.ts`。
-
----
 
 ## 7. release 专用验收清单（纸面 → 实做时逐条打勾）
 

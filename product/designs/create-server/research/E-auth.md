@@ -1,7 +1,9 @@
 # 调研 E：auth 中间件现状
 
-> 目标：裁定 `createAuthMiddleware()` 能否内置 account HTTP 客户端作为默认实现。
-> 依据：`common/product/designs/create-server-v2/design.md` §3.2 / §5.9 / §11-2 + 五仓只读代码。
+> ⚠️ **历史证据，不是规格。** 本文写于单元模型定案前，其中的实现建议已随设计改稿被否决或改写，**不得照此实现**；现行规格见 [`../design.md`](../design.md)（auth 契约见其 §5.2，单元与插件见 §4.5 / §4.7）。下文只保留仓内实测事实与其支撑的结论。
+
+> 目标：裁定「auth 中间件能否内置 account HTTP 客户端作为默认实现」。
+> 依据：当时的 `design.md`（`create-server-v2` 目录，现为 [`../design.md`](../design.md)）+ 五仓只读代码。文中 `§x.y` 指向旧稿，编号已随改稿作废；现行对应见 `../design.md` §4.7 / §5.2 / §10.1。
 > 方法：只读代码，不改任何仓库。所有 file:line 相对 `/home/openclaw/Project/taicode/<repo>/packages/<pkg>/source/`。
 
 ---
@@ -10,14 +12,14 @@
 
 | 问题 | 裁定 |
 |---|---|
-| **Q1** 四家下游调的是否同一端点？ | **是同一端点**（`POST /gateway/verify`、`POST /permission/operation/register`），**请求/响应 JSON 形状一致**，但**客户端传输层与配置字段名不一致**。抽一个内置客户端**技术上可行**，但必须把「配置读取」和「错误码映射」拆出去给各仓。 |
-| **Q2** `createAuthMiddleware({ verify })` 的 `verify` 签名是否够用？ | **不够 / 文档欠定义**。`VerifyInput`、`VerifyResult` 在 design.md 里**从未定义**（只被引用一次）；调用点漏了 `token/apiKey`，返回类型漏了 `id`，且无法表达「account 不可达 / 非 JSON / 4xx 无 error body」这类**系统错误与用户错误的区分**。 |
-| **Q3** 工厂式 auth 单元（`createProviderAuthMiddleware({ check })`，**已从设计中删除，见 §10-15**）能否承载 account 全部逻辑？ | **不能承载 → 已否决，工厂已删除**；改用 `createAuthMiddleware({ verify })` 整体替换校验实现。原「部分能、前提是错的」的**坑点清单保留**（那正是选 `verify` 而不是另立骨架的理由）：GitHub OAuth 与 LDAP **根本不在 auth 中间件里**（它们是普通路由）；`check` 的入参 `ctx` 是 `MiddlewareContext`，**不含 `services`**，而 account 的 gateway.verify 需要 8 个 service + cache —— 存在**闭包/时序**问题。 |
+| **Q1** 四家下游调的是否同一端点？ | **是同一端点**（`POST /gateway/verify`、`POST /permission/operation/register`），**请求/响应 JSON 形状一致**，但**客户端传输层与配置字段名不一致**。抽一个内置客户端**技术上可行**，但「配置读取」和「错误码映射」必须留给各仓。 |
+| **Q2** 旧稿的 `verify` 签名是否够用？ | **不够**：`VerifyInput` / `VerifyResult` 当时从未定义，调用点漏了 `token` / `apiKey`，返回漏了 `id`，也无法区分「系统错误 vs 用户错误」。该签名已随改稿作废；现行契约是 `AuthClient`（`../design.md` §5.2），上述缺口已在那里补齐。 |
+| **Q3** 工厂式 auth 单元能否承载 account 全部逻辑？ | **不能，已否决**。GitHub OAuth / LDAP 根本不在 auth 中间件里（是普通路由）；account 的 gateway 校验需要 8 个 service + cache，超出当时中间件 ctx 的能力。现行做法是各仓在 client 单元实现 `AuthClient`，由 auth plugin 注入。 |
 | **Q4** 有没有『无法默认化』的行为？ | **有**，见 §5：account 多域名 cookie 写入、release 的 skip 条件与错误分支缺失、notice 的 `SYSTEM_NOT_INITIALIZED` 前置拦截、observai 的 `skipAuth`/服务凭证签名/本地缓存。 |
 
 ---
 
-## 1. 逐仓提取表
+## 1. 逐仓提取表（事实）
 
 | | account (`plugins/auth/auth.ts`) | expense (`plugins/auth.ts`) | notice (`plugins/auth.ts`) | release (`plugins/auth.ts`) | observai (`core/plugins/auth/auth.ts`) |
 |---|---|---|---|---|---|
@@ -49,7 +51,7 @@
 ### 2.3 判定
 
 **端点一致、请求体字段一致、响应信封一致** → 抽一个内置 HTTP 客户端**可行**。
-但「一致到可以完全内置」**不成立**，三处必须外置：
+但「一致到可以完全内置」**不成立**，三处必须留给各仓：
 
 1. **配置字段名不一致**：
    - expense：`account.public.serviceUrl` + `account.private.secretKey/secretValue` + `enabled`（`modules/system/config/schema.ts:8-23`）
@@ -57,60 +59,39 @@
    - release：**扁平** `account.serviceUrl` + `account.accessKey/secretKey`（`modules/system/config/schema.ts:8-12`）
    - observai：**env** `ACCOUNT_SERVICE_URL/ACCOUNT_ACCESS_KEY/ACCOUNT_SECRET_KEY`（`config/config.ts:23-30`）
    → 内置客户端要么统一读一种形状（需各仓改配置），要么把「取 baseUrl/凭证」作为注入点。
-2. **错误码映射每家不同**（见 §1 ⑥ 列）：release **没有** `SECURITY_CODE_REQUIRED` 分支；expense 把一切非常规错归 `EXTERNAL_SERVICE_ERROR`；observai 用 `EXTERNAL_API_ERROR` 且额外有 `USER_SUSPENDED`。**design §5.9 承诺「完整错误码映射」是统一行为，与现状不符**，需明确以谁为准。
-3. **observai 的传输语义不同**：签名放 header、走 env 配置、并且 `verifyEmployeeApiKey` 复用 `/gateway/verify` + `accessControls:['NoLoginRequired']`（clients/account:290-294）做「员工 API Key」，这是 **auth 中间件之外**的调用（属 §11-3 网关协议场景）。
+2. **错误码映射每家不同**（见 §1 ⑥ 列）：release **没有** `SECURITY_CODE_REQUIRED` 分支；expense 把一切非常规错归 `EXTERNAL_SERVICE_ERROR`；observai 用 `EXTERNAL_API_ERROR` 且额外有 `USER_SUSPENDED`。**旧稿承诺的「完整错误码映射统一行为」与现状不符**，必须逐仓裁定，不能直接内置。
+3. **observai 的传输语义不同**：签名放 header、走 env 配置，并且 `verifyEmployeeApiKey` 复用 `/gateway/verify` + `accessControls:['NoLoginRequired']`（clients/account:290-294）做「员工 API Key」，这是 **auth 中间件之外**的调用（属 §11-3 网关协议场景）。
 
-**结论**：内置客户端可以做**「传输 + 信封解析」**，但 **baseUrl/凭证来源** 与 **错误码映射** 必须参数化 —— 即 `createAuthMiddleware({ verify })` 的「默认实现」只能是「读统一配置形状 + 返回规范化结果」，各仓仍要贡献 `mapError` 之类的东西。
-
----
-
-## 3. Q2 —— `verify` 签名是否够用？
-
-> 注记（补充）：以下 §5.9 及其行号针对旧稿 `create-server-v2/design.md`，已随多轮改稿漂移而**失效**；现行 `design.md` §5.2 / §5.2.1 已补齐 `AuthVerifyInput` / `AuthVerifyResult` 等契约，故「`VerifyInput` 悬空引用」一条已随之消解。本文其余内容按原样保留。
-
-design §5.9 的原始声明（design.md:770-780）：
-
-```ts
-verify?: (input: VerifyInput & { ctx: MiddlewareContext }) => Promise<VerifyResult>
-```
-调用点（design.md:782，§5.9 默认表内）：`verify({service, operation, resource, accessControls, requestContext})`。
-
-**对照真实实现，缺口四处：**
-
-1. **`VerifyInput` / `VerifyResult` 在 design.md 中从未定义**。全文 grep 只命中 `design.md:773` 一处引用（`verify?: (input: VerifyInput & { ctx: MiddlewareContext }) => Promise<VerifyResult>`），无类型定义。**「无证据」**：无法确认它们是否在 v1 或其他仓存在。
-2. **调用点漏了 `token` / `apiKey`**。四家下游构造 body 都必须有 `token`/`apiKey`（expense `getGatewayVerifyRequest` :152-172；notice :122-142；release :104-124；observai clients/account:213-220）。§5.9 的调用点列举里**没有**这两项。要么 `verify` 自己从 `request` 再抽一次（但 §5.9 明确只给它 `VerifyInput`，不给 `request`），要么 `VerifyInput` 隐含它们 —— **两说，文档矛盾**。
-3. **`VerifyResult` 漏了 `id`**。四家下游都写 `request.id = verifyResult.data.data.id`（expense :309；notice :311；release :236；observai auth :164 写 `request.user/token`，`id` 在 client 内部）。design §5.9 只提 `decorateRequest('user'/'token')`，**没提 `id`**。
-4. **无法表达「系统错误 vs 用户错误」的区分**。现状里「account 不可达 / 非 JSON / HTTP≥400 且无 error body」全部映射成 **SystemError**（expense:200-215 `createGatewaySystemError`；notice 同；observai `throwAccountError`）。若 `verify` 只 `Promise<VerifyResult>`，则这套分类要么塞进 `verify` 内部（**违反「common 只提供机制、权限与策略留各仓」的不变量**），要么塞进 `VerifyResult` 的判别联合（design 未给）。
-
-**结论**：**不够用**。至少需要：`VerifyInput` 含 `token/apiKey/service/operation/resource/accessControls/requestContext`；`VerifyResult` 为判别联合，能同时表达 `{ok:true,id,user?,token?}` 与 `{ok:false,kind:'user'|'system',code,message,status?,cause?}`。这些**当前 design 均缺**。
+**结论**：内置可覆盖的只有**「传输 + 信封解析」**；**baseUrl/凭证来源** 与 **错误码映射** 必须留给各仓。现行落点是各仓在 client 单元实现 `AuthClient`（地址与凭证来自 config），框架只在 auth plugin 里注入并固定错误归类（`../design.md` §5.2）。
 
 ---
 
-## 4. Q3 —— 工厂式 auth 单元能否承载 account 全部逻辑？
+## 3. Q2 —— 旧稿的 `verify` 签名为何不够（已作废的形态）
 
-> 注：本节讨论的工厂式 auth 单元（即原 `createProviderAuthMiddleware({ check })`）**已从设计中删除（§10-15）**；下列分析作为「为何改用 `createAuthMiddleware({ verify })` 整体替换校验实现、而不是另立一套骨架」的论据保留。现行做法：account 在 `middlewares` 里用 `createAuthMiddleware({ verify })`。
+当时的草案只给了 `verify(input)` 这一个入口，且 `VerifyInput` / `VerifyResult` 从未定义。对照真实实现，缺口四处：
 
-design §5.9（旧稿 `design.md:789-793`，行号已失效，仅存论点）：
+1. **两个类型悬空**：全文只命中一处引用，没有定义体，字段无从确认。
+2. **调用点漏了 `token` / `apiKey`**。四家下游构造 body 都必须有 `token`/`apiKey`（expense `getGatewayVerifyRequest` :152-172；notice :122-142；release :104-124；observai clients/account:213-220），草案的调用点列举里没有这两项。
+3. **返回值漏了 `id`**。四家下游都写 `request.id = verifyResult.data.data.id`（expense :309；notice :311；release :236；observai auth :164 写 `request.user/token`，`id` 在 client 内部）。
+4. **无法表达「系统错误 vs 用户错误」的区分**。现状里「account 不可达 / 非 JSON / HTTP≥400 且无 error body」全部映射成系统错误（expense:200-215 `createGatewaySystemError`；notice 同；observai `throwAccountError`），单入口签名表达不了。
 
-```ts
-check: (input: { ctx: MiddlewareContext; request: FastifyRequest }) => Promise<AuthResult>
-```
+**结论**：单入口的 `verify` 不够用，该形态已被摒弃。现行 `AuthClient` 把「校验」与「权限操作注册」拆成两个方法，并给出显式的入参/返回类型（`../design.md` §5.2）。
 
-**四点：**
+---
+
+## 4. Q3 —— 工厂式 auth 单元为何被否决
+
+当时的草案想用一个 `check` 闭包承载 account 的全部鉴权逻辑。四处事实决定了它不成立：
 
 1. **前提错误**：GitHub OAuth 与 LDAP **不在 auth 中间件里**。它们是 account 的**普通路由**：
    - `modules/auth/oauth2/router.ts:46` `GET /auth/github/sign-in`、`:64` `/auth/github/callback`，`accessControls:['NoLoginRequired']`；
    - `modules/auth/ldap/router.ts:46` `POST /auth/ldap/sign-in`，`accessControls:['NoLoginRequired']`。
-   `plugins/auth/auth.ts` 全程只做 `gateway.verify`（token/API Key/安全码/权限）——**没有** OAuth/LDAP 分支。所以「`check` 要含 GitHub OAuth、LDAP 分支」的命题**不成立**：这些应随 `routers` 走，不进 `check`。
-2. **API Key / 安全码 / 权限确实在 gateway.verify 内**（`helpers/gateway/gateway.ts`：`parseApiKey` :184、`verifySecurityCode` :284、`verifyPermission` :263），可由 `check` 覆盖。
-3. **`ctx` 不含 `services`**：`MiddlewareContext`（design.md:372-378）= `{config, log, db, redis?, cache, globalConfig}`，**没有 services**。account 的 `createAuth` 需要 8 个 service + cache（`plugins/auth/auth.ts:19-29`；装配处 `app.ts:250-254` `createAuth({...serviceMap, cache, mode})`）。
-4. **闭包/时序冲突**：工厂式 auth 单元在 `server.ts` **顶层**调用（design §5:601 明确「工厂在顶层调用，db/redis/globalConfig 都还不存在」）。而 account 的 services 是在 `services: (ctx)=>S` **运行时回调**里创建的（design.md:313-314）。顶层 `check` 闭包**抓不到** services；若改成在 `check` 内部现建 services，则与框架的 `services` 生命周期/单例冲突（重复建、dispose 归属混乱）。**该工厂（`createProviderAuthMiddleware({ check })`）已从设计中删除（§10-15）**；现行做法是在 `middlewares` 里用 `createAuthMiddleware({ verify })` 整体替换校验实现——`verify` 在中间件注册期即可拿到框架注入的 `ctx`，需要运行时数据的单元在注册期从 `ctx` 读取，上述闭包/时序冲突随之消解。
+   `plugins/auth/auth.ts` 全程只做 `gateway.verify`（token/API Key/安全码/权限）——**没有** OAuth/LDAP 分支。
+2. **API Key / 安全码 / 权限确实在 gateway.verify 内**（`helpers/gateway/gateway.ts`：`parseApiKey` :184、`verifySecurityCode` :284、`verifyPermission` :263），这部分本可由工厂承载。
+3. **依赖超出中间件 ctx**：account 的鉴权需要 8 个 service + cache（`plugins/auth/auth.ts:19-29`；装配处 `app.ts:250-254` `createAuth({...serviceMap, cache, mode})`），而当时的中间件 ctx 不含 services。
+4. **闭包/时序冲突**：工厂在 `server.ts` **顶层**调用（当时 db/redis/globalConfig 都还不存在），而 services 是在 `services: (ctx)=>S` 运行时回调里创建的。顶层闭包抓不到 services；改在内部现建又与单例/dispose 归属冲突。
 
-**结论**：`check` 入参**不能**直接承载 account 全部逻辑。需要二者之一：
-- `MiddlewareContext` 增加 `services`（或 `check` 收到 `InitServicesContext` 形状），**或**
-- 明确「account 自己用 `services` 钩子建 gateway，`check` 通过闭包共享同一实例」并规定工厂/服务的构造次序。
-
-> 裁定（现行口径）：上述工厂及其 `check` 入参**已从设计中删除（§10-15）**，上面两种补法均**不采纳**。account 改用 `createAuthMiddleware({ verify })` 整体替换校验实现（`../design.md` §5.2.1）；本节的坑点清单仅用于说明「为何不另立骨架」。
+**结论**：工厂式 `check` 无法承载 account 全部逻辑，**已否决**。现行做法是各仓在 client 单元实现 `AuthClient`（account 自身用进程内实现，不绕 HTTP 回自己），由 auth plugin 注入；见 `../design.md` §4.5 / §4.7 / §5.2。
 
 ---
 
@@ -124,26 +105,25 @@ check: (input: { ctx: MiddlewareContext; request: FastifyRequest }) => Promise<A
 | 4 | notice `SYSTEM_NOT_INITIALIZED` 前置拦截 | `notice/.../auth.ts:219-256`（`isAccountServiceConfigured()`；未配置 → 400） | 可默认化（内置客户端能读 globalConfig），但**语义必须保留**，不能吞成 500 |
 | 5 | observai 路由级 `skipAuth` + `test` mode | `observai/core/.../auth.ts:22,157,168` | 属网关协议场景（§11-3 已声明不纳入框架） |
 | 6 | observai 服务凭证签名 + env 配置 | `core/clients/account/index.ts:116-135`、`config/config.ts:23-30` | 与生成客户端路径并存，内置客户端需兼容两种配置源 |
-| 7 | account `check` 需 8 services + cache | `plugins/auth/auth.ts:19-29`、`app.ts:250-254` | 见 Q3：`ctx` 无 services，存在次序冲突 |
+| 7 | account 的鉴权需 8 services + cache | `plugins/auth/auth.ts:19-29`、`app.ts:250-254` | 见 §4：依赖超出中间件 ctx，必须由 client 单元 + 进程内实现承载 |
 
-> 附：**expense 无 `!routeOptions.url` 跳过**（对比 notice:240、account:179）→ 未匹配路由会因 `expectOperationIdFromRequest` 抛错，可能把 404 变 500（notice 的 `auth.test.ts:30-37` 正是为此修的回归）。这是**现状 bug**，内置化时应统一为「跳过未匹配」。
+> 附：**expense 无 `!routeOptions.url` 跳过**（对比 notice:240、account:179）→ 未匹配路由会因 `expectOperationIdFromRequest` 抛错，可能把 404 变 500（notice 的 `auth.test.ts:30-37` 正是为此修的回归）。这是**现状 bug**，统一为「跳过未匹配」已写入现行 plugin 的固定语义。
 
 ---
 
 ## 6. 『无证据 / 未能确认』清单
 
-1. **`VerifyInput` / `VerifyResult` / `AuthResult` 的定义**：design.md 全文未给出结构（仅 §5.9 引用），v1 文档与代码均未在本次范围内检索到定义文件。**未能确认**其字段。
-2. **hey-api 包装返回的确切泛型**：从用法（`verifyResult.response.status`、`verifyResult.data.data.user`、`verifyResult.error.status`）可推断为 `{response, data, error}`，但**未逐字核对** `sdk.gen.ts` 的 `GatewayVerifyResponses` 映射细节。
-3. **observai `createAuth` 的装配点**：本次未核对其 core 应用的注册代码（是否走 `mode`/`skipAuth` 全局）——**未确认**。
-4. **account 的 `account` 自身配置键名**：account 作为提供方没有 `globalConfig.account`（`config/global-config.ts` 无该键），其 cookieNames 取自 `globalConfig.server.cookieNames ?? ['token']`（`config/global-config.ts:265`）——已确认，但**design §5.9 说默认读 `globalConfig.server.cookieNames`**：与 account 一致，与四家下游「硬编码读 `cookie.token`」（无 cookieNames 支持）**不一致**，下游需补。
-5. **`docPath` 自动带 `NoLoginRequired`**：design §5.9 承诺，但**五家现状都没有 docPath 处理**（只有 `/reference` 的 `routeAccessControlsPatch`）。属**新增行为**，无现状证据。
+1. **hey-api 包装返回的确切泛型**：从用法（`verifyResult.response.status`、`verifyResult.data.data.user`、`verifyResult.error.status`）可推断为 `{response, data, error}`，但**未逐字核对** `sdk.gen.ts` 的 `GatewayVerifyResponses` 映射细节。
+2. **observai 鉴权的装配点**：本次未核对其 core 应用的注册代码（是否走 `mode`/`skipAuth` 全局）——**未确认**。
+3. **account 的配置键名**：account 作为提供方没有 `globalConfig.account`（`config/global-config.ts` 无该键），其 cookieNames 取自 `globalConfig.server.cookieNames ?? ['token']`（`config/global-config.ts:265`）——已确认；四家下游则是**硬编码读 `cookie.token`**，与 account 不一致，迁移时需补。
+4. **`docPath` 自动带 `NoLoginRequired`**：旧稿承诺，但**五家现状都没有 docPath 处理**（只有 `/reference` 的 `routeAccessControlsPatch`）。属**新增行为**，无现状证据。
 
 ---
 
-## 7. 5 条以内 verdict 摘要（给主会话）
+## 7. verdict 摘要
 
-1. **端点同、传输与映射不同**：四家下游都打 `POST /gateway/verify` + `POST /permission/operation/register`，请求体与响应信封一致；但 expense/notice/release 用生成客户端、observai 用手写 fetch，且**配置字段名（4 种）与错误码映射（4 套）各不相同** → 内置 `createAuthMiddleware` 只能内置「传输 + 信封」，**配置读取与错误映射必须参数化**。
-2. **`verify` 签名不够用**：`VerifyInput`/`VerifyResult` 在 design 中未定义；调用点漏 `token/apiKey`、返回漏 `id`，且无法区分「系统错误 vs 用户错误」——需补判别联合。
-3. **`check` 前提错误**：GitHub OAuth / LDAP 不在 auth 中间件里（是 `NoLoginRequired` 普通路由），不该塞进 `check`；且 `MiddlewareContext` 不含 `services`，account 的 gateway 需要 8 services + cache，存在**闭包/时序冲突**。
-4. **默认化边界**：可分内置的 = cookie 解析 + token/apikey 抽取 + `OPTIONS`/未匹配/`NoLoginRequired`/`docPath` skip + 权限注册骨架 + 统一错误码表；**必须外置**的 = release 的 skip 与缺失分支、notice 的 `SYSTEM_NOT_INITIALIZED`、account 多域名 cookie、observai 网关协议场景。
-5. **§11-2 倾向可成立但需限定**：「内置 HTTP 实现作为默认值」**可以**，但前提是先把①配置形状②错误码映射③provider 侧 services 注入三点在 design 里定死；否则内置默认值会与 `release/observai` 现状冲突。
+1. **端点同、传输与映射不同**：四家下游都打 `POST /gateway/verify` + `POST /permission/operation/register`，请求体与响应信封一致；但 expense/notice/release 用生成客户端、observai 用手写 fetch，且**配置字段名（4 种）与错误码映射（4 套）各不相同** → 可内置的只有「传输 + 信封」。
+2. **单入口 `verify` 不够用**：当时缺 `token`/`apiKey`、缺 `id`，也区分不了系统错误与用户错误；现行 `AuthClient` 已把这两件事拆成两个方法并给全类型。
+3. **工厂式 `check` 前提错误**：GitHub OAuth / LDAP 是 `NoLoginRequired` 普通路由，不在 auth 中间件里；account 的鉴权需要 8 services + cache，超出中间件 ctx。
+4. **默认化边界**：可内置的 = cookie 解析 + token/apikey 抽取 + `OPTIONS`/未匹配/`NoLoginRequired`/`docPath` skip + 权限注册骨架；**必须外置**的 = release 的 skip 与缺失分支、notice 的 `SYSTEM_NOT_INITIALIZED`、account 多域名 cookie、observai 网关协议场景。
+5. **内置实现的成立条件**：配置形状与错误码映射必须在仓内定死（现行落点是 client 单元里的 `AuthClient` 实现），否则内置默认值会与 release / observai 的现状冲突。

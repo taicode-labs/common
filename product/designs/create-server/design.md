@@ -1,6 +1,6 @@
 # 服务框架设计：定义 / 启动 / 出文档，三件事分开
 
-> 本文是**当前有效设计**，对应 `packages/server/source/core/` 的**单元模型**（`4.0.0-beta` 系列，分支 `feat/define-server-v1`）。证据与调研在旁证目录，本文只引用、不复述：`research/{A..H}.md`、`proposals/`（索引见 `proposals/README.md`）。
+> 本文是**当前有效设计**，对应 `packages/server/source/core/` 的**单元模型**（`4.0.0-beta` 系列）。证据与调研在旁证目录，本文只引用、不复述：`research/{A..H}.md`、`proposals/`（索引见 `proposals/README.md`）。
 >
 > **落地标记**（全文有效）：
 > **✅ 已实现** —— 代码里就是这个行为，可以用测试验证；
@@ -85,7 +85,7 @@
 
 - **`RouterSchemaTypeRegistry` 是唯一「没人 import 但必须导出」的名字**：业务仓用 `declare module '@taicode/common-server'` 做接口扩展，声明合并要求它出现在根 `.d.ts` 里。
 - **错误类型不在本包导出**：`UserError` / `SystemError` 复用 `@taicode/common-base`（§5.1）。
-- **框架内部形状不导出**：`ConfigAccess` / `ConfigRefreshChannel` / `CompiledModuleDefinition` / `CompiledStoreSeedDefinition` / `RouteInfo` / `createModuleContext` / `runSeeds` / `cleanSeeds` 都留在内部。
+- **框架内部形状不导出**：`ConfigAccess` / `ConfigRefreshChannel` / `CompiledModuleDefinition` / `CompiledStoreSeedDefinition` / `createModuleContext` / `runSeeds` / `cleanSeeds` 都留在内部。`RouteInfo` 同样不从包根导出，只作为 `TestServer.routes` 的元素类型出现。
 - **barrel 只再导出被业务实际用到的符号**：`SERVER_BRAND` / `isServer` / `DEFAULT_LOG_LEVEL` / `REQUEST_ID_HEADER` / `DOC_SPEC_ROUTE` / `signServiceToken` 等**不从包根导出**。
 - **`source/` 目前只有 `core/` 与 `index.ts`**：`schema/` / `redis/` / `redis-queue/` / `auth/` / `cors/` / `rate-limit/` 都在 `old/`（eslint 忽略），**尚未迁回、也未导出**。它们对应的能力在本文标 🚧。
 
@@ -552,7 +552,7 @@ export interface TestServer<Env, Stores, Configs, Clients, Services> {
   readonly log: LoggerLike
   readonly routes: readonly RouteInfo[]         // { method, path, operationId, access }
   reset(): Promise<void>
-  reprovision(): Promise<TestServer<S>>
+  reprovision(): Promise<TestServer<Env, Stores, Configs, Clients, Services>>
 }
 ```
 

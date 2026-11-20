@@ -1,6 +1,6 @@
 # Store 预置数据：`seeds` + `defineStoreSeed`（T4）
 
-> 前置：`design.md` §4.5、`T1-test-support-gaps.md`、`T3-test-client.md`。
+> 前置：`design.md` §4.8、`T1-test-support-gaps.md`、`T3-test-client.md`。
 > 状态：**已实现**（`source/core/store-seed.ts`、`source/core/boot/seeds.ts`；测试 `source/core/store-seed.test.ts`）。
 > 结论：预置数据是独立声明的 **seed 模块**（`defineStoreSeed<StoreValue>({ name, deps, load, clean? })`），
 > 列进 **store 自己**的 `seeds` 数组；`deps` 是其它 seed 的 `name`，可跨 store，用来表达
@@ -124,7 +124,7 @@ service，也不给 `app`：
 `env` 的类型由 store 的 `Env` 泛型给出，可以按环境分支（`development` 多几条、`test` 保持确定）。
 
 **`clean` 的范围与顺序**：与 `load` 同一个签名、同一份上下文。`reset()` / `reprovision()`
-在单元 `clean()` **之前**按 seed 执行序**逆序**调用它（后装载的先清理，依赖方先于被依赖方）。
+在 store 的 `clean()` **之前**按 seed 执行序**逆序**调用它（后装载的先清理，依赖方先于被依赖方）。
 
 - 此时 store 的数据还在，seed 可以按自己写下的标记精确回滚（删掉 `seed-*` 这几行）；
 - 不写 `clean` 也可以：所属 store 的 `clean()` 会整体清掉，之后 seeds 重新装载；
@@ -171,7 +171,7 @@ service，也不给 `app`：
 
 ```
 闸门 → cleanSeeds()（seed 逆序，各自回滚自己写下的数据）
-     → clean()（stores → clients → services，各按声明序）
+     → clean()（只有 stores，按声明序）
      → 重放 readyTasks
      → 重放 store seeds    ← 预置数据是基线的一部分
      → 重跑 configs（整条 reset 只在这里刷新一次）
@@ -310,7 +310,7 @@ expect(ts.services.todo.list()).toHaveLength(2)   // 回到基线，不是空库
 
 **文档**
 
-14. `design.md` §4.5 按本文改写；`T3-test-client.md` §2.1 装配步序写 `runSeeds`。
+14. `design.md` §4.8 按本文改写；`T3-test-client.md` §2.1 装配步序写 `runSeeds`。
 
 ---
 
@@ -322,4 +322,4 @@ expect(ts.services.todo.list()).toHaveLength(2)   // 回到基线，不是空库
 | 2 | `resolveSeedOrder` + `runSeeds(registry)`，接进装配与 `startServer` / `createTestServer` | `core/store-seed.ts`、新 `core/boot/seeds.ts`、`core/boot/modules.ts`、`core/entries.ts`、`core/test-support/test-server.ts` |
 | 3 | `cleanSeeds(registry)`；`reset()` / `reprovision()` 先逆序清理再重放；补 `store-seed.test.ts` | `core/boot/seeds.ts`、`core/test-support/test-server.ts`、测试 |
 | 4 | demo 把基线搬成 `seeds/baseline-todos.ts`，列进 `memory-store.ts` 的 `seeds`，删除 `demo/testdata/` | `demo/` |
-| 5 | 文档同步：§4.5 改写、T3 §2.1 步序、T1 入口表 | 设计文档 |
+| 5 | 文档同步：§4.8 改写、T3 §2.1 步序、T1 入口表 | 设计文档 |
