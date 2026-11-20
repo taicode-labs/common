@@ -10,6 +10,7 @@ import {
   settingsRoute,
 } from './routes.ts'
 import { requestTimingPlugin } from './plugins/request-timing.ts'
+import { demoAuthService } from './units/auth-service.ts'
 import { memoryStore } from './units/memory-store.ts'
 import { profileClient } from './units/profile-client.ts'
 import { settings } from './units/settings.ts'
@@ -34,7 +35,8 @@ export const server = defineServer({
   stores: [memoryStore],
   configs: [settings],
   clients: [profileClient],
-  services: [todoService],
+  // `demoAuthService` 用 `override: auth` 接管内置鉴权能力：展示能力单元的标准用法
+  services: [todoService, demoAuthService],
   plugins: [requestTimingPlugin],
   routes: [
     healthRoute,

@@ -1,0 +1,32 @@
+import { auth, defineService } from '../../output/index.js'
+
+import type { AuthVerifyPayload, AuthVerifyResult, RegisterPermissionOperationsPayload } from '../../output/index.js'
+
+/**
+ * demo 的 `auth` 能力接管：演示「能力单元 + override」的形状。
+ *
+ * `override: auth` 让 `create` 的返回类型直接由能力契约推出（`AuthService`），不需要再写
+ * 一遍接口；`name` 只是日志标签，视图键仍然是 `auth`（`ctx.services.auth`）。
+ *
+ * demo 没有鉴权中心：任何凭证都解析成同一个演示用户，权限目录只打印不落库。
+ */
+export const demoAuthService = defineService({
+  name: 'demoAuth',
+  override: auth,
+  create(ctx) {
+    return {
+      async verify(payload: AuthVerifyPayload): Promise<AuthVerifyResult> {
+        return {
+          user: { id: 'demo-user', username: 'demo', roles: ['demo.user'] },
+          token: payload.token ?? payload.apiKey ?? 'demo-token',
+        }
+      },
+      async registerPermissionOperations(payload: RegisterPermissionOperationsPayload): Promise<void> {
+        ctx.log.info(
+          { stage: 'ready', service: payload.service, version: payload.version, operations: payload.operations.length, roles: payload.roles.length },
+          '[demo] 权限目录随启动上报（演示实现：不落库）',
+        )
+      },
+    }
+  },
+})

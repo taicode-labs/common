@@ -2,11 +2,14 @@ import { UserError } from '@taicode/common-base'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { z } from 'zod'
 
+import { auth } from './capabilities/index.js'
 import { createTestServer } from './test-support/test-server.js'
 import { generateOpenApi, refreshConfig, startServer } from './entries.js'
 import { created, defineRouter, raw } from './router.js'
 import { definePlugin, defineServer } from './server.js'
 import { defineClient, defineConfig, defineService, defineStore } from './units.js'
+
+import type { AuthVerifyPayload } from './capabilities/index.js'
 
 const ORIGINAL_ENV = { ...process.env }
 
@@ -83,6 +86,16 @@ function createDemo() {
       state.clientContextKeys = Object.keys(ctx)
       return { url: `https://hook.test/v${ctx.configs.settings.version}`, send: (): string => 'sent' }
     },
+  })
+
+  // 测试里的登录路由需要一份可用的 auth 实现：用 override 接管能力，顺带覆盖能力接线
+  const demoAuth = defineService({
+    name: 'demoAuth',
+    override: auth,
+    create: () => ({
+      verify: async (payload: AuthVerifyPayload) => ({ user: { id: 'tester' }, token: payload.token }),
+      registerPermissionOperations: async () => {},
+    }),
   })
 
   const userService = defineService({
@@ -176,7 +189,7 @@ function createDemo() {
     stores: [database],
     configs: [settings],
     clients: [webhook],
-    services: [userService],
+    services: [userService, demoAuth],
     routes: [helloRouter, createWidgetRouter, rawRouter, boomRouter],
     plugins: [readyPlugin],
   })
@@ -214,7 +227,7 @@ describe('createTestServer', () => {
     const ts = await createTestServer(server)
 
     try {
-      const response = await ts.app.inject({ method: 'GET', url: '/hello' })
+      const response = await ts.app.inject({ method: 'GET', url: '/hello', headers: { authorization: 'Bearer test-token' } })
 
       expect(response.statusCode).toBe(200)
       expect(response.json()).toEqual({
@@ -308,7 +321,7 @@ describe('createTestServer', () => {
       state.version = 2
       await refreshConfig(ts.app)
 
-      const response = await ts.app.inject({ method: 'GET', url: '/hello' })
+      const response = await ts.app.inject({ method: 'GET', url: '/hello', headers: { authorization: 'Bearer test-token' } })
 
       expect(response.json()).toMatchObject({ data: { greeting: 'user@v2' } })
     } finally {
@@ -433,7 +446,7 @@ describe('startServer', () => {
     const { server, state } = createDemo()
 
     const app = await startServer(server)
-    const response = await app.inject({ method: 'GET', url: '/hello' })
+    const response = await app.inject({ method: 'GET', url: '/hello', headers: { authorization: 'Bearer test-token' } })
 
     expect(response.statusCode).toBe(200)
     expect(response.json()).toMatchObject({ data: { greeting: 'user@v1' } })

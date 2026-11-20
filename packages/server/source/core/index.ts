@@ -29,6 +29,8 @@ export type {
 // 顺带推出 ctx 上的视图键。
 export { defineClient, defineConfig, defineService, defineStore } from './units.js'
 export type {
+  CapabilityUnit,
+  CapabilityValue,
   ClientContextFor,
   ClientDefinition,
   ClientUnit,
@@ -49,6 +51,21 @@ export type {
   StoreUnit,
   ViewOf,
 } from './units.js'
+
+// ── 能力单元 ──────────────────────────────────────────────────────────────
+// `auth` / `rateLimit` 是框架声明的固定视图键：契约由这里导出，默认实现随能力单元提供。
+// 服务仓用 `defineService({ name, override: auth, … })` / `defineStore({ name, override: rateLimit, … })`
+// 接管实现，`create` 的返回类型由能力单元推出。
+export { auth, rateLimit } from './capabilities/index.js'
+export type {
+  AuthService,
+  AuthVerifyMetadata,
+  AuthVerifyPayload,
+  AuthVerifyResult,
+  PermissionOperation,
+  RateLimitStore,
+  RegisterPermissionOperationsPayload,
+} from './capabilities/index.js'
 
 // ── store 预置数据 ────────────────────────────────────────────────────────
 // seed 是独立声明的模块：`defineStoreSeed<StoreValue>({ name, deps, load })`，再列进对应

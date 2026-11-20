@@ -26,11 +26,11 @@ describe('Todo Demo · 单测入口', () => {
       expect(ts.app.server.listening).toBe(false)
       expect(ts.env.ENV).toBe('test')
 
-      const health = await ts.app.inject({ method: 'GET', url: '/health' })
+      const health = await ts.app.inject({ method: 'GET', url: '/demo/health' })
       expect(health.statusCode).toBe(200)
       expect(health.json()).toMatchObject({ status: 'SUCCESS', data: { service: 'todo-demo', storeConnected: true } })
 
-      const created = await ts.app.inject({ method: 'POST', url: '/todos', payload: { title: '写一条 demo 测试' } })
+      const created = await ts.app.inject({ method: 'POST', url: '/todos', headers: { authorization: 'Bearer demo-token' }, payload: { title: '写一条 demo 测试' } })
       expect(created.statusCode).toBe(201)
       const todo = created.json().data as { id: string; title: string; done: boolean }
       expect(todo).toMatchObject({ title: '写一条 demo 测试', done: false })
@@ -56,7 +56,7 @@ describe('Todo Demo · 单测入口', () => {
     const ts = await createTestServer(server)
 
     try {
-      const response = await ts.app.inject({ method: 'POST', url: '/todos', payload: { title: '' } })
+      const response = await ts.app.inject({ method: 'POST', url: '/todos', headers: { authorization: 'Bearer demo-token' }, payload: { title: '' } })
 
       expect(response.statusCode).toBe(400)
       expect(response.json()).toEqual({ status: 'TODO_TITLE_REQUIRED', message: '待办标题不能为空', data: null })
@@ -119,7 +119,7 @@ describe('Todo Demo · 单测入口', () => {
       // app.decorate 的值在测试拿到的就是生产那个实例上的值
       expect(ts.app.demoStartedAt).toBeGreaterThan(0)
 
-      const health = await ts.app.inject({ method: 'GET', url: '/health' })
+      const health = await ts.app.inject({ method: 'GET', url: '/demo/health' })
       expect(health.statusCode).toBe(200)
       // onSend 钩子对每条响应生效（含错误响应）
       expect(health.headers[DEMO_DURATION_HEADER]).toMatch(/^\d+$/)

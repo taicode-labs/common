@@ -15,13 +15,13 @@ const todoSchema = z.object({
 /**
  * 路由尝到的 ctx 只含 `uses` 里声明过的键（没有 stores / env：路由只能穿过 service）。
  *
- * `access` 目前只写进 OpenAPI 的 `x-permissions`——auth 中间件尚未从 `old/` 迁回，
- * 因此 demo 里所有路由实际都可直接访问。
+ * `/health` 是框架系统路由（遍历各 service 的 `health()`），demo 的业务健康检查因此挂在
+ * `/demo/health`，避免与框架路由冲突。
  */
 export const healthRoute = defineRouter({
   method: 'GET',
-  path: '/health',
-  operationId: 'getHealth',
+  path: '/demo/health',
+  operationId: 'getDemoHealth',
   summary: '健康检查（store 的 init 是否已执行）',
   tags: ['system'],
   access: 'public',

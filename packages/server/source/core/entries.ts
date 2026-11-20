@@ -15,6 +15,7 @@ import {
 import { runSeeds } from './boot/seeds.js'
 import { attachSignalHandlers } from './boot/signal.js'
 import { CLEANABLE_ENVS, loadEnvironment, resolveConfigEnv } from './modules/env/index.js'
+import { registerSystemRoutes } from './modules/system-routes/index.js'
 
 import type { RouteInfo } from './boot/modules.js'
 import type { ClientUnit, ConfigUnit, ServiceUnit, StoreUnit } from './units.js'
@@ -42,7 +43,7 @@ function resolvePort(env: ConfigEnv): number {
  * `listen` 与信号处理器：
  * ```
  * env → stores(create+init) → core → configs(首份 + 60s 重跑) → clients → services
- *     → plugins → routes → onClose → ready → readyTasks
+ *     → system routes → plugins → routes → onClose → ready → readyTasks
  *     → seeds(仅可清理环境) → listen(+ signal)
  * ```
  *
@@ -61,6 +62,7 @@ export async function startServer<Env, Stores extends readonly StoreUnit[], Conf
     await buildStores(registry)
     await registerCore(app, {
       identity: server.definition.app,
+      roles: server.definition.roles,
       env,
       readConfig: (key: string) => readConfigKey(registry.configAccess.view, key),
     })
@@ -68,7 +70,12 @@ export async function startServer<Env, Stores extends readonly StoreUnit[], Conf
     await buildClients(registry)
     await buildServices(registry)
 
-    await registerSurfacesOn(app, server.definition, registry)
+    registerSystemRoutes(app as unknown as AppInstance, {
+      identity: server.definition.app,
+      services: registry.services,
+      readConfig: (key: string) => readConfigKey(registry.configAccess.view, key),
+    })
+    await registerSurfacesOn(app, registry)
     registerRoutersOn(app, server.definition.routes, registry)
   } catch (error) {
     // 装配中途失败：还没挂 `onClose`，手动释放已经构造出来的单元
@@ -145,6 +152,13 @@ export async function generateOpenApi<Env, Stores extends readonly StoreUnit[], 
   try {
     await registerDocumentCore(app, {
       identity: server.definition.app,
+      roles: server.definition.roles,
+    })
+
+    registerSystemRoutes(app as unknown as AppInstance, {
+      identity: server.definition.app,
+      services: {},
+      readConfig: () => undefined,
     })
 
     registerRoutersOn(app, server.definition.routes, {

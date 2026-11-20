@@ -1,23 +1,33 @@
+import { createAuthPlugin } from '../capabilities/auth.js'
+import { createRateLimitPlugin } from '../capabilities/rate-limit.js'
+import { auth, rateLimit } from '../capabilities/index.js'
 import { compileRouter } from '../router.js'
 import { getPluginDefinition } from '../server.js'
 import { resolveSeedOrder } from '../store-seed.js'
 import { getModuleDefinition } from '../units.js'
-import { createConfigAccess, createConfigRefreshChannel, provideConfig, registerConfigRefresh, scheduleConfigRefresh } from '../modules/config/index.js'
+import { createConfigAccess, createConfigRefreshChannel, provideConfig, readConfigKey, registerConfigRefresh, scheduleConfigRefresh } from '../modules/config/index.js'
 
 import type { ConfigAccess, ConfigRefreshChannel } from '../modules/config/index.js'
 import type { ConfigEnv } from '../modules/env/index.js'
-import type { ClientUnit, ConfigUnit, ModuleKind, ModuleUnit, ServiceUnit, StoreUnit } from '../units.js'
+import type { CapabilityUnit, ClientUnit, ConfigUnit, ModuleKind, ModuleUnit, ServiceUnit, StoreUnit } from '../units.js'
 import type { AnyRouter, CompiledViews, HttpMethod, RouterAccess } from '../router.js'
 import type { AppIdentity, AppInstance, AppEnv, LoggerLike, PermissionRoleDefinition } from '../types.js'
-import type { AnyPlugin, PluginContext, ServerDefinition } from '../server.js'
+import type { AnyPlugin, PluginContext } from '../server.js'
+import type { AuthServerConfig } from '../capabilities/auth.js'
+import type { RateLimitStore } from '../capabilities/rate-limit.js'
 import type { FastifyInstance } from 'fastify'
 
 /**
  * 装配器（设计 §3.2 / §7）——把单元数组变成**一份可运行的实例**。
  *
  * 只有三层内容：**校验**（声明期就能查出来的错，不要留到请求期）、**构造**（按层、按数组序）、
- * **释放**（逆序）。`startServer` / `createTestServer` 共用这里的每一步，差集只写在入口函数里，
- * 所以「测试跑的是不是生产那条路」不需要读文档才能确认。
+ * **释放**（逆序）。`startServer` / `createTestServer` 共用这里的每一步，差集只写在入口函数里。
+ *
+ * ## 能力单元在装配期被归一成「槽位」
+ *
+ * `auth` / `rateLimit` 不是普通单元：它们由框架注入（或在服务仓被 `override` 接管），
+ * 视图键固定为能力名。归一后的 `LayerSlot` 同时给出**视图键**（`key`）与**实现来源**
+ * （`implementedBy`），构造 / 释放 / 日志都只认槽位，不再各自猜 `unit.name`。
  */
 
 /** 层顺序固定：声明序即依赖序，不做拓扑排序（同层向前引用在定义期就报错） */
@@ -29,6 +39,14 @@ const ALLOWED_USES: Record<ModuleKind, readonly ModuleKind[]> = {
   config: ['store'],
   client: ['store', 'config'],
   service: ['store', 'config', 'client', 'service'],
+}
+
+/** 框架内置能力：按层注入，视图键固定 */
+const CAPABILITY_UNITS: Record<ModuleKind, readonly CapabilityUnit[]> = {
+  store: [rateLimit],
+  config: [],
+  client: [],
+  service: [auth],
 }
 
 /** 把 `process.env` 直通与框架固定约定值合成装配期快照 */
@@ -72,13 +90,41 @@ export interface UnitSource {
 export type ModuleSlots = UnitSource['definition']
 
 /**
+ * 归一后的层内槽位。
+ *
+ * - `unit`：真正被构造的单元（默认能力 / 接管单元 / 普通单元）；
+ * - `key`：视图键（普通单元 = `name`；能力 = 能力名）；
+ * - `capability`：本槽位承载的能力名（普通单元为 `undefined`）；
+ * - `implementedBy`：实现来源标签（`default` 或接管单元的 `name`），只进日志 / 报错。
+ */
+export interface LayerSlot {
+  readonly unit: ModuleUnit
+  readonly key: string
+  readonly capability?: string
+  readonly implementedBy: string
+}
+
+export interface PluginSlot {
+  readonly plugin: AnyPlugin
+  readonly source: 'builtin' | 'user'
+}
+
+/** 归一结果：层槽位 + 有序插件（内置在前） */
+export interface NormalizedDefinition {
+  readonly layers: Record<ModuleKind, readonly LayerSlot[]>
+  readonly plugins: readonly PluginSlot[]
+}
+
+/**
  * 一次装配的**运行期单元表**。
  *
- * 四个 `Record` 是 `uses` 视图的原料：单元按 `name` 解包后直接放进来，消费方拿到的就是
- * `create` 的返回值本身（没有 `.value` 包装）。
+ * 四个 `Record` 是 `uses` 视图的原料：单元按 `key`（能力是能力名，普通单元是 `name`）
+ * 解包后直接放进来，消费方拿到的就是 `create` 的返回值本身。
  */
 export interface UnitRegistry<Env = unknown> {
   readonly definition: ModuleSlots
+  readonly layers: Record<ModuleKind, readonly LayerSlot[]>
+  readonly plugins: readonly PluginSlot[]
   readonly env: AppEnv<Env>
   readonly log: LoggerLike
   readonly service: string
@@ -97,49 +143,148 @@ export interface UnitRegistry<Env = unknown> {
   clean(): Promise<void>
 }
 
+/** 普通单元与能力槽位的键：能力按能力名，普通单元按 name */
+function resolveSlotKey(unitDefinition: ReturnType<typeof getModuleDefinition>): string {
+  return unitDefinition.override === undefined ? unitDefinition.name : getModuleDefinition(unitDefinition.override).name
+}
+
+function normalizeLayer(kind: ModuleKind, units: readonly ModuleUnit[]): readonly LayerSlot[] {
+  const capabilities = CAPABILITY_UNITS[kind]
+  const capabilityNames = new Set(capabilities.map((unit) => unit.name))
+  const names = new Set<string>()
+  const overrides = new Map<string, ModuleUnit>()
+
+  units.forEach((unit) => {
+    const unitDefinition = getModuleDefinition(unit)
+
+    if (unitDefinition.kind !== kind) {
+      throw new Error(`[module] "${unitDefinition.name}" 声明为 ${unitDefinition.kind}，却出现在 ${kind}s 槽位里`)
+    }
+    if (names.has(unitDefinition.name)) {
+      throw new Error(`[module] ${kind} 槽位里有重复的 name "${unitDefinition.name}"：视图按 name 聚合，重名等于静默覆盖`)
+    }
+    names.add(unitDefinition.name)
+
+    if (unitDefinition.capability) {
+      throw new Error(`[module] ${kind} 槽位里不能直接声明能力单元 "${unitDefinition.name}"：能力由框架注入`)
+    }
+
+    if (unitDefinition.override === undefined) {
+      return
+    }
+
+    const target = getModuleDefinition(unitDefinition.override)
+    if (!target.capability) {
+      throw new Error(`[module] ${kind} "${unitDefinition.name}" 的 override 指向了普通单元 "${target.name}"：只能覆盖框架导出的能力单元`)
+    }
+    if (target.kind !== kind) {
+      throw new Error(`[module] ${kind} "${unitDefinition.name}" 不能覆盖 ${target.kind} 能力 "${target.name}"：能力与层绑定`)
+    }
+    if (overrides.has(target.name)) {
+      throw new Error(`[module] 能力 "${target.name}" 被多个单元覆盖（"${overrides.get(target.name)!.name}" / "${unitDefinition.name}"）：每个能力只能有一个接管实现`)
+    }
+    overrides.set(target.name, unit)
+  })
+
+  // 普通单元不得占用能力键：视图键冲突会让「用的是默认实现还是覆盖」从声明上读不出来
+  for (const unit of units) {
+    const unitDefinition = getModuleDefinition(unit)
+    if (unitDefinition.override === undefined && capabilityNames.has(unitDefinition.name)) {
+      throw new Error(`[module] ${kind} 名称 "${unitDefinition.name}" 是框架保留的能力键：用 override 接管能力，或换一个 name`)
+    }
+  }
+
+  const slots: LayerSlot[] = []
+
+  // 默认能力前置（被接管的那个不注入默认实现）
+  for (const capability of capabilities) {
+    if (!overrides.has(capability.name)) {
+      slots.push({ unit: capability, key: capability.name, capability: capability.name, implementedBy: 'default' })
+    }
+  }
+
+  // 声明序保持：接管单元占能力键的位置
+  for (const unit of units) {
+    const unitDefinition = getModuleDefinition(unit)
+    const key = resolveSlotKey(unitDefinition)
+    slots.push({
+      unit,
+      key,
+      ...(unitDefinition.override === undefined ? {} : { capability: key }),
+      implementedBy: unitDefinition.name,
+    })
+  }
+
+  return slots
+}
+
+function normalizePlugins(definition: ModuleSlots, configAccess: ConfigAccess<Record<string, unknown>>, stores: Record<string, unknown>): readonly PluginSlot[] {
+  // 内置能力插件拿不到 `uses` 之外的视图：auth 靠 `uses: [auth]` 读实现，rateLimit 的
+  // store 由框架直接注入（插件不能 `uses` store，设计 §4.2 唯一破例）
+  const builtin: readonly PluginSlot[] = [
+    {
+      plugin: createAuthPlugin({
+        readServerConfig: () => readConfigKey(configAccess.view, 'server') as AuthServerConfig | undefined,
+      }),
+      source: 'builtin',
+    },
+    {
+      plugin: createRateLimitPlugin({ getStore: () => stores.rateLimit as RateLimitStore, service: definition.app.service }),
+      source: 'builtin',
+    },
+  ]
+
+  return [...builtin, ...(definition.plugins ?? []).map((plugin): PluginSlot => ({ plugin, source: 'user' }))]
+}
+
 /**
- * 校验定义图：**失败点越早越好**。
+ * 校验并归一化定义图：**失败点越早越好**。
  *
- * 四条不变式：
- * 1. 每一层内 `name` 唯一（视图按 `name` 聚合，重名等于静默覆盖）；
+ * 不变式：
+ * 1. 每层内 `name` 唯一；普通单元不得占用能力键；能力最多被一个单元接管；
  * 2. `uses` 只能引用本层允许的层（与编译期的 `ModuleUses` 同一张表）；
- * 3. 同层只能引用**声明更早**的单元——声明序即依赖序，装配只跑一遍；
- * 4. `plugins` 里 `name` 唯一（日志按 name 归属，重名无法区分），且插件的 `uses`
- *    只能穿过本次定义里的 config / clients / services（与路由同一道边界）；
- * 5. store 的 seeds 图合法：`name` 全定义唯一、`deps` 存在且无环。
+ * 3. 同层只能引用**声明更早**的槽位（能力默认实现位于层首，接管后位于接管处）；
+ * 4. 覆盖单元不能作为 `uses` 目标（它不产生视图键）；
+ * 5. `plugins` 里 `name` 唯一（含内置插件），插件只能穿过 config / clients / services；
+ * 6. store 的 seeds 图合法。
  */
-export function validateDefinition(definition: ModuleSlots): void {
-  const layers: Record<ModuleKind, readonly ModuleUnit[]> = {
-    store: definition.stores ?? [],
-    config: definition.configs ?? [],
-    client: definition.clients ?? [],
-    service: definition.services ?? [],
+export function validateDefinition(definition: ModuleSlots, normalized: NormalizedDefinition): void {
+  const unitLayers: Record<ModuleKind, Set<ModuleUnit>> = {
+    store: new Set(normalized.layers.store.map((slot) => slot.unit)),
+    config: new Set(normalized.layers.config.map((slot) => slot.unit)),
+    client: new Set(normalized.layers.client.map((slot) => slot.unit)),
+    service: new Set(normalized.layers.service.map((slot) => slot.unit)),
+  }
+
+  // 能力单元即使被接管也必须可作为 uses 目标：按能力键找槽位
+  const slotIndexByKey: Record<ModuleKind, Map<string, number>> = {
+    store: new Map(normalized.layers.store.map((slot, index) => [slot.key, index])),
+    config: new Map(normalized.layers.config.map((slot, index) => [slot.key, index])),
+    client: new Map(normalized.layers.client.map((slot, index) => [slot.key, index])),
+    service: new Map(normalized.layers.service.map((slot, index) => [slot.key, index])),
   }
 
   for (const kind of LAYER_ORDER) {
-    const units = layers[kind]
-    const names = new Set<string>()
-
-    units.forEach((unit, index) => {
-      const unitDefinition = getModuleDefinition(unit)
-      if (unitDefinition.kind !== kind) {
-        throw new Error(`[module] "${unitDefinition.name}" 声明为 ${unitDefinition.kind}，却出现在 ${kind}s 槽位里`)
-      }
-      if (names.has(unitDefinition.name)) {
-        throw new Error(`[module] ${kind} 槽位里有重复的 name "${unitDefinition.name}"：视图按 name 聚合，重名等于静默覆盖`)
-      }
-      names.add(unitDefinition.name)
+    normalized.layers[kind].forEach((slot, index) => {
+      const unitDefinition = getModuleDefinition(slot.unit)
 
       for (const target of unitDefinition.uses) {
         const targetDefinition = getModuleDefinition(target)
+
         if (!ALLOWED_USES[kind].includes(targetDefinition.kind)) {
           throw new Error(`[module] ${kind} "${unitDefinition.name}" 不能引用 ${targetDefinition.kind} "${targetDefinition.name}"：${kind} 层允许的层是 [${ALLOWED_USES[kind].join(', ') || '—'}]`)
         }
-        if (!layers[targetDefinition.kind].includes(target)) {
+        if (targetDefinition.override !== undefined) {
+          throw new Error(`[module] ${kind} "${unitDefinition.name}" 引用了覆盖单元 "${targetDefinition.name}"：覆盖单元不产生视图键，请引用它接管的能力`)
+        }
+
+        const present = targetDefinition.capability ? slotIndexByKey[targetDefinition.kind].has(targetDefinition.name) : unitLayers[targetDefinition.kind].has(target)
+        if (!present) {
           throw new Error(`[module] ${kind} "${unitDefinition.name}" 引用的 ${targetDefinition.kind} "${targetDefinition.name}" 不在本次定义里`)
         }
+
         if (targetDefinition.kind === kind) {
-          const targetIndex = layers[kind].indexOf(target)
+          const targetIndex = slotIndexByKey[kind].get(targetDefinition.name)!
           if (targetIndex >= index) {
             throw new Error(`[module] ${kind} "${unitDefinition.name}" 引用了同层的 "${targetDefinition.name}"，但后者声明在它之后：同层只能引用更早声明的单元`)
           }
@@ -149,8 +294,8 @@ export function validateDefinition(definition: ModuleSlots): void {
   }
 
   const pluginNames = new Set<string>()
-  for (const plugin of definition.plugins ?? []) {
-    const pluginDefinition = getPluginDefinition(plugin)
+  for (const slot of normalized.plugins) {
+    const pluginDefinition = getPluginDefinition(slot.plugin)
     if (pluginNames.has(pluginDefinition.name)) {
       throw new Error(`[plugin] plugins 数组里有重复的 name "${pluginDefinition.name}"：日志按 name 归属，重名无法区分`)
     }
@@ -161,7 +306,11 @@ export function validateDefinition(definition: ModuleSlots): void {
       if (targetDefinition.kind === 'store') {
         throw new Error(`[plugin] "${pluginDefinition.name}" 不能引用 store "${targetDefinition.name}"：插件只能穿过 config / clients / services`)
       }
-      if (!layers[targetDefinition.kind].includes(target)) {
+      if (targetDefinition.override !== undefined) {
+        throw new Error(`[plugin] "${pluginDefinition.name}" 引用了覆盖单元 "${targetDefinition.name}"：请引用它接管的能力`)
+      }
+      const present = targetDefinition.capability ? slotIndexByKey[targetDefinition.kind].has(targetDefinition.name) : unitLayers[targetDefinition.kind].has(target)
+      if (!present) {
         throw new Error(`[plugin] "${pluginDefinition.name}" 引用的 ${targetDefinition.kind} "${targetDefinition.name}" 不在本次定义里`)
       }
     }
@@ -173,7 +322,6 @@ export function validateDefinition(definition: ModuleSlots): void {
 /** 建运行期单元表（校验 + 空槽位；此时还没有任何单元被构造） */
 export function createUnitRegistry<Env>(server: UnitSource, env: AppEnv<Env>, log: LoggerLike): UnitRegistry<Env> {
   const definition = server.definition
-  validateDefinition(definition)
 
   const configAccess = createConfigAccess<Record<string, unknown>>()
   const configRefresh = createConfigRefreshChannel()
@@ -183,10 +331,24 @@ export function createUnitRegistry<Env>(server: UnitSource, env: AppEnv<Env>, lo
   const clients: Record<string, unknown> = {}
   const services: Record<string, unknown> = {}
 
+  const normalized: NormalizedDefinition = {
+    layers: {
+      store: normalizeLayer('store', definition.stores),
+      config: normalizeLayer('config', definition.configs),
+      client: normalizeLayer('client', definition.clients ?? []),
+      service: normalizeLayer('service', definition.services),
+    },
+    plugins: normalizePlugins(definition, configAccess, stores),
+  }
+
+  validateDefinition(definition, normalized)
+
   let closed = false
 
   const registry: UnitRegistry<Env> = {
     definition,
+    layers: normalized.layers,
+    plugins: normalized.plugins,
     env,
     log,
     service: definition.app.service,
@@ -214,7 +376,30 @@ export function createUnitRegistry<Env>(server: UnitSource, env: AppEnv<Env>, lo
   // 自动刷新不是对外配置面：节拍由 config 模块内部持有，测试可以调小
   const stopRefresh = scheduleConfigRefresh(configRefresh)
 
+  log.info(
+    {
+      service: definition.app.service,
+      version: definition.app.version,
+      stage: 'structure',
+      layers: Object.fromEntries(LAYER_ORDER.map((kind) => [kind, describeLayer(kind, normalized.layers[kind])])),
+      plugins: normalized.plugins.map((slot) => ({ name: getPluginDefinition(slot.plugin).name, source: slot.source })),
+    },
+    '[boot] structure',
+  )
+
   return registry
+}
+
+function describeLayer(kind: ModuleKind, slots: readonly LayerSlot[]): readonly Record<string, unknown>[] {
+  return slots.map((slot) => {
+    const unitDefinition = getModuleDefinition(slot.unit)
+    return {
+      name: slot.key,
+      ...(slot.capability === undefined ? {} : { implementedBy: slot.implementedBy }),
+      uses: unitDefinition.uses.map((unit) => getModuleDefinition(unit).name),
+      ...(kind === 'store' ? { seeds: unitDefinition.seeds.length } : {}),
+    }
+  })
 }
 
 /** 做一次装配期收尾：把刷新通道挂到 app 上（`refreshConfig(app)` 从这里取） */
@@ -227,7 +412,7 @@ export function attachRegistry(app: object, registry: UnitRegistry): void {
 // ────────────────────────────────────────────────────────────
 
 export async function buildStores(registry: UnitRegistry): Promise<void> {
-  await buildLayer(registry, 'store', registry.definition.stores, registry.stores)
+  await buildLayer(registry, 'store', registry.layers.store, registry.stores)
 }
 
 /**
@@ -237,13 +422,13 @@ export async function buildStores(registry: UnitRegistry): Promise<void> {
  * 重跑失败保留上一份并 `log.error`（fail-open）——配置源短暂不可用不该让进程退化成「没有配置」。
  */
 export async function buildConfigs(registry: UnitRegistry): Promise<void> {
-  const units = registry.definition.configs
+  const slots = registry.layers.config
 
   const loadOnce = async (): Promise<Record<string, unknown>> => {
     const values: Record<string, unknown> = {}
-    for (const unit of units) {
-      const unitDefinition = getModuleDefinition(unit)
-      values[unitDefinition.name] = await unitDefinition.create(createModuleContext(registry, unit))
+    for (const slot of slots) {
+      const unitDefinition = getModuleDefinition(slot.unit)
+      values[slot.key] = await unitDefinition.create(createModuleContext(registry, slot.unit))
     }
     return values
   }
@@ -251,17 +436,17 @@ export async function buildConfigs(registry: UnitRegistry): Promise<void> {
   const apply = (values: Record<string, unknown>): void => {
     provideConfig(registry.configAccess, values)
     const view = registry.configAccess.view as Record<string, unknown>
-    for (const name of Object.keys(values)) {
+    for (const key of Object.keys(values)) {
       // 每个 config 单元一个稳定活视图：刷新后旧引用仍读到新值
-      registry.configs[name] = view[name]
+      registry.configs[key] = view[key]
     }
   }
 
   apply(await loadOnce())
 
-  for (const unit of units) {
-    const unitDefinition = getModuleDefinition(unit)
-    await unitDefinition.init?.(registry.configs[unitDefinition.name])
+  for (const slot of slots) {
+    const unitDefinition = getModuleDefinition(slot.unit)
+    await unitDefinition.init?.(registry.configs[slot.key])
   }
 
   registry.configRefresh.attach(async (): Promise<void> => {
@@ -277,25 +462,25 @@ export async function buildConfigs(registry: UnitRegistry): Promise<void> {
 }
 
 export async function buildClients(registry: UnitRegistry): Promise<void> {
-  await buildLayer(registry, 'client', registry.definition.clients ?? [], registry.clients)
+  await buildLayer(registry, 'client', registry.layers.client, registry.clients)
 }
 
 export async function buildServices(registry: UnitRegistry): Promise<void> {
-  await buildLayer(registry, 'service', registry.definition.services, registry.services)
+  await buildLayer(registry, 'service', registry.layers.service, registry.services)
 }
 
-async function buildLayer(registry: UnitRegistry, kind: ModuleKind, units: readonly ModuleUnit[], target: Record<string, unknown>): Promise<void> {
+async function buildLayer(registry: UnitRegistry, kind: ModuleKind, slots: readonly LayerSlot[], target: Record<string, unknown>): Promise<void> {
   // 先全部 create，再全部 init：`init` 里可以依赖同层的全部实例都已存在
-  for (const unit of units) {
-    const unitDefinition = getModuleDefinition(unit)
-    target[unitDefinition.name] = await unitDefinition.create(createModuleContext(registry, unit))
-    registry.log.debug({ service: registry.service, unit: `${kind}:${unitDefinition.name}`, stage: kind }, '[module] created')
+  for (const slot of slots) {
+    const unitDefinition = getModuleDefinition(slot.unit)
+    target[slot.key] = await unitDefinition.create(createModuleContext(registry, slot.unit))
+    registry.log.debug({ service: registry.service, unit: `${kind}:${slot.key}`, stage: kind }, '[module] created')
   }
 
-  for (const unit of units) {
-    const unitDefinition = getModuleDefinition(unit)
-    await unitDefinition.init?.(target[unitDefinition.name])
-    registry.log.debug({ service: registry.service, unit: `${kind}:${unitDefinition.name}`, stage: kind }, '[module] initialized')
+  for (const slot of slots) {
+    const unitDefinition = getModuleDefinition(slot.unit)
+    await unitDefinition.init?.(target[slot.key])
+    registry.log.debug({ service: registry.service, unit: `${kind}:${slot.key}`, stage: kind }, '[module] initialized')
   }
 }
 
@@ -303,7 +488,6 @@ async function buildLayer(registry: UnitRegistry, kind: ModuleKind, units: reado
  * `create` 的 ctx：只放该层能用的键（与 `ModuleContext` 的类型表逐行对应）。
  *
  * 运行期不放「空视图」：store 的 ctx 上不存在 `services`，client 的 ctx 上不存在 `env`。
- * 类型与运行期同一条边界，`Object.keys(ctx)` 断言才有意义。
  */
 function createModuleContext(registry: UnitRegistry, unit: ModuleUnit): Record<string, unknown> {
   const unitDefinition = getModuleDefinition(unit)
@@ -332,6 +516,7 @@ function pickViews(source: Record<string, unknown>, uses: readonly ModuleUnit[],
   for (const unit of uses) {
     const unitDefinition = getModuleDefinition(unit)
     if (unitDefinition.kind === kind) {
+      // 普通单元与能力单元的 name 都是视图键；能力被接管时 source 里已经是接管实现
       view[unitDefinition.name] = source[unitDefinition.name]
     }
   }
@@ -365,25 +550,20 @@ export function registerRoutersOn(app: FastifyInstance, routers: readonly AnyRou
 }
 
 /**
- * `plugins` 数组：**按数组序**逐个执行，每个插件拿一份按自己 `uses` 收窄的上下文。
+ * `plugins`：**内置在前（auth → rateLimit），业务插件在后**，各自拿一份按 `uses` 收窄的上下文。
  *
- * 视图只在真实装配路径存在；`generateOpenApi` 不调用这里，所以插件里的装饰器 / 钩子
+ * 视图只在真实装配路径存在；`generateOpenApi` 不调用这里，所以插件里的钩子 / 装饰器
  * 不会进文档路径。
  */
-export async function registerSurfacesOn(app: FastifyInstance, definition: Pick<ServerDefinition, 'plugins'>, registry: UnitRegistry): Promise<void> {
-  const plugins = definition.plugins ?? []
-  if (plugins.length === 0) {
-    return
-  }
-
-  for (const plugin of plugins) {
-    const pluginDefinition = getPluginDefinition(plugin)
+export async function registerSurfacesOn(app: FastifyInstance, registry: UnitRegistry): Promise<void> {
+  for (const slot of registry.plugins) {
+    const pluginDefinition = getPluginDefinition(slot.plugin)
     await pluginDefinition.setup(app as unknown as AppInstance, createPluginContext(registry, pluginDefinition.uses))
     registry.log.debug({ service: registry.service, unit: `plugin:${pluginDefinition.name}`, stage: 'plugins' }, '[plugin] setup')
   }
 }
 
-/** 插件的 ctx：视图按 `uses` 挑键；`config` 与 `configs` 是同一份（内置中间件按整份配置读约定键） */
+/** 插件的 ctx：视图按 `uses` 挑键；`config` 与 `configs` 是同一份 */
 function createPluginContext(registry: UnitRegistry, uses: readonly ModuleUnit[]): PluginContext {
   const configs = pickViews(registry.configs, uses, 'config')
   return {
@@ -409,25 +589,25 @@ export async function runReadyTasks(registry: UnitRegistry): Promise<void> {
 // 释放 / 复位
 // ────────────────────────────────────────────────────────────
 
-/** 关闭序：services → clients → configs → stores，层内逆声明序；单点失败记录后继续 */
+/** 关闭序：service → client → config → store，层内逆声明序；单点失败记录后继续 */
 export async function disposeUnits(registry: UnitRegistry): Promise<void> {
-  const layers: [ModuleKind, readonly ModuleUnit[], Record<string, unknown>][] = [
-    ['service', registry.definition.services, registry.services],
-    ['client', registry.definition.clients ?? [], registry.clients],
-    ['config', registry.definition.configs, registry.configs],
-    ['store', registry.definition.stores, registry.stores],
-  ]
+  const values: Record<ModuleKind, Record<string, unknown>> = {
+    service: registry.services,
+    config: registry.configs,
+    client: registry.clients,
+    store: registry.stores,
+  }
 
-  for (const [kind, units, values] of layers) {
-    for (const unit of [...units].reverse()) {
-      const unitDefinition = getModuleDefinition(unit)
+  for (const kind of [...LAYER_ORDER].reverse()) {
+    for (const slot of [...registry.layers[kind]].reverse()) {
+      const unitDefinition = getModuleDefinition(slot.unit)
       if (unitDefinition.dispose === undefined) {
         continue
       }
       try {
-        await unitDefinition.dispose(values[unitDefinition.name])
+        await unitDefinition.dispose(values[kind][slot.key])
       } catch (error) {
-        registry.log.error({ service: registry.service, unit: `${kind}:${unitDefinition.name}`, stage: 'shutdown', error }, '[module] dispose failed')
+        registry.log.error({ service: registry.service, unit: `${kind}:${slot.key}`, stage: 'shutdown', error }, '[module] dispose failed')
       }
     }
   }
@@ -437,16 +617,15 @@ export async function disposeUnits(registry: UnitRegistry): Promise<void> {
  * 测试复位：`stores` 按声明序 `clean()`。
  *
  * 只有 store 拥有要复位的持久数据。不重跑 `init()`、不重建连接：client / service 的内存态
- * （限流桶、缓存）属于「重新装配」，那是 `reprovision()` 的事；config 由 `reset()` 在重放
- * seeds 之后整体重跑——在清空与重放之间刷新既浪费又可能读到半成品。
+ * （限流桶、缓存）属于「重新装配」，那是 `reprovision()` 的事。
  */
 export async function cleanUnits(registry: UnitRegistry): Promise<void> {
-  for (const unit of registry.definition.stores) {
-    const unitDefinition = getModuleDefinition(unit)
+  for (const slot of registry.layers.store) {
+    const unitDefinition = getModuleDefinition(slot.unit)
     if (unitDefinition.clean === undefined) {
       continue
     }
-    await unitDefinition.clean(registry.stores[unitDefinition.name])
-    registry.log.debug({ service: registry.service, unit: `store:${unitDefinition.name}`, stage: 'clean' }, '[module] cleaned')
+    await unitDefinition.clean(registry.stores[slot.key])
+    registry.log.debug({ service: registry.service, unit: `store:${slot.key}`, stage: 'clean' }, '[module] cleaned')
   }
 }

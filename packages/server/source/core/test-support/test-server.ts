@@ -13,6 +13,7 @@ import {
 } from '../boot/modules.js'
 import { cleanSeeds, runSeeds } from '../boot/seeds.js'
 import { assertCleanableEnvironment } from '../modules/env/index.js'
+import { registerSystemRoutes } from '../modules/system-routes/index.js'
 import { maskDatabaseUrl } from './database.js'
 import { prepareTestDatabase } from './environment.js'
 
@@ -121,6 +122,7 @@ async function assemble<Env, Stores extends readonly StoreUnit[], Configs extend
   await buildStores(registry)
   await registerCore(app, {
     identity: server.definition.app,
+    roles: server.definition.roles,
     env,
     readConfig: (key: string) => (registry.configAccess.view as Record<string, unknown>)[key],
   })
@@ -128,7 +130,12 @@ async function assemble<Env, Stores extends readonly StoreUnit[], Configs extend
   await buildClients(registry)
   await buildServices(registry)
 
-  await registerSurfacesOn(app, server.definition, registry)
+  registerSystemRoutes(app as unknown as AppInstance, {
+    identity: server.definition.app,
+    services: registry.services,
+    readConfig: (key: string) => (registry.configAccess.view as Record<string, unknown>)[key],
+  })
+  await registerSurfacesOn(app, registry)
   registerRoutersOn(app, server.definition.routes, registry)
 
   app.addHook('onClose', async () => {

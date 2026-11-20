@@ -39,6 +39,21 @@ export type ClientUnit<Name extends string = string, Value = unknown, Env = obje
 export type ServiceUnit<Name extends string = string, Value = unknown, Env = object> = ModuleUnit<'service', Name, Value, Env>
 
 /**
+ * 能力单元：框架声明的固定视图键（`auth` / `rateLimit`），实现可被服务仓接管。
+ *
+ * 品牌字段是**必需**的（唯一符号，模块外写不出来）：`override` 因此只接受框架导出的能力
+ * 单元，而不是任意「恰好同层」的单元。运行期它仍然只是一个单元值——品牌只在类型层。
+ */
+declare const CAPABILITY: unique symbol
+
+export interface CapabilityUnit<Kind extends ModuleKind = ModuleKind, Name extends string = string, Value = unknown> extends ModuleUnit<Kind, Name, Value> {
+  readonly [CAPABILITY]: Kind
+}
+
+/** 从能力单元推出能力契约类型（`auth` → `AuthService` / `rateLimit` → `RateLimitStore`） */
+export type CapabilityValue<Unit> = Unit extends ModuleUnit<ModuleKind, string, infer Value> ? Value : never
+
+/**
  * 每一层**允许** `uses` 的单元类型（设计 §3.2）。
  *
  * | 层 | 允许引用 |
@@ -167,6 +182,40 @@ export type ClientDefinition<Name extends string, Value, Uses extends readonly (
 export type ServiceDefinition<Name extends string, Value, Uses extends readonly (StoreUnit | ConfigUnit | ClientUnit | ServiceUnit)[] = []> = ModuleDefinition<'service', Name, Value, Uses>
 
 /**
+ * 覆盖能力单元的定义：`override` 指向**能力单元本身**，`create` 的返回类型由它推出。
+ *
+ * 覆盖单元自己的 `name` 只作日志 / 报错标签：它不产生视图键（返回的单元类型是
+ * `ModuleUnit<Kind, never, never>`），写进 `uses` 在装配期报错。
+ */
+type ModuleOverrideDefinition<Kind extends ModuleKind, Name extends string, Override extends CapabilityUnit, Uses extends readonly ModuleUnit[], Env = object> = {
+  readonly name: Name
+  readonly uses?: Uses & readonly ModuleUses[Kind][]
+  readonly override: Override
+  create(ctx: ModuleContext<Kind, Uses, Env>): CapabilityValue<Override> | Promise<CapabilityValue<Override>>
+  init?(value: CapabilityValue<Override>): void | Promise<void>
+  dispose?(value: CapabilityValue<Override>): void | Promise<void>
+} & (Kind extends 'store'
+  ? {
+      clean?(value: CapabilityValue<Override>): void | Promise<void>
+    }
+  : unknown)
+
+export type StoreOverrideDefinition<Name extends string, Override extends CapabilityUnit<'store'>, Env = object> = ModuleOverrideDefinition<'store', Name, Override, [], Env>
+export type ServiceOverrideDefinition<Name extends string, Override extends CapabilityUnit<'service'>, Uses extends readonly ModuleUnit[] = [], Env = object> = ModuleOverrideDefinition<'service', Name, Override, Uses, Env>
+
+/** 能力单元本身的定义（框架内部用；没有 `uses`，实现即默认实现） */
+export type CapabilityDefinition<Kind extends 'store' | 'service', Name extends string, Value, Env = object> = {
+  readonly name: Name
+  create(ctx: ModuleContext<Kind, [], Env>): Value | Promise<Value>
+  init?(value: Value): void | Promise<void>
+  dispose?(value: Value): void | Promise<void>
+} & (Kind extends 'store'
+  ? {
+      clean?(value: Value): void | Promise<void>
+    }
+  : unknown)
+
+/**
  * 运行期可见的单元定义（装配器专用）。
  *
  * 不能从 `ModuleUnit` 上读——公开单元只带 `kind` / `name`；定义收在 `WeakMap` 里，
@@ -183,6 +232,10 @@ export interface CompiledModuleDefinition {
   readonly dispose?: (value: unknown) => void | Promise<void>
   /** store 专用；其它层恒为 `[]` */
   readonly seeds: readonly AnyStoreSeed[]
+  /** 覆盖目标（能力单元）；普通单元恒为 `undefined` */
+  readonly override?: ModuleUnit
+  /** 是否是框架声明的能力单元（视图键固定、可被 override） */
+  readonly capability: boolean
 }
 
 const definitions = new WeakMap<object, CompiledModuleDefinition>()
@@ -201,12 +254,28 @@ function register(unit: object, definition: CompiledModuleDefinition): void {
   Object.freeze(unit)
 }
 
-function defineUnit<Kind extends ModuleKind, Name extends string, Value, Uses extends readonly ModuleUnit[], Env>(kind: Kind, definition: ModuleDefinition<Kind, Name, Value, Uses, Env>): ModuleUnit<Kind, Name, Value, Env> {
+/** `defineUnit` 的入参：任意层定义 + 可选的覆盖目标（能力单元） */
+type UnitFactoryDefinition<Kind extends ModuleKind, Name extends string, Value, Uses extends readonly ModuleUnit[], Env> = ModuleDefinition<Kind, Name, Value, Uses, Env> & {
+  readonly override?: ModuleUnit
+}
+
+function defineUnit<Kind extends ModuleKind, Name extends string, Value, Uses extends readonly ModuleUnit[], Env>(kind: Kind, definition: UnitFactoryDefinition<Kind, Name, Value, Uses, Env>, capability = false): ModuleUnit<Kind, Name, Value, Env> {
   if (typeof definition?.name !== 'string' || definition.name === '') {
     throw new Error(`[module] ${kind} 缺少 name：每个单元必须有非空名字（它同时是 ctx 上的键）`)
   }
   if (typeof definition.create !== 'function') {
     throw new Error(`[module] ${kind} "${definition.name}" 缺少 create 工厂`)
+  }
+
+  const override = definition.override
+  if (override !== undefined) {
+    const target = getModuleDefinition(override)
+    if (!target.capability) {
+      throw new Error(`[module] ${kind} "${definition.name}" 的 override 指向了普通单元 "${target.name}"：只能覆盖框架导出的能力单元`)
+    }
+    if (target.kind !== kind) {
+      throw new Error(`[module] ${kind} "${definition.name}" 不能覆盖 ${target.kind} 能力 "${target.name}"：能力与层绑定`)
+    }
   }
 
   const unit: ModuleUnit<Kind, Name, Value, Env> = { kind, name: definition.name }
@@ -225,13 +294,17 @@ function defineUnit<Kind extends ModuleKind, Name extends string, Value, Uses ex
     clean: kind === 'store' ? ((definition as { clean?: (value: unknown) => void | Promise<void> }).clean) : undefined,
     dispose: definition.dispose as ((value: unknown) => void | Promise<void>) | undefined,
     seeds,
+    override,
+    capability,
   })
   return unit
 }
 
 /** 声明一个 store：我们拥有的基础设施（连接串来自 env），谁都不依赖它 */
-export function defineStore<Name extends string, Value, Env = object>(definition: StoreDefinition<Name, Value, Env>): StoreUnit<Name, Value, Env> {
-  return defineUnit('store', definition)
+export function defineStore<Name extends string, Value, Env = object>(definition: StoreDefinition<Name, Value, Env>): StoreUnit<Name, Value, Env>
+export function defineStore<Name extends string, Override extends CapabilityUnit<'store'>, Env = object>(definition: StoreOverrideDefinition<Name, Override, Env>): StoreUnit<never, never, Env>
+export function defineStore(definition: StoreDefinition<string, unknown> | StoreOverrideDefinition<string, CapabilityUnit<'store'>>): StoreUnit<string, unknown> {
+  return defineUnit('store', definition as unknown as StoreDefinition<string, unknown>)
 }
 
 /** 声明一个 config：可刷新、可被下游层读取的配置单元（可以有多份） */
@@ -245,6 +318,18 @@ export function defineClient<Name extends string, Value, Uses extends readonly (
 }
 
 /** 声明一个 service：业务单元（可引用更早声明的 store / config / client / service） */
-export function defineService<Name extends string, Value, Uses extends readonly (StoreUnit | ConfigUnit | ClientUnit | ServiceUnit)[] = []>(definition: ServiceDefinition<Name, Value, Uses>): ServiceUnit<Name, Value> {
-  return defineUnit('service', definition)
+export function defineService<Name extends string, Value, Uses extends readonly (StoreUnit | ConfigUnit | ClientUnit | ServiceUnit)[] = []>(definition: ServiceDefinition<Name, Value, Uses>): ServiceUnit<Name, Value>
+export function defineService<Name extends string, Override extends CapabilityUnit<'service'>, Uses extends readonly ModuleUnit[] = []>(definition: ServiceOverrideDefinition<Name, Override, Uses>): ServiceUnit<never, never>
+export function defineService(definition: ServiceDefinition<string, unknown> | ServiceOverrideDefinition<string, CapabilityUnit<'service'>>): ServiceUnit<string, unknown> {
+  return defineUnit('service', definition as unknown as ServiceDefinition<string, unknown>)
+}
+
+/**
+ * 声明一个能力单元（框架内部）：`Value` 就是能力契约，`create` 即默认实现。
+ *
+ * 品牌只在类型层：运行期对象与普通单元同形（`kind` + `name`），所以装配器一视同仁；
+ * `override` 的编译期约束靠它，运行期再加一道 `capability` 复核（见 `defineUnit`）。
+ */
+export function defineCapabilityUnit<Kind extends 'store' | 'service', Name extends string, Value, Env = object>(kind: Kind, definition: CapabilityDefinition<Kind, Name, Value, Env>): CapabilityUnit<Kind, Name, Value> {
+  return defineUnit(kind, definition as unknown as ModuleDefinition<Kind, Name, Value, [], Env>, true) as CapabilityUnit<Kind, Name, Value>
 }

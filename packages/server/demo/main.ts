@@ -36,7 +36,11 @@ const base = `http://127.0.0.1:${port}`
 async function call(method: string, path: string, payload?: unknown): Promise<Envelope> {
   const response = await fetch(`${base}${path}`, {
     method,
-    headers: payload === undefined ? undefined : { 'content-type': 'application/json' },
+    // 内置 auth 生效后，受保护路由需要凭证；demo 的实现接受任意 token（见 units/auth-service.ts）
+    headers: {
+      authorization: 'Bearer demo-token',
+      ...(payload === undefined ? {} : { 'content-type': 'application/json' }),
+    },
     body: payload === undefined ? undefined : JSON.stringify(payload),
   })
   const envelope = (await response.json()) as Envelope
@@ -52,6 +56,7 @@ console.log(`[demo] plugin decorated app.demoStartedAt = ${new Date(app.demoStar
 
 console.log('\n── 基础 ───────────────────────────────')
 await call('GET', '/health')
+await call('GET', '/demo/health')
 await call('GET', '/settings')
 
 console.log('\n── 业务：待办 ─────────────────────────')

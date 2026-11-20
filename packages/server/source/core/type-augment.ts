@@ -1,17 +1,20 @@
 /**
  * Fastify 类型增强：`request.user` / `request.token` 与路由级 `config.accessControls` /
- * `config.rateLimit`。auth 与限流中间件迁回后直接消费这些声明。
+ * `config.rateLimit`。内置能力插件直接消费这些声明。
  */
 
 /** 路由级访问控制声明 */
 export type AccessControl = 'NoLoginRequired' | 'IgnorePermission' | 'RequiredSecurityCode'
+
+/** 限流键维度：每个取值都有框架定义好的语义（见 `capabilities/rate-limit.ts`） */
+export type RateLimitKey = 'ip' | 'user' | 'userId' | 'username' | 'path'
 
 export interface RateLimitRule {
   limit: number
   /** 窗口大小（秒） */
   window: number
   /** 限流键维度，默认 `['ip']` */
-  keys?: string[]
+  keys?: readonly RateLimitKey[]
 }
 
 declare module 'fastify' {
