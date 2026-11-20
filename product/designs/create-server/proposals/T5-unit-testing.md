@@ -3,8 +3,9 @@
 > 前置：`design.md` §7（测试支撑）、`T1-test-support-gaps.md`、`T4-store-seeds.md`。
 > 状态：**提案**（helpers 尚未实现；`createTestServiceContext` 是旧架构的遗留名字，已不存在）。
 > 结论：保留 `createTestServer` 作为**装配层**唯一入口；新增 `createTestStore` / `createTestService`
-> 两个**单元层**入口——同一套 `create` / `init` 工厂，不走 env / DB 闸门、不发 HTTP，依赖由调用方
-> 显式给值。
+> 两个**单元层**入口——同一套 `create` / `init` 工厂、同一份 ctx 构造，不走 env / DB 闸门、
+> 不发 HTTP，依赖由调用方显式给值。两者之间还有一层「真实装配但不发 HTTP」
+> （`createTestServer` + `ts.services.x`），不在本提案的新增范围内，但要在文档里说清楚。
 
 ---
 
@@ -18,7 +19,7 @@
 3. 想替换一个依赖时，只能改组合，不能只给这一个依赖一个假值；
 4. 业务分支（边界条件、错误路径）写在 API 测试里，失败时先怀疑路由/序列化，定位成本高。
 
-结论：测试需要**两层**，而不是在一个入口上继续加参数。
+结论：测试需要**分层**，而不是在一个入口上继续加参数。
 
 | 层 | 入口 | 证明什么 | 代价 |
 |---|---|---|---|
@@ -26,7 +27,13 @@
 | 装配层 | `createTestServer` | 接线、路由、信封、中间件、seeds、关闭序 | 需要测试环境，慢一些 |
 
 **两层用同一份 `create` / `init` / `clean` / `dispose`**，单元层只是「替调用方把 ctx 拼出来」，
-不是第二套构造逻辑。测试里能绿的，装配层不会因为换了入口而变红。
+不是第二套构造逻辑。拼 ctx 也**不能**另写一份：`uses` 的键裁剪规则由装配器的
+`createModuleContext` 提供，helper 与装配器调同一个函数（§3），否则两边会在「ctx 上有什么」
+这件事上漂移。测试里能绿的，装配层不会因为换了入口而变红。
+
+装配层其实已经能测单个 service：`ts.services.todo.add(...)` 不走 HTTP，拿到的是生产装配里的
+那一份实例。它不适合的是「隔离依赖」——所有依赖都是真实的，想换一个假值只能改组合定义。
+单元层补的正是这一点，不是替代品。
 
 ---
 
@@ -37,16 +44,16 @@
 
 export interface TestUnit<Value> {
   readonly value: Value
-  /** 调用单元自己的 `clean(value)`（store / service 才有意义） */
+  /** 调用单元自己的 `clean(value)`；定义里没有就是 no-op */
   clean(): Promise<void>
-  /** 调用单元自己的 `dispose(value)` */
+  /** 调用单元自己的 `dispose(value)`；定义里没有就是 no-op */
   dispose(): Promise<void>
 }
 
 export interface TestStoreOptions<Env = object> {
-  /** 覆盖 `ctx.env` 的字段（默认取当前 `process.env` 快照，不过闸门） */
+  /** 覆盖 `ctx.env` 的字段（默认取当前 `process.env` 的字符串快照，不过任何闸门） */
   env?: Partial<AppEnv<Env>>
-  /** 默认静默 logger；需要断言日志时传入 */
+  /** 默认是静默 logger；需要断言日志时传入 */
   log?: LoggerLike
 }
 
@@ -56,29 +63,52 @@ export function createTestStore<Name extends string, Value, Env = object>(
   options?: TestStoreOptions<Env>,
 ): Promise<TestUnit<Value>>
 
-export interface TestServiceDeps {
-  stores?: Record<string, unknown>
-  configs?: Record<string, unknown>
-  clients?: Record<string, unknown>
-  services?: Record<string, unknown>
-}
+/** 空视图 → 该层可以整个省略；非空 → 必须给全 */
+type OptionalIfEmpty<Key extends PropertyKey, View> =
+  Record<never, never> extends View ? { readonly [K in Key]?: View } : { readonly [K in Key]: View }
 
-/** 构造一个 service 实例（`create` + `init`）；依赖必须全部显式给值 */
-export function createTestService<Name extends string, Value>(
-  unit: ServiceUnit<Name, Value>,
-  deps: TestServiceDeps,
+/** 依赖视图的键由单元的 `uses` 推出；同名单元按层分开，不会互相覆盖 */
+export type TestServiceDeps<Uses extends readonly ModuleUnit[]> =
+  OptionalIfEmpty<'stores', ViewOf<Uses, 'store'>> &
+  OptionalIfEmpty<'configs', ViewOf<Uses, 'config'>> &
+  OptionalIfEmpty<'clients', ViewOf<Uses, 'client'>> &
+  OptionalIfEmpty<'services', ViewOf<Uses, 'service'>>
+
+/** 所有依赖都可省时，参数本身可省 */
+type ServiceDepsArg<Uses extends readonly ModuleUnit[]> =
+  Record<never, never> extends TestServiceDeps<Uses> ? [deps?: TestServiceDeps<Uses>] : [deps: TestServiceDeps<Uses>]
+
+/** 构造一个 service 实例（`create` + `init`）；依赖必须按 `uses` 给全 */
+export function createTestService<Name extends string, Value, Env, Uses extends readonly ModuleUnit[]>(
+  unit: ServiceUnit<Name, Value, Env, Uses>,
+  ...args: ServiceDepsArg<Uses>
 ): Promise<TestUnit<Value>>
 ```
 
-`TestServiceDeps` 的键在**运行期**按单元的 `uses` 校验：
+`uses` 以只读幻影字段留在 `ServiceUnit` 上（永不赋值，与 `value?` / `env?` 同一手法），
+`defineService` 的返回值因此带着 `Uses` 元组。它加在**第 4 个泛型**上，`ModuleUnit` 本身不用动：
 
-- `uses` 里出现的单元没有对应值 → 当场抛错，点名 `stores.memory` / `configs.settings`；
-- 给了 `uses` 之外的值 → 抛错（否则测试在测一个生产里拿不到的依赖）；
-- 值不做拷贝，原样传给 `ctx`（与装配器一致）。
+```ts
+export type ServiceUnit<
+  Name extends string = string,
+  Value = unknown,
+  Env = object,
+  Uses extends readonly ModuleUnit[] = readonly ModuleUnit[],
+> = ModuleUnit<'service', Name, Value, Env> & { readonly uses?: Uses }
+```
 
-类型上不给 `Record<string, unknown>` 加魔法：`Value` 仍由单元推出，调用方拿到的就是
-`create` 的返回类型。依赖视图的**精确键类型**需要单元在类型上携带 `Uses`；那是另一项
-类型改造（`ModuleUnit` 增加只读 `uses?: Uses` 幻影字段），不阻塞本提案，先以运行期校验兜底。
+前三段参数（含 `Env`）保持不变，既有写法全部可用。依赖视图在**编译期**就精确：
+
+- 漏给某个 `uses` 里的单元 → 类型错误；
+- 键名拼错（`memory` 写成 `memroy`）→ 类型错误；
+- 在 `stores` 里塞一个 `uses` 之外的 store → 对象字面量的超额属性检查报错。
+
+运行期仍按同一份 `uses` 复核「不缺、不多」，兜住「用变量展开」这类 TS 看不到的情况：
+
+- 缺 → `[test-unit] service "todo" 缺少依赖 clients.profile（uses 里声明了）`；
+- 多 → `[test-unit] service "todo" 多给了 stores.other：uses 里没有声明`。
+
+值不做拷贝，原样传给 `ctx`（与装配器一致）。
 
 ---
 
@@ -87,16 +117,19 @@ export function createTestService<Name extends string, Value>(
 ### 2.1 单 store
 
 ```ts
-import { memoryStore } from '../source/units/memory-store.js'
 import { createTestStore } from '@taicode/common-server'
 
-const { value, clean } = await createTestStore(memoryStore)
+import { memoryStore } from './units/memory-store.ts'
+
+const { value, clean, dispose } = await createTestStore(memoryStore)
 
 value.todos.set('t1', { … })
 expect(value.todos.size).toBe(1)
 
 await clean()            // 调 store 自己的 clean()
 expect(value.todos.size).toBe(0)
+
+await dispose()          // 调 store 自己的 dispose()
 ```
 
 - **默认不装载 seeds**：seeds 属于装配期（`T4`），依赖 `deps` 拓扑与其它 store；单元测试直接
@@ -108,18 +141,22 @@ expect(value.todos.size).toBe(0)
 ### 2.2 单 service
 
 ```ts
-const memory = await createTestStore(memoryStore)
+const store = await createTestStore(memoryStore)
 
-const { value: todoService } = await createTestService(todoServiceUnit, {
-  stores: { memory: memory.value },
-  configs: { settings: { pageSize: 2 } },
+const { value: service } = await createTestService(todoService, {
+  stores: { memory: store.value },
+  configs: { settings: { greeting: '你好', pageSize: 2, profileServiceUrl: 'mem://', revision: 1 } },
+  clients: { profile: { fetchProfile: async (name) => ({ name, level: name.length }) } },
 })
 
-await expect(todoService.add('')).rejects.toThrow(/标题不能为空/)
-await todoService.add('买牛奶')
-expect(memory.value.todos.size).toBe(1)
+// `add` 是同步方法：业务校验直接抛，不是 reject
+expect(() => service.add('   ')).toThrow(UserError)
+service.add('买牛奶')
+expect(store.value.todos.size).toBe(1)
 ```
 
+- **依赖的键名和类型都来自 `uses`**：`todoService` 声明了 `[memoryStore, settings, profileClient]`，
+  所以 `stores.memory` / `configs.settings` / `clients.profile` 一个不能少、一个不能多。
 - **依赖是值，不是 mock 框架**：`configs.settings` 就是一个普通对象；store 可以是
   `createTestStore` 出来的真实实例，也可以是手写的 `{ todos: new Map() }`。框架不提供
   `vi.mock` 式的模块替换——替换模块会绕开 `uses` 声明。
@@ -134,9 +171,21 @@ expect(memory.value.todos.size).toBe(1)
 |---|---|
 | store 的写入 / 清理 / 并发行为 | `createTestStore` |
 | service 的业务规则、错误分支、参数边界 | `createTestService` |
+| service 规则与真实 config / client / store 的配合 | `createTestServer` + `ts.services.x`（不经过 HTTP） |
 | 路由 schema、鉴权、响应信封、错误码映射 | `createTestServer` + `app.inject` |
 | 装配顺序、seeds、`reset()` / `reprovision()` | `createTestServer` |
 | 中间件 / 插件 / 关闭序 | `createTestServer` |
+
+中间那一层很便宜，常被忽略——它不需要新 API，只是**装配完直接读视图**：
+
+```ts
+const ts = await createTestServer(server)
+ts.services.todo.add('买牛奶')
+expect(ts.services.todo.list()).toHaveLength(3)
+```
+
+适合「规则本身没什么分支，但要确认真实 config / client 给的值是对的」；一旦需要替换依赖造
+错误分支，就退到 `createTestService`。
 
 同一条业务规则只在一层断言：规则本身在单元层，装配层只证明「这条规则接上了」。
 
@@ -144,16 +193,25 @@ expect(memory.value.todos.size).toBe(1)
 
 ## 3. 实现要点
 
-新增 `core/test-support/units.ts`：
+新增 `core/test-support/units.ts`，并把装配器里拼 ctx 的那段抽出来共用：
 
-1. `createTestStore`：读 `getModuleDefinition(unit)`，拼 `ctx = { log, env }`，`await create(ctx)`，
-   再 `await init?.(value)`；handle 的 `clean` / `dispose` 直接调定义里的同名函数。
-2. `createTestService`：读定义的 `uses`，按 `kind` 从 `deps` 取对应键，校验「不缺、不多」，
-   拼 `ctx = { log, stores, configs, clients, services }`，其余同上。
-3. 默认 logger：`{ debug() {}, info() {}, warn() {}, error() {} }`；`log` 可覆盖。
-4. env 默认：`{ ...process.env }` 直接作为 `AppEnv<Env>`，**不调用** `prepareTestDatabase()`、
-   `assertCleanableEnvironment()` 或任何派生逻辑。
-5. 两个 helper 都从 `core/index.ts` 导出；`seed` 装载器仍不导出。
+1. `boot/modules.ts` 的 `createModuleContext` 入参从 `UnitRegistry` 放宽成结构性的
+   `ModuleContextSource`（`env` / `log` / `stores` / `configs` / `clients` / `services`）。
+   装配器传 registry（本来就满足），helper 传手写值——**键裁剪规则只有一份**。纯重构，
+   输出不变，现有测试兜底。
+2. `ServiceUnit` 增加第 4 个泛型 `Uses` 与只读幻影 `uses?: Uses`（`ModuleUnit` 不动），
+   `defineService` 返回 `ServiceUnit<Name, Value, object, Uses>`。纯类型改动，既有两 / 三泛型的
+   `ServiceUnit` 写法保持可用。
+3. `createTestStore`：`getModuleDefinition(unit)` → `createModuleContext(source, unit)` →
+   `await create(...)` → `await init?.(value)`；`clean` / `dispose` 直接调定义里的同名函数，
+   未定义时 no-op。
+4. `createTestService`：先按 `uses` 把 deps 校验成四份视图（不缺、不多，报错点名
+   `clients.profile` 这样的完整键），再同上面一样构造。
+5. 默认 logger：`{ debug() {}, info() {}, warn() {}, error() {} }`；`log` 可覆盖。
+6. env 默认：`process.env` 里的字符串字段直接作为 `AppEnv<Env>`；**不调用**
+   `prepareTestDatabase()`、`assertCleanableEnvironment()` 或任何派生逻辑。
+7. 两个 helper 与 `TestUnit` / `TestStoreOptions` / `TestServiceDeps` 从 `core/index.ts` 导出；
+   `seed` 装载器仍不导出。
 
 **明确不做**：
 
@@ -162,6 +220,7 @@ expect(memory.value.todos.size).toBe(1)
 | `createTestConfig` / `createTestClient` | config/client 通常就是普通对象，直接写字面量更短；需要真实工厂时走装配层 |
 | 自动递归构造 `uses` 里的 service | 会变成第二个装配器，隐藏依赖顺序；依赖显式给值更清楚 |
 | 在单元层跑 seeds / `readyTasks` | 属于装配期；单元层要状态就自己构造 |
+| 直连数据库的 store 单测 | 测试库闸门在装配层；需要真实连接的 store 用 `createTestServer` + `ts.stores.x` |
 | `vi.mock` / 模块级替换 | 绕开 `uses` 声明，测试测到的是另一套接线 |
 | `as unknown as XxxContext` | helper 的作用就是让这句话不再出现 |
 
@@ -169,13 +228,25 @@ expect(memory.value.todos.size).toBe(1)
 
 ## 4. 验收
 
-1. `createTestStore` 返回 `create` 的返回值，`init` 已调用；`clean()` / `dispose()` 调的是定义里那两个函数。
-2. `createTestStore` 的 `env` 覆盖生效，未覆盖字段来自 `process.env` 快照。
-3. `createTestService` 缺一个 `uses` 依赖 → 抛错并点名键；多给一个键 → 抛错。
-4. `createTestService` 的 `ctx` 只含 `uses` 里的键（与装配器同一份视图规则）。
-5. 两个 helper 都不触发 env / schema 闸门（不设置 `TEST_DATABASE_URL` 也能跑）。
-6. 用 helper 写的 demo 测试能覆盖一个 store 和一个 service，且与同名的 `createTestServer` 测试结论一致。
-7. 既有测试不改、全绿。
+**类型**
+
+1. 漏给依赖、键名拼错、多给 `uses` 之外的键，都能用 `@ts-expect-error` 反证；所有依赖都可省时
+   `deps` 参数本身可省。
+2. `createTestStore` / `createTestService` 的 `value` 类型就是该单元 `create` 的返回类型。
+3. 既有 `ServiceUnit<Name, Value>` 写法与 `ViewOf` 不受新增泛型影响。
+
+**运行期**
+
+4. `createTestStore` 返回 `create` 的返回值，`init` 已调用；`clean()` / `dispose()` 调的是定义里
+   那两个函数，未定义时是 no-op。
+5. `createTestStore` 的 `env` 覆盖生效，未覆盖字段来自 `process.env` 快照。
+6. `createTestService` 缺一个 `uses` 依赖 → 抛错并点名完整键；多给一个键 → 抛错。
+7. `createTestService` 的 `ctx` 只含 `uses` 里的键，且与装配器构造出的 `ctx` 逐键一致
+   （两边调的是同一个 `createModuleContext`）。
+8. 两个 helper 都不触发 env / schema 闸门（不设置 `TEST_DATABASE_URL` 也能跑）。
+9. 用 helper 写的 demo 测试能覆盖一个 store 和一个 service，且与同名的 `createTestServer`
+   测试结论一致。
+10. 既有测试不改、全绿。
 
 ---
 
@@ -183,7 +254,11 @@ expect(memory.value.todos.size).toBe(1)
 
 | 步 | 内容 | 波及 |
 |---|---|---|
-| 1 | `core/test-support/units.ts` + 单测 | 新文件 |
-| 2 | `core/index.ts` 导出 `createTestStore` / `createTestService` | 出口 |
-| 3 | demo 增加一条 store 单测与一条 service 单测，作为用法样例 | `demo/` |
-| 4 | `design.md` §7「测试支撑的出口」按本提案改写；删除 `createTestServiceContext` 的遗留说法 | 设计文档 |
+| 1 | `createModuleContext` 入参放宽为 `ModuleContextSource` | `core/boot/modules.ts`（无行为变化） |
+| 2 | `ServiceUnit` 幻影 `Uses` + `defineService` 返回类型 | `core/units.ts`（纯类型） |
+| 3 | `core/test-support/units.ts` + 单测 | 新文件 |
+| 4 | `core/index.ts` 导出 helper 与 `TestUnit` / `TestStoreOptions` / `TestServiceDeps` | 出口 |
+| 5 | demo 增加一条 store 单测与一条 service 单测，作为用法样例 | `demo/` |
+| 6 | `design.md` §7「测试支撑的出口」与 T1 入口表按本提案改写；删除 `createTestServiceContext` 的遗留说法 | 设计文档 |
+
+第 1、2 步各自都是纯重构 / 纯类型，可单独提交且不改变行为；第 3 步依赖它们；第 5 步只加示例。
