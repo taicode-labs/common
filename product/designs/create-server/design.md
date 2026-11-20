@@ -91,6 +91,7 @@
 - **`RouterSchemaTypeRegistry` 是唯一「没人 import 但必须导出」的名字**：业务仓用 `declare module '@taicode/common-server'` 做接口扩展，声明合并要求它出现在根 `.d.ts` 里。
 - **错误类型不在本包导出**：`UserError` / `SystemError` 复用 `@taicode/common-base`（§5.1）。
 - **框架内部形状不导出**：`ConfigAccess` / `ConfigRefreshChannel` / `CompiledModuleDefinition` / `CompiledStoreSeedDefinition` / `createModuleContext` / `runSeeds` / `cleanSeeds` 都留在内部。`RouteInfo` 同样不从包根导出，只作为 `TestServer.routes` 的元素类型出现。
+- **`LoggerLike` 只是结构类型**：logger 由框架内部创建（§7.5），没有创建函数、没有配置面；业务只用 `ctx.log` / `request.log`，需要标注类型时才用 `LoggerLike`。
 - **barrel 只再导出被业务实际用到的符号**：`SERVER_BRAND` / `isServer` / `DEFAULT_LOG_LEVEL` / `REQUEST_ID_HEADER` / `DOC_SPEC_ROUTE` / `signServiceToken` 等**不从包根导出**。
 - **`source/` 目前只有 `core/` 与 `index.ts`**：`schema/` / `redis/` / `redis-queue/` 还在 `old/`（eslint 忽略），**尚未迁回、也未导出**。`cors` 迁回后归 core（零输入，§5.1）；`old/auth` 与 `old/rate-limit` 迁回后成为内置能力（能力单元 + 默认实现 + `override` 指向该单元，§5.2），**不再导出 `createXxxPlugin` 工厂**。
 
@@ -438,7 +439,7 @@ core 是**框架集成能力，禁止替换与修改**，也没有用户可覆�
 | `cookie` | `@fastify/cookie`；domain 从 `server.domain` **请求期现读**（经 `readConfig` 闭包）；`sameSite: 'lax'`，`secure` 由 `ENV === 'production'` 决定 | ✅ |
 | `cors` | `@fastify/cors`；**没有 options**：允许来源只由 config 的 `cors` 键给出、**请求期现读**，`credentials` 固定 `true` | 🚧 |
 | `openapi` | `@fastify/swagger`，**不含任何 UI 插件**，**不注册路由**；`servers: [{ url: '/' }]`，`info.version` 取 `app.version`（必填） | ✅ |
-| `logging` | `createFastify` 总是建 pino logger（level 取 `LOG_LEVEL`，默认 `info`），默认 `redact` 凭证类字段；没有关闭开关 | ✅ |
+| `logging` | logger 是**框架内部对象**（与 env 同一性质）：`createFastify(env)` 内建 pino，level 取 `LOG_LEVEL`（默认 `info`），固定 `redact` 凭证类字段；没有 logging 单元 / config 键 / 插件 / 开关，业务不创建、不配置、不替换。`ctx.log` / `request.log` 是同一实例的派生，`LoggerLike` 只是结构类型。输出口径见 §7.5 | ✅ |
 | 文档出口 | `GET /system/openapi`（`NoLoginRequired`，原样返回、不套信封） | 🚧 |
 | 系统路由 | 另外 4 条：`GET /`、`GET /health`、`POST /system/health`、`POST /system/info`（公开接口不得输出管理员 / 内部配置） | 🚧 |
 
@@ -478,7 +479,7 @@ const redisRateLimit = defineStore({
 - **内置能力即插件**：两者都按普通 plugin 实现（`setup` 里挂 `onRequest` / `preHandler`，`onReady` 做权限上报），由框架前置到 `plugins` 头部（§4.7）。
 - **插件怎么拿到实现**：`auth` 插件 `uses: [auth]`，走标准视图；`rateLimit` 是 store 而 plugin 不能 `uses` store，这一处由框架把 `stores.rateLimit` 的值直接注入插件——唯一破例（§4.2）。
 - **内置能力没有开关**：`auth` / `rateLimit` 总是装配（限流只在路由写了 `config.rateLimit` 时生效；auth 只校验非 `public` 路由）。需要不同的行为时覆盖实现，而不是关掉能力。此外也没有插件预设（`defaultMiddlewares` 已删除）：其它横切能力写自己的 plugin 放进 `plugins`。
-- **默认必须可见**：启动日志写明当前实现来自默认还是覆盖（`auth：默认实现（未覆盖）` / `auth：服务仓实现 "accountAuth"`）。`auth` 的默认是**明确报错**（需要校验的路由返回 `AUTH_NOT_CONFIGURED`），不是静默放行。
+- **默认必须可见**：启动日志写明当前实现来自默认还是覆盖（结构行 `implementedBy: "default"` / `"accountAuth"`，§7.5）。`auth` 的默认是**明确报错**（需要校验的路由返回 `AUTH_NOT_CONFIGURED`），不是静默放行。
 - **默认实现也是单元**：默认值就装在这两个固定键上，所以装配结束后 `ctx.services.auth` / `ctx.stores.rateLimit` 一定可读、出现在 `TestServer` 视图里，`uses` 才引得到——这正是「`uses` 有默认实现可指」的原因。
 - **为什么覆盖单元不是 client**：实现要读配置、调下游，也常常需要自己的 service 或数据库连接；只有 service 能同时看 `stores / configs / clients / services`。`account` 自身也实现 `AuthService`，`verify` 直接调进程内 gateway，不绕 HTTP 回自己。
 
@@ -622,7 +623,7 @@ export interface TestServer<Env, Stores, Configs, Clients, Services> {
 ```text
 resolveAppEnv(loadEnvironment())
 → createFastify(env)                      // logger / trustProxy / requestId 选项
-→ createUnitRegistry(server, env, log)    // validateDefinition；未被覆盖的能力注入默认实现到各层头部；启动自动重跑定时器（unref）
+→ createUnitRegistry(server, env, log)    // validateDefinition；未被覆盖的能力注入默认实现到各层头部；打 [boot] structure；启动自动重跑定时器（unref）
 → attachRegistry(app, registry)           // refreshConfig(app) 的通道
 → buildStores          // create 全部 → init 全部
 → registerCore         // schema + 路由守卫 / cookie / cors / response / openapi / requestId
@@ -637,6 +638,7 @@ resolveAppEnv(loadEnvironment())
 ```
 
 - **内置能力没有单独的注册步**：单元在 `createUnitRegistry` 里就位（未覆盖时注入默认实现，覆盖时就是那个单元本身），插件在 `registerSurfacesOn` 里前置；所以能力走的是与业务单元 / 插件完全相同的构造、`uses` 与执行路径，`generateOpenApi` 也因为不跑这两步而自然跳过它们。
+- **日志两个面（§7.5）**：`createUnitRegistry` 之后、任何单元 `create` 之前打一条 `[boot] structure`（只读声明）；此后每个装配步打一条 `[boot] <stage>`（`info`），单元级明细保持 `debug`。
 - **失败即回滚**：装配阶段任一步抛错 → `registry.close()`（逐单元 dispose）→ `app.close()` → 原样抛出；`listen` 失败 → `app.close()` → 抛出。不会漏掉连接池。
 - **`runSeeds` 排在 `listen` 之前**：端口一旦对外，第一条请求就必须看到完整数据。
 - `createTestServer` 复用**同一条步序**（`assemble()`），只去掉 `listen` 与信号，换成测试 env 结算 + `reset()` / `reprovision()`。
@@ -713,6 +715,58 @@ loadEnvironment({ mode: 'test' })
 - **无 override 参数**：测试要替换依赖时**改组合，不改装配**（换一份 `defineServer` 传入 stub 单元）。一旦允许覆盖，测试就绕过了生产接线，绿得没有证明力。
 - **测试支撑的出口**：装配层 `createTestServer`；单元层 `createTestStore` / `createTestService`（📋 T5，未实现）；工具进程 env 出口 `loadRuntimeEnvironment`。**闸门 / 派生函数一律不导出**。
 
+### 7.5 启动日志：结构与过程（结构与阶段行 🚧）
+
+**logger 归框架内部，与 env 同一性质**：`createFastify(env)` 里建 pino；`LOG_LEVEL` 是唯一能影响它的 env；`redact` 固定。没有 logging 单元、没有 config 键、没有插件、没有开关——业务代码不创建 logger、不注入 logger、不换 transport。单元 / 插件拿到的是同一实例派生的 `ctx.log`，路由拿 `request.log`；`LoggerLike` 只是方法形状的类型，公共契约里没有「怎么建」。
+
+**两个输出面，先结构、后过程**：装配开始先给「这个服务由什么组成、彼此怎么依赖」，装配与初始化各步再给「现在走到哪、花了多久」。两面都是 `info`，同一次启动里连续输出。
+
+| 面 | 时机 | 一条记录 | 约束 |
+|---|---|---|---|
+| 结构 | `createUnitRegistry` 之后、任何单元 `create` 之前 | `msg='[boot] structure'`：`service` / `version` / `stores` / `configs` / `clients` / `services` / `plugins` / `routes` | **只读声明**（不读 env / config / 单元值）；层序 + 声明序；**一次一条**，不逐单元刷屏；只有名字 / `uses` / 标记，没有配置值与凭证 |
+| 过程 | 每个装配步 | `msg='[boot] <stage>'`：`stage` / `elapsedMs` / 该步计数（`units=3`、`routes=12`…）；`listen` 行带地址；`plugins` 行带各能力的实现来源 | 步名固定：`env` / `stores` / `core` / `configs` / `clients` / `services` / `plugins` / `routes` / `ready` / `seeds` / `listen`；单元明细 `[module] created` / `[module] initialized` 保持 `debug` |
+
+结构行的字段形状（关系由每个单元的 `uses` 表达，不画 ASCII 树——一条记录既干净又能按字段查）：
+
+```jsonc
+{
+  "msg": "[boot] structure",
+  "service": "account", "version": "1.0.0",
+  "stores":   [{ "name": "database" }, { "name": "rateLimit", "implementedBy": "default" }],
+  "configs":  [{ "name": "settings", "uses": ["system"] }],
+  "clients":  [{ "name": "gateway", "uses": ["settings"] }],
+  "services": [{ "name": "auth", "implementedBy": "accountAuth", "uses": ["gateway", "permissionService"] }],
+  "plugins":  [{ "name": "auth", "source": "builtin" }, { "name": "requestTiming", "source": "user" }],
+  "routes":   [{ "method": "GET", "path": "/todos", "operationId": "todo.list", "access": "public" }]
+}
+```
+
+- 能力键永远是 `name`（`auth` / `rateLimit`）；`implementedBy` 写当前生效实现：`default` 或覆盖单元的名字。
+- `plugins` 的 `source` 区分框架前置（`builtin`）与业务声明（`user`），**顺序就是执行序**；能力行还写明实现来源与后端（`auth=default`、`rateLimit=default/memory`），对应 §8 的启动可见性要求。
+- `access` 原样来自路由声明（`public` / 角色 key 数组）。
+- 字段名全拼且固定：`service` / `stage` / `unit` / `elapsedMs` / `requestId`。
+
+过程行样例（部署时读这一段就知道卡在哪）：
+
+```text
+[boot] env       ENV=development  API_PORT=8080
+[boot] stores    2 units   38ms
+[boot] core      5 steps   12ms
+[boot] configs   3 units   41ms
+[boot] clients   1 unit     6ms
+[boot] services  4 units   25ms
+[boot] plugins   3 plugins  auth=default  rateLimit=default/memory  3ms
+[boot] routes    12 routes  9ms
+[boot] ready     31ms
+[boot] seeds     2 seeds   17ms
+[boot] listen    0.0.0.0:8080  1.4s
+```
+
+- **失败只报一次**：入口在每个装配步外面兜住错误，先打一条 `[boot] failed`（`stage` + 出错单元 `unit`，如果有），再回滚并原样抛出；单元内部不重复刷 `error`。
+- **`createTestServer` 同两套输出**：结构行 + 阶段行照打（要安静就设 `LOG_LEVEL`），「测试看到的结构」必须与生产同源。
+- **`generateOpenApi` 不打这两套**：`createDocumentFastify()` 没有 logger，出 spec 路径一条请求都不发；它的结构产物就是文档本身。
+- **没有 pretty / transport 开关**：输出给采集端，格式化与投递留给部署侧。
+
 ---
 
 ## 8. 不可动契约（回归红线）
@@ -726,6 +780,7 @@ loadEnvironment({ mode: 'test' })
 | 错误码字面量 | `NOT_IMPLEMENTED` / `INVALID_INPUT` / `UNKNOWN_ERROR` / `CONFIG_UNAVAILABLE` 等不得重命名 |
 | 服务名 | `account` / `expense` / `notice` / `release` / `observai`（权限注册键） |
 | 请求 ID | 进日志 + 进响应 header `x-request-id`；不进响应体；日志字段键名全拼 `requestId` |
+| 日志 | 由框架内部创建（`LOG_LEVEL` 是唯一入口），业务不创建 / 不配置 / 不替换；启动固定输出一条结构行 + 每阶段一条过程行；字段 `stage` / `unit` / `elapsedMs` 固定；凭证打码；失败必须带 `stage`（§7.5） |
 | 错误判定 | `UserError.is()` / `SystemError.is()`（品牌守卫），**不用 `instanceof`** |
 | 单元可见性 | `ctx` 只含 `uses` 声明过的键；`env` 只属 store / config；路由拿不到 `stores` |
 | 声明序 | 同层只能引用前面声明的单元；关闭按层逆序 + 层内逆序 |
@@ -754,7 +809,7 @@ loadEnvironment({ mode: 'test' })
 - **后台资源仓**：queue consumer / cron 经 service 的 `init()` / `dispose()` 承接。
 - **测试数据改走 store `seeds`**（§4.8）：把散落在 `test/prisma.ts` / `helpers/database/reset.ts` / `beforeEach` 里的清库与灌样本逻辑搬成 seed 模块，列进所属 store 的 `seeds`。文件级装配一次，用例靠唯一数据隔离。
 - **必须同步改造的调用点**：`prisma.config.ts`、`test/global-setup.ts`、`test/prisma.ts`、`scripts/seed-*.ts` 改调 `loadRuntimeEnvironment()`；`vitest.config.ts` 不再做 env / 数据库结算，只保留 `API_PORT=0`。
-- **迁移注意（行为变更）**：① 日志**始终开启**，需注入 `LOG_LEVEL`；② `cors` 开始读配置，迁移前核对各环境 `cors` 行；③ 配置**不再是启动期快照**（Proxy 活视图 + 节拍刷新），管理端写完配置要立刻生效时调 `refreshConfig(app)`；④ 同层 service 可以互相依赖，但**只能向前**。
+- **迁移注意（行为变更）**：① 日志**始终开启且输出口径固定**（结构行 + 阶段行，§7.5），需注入 `LOG_LEVEL`，业务仓不接 logger；② `cors` 开始读配置，迁移前核对各环境 `cors` 行；③ 配置**不再是启动期快照**（Proxy 活视图 + 节拍刷新），管理端写完配置要立刻生效时调 `refreshConfig(app)`；④ 同层 service 可以互相依赖，但**只能向前**。
 - **落点顺序**：`M0`（common 落地）→ `M1`（`release` + `notice`）→ `M2`（`expense` + `observai`）→ `M3`（`account`）。每仓独立 PR，不跨仓合批。
 
 ---
@@ -783,6 +838,7 @@ loadEnvironment({ mode: 'test' })
 18. **`generateOpenApi` 不构造任何单元**：不跑 stores / configs / clients / services / plugins / seeds，不加载 `.env`；路由注册期不得读取视图（规则 C）。
 19. **`clean` 只属于 store**：持久数据只归 store，service / client 的 `clean` 无主（service 在 store 之后执行，client 不持有数据），config 的 `clean` 永远不被调用。内存态复位归 `reprovision()`；类型上只有 store 定义能写 `clean`。
 20. **内置能力 = 能力单元 + `override` 指向该单元 + 自动前置的 plugin**（2026-11-20，override 形态同日改为对象引用）：`auth`（service 单元）/ `rateLimit`（store 单元）由框架导出，单元的 `Value` 就是能力契约（`AuthService` / `RateLimitStore`），默认实现由单元自带；框架把它排在该层最前面，所以 `ctx.services.auth` / `ctx.stores.rateLimit` 可读、`uses: [auth]` 永远指向当前生效实现。覆盖只能通过 `override: <能力单元>` 声明目标（不是字符串），**单元名自取**，`create` 返回类型由目标单元推导，指错单元 / 指错层都是编译错误；`name` 恰好等于能力键 → 装配期重复名错误，同一能力两个覆盖 → 装配期报错。两个能力都按普通 plugin 实现并由框架放在 `plugins` 头部（auth → rateLimit → 业务插件），没有独立注册步骤；`defineServer` 的形状不变。
+21. **logger 是框架内部对象，日志分「结构 / 过程」两个面**（2026-11-20）：与 env 同级，由 `createFastify(env)` 建好（`LOG_LEVEL` 是唯一旋钮），没有 logging 单元 / 配置键 / 插件 / 开关；业务只用 `ctx.log` / `request.log`。装配开始打一条 `[boot] structure`（层序、`uses`、能力实现来源、插件执行序、路由与 `access`，只读声明），此后每步一条 `[boot] <stage>`（`info`，带 `elapsedMs` 与计数），单元明细留 `debug`；失败由入口记一次 `[boot] failed`（带 `stage` / `unit`）后回滚并原样抛出。
 
 ### 10.2 已被取代的裁定（只作历史，不得照着实现）
 
