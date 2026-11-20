@@ -171,16 +171,20 @@ service，也不给 `app`：
 
 ```
 闸门 → cleanSeeds()（seed 逆序，各自回滚自己写下的数据）
-     → clean()（stores → clients → services，configs 重跑）
+     → clean()（stores → clients → services，各按声明序）
      → 重放 readyTasks
      → 重放 store seeds    ← 预置数据是基线的一部分
-     → 重跑 configs
+     → 重跑 configs（整条 reset 只在这里刷新一次）
 ```
 
 `cleanSeeds()` 先跑：store 数据还在，seed 才能按自己的标记精确回滚；随后 `clean()` 再整体
 清一遍，所以没写 `clean` 的 seed 也不会留下残留。两者都会把种子清掉，不重放就丢基线——
 「reset 回到初始现场」必须对新 `createTestServer()` 出来的实例同样成立。`reprovision()` 走
 同样的口径（cleanSeeds → clean → close → 重新装配），预置数据在重新装配时自然重放。
+
+**它不是 `beforeEach` 的默认动作**：reset 的每一步都是真实 IO。测试应文件级装配一次
+（`beforeAll`），用例靠唯一数据隔离；只有断言基线 / 全局数据的用例才调用 `reset()`，
+`reprovision()` 只留给确实要清内存态的用例。
 
 ### 2.4 失败、幂等与 config 刷新
 
@@ -190,8 +194,9 @@ service，也不给 `app`：
   不再执行。清理是基线的一部分，吞掉错误只会让下一次用例踩在不确定的数据上。
 - **必须幂等**：development 每次启动都会重跑且**不会先清空数据**；契约按这个最严情况写
   （upsert / 先删后写）。测试里因为先 `clean()` 所以看起来无所谓，但不能依赖它。
-- **装载后刷新 configs**：`runSeeds` 结束时走一次 `configRefresh.refresh()`，让写配置源
-  （如 `SystemConfig` 表）的预置数据在同一次装配内生效。手动刷新路径把错误抛给调用方，所以
+- **装载后刷新 configs**：`runSeeds` 返回「是否有 seed 被装载」，装配入口在有 seed 时刷新
+  一次，让写配置源（如 `SystemConfig` 表）的预置数据在同一次装配内生效；`reset()` 在重放后
+  无论有没有 seed 都刷新一次（整条路径只刷新一次）。手动刷新路径把错误抛给调用方，所以
   刷新失败同样让入口失败；只有定时刷新那条路径才保留上一份。
 
 ---

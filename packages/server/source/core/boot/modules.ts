@@ -93,7 +93,7 @@ export interface UnitRegistry<Env = unknown> {
   readonly routes: RouteInfo[]
   /** 停掉自动刷新并逐层逆序 `dispose()` */
   close(): Promise<void>
-  /** 测试复位：逐层正序 `clean()`，再重跑 configs（不重跑 `init()`） */
+  /** 测试复位：逐层正序 `clean()`（不重跑 `init()`；configs 由 reset 在重放 seeds 后刷新） */
   clean(): Promise<void>
 }
 
@@ -434,10 +434,13 @@ export async function disposeUnits(registry: UnitRegistry): Promise<void> {
 }
 
 /**
- * 测试复位：`stores` → `clients` → `services` 各按声明序 `clean()`，然后重跑 configs。
+ * 测试复位：`stores` → `clients` → `services` 各按声明序 `clean()`。
  *
  * 不重跑 `init()`、不重建连接：内存态（限流桶、缓存）的复位属于「重新装配」，
  * 那是 `reprovision()` 的事；这里只做**数据行 / 缓存 / 缓冲**的清理。
+ *
+ * 不刷新 configs：`reset()` 在重放 seeds 之后统一刷新一次（config 可能依赖 seed 数据，
+ * 在清空与重放之间刷新既浪费又可能读到半成品）。
  */
 export async function cleanUnits(registry: UnitRegistry): Promise<void> {
   const layers: [ModuleKind, readonly ModuleUnit[], Record<string, unknown>][] = [
@@ -456,6 +459,4 @@ export async function cleanUnits(registry: UnitRegistry): Promise<void> {
       registry.log.debug({ service: registry.service, unit: `${kind}:${unitDefinition.name}`, stage: 'clean' }, '[module] cleaned')
     }
   }
-
-  await registry.configRefresh.refresh()
 }

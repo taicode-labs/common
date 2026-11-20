@@ -478,7 +478,7 @@ T1 的「三个入口消费同一份定义」在本文变成四个：`startServe
 | 单独导出的 `createTestClient(server, app)` | 装配已经同时持有定义与实例；外部工厂要多传一遍 `server`，而且两个参数能配错（§1.1） |
 | `buildApp` 产出 `api` | `buildApp` 只做结构初始化、组装与检查（§2.3）；类型化客户端是测试入口的便利面，不属于纯装配结果 |
 | 把客户端方法直接摊在 `TestServer` 上 | `operationId` 与 `reset` / `app` 等字段可能撞名；`api` 命名空间把派生面与实例面分开 |
-| 自动 `reset()` / 自动断言信封 | T1 §11：重置与断言都交给 `beforeEach` 与显式测试，不做语法糖 |
+| 自动 `reset()` / 自动断言信封 | T1 §11：重置由用例显式调用（且不作为 `beforeEach` 默认动作），断言交给显式测试，不做语法糖 |
 | `client.call('operationId', …)` 字符串入口 | 动态字符串会让方法名退化成 `string`，类型安全全部丢失；要动态就用 `app.inject()` |
 | 按 OpenAPI 生成客户端代码 | 构建链多一步、产物要版本对齐；类型从 `defineRouter` 直接推即可，无需中间文档 |
 | query 的嵌套对象序列化 | 只支持标量与数组；其它形状抛使用错误，不猜测 Fastify 的 parser 配置 |

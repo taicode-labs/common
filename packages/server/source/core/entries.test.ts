@@ -28,6 +28,7 @@ interface DemoState {
   storeCleans: number
   storeDisposes: number
   serviceInits: number
+  configCreates: number
   readyTasks: number
   /** 各层 `create(ctx)` 实际拿到的键（验证类型隔离在运行期同样成立） */
   storeContextKeys: string[]
@@ -43,6 +44,7 @@ function createDemo() {
     storeCleans: 0,
     storeDisposes: 0,
     serviceInits: 0,
+    configCreates: 0,
     readyTasks: 0,
     storeContextKeys: [],
     configContextKeys: [],
@@ -68,6 +70,7 @@ function createDemo() {
   const settings = defineConfig({
     name: 'settings',
     create: (ctx) => {
+      state.configCreates += 1
       state.configContextKeys = Object.keys(ctx)
       return { version: state.version }
     },
@@ -328,7 +331,8 @@ describe('createTestServer', () => {
       expect(state.readyTasks).toBe(2)
       expect(state.serviceInits).toBe(1)
       expect(state.storeCreates).toBe(1)
-      // 除了 clean()，还要重跑 configs：活视图立刻读到新的一份
+      // 除了 clean()，还要重跑 configs：活视图立刻读到新的一份；整条 reset 只刷新一次
+      expect(state.configCreates).toBe(2)
       expect(ts.configs.settings.version).toBe(2)
     } finally {
       await ts.app.close()

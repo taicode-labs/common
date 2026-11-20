@@ -215,23 +215,23 @@ export async function cleanServerUnits(params: CleanServerUnitsParams): Promise<
 - 装载 / 清理原语保留为**内部函数**（`core/boot/seeds.ts` 的 `runSeeds()` / `cleanSeeds()`），只被装配链路与 `reset()` / `reprovision()` 调用；**不从包里导出**（业务侧只写 `defineStoreSeed` 模块并列进 store 的 `seeds` 数组，见 `design.md` §4.5）；
 - `TestServer.seeds`（已发现的 seed 名单）**不存在**：它是装配期的中间产物，而它唯一的用法「再装一遍基线」正是 `reprovision()` 本身。外面既没有 `runSeeds` 可拿它做什么，也没有第二个入口需要它——挂出去只会让人以为「我该自己编排装载顺序」，与 `resourceUnits` 是同一类外漏；
 
-### 4.3 迁移：32 处 `beforeEach` 怎么写
+### 4.3 迁移：32 处 `beforeEach` 怎么改
 
-account 里 `beforeEach(() => testServer.resetTestData())` 共 **32 处**（三仓合计更多）。统一改成：
+account 里 `beforeEach(() => testServer.resetTestData())` 共 **32 处**（三仓合计更多）。**不要机械替换成逐用例 `reprovision()`**：它要重建连接与实例，是整条链路里最贵的一步。改成文件级装配、按需复位：
 
 ```ts
 let server: TestServer<...>
 beforeAll(async () => { server = await createTestServer(app) })
-beforeEach(async () => { server = await server.reprovision() })
 afterAll(async () => { await server.app.close() })
 ```
 
-两点必须写进迁移说明：
+三点必须写进迁移说明：
 
-1. **`reprovision()` 返回新实例**，所以 `server` 不能是 `const`，也不能在 `beforeAll` 里捕获后再也不更新；用例内一律读 `server`（而不是解构出来的 `app` / `resources`）——旧引用属于已关闭资源。
-2. **`reprovision()` 必须是廉价的**，否则 32 个文件的 `beforeEach` 会慢到不可接受。**这是本节对 §2.3 的追加约束**：结构同步（`prisma migrate deploy` / `db push`）绝不能放在 `resources.setup()` 里——那会让它每次 `reprovision()` 都跑一遍。结构属于 **npm script / `globalSetup`（每个进程一次）**；`resources.setup()` 只做「打开连接、预热」这类毫秒级动作。
+1. **默认不在 `beforeEach` 里复位**：用例靠唯一数据（唯一 email / 业务键 / `randomUUID()`）互相隔离，读基线数据的断言不受影响。
+2. **只有需要基线的用例才 `await server.reset()`**：放在最小的 `describe` 里，一次 `beforeEach` 覆盖该组；`reset()` 仍是真实清库 + 重放 seed，不能当全局默认动作。
+3. **`reprovision()` 只在确实要清内存态（限流桶、缓存、客户端连接）时用**：它返回新实例，所以 `server` 不能是 `const`；用例内一律读 `server`，旧引用属于已关闭资源。结构同步（`prisma migrate deploy` / `db push`）仍然只能在 **npm script / `globalSetup`** 里跑一次，绝不放进 `resources.setup()`。
 
-> 换言之：`setup()` 里能放什么，由「`reprovision()` 是否会被逐用例调用」倒推。这是上一版提案没有的约束，也是撤销 `syncTestSchemaStructure`（§2.3）之后唯一正确的落点。
+> 换言之：`setup()` 里能放什么，由「它会不会被 `reset()` / `reprovision()` 反复执行」倒推。逐用例路径只允许 `reset()`，而 `reset()` 也必须保持最小：`clean()` 用一条 `TRUNCATE … CASCADE` / `deleteMany`，seed 只放基线必需的数据。
 
 ### 4.4 验收
 
@@ -290,15 +290,20 @@ async function assemble(...): Promise<TestServer<...>> { … }
 
 理由是**分层职责**：`resourceUnits` 存在唯一意义是给 `reprovision()` 排清理序，而这个能力已经下沉为 `cleanServerUnits()`（§3.3）。一旦它在返回值上，测试就能绕过 `reprovision()` 自己拼清理流程——那又是「两条路径」的老问题。
 
-用法（**它是唯一的用例间重置入口**，场景不止「中途换世界」，而是默认就在 `beforeEach` 里）：
+用法（**只在需要重新供给内存态时调用**，不是 `beforeEach` 的默认动作）：
 
 ```ts
 let server = await createTestServer(defineServer({ ... }))
-beforeEach(async () => {
-  server = await server.reprovision()
-})
 afterAll(() => server.app.close())
+
+it('限流桶从零开始', async () => {
+  server = await server.reprovision()   // 仅这一组需要干净内存态
+  // …
+})
 ```
+
+日常用例靠唯一数据隔离；需要回到数据基线时调用 `server.reset()`（实例与连接不变），
+不要把 `reprovision()` 放进文件级 `beforeEach`——每次都会重建连接与实例。
 
 ### 5.3 执行序（固定）
 
@@ -574,7 +579,7 @@ account 的 `packages/server/testing/`（装配/身份/请求/`given.*`）**不�
 | `createTestAuthClient`（测试用 `AuthClient`） | 让测试绕开整条鉴权链路，与「同一套装配」冲突 | 不提供；改 `signIn()` / `signOut()` |
 | `defineTestAuth` / 单独的 auth seed | 登录就是应用自己的路由，再加一层适配器等于绕过路由与中间件，还要重写 cookie 装配 | **不提供**（§6.3/6.4）。`signIn()` 直接 `inject` 真实登录路由 + 真实账号密码 |
 | 框架接管 `Date` 的可替换性（T9） | 不是 common 该考虑的；vitest 对 `Date` / 定时器的 mock 已足够 | 不做 |
-| 装配末尾自动 reset（本文件上一版的 §6） | 与 `clean()` + `reprovision()` 的显式模型重复；「干净世界」交给 `beforeEach` 一句 `reprovision()` | 不做；写进迁移文档 |
+| 装配末尾自动 reset（本文件上一版的 §6） | 与 `clean()` + `reset()` / `reprovision()` 的显式模型重复；复位是真实 IO，不能默认每用例执行 | 不做；迁移文档要求文件级装配、按需复位 |
 | `inject` / `post` 请求语法糖 | C1 不满足（只有 account 有 15 份） | 进 account 仓内 kit |
 | `waitFor` / `pollUntil` | C1/C4 不满足（四仓共 5 处 `setTimeout` 且非轮询） | 不做；队列已有 `waitQueueCompletion` |
 | 确定性 ID 生成器 | C1 不满足（四仓 0 处 `randomUUID` 冲突证据；requestId 已有 `x-request-id` 注入缝） | 不做 |

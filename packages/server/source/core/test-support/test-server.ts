@@ -71,25 +71,33 @@ export interface TestServer<Env, Stores extends readonly StoreUnit[], Configs ex
   /** 已注册的业务路由（`method` / `path` / `operationId` / `access`） */
   readonly routes: readonly RouteInfo[]
   /**
-   * **用例之间的默认复位**：实例不变、连接不断。
+   * **回到装配后的基线**：实例不变、连接不断。
    *
    * ```
    * 闸门 → cleanSeeds()（seed 逆序）→ clean()（stores → clients → services，各按声明序）
-   *   → 重放 onReady 基线任务 → 重放 store seeds → 重跑 configs
+   *   → 重放 onReady 基线任务 → 重放 store seeds → 重跑 configs（一次）
    * ```
    *
    * 回到的是**装配后的基线**（含 store 预置数据），不是空服务：`clean()` 会把种子一起清掉，
    * 不重放就和新装配出来的实例不一致。seed 的 `clean` 先跑，是为了让它按自己写下的标记
    * 精确回滚——此时 store 数据还在。
    *
+   * **它不是 `beforeEach` 的默认动作**：这里的每一步都是真实 IO（清库、重放 seed、重跑
+   * config），开销由各单元的实现决定。推荐**每个文件装配一次**（`beforeAll`），用例靠
+   * 唯一数据隔离；只有断言基线 / 全局数据的用例才显式调用 `reset()`。
+   *
    * 不重跑 `init()`：限流桶、进程内缓存这类**内存态**拨不回去，要清它们请用 `reprovision()`
-   * ——重新装配一次，`init()` 重跑，内存态天然是初始值。
+   * ——重新装配一次，`init()` 重跑，内存态天然是初始值。`reprovision()` 会重建连接与实例，
+   * 更不适合逐用例调用。
    */
   reset(): Promise<void>
   /**
    * **重新装配一个新实例**（换一份干净的内存态）：清数据 → 关旧实例 → 按同一份 env 快照重跑装配。
    *
    * 返回的是**新对象**；旧对象上的 `app` / `stores` / `services` 已失效。
+   *
+   * 会重建连接与实例，成本远高于 `reset()`：**只用于确实需要重置内存态（限流桶、缓存、
+   * 客户端连接）的用例**，不要放进文件级的 `beforeEach`。
    */
   reprovision(): Promise<TestServer<Env, Stores, Configs, Clients, Services>>
 }
@@ -130,7 +138,10 @@ async function assemble<Env, Stores extends readonly StoreUnit[], Configs extend
   await app.ready()
   await runReadyTasks(registry)
   // 入口闸门已经保证可清理环境：这里无条件装载，失败即整个入口失败
-  await runSeeds(registry)
+  if (await runSeeds(registry)) {
+    // seed 可能写配置源：同一次装配内读到的必须已经是新值
+    await registry.configRefresh.refresh()
+  }
 
   log.info({ service: registry.service, database: maskDatabaseUrl(env.DATABASE_URL), env: env.ENV }, '[test-server] ready（测试实例不会监听端口）')
 
@@ -153,6 +164,8 @@ async function assemble<Env, Stores extends readonly StoreUnit[], Configs extend
       await runReadyTasks(registry)
       // store seeds 同样是基线的一部分（`clean()` 已把它清掉）；`reprovision()` 经重新装配自然重放
       await runSeeds(registry)
+      // 无论有没有 seed，reset 后都要按当前数据重跑一次 configs；整条路径只在这里刷新一次
+      await registry.configRefresh.refresh()
     },
     async reprovision(): Promise<TestServer<Env, Stores, Configs, Clients, Services>> {
       assertCleanableEnvironment(env.ENV)

@@ -93,8 +93,9 @@ export async function startServer<Env, Stores extends readonly StoreUnit[], Conf
   await runReadyTasks(registry)
 
   // 生产环境本来就不该有预置数据：跳过而不是抛错（`createTestServer` 由闸门决定）
-  if (CLEANABLE_ENVS.includes(env.ENV)) {
-    await runSeeds(registry)
+  if (CLEANABLE_ENVS.includes(env.ENV) && (await runSeeds(registry))) {
+    // seed 可能写配置源（如 SystemConfig 表）：同一次装配内读到的必须已经是新值
+    await registry.configRefresh.refresh()
   }
 
   try {
