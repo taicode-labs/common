@@ -409,6 +409,4 @@ export async function createTestApp(options: { routes?: AnyRouter[]; user?: Auth
 - [ ] `prisma.config.ts` / globalSetup 改用 `loadRuntimeEnvironment()`
 - [ ] 路由测试 `createTestServer` + harness；业务单测直连工厂
 - [ ] `generateOpenApi` 产出 `packages/console/build/openapi.json`
-- [ ] `http-callback/processor`：当前未接线（保持现状），待产品确认后再决定接线或删除
-
-> 说明：最后一项是**保持现状的待定项**，迁移完成时它仍是未勾选状态，属于预期。
+- [x] `http-callback/processor` 及其 send-record 服务、单测已删除（历史上从未接线，无任何消费方；表结构暂留，未做迁移）
