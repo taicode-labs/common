@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-import { responseEnvelopeSchema } from '../builtin/response/index.js'
+import { createSuccessResponse, responseEnvelopeSchema } from '../builtin/response/index.js'
 import { routerSchema } from '../builtin/schema/index.js'
 
 import type { AuthCookieOptions } from '../builtin/cookie/index.js'
@@ -283,6 +283,11 @@ export function compileRouter(router: AnyRouter, views: CompiledViews): Compiled
     }
     if (isCreated(result)) {
       return reply.code(201).send(result[CREATED])
+    }
+    // `null` 是合法业务数据（如「没有可用更新」）：信封必须由路由层显式构造。
+    // 交给 preSerialization 会被当作「没有载荷」原样透传，随后与响应 schema 冲突。
+    if (result === null) {
+      return createSuccessResponse(null)
     }
     return result
   }

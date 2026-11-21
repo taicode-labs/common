@@ -87,4 +87,36 @@ describe('响应包装器', () => {
     expect(Object.getOwnPropertySymbols(created({ id: 1 }))).toHaveLength(1)
     expect(Object.getOwnPropertySymbols(raw(() => undefined))).toHaveLength(1)
   })
+
+  it('handler 返回 null 时由路由层构造成功信封（nullable data 不会被当成空载荷）', async () => {
+    const nullableRouter = defineRouter({
+      method: 'POST',
+      path: '/maybe',
+      operationId: 'getMaybe',
+      summary: '可能为空',
+      access: 'public',
+      response: z.object({ id: z.string() }).nullable(),
+      handler: () => null,
+    })
+    const compiled = compileRouter(nullableRouter, { configs: {}, clients: {}, services: {} })
+    const request = {
+      log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
+      params: {},
+      query: {},
+      body: {},
+      headers: {},
+      method: 'POST',
+      url: '/maybe',
+      ip: '127.0.0.1',
+      id: 'req-1',
+      user: undefined,
+    }
+    const reply = { code: () => reply, send: () => reply, header: () => reply }
+
+    await expect(compiled.handler(request as never, reply as never)).resolves.toEqual({
+      status: 'SUCCESS',
+      message: 'ok',
+      data: null,
+    })
+  })
 })

@@ -423,6 +423,7 @@ export type TestInject = (options: InjectOptions) => Promise<LightMyRequestRespo
 - `reset()` 回到的是**基线**（默认 seeds），不是空库：断言数量时把基线算进去。
 - **不要给 service 单测另造取库函数**（`createTestDb` / `resetTestDatabase` 这类「测试专用口子」）：它们只会在生产装配之外漂移。拿 `testApp.db` 写用例数据、拿 `testApp.testServer.services.*` 断言业务，`routes: []` 就是唯一差别。**清表实现只有一份**（`stores/<store>/seeds/clean.ts`）。
 - 共享基线数据放 `stores/<store>/seeds/<feature>/`；只服务单个用例的 insert 留在用例里（用例特有数据不是 fixture，不要为了「统一」而抽出去）。
+- **测试里改配置走生产路径**：服务依赖的配置（如 release 的 storage）在路由测试里写成 `SystemConfig` 记录，再调 `testApp.refresh()`——和 `POST /system/config/update` 之后的行为完全一致。不要在 harness 里再加一个「测试配置入口」，也不要给 config 单元塞 mock。
 - `source/test/` 只放**装配 harness**（`app.ts`）。env 分层、测试库结算、建表这些进程级准备属于工具进程，交给 `scripts/`，不要写 `globalSetup`：
 
 ```js
@@ -465,7 +466,7 @@ env 文件**只在工作目录查找**：每个包的 env 留在自己的包里�
 
 ## 13. 常见坑
 
-1. **路径冲突**：应用自己的 `GET /`、`GET /health` 与内置系统路由重复 → Fastify 启动即报错。迁移时先删同名路由。
+1. **路径冲突**：应用自己的 `GET /`、`GET /health`、`POST /system/info`、`POST /system/health`、`GET /system/openapi` 与内置系统路由重复 → Fastify 启动即报错。迁移时先删同名路由；内置 `/system/info` 已经返回 `{ version, runtime }`，应用不要再定义一份（release 实测：旧 `/system/info` 被内置路由遮蔽，spec 里只剩框架版本）。
 2. **config 返回 `null`**：core 直接读 `server.cookieNames`，`null` 会在启动后面的阶段炸。默认值必须在 config 单元里。
 3. **`created()` 文档写 200**：忘了 `status: 201`。
 4. **`uses` 顺序**：service 引用同层 service 时，被引用者必须声明在数组更前面。
@@ -483,7 +484,10 @@ env 文件**只在工作目录查找**：每个包的 env 留在自己的包里�
     对象索引签名是必选的，而 Prisma 的 `JsonObject` 是可选索引签名，两者互不 assignable，最后只能靠强转收场。
     做法：定义 `jsonSchema`（读取/输出，类型取 `Prisma.JsonValue`）与 `jsonObjectSchema`（写入侧，`Record<string, JsonValue>`），
     两者都能直接交给 Prisma；写入侧不接受顶层 `null`（顶层 null 在 Prisma 里要用 `Prisma.JsonNull` 表达）。
-16. **在脚本里自己实现 env**：框架在**首次 import** 时快照 `process.env` 作为「外部注入」，且这是唯一能压过 `.env.local` 的通道。脚本里写 `process.env.ENV ??= 'test'` 再「晚一点」import 框架，等于绕过分层、把顺序变成隐式约定；写静态 import 又会被 `.env.local` 的 `ENV=development` 抢先，`.env.test*` 根本不加载。正确做法只有一个：测试入口调 `loadEnvironment({ mode: 'test' })`，运行期调 `loadRuntimeEnvironment()`，`ENV` 与层名都不出现在业务代码里。
+16. **返回 `null` 的成功响应**：handler 返回 `null`（例如「没有可用更新」）必须由路由层包成信封；`preSerialization` 只处理非空载荷，裸 `null` 会与响应 schema 冲突并变成 500。框架已在 `compileRouter` 里统一处理（`response` 声明 `.nullable()` 即可），业务路由不要再手写信封或 `raw()`。
+17. **错误码未声明**：`UserError.define` / `SystemError.define` 之外的类型会在抛出的那一刻才炸。迁移旧代码时先把用到的码补进 `source/errors.ts`（release 补了 `EXTERNAL_SERVICE_ERROR`、`SECURITY_CODE_REQUIRED`、`SYSTEM_NOT_INITIALIZED`）。
+18. **`SystemConfig` 没进基线 seed 的 `clean`**：`reset()` 会保留上一个用例写的配置，后续用例拿到的不是默认值。基线的 `clean` 要删 `systemConfig`，让 config 单元回到 `fallback`；fallback 必须是完整对象（见坑 2）。
+19. **在脚本里自己实现 env**：框架在**首次 import** 时快照 `process.env` 作为「外部注入」，且这是唯一能压过 `.env.local` 的通道。脚本里写 `process.env.ENV ??= 'test'` 再「晚一点」import 框架，等于绕过分层、把顺序变成隐式约定；写静态 import 又会被 `.env.local` 的 `ENV=development` 抢先，`.env.test*` 根本不加载。正确做法只有一个：测试入口调 `loadEnvironment({ mode: 'test' })`，运行期调 `loadRuntimeEnvironment()`，`ENV` 与层名都不出现在业务代码里。
 
 ---
 
@@ -503,3 +507,59 @@ env 文件**只在工作目录查找**：每个包的 env 留在自己的包里�
 - [ ] 路由测试与 service 单测都走 `createTestApp`（单测传 `routes: []`），从装配后的实例取 service
 - [ ] `generateOpenApi` 产出 `packages/console/build/openapi.json`
 - [x] `http-callback/processor` 及其 send-record 服务、单测已删除（历史上从未接线，无任何消费方；表结构暂留，未做迁移）
+
+---
+
+## 15. release-service 迁移实录（第二个项目）
+
+release 的形态与 notice 不同（无后台 worker、按产品/版本/归档组织、控制台消费 OpenAPI），迁移中补充了以下实证：
+
+| 场景 | 结论 |
+| --- | --- |
+| 旧 `GET /`、`GET /health`、`POST /system/info` | 全部由框架内置取代，应用侧删除；控制台读取内置 `/system/info` 的 `{ version, runtime }`，不再依赖自定义 `adminUsernames` |
+| 服务需要管理员配置（storage） | `defineConfig` 读 `SystemConfig` + `fallback` 完整默认值；路由测试写 `SystemConfig` 后 `refresh()`，与生产写后生效同路径 |
+| `update` 路由返回 `null` | `response: BaseReleaseSchema.nullable()`；框架 `compileRouter` 负责把 `null` 包成信封（见坑 16） |
+| `systemSetup` 重复初始化 | `UserError('SYSTEM_ALREADY_INITIALIZED')` → 400；不再是 500 |
+| 归档文件名上限 | schema 上限 255 与数据库一致，超长直接 `INVALID_INPUT`；测试期望 400 |
+| 控制台客户端 | `build:api` 显式读 `packages/server/output/openapi.json`；account 客户端仍从 account 网关拉取；两者分 target 生成 |
+| 测试库 | `.env.test` 由 `.env.test.example` 生成、**不入库**（含口令，`ENV=test` + `schema=release_test`）；`scripts/test.js` 先 `prisma db push` 再跑 vitest |
+
+验证口径：`tsc --noEmit`、`eslint`、`build:openapi`（32 个端点，含 5 个内置系统端点）、`vitest run` 14 个文件 / 180 个用例全部通过。
+
+## 16. 交付物：镜像 / Helm / CI（release 实证）
+
+应用跑通只是第一步；「可上线」还要求交付物与框架的约定一致。以下是 release 与 notice
+统一后的标准形态，新项目直接照抄，不要维护第二套：
+
+### 16.1 单镜像（nginx + node）
+
+| 约定 | 原因 |
+| --- | --- |
+| `vendor/*.tgz` 随仓库提交，Dockerfile 先 `COPY vendor` 再 `pnpm install` | CI / Docker 只看得到本仓库，不能依赖 `file:../common` |
+| 构建阶段跑 `build`（Prisma generate → Vite SSR → OpenAPI），**不跑客户端生成** | 客户端生成要联网、会改源码，是显式同步动作 |
+| 构建末尾重装一次 `--prod`，并临时移出 console 的 `package.json` | 运行镜像不带前端依赖；`prisma` CLI 留在 `dependencies` 供迁移 Job 使用 |
+| 运行阶段不装 pnpm，`node output/index.js` 由 supervisord 托管 | 产物是单个 ESM 文件，运行时不需要包管理器 |
+| 入口**不自动迁移**；`RUN_MIGRATIONS=true` 仅用于单机调试 | 多副本滚动发布时同时迁移既慢又危险；k8s 交给 Helm Job |
+| `sed -i 's/\r$//'` 兜底 entrypoint/supervisord，仓库 `.gitattributes` 统一 LF | Windows 工作区会产出 CRLF，shebang 带 `\r` 直接启动失败 |
+| `HEALTHCHECK` 指向 `${API_PREFIX}/health` | 走 nginx → node，验证整条链路 |
+
+### 16.2 Helm Chart
+
+- 迁移：`templates/migration-job.yaml` 以 `pre-install,pre-upgrade` hook 执行
+  `node /app/node_modules/prisma/build/index.js migrate deploy`，失败即中止发布；
+- 探针分层：startup/readiness 用 `/api/health`（触库），liveness 用 `/`（不触库），
+  数据库抖动不会放大成重启；
+- 发布策略：`maxUnavailable: 0`、`terminationGracePeriodSeconds: 45`、
+  `minReadySeconds`、PDB（单副本环境关闭）、`runAsNonRoot` + drop ALL；
+- `DATABASE_URL` **不出现在 values 文件**，由流水线 `--set-string` 从 secrets 注入。
+
+### 16.3 CI
+
+| 作业 | 内容 |
+| --- | --- |
+| lint | `build:prisma` 后 `git diff --exit-code`（生成物漂移）、server `eslint && tsc --noEmit`、console lint |
+| test | `postgres:17-alpine` 服务容器 + `psql` 建 `*_test` schema，`scripts/test.js` 自行 `db push` |
+| build | 构建两端 + 只重新生成本地客户端（`build:api:release`）并检查 diff |
+| image | 构建镜像（不推送）+ Helm v4 lint/render 两份 values |
+
+部署流水线统一 `--rollback-on-failure --wait`；Helm v4 已无 `--atomic`。
