@@ -49,9 +49,9 @@ export interface StoreSeedDefinition<Value, Env = object> {
   /**
    * 清理 `load` 写下的东西（`reset()` / `reprovision()` 调用）。
    *
-   * 在 store 自己的 `clean()` **之前**、按 seed 执行序的**逆序**运行：此时 store 数据还在，
-   * 需要按 seed 自己写的标记精确回滚时用得上。store 的 `clean()` 能整体清掉的简单数据
-   * 可以不写；写了就必须能重复调用。
+   * 按 seed 执行序的**逆序**运行：此时 store 数据还在，可以按 seed 自己写的标记精确回滚。
+   * **这是框架唯一的数据清理入口**（store 没有 `clean` 槽位）：基线与测试数据都必须在这里
+   * 写清楚怎么清；实现必须能重复调用。
    */
   clean?(store: Value, ctx: StoreSeedContext<Env>): void | Promise<void>
 }

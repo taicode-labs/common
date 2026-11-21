@@ -36,9 +36,6 @@ function defineMemory() {
   return defineStore({
     name: 'memory',
     create: (): MemoryValue => ({ items: [] }),
-    clean: (store) => {
-      store.items.length = 0
-    },
   })
 }
 
@@ -91,9 +88,6 @@ describe('store seeds', () => {
     const memory = defineStore({
       name: 'memory',
       create: (): MemoryValue => ({ items: [] }),
-      clean: (store) => {
-        store.items.length = 0
-      },
       seeds: [
         seed('first', (value, ctx) => {
           order.push('first')
@@ -125,9 +119,6 @@ describe('store seeds', () => {
     const users = defineStore({
       name: 'users',
       create: (): MemoryValue => ({ items: [] }),
-      clean: (store) => {
-        store.items.length = 0
-      },
       seeds: [
         seed('users', () => {
           order.push('users')
@@ -137,9 +128,6 @@ describe('store seeds', () => {
     const roles = defineStore({
       name: 'roles',
       create: (): MemoryValue => ({ items: [] }),
-      clean: (store) => {
-        store.items.length = 0
-      },
       // 数组里 users 先声明，这里再让 users 依赖它，验证 deps 不是「数组序恰好正确」
       seeds: [
         seed('roles', () => {
@@ -220,13 +208,17 @@ describe('store seeds', () => {
     const memory = defineStore({
       name: 'memory',
       create: (): MemoryValue => ({ items: [] }),
-      clean: (store) => {
-        store.items.length = 0
-      },
       seeds: [
-        seed('seed', (value) => {
-          value.items.push('seed')
-        }),
+        seed(
+          'seed',
+          (value) => {
+            value.items.push('seed')
+          },
+          undefined,
+          (value) => {
+            value.items = []
+          },
+        ),
       ],
     })
     const server = defineServer({ app: identity, stores: [memory], configs: [], services: [], routes: [] })
@@ -244,17 +236,13 @@ describe('store seeds', () => {
     }
   })
 
-  it('reset 逆序调用 seed.clean，且发生在 store.clean 之前', async () => {
+  it('reset 逆序调用 seed.clean，seed 自己清掉自己写入的数据', async () => {
     const events: string[] = []
     let seen: { env: string; hasLog: boolean } | undefined
 
     const memory = defineStore({
       name: 'memory',
       create: (): MemoryValue => ({ items: [] }),
-      clean(store) {
-        events.push(`store:clean:${store.items.join(',')}`)
-        store.items.length = 0
-      },
       seeds: [
         seed(
           'first',
@@ -264,6 +252,7 @@ describe('store seeds', () => {
           undefined,
           (value) => {
             events.push(`first:clean:${value.items.join(',')}`)
+            value.items = value.items.filter((item) => item !== 'a')
           },
         ),
         seed(
@@ -275,6 +264,7 @@ describe('store seeds', () => {
           (value, ctx) => {
             seen = { env: ctx.env.ENV, hasLog: typeof ctx.log.info === 'function' }
             events.push(`second:clean:${value.items.join(',')}`)
+            value.items = value.items.filter((item) => item !== 'b')
           },
         ),
       ],
@@ -285,8 +275,8 @@ describe('store seeds', () => {
     try {
       await ts.reset()
 
-      // 后装载的先清理；两边都能看到 store.clean 之前的完整数据
-      expect(events).toEqual(['second:clean:a,b', 'first:clean:a,b', 'store:clean:a,b'])
+      // 后装载的先清理；此时数据还在，每个 seed 按自己的标记回滚
+      expect(events).toEqual(['second:clean:a,b', 'first:clean:a'])
       expect(seen).toEqual({ env: 'test', hasLog: true })
       // 清理之后重新装载，回到基线
       expect(ts.stores.memory.items).toEqual(['a', 'b'])
@@ -300,9 +290,6 @@ describe('store seeds', () => {
     const memory = defineStore({
       name: 'memory',
       create: (): MemoryValue => ({ items: [] }),
-      clean: (store) => {
-        store.items.length = 0
-      },
       seeds: [
         seed(
           'seed',
@@ -334,9 +321,6 @@ describe('store seeds', () => {
     const memory = defineStore({
       name: 'memory',
       create: (): MemoryValue => ({ items: [] }),
-      clean: (store) => {
-        store.items.length = 0
-      },
       seeds: [
         seed('seed', (value) => {
           loads += 1
@@ -363,9 +347,6 @@ describe('store seeds', () => {
     const memory = defineStore({
       name: 'memory',
       create: (): MemoryValue => ({ items: [] }),
-      clean: (store) => {
-        store.items.length = 0
-      },
       seeds: [
         seed('seed', (value) => {
           value.items.push('seeded')

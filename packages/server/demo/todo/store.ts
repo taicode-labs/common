@@ -35,9 +35,6 @@ export const memoryStore = defineStore({
   init(store) {
     store.connected = true
   },
-  clean(store) {
-    store.todos.clear()
-  },
   dispose(store) {
     store.connected = false
   },

@@ -133,8 +133,6 @@ export interface UnitRegistry<Env = unknown> {
   readonly routes: RouteInfo[]
   /** 停掉自动刷新并逐层逆序 `dispose()` */
   close(): Promise<void>
-  /** 测试复位：按声明序 `clean()` 各 store（不重跑 `init()`；configs 由 reset 在重放 seeds 后刷新） */
-  clean(): Promise<void>
 }
 
 /** 普通单元与能力槽位的键：能力按能力名，普通单元按 name */
@@ -361,9 +359,6 @@ export function createUnitRegistry<Env>(server: UnitSource, env: AppEnv<Env>, lo
       closed = true
       stopRefresh()
       await disposeUnits(registry)
-    },
-    async clean(): Promise<void> {
-      await cleanUnits(registry)
     },
   }
 
@@ -643,19 +638,3 @@ export async function disposeUnits(registry: UnitRegistry): Promise<void> {
   }
 }
 
-/**
- * 测试复位：`stores` 按声明序 `clean()`。
- *
- * 只有 store 拥有要复位的持久数据。不重跑 `init()`、不重建连接：client / service 的内存态
- * （限流桶、缓存）属于「重新装配」，那是 `reprovision()` 的事。
- */
-export async function cleanUnits(registry: UnitRegistry): Promise<void> {
-  for (const slot of registry.layers.store) {
-    const unitDefinition = getModuleDefinition(slot.unit)
-    if (unitDefinition.clean === undefined) {
-      continue
-    }
-    await unitDefinition.clean(registry.stores[slot.key])
-    registry.log.debug({ unit: `store:${slot.key}`, stage: 'clean' }, '[module] cleaned')
-  }
-}

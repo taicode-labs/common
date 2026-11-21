@@ -77,13 +77,13 @@ export interface TestServer<Env, Stores extends readonly StoreUnit[], Configs ex
    * **回到装配后的基线**：实例不变、连接不断。
    *
    * ```
-   * 闸门 → cleanSeeds()（seed 逆序）→ clean()（只有 stores，按声明序）
+   * 闸门 → cleanSeeds()（seed 逆序）
    *   → 重放 onReady 基线任务 → 重放 store seeds → 重跑 configs（一次）
    * ```
    *
-   * 回到的是**装配后的基线**（含 store 预置数据），不是空服务：`clean()` 会把种子一起清掉，
-   * 不重放就和新装配出来的实例不一致。seed 的 `clean` 先跑，是为了让它按自己写下的标记
-   * 精确回滚——此时 store 数据还在。
+   * 回到的是**装配后的基线**（含 store 预置数据），不是空服务：清库只能由 seed 的 `clean`
+   * 完成（store 不提供 clean 槽位），清完不重放就和新装配出来的实例不一致。seed 的 `clean`
+   * 按自己写下的标记精确回滚，因此可以安全地只清自己负责的数据。
    *
    * **它不是 `beforeEach` 的默认动作**：这里的每一步都是真实 IO（清库、重放 seed、重跑
    * config），开销由各单元的实现决定。推荐**每个文件装配一次**（`beforeAll`），用例靠
@@ -195,14 +195,13 @@ async function assemble<Env, Stores extends readonly StoreUnit[], Configs extend
     log,
     routes: registry.routes,
     async reset(): Promise<void> {
-      // 闸门先于一切：非可清理环境下连 clean() 都不该跑
+      // 闸门先于一切：非可清理环境下连 seed clean 都不该跑
       assertCleanableEnvironment(env.ENV)
-      // seed 先清：store 的数据还在，seed 才能按自己写下的标记回滚
+      // 数据清理只走 seeds：每个 seed 按自己写下的标记回滚
       await cleanSeeds(registry)
-      await registry.clean()
       // 基线任务写的是「服务能正常判定的前提」，重放必须幂等
       await runReadyTasks(registry)
-      // store seeds 同样是基线的一部分（`clean()` 已把它清掉）；`reprovision()` 经重新装配自然重放
+      // seeds 是基线的一部分（刚才已被 cleanSeeds 清掉）；`reprovision()` 经重新装配自然重放
       await runSeeds(registry)
       // 无论有没有 seed，reset 后都要按当前数据重跑一次 configs；整条路径只在这里刷新一次
       await registry.configRefresh.refresh()
@@ -211,7 +210,6 @@ async function assemble<Env, Stores extends readonly StoreUnit[], Configs extend
       assertCleanableEnvironment(env.ENV)
       // 清数据必须在 close() 之前：连接一断就清不了了
       await cleanSeeds(registry)
-      await registry.clean()
       await app.close()
       return assemble(server, env)
     },

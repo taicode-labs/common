@@ -8,6 +8,7 @@ import { generateOpenApi, refreshConfig, startServer } from './entries.js'
 import { created, defineRouter, raw } from '../router.js'
 import { definePlugin, defineServer } from './define.js'
 import { defineClient, defineConfig, defineService, defineStore } from '../unit/define.js'
+import { defineStoreSeed } from '../unit/store-seed.js'
 
 import type { AuthVerifyPayload } from '../../builtin/auth/index.js'
 
@@ -28,7 +29,7 @@ afterEach(() => {
 interface DemoState {
   version: number
   storeCreates: number
-  storeCleans: number
+  seedCleans: number
   storeDisposes: number
   serviceInits: number
   configCreates: number
@@ -44,7 +45,7 @@ function createDemo() {
   const state: DemoState = {
     version: 1,
     storeCreates: 0,
-    storeCleans: 0,
+    seedCleans: 0,
     storeDisposes: 0,
     serviceInits: 0,
     configCreates: 0,
@@ -62,9 +63,15 @@ function createDemo() {
       state.storeContextKeys = Object.keys(ctx)
       return { marker: `db#${state.storeCreates}` }
     },
-    clean: () => {
-      state.storeCleans += 1
-    },
+    seeds: [
+      defineStoreSeed<{ marker: string }>({
+        name: 'baseline',
+        load: () => {},
+        clean: () => {
+          state.seedCleans += 1
+        },
+      }),
+    ],
     dispose: () => {
       state.storeDisposes += 1
     },
@@ -340,12 +347,12 @@ describe('createTestServer', () => {
 
       await ts.reset()
 
-      expect(state.storeCleans).toBe(1)
+      expect(state.seedCleans).toBe(1)
       expect(state.readyTasks).toBe(2)
       expect(state.serviceInits).toBe(1)
       expect(state.storeCreates).toBe(1)
-      // 除了 clean()，还要重跑 configs：活视图立刻读到新的一份；整条 reset 只刷新一次
-      expect(state.configCreates).toBe(2)
+      // 装配时 seed 之后刷新一次（1 → 2），reset 再刷新一次（→ 3）：活视图立刻读到新一份
+      expect(state.configCreates).toBe(3)
       expect(ts.configs.settings.version).toBe(2)
     } finally {
       await ts.app.close()

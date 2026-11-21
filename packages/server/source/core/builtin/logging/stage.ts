@@ -3,8 +3,8 @@ import type { LoggerLike } from '../../design/unit/types.js'
 /**
  * 装配步名（设计 §7.5，固定集合）。
  *
- * `config` / `shutdown` / `clean` 不是装配步：它们是装配之后的运行期 / 关闭 / 复位阶段，
- * 各自在自己的调用点打日志。
+ * `config` / `shutdown` 不是装配步：它们是装配之后的运行期 / 关闭阶段，各自在自己的调用点打日志。
+ * 测试复位的清理记在 `seeds` 阶段（`[seed] cleaned`），store 不再有独立的 `clean` 阶段。
  */
 export type BootStage = 'env' | 'stores' | 'core' | 'configs' | 'clients' | 'services' | 'plugins' | 'routes' | 'ready' | 'seeds' | 'listen'
 

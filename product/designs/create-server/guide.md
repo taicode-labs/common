@@ -60,7 +60,7 @@ await startServer(server)
 
 | 层 | `ctx` 能拿到 | 允许的 `uses` | 典型职责 |
 | --- | --- | --- | --- |
-| store | `log`、`env` | 无 | 连接与资源（Prisma、redis、内存表）；`init`/`dispose`/`clean`、`seeds` |
+| store | `log`、`env` | 无 | 连接与资源（Prisma、redis、内存表）；`init`/`dispose`、`seeds`（含数据清理） |
 | config | `log`、`env`、`stores` | store | 运行期配置，**每 60s 重跑**，通过深层 Proxy 现读 |
 | client | `log`、`stores`、`configs` | store、config | 外部服务/队列的封装 |
 | service | `log`、`stores`、`configs`、`clients`、`services` | store、config、client、**声明更早**的 service | 业务逻辑；错误翻译的边界 |
@@ -129,6 +129,22 @@ export const createTodoRoute = defineRouter({
 | POST | `/system/health` | API 版健康检查（需登录） |
 
 响应契约：`UserError` → 400、`SystemError` → 500、zod → 400 `INVALID_INPUT`、序列化 → 500、未知 → 500 `UNKNOWN_ERROR`；404 → `NOT_IMPLEMENTED`。**框架不做错误分类**——见 §8。
+
+迁移时先做这张对照表，**旧实现整段删掉**，不要「搬过去改一改」：
+
+| 旧自建实现（notice） | 4.0 公共实现 | 备注 |
+| --- | --- | --- |
+| `plugins/auth.ts`：解析 Bearer/cookie、`request.token`、`getAuthUser()` | 内置 auth 插件 + `ctx.user` / `ctx.token` | 应用只写 `override: auth` 的 `verify` |
+| 手写 `request.cookies.token`、cookie 名硬编码 | 内置 cookie 插件读 `server.cookieNames` | cookie 名是 config 契约，注册 cookie 时也自动带上 |
+| `reply.setAuthCookie(...)` 手写 | 内置 `reply.setAuthCookie(name, value, opts)` | `domain` 惰性读 `server.domain`，`secure` 按 `ENV` 决定 |
+| `plugins/cors.ts` | 内置 CORS（读 `cors.enabled/origins`） | 配置名必须是 `cors` |
+| `plugins/response.ts` + `helpers/response` | 内置信封与错误映射 | `createSuccessResponse` 全部删除 |
+| `plugins/openapi.ts` + Scalar `/reference` | `generateOpenApi(server)` + `GET /system/openapi` | 不再需要构建期启动应用 |
+| `GET /`、`GET /health` 自建 | 内置系统路由 | 应用同名路由会让 Fastify 启动失败 |
+| `helpers/schema` 里的 `queryBodySchema` / `queryResultSchema` / `listResponseSchema` / `pagingSchema` / `sortSchema` | `@taicode/common-server` 的 `queryParamsSchema` / `queryResultSchema` / `listResultSchema` / `rangeQuery*` / `statisticQuery*` / `fuzzQuery*` | 公共层**只有 zod、没有 Fastify**；用不上就自己写，不会破坏任何机制 |
+| `helpers/schema.routerSchema` / `responseSchema` | `defineRouter` 的 `request` / `response` | `response` 直接给 data schema，不要再包信封 |
+
+复用判据：**框架需要强制的机制**（schema 守卫、validator/serializer、权限目录、信封、错误映射）在 `core`，应用不得重写；**只是「大家都这么写」的形状约定**（分页/排序/列表）从 `@taicode/common-server` 的 `schema` 出口拿，拿不到再自己写。
 
 ---
 
@@ -258,19 +274,50 @@ export const emailProcessorPlugin = definePlugin({
 
 ---
 
-## 10. Seeds
+## 10. Seeds：初始化数据与测试基线的唯一来源
+
+**数据初始化与数据清除都写在 seeds 里**。store 只负责连接与 `dispose`，框架不提供 store `clean` 槽位——否则「清空整张表」会同时清掉运行期数据和种子数据，且清库逻辑会与初始化逻辑分家。
+
+目录按**功能**组织，一个 feature 一个目录：
+
+```
+source/seeds/
+  index.ts                    # 默认清单 + loadDatabaseSeeds()
+  database/
+    baseline.ts               # databaseBaselineSeed：load + clean
+    clean.ts                  # cleanDatabase()：唯一一份删表实现
+  event/
+    default-category.ts       # loadDefaultEventCategory + defaultEventCategorySeed
+```
+
+功能 seed 文件同时导出两样东西：
 
 ```ts
-export const baselineTodosSeed = defineStoreSeed({
-  name: 'baseline-todos',
-  load(store, { env, log }) { /* 幂等写入 */ },
-  clean(store) { /* 可选 */ },
+export async function loadDefaultEventCategory(db: Database): Promise<void> {
+  await db.eventCategory.upsert({ where: { id: 'default' }, update: {}, create: { /* ... */ } })
+}
+
+export const defaultEventCategorySeed = defineStoreSeed<Database>({
+  name: 'event-default-category',
+  load: loadDefaultEventCategory,
 })
 ```
 
-- 只有 `ENV ∈ {development, test}` 装载；`deps` 控制跨 seed 顺序。
+拆成两个导出的原因：装配与不装配的测试都要用同一份数据。
+
+| 使用场景 | 用哪个 |
+| --- | --- |
+| 应用装配 / `createTestServer.reset()` | `databaseSeeds`（框架 `runSeeds` 执行） |
+| 直连工厂的 service 单测 | `loadDatabaseSeeds(db)`（手动重放同一组 loader） |
+
+- 默认清单（`databaseSeeds` / `databaseSeedLoaders`）**开发与测试共用**。默认清单里只放「应用本身需要的数据」；用例专属数据留在用例里直接写库，不要为了统一塞进 seeds。
+- 装载条件与顺序：只在 `ENV ∈ {development, test}`；顺序 = store 里 seeds 数组顺序，`deps` 可跨 seed 提优先级。
+- **幂等是硬要求**：dev 重启与每次 `reset()` 都会重放，用 `upsert` 或「先查后建」。
+- **清理写在 seed 的 `clean` 里**：`reset()` 按 seed 执行序**逆序**调用 `clean`，此时数据还在，可以按自己写下的标记精确回滚；随后重放 seeds 回到基线。notice 的 `databaseBaselineSeed.clean` 调用唯一的 `cleanDatabase(db)`，功能 seed 默认不需要自己的 `clean`。
+- **生产初始化数据不走 seed**：seed 只在可清理环境执行；生产默认数据（如默认事件分类）必须由迁移脚本保证。
 - **setup 事务、懒创建默认数据不属于 seed**（它们是业务写入），保持 service 调用。
-- 没有预置数据的应用就不要造 seed；`reset()` 照样会清库 + 刷配置。
+
+**不要用「再造一个 store」的办法注入额外 seeds**：框架的 `uses` 校验按单元身份比对，configs / services 声明的是 `databaseStore` 这个对象，另建一个带额外 seeds 的工厂产物无法满足它们（装配期报「引用的 store 不在本次定义里」）。默认清单放在 `seeds/index.ts`；测试专属数据直接写库或用 `resetTestDatabase(db, extraLoaders)`。
 
 ---
 
@@ -303,7 +350,10 @@ export async function createTestApp(options: { routes?: AnyRouter[]; user?: Auth
 ```
 
 - 测试库由框架结算：`ENV` 必须是 `development`/`test`，`TEST_DATABASE_URL` 优先，否则由 `DATABASE_URL` 派生 `*_test`；`ctx.env.DATABASE_URL` 就是测试连接串，store 只读 `ctx.env`。
-- 每个用例 `beforeEach: await testServer.reset()`，不要手写删表清单（store 的 `clean` 负责）。
+- 每个用例 `beforeEach: await testServer.reset()`；不要手写删表清单——seed 的 `clean` 负责清理。`reset()` 先逆序跑 seed `clean`，再重放默认 seeds。
+- `reset()` 回到的是**基线**（默认 seeds），不是空库：断言数量时把基线算进去。
+- 直连工厂的 service 单测用 `createTestDb()` + `resetTestDatabase(db, extraLoaders)`：先 `cleanDatabase()` 再重放默认 seeds，与 `reset()` 同源。**清表实现只有一份**（`seeds/database/clean.ts`），测试里不要再维护第二份表清单。
+- 共享基线数据放 `seeds/<feature>/`；只服务单个用例的 insert 留在用例里（用例特有数据不是 fixture，不要为了「统一」而抽出去）。
 - 建表仍需在 globalSetup 里 `prisma db push`；globalSetup 不经过 `startServer`，用 `loadRuntimeEnvironment()` 读 env，并用 `process.execPath` 调 prisma CLI（Windows 下 `spawnSync('pnpm')` 会 ENOENT）。
 
 ---
@@ -311,7 +361,7 @@ export async function createTestApp(options: { routes?: AnyRouter[]; user?: Auth
 ## 12. 迁移顺序（notice 实证）
 
 1. **先立骨架**：`server.ts`（空数组）+ `index.ts`。旧装配先留着，等新链路能跑再删。
-2. **env / store**：把连接串解析搬进 store，只读 `ctx.env`；`dispose` 断连、`clean` 清库。
+2. **env / store / seeds**：把连接串解析搬进 store，只读 `ctx.env`；`dispose` 断连；初始化数据与清库写进 `defineStoreSeed`。
 3. **配置源改 config 单元**：每个配置段一个单元，名字对齐 core（`server` / `cors`）；删除轮询与订阅。
 4. **外部客户端改 client 单元**：per-call baseUrl，删除单例拦截器。
 5. **能力接管**：把旧 auth 插件翻译成 `override: auth` 的 service，逐条对齐错误映射与文案。
@@ -337,14 +387,16 @@ export async function createTestApp(options: { routes?: AnyRouter[]; user?: Auth
 9. **`/reference` 不存在了**：文档在 `GET /system/openapi`；控制台的 openapi 产物改由 `generateOpenApi` 写出。
 10. **插件拿不到 `stores` / `env`**：需要数据就经过 service，需要 env 就放到 config 单元。
 11. **生成客户端的目录名撞车**：`clients/account/client/` 是生成器产物，自己再写 `clients/account/client.ts` 会让 `import './client'` 指错文件（全套生成代码报「no exported member」）。自定义包装层换个名字，如 `account.client.ts`。
-12. **service 的 `uses` 不含间接依赖**：`ctx` 只映射**自己 `uses` 里写过**的单元。即使 client 内部声明了 `uses: [accountConfig]`，service 里想读 `ctx.configs.account` 也必须自己写 `uses: [accountConfig, accountClient]`。
+12. **两份删表清单**：测试的 `cleanupTestData` 与 store 的 `clean` 各写一遍，加表时必漏一个。把唯一实现放进 `seeds/database/clean.ts`，由基线 seed 的 `clean` 调用；不要再给 store 写 `clean`。
+13. **把用例数据塞进默认 seeds**：默认清单会被开发库执行，且每个用例都要为它买单。只把「应用本身需要的数据」放进默认清单，测试专属基线走 `createTestApp({ seeds })`。
+14. **service 的 `uses` 不含间接依赖**：`ctx` 只映射**自己 `uses` 里写过**的单元。即使 client 内部声明了 `uses: [accountConfig]`，service 里想读 `ctx.configs.account` 也必须自己写 `uses: [accountConfig, accountClient]`。
 
 ---
 
 ## 14. notice-service 迁移检查清单
 
 - [ ] `server.ts` 定义 + `startServer` 入口
-- [ ] `database` store（`ctx.env` 建连、`dispose`、`clean`、Prisma 错误翻译）
+- [ ] `database` store（`ctx.env` 建连、`dispose`、Prisma 错误翻译）+ `databaseBaselineSeed`（load / clean）
 - [ ] `server` / `cors` / `account` / `emailProviderFailover` 四个 config 单元（带默认值）
 - [ ] `account` client（活 baseUrl + 服务签名）
 - [ ] `accountAuth`（`override: auth`）：gateway 校验、错误映射、`SYSTEM_NOT_INITIALIZED`、权限目录上报

@@ -32,11 +32,11 @@ export async function runSeeds(registry: UnitRegistry): Promise<number> {
 }
 
 /**
- * 清理 store 预置数据（`reset()` / `reprovision()` 调用，**在单元 `clean()` 之前**）。
+ * 清理预置数据（`reset()` / `reprovision()` 调用）。
  *
  * 按 seed 执行序的**逆序**逐个调用 `clean`：后装载的先清理，依赖方先于被依赖方回滚。
- * 此时 store 的数据还没被清掉，seed 可以按自己写下的标记精确回滚；没写 `clean` 的 seed
- * 交给所属 store 的 `clean()` 整体清理。
+ * 此时数据还在，seed 可以按自己写下的标记精确回滚。**清理是 seed 自己的责任**：store 没有
+ * `clean` 槽位，没写 `clean` 的 seed 在复位后不会自动清掉。
  */
 export async function cleanSeeds(registry: UnitRegistry): Promise<void> {
   const order = resolveSeedOrder(registry.definition)

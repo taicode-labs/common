@@ -21,4 +21,8 @@ export const baselineTodosSeed = defineStoreSeed<MemoryStore>({
       value.todos.set('seed-dev', { id: 'seed-dev', title: '开发环境专属待办', done: false, createdAt })
     }
   },
+  clean(value) {
+    // 清库逻辑跟着数据定义走：seed 清掉整张表，再由 load 重建基线
+    value.todos.clear()
+  },
 })

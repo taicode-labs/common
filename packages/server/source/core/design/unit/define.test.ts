@@ -27,19 +27,14 @@ describe('defineStore', () => {
   })
 })
 
-describe('clean 只属于 store', () => {
-  it('store 定义带上 clean', () => {
+describe('clean 不属于任何单元', () => {
+  it('store / service 的定义都不承接 clean：数据清理只能写在 seed 里', () => {
     const clean = (): void => {}
-    const store = defineStore({ name: 'database', create: () => ({}), clean })
-
-    expect(getModuleDefinition(store).clean).toBe(clean)
-  })
-
-  it('其它层即使带 clean 也不承接', () => {
-    const clean = (): void => {}
+    const store = defineStore({ name: 'database', create: () => ({}), clean } as never)
     const service = defineService({ name: 'user', create: () => ({}), clean } as never)
 
-    expect(getModuleDefinition(service).clean).toBeUndefined()
+    expect(getModuleDefinition(store)).not.toHaveProperty('clean')
+    expect(getModuleDefinition(service)).not.toHaveProperty('clean')
   })
 })
 

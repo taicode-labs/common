@@ -151,17 +151,7 @@ export type ModuleDefinition<
   init?(value: Value): void | Promise<void>
   /** 释放本单元（关闭流程，逆声明序） */
   dispose?(value: Value): void | Promise<void>
-} & (Kind extends 'store'
-  ? {
-      /**
-       * 清空本 store 持有的数据（仅测试路径；`reset()` / `reprovision()` 调用）。
-       *
-       * 只有 store 拥有要复位的持久数据。config 由 `reset()` 整体重跑；
-       * client / service 的 `init` 内存态（限流桶、缓存）属于「重新装配」，那是 `reprovision()` 的事。
-       */
-      clean?(value: Value): void | Promise<void>
-    }
-  : unknown)
+}
 
 /**
  * store 定义比其它层多一个 `seeds` 槽位。
@@ -194,11 +184,7 @@ type ModuleOverrideDefinition<Kind extends ModuleKind, Name extends string, Over
   create(ctx: ModuleContext<Kind, Uses, Env>): CapabilityValue<Override> | Promise<CapabilityValue<Override>>
   init?(value: CapabilityValue<Override>): void | Promise<void>
   dispose?(value: CapabilityValue<Override>): void | Promise<void>
-} & (Kind extends 'store'
-  ? {
-      clean?(value: CapabilityValue<Override>): void | Promise<void>
-    }
-  : unknown)
+}
 
 export type StoreOverrideDefinition<Name extends string, Override extends CapabilityUnit<'store'>, Env = object> = ModuleOverrideDefinition<'store', Name, Override, [], Env>
 export type ServiceOverrideDefinition<Name extends string, Override extends CapabilityUnit<'service'>, Uses extends readonly ModuleUnit[] = [], Env = object> = ModuleOverrideDefinition<'service', Name, Override, Uses, Env>
@@ -209,11 +195,7 @@ export type CapabilityDefinition<Kind extends 'store' | 'service', Name extends 
   create(ctx: ModuleContext<Kind, [], Env>): Value | Promise<Value>
   init?(value: Value): void | Promise<void>
   dispose?(value: Value): void | Promise<void>
-} & (Kind extends 'store'
-  ? {
-      clean?(value: Value): void | Promise<void>
-    }
-  : unknown)
+}
 
 /**
  * 运行期可见的单元定义（装配器专用）。
@@ -227,8 +209,6 @@ export interface CompiledModuleDefinition {
   readonly uses: readonly ModuleUnit[]
   readonly create: (ctx: unknown) => unknown
   readonly init?: (value: unknown) => void | Promise<void>
-  /** store 专用；其它层恒为 `undefined`（即使定义上带了） */
-  readonly clean?: (value: unknown) => void | Promise<void>
   readonly dispose?: (value: unknown) => void | Promise<void>
   /** store 专用；其它层恒为 `[]` */
   readonly seeds: readonly AnyStoreSeed[]
@@ -290,8 +270,6 @@ function defineUnit<Kind extends ModuleKind, Name extends string, Value, Uses ex
     uses: definition.uses ?? [],
     create: definition.create as (ctx: unknown) => unknown,
     init: definition.init as ((value: unknown) => void | Promise<void>) | undefined,
-    // `clean` 只在 store 层的定义上存在；其它层即使从对象展开带进来也不承接
-    clean: kind === 'store' ? ((definition as { clean?: (value: unknown) => void | Promise<void> }).clean) : undefined,
     dispose: definition.dispose as ((value: unknown) => void | Promise<void>) | undefined,
     seeds,
     override,
