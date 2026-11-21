@@ -11,9 +11,8 @@ import type { ZodEnum, ZodType } from 'zod'
 /**
  * 分页查询参数 Schema
  * 用于定义分页查询时的页面大小和页面索引
- * @private
  */
-function _pagingSchema() {
+export function pagingSchema() {
   return z.object({
     size: z.number().max(100).describe('每页数据量，最大100条'),
     index: z.number().min(1).describe('页面索引，从1开始')
@@ -23,10 +22,9 @@ function _pagingSchema() {
 /**
  * 排序查询参数 Schema
  * 用于定义排序条件，支持多字段排序
- * @private
  * @param t - 排序字段的枚举类型
  */
-function _sortSchema<T extends ZodEnum>(t: T) {
+export function sortSchema<T extends ZodEnum>(t: T) {
   return z.array(z.object({
     key: t.describe('排序字段'),
     order: z.enum(['ASC', 'DESC']).describe('排序方向：ASC-升序，DESC-降序')
@@ -43,8 +41,8 @@ function _sortSchema<T extends ZodEnum>(t: T) {
 export function queryParamsSchema<F extends ZodType, E extends ZodEnum>(f: F, e?: E) {
   return z.object({
     filter: f.describe('过滤条件'),
-    paging: _pagingSchema().describe('分页参数'),
-    sort: e ? _sortSchema(e).describe('排序条件') : z.undefined().optional().describe('排序条件'),
+    paging: pagingSchema().describe('分页参数'),
+    sort: e ? sortSchema(e).describe('排序条件') : z.undefined().optional().describe('排序条件'),
   })
 }
 
@@ -93,7 +91,7 @@ export function listResultSchema<T extends ZodType>(t: T) {
 export function rangeQueryParamsSchema<F extends ZodType, E extends ZodEnum>(f: F, e?: E) {
   return z.object({
     filter: f.describe('过滤条件'),
-    sort: e ? _sortSchema(e).describe('排序条件') : z.undefined().optional().describe('排序条件'),
+    sort: e ? sortSchema(e).describe('排序条件') : z.undefined().optional().describe('排序条件'),
     range: z.tuple([z.iso.datetime(), z.iso.datetime()]).describe('时间范围，格式为 [开始时间, 结束时间]'),
   })
 }
@@ -148,8 +146,8 @@ export function statisticQueryResultSchema<T extends ZodType>(t: T) {
 export function fuzzQueryParamsSchema<F extends ZodType, E extends ZodEnum>(f: F, e?: E) {
   return z.object({
     filter: f.describe('模糊搜索关键词，长度1-50字符'),
-    paging: _pagingSchema().describe('分页参数'),
-    sort: e ? _sortSchema(e).describe('排序条件') : z.undefined().optional().describe('排序条件'),
+    paging: pagingSchema().describe('分页参数'),
+    sort: e ? sortSchema(e).describe('排序条件') : z.undefined().optional().describe('排序条件'),
   })
 }
 

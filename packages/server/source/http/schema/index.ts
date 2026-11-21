@@ -17,10 +17,12 @@ export {
   fuzzQueryResultSchema,
   listParamsSchema,
   listResultSchema,
+  pagingSchema,
   queryParamsSchema,
   queryResultSchema,
   rangeQueryParamsSchema,
   rangeQueryResultSchema,
+  sortSchema,
   statisticQueryParamsSchema,
   statisticQueryResultSchema,
 } from './query.js'

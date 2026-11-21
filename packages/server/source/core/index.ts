@@ -118,6 +118,8 @@ export type {
   AppEnv,
   AppIdentity,
   AppInstance,
+  InjectOptions,
+  LightMyRequestResponse,
   LoggerLike,
   OpenApiDocument,
   PermissionRoleDefinition,

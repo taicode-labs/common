@@ -34,6 +34,14 @@ export type AppInstance = FastifyInstance<
 >
 
 /**
+ * `app.inject` 的入参与返回值（Fastify 从 `light-my-request` 原样转出的类型）。
+ *
+ * 测试 harness 需要在 `inject` 外面包一层默认头（认证、租户等），又不想把
+ * `light-my-request` 变成业务仓的直接依赖——从这里取，和 `AppInstance` 同一个出口。
+ */
+export type { InjectOptions, LightMyRequestResponse } from 'fastify'
+
+/**
  * 身份块：非 env 派生，出 spec 路径也要用。
  *
  * `version` **必填、无默认值**（缺它就是编译错误，杜绝「悄悄兜底成 1.0.0」）。

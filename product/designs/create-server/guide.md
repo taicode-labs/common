@@ -142,7 +142,7 @@ export const createTodoRoute = defineRouter({
 | `plugins/response.ts` + `helpers/response` | 内置信封与错误映射 | `createSuccessResponse` 全部删除 |
 | `plugins/openapi.ts` + Scalar `/reference` | `generateOpenApi(server)` + `GET /system/openapi` | 不再需要构建期启动应用 |
 | `GET /`、`GET /health` 自建 | 内置系统路由 | 应用同名路由会让 Fastify 启动失败 |
-| `helpers/schema` 里的 `queryBodySchema` / `queryResultSchema` / `listResponseSchema` / `pagingSchema` / `sortSchema` | `@taicode/common-server` 的 `queryParamsSchema` / `queryResultSchema` / `listResultSchema` / `rangeQuery*` / `statisticQuery*` / `fuzzQuery*` | 公共层**只有 zod、没有 Fastify**；用不上就自己写，不会破坏任何机制 |
+| `helpers/schema` 里的 `queryBodySchema` / `queryResultSchema` / `listResponseSchema` / `pagingSchema` / `sortSchema` | `@taicode/common-server` 的 `queryParamsSchema` / `queryResultSchema` / `listResultSchema` / `pagingSchema` / `sortSchema` / `rangeQuery*` / `statisticQuery*` / `fuzzQuery*` | 公共层**只有 zod、没有 Fastify**；用不上就自己写，不会破坏任何机制 |
 | `helpers/schema.routerSchema` / `responseSchema` | `defineRouter` 的 `request` / `response` | `response` 直接给 data schema，不要再包信封 |
 
 复用判据：**框架需要强制的机制**（schema 守卫、validator/serializer、权限目录、信封、错误映射）在 `core`，应用不得重写；**只是「大家都这么写」的形状约定**（分页/排序/列表）从 `@taicode/common-server` 的 `schema` 出口拿，拿不到再自己写。
@@ -251,9 +251,15 @@ export const accountClient = defineClient({
 
 框架只认已经翻译好的 `UserError` / `SystemError`；没翻译的异常一律 `UNKNOWN_ERROR`，等于该模块漏了这一步。
 
-- 数据库：在 store 里统一翻译最省事——notice 的 `database` store 用 Prisma `$extends({ query: { $allOperations } })` 把五类 Prisma 错误包成 `SystemError('DATABASE_ERROR')`。若 Prisma 类型不给扩展客户端赋值给 `PrismaClient`，退化为 `translatePrismaError()` helper，在会冒泡的调用点包一层。
+- 数据库：在 store 里统一翻译最省事——notice 的 `database` store 用 Prisma `$extends({ query: { $allOperations } })` 把五类 Prisma 错误包成 `SystemError('DATABASE_ERROR')`。
+  扩展后的客户端**不能**赋值给 `PrismaClient`（扩展类型缺 `$on` 等成员），所以不要写 `as unknown as PrismaClient` 抹平类型：
+  把 store 的句柄类型定义成 `Database = ReturnType<typeof createDatabaseClient>`，service 工厂一律收 `Database`；测试的 `createTestDb()` 也走同一个工厂。
+  这样单测覆盖到的就是生产那条错误翻译链路，工厂签名也不再依赖 Prisma 的具体实现。
 - 下游 HTTP / SDK：在 client 里翻译成 `EXTERNAL_SERVICE_ERROR`，带 `service` / `operation` / `statusCode`。
 - 业务规则（找不到、无权、已存在）：在 service 里抛 `UserError`，码写进 `errors.ts`。
+
+**日志**：单元里只用 `ctx.log`（`LoggerLike`），不要再 import `@taicode/common-base` 的全局 logger。签名是 `(obj, msg)`：
+`log.warn({ emailId: email.id }, '发送失败')`。后台任务、长驻循环都在 `create(ctx)` 里把 `ctx.log` 注入工厂，单测传一份静默实现即可。
 
 ---
 
@@ -330,7 +336,7 @@ export const defaultEventCategorySeed = defineStoreSeed<Database>({
 
 | 测什么 | 怎么测 |
 | --- | --- |
-| 路由 / 装配 / 能力接管 / 配置活视图 | `createTestServer(server)` + `app.inject` |
+| 路由 / 装配 / 能力接管 / 配置活视图 | `createTestServer(server)` + harness 包装的 `inject` |
 | 纯业务逻辑 | 直接调用服务工厂（`createXxxService(db)`），不装配 |
 
 `createTestServer` 没有 mock/override 参数——要替换实现就写一份替代单元（例如 `override: auth` 的测试版）。推荐的最小 harness：
@@ -346,11 +352,26 @@ export async function createTestApp(options: { routes?: AnyRouter[]; user?: Auth
       routes: options.routes ?? allRoutes,
     }),
   )
-  const original = testServer.app.inject.bind(testServer.app)
-  testServer.app.inject = (opts) => original({ ...opts, headers: { authorization: 'Bearer test-token', ...opts.headers } })
-  return testServer
+  const inject: TestInject = (options) =>
+    testServer.app.inject({
+      ...options,
+      headers: { authorization: 'Bearer test-token', ...(options.headers ?? {}) },
+    })
+
+  return { ...testServer, inject }
 }
 ```
+
+`TestInject` 直接复用 common 导出的类型，测试仓因此不需要依赖 `light-my-request`：
+
+```ts
+import type { InjectOptions, LightMyRequestResponse } from '@taicode/common-server'
+
+export type TestInject = (options: InjectOptions) => Promise<LightMyRequestResponse>
+```
+
+**不要给 `app.inject` 重新赋值**：Fastify 的 `inject` 有三个重载且依赖 `this.ready`，包装函数无法在不强转的情况下贴回原属性。
+把默认头做在 harness 返回的 `inject` 上，路由测试统一调 `inject(...)`，`testServer.app` 保持原生实例。
 
 - 测试库由框架结算：`ENV` 必须是 `development`/`test`，`TEST_DATABASE_URL` 优先，否则由 `DATABASE_URL` 派生 `*_test`；`ctx.env.DATABASE_URL` 就是测试连接串，store 只读 `ctx.env`。
 - 每个用例 `beforeEach: await testServer.reset()`；不要手写删表清单——seed 的 `clean` 负责清理。`reset()` 先逆序跑 seed `clean`，再重放默认 seeds。
@@ -409,7 +430,11 @@ run(resolveBin('vitest', 'vitest.mjs'), ['run', ...process.argv.slice(2)], env)
 12. **两份删表清单**：测试的 `cleanupTestData` 与 store 的 `clean` 各写一遍，加表时必漏一个。把唯一实现放进 `stores/<store>/seeds/clean.ts`，由基线 seed 的 `clean` 调用；不要再给 store 写 `clean`。
 13. **把用例数据塞进默认 seeds**：默认清单会被开发库执行，且每个用例都要为它买单。只把「应用本身需要的数据」放进默认清单；测试专属基线做成 `stores/<store>/seeds/<feature>/` 的独立 loader，直连工厂的用例用 `resetTestDatabase(db, [featureSeed])` 显式追加。
 14. **service 的 `uses` 不含间接依赖**：`ctx` 只映射**自己 `uses` 里写过**的单元。即使 client 内部声明了 `uses: [accountConfig]`，service 里想读 `ctx.configs.account` 也必须自己写 `uses: [accountConfig, accountClient]`。
-15. **在脚本里自己实现 env**：框架在**首次 import** 时快照 `process.env` 作为「外部注入」，且这是唯一能压过 `.env.local` 的通道。脚本里写 `process.env.ENV ??= 'test'` 再「晚一点」import 框架，等于绕过分层、把顺序变成隐式约定；写静态 import 又会被 `.env.local` 的 `ENV=development` 抢先，`.env.test*` 根本不加载。正确做法只有一个：测试入口调 `loadEnvironment({ mode: 'test' })`，运行期调 `loadRuntimeEnvironment()`，`ENV` 与层名都不出现在业务代码里。
+15. **用 `z.any()` / `z.json()` 表达 JSON 字段**：`z.any()` 直接漏 `any`；`z.json()` 的输出是 zod 的 `JSONType`，
+    对象索引签名是必选的，而 Prisma 的 `JsonObject` 是可选索引签名，两者互不 assignable，最后只能靠强转收场。
+    做法：定义 `jsonSchema`（读取/输出，类型取 `Prisma.JsonValue`）与 `jsonObjectSchema`（写入侧，`Record<string, JsonValue>`），
+    两者都能直接交给 Prisma；写入侧不接受顶层 `null`（顶层 null 在 Prisma 里要用 `Prisma.JsonNull` 表达）。
+16. **在脚本里自己实现 env**：框架在**首次 import** 时快照 `process.env` 作为「外部注入」，且这是唯一能压过 `.env.local` 的通道。脚本里写 `process.env.ENV ??= 'test'` 再「晚一点」import 框架，等于绕过分层、把顺序变成隐式约定；写静态 import 又会被 `.env.local` 的 `ENV=development` 抢先，`.env.test*` 根本不加载。正确做法只有一个：测试入口调 `loadEnvironment({ mode: 'test' })`，运行期调 `loadRuntimeEnvironment()`，`ENV` 与层名都不出现在业务代码里。
 
 ---
 
