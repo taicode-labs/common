@@ -52,7 +52,7 @@ await startServer(server)
 | `startServer(server)` | ✓ | ✓ | ✓ | 生产/开发进程 |
 | `createTestServer(server)` | ✓ | ✓（测试库） | ✗ | 测试装配 |
 | `generateOpenApi(server)` | ✗ | ✗ | ✗ | 构建期生成文档 |
-| `loadRuntimeEnvironment()` | ✗ | ✗ | ✗ | 工具进程（`prisma.config.ts`、globalSetup、seed 脚本）读 env |
+| `loadRuntimeEnvironment()` | ✗ | ✗ | ✗ | 工具进程（`prisma.config.ts`、`scripts/*.js`、seed 脚本）读 env |
 
 ---
 
@@ -354,9 +354,23 @@ export async function createTestApp(options: { routes?: AnyRouter[]; user?: Auth
 - 测试库由框架结算：`ENV` 必须是 `development`/`test`，`TEST_DATABASE_URL` 优先，否则由 `DATABASE_URL` 派生 `*_test`；`ctx.env.DATABASE_URL` 就是测试连接串，store 只读 `ctx.env`。
 - 每个用例 `beforeEach: await testServer.reset()`；不要手写删表清单——seed 的 `clean` 负责清理。`reset()` 先逆序跑 seed `clean`，再重放默认 seeds。
 - `reset()` 回到的是**基线**（默认 seeds），不是空库：断言数量时把基线算进去。
-- 直连工厂的 service 单测用 `createTestDb()` + `resetTestDatabase(db, extraLoaders)`：先 `cleanDatabase()` 再重放默认 seeds，与 `reset()` 同源。**清表实现只有一份**（`stores/<store>/seeds/clean.ts`），测试里不要再维护第二份表清单。
+- 直连工厂的 service 单测用 `createTestDb()` + `resetTestDatabase(db, extraLoaders)`：先 `cleanDatabase()` 再重放默认 seeds，与 `reset()` 同源。**清表实现只有一份**（`stores/<store>/seeds/clean.ts`），测试里不要再维护第二份表清单。这两个函数属于 store 的能力，放在 `stores/<store>/testing.ts`，不要进 `source/test/`。
 - 共享基线数据放 `stores/<store>/seeds/<feature>/`；只服务单个用例的 insert 留在用例里（用例特有数据不是 fixture，不要为了「统一」而抽出去）。
-- 建表仍需在 globalSetup 里 `prisma db push`；globalSetup 不经过 `startServer`，用 `loadRuntimeEnvironment()` 读 env，并用 `process.execPath` 调 prisma CLI（Windows 下 `spawnSync('pnpm')` 会 ENOENT）。
+- `source/test/` 只放**装配 harness**（`app.ts`）。env 分层、测试库结算、建表这些进程级准备属于工具进程，交给 `scripts/`，不要写 `globalSetup`：
+
+```js
+// scripts/test.js：先准备测试库，再跑 vitest
+const runtime = await loadEnv('test')
+const { maskDatabaseUrl, resolveTestDatabase } = await import('@taicode/common-server')
+const databaseUrl = resolveTestDatabase({ env: runtime.ENV, testDatabaseUrl: process.env.TEST_DATABASE_URL })
+const env = { ...process.env, ENV: runtime.ENV, TEST_DATABASE_URL: databaseUrl }
+
+run(require.resolve('prisma/build/index.js'), ['db', 'push'], { ...env, DATABASE_URL: databaseUrl })
+run(resolveBin('vitest', 'vitest.mjs'), ['run', ...process.argv.slice(2)], env)
+```
+
+- 建表用 `prisma db push` 且**只连测试 schema**（测试库不跑 migration 历史）；vitest 继承同一个 `DATABASE_URL`，`createTestServer` 与直连工厂连的是同一个库。
+- 调子进程用 `process.execPath` + 解析到的 CLI 入口（`resolveBin('vitest', 'vitest.mjs')`），不要 `spawnSync('pnpm', ...)`：Windows 下是 `.cmd`，且 `vitest/vitest.mjs` 被 `exports` 封住时要从 `package.json` 目录推路径。
 
 ---
 
@@ -390,8 +404,9 @@ export async function createTestApp(options: { routes?: AnyRouter[]; user?: Auth
 10. **插件拿不到 `stores` / `env`**：需要数据就经过 service，需要 env 就放到 config 单元。
 11. **生成客户端的目录名撞车**：`clients/account/client/` 是生成器产物，自己再写 `clients/account/client.ts` 会让 `import './client'` 指错文件（全套生成代码报「no exported member」）。自定义包装层换个名字，如 `account.client.ts`。
 12. **两份删表清单**：测试的 `cleanupTestData` 与 store 的 `clean` 各写一遍，加表时必漏一个。把唯一实现放进 `stores/<store>/seeds/clean.ts`，由基线 seed 的 `clean` 调用；不要再给 store 写 `clean`。
-13. **把用例数据塞进默认 seeds**：默认清单会被开发库执行，且每个用例都要为它买单。只把「应用本身需要的数据」放进默认清单，测试专属基线走 `createTestApp({ seeds })`。
+13. **把用例数据塞进默认 seeds**：默认清单会被开发库执行，且每个用例都要为它买单。只把「应用本身需要的数据」放进默认清单；测试专属基线做成 `stores/<store>/seeds/<feature>/` 的独立 loader，直连工厂的用例用 `resetTestDatabase(db, [featureSeed])` 显式追加。
 14. **service 的 `uses` 不含间接依赖**：`ctx` 只映射**自己 `uses` 里写过**的单元。即使 client 内部声明了 `uses: [accountConfig]`，service 里想读 `ctx.configs.account` 也必须自己写 `uses: [accountConfig, accountClient]`。
+15. **脚本里设 `process.env.ENV` 太晚**：框架在**首次 import** 时快照 `process.env` 作为「外部注入」，只有快照里的值能压过 `.env.dev` / `.env.local` 里的同名项。`test.js` 要先写 `process.env.ENV = 'test'`，再 `await import('@taicode/common-server')` 取 `loadRuntimeEnvironment()`；写成静态 import 会让 `.env.local` 的 `ENV=development` 抢先，`.env.test*` 根本不会加载。
 
 ---
 
@@ -406,7 +421,8 @@ export async function createTestApp(options: { routes?: AnyRouter[]; user?: Auth
 - [ ] 100+ 路由全部 `defineRouter`，`access` 对齐旧 `accessControls`
 - [ ] 删除 `app.ts` / `plugins/*` / `config/*` / 本地 `routerSchema`、`responseSchema`
 - [ ] `email-processor` 改为 plugin（`onReady` 启动 / `onClose` 停止）
-- [ ] `prisma.config.ts` / globalSetup 改用 `loadRuntimeEnvironment()`
+- [ ] `prisma.config.ts` 改用 `loadRuntimeEnvironment()`；`scripts/dev.js` / `test.js` / `start.js` 分走 env、测试库结算与 `prisma db push`（不再有 globalSetup）
+- [ ] `source/test/` 只剩装配 harness；`createTestDb` / `resetTestDatabase` 位于 `stores/database/testing.ts`
 - [ ] 路由测试 `createTestServer` + harness；业务单测直连工厂
 - [ ] `generateOpenApi` 产出 `packages/console/build/openapi.json`
 - [x] `http-callback/processor` 及其 send-record 服务、单测已删除（历史上从未接线，无任何消费方；表结构暂留，未做迁移）
