@@ -52,7 +52,8 @@ await startServer(server)
 | `startServer(server)` | ✓ | ✓ | ✓ | 生产/开发进程 |
 | `createTestServer(server)` | ✓ | ✓（测试库） | ✗ | 测试装配 |
 | `generateOpenApi(server)` | ✗ | ✗ | ✗ | 构建期生成文档 |
-| `loadRuntimeEnvironment()` | ✗ | ✗ | ✗ | 工具进程（`prisma.config.ts`、`scripts/*.js`、seed 脚本）读 env |
+| `loadRuntimeEnvironment()` | ✗ | ✗ | ✗ | 运行期工具进程（`prisma.config.ts`、`scripts/dev|start.js`、seed 脚本）读 env |
+| `loadEnvironment({ mode: 'test' })` | ✗ | ✗ | ✗ | 测试工具进程（`scripts/test.js`、测试库准备）读 env：无条件叠 `.env.test*` |
 
 ---
 
@@ -360,15 +361,17 @@ export async function createTestApp(options: { routes?: AnyRouter[]; user?: Auth
 
 ```js
 // scripts/test.js：先准备测试库，再跑 vitest
-const runtime = await loadEnv('test')
-const { maskDatabaseUrl, resolveTestDatabase } = await import('@taicode/common-server')
+import { loadEnvironment, maskDatabaseUrl, resolveTestDatabase } from '@taicode/common-server'
+
+const runtime = loadEnvironment({ mode: 'test' })
 const databaseUrl = resolveTestDatabase({ env: runtime.ENV, testDatabaseUrl: process.env.TEST_DATABASE_URL })
-const env = { ...process.env, ENV: runtime.ENV, TEST_DATABASE_URL: databaseUrl }
+const env = { ...process.env, TEST_DATABASE_URL: databaseUrl }
 
 run(require.resolve('prisma/build/index.js'), ['db', 'push'], { ...env, DATABASE_URL: databaseUrl })
 run(resolveBin('vitest', 'vitest.mjs'), ['run', ...process.argv.slice(2)], env)
 ```
 
+- env 只走框架出口：运行期工具（`prisma.config.ts`、`scripts/dev|start.js`）用 `loadRuntimeEnvironment()`，测试入口用 `loadEnvironment({ mode: 'test' })`（无条件叠 `.env.test*`、无人声明 `ENV` 时兜底 `test`）。脚本里**不要写 `process.env.ENV`、也不要出现 `.env.*` 文件名**。
 - 建表用 `prisma db push` 且**只连测试 schema**（测试库不跑 migration 历史）；vitest 继承同一个 `DATABASE_URL`，`createTestServer` 与直连工厂连的是同一个库。
 - 调子进程用 `process.execPath` + 解析到的 CLI 入口（`resolveBin('vitest', 'vitest.mjs')`），不要 `spawnSync('pnpm', ...)`：Windows 下是 `.cmd`，且 `vitest/vitest.mjs` 被 `exports` 封住时要从 `package.json` 目录推路径。
 
@@ -406,7 +409,7 @@ run(resolveBin('vitest', 'vitest.mjs'), ['run', ...process.argv.slice(2)], env)
 12. **两份删表清单**：测试的 `cleanupTestData` 与 store 的 `clean` 各写一遍，加表时必漏一个。把唯一实现放进 `stores/<store>/seeds/clean.ts`，由基线 seed 的 `clean` 调用；不要再给 store 写 `clean`。
 13. **把用例数据塞进默认 seeds**：默认清单会被开发库执行，且每个用例都要为它买单。只把「应用本身需要的数据」放进默认清单；测试专属基线做成 `stores/<store>/seeds/<feature>/` 的独立 loader，直连工厂的用例用 `resetTestDatabase(db, [featureSeed])` 显式追加。
 14. **service 的 `uses` 不含间接依赖**：`ctx` 只映射**自己 `uses` 里写过**的单元。即使 client 内部声明了 `uses: [accountConfig]`，service 里想读 `ctx.configs.account` 也必须自己写 `uses: [accountConfig, accountClient]`。
-15. **脚本里设 `process.env.ENV` 太晚**：框架在**首次 import** 时快照 `process.env` 作为「外部注入」，只有快照里的值能压过 `.env.dev` / `.env.local` 里的同名项。`test.js` 要先写 `process.env.ENV = 'test'`，再 `await import('@taicode/common-server')` 取 `loadRuntimeEnvironment()`；写成静态 import 会让 `.env.local` 的 `ENV=development` 抢先，`.env.test*` 根本不会加载。
+15. **在脚本里自己实现 env**：框架在**首次 import** 时快照 `process.env` 作为「外部注入」，且这是唯一能压过 `.env.local` 的通道。脚本里写 `process.env.ENV ??= 'test'` 再「晚一点」import 框架，等于绕过分层、把顺序变成隐式约定；写静态 import 又会被 `.env.local` 的 `ENV=development` 抢先，`.env.test*` 根本不加载。正确做法只有一个：测试入口调 `loadEnvironment({ mode: 'test' })`，运行期调 `loadRuntimeEnvironment()`，`ENV` 与层名都不出现在业务代码里。
 
 ---
 
