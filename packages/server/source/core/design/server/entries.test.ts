@@ -16,7 +16,7 @@ const ORIGINAL_ENV = { ...process.env }
 
 beforeEach(() => {
   // 测试入口只做 env 结算与闸门，不真的连库：假连接串足够让闸门通过
-  process.env.TEST_DATABASE_URL = 'postgres://user:pass@localhost:5432/app?schema=app_test'
+  process.env.DATABASE_URL = 'postgres://user:pass@localhost:5432/app?schema=app_test'
   process.env.ENV = 'test'
   process.env.LOG_LEVEL = 'silent'
   process.env.API_PORT = '0'
@@ -272,17 +272,16 @@ describe('createTestServer', () => {
     }
   })
 
-  it('env 快照只属于本次装配：测试连接串不会写回 process.env', async () => {
+  it('env 快照只属于本次装配：测试入口不改写 process.env', async () => {
     const { server } = createDemo()
-    delete process.env.TEST_DATABASE_URL
-    process.env.DATABASE_URL = 'postgres://user:pass@localhost:5432/app?schema=app'
+    const databaseUrl = process.env.DATABASE_URL
 
     const ts = await createTestServer(server)
 
     try {
       expect(ts.env.ENV).toBe('test')
-      expect(ts.env.DATABASE_URL).toBe('postgres://user:pass@localhost:5432/app?schema=app_test')
-      expect(process.env.DATABASE_URL).toBe('postgres://user:pass@localhost:5432/app?schema=app')
+      expect(ts.env.DATABASE_URL).toBe(databaseUrl)
+      expect(process.env.DATABASE_URL).toBe(databaseUrl)
     } finally {
       await ts.app.close()
     }

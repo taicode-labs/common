@@ -1,8 +1,19 @@
 import { describe, expect, it } from 'vitest'
 
 import { defineClient, defineConfig, defineService, defineStore, getModuleDefinition } from './define.js'
+import { defineStoreSeed } from './store-seed.js'
 
-import type { ClientContextFor, ConfigContextFor, ServiceContextFor, StoreContext, ViewOf } from './define.js'
+import type {
+  ClientContextFor,
+  ClientUnit,
+  ConfigContextFor,
+  ConfigUnit,
+  ServiceContextFor,
+  ServiceUnit,
+  StoreContext,
+  StoreUnit,
+  ViewOf,
+} from './define.js'
 
 describe('defineStore', () => {
   it('返回不可变的单元：kind / name 就位，定义收在 WeakMap 里', () => {
@@ -83,6 +94,101 @@ export type ModuleContextChecks = [
     >
   >,
 ]
+
+// ── defineXxx 自身的类型推导 ──────────────────────────────────────────────
+// 这些断言只存在于编译期：`name` 必须是字面量、Value 必须由 create 的返回类型推出、
+// `uses` 必须驱动 ctx 视图、seed 不得反向带偏 Value。任何一处退化成 any / unknown /
+// 手写泛型依赖，`tsc --noEmit` 都会失败。
+
+const typedStore = defineStore({ name: 'typedStore', create: () => ({ marker: 'db', count: 0 }) })
+const typedConfig = defineConfig({
+  name: 'typedConfig',
+  uses: [typedStore] as const,
+  create: (ctx) => {
+    const marker: string = ctx.stores.typedStore.marker
+    return { marker, limit: ctx.stores.typedStore.count + 1 }
+  },
+})
+const typedClient = defineClient({
+  name: 'typedClient',
+  uses: [typedStore, typedConfig] as const,
+  create: (ctx) => {
+    const marker: string = ctx.stores.typedStore.marker
+    const limit: number = ctx.configs.typedConfig.limit
+    return { marker, limit, call: async (): Promise<string> => marker }
+  },
+})
+const typedService = defineService({
+  name: 'typedService',
+  uses: [typedStore, typedConfig, typedClient] as const,
+  create: (ctx) => {
+    const marker: string = ctx.stores.typedStore.marker
+    const limit: number = ctx.configs.typedConfig.limit
+    const call: () => Promise<string> = ctx.clients.typedClient.call
+    return { run: async (): Promise<string> => `${await call()}:${limit}:${marker}` }
+  },
+})
+const typedOrchestrator = defineService({
+  name: 'typedOrchestrator',
+  uses: [typedService] as const,
+  create: (ctx) => ({ run: ctx.services.typedService.run }),
+})
+const asyncStore = defineStore({ name: 'asyncStore', create: async () => ({ loaded: true as const }) })
+
+interface ExtraEnv {
+  readonly APP_TOKEN?: string
+}
+
+// 额外 env 是唯一需要显式泛型的场景：Name / Value 无法与 Env 部分应用，只能一起写。
+const envStore = defineStore<'envStore', { token: string | undefined }, ExtraEnv>({
+  name: 'envStore',
+  create: (ctx) => ({ token: ctx.env.APP_TOKEN }),
+})
+
+const mismatchedSeed = defineStoreSeed<{ other: number }>({ name: 'mismatchedSeed', load: () => {} })
+// @ts-expect-error seed 的 Value 必须与 create 推出的 Value 一致：NoInfer 不允许 seed 反过来带偏 store 的类型
+const storeWithMismatchedSeed = defineStore({
+  name: 'storeWithMismatchedSeed',
+  create: () => ({ count: 0 }),
+  seeds: [mismatchedSeed],
+})
+void storeWithMismatchedSeed
+
+export type DefinitionInferenceChecks = [
+  // store：name 字面量 + Value 由 create 推出
+  Assert<Equals<typeof typedStore, StoreUnit<'typedStore', { marker: string; count: number }>>>,
+  // 异步 create：Value 是 await 之后的形状，不是 Promise<...>
+  Assert<Equals<typeof asyncStore, StoreUnit<'asyncStore', { loaded: true }>>>,
+  // config / client / service：Value 与 uses 驱动的 ctx 一起被推出来
+  Assert<Equals<typeof typedConfig, ConfigUnit<'typedConfig', { marker: string; limit: number }>>>,
+  Assert<
+    Equals<
+      typeof typedClient,
+      ClientUnit<'typedClient', { marker: string; limit: number; call: () => Promise<string> }>
+    >
+  >,
+  Assert<Equals<typeof typedService, ServiceUnit<'typedService', { run: () => Promise<string> }>>>,
+  // 同层 service 引用：ctx.services 按 name 取到依赖的值类型
+  Assert<Equals<typeof typedOrchestrator, ServiceUnit<'typedOrchestrator', { run: () => Promise<string> }>>>,
+  // 显式 Env 会被单元携带（defineServer 从这里推导服务级 env）
+  Assert<Equals<typeof envStore, StoreUnit<'envStore', { token: string | undefined }, ExtraEnv>>>,
+]
+
+describe('defineXxx 的类型推导（编译期断言）', () => {
+  it('推断结果不影响运行期值对象：kind / name 仍是字面量', () => {
+    expect([
+      typedStore.kind,
+      typedStore.name,
+      typedConfig.kind,
+      typedConfig.name,
+      typedClient.kind,
+      typedClient.name,
+      asyncStore.name,
+      envStore.name,
+    ]).toEqual(['store', 'typedStore', 'config', 'typedConfig', 'client', 'typedClient', 'asyncStore', 'envStore'])
+    expect([typedService.kind, typedService.name, typedOrchestrator.name]).toEqual(['service', 'typedService', 'typedOrchestrator'])
+  })
+})
 
 describe('ViewOf', () => {
   it('运行期视图就是按 name 键控的那份值', () => {

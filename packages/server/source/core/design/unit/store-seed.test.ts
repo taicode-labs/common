@@ -11,7 +11,7 @@ import type { StoreSeedContext } from './store-seed.js'
 const ORIGINAL_ENV = { ...process.env }
 
 beforeEach(() => {
-  process.env.TEST_DATABASE_URL = 'postgres://user:pass@localhost:5432/app?schema=app_test'
+  process.env.DATABASE_URL = 'postgres://user:pass@localhost:5432/app?schema=app_test'
   process.env.ENV = 'test'
   process.env.LOG_LEVEL = 'silent'
   process.env.API_PORT = '0'
@@ -383,7 +383,6 @@ describe('store seeds', () => {
 describe('startServer 的环境闸门', () => {
   it('不可清理环境跳过 store seeds，不抛错', async () => {
     process.env.ENV = 'production'
-    delete process.env.TEST_DATABASE_URL
     process.env.DATABASE_URL = ''
 
     let loaded = false

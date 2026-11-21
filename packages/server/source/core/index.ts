@@ -138,7 +138,10 @@ export type { ConfigEnv, EnvironmentMode, LoadEnvironmentOptions } from './desig
 export { createTestServer } from './test-support/test-server.js'
 export type { TestServer } from './test-support/test-server.js'
 
-// 工具进程（`scripts/test.js`、直连工厂的单测）需要**同一份**测试库结算与闸门：
-// 规则只能有一份，应用侧不要复制派生 / 后缀校验逻辑。
-export { deriveTestDatabaseUrl, maskDatabaseUrl, resolveTestDatabase } from './test-support/database.js'
-export type { DatabaseTarget, TestDatabaseResolutionOptions } from './test-support/database.js'
+// 工具进程（`scripts/test.js`、直连工厂的单测）需要**同一份**测试 env 结算与闸门：
+// 规则只能有一份，应用侧不要复制读取 / 校验逻辑。`prepareTestDatabase()` 是组装好的
+// 单一步骤（`loadEnvironment({ mode: 'test' })` + 环境闸门 + schema 闸门），
+// `maskDatabaseUrl` 只用于打印目标。
+export { prepareTestDatabase } from './test-support/environment.js'
+export { maskDatabaseUrl } from './test-support/database.js'
+export type { DatabaseTarget } from './test-support/database.js'

@@ -8,9 +8,10 @@
  * | 环境闸门 | `ENV` 不是可清理环境 | 生产 runner 上误跑破坏性测试 |
  * | schema 闸门 | 目标 schema 不以 `_test` 结尾 | 绕过命名约定后仍能同步 / 清理应用 schema |
  *
- * 不需要「应用目标 vs 测试目标」比对：测试目标只由 `DATABASE_URL` **派生**得到（schema
- * 追加 `_test`，幂等），再由 schema 闸门只放行 `*_test`。两条合起来，测试目标结构上不可能
- * 是应用目标；再拿两个连接串互相比较，比的也只是同一份派生结果。
+ * 测试目标**只来自 env 文件**：`.env.test`（可提交）+ `.env.test.local`（本机覆盖）经
+ * `loadEnvironment({ mode: 'test' })` 加载后给出 `DATABASE_URL`。框架不再从应用连接串
+ * 派生、也不读第二个变量（如 `TEST_DATABASE_URL`）——「用哪一套连接串」是环境文件的事，
+ * 代码里只有一条读取路径。
  *
  * ## 为什么在框架里
  *
@@ -28,8 +29,6 @@
  * 抛错在两处都能得到「立刻失败」，而 `process.exit(1)` 在 worker 内会杀掉整个进程池、
  * 丢掉其余文件的报告。错误信息本身必须足够定位，不能靠退出码表达。
  */
-
-import { assertCleanableEnvironment } from '../design/env/index.js'
 
 /** 测试 schema 的强制后缀（`account` → `account_test`） */
 export const TEST_SCHEMA_SUFFIX = '_test'
@@ -84,36 +83,22 @@ export function maskDatabaseUrl(connectionString: string): string {
   return parsed.toString()
 }
 
+/** 环境闸门（实现在 `core/env.ts`，这里**只转出**：判定只有一份） */
+export { CLEANABLE_ENVS, assertCleanableEnvironment } from '../design/env/index.js'
 /**
- * 由应用连接串派生测试连接串：只改 schema，`host` / `port` / `database` 保持与应用一致。
+ * schema 闸门：目标 schema 必须以 `_test` 结尾（在**任何**同步 / 迁移 / 清理之前执行）。
  *
- * 派生是**幂等**的（`account` → `account_test`，`account_test` → `account_test`），
- * 这样重复调用不会产生 `account_test_test`。
- *
- * 应用 schema 本身就以 `_test` 结尾时**直接拒绝**：此时派生结果与应用目标完全相同，测试会
- * 清空应用数据。这是唯一需要「应用目标」才能发现的情况，所以把它固化成派生的一步——不需要
- * 调用方额外传应用连接串、也不需要另开一道闸门。
+ * 连接串为空同样拒绝：测试入口的 `DATABASE_URL` 必须由 `.env.test` / `.env.test.local`
+ * 提供，缺失时不能猜、也不能回退到应用连接串。
  */
-export function deriveTestDatabaseUrl(appDatabaseUrl: string): string {
-  const parsed = parseConnectionString(appDatabaseUrl)
-  const schema = parsed.searchParams.get('schema') ?? DEFAULT_DATABASE_SCHEMA
-
-  if (schema.endsWith(TEST_SCHEMA_SUFFIX)) {
+export function assertTestDatabaseSchema(testDatabaseUrl: string): void {
+  if (!testDatabaseUrl) {
     throw new Error(
-      `[test-database] 应用连接串的 schema 已是 "${schema}"（以 ${TEST_SCHEMA_SUFFIX} 结尾），` +
-        `派生出的测试目标会与应用目标完全相同（${maskDatabaseUrl(appDatabaseUrl)}）。` +
-        '应用运行时 schema 绝不能以 _test 结尾：请修正 DATABASE_URL，而不是放宽守卫。',
+      '[test-database] 测试连接串为空：请在各仓的 .env.test（可提交）或 .env.test.local' +
+        '（本机覆盖）中配置 DATABASE_URL，并让 schema 以 _test 结尾。',
     )
   }
 
-  parsed.searchParams.set('schema', `${schema}${TEST_SCHEMA_SUFFIX}`)
-  return parsed.toString()
-}
-
-/** 环境闸门（实现在 `core/env.ts`，这里**只转出**：判定只有一份） */
-export { CLEANABLE_ENVS, assertCleanableEnvironment } from '../design/env/index.js'
-/** schema 闸门：目标 schema 必须以 `_test` 结尾（在**任何**同步 / 迁移 / 清理之前执行） */
-export function assertTestDatabaseSchema(testDatabaseUrl: string): void {
   const { schema } = resolveDatabaseTarget(testDatabaseUrl)
   if (schema.endsWith(TEST_SCHEMA_SUFFIX)) {
     return
@@ -125,48 +110,12 @@ export function assertTestDatabaseSchema(testDatabaseUrl: string): void {
   )
 }
 
-/** `resolveTestDatabase()` 入参 */
-export interface TestDatabaseResolutionOptions {
-  /** 环境标记（`ENV`）；非可清理环境直接拒绝 */
-  env: string
-  /** 显式测试连接串（`TEST_DATABASE_URL`）；优先级最高 */
-  testDatabaseUrl?: string
-}
-
-/**
- * 结算测试连接串，并**顺序**跑两道闸门：环境 → schema 命名。
- *
- * 顺序是刻意的：环境闸门决定「这台机器能不能做破坏性操作」，schema 闸门决定「目标名字是否
- * 表示测试库」。
- *
- * 派生规则：显式 `testDatabaseUrl` 优先；否则由 `process.env.DATABASE_URL` 派生（schema
- * 追加 `_test`，**幂等**）；两者都没有即拒绝——「猜一个连接串」在会清理数据的场景里不可接受。
- */
-export function resolveTestDatabase(options: TestDatabaseResolutionOptions): string {
-  assertCleanableEnvironment(options.env)
-
-  const explicit = options.testDatabaseUrl || process.env.TEST_DATABASE_URL
-  const base = process.env.DATABASE_URL
-  const testDatabaseUrl = explicit || (base ? deriveTestDatabaseUrl(base) : '')
-
-  if (!testDatabaseUrl) {
-    throw new Error(
-      '[test-database] 无法确定测试连接串：TEST_DATABASE_URL 与 DATABASE_URL 都为空。' +
-        '会清理数据库的测试必须显式指向一个独立的 *_test schema。',
-    )
-  }
-
-  assertTestDatabaseSchema(testDatabaseUrl)
-
-  return testDatabaseUrl
-}
-
 export function parseConnectionString(connectionString: string): URL {
   const parsed = tryParseConnectionString(connectionString)
   if (!parsed) {
     throw new Error(
       `[test-database] 无法解析连接串 "${connectionString}"：测试连接目标必须可读，` +
-        '否则无法安全地派生 / 校验。检查 DATABASE_URL / TEST_DATABASE_URL 是否为合法 URL。',
+        '否则无法安全地校验。检查 .env.test / .env.test.local 中的 DATABASE_URL 是否为合法 URL。',
     )
   }
   return parsed

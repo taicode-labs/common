@@ -20,8 +20,9 @@ export default defineConfig({
       // 测试入口默认身份；环境闸门只接受 development / test
       ENV: 'test',
       LOG_LEVEL: 'silent',
-      // 不真的连库：demo 没有数据库单元，假连接串只用于通过 `_test` schema 闸门
-      TEST_DATABASE_URL: 'postgres://demo:demo@localhost:5432/todo_demo?schema=todo_demo_test',
+      // 不真的连库：demo 没有数据库单元，假连接串只用于通过 `_test` schema 闸门。
+      // 测试库目标就是 `DATABASE_URL`——没有第二个变量、也不做派生。
+      DATABASE_URL: 'postgres://demo:demo@localhost:5432/todo_demo?schema=todo_demo_test',
     },
   },
 })

@@ -1,23 +1,10 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 
 import { CLEANABLE_ENVS, assertCleanableEnvironment } from '../design/env/index.js'
-import {
-  assertTestDatabaseSchema,
-  deriveTestDatabaseUrl,
-  maskDatabaseUrl,
-  resolveDatabaseTarget,
-  resolveTestDatabase,
-} from './database.js'
+import { assertTestDatabaseSchema, maskDatabaseUrl, resolveDatabaseTarget } from './database.js'
 
 /** 稳定的测试夹具（含密码，用于验证脱敏） */
 const APP_URL = 'postgresql://postgres:secret@db.internal:5432/taicode-labs?schema=account'
-
-/** 每个用例自行还原 env（`resolveTestDatabase` 会读 `process.env` 作为兜底） */
-const ORIGINAL_ENV = { ...process.env }
-
-afterEach(() => {
-  process.env = { ...ORIGINAL_ENV }
-})
 
 describe('resolveDatabaseTarget', () => {
   it('解析出四个连接维度（端口与 schema 按协议默认值补齐）', () => {
@@ -39,33 +26,6 @@ describe('resolveDatabaseTarget', () => {
 
   it('连接串无法解析即抛错（不能把解析失败当成「不同的目标」放过去）', () => {
     expect(() => resolveDatabaseTarget('not-a-url')).toThrow(/无法解析连接串/)
-  })
-})
-
-describe('deriveTestDatabaseUrl', () => {
-  it('只改 schema，host / port / database 保持与应用完全一致', () => {
-    const derived = resolveDatabaseTarget(deriveTestDatabaseUrl(APP_URL))
-
-    expect(derived).toEqual({
-      hostname: 'db.internal',
-      port: '5432',
-      database: 'taicode-labs',
-      schema: 'account_test',
-    })
-  })
-
-  it('应用 schema 已以 _test 结尾时拒绝：派生结果会与应用目标完全相同', () => {
-    // 这是唯一需要「应用目标」才能发现的情况，因此固化成派生的一步。
-    expect(() => deriveTestDatabaseUrl('postgresql://postgres:secret@db.internal:5432/taicode-labs?schema=account_test')).toThrow(
-      /派生出的测试目标会与应用目标完全相同/,
-    )
-  })
-
-  it('保留密码与查询参数里的其它键', () => {
-    const derived = new URL(deriveTestDatabaseUrl(`${APP_URL}&sslmode=require`))
-
-    expect(derived.password).toBe('secret')
-    expect(derived.searchParams.get('sslmode')).toBe('require')
   })
 })
 
@@ -105,47 +65,8 @@ describe('assertTestDatabaseSchema（schema 闸门）', () => {
   it('拒绝非 *_test（在同步 / 迁移 / 清理之前就失败）', () => {
     expect(() => assertTestDatabaseSchema(APP_URL)).toThrow(/account/)
   })
-})
 
-describe('resolveTestDatabase（两道闸门串联 + 派生）', () => {
-  it('无任何变量时拒绝（猜测连接串在会清理数据的场景里不可接受）', () => {
-    delete process.env.DATABASE_URL
-    delete process.env.TEST_DATABASE_URL
-
-    expect(() => resolveTestDatabase({ env: 'development' })).toThrow(/无法确定测试连接串/)
-  })
-
-  it('显式 TEST_DATABASE_URL 优先于派生', () => {
-    process.env.DATABASE_URL = APP_URL
-    process.env.TEST_DATABASE_URL = 'postgresql://postgres:secret@db.internal:5432/taicode-labs?schema=explicit_test'
-
-    expect(resolveTestDatabase({ env: 'development' })).toContain('explicit_test')
-  })
-
-  it('没有显式变量时由 DATABASE_URL 派生', () => {
-    process.env.DATABASE_URL = APP_URL
-    delete process.env.TEST_DATABASE_URL
-
-    expect(resolveDatabaseTarget(resolveTestDatabase({ env: 'development' })).schema).toBe('account_test')
-  })
-
-  it('顺序：环境闸门先于 schema 闸门（生产环境下不先抱怨 schema 名）', () => {
-    process.env.TEST_DATABASE_URL = APP_URL
-
-    expect(() => resolveTestDatabase({ env: 'production' })).toThrow(/拒绝在 ENV="production"/)
-  })
-
-  it('通过闸门后返回可用的测试连接串', () => {
-    process.env.DATABASE_URL = APP_URL
-    delete process.env.TEST_DATABASE_URL
-
-    const resolved = resolveTestDatabase({ env: 'development' })
-
-    expect(resolveDatabaseTarget(resolved)).toEqual({
-      hostname: 'db.internal',
-      port: '5432',
-      database: 'taicode-labs',
-      schema: 'account_test',
-    })
+  it('连接串为空时明确报「去 .env.test 配 DATABASE_URL」，而不是猜一个目标', () => {
+    expect(() => assertTestDatabaseSchema('')).toThrow(/\.env\.test/)
   })
 })

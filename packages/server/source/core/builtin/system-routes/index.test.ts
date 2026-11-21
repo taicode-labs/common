@@ -10,7 +10,7 @@ import type { AuthVerifyResult } from '../auth/index.js'
 const ORIGINAL_ENV = { ...process.env }
 
 beforeEach(() => {
-  process.env.TEST_DATABASE_URL = 'postgres://user:pass@localhost:5432/app?schema=app_test'
+  process.env.DATABASE_URL = 'postgres://user:pass@localhost:5432/app?schema=app_test'
   process.env.ENV = 'test'
   process.env.LOG_LEVEL = 'silent'
   process.env.API_PORT = '0'
