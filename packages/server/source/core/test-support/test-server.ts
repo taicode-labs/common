@@ -14,10 +14,8 @@ import {
 } from '../design/server/boot/modules.js'
 import { cleanSeeds, runSeeds } from '../design/server/boot/seeds.js'
 import { runBootStage } from '../builtin/logging/stage.js'
-import { assertCleanableEnvironment } from '../design/env/index.js'
+import { assertCleanableEnvironment, loadEnvironment } from '../design/env/index.js'
 import { registerSystemRoutes } from '../builtin/system-routes/index.js'
-import { maskDatabaseUrl } from './database.js'
-import { prepareTestDatabase } from './environment.js'
 
 import type { RouteInfo } from '../design/server/boot/modules.js'
 import type { Server } from '../design/server/define.js'
@@ -33,7 +31,8 @@ import type { ClientUnit, ConfigUnit, ServiceUnit, StoreUnit, ViewOf } from '../
  * 另有一套实现，它就会在生产之外漂移，而漂移只在线暴露。所以这里与 `startServer` 逐行共用
  * `boot/modules` 的每一步，差别只有两处：
  *
- * 1. 装配前强制结算测试环境（env 分层 / 环境闸门 / schema 闸门，见 `prepareTestDatabase()`）；
+ * 1. 装配前强制结算测试环境（env 分层 / 环境闸门 / schema 闸门都内置在
+ *    `loadEnvironment({ mode: 'test' })` 里）；
  * 2. 不 `listen`、不装信号处理器（用 `app.inject()`）。
  *
  * ## 没有覆盖参数
@@ -110,7 +109,7 @@ export async function createTestServer<Env, Stores extends readonly StoreUnit[],
 ): Promise<TestServer<Env, Stores, Configs, Clients, Services>> {
   // 闸门 + 结算测试连接串全在框架内部：测试目标只注入本次装配的 env 快照，不改写全局 process.env
   const envStartedAt = performance.now()
-  const env = resolveAppEnv<Env>(prepareTestDatabase())
+  const env = resolveAppEnv<Env>(loadEnvironment({ mode: 'test' }))
   const envElapsedMs = Math.round(performance.now() - envStartedAt)
 
   return assemble(server, env, envElapsedMs)
@@ -183,7 +182,8 @@ async function assemble<Env, Stores extends readonly StoreUnit[], Configs extend
     throw error
   }
 
-  log.info({ database: maskDatabaseUrl(env.DATABASE_URL) }, '[test-server] ready（测试实例不会监听端口）')
+  // 不打印连接串（哪怕脱敏）：日志会被原样贴进 issue / CI 输出
+  log.info('[test-server] ready（测试实例不会监听端口）')
 
   return {
     app: app as unknown as AppInstance,

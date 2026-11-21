@@ -1,5 +1,7 @@
 import { config } from 'dotenv'
 
+import { assertTestDatabaseSchema } from './database.js'
+
 /**
  * 默认 env 文件分层（低 → 高优先级，后者覆盖前者）：
  *
@@ -144,7 +146,7 @@ export interface LoadEnvironmentOptions {
  * 三种调用方：
  *
  * - `startServer`：`loadEnvironment()`（最早阶段固定调用）；
- * - `createTestServer`：经 `prepareTestDatabase()` 间接调用（再跑两道闸门）；
+ * - `createTestServer`：`loadEnvironment({ mode: 'test' })`（两道闸门就在其中）；
  * - 工具进程（`vitest.config.ts` / `prisma.config.ts` / `scripts/*.ts`）：调
  *   `loadRuntimeEnvironment()`（它只是本函数的具名包装）—— 它们不被任何入口覆盖。
  *
@@ -154,7 +156,11 @@ export interface LoadEnvironmentOptions {
  * 2. `loadLayers` 末尾把**外部注入**（进程 / 容器 / CI）原样恢复 —— 所以线上注入的
  *    `ENV=production` 一定压过仓库里的 `.env.test`，随后的环境闸门照旧拒绕启动；
  * 3. 前面都没给出 `ENV` 时才兜底成 `test`：测试入口的默认身份就是测试，不该要求调用方
- *    额外声明一次（否则漏写就变成「环境必须是 development/test」的莫名报错）。
+ *    额外声明一次（否则漏写就变成「环境必须是 development/test」的莫名报错）；
+ * 4. **内置两道闸门**：`ENV` 必须可清理，`DATABASE_URL` 必须存在且 schema 以 `_test`
+ *    结尾。闸门放在这里而不是包装函数里：只要以 `mode: 'test'` 加载 env，就不可能绕过。
+ *
+ * `mode: 'runtime'` 不跑测试闸门：生产启动也是这个模式，`ENV=production` 必须能正常加载。
  *
  * `generateOpenApi` **不**调用本函数（它不要求配置有效，设计 §3.2 规则 A/B）。
  */
@@ -167,6 +173,10 @@ export function loadEnvironment(options: LoadEnvironmentOptions = {}): ConfigEnv
   }
   if (test && (process.env.ENV ?? '') === '') {
     process.env.ENV = 'test'
+  }
+  if (test) {
+    assertCleanableEnvironment(process.env.ENV ?? '')
+    assertTestDatabaseSchema(process.env.DATABASE_URL ?? '')
   }
 
   return resolveConfigEnv()

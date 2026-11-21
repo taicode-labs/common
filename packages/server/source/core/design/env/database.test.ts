@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { CLEANABLE_ENVS, assertCleanableEnvironment } from '../design/env/index.js'
-import { assertTestDatabaseSchema, maskDatabaseUrl, resolveDatabaseTarget } from './database.js'
+import { assertTestDatabaseSchema, resolveDatabaseTarget } from './database.js'
 
 /** 稳定的测试夹具（含密码，用于验证脱敏） */
 const APP_URL = 'postgresql://postgres:secret@db.internal:5432/taicode-labs?schema=account'
@@ -25,35 +24,19 @@ describe('resolveDatabaseTarget', () => {
   })
 
   it('连接串无法解析即抛错（不能把解析失败当成「不同的目标」放过去）', () => {
-    expect(() => resolveDatabaseTarget('not-a-url')).toThrow(/无法解析连接串/)
-  })
-})
-
-describe('maskDatabaseUrl', () => {
-  it('隐藏密码（报错要能定位目标，但不能把密码写进 CI 日志）', () => {
-    const masked = maskDatabaseUrl(APP_URL)
-
-    expect(masked).not.toContain('secret')
-    expect(masked).toContain('***')
-    expect(masked).toContain('db.internal')
+    expect(() => resolveDatabaseTarget('not-a-url')).toThrow(/无法解析 DATABASE_URL/)
   })
 
-  it('无法解析时给出占位而不是抛错（它只用于报错信息）', () => {
-    expect(maskDatabaseUrl('not-a-url')).toBe('<无法解析的连接串>')
-  })
-})
+  it('报错不回显连接串本身（它含密码，错误文本常被原样贴进 issue / CI 日志）', () => {
+    let message = ''
+    try {
+      resolveDatabaseTarget('postgresql://postgres:secret@')
+    } catch (error) {
+      message = error instanceof Error ? error.message : String(error)
+    }
 
-describe('assertCleanableEnvironment（环境闸门）', () => {
-  it.each(CLEANABLE_ENVS)('放行可清理环境 %s', (env) => {
-    expect(() => assertCleanableEnvironment(env)).not.toThrow()
-  })
-
-  it('拒绝生产环境，并在错误里写明当前值与可接受值', () => {
-    expect(() => assertCleanableEnvironment('production')).toThrow(/ENV="production"/)
-  })
-
-  it('拒绝未设置的空值（默认放行等于把守卫关掉）', () => {
-    expect(() => assertCleanableEnvironment('')).toThrow(/<未设置>/)
+    expect(message).toContain('无法解析 DATABASE_URL')
+    expect(message).not.toContain('secret')
   })
 })
 

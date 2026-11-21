@@ -53,7 +53,7 @@ await startServer(server)
 | `createTestServer(server)` | ✓ | ✓（测试库） | ✗ | 测试装配 |
 | `generateOpenApi(server)` | ✗ | ✗ | ✗ | 构建期生成文档 |
 | `loadRuntimeEnvironment()` | ✗ | ✗ | ✗ | 运行期工具进程（`prisma.config.ts`、`scripts/dev|start.js`、seed 脚本）读 env |
-| `prepareTestDatabase()` | ✗ | ✗ | ✗ | 测试工具进程（`scripts/test.js`、测试库准备）：`loadEnvironment({ mode: 'test' })` + 两道闸门 |
+| `loadEnvironment({ mode: 'test' })` | ✗ | ✗ | ✗ | 测试工具进程（`scripts/test.js`、测试库准备）：加载测试层，**内置**环境闸门 + schema 闸门 |
 
 ---
 
@@ -373,7 +373,7 @@ export type TestInject = (options: InjectOptions) => Promise<LightMyRequestRespo
 **不要给 `app.inject` 重新赋值**：Fastify 的 `inject` 有三个重载且依赖 `this.ready`，包装函数无法在不强转的情况下贴回原属性。
 把默认头做在 harness 返回的 `inject` 上，路由测试统一调 `inject(...)`，`testServer.app` 保持原生实例。
 
-- 测试 env 由框架结算：`prepareTestDatabase()` = `loadEnvironment({ mode: 'test' })` + 环境闸门（`ENV` ∈ `development`/`test`）+ schema 闸门（`DATABASE_URL` 的 schema 必须以 `_test` 结尾）。**测试连接串就是 `.env.test` 里的 `DATABASE_URL`**：没有 `TEST_DATABASE_URL` 之类的第二变量，也不做派生；`ctx.env.DATABASE_URL` 就是它，store 只读 `ctx.env`。
+- 测试 env 由框架结算：`loadEnvironment({ mode: 'test' })` 加载测试层，并**内置**环境闸门（`ENV` ∈ `development`/`test`）+ schema 闸门（`DATABASE_URL` 的 schema 必须以 `_test` 结尾）。没有包装函数——`createTestServer`、`scripts/test.js`、直连工厂的 `createTestDb()` 调的都是这一个入口。**测试连接串就是 `.env.test` 里的 `DATABASE_URL`**：没有 `TEST_DATABASE_URL` 之类的第二变量，也不做派生；`ctx.env.DATABASE_URL` 就是它，store 只读 `ctx.env`。
 - 每个用例 `beforeEach: await testServer.reset()`；不要手写删表清单——seed 的 `clean` 负责清理。`reset()` 先逆序跑 seed `clean`，再重放默认 seeds。
 - `reset()` 回到的是**基线**（默认 seeds），不是空库：断言数量时把基线算进去。
 - 直连工厂的 service 单测用 `createTestDb()` + `resetTestDatabase(db, extraLoaders)`：先 `cleanDatabase()` 再重放默认 seeds，与 `reset()` 同源。**清表实现只有一份**（`stores/<store>/seeds/clean.ts`），测试里不要再维护第二份表清单。这两个函数属于 store 的能力，放在 `stores/<store>/testing.ts`，不要进 `source/test/`。
@@ -382,19 +382,19 @@ export type TestInject = (options: InjectOptions) => Promise<LightMyRequestRespo
 
 ```js
 // scripts/test.js：先准备测试库，再跑 vitest
-import { maskDatabaseUrl, prepareTestDatabase } from '@taicode/common-server'
+import { loadEnvironment } from '@taicode/common-server'
 
-const env = prepareTestDatabase()
+const env = loadEnvironment({ mode: 'test' })
 const childEnv = { ...process.env, DATABASE_URL: env.DATABASE_URL }
 
-console.log(`[test] 同步 schema → ${maskDatabaseUrl(env.DATABASE_URL)}`)
+console.log('[test] 同步 schema → 测试库') // 不打印连接串：它含密码
 run(require.resolve('prisma/build/index.js'), ['db', 'push'], childEnv)
 run(resolveBin('vitest', 'vitest.mjs'), ['run', ...process.argv.slice(2)], childEnv)
 ```
 
 `.env.test` 提交进仓库（`ENV=test` + 测试 schema 的 `DATABASE_URL`），本机差异放 `.env.test.local`；不要同时维护 `.env.test.example`，它只会和真实文件漂移。
 
-- env 只走框架出口：运行期工具（`prisma.config.ts`、`scripts/dev|start.js`）用 `loadRuntimeEnvironment()`，测试入口（含 `scripts/test.js` 与直连工厂的 `createTestDb()`）用 `prepareTestDatabase()`——它内部只调 `loadEnvironment({ mode: 'test' })`，再跑两道闸门。脚本里**不要写 `process.env.ENV`、也不要出现 `.env.*` 文件名**；更不要引入 `TEST_DATABASE_URL` 这类第二变量。
+- env 只走框架出口：运行期工具（`prisma.config.ts`、`scripts/dev|start.js`）用 `loadRuntimeEnvironment()`，测试入口（含 `scripts/test.js` 与直连工厂的 `createTestDb()`）用 `loadEnvironment({ mode: 'test' })`——两道闸门就在函数内部，不要另写包装。脚本里**不要写 `process.env.ENV`、也不要出现 `.env.*` 文件名**；更不要引入 `TEST_DATABASE_URL` 这类第二变量。
 - 建表用 `prisma db push` 且**只连测试 schema**（测试库不跑 migration 历史）；vitest 继承同一个 `DATABASE_URL`，`createTestServer` 与直连工厂连的是同一个库。
 - 调子进程用 `process.execPath` + 解析到的 CLI 入口（`resolveBin('vitest', 'vitest.mjs')`），不要 `spawnSync('pnpm', ...)`：Windows 下是 `.cmd`，且 `vitest/vitest.mjs` 被 `exports` 封住时要从 `package.json` 目录推路径。
 

@@ -1,136 +1,63 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
 
-import { afterEach, describe, expect, it, vi } from 'vitest'
-
-import { loadEnvironment } from './index.js'
+import { CLEANABLE_ENVS, assertCleanableEnvironment, loadEnvironment } from './index.js'
 
 const ORIGINAL_ENV = { ...process.env }
-const ORIGINAL_CWD = process.cwd()
-const TEMP_ROOTS: string[] = []
 
+/** 每个用例自行还原 env：闸门读的是 `process.env`，`loadEnvironment` 也会写回文件里的值 */
 afterEach(() => {
   process.env = { ...ORIGINAL_ENV }
-  process.chdir(ORIGINAL_CWD)
-  for (const root of TEMP_ROOTS.splice(0)) {
-    rmSync(root, { recursive: true, force: true })
-  }
-  vi.resetModules()
 })
 
-/** 在临时目录里起一个项目根并写文件，然后切过去（`dotenv` 按 `process.cwd()` 解析相对路径） */
-function useTempProject(files: Record<string, string>): void {
-  const root = mkdtempSync(join(tmpdir(), 'common-env-'))
-  TEMP_ROOTS.push(root)
-  for (const [name, content] of Object.entries(files)) {
-    writeFileSync(join(root, name), content)
-  }
-  process.chdir(root)
-}
+const TEST_URL = 'postgresql://postgres:secret@localhost:5432/taicode-labs?schema=notice_test'
 
-describe('loadEnvironment · runtime（工具进程 / startServer）', () => {
-  it('加载 .env.dev / .env / .env.local 三层，且逐层覆盖', () => {
-    useTempProject({
-      '.env.dev': 'PROBE_LAYER=dev\nPROBE_DEV_ONLY=yes\n',
-      '.env': 'PROBE_LAYER=env\n',
-      '.env.local': 'PROBE_LAYER=local\n',
-    })
-    delete process.env.PROBE_LAYER
-    delete process.env.PROBE_DEV_ONLY
-
-    loadEnvironment()
-
-    expect(process.env.PROBE_LAYER).toBe('local')
-    expect(process.env.PROBE_DEV_ONLY).toBe('yes')
+describe('assertCleanableEnvironment（环境闸门）', () => {
+  it.each(CLEANABLE_ENVS)('放行可清理环境 %s', (env) => {
+    expect(() => assertCleanableEnvironment(env)).not.toThrow()
   })
 
-  it('不加载测试层（ENV 不是 test 时）', () => {
-    useTempProject({ '.env.test': 'PROBE_TEST_ONLY=yes\n' })
-    process.env.ENV = 'development'
-    delete process.env.PROBE_TEST_ONLY
-
-    loadEnvironment()
-
-    expect(process.env.PROBE_TEST_ONLY).toBeUndefined()
+  it('拒绝生产环境，并在错误里写明当前值与可接受值', () => {
+    expect(() => assertCleanableEnvironment('production')).toThrow(/ENV="production"/)
   })
 
-  it('ENV=test 时追加测试层', () => {
-    useTempProject({ '.env.test': 'PROBE_TEST_ONLY=yes\n' })
+  it('拒绝未设置的空值（默认放行等于把守卫关掉）', () => {
+    expect(() => assertCleanableEnvironment('')).toThrow(/<未设置>/)
+  })
+})
+
+describe('loadEnvironment({ mode: "test" }) 内置闸门', () => {
+  it('两道闸门都通过时返回 env', () => {
     process.env.ENV = 'test'
-    delete process.env.PROBE_TEST_ONLY
+    process.env.DATABASE_URL = TEST_URL
 
-    loadEnvironment()
-
-    expect(process.env.PROBE_TEST_ONLY).toBe('yes')
+    expect(loadEnvironment({ mode: 'test' })).toMatchObject({ ENV: 'test', DATABASE_URL: TEST_URL })
   })
 
-  it('不给 ENV 时不兜底（运行期必须有明确身份）', () => {
-    useTempProject({})
-    delete process.env.ENV
-
-    expect(loadEnvironment().ENV).toBe('')
-  })
-})
-
-describe('loadEnvironment · test（测试入口）', () => {
-  it('无条件加载测试层，不需要调用方先声明 ENV=test', () => {
-    useTempProject({ '.env.test': 'PROBE_TEST_ONLY=yes\n' })
-    process.env.ENV = 'development'
-    delete process.env.PROBE_TEST_ONLY
-
-    loadEnvironment({ mode: 'test' })
-
-    expect(process.env.PROBE_TEST_ONLY).toBe('yes')
-  })
-
-  it('.env.test.local 覆盖 .env.test', () => {
-    useTempProject({
-      '.env.test': 'PROBE_LAYER=from-test\n',
-      '.env.test.local': 'PROBE_LAYER=from-local\n',
-    })
-    delete process.env.PROBE_LAYER
-
-    loadEnvironment({ mode: 'test' })
-
-    expect(process.env.PROBE_LAYER).toBe('from-local')
-  })
-
-  it('没有任何 ENV 时兜底成 test', () => {
-    useTempProject({})
-    delete process.env.ENV
-
-    expect(loadEnvironment({ mode: 'test' }).ENV).toBe('test')
-  })
-
-  it('已声明 ENV 时不被兜底改写', () => {
-    useTempProject({})
-    process.env.ENV = 'development'
-
-    expect(loadEnvironment({ mode: 'test' }).ENV).toBe('development')
-  })
-})
-
-describe('外部注入优先级（两种模式都必须成立）', () => {
-  it('runtime：.env 不覆盖进程已注入的值', async () => {
-    useTempProject({ '.env': 'PROBE_LAYER=from-file\n' })
-    // 同上：外部注入的快照在模块 import 时建立，重新 import 才能模拟真实注入时机
-    vi.resetModules()
-    process.env.PROBE_LAYER = 'from-process'
-    const fresh = await import('./index.js')
-
-    fresh.loadEnvironment()
-
-    expect(process.env.PROBE_LAYER).toBe('from-process')
-  })
-
-  it('test：线上注入的 ENV=production 不被 .env.test 顶掉（环境闸门因此仍会拒绝）', async () => {
-    useTempProject({ '.env.test': 'ENV=test\n' })
-    // EXTERNAL_ENV 是模块首次 import 时的快照，重新 import 才能模拟「进程启动前注入」
-    vi.resetModules()
+  it('外部注入 ENV=production 时直接失败（不能靠 .env.test 顶掉线上身份）', () => {
     process.env.ENV = 'production'
-    const fresh = await import('./index.js')
+    process.env.DATABASE_URL = TEST_URL
 
-    expect(fresh.loadEnvironment({ mode: 'test' }).ENV).toBe('production')
+    expect(() => loadEnvironment({ mode: 'test' })).toThrow(/ENV="production"/)
+  })
+
+  it('DATABASE_URL 不是 *_test 时直接失败（在同步 / 清理之前）', () => {
+    process.env.ENV = 'test'
+    process.env.DATABASE_URL = 'postgresql://postgres:secret@localhost:5432/taicode-labs?schema=notice'
+
+    expect(() => loadEnvironment({ mode: 'test' })).toThrow(/schema "notice"/)
+  })
+
+  it('DATABASE_URL 为空时直接失败（不猜、不回退到应用连接串）', () => {
+    process.env.ENV = 'test'
+    process.env.DATABASE_URL = ''
+
+    expect(() => loadEnvironment({ mode: 'test' })).toThrow(/测试连接串为空/)
+  })
+
+  it('runtime 模式不跑测试闸门：生产环境照常加载', () => {
+    process.env.ENV = 'production'
+    process.env.DATABASE_URL = 'postgresql://postgres:secret@localhost:5432/taicode-labs?schema=notice'
+
+    expect(loadEnvironment()).toMatchObject({ ENV: 'production' })
   })
 })

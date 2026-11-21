@@ -104,7 +104,7 @@
 - **域内文件角色**：`index.ts` 只转出（不写实现）、`define.ts` / `units.ts` 放定义工厂、`types.ts` 放公开类型、`test-helpers.ts` 放测试辅助；其余一概念一文件，文件名不重复模块名（`provider.ts` 而不是 `redis-queue-provider.ts`）。测试与被测文件同目录。
 - `cors` 已归 core（零输入，§5.1）；`auth` / `rateLimit` 已是内置能力（能力单元 + 默认实现 + `override` 指向该单元，§5.2），**不导出 `createXxxPlugin` 工厂**。
 
-> **导出原则**：只导出调用方**真的需要握在手里的东西**。能被封装成「一个函数做完」的步骤就不要拆开导出——一旦导出，调用方就要负责调用时机与顺序，而**顺序本身就是安全属性**。测试库的闸门与测试 env 结算属于这种情况：框架只导出**一个组装好的出口** `prepareTestDatabase()`（加载测试 env → 环境闸门 → schema 闸门），单个闸门函数与派生函数都不导出。
+> **导出原则**：只导出调用方**真的需要握在手里的东西**。能被封装成「一个函数做完」的步骤就不要拆开导出——一旦导出，调用方就要负责调用时机与顺序，而**顺序本身就是安全属性**。测试库的闸门与测试 env 结算属于这种情况：它们不是独立出口，而是 `loadEnvironment({ mode: 'test' })` 的**内置步骤**（加载测试层 → 环境闸门 → schema 闸门）——连包装函数都不需要，因为「以测试模式加载 env」本身就是唯一入口，闸门无法只挑一半执行。单个闸门函数、连接串派生函数、脱敏打印函数都不导出。
 
 ### 3.2 配置层：env 与 config 单元
 
@@ -181,7 +181,7 @@ export interface ServerDefinition<Stores, Configs, Clients, Services> {
 
 | 内部步骤 | `startServer` | `generateOpenApi` | `createTestServer` |
 |---|:---:|:---:|:---:|
-| env 结算 | ✅ `loadEnvironment` | ❌ | ✅ `prepareTestDatabase`（含测试层与闸门） |
+| env 结算 | ✅ `loadEnvironment` | ❌ | ✅ `loadEnvironment({ mode: 'test' })`（含测试层与闸门） |
 | 实例 | `createFastify`（logger / trustProxy / requestId） | ❌ 不建 Fastify | 同 `startServer` |
 | 单元注册表 + 定义校验 | ✅ | ❌ | ✅ |
 | stores（create + init） | ✅ | ❌ | ✅ |
@@ -707,7 +707,7 @@ assertCleanableEnvironment(env.ENV)
 | **不 listen** | 用 `app.inject()`；占端口让重跑 / 并行互相踩 |
 | **返回 `reset()` / `reprovision()`** | 用例间复位必须走同一套闸门与装配路径 |
 
-**测试 env 结算（`prepareTestDatabase`，一个组装好的出口）**：
+**测试 env 结算与闸门（全部内置在 `loadEnvironment({ mode: 'test' })` 里）**：
 
 ```text
 loadEnvironment({ mode: 'test' })        // .env.dev < .env < .env.local < .env.test < .env.test.local
@@ -716,11 +716,13 @@ loadEnvironment({ mode: 'test' })        // .env.dev < .env < .env.local < .env.
 → 返回本次装配的 env 快照
 ```
 
+这三步是**同一个函数**，不是「先调 A 再调 B」的约定：测试入口拿到的任何 env 都已经过闸门，不存在「只加载、不校验」的调用方式。闸门函数本身不导出，也不回显连接串（含密码，且错误文本常被原样贴进 issue / CI 日志）。
+
 - **测试连接串只来自 env 文件**：`.env.test`（可提交）声明测试库的 `DATABASE_URL`，`.env.test.local` 做本机覆盖。没有第二个变量（如 `TEST_DATABASE_URL`），也不从应用连接串派生——加载路径只有 `loadEnvironment()` 一条。
 - **两道闸门**：环境闸门（`CLEANABLE_ENVS`）+ schema 闸门（`DATABASE_URL` 的 schema 必须以 `_test` 结尾；连接串为空同样拒绝）。
 - **不改写 `process.env`**：env 快照只属于本次装配；`entries.test.ts` 有回归用例。
 - **无 override 参数**：测试要替换依赖时**改组合，不改装配**（换一份 `defineServer` 传入 stub 单元）。一旦允许覆盖，测试就绕过了生产接线，绿得没有证明力。
-- **测试支撑的出口**：装配层 `createTestServer`；单元层 `createTestStore` / `createTestService`（📋 T5，未实现）；工具进程与直连工厂的测试用 `prepareTestDatabase()`（组装好的单一步骤，**单独的闸门 / 派生函数不导出**）。运行期工具进程仍用 `loadRuntimeEnvironment()`。
+- **测试支撑的出口**：装配层 `createTestServer`；单元层 `createTestStore` / `createTestService`（📋 T5，未实现）；工具进程与直连工厂的测试直接调 `loadEnvironment({ mode: 'test' })`（**单独的闸门 / 派生函数不导出**，也没有包装函数）。运行期工具进程仍用 `loadRuntimeEnvironment()`。
 
 ### 7.5 启动日志：结构与过程 ✅
 

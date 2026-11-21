@@ -56,9 +56,9 @@
 - 变量名就是 `DATABASE_URL`。**不要引入 `TEST_DATABASE_URL` 之类的第二变量**——两个变量会让"当前到底连哪个库"变成运行期推理，也让样例文件与代码读取名容易漂移。
 - **不要从应用连接串派生测试连接串**。派生把"测试连哪"藏进运行期逻辑，配置在 env 文件里反而看不见；显式写一份测试 `DATABASE_URL` 是最容易审计的形式。
 - **不要维护 `.env.test.example`**：`.env.test` 本身可提交，再放一份样例只会与真实文件漂移。
-- 加载必须走框架的唯一 env 出口：运行期 `loadRuntimeEnvironment()`，测试 `prepareTestDatabase()`（内部 `loadEnvironment({ mode: 'test' })` + 两道闸门）。业务脚本里不出现 `.env.*` 文件名，也不出现 `process.env.ENV = ...`。
+- 加载必须走框架的唯一 env 出口：运行期 `loadRuntimeEnvironment()`，测试 `loadEnvironment({ mode: 'test' })`。业务脚本里不出现 `.env.*` 文件名，也不出现 `process.env.ENV = ...`。
 
-使用 `@taicode/common-server` 4.x 的项目**不要自己实现这两道闸门**：`prepareTestDatabase()` 已经按固定顺序组装好（环境 → schema），`createTestServer` 与直连工厂的单测都走它。仓内重复实现一份，只会让两侧的判定逐渐漂移。
+使用 `@taicode/common-server` 4.x 的项目**不要自己实现这两道闸门**：`loadEnvironment({ mode: 'test' })` 内部按固定顺序执行（测试层 → 环境闸门 → schema 闸门），`createTestServer`、`scripts/test.js` 与直连工厂的单测调的都是这一个入口，**没有包装函数**。仓内重复实现一份，只会让两侧的判定逐渐漂移。
 
 ## 命名不变式
 
@@ -71,7 +71,7 @@
 
 新增或修改测试引导时逐条确认：
 
-- [ ] 测试入口在同步 / 迁移 / 清理之前执行环境闸门与 schema 闸门（使用框架的 `prepareTestDatabase()` 时已满足）。
+- [ ] 测试入口在同步 / 迁移 / 清理之前执行环境闸门与 schema 闸门（使用框架的 `loadEnvironment({ mode: 'test' })` 时已满足，两道闸门是它的内置步骤）。
 - [ ] 测试连接串来自 `.env.test` / `.env.test.local` 的 `DATABASE_URL`，不以 `TEST_DATABASE_URL` 等第二变量覆盖。
 - [ ] 不存在从应用连接串派生测试连接串的运行期代码。
 - [ ] `.env.test` 已提交，且其 schema 以 `_test` 结尾；不保留 `.env.test.example`。
@@ -98,7 +98,7 @@
 1. 测试 `.env.test` / `.env.test.local` 是否配置了 `DATABASE_URL`，且 schema 以 `_test` 结尾？
 2. 是否还在用 `TEST_DATABASE_URL` 或运行期派生？删掉它们，把真实目标写进测试 env 文件。
 3. 应用 `DATABASE_URL` 的 schema 是否误写成 `*_test`？改回应用 schema 名。
-4. 测试入口是否绕过了 `prepareTestDatabase()`、自己读 `process.env`？改回框架出口，不要在仓内复制闸门。
+4. 测试入口是否绕过了 `loadEnvironment({ mode: 'test' })`、自己读 `process.env`？改回框架出口，不要在仓内复制闸门。
 
 以上四种都是改配置或改接线，不需要放宽任何闸门。
 
