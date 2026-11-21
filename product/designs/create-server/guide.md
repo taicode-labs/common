@@ -278,16 +278,18 @@ export const emailProcessorPlugin = definePlugin({
 
 **数据初始化与数据清除都写在 seeds 里**。store 只负责连接与 `dispose`，框架不提供 store `clean` 槽位——否则「清空整张表」会同时清掉运行期数据和种子数据，且清库逻辑会与初始化逻辑分家。
 
-目录按**功能**组织，一个 feature 一个目录：
+seeds 是 store 的子机制，所以放在 store 目录**里面**；再按**功能**分目录：
 
 ```
-source/seeds/
-  index.ts                    # 默认清单 + loadDatabaseSeeds()
-  database/
+source/stores/database/
+  index.ts                    # defineStore({ seeds: databaseSeeds })
+  types.ts                    # Database 类型（seeds 引用它，避免反向依赖 index.ts）
+  seeds/
+    index.ts                  # 默认清单 + loadDatabaseSeeds()
     baseline.ts               # databaseBaselineSeed：load + clean
     clean.ts                  # cleanDatabase()：唯一一份删表实现
-  event/
-    default-category.ts       # loadDefaultEventCategory + defaultEventCategorySeed
+    event/
+      default-category.ts     # loadDefaultEventCategory：该功能域的初始化数据
 ```
 
 功能 seed 文件同时导出两样东西：
@@ -317,7 +319,7 @@ export const defaultEventCategorySeed = defineStoreSeed<Database>({
 - **生产初始化数据不走 seed**：seed 只在可清理环境执行；生产默认数据（如默认事件分类）必须由迁移脚本保证。
 - **setup 事务、懒创建默认数据不属于 seed**（它们是业务写入），保持 service 调用。
 
-**不要用「再造一个 store」的办法注入额外 seeds**：框架的 `uses` 校验按单元身份比对，configs / services 声明的是 `databaseStore` 这个对象，另建一个带额外 seeds 的工厂产物无法满足它们（装配期报「引用的 store 不在本次定义里」）。默认清单放在 `seeds/index.ts`；测试专属数据直接写库或用 `resetTestDatabase(db, extraLoaders)`。
+**不要用「再造一个 store」的办法注入额外 seeds**：框架的 `uses` 校验按单元身份比对，configs / services 声明的是 `databaseStore` 这个对象，另建一个带额外 seeds 的工厂产物无法满足它们（装配期报「引用的 store 不在本次定义里」）。默认清单放在 `stores/<store>/seeds/index.ts`；测试专属数据直接写库或用 `resetTestDatabase(db, extraLoaders)`。
 
 ---
 
@@ -352,8 +354,8 @@ export async function createTestApp(options: { routes?: AnyRouter[]; user?: Auth
 - 测试库由框架结算：`ENV` 必须是 `development`/`test`，`TEST_DATABASE_URL` 优先，否则由 `DATABASE_URL` 派生 `*_test`；`ctx.env.DATABASE_URL` 就是测试连接串，store 只读 `ctx.env`。
 - 每个用例 `beforeEach: await testServer.reset()`；不要手写删表清单——seed 的 `clean` 负责清理。`reset()` 先逆序跑 seed `clean`，再重放默认 seeds。
 - `reset()` 回到的是**基线**（默认 seeds），不是空库：断言数量时把基线算进去。
-- 直连工厂的 service 单测用 `createTestDb()` + `resetTestDatabase(db, extraLoaders)`：先 `cleanDatabase()` 再重放默认 seeds，与 `reset()` 同源。**清表实现只有一份**（`seeds/database/clean.ts`），测试里不要再维护第二份表清单。
-- 共享基线数据放 `seeds/<feature>/`；只服务单个用例的 insert 留在用例里（用例特有数据不是 fixture，不要为了「统一」而抽出去）。
+- 直连工厂的 service 单测用 `createTestDb()` + `resetTestDatabase(db, extraLoaders)`：先 `cleanDatabase()` 再重放默认 seeds，与 `reset()` 同源。**清表实现只有一份**（`stores/<store>/seeds/clean.ts`），测试里不要再维护第二份表清单。
+- 共享基线数据放 `stores/<store>/seeds/<feature>/`；只服务单个用例的 insert 留在用例里（用例特有数据不是 fixture，不要为了「统一」而抽出去）。
 - 建表仍需在 globalSetup 里 `prisma db push`；globalSetup 不经过 `startServer`，用 `loadRuntimeEnvironment()` 读 env，并用 `process.execPath` 调 prisma CLI（Windows 下 `spawnSync('pnpm')` 会 ENOENT）。
 
 ---
@@ -387,7 +389,7 @@ export async function createTestApp(options: { routes?: AnyRouter[]; user?: Auth
 9. **`/reference` 不存在了**：文档在 `GET /system/openapi`；控制台的 openapi 产物改由 `generateOpenApi` 写出。
 10. **插件拿不到 `stores` / `env`**：需要数据就经过 service，需要 env 就放到 config 单元。
 11. **生成客户端的目录名撞车**：`clients/account/client/` 是生成器产物，自己再写 `clients/account/client.ts` 会让 `import './client'` 指错文件（全套生成代码报「no exported member」）。自定义包装层换个名字，如 `account.client.ts`。
-12. **两份删表清单**：测试的 `cleanupTestData` 与 store 的 `clean` 各写一遍，加表时必漏一个。把唯一实现放进 `seeds/database/clean.ts`，由基线 seed 的 `clean` 调用；不要再给 store 写 `clean`。
+12. **两份删表清单**：测试的 `cleanupTestData` 与 store 的 `clean` 各写一遍，加表时必漏一个。把唯一实现放进 `stores/<store>/seeds/clean.ts`，由基线 seed 的 `clean` 调用；不要再给 store 写 `clean`。
 13. **把用例数据塞进默认 seeds**：默认清单会被开发库执行，且每个用例都要为它买单。只把「应用本身需要的数据」放进默认清单，测试专属基线走 `createTestApp({ seeds })`。
 14. **service 的 `uses` 不含间接依赖**：`ctx` 只映射**自己 `uses` 里写过**的单元。即使 client 内部声明了 `uses: [accountConfig]`，service 里想读 `ctx.configs.account` 也必须自己写 `uses: [accountConfig, accountClient]`。
 
