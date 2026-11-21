@@ -28,3 +28,5 @@ export {
 } from './query.js'
 
 export { responseSchema } from './response.js'
+
+export type { QueryParamsSchemaOptions } from './query.js'

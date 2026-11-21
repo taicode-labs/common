@@ -16,6 +16,11 @@ import { assertTestDatabaseSchema } from './database.js'
  * 解析器与四家现状保持一致，统一使用 `dotenv`，以保证多行值、引号/转义、`export` 前缀等
  * 细节语义完全等价（设计 §3.1 ①：与现状逐字一致）。
  *
+ * **文件位置就是 `process.cwd()`**：每个包的 env 留在自己的包里，不向上合并到仓库根目录。
+ * monorepo 的每个任务由 workspace runner（`turbo` / `pnpm -C packages/xxx`）在**包目录**里
+ * 执行，所以从仓库根发起命令时，每个包读到的仍是自己那份 env——多个包的 env 不会互相覆盖，
+ * 也不需要把 `.env.dev` / `.env.test` 堆在根目录。
+ *
  * **分层是框架的内部实现**：不导出、不参数化。调用方只表达「我要运行期 env」还是「我要测试
  * env」（`mode`），层名与顺序不进入业务代码。
  */

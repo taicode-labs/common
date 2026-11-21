@@ -28,6 +28,9 @@ export type {
 // 四层固定顺序：stores → configs → clients → services；`uses` 的类型只允许「本层能引用的层」，
 // 顺带推出 ctx 上的视图键。
 export { defineClient, defineConfig, defineService, defineStore } from './design/unit/define.js'
+// 高阶 config：只写 load / parse / fallback，自动刷新 + 主动刷新 + 深层活视图由框架提供
+export { loadConfig } from './design/config/load.js'
+export type { LoadConfigDefinition } from './design/config/load.js'
 export type {
   CapabilityUnit,
   CapabilityValue,
@@ -135,5 +138,6 @@ export type { ConfigEnv, EnvironmentMode, LoadEnvironmentOptions } from './desig
 
 // ── 测试支撑 ──────────────────────────────────────────────────────────────
 // `createTestServer` 装配被测服务。
+export { silentLogger } from './test-support/logger.js'
 export { createTestServer } from './test-support/test-server.js'
 export type { TestServer } from './test-support/test-server.js'

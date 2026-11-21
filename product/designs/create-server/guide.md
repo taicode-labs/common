@@ -184,21 +184,42 @@ export const accountAuth = defineService({
 
 ## 6. 配置：从配置源到 config 单元
 
+绝大多数 config 单元都在做同一件事：**读一段配置 → 校验归一 → 缺省值**。这种形态直接用
+`loadConfig`，只写三段，别自己拼 `create`：
+
 ```ts
-export const serverConfig = defineConfig<'server', ServerRuntime, [typeof database]>({
+export const serverConfig = loadConfig({
   name: 'server',
   uses: [database] as const,
-  async create(ctx) {
-    const row = await ctx.stores.database.systemConfig.findUnique({ where: { key: 'server' } })
-    return ServerConfigSchema.parse(row?.value ?? DEFAULTS.server)  // 永远返回完整对象
-  },
+  load: async (ctx) =>
+    (await ctx.stores.database.systemConfig.findUnique({ where: { key: 'server' } }))?.value,
+  parse: (raw) => ServerConfigSchema.parse(raw),
+  fallback: DEFAULT_SERVER_CONFIG, // 必须完整：core 直接读 server.cookieNames
 })
 ```
 
+| 字段 | 何时执行 | 语义 |
+|---|---|---|
+| `load` | **每次刷新** | 读原始值；返回 `null` / `undefined` = 尚未配置，直接取 `fallback`（不告警） |
+| `parse` | 读到值之后 | 校验 + 归一；**抛错 = 库里那份写坏了**，记一条 `warn` 后取 `fallback`，这次刷新照样完成 |
+| `fallback` | 未配置 / 解析失败 | 完整值，不是「让调用方判空」的半成品 |
+
+`loadConfig` 返回的就是普通 `ConfigUnit`，**以下三种能力全部来自框架，单元里一行都不用写**：
+
+1. **自动刷新**：首份在装配期 `await`，之后框架每 60s 重跑 `load` 并原子替换；
+2. **主动刷新**：`await refreshConfig(app)` 立刻重跑——写配置后要马上生效，走 §6.1 的信号；
+3. **深层活视图**：`ctx.configs.<name>` 是按路径解析的稳定 Proxy。解构、深嵌套、把子对象存进局部变量，读到的都还是当前那份；整体替换时不会留下旧引用。
+
+```ts
+// 深层活视图：把 serviceUrl 存进局部变量，刷新后这里读到的仍是新值
+const { serviceUrl } = ctx.configs.account.public
+```
+
+要 `dispose`（关订阅 / 连接）或需要完全自定义时，才退回 `defineConfig` 手写 `create`。
+
 - 名字是**框架契约**：`cors` 与 `server` 会被 core 直接读（`cors.origins`、`server.cookieNames`、`server.domain`）。
 - **不要返回 `null` / `undefined`**：core 会直接 `server.cookieNames`，缺省值在 config 单元里补齐。
-- 首份在装配期 `await`；之后框架每 60s 自动重跑，原子替换 + 深层 Proxy。不要在里面轮询、订或缓存。
-- `create` 会被周期性重跑：只做「读一次 + 解析」，别做重活。
+- `load` 会被周期性重跑：只做「读一次 + 解析」，别做重活，也不要在这里轮询 / 订阅 / 缓存。
 - 写配置后要**立刻生效**，用 §6.1 的信号模式（路由拿不到 `app`）。
 
 ### 6.1 写后立即生效：refresh 信号
@@ -253,7 +274,7 @@ export const accountClient = defineClient({
 
 - 数据库：在 store 里统一翻译最省事——notice 的 `database` store 用 Prisma `$extends({ query: { $allOperations } })` 把五类 Prisma 错误包成 `SystemError('DATABASE_ERROR')`。
   扩展后的客户端**不能**赋值给 `PrismaClient`（扩展类型缺 `$on` 等成员），所以不要写 `as unknown as PrismaClient` 抹平类型：
-  把 store 的句柄类型定义成 `Database = ReturnType<typeof createDatabaseClient>`，service 工厂一律收 `Database`；测试的 `createTestDb()` 也走同一个工厂。
+  把 store 的句柄类型定义成 `Database = ReturnType<typeof createDatabaseClient>`，service 工厂一律收 `Database`；测试里的 `testApp.db` 就是同一个工厂的产物。
   这样单测覆盖到的就是生产那条错误翻译链路，工厂签名也不再依赖 Prisma 的具体实现。
 - 下游 HTTP / SDK：在 client 里翻译成 `EXTERNAL_SERVICE_ERROR`，带 `service` / `operation` / `statusCode`。
 - 业务规则（找不到、无权、已存在）：在 service 里抛 `UserError`，码写进 `errors.ts`。
@@ -312,12 +333,13 @@ export const defaultEventCategorySeed = defineStoreSeed<Database>({
 })
 ```
 
-拆成两个导出的原因：装配与不装配的测试都要用同一份数据。
+测试与应用装配走**同一条**装载路径：
 
 | 使用场景 | 用哪个 |
 | --- | --- |
 | 应用装配 / `createTestServer.reset()` | `databaseSeeds`（框架 `runSeeds` 执行） |
-| 直连工厂的 service 单测 | `loadDatabaseSeeds(db)`（手动重放同一组 loader） |
+
+不要把 seeds 再暴露成「手动重放」的第二个入口：那会让测试出现与装配期不一致的基线。
 
 - 默认清单（`databaseSeeds` / `databaseSeedLoaders`）**开发与测试共用**。默认清单里只放「应用本身需要的数据」；用例专属数据留在用例里直接写库，不要为了统一塞进 seeds。
 - 装载条件与顺序：只在 `ENV ∈ {development, test}`；顺序 = store 里 seeds 数组顺序，`deps` 可跨 seed 提优先级。
@@ -326,40 +348,63 @@ export const defaultEventCategorySeed = defineStoreSeed<Database>({
 - **生产初始化数据不走 seed**：seed 只在可清理环境执行；生产默认数据（如默认事件分类）必须由迁移脚本保证。
 - **setup 事务、懒创建默认数据不属于 seed**（它们是业务写入），保持 service 调用。
 
-**不要用「再造一个 store」的办法注入额外 seeds**：框架的 `uses` 校验按单元身份比对，configs / services 声明的是 `databaseStore` 这个对象，另建一个带额外 seeds 的工厂产物无法满足它们（装配期报「引用的 store 不在本次定义里」）。默认清单放在 `stores/<store>/seeds/index.ts`；测试专属数据直接写库或用 `resetTestDatabase(db, extraLoaders)`。
+**不要用「再造一个 store」的办法注入额外 seeds**：框架的 `uses` 校验按单元身份比对，configs / services 声明的是 `databaseStore` 这个对象，另建一个带额外 seeds 的工厂产物无法满足它们（装配期报「引用的 store 不在本次定义里」）。默认清单放在 `stores/<store>/seeds/index.ts`；测试专属数据直接写库。
 
 ---
 
 ## 11. 测试
 
-分层原则：
+分层原则：**只有一个装配入口，没有第二种取库方式**。
 
 | 测什么 | 怎么测 |
 | --- | --- |
-| 路由 / 装配 / 能力接管 / 配置活视图 | `createTestServer(server)` + harness 包装的 `inject` |
-| 纯业务逻辑 | 直接调用服务工厂（`createXxxService(db)`），不装配 |
+| 路由 / 装配 / 能力接管 / 配置活视图 | `createTestApp({ routes })`，用 harness 包装的 `inject` 发请求 |
+| 单模块业务逻辑 | 同一份 `createTestApp({ routes: [] })`，从 `testServer.services.<name>` 取实例 |
 
-`createTestServer` 没有 mock/override 参数——要替换实现就写一份替代单元（例如 `override: auth` 的测试版）。推荐的最小 harness：
+`createTestServer` 没有 mock/override 参数——要替换实现就写一份替代单元（例如 `override: auth` 的测试版）。harness 的做法是**组合生产定义**，因此库连接、config、seeds、`reset()` 与生产完全同源：
 
 ```ts
-export async function createTestApp(options: { routes?: AnyRouter[]; user?: AuthUser } = {}) {
+// source/test/app.ts
+export async function createTestApp(options: CreateTestAppOptions = {}) {
+  const definition = server.definition
+
   const testServer = await createTestServer(
     defineServer({
-      app: { service: 'notice', title: 'notice', version: '0.0.0-test' },
-      stores: [databaseStore],
-      configs: [serverConfig, corsConfig, accountConfig, failoverConfig],
-      services: [...noticeServices, createTestAuthService(options.user)],
-      routes: options.routes ?? allRoutes,
+      ...definition,
+      // 能力接管：测试里不连 account 网关
+      services: [
+        ...definition.services.filter((unit) => String(unit.name) !== 'accountAuth'),
+        createTestAuthService(options.user),
+      ],
+      // 后台 worker 不随测试启动
+      plugins: options.plugins ?? [configRefreshPlugin],
+      // service 单测传 []：少注册路由，其余装配一步不少
+      routes: options.routes ?? definition.routes,
     }),
   )
-  const inject: TestInject = (options) =>
+
+  const inject: TestInject = (request) =>
     testServer.app.inject({
-      ...options,
-      headers: { authorization: 'Bearer test-token', ...(options.headers ?? {}) },
+      ...request,
+      headers: withAuth
+        ? { authorization: `Bearer ${TEST_TOKEN}`, ...(request.headers ?? {}) }
+        : request.headers,
     })
 
-  return { ...testServer, inject }
+  return { app: testServer.app, inject, testServer, db: testServer.stores.database, reset: () => testServer.reset(), close: () => testServer.app.close() }
 }
+```
+
+service 单测的形状与路由测试完全一样：
+
+```ts
+beforeAll(async () => { testApp = await createTestApp({ routes: [] }) })
+beforeEach(async () => {
+  await testApp.reset()
+  service = testApp.testServer.services.globalVariable   // 生产里跑的那份实例
+  db = testApp.db
+})
+afterAll(async () => { await testApp.close() })
 ```
 
 `TestInject` 直接复用 common 导出的类型，测试仓因此不需要依赖 `light-my-request`：
@@ -373,10 +418,10 @@ export type TestInject = (options: InjectOptions) => Promise<LightMyRequestRespo
 **不要给 `app.inject` 重新赋值**：Fastify 的 `inject` 有三个重载且依赖 `this.ready`，包装函数无法在不强转的情况下贴回原属性。
 把默认头做在 harness 返回的 `inject` 上，路由测试统一调 `inject(...)`，`testServer.app` 保持原生实例。
 
-- 测试 env 由框架结算：`loadEnvironment({ mode: 'test' })` 加载测试层，并**内置**环境闸门（`ENV` ∈ `development`/`test`）+ schema 闸门（`DATABASE_URL` 的 schema 必须以 `_test` 结尾）。没有包装函数——`createTestServer`、`scripts/test.js`、直连工厂的 `createTestDb()` 调的都是这一个入口。**测试连接串就是 `.env.test` 里的 `DATABASE_URL`**：没有 `TEST_DATABASE_URL` 之类的第二变量，也不做派生；`ctx.env.DATABASE_URL` 就是它，store 只读 `ctx.env`。
-- 每个用例 `beforeEach: await testServer.reset()`；不要手写删表清单——seed 的 `clean` 负责清理。`reset()` 先逆序跑 seed `clean`，再重放默认 seeds。
+- 测试 env 由框架结算：`loadEnvironment({ mode: 'test' })` 加载测试层，并**内置**环境闸门（`ENV` ∈ `development`/`test`）+ schema 闸门（`DATABASE_URL` 的 schema 必须以 `_test` 结尾）。没有包装函数——`createTestServer` 与 `scripts/test.js` 调的都是这一个入口。**测试连接串就是 `.env.test` 里的 `DATABASE_URL`**：没有 `TEST_DATABASE_URL` 之类的第二变量，也不做派生；`ctx.env.DATABASE_URL` 就是它，store 只读 `ctx.env`。
+- 每个文件 `beforeAll` 装配一次（`createTestApp`），`beforeEach: await testApp.reset()`，`afterAll: await testApp.close()`。不要手写删表清单——seed 的 `clean` 负责清理；`reset()` 先逆序跑 seed `clean`，再重放默认 seeds。
 - `reset()` 回到的是**基线**（默认 seeds），不是空库：断言数量时把基线算进去。
-- 直连工厂的 service 单测用 `createTestDb()` + `resetTestDatabase(db, extraLoaders)`：先 `cleanDatabase()` 再重放默认 seeds，与 `reset()` 同源。**清表实现只有一份**（`stores/<store>/seeds/clean.ts`），测试里不要再维护第二份表清单。这两个函数属于 store 的能力，放在 `stores/<store>/testing.ts`，不要进 `source/test/`。
+- **不要给 service 单测另造取库函数**（`createTestDb` / `resetTestDatabase` 这类「测试专用口子」）：它们只会在生产装配之外漂移。拿 `testApp.db` 写用例数据、拿 `testApp.testServer.services.*` 断言业务，`routes: []` 就是唯一差别。**清表实现只有一份**（`stores/<store>/seeds/clean.ts`）。
 - 共享基线数据放 `stores/<store>/seeds/<feature>/`；只服务单个用例的 insert 留在用例里（用例特有数据不是 fixture，不要为了「统一」而抽出去）。
 - `source/test/` 只放**装配 harness**（`app.ts`）。env 分层、测试库结算、建表这些进程级准备属于工具进程，交给 `scripts/`，不要写 `globalSetup`：
 
@@ -394,8 +439,10 @@ run(resolveBin('vitest', 'vitest.mjs'), ['run', ...process.argv.slice(2)], child
 
 `.env.test` 提交进仓库（`ENV=test` + 测试 schema 的 `DATABASE_URL`），本机差异放 `.env.test.local`；不要同时维护 `.env.test.example`，它只会和真实文件漂移。
 
-- env 只走框架出口：运行期工具（`prisma.config.ts`、`scripts/dev|start.js`）用 `loadRuntimeEnvironment()`，测试入口（含 `scripts/test.js` 与直连工厂的 `createTestDb()`）用 `loadEnvironment({ mode: 'test' })`——两道闸门就在函数内部，不要另写包装。脚本里**不要写 `process.env.ENV`、也不要出现 `.env.*` 文件名**；更不要引入 `TEST_DATABASE_URL` 这类第二变量。
-- 建表用 `prisma db push` 且**只连测试 schema**（测试库不跑 migration 历史）；vitest 继承同一个 `DATABASE_URL`，`createTestServer` 与直连工厂连的是同一个库。
+env 文件**只在工作目录查找**：每个包的 env 留在自己的包里（`packages/server/.env.test`、`packages/console/.env.local`）。monorepo 从仓库根发起命令时，workspace runner（`turbo` / `pnpm -C packages/xxx`）会在**包目录**里执行任务，因此各包读到的始终是自己的 env——不要把多个包的 env 合并到仓库根目录，那会让它们的变量互相覆盖。
+
+- env 只走框架出口：运行期工具（`prisma.config.ts`、`scripts/dev|start.js`）用 `loadRuntimeEnvironment()`，测试入口（`scripts/test.js`，随后由 `createTestServer` 再结算一次）用 `loadEnvironment({ mode: 'test' })`——两道闸门就在函数内部，不要另写包装。脚本里**不要写 `process.env.ENV`、也不要出现 `.env.*` 文件名**；更不要引入 `TEST_DATABASE_URL` 这类第二变量。
+- 建表用 `prisma db push` 且**只连测试 schema**（测试库不跑 migration 历史）；vitest 继承同一个 `DATABASE_URL`，测试里装配出来的 store 连的就是这个库。
 - 调子进程用 `process.execPath` + 解析到的 CLI 入口（`resolveBin('vitest', 'vitest.mjs')`），不要 `spawnSync('pnpm', ...)`：Windows 下是 `.cmd`，且 `vitest/vitest.mjs` 被 `exports` 封住时要从 `package.json` 目录推路径。
 
 ---
@@ -430,7 +477,7 @@ run(resolveBin('vitest', 'vitest.mjs'), ['run', ...process.argv.slice(2)], child
 10. **插件拿不到 `stores` / `env`**：需要数据就经过 service，需要 env 就放到 config 单元。
 11. **生成客户端的目录名撞车**：`clients/account/client/` 是生成器产物，自己再写 `clients/account/client.ts` 会让 `import './client'` 指错文件（全套生成代码报「no exported member」）。自定义包装层换个名字，如 `account.client.ts`。
 12. **两份删表清单**：测试的 `cleanupTestData` 与 store 的 `clean` 各写一遍，加表时必漏一个。把唯一实现放进 `stores/<store>/seeds/clean.ts`，由基线 seed 的 `clean` 调用；不要再给 store 写 `clean`。
-13. **把用例数据塞进默认 seeds**：默认清单会被开发库执行，且每个用例都要为它买单。只把「应用本身需要的数据」放进默认清单；测试专属基线做成 `stores/<store>/seeds/<feature>/` 的独立 loader，直连工厂的用例用 `resetTestDatabase(db, [featureSeed])` 显式追加。
+13. **把用例数据塞进默认 seeds**：默认清单会被开发库执行，且每个用例都要为它买单。只把「应用本身需要的数据」放进默认清单；用例数据留在用例里直接写 `testApp.db`，多处复用的在测试文件里写成辅助函数。
 14. **service 的 `uses` 不含间接依赖**：`ctx` 只映射**自己 `uses` 里写过**的单元。即使 client 内部声明了 `uses: [accountConfig]`，service 里想读 `ctx.configs.account` 也必须自己写 `uses: [accountConfig, accountClient]`。
 15. **用 `z.any()` / `z.json()` 表达 JSON 字段**：`z.any()` 直接漏 `any`；`z.json()` 的输出是 zod 的 `JSONType`，
     对象索引签名是必选的，而 Prisma 的 `JsonObject` 是可选索引签名，两者互不 assignable，最后只能靠强转收场。
@@ -452,7 +499,7 @@ run(resolveBin('vitest', 'vitest.mjs'), ['run', ...process.argv.slice(2)], child
 - [ ] 删除 `app.ts` / `plugins/*` / `config/*` / 本地 `routerSchema`、`responseSchema`
 - [ ] `email-processor` 改为 plugin（`onReady` 启动 / `onClose` 停止）
 - [ ] `prisma.config.ts` 改用 `loadRuntimeEnvironment()`；`scripts/dev.js` / `test.js` / `start.js` 分走 env、测试库结算与 `prisma db push`（不再有 globalSetup）
-- [ ] `source/test/` 只剩装配 harness；`createTestDb` / `resetTestDatabase` 位于 `stores/database/testing.ts`
-- [ ] 路由测试 `createTestServer` + harness；业务单测直连工厂
+- [ ] `source/test/` 只剩装配 harness；**不存在**测试专用的取库 / 清库函数
+- [ ] 路由测试与 service 单测都走 `createTestApp`（单测传 `routes: []`），从装配后的实例取 service
 - [ ] `generateOpenApi` 产出 `packages/console/build/openapi.json`
 - [x] `http-callback/processor` 及其 send-record 服务、单测已删除（历史上从未接线，无任何消费方；表结构暂留，未做迁移）

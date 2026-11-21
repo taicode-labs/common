@@ -31,18 +31,34 @@ export function sortSchema<T extends ZodEnum>(t: T) {
   }))
 }
 
+/** `queryParamsSchema` 的接口形状选项 */
+export interface QueryParamsSchemaOptions {
+  /**
+   * `sort` 是否允许省略，默认 `required`。
+   *
+   * 服务端本身对 `sort` 缺失有默认排序时（例如固定按 `createdTime desc`），把「不传 sort」
+   * 判成 400 只会逼调用方写无意义的空数组——这种接口用 `optional`。
+   */
+  sort?: 'required' | 'optional'
+}
+
 /**
  * 标准查询请求体 Schema
  * 用于定义包含过滤条件、分页参数和排序条件的查询请求
  * @param f - 过滤条件的类型
  * @param e - 排序字段的枚举类型（可选）
+ * @param options - 接口形状选项（`sort` 是否可省略）
  * @returns 查询请求体的 Schema
  */
-export function queryParamsSchema<F extends ZodType, E extends ZodEnum>(f: F, e?: E) {
+export function queryParamsSchema<F extends ZodType, E extends ZodEnum>(f: F, e?: E, options: QueryParamsSchemaOptions = {}) {
+  const sort = e
+    ? options.sort === 'optional' ? sortSchema(e).optional() : sortSchema(e)
+    : z.undefined().optional()
+
   return z.object({
     filter: f.describe('过滤条件'),
     paging: pagingSchema().describe('分页参数'),
-    sort: e ? sortSchema(e).describe('排序条件') : z.undefined().optional().describe('排序条件'),
+    sort: sort.describe('排序条件'),
   })
 }
 

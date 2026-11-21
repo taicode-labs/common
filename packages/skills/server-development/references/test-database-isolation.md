@@ -56,6 +56,7 @@
 - 变量名就是 `DATABASE_URL`。**不要引入 `TEST_DATABASE_URL` 之类的第二变量**——两个变量会让"当前到底连哪个库"变成运行期推理，也让样例文件与代码读取名容易漂移。
 - **不要从应用连接串派生测试连接串**。派生把"测试连哪"藏进运行期逻辑，配置在 env 文件里反而看不见；显式写一份测试 `DATABASE_URL` 是最容易审计的形式。
 - **不要维护 `.env.test.example`**：`.env.test` 本身可提交，再放一份样例只会与真实文件漂移。
+- env 文件**只在工作目录查找**：`.env.test` / `.env.test.local` 留在应用包内（如 `packages/server/`）。从仓库根发起命令时由 workspace runner 切到包目录，各包读自己的 env，不要合并到仓库根目录。
 - 加载必须走框架的唯一 env 出口：运行期 `loadRuntimeEnvironment()`，测试 `loadEnvironment({ mode: 'test' })`。业务脚本里不出现 `.env.*` 文件名，也不出现 `process.env.ENV = ...`。
 
 使用 `@taicode/common-server` 4.x 的项目**不要自己实现这两道闸门**：`loadEnvironment({ mode: 'test' })` 内部按固定顺序执行（测试层 → 环境闸门 → schema 闸门），`createTestServer`、`scripts/test.js` 与直连工厂的单测调的都是这一个入口，**没有包装函数**。仓内重复实现一份，只会让两侧的判定逐渐漂移。

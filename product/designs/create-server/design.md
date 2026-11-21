@@ -80,11 +80,11 @@
 
 | 类别 | 导出 |
 |---|---|
-| 定义 | `defineServer` / `defineStore` / `defineConfig` / `defineClient` / `defineService` / `definePlugin` / `defineRouter` / `defineStoreSeed` |
+| 定义 | `defineServer` / `defineStore` / `defineConfig` / `loadConfig` / `defineClient` / `defineService` / `definePlugin` / `defineRouter` / `defineStoreSeed` |
 | 入口 | `startServer` / `generateOpenApi` / `createTestServer` / `refreshConfig` / `loadRuntimeEnvironment` |
 | 路由工具 | `created` / `raw` / `routerSchema` |
 | 响应工具 | `createSuccessResponse` |
-| 定义类型 | `Server` / `ServerDefinition` / `ServerEnv` / `ServerStores` / `ServerConfigs` / `ServerClients` / `ServerServices` / `PluginUnit` / `PluginDefinition` / `PluginSetup` / `PluginContext` / `StoreUnit` / `ConfigUnit` / `ClientUnit` / `ServiceUnit` / `ModuleUnit` / `ModuleDefinition` / `ModuleKind` / `ModuleUses` / `ModuleContext` / `StoreContext` / `ConfigContextFor` / `ClientContextFor` / `ServiceContextFor` / `RouteUses` / `ViewOf` / `StoreDefinition` / `ConfigDefinition` / `ClientDefinition` / `ServiceDefinition` / `StoreSeedUnit` / `StoreSeedDefinition` / `StoreSeedContext` |
+| 定义类型 | `Server` / `ServerDefinition` / `ServerEnv` / `ServerStores` / `ServerConfigs` / `ServerClients` / `ServerServices` / `PluginUnit` / `PluginDefinition` / `PluginSetup` / `PluginContext` / `StoreUnit` / `ConfigUnit` / `LoadConfigDefinition` / `ClientUnit` / `ServiceUnit` / `ModuleUnit` / `ModuleDefinition` / `ModuleKind` / `ModuleUses` / `ModuleContext` / `StoreContext` / `ConfigContextFor` / `ClientContextFor` / `ServiceContextFor` / `RouteUses` / `ViewOf` / `StoreDefinition` / `ConfigDefinition` / `ClientDefinition` / `ServiceDefinition` / `StoreSeedUnit` / `StoreSeedDefinition` / `StoreSeedContext` |
 | 路由类型 | `Router` / `RouterDefinition` / `RouterAccess` / `RouteContext` / `RouteRequest` / `RequestSchemas` / `HttpMethod` / `Created` / `HandlerReturn` / `RawResponse` |
 | 测试类型 | `TestServer` |
 | 框架类型 | `AppEnv` / `AppIdentity` / `AppInstance` / `LoggerLike` / `OpenApiDocument` / `PermissionRoleDefinition` / `PermissionsConfig` |
@@ -116,6 +116,7 @@
 |---|---|
 | 分层（runtime） | `.env.dev` < `.env` < `.env.local`；**进程 / 容器注入最高**（`loadEnvironment` 收集文件后，末尾恢复外部注入快照） |
 | 分层（test） | 在上面三层之上再叠 `.env.test` < `.env.test.local`（`mode: 'test'`，或 runtime 下 `ENV=test`）；仅 `mode: 'test'` 且 `ENV` 全空时兜底 `test`；**外部注入仍最高** |
+| 文件位置 | 只在 `process.cwd()` 查找。每个包的 env 留在自己的包内：workspace runner（`turbo` / `pnpm -C packages/xxx`）在包目录执行任务，所以从仓库根发起命令时各包读到的仍是自己的 env，不会互相覆盖 |
 | 📋 提案（T5 §1.1） | `mode: 'test'` 改为「进程注入铺底 → `.env*` 逐层覆盖」，只有 `ENV` 仍以进程注入为准。**未实现**；实现前上表是唯一行为 |
 | 解析器 | `dotenv`（多行值 / 引号转义 / `export` 前缀语义与现状一致） |
 | 固定读取约定 | `ENV` / `API_PORT` / `LOG_LEVEL` / `DATABASE_URL` / `REDIS_URL?`（`ConfigEnv` **无索引签名**，拼错即编译错误） |
@@ -334,6 +335,27 @@ const settings = defineConfig({
 - **首份 await**，自动节拍 60s，`refreshConfig(app)` 手动，全部**原子替换** + **深层 Proxy**（§3.2）。
 - **不要在 `create` 里做重活**：这个函数会被周期性重跑；重跑期间旧值仍然可用（原子替换），但耗时直接体现在刷新延迟上。
 - **没有 `clean`**：配置不是「用例数据」；复位时 config 会被**整体重跑一次**（`reset()` 的最后一步），这正是「配置写的是库里的数据」这一事实的体现。
+
+#### 高阶声明：`loadConfig` ✅
+
+「从配置源读一段 → 校验归一 → 缺省值」是 config 单元的绝大多数形态。`loadConfig` 把这三步拆成三个字面字段，不必每个单元重写一遍 `create`：
+
+```ts
+export const accountConfig = loadConfig({
+  name: 'account',
+  uses: [databaseStore] as const,
+  load: async (ctx) =>
+    (await ctx.stores.database.systemConfig.findUnique({ where: { key: 'account' } }))?.value,
+  parse: (raw) => AccountServiceConfigSchema.parse(raw),
+  fallback: DEFAULT_ACCOUNT_CONFIG,
+})
+```
+
+- `load` **每次刷新都重跑**，返回 `null` / `undefined` = 尚未配置 → 直接取 `fallback`（不告警）；
+- `parse` 抛错 = 已配置但写坏了 → 记一条 `warn`（`{ stage: 'config', key, err }`）后取 `fallback`，**不拖垮这次刷新**；
+- `fallback` 必须是完整值：下游直接读字段，不存在「配置为空、让调用方判空」的形态。
+
+返回的就是普通 `ConfigUnit`：自动节拍、`refreshConfig(app)` 手动刷新、`ctx.configs.<name>` 深层活视图全部照旧，**没有第二套机制**。需要 `dispose`（关闭自定义订阅）或完全自定义 `create` 时才直接写 `defineConfig`。
 
 ### 4.5 clients ✅
 
