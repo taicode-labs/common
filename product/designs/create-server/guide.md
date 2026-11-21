@@ -563,3 +563,20 @@ release 的形态与 notice 不同（无后台 worker、按产品/版本/归档�
 | image | 构建镜像（不推送）+ Helm v4 lint/render 两份 values |
 
 部署流水线统一 `--rollback-on-failure --wait`；Helm v4 已无 `--atomic`。
+
+### 16.4 生产依赖安装：三个实测坑
+
+1. **不要在已有依赖树上原地 `pnpm install --prod`**。`node-linker=hoisted` 下裁剪会触发
+   `ERR_PNPM_EEXIST … esbuild_tmp_N`（rename 临时目录冲突）。安装前先
+   `rm -rf node_modules packages/*/node_modules`，全新目录不走裁剪路径；版本仍由 lockfile 决定
+   （`--no-frozen-lockfile` 只为「console 清单被临时移走」这一次解析，装完还原原文件）。
+2. **不要断言 `react` 不存在**。`prisma` CLI 依赖 `@prisma/studio-core`，会把 react / react-dom /
+   radix / visx 带进运行镜像；迁移 Job 需要 prisma CLI，这份体积是必要成本。判据换成控制台独有包
+   （release 用 `easymde`，notice 用 `monaco-editor`）。
+3. **基础镜像用 `NODE_IMAGE` build arg 兜底**。构建机连不上 Docker Hub 时，
+   `--build-arg NODE_IMAGE=<mirror>/library/node:22-alpine` 即可，Dockerfile 默认值保持不变，
+   CI 仍走官方镜像。
+
+部署前冒烟顺序：本机 `docker run` 起容器 → `/api/`、`/api/health`、`/api/system/openapi`、`/`
+全部 200 → `docker save | ctr -n k8s.io images import -` → `helm upgrade --wait`（迁移 Job 先跑）。
+release 在 dev 集群（revision 10、`release.taicode.dev`）按此链路实测通过。
