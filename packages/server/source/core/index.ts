@@ -125,9 +125,11 @@ export type {
 } from './design/unit/types.js'
 
 // ── env ──────────────────────────────────────────────────────────────────
-// `loadRuntimeEnvironment` 只有 `prisma.config.ts` 这类**工具进程**需要——它们不在
-// `startServer` 的装配链路里。
-export { loadRuntimeEnvironment } from './design/env/index.js'
+// **env 的唯一出口**：层名、顺序、覆盖规则全部在框架内部。工具进程（`prisma.config.ts`、
+// `scripts/dev|test|start.js`）按身份选入口——运行期用 `loadRuntimeEnvironment()`，
+// 测试入口用 `loadEnvironment({ mode: 'test' })`；都不要再自己写 `process.env.ENV` 或层名。
+export { loadEnvironment, loadRuntimeEnvironment } from './design/env/index.js'
+export type { ConfigEnv, EnvironmentMode, LoadEnvironmentOptions } from './design/env/index.js'
 
 // ── 测试支撑 ──────────────────────────────────────────────────────────────
 // `createTestServer` 装配被测服务。
