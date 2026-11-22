@@ -224,6 +224,14 @@ export const serverConfig = defineConfig.from({
    - **自动节拍**：框架每 60s 重跑一次；
    - **主动刷新**：`await refreshConfig(app)` 立刻重跑——写配置后要马上生效，走 §6.1 的信号。
 2. **`ctx.configs.<name>` 是深层 Proxy**，业务每次读都回槽位取当前值。解构、深嵌套、把子对象存进局部变量，读到的都还是当前那份；整体替换时不会留下旧引用。
+   注意代理只包容器（普通对象 / 数组）：**叶子值是读取时的快照**。`const { url } = ctx.configs.account.public` 之后刷新，`url` 不变；保留容器、用时再读才是活视图：
+
+```ts
+const account = ctx.configs.account       // 活容器
+// ❌ const { url } = account.public       解构出的字符串已经定格
+// ✅ account.public.serviceUrl            每次读都取当前值
+console.log(account.public.serviceUrl)
+```
 
 ```ts
 // loader 更新后，这里立刻读到新值——不需要订阅，也不需要重新取引用

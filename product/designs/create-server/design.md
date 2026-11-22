@@ -365,7 +365,8 @@ export const accountConfig = defineConfig.from({
 机制只有两条，没有第二套：
 
 1. **`loader` 是配置的更新入口**。装配期执行首份，之后每个刷新周期（60s 自动节拍 / `refreshConfig(app)`）都重跑；结果**原子替换**旧值，失败时保留上一份。
-2. **`ctx.configs.<name>` 是按路径解析的深层 Proxy**。业务每次读都回槽位取当前值——解构、深嵌套、把子对象存进局部变量都一样；`loader` 更新后，业务**立刻**读到最新数据，不需要订阅、也不需要重新取引用。
+2. **`ctx.configs.<name>` 是按路径解析的深层 Proxy**。业务每次读都回槽位取当前值——解构、深嵌套、把子对象 / 数组存进局部变量都一样；`loader` 更新后，业务**立刻**读到最新数据，不需要订阅、也不需要重新取引用。
+   Proxy 只包**容器**（普通对象 / 数组）：叶子值（string / number / boolean / null / Date 等）在读取那一刻就是快照。`const { url } = ctx.configs.example` 之后再刷新，`url` 仍是旧值；要拿最新值就保留容器引用（`const example = ctx.configs.example`，用时读 `example.url`），或每次从 `ctx.configs` 上重新取。
 
 需要 `init` / `dispose`（关闭自定义订阅、预热）时直接用 `defineConfig` 手写。
 

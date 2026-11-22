@@ -73,6 +73,21 @@ describe('createConfigAccess', () => {
     expect([...origins]).toEqual(['https://new.test', 'https://b.test'])
   })
 
+  it('叶子值是读取时的快照：解构出的布尔/字符串不会随后续刷新变化', () => {
+    const access = createAccess()
+    provideDemo(access, false, ['https://old.test'])
+    const { cors } = access.view
+    const enabled = cors.enabled
+    const firstOrigin = cors.origins[0]
+
+    provideDemo(access, true, ['https://new.test'])
+
+    expect(enabled).toBe(false)
+    expect(firstOrigin).toBe('https://old.test')
+    expect(cors.enabled).toBe(true)
+    expect(cors.origins[0]).toBe('https://new.test')
+  })
+
   it('同一路径恒回同一个代理', () => {
     const access = createAccess()
     provideDemo(access, true, [])
