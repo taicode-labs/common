@@ -129,6 +129,8 @@ export const createTodoRoute = defineRouter({
 | POST | `/system/info` | 版本 + 运行时信息 |
 | POST | `/system/health` | API 版健康检查（需登录） |
 
+**`/system/*` 是框架的命名空间**：除上表五条外，应用不要再往 `/system/*` 下挂端点——框架后续新增系统路由会撞名（重复注册直接启动失败）。应用自有端点另开顶级前缀，release 的约定是 `/settings/*`（`/settings/setup`、`/settings/list`、`/settings/public`、`/settings/update`、`/settings/toggle`）；notice 迁移时保留了历史路径 `/system/config/*` 与 `/system/setup`（控制台已生成的客户端依赖它们），后续拆分时同样迁到自有前缀。同理，`POST /system/info` 已经提供 `{ version, runtime }`，应用的「公开配置」接口不要再重复暴露 `serverUrl` / 版本这类运行时字段——一份信息只有一个出口。
+
 响应契约：`UserError` → 400、`SystemError` → 500、zod → 400 `INVALID_INPUT`、序列化 → 500、未知 → 500 `UNKNOWN_ERROR`；404 → `NOT_IMPLEMENTED`。**框架不做错误分类**——见 §8。
 
 迁移时先做这张对照表，**旧实现整段删掉**，不要「搬过去改一改」：
@@ -423,7 +425,7 @@ export type TestInject = (options: InjectOptions) => Promise<LightMyRequestRespo
 - `reset()` 回到的是**基线**（默认 seeds），不是空库：断言数量时把基线算进去。
 - **不要给 service 单测另造取库函数**（`createTestDb` / `resetTestDatabase` 这类「测试专用口子」）：它们只会在生产装配之外漂移。拿 `testApp.db` 写用例数据、拿 `testApp.testServer.services.*` 断言业务，`routes: []` 就是唯一差别。**清表实现只有一份**（`stores/<store>/seeds/clean.ts`）。
 - 共享基线数据放 `stores/<store>/seeds/<feature>/`；只服务单个用例的 insert 留在用例里（用例特有数据不是 fixture，不要为了「统一」而抽出去）。
-- **测试里改配置走生产路径**：服务依赖的配置（如 release 的 storage）在路由测试里写成 `SystemConfig` 记录，再调 `testApp.refresh()`——和 `POST /system/config/update` 之后的行为完全一致。不要在 harness 里再加一个「测试配置入口」，也不要给 config 单元塞 mock。
+- **测试里改配置走生产路径**：服务依赖的配置（如 release 的 storage）在路由测试里写成 `SystemConfig` 记录，再调 `testApp.refresh()`——和 `POST /settings/update` 之后的行为完全一致。不要在 harness 里再加一个「测试配置入口」，也不要给 config 单元塞 mock。
 - `source/test/` 只放**装配 harness**（`app.ts`）。env 分层、测试库结算、建表这些进程级准备属于工具进程，交给 `scripts/`，不要写 `globalSetup`：
 
 ```js
