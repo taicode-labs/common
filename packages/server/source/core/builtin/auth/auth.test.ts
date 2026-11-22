@@ -165,7 +165,7 @@ describe('auth 能力', () => {
 
   it('onReady 上报权限目录：operationId + 角色来自声明，系统路由也在内', async () => {
     const state = createState()
-    const role = { key: 'account.basic', name: '基础用户', description: '', global: true }
+    const role = { key: 'demo/basic', name: '基础用户', description: '', global: true } as const
     const server = defineServer({
       app: identity,
       roles: [role, { ...role, name: '被覆盖前的名字' }],
@@ -178,7 +178,7 @@ describe('auth 能力', () => {
           path: '/hello',
           operationId: 'getHello',
           summary: '需要基础角色',
-          access: { roles: ['account.basic'] },
+          access: { roles: ['demo/basic'] },
           response: z.object({ ok: z.boolean() }),
           handler: () => ({ ok: true }),
         }),
@@ -198,7 +198,7 @@ describe('auth 能力', () => {
       expect(operationIds).toContain('healthCheck')
       // 稳定排序：上报顺序不随 swagger 遍历顺序漂移
       expect(operationIds).toEqual([...operationIds].sort())
-      expect(payload.operations.find((operation) => operation.operation === 'getHello')?.permissions).toEqual(['account.basic'])
+      expect(payload.operations.find((operation) => operation.operation === 'getHello')?.permissions).toEqual(['demo/basic'])
     } finally {
       await ts.app.close()
     }

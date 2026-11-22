@@ -20,6 +20,7 @@ export type {
   ServerConfigs,
   ServerDefinition,
   ServerEnv,
+  ServerRoleDefinition,
   ServerServices,
   ServerStores,
 } from './design/server/define.js'
@@ -102,14 +103,23 @@ export { generateOpenApi, refreshConfig, startServer } from './design/server/ent
 // ── 路由 schema 契约 ──────────────────────────────────────────────────────
 // `routerSchema` 是 `installRouteSchemaGuard` 的对偶（守卫强制 `x-roles`，只有它产出
 // 这个字段），不是可选的省事工厂。
-export { routerSchema } from './builtin/schema/index.js'
+export {
+  assertRoleKey,
+  BUILT_IN_PERMISSION_KEYS,
+  isBuiltInPermissionKey,
+  isRoleKeyForService,
+  isServiceScopedRoleKey,
+  routerSchema,
+} from './builtin/schema/index.js'
 // `routerSchema` 的签名里就写着 `RouterPermission` / `RouterPermissionItem`，它们因此是
-// 公开类型契约的一部分。
+// 公开类型契约的一部分。`ServiceScopedRoleKey` 供应用声明 `RouterSchemaTypeRegistry` 时复用。
 export type {
   BuiltInPermissionKey,
   RouterPermission,
   RouterPermissionItem,
+  RouterRoleKey,
   RouterSchemaTypeRegistry,
+  ServiceScopedRoleKey,
 } from './builtin/schema/index.js'
 
 // ── 响应构造 ──────────────────────────────────────────────────────────────

@@ -565,15 +565,19 @@ export interface RateLimitStore {
 ```ts
 defineServer({
   app: { service: 'account', title: '…', version: '1.0.0' },
-  roles: [{ key: 'account.basic', name: '基础用户权限', description: '…', global: true }],
+  roles: [{ key: 'account/basic', name: '基础用户权限', description: '…', global: true }],
   // …
 })
 
-defineRouter({ /* … */ access: { roles: ['account.basic', 'account.banned'] } })
-// → OpenAPI operation['x-roles'] = ['account.basic', 'account.banned']
+defineRouter({ /* … */ access: { roles: ['account/basic', 'banned'] } })
+// → OpenAPI operation['x-roles'] = ['account/basic', 'banned']
 ```
 
-- 元素是**角色 key**（命名空间字符串，如 `account.basic`），不是元数据、也不是 UUID。
+- 元素是**角色 key**（命名空间字符串，如 `account/basic`），不是元数据、也不是 UUID。
+- **命名规则**：平台内置 key（`public` / `service` / `banned` / `frozen`）跨服务通用；
+  其余角色必须写成 `<service>/<role>`，且 `<service>` 与 `defineServer({ app: { service } })` 一致。
+  `defineServer` 会同时校验 `roles` 与每条路由的 `access.roles`，写错在导入模块时就抛错。
+  这样 notice 的 `admin` 必须是 `notice/admin`，不会和 release 的 `release/admin` 落到同一个角色。
 - `access: 'public'` / `'authenticated'` / `{ ignorePermission: true }` → `x-roles: []`；`{ roles }` → 数组；`{ securityCode: true, roles? }` 同时表达「额外安全码 + 角色」。
 - **为什么角色元数据不在路由上**：同一角色会被多条路由引用，写在路由上就是 N 份副本；UUID 是权限中心分配的身份，不该成为声明方的输入。
 - **为什么操作清单从文档取**：schema 守卫保证「路由存在 ⇒ 文档里有 ⇒ 权限目录里有」，另建注册表必然漂移。

@@ -1,3 +1,7 @@
+import { assertRoleKey } from '../../builtin/schema/index.js'
+import { toRoleKeys } from '../router.js'
+
+import type { RouterPermissionItem } from '../../builtin/schema/index.js'
 import type { AppIdentity, AppInstance, LoggerLike, PermissionRoleDefinition } from '../unit/types.js'
 import type { ClientUnit, ConfigUnit, ModuleKind, ModuleUnit, RouteUses, ServiceUnit, StoreUnit, ViewOf } from '../unit/define.js'
 import type { AnyRouter } from '../router.js'
@@ -10,6 +14,14 @@ import type { AnyRouter } from '../router.js'
  * 定义，因此「测试里装配的东西」与「生产里装配的东西」在结构上不可能分叉。
  */
 
+/**
+ * 服务级角色声明：`key` 与应用扩展的角色 key 联合（`RouterSchemaTypeRegistry`）一致。
+ *
+ * 角色元数据只在 `defineServer` 里声明一次，路由 `access.roles` 只写 key；
+ * 两处共用同一个联合，写错 key 或声明了路由用不到的角色都会在编译期暴露。
+ */
+export type ServerRoleDefinition = Omit<PermissionRoleDefinition, 'key'> & { readonly key: RouterPermissionItem }
+
 export interface ServerDefinition<
   Stores extends readonly StoreUnit[] = readonly StoreUnit[],
   Configs extends readonly ConfigUnit[] = readonly ConfigUnit[],
@@ -19,7 +31,7 @@ export interface ServerDefinition<
   /** 身份块：日志标签、OpenAPI info、`/system/info`、权限前缀 */
   readonly app: AppIdentity
   /** 服务级角色声明（只在这里声明一次，路由上只写 key 引用） */
-  readonly roles?: readonly PermissionRoleDefinition[]
+  readonly roles?: readonly ServerRoleDefinition[]
   readonly stores: Stores
   readonly configs: Configs
   readonly clients?: Clients
@@ -194,6 +206,26 @@ type DefinitionEnv<Stores extends readonly StoreUnit[], Configs extends readonly
   [UnitEnv<Stores[number]> | UnitEnv<Configs[number]>] extends [never] ? object : UnionToIntersection<UnitEnv<Stores[number]> | UnitEnv<Configs[number]>>
 
 /**
+ * 角色 key 的统一校验：`defineServer({ roles })` 与每条路由的 `access.roles`。
+ *
+ * 规则只有一条（见 `assertRoleKey`）：内置 key 或本服务命名空间 `<service>/<role>`。
+ * 校验放在声明期，所以写错的 key 在**导入模块**时就抛错，而不是启动后由权限中心
+ * 静默跳过（该操作随后只剩 super-admin 能访问，且没有任何报错）。
+ */
+function assertServerRoleKeys(service: string, definition: ServerDefinition): void {
+  for (const role of definition.roles ?? []) {
+    assertRoleKey(service, role.key, 'defineServer({ roles })')
+  }
+
+  for (const router of definition.routes) {
+    const route = router.definition
+    for (const key of toRoleKeys(route.access)) {
+      assertRoleKey(service, key, `路由 ${route.method} ${route.path}`)
+    }
+  }
+}
+
+/**
  * 声明一个服务。
  *
  * ```ts
@@ -224,6 +256,8 @@ export function defineServer<Stores extends readonly StoreUnit[] = readonly Stor
   if (definition.plugins !== undefined && !Array.isArray(definition.plugins)) {
     throw new Error('[server] defineServer 的 plugins 必须是数组（没有插件就省略）')
   }
+
+  assertServerRoleKeys(identity.service, definition)
 
   return { __brand: SERVER_BRAND, definition }
 }

@@ -8,7 +8,7 @@ const helloRouter = defineRouter({
   path: '/hello',
   operationId: 'getHello',
   summary: '打招呼',
-  access: { roles: ['account.basic'] },
+  access: { roles: ['demo/basic'] },
   response: z.object({ greeting: z.string() }),
   handler: () => ({ greeting: 'hello' }),
 })
@@ -35,13 +35,13 @@ describe('访问策略映射', () => {
   })
 
   it('securityCode / ignorePermission 各有对应控制', () => {
-    expect(toAccessControls({ securityCode: true, roles: ['a'] })).toEqual(['RequiredSecurityCode'])
+    expect(toAccessControls({ securityCode: true, roles: ['demo/a'] })).toEqual(['RequiredSecurityCode'])
     expect(toAccessControls({ ignorePermission: true })).toEqual(['IgnorePermission'])
   })
 
   it('角色 key 直通 OpenAPI（字符串策略没有角色）', () => {
     expect(toRoleKeys('public')).toEqual([])
-    expect(toRoleKeys({ roles: ['account.basic', 'account.admin'] })).toEqual(['account.basic', 'account.admin'])
+    expect(toRoleKeys({ roles: ['demo/basic', 'demo/admin'] })).toEqual(['demo/basic', 'demo/admin'])
   })
 })
 
@@ -67,7 +67,7 @@ describe('compileRouter', () => {
       summary: '打招呼',
       description: '打招呼',
       tags: ['hello'],
-      'x-roles': ['account.basic'],
+      'x-roles': ['demo/basic'],
     })
   })
 

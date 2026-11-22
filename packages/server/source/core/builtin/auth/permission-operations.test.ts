@@ -10,12 +10,12 @@ const spec = {
         summary: '列出用户',
         description: '分页列出用户',
         tags: ['users'],
-        'x-roles': ['account.basic', 'account.basic', '', 42],
+        'x-roles': ['demo/basic', 'demo/basic', '', 42],
       },
       post: {
         operationId: 'createUser',
         summary: '创建用户',
-        'x-roles': 'account.basic',
+        'x-roles': 'demo/basic',
       },
     },
     '/health': {
@@ -34,7 +34,7 @@ describe('extractPermissionCatalog', () => {
         summary: '列出用户',
         description: '分页列出用户',
         tags: ['users'],
-        permissions: ['account.basic'],
+        permissions: ['demo/basic'],
       },
       {
         operation: 'createUser',

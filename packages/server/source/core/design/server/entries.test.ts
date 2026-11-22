@@ -131,7 +131,7 @@ function createDemo() {
     path: '/hello',
     operationId: 'getHello',
     summary: '打招呼',
-    access: { roles: ['account.basic'] },
+    access: { roles: ['demo/basic'] },
     uses: [settings, userService] as const,
     response: z.object({
       greeting: z.string(),
@@ -229,7 +229,7 @@ describe('generateOpenApi', () => {
 
     expect(storeCreated).toBe(false)
     expect(paths['/hello']?.get?.operationId).toBe('getHello')
-    expect(paths['/hello']?.get?.['x-roles']).toEqual(['account.basic'])
+    expect(paths['/hello']?.get?.['x-roles']).toEqual(['demo/basic'])
     expect(paths['/hello']?.get?.tags).toEqual(['hello'])
     expect(Object.keys(paths['/hello']?.get?.responses ?? {})).toEqual(expect.arrayContaining(['200', '400', '500']))
   })

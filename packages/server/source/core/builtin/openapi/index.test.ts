@@ -13,7 +13,7 @@ const listRouter = defineRouter({
   summary: '列出用户的文章',
   description: '按用户 id 分页列出文章',
   tags: ['users'],
-  access: { roles: ['account.basic'] },
+  access: { roles: ['demo/basic'] },
   request: {
     params: z.object({ id: z.string().describe('用户 id') }),
     query: z.object({ page: z.number().min(1).default(1), keyword: z.string() }),
@@ -103,7 +103,7 @@ describe('buildOpenApi', () => {
   it('权限声明进 `x-roles`，字符串策略为空数组', () => {
     const paths = build().paths as Paths
 
-    expect(paths['/users/{id}/posts']!.get!['x-roles']).toEqual(['account.basic'])
+    expect(paths['/users/{id}/posts']!.get!['x-roles']).toEqual(['demo/basic'])
     expect(paths['/users']!.post!['x-roles']).toEqual([])
   })
 

@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest'
+import { z } from 'zod'
 
 import { definePlugin, defineServer } from './define.js'
+import { defineRouter } from '../router.js'
 import { defineConfig, defineService, defineStore } from '../unit/define.js'
+import { assertRoleKey } from '../../builtin/schema/index.js'
 
 import type { ServerEnv } from './define.js'
 
@@ -25,7 +28,7 @@ describe('defineServer', () => {
     const settings = defineConfig({ name: 'settings', create: () => ({}) })
     const userService = defineService({ name: 'user', create: () => ({}) })
 
-    const role = { key: 'account.basic', name: '基础用户', description: '只读', global: false }
+    const role = { key: 'demo/basic', name: '基础用户', description: '只读', global: false } as const
     const server = defineServer({
       app: identity,
       roles: [role],
@@ -39,6 +42,50 @@ describe('defineServer', () => {
     expect(server.definition.stores).toEqual([database])
     expect(server.definition.roles).toEqual([role])
     expect(server.definition.routes).toEqual([])
+  })
+
+  it('角色 key 只允许内置 key 或本服务命名空间', () => {
+    for (const key of ['public', 'service', 'banned', 'frozen', 'demo/basic', 'demo/user.read']) {
+      expect(() => assertRoleKey('demo', key, 'test')).not.toThrow()
+    }
+
+    for (const key of ['basic', 'demo', 'demo/', 'other/basic', 'Demo/basic', 'demo/basic/extra']) {
+      expect(() => assertRoleKey('demo', key, 'test'), key).toThrow(/不合法/)
+    }
+  })
+
+  it('defineServer 校验 roles 与路由 access.roles 的角色 key', () => {
+    const identityRoute = (roles: string[]) =>
+      defineRouter({
+        method: 'GET',
+        path: '/hello',
+        operationId: 'getHello',
+        summary: '测试',
+        access: { roles } as never,
+        response: z.object({ ok: z.boolean() }),
+        handler: () => ({ ok: true }),
+      })
+
+    expect(() =>
+      defineServer({
+        app: identity,
+        roles: [{ key: 'other/basic', name: '别人的角色', description: '', global: false }],
+        stores: [],
+        configs: [],
+        services: [],
+        routes: [],
+      }),
+    ).toThrow(/defineServer\(\{ roles \}\)/)
+
+    expect(() =>
+      defineServer({
+        app: identity,
+        stores: [],
+        configs: [],
+        services: [],
+        routes: [identityRoute(['other/basic'])],
+      }),
+    ).toThrow(/路由 GET \/hello/)
   })
 
   it('definePlugin 产出与单元同形状的值对象，并校验 name / setup', () => {

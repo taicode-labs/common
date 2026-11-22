@@ -17,10 +17,10 @@ const meta = {
 
 describe('routerSchema', () => {
   it('permissions 改名为 x-roles 并拷贝成普通数组', () => {
-    const permissions = ['account.basic']
+    const permissions = ['demo/basic'] as const
     const schema = routerSchema({ ...meta, permissions })
 
-    expect(schema['x-roles']).toEqual(['account.basic'])
+    expect(schema['x-roles']).toEqual(['demo/basic'])
     expect(schema['x-roles']).not.toBe(permissions)
     expect('permissions' in schema).toBe(false)
   })
@@ -41,7 +41,7 @@ describe('installRouteSchemaGuard', () => {
   it('x-roles 不是数组也抛错', () => {
     const app = Fastify({ logger: false })
     installRouteSchemaGuard(app)
-    const schema = { ...meta, 'x-roles': 'account.basic' } as unknown as RouterSchema
+    const schema = { ...meta, 'x-roles': 'demo/basic' } as unknown as RouterSchema
 
     expect(() => app.get('/users', { schema }, async () => 'ok')).toThrow('schema.x-roles 不是数组')
   })

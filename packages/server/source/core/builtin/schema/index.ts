@@ -22,13 +22,75 @@ export interface RouterSchema extends FastifySchema {
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type
 export interface RouterSchemaTypeRegistry {}
 
-export type BuiltInPermissionKey = 'public' | 'service' | 'banned' | 'frozen'
+/**
+ * 平台内置角色 key：**跨服务通用**，任何服务都可以直接引用，不带服务命名空间。
+ *
+ * - `public`：所有已登录用户（全局角色）；
+ * - `service`：服务间调用；
+ * - `banned`：账号被封禁；
+ * - `frozen`：账号欠费。
+ *
+ * 服务自己的角色必须使用 `<service>/<role>` 形式（见 `assertRoleKey`），
+ * 否则 notice 的 `admin` 与 release 的 `admin` 会落到同一个角色上。
+ */
+export const BUILT_IN_PERMISSION_KEYS = ['public', 'service', 'banned', 'frozen'] as const
+
+export type BuiltInPermissionKey = (typeof BUILT_IN_PERMISSION_KEYS)[number]
+
+/** 服务私有角色 key：`<service>/<role>`，service 必须与 `defineServer({ app: { service } })` 一致 */
+export type ServiceScopedRoleKey<Service extends string = string> = `${Service}/${string}`
+
+const SERVICE_ROLE_KEY_PATTERN = /^[a-z0-9][a-z0-9-]*\/[a-z0-9][a-z0-9._-]*$/
+
+export function isBuiltInPermissionKey(key: string): key is BuiltInPermissionKey {
+  return (BUILT_IN_PERMISSION_KEYS as readonly string[]).includes(key)
+}
+
+export function isServiceScopedRoleKey(key: string): key is ServiceScopedRoleKey {
+  return SERVICE_ROLE_KEY_PATTERN.test(key)
+}
+
+/**
+ * 角色 key 的唯一校验点：内置 key 或**本服务命名空间**下的 `<service>/<role>`。
+ *
+ * 校验发生在 `defineServer`（`roles` 与路由 `access.roles` 两处），所以写错的 key
+ * 在启动/导入阶段就报错，而不是被权限中心静默跳过后只剩 super-admin 能访问。
+ */
+export function isRoleKeyForService(service: string, key: string): boolean {
+  if (isBuiltInPermissionKey(key)) {
+    return true
+  }
+
+  const prefix = `${service}/`
+  return isServiceScopedRoleKey(key) && key.startsWith(prefix) && key.length > prefix.length
+}
+
+export function assertRoleKey(service: string, key: string, source: string): void {
+  if (isRoleKeyForService(service, key)) {
+    return
+  }
+
+  throw new Error(
+    `[roles] ${source} 的角色 key "${key}" 不合法：` +
+      `必须是平台内置 key（${BUILT_IN_PERMISSION_KEYS.join(' / ')}）或本服务命名空间 "${service}/<role>"`,
+  )
+}
 
 type ExtendedPermissionItem = RouterSchemaTypeRegistry extends { permissions: infer Permission extends string }
-  ? Permission
-  : (string & {})
+  ? Permission extends ServiceScopedRoleKey
+    ? Permission
+    : never
+  : ServiceScopedRoleKey
 
 export type RouterPermissionItem = BuiltInPermissionKey | ExtendedPermissionItem
+
+/**
+ * 路由 `access.roles` 与 `defineServer({ roles })` 使用的角色 key。
+ *
+ * 与 `RouterPermissionItem` 是同一个联合：应用用 `declare module` 扩展
+ * `RouterSchemaTypeRegistry.permissions` 后，`access.roles` 里写错 key 会在编译期报错。
+ */
+export type RouterRoleKey = RouterPermissionItem
 
 /** 角色 key 数组：映射成 OpenAPI vendor 扩展 `x-roles` */
 export type RouterPermission = readonly RouterPermissionItem[]

@@ -27,7 +27,7 @@ import { defineServer } from '@taicode/common-server'
 
 export const server = defineServer({
   app: { service: 'todo-demo', title: 'Todo Demo', version: '0.1.0' },
-  roles: [{ key: 'demo.user', name: '演示用户', description: '…', global: false }],
+  roles: [{ key: 'todo-demo/user', name: '演示用户', description: '…', global: false }],
   stores: [memoryStore],
   configs: [settings],
   clients: [profileClient],
@@ -87,7 +87,7 @@ export const createTodoRoute = defineRouter({
   operationId: 'createTodo',
   summary: '创建待办',
   tags: ['todo'],
-  access: { roles: ['demo.user'] },
+  access: { roles: ['todo-demo/user'] },
   uses: [todoService] as const,
   request: { body: z.object({ title: z.string().min(1) }) },
   response: todoSchema,          // 只声明 data；信封由框架套
@@ -111,6 +111,9 @@ export const createTodoRoute = defineRouter({
 
 - `access: 'public'` 只是「不强制登录」；带了凭证仍会解析身份（可选登录），失败按匿名处理。
 - 角色 key 只在 `defineServer({ roles })` 声明一次，路由只写 key。
+- **角色 key 的命名是强制的**：平台内置 `public` / `service` / `banned` / `frozen` 可直接使用；
+  服务私有角色必须是 `<service>/<role>`（`<service>` 与 `app.service` 一致，如 `todo-demo/user`）。
+  `defineServer` 会校验 `roles` 与全部路由的 `access.roles`，不合规的 key 在导入时就抛错。
 - `installRouteSchemaGuard` 会在 `onRoute` 校验 `operationId / summary / description / tags / x-roles`，手写 Fastify 路由逃不过。
 
 ---

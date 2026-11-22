@@ -31,7 +31,7 @@ import { memoryStore } from './todo/store.ts'
  */
 export const server = defineServer({
   app: { service: 'todo-demo', title: 'Todo Demo', version: '0.1.0' },
-  roles: [{ key: 'demo.user', name: '演示用户', description: '可以创建 / 完成 / 删除待办', global: false }],
+  roles: [{ key: 'todo-demo/user', name: '演示用户', description: '可以创建 / 完成 / 删除待办', global: false }],
   stores: [memoryStore],
   configs: [settings],
   clients: [profileClient],

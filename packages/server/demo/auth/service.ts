@@ -17,7 +17,7 @@ export const demoAuthService = defineService({
     return {
       async verify(payload: AuthVerifyPayload): Promise<AuthVerifyResult> {
         return {
-          user: { id: 'demo-user', username: 'demo', roles: ['demo.user'] },
+          user: { id: 'demo-user', username: 'demo', roles: ['todo-demo/user'] },
           token: payload.token ?? payload.apiKey ?? 'demo-token',
         }
       },

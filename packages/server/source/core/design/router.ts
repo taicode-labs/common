@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 import { createSuccessResponse, responseEnvelopeSchema } from '../builtin/response/index.js'
-import { routerSchema } from '../builtin/schema/index.js'
+import { routerSchema, type RouterPermissionItem } from '../builtin/schema/index.js'
 
 import type { AuthCookieOptions } from '../builtin/cookie/index.js'
 import type { AccessControl, RateLimitRule } from './unit/type-augment.js'
@@ -40,9 +40,9 @@ type InferKey<Request, Key extends keyof RequestSchemas> = Request extends Recor
 export type RouterAccess =
   | 'public'
   | 'authenticated'
-  | { readonly roles: readonly string[] }
-  | { readonly securityCode: true; readonly roles?: readonly string[] }
-  | { readonly ignorePermission: true; readonly roles?: readonly string[] }
+  | { readonly roles: readonly RouterPermissionItem[] }
+  | { readonly securityCode: true; readonly roles?: readonly RouterPermissionItem[] }
+  | { readonly ignorePermission: true; readonly roles?: readonly RouterPermissionItem[] }
 
 /** `created(data)` 的返回值：以 201 发送 */
 const CREATED: unique symbol = Symbol.for('taicode.server/created')
@@ -193,7 +193,7 @@ export function deriveTags(path: string): string[] {
   return segment === undefined ? ['default'] : [segment]
 }
 
-export function toRoleKeys(access: RouterAccess): string[] {
+export function toRoleKeys(access: RouterAccess): RouterPermissionItem[] {
   if (typeof access === 'string') {
     return []
   }

@@ -59,7 +59,7 @@ export const createTodoRoute = defineRouter({
   summary: '创建待办（201）',
   tags: ['todos'],
   // 角色只写 key：元数据在 defineServer({ roles }) 里声明一次
-  access: { roles: ['demo.user'] },
+  access: { roles: ['todo-demo/user'] },
   uses: [todoService] as const,
   request: {
     // 刻意只限长度：空标题留给 service 抛 UserError，才能看到「模块自己翻译错误」
@@ -75,7 +75,7 @@ export const completeTodoRoute = defineRouter({
   operationId: 'completeTodo',
   summary: '把待办标记为完成',
   tags: ['todos'],
-  access: { roles: ['demo.user'] },
+  access: { roles: ['todo-demo/user'] },
   uses: [todoService] as const,
   request: { params: z.object({ id: z.string() }) },
   response: todoSchema,
@@ -88,7 +88,7 @@ export const removeTodoRoute = defineRouter({
   operationId: 'removeTodo',
   summary: '删除待办',
   tags: ['todos'],
-  access: { roles: ['demo.user'] },
+  access: { roles: ['todo-demo/user'] },
   uses: [todoService] as const,
   request: { params: z.object({ id: z.string() }) },
   response: z.object({ removed: z.boolean() }),
