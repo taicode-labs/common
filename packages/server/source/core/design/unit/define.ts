@@ -168,6 +168,54 @@ export type StoreDefinition<Name extends string, Value, Env = object> = ModuleDe
   readonly seeds?: readonly StoreSeedUnit<NoInfer<Value>, NoInfer<Env>>[]
 }
 export type ConfigDefinition<Name extends string, Value, Uses extends readonly StoreUnit[] = [], Env = object> = ModuleDefinition<'config', Name, Value, Uses, Env>
+
+/**
+ * `defineConfig.from` 的入参：只声明「原始值从哪来」，把「未配置怎么兜底 / 写坏了怎么办」
+ * 交给框架。
+ *
+ * 三种形态按 `loader` 的职责区分：
+ *
+ * | 形态 | `loader` 返回 | 校验 |
+ * | --- | --- | --- |
+ * | 给 `schema`（zod 等，带 `parse`） | 原始值（`unknown`） | `schema.parse` |
+ * | 给 `parse`（自定义） | 原始值（`unknown`） | `parse` |
+ * | 都不给 | **已经完整的值** | 无（loader 自己保证形状） |
+ *
+ * 共同语义：`loader` 每次刷新都重跑；`null` / `undefined` = 尚未配置，直接取 `fallback`
+ * （不告警）；校验抛错 = 已配置但写坏了，记一条 `warn` 后取 `fallback`，这次刷新照常完成。
+ */
+export type ConfigFromDefinition<Name extends string, Value, Uses extends readonly StoreUnit[] = [], Env = object> = {
+  readonly name: Name
+  readonly uses?: Uses & readonly ModuleUses['config'][]
+  /** 未配置 / 校验失败时的**完整**值（下游直接读字段，不存在「让调用方判空」的形态） */
+  readonly fallback: Value
+} & (
+  | {
+    /** 校验 + 归一：通常直接给 zod schema（结构上只要有 `parse` 即可） */
+    readonly schema: { parse(raw: unknown): NoInfer<Value> }
+    readonly parse?: undefined
+    readonly loader: (ctx: ConfigContextFor<Uses, Env>) => unknown | Promise<unknown>
+  }
+  | {
+    readonly parse: (raw: unknown) => NoInfer<Value>
+    readonly schema?: undefined
+    readonly loader: (ctx: ConfigContextFor<Uses, Env>) => unknown | Promise<unknown>
+  }
+  | {
+    readonly schema?: undefined
+    readonly parse?: undefined
+    readonly loader: (ctx: ConfigContextFor<Uses, Env>) => NoInfer<Value> | null | undefined | Promise<NoInfer<Value> | null | undefined>
+  }
+)
+
+/**
+ * `defineConfig` 的调用签名：普通声明，或 `defineConfig.from({ loader })` 采用内置的
+ * 「读取 → 校验 → 兜底」机制（自动刷新 / 主动刷新 / 深层活视图本来就属于所有 config 单元）。
+ */
+export interface ConfigFactory {
+  <Name extends string, Value, Uses extends readonly StoreUnit[] = [], Env = object>(definition: ConfigDefinition<Name, Value, Uses, Env>): ConfigUnit<Name, Value, Env>
+  from<Name extends string, Value, Uses extends readonly StoreUnit[] = [], Env = object>(definition: ConfigFromDefinition<Name, Value, Uses, Env>): ConfigUnit<Name, Value, Env>
+}
 export type ClientDefinition<Name extends string, Value, Uses extends readonly (StoreUnit | ConfigUnit)[] = []> = ModuleDefinition<'client', Name, Value, Uses>
 export type ServiceDefinition<Name extends string, Value, Uses extends readonly (StoreUnit | ConfigUnit | ClientUnit | ServiceUnit)[] = []> = ModuleDefinition<'service', Name, Value, Uses>
 
@@ -285,10 +333,64 @@ export function defineStore(definition: StoreDefinition<string, unknown> | Store
   return defineUnit('store', definition as unknown as StoreDefinition<string, unknown>)
 }
 
-/** 声明一个 config：可刷新、可被下游层读取的配置单元（可以有多份） */
-export function defineConfig<Name extends string, Value, Uses extends readonly StoreUnit[] = [], Env = object>(definition: ConfigDefinition<Name, Value, Uses, Env>): ConfigUnit<Name, Value, Env> {
-  return defineUnit('config', definition)
+/**
+ * 用内置机制声明 config：`loader` 只负责「读原始值」，校验与缺省由框架完成。
+ *
+ * 与手写 `defineConfig({ create })` 的区别只是**谁写刷新逻辑**：
+ * 这里每个刷新周期都重跑 `loader`，其余（原子替换、60s 自动节拍、`refreshConfig(app)`、
+ * `ctx.configs.<name>` 深层活视图）由框架统一提供，两种形态没有任何第二套机制。
+ */
+export function defineConfigFrom<Name extends string, Value, Uses extends readonly StoreUnit[] = [], Env = object>(
+  definition: ConfigFromDefinition<Name, Value, Uses, Env>,
+): ConfigUnit<Name, Value, Env> {
+  const { name, schema, parse, fallback, loader } = definition
+  const normalize: (raw: unknown) => Value =
+    schema !== undefined
+      ? (raw) => schema.parse(raw)
+      : parse ?? ((raw) => raw as Value)
+
+  return defineUnit<'config', Name, Value, Uses, Env>('config', {
+    name,
+    uses: definition.uses,
+    async create(ctx: ConfigContextFor<Uses, Env>): Promise<Value> {
+      const raw = await loader(ctx)
+      if (raw === null || raw === undefined) {
+        return fallback
+      }
+
+      try {
+        return normalize(raw)
+      } catch (error) {
+        // 配置写坏不能拖垮整个进程：回退默认值，下一次刷新还会再试
+        ctx.log.warn(
+          { stage: 'config', key: name, err: error },
+          `[config] ${name} 配置无法解析，回退默认值`,
+        )
+        return fallback
+      }
+    },
+  })
 }
+
+/**
+ * 声明一个 config：可刷新、可被下游层读取的配置单元（可以有多份）。
+ *
+ * 两种写法共用一个入口：
+ *
+ * ```ts
+ * // 完全自己实现：每个刷新周期重跑 create
+ * defineConfig({ name: 'demo', create: (ctx) => ... })
+ *
+ * // 采用内置机制：loader 读原始值，schema/parse 校验，fallback 兜底
+ * defineConfig.from({ name: 'account', loader: ..., schema: AccountSchema, fallback: DEFAULT })
+ * ```
+ */
+export const defineConfig: ConfigFactory = Object.assign(
+  <Name extends string, Value, Uses extends readonly StoreUnit[] = [], Env = object>(
+    definition: ConfigDefinition<Name, Value, Uses, Env>,
+  ): ConfigUnit<Name, Value, Env> => defineUnit('config', definition),
+  { from: defineConfigFrom },
+)
 
 /** 声明一个 client：我们调用的外部服务（地址 / 凭证来自 config） */
 export function defineClient<Name extends string, Value, Uses extends readonly (StoreUnit | ConfigUnit)[] = []>(definition: ClientDefinition<Name, Value, Uses>): ClientUnit<Name, Value> {

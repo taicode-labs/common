@@ -187,41 +187,44 @@ export const accountAuth = defineService({
 ## 6. 配置：从配置源到 config 单元
 
 绝大多数 config 单元都在做同一件事：**读一段配置 → 校验归一 → 缺省值**。这种形态直接用
-`loadConfig`，只写三段，别自己拼 `create`：
+`defineConfig.from`，只写「原始值从哪来」，别自己拼 `create`：
 
 ```ts
-export const serverConfig = loadConfig({
+export const serverConfig = defineConfig.from({
   name: 'server',
   uses: [database] as const,
-  load: async (ctx) =>
+  loader: async (ctx) =>
     (await ctx.stores.database.systemConfig.findUnique({ where: { key: 'server' } }))?.value,
-  parse: (raw) => ServerConfigSchema.parse(raw),
+  schema: ServerConfigSchema,      // 或 parse: (raw) => ...；都不给 = loader 直接给完整值
   fallback: DEFAULT_SERVER_CONFIG, // 必须完整：core 直接读 server.cookieNames
 })
 ```
 
 | 字段 | 何时执行 | 语义 |
 |---|---|---|
-| `load` | **每次刷新** | 读原始值；返回 `null` / `undefined` = 尚未配置，直接取 `fallback`（不告警） |
-| `parse` | 读到值之后 | 校验 + 归一；**抛错 = 库里那份写坏了**，记一条 `warn` 后取 `fallback`，这次刷新照样完成 |
+| `loader` | 装配期首份 + **每次刷新** | 读原始值；返回 `null` / `undefined` = 尚未配置，直接取 `fallback`（不告警） |
+| `schema` / `parse` | 读到值之后 | 校验 + 归一；**抛错 = 库里那份写坏了**，记一条 `warn` 后取 `fallback`，这次刷新照样完成 |
 | `fallback` | 未配置 / 解析失败 | 完整值，不是「让调用方判空」的半成品 |
 
-`loadConfig` 返回的就是普通 `ConfigUnit`，**以下三种能力全部来自框架，单元里一行都不用写**：
+这套机制只有两条，其余全部来自框架，单元里一行都不用写：
 
-1. **自动刷新**：首份在装配期 `await`，之后框架每 60s 重跑 `load` 并原子替换；
-2. **主动刷新**：`await refreshConfig(app)` 立刻重跑——写配置后要马上生效，走 §6.1 的信号；
-3. **深层活视图**：`ctx.configs.<name>` 是按路径解析的稳定 Proxy。解构、深嵌套、把子对象存进局部变量，读到的都还是当前那份；整体替换时不会留下旧引用。
+1. **`loader` 是配置的更新入口**。它每次刷新都重跑并原子替换旧值；触发刷新有三种，机制相同：
+   - **首份**：装配期 `await`（失败即启动失败）；
+   - **自动节拍**：框架每 60s 重跑一次；
+   - **主动刷新**：`await refreshConfig(app)` 立刻重跑——写配置后要马上生效，走 §6.1 的信号。
+2. **`ctx.configs.<name>` 是深层 Proxy**，业务每次读都回槽位取当前值。解构、深嵌套、把子对象存进局部变量，读到的都还是当前那份；整体替换时不会留下旧引用。
 
 ```ts
-// 深层活视图：把 serviceUrl 存进局部变量，刷新后这里读到的仍是新值
+// loader 更新后，这里立刻读到新值——不需要订阅，也不需要重新取引用
 const { serviceUrl } = ctx.configs.account.public
 ```
 
-要 `dispose`（关订阅 / 连接）或需要完全自定义时，才退回 `defineConfig` 手写 `create`。
+要 `dispose`（关订阅 / 连接）或需要完全自定义「值怎么产生」时，才用 `defineConfig({ create })` 手写；
+两种写法产出同一种 `ConfigUnit`，自动刷新 / 主动刷新 / 深层活视图完全一致。
 
 - 名字是**框架契约**：`cors` 与 `server` 会被 core 直接读（`cors.origins`、`server.cookieNames`、`server.domain`）。
 - **不要返回 `null` / `undefined`**：core 会直接 `server.cookieNames`，缺省值在 config 单元里补齐。
-- `load` 会被周期性重跑：只做「读一次 + 解析」，别做重活，也不要在这里轮询 / 订阅 / 缓存。
+- `loader` 会被周期性重跑：只做「读一次 + 解析」，别做重活，也不要在这里轮询 / 订阅 / 缓存。
 - 写配置后要**立刻生效**，用 §6.1 的信号模式（路由拿不到 `app`）。
 
 ### 6.1 写后立即生效：refresh 信号

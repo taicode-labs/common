@@ -80,7 +80,7 @@
 
 | 类别 | 导出 |
 |---|---|
-| 定义 | `defineServer` / `defineStore` / `defineConfig` / `loadConfig` / `defineClient` / `defineService` / `definePlugin` / `defineRouter` / `defineStoreSeed` |
+| 定义 | `defineServer` / `defineStore` / `defineConfig` / `defineConfig.from` / `defineClient` / `defineService` / `definePlugin` / `defineRouter` / `defineStoreSeed` |
 | 入口 | `startServer` / `generateOpenApi` / `createTestServer` / `refreshConfig` / `loadRuntimeEnvironment` |
 | 路由工具 | `created` / `raw` / `routerSchema` |
 | 响应工具 | `createSuccessResponse` |
@@ -336,26 +336,27 @@ const settings = defineConfig({
 - **不要在 `create` 里做重活**：这个函数会被周期性重跑；重跑期间旧值仍然可用（原子替换），但耗时直接体现在刷新延迟上。
 - **没有 `clean`**：配置不是「用例数据」；复位时 config 会被**整体重跑一次**（`reset()` 的最后一步），这正是「配置写的是库里的数据」这一事实的体现。
 
-#### 高阶声明：`loadConfig` ✅
+#### 高阶声明：`defineConfig.from` ✅
 
-「从配置源读一段 → 校验归一 → 缺省值」是 config 单元的绝大多数形态。`loadConfig` 把这三步拆成三个字面字段，不必每个单元重写一遍 `create`：
+「从配置源读一段 → 校验归一 → 缺省值」是 config 单元的绝大多数形态。`defineConfig.from` 只要求写清「原始值从哪来」，剩下两步由框架完成，不必每个单元重写一遍 `create`：
 
 ```ts
-export const accountConfig = loadConfig({
+export const accountConfig = defineConfig.from({
   name: 'account',
   uses: [databaseStore] as const,
-  load: async (ctx) =>
+  loader: async (ctx) =>
     (await ctx.stores.database.systemConfig.findUnique({ where: { key: 'account' } }))?.value,
-  parse: (raw) => AccountServiceConfigSchema.parse(raw),
+  schema: AccountServiceConfigSchema,          // 也可以给 parse: (raw) => ...；两者都不给 = loader 直接给完整值
   fallback: DEFAULT_ACCOUNT_CONFIG,
 })
 ```
 
-- `load` **每次刷新都重跑**，返回 `null` / `undefined` = 尚未配置 → 直接取 `fallback`（不告警）；
-- `parse` 抛错 = 已配置但写坏了 → 记一条 `warn`（`{ stage: 'config', key, err }`）后取 `fallback`，**不拖垮这次刷新**；
-- `fallback` 必须是完整值：下游直接读字段，不存在「配置为空、让调用方判空」的形态。
+机制只有两条，没有第二套：
 
-返回的就是普通 `ConfigUnit`：自动节拍、`refreshConfig(app)` 手动刷新、`ctx.configs.<name>` 深层活视图全部照旧，**没有第二套机制**。需要 `dispose`（关闭自定义订阅）或完全自定义 `create` 时才直接写 `defineConfig`。
+1. **`loader` 是配置的更新入口**。装配期执行首份，之后每个刷新周期（自动节拍 / `refreshConfig(app)`）都重跑它；重跑结果原子替换旧值。`loader` 返回 `null` / `undefined` = 尚未配置 → 直接取 `fallback`（不告警）；`schema` / `parse` 抛错 = 已配置但写坏了 → 记一条 `warn`（`{ stage: 'config', key, err }`）后取 `fallback`，**不拖垮这次刷新**。`fallback` 必须是完整值：下游直接读字段，不存在「配置为空、让调用方判空」的形态。
+2. **`ctx.configs.<name>` 是按路径解析的深层 Proxy**。业务每次读都回槽位取当前值——解构、深嵌套、把子对象存进局部变量都一样；`loader` 更新后，业务**立刻**读到最新数据，不需要订阅、也不需要重新取引用。
+
+返回的就是普通 `ConfigUnit`：自动节拍、`refreshConfig(app)` 手动刷新、`ctx.configs.<name>` 深层活视图全部照旧，**没有第二套机制**。需要 `dispose`（关闭自定义订阅）或完全自定义「值怎么产生」时才直接写 `defineConfig`——`defineConfig.from` 只是把最常见的 `create` 写成了字面量。
 
 ### 4.5 clients ✅
 
