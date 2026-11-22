@@ -45,7 +45,7 @@ describe('defineServer', () => {
   })
 
   it('角色 key 只允许内置 key 或本服务命名空间', () => {
-    for (const key of ['public', 'service', 'banned', 'frozen', 'demo/basic', 'demo/user.read']) {
+    for (const key of ['super-admin', 'public', 'service', 'banned', 'frozen', 'demo/basic', 'demo/user.read']) {
       expect(() => assertRoleKey('demo', key, 'test')).not.toThrow()
     }
 

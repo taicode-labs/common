@@ -574,7 +574,7 @@ defineRouter({ /* … */ access: { roles: ['account/basic', 'banned'] } })
 ```
 
 - 元素是**角色 key**（命名空间字符串，如 `account/basic`），不是元数据、也不是 UUID。
-- **命名规则**：平台内置 key（`public` / `service` / `banned` / `frozen`）跨服务通用；
+- **命名规则**：平台内置 key（`super-admin` / `public` / `service` / `banned` / `frozen`）跨服务通用；
   其余角色必须写成 `<service>/<role>`，且 `<service>` 与 `defineServer({ app: { service } })` 一致。
   `defineServer` 会同时校验 `roles` 与每条路由的 `access.roles`，写错在导入模块时就抛错。
   这样 notice 的 `admin` 必须是 `notice/admin`，不会和 release 的 `release/admin` 落到同一个角色。

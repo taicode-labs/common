@@ -111,7 +111,7 @@ export const createTodoRoute = defineRouter({
 
 - `access: 'public'` 只是「不强制登录」；带了凭证仍会解析身份（可选登录），失败按匿名处理。
 - 角色 key 只在 `defineServer({ roles })` 声明一次，路由只写 key。
-- **角色 key 的命名是强制的**：平台内置 `public` / `service` / `banned` / `frozen` 可直接使用；
+- **角色 key 的命名是强制的**：平台内置 `super-admin` / `public` / `service` / `banned` / `frozen` 可直接使用；
   服务私有角色必须是 `<service>/<role>`（`<service>` 与 `app.service` 一致，如 `todo-demo/user`）。
   `defineServer` 会校验 `roles` 与全部路由的 `access.roles`，不合规的 key 在导入时就抛错。
 - `installRouteSchemaGuard` 会在 `onRoute` 校验 `operationId / summary / description / tags / x-roles`，手写 Fastify 路由逃不过。

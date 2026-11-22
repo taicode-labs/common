@@ -62,7 +62,7 @@ export interface AppIdentity {
  * 谁覆盖谁取决于路由注册顺序。
  */
 export interface PermissionRoleDefinition {
-  /** 角色 key：平台内置 key（`public` / `service` / `banned` / `frozen`）或本服务命名空间 `<service>/<role>`（如 `notice/editor`） */
+  /** 角色 key：平台内置 key（`super-admin` / `public` / `service` / `banned` / `frozen`）或本服务命名空间 `<service>/<role>`（如 `notice/editor`） */
   key: string
   /** 角色名称（写入权限中心时的展示名；同一 key 以最后一次声明为准） */
   name: string

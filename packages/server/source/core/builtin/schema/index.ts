@@ -25,6 +25,7 @@ export interface RouterSchemaTypeRegistry {}
 /**
  * 平台内置角色 key：**跨服务通用**，任何服务都可以直接引用，不带服务命名空间。
  *
+ * - `super-admin`：全权限（权限中心维护内置角色 `超级管理员`，注册操作时自动绑定全量目录）；
  * - `public`：所有已登录用户（全局角色）；
  * - `service`：服务间调用；
  * - `banned`：账号被封禁；
@@ -33,7 +34,7 @@ export interface RouterSchemaTypeRegistry {}
  * 服务自己的角色必须使用 `<service>/<role>` 形式（见 `assertRoleKey`），
  * 否则 notice 的 `admin` 与 release 的 `admin` 会落到同一个角色上。
  */
-export const BUILT_IN_PERMISSION_KEYS = ['public', 'service', 'banned', 'frozen'] as const
+export const BUILT_IN_PERMISSION_KEYS = ['super-admin', 'public', 'service', 'banned', 'frozen'] as const
 
 export type BuiltInPermissionKey = (typeof BUILT_IN_PERMISSION_KEYS)[number]
 
