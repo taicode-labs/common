@@ -77,12 +77,12 @@ function createDemo() {
     },
   })
 
-  const settings = defineConfig({
+  const settings = defineConfig.from({
     name: 'settings',
-    create: (ctx) => {
+    loader: (ctx) => {
       state.configCreates += 1
       state.configContextKeys = Object.keys(ctx)
-      return { version: state.version }
+      return { version: state.version, nested: { label: `v${state.version}`, tags: [`t${state.version}`] } }
     },
   })
 
@@ -110,8 +110,13 @@ function createDemo() {
     uses: [database, settings, webhook] as const,
     create: (ctx) => {
       state.serviceContextKeys = Object.keys(ctx)
+      // 装配期就把活视图与子对象存进闭包：刷新后这些旧引用必须仍然读到新值
+      const settingsView = ctx.configs.settings
+      const nested = settingsView.nested
+      const tags = nested.tags
       return {
-        describe: (): string => `user@v${ctx.configs.settings.version}`,
+        describe: (): string => `user@v${settingsView.version}`,
+        captured: (): string => `v${settingsView.version}/${nested.label}/${tags[0]}`,
         marker: (): string => ctx.stores.database.marker,
         notify: (): string => ctx.clients.webhook.send(),
       }
@@ -130,6 +135,7 @@ function createDemo() {
     uses: [settings, userService] as const,
     response: z.object({
       greeting: z.string(),
+      captured: z.string(),
       marker: z.string(),
       notified: z.string(),
       configKeys: z.array(z.string()),
@@ -137,6 +143,7 @@ function createDemo() {
     }),
     handler: (_request, ctx) => ({
       greeting: ctx.services.user.describe(),
+      captured: ctx.services.user.captured(),
       marker: ctx.services.user.marker(),
       notified: ctx.services.user.notify(),
       configKeys: Object.keys(ctx.configs),
@@ -242,6 +249,7 @@ describe('createTestServer', () => {
         message: 'ok',
         data: {
           greeting: 'user@v1',
+          captured: 'v1/v1/t1',
           marker: 'db#1',
           notified: 'sent',
           configKeys: ['settings'],
@@ -330,6 +338,33 @@ describe('createTestServer', () => {
       const response = await ts.app.inject({ method: 'GET', url: '/hello', headers: { authorization: 'Bearer test-token' } })
 
       expect(response.json()).toMatchObject({ data: { greeting: 'user@v2' } })
+    } finally {
+      await ts.app.close()
+    }
+  })
+
+  it('刷新后，装配期捕获的旧引用与子对象都立即读到新值', async () => {
+    const { server, state } = createDemo()
+    const ts = await createTestServer(server)
+
+    try {
+      const view = ts.configs.settings
+      const nested = view.nested
+      const tags = nested.tags
+
+      expect(view.version).toBe(1)
+      expect(nested.label).toBe('v1')
+      expect(tags[0]).toBe('t1')
+
+      state.version = 2
+      await refreshConfig(ts.app)
+
+      expect(view.version).toBe(2)
+      expect(nested.label).toBe('v2')
+      expect(tags[0]).toBe('t2')
+      expect([...tags]).toEqual(['t2'])
+      // service 在 create 时存进闭包的引用同样读到当前值
+      expect(ts.services.user.captured()).toBe('v2/v2/t2')
     } finally {
       await ts.app.close()
     }

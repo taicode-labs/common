@@ -55,6 +55,24 @@ describe('createConfigAccess', () => {
     expect(cors.origins[0]).toBe('https://a.test')
   })
 
+  it('刷新后：根引用、解构出的子对象、数组都自动读到新值', () => {
+    const access = createAccess()
+    provideDemo(access, false, ['https://old.test'])
+
+    const root = access.view
+    const { cors } = root
+    const origins = cors.origins
+
+    provideDemo(access, true, ['https://new.test', 'https://b.test'])
+
+    expect(root.cors.enabled).toBe(true)
+    expect(cors.enabled).toBe(true)
+    expect(cors.origins).toBe(origins)
+    expect(origins[0]).toBe('https://new.test')
+    expect(origins).toHaveLength(2)
+    expect([...origins]).toEqual(['https://new.test', 'https://b.test'])
+  })
+
   it('同一路径恒回同一个代理', () => {
     const access = createAccess()
     provideDemo(access, true, [])

@@ -28,8 +28,8 @@ export type {
 // 四层固定顺序：stores → configs → clients → services；`uses` 的类型只允许「本层能引用的层」，
 // 顺带推出 ctx 上的视图键。
 export { defineClient, defineConfig, defineService, defineStore } from './design/unit/define.js'
-// 高阶 config：defineConfig.from({ loader }) 只写「原始值从哪来」，校验与兜底由框架完成；
-// 自动刷新 + 主动刷新 + 深层活视图本来就是所有 config 单元的能力。
+// 高阶 config：defineConfig.from({ name, uses, loader }) 只声明值从哪来——读、校验、
+// 兜底全在 loader 内完成；框架只负责每次刷新重跑 + `ctx.configs` 深层活视图。
 export type { ConfigFactory, ConfigFromDefinition } from './design/unit/define.js'
 export type {
   CapabilityUnit,

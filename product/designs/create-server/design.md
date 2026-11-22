@@ -338,25 +338,36 @@ const settings = defineConfig({
 
 #### 高阶声明：`defineConfig.from` ✅
 
-「从配置源读一段 → 校验归一 → 缺省值」是 config 单元的绝大多数形态。`defineConfig.from` 只要求写清「原始值从哪来」，剩下两步由框架完成，不必每个单元重写一遍 `create`：
+当配置值来自一个可重复读取的数据源（数据库、配置中心、文件）时，用 `from` 只声明「值从哪来」：
 
 ```ts
 export const accountConfig = defineConfig.from({
   name: 'account',
   uses: [databaseStore] as const,
-  loader: async (ctx) =>
-    (await ctx.stores.database.systemConfig.findUnique({ where: { key: 'account' } }))?.value,
-  schema: AccountServiceConfigSchema,          // 也可以给 parse: (raw) => ...；两者都不给 = loader 直接给完整值
-  fallback: DEFAULT_ACCOUNT_CONFIG,
+  loader: async (ctx) => {
+    const raw = (await ctx.stores.database.systemConfig.findUnique({ where: { key: 'account' } }))?.value
+    if (raw === undefined) return DEFAULT_ACCOUNT_CONFIG
+    const parsed = AccountServiceConfigSchema.safeParse(raw)
+    if (!parsed.success) {
+      ctx.log.warn({ stage: 'config', key: 'account', err: parsed.error }, '[config] account 配置无法解析，回退默认值')
+      return DEFAULT_ACCOUNT_CONFIG
+    }
+    return parsed.data
+  },
 })
 ```
 
+- **`loader` 是配置的唯一入口**：读哪个源、返回什么形状、怎么校验、未配置时返回什么，全部由它决定；框架不读、不校验、不兜底。
+- 与 `defineConfig({ create })` 的唯一区别是命名：`from` 明确「这个单元的值是从某处读来的」，框架不会因此启用任何额外机制，两者产出同一种 `ConfigUnit`。
+- 想让配置始终完整（core 会直接读 `server.cookieNames`、`cors.origins`），就在 `loader` 里把默认值补齐——默认值属于业务语义，放在离数据源最近的 loader 里。
+- **坏数据要在 loader 内处理**：`safeParse` 失败 → `warn` + 默认值。loader 抛错会被框架视为「刷新失败」（首份启动失败、后续保留旧值），不能用来表达「库里某条配置写坏了」。
+
 机制只有两条，没有第二套：
 
-1. **`loader` 是配置的更新入口**。装配期执行首份，之后每个刷新周期（自动节拍 / `refreshConfig(app)`）都重跑它；重跑结果原子替换旧值。`loader` 返回 `null` / `undefined` = 尚未配置 → 直接取 `fallback`（不告警）；`schema` / `parse` 抛错 = 已配置但写坏了 → 记一条 `warn`（`{ stage: 'config', key, err }`）后取 `fallback`，**不拖垮这次刷新**。`fallback` 必须是完整值：下游直接读字段，不存在「配置为空、让调用方判空」的形态。
+1. **`loader` 是配置的更新入口**。装配期执行首份，之后每个刷新周期（60s 自动节拍 / `refreshConfig(app)`）都重跑；结果**原子替换**旧值，失败时保留上一份。
 2. **`ctx.configs.<name>` 是按路径解析的深层 Proxy**。业务每次读都回槽位取当前值——解构、深嵌套、把子对象存进局部变量都一样；`loader` 更新后，业务**立刻**读到最新数据，不需要订阅、也不需要重新取引用。
 
-返回的就是普通 `ConfigUnit`：自动节拍、`refreshConfig(app)` 手动刷新、`ctx.configs.<name>` 深层活视图全部照旧，**没有第二套机制**。需要 `dispose`（关闭自定义订阅）或完全自定义「值怎么产生」时才直接写 `defineConfig`——`defineConfig.from` 只是把最常见的 `create` 写成了字面量。
+需要 `init` / `dispose`（关闭自定义订阅、预热）时直接用 `defineConfig` 手写。
 
 ### 4.5 clients ✅
 

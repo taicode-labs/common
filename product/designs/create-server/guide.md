@@ -186,29 +186,40 @@ export const accountAuth = defineService({
 
 ## 6. 配置：从配置源到 config 单元
 
-绝大多数 config 单元都在做同一件事：**读一段配置 → 校验归一 → 缺省值**。这种形态直接用
-`defineConfig.from`，只写「原始值从哪来」，别自己拼 `create`：
+绝大多数 config 单元都在做同一件事：**从某个数据源读一段值**。这种形态直接用
+`defineConfig.from`，只声明值从哪来：
 
 ```ts
 export const serverConfig = defineConfig.from({
   name: 'server',
   uses: [database] as const,
-  loader: async (ctx) =>
-    (await ctx.stores.database.systemConfig.findUnique({ where: { key: 'server' } }))?.value,
-  schema: ServerConfigSchema,      // 或 parse: (raw) => ...；都不给 = loader 直接给完整值
-  fallback: DEFAULT_SERVER_CONFIG, // 必须完整：core 直接读 server.cookieNames
+  loader: async (ctx) => {
+    const raw = (await ctx.stores.database.systemConfig.findUnique({ where: { key: 'server' } }))?.value
+    if (raw === undefined) return DEFAULT_SERVER_CONFIG   // 未配置：完整默认值
+    const parsed = ServerConfigSchema.safeParse(raw)
+    if (!parsed.success) {
+      ctx.log.warn({ stage: 'config', key: 'server', err: parsed.error }, '[config] server 配置无法解析，回退默认值')
+      return DEFAULT_SERVER_CONFIG                       // 写坏了：告警 + 默认值，服务照常运行
+    }
+    return parsed.data
+  },
 })
 ```
 
 | 字段 | 何时执行 | 语义 |
 |---|---|---|
-| `loader` | 装配期首份 + **每次刷新** | 读原始值；返回 `null` / `undefined` = 尚未配置，直接取 `fallback`（不告警） |
-| `schema` / `parse` | 读到值之后 | 校验 + 归一；**抛错 = 库里那份写坏了**，记一条 `warn` 后取 `fallback`，这次刷新照样完成 |
-| `fallback` | 未配置 / 解析失败 | 完整值，不是「让调用方判空」的半成品 |
+| `name` | 定义期 | `ctx.configs` 的键、日志标签、装配期唯一性 |
+| `uses` | 定义期 | loader 能看见哪些 store（`ctx.stores.*`） |
+| `loader` | 装配期首份 + **每次刷新** | 读数据源并返回这次的完整配置值；校验、默认值、失败处理都在这里 |
+
+`loader` 是配置的**唯一入口**：框架不读、不校验、不兜底。注意两类失败的区别：
+
+- `loader` **抛错** = 刷新失败（首份启动失败、后续保留旧值）——这是基础设施故障，不该被吞；
+- 数据**写坏了** = 在 loader 里 `safeParse` 失败后 `warn` + 返回默认值——服务照常运行，下一次刷新还会再试。
 
 这套机制只有两条，其余全部来自框架，单元里一行都不用写：
 
-1. **`loader` 是配置的更新入口**。它每次刷新都重跑并原子替换旧值；触发刷新有三种，机制相同：
+1. **`loader` 每次刷新都重跑**，结果原子替换旧值。触发方式有三种，机制相同：
    - **首份**：装配期 `await`（失败即启动失败）；
    - **自动节拍**：框架每 60s 重跑一次；
    - **主动刷新**：`await refreshConfig(app)` 立刻重跑——写配置后要马上生效，走 §6.1 的信号。
@@ -219,11 +230,11 @@ export const serverConfig = defineConfig.from({
 const { serviceUrl } = ctx.configs.account.public
 ```
 
-要 `dispose`（关订阅 / 连接）或需要完全自定义「值怎么产生」时，才用 `defineConfig({ create })` 手写；
+需要 `init` / `dispose` 或完全自定义单元生命周期时，才用 `defineConfig({ create })` 手写；
 两种写法产出同一种 `ConfigUnit`，自动刷新 / 主动刷新 / 深层活视图完全一致。
 
 - 名字是**框架契约**：`cors` 与 `server` 会被 core 直接读（`cors.origins`、`server.cookieNames`、`server.domain`）。
-- **不要返回 `null` / `undefined`**：core 会直接 `server.cookieNames`，缺省值在 config 单元里补齐。
+- **core 读取的 config 必须返回完整对象**：`server` / `cors` 不允许 `null`，默认值在 loader 里补齐。
 - `loader` 会被周期性重跑：只做「读一次 + 解析」，别做重活，也不要在这里轮询 / 订阅 / 缓存。
 - 写配置后要**立刻生效**，用 §6.1 的信号模式（路由拿不到 `app`）。
 
@@ -443,7 +454,7 @@ run(require.resolve('prisma/build/index.js'), ['db', 'push'], childEnv)
 run(resolveBin('vitest', 'vitest.mjs'), ['run', ...process.argv.slice(2)], childEnv)
 ```
 
-`.env.test` 提交进仓库（`ENV=test` + 测试 schema 的 `DATABASE_URL`），本机差异放 `.env.test.local`；不要同时维护 `.env.test.example`，它只会和真实文件漂移。
+`.env.test` **不入库**（含口令：`ENV=test` + 测试 schema 的 `DATABASE_URL`），仓库里只放 `.env.test.example` 作模板，新人复制成 `.env.test` 后按本机测试库改口令。
 
 env 文件**只在工作目录查找**：每个包的 env 留在自己的包里（`packages/server/.env.test`、`packages/console/.env.local`）。monorepo 从仓库根发起命令时，workspace runner（`turbo` / `pnpm -C packages/xxx`）会在**包目录**里执行任务，因此各包读到的始终是自己的 env——不要把多个包的 env 合并到仓库根目录，那会让它们的变量互相覆盖。
 
@@ -491,7 +502,7 @@ env 文件**只在工作目录查找**：每个包的 env 留在自己的包里�
     两者都能直接交给 Prisma；写入侧不接受顶层 `null`（顶层 null 在 Prisma 里要用 `Prisma.JsonNull` 表达）。
 16. **返回 `null` 的成功响应**：handler 返回 `null`（例如「没有可用更新」）必须由路由层包成信封；`preSerialization` 只处理非空载荷，裸 `null` 会与响应 schema 冲突并变成 500。框架已在 `compileRouter` 里统一处理（`response` 声明 `.nullable()` 即可），业务路由不要再手写信封或 `raw()`。
 17. **错误码未声明**：`UserError.define` / `SystemError.define` 之外的类型会在抛出的那一刻才炸。迁移旧代码时先把用到的码补进 `source/errors.ts`（release 补了 `EXTERNAL_SERVICE_ERROR`、`SECURITY_CODE_REQUIRED`、`SYSTEM_NOT_INITIALIZED`）。
-18. **`SystemConfig` 没进基线 seed 的 `clean`**：`reset()` 会保留上一个用例写的配置，后续用例拿到的不是默认值。基线的 `clean` 要删 `systemConfig`，让 config 单元回到 `fallback`；fallback 必须是完整对象（见坑 2）。
+18. **`SystemConfig` 没进基线 seed 的 `clean`**：`reset()` 会保留上一个用例写的配置，后续用例拿到的不是默认值。基线的 `clean` 要删 `systemConfig`，让 config 单元的 loader 重新读到「未配置」，从而回到默认值（loader 必须返回完整对象，见坑 2）。
 19. **在脚本里自己实现 env**：框架在**首次 import** 时快照 `process.env` 作为「外部注入」，且这是唯一能压过 `.env.local` 的通道。脚本里写 `process.env.ENV ??= 'test'` 再「晚一点」import 框架，等于绕过分层、把顺序变成隐式约定；写静态 import 又会被 `.env.local` 的 `ENV=development` 抢先，`.env.test*` 根本不加载。正确做法只有一个：测试入口调 `loadEnvironment({ mode: 'test' })`，运行期调 `loadRuntimeEnvironment()`，`ENV` 与层名都不出现在业务代码里。
 
 ---
@@ -522,7 +533,7 @@ release 的形态与 notice 不同（无后台 worker、按产品/版本/归档�
 | 场景 | 结论 |
 | --- | --- |
 | 旧 `GET /`、`GET /health`、`POST /system/info` | 全部由框架内置取代，应用侧删除；控制台读取内置 `/system/info` 的 `{ version, runtime }`，不再依赖自定义 `adminUsernames` |
-| 服务需要管理员配置（storage） | `defineConfig` 读 `SystemConfig` + `fallback` 完整默认值；路由测试写 `SystemConfig` 后 `refresh()`，与生产写后生效同路径 |
+| 服务需要管理员配置（storage） | `defineConfig.from({ loader })` 读 `SystemConfig`，未配置/解析失败时返回完整默认值；路由测试写 `SystemConfig` 后 `refresh()`，与生产写后生效同路径 |
 | `update` 路由返回 `null` | `response: BaseReleaseSchema.nullable()`；框架 `compileRouter` 负责把 `null` 包成信封（见坑 16） |
 | `systemSetup` 重复初始化 | `UserError('SYSTEM_ALREADY_INITIALIZED')` → 400；不再是 500 |
 | 归档文件名上限 | schema 上限 255 与数据库一致，超长直接 `INVALID_INPUT`；测试期望 400 |
