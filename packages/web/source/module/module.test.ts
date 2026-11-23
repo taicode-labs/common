@@ -84,7 +84,6 @@ function appOf(graph: TestGraph) {
   return defineWebApp({
     clients: [graph.http],
     services: [graph.account],
-    pages: [graph.users],
     routers: [graph.router],
     app: graph.root,
   })
@@ -120,8 +119,10 @@ describe('defineWebApp', () => {
   it('槽位拒绝别的层的模块', () => {
     const root = defineWebModule<'react:app', 'root', ReactElement, []>('react:app', { name: 'root', create: () => ({}) as ReactElement })
     const service = defineWebModule('service', { name: 'x', create: () => 1 })
+    const page = defineWebModule('react:page', { name: 'page', create: () => 'page' })
     expect(() => defineWebApp({ app: root, services: [service] })).not.toThrow()
     expect(() => defineWebApp({ app: root, clients: [service] } as never)).toThrow('clients 只接受 client 模块')
+    expect(() => defineWebApp({ app: root, routers: [page] } as never)).toThrow('routers 只接受 react:router 模块')
   })
 
   it('槽位必须是数组', () => {
@@ -217,9 +218,8 @@ describe('startWebApp', () => {
       create: () => 2,
       dispose: () => { seen.push('dispose bad'); throw new Error('boom') },
     })
-    const page = defineWebModule('react:page', { name: 'page', uses: [bad], create: () => 3 })
 
-    const handle = await startWebApp(defineWebApp({ clients: [client], services: [bad], pages: [page] }), { env: testEnv })
+    const handle = await startWebApp(defineWebApp({ clients: [client], services: [bad] }), { env: testEnv })
     await expect(handle.dispose()).rejects.toThrow('1 个模块释放失败')
     expect(seen).toEqual(['dispose bad', 'dispose client'])
   })
@@ -254,9 +254,9 @@ describe('startWebApp', () => {
   it('拒绝越层引用', async () => {
     const http = defineWebModule<'client', 'http', string, [], TestEnv>('client', { name: 'http', create: ({ env }) => env.apiBaseUrl })
     // 类型层写不出来，运行期由策略兜底
-    const page = defineWebModule('react:page', { name: 'page', uses: [http] as never, create: () => 'page' })
+    const router = defineWebModule('react:router', { name: 'router', uses: [http] as never, create: () => 'router' })
 
-    await expect(startWebApp(defineWebApp({ pages: [page] }), { env: testEnv })).rejects.toThrow('不能引用 client "http"')
+    await expect(startWebApp(defineWebApp({ routers: [router] }), { env: testEnv })).rejects.toThrow('不能引用 client "http"')
   })
 
   it('get 只认本次装配里的模块', async () => {

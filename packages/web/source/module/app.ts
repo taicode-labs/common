@@ -4,7 +4,7 @@ import { getWebModuleDefinition } from './define.js'
 import { webLayers } from './layers.js'
 
 import type { WebLayer } from './layers.js'
-import type { WebClientModule, WebModule, WebPageModule, WebRootModule, WebRouterModule, WebServiceModule } from './define.js'
+import type { WebClientModule, WebModule, WebRootModule, WebRouterModule, WebServiceModule } from './define.js'
 import type { ModuleNode, ModulePlan } from '@taicode/common-base/module'
 
 declare const WEB_APP_ENV: unique symbol
@@ -21,7 +21,6 @@ declare const WEB_APP_ENV: unique symbol
 export interface WebAppDefinition<
   Clients extends readonly WebClientModule[] = readonly WebClientModule[],
   Services extends readonly WebServiceModule[] = readonly WebServiceModule[],
-  Pages extends readonly WebPageModule[] = readonly WebPageModule[],
   Routers extends readonly WebRouterModule[] = readonly WebRouterModule[],
   Root = unknown,
 > {
@@ -29,7 +28,7 @@ export interface WebAppDefinition<
   readonly app?: WebRootModule<string, Root>
   readonly clients?: Clients
   readonly services?: Services
-  readonly pages?: Pages
+  /** 路由模块；被它 `uses` 的页面会随闭包一起被构造，不必再单独登记 */
   readonly routers?: Routers
 }
 
@@ -53,7 +52,7 @@ type DefinitionEnv<Clients extends readonly WebClientModule[]> = [ClientEnv<Clie
  * 每次装配都从这份定义重新开始。
  */
 export interface WebApp<Env extends object = object, Root = unknown> {
-  readonly definition: WebAppDefinition<readonly WebClientModule[], readonly WebServiceModule[], readonly WebPageModule[], readonly WebRouterModule[], Root>
+  readonly definition: WebAppDefinition<readonly WebClientModule[], readonly WebServiceModule[], readonly WebRouterModule[], Root>
   readonly [WEB_APP_ENV]?: Env
 }
 
@@ -76,7 +75,6 @@ function assertSlot(slot: string, layer: WebLayer, modules: readonly WebModule[]
  * export const app = defineWebApp({
  *   clients: [http],
  *   services: [todos],
- *   pages: [home, about],
  *   routers: [router],
  *   app: root,
  * })
@@ -84,7 +82,7 @@ function assertSlot(slot: string, layer: WebLayer, modules: readonly WebModule[]
  *
  * 槽位可以只写关心的那些：装配器从 `app` 出发按 `uses` 收集闭包，漏列的模块照样会被构造。
  */
-export function defineWebApp<Clients extends readonly WebClientModule[] = [], Services extends readonly WebServiceModule[] = [], Pages extends readonly WebPageModule[] = [], Routers extends readonly WebRouterModule[] = [], Root = unknown>(definition: WebAppDefinition<Clients, Services, Pages, Routers, Root>): WebApp<DefinitionEnv<Clients>, Root> {
+export function defineWebApp<Clients extends readonly WebClientModule[] = [], Services extends readonly WebServiceModule[] = [], Routers extends readonly WebRouterModule[] = [], Root = unknown>(definition: WebAppDefinition<Clients, Services, Routers, Root>): WebApp<DefinitionEnv<Clients>, Root> {
   if (definition == null) {
     throw new Error('[web] defineWebApp 需要定义对象')
   }
@@ -94,14 +92,13 @@ export function defineWebApp<Clients extends readonly WebClientModule[] = [], Se
   }
   assertSlot('clients', 'client', definition.clients)
   assertSlot('services', 'service', definition.services)
-  assertSlot('pages', 'react:page', definition.pages)
   assertSlot('routers', 'react:router', definition.routers)
 
   return { definition }
 }
 
 function entriesOf(definition: WebAppDefinition): readonly WebModule[] {
-  return [...(definition.clients ?? []), ...(definition.services ?? []), ...(definition.pages ?? []), ...(definition.routers ?? []), ...(definition.app === undefined ? [] : [definition.app])]
+  return [...(definition.clients ?? []), ...(definition.services ?? []), ...(definition.routers ?? []), ...(definition.app === undefined ? [] : [definition.app])]
 }
 
 export interface StartWebAppOptions<Env extends object = object> {
