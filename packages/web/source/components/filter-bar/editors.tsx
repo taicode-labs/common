@@ -365,22 +365,18 @@ export interface SwitchFilterEditorProps {
   checked: boolean
   label: string
   onChange(checked: boolean): void
-  close(): void
 }
 
-/** 开关筛选编辑器：切换后立即收起 */
+/** 开关筛选编辑器：切换只更新状态，浮层留给用户点外部或 Esc 收起 */
 export function SwitchFilterEditor(props: SwitchFilterEditorProps): ReactElement {
-  const { checked, label, onChange, close } = props
+  const { checked, label, onChange } = props
   return (
     <div className="flex min-w-56 items-center justify-between gap-6 px-1 py-0.5">
       <span className="text-sm">{label}</span>
       <Switch
         checked={checked}
         aria-label={label}
-        onCheckedChange={(next) => {
-          onChange(next)
-          close()
-        }}
+        onCheckedChange={onChange}
       />
     </div>
   )

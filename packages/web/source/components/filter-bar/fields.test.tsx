@@ -314,22 +314,20 @@ describe('筛选编辑器', () => {
     expect(close).toHaveBeenCalledTimes(1)
   })
 
-  it('开关编辑器切换后回传并收起', () => {
+  it('开关编辑器切换后只回传状态，不主动收起浮层', () => {
     const onChange = vi.fn()
-    const close = vi.fn()
 
     render(
       <SwitchFilterEditor
         checked={false}
         label="只看重点任务"
         onChange={onChange}
-        close={close}
       />
     )
 
     fireEvent.click(screen.getByRole('switch'))
 
     expect(onChange).toHaveBeenCalledWith(true)
-    expect(close).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('switch')).toBeInTheDocument()
   })
 })

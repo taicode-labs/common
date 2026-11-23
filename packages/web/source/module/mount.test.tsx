@@ -1,58 +1,320 @@
-import { act } from '@testing-library/react'
-import { createElement } from 'react'
-import { describe, expect, it } from 'vitest'
+import { act, waitFor } from '@testing-library/react'
+import { createElement, useState } from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { defineWebApp } from './app.js'
+import { defineRoute, defineWebApp, defineWebShell } from './app.js'
 import { defineWebModule } from './define.js'
 import { mountWebApp } from './mount.js'
 
-import type { ReactElement } from 'react'
+import type { WebAppRoute, WebPage } from './app.js'
+import type { WebLayoutProps, WebShellProps } from './router.js'
+import type { ReactNode } from 'react'
+
+function pageOf(name: string, content: string): WebPage {
+  return defineWebModule('react:page', {
+    name,
+    create: () => () => createElement('main', null, content),
+  })
+}
+
+function route(path: string, page: WebPage, title = path): WebAppRoute {
+  return defineRoute({ path, title, page })
+}
+
+beforeEach(() => { window.location.hash = '' })
+afterEach(() => { window.location.hash = '' })
 
 describe('mountWebApp', () => {
-  it('挂载 react:app 的元素，卸载时逆序释放模块', async () => {
+  it('挂载内置根应用，卸载时逆拓扑序释放模块', async () => {
     const seen: string[] = []
-    const root = defineWebModule<'react:app', 'root', ReactElement, []>('react:app', {
-      name: 'root',
-      create: () => createElement('main', null, 'hello web module'),
-      dispose: () => { seen.push('dispose root') },
+    const home = defineWebModule('react:page', {
+      name: 'home',
+      create: () => () => createElement('main', null, 'hello web module'),
+      dispose: () => { seen.push('dispose home') },
     })
 
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(defineWebApp({ app: root }), { container, env: {} }))
+    const mount = await act(async () => mountWebApp(defineWebApp({ routes: [route('/', home)] }), { container, env: {} }))
 
     expect(container.textContent).toBe('hello web module')
 
     await act(async () => { await mount.unmount() })
 
     expect(container.textContent).toBe('')
-    expect(seen).toEqual(['dispose root'])
+    expect(seen).toEqual(['dispose home'])
+  })
+
+  it('shell 接收 router 与页面内容，负责布局和导航', async () => {
+    const home = pageOf('home', 'shell content')
+    function Shell(params: WebShellProps) {
+      const { router: current, children } = params
+      return (
+        <div>
+          <nav>{current.routes.map((item) => item.title).join(' / ')}</nav>
+          {children}
+        </div>
+      )
+    }
+
+    const container = document.createElement('div')
+    const shell = defineWebShell({ create: () => Shell })
+    const mount = await act(async () => mountWebApp(defineWebApp({ routes: [route('/', home, '首页')], shell }), { container, env: {} }))
+
+    expect(container.textContent).toBe('首页shell content')
+
+    await act(async () => { await mount.unmount() })
+  })
+
+  it('shell 通过 uses 拿到 service，并在渲染前完成 init', async () => {
+    let seen: unknown
+    const settings = defineWebModule('service', {
+      name: 'settings',
+      create: () => ({ title: 'created' }),
+      init: (value) => { value.title = 'ready' },
+    })
+    const home = pageOf('home', 'page')
+    const shell = defineWebShell({
+      uses: [settings],
+      create: ({ services }) => {
+        seen = services.settings
+        return function Layout(params: WebShellProps) {
+          return createElement('div', null, `[${services.settings.title}]`, params.children)
+        }
+      },
+    })
+
+    const container = document.createElement('div')
+    const mount = await act(async () => mountWebApp(defineWebApp({ services: [settings], routes: [route('/', home)], shell }), { container, env: {} }))
+
+    expect(seen).toBe(mount.handle.get(settings))
+    expect(container.textContent).toBe('[ready]page')
+
+    await act(async () => { await mount.unmount() })
+  })
+
+  it('路由的 layout 包住页面内容', async () => {
+    const home = pageOf('home', 'content')
+    function Layout(params: WebLayoutProps): ReactNode {
+      return <section data-layout="app"><header>chrome</header>{params.children}</section>
+    }
+
+    const container = document.createElement('div')
+    const mount = await act(async () => mountWebApp(defineWebApp({
+      routes: [defineRoute({ path: '/', title: '首页', page: home, layout: Layout })],
+    }), { container, env: {} }))
+
+    expect(container.querySelector('[data-layout="app"]')?.textContent).toBe('chromecontent')
+
+    await act(async () => { await mount.unmount() })
+  })
+
+  it('共享同一 layout 的路由切换时保留 layout 状态', async () => {
+    const home = pageOf('home', 'home')
+    const about = pageOf('about', 'about')
+    function Layout(params: WebLayoutProps): ReactNode {
+      const [count, setCount] = useState(0)
+      return (
+        <div>
+          <button type="button" onClick={() => { setCount((value) => value + 1) }}>layout:{count}</button>
+          {params.children}
+        </div>
+      )
+    }
+
+    window.location.hash = '/'
+    const container = document.createElement('div')
+    const mount = await act(async () => mountWebApp(defineWebApp({
+      routes: [
+        defineRoute({ path: '/', title: '首页', page: home, layout: Layout }),
+        defineRoute({ path: '/about', title: '关于', page: about, layout: Layout }),
+      ],
+    }), { container, env: {} }))
+
+    await act(async () => {
+      container.querySelector('button')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    expect(container.textContent).toContain('layout:1')
+
+    await act(async () => {
+      window.location.hash = '/about'
+      window.dispatchEvent(new HashChangeEvent('hashchange'))
+    })
+    await waitFor(() => { expect(container.textContent).toContain('about') })
+    expect(container.textContent).toContain('layout:1')
+
+    await act(async () => { await mount.unmount() })
+  })
+
+  it('切换到不同 layout 时重新挂载，状态不共享', async () => {
+    const home = pageOf('home', 'home')
+    const about = pageOf('about', 'about')
+    function FirstLayout(params: WebLayoutProps): ReactNode {
+      const [count, setCount] = useState(0)
+      return (
+        <div>
+          <button type="button" onClick={() => { setCount((value) => value + 1) }}>first:{count}</button>
+          {params.children}
+        </div>
+      )
+    }
+    function SecondLayout(params: WebLayoutProps): ReactNode {
+      return <div>second:{params.children}</div>
+    }
+
+    window.location.hash = '/'
+    const container = document.createElement('div')
+    const mount = await act(async () => mountWebApp(defineWebApp({
+      routes: [
+        defineRoute({ path: '/', title: '首页', page: home, layout: FirstLayout }),
+        defineRoute({ path: '/about', title: '关于', page: about, layout: SecondLayout }),
+      ],
+    }), { container, env: {} }))
+
+    await act(async () => {
+      container.querySelector('button')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    expect(container.textContent).toContain('first:1')
+
+    await act(async () => {
+      window.location.hash = '/about'
+      window.dispatchEvent(new HashChangeEvent('hashchange'))
+    })
+    await waitFor(() => { expect(container.textContent).toBe('second:about') })
+    expect(container.textContent).not.toContain('first:')
+
+    await act(async () => { await mount.unmount() })
+  })
+
+  it('路由懒加载在首次访问时创建页面模块，并注入 service', async () => {
+    let created = 0
+    const disposed: string[] = []
+    const settings = defineWebModule('service', {
+      name: 'settings',
+      create: () => ({ title: 'lazy' }),
+    })
+    const home = pageOf('home', 'home')
+    const about = defineWebModule('react:page', {
+      name: 'about',
+      uses: [settings],
+      create: ({ services }) => {
+        created += 1
+        return () => createElement('main', null, `about:${services.settings.title}`)
+      },
+      dispose: () => { disposed.push('about') },
+    })
+
+    const app = defineWebApp({
+      services: [settings],
+      routes: [
+        route('/', home),
+        defineRoute({ path: '/about', title: '关于', page: () => Promise.resolve(about) }),
+      ],
+    })
+
+    window.location.hash = '/about'
+    const container = document.createElement('div')
+    const mount = await act(async () => mountWebApp(app, { container, env: {} }))
+
+    await act(async () => {
+      await waitFor(() => { expect(container.textContent).toBe('about:lazy') })
+    })
+    expect(created).toBe(1)
+
+    await act(async () => { await mount.unmount() })
+    expect(disposed).toEqual(['about'])
+  })
+
+  it('懒加载页面加载期间 layout 保持挂载', async () => {
+    let resolvePage: (page: WebPage) => void = () => {}
+    const home = pageOf('home', 'home')
+    const about = pageOf('about', 'about')
+    function Layout(params: WebLayoutProps): ReactNode {
+      return <div data-layout="app">{params.children}</div>
+    }
+
+    window.location.hash = '/about'
+    const container = document.createElement('div')
+    const mount = await act(async () => mountWebApp(defineWebApp({
+      routes: [
+        defineRoute({ path: '/', title: '首页', page: home, layout: Layout }),
+        defineRoute({
+          path: '/about',
+          title: '关于',
+          layout: Layout,
+          page: () => new Promise<WebPage>((resolve) => { resolvePage = resolve }),
+        }),
+      ],
+    }), { container, env: {} }))
+
+    expect(container.querySelector('[data-layout="app"]')).not.toBeNull()
+    expect(container.textContent).toBe('加载中…')
+
+    await act(async () => { resolvePage(about) })
+    await waitFor(() => { expect(container.textContent).toBe('about') })
+
+    await act(async () => { await mount.unmount() })
+  })
+
+  it('懒加载页面引用的 service 未登记时，页面渲染失败', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const settings = defineWebModule('service', { name: 'settings', create: () => ({ title: 'missing' }) })
+    const home = pageOf('home', 'home')
+    const about = defineWebModule('react:page', {
+      name: 'about',
+      uses: [settings],
+      create: () => () => createElement('main', null, 'about'),
+    })
+
+    window.location.hash = '/about'
+    const container = document.createElement('div')
+    const mount = await act(async () => mountWebApp(defineWebApp({
+      routes: [
+        route('/', home),
+        defineRoute({ path: '/about', title: '关于', page: () => Promise.resolve(about) }),
+      ],
+    }), { container, env: {} }))
+
+    await act(async () => {
+      await waitFor(() => { expect(container.textContent).toBe('页面渲染失败') })
+    })
+
+    await act(async () => { await mount.unmount() })
+    spy.mockRestore()
   })
 
   it('重复 unmount 无副作用', async () => {
     const seen: string[] = []
-    const root = defineWebModule<'react:app', 'root', ReactElement, []>('react:app', {
-      name: 'root',
-      create: () => createElement('div'),
-      dispose: () => { seen.push('dispose root') },
+    const home = defineWebModule('react:page', {
+      name: 'home',
+      create: () => () => createElement('div'),
+      dispose: () => { seen.push('dispose home') },
     })
 
-    const mount = await act(async () => mountWebApp(defineWebApp({ app: root }), { container: document.createElement('div'), env: {} }))
+    const mount = await act(async () => mountWebApp(defineWebApp({ routes: [route('/', home)] }), { container: document.createElement('div'), env: {} }))
 
     await act(async () => { await mount.unmount() })
     await mount.unmount()
 
-    expect(seen).toEqual(['dispose root'])
+    expect(seen).toEqual(['dispose home'])
+  })
+
+  it('没有 routes 时拒绝挂载', async () => {
+    const service = defineWebModule('service', { name: 'service', create: () => 1 })
+    const container = document.createElement('div')
+
+    await expect(mountWebApp(defineWebApp({ services: [service] }), { container, env: {} })).rejects.toThrow('mountWebApp 需要 routes')
+    expect(container.innerHTML).toBe('')
   })
 
   it('startWebApp 失败时不建立根、容器保持为空', async () => {
-    const broken = defineWebModule<'react:app', 'root', ReactElement, []>('react:app', {
-      name: 'root',
+    const broken = defineWebModule('react:page', {
+      name: 'broken',
       create: () => { throw new Error('boom') },
     })
 
     const container = document.createElement('div')
 
-    await expect(mountWebApp(defineWebApp({ app: broken }), { container, env: {} })).rejects.toThrow('react:app:root 的 create 失败：boom')
+    await expect(mountWebApp(defineWebApp({ routes: [route('/', broken)] }), { container, env: {} })).rejects.toThrow('react:page:broken 的 create 失败：boom')
     expect(container.innerHTML).toBe('')
   })
 })

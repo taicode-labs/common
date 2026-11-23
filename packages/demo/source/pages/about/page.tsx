@@ -8,9 +8,9 @@ import type { ReactElement } from 'react'
 const layers = [
   ['client', 'http：读 env，构造接口客户端'],
   ['service', 'todos：持有状态、init 时加载、读写走 client'],
-  ['react:page', 'home / about：create 时把 service 交给组件'],
-  ['react:router', 'router：把 page 组件挂到 hash 路由上'],
-  ['react:app', 'root：唯一的根模块，mountWebApp 渲染它的元素'],
+  ['react:page', 'home 与 about 都是页面模块；about 由路由用 import() 懒加载'],
+  ['react:router', 'common 内置：按 routes 组装路由表，首次访问时创建页面模块'],
+  ['react:app', 'common 内置：路由出口 + Suspense + error boundary，可选 shell'],
 ]
 
 export function createAboutPage(service: TodosService): () => ReactElement {
@@ -37,6 +37,10 @@ export function createAboutPage(service: TodosService): () => ReactElement {
             <dt>页面级临时状态</dt>
             <dd>首页草稿用 useDraft：挂载即存在，卸载即消失，不在模块图里</dd>
           </div>
+          <div>
+            <dt>路由级 lazy</dt>
+            <dd>routes 里的 page 返回页面模块，common 在首次访问时创建并托管加载态</dd>
+          </div>
         </dl>
 
         <ol className="layers">
@@ -52,6 +56,7 @@ export function createAboutPage(service: TodosService): () => ReactElement {
   }
 }
 
+/** 路由懒加载返回的页面模块；service 依赖仍走模块图 */
 export const about = defineWebModule('react:page', {
   name: 'about',
   uses: [todos],

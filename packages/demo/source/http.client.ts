@@ -1,4 +1,4 @@
-import { defineWebModule } from '@taicode/common-web/module'
+import { defineClient } from '@taicode/common-web/module'
 
 import type { AppEnv } from './env.js'
 
@@ -29,7 +29,7 @@ function createHttpClient(baseUrl: string): HttpClient {
 }
 
 /** client 模块：唯一能读 env 的层；它的值就是配置好的接口客户端 */
-export const http = defineWebModule<'client', 'http', HttpClient, [], AppEnv>('client', {
+export const http = defineClient<'http', HttpClient, [], AppEnv>({
   name: 'http',
   create: ({ env }) => createHttpClient(env.apiBaseUrl),
 })

@@ -94,9 +94,9 @@ export type WebModuleDefinition<Layer extends WebLayer, Name extends string, Val
   /** 本模块依赖的其它模块；同层只能引用声明在它之前的（装配器按依赖闭包排好序） */
   readonly uses?: Uses & readonly WebModuleUses[Layer][]
   create(ctx: WebModuleContext<Layer, Uses, Env>): Value | Promise<Value>
-  /** 全部模块构造完成后按层、按声明序调用；失败中断启动 */
+  /** 本模块 create 成功且依赖的 init 完成后调用；互不依赖的模块并行 */
   init?(value: Value): void | Promise<void>
-  /** 释放本模块（逆声明序）；失败会被收集，全部执行完再抛 */
+  /** 按逆拓扑序释放本模块；失败会被收集，全部执行完再抛 */
   dispose?(value: Value): void | Promise<void>
 }
 
@@ -164,4 +164,39 @@ export function defineWebModule<Layer extends WebLayer, Name extends string, Val
   })
   Object.freeze(module)
   return module
+}
+
+/**
+ * 声明一个 client 模块：`defineWebModule('client', …)` 的层内简写。
+ *
+ * client 是唯一能读 env 的层，`Env` 需要在泛型上标注一次：
+ *
+ * ```ts
+ * export const http = defineClient<'http', HttpClient, [], AppEnv>({
+ *   name: 'http',
+ *   create: ({ env }) => new HttpClient(env.apiBaseUrl),
+ * })
+ * ```
+ */
+export function defineClient<Name extends string, Value, Uses extends readonly WebModule[] = [], Env = object>(
+  definition: WebModuleDefinition<'client', Name, Value, Uses, Env>,
+): WebClientModule<Name, Value, Env> {
+  return defineWebModule('client', definition)
+}
+
+/**
+ * 声明一个 service 模块：`defineWebModule('service', …)` 的层内简写。
+ *
+ * ```ts
+ * export const account = defineService({
+ *   name: 'account',
+ *   uses: [http],
+ *   create: ({ clients }) => new AccountService(clients.http),
+ * })
+ * ```
+ */
+export function defineService<Name extends string, Value, Uses extends readonly WebModule[] = []>(
+  definition: WebModuleDefinition<'service', Name, Value, Uses>,
+): WebServiceModule<Name, Value> {
+  return defineWebModule('service', definition)
 }

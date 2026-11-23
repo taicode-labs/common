@@ -1,4 +1,4 @@
-import { defineWebModule } from '@taicode/common-web/module'
+import { defineService } from '@taicode/common-web/module'
 
 import { http } from './http.client.js'
 
@@ -74,7 +74,7 @@ export class TodosService {
   }
 }
 
-export const todos = defineWebModule('service', {
+export const todos = defineService({
   name: 'todos',
   uses: [http],
   create: ({ clients }) => new TodosService(clients.http),

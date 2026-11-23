@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
 
-import { defineWebApp, startWebApp } from './app.js'
-import { defineWebModule } from './define.js'
+import { defineRoute, defineWebApp, defineWebShell, startWebApp } from './app.js'
+import { defineClient, defineService, defineWebModule, getWebModuleDefinition } from './define.js'
 import { webLayers } from './layers.js'
 
+import type { WebAppRoute, WebPage } from './app.js'
 import type { WebModule } from './define.js'
-import type { ReactElement } from 'react'
 
 interface TestEnv {
   readonly apiBaseUrl: string
@@ -13,16 +13,23 @@ interface TestEnv {
 
 const testEnv: TestEnv = { apiBaseUrl: 'http://localhost:3000' }
 
+function pageOf(name: string): WebPage {
+  return defineWebModule('react:page', { name, create: () => () => null })
+}
+
+function route(path: string, page: WebPage): WebAppRoute {
+  return defineRoute({ path, title: path, page })
+}
+
 interface TestGraph {
   readonly seen: string[]
   readonly http: WebModule<'client', 'http', { readonly baseUrl: string }, TestEnv>
   readonly account: WebModule<'service', 'account', { readonly baseUrl: string; readonly calls: number }>
-  readonly users: WebModule<'react:page', 'users', string>
-  readonly router: WebModule<'react:router', 'router', string>
-  readonly root: WebModule<'react:app', 'root', string>
+  readonly users: WebPage
+  readonly routes: readonly WebAppRoute[]
 }
 
-/** 一套完整的最小应用：client → service → page → router → root，每层都带 init / dispose */
+/** 一套最小应用：client → service → page；router / root 由 common 内置 */
 function createGraph(): TestGraph {
   const seen: string[] = []
 
@@ -51,41 +58,20 @@ function createGraph(): TestGraph {
     name: 'users',
     uses: [account],
     create: ({ services }) => {
-      seen.push('create react:page:users')
-      return `users@${services.account.baseUrl}`
+      seen.push(`create react:page:users(${services.account.baseUrl})`)
+      return () => null
     },
     dispose: () => { seen.push('dispose react:page:users') },
   })
 
-  const router = defineWebModule('react:router', {
-    name: 'router',
-    uses: [users, account],
-    create: ({ pages, services }) => {
-      seen.push('create react:router:router')
-      return `router(${pages.users},${services.account.calls})`
-    },
-    dispose: () => { seen.push('dispose react:router:router') },
-  })
-
-  const root = defineWebModule('react:app', {
-    name: 'root',
-    uses: [router, account],
-    create: ({ routers, services }) => {
-      seen.push('create react:app:root')
-      return `root(${routers.router},${services.account.baseUrl})`
-    },
-    dispose: () => { seen.push('dispose react:app:root') },
-  })
-
-  return { seen, http, account, users, router, root }
+  return { seen, http, account, users, routes: [route('/', users)] }
 }
 
 function appOf(graph: TestGraph) {
   return defineWebApp({
     clients: [graph.http],
     services: [graph.account],
-    routers: [graph.router],
-    app: graph.root,
+    routes: graph.routes,
   })
 }
 
@@ -110,64 +96,218 @@ describe('defineWebModule', () => {
   })
 })
 
-describe('defineWebApp', () => {
-  it('app 必须是 react:app 模块', () => {
+describe('defineClient / defineService', () => {
+  it('是 defineWebModule 的层内简写', () => {
+    const http = defineClient<'http', { readonly baseUrl: string }, [], TestEnv>({
+      name: 'http',
+      create: ({ env }) => ({ baseUrl: env.apiBaseUrl }),
+    })
+    const account = defineService({
+      name: 'account',
+      uses: [http],
+      create: ({ clients }) => clients.http.baseUrl,
+    })
+
+    expect(http.layer).toBe('client')
+    expect(account.layer).toBe('service')
+    expect(account.name).toBe('account')
+    expect(getWebModuleDefinition(account).uses).toEqual([http])
+  })
+
+  it('沿用 defineWebModule 的运行期校验', () => {
+    expect(() => defineService({ name: '', create: () => 1 })).toThrow('缺少 name')
+    expect(() => defineClient({ name: 'x' } as never)).toThrow('缺少 create 工厂')
+  })
+})
+
+describe('defineRoute', () => {
+  it('声明一条路由，返回值被冻结', () => {
+    const page = pageOf('page')
+    const home = defineRoute({ path: '/', title: '首页', page })
+
+    expect(home.path).toBe('/')
+    expect(home.title).toBe('首页')
+    expect(home.page).toBe(page)
+    expect(Object.isFrozen(home)).toBe(true)
+  })
+
+  it('拒绝空定义、空 path 与空 title', () => {
+    const page = pageOf('page')
+    expect(() => defineRoute(undefined as never)).toThrow('需要定义对象')
+    expect(() => defineRoute({ path: '', title: '首页', page })).toThrow('path 不能为空')
+    expect(() => defineRoute({ path: '/', title: '', page })).toThrow('缺少 title')
+  })
+
+  it('page 只接受 react:page 模块或懒加载函数', () => {
     const service = defineWebModule('service', { name: 'x', create: () => 1 })
-    expect(() => defineWebApp({ app: service } as never)).toThrow('app 只接受 react:app 模块')
+    expect(() => defineRoute({ path: '/', title: '首页', page: service } as never)).toThrow('只接受 react:page 模块或懒加载函数')
+  })
+
+  it('layout 只接受组件', () => {
+    const page = pageOf('page')
+    expect(() => defineRoute({ path: '/', title: '首页', page, layout: 'bad' } as never)).toThrow('layout 只接受组件')
+  })
+})
+
+describe('defineWebApp', () => {
+  it('routes 的每一项都必须由 defineRoute 创建', () => {
+    const page = pageOf('page')
+    expect(() => defineWebApp({ routes: [{ path: '/', title: '首页', page }] } as never)).toThrow('必须由 defineRoute 创建')
+  })
+
+  it('routes 拒绝重复的 path', () => {
+    const page = pageOf('page')
+    expect(() => defineWebApp({ routes: [route('/', page), route('/', page)] })).toThrow('重复的 path')
+  })
+
+  it('routes 必须是数组', () => {
+    expect(() => defineWebApp({ routes: 'bad' } as never)).toThrow('routes 必须是数组')
   })
 
   it('槽位拒绝别的层的模块', () => {
-    const root = defineWebModule<'react:app', 'root', ReactElement, []>('react:app', { name: 'root', create: () => ({}) as ReactElement })
     const service = defineWebModule('service', { name: 'x', create: () => 1 })
-    const page = defineWebModule('react:page', { name: 'page', create: () => 'page' })
-    expect(() => defineWebApp({ app: root, services: [service] })).not.toThrow()
-    expect(() => defineWebApp({ app: root, clients: [service] } as never)).toThrow('clients 只接受 client 模块')
-    expect(() => defineWebApp({ app: root, routers: [page] } as never)).toThrow('routers 只接受 react:router 模块')
+    const page = pageOf('page')
+    expect(() => defineWebApp({ services: [service] })).not.toThrow()
+    expect(() => defineWebApp({ clients: [service] } as never)).toThrow('clients 只接受 client 模块')
+    expect(() => defineWebApp({ services: [page] } as never)).toThrow('services 只接受 service 模块')
   })
 
   it('槽位必须是数组', () => {
-    const root = defineWebModule<'react:app', 'root', ReactElement, []>('react:app', { name: 'root', create: () => ({}) as ReactElement })
-    expect(() => defineWebApp({ app: root, services: 'bad' } as never)).toThrow('services 必须是数组')
+    expect(() => defineWebApp({ services: 'bad' } as never)).toThrow('services 必须是数组')
   })
 })
 
 describe('startWebApp', () => {
-  it('只写 app 也会按 uses 收集整条依赖闭包', async () => {
+  it('routes 里的页面会收集 client、service、page 的完整闭包', async () => {
     const graph = createGraph()
-    const handle = await startWebApp(defineWebApp({ app: graph.root }), { env: testEnv })
+    const handle = await startWebApp(appOf(graph), { env: testEnv })
 
     expect(graph.seen.filter((event) => event.startsWith('create'))).toEqual([
       'create client:http',
       'create service:account',
-      'create react:page:users',
-      'create react:router:router',
-      'create react:app:root',
+      'create react:page:users(http://localhost:3000)',
     ])
     expect(handle.get(graph.http)).toEqual({ baseUrl: 'http://localhost:3000' })
-    expect(handle.get(graph.users)).toBe('users@http://localhost:3000')
-    expect(handle.get(graph.root)).toBe('root(router(users@http://localhost:3000,0),http://localhost:3000)')
+    expect(typeof handle.get(graph.users)).toBe('function')
+    expect(handle.root).toBeDefined()
 
     await handle.dispose()
   })
 
-  it('每层先全部 create 再全部 init', async () => {
-    const seen: string[] = []
+  it('懒加载页面在装配时不会被创建', async () => {
+    let created = 0
+    const home = pageOf('home')
+    const about = defineWebModule('react:page', {
+      name: 'about',
+      create: () => {
+        created += 1
+        return () => null
+      },
+    })
+
+    const handle = await startWebApp(defineWebApp({
+      routes: [
+        route('/', home),
+        defineRoute({ path: '/about', title: '关于', page: () => Promise.resolve(about) }),
+      ],
+    }), { env: {} })
+
+    expect(created).toBe(0)
+    expect(handle.root).toBeDefined()
+
+    await handle.dispose()
+    expect(created).toBe(0)
+  })
+
+  it('互不依赖的模块并行 init，不等待彼此', async () => {
+    const events: string[] = []
+    let release: () => void = () => {}
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    let markBothStarted: () => void = () => {}
+    const bothStarted = new Promise<void>((resolve) => { markBothStarted = resolve })
+    let started = 0
+
+    const make = (name: string) => defineWebModule('service', {
+      name,
+      create: () => { events.push(`create ${name}`) },
+      init: async () => {
+        events.push(`init ${name} start`)
+        started += 1
+        if (started === 2) markBothStarted()
+        await gate
+        events.push(`init ${name} end`)
+      },
+    })
+
+    const first = make('first')
+    const second = make('second')
+    const handlePromise = startWebApp(defineWebApp({ services: [first, second] }), { env: {} })
+
+    await bothStarted
+    expect(events).toEqual(['create first', 'create second', 'init first start', 'init second start'])
+
+    release()
+    const handle = await handlePromise
+    expect(events).toEqual([
+      'create first',
+      'create second',
+      'init first start',
+      'init second start',
+      'init first end',
+      'init second end',
+    ])
+    await handle.dispose()
+  })
+
+  it('init 等依赖的 init 完成后再开始', async () => {
+    const events: string[] = []
     const first = defineWebModule('service', {
       name: 'first',
-      create: () => { seen.push('create first') },
-      init: () => { seen.push('init first') },
+      create: () => { events.push('create first') },
+      init: async () => {
+        events.push('init first start')
+        await Promise.resolve()
+        events.push('init first end')
+      },
     })
     const second = defineWebModule('service', {
       name: 'second',
       uses: [first],
-      create: () => { seen.push('create second') },
-      init: () => { seen.push('init second') },
+      create: () => { events.push('create second') },
+      init: () => { events.push('init second') },
     })
 
     const handle = await startWebApp(defineWebApp({ services: [first, second] }), { env: {} })
 
-    expect(seen).toEqual(['create first', 'create second', 'init first', 'init second'])
+    expect(events).toEqual(['create first', 'create second', 'init first start', 'init first end', 'init second'])
     await handle.dispose()
+  })
+
+  it('没有 routes 时只装配槽位，不产出根应用', async () => {
+    const service = defineWebModule('service', { name: 'service', create: () => 1 })
+    const handle = await startWebApp(defineWebApp({ services: [service] }), { env: {} })
+
+    expect(handle.get(service)).toBe(1)
+    expect(handle.root).toBeUndefined()
+    await handle.dispose()
+  })
+
+  it('未登记的依赖不再被闭包悄悄带入', async () => {
+    const http = defineWebModule<'client', 'http', string, [], TestEnv>('client', { name: 'http', create: ({ env }) => env.apiBaseUrl })
+    const account = defineWebModule('service', { name: 'account', uses: [http], create: ({ clients }) => clients.http })
+
+    await expect(startWebApp(defineWebApp({ services: [account] }), { env: testEnv })).rejects.toThrow('client "http" 必须登记在 clients 槽位')
+  })
+
+  it('shell 引用的 service 也必须登记在 services 槽位', async () => {
+    const settings = defineWebModule('service', { name: 'settings', create: () => 1 })
+    const page = pageOf('page')
+    const shell = defineWebShell({
+      uses: [settings],
+      create: () => () => null,
+    })
+
+    await expect(startWebApp(defineWebApp({ routes: [route('/', page)], shell }), { env: testEnv })).rejects.toThrow('service "settings" 必须登记在 services 槽位')
   })
 
   it('client 能读 env，service 的 ctx 上没有 env', async () => {
@@ -190,15 +330,13 @@ describe('startWebApp', () => {
     await handle.dispose()
   })
 
-  it('释放完全逆序：层逆序、层内也逆序', async () => {
+  it('释放按逆拓扑序：引用者先于被引用者', async () => {
     const graph = createGraph()
     const handle = await startWebApp(appOf(graph), { env: testEnv })
 
     await handle.dispose()
 
     expect(graph.seen.filter((event) => event.startsWith('dispose'))).toEqual([
-      'dispose react:app:root',
-      'dispose react:router:router',
       'dispose react:page:users',
       'dispose service:account',
       'dispose client:http',
@@ -241,7 +379,7 @@ describe('startWebApp', () => {
     const a = defineWebModule('service', { name: 'a', uses: [b], create: () => 2 })
     bUses.push(a)
 
-    await expect(startWebApp(defineWebApp({ services: [a] }), { env: {} })).rejects.toThrow('模块依赖存在环')
+    await expect(startWebApp(defineWebApp({ services: [a, b] }), { env: {} })).rejects.toThrow('模块依赖存在环')
   })
 
   it('拒绝同层重名', async () => {
@@ -254,9 +392,9 @@ describe('startWebApp', () => {
   it('拒绝越层引用', async () => {
     const http = defineWebModule<'client', 'http', string, [], TestEnv>('client', { name: 'http', create: ({ env }) => env.apiBaseUrl })
     // 类型层写不出来，运行期由策略兜底
-    const router = defineWebModule('react:router', { name: 'router', uses: [http] as never, create: () => 'router' })
+    const page = defineWebModule('react:page', { name: 'page', uses: [http] as never, create: () => () => null })
 
-    await expect(startWebApp(defineWebApp({ routers: [router] }), { env: testEnv })).rejects.toThrow('不能引用 client "http"')
+    await expect(startWebApp(defineWebApp({ clients: [http], routes: [route('/', page)] }), { env: testEnv })).rejects.toThrow('不能引用 client "http"')
   })
 
   it('get 只认本次装配里的模块', async () => {

@@ -63,6 +63,8 @@ describe('planModules', () => {
     expect(result.order).toEqual(['store', 'config', 'client', 'service'])
     expect(result.layers.store.map((entry) => entry.name)).toEqual(['database', 'redis'])
     expect(result.layers.service.map((entry) => entry.name)).toEqual(['billing', 'report'])
+    expect(result.dependencies.get(billing)).toEqual([database, settings, account])
+    expect(result.dependencies.get(database)).toEqual([])
   })
 
   it('跨层可以同名，同层不行', () => {

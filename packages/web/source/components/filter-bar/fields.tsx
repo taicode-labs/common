@@ -261,12 +261,12 @@ export function createSwitchFilterField(options: SwitchFilterFieldOptions): Filt
     placeholder: base.placeholder ?? summaryOff,
     onRemove: () => { onChange(false) },
     onAdd: () => { onChange(true) },
-    renderEditor: (close): ReactElement => (
+    // 开关切换后浮层保持打开，方便反复对比；收起交给点外部或 Esc
+    renderEditor: (): ReactElement => (
       <SwitchFilterEditor
         checked={checked}
         label={switchLabel ?? options.label}
         onChange={onChange}
-        close={close}
       />
     ),
   }

@@ -39,6 +39,13 @@ export interface ModulePlan<Layer extends string, Node extends ModuleNode<Layer>
   readonly order: readonly Layer[]
   /** 每层内按声明序排列的节点 */
   readonly layers: Readonly<Record<Layer, readonly Node[]>>
+  /**
+   * 依赖边：节点 → 它直接引用的节点。
+   *
+   * 装配器可以据此做依赖驱动的并发调度：`create` 只等依赖的 `create`，`init` 只等依赖的
+   * `init`。按 `order` / `layers` 严格串行仍然安全，但不是唯一解。
+   */
+  readonly dependencies: ReadonlyMap<Node, readonly Node[]>
 }
 
 /**
@@ -143,7 +150,7 @@ export function planModules<Layer extends string, Reference extends ModuleRefere
 
   assertAcyclic(layers, order, edges)
 
-  return { order, layers }
+  return { order, layers, dependencies: edges }
 }
 
 /** 未解析的 `uses` 目标不会进图（上面已拦），这里只沿已解析的边走 */
