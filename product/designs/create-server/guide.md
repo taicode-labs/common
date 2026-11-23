@@ -110,7 +110,10 @@ export const createTodoRoute = defineRouter({
 | `{ ignorePermission: true }` | `['IgnorePermission']` | — |
 
 - `access: 'public'` 只是「不强制登录」；带了凭证仍会解析身份（可选登录），失败按匿名处理。
-- 角色 key 只在 `defineServer({ roles })` 声明一次，路由只写 key。
+- **先看全局角色，再声明服务角色**：`super-admin` / `public` / `service` / `banned` / `frozen`
+  由 common 定义、跨服务通用，`access.roles` 的类型默认就包含它们；能用内置角色表达的职责
+  不要再造一个服务角色。服务角色（`<service>/<role>`）才在 `defineServer({ roles })` 声明一次，
+  路由只写 key。
 - **角色 key 的命名是强制的**：平台内置 `super-admin` / `public` / `service` / `banned` / `frozen` 可直接使用；
   服务私有角色必须是 `<service>/<role>`（`<service>` 与 `app.service` 一致，如 `todo-demo/user`）。
   `defineServer` 会校验 `roles` 与全部路由的 `access.roles`，不合规的 key 在导入时就抛错。
