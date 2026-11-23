@@ -1,5 +1,5 @@
 /**
- * 模块图内核：分层策略 + 声明序 + 依赖校验。
+ * 模块图内核：分层策略 + 声明序 + 依赖解析 + 生命周期顺序。
  *
  * 它只回答静态问题——「哪些层、层能引用哪些层、模块之间是否合法、按什么顺序构造与释放」——
  * 不持有任何运行时（没有 logger、没有异步、没有构造 / 初始化回调），因此 server / web /
@@ -9,18 +9,29 @@
  * 之间装 HTTP 契约、config 要按固定节拍独自刷新），内核只给出稳定的顺序。
  */
 
-/** 一层允许引用哪些层（含自身表示允许同层引用） */
+/**
+ * 一层的规则：能引用哪些层（含自身表示允许同层引用），以及本层能拿到哪些**环境输入**。
+ *
+ * 依赖视图（`stores` / `configs` …）不在这里：它们由模块自己的 `uses` 声明，内核只负责
+ * 把「环境输入」按层收口——`log` 之外还有什么，由使用方决定。
+ */
 export interface LayerRule {
-  readonly dependsOn: readonly string[]
+  readonly uses: readonly string[]
+  readonly inputs: readonly string[]
 }
 
 export type LayerPolicy<Layer extends string = string> = Readonly<Record<Layer, LayerRule>>
 
+/** 依赖引用：内核只要求能读出 `name`，其余语义（能力 / 覆盖 / 身份）由 `planModules` 的 resolver 决定 */
+export interface ModuleReference {
+  readonly name: string
+}
+
 /** 模块图的节点：层 + 层内唯一的 name + 它引用的节点 */
-export interface ModuleNode<Layer extends string = string> {
+export interface ModuleNode<Layer extends string = string, Reference extends ModuleReference = ModuleReference> {
   readonly layer: Layer
   readonly name: string
-  readonly uses: readonly ModuleNode<Layer>[]
+  readonly uses: readonly Reference[]
 }
 
 export interface ModulePlan<Layer extends string, Node extends ModuleNode<Layer>> {
@@ -31,17 +42,27 @@ export interface ModulePlan<Layer extends string, Node extends ModuleNode<Layer>
 }
 
 /**
- * 声明一份分层策略，并校验 `dependsOn` 只引用同一份策略里的层。
+ * 声明一份分层策略：**声明序就是依赖序**。
+ *
+ * - `uses` 只能引用同一份策略里的层；
+ * - 除自身（同层引用）外，被引用的层必须声明在本层之前——否则构造序与依赖序相反，
+ *   层间成环在定义期就不可能存在；
+ * - `inputs` 原样保留，交给使用方在构造 ctx 时消费。
  *
  * 层名与层数完全由使用方决定；内核不预置任何具体分层。
  */
 export function defineLayerPolicy<const Policy extends LayerPolicy>(policy: Policy): Policy {
-  const names = new Set(Object.keys(policy))
+  const order = Object.keys(policy)
+  const position = new Map(order.map((layer, index) => [layer, index]))
 
   for (const [layer, rule] of Object.entries(policy)) {
-    for (const dependency of rule.dependsOn) {
-      if (!names.has(dependency)) {
-        throw new Error(`[module] layer "${layer}" 依赖了未知 layer "${dependency}"`)
+    for (const dependency of rule.uses) {
+      const dependencyPosition = position.get(dependency)
+      if (dependencyPosition === undefined) {
+        throw new Error(`[module] layer "${layer}" 引用了未知 layer "${dependency}"`)
+      }
+      if (dependency !== layer && dependencyPosition > position.get(layer)!) {
+        throw new Error(`[module] layer "${layer}" 引用了 "${dependency}"，但后者声明在它之后：层顺序即依赖顺序`)
       }
     }
   }
@@ -55,11 +76,15 @@ export function defineLayerPolicy<const Policy extends LayerPolicy>(policy: Poli
  * 不变式（每条都在这里兜底，不依赖调用方先校验）：
  * 1. 每个节点的 `layer` 都在策略里；
  * 2. 同层内 `name` 唯一（跨层可以同名：视图按层聚合）；
- * 3. `uses` 的目标必须在本次装配里，且目标层在本层 `dependsOn` 里；
- * 4. 同层只能引用**声明更早**的节点；
- * 5. 依赖无环（跨层环由策略决定，仍在这里检查）。
+ * 3. `uses` 的目标必须能解析到本次装配里的节点；
+ * 4. 目标层在本层 `uses` 里；
+ * 5. 同层只能引用**声明更早**的节点；
+ * 6. 依赖无环（策略经 `defineLayerPolicy` 校验后已不可能，这里仍兜底裸策略）。
+ *
+ * `resolve` 是**依赖策略**：引用是什么形状、能力如何落到接管单元上，都由使用方决定；
+ * 内核只消费解析结果，并在拿不到节点时按「不在本次装配里」报错。
  */
-export function planModules<Layer extends string, Node extends ModuleNode<Layer>>(policy: LayerPolicy<Layer>, modules: readonly Node[]): ModulePlan<Layer, Node> {
+export function planModules<Layer extends string, Reference extends ModuleReference, Node extends ModuleNode<Layer, Reference>>(policy: LayerPolicy<Layer>, modules: readonly Node[], resolve: (reference: Reference, owner: Node) => Node | undefined): ModulePlan<Layer, Node> {
   const order = Object.keys(policy) as Layer[]
   const policyByLayer = policy as Readonly<Record<string, LayerRule>>
 
@@ -81,45 +106,48 @@ export function planModules<Layer extends string, Node extends ModuleNode<Layer>
     layers[module.layer].push(module)
   }
 
-  const byKey = new Map<string, Node>()
   const position = new Map<Node, number>()
   for (const layer of order) {
     layers[layer].forEach((node, index) => {
-      byKey.set(`${layer}:${node.name}`, node)
       position.set(node, index)
     })
   }
 
+  const edges = new Map<Node, readonly Node[]>()
+
   for (const layer of order) {
-    const allowed = policyByLayer[layer]!.dependsOn
+    const allowed = policyByLayer[layer]!.uses
 
     for (const node of layers[layer]) {
-      for (const target of node.uses) {
-        if (!(target.layer in policyByLayer)) {
-          throw new Error(`[module] ${layer} "${node.name}" 引用的 "${target.name}" 使用了未知的层 "${target.layer}"`)
-        }
+      const targets: Node[] = []
 
-        const declaredTarget = byKey.get(`${target.layer}:${target.name}`)
-        if (declaredTarget === undefined) {
-          throw new Error(`[module] ${layer} "${node.name}" 引用的 ${target.layer} "${target.name}" 不在本次装配里`)
+      for (const reference of node.uses) {
+        const target = resolve(reference, node)
+        // resolver 也可能返回本次装配外的节点（例如按名字查到了别处的图）：同样按「不在图里」处理
+        if (target === undefined || !position.has(target)) {
+          throw new Error(`[module] ${layer} "${node.name}" 引用的 "${reference.name}" 不在本次装配里`)
         }
         if (!allowed.includes(target.layer)) {
           throw new Error(`[module] ${layer} "${node.name}" 不能引用 ${target.layer} "${target.name}"：${layer} 层允许的层是 [${allowed.join(', ') || '—'}]`)
         }
-        if (target.layer === layer && position.get(declaredTarget)! >= position.get(node)!) {
+        if (target.layer === layer && position.get(target)! >= position.get(node)!) {
           throw new Error(`[module] ${layer} "${node.name}" 引用了同层的 "${target.name}"，但后者声明在它之后：同层只能引用更早声明的模块`)
         }
+
+        targets.push(target)
       }
+
+      edges.set(node, targets)
     }
   }
 
-  assertAcyclic(layers, order)
+  assertAcyclic(layers, order, edges)
 
   return { order, layers }
 }
 
-/** 未解析的 `uses` 目标不会进图（上面已拦），这里只沿已声明的节点走 */
-function assertAcyclic<Layer extends string, Node extends ModuleNode<Layer>>(layers: Readonly<Record<Layer, readonly Node[]>>, order: readonly Layer[]): void {
+/** 未解析的 `uses` 目标不会进图（上面已拦），这里只沿已解析的边走 */
+function assertAcyclic<Layer extends string, Node extends ModuleNode<Layer>>(layers: Readonly<Record<Layer, readonly Node[]>>, order: readonly Layer[], edges: ReadonlyMap<Node, readonly Node[]>): void {
   const state = new Map<Node, 'visiting' | 'done'>()
   const stack: Node[] = []
 
@@ -136,8 +164,8 @@ function assertAcyclic<Layer extends string, Node extends ModuleNode<Layer>>(lay
 
     state.set(node, 'visiting')
     stack.push(node)
-    for (const target of node.uses) {
-      visit(target as Node)
+    for (const target of edges.get(node) ?? []) {
+      visit(target)
     }
     stack.pop()
     state.set(node, 'done')

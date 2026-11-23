@@ -1,4 +1,4 @@
-import { defineLayerPolicy, planModules, runModules } from '@taicode/common-base/module'
+import { planModules, runModules } from '@taicode/common-base/module'
 
 import { auth } from '../../../builtin/auth/index.js'
 import { createAuthPlugin } from '../../../builtin/auth/plugin.js'
@@ -9,6 +9,7 @@ import { getPluginDefinition } from '../define.js'
 import { resolveSeedOrder } from '../../unit/store-seed.js'
 import { getModuleDefinition } from '../../unit/define.js'
 import { createConfigAccess, createConfigRefreshChannel, provideConfig, readConfigKey, registerConfigRefresh, scheduleConfigRefresh } from '../../config/index.js'
+import { serverLayers } from './layers.js'
 
 import type { ConfigAccess, ConfigRefreshChannel } from '../../config/index.js'
 import type { ConfigEnv } from '../../env/index.js'
@@ -35,22 +36,8 @@ import type { LifecyclePhase, ModuleNode, ModulePlan } from '@taicode/common-bas
  * （`implementedBy`），构造 / 释放 / 日志都只认槽位，不再各自猜 `unit.name`。
  */
 
-/**
- * 层顺序与层间引用规则：**一份策略，类型层与运行期同源**。
- *
- * `unit/define.ts` 的 `ModuleUses` 用单元类型表达同一张表（编译期），这份策略按层名表达，
- * 交给 `@taicode/common-base/module` 的模块图内核做装配期复核。`dependsOn` 含自身表示允许
- * 同层引用，同层另有「只能引用更早声明」的约束（由内核检查）。
- */
-const SERVER_LAYERS = defineLayerPolicy({
-  store: { dependsOn: [] },
-  config: { dependsOn: ['store'] },
-  client: { dependsOn: ['store', 'config'] },
-  service: { dependsOn: ['store', 'config', 'client', 'service'] },
-})
-
 /** 层顺序固定：声明序即依赖序 */
-const LAYER_ORDER = Object.keys(SERVER_LAYERS) as readonly ModuleKind[]
+const LAYER_ORDER = Object.keys(serverLayers) as readonly ModuleKind[]
 
 /** 框架内置能力：按层注入，视图键固定 */
 const CAPABILITY_UNITS: Record<ModuleKind, readonly CapabilityUnit[]> = {
@@ -243,52 +230,22 @@ function normalizePlugins(definition: ModuleSlots, configAccess: ConfigAccess<Re
 }
 
 /**
- * 装配期的图节点：槽位 + 解析后的 `uses` 目标。
+ * 装配期的图节点：槽位 + 它声明的 `uses` 引用。
  *
- * 对生命周期阶段暴露的是 `layer` / `name`；`slot` 是装配器取值的锚点。
+ * 对生命周期阶段暴露的是 `layer` / `name`；`slot` 是装配器取值的锚点。`uses` 原样保留
+ * 单元引用，怎么落到图节点上由 `createDependencyResolver` 决定（内核不关心引用形状）。
  */
-export interface SlotNode extends ModuleNode<ModuleKind> {
+export interface SlotNode extends ModuleNode<ModuleKind, ModuleUnit> {
   readonly slot: LayerSlot
-  uses: SlotNode[]
 }
 
-/**
- * 把槽位与 `uses` 解析成内核认识的模块图节点。
- *
- * 目标按「能力 → 能力槽位、普通单元 → 普通槽位」解析，所以能力被接管后仍可按能力名引用。
- * 目标是否存在、层间是否允许、同层是否声明更早，全部交给 `planModules` 一次校验。
- */
+/** 把槽位摊成内核认识的图节点；引用解析留给 `createDependencyResolver` */
 function buildModuleNodes(layers: Record<ModuleKind, readonly LayerSlot[]>): readonly SlotNode[] {
   const nodes: SlotNode[] = []
-  const byUnit = new Map<ModuleUnit, SlotNode>()
-  const byCapability = new Map<string, SlotNode>()
 
   for (const kind of LAYER_ORDER) {
     for (const slot of layers[kind]) {
-      const node: SlotNode = { layer: kind, name: slot.key, uses: [], slot }
-      nodes.push(node)
-      if (slot.capability === undefined) {
-        byUnit.set(slot.unit, node)
-      } else {
-        byCapability.set(`${kind}:${slot.capability}`, node)
-      }
-    }
-  }
-
-  for (const node of nodes) {
-    const unitDefinition = getModuleDefinition(node.slot.unit)
-    for (const target of unitDefinition.uses) {
-      const targetDefinition = getModuleDefinition(target)
-      if (targetDefinition.override !== undefined) {
-        throw new Error(`[module] ${node.layer} "${unitDefinition.name}" 引用了覆盖单元 "${targetDefinition.name}"：覆盖单元不产生视图键，请引用它接管的能力`)
-      }
-      const targetNode = targetDefinition.capability
-        ? byCapability.get(`${targetDefinition.kind}:${targetDefinition.name}`)
-        : byUnit.get(target)
-      if (targetNode === undefined) {
-        throw new Error(`[module] ${node.layer} "${unitDefinition.name}" 引用的 ${targetDefinition.kind} "${targetDefinition.name}" 不在本次定义里`)
-      }
-      node.uses.push(targetNode)
+      nodes.push({ layer: kind, name: slot.key, uses: getModuleDefinition(slot.unit).uses, slot })
     }
   }
 
@@ -296,10 +253,48 @@ function buildModuleNodes(layers: Record<ModuleKind, readonly LayerSlot[]>): rea
 }
 
 /**
+ * server 的**依赖策略**：把单元引用解析成图节点。
+ *
+ * 目标按「能力 → 能力槽位、普通单元 → 普通槽位」解析，所以能力被接管后仍可按能力名引用。
+ * 覆盖单元本身不产生视图键，直接引用它在装配期报错。
+ */
+function createDependencyResolver(nodes: readonly SlotNode[]): (reference: ModuleUnit, owner: SlotNode) => SlotNode | undefined {
+  const byUnit = new Map<ModuleUnit, SlotNode>()
+  const byCapability = new Map<string, SlotNode>()
+
+  for (const node of nodes) {
+    if (node.slot.capability === undefined) {
+      byUnit.set(node.slot.unit, node)
+    } else {
+      byCapability.set(`${node.layer}:${node.slot.capability}`, node)
+    }
+  }
+
+  return (reference, owner) => {
+    const targetDefinition = getModuleDefinition(reference)
+
+    if (targetDefinition.override !== undefined) {
+      const ownerDefinition = getModuleDefinition(owner.slot.unit)
+      throw new Error(`[module] ${owner.layer} "${ownerDefinition.name}" 引用了覆盖单元 "${targetDefinition.name}"：覆盖单元不产生视图键，请引用它接管的能力`)
+    }
+
+    const target = targetDefinition.capability
+      ? byCapability.get(`${targetDefinition.kind}:${targetDefinition.name}`)
+      : byUnit.get(reference)
+    if (target === undefined) {
+      const ownerDefinition = getModuleDefinition(owner.slot.unit)
+      throw new Error(`[module] ${owner.layer} "${ownerDefinition.name}" 引用的 ${targetDefinition.kind} "${targetDefinition.name}" 不在本次定义里`)
+    }
+
+    return target
+  }
+}
+
+/**
  * 校验并归一化定义图：**失败点越早越好**。
  *
  * 单元图交给 `@taicode/common-base/module` 内核：层间规则、同层声明序、目标存在性与释放顺序
- * 都从 `SERVER_LAYERS` 这一份策略推出，装配器不再自己维护第二张表。这里只兜底内核管不到的：
+ * 都从 `serverLayers` 这一份策略推出，装配器不再自己维护第二张表。这里只兜底内核管不到的：
  *
  * 1. 覆盖单元不能作为 `uses` 目标（它不产生视图键）；
  * 2. `plugins` 里 `name` 唯一（含内置插件），插件只能穿过 config / clients / services；
@@ -308,7 +303,8 @@ function buildModuleNodes(layers: Record<ModuleKind, readonly LayerSlot[]>): rea
  * 返回模块图：构造 / 释放顺序都由 `runModules` 从这里取。
  */
 export function validateDefinition(definition: ModuleSlots, normalized: NormalizedDefinition): ModulePlan<ModuleKind, SlotNode> {
-  const plan = planModules(SERVER_LAYERS, buildModuleNodes(normalized.layers))
+  const nodes = buildModuleNodes(normalized.layers)
+  const plan = planModules(serverLayers, nodes, createDependencyResolver(nodes))
 
   // 视图键集合：能力是能力名，普通单元是 name
   const presentKeys = new Set<string>()
@@ -559,16 +555,22 @@ async function buildLayer(registry: UnitRegistry, kind: ModuleKind, target: Reco
 /**
  * `create` 的 ctx：只放该层能用的键（与 `ModuleContext` 的类型表逐行对应）。
  *
- * 运行期不放「空视图」：store 的 ctx 上不存在 `services`，client 的 ctx 上不存在 `env`。
+ * 环境输入（`log` / `env`）由 `serverLayers[kind].inputs` 决定，依赖视图由 `uses` 决定——
+ * 两者都不是这里第二份硬编码。运行期不放「空视图」：store 的 ctx 上不存在 `services`，
+ * client 的 ctx 上不存在 `env`。
  */
 function createModuleContext(registry: UnitRegistry, unit: ModuleUnit): Record<string, unknown> {
   const unitDefinition = getModuleDefinition(unit)
   const uses = unitDefinition.uses
   const kind = unitDefinition.kind
 
-  const context: Record<string, unknown> = { log: registry.log }
-  if (kind === 'store' || kind === 'config') {
-    context.env = registry.env
+  const available: Record<string, unknown> = { log: registry.log, env: registry.env }
+  const context: Record<string, unknown> = {}
+  for (const input of serverLayers[kind].inputs) {
+    if (!(input in available)) {
+      throw new Error(`[module] ${kind} 层声明了未知的环境输入 "${input}"`)
+    }
+    context[input] = available[input]
   }
   if (kind !== 'store') {
     context.stores = pickModuleViews(registry.stores, uses, 'store')
