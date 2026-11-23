@@ -31,3 +31,6 @@ export type { StartWebAppOptions, WebApp, WebAppDefinition, WebAppHandle } from 
 
 export { mountWebApp } from './mount.js'
 export type { MountWebAppOptions, WebAppMount } from './mount.js'
+
+export { useServiceState } from './use-service-state.js'
+export type { ServiceStore } from './use-service-state.js'

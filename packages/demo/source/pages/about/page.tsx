@@ -31,7 +31,7 @@ export function createAboutPage(service: TodosService): () => ReactElement {
           </div>
           <div>
             <dt>页面拿 service 的方式</dt>
-            <dd>page 模块 create 时闭包传入，没有 useService / Provider 查找</dd>
+            <dd>page 模块 create 时闭包传入，组件用 useServiceState 订阅，没有 Provider 查找</dd>
           </div>
           <div>
             <dt>页面级临时状态</dt>

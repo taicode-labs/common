@@ -1,16 +1,12 @@
-import { useSyncExternalStore, useState } from 'react'
+import { useState } from 'react'
 
-import { defineWebModule } from '@taicode/common-web/module'
+import { defineWebModule, useServiceState } from '@taicode/common-web/module'
 
 import { todos } from '../../todos.service.js'
 import { useDraft } from './use-draft.js'
 
-import type { TodosService, Todo } from '../../todos.service.js'
+import type { TodosService } from '../../todos.service.js'
 import type { FormEvent, ReactElement } from 'react'
-
-function useTodos(service: TodosService): readonly Todo[] {
-  return useSyncExternalStore(service.subscribe, service.snapshot)
-}
 
 function describe(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause)
@@ -19,7 +15,7 @@ function describe(cause: unknown): string {
 /** page 模块把 service 闭包在组件里；组件自己处理渲染，不再向下查找 */
 export function createHomePage(service: TodosService): () => ReactElement {
   return function HomePage(): ReactElement {
-    const items = useTodos(service)
+    const items = useServiceState(service)
     const draft = useDraft('')
     const [error, setError] = useState<string | null>(null)
     const [pending, setPending] = useState(false)
