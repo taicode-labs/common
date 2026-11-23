@@ -18,7 +18,11 @@ export interface RouterSchema extends FastifySchema {
   'x-roles'?: string[]
 }
 
-// Declaration-merge hook: downstream services augment this interface with their role-key union.
+/**
+ * Declaration-merge hook：应用用 `declare module '@taicode/common-server'` 扩展这个接口，
+ * 把自己服务角色 key 的联合交给框架（`roles`），`access.roles` 与 `defineServer({ roles })`
+ * 里写错 key 就会在编译期报错。
+ */
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type
 export interface RouterSchemaTypeRegistry {}
 
@@ -34,17 +38,17 @@ export interface RouterSchemaTypeRegistry {}
  * 服务自己的角色必须使用 `<service>/<role>` 形式（见 `assertRoleKey`），
  * 否则 notice 的 `admin` 与 release 的 `admin` 会落到同一个角色上。
  */
-export const BUILT_IN_PERMISSION_KEYS = ['super-admin', 'public', 'service', 'banned', 'frozen'] as const
+export const BUILT_IN_ROLE_KEYS = ['super-admin', 'public', 'service', 'banned', 'frozen'] as const
 
-export type BuiltInPermissionKey = (typeof BUILT_IN_PERMISSION_KEYS)[number]
+export type BuiltInRoleKey = (typeof BUILT_IN_ROLE_KEYS)[number]
 
 /** 服务私有角色 key：`<service>/<role>`，service 必须与 `defineServer({ app: { service } })` 一致 */
 export type ServiceScopedRoleKey<Service extends string = string> = `${Service}/${string}`
 
 const SERVICE_ROLE_KEY_PATTERN = /^[a-z0-9][a-z0-9-]*\/[a-z0-9][a-z0-9._-]*$/
 
-export function isBuiltInPermissionKey(key: string): key is BuiltInPermissionKey {
-  return (BUILT_IN_PERMISSION_KEYS as readonly string[]).includes(key)
+export function isBuiltInRoleKey(key: string): key is BuiltInRoleKey {
+  return (BUILT_IN_ROLE_KEYS as readonly string[]).includes(key)
 }
 
 export function isServiceScopedRoleKey(key: string): key is ServiceScopedRoleKey {
@@ -58,7 +62,7 @@ export function isServiceScopedRoleKey(key: string): key is ServiceScopedRoleKey
  * 在启动/导入阶段就报错，而不是被权限中心静默跳过后只剩 super-admin 能访问。
  */
 export function isRoleKeyForService(service: string, key: string): boolean {
-  if (isBuiltInPermissionKey(key)) {
+  if (isBuiltInRoleKey(key)) {
     return true
   }
 
@@ -73,50 +77,43 @@ export function assertRoleKey(service: string, key: string, source: string): voi
 
   throw new Error(
     `[roles] ${source} 的角色 key "${key}" 不合法：` +
-      `必须是平台内置 key（${BUILT_IN_PERMISSION_KEYS.join(' / ')}）或本服务命名空间 "${service}/<role>"`,
+      `必须是平台内置 key（${BUILT_IN_ROLE_KEYS.join(' / ')}）或本服务命名空间 "${service}/<role>"`,
   )
 }
 
-type ExtendedPermissionItem = RouterSchemaTypeRegistry extends { permissions: infer Permission extends string }
-  ? Permission extends ServiceScopedRoleKey
-    ? Permission
+type ExtendedRoleKey = RouterSchemaTypeRegistry extends { roles: infer Role extends string }
+  ? Role extends ServiceScopedRoleKey
+    ? Role
     : never
   : ServiceScopedRoleKey
 
-export type RouterPermissionItem = BuiltInPermissionKey | ExtendedPermissionItem
-
-/**
- * 路由 `access.roles` 与 `defineServer({ roles })` 使用的角色 key。
- *
- * 与 `RouterPermissionItem` 是同一个联合：应用用 `declare module` 扩展
- * `RouterSchemaTypeRegistry.permissions` 后，`access.roles` 里写错 key 会在编译期报错。
- */
-export type RouterRoleKey = RouterPermissionItem
+export type RouterRoleKey = BuiltInRoleKey | ExtendedRoleKey
 
 /** 角色 key 数组：映射成 OpenAPI vendor 扩展 `x-roles` */
-export type RouterPermission = readonly RouterPermissionItem[]
+export type RouterRoles = readonly RouterRoleKey[]
 
 interface RouterSchemaInput extends RouterSchema {
-  permissions: RouterPermission
+  roles: RouterRoles
 }
 
 /**
- * 路由 schema 工厂：四项元信息全部必填，权限声明可为空数组。
+ * 路由 schema 工厂：四项元信息全部必填，角色声明可为空数组。
  *
- * `permissions` 在这里改名为 `x-roles`：这是 OpenAPI 的 vendor 扩展位，
- * 文档（`buildOpenApi`）与权限目录都直接读它。
+ * `roles` 在这里改名为 `x-roles`：这是 OpenAPI 的 vendor 扩展位，文档（`buildOpenApi`）
+ * 与权限目录都直接读它。用 `roles` 而不是 `permissions`，是为了和路由的 `access.roles`、
+ * `defineServer({ roles })` 以及 `RouterSchemaTypeRegistry.roles` 用同一个词。
  */
 export function routerSchema<T extends RouterSchemaInput>(
   schema: T & RouterSchemaInput,
-): Omit<T, 'permissions'> & RouterSchema & { 'x-roles': string[] } {
+): Omit<T, 'roles'> & RouterSchema & { 'x-roles': string[] } {
   if (!schema.operationId) {
     throw new Error('routerSchema requires operationId')
   }
 
-  const { permissions, ...rest } = schema
+  const { roles, ...rest } = schema
   // 拷贝成普通数组：声明的只读性不应带进已生成的 schema
-  const result = { ...rest, 'x-roles': [...permissions] as string[] }
-  return result as unknown as Omit<T, 'permissions'> & RouterSchema & { 'x-roles': string[] }
+  const result = { ...rest, 'x-roles': [...roles] as string[] }
+  return result as unknown as Omit<T, 'roles'> & RouterSchema & { 'x-roles': string[] }
 }
 
 /** 装配 zod 的 validator / serializer compiler（与 `registerSchemaContract` 的守卫职责分开） */
@@ -164,7 +161,7 @@ export function installRouteSchemaGuard(app: FastifyInstance): void {
 
       throw new Error(
         `[schema] 路由 ${methods.join(',')} ${routeOptions.url} ${reason}：` +
-          '所有业务路由都必须用 `routerSchema({ operationId, summary, description, tags, permissions, ... })` 声明',
+          '所有业务路由都必须用 `routerSchema({ operationId, summary, description, tags, roles, ... })` 声明',
       )
     }
   })

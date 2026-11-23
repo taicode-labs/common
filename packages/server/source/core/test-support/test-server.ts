@@ -60,16 +60,6 @@ import type { ClientUnit, ConfigUnit, ServiceUnit, StoreUnit, ViewOf } from '../
  * `configs` 是**稳定 Proxy 活视图**：框架按固定节拍自动重跑 config 单元，读到的总是当前那份。
  * 要**立刻**重跑一次，那是生产入口的事：`await refreshConfig(testServer.app)`。
  */
-export interface ResetOptions {
-  /**
-   * 是否做**硬复位**：先整体清空 store（调用 store 的 `clean`），而不是只回滚 seed。
-   *
-   * 默认 `false`（软复位）。硬复位会清掉运行期与手工写入的数据，**不能与同库并行测试文件
-   * 同时使用**；只有确实需要把 store 拨回原样时才打开。详见 `reset()`。
-   */
-  readonly full?: boolean
-}
-
 export interface TestServer<Env, Stores extends readonly StoreUnit[], Configs extends readonly ConfigUnit[], Clients extends readonly ClientUnit[], Services extends readonly ServiceUnit[]> {
   /** 原生 Fastify 实例（已 `ready()`，用 `inject` 发请求；关闭用 `app.close()`） */
   readonly app: AppInstance
@@ -84,62 +74,49 @@ export interface TestServer<Env, Stores extends readonly StoreUnit[], Configs ex
   /** 已注册的业务路由（`method` / `path` / `operationId` / `access`） */
   readonly routes: readonly RouteInfo[]
   /**
-   * **回到装配后的基线**：实例不变、连接不断。
-   *
-   * 默认是**软复位**（按 seed 的标记精确回滚）：
-   *
-   * ```
-   * 闸门 → cleanSeeds()（seed 逆序，各自回滚自己写下的数据）
-   *   → 重放 onReady 基线任务 → 重放 store seeds → 重跑 configs（一次）
-   * ```
-   *
-   * `reset({ full: true })` 是**硬复位**（整体清空 store，再重放基线）：
+   * **回到装配后的基线**：数据归零、实例不变、连接不断。
    *
    * ```
    * 闸门 → cleanStores()（store 声明序，清空声明了 clean 的 store）
-   *   → cleanSeeds()（跳过已被清空的 store 的 seed）
+   *   → cleanSeeds()（跳过已被清空的 store 的 seed，其余按标记精确回滚）
    *   → 重放 onReady 基线任务 → 重放 store seeds → 重跑 configs（一次）
    * ```
    *
-   * 两种复位回到的都是**装配后的基线**（含 store 预置数据），不是空服务；差别只在清理依据：
+   * 它没有选项：**唯一职责是「回到装配后的基线」**，回到的是基线（含 store 预置数据），
+   * 不是空服务。清理依据按 store 能力自动分层，调用方不需要、也不应该选：
    *
-   * | | `reset()`（软） | `reset({ full: true })`（硬） |
-   * | --- | --- | --- |
-   * | 清理依据 | seed 自己写下的标记 | store 拥有的全部数据（表 / key 前缀 / 内存） |
-   * | 运行期与手工写入 | **保留** | **清空** |
-   * | 并行测试（同库多文件） | 安全 | **不安全**：会清掉别的文件正在用的数据 |
-   * | 在途请求 | 可以并存（只动自己的标记） | 必须没有：正在读的数据会被删 |
-   * | 依赖实现 | seed 的 `clean` | store 的 `clean` |
+   * | store 是否声明 `clean` | 怎么清 |
+   * | --- | --- |
+   * | 声明了 | 整体清空它拥有的全部数据（表 / key 前缀 / 内存），该 store 下的 seed `clean` 跳过 |
+   * | 没声明 | 只能靠各 seed 的 `clean` 按标记精确回滚（没写 `clean` 的 seed 会残留） |
    *
-   * 没写 `clean` 的部分不会被清：软复位漏写 seed `clean` → 该 seed 的数据残留；硬复位漏写
-   * store `clean` → 该 store 的全部数据残留（它的 seed 仍按标记回滚，然后重新装载）。
+   * 因此运行期与手工写入的数据，在声明了 `clean` 的 store 里**会被清掉**；没声明 `clean`
+   * 的 store 拨不回原样——那是该 store 自己缺 `clean`，不是 `reset()` 的问题。
+   *
+   * **同库多文件必须串行**（`vitest.config.ts` 的 `fileParallelism: false`）：整体清空会删掉
+   * 别的文件正在用的数据。复位期间也不应有在途请求。
    *
    * ```ts
-   * // ✓ 正确：默认软复位，断言基线数据还在、手工数据不影响下一轮
-   * await ts.reset()
-   *
-   * // ✓ 正确：文件内串行、确认没有在途请求时，清掉手工 / 运行期数据
-   * await ts.reset({ full: true })
-   *
-   * // ✗ 错误：同库并行文件里用 full —— 会清掉别的文件正在用的数据
-   * await Promise.all([suiteA(ts), suiteB(ts)])
+   * // ✓ 每个文件装配一次，需要基线时显式复位
+   * beforeAll(async () => { testApp = await createTestApp() })
+   * beforeEach(async () => { await testApp.reset() })
    * ```
    *
-   * **它不是 `beforeEach` 的默认动作**：这里的每一步都是真实 IO（清库、重放 seed、重跑
-   * config），开销由各单元的实现决定。推荐**每个文件装配一次**（`beforeAll`），用例靠
-   * 唯一数据隔离；只有断言基线 / 全局数据的用例才显式调用 `reset()`。
+   * **它不是 `beforeEach` 里白拿的**：每一步都是真实 IO（清库、重放 seed、重跑 config），
+   * 开销由各单元的实现决定。推荐**每个文件装配一次**（`beforeAll`），用例靠唯一数据隔离；
+   * 只有断言基线 / 全局数据的用例才显式调用 `reset()`。
    *
    * 不重跑 `init()`：限流桶、进程内缓存这类**内存态**拨不回去，要清它们请用 `reprovision()`
    * ——重新装配一次，`init()` 重跑，内存态天然是初始值。`reprovision()` 会重建连接与实例，
    * 更不适合逐用例调用。
    */
-  reset(options?: ResetOptions): Promise<void>
+  reset(): Promise<void>
   /**
-   * **重新装配一个新实例**（换一份干净的内存态）：硬复位 → 关旧实例 → 按同一份 env 快照重跑装配。
+   * **重新装配一个新实例**（换一份干净的内存态）：复位 → 关旧实例 → 按同一份 env 快照重跑装配。
    *
-   * 与 `reset({ full: true })` 的区别只在最后一步：这里会 `close()` 旧实例并重新 `create` /
-   * `init`，所以限流桶、进程内缓存、客户端连接这类内存态也回到初始值；上面那套软 / 硬复位
-   * 的清理口径与并行安全约束同样适用于这里——它总是硬复位。
+   * 与 `reset()` 的区别只在最后一步：这里会 `close()` 旧实例并重新 `create` / `init`，
+   * 所以限流桶、进程内缓存、客户端连接这类内存态也回到初始值；数据口径与并行安全约束
+   * 与 `reset()` 完全一致。
    *
    * 返回的是**新对象**；旧对象上的 `app` / `stores` / `services` 已失效。
    *
@@ -239,17 +216,12 @@ async function assemble<Env, Stores extends readonly StoreUnit[], Configs extend
     services: registry.services as unknown as ViewOf<Services, 'service'>,
     log,
     routes: registry.routes,
-    async reset(options: ResetOptions = {}): Promise<void> {
+    async reset(): Promise<void> {
       // 闸门先于一切：非可清理环境下连 store / seed 的 clean 都不该跑
       assertCleanableEnvironment(env.ENV)
-      if (options.full === true) {
-        // 硬复位：先整体清空 store，再跳过这些 store 的 seed.clean（数据已经没了）
-        const wiped = await cleanStores(registry)
-        await cleanSeeds(registry, { skipStores: wiped })
-      } else {
-        // 软复位：每个 seed 按自己写下的标记回滚，手工 / 运行期数据保留
-        await cleanSeeds(registry)
-      }
+      // 先整体清空能清空的 store，再让清不了的靠自己的 seed.clean 回滚
+      const wiped = await cleanStores(registry)
+      await cleanSeeds(registry, { skipStores: wiped })
       // 基线任务写的是「服务能正常判定的前提」，重放必须幂等
       await runReadyTasks(registry)
       // seeds 是基线的一部分（刚才已被清理）；`reprovision()` 经重新装配自然重放
@@ -259,7 +231,7 @@ async function assemble<Env, Stores extends readonly StoreUnit[], Configs extend
     },
     async reprovision(): Promise<TestServer<Env, Stores, Configs, Clients, Services>> {
       assertCleanableEnvironment(env.ENV)
-      // 清数据必须在 close() 之前：连接一断就清不了了；重新装配天然是硬复位
+      // 清数据必须在 close() 之前：连接一断就清不了了
       const wiped = await cleanStores(registry)
       await cleanSeeds(registry, { skipStores: wiped })
       await app.close()

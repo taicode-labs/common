@@ -105,19 +105,18 @@ export { generateOpenApi, refreshConfig, startServer } from './design/server/ent
 // 这个字段），不是可选的省事工厂。
 export {
   assertRoleKey,
-  BUILT_IN_PERMISSION_KEYS,
-  isBuiltInPermissionKey,
+  BUILT_IN_ROLE_KEYS,
+  isBuiltInRoleKey,
   isRoleKeyForService,
   isServiceScopedRoleKey,
   routerSchema,
 } from './builtin/schema/index.js'
-// `routerSchema` 的签名里就写着 `RouterPermission` / `RouterPermissionItem`，它们因此是
-// 公开类型契约的一部分。`ServiceScopedRoleKey` 供应用声明 `RouterSchemaTypeRegistry` 时复用。
+// `routerSchema` 的签名里就写着 `RouterRoles` / `RouterRoleKey`，它们因此是公开类型契约的
+// 一部分。`ServiceScopedRoleKey` 供应用声明 `RouterSchemaTypeRegistry` 时复用。
 export type {
-  BuiltInPermissionKey,
-  RouterPermission,
-  RouterPermissionItem,
+  BuiltInRoleKey,
   RouterRoleKey,
+  RouterRoles,
   RouterSchemaTypeRegistry,
   ServiceScopedRoleKey,
 } from './builtin/schema/index.js'
@@ -150,4 +149,4 @@ export type { ConfigEnv, EnvironmentMode, LoadEnvironmentOptions } from './desig
 // `createTestServer` 装配被测服务。
 export { silentLogger } from './test-support/logger.js'
 export { createTestServer } from './test-support/test-server.js'
-export type { ResetOptions, TestServer } from './test-support/test-server.js'
+export type { TestServer } from './test-support/test-server.js'

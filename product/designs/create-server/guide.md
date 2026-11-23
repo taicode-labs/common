@@ -331,7 +331,7 @@ export const emailProcessorPlugin = definePlugin({
 
 ## 10. Seeds：初始化数据与测试基线的唯一来源
 
-**数据初始化写在 seeds 里；数据清除分两层。** `seed.clean` 只按自己写下的标记精确回滚（软复位：默认 `reset()`，可并行）；store 的 `clean` 整体清空它拥有的数据（硬复位：`reset({ full: true })` / `reprovision()`，不可与同库并行测试文件同时使用）。删表 / 清 namespace 这类「整体清空」实现只放在 store 的 `clean` 里——seed 不知道库里还有哪些数据，按标记逐条删既慢又容易漏。
+**数据初始化写在 seeds 里；数据清除分两层。** store 的 `clean` 整体清空它拥有的数据，是 `reset()` / `reprovision()` 的**第一道**；只有没声明 `store.clean` 的 store 才退回它的 `seed.clean` 按标记精确回滚——seed 不知道库里还有哪些数据，按标记逐条删既慢又容易漏。因此删表 / 清 namespace 这类「整体清空」实现只放在 store 的 `clean` 里，store 有了它，功能 seed 一般不需要自己的 `clean`。代价：整体清空不能与同库并行测试文件同时使用（见 `fileParallelism: false`）。
 
 seeds 是 store 的子机制，所以放在 store 目录**里面**；再按**功能**分目录：
 
@@ -341,7 +341,7 @@ source/stores/database/
   types.ts                    # Database 类型（seeds 引用它，避免反向依赖 index.ts）
   seeds/
     index.ts                  # 默认清单 + loadDatabaseSeeds()
-    baseline.ts               # databaseBaselineSeed：load + 精确回滚自己的标记
+    baseline.ts               # databaseBaselineSeed：load 预置数据（store 有 clean，无需 seed.clean）
     clean.ts                  # cleanDatabase()：唯一一份删表实现，由 store.clean 调用
     event/
       default-category.ts     # loadDefaultEventCategory：该功能域的初始化数据
@@ -371,7 +371,7 @@ export const defaultEventCategorySeed = defineStoreSeed<Database>({
 - 默认清单（`databaseSeeds` / `databaseSeedLoaders`）**开发与测试共用**。默认清单里只放「应用本身需要的数据」；用例专属数据留在用例里直接写库，不要为了统一塞进 seeds。
 - 装载条件与顺序：只在 `ENV ∈ {development, test}`；顺序 = store 里 seeds 数组顺序，`deps` 可跨 seed 提优先级。
 - **幂等是硬要求**：dev 重启与每次 `reset()` 都会重放，用 `upsert` 或「先查后建」。
-- **清理分两层写**：`seed.clean` 按 seed 执行序**逆序**调用，只回滚自己写下的标记（默认 `reset()` 走这里）；`store.clean` 按 store 声明序整体清空（`reset({ full: true })` / `reprovision()`），notice 的 `database` store 在这里调用唯一的 `cleanDatabase(db)`。硬复位会跳过已整体清空的 store 下的 seed `clean`，所以功能 seed 默认不需要自己的 `clean`。
+- **清理分两层写**：`store.clean` 按 store 声明序整体清空，是 `reset()` / `reprovision()` 的第一道——notice 的 `database` store 在这里调用唯一的 `cleanDatabase(db)`。所属 store 已声明 `clean` 时，它的 seed `clean` **不会执行**，所以功能 seed 默认不需要自己的 `clean`；只有 store 无法整体清理（如只持有进程内状态、且不想清空别人的数据）时，才写 `seed.clean` 按标记逆序精确回滚。
 - **生产初始化数据不走 seed**：seed 只在可清理环境执行；生产默认数据（如默认事件分类）必须由迁移脚本保证。
 - **setup 事务、懒创建默认数据不属于 seed**（它们是业务写入），保持 service 调用。
 
@@ -446,7 +446,7 @@ export type TestInject = (options: InjectOptions) => Promise<LightMyRequestRespo
 把默认头做在 harness 返回的 `inject` 上，路由测试统一调 `inject(...)`，`testServer.app` 保持原生实例。
 
 - 测试 env 由框架结算：`loadEnvironment({ mode: 'test' })` 加载测试层，并**内置**环境闸门（`ENV` ∈ `development`/`test`）+ schema 闸门（`DATABASE_URL` 的 schema 必须以 `_test` 结尾）。没有包装函数——`createTestServer` 与 `scripts/test.js` 调的都是这一个入口。**测试连接串就是 `.env.test` 里的 `DATABASE_URL`**：没有 `TEST_DATABASE_URL` 之类的第二变量，也不做派生；`ctx.env.DATABASE_URL` 就是它，store 只读 `ctx.env`。
-- 每个文件 `beforeAll` 装配一次（`createTestApp`），`beforeEach: await testApp.reset()`，`afterAll: await testApp.close()`。不要手写删表清单——软复位由 seed 的 `clean` 逆序回滚自己的标记；需要连用例手工写入一起清时用 `reset({ full: true })`，由 store 的 `clean` 整体清空（仅限文件内串行、确认没有在途请求）。
+- 每个文件 `beforeAll` 装配一次（`createTestApp`），`beforeEach: await testApp.reset()`，`afterAll: await testApp.close()`。不要手写删表清单：`reset()` 先由 `store.clean` 整体清空、再让清不了整体的 store 靠 `seed.clean` 回滚。它没有选项，唯一职责就是「回到装配后的基线」；因为整体清空会删掉别的文件正在用的数据，同库多文件必须串行（`fileParallelism: false`），复位期间不应有在途请求。
 - `reset()` 回到的是**基线**（默认 seeds），不是空库：断言数量时把基线算进去。
 - **不要给 service 单测另造取库函数**（`createTestDb` / `resetTestDatabase` 这类「测试专用口子」）：它们只会在生产装配之外漂移。拿 `testApp.db` 写用例数据、拿 `testApp.testServer.services.*` 断言业务，`routes: []` 就是唯一差别。**清表实现只有一份**（`stores/<store>/seeds/clean.ts`，由 store 的 `clean` 调用）。
 - 共享基线数据放 `stores/<store>/seeds/<feature>/`；只服务单个用例的 insert 留在用例里（用例特有数据不是 fixture，不要为了「统一」而抽出去）。

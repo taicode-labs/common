@@ -1,7 +1,7 @@
 import { assertRoleKey } from '../../builtin/schema/index.js'
 import { toRoleKeys } from '../router.js'
 
-import type { RouterPermissionItem } from '../../builtin/schema/index.js'
+import type { RouterRoleKey } from '../../builtin/schema/index.js'
 import type { AppIdentity, AppInstance, LoggerLike, PermissionRoleDefinition } from '../unit/types.js'
 import type { ClientUnit, ConfigUnit, ModuleKind, ModuleUnit, RouteUses, ServiceUnit, StoreUnit, ViewOf } from '../unit/define.js'
 import type { AnyRouter } from '../router.js'
@@ -20,7 +20,7 @@ import type { AnyRouter } from '../router.js'
  * 角色元数据只在 `defineServer` 里声明一次，路由 `access.roles` 只写 key；
  * 两处共用同一个联合，写错 key 或声明了路由用不到的角色都会在编译期暴露。
  */
-export type ServerRoleDefinition = Omit<PermissionRoleDefinition, 'key'> & { readonly key: RouterPermissionItem }
+export type ServerRoleDefinition = Omit<PermissionRoleDefinition, 'key'> & { readonly key: RouterRoleKey }
 
 export interface ServerDefinition<
   Stores extends readonly StoreUnit[] = readonly StoreUnit[],

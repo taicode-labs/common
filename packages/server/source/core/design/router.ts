@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 import { createSuccessResponse, responseEnvelopeSchema } from '../builtin/response/index.js'
-import { routerSchema, type RouterPermissionItem } from '../builtin/schema/index.js'
+import { routerSchema, type RouterRoleKey } from '../builtin/schema/index.js'
 
 import type { AuthCookieOptions } from '../builtin/cookie/index.js'
 import type { AccessControl, RateLimitRule } from './unit/type-augment.js'
@@ -40,9 +40,9 @@ type InferKey<Request, Key extends keyof RequestSchemas> = Request extends Recor
 export type RouterAccess =
   | 'public'
   | 'authenticated'
-  | { readonly roles: readonly RouterPermissionItem[] }
-  | { readonly securityCode: true; readonly roles?: readonly RouterPermissionItem[] }
-  | { readonly ignorePermission: true; readonly roles?: readonly RouterPermissionItem[] }
+  | { readonly roles: readonly RouterRoleKey[] }
+  | { readonly securityCode: true; readonly roles?: readonly RouterRoleKey[] }
+  | { readonly ignorePermission: true; readonly roles?: readonly RouterRoleKey[] }
 
 /** `created(data)` 的返回值：以 201 发送 */
 const CREATED: unique symbol = Symbol.for('taicode.server/created')
@@ -193,7 +193,7 @@ export function deriveTags(path: string): string[] {
   return segment === undefined ? ['default'] : [segment]
 }
 
-export function toRoleKeys(access: RouterAccess): RouterPermissionItem[] {
+export function toRoleKeys(access: RouterAccess): RouterRoleKey[] {
   if (typeof access === 'string') {
     return []
   }
@@ -242,7 +242,7 @@ export function compileRouterSchema(router: AnyRouter): FastifySchema {
     summary: definition.summary,
     description: definition.description ?? definition.summary,
     tags,
-    permissions: toRoleKeys(definition.access),
+    roles: toRoleKeys(definition.access),
     ...requestSchemas,
     response: responseEnvelopeSchema(definition.response, status),
   }) as FastifySchema

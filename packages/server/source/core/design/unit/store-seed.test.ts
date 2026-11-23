@@ -204,7 +204,7 @@ describe('store seeds', () => {
     expect(afterRan).toBe(false)
   })
 
-  it('软复位只回滚 seed 自己写下的数据，用例手工写入的保留', async () => {
+  it('store 没声明 clean 时，reset() 退回 seed.clean 只回滚自己的标记', async () => {
     const memory = defineStore({
       name: 'memory',
       create: (): MemoryValue => ({ items: [] }),
@@ -216,7 +216,7 @@ describe('store seeds', () => {
           },
           undefined,
           (value) => {
-            // 只删自己的标记：清空整个 store 是 store.clean 的职责（硬复位）
+            // 只删自己的标记：清空整个 store 是 store.clean 的职责
             value.items = value.items.filter((item) => item !== 'seed')
           },
         ),
@@ -237,7 +237,7 @@ describe('store seeds', () => {
     }
   })
 
-  it('reset({ full: true }) 先整体清空 store，再跳过它的 seed.clean', async () => {
+  it('reset() 先整体清空声明了 clean 的 store，再跳过它的 seed.clean', async () => {
     const events: string[] = []
     const memory = defineStore({
       name: 'memory',
@@ -264,7 +264,7 @@ describe('store seeds', () => {
 
     try {
       ts.stores.memory.items.push('manual')
-      await ts.reset({ full: true })
+      await ts.reset()
 
       // 数据已整体清空，seed 再按标记回滚没有意义；随后重新装载回到基线
       expect(events).toEqual(['store:seed,manual'])
@@ -274,7 +274,7 @@ describe('store seeds', () => {
     }
   })
 
-  it('硬复位按 store 声明序清理；没声明 clean 的 store 仍按 seed 标记回滚', async () => {
+  it('reset() 按 store 声明序清理；没声明 clean 的 store 仍按 seed 标记回滚', async () => {
     const order: string[] = []
     const wiped = defineStore({
       name: 'wiped',
@@ -319,7 +319,7 @@ describe('store seeds', () => {
       ts.stores.wiped.items.push('manual-w')
       ts.stores.kept.items.push('manual-k')
 
-      await ts.reset({ full: true })
+      await ts.reset()
 
       expect(order).toEqual(['wiped'])
       // wiped 整体清空后重新装载；kept 没有 store.clean，只回滚自己的标记，手工数据保留
@@ -350,7 +350,7 @@ describe('store seeds', () => {
     const ts = await createTestServer(server)
 
     try {
-      await expect(ts.reset({ full: true })).rejects.toThrow('clean boom')
+      await expect(ts.reset()).rejects.toThrow('clean boom')
       expect(after).toBe(false)
     } finally {
       await ts.app.close()
@@ -437,7 +437,7 @@ describe('store seeds', () => {
     }
   })
 
-  it('reprovision 是硬复位：整体清空 store，再关旧实例、重新装配', async () => {
+  it('reprovision 先整体清空 store，再关旧实例、重新装配', async () => {
     const events: string[] = []
     const memory = defineStore({
       name: 'memory',
