@@ -8,6 +8,10 @@ export interface Todo {
   readonly id: string
   readonly title: string
   readonly done: boolean
+  /** 旧数据可能没有增量字段，页面按缺失处理 */
+  readonly createdAt?: string
+  readonly tags?: readonly string[]
+  readonly starred?: boolean
 }
 
 /**
@@ -37,7 +41,14 @@ export class TodosService {
   snapshot = (): readonly Todo[] => this.items
 
   async add(title: string): Promise<void> {
-    this.items = [...this.items, { id: crypto.randomUUID(), title, done: false }]
+    this.items = [...this.items, {
+      id: crypto.randomUUID(),
+      title,
+      done: false,
+      createdAt: new Date().toISOString(),
+      tags: [],
+      starred: false,
+    }]
     this.notify()
     await this.persist()
   }

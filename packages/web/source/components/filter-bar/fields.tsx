@@ -1,0 +1,273 @@
+import {
+  DateFilterEditor,
+  DateRangeFilterEditor,
+  MultiSelectFilterEditor,
+  SelectFilterEditor,
+  SortFilterEditor,
+  SwitchFilterEditor,
+  TextFilterEditor,
+} from './editors.js'
+
+import type { DateRangeValue, SelectOption, SortDirection, SortValue } from './editors.js'
+import type { FilterFieldDef } from './filter-bar.js'
+import type { Locale } from 'react-day-picker'
+import type { ReactElement } from 'react'
+
+/** 所有预置字段共有的定义项 */
+export interface FilterFieldBaseOptions {
+  /** 唯一键，与业务侧状态字段对应 */
+  key: string
+  /** 显示名 */
+  label: string
+  pinned?: boolean
+  defaultActive?: boolean
+  placeholder?: string
+  editorWidth?: number
+}
+
+function pad(value: number): string {
+  return String(value).padStart(2, '0')
+}
+
+/** 用本地时区格式化为 `YYYY-MM-DD`，避免 `toISOString()` 的 UTC 偏移 */
+export function formatFilterDate(value: Date): string {
+  return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}`
+}
+
+function formatDateRange(value: DateRangeValue): string {
+  const from = value.from === undefined ? undefined : formatFilterDate(value.from)
+  const to = value.to === undefined ? undefined : formatFilterDate(value.to)
+  if (from !== undefined && to !== undefined) return `${from} ~ ${to}`
+  if (from !== undefined) return `${from} 起`
+  if (to !== undefined) return `截至 ${to}`
+  return ''
+}
+
+export interface TextFilterFieldOptions extends FilterFieldBaseOptions {
+  value: string
+  onChange(value: string): void
+  /** 编辑器输入框的占位文案 */
+  inputPlaceholder?: string
+}
+
+/** 文本条件：空串视为不筛选，摘要显示去空格后的值 */
+export function createTextFilterField(options: TextFilterFieldOptions): FilterFieldDef {
+  const { value, onChange, inputPlaceholder, ...base } = options
+  const trimmed = value.trim()
+
+  return {
+    ...base,
+    active: trimmed !== '',
+    summary: trimmed,
+    placeholder: base.placeholder ?? '输入关键词',
+    onRemove: () => { onChange('') },
+    renderEditor: (close): ReactElement => (
+      <TextFilterEditor
+        value={value}
+        onChange={onChange}
+        close={close}
+        placeholder={inputPlaceholder ?? '输入关键词'}
+      />
+    ),
+  }
+}
+
+export interface DateFilterFieldOptions extends FilterFieldBaseOptions {
+  value: Date | undefined
+  onChange(value: Date | undefined): void
+  format?(value: Date): string
+  locale?: Locale
+}
+
+/** 单日期条件：选中某一天即生成 chip */
+export function createDateFilterField(options: DateFilterFieldOptions): FilterFieldDef {
+  const { value, onChange, format = formatFilterDate, locale, ...base } = options
+
+  return {
+    ...base,
+    active: value !== undefined,
+    summary: value === undefined ? '' : format(value),
+    placeholder: base.placeholder ?? '选择日期',
+    onRemove: () => { onChange(undefined) },
+    renderEditor: (close): ReactElement => (
+      <DateFilterEditor value={value} onChange={onChange} close={close} locale={locale} />
+    ),
+  }
+}
+
+export interface DateRangeFilterFieldOptions extends FilterFieldBaseOptions {
+  value: DateRangeValue | undefined
+  onChange(value: DateRangeValue | undefined): void
+  format?(value: DateRangeValue): string
+  locale?: Locale
+}
+
+/** 日期范围条件：起止任一端有值即生效，摘要兼容只选了单端的情况 */
+export function createDateRangeFilterField(options: DateRangeFilterFieldOptions): FilterFieldDef {
+  const { value, onChange, format = formatDateRange, locale, ...base } = options
+  const active = value !== undefined && (value.from !== undefined || value.to !== undefined)
+
+  return {
+    ...base,
+    active,
+    summary: active && value !== undefined ? format(value) : '',
+    placeholder: base.placeholder ?? '选择时间范围',
+    editorWidth: base.editorWidth ?? 640,
+    onRemove: () => { onChange(undefined) },
+    renderEditor: (close): ReactElement => (
+      <DateRangeFilterEditor value={value} onChange={onChange} close={close} locale={locale} />
+    ),
+  }
+}
+
+export interface SelectFilterFieldOptions<T extends string> extends FilterFieldBaseOptions {
+  value: T | undefined
+  options: readonly SelectOption<T>[]
+  onChange(value: T | undefined): void
+  searchable?: boolean
+  /** 传了才显示「不筛选」项，例如「全部状态」 */
+  allLabel?: string
+}
+
+/** 单选条件：`undefined` 表示不筛选；加入时默认切到第一个选项 */
+export function createSelectFilterField<T extends string>(options: SelectFilterFieldOptions<T>): FilterFieldDef {
+  const { value, options: items, onChange, searchable, allLabel, ...base } = options
+  const selected = items.find((item) => item.value === value)
+  const first = items[0]
+
+  return {
+    ...base,
+    active: value !== undefined,
+    summary: selected?.label ?? '',
+    placeholder: base.placeholder ?? allLabel ?? '全部',
+    onRemove: () => { onChange(undefined) },
+    onAdd: first === undefined ? undefined : () => { onChange(first.value) },
+    renderEditor: (close): ReactElement => (
+      <SelectFilterEditor
+        options={items}
+        value={value}
+        onChange={onChange}
+        close={close}
+        searchable={searchable}
+        allLabel={allLabel}
+      />
+    ),
+  }
+}
+
+function summarizeSelection<T extends string>(options: readonly SelectOption<T>[], value: readonly T[]): string {
+  const labels = options
+    .filter((option) => value.includes(option.value))
+    .map((option) => option.label)
+  if (labels.length === 0) return value.length === 0 ? '' : `${value.length} 项`
+  if (labels.length <= 2) return labels.join('、')
+  return `${labels.slice(0, 2).join('、')} 等 ${labels.length} 项`
+}
+
+export interface MultiSelectFilterFieldOptions<T extends string> extends FilterFieldBaseOptions {
+  value: readonly T[]
+  options: readonly SelectOption<T>[]
+  onChange(value: readonly T[]): void
+  searchable?: boolean
+}
+
+/** 多选条件：空数组视为不筛选，摘要最多展开两项 */
+export function createMultiSelectFilterField<T extends string>(
+  options: MultiSelectFilterFieldOptions<T>,
+): FilterFieldDef {
+  const { value, options: items, onChange, searchable, ...base } = options
+
+  return {
+    ...base,
+    active: value.length > 0,
+    summary: summarizeSelection(items, value),
+    placeholder: base.placeholder ?? '全部',
+    onRemove: () => { onChange([]) },
+    renderEditor: (close): ReactElement => (
+      <MultiSelectFilterEditor
+        options={items}
+        value={value}
+        onChange={onChange}
+        close={close}
+        searchable={searchable}
+      />
+    ),
+  }
+}
+
+export interface SortFilterFieldOptions<T extends string> extends FilterFieldBaseOptions {
+  value: SortValue<T> | undefined
+  options: readonly SelectOption<T>[]
+  onChange(value: SortValue<T> | undefined): void
+  /** 加入条件时使用的方向 */
+  defaultDirection?: SortDirection
+}
+
+/** 排序条件：`undefined` 表示沿用数据源顺序；加入时默认选中第一个字段 */
+export function createSortFilterField<T extends string>(options: SortFilterFieldOptions<T>): FilterFieldDef {
+  const { value, options: items, onChange, defaultDirection = 'asc', ...base } = options
+  const selected = items.find((item) => item.value === value?.key)
+  const first = items[0]
+
+  return {
+    ...base,
+    active: value !== undefined,
+    summary: selected === undefined || value === undefined
+      ? ''
+      : `${selected.label} ${value.direction === 'asc' ? '升序' : '降序'}`,
+    placeholder: base.placeholder ?? '选择排序',
+    onRemove: () => { onChange(undefined) },
+    onAdd: first === undefined
+      ? undefined
+      : () => { onChange({ key: first.value, direction: defaultDirection }) },
+    renderEditor: (close): ReactElement => (
+      <SortFilterEditor
+        options={items}
+        value={value}
+        onChange={onChange}
+        close={close}
+        defaultDirection={defaultDirection}
+      />
+    ),
+  }
+}
+
+export interface SwitchFilterFieldOptions extends FilterFieldBaseOptions {
+  checked: boolean
+  onChange(checked: boolean): void
+  /** 打开时的 chip 摘要 */
+  summaryOn?: string
+  /** 关闭时的 chip 占位文案 */
+  summaryOff?: string
+  /** 编辑器里的说明文案，默认用 `label` */
+  switchLabel?: string
+}
+
+/** 开关条件：打开即生效，关闭即移出筛选；加入条件等于打开开关 */
+export function createSwitchFilterField(options: SwitchFilterFieldOptions): FilterFieldDef {
+  const {
+    checked,
+    onChange,
+    summaryOn = '已开启',
+    summaryOff = '已关闭',
+    switchLabel,
+    ...base
+  } = options
+
+  return {
+    ...base,
+    active: checked,
+    summary: checked ? summaryOn : '',
+    placeholder: base.placeholder ?? summaryOff,
+    onRemove: () => { onChange(false) },
+    onAdd: () => { onChange(true) },
+    renderEditor: (close): ReactElement => (
+      <SwitchFilterEditor
+        checked={checked}
+        label={switchLabel ?? options.label}
+        onChange={onChange}
+        close={close}
+      />
+    ),
+  }
+}

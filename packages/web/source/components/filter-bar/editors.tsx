@@ -1,0 +1,387 @@
+import { useEffect, useState } from 'react'
+import { Check } from 'lucide-react'
+import { zhCN } from 'react-day-picker/locale'
+
+import { mergeClassNames } from '../../utils/merge-class-names/index.js'
+import { Button } from '../button.js'
+import { Calendar } from '../calendar.js'
+import { Input } from '../input.js'
+import { Switch } from '../switch.js'
+
+import type { ReactElement, ReactNode } from 'react'
+import type { Locale } from 'react-day-picker'
+
+/** 下拉筛选项；`value` 交给业务状态持有，组件只负责显示与回调 */
+export interface SelectOption<T extends string = string> {
+  value: T
+  label: string
+}
+
+/** 日期范围。与 react-day-picker 的 `DateRange` 结构一致，便于直接传入 Calendar */
+export interface DateRangeValue {
+  from: Date | undefined
+  to?: Date | undefined
+}
+
+export interface TextFilterEditorProps {
+  value: string
+  onChange(value: string): void
+  close(): void
+  placeholder?: string
+}
+
+/** 文本筛选编辑器：输入即生效，回车收起浮层 */
+export function TextFilterEditor(props: TextFilterEditorProps): ReactElement {
+  const { value, onChange, close, placeholder = '输入关键词' } = props
+  return (
+    <Input
+      autoFocus
+      value={value}
+      placeholder={placeholder}
+      aria-label={placeholder}
+      className="h-8 w-60"
+      onChange={(event) => { onChange(event.target.value) }}
+      onKeyDown={(event) => { if (event.key === 'Enter') close() }}
+    />
+  )
+}
+
+export interface DateFilterEditorProps {
+  value: Date | undefined
+  onChange(value: Date | undefined): void
+  close(): void
+  locale?: Locale
+}
+
+/** 单日期筛选编辑器：选中即收起 */
+export function DateFilterEditor(props: DateFilterEditorProps): ReactElement {
+  const { value, onChange, close, locale = zhCN } = props
+  return (
+    <Calendar
+      autoFocus
+      mode="single"
+      locale={locale}
+      selected={value}
+      onSelect={(date) => {
+        onChange(date)
+        if (date !== undefined) close()
+      }}
+    />
+  )
+}
+
+function useWideViewport(query: string): boolean {
+  const [matches, setMatches] = useState(() => (
+    typeof window === 'undefined' || typeof window.matchMedia !== 'function'
+      ? false
+      : window.matchMedia(query).matches
+  ))
+
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return
+    const media = window.matchMedia(query)
+    const update = (): void => { setMatches(media.matches) }
+    update()
+    media.addEventListener('change', update)
+    return () => { media.removeEventListener('change', update) }
+  }, [query])
+
+  return matches
+}
+
+export interface DateRangeFilterEditorProps {
+  value: DateRangeValue | undefined
+  onChange(value: DateRangeValue | undefined): void
+  close(): void
+  locale?: Locale
+}
+
+/** 日期范围筛选编辑器：选满起止两天后收起；窄屏只排一个月，避免被浮层挤扁 */
+export function DateRangeFilterEditor(props: DateRangeFilterEditorProps): ReactElement {
+  const { value, onChange, close, locale = zhCN } = props
+  const wide = useWideViewport('(min-width: 1100px)')
+
+  return (
+    <Calendar
+      autoFocus
+      mode="range"
+      min={1}
+      numberOfMonths={wide ? 2 : 1}
+      locale={locale}
+      selected={value}
+      onSelect={(range) => {
+        onChange(range)
+        if (range?.from !== undefined && range.to !== undefined) close()
+      }}
+    />
+  )
+}
+
+export interface SelectFilterEditorProps<T extends string> {
+  options: readonly SelectOption<T>[]
+  value: T | undefined
+  onChange(value: T | undefined): void
+  close(): void
+  /** 选项较多时打开搜索框 */
+  searchable?: boolean
+  /** 传了才显示「不筛选」选项 */
+  allLabel?: string
+}
+
+interface OptionSearchProps {
+  value: string
+  onChange(value: string): void
+}
+
+function OptionSearch(props: OptionSearchProps): ReactElement {
+  return (
+    <Input
+      autoFocus
+      value={props.value}
+      placeholder="搜索选项"
+      aria-label="搜索选项"
+      className="h-8"
+      onChange={(event) => { props.onChange(event.target.value) }}
+    />
+  )
+}
+
+function matchOptions<T extends string>(options: readonly SelectOption<T>[], query: string): readonly SelectOption<T>[] {
+  const keyword = query.trim().toLowerCase()
+  if (keyword === '') return options
+  return options.filter((option) => option.label.toLowerCase().includes(keyword))
+}
+
+interface OptionRowProps {
+  selected: boolean
+  onPick(): void
+  children: ReactNode
+}
+
+function OptionRow(props: OptionRowProps): ReactElement {
+  return (
+    <button
+      type="button"
+      role="option"
+      aria-selected={props.selected}
+      className={mergeClassNames(
+        'flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm hover:bg-accent hover:text-accent-foreground',
+        props.selected && 'font-medium',
+      )}
+      onClick={props.onPick}
+    >
+      <Check
+        className={mergeClassNames(
+          'size-4 shrink-0',
+          props.selected ? 'opacity-100' : 'opacity-0',
+        )}
+      />
+      <span className="truncate">{props.children}</span>
+    </button>
+  )
+}
+
+interface OptionListProps<T extends string> {
+  options: readonly SelectOption<T>[]
+  isSelected(option: SelectOption<T>): boolean
+  onPick(option: SelectOption<T>): void
+  emptyText: string
+}
+
+function OptionList<T extends string>(props: OptionListProps<T>): ReactElement {
+  if (props.options.length === 0) {
+    return <p className="px-2 py-3 text-center text-sm text-muted-foreground">{props.emptyText}</p>
+  }
+  return (
+    <>
+      {props.options.map((option) => (
+        <OptionRow
+          key={option.value}
+          selected={props.isSelected(option)}
+          onPick={() => { props.onPick(option) }}
+        >
+          {option.label}
+        </OptionRow>
+      ))}
+    </>
+  )
+}
+
+/** 单选筛选编辑器：点中选项即收起；支持可选的「全部」项与搜索 */
+export function SelectFilterEditor<T extends string>(props: SelectFilterEditorProps<T>): ReactElement {
+  const { options, value, onChange, close, searchable = false, allLabel } = props
+  const [query, setQuery] = useState('')
+  const matched = matchOptions(options, query)
+
+  return (
+    <div className="flex w-60 flex-col gap-1.5">
+      {searchable ? <OptionSearch value={query} onChange={setQuery} /> : null}
+      <div role="listbox" className="flex max-h-64 flex-col overflow-y-auto">
+        {allLabel === undefined ? null : (
+          <OptionRow
+            selected={value === undefined}
+            onPick={() => {
+              onChange(undefined)
+              close()
+            }}
+          >
+            {allLabel}
+          </OptionRow>
+        )}
+        <OptionList
+          options={matched}
+          isSelected={(option) => option.value === value}
+          onPick={(option) => {
+            onChange(option.value)
+            close()
+          }}
+          emptyText="没有匹配项"
+        />
+      </div>
+    </div>
+  )
+}
+
+export interface MultiSelectFilterEditorProps<T extends string> {
+  options: readonly SelectOption<T>[]
+  value: readonly T[]
+  onChange(value: readonly T[]): void
+  close(): void
+  searchable?: boolean
+}
+
+/** 多选筛选编辑器：点选不收起，可在浮层内继续挑选、搜索和清空 */
+export function MultiSelectFilterEditor<T extends string>(props: MultiSelectFilterEditorProps<T>): ReactElement {
+  const { options, value, onChange, close, searchable = false } = props
+  const [query, setQuery] = useState('')
+  const matched = matchOptions(options, query)
+
+  const toggle = (option: SelectOption<T>): void => {
+    onChange(
+      value.includes(option.value)
+        ? value.filter((item) => item !== option.value)
+        : [...value, option.value],
+    )
+  }
+
+  return (
+    <div className="flex w-60 flex-col gap-1.5">
+      {searchable ? <OptionSearch value={query} onChange={setQuery} /> : null}
+      <div role="listbox" aria-multiselectable="true" className="flex max-h-64 flex-col overflow-y-auto">
+        <OptionList
+          options={matched}
+          isSelected={(option) => value.includes(option.value)}
+          onPick={toggle}
+          emptyText="没有匹配项"
+        />
+      </div>
+      <div className="flex items-center justify-between border-t border-border pt-1.5">
+        <span className="px-2 text-xs text-muted-foreground">已选 {value.length} 项</span>
+        <div className="flex items-center gap-1">
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            disabled={value.length === 0}
+            onClick={() => { onChange([]) }}
+          >
+            清空
+          </Button>
+          <Button type="button" variant="secondary" size="xs" onClick={close}>完成</Button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export type SortDirection = 'asc' | 'desc'
+
+/** 排序规则：字段 + 方向；`undefined` 表示沿用数据源顺序 */
+export interface SortValue<T extends string = string> {
+  key: T
+  direction: SortDirection
+}
+
+export interface SortFilterEditorProps<T extends string> {
+  options: readonly SelectOption<T>[]
+  value: SortValue<T> | undefined
+  onChange(value: SortValue<T> | undefined): void
+  close(): void
+  defaultDirection?: SortDirection
+}
+
+/** 排序筛选编辑器：选字段即收起，方向切换留在浮层里便于反复比较 */
+export function SortFilterEditor<T extends string>(props: SortFilterEditorProps<T>): ReactElement {
+  const { options, value, onChange, close, defaultDirection = 'asc' } = props
+  const direction = value?.direction ?? defaultDirection
+
+  const pickDirection = (next: SortDirection): void => {
+    const key = value?.key ?? options[0]?.value
+    if (key === undefined) return
+    onChange({ key, direction: next })
+  }
+
+  return (
+    <div className="flex w-60 flex-col gap-1.5">
+      <div role="listbox" className="flex max-h-64 flex-col overflow-y-auto">
+        <OptionList
+          options={options}
+          isSelected={(option) => option.value === value?.key}
+          onPick={(option) => {
+            onChange({ key: option.value, direction })
+            close()
+          }}
+          emptyText="没有可排序字段"
+        />
+      </div>
+      <div className="flex items-center justify-between border-t border-border pt-1.5">
+        <span className="px-2 text-xs text-muted-foreground">方向</span>
+        <div className="flex items-center gap-1">
+          <Button
+            type="button"
+            variant={direction === 'asc' ? 'secondary' : 'ghost'}
+            size="xs"
+            aria-pressed={direction === 'asc'}
+            onClick={() => { pickDirection('asc') }}
+          >
+            升序
+          </Button>
+          <Button
+            type="button"
+            variant={direction === 'desc' ? 'secondary' : 'ghost'}
+            size="xs"
+            aria-pressed={direction === 'desc'}
+            onClick={() => { pickDirection('desc') }}
+          >
+            降序
+          </Button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export interface SwitchFilterEditorProps {
+  checked: boolean
+  label: string
+  onChange(checked: boolean): void
+  close(): void
+}
+
+/** 开关筛选编辑器：切换后立即收起 */
+export function SwitchFilterEditor(props: SwitchFilterEditorProps): ReactElement {
+  const { checked, label, onChange, close } = props
+  return (
+    <div className="flex min-w-56 items-center justify-between gap-6 px-1 py-0.5">
+      <span className="text-sm">{label}</span>
+      <Switch
+        checked={checked}
+        aria-label={label}
+        onCheckedChange={(next) => {
+          onChange(next)
+          close()
+        }}
+      />
+    </div>
+  )
+}

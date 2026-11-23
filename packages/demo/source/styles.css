@@ -164,20 +164,6 @@ h1 {
   margin-bottom: 18px;
 }
 
-.chip-editor-input {
-  width: 230px;
-}
-
-.chip-editor-select {
-  width: 100%;
-  padding: 10px 12px;
-  border: 1px solid var(--demo-border);
-  border-radius: 10px;
-  background: var(--demo-surface);
-  color: var(--demo-text);
-  font-size: 14px;
-}
-
 .empty {
   margin: 0;
   padding: 18px;
@@ -188,7 +174,6 @@ h1 {
   text-align: center;
 }
 
-input[type='text'],
 .composer input {
   flex: 1;
   padding: 11px 13px;
@@ -255,9 +240,16 @@ button.ghost:hover {
   accent-color: var(--demo-accent);
 }
 
-.todo.done span {
+.todo.done label span {
   color: var(--demo-muted);
   text-decoration: line-through;
+}
+
+.todo-meta {
+  margin-left: auto;
+  color: var(--demo-muted);
+  font-size: 12px;
+  white-space: nowrap;
 }
 
 .error {

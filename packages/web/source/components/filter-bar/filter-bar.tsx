@@ -82,7 +82,7 @@ function FilterChip(props: FilterChipProps): ReactElement {
   return (
     <div
       className={mergeClassNames(
-        'inline-flex items-center overflow-hidden rounded-full border border-border bg-muted/60 text-sm',
+        'inline-flex max-w-full items-center overflow-hidden rounded-full border border-border bg-muted/60 text-sm',
         field.pinned === true && 'border-primary/40 bg-primary/10'
       )}
     >
@@ -90,15 +90,15 @@ function FilterChip(props: FilterChipProps): ReactElement {
         <PopoverTrigger asChild>
           <button
             type="button"
-            className="inline-flex max-w-64 items-center gap-1.5 px-3 py-1.5 hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="inline-flex min-w-0 max-w-80 items-center gap-1.5 px-3 py-1.5 hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             aria-expanded={editing}
           >
-            <span className="text-xs text-muted-foreground">{field.label}</span>
+            <span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground">{field.label}</span>
             {field.summary === '' ? (
               // 空值也要有可见文字，否则 chip 上只剩字段名，像渲染坏了
-              <span className="truncate text-muted-foreground">{field.placeholder ?? '待填写'}</span>
+              <span className="min-w-0 truncate text-muted-foreground">{field.placeholder ?? '待填写'}</span>
             ) : (
-              <span className="truncate font-medium">{field.summary}</span>
+              <span className="min-w-0 truncate font-medium">{field.summary}</span>
             )}
           </button>
         </PopoverTrigger>
@@ -114,7 +114,7 @@ function FilterChip(props: FilterChipProps): ReactElement {
       {field.pinned === true ? null : (
         <button
           type="button"
-          className="flex items-center self-stretch border-l border-border px-2 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+          className="flex shrink-0 items-center self-stretch border-l border-border px-2 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
           aria-label={`移除「${field.label}」条件`}
           onClick={onRemove}
         >
