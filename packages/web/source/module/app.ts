@@ -4,28 +4,104 @@ import { getWebModuleDefinition } from './define.js'
 import { webLayers } from './layers.js'
 
 import type { WebLayer } from './layers.js'
-import type { WebModule } from './define.js'
+import type { WebClientModule, WebModule, WebPageModule, WebRootModule, WebRouterModule, WebServiceModule } from './define.js'
 import type { ModuleNode, ModulePlan } from '@taicode/common-base/module'
 
 declare const WEB_APP_ENV: unique symbol
 
 /**
- * 一个 web 应用的模块清单。
+ * 一份 web 应用声明：按层收拢模块，**根模块唯一**。
  *
- * 只写**入口模块**：装配器按 `uses` 收集依赖闭包，被引用到的东西不必再列一遍。
- * `Env` 是 client 层能读到的环境输入（接口地址、构建期开关等），由应用显式声明，
- * 不从 `import.meta.env` 直接读——这样测试可以换掉地址，模块也不必知道构建工具。
+ * 与 server 的 `ServerDefinition` 同构——槽位只决定「写在哪」，装配期再按 `webLayers`
+ * 复核一遍；真正被构造的是从 `app` 出发的依赖闭包，槽位里多列的模块不会进图。
+ *
+ * 类型层已经用 `WebClientModule` / `WebServiceModule` 这些带层的模块类型限制槽位，
+ * 运行期校验只是兜底（JavaScript 调用方、`as never` 这类绕过）。
  */
-export interface WebApp<Env extends object = object> {
-  readonly entries: readonly WebModule[]
+export interface WebAppDefinition<
+  Clients extends readonly WebClientModule[] = readonly WebClientModule[],
+  Services extends readonly WebServiceModule[] = readonly WebServiceModule[],
+  Pages extends readonly WebPageModule[] = readonly WebPageModule[],
+  Routers extends readonly WebRouterModule[] = readonly WebRouterModule[],
+  Root = unknown,
+> {
+  /** 应用入口：唯一的 `react:app` 模块，它的值就是 `mountWebApp` 要渲染的元素 */
+  readonly app?: WebRootModule<string, Root>
+  readonly clients?: Clients
+  readonly services?: Services
+  readonly pages?: Pages
+  readonly routers?: Routers
+}
+
+/** client 模块上标注的 `Env`（`defineWebModule` 的最后一个泛型） */
+type ClientEnv<Module> = Module extends WebModule<'client', string, unknown, infer Env> ? Env : never
+
+type UnionToIntersection<Union> = (Union extends unknown ? (value: Union) => void : never) extends (value: infer Intersection) => void ? Intersection : never
+
+/**
+ * 应用级 env：**由 client 模块的 `Env` 泛型合并得出**，交集正是「每个 client 都能读到的字段」。
+ *
+ * 应用侧在 client 的 `defineWebModule` 上标注一次 `Env`，`startWebApp({ env })` 就自动被约束；
+ * 没有 client（或都没标注）时退化成 `object`，不限制。
+ */
+type DefinitionEnv<Clients extends readonly WebClientModule[]> = [ClientEnv<Clients[number]>] extends [never] ? object : UnionToIntersection<ClientEnv<Clients[number]>> & object
+
+/**
+ * `defineWebApp()` 的产物：一份可被 `startWebApp` / `mountWebApp` 消费的定义。
+ *
+ * 它**不可变**且**没有状态**——同一个应用可以装配多次（测试里换一份 env 重跑就是这样），
+ * 每次装配都从这份定义重新开始。
+ */
+export interface WebApp<Env extends object = object, Root = unknown> {
+  readonly definition: WebAppDefinition<readonly WebClientModule[], readonly WebServiceModule[], readonly WebPageModule[], readonly WebRouterModule[], Root>
   readonly [WEB_APP_ENV]?: Env
 }
 
-export function defineWebApp<Env extends object = object>(entries: readonly WebModule[]): WebApp<Env> {
-  if (!Array.isArray(entries)) {
-    throw new Error('[web] defineWebApp 需要模块数组')
+function assertSlot(slot: string, layer: WebLayer, modules: readonly WebModule[] | undefined): void {
+  if (modules === undefined) return
+  if (!Array.isArray(modules)) {
+    throw new Error(`[web] defineWebApp 的 ${slot} 必须是数组（没有就省略）`)
   }
-  return { entries }
+  for (const module of modules) {
+    if (module?.layer !== layer) {
+      throw new Error(`[web] defineWebApp 的 ${slot} 只接受 ${layer} 模块，收到 ${String(module?.layer)} "${String(module?.name)}"`)
+    }
+  }
+}
+
+/**
+ * 声明一个 web 应用。
+ *
+ * ```ts
+ * export const app = defineWebApp({
+ *   clients: [http],
+ *   services: [todos],
+ *   pages: [home, about],
+ *   routers: [router],
+ *   app: root,
+ * })
+ * ```
+ *
+ * 槽位可以只写关心的那些：装配器从 `app` 出发按 `uses` 收集闭包，漏列的模块照样会被构造。
+ */
+export function defineWebApp<Clients extends readonly WebClientModule[] = [], Services extends readonly WebServiceModule[] = [], Pages extends readonly WebPageModule[] = [], Routers extends readonly WebRouterModule[] = [], Root = unknown>(definition: WebAppDefinition<Clients, Services, Pages, Routers, Root>): WebApp<DefinitionEnv<Clients>, Root> {
+  if (definition == null) {
+    throw new Error('[web] defineWebApp 需要定义对象')
+  }
+  const root: WebModule | undefined = definition.app
+  if (root !== undefined && root.layer !== 'react:app') {
+    throw new Error(`[web] defineWebApp 的 app 只接受 react:app 模块，收到 ${root.layer} "${root.name}"`)
+  }
+  assertSlot('clients', 'client', definition.clients)
+  assertSlot('services', 'service', definition.services)
+  assertSlot('pages', 'react:page', definition.pages)
+  assertSlot('routers', 'react:router', definition.routers)
+
+  return { definition }
+}
+
+function entriesOf(definition: WebAppDefinition): readonly WebModule[] {
+  return [...(definition.clients ?? []), ...(definition.services ?? []), ...(definition.pages ?? []), ...(definition.routers ?? []), ...(definition.app === undefined ? [] : [definition.app])]
 }
 
 export interface StartWebAppOptions<Env extends object = object> {
@@ -104,11 +180,11 @@ function pick(uses: readonly WebModule[], layer: WebLayer, values: Readonly<Reco
  * 任一步失败都会先释放已经构造出来的模块，再把原始错误抛出。
  */
 export async function startWebApp<Env extends object = object>(app: WebApp<Env>, options: StartWebAppOptions<Env>): Promise<WebAppHandle> {
-  if (app == null || !Array.isArray(app.entries)) {
+  if (app == null || app.definition == null) {
     throw new Error('[web] startWebApp 需要 defineWebApp 的产物')
   }
 
-  const nodes = buildNodes(collectModules(app.entries))
+  const nodes = buildNodes(collectModules(entriesOf(app.definition)))
   const byModule = new Map(nodes.map((node) => [node.module, node]))
   const plan: ModulePlan<WebLayer, GraphNode> = planModules(webLayers, nodes, (reference: WebModule) => byModule.get(reference))
 

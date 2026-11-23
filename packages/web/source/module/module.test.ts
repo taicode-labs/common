@@ -5,6 +5,7 @@ import { defineWebModule } from './define.js'
 import { webLayers } from './layers.js'
 
 import type { WebModule } from './define.js'
+import type { ReactElement } from 'react'
 
 interface TestEnv {
   readonly apiBaseUrl: string
@@ -79,6 +80,16 @@ function createGraph(): TestGraph {
   return { seen, http, account, users, router, root }
 }
 
+function appOf(graph: TestGraph) {
+  return defineWebApp({
+    clients: [graph.http],
+    services: [graph.account],
+    pages: [graph.users],
+    routers: [graph.router],
+    app: graph.root,
+  })
+}
+
 describe('webLayers', () => {
   it('声明序即依赖序', () => {
     expect(webLayers.client.uses).toEqual([])
@@ -100,12 +111,29 @@ describe('defineWebModule', () => {
   })
 })
 
-describe('startWebApp', () => {
-  it('只写入口模块，装配器收集整条依赖闭包', async () => {
-    const graph = createGraph()
-    const app = defineWebApp<TestEnv>([graph.root])
+describe('defineWebApp', () => {
+  it('app 必须是 react:app 模块', () => {
+    const service = defineWebModule('service', { name: 'x', create: () => 1 })
+    expect(() => defineWebApp({ app: service } as never)).toThrow('app 只接受 react:app 模块')
+  })
 
-    const handle = await startWebApp(app, { env: testEnv })
+  it('槽位拒绝别的层的模块', () => {
+    const root = defineWebModule<'react:app', 'root', ReactElement, []>('react:app', { name: 'root', create: () => ({}) as ReactElement })
+    const service = defineWebModule('service', { name: 'x', create: () => 1 })
+    expect(() => defineWebApp({ app: root, services: [service] })).not.toThrow()
+    expect(() => defineWebApp({ app: root, clients: [service] } as never)).toThrow('clients 只接受 client 模块')
+  })
+
+  it('槽位必须是数组', () => {
+    const root = defineWebModule<'react:app', 'root', ReactElement, []>('react:app', { name: 'root', create: () => ({}) as ReactElement })
+    expect(() => defineWebApp({ app: root, services: 'bad' } as never)).toThrow('services 必须是数组')
+  })
+})
+
+describe('startWebApp', () => {
+  it('只写 app 也会按 uses 收集整条依赖闭包', async () => {
+    const graph = createGraph()
+    const handle = await startWebApp(defineWebApp({ app: graph.root }), { env: testEnv })
 
     expect(graph.seen.filter((event) => event.startsWith('create'))).toEqual([
       'create client:http',
@@ -135,7 +163,7 @@ describe('startWebApp', () => {
       init: () => { seen.push('init second') },
     })
 
-    const handle = await startWebApp(defineWebApp([second]), { env: {} })
+    const handle = await startWebApp(defineWebApp({ services: [first, second] }), { env: {} })
 
     expect(seen).toEqual(['create first', 'create second', 'init first', 'init second'])
     await handle.dispose()
@@ -153,7 +181,7 @@ describe('startWebApp', () => {
       create: (ctx) => { keys.push(Object.keys(ctx)) },
     })
 
-    const app = defineWebApp<TestEnv>([probe])
+    const app = defineWebApp({ clients: [http], services: [probe] })
     const handle = await startWebApp(app, { env: testEnv })
 
     expect(keys).toEqual([['clients', 'services']])
@@ -163,7 +191,7 @@ describe('startWebApp', () => {
 
   it('释放完全逆序：层逆序、层内也逆序', async () => {
     const graph = createGraph()
-    const handle = await startWebApp(defineWebApp<TestEnv>([graph.root]), { env: testEnv })
+    const handle = await startWebApp(appOf(graph), { env: testEnv })
 
     await handle.dispose()
 
@@ -191,14 +219,14 @@ describe('startWebApp', () => {
     })
     const page = defineWebModule('react:page', { name: 'page', uses: [bad], create: () => 3 })
 
-    const handle = await startWebApp(defineWebApp<TestEnv>([page]), { env: testEnv })
+    const handle = await startWebApp(defineWebApp({ clients: [client], services: [bad], pages: [page] }), { env: testEnv })
     await expect(handle.dispose()).rejects.toThrow('1 个模块释放失败')
     expect(seen).toEqual(['dispose bad', 'dispose client'])
   })
 
   it('重复 dispose 无副作用', async () => {
     const graph = createGraph()
-    const handle = await startWebApp(defineWebApp<TestEnv>([graph.root]), { env: testEnv })
+    const handle = await startWebApp(appOf(graph), { env: testEnv })
 
     await handle.dispose()
     const count = graph.seen.filter((event) => event.startsWith('dispose')).length
@@ -213,14 +241,14 @@ describe('startWebApp', () => {
     const a = defineWebModule('service', { name: 'a', uses: [b], create: () => 2 })
     bUses.push(a)
 
-    await expect(startWebApp(defineWebApp([a]), { env: {} })).rejects.toThrow('模块依赖存在环')
+    await expect(startWebApp(defineWebApp({ services: [a] }), { env: {} })).rejects.toThrow('模块依赖存在环')
   })
 
   it('拒绝同层重名', async () => {
     const first = defineWebModule('service', { name: 'same', create: () => 1 })
     const second = defineWebModule('service', { name: 'same', create: () => 2 })
 
-    await expect(startWebApp(defineWebApp([first, second]), { env: {} })).rejects.toThrow('重复的 name "same"')
+    await expect(startWebApp(defineWebApp({ services: [first, second] }), { env: {} })).rejects.toThrow('重复的 name "same"')
   })
 
   it('拒绝越层引用', async () => {
@@ -228,13 +256,13 @@ describe('startWebApp', () => {
     // 类型层写不出来，运行期由策略兜底
     const page = defineWebModule('react:page', { name: 'page', uses: [http] as never, create: () => 'page' })
 
-    await expect(startWebApp(defineWebApp<TestEnv>([page]), { env: testEnv })).rejects.toThrow('不能引用 client "http"')
+    await expect(startWebApp(defineWebApp({ pages: [page] }), { env: testEnv })).rejects.toThrow('不能引用 client "http"')
   })
 
   it('get 只认本次装配里的模块', async () => {
     const inside = defineWebModule('service', { name: 'inside', create: () => 1 })
     const outside = defineWebModule('service', { name: 'outside', create: () => 2 })
-    const handle = await startWebApp(defineWebApp([inside]), { env: {} })
+    const handle = await startWebApp(defineWebApp({ services: [inside] }), { env: {} })
 
     expect(handle.get(inside)).toBe(1)
     expect(() => handle.get(outside)).toThrow('不在本次装配里')
@@ -255,13 +283,13 @@ describe('startWebApp', () => {
       create: () => { throw new Error('network down') },
     })
 
-    await expect(startWebApp(defineWebApp<TestEnv>([broken]), { env: testEnv })).rejects.toThrow('service:broken 的 create 失败：network down')
+    await expect(startWebApp(defineWebApp({ clients: [client], services: [broken] }), { env: testEnv })).rejects.toThrow('service:broken 的 create 失败：network down')
     expect(seen).toEqual(['dispose client'])
   })
 
   it('模块定义是无状态的：同一份 app 可以装配多次', async () => {
     const graph = createGraph()
-    const app = defineWebApp<TestEnv>([graph.root])
+    const app = appOf(graph)
 
     const first = await startWebApp(app, { env: testEnv })
     const second = await startWebApp(app, { env: { apiBaseUrl: 'http://other' } })
