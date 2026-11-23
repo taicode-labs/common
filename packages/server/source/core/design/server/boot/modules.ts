@@ -1,3 +1,5 @@
+import { defineLayerPolicy, planModules } from '@taicode/common-base/module'
+
 import { auth } from '../../../builtin/auth/index.js'
 import { createAuthPlugin } from '../../../builtin/auth/plugin.js'
 import { withFailureUnit } from '../../../builtin/logging/stage.js'
@@ -18,6 +20,7 @@ import type { AuthServerConfig } from '../../../builtin/auth/plugin.js'
 import type { RateLimitStore } from '../../../builtin/rate-limit/index.js'
 
 import type { FastifyInstance } from 'fastify'
+import type { ModuleNode } from '@taicode/common-base/module'
 
 /**
  * 装配器（设计 §3.2 / §7）——把单元数组变成**一份可运行的实例**。
@@ -32,16 +35,22 @@ import type { FastifyInstance } from 'fastify'
  * （`implementedBy`），构造 / 释放 / 日志都只认槽位，不再各自猜 `unit.name`。
  */
 
-/** 层顺序固定：声明序即依赖序，不做拓扑排序（同层向前引用在定义期就报错） */
-const LAYER_ORDER: readonly ModuleKind[] = ['store', 'config', 'client', 'service']
+/**
+ * 层顺序与层间引用规则：**一份策略，类型层与运行期同源**。
+ *
+ * `unit/define.ts` 的 `ModuleUses` 用单元类型表达同一张表（编译期），这份策略按层名表达，
+ * 交给 `@taicode/common-base/module` 的模块图内核做装配期复核。`dependsOn` 含自身表示允许
+ * 同层引用，同层另有「只能引用更早声明」的约束（由内核检查）。
+ */
+const SERVER_LAYERS = defineLayerPolicy({
+  store: { dependsOn: [] },
+  config: { dependsOn: ['store'] },
+  client: { dependsOn: ['store', 'config'] },
+  service: { dependsOn: ['store', 'config', 'client', 'service'] },
+})
 
-/** 每层能引用的层（编译期的同一张表，这里是运行期复核） */
-const ALLOWED_USES: Record<ModuleKind, readonly ModuleKind[]> = {
-  store: [],
-  config: ['store'],
-  client: ['store', 'config'],
-  service: ['store', 'config', 'client', 'service'],
-}
+/** 层顺序固定：声明序即依赖序 */
+const LAYER_ORDER = Object.keys(SERVER_LAYERS) as readonly ModuleKind[]
 
 /** 框架内置能力：按层注入，视图键固定 */
 const CAPABILITY_UNITS: Record<ModuleKind, readonly CapabilityUnit[]> = {
@@ -103,6 +112,12 @@ export interface PluginSlot {
   readonly source: 'builtin' | 'user'
 }
 
+/** 释放序的一项：槽位 + 它所在的层（层决定去哪个视图里取值） */
+export interface DisposalEntry {
+  readonly kind: ModuleKind
+  readonly slot: LayerSlot
+}
+
 /** 归一结果：层槽位 + 有序插件（内置在前） */
 export interface NormalizedDefinition {
   readonly layers: Record<ModuleKind, readonly LayerSlot[]>
@@ -118,6 +133,8 @@ export interface NormalizedDefinition {
 export interface UnitRegistry<Env = unknown> {
   readonly definition: ModuleSlots
   readonly layers: Record<ModuleKind, readonly LayerSlot[]>
+  /** 释放顺序：层逆序、层内逆序，由模块图内核一次算出 */
+  readonly disposal: readonly DisposalEntry[]
   readonly plugins: readonly PluginSlot[]
   readonly env: AppEnv<Env>
   readonly log: LoggerLike
@@ -229,60 +246,76 @@ function normalizePlugins(definition: ModuleSlots, configAccess: ConfigAccess<Re
   return [...builtin, ...(definition.plugins ?? []).map((plugin): PluginSlot => ({ plugin, source: 'user' }))]
 }
 
+/** 装配期的图节点：槽位 + 解析后的 `uses` 目标 */
+interface SlotNode extends ModuleNode<ModuleKind> {
+  readonly slot: LayerSlot
+  uses: SlotNode[]
+}
+
+/**
+ * 把槽位与 `uses` 解析成内核认识的模块图节点。
+ *
+ * 目标按「能力 → 能力槽位、普通单元 → 普通槽位」解析，所以能力被接管后仍可按能力名引用。
+ * 目标是否存在、层间是否允许、同层是否声明更早，全部交给 `planModules` 一次校验。
+ */
+function buildModuleNodes(layers: Record<ModuleKind, readonly LayerSlot[]>): readonly SlotNode[] {
+  const nodes: SlotNode[] = []
+  const byUnit = new Map<ModuleUnit, SlotNode>()
+  const byCapability = new Map<string, SlotNode>()
+
+  for (const kind of LAYER_ORDER) {
+    for (const slot of layers[kind]) {
+      const node: SlotNode = { layer: kind, name: slot.key, uses: [], slot }
+      nodes.push(node)
+      if (slot.capability === undefined) {
+        byUnit.set(slot.unit, node)
+      } else {
+        byCapability.set(`${kind}:${slot.capability}`, node)
+      }
+    }
+  }
+
+  for (const node of nodes) {
+    const unitDefinition = getModuleDefinition(node.slot.unit)
+    for (const target of unitDefinition.uses) {
+      const targetDefinition = getModuleDefinition(target)
+      if (targetDefinition.override !== undefined) {
+        throw new Error(`[module] ${node.layer} "${unitDefinition.name}" 引用了覆盖单元 "${targetDefinition.name}"：覆盖单元不产生视图键，请引用它接管的能力`)
+      }
+      const targetNode = targetDefinition.capability
+        ? byCapability.get(`${targetDefinition.kind}:${targetDefinition.name}`)
+        : byUnit.get(target)
+      if (targetNode === undefined) {
+        throw new Error(`[module] ${node.layer} "${unitDefinition.name}" 引用的 ${targetDefinition.kind} "${targetDefinition.name}" 不在本次定义里`)
+      }
+      node.uses.push(targetNode)
+    }
+  }
+
+  return nodes
+}
+
 /**
  * 校验并归一化定义图：**失败点越早越好**。
  *
- * 不变式：
- * 1. 每层内 `name` 唯一；普通单元不得占用能力键；能力最多被一个单元接管；
- * 2. `uses` 只能引用本层允许的层（与编译期的 `ModuleUses` 同一张表）；
- * 3. 同层只能引用**声明更早**的槽位（能力默认实现位于层首，接管后位于接管处）；
- * 4. 覆盖单元不能作为 `uses` 目标（它不产生视图键）；
- * 5. `plugins` 里 `name` 唯一（含内置插件），插件只能穿过 config / clients / services；
- * 6. store 的 seeds 图合法。
+ * 单元图交给 `@taicode/common-base/module` 内核：层间规则、同层声明序、目标存在性与释放顺序
+ * 都从 `SERVER_LAYERS` 这一份策略推出，装配器不再自己维护第二张表。这里只兜底内核管不到的：
+ *
+ * 1. 覆盖单元不能作为 `uses` 目标（它不产生视图键）；
+ * 2. `plugins` 里 `name` 唯一（含内置插件），插件只能穿过 config / clients / services；
+ * 3. store 的 seeds 图合法。
+ *
+ * 返回释放顺序（层逆序、层内逆序），`disposeUnits` 直接照此消费。
  */
-export function validateDefinition(definition: ModuleSlots, normalized: NormalizedDefinition): void {
-  const unitLayers: Record<ModuleKind, Set<ModuleUnit>> = {
-    store: new Set(normalized.layers.store.map((slot) => slot.unit)),
-    config: new Set(normalized.layers.config.map((slot) => slot.unit)),
-    client: new Set(normalized.layers.client.map((slot) => slot.unit)),
-    service: new Set(normalized.layers.service.map((slot) => slot.unit)),
-  }
+export function validateDefinition(definition: ModuleSlots, normalized: NormalizedDefinition): readonly DisposalEntry[] {
+  const plan = planModules(SERVER_LAYERS, buildModuleNodes(normalized.layers))
 
-  // 能力单元即使被接管也必须可作为 uses 目标：按能力键找槽位
-  const slotIndexByKey: Record<ModuleKind, Map<string, number>> = {
-    store: new Map(normalized.layers.store.map((slot, index) => [slot.key, index])),
-    config: new Map(normalized.layers.config.map((slot, index) => [slot.key, index])),
-    client: new Map(normalized.layers.client.map((slot, index) => [slot.key, index])),
-    service: new Map(normalized.layers.service.map((slot, index) => [slot.key, index])),
-  }
-
+  // 视图键集合：能力是能力名，普通单元是 name
+  const presentKeys = new Set<string>()
   for (const kind of LAYER_ORDER) {
-    normalized.layers[kind].forEach((slot, index) => {
-      const unitDefinition = getModuleDefinition(slot.unit)
-
-      for (const target of unitDefinition.uses) {
-        const targetDefinition = getModuleDefinition(target)
-
-        if (!ALLOWED_USES[kind].includes(targetDefinition.kind)) {
-          throw new Error(`[module] ${kind} "${unitDefinition.name}" 不能引用 ${targetDefinition.kind} "${targetDefinition.name}"：${kind} 层允许的层是 [${ALLOWED_USES[kind].join(', ') || '—'}]`)
-        }
-        if (targetDefinition.override !== undefined) {
-          throw new Error(`[module] ${kind} "${unitDefinition.name}" 引用了覆盖单元 "${targetDefinition.name}"：覆盖单元不产生视图键，请引用它接管的能力`)
-        }
-
-        const present = targetDefinition.capability ? slotIndexByKey[targetDefinition.kind].has(targetDefinition.name) : unitLayers[targetDefinition.kind].has(target)
-        if (!present) {
-          throw new Error(`[module] ${kind} "${unitDefinition.name}" 引用的 ${targetDefinition.kind} "${targetDefinition.name}" 不在本次定义里`)
-        }
-
-        if (targetDefinition.kind === kind) {
-          const targetIndex = slotIndexByKey[kind].get(targetDefinition.name)!
-          if (targetIndex >= index) {
-            throw new Error(`[module] ${kind} "${unitDefinition.name}" 引用了同层的 "${targetDefinition.name}"，但后者声明在它之后：同层只能引用更早声明的单元`)
-          }
-        }
-      }
-    })
+    for (const slot of normalized.layers[kind]) {
+      presentKeys.add(`${kind}:${slot.key}`)
+    }
   }
 
   const pluginNames = new Set<string>()
@@ -301,14 +334,15 @@ export function validateDefinition(definition: ModuleSlots, normalized: Normaliz
       if (targetDefinition.override !== undefined) {
         throw new Error(`[plugin] "${pluginDefinition.name}" 引用了覆盖单元 "${targetDefinition.name}"：请引用它接管的能力`)
       }
-      const present = targetDefinition.capability ? slotIndexByKey[targetDefinition.kind].has(targetDefinition.name) : unitLayers[targetDefinition.kind].has(target)
-      if (!present) {
+      if (!presentKeys.has(`${targetDefinition.kind}:${targetDefinition.name}`)) {
         throw new Error(`[plugin] "${pluginDefinition.name}" 引用的 ${targetDefinition.kind} "${targetDefinition.name}" 不在本次定义里`)
       }
     }
   }
 
   resolveSeedOrder(definition)
+
+  return plan.disposal.map((node) => ({ kind: node.layer, slot: node.slot }))
 }
 
 /** 建运行期单元表（校验 + 空槽位；此时还没有任何单元被构造） */
@@ -333,13 +367,14 @@ export function createUnitRegistry<Env>(server: UnitSource, env: AppEnv<Env>, lo
     plugins: normalizePlugins(definition, configAccess, stores),
   }
 
-  validateDefinition(definition, normalized)
+  const disposal = validateDefinition(definition, normalized)
 
   let closed = false
 
   const registry: UnitRegistry<Env> = {
     definition,
     layers: normalized.layers,
+    disposal,
     plugins: normalized.plugins,
     env,
     log,
@@ -647,7 +682,7 @@ export async function cleanStores(registry: UnitRegistry): Promise<ReadonlySet<s
   return cleaned
 }
 
-/** 关闭序：service → client → config → store，层内逆声明序；单点失败记录后继续 */
+/** 关闭序：层逆序、层内逆声明序，由 `validateDefinition` 一次算出；单点失败记录后继续 */
 export async function disposeUnits(registry: UnitRegistry): Promise<void> {
   const values: Record<ModuleKind, Record<string, unknown>> = {
     service: registry.services,
@@ -656,17 +691,15 @@ export async function disposeUnits(registry: UnitRegistry): Promise<void> {
     store: registry.stores,
   }
 
-  for (const kind of [...LAYER_ORDER].reverse()) {
-    for (const slot of [...registry.layers[kind]].reverse()) {
-      const unitDefinition = getModuleDefinition(slot.unit)
-      if (unitDefinition.dispose === undefined) {
-        continue
-      }
-      try {
-        await unitDefinition.dispose(values[kind][slot.key])
-      } catch (error) {
-        registry.log.error({ unit: `${kind}:${slot.key}`, stage: 'shutdown', err: error }, '[module] dispose failed')
-      }
+  for (const { kind, slot } of registry.disposal) {
+    const unitDefinition = getModuleDefinition(slot.unit)
+    if (unitDefinition.dispose === undefined) {
+      continue
+    }
+    try {
+      await unitDefinition.dispose(values[kind][slot.key])
+    } catch (error) {
+      registry.log.error({ unit: `${kind}:${slot.key}`, stage: 'shutdown', err: error }, '[module] dispose failed')
     }
   }
 }
