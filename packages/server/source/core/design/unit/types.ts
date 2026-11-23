@@ -57,7 +57,7 @@ export interface AppIdentity {
 /**
  * 一条**服务级**角色声明（`defineServer({ roles })` 的元素）。
  *
- * 元数据在服务上声明一次，路由用 `routerSchema({ permissions })` 只写 key 引用——否则同一个
+ * 元数据在服务上声明一次，路由用 `routerSchema({ roles })` 只写 key 引用——否则同一个
  * key 会在 N 条路由上出现 N 份副本，改一次名字要改 N 处，而权限中心按 key 幂等写入，最后
  * 谁覆盖谁取决于路由注册顺序。
  */

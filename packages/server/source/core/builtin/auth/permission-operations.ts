@@ -4,7 +4,7 @@
  * **唯一来源是 OpenAPI 文档**：文档里的 `paths` 就是本服务对外的完整操作面。权限目录直接
  * 从文档提取，不再自建第二份路由注册表——两套来源必然漂移。
  *
- * `x-roles` 是**角色 key 数组**（来自 `routerSchema({ permissions })`），不是角色
+ * `x-roles` 是**角色 key 数组**（来自 `routerSchema({ roles })`），不是角色
  * 声明对象：元数据由 `defineServer({ roles })` 声明一次，与操作目录一起上报。
  */
 
