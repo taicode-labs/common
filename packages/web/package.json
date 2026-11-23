@@ -30,6 +30,10 @@
       "types": "./output/services/*/index.d.ts",
       "default": "./output/services/*/index.js"
     },
+    "./module": {
+      "types": "./output/module/index.d.ts",
+      "default": "./output/module/index.js"
+    },
     "./utils/*": {
       "types": "./output/utils/*/index.d.ts",
       "default": "./output/utils/*/index.js"
