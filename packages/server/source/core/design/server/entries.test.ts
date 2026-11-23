@@ -480,6 +480,57 @@ describe('plugins', () => {
 
     await expect(createTestServer(server)).rejects.toThrow(/不能引用 store/)
   })
+
+  it('业务生命周期阶段：setup 在装配尾部，teardown 在单元释放之前', async () => {
+    const seen: string[] = []
+    const database = defineStore({
+      name: 'database',
+      create: () => ({ marker: 'db' }),
+      dispose: () => {
+        seen.push('dispose:database')
+      },
+    })
+
+    const server = defineServer({
+      app: identity,
+      stores: [database],
+      configs: [],
+      services: [],
+      routes: [],
+      lifecycles: [
+        {
+          name: 'warmup',
+          direction: 'setup',
+          layers: ['store'],
+          run: (node, value) => {
+            if (node.name === 'database') {
+              seen.push(`setup:${node.kind}:${(value as { marker: string }).marker}`)
+            }
+          },
+        },
+        {
+          name: 'stop',
+          direction: 'teardown',
+          layers: ['store'],
+          run: (node) => {
+            if (node.name === 'database') {
+              seen.push(`stop:${node.kind}`)
+            }
+          },
+        },
+      ],
+    })
+
+    const ts = await createTestServer(server)
+
+    try {
+      expect(seen).toEqual(['setup:store:db'])
+    } finally {
+      await ts.app.close()
+    }
+
+    expect(seen).toEqual(['setup:store:db', 'stop:store', 'dispose:database'])
+  })
 })
 
 describe('startServer', () => {

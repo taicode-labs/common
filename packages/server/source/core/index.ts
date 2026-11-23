@@ -56,6 +56,11 @@ export type {
   ViewOf,
 } from './design/unit/define.js'
 
+// ── 分层策略 ──────────────────────────────────────────────────────────────
+// `serverLayers` 是 store / config / client / service 四层的依赖与 `create(ctx)` 环境输入
+// 的唯一来源：装配期校验、构造顺序与 ctx 都从它推出。类型层由 `ModuleUses` 表达。
+export { serverLayers } from './design/server/boot/layers.js'
+
 // ── 能力单元 ──────────────────────────────────────────────────────────────
 // `auth` / `rateLimit` 是框架声明的固定视图键：契约由这里导出，默认实现随能力单元提供。
 // 服务仓用 `defineService({ name, override: auth, … })` / `defineStore({ name, override: rateLimit, … })`

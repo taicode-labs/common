@@ -45,6 +45,31 @@ export interface ServerDefinition<
    * `definePlugin` 的产物。插件自己用 `uses` 声明依赖，`ctx` 只出现声明过的单元。
    */
   readonly plugins?: readonly AnyPlugin[]
+  /**
+   * 业务自定义生命周期阶段：`setup` 在 `ready` / 基线任务 / seed 之后执行，`teardown`
+   * 在单元释放之前执行。阶段只拿到「层 + 视图键 + 构造后的值」，按声明序串行。
+   */
+  readonly lifecycles?: readonly ServerLifecyclePhase[]
+}
+
+/** 生命周期阶段看到的单元视图：层 + 视图键（能力槽位是能力名） */
+export interface ServerLifecycleNode {
+  readonly kind: ModuleKind
+  readonly name: string
+}
+
+/**
+ * 业务自定义生命周期阶段。
+ *
+ * - `setup`：按层序 + 层内声明序；`teardown`：按层逆序 + 层内逆序；
+ * - `layers` 收窄到指定层（teardown 时列表本身也逆序）；
+ * - `value` 是该单元构造后的值（config 是当前活视图）；teardown 阶段执行时值仍然可用。
+ */
+export interface ServerLifecyclePhase {
+  readonly name: string
+  readonly direction: 'setup' | 'teardown'
+  readonly layers?: readonly ModuleKind[]
+  run(node: ServerLifecycleNode, value: unknown): void | Promise<void>
 }
 
 /**
@@ -255,6 +280,23 @@ export function defineServer<Stores extends readonly StoreUnit[] = readonly Stor
   }
   if (definition.plugins !== undefined && !Array.isArray(definition.plugins)) {
     throw new Error('[server] defineServer 的 plugins 必须是数组（没有插件就省略）')
+  }
+  if (definition.lifecycles !== undefined && !Array.isArray(definition.lifecycles)) {
+    throw new Error('[server] defineServer 的 lifecycles 必须是数组（没有阶段就省略）')
+  }
+
+  const lifecycleNames = new Set<string>()
+  for (const phase of definition.lifecycles ?? []) {
+    if (typeof phase?.name !== 'string' || phase.name === '') {
+      throw new Error('[server] lifecycles 里每个阶段必须有非空 name')
+    }
+    if (typeof phase.run !== 'function') {
+      throw new Error(`[server] lifecycles 阶段 "${phase.name}" 缺少 run`)
+    }
+    if (lifecycleNames.has(phase.name)) {
+      throw new Error(`[server] lifecycles 里阶段名重复："${phase.name}"：日志与报错按 name 定位`)
+    }
+    lifecycleNames.add(phase.name)
   }
 
   assertServerRoleKeys(identity.service, definition)

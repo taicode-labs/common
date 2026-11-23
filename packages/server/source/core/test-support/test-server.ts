@@ -12,6 +12,7 @@ import {
   registerSurfacesOn,
   resolveAppEnv,
   runReadyTasks,
+  runSetupLifecycles,
 } from '../design/server/boot/modules.js'
 import { cleanSeeds, runSeeds } from '../design/server/boot/seeds.js'
 import { runBootStage } from '../builtin/logging/stage.js'
@@ -220,6 +221,9 @@ async function assemble<Env, Stores extends readonly StoreUnit[], Configs extend
       // seed 可能写配置源：同一次装配内读到的必须已经是新值
       await registry.configRefresh.refresh()
     }
+
+    // 与生产同一条路径：业务阶段在 seed 之后、监听之前
+    await runBootStage(log, 'lifecycle', () => runSetupLifecycles(registry), () => ({ phases: registry.lifecycles.filter((phase) => phase.direction === 'setup').length }))
   } catch (error) {
     // `[boot] failed` 已由 `runBootStage` 打过一次：这里只负责释放已构造的单元并原样抛出
     await registry.close()

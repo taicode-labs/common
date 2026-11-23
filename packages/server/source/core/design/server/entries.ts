@@ -12,6 +12,7 @@ import {
   registerSurfacesOn,
   resolveAppEnv,
   runReadyTasks,
+  runSetupLifecycles,
 } from './boot/modules.js'
 import { runSeeds } from './boot/seeds.js'
 import { attachSignalHandlers } from './boot/signal.js'
@@ -142,6 +143,9 @@ export async function startServer<Env, Stores extends readonly StoreUnit[], Conf
       // seed 可能写配置源（如 SystemConfig 表）：同一次装配内读到的必须已经是新值
       await registry.configRefresh.refresh()
     }
+
+    // 业务阶段放在最后：单元、路由、基线任务与 seed 都已就绪
+    await runBootStage(log, 'lifecycle', () => runSetupLifecycles(registry), () => ({ phases: registry.lifecycles.filter((phase) => phase.direction === 'setup').length }))
 
     await runBootStage(log, 'listen', () => app.listen({ port: resolvePort(env), host: DEFAULT_HOST }), () => ({ address: formatAddress(app) }))
   } catch (error) {
