@@ -5,8 +5,8 @@
 > 状态：**已裁定并已实现**——`createTestServer` / `reprovision()` / `reset()` 已落地，现行契约以 `design.md` §7 为准；本文保留逐条裁定理由与尚未落地的部分（§7 交付项）。
 > **2026-11-04 复核后修订（三处方向性修正）**：① 撤销 `syncTestSchemaStructure`（结构归 npm script，§2.3）；② 撤销 `resetTestData()`（重置只留 `reprovision()` 一条路，§4）；③ `signIn()`/`signOut()` 直接打**真实登录/登出路由 + 真实账号密码**，不设 `defineTestAuth` 适配层（§6.3）。
 >
-> **落地后二次修订（beta.10 实现真相）**：重置入口定名 **`reprovision()`**（不是 `resetServer()`——它已经在 `TestServer` 下面，不必重复 `server`）；`flushServices()` 与 `cleanServerData()` **都不作为公开 API 存在**：前者被 `app.close()` 里的逐单元 `dispose()` 完全替代，后者的职责下沉为 boot 层的清理步骤（§3.3，现为 `cleanSeeds()`）；`reset` 相位**整体删除**（§3.2）；`createTestServer()` 的返回值**不得外漏装配期产物**（如 `UnitRegistry`，§5.2）。
-> **2026-11-20 口径同步**：`clean` 收敛为 **seed 专用**——任何单元（含 store）都没有 `clean` 槽位，数据清理与预置数据成对写在 `defineStoreSeed` 里，由 `cleanSeeds()` 逆序调用（`design.md` §4.8）；config 由 `reset()` 重跑，client / service 的内存态归 `reprovision()`（§4.1 / §7）。本文早期章节的 `cleanUnits()` / store `clean()` 已被 seed `clean` 取代，保留为历史裁定；本文其它 `resources` / `setup()` 等旧生命周期名词，现行等价物是 `create` / `init`。
+> **落地后二次修订（beta.10 实现真相）**：重置入口定名 **`reprovision()`**（不是 `resetServer()`——它已经在 `TestServer` 下面，不必重复 `server`）；`flushServices()` 与 `cleanServerData()` **都不作为公开 API 存在**：前者被 `app.close()` 里的逐单元 `dispose()` 完全替代，后者的职责下沉为 boot 层的清理步骤（§3.3，现为 `cleanSeeds()` / `cleanStores()`）；`reset` 相位**整体删除**（§3.2）；`createTestServer()` 的返回值**不得外漏装配期产物**（如 `UnitRegistry`，§5.2）。
+> **口径同步（现行）**：`clean` 分两层，都叫 `clean`——`seed.clean`（软复位：按自己写下的标记精确回滚，`reset()` 调用，可并行）与 `store.clean`（硬复位：整体清空 store 拥有的全部数据，`reset({ full: true })` / `reprovision()` 调用，不可与同库并行）。数据初始化仍成对写在 `defineStoreSeed` 里；config 由 `reset()` 重跑，client / service 的内存态归 `reprovision()`（`design.md` §4.1 / §4.8 / §7.3）。本文早期章节的 `cleanUnits()` 已被两层 `clean` 取代，保留为历史裁定；本文其它 `resources` / `setup()` 等旧生命周期名词，现行等价物是 `create` / `init`。
 > 命名：`T*` = test-support 系列提案；同期的 `N*`（接口细化）、`M*`（落地）、`P*`（引导关闭）系列均已取代归档，见 `README.md`。
 
 ---
@@ -39,12 +39,12 @@
 |---|---|---|---|
 | **T1** | 导出 `loadTestEnvironment` / `resolveTestDatabase` / `assertTestDatabaseSchema` / `deriveTestDatabaseUrl` 给工具进程 | **否**。业务只提供基础 ENV，其余 `.env` 分层由 common 按场景自动加载；不导出这一堆、也不定义「common 会自动加载哪些环境变量」的清单 | §2 |
 | **T1b** | `syncTestSchemaStructure` 作为框架 API 存在 | **删除该 API**。数据库结构初始化本来就是 npm script 里跑 prisma 的事；store 的 `create` / `init` 每次装配都会执行一次，同样能做这件事。框架不需要第三条路径 | §2.3 |
-| **T2** | 新增通用 `truncateTestSchema` | **改为契约**：清数据本来就是实例重置的一部分；**不单独暴露公开方法**，能力下沉为 seed 的 `clean` 与 boot 层的 `cleanSeeds()`（仅清 seed 自己写下的数据） | §3 |
+| **T2** | 新增通用 `truncateTestSchema` | **改为契约**：清数据本来就是实例重置的一部分；**不单独暴露公开方法**，能力下沉为 `seed.clean`（精确回滚）与 `store.clean`（整体清空），由 boot 层的 `cleanSeeds()` / `cleanStores()` 编排 | §3 |
 | **T3** | `truncateTestSchema` 作为独立场景 / 独立代码存在 | **删除**。不存在这个场景，也不存在这个 API | §3.4 |
 | **T3b** | `resetTestData()` 吸收清理与 `onReady` 副作用重放 | **删除该方法**。清理、ready 重放与内存态重置都归 `reprovision()`——只清数据必然漏掉 ready 副作用与内存态，那正是原 bug 的根因 | §4 |
 | **T4** | `resetServer()`：清数据 **+** 重跑 server 完整生命周期，把实例恢复到「刚装配完」 | **采纳并改名 `reprovision()`**，作为「重置的唯一入口」——**它同时取代 `resetTestData()` 与 `cleanServerData()`**（两者都不存在，见 T3b） | §5 |
 | **T5** | —（新增） | `TestServer` 提供 `signIn()` / `signOut()`，走**真实登录/登出路由**与真实账号密码，不做任何替身 | §6 |
-| **T6** | `clearQueueNamespace` 上提框架 | **降级**：队列 key 属于「服务数据」，归持有队列的 store 的 seed `clean()`；框架只留 `redis-queue` 的 `test` 出口 | §7 |
+| **T6** | `clearQueueNamespace` 上提框架 | **降级**：队列 key 属于「服务数据」，整体清 namespace 归持有队列的 store 的 `clean()`（硬复位），精确回滚归对应 seed 的 `clean()`；框架只留 `redis-queue` 的 `test` 出口 | §7 |
 | **T7** | `verify()` 的 `accessControls` 放宽 | **并入 T4**：它是「构造非法值验证降级」的连带需求，跟 `reprovision()` 的验收一起做 | §5.5 |
 | **T8** | 可注入 `Clock` | **符合预期**，维持设计卡，不进 beta.10 | §9 |
 | **T9** | 框架接管 `Date` 的可替换性 | **不做**。不是 common 该考虑的；vitest 对 `Date` 的 mock 支持已经够用 | §11 |
@@ -56,7 +56,7 @@
 | ID | 缺口 | 判据 | 优先级 | 风险 | 预估 |
 |---|---|---|---|---|---|
 | **T1** | 环境加载收口（**不新增导出**）+ **删除 `syncTestSchemaStructure`**（结构归 npm script） | C4 | **P0** | 低 | 净减 ~120 行 |
-| **T2** | 数据清理契约 seed `clean()` + boot 层 `cleanSeeds()`（**无公开方法**） | C1+C4 | **P0** | 中 | ~120 行 + 测试 |
+| **T2** | 数据清理契约 `seed.clean()` / `store.clean()` + boot 层 `cleanSeeds()` / `cleanStores()`（**无公开方法**） | C1+C4 | **P0** | 中 | ~120 行 + 测试 |
 | **T3** | `ready` 副作用重放（`reprovision()` 的内部环节，**不再有 `resetTestData()`**） | C1+C4 | **P1** | 中 | 并入 T4 |
 | **T4** | `TestServer.reprovision()`（**取代 `resetTestData()` / `cleanServerData()`**：清理 + ready 重放 + 重新装配） | C1+C4 | **P1（已实现）** | 高 | ~170 行 + 测试 |
 | **T5** | `TestServer.signIn()` / `signOut()` | C1+C4 | **P1** | 中 | ~80 行 + 测试 |
@@ -122,12 +122,12 @@
 
 ---
 
-## 3. T2：数据清理契约 —— seed 的 `clean()`
+## 3. T2：数据清理契约 —— seed / store 的 `clean()`
 
-> **口径已修订（T4 seed 落地后）**：早期裁定把 `clean` 作为 store 槽位、把编排放在 `cleanUnits()`。
-> 现行实现**没有 store `clean` 槽位**：数据初始化与清理成对写在 `defineStoreSeed` 里，
-> `cleanSeeds()` 逆序调用 seed 的 `clean`（`design.md` §4.1 / §4.8）。下面保留原始判断，
-> 契约以 seed 为准。
+> **口径已定型**：早期裁定把 `clean` 作为 store 槽位、把编排放在 `cleanUnits()`。现行实现保留
+> **两个同名钩子**：`seed.clean` 精确回滚自己写下的标记（软复位），`store.clean` 整体清空它拥有的
+> 数据（硬复位）。`cleanSeeds()` / `cleanStores()` 负责编排（`design.md` §4.1 / §4.8 / §7.3）。
+> 下面保留原始判断，并列出现行两层的边界。
 
 ### 3.1 现状
 
@@ -148,28 +148,47 @@ export const baselineTodosSeed = defineStoreSeed<MemoryStore>({
 })
 ```
 
-为什么**不在 store 上清整张表**：一个 store 的数据有多种来源（预置数据、服务运行期写入、测试
-手工写入），`TRUNCATE` / `deleteMany` 既分不清哪些该留，也容易在 service 仍持有数据时误删。
-清理粒度必须是「seed 写下的标记」，所以框架**不提供 store `clean` 槽位**，也没有第二道整体清理。
+为什么**保留两层**：一个 store 的数据有多种来源（预置数据、服务运行期写入、测试手工写入）。
+
+- `seed.clean` 回答「我写了什么」：按标记逐条回滚，只动自己的数据，因此适合同库并行；
+- `store.clean` 回答「这些数据存在哪、怎么全清」：`TRUNCATE` / 删 key 前缀 / 清内存结构，
+  连运行期与手工写入一起清掉；它只在硬复位（`reset({ full: true })` / `reprovision()`）使用，
+  要求没有在途请求，且不能与同库并行测试文件同时使用。
+
+硬复位先按 store 声明序清空，再跳过这些 store 下 seed 的 `clean`（数据已经没了）。软复位只用
+`seed.clean`，清不到的部分就留着——用例靠唯一数据隔离。
 
 config 由 `reset()` 整体重跑；client / service 的内存态（限流桶、缓存）属于「重新装配」，那是
 `reprovision()` 的事（`design.md` §4.1 / §7）。
 
-结构（表 / 索引 / 序列）不归 seed `clean` 管：它在 store 的 `create` / `init` 或 npm script 里
-就已经被建好了（§2.3）。
+结构（表 / 索引 / 序列）不归 `clean` 管：它在 store 的 `create` / `init` 或 npm script 里
+就已经被建好了（§2.3）。`store.clean` 只清数据，不 `DROP` 结构。
 
 （旧的 `reset` 相位**整体删除**：不复位实例却想复位世界，必然漏掉装配期只跑一次的东西；内存态一律交给重新装配。）
 
-### 3.3 编排在 boot 层：`cleanSeeds()`，没有公开方法
+### 3.3 编排在 boot 层：`cleanSeeds()` / `cleanStores()`，没有公开方法
 
-清理需要两件事：知道有哪些 seed、知道先清谁。**这两件事都是装配层的事实**，所以编排落在 `core/boot/seeds.ts`：
+清理需要两件事：知道有哪些 seed / store、知道先清谁。**这两件事都是装配层的事实**，所以编排落在
+`core/boot/seeds.ts` 与 `core/boot/modules.ts`：
 
 ```ts
-// 框架内部（core/boot/seeds.ts），不从包对外导出
-/** seed 执行序的逆序；第一个失败即冒泡。 */
-export async function cleanSeeds(registry: UnitRegistry): Promise<void> {
+// 框架内部（core/boot/modules.ts）：硬复位第一道，按 store 声明序整体清空
+export async function cleanStores(registry: UnitRegistry): Promise<ReadonlySet<string>> {
+  const cleaned = new Set<string>()
+  for (const slot of registry.layers.store) {
+    const definition = getModuleDefinition(slot.unit)
+    if (definition.clean === undefined) continue
+    await definition.clean(registry.stores[slot.key])
+    cleaned.add(slot.key)
+  }
+  return cleaned   // 交给 seed 清理跳过
+}
+
+// 框架内部（core/boot/seeds.ts）：seed 执行序的逆序；第一个失败即冒泡
+export async function cleanSeeds(registry: UnitRegistry, options: CleanSeedsOptions = {}): Promise<void> {
   const order = resolveSeedOrder(registry.definition)
   for (const entry of [...order].reverse()) {
+    if (options.skipStores?.has(entry.storeName) === true) continue   // 已被 store.clean 整体清空
     const definition = getStoreSeedDefinition(entry.seed)
     if (definition.clean === undefined) continue
     await definition.clean(registry.stores[entry.storeName], { env: registry.env, log: registry.log })
@@ -183,27 +202,30 @@ export async function cleanSeeds(registry: UnitRegistry): Promise<void> {
 
 ### 3.4 边界
 
-- **不提供 `truncateTestSchema`**：不存在「只清某张表 / 某个 schema」的合法场景。清理粒度由写下数据的 seed 界定；SQL 属于各仓 seed 的实现细节（它才认识自己的连接对象与方言），框架只认 seed 的 `clean`——这正是 C2 的界。
-- **不提供 store `clean`**：见 §3.2。`cleanSeeds()` 不兜底：没写 `clean` 的 seed 在复位后会残留。
+- **不提供 `truncateTestSchema`**：不存在「只清某张表 / 某个 schema」的合法场景。清理粒度由写下数据的 seed（精确回滚）或 store（整体清空）界定；SQL 属于各仓 store / seed 的实现细节（它才认识自己的连接对象与方言），框架只认两个 `clean`——这正是 C2 的界。
+- **两层各管一段**：软复位只跑 `seed.clean`，没写 `clean` 的 seed 会残留；硬复位先跑 `store.clean`（整体清空），再跳过这些 store 的 seed `clean`。`cleanSeeds()` 对未声明 `clean` 的 seed 不兜底。
 - **不提供 `cleanServerData()`**：见 §3.3，它的职责就是 `reset()` / `reprovision()` 内部的一个步骤。
 - **不保留 `flushServices()`**：它原本的唯一用途是「在 truncate 之前把缓冲区写入落库」，而这件事在 `app.close()` 里已经白送了——关闭流程的 `disposeServices()` 逐单元调 `dispose()`，缓冲落盘本来就归 `dispose()`。保留 `flushServices()` 会造出「`dispose()` 兼任 flush」这条靠人自觉的隐含契约，删掉它反而把语义理清了。
 - **闸门不变**：`reset()` / `reprovision()` 先过 `assertCleanableEnvironment(env.ENV)`，且看的是**装配快照**（事后改 `process.env.ENV` 不改变结论）。
-- **失败即抛出**：清理没做干净还继续跑，后面全是伪绿。
-- **不碰结构**：任何 `DROP` / `ALTER` / `prisma db push` 都不属于这里。表结构在 store 的 `create` / `init` 或 npm script 里建，seed 的 `clean` 只清行（详见 §2.3 的撤销裁定）。
-- **预置数据成对声明 `load` / `clean`**：复位由「`cleanSeeds()`（seed 逆序）→ 重放 readyTasks → 重放 store seeds → 重跑 configs」完成。`clean` 可选，但不写就不会被清——没有 store 级 `clean` 兜底；测试里手工写入（不经 seed）的行同理，用例靠唯一数据隔离。
+- **失败即抛出**：清理没做干净还继续跑，后面全是伪绿；任一 `clean` 失败即中止，后续 store / seed 都不再清理。
+- **不碰结构**：任何 `DROP` / `ALTER` / `prisma db push` 都不属于这里。表结构在 store 的 `create` / `init` 或 npm script 里建，`clean` 只清数据（详见 §2.3 的撤销裁定）。
+- **预置数据成对声明 `load` / `clean`**：软复位由「`cleanSeeds()`（seed 逆序）→ 重放 readyTasks → 重放 store seeds → 重跑 configs」完成；硬复位在 `cleanSeeds()` 前多一道 `cleanStores()`。seed `clean` 可选，但不写就不会被软复位清掉；要把手工 / 运行期数据也清掉，就声明 `store.clean` 并走硬复位——代价是不能与同库并行测试。
 
 ### 3.5 验收
 
 | 用例 | 期望 |
 |---|---|
-| seed `load` 写入的行，且声明了 `clean` | `reset()` 后消失，`load` 重放后回到基线 |
-| seed `load` 写入的行，未声明 `clean` | `reset()` 后**残留**（框架不兜底） |
-| 测试里手工 `create` 一行（不经 seed）后 `reset()` | 保留；用例靠唯一数据隔离，不指望 reset 清手工数据 |
-| seed 的 `clean` 抛错 | 冒泡，后续 seed 的 `clean` 与重放都不执行 |
+| seed `load` 写入的行，且声明了 `clean` | 软 `reset()` 后消失，`load` 重放后回到基线 |
+| seed `load` 写入的行，未声明 `clean` | 软 `reset()` 后**残留**（框架不兜底） |
+| 测试里手工 `create` 一行（不经 seed）后软 `reset()` | 保留；用例靠唯一数据隔离，不指望 reset 清手工数据 |
+| 测试里手工 `create` 一行后 `reset({ full: true })` | 消失，store 被整体清空后重新装载基线 |
+| store 声明了 `clean` | 硬复位按 store **声明序**执行；这些 store 的 seed `clean` 被跳过 |
+| store 未声明 `clean` | 硬复位跳过该 store，它的 seed 仍按标记回滚 |
+| 任一 `clean` 抛错 | 冒泡，后续 store / seed 的 `clean` 与重放都不执行 |
 | `ENV=production` | 抛错，一个 `clean` 都不跑 |
 | 多个 seed 声明了 `clean` | 按 seed 执行序**逆序**执行 |
 | `TestServer` 的键集 | **只有** `app / env / stores / configs / clients / services / log / routes / api / reset / reprovision`（`api` 由 T3 提案追加），没有 `registry` / `testData` / `cleanServerData` / `flushServices` |
-| `defineStore({ clean })` | 类型层面即不可写——`StoreDefinition` 没有 `clean` 槽位 |
+| `defineStore({ clean })` | 类型层面可写；`clean` 必须是函数，定义期校验 |
 
 ---
 
@@ -225,7 +247,7 @@ export async function cleanSeeds(registry: UnitRegistry): Promise<void> {
 - `TestServer.resetTestData()` **从接口删除**；`core/test-support/testdata.ts` 里的 `resetTestData()` 内部函数一并删除（其能力被 §3 的 seed `clean` 契约与 §5 的 `reprovision()` 完整覆盖）；
 - `TestServer.cleanServerData()` **不存在**：清理是 `reprovision()` 内部的第 2 步，不是第二个入口（§3.3）；
 - `flushServices()` **也不存在**：「先把缓冲写入落库」由 `app.close()` 里的逐单元 `dispose()` 承担——那是同一件事的同一个位置；
-- 装载 / 清理原语保留为**内部函数**（`core/boot/seeds.ts` 的 `runSeeds()` / `cleanSeeds()`），只被装配链路与 `reset()` / `reprovision()` 调用；**不从包里导出**（业务侧只写 `defineStoreSeed` 模块并列进 store 的 `seeds` 数组，见 `design.md` §4.8）；
+- 装载 / 清理原语保留为**内部函数**（`core/boot/seeds.ts` 的 `runSeeds()` / `cleanSeeds()`、`core/boot/modules.ts` 的 `cleanStores()`），只被装配链路与 `reset()` / `reprovision()` 调用；**不从包里导出**（业务侧只写 `defineStoreSeed` 模块并列进 store 的 `seeds` 数组，见 `design.md` §4.8）；
 - `TestServer.seeds`（已发现的 seed 名单）**不存在**：它是装配期的中间产物，而它唯一的用法「再装一遍基线」正是 `reprovision()` 本身。外面既没有 `runSeeds` 可拿它做什么，也没有第二个入口需要它——挂出去只会让人以为「我该自己编排装载顺序」，与 `registry` 是同一类外漏；
 
 ### 4.3 迁移：32 处 `beforeEach` 怎么改
@@ -301,7 +323,7 @@ interface Assembly<...> extends TestServer<...> {
 async function assemble(...): Promise<TestServer<...>> { … }
 ```
 
-理由是**分层职责**：`UnitRegistry` 存在唯一意义是给 `reprovision()` 排清理序，而这个能力已经下沉为 `cleanSeeds()`（§3.3）。一旦它在返回值上，测试就能绕过 `reprovision()` 自己拼清理流程——那又是「两条路径」的老问题。
+理由是**分层职责**：`UnitRegistry` 存在唯一意义是给 `reprovision()` 排清理序，而这个能力已经下沉为 `cleanSeeds()` / `cleanStores()`（§3.3）。一旦它在返回值上，测试就能绕过 `reprovision()` 自己拼清理流程——那又是「两条路径」的老问题。
 
 用法（**只在需要重新供给内存态时调用**，不是 `beforeEach` 的默认动作）：
 
@@ -455,7 +477,7 @@ signIn: async (credentials) => {
 
 ### 7.2 结论
 
-上一版把它当成框架级缺口，**判断偏了**：队列 key 属于「服务数据」，和数据库表是同一层东西。按现行设计，它由挂在**持有 Redis 的那个 store** 上的 seed 声明 `clean`（store 本身没有 `clean` 槽位，`design.md` §4.8）：
+上一版把它当成框架级缺口，**判断偏了**：队列 key 属于「服务数据」，和数据库表是同一层东西。按现行设计，整体清 namespace 由**持有 Redis 的那个 store** 的 `clean` 承担（硬复位），精确回滚由挂在它上面的 seed 的 `clean` 承担（软复位，`design.md` §4.8）：
 
 ```ts
 // 各仓自己的 store 定义里（一处，不是每个测试文件一处）
@@ -595,7 +617,7 @@ account 的 `packages/server/testing/`（装配/身份/请求/`given.*`）**不�
 | 工具进程的环境结算 API（`loadTestEnvironment` / `resolveTestDatabase` / …） | 与 §2 裁定冲突：顺序即安全前提，不能交回调用方 | 不导出 |
 | **`syncTestSchemaStructure`（已存在的导出）** | 结构初始化是 npm script 的事，框架不该再供第三条路径；且「同步策略」属于仓库 | **撤销**（§2.3）。各仓改用自家同步脚本，`schema-sync.ts` 与测试一起删 |
 | **`resetTestData()`（已存在的方法与内部函数）** | 它与 `reprovision()` 是两条并行重置路径，选错必漏 ready 副作用与内存态（§4.1 的真 bug） | **撤销**（§4）。重置只留 `reprovision()` |
-| **`cleanServerData()`（上一版提案里的公开方法）** | 清理必须在 `app.close()` 之前，注定是 `reprovision()` 的第 2 步；开成公开方法就是“两条路径”重演 | **不提供**（§3.3）。能力下沉为 boot 层的 `cleanSeeds()`（原 `cleanUnits()`） |
+| **`cleanServerData()`（上一版提案里的公开方法）** | 清理必须在 `app.close()` 之前，注定是 `reprovision()` 的第 2 步；开成公开方法就是“两条路径”重演 | **不提供**（§3.3）。能力下沉为 boot 层的 `cleanSeeds()` / `cleanStores()`（原 `cleanUnits()`） |
 | **`flushServices()`（已存在的公开方法）** | 它只是在代替单元 `dispose()` 做落盘，而 `app.close()` 已经会跑 `dispose()`；且它的失败被吞，是偶发红最难查的形态 | **撤销**（§4.2 / §5.4） |
 | `TestServer.registry`（装配期单元表） | 把 boot 层的 `UnitRegistry` 变成上层公开契约，测试就能绕过 `reprovision()` 自己编清理流程 | **不提供**（§5.2）。单元只活在 `assemble()` 的闭包里 |
 | `truncateTestSchema` | 不存在「只清一部分」的合法场景（§3.4） | 不提供；由 seed `clean` 契约替代 |

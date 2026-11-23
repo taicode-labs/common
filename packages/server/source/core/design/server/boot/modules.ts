@@ -614,6 +614,39 @@ export async function runReadyTasks(registry: UnitRegistry): Promise<void> {
 // 释放 / 复位
 // ────────────────────────────────────────────────────────────
 
+/**
+ * **硬复位**：按 store 声明序调用每个 store 的 `clean`，整体清空它拥有的全部数据。
+ *
+ * 与 `cleanSeeds()` 的分工见 `StoreDefinition.clean` 的注释：这里不知道 seed 写下的标记，
+ * 只按「谁拥有这份数据」清空，因此 seed / 运行期 / 手工写入与 store 自己的内存态都会消失；
+ * 结构（表 / 索引 / 命名空间 / 连接）保留，实例继续可用。
+ *
+ * 返回**实际执行了 `clean` 的 store 视图键集合**：调用方据此跳过这些 store 下 seed 的
+ * `clean`——数据已经整体没了，再按标记回滚只会踩空。
+ *
+ * 只在可清理环境、且确认没有在途请求时调用：实现可能在删表 / 删 key，与正在处理的请求并发
+ * 不是这个钩子能承受的语义。失败即抛（带 `store:<name>` 归属），后续 store 不再清理。
+ */
+export async function cleanStores(registry: UnitRegistry): Promise<ReadonlySet<string>> {
+  const cleaned = new Set<string>()
+
+  for (const slot of registry.layers.store) {
+    const unitDefinition = getModuleDefinition(slot.unit)
+    if (unitDefinition.clean === undefined) {
+      continue
+    }
+    try {
+      await unitDefinition.clean(registry.stores[slot.key])
+    } catch (error) {
+      throw withFailureUnit(error, `store:${slot.key}`)
+    }
+    cleaned.add(slot.key)
+    registry.log.debug({ unit: `store:${slot.key}`, stage: 'reset' }, '[module] cleaned')
+  }
+
+  return cleaned
+}
+
 /** 关闭序：service → client → config → store，层内逆声明序；单点失败记录后继续 */
 export async function disposeUnits(registry: UnitRegistry): Promise<void> {
   const values: Record<ModuleKind, Record<string, unknown>> = {

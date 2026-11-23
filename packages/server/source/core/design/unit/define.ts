@@ -154,7 +154,7 @@ export type ModuleDefinition<
 }
 
 /**
- * store 定义比其它层多一个 `seeds` 槽位。
+ * store 定义比其它层多两个槽位：`seeds`（预置数据）与 `clean`（整体清理）。
  *
  * `seeds` 是普通数组，元素是 `defineStoreSeed(...)` 产出的 seed 模块——与 stores / configs /
  * services 一样，「声明一个单元，再把它列进数组」。数组位置就是默认执行序，`deps` 再按 name
@@ -166,6 +166,38 @@ export type ModuleDefinition<
 export type StoreDefinition<Name extends string, Value, Env = object> = ModuleDefinition<'store', Name, Value, [], Env> & {
   /** 本 store 的预置数据；只在可清理环境装载，`deps` 决定跨 seed 的执行顺序 */
   readonly seeds?: readonly StoreSeedUnit<NoInfer<Value>, NoInfer<Env>>[]
+  /**
+   * **整体清空本 store 拥有的全部数据**（store 层的硬复位钩子）。
+   *
+   * 它与 seed 的 `clean` 同名，但回答的不是同一个问题：
+   *
+   * | | seed 的 `clean` | store 的 `clean`（本钩子） |
+   * | --- | --- | --- |
+   * | 知道什么 | 自己 `load` 写下了哪些标记 | 数据存在哪（表 / collection / key 前缀 / 内存） |
+   * | 清什么 | 只清本 seed 写下的行 | 本 store 拥有的**全部**数据：seed + 运行期写入 + 手工写入 + 内存态 |
+   * | 何时调用 | `reset()`（软复位）、`reprovision()` | `reset({ full: true })`、`reprovision()`（硬复位） |
+   * | 执行顺序 | seed 执行序**逆序** | store 声明序 |
+   * | 并行测试（同库多文件） | 安全：只动自己的标记 | **不安全**：会清掉别的文件正在用的数据 |
+   * | 省略时 | 该 seed 的数据在软复位后残留 | 硬复位跳过本 store，它的 seed 仍按标记回滚 |
+   *
+   * 清空后**必须保留结构**（表 / 索引 / 命名空间 / 连接）：硬复位之后实例还要继续跑。
+   * 关连接是 `dispose` 的事，不要写在这里。实现必须可重复执行；失败直接抛，复位即失败。
+   *
+   * ```ts
+   * // ✓ 正确：知道介质，整体清空，结构保留
+   * clean: async (store) => { await store.db.delete(schema.todos) }
+   *
+   * // ✗ 错误：只清自己的 seed 标记 —— 那是 seed 的 clean；运行期 / 手工数据会残留
+   * clean: (store) => store.todos.delete('seed-milk')
+   *
+   * // ✗ 错误：顺手关连接 —— 硬复位后实例还要继续服务
+   * clean: async (store) => { await store.client.end() }
+   * ```
+   *
+   * 硬复位先整体清空 store，再**跳过**属于该 store 的 seed 的 `clean`：数据已经没了，
+   * 再按标记回滚只会踩空。没声明本钩子的 store 走原路：其 seed 的 `clean` 照常逆序执行。
+   */
+  clean?(value: Value): void | Promise<void>
 }
 export type ConfigDefinition<Name extends string, Value, Uses extends readonly StoreUnit[] = [], Env = object> = ModuleDefinition<'config', Name, Value, Uses, Env>
 
@@ -233,6 +265,8 @@ export interface CompiledModuleDefinition {
   readonly create: (ctx: unknown) => unknown
   readonly init?: (value: unknown) => void | Promise<void>
   readonly dispose?: (value: unknown) => void | Promise<void>
+  /** store 专用；其它层恒为 `undefined`。整体清空本 store 的数据，硬复位时按声明序调用 */
+  readonly clean?: (value: unknown) => void | Promise<void>
   /** store 专用；其它层恒为 `[]` */
   readonly seeds: readonly AnyStoreSeed[]
   /** 覆盖目标（能力单元）；普通单元恒为 `undefined` */
@@ -282,9 +316,14 @@ function defineUnit<Kind extends ModuleKind, Name extends string, Value, Uses ex
   }
 
   const unit: ModuleUnit<Kind, Name, Value, Env> = { kind, name: definition.name }
-  const seeds: readonly AnyStoreSeed[] = kind === 'store' ? ((definition as unknown as StoreDefinition<Name, Value, Env>).seeds ?? []) : []
+  const storeDefinition = kind === 'store' ? (definition as unknown as StoreDefinition<Name, Value, Env>) : undefined
+  const seeds: readonly AnyStoreSeed[] = storeDefinition?.seeds ?? []
   if (!Array.isArray(seeds)) {
     throw new Error(`[module] store "${definition.name}" 的 seeds 必须是数组`)
+  }
+  const clean = storeDefinition?.clean
+  if (clean !== undefined && typeof clean !== 'function') {
+    throw new Error(`[module] store "${definition.name}" 的 clean 必须是函数（没有整体清理就省略）`)
   }
 
   register(unit, {
@@ -294,6 +333,8 @@ function defineUnit<Kind extends ModuleKind, Name extends string, Value, Uses ex
     create: definition.create as (ctx: unknown) => unknown,
     init: definition.init as ((value: unknown) => void | Promise<void>) | undefined,
     dispose: definition.dispose as ((value: unknown) => void | Promise<void>) | undefined,
+    // 非 store 层不承接 clean：只有 store 拥有数据，其它层的类型上也写不出来
+    ...(clean === undefined ? {} : { clean: clean as (value: unknown) => void | Promise<void> }),
     seeds,
     override,
     capability,

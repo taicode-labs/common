@@ -38,14 +38,18 @@ describe('defineStore', () => {
   })
 })
 
-describe('clean 不属于任何单元', () => {
-  it('store / service 的定义都不承接 clean：数据清理只能写在 seed 里', () => {
+describe('store 的 clean', () => {
+  it('只有 store 承接 clean：其它层的类型里写不出来，运行期也不会保留', () => {
     const clean = (): void => {}
-    const store = defineStore({ name: 'database', create: () => ({}), clean } as never)
+    const store = defineStore({ name: 'database', create: () => ({}), clean })
     const service = defineService({ name: 'user', create: () => ({}), clean } as never)
 
-    expect(getModuleDefinition(store)).not.toHaveProperty('clean')
+    expect(getModuleDefinition(store).clean).toBe(clean)
     expect(getModuleDefinition(service)).not.toHaveProperty('clean')
+  })
+
+  it('clean 不是函数直接抛错', () => {
+    expect(() => defineStore({ name: 'database', create: () => ({}), clean: 'nope' } as never)).toThrow(/clean 必须是函数/)
   })
 })
 

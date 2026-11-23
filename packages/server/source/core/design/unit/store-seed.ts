@@ -10,19 +10,19 @@ import type { StoreUnit } from './define.js'
  * `defineStoreSeed(...)` 的产物，可以放在单独文件里、被多个 store 复用。
  *
  * ```ts
- * // seeds/baseline-todos.ts
+ * // seeds/baseline-todos.ts —— 只知道自己写了哪些标记
  * export const baselineTodosSeed = defineStoreSeed<MemoryStore>({
  *   name: 'baseline-todos',
- *   load(value, { env }) { … },
- *   // 清理与装载成对写在这里：store 没有 `clean` 槽位，漏写就会在 reset 后残留
- *   clean(value) { … },
+ *   load(value, { env }) { value.todos.set('seed-milk', …) },
+ *   clean(value) { value.todos.delete('seed-milk') },   // 软复位：精确回滚
  * })
  *
- * // units/memory-store.ts
+ * // units/memory-store.ts —— 知道数据存在哪，可选地提供整体清理
  * export const memoryStore = defineStore({
  *   name: 'memory',
  *   create: () => createMemoryStore(),
  *   seeds: [baselineTodosSeed],
+ *   clean: (store) => store.todos.clear(),              // 硬复位：整体清空
  * })
  * ```
  *
@@ -48,11 +48,35 @@ export interface StoreSeedDefinition<Value, Env = object> {
   /** 装载本 store 的预置数据；失败即整个入口失败。**必须幂等**（dev 重启会重跑，不清库） */
   load(store: Value, ctx: StoreSeedContext<Env>): void | Promise<void>
   /**
-   * 清理 `load` 写下的东西（`reset()` / `reprovision()` 调用）。
+   * **精确回滚 `load` 写下的东西**（软复位：`reset()`）。
    *
-   * 按 seed 执行序的**逆序**运行：此时 store 数据还在，可以按 seed 自己写的标记精确回滚。
-   * **这是框架唯一的数据清理入口**（store 没有 `clean` 槽位）：基线与测试数据都必须在这里
-   * 写清楚怎么清；实现必须能重复调用。
+   * 按 seed 执行序的**逆序**调用：后装载的先清理，依赖方先于被依赖方回滚；此时 store 数据还在，
+   * 本 seed 可以按自己写下的标记逐条删除。只清**自己**写下的数据——用例手工写入、运行期写入、
+   * 其它 seed 的数据都不归你管。实现必须可重复执行；失败直接抛（复位失败不该被吞掉）。
+   *
+   * 它与 store 的 `clean` 同名但分工不同：
+   *
+   * | | 本钩子（seed.clean） | store.clean |
+   * | --- | --- | --- |
+   * | 依据 | 自己 `load` 的标记 | store 的存储介质 |
+   * | 范围 | 只清本 seed 写下的行 | 本 store 的全部数据 |
+   * | 调用 | `reset()` / `reprovision()` | `reset({ full: true })` / `reprovision()`（硬复位） |
+   * | 并行测试 | 安全 | 不安全（同库多文件会互相清空） |
+   * | 省略时 | 本 seed 的数据在软复位后残留 | 硬复位跳过该 store，其 seed 仍按标记回滚 |
+   *
+   * 硬复位时，**所属 store 声明了 `clean` 的 seed 不会执行本钩子**：store 已经整体清空，
+   * 再按标记回滚只会踩空。
+   *
+   * ```ts
+   * // ✓ 正确：只删自己写下的标记
+   * clean(value) { value.todos.delete('seed-milk') }
+   *
+   * // ✗ 错误：清空整个 store —— 会抹掉用例手工写入的数据，并行文件也会互相踩
+   * clean(value) { value.todos.clear() }
+   *
+   * // ✗ 错误：清别人的 seed 数据 —— 依赖方先回滚，你会拿到一个「本该还在」的 store
+   * clean(value) { value.todos.delete('seed-docs') }   // seed-docs 属于另一个 seed
+   * ```
    */
   clean?(store: Value, ctx: StoreSeedContext<Env>): void | Promise<void>
 }

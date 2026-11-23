@@ -31,17 +31,34 @@ export async function runSeeds(registry: UnitRegistry): Promise<number> {
   return order.length
 }
 
+export interface CleanSeedsOptions {
+  /**
+   * 已经被整体清空的 store（硬复位的 `cleanStores()` 返回值）。
+   *
+   * 属于这些 store 的 seed 不再执行 `clean`：数据已经没了，按标记回滚只会踩空；
+   * 它们会在随后的 `runSeeds()` 里重新装载。
+   */
+  readonly skipStores?: ReadonlySet<string>
+}
+
 /**
- * 清理预置数据（`reset()` / `reprovision()` 调用）。
+ * 清理预置数据（软复位：`reset()` / `reset({ full: true })` / `reprovision()` 调用）。
  *
  * 按 seed 执行序的**逆序**逐个调用 `clean`：后装载的先清理，依赖方先于被依赖方回滚。
- * 此时数据还在，seed 可以按自己写下的标记精确回滚。**清理是 seed 自己的责任**：store 没有
- * `clean` 槽位，没写 `clean` 的 seed 在复位后不会自动清掉。
+ * 此时数据还在，seed 可以按自己写下的标记精确回滚——这正是它比 store 的 `clean` 更适合
+ * 并行测试的原因：它只碰自己写下的数据。
+ *
+ * 软复位漏写 `clean` 的 seed 会留下残留；硬复位则先整体清空声明了 `clean` 的 store，
+ * 并通过 `skipStores` 跳过这些 store 的 seed。两种情形都不做补偿。
  */
-export async function cleanSeeds(registry: UnitRegistry): Promise<void> {
+export async function cleanSeeds(registry: UnitRegistry, options: CleanSeedsOptions = {}): Promise<void> {
   const order = resolveSeedOrder(registry.definition)
+  const skipStores = options.skipStores
 
   for (const entry of [...order].reverse()) {
+    if (skipStores?.has(entry.storeName) === true) {
+      continue
+    }
     const seedDefinition = getStoreSeedDefinition(entry.seed)
     if (seedDefinition.clean === undefined) {
       continue

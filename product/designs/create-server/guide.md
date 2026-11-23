@@ -331,18 +331,18 @@ export const emailProcessorPlugin = definePlugin({
 
 ## 10. Seeds：初始化数据与测试基线的唯一来源
 
-**数据初始化与数据清除都写在 seeds 里**。store 只负责连接与 `dispose`，框架不提供 store `clean` 槽位——否则「清空整张表」会同时清掉运行期数据和种子数据，且清库逻辑会与初始化逻辑分家。
+**数据初始化写在 seeds 里；数据清除分两层。** `seed.clean` 只按自己写下的标记精确回滚（软复位：默认 `reset()`，可并行）；store 的 `clean` 整体清空它拥有的数据（硬复位：`reset({ full: true })` / `reprovision()`，不可与同库并行测试文件同时使用）。删表 / 清 namespace 这类「整体清空」实现只放在 store 的 `clean` 里——seed 不知道库里还有哪些数据，按标记逐条删既慢又容易漏。
 
 seeds 是 store 的子机制，所以放在 store 目录**里面**；再按**功能**分目录：
 
 ```
 source/stores/database/
-  index.ts                    # defineStore({ seeds: databaseSeeds })
+  index.ts                    # defineStore({ seeds: databaseSeeds, clean: cleanDatabase })
   types.ts                    # Database 类型（seeds 引用它，避免反向依赖 index.ts）
   seeds/
     index.ts                  # 默认清单 + loadDatabaseSeeds()
-    baseline.ts               # databaseBaselineSeed：load + clean
-    clean.ts                  # cleanDatabase()：唯一一份删表实现
+    baseline.ts               # databaseBaselineSeed：load + 精确回滚自己的标记
+    clean.ts                  # cleanDatabase()：唯一一份删表实现，由 store.clean 调用
     event/
       default-category.ts     # loadDefaultEventCategory：该功能域的初始化数据
 ```
@@ -371,7 +371,7 @@ export const defaultEventCategorySeed = defineStoreSeed<Database>({
 - 默认清单（`databaseSeeds` / `databaseSeedLoaders`）**开发与测试共用**。默认清单里只放「应用本身需要的数据」；用例专属数据留在用例里直接写库，不要为了统一塞进 seeds。
 - 装载条件与顺序：只在 `ENV ∈ {development, test}`；顺序 = store 里 seeds 数组顺序，`deps` 可跨 seed 提优先级。
 - **幂等是硬要求**：dev 重启与每次 `reset()` 都会重放，用 `upsert` 或「先查后建」。
-- **清理写在 seed 的 `clean` 里**：`reset()` 按 seed 执行序**逆序**调用 `clean`，此时数据还在，可以按自己写下的标记精确回滚；随后重放 seeds 回到基线。notice 的 `databaseBaselineSeed.clean` 调用唯一的 `cleanDatabase(db)`，功能 seed 默认不需要自己的 `clean`。
+- **清理分两层写**：`seed.clean` 按 seed 执行序**逆序**调用，只回滚自己写下的标记（默认 `reset()` 走这里）；`store.clean` 按 store 声明序整体清空（`reset({ full: true })` / `reprovision()`），notice 的 `database` store 在这里调用唯一的 `cleanDatabase(db)`。硬复位会跳过已整体清空的 store 下的 seed `clean`，所以功能 seed 默认不需要自己的 `clean`。
 - **生产初始化数据不走 seed**：seed 只在可清理环境执行；生产默认数据（如默认事件分类）必须由迁移脚本保证。
 - **setup 事务、懒创建默认数据不属于 seed**（它们是业务写入），保持 service 调用。
 
@@ -446,9 +446,9 @@ export type TestInject = (options: InjectOptions) => Promise<LightMyRequestRespo
 把默认头做在 harness 返回的 `inject` 上，路由测试统一调 `inject(...)`，`testServer.app` 保持原生实例。
 
 - 测试 env 由框架结算：`loadEnvironment({ mode: 'test' })` 加载测试层，并**内置**环境闸门（`ENV` ∈ `development`/`test`）+ schema 闸门（`DATABASE_URL` 的 schema 必须以 `_test` 结尾）。没有包装函数——`createTestServer` 与 `scripts/test.js` 调的都是这一个入口。**测试连接串就是 `.env.test` 里的 `DATABASE_URL`**：没有 `TEST_DATABASE_URL` 之类的第二变量，也不做派生；`ctx.env.DATABASE_URL` 就是它，store 只读 `ctx.env`。
-- 每个文件 `beforeAll` 装配一次（`createTestApp`），`beforeEach: await testApp.reset()`，`afterAll: await testApp.close()`。不要手写删表清单——seed 的 `clean` 负责清理；`reset()` 先逆序跑 seed `clean`，再重放默认 seeds。
+- 每个文件 `beforeAll` 装配一次（`createTestApp`），`beforeEach: await testApp.reset()`，`afterAll: await testApp.close()`。不要手写删表清单——软复位由 seed 的 `clean` 逆序回滚自己的标记；需要连用例手工写入一起清时用 `reset({ full: true })`，由 store 的 `clean` 整体清空（仅限文件内串行、确认没有在途请求）。
 - `reset()` 回到的是**基线**（默认 seeds），不是空库：断言数量时把基线算进去。
-- **不要给 service 单测另造取库函数**（`createTestDb` / `resetTestDatabase` 这类「测试专用口子」）：它们只会在生产装配之外漂移。拿 `testApp.db` 写用例数据、拿 `testApp.testServer.services.*` 断言业务，`routes: []` 就是唯一差别。**清表实现只有一份**（`stores/<store>/seeds/clean.ts`）。
+- **不要给 service 单测另造取库函数**（`createTestDb` / `resetTestDatabase` 这类「测试专用口子」）：它们只会在生产装配之外漂移。拿 `testApp.db` 写用例数据、拿 `testApp.testServer.services.*` 断言业务，`routes: []` 就是唯一差别。**清表实现只有一份**（`stores/<store>/seeds/clean.ts`，由 store 的 `clean` 调用）。
 - 共享基线数据放 `stores/<store>/seeds/<feature>/`；只服务单个用例的 insert 留在用例里（用例特有数据不是 fixture，不要为了「统一」而抽出去）。
 - **测试里改配置走生产路径**：服务依赖的配置（如 release 的 storage）在路由测试里写成 `SystemConfig` 记录，再调 `testApp.refresh()`——和 `POST /settings/update` 之后的行为完全一致。不要在 harness 里再加一个「测试配置入口」，也不要给 config 单元塞 mock。
 - `source/test/` 只放**装配 harness**（`app.ts`）。env 分层、测试库结算、建表这些进程级准备属于工具进程，交给 `scripts/`，不要写 `globalSetup`：
@@ -504,7 +504,7 @@ env 文件**只在工作目录查找**：每个包的 env 留在自己的包里�
 9. **`/reference` 不存在了**：文档在 `GET /system/openapi`；控制台的 openapi 产物改由 `generateOpenApi` 写出。
 10. **插件拿不到 `stores` / `env`**：需要数据就经过 service，需要 env 就放到 config 单元。
 11. **生成客户端的目录名撞车**：`clients/account/client/` 是生成器产物，自己再写 `clients/account/client.ts` 会让 `import './client'` 指错文件（全套生成代码报「no exported member」）。自定义包装层换个名字，如 `account.client.ts`。
-12. **两份删表清单**：测试的 `cleanupTestData` 与 store 的 `clean` 各写一遍，加表时必漏一个。把唯一实现放进 `stores/<store>/seeds/clean.ts`，由基线 seed 的 `clean` 调用；不要再给 store 写 `clean`。
+12. **两份删表清单**：测试的 `cleanupTestData` 与 store 的 `clean` 各写一遍，加表时必漏一个。把唯一实现放进 `stores/<store>/seeds/clean.ts`，在 store 的 `clean` 里调用；不要在 seed 的 `clean` 里再写一遍整体清空（seed 只回滚自己的标记）。
 13. **把用例数据塞进默认 seeds**：默认清单会被开发库执行，且每个用例都要为它买单。只把「应用本身需要的数据」放进默认清单；用例数据留在用例里直接写 `testApp.db`，多处复用的在测试文件里写成辅助函数。
 14. **service 的 `uses` 不含间接依赖**：`ctx` 只映射**自己 `uses` 里写过**的单元。即使 client 内部声明了 `uses: [accountConfig]`，service 里想读 `ctx.configs.account` 也必须自己写 `uses: [accountConfig, accountClient]`。
 15. **用 `z.any()` / `z.json()` 表达 JSON 字段**：`z.any()` 直接漏 `any`；`z.json()` 的输出是 zod 的 `JSONType`，

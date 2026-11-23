@@ -150,4 +150,4 @@ export type { ConfigEnv, EnvironmentMode, LoadEnvironmentOptions } from './desig
 // `createTestServer` 装配被测服务。
 export { silentLogger } from './test-support/logger.js'
 export { createTestServer } from './test-support/test-server.js'
-export type { TestServer } from './test-support/test-server.js'
+export type { ResetOptions, TestServer } from './test-support/test-server.js'

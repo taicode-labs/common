@@ -146,8 +146,9 @@ await dispose()          // 调 store 自己的 dispose()
 
 - **默认不装载 seeds**：seeds 属于装配期（`T4`），依赖 `deps` 拓扑与其它 store；单元测试直接
   构造自己需要的状态，比「跑一遍种子再断言」更小、更明确。
-- **没有 `clean()`**：数据清理由 seed 的 `clean` 承担（`T4`，任何单元都没有 `clean` 槽位）；
-  需要按基线复位就用 `createTestServer` + `reset()`，单元层不复制那套编排。
+- **没有 `clean()`**：数据清理分两层——`seed.clean` 精确回滚自己写下的标记（软复位），
+  `store.clean` 整体清空 store 的数据（硬复位）；两者只在装配层通过 `reset()` /
+  `reset({ full: true })` / `reprovision()` 调用（`T4`），单元层不复制那套编排。
 - 需要固定 env 时：`createTestStore(dbStore, { env: { DATABASE_URL: '…' } })`——代码覆盖是最高
   一层。默认按测试 env 结算（进程注入 + `.env*` 文件），没有连接串时 `DATABASE_URL` 就是 `''`，
   不需要伪造；有连接串时与装配层走同一条 `_test` 派生与 schema 闸门。真连库的 store 测试仍应

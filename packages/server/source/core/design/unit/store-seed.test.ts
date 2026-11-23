@@ -204,7 +204,7 @@ describe('store seeds', () => {
     expect(afterRan).toBe(false)
   })
 
-  it('reset 回到基线（含 store seeds），不是空库', async () => {
+  it('软复位只回滚 seed 自己写下的数据，用例手工写入的保留', async () => {
     const memory = defineStore({
       name: 'memory',
       create: (): MemoryValue => ({ items: [] }),
@@ -216,7 +216,8 @@ describe('store seeds', () => {
           },
           undefined,
           (value) => {
-            value.items = []
+            // 只删自己的标记：清空整个 store 是 store.clean 的职责（硬复位）
+            value.items = value.items.filter((item) => item !== 'seed')
           },
         ),
       ],
@@ -230,7 +231,127 @@ describe('store seeds', () => {
 
       await ts.reset()
 
+      expect(ts.stores.memory.items).toEqual(['manual', 'seed'])
+    } finally {
+      await ts.app.close()
+    }
+  })
+
+  it('reset({ full: true }) 先整体清空 store，再跳过它的 seed.clean', async () => {
+    const events: string[] = []
+    const memory = defineStore({
+      name: 'memory',
+      create: (): MemoryValue => ({ items: [] }),
+      clean: (value) => {
+        events.push(`store:${value.items.join(',')}`)
+        value.items = []
+      },
+      seeds: [
+        seed(
+          'seed',
+          (value) => {
+            value.items.push('seed')
+          },
+          undefined,
+          () => {
+            events.push('seed:clean')
+          },
+        ),
+      ],
+    })
+    const server = defineServer({ app: identity, stores: [memory], configs: [], services: [], routes: [] })
+    const ts = await createTestServer(server)
+
+    try {
+      ts.stores.memory.items.push('manual')
+      await ts.reset({ full: true })
+
+      // 数据已整体清空，seed 再按标记回滚没有意义；随后重新装载回到基线
+      expect(events).toEqual(['store:seed,manual'])
       expect(ts.stores.memory.items).toEqual(['seed'])
+    } finally {
+      await ts.app.close()
+    }
+  })
+
+  it('硬复位按 store 声明序清理；没声明 clean 的 store 仍按 seed 标记回滚', async () => {
+    const order: string[] = []
+    const wiped = defineStore({
+      name: 'wiped',
+      create: (): MemoryValue => ({ items: [] }),
+      clean: (value) => {
+        order.push('wiped')
+        value.items = []
+      },
+      seeds: [
+        seed(
+          'wiped-seed',
+          (value) => {
+            value.items.push('w')
+          },
+          undefined,
+          () => {
+            throw new Error('已被整体清空的 store 不应再执行 seed.clean')
+          },
+        ),
+      ],
+    })
+    const kept = defineStore({
+      name: 'kept',
+      create: (): MemoryValue => ({ items: [] }),
+      seeds: [
+        seed(
+          'kept-seed',
+          (value) => {
+            value.items.push('k')
+          },
+          undefined,
+          (value) => {
+            value.items = value.items.filter((item) => item !== 'k')
+          },
+        ),
+      ],
+    })
+    const server = defineServer({ app: identity, stores: [wiped, kept], configs: [], services: [], routes: [] })
+    const ts = await createTestServer(server)
+
+    try {
+      ts.stores.wiped.items.push('manual-w')
+      ts.stores.kept.items.push('manual-k')
+
+      await ts.reset({ full: true })
+
+      expect(order).toEqual(['wiped'])
+      // wiped 整体清空后重新装载；kept 没有 store.clean，只回滚自己的标记，手工数据保留
+      expect(ts.stores.wiped.items).toEqual(['w'])
+      expect(ts.stores.kept.items).toEqual(['manual-k', 'k'])
+    } finally {
+      await ts.app.close()
+    }
+  })
+
+  it('store.clean 失败即中止复位，后续 store 不再清理', async () => {
+    let after = false
+    const broken = defineStore({
+      name: 'broken',
+      create: () => ({}),
+      clean: () => {
+        throw new Error('clean boom')
+      },
+    })
+    const afterStore = defineStore({
+      name: 'after',
+      create: () => ({}),
+      clean: () => {
+        after = true
+      },
+    })
+    const server = defineServer({ app: identity, stores: [broken, afterStore], configs: [], services: [], routes: [] })
+    const ts = await createTestServer(server)
+
+    try {
+      await expect(ts.reset({ full: true })).rejects.toThrow('clean boom')
+      expect(after).toBe(false)
     } finally {
       await ts.app.close()
     }
@@ -310,6 +431,43 @@ describe('store seeds', () => {
 
     try {
       expect(cleans).toBe(1)
+      expect(second.stores.memory.items).toEqual(['seed'])
+    } finally {
+      await second.app.close()
+    }
+  })
+
+  it('reprovision 是硬复位：整体清空 store，再关旧实例、重新装配', async () => {
+    const events: string[] = []
+    const memory = defineStore({
+      name: 'memory',
+      create: (): MemoryValue => ({ items: [] }),
+      clean: (value) => {
+        events.push(`store:${value.items.join(',')}`)
+        value.items = []
+      },
+      seeds: [
+        seed(
+          'seed',
+          (value) => {
+            value.items.push('seed')
+          },
+          undefined,
+          () => {
+            events.push('seed:clean')
+          },
+        ),
+      ],
+    })
+    const server = defineServer({ app: identity, stores: [memory], configs: [], services: [], routes: [] })
+
+    const first = await createTestServer(server)
+    first.stores.memory.items.push('manual')
+
+    const second = await first.reprovision()
+
+    try {
+      expect(events).toEqual(['store:seed,manual'])
       expect(second.stores.memory.items).toEqual(['seed'])
     } finally {
       await second.app.close()
