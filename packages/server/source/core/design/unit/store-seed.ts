@@ -14,13 +14,14 @@ import type { StoreUnit } from './define.js'
  * export const baselineTodosSeed = defineStoreSeed<MemoryStore>({
  *   name: 'baseline-todos',
  *   load(value, { env }) { … },
+ *   // 清理与装载成对写在这里：store 没有 `clean` 槽位，漏写就会在 reset 后残留
+ *   clean(value) { … },
  * })
  *
  * // units/memory-store.ts
  * export const memoryStore = defineStore({
  *   name: 'memory',
  *   create: () => createMemoryStore(),
- *   clean: (store) => store.todos.clear(),
  *   seeds: [baselineTodosSeed],
  * })
  * ```

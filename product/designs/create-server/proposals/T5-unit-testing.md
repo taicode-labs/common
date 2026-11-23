@@ -26,7 +26,7 @@
 | 单元层 | `createTestStore` / `createTestService` | 这个单元的规则、状态变化、错误分支 | 毫秒级，不要求数据库、不发 HTTP；env 与装配层同一份结算 |
 | 装配层 | `createTestServer` | 接线、路由、信封、中间件、seeds、关闭序 | 需要测试环境，慢一些 |
 
-**两层用同一份 `create` / `init` / `dispose`**（store 另有 `clean`），单元层只是「替调用方把 ctx 拼出来」，
+**两层用同一份 `create` / `init` / `dispose`**，单元层只是「替调用方把 ctx 拼出来」，
 不是第二套构造逻辑。拼 ctx 也**不能**另写一份：`uses` 的键裁剪规则由装配器的
 `createModuleContext` 提供，helper 与装配器调同一个函数（§3），否则两边会在「ctx 上有什么」
 这件事上漂移。测试里能绿的，装配层不会因为换了入口而变红。
@@ -48,12 +48,6 @@ export interface TestUnit<Value> {
   dispose(): Promise<void>
 }
 
-/** store 额外带 `clean()`：只有 store 声明它（`design.md` §4.1） */
-export interface TestStoreUnit<Value> extends TestUnit<Value> {
-  /** 调用 store 自己的 `clean(value)`；定义里没有就是 no-op */
-  clean(): Promise<void>
-}
-
 export interface TestStoreOptions<Env = object> {
   /** 叠在测试 env 结算之上的代码覆盖（最高一层）；`ENV` 身份不在这里改 */
   env?: Partial<Omit<AppEnv<Env>, 'ENV'>>
@@ -65,7 +59,7 @@ export interface TestStoreOptions<Env = object> {
 export function createTestStore<Name extends string, Value, Env = object>(
   unit: StoreUnit<Name, Value, Env>,
   options?: TestStoreOptions<Env>,
-): Promise<TestStoreUnit<Value>>
+): Promise<TestUnit<Value>>
 
 /** 空视图 → 该层可以整个省略；非空 → 必须给全 */
 type OptionalIfEmpty<Key extends PropertyKey, View> =
@@ -142,19 +136,18 @@ import { createTestStore } from '@taicode/common-server'
 
 import { memoryStore } from './units/memory-store.ts'
 
-const { value, clean, dispose } = await createTestStore(memoryStore)
+const { value, dispose } = await createTestStore(memoryStore)
 
 value.todos.set('t1', { … })
 expect(value.todos.size).toBe(1)
-
-await clean()            // 调 store 自己的 clean()
-expect(value.todos.size).toBe(0)
 
 await dispose()          // 调 store 自己的 dispose()
 ```
 
 - **默认不装载 seeds**：seeds 属于装配期（`T4`），依赖 `deps` 拓扑与其它 store；单元测试直接
   构造自己需要的状态，比「跑一遍种子再断言」更小、更明确。
+- **没有 `clean()`**：数据清理由 seed 的 `clean` 承担（`T4`，任何单元都没有 `clean` 槽位）；
+  需要按基线复位就用 `createTestServer` + `reset()`，单元层不复制那套编排。
 - 需要固定 env 时：`createTestStore(dbStore, { env: { DATABASE_URL: '…' } })`——代码覆盖是最高
   一层。默认按测试 env 结算（进程注入 + `.env*` 文件），没有连接串时 `DATABASE_URL` 就是 `''`，
   不需要伪造；有连接串时与装配层走同一条 `_test` 派生与 schema 闸门。真连库的 store 测试仍应
@@ -225,8 +218,7 @@ expect(ts.services.todo.list()).toHaveLength(3)
    `defineService` 返回 `ServiceUnit<Name, Value, object, Uses>`。纯类型改动，既有两 / 三泛型的
    `ServiceUnit` 写法保持可用。
 3. `createTestStore`：`getModuleDefinition(unit)` → `createModuleContext(source, unit)` →
-   `await create(...)` → `await init?.(value)`；`clean` / `dispose` 直接调定义里的同名函数，
-   未定义时 no-op。
+   `await create(...)` → `await init?.(value)`；`dispose` 直接调定义里的同名函数，未定义时 no-op。
 4. `createTestService`：先按 `uses` 把 deps 校验成四份视图（不缺、不多，报错点名
    `clients.profile` 这样的完整键），再同上面一样构造。
 5. 默认 logger：`{ debug() {}, info() {}, warn() {}, error() {} }`；`log` 可覆盖。
@@ -260,8 +252,8 @@ expect(ts.services.todo.list()).toHaveLength(3)
 
 **运行期**
 
-4. `createTestStore` 返回 `create` 的返回值，`init` 已调用；`clean()` / `dispose()` 调的是定义里
-   那两个函数，未定义时是 no-op。
+4. `createTestStore` 返回 `create` 的返回值，`init` 已调用；`dispose()` 调的是定义里的函数，
+   未定义时是 no-op。
 5. `options.env` 覆盖生效；未覆盖字段按测试 env 阶梯结算（进程 env < 文件），没有 `.env` 文件时
    等于进程 env。
 6. `createTestService` 缺一个 `uses` 依赖 → 抛错并点名完整键；多给一个键 → 抛错。
