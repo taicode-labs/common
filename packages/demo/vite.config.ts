@@ -1,3 +1,4 @@
+import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 
@@ -66,7 +67,7 @@ function mockApi(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), mockApi()],
+  plugins: [react(), tailwindcss(), mockApi()],
   build: {
     outDir: 'output',
     emptyOutDir: true,

@@ -1,14 +1,20 @@
+@import "tailwindcss";
+@import "@taicode/common-web/styles.css";
+
+/* 公共组件的类名写在 web 源码里；产物目录被 .gitignore 排除，Tailwind 不会扫描它 */
+@source "../../web/source";
+
 :root {
   color-scheme: dark;
-  --bg: #0b0f14;
-  --surface: #121922;
-  --surface-raised: #18212c;
-  --border: #24303d;
-  --text: #e6edf3;
-  --muted: #8b9aab;
-  --accent: #6ea8fe;
-  --accent-soft: rgba(110, 168, 254, 0.14);
-  --danger: #ff7b72;
+  --demo-bg: #0b0f14;
+  --demo-surface: #121922;
+  --demo-surface-raised: #18212c;
+  --demo-border: #24303d;
+  --demo-text: #e6edf3;
+  --demo-muted: #8b9aab;
+  --demo-accent: #6ea8fe;
+  --demo-accent-soft: rgba(110, 168, 254, 0.14);
+  --demo-danger: #ff7b72;
   font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
 }
 
@@ -21,8 +27,8 @@ body {
   min-height: 100vh;
   background:
     radial-gradient(900px 500px at 85% -10%, rgba(110, 168, 254, 0.12), transparent 60%),
-    var(--bg);
-  color: var(--text);
+    var(--demo-bg);
+  color: var(--demo-text);
 }
 
 #root {
@@ -40,7 +46,7 @@ body {
   flex-direction: column;
   gap: 28px;
   padding: 28px 22px;
-  border-right: 1px solid var(--border);
+  border-right: 1px solid var(--demo-border);
   background: rgba(18, 25, 34, 0.72);
 }
 
@@ -54,7 +60,7 @@ body {
   width: 34px;
   height: 34px;
   border-radius: 10px;
-  background: linear-gradient(140deg, var(--accent), #9b8cff);
+  background: linear-gradient(140deg, var(--demo-accent), #9b8cff);
   box-shadow: 0 0 24px rgba(110, 168, 254, 0.35);
 }
 
@@ -64,7 +70,7 @@ body {
 }
 
 .brand small {
-  color: var(--muted);
+  color: var(--demo-muted);
   font-size: 12px;
 }
 
@@ -76,25 +82,25 @@ nav {
 .nav-link {
   padding: 9px 12px;
   border-radius: 9px;
-  color: var(--muted);
+  color: var(--demo-muted);
   text-decoration: none;
   font-size: 14px;
   transition: background 120ms ease, color 120ms ease;
 }
 
 .nav-link:hover {
-  background: var(--surface-raised);
-  color: var(--text);
+  background: var(--demo-surface-raised);
+  color: var(--demo-text);
 }
 
 .nav-link.active {
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: var(--demo-accent-soft);
+  color: var(--demo-accent);
 }
 
 .sidebar-note {
   margin-top: auto;
-  color: var(--muted);
+  color: var(--demo-muted);
   font-size: 12px;
   line-height: 1.7;
 }
@@ -122,7 +128,7 @@ h1 {
 
 .muted {
   margin: 0;
-  color: var(--muted);
+  color: var(--demo-muted);
   font-size: 14px;
 }
 
@@ -132,29 +138,12 @@ h1 {
   margin-bottom: 18px;
 }
 
-input[type='text'],
-.composer input {
-  flex: 1;
-  padding: 11px 13px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface);
-  color: var(--text);
-  font-size: 14px;
-  outline: none;
-  transition: border-color 120ms ease, box-shadow 120ms ease;
-}
-
-.composer input:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
-}
-
-button {
+/* 公共组件带自己的 Tailwind 样式，这里的按钮规则只作用于 demo 自己的按钮 */
+.composer button {
   padding: 10px 16px;
   border: 0;
   border-radius: 10px;
-  background: var(--accent);
+  background: var(--demo-accent);
   color: #06101f;
   font-size: 14px;
   font-weight: 600;
@@ -162,26 +151,75 @@ button {
   transition: opacity 120ms ease, transform 120ms ease;
 }
 
-button:hover:not(:disabled) {
+.composer button:hover:not(:disabled) {
   transform: translateY(-1px);
 }
 
-button:disabled {
+.composer button:disabled {
   opacity: 0.45;
   cursor: default;
 }
 
+.filters {
+  margin-bottom: 18px;
+}
+
+.chip-editor-input {
+  width: 230px;
+}
+
+.chip-editor-select {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--demo-border);
+  border-radius: 10px;
+  background: var(--demo-surface);
+  color: var(--demo-text);
+  font-size: 14px;
+}
+
+.empty {
+  margin: 0;
+  padding: 18px;
+  border: 1px dashed var(--demo-border);
+  border-radius: 12px;
+  color: var(--demo-muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+input[type='text'],
+.composer input {
+  flex: 1;
+  padding: 11px 13px;
+  border: 1px solid var(--demo-border);
+  border-radius: 10px;
+  background: var(--demo-surface);
+  color: var(--demo-text);
+  font-size: 14px;
+  outline: none;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.composer input:focus {
+  border-color: var(--demo-accent);
+  box-shadow: 0 0 0 3px var(--demo-accent-soft);
+}
+
 button.ghost {
   padding: 6px 10px;
+  border: 0;
+  border-radius: 10px;
   background: transparent;
-  color: var(--muted);
+  color: var(--demo-muted);
   font-weight: 500;
   font-size: 13px;
+  cursor: pointer;
 }
 
 button.ghost:hover {
-  background: var(--surface-raised);
-  color: var(--danger);
+  background: var(--demo-surface-raised);
+  color: var(--demo-danger);
 }
 
 .todo-list {
@@ -198,9 +236,9 @@ button.ghost:hover {
   justify-content: space-between;
   gap: 12px;
   padding: 12px 14px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--demo-border);
   border-radius: 12px;
-  background: var(--surface);
+  background: var(--demo-surface);
 }
 
 .todo label {
@@ -214,11 +252,11 @@ button.ghost:hover {
 .todo input[type='checkbox'] {
   width: 16px;
   height: 16px;
-  accent-color: var(--accent);
+  accent-color: var(--demo-accent);
 }
 
 .todo.done span {
-  color: var(--muted);
+  color: var(--demo-muted);
   text-decoration: line-through;
 }
 
@@ -228,7 +266,7 @@ button.ghost:hover {
   border: 1px solid rgba(255, 123, 114, 0.35);
   border-radius: 10px;
   background: rgba(255, 123, 114, 0.1);
-  color: var(--danger);
+  color: var(--demo-danger);
   font-size: 13px;
 }
 
@@ -243,13 +281,13 @@ button.ghost:hover {
   grid-template-columns: 160px minmax(0, 1fr);
   gap: 16px;
   padding: 13px 15px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--demo-border);
   border-radius: 12px;
-  background: var(--surface);
+  background: var(--demo-surface);
 }
 
 .facts dt {
-  color: var(--muted);
+  color: var(--demo-muted);
   font-size: 13px;
 }
 
@@ -277,14 +315,14 @@ button.ghost:hover {
 .layers code {
   padding: 4px 8px;
   border-radius: 7px;
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: var(--demo-accent-soft);
+  color: var(--demo-accent);
   font-size: 12px;
   justify-self: start;
 }
 
 .layers span {
-  color: var(--muted);
+  color: var(--demo-muted);
   font-size: 13px;
   line-height: 1.6;
 }
@@ -300,7 +338,7 @@ button.ghost:hover {
     align-items: center;
     gap: 16px;
     border-right: 0;
-    border-bottom: 1px solid var(--border);
+    border-bottom: 1px solid var(--demo-border);
   }
 
   nav {
