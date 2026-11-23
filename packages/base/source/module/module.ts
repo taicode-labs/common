@@ -28,8 +28,6 @@ export interface ModulePlan<Layer extends string, Node extends ModuleNode<Layer>
   readonly order: readonly Layer[]
   /** 每层内按声明序排列的节点 */
   readonly layers: Readonly<Record<Layer, readonly Node[]>>
-  /** 释放顺序：层逆序，层内也逆序 */
-  readonly disposal: readonly Node[]
 }
 
 /**
@@ -117,11 +115,7 @@ export function planModules<Layer extends string, Node extends ModuleNode<Layer>
 
   assertAcyclic(layers, order)
 
-  return {
-    order,
-    layers,
-    disposal: [...order].reverse().flatMap((layer) => [...layers[layer]].reverse()),
-  }
+  return { order, layers }
 }
 
 /** 未解析的 `uses` 目标不会进图（上面已拦），这里只沿已声明的节点走 */
@@ -152,6 +146,49 @@ function assertAcyclic<Layer extends string, Node extends ModuleNode<Layer>>(lay
   for (const layer of order) {
     for (const node of layers[layer]) {
       visit(node)
+    }
+  }
+}
+
+/** 生命周期方向：`setup` 正向、`teardown` 反向 */
+export type LifecycleDirection = 'setup' | 'teardown'
+
+/**
+ * 一个生命周期阶段：内核只决定**方向与顺序**，做什么由使用方提供。
+ *
+ * `setup` 按层序 + 层内声明序，`teardown` 按层逆序 + 层内逆序；`layers` 把阶段收窄到
+ * 指定层（teardown 时这个列表本身也逆序）。业务可以注册任意多个阶段（预热、停写、
+ * 关闭外部连接……），不需要改动内核。
+ */
+export interface LifecyclePhase<Node> {
+  /** 阶段名：只用于报错定位 */
+  readonly name: string
+  readonly direction: LifecycleDirection
+  /** 只作用于这些层；省略表示全部层 */
+  readonly layers?: readonly string[]
+  run(node: Node): void | Promise<void>
+}
+
+/**
+ * 按声明序**串行**驱动阶段；单个 `run` 失败即停（要不要吞错由 `run` 自己决定）。
+ *
+ * 内核不缓存任何运行期状态：阶段拿到的是节点本身，取值 / 记录由使用方完成。
+ */
+export async function runModules<Layer extends string, Node extends ModuleNode<Layer>>(plan: ModulePlan<Layer, Node>, phases: readonly LifecyclePhase<Node>[]): Promise<void> {
+  for (const phase of phases) {
+    const layers = phase.layers ?? plan.order
+    const orderedLayers = phase.direction === 'setup' ? layers : [...layers].reverse()
+
+    for (const layer of orderedLayers) {
+      if (!(plan.order as readonly string[]).includes(layer)) {
+        throw new Error(`[module] 阶段 "${phase.name}" 引用了未知 layer "${layer}"`)
+      }
+
+      const declared = plan.layers[layer as Layer]
+      const nodes = phase.direction === 'setup' ? declared : [...declared].reverse()
+      for (const node of nodes) {
+        await phase.run(node)
+      }
     }
   }
 }
