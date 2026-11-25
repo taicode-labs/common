@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
-import { defineRoute, defineWebApp, defineWebShell, startWebApp } from './app.js'
+import { defineWebApp, defineWebShell, startWebApp } from './app.js'
 import { defineClient, defineService, defineWebModule, getWebModuleDefinition } from './define.js'
 import { webLayers } from './layers.js'
+import { defineRoute } from './route.js'
 
-import type { WebAppRoute, WebPage } from './app.js'
-import type { WebModule } from './define.js'
+import type { WebModule, WebPage } from './define.js'
+import type { WebAppRoute } from './route.js'
 
 interface TestEnv {
   readonly apiBaseUrl: string
@@ -13,12 +14,12 @@ interface TestEnv {
 
 const testEnv: TestEnv = { apiBaseUrl: 'http://localhost:3000' }
 
-function pageOf(name: string): WebPage {
-  return defineWebModule('react:page', { name, create: () => () => null })
+function pageOf(name: string, path: string): WebPage {
+  return defineWebModule('react:page', { name, path, create: () => () => null })
 }
 
 function route(path: string, page: WebPage): WebAppRoute {
-  return defineRoute({ path, title: path, page })
+  return defineRoute({ path, title: path, component: page })
 }
 
 interface TestGraph {
@@ -56,6 +57,7 @@ function createGraph(): TestGraph {
 
   const users = defineWebModule('react:page', {
     name: 'users',
+    path: '/',
     uses: [account],
     create: ({ services }) => {
       seen.push(`create react:page:users(${services.account.baseUrl})`)
@@ -122,42 +124,37 @@ describe('defineClient / defineService', () => {
 
 describe('defineRoute', () => {
   it('声明一条路由，返回值被冻结', () => {
-    const page = pageOf('page')
-    const home = defineRoute({ path: '/', title: '首页', page })
+    const page = pageOf('page', '/')
+    const home = defineRoute({ path: '/', title: '首页', component: page })
 
     expect(home.path).toBe('/')
     expect(home.title).toBe('首页')
-    expect(home.page).toBe(page)
+    expect(home.component).toBe(page)
     expect(Object.isFrozen(home)).toBe(true)
   })
 
-  it('拒绝空定义、空 path 与空 title', () => {
-    const page = pageOf('page')
+  it('拒绝空定义、非法 path 与空 title', () => {
+    const page = pageOf('page', '/')
     expect(() => defineRoute(undefined as never)).toThrow('需要定义对象')
-    expect(() => defineRoute({ path: '', title: '首页', page })).toThrow('path 不能为空')
-    expect(() => defineRoute({ path: '/', title: '', page })).toThrow('缺少 title')
+    expect(() => defineRoute({ path: 1, title: '首页', component: page } as never)).toThrow('path 必须是字符串')
+    expect(() => defineRoute({ path: '/', title: '', component: page })).toThrow('缺少 title')
   })
 
-  it('page 只接受 react:page 模块或懒加载函数', () => {
+  it('component 只接受 react:page 模块或懒加载函数', () => {
     const service = defineWebModule('service', { name: 'x', create: () => 1 })
-    expect(() => defineRoute({ path: '/', title: '首页', page: service } as never)).toThrow('只接受 react:page 模块或懒加载函数')
-  })
-
-  it('layout 只接受组件', () => {
-    const page = pageOf('page')
-    expect(() => defineRoute({ path: '/', title: '首页', page, layout: 'bad' } as never)).toThrow('layout 只接受组件')
+    expect(() => defineRoute({ path: '/', title: '首页', component: service } as never)).toThrow('只接受 react:page 模块或懒加载函数')
   })
 })
 
 describe('defineWebApp', () => {
   it('routes 的每一项都必须由 defineRoute 创建', () => {
-    const page = pageOf('page')
-    expect(() => defineWebApp({ routes: [{ path: '/', title: '首页', page }] } as never)).toThrow('必须由 defineRoute 创建')
+    const page = pageOf('page', '/')
+    expect(() => defineWebApp({ routes: [{ path: '/', title: '首页', component: page }] } as never)).toThrow('未经 defineRoute 声明')
   })
 
-  it('routes 拒绝重复的 path', () => {
-    const page = pageOf('page')
-    expect(() => defineWebApp({ routes: [route('/', page), route('/', page)] })).toThrow('重复的 path')
+  it('routes 拒绝重复的页面路径', () => {
+    const page = pageOf('page', '/')
+    expect(() => defineWebApp({ routes: [route('/', page), route('/', page)] })).toThrow('页面路径 "/" 重复')
   })
 
   it('routes 必须是数组', () => {
@@ -166,7 +163,7 @@ describe('defineWebApp', () => {
 
   it('槽位拒绝别的层的模块', () => {
     const service = defineWebModule('service', { name: 'x', create: () => 1 })
-    const page = pageOf('page')
+    const page = pageOf('page', '/')
     expect(() => defineWebApp({ services: [service] })).not.toThrow()
     expect(() => defineWebApp({ clients: [service] } as never)).toThrow('clients 只接受 client 模块')
     expect(() => defineWebApp({ services: [page] } as never)).toThrow('services 只接受 service 模块')
@@ -196,9 +193,10 @@ describe('startWebApp', () => {
 
   it('懒加载页面在装配时不会被创建', async () => {
     let created = 0
-    const home = pageOf('home')
+    const home = pageOf('home', '/')
     const about = defineWebModule('react:page', {
       name: 'about',
+      path: '/about',
       create: () => {
         created += 1
         return () => null
@@ -208,7 +206,7 @@ describe('startWebApp', () => {
     const handle = await startWebApp(defineWebApp({
       routes: [
         route('/', home),
-        defineRoute({ path: '/about', title: '关于', page: () => Promise.resolve(about) }),
+        defineRoute({ path: '/about', title: '关于', component: () => Promise.resolve(about) }),
       ],
     }), { env: {} })
 
@@ -301,7 +299,7 @@ describe('startWebApp', () => {
 
   it('shell 引用的 service 也必须登记在 services 槽位', async () => {
     const settings = defineWebModule('service', { name: 'settings', create: () => 1 })
-    const page = pageOf('page')
+    const page = pageOf('page', '/')
     const shell = defineWebShell({
       uses: [settings],
       create: () => () => null,
@@ -392,7 +390,7 @@ describe('startWebApp', () => {
   it('拒绝越层引用', async () => {
     const http = defineWebModule<'client', 'http', string, [], TestEnv>('client', { name: 'http', create: ({ env }) => env.apiBaseUrl })
     // 类型层写不出来，运行期由策略兜底
-    const page = defineWebModule('react:page', { name: 'page', uses: [http] as never, create: () => () => null })
+    const page = defineWebModule('react:page', { name: 'page', path: '/', uses: [http] as never, create: () => () => null })
 
     await expect(startWebApp(defineWebApp({ clients: [http], routes: [route('/', page)] }), { env: testEnv })).rejects.toThrow('不能引用 client "http"')
   })

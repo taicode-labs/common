@@ -274,6 +274,7 @@ export function createHomePage(service: TodosService): () => ReactElement {
 
 export const home = defineWebModule('react:page', {
   name: 'home',
+  path: '/',
   uses: [todos],
   create: ({ services }) => createHomePage(services.todos),
 })

@@ -1,10 +1,10 @@
 import { useState } from 'react'
 
-import type { WebLayoutProps } from '@taicode/common-web/core'
+import type { WebPageComponentProps } from '@taicode/common-web/core'
 import type { ReactElement } from 'react'
 
-/** 另一套布局：与共享布局是不同组件，切进来时重新挂载，state 归零 */
-export function OtherLayout(params: WebLayoutProps): ReactElement {
+/** 另一套布局：与共享布局是不同节点，切进来时重新挂载，state 归零 */
+export function OtherLayout(params: WebPageComponentProps): ReactElement {
   const [mountedAt] = useState(() => new Date().toLocaleTimeString('zh-CN', { hour12: false }))
 
   return (

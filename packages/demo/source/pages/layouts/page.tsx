@@ -1,29 +1,53 @@
-import { defineWebModule } from '@taicode/common-web/core'
+import { definePage } from '@taicode/common-web/core'
 
-import type { WebPage } from '@taicode/common-web/core'
+import { OtherLayout } from '../../layouts/other-layout.js'
+import { SharedLayout } from '../../layouts/shared-layout.js'
+
 import type { ReactElement } from 'react'
 
-function createDemoPage(name: string, title: string, description: string): WebPage {
-  return defineWebModule('react:page', {
-    name,
-    create: () => function LayoutDemoPage(): ReactElement {
-      return (
-        <section className="panel">
-          <header className="panel-head">
-            <div>
-              <h1>{title}</h1>
-              <p className="muted">{description}</p>
-            </div>
-          </header>
-          <p className="layout-hint">
-            布局由路由声明，页面只负责自己的内容；换路由时是否重新挂载由 layout 组件引用决定。
-          </p>
-        </section>
-      )
-    },
-  })
+function DemoPanel(params: { readonly title: string; readonly description: string }): ReactElement {
+  return (
+    <section className="panel">
+      <header className="panel-head">
+        <div>
+          <h1>{params.title}</h1>
+          <p className="muted">{params.description}</p>
+        </div>
+      </header>
+      <p className="layout-hint">
+        页面节点自己带 component；有 children 时它同时是布局，切换子路由是否重新挂载由组件引用决定。
+      </p>
+    </section>
+  )
 }
 
-export const sharedA = createDemoPage('layouts-shared-a', '布局 A', '与「布局 B」共用同一个 layout 组件。')
-export const sharedB = createDemoPage('layouts-shared-b', '布局 B', '与「布局 A」共用同一个 layout 组件。')
-export const other = createDemoPage('layouts-other', '另一套布局', '换用不同的 layout 组件，用来对比重新挂载。')
+/** 共享布局页面：自身是「布局 A」，子路由从这里渲染，切换时实例保持挂载 */
+export const sharedLayoutPage = definePage({
+  name: 'layouts-shared',
+  path: '/layouts/shared',
+  render: ({ children }) => (
+    <SharedLayout>
+      <DemoPanel title="布局 A" description="与「布局 B」共用同一个布局节点。" />
+      {children}
+    </SharedLayout>
+  ),
+})
+
+export const sharedB = definePage({
+  name: 'layouts-shared-b',
+  path: '/layouts/shared/b',
+  render: () => (
+    <DemoPanel title="布局 B" description="父节点保持挂载，只替换这一段内容。" />
+  ),
+})
+
+/** 另一套布局：与共享布局是不同节点，切进来时重新挂载，state 归零 */
+export const other = definePage({
+  name: 'layouts-other',
+  path: '/layouts/other',
+  render: () => (
+    <OtherLayout>
+      <DemoPanel title="另一套布局" description="换用不同的布局节点，用来对比重新挂载。" />
+    </OtherLayout>
+  ),
+})

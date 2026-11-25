@@ -1,16 +1,19 @@
-import type { WebPage, WebPageLoader } from './app.js'
-import type { WebModule, WebViewOf } from './define.js'
-import type { WebRouteMeta, WebRequestContext } from './guard.js'
+import type { WebPage, WebPageLoader, WebModule, WebViewOf } from './define.js'
+import type { WebRequestContext, WebRouteMeta } from './guard.js'
 import type { WebSearchSchema } from './search.js'
-import type { WebLayout } from './router.js'
 import type { ComponentType, ReactNode } from 'react'
 
 /**
- * 路由树 v2（设计文档 5.1 / 5.2）：节点只有叶子、分组、重定向三种。
+ * 统一路由树（设计文档 5.1 / 5.2）：节点只有页面、分组、重定向三种。
  *
- * 这一层只声明契约与装配期的静态校验；编译成引擎路由树在阶段 1。`defineRoute` 调用时
- * 还不知道自己挂在哪个父节点下，因此路径的前导 `/`、index 子路由数量等父子规则留给装配期。
+ * 页面节点带 `component`，有子路由时组件接收 `children`——**布局不是独立概念**。分组节点
+ * 没有自己的视图，只把 children 原样渲染下去；重定向命中后直接跳转。
+ *
+ * `defineRoute` 调用时还不知道自己挂在哪个父节点下，因此路径拼接、index 位置等父子规则
+ * 在装配期由 `planRoutes` 校验。
  */
+export type DefaultSearch = Record<string, string | string[]>
+
 export type WebRouteErrorComponent = ComponentType<{ error: unknown; reset: () => void }>
 export type WebRouteNotFoundComponent = ComponentType<{ path: string }>
 
@@ -25,100 +28,186 @@ export interface WebRouteHead {
   }>
 }
 
-export interface WebRouteLoaderContext<Uses extends readonly WebModule[] = []> {
-  readonly params: Readonly<Record<string, string | undefined>>
-  readonly search: unknown
+export interface WebRouteLoaderContext<
+  Uses extends readonly WebModule[] = readonly WebModule[],
+  Params extends object = Record<string, string | undefined>,
+  Search = DefaultSearch,
+> {
+  /** 本节点自己的路径参数；不含祖先参数 */
+  readonly params: Readonly<Params>
+  /** 本节点自己的 search；不继承父级 */
+  readonly search: Search
   readonly meta: Readonly<WebRouteMeta>
   readonly services: WebViewOf<Uses, 'service'>
   /** 仅 SSR 时存在，用于读 cookie / header */
   readonly request?: WebRequestContext
   readonly signal: AbortSignal
-  /** 父级 loader 的结果；根节点为 undefined */
-  readonly parent: unknown
 }
 
-export interface WebRouteLoaderDefinition<Uses extends readonly WebModule[] = []> {
+export interface WebRouteLoaderDefinition<
+  Uses extends readonly WebModule[] = readonly WebModule[],
+  Data = unknown,
+  Params extends object = Record<string, string | undefined>,
+  Search = DefaultSearch,
+> {
   readonly uses: Uses
-  readonly load: (context: WebRouteLoaderContext<Uses>) => unknown | Promise<unknown>
+  readonly load: (context: WebRouteLoaderContext<Uses, Params, Search>) => Data | Promise<Data>
 }
 
-export type WebRouteLoader<Uses extends readonly WebModule[] = []> =
-  | WebRouteLoaderDefinition<Uses>
-  | ((context: WebRouteLoaderContext<Uses>) => unknown | Promise<unknown>)
+export type WebRouteLoader<
+  Uses extends readonly WebModule[] = readonly WebModule[],
+  Data = unknown,
+  Params extends object = Record<string, string | undefined>,
+  Search = DefaultSearch,
+> =
+  | WebRouteLoaderDefinition<Uses, Data, Params, Search>
+  | ((context: WebRouteLoaderContext<Uses, Params, Search>) => Data | Promise<Data>)
 
-export interface WebRouteBase<Path extends string = string> {
-  /** 顶层以 / 开头；子路由是相对路径；'' 表示 index */
+export interface WebRouteBase<
+  Path extends string = string,
+  Search = DefaultSearch,
+  Data = undefined,
+  Uses extends readonly WebModule[] = readonly WebModule[],
+> {
+  /** 顶层以 / 开头；子路由是相对路径（也可以重复写完整路径）；'' 表示 index */
   readonly path: Path
   /** 路由配置：应用级守卫读取它决定行为；root → leaf 合并，同名键就近覆盖 */
   readonly meta?: WebRouteMeta
   /** 文档 head：root → leaf 合并；客户端由内核同步，SSR 由宿主拼进 HTML */
   readonly head?: WebRouteHead
-  /** 路由级取数：链上 loader 并行执行，全部完成后才提交渲染 */
-  readonly loader?: WebRouteLoader | WebRouteLoaderDefinition
+  /** 路由级取数：只服务本节点，结果不向子级继承 */
+  readonly loader?: WebRouteLoader<Uses, Data, RouteParams<Path>, Search>
   readonly error?: WebRouteErrorComponent
   readonly notFound?: WebRouteNotFoundComponent
 }
 
-export interface WebAppLeafRoute<
+export interface WebAppPageRoute<
   Path extends string = string,
-  Search = Record<string, string | string[]>,
-> extends WebRouteBase<Path> {
+  Children extends readonly WebAppRoute[] = readonly WebAppRoute[],
+  Search = DefaultSearch,
+  Data = undefined,
+  Uses extends readonly WebModule[] = readonly WebModule[],
+> extends WebRouteBase<Path, Search, Data, Uses> {
   readonly title: string
-  readonly page: WebPage | WebPageLoader
-  readonly layout?: WebLayout
-  /** 本节点及子孙可用的 search 解析；从叶子向上找最近的声明 */
+  /** 该路径的视图；有 children 时组件接收 children，自己决定包在哪 */
+  readonly component: WebPage | WebPageLoader
+  /** 元组原样保留，只用于推 fullPath 与导航；不推导祖先数据 */
+  readonly children: Children
+  /** 只由本节点的 component 消费；子路由不继承 */
   readonly search?: WebSearchSchema<Search>
   /** 守卫执行与页面 chunk 加载时的占位 */
   readonly loading?: ReactNode
-  readonly children?: never
 }
 
-export interface WebAppGroupRoute<Path extends string = string> extends WebRouteBase<Path> {
+export interface WebAppGroupRoute<
+  Path extends string = string,
+  Children extends readonly WebAppRoute[] = readonly WebAppRoute[],
+  Search = DefaultSearch,
+  Data = undefined,
+  Uses extends readonly WebModule[] = readonly WebModule[],
+> extends WebRouteBase<Path, Search, Data, Uses> {
   readonly title?: string
-  readonly layout?: WebLayout
-  readonly children: readonly WebAppRoute[]
-  /** 分组自己不消费 search，不约束解析结果类型 */
-  readonly search?: WebSearchSchema<unknown>
-  readonly page?: never
+  readonly component?: never
+  readonly children: Children
+  /** 没有组件时通常只给守卫读；子路由不继承 */
+  readonly search?: WebSearchSchema<Search>
 }
 
 export interface WebAppRedirectRoute<Path extends string = string> extends WebRouteBase<Path> {
   readonly title: string
   readonly redirect: string | ((match: WebRouteRedirectMatch) => string)
-  readonly page?: never
+  readonly component?: never
   readonly children?: never
   readonly search?: never
   readonly loader?: never
 }
 
-export type WebAppRoute = WebAppLeafRoute | WebAppGroupRoute | WebAppRedirectRoute
+/**
+ * 路由树里实际存放的节点形状：search / loader / data 的具体泛型已擦除。
+ *
+ * `defineRoute` 的返回值保留完整泛型（`RouteEntries` 靠它推导），但路由数组、编译计划与
+ * 引擎只关心运行期形状。擦除后，带自定义 search / loader 的节点才能放进同一棵树——
+ * 否则 `WebSearchSchema<Custom>` 与 `WebSearchSchema<DefaultSearch>` 的返回类型不兼容。
+ */
+export interface WebAppTreePageRoute {
+  readonly path: string
+  readonly title: string
+  readonly component: WebPage | WebPageLoader
+  readonly children: readonly WebAppRoute[]
+  readonly meta?: WebRouteMeta
+  readonly head?: WebRouteHead
+  readonly loader?: unknown
+  readonly search?: WebSearchSchema<unknown>
+  readonly loading?: ReactNode
+  readonly error?: WebRouteErrorComponent
+  readonly notFound?: WebRouteNotFoundComponent
+}
 
-export interface WebLeafRouteInput<
+export interface WebAppTreeGroupRoute {
+  readonly path: string
+  readonly title?: string
+  readonly component?: never
+  readonly children: readonly WebAppRoute[]
+  readonly meta?: WebRouteMeta
+  readonly head?: WebRouteHead
+  readonly loader?: unknown
+  readonly search?: WebSearchSchema<unknown>
+  readonly error?: WebRouteErrorComponent
+  readonly notFound?: WebRouteNotFoundComponent
+}
+
+export interface WebAppTreeRedirectRoute {
+  readonly path: string
+  readonly title: string
+  readonly redirect: string | ((match: WebRouteRedirectMatch) => string)
+  readonly component?: never
+  readonly children?: never
+  readonly meta?: WebRouteMeta
+  readonly head?: WebRouteHead
+  readonly loader?: never
+  readonly search?: never
+  readonly error?: WebRouteErrorComponent
+  readonly notFound?: WebRouteNotFoundComponent
+}
+
+export type WebAppRoute = WebAppTreePageRoute | WebAppTreeGroupRoute | WebAppTreeRedirectRoute
+
+export interface WebPageRouteInput<
   Path extends string = string,
-  Search = Record<string, string | string[]>,
+  Children extends readonly WebAppRoute[] = readonly WebAppRoute[],
+  Search = DefaultSearch,
+  Data = undefined,
+  Uses extends readonly WebModule[] = readonly WebModule[],
 > {
   readonly path: Path
   readonly title: string
-  readonly page: WebPage | WebPageLoader
-  readonly layout?: WebLayout
+  readonly component: WebPage | WebPageLoader
+  /** 带 children 即布局：组件接收 children，自己决定包在哪 */
+  readonly children?: Children
   readonly meta?: WebRouteMeta
   readonly head?: WebRouteHead
-  readonly loader?: WebRouteLoader | WebRouteLoaderDefinition
+  readonly loader?: WebRouteLoader<Uses, Data, RouteParams<Path>, Search>
   readonly search?: WebSearchSchema<Search>
   readonly loading?: ReactNode
   readonly error?: WebRouteErrorComponent
   readonly notFound?: WebRouteNotFoundComponent
 }
 
-export interface WebGroupRouteInput<Path extends string = string> {
+export interface WebGroupRouteInput<
+  Path extends string = string,
+  Children extends readonly WebAppRoute[] = readonly WebAppRoute[],
+  Search = DefaultSearch,
+  Data = undefined,
+  Uses extends readonly WebModule[] = readonly WebModule[],
+> {
   readonly path: Path
   readonly title?: string
-  readonly layout?: WebLayout
+  readonly component?: never
+  readonly children: Children
   readonly meta?: WebRouteMeta
   readonly head?: WebRouteHead
-  readonly loader?: WebRouteLoader | WebRouteLoaderDefinition
-  readonly children: readonly WebAppRoute[]
-  readonly search?: WebSearchSchema<unknown>
+  readonly loader?: WebRouteLoader<Uses, Data, RouteParams<Path>, Search>
+  readonly search?: WebSearchSchema<Search>
   readonly error?: WebRouteErrorComponent
   readonly notFound?: WebRouteNotFoundComponent
 }
@@ -138,7 +227,7 @@ export interface WebRoutePageMatch {
   readonly path: string
   /** 根 → 叶 */
   readonly chain: readonly WebAppRoute[]
-  readonly leaf: WebAppLeafRoute
+  readonly leaf: WebAppTreePageRoute
   /** 链上 meta 合并结果，同名键就近覆盖 */
   readonly meta: Readonly<WebRouteMeta>
   readonly params: Readonly<Record<string, string | undefined>>
@@ -151,7 +240,7 @@ export interface WebRouteRedirectMatch {
   readonly kind: 'redirect'
   readonly path: string
   readonly chain: readonly WebAppRoute[]
-  readonly leaf: WebAppRedirectRoute
+  readonly leaf: WebAppTreeRedirectRoute
   readonly meta: Readonly<WebRouteMeta>
   readonly params: Readonly<Record<string, string | undefined>>
   /** 由链上最近的 search 声明解析；redirect 节点自身不能声明 search */
@@ -193,25 +282,200 @@ type ParamUnion<Path extends string> =
 /** 只按单个路径模式推导参数，不含祖先参数 */
 export type RouteParams<Path extends string> = Simplify<UnionToIntersection<ParamUnion<Path>>>
 
-type DefaultSearch = Record<string, string | string[]>
+/* -------------------------------------------------------------------------- */
+/* 推导链：Routes → RouteEntries → 路径 / 参数 / search / data → RouteApi      */
+/* -------------------------------------------------------------------------- */
 
-export type RouteSearchOf<Route> =
+/**
+ * 顶层 path: '/' 落成站点根。子级的 '' 与 '/' 都表示「这条路径本身」（index）；
+ * 更长的绝对路径原样覆盖父级（允许子级重复写完整路径）。
+ */
+type LeafPath<Parent extends string, Child extends string> =
+  Child extends '' ? (Parent extends '' ? '/' : Parent)
+    : Child extends '/' ? (Parent extends '' ? '/' : Parent)
+      : Child extends `/${string}` ? Child
+        : Parent extends '' ? `/${Child}`
+          : `${Parent}/${Child}`
+
+/** 未注册具体路由树时的宽泛 entry，避免对 readonly WebAppRoute[] 无限递归 */
+type WideEntry =
+  | {
+      kind: 'page'
+      fullPath: string
+      ownParams: Record<string, string | undefined>
+      targetParams: Record<string, string | undefined>
+      search: DefaultSearch
+      data: unknown
+      route: WebAppTreePageRoute
+    }
+  | {
+      kind: 'group'
+      fullPath: string
+      ownParams: Record<string, string | undefined>
+      targetParams: Record<string, string | undefined>
+      search: DefaultSearch
+      data: undefined
+      route: WebAppTreeGroupRoute
+    }
+  | {
+      kind: 'redirect'
+      fullPath: string
+      ownParams: Record<string, string | undefined>
+      targetParams: Record<string, string | undefined>
+      search: DefaultSearch
+      data: undefined
+      route: WebAppTreeRedirectRoute
+    }
+
+type EntryOf<Route, ParentPath extends string> =
+  Route extends WebAppPageRoute<infer Path, infer Children, infer Search, infer Data>
+    ? {
+        kind: 'page'
+        fullPath: LeafPath<ParentPath, Path>
+        ownParams: RouteParams<Path>
+        targetParams: RouteParams<LeafPath<ParentPath, Path>>
+        search: Search
+        data: Data
+        route: Route
+      } | RouteEntries<Children, LeafPath<ParentPath, Path>>
+    : Route extends WebAppGroupRoute<infer Path, infer Children, infer Search, infer Data>
+      ? {
+          kind: 'group'
+          fullPath: LeafPath<ParentPath, Path>
+          ownParams: RouteParams<Path>
+          targetParams: RouteParams<LeafPath<ParentPath, Path>>
+          search: Search
+          data: Data
+          route: Route
+        } | RouteEntries<Children, LeafPath<ParentPath, Path>>
+      : Route extends WebAppRedirectRoute<infer Path>
+        ? {
+            kind: 'redirect'
+            fullPath: LeafPath<ParentPath, Path>
+            ownParams: RouteParams<Path>
+            targetParams: RouteParams<LeafPath<ParentPath, Path>>
+            search: DefaultSearch
+            data: undefined
+            route: Route
+          }
+        : never
+
+export type RouteEntries<
+  Routes extends readonly WebAppRoute[],
+  ParentPath extends string = '',
+> = readonly WebAppRoute[] extends Routes
+  ? WideEntry
+  : EntryOf<Routes[number], ParentPath>
+
+type PageEntry<Routes extends readonly WebAppRoute[], Path extends string> =
+  Extract<RouteEntries<Routes>, { kind: 'page'; fullPath: Path }>
+
+/** 带 component 的节点路径：视图模块的 `path` 只能落在这里 */
+export type RoutePagePath<Routes extends readonly WebAppRoute[]> =
+  Extract<RouteEntries<Routes>, { kind: 'page' }>['fullPath']
+
+export type RoutePath<Routes extends readonly WebAppRoute[]> =
+  Extract<RouteEntries<Routes>, { kind: 'page' | 'redirect' }>['fullPath']
+
+export type RouteParamsOf<
+  Routes extends readonly WebAppRoute[],
+  Path extends RoutePagePath<Routes>,
+> = PageEntry<Routes, Path> extends { ownParams: infer Params } ? Params : {}
+
+export type RouteTargetParamsOf<
+  Routes extends readonly WebAppRoute[],
+  Path extends RoutePath<Routes>,
+> = Extract<RouteEntries<Routes>, { fullPath: Path }> extends { targetParams: infer Params }
+  ? Params
+  : {}
+
+export type RouteSearchOf<
+  Routes extends readonly WebAppRoute[],
+  Path extends RoutePagePath<Routes>,
+> = PageEntry<Routes, Path> extends { search: infer Search } ? Search : DefaultSearch
+
+export type RouteDataOf<
+  Routes extends readonly WebAppRoute[],
+  Path extends RoutePagePath<Routes>,
+> = PageEntry<Routes, Path> extends { data: infer Data } ? Data : undefined
+
+/**
+ * 模块 `route` api：由装配器按节点注入 `create` 上下文，只暴露该节点自己的定义。
+ * 业务代码不自己构造，也没有按路径取另一个节点的入口。
+ */
+export interface RouteApi<
+  Path extends string,
+  Entry extends { ownParams: unknown; search: unknown; data: unknown },
+> {
+  /** 本节点的路由模式（如 '/manage/users/:id'） */
+  readonly path: Path
+  useParams(): Entry['ownParams']
+  useSearch(): Entry['search']
+  useRouteData(): Entry['data']
+}
+
+/** 按模块声明的 path 取到节点 entry，得到该节点 `route` api 的类型 */
+export type RouteApiOf<
+  Routes extends readonly WebAppRoute[],
+  Path extends RoutePagePath<Routes>,
+> = RouteApi<Path, PageEntry<Routes, Path>>
+
+/** 应用级 match：params 是完整 URL 参数；search / data 是叶子自己的 */
+export type WebRouteMatchOf<Routes extends readonly WebAppRoute[]> =
+  Extract<RouteEntries<Routes>, { kind: 'page' }> extends infer Entry
+    ? Entry extends {
+        readonly fullPath: infer Path extends string
+        readonly targetParams: infer Params
+        readonly search: infer Search
+        readonly data: infer Data
+        readonly route: infer Route
+      }
+      ? {
+          readonly kind: 'page'
+          readonly path: string
+          readonly pattern: Path
+          readonly params: Params
+          readonly search: Search
+          readonly data: Data
+          readonly route: Route
+        }
+      : never
+    : never
+
+/** 单个节点的 search 输出类型；树级入口用 RouteSearchOf<Routes, Path> */
+export type RouteNodeSearchOf<Route> =
   Route extends { readonly search?: infer Schema }
     ? Schema extends WebSearchSchema<infer Search> ? Search : DefaultSearch
     : DefaultSearch
+
+/* -------------------------------------------------------------------------- */
+/* 路由树注册：应用在 routes.ts 做一次 declare module 合并                      */
+/* -------------------------------------------------------------------------- */
+
+export interface WebAppRegister {}
+
+export type RegisteredRoutes = WebAppRegister extends {
+  readonly routes: infer Routes extends readonly WebAppRoute[]
+}
+  ? Routes
+  : readonly WebAppRoute[]
+
+/* -------------------------------------------------------------------------- */
+/* defineRoute / defineRoutes                                                  */
+/* -------------------------------------------------------------------------- */
 
 /** 运行时统一按「字段都可能缺」的形状检查，分支判断完再断言成对应节点类型 */
 interface AnyRouteInput {
   readonly path: string
   readonly title?: string
-  readonly page?: WebPage | WebPageLoader
+  readonly component?: WebPage | WebPageLoader
   readonly redirect?: string | ((match: WebRouteRedirectMatch) => string)
   readonly children?: readonly WebAppRoute[]
-  readonly layout?: WebLayout
   readonly meta?: WebRouteMeta
   readonly head?: WebRouteHead
-  readonly loader?: WebRouteLoader | WebRouteLoaderDefinition
-  readonly search?: WebSearchSchema<unknown>
+  /** 运行期只做形状检查；具体类型由各重载保证 */
+  readonly loader?: unknown
+  readonly search?: unknown
   readonly loading?: ReactNode
   readonly error?: WebRouteErrorComponent
   readonly notFound?: WebRouteNotFoundComponent
@@ -251,19 +515,13 @@ function assertOptionalTitle(path: string, definition: AnyRouteInput): void {
   }
 }
 
-function assertLayout(path: string, layout: unknown): void {
-  if (layout !== undefined && typeof layout !== 'function') {
-    throw new Error(`[web] 路由 "${path}" 的 layout 只接受组件（省略表示不加布局）`)
-  }
-}
-
-function assertPage(path: string, definition: AnyRouteInput): void {
-  const value = definition.page
+function assertComponent(path: string, definition: AnyRouteInput): void {
+  const value = definition.component
   const isModule = value !== null
     && typeof value === 'object'
     && (value as { layer?: unknown }).layer === 'react:page'
   if (typeof value !== 'function' && !isModule) {
-    throw new Error(`[web] 路由 "${path}" 的 page 只接受 react:page 模块或懒加载函数`)
+    throw new Error(`[web] 路由 "${path}" 的 component 只接受 react:page 模块或懒加载函数`)
   }
 }
 
@@ -294,25 +552,51 @@ function assertLoader(path: string, definition: AnyRouteInput): void {
   }
 }
 
+function assertChildren(path: string, children: readonly WebAppRoute[], indexAllowed: boolean): void {
+  let indexCount = 0
+  for (const child of children) {
+    if (!isDeclaredRoute(child)) {
+      throw new Error(`[web] 路由 "${path}" 的 children 里有未经 defineRoute 声明的节点`)
+    }
+    if (child.path === '' || child.path === '/') {
+      indexCount += 1
+      if (!indexAllowed) {
+        throw new Error(`[web] 路由 "${path}" 有 component，子路由不能再声明 path: '' 或 '/': 该节点自己就是这条路径`)
+      }
+    }
+  }
+  if (indexCount > 1) {
+    throw new Error(`[web] 路由 "${path}" 有多个 index 子路由（path: '' 或 '/'）；index 最多一条`)
+  }
+}
+
 /**
  * 声明一条路由。
  *
- * 三种形态由字段区分：带 `children` 是分组，带 `redirect` 是重定向，其余是叶子。
- * 父子关系相关的规则（顶层必须以 `/` 开头、index 子路由唯一）留给装配期。
+ * 三种形态由字段区分：带 `children` 是页面（有 component）或分组（没有 component），
+ * 带 `redirect` 是重定向。父子关系相关的规则（顶层必须以 `/` 开头、index 位置）在
+ * `defineRoute` 与装配期两处校验。
  */
-export function defineRoute<const Path extends string, Search = Record<string, string | string[]>>(
-  definition: WebLeafRouteInput<Path, Search>,
-): WebAppLeafRoute<Path, Search>
+export function defineRoute<
+  const Path extends string,
+  const Children extends readonly WebAppRoute[] = [],
+  Search = DefaultSearch,
+  Data = undefined,
+  Uses extends readonly WebModule[] = [],
+>(definition: WebPageRouteInput<Path, Children, Search, Data, Uses>): WebAppPageRoute<Path, Children, Search, Data, Uses>
 
-export function defineRoute<const Path extends string>(
-  definition: WebGroupRouteInput<Path>,
-): WebAppGroupRoute<Path>
+export function defineRoute<
+  const Path extends string,
+  const Children extends readonly WebAppRoute[] = readonly WebAppRoute[],
+  Search = DefaultSearch,
+  Data = undefined,
+  Uses extends readonly WebModule[] = [],
+>(definition: WebGroupRouteInput<Path, Children, Search, Data, Uses>): WebAppGroupRoute<Path, Children, Search, Data, Uses>
 
-export function defineRoute<const Path extends string>(
-  definition: WebRedirectRouteInput<Path>,
-): WebAppRedirectRoute
+export function defineRoute<const Path extends string>(definition: WebRedirectRouteInput<Path>): WebAppRedirectRoute<Path>
 
-export function defineRoute(definition: AnyRouteInput): WebAppRoute {
+// 实现签名不参与对外类型：重载各自收窄到对应节点，返回值只在本文件内部使用。
+export function defineRoute(definition: AnyRouteInput): never {
   assertRouteObject(definition)
   assertPath(definition)
 
@@ -322,36 +606,35 @@ export function defineRoute(definition: AnyRouteInput): WebAppRoute {
     if (!Array.isArray(definition.children)) {
       throw new Error(`[web] 路由 "${path}" 的 children 必须是路由数组`)
     }
-    if (definition.page !== undefined) {
-      throw new Error(`[web] 路由 "${path}" 同时声明了 children 与 page；分组不能渲染页面`)
-    }
     if (definition.redirect !== undefined) {
       throw new Error(`[web] 路由 "${path}" 同时声明了 children 与 redirect；重定向必须有独立节点`)
     }
 
     assertOptionalTitle(path, definition)
-    assertLayout(path, definition.layout)
     assertSearch(path, definition)
     assertMeta(path, definition)
     assertLoader(path, definition)
 
-    for (const child of definition.children) {
-      if (!isDeclaredRoute(child)) {
-        throw new Error(`[web] 路由 "${path}" 的 children 里有未经 defineRoute 声明的节点`)
-      }
+    const hasComponent = definition.component !== undefined
+    if (hasComponent) {
+      assertTitle(path, definition)
+      assertComponent(path, definition)
+    } else if (definition.title !== undefined && definition.title === '') {
+      throw new Error(`[web] 路由 "${path}" 的 title 不能为空字符串`)
     }
+    assertChildren(path, definition.children, !hasComponent)
 
     const route = Object.freeze({
       ...definition,
       children: Object.freeze([...definition.children]),
-    }) as unknown as WebAppGroupRoute
+    }) as unknown as WebAppRoute
     declaredRoutes.add(route)
-    return route
+    return route as never
   }
 
   if (definition.redirect !== undefined) {
-    if (definition.page !== undefined) {
-      throw new Error(`[web] 路由 "${path}" 同时声明了 redirect 与 page`)
+    if (definition.component !== undefined) {
+      throw new Error(`[web] 路由 "${path}" 同时声明了 redirect 与 component`)
     }
     assertTitle(path, definition)
     if (typeof definition.redirect !== 'string' && typeof definition.redirect !== 'function') {
@@ -364,20 +647,179 @@ export function defineRoute(definition: AnyRouteInput): WebAppRoute {
 
     const route = Object.freeze({ ...definition }) as unknown as WebAppRedirectRoute
     declaredRoutes.add(route)
-    return route
+    return route as never
   }
 
-  if (definition.page === undefined) {
-    throw new Error(`[web] 路由 "${path}" 需要 page、children 或 redirect 之一`)
+  if (definition.component === undefined) {
+    throw new Error(`[web] 路由 "${path}" 需要 component、children 或 redirect 之一`)
   }
   assertTitle(path, definition)
-  assertPage(path, definition)
-  assertLayout(path, definition.layout)
+  assertComponent(path, definition)
   assertSearch(path, definition)
   assertMeta(path, definition)
   assertLoader(path, definition)
 
-  const route = Object.freeze({ ...definition }) as unknown as WebAppLeafRoute
+  const route = Object.freeze({ ...definition, children: Object.freeze([]) }) as unknown as WebAppPageRoute
   declaredRoutes.add(route)
-  return route
+  return route as never
+}
+
+/**
+ * 声明整棵路由树：保留元组类型，并把顶层规则（以 `/` 开头、路径不重复）一次校验完。
+ *
+ * ```ts
+ * export const routes = defineRoutes([
+ *   defineRoute({ path: '/', title: '首页', component: home }),
+ *   defineRoute({
+ *     path: '/manage',
+ *     title: '管理',
+ *     component: manageLayout,
+ *     children: [defineRoute({ path: '', title: '概览', component: overview })],
+ *   }),
+ * ])
+ * ```
+ */
+export function defineRoutes<const Routes extends readonly WebAppRoute[]>(routes: Routes): Routes {
+  if (!Array.isArray(routes)) {
+    throw new Error('[web] defineRoutes 需要路由数组')
+  }
+
+  const paths = new Set<string>()
+  for (const route of routes) {
+    if (!isDeclaredRoute(route)) {
+      throw new Error('[web] defineRoutes 的每一项都必须由 defineRoute 创建')
+    }
+    if (!route.path.startsWith('/')) {
+      throw new Error(`[web] 顶层路由 "${route.path}" 必须以 / 开头（子路由才用相对路径）`)
+    }
+    if (paths.has(route.path)) {
+      throw new Error(`[web] defineRoutes 存在重复的 path "${route.path}"`)
+    }
+    paths.add(route.path)
+  }
+
+  return Object.freeze([...routes]) as unknown as Routes
+}
+
+/* -------------------------------------------------------------------------- */
+/* planRoutes：装配期把路由树折成编译计划                                       */
+/* -------------------------------------------------------------------------- */
+
+export interface WebRoutePlanNode {
+  readonly kind: 'page' | 'group' | 'redirect'
+  readonly route: WebAppRoute
+  /** 根 → 本节点 */
+  readonly fullPath: string
+  /** 相对父节点的路径；'/' 表示 index */
+  readonly relative: string
+  /** 只来自本节点 path 的参数名（不含祖先） */
+  readonly ownParamKeys: readonly string[]
+  /** root → 本节点，含自己 */
+  readonly chain: readonly WebAppRoute[]
+  /** 链上 meta 合并结果，同名键就近覆盖 */
+  readonly meta: Readonly<WebRouteMeta>
+  readonly children: readonly WebRoutePlanNode[]
+}
+
+function routeKindOf(route: WebAppRoute): WebRoutePlanNode['kind'] {
+  if ('redirect' in route && route.redirect !== undefined) return 'redirect'
+  return route.component === undefined ? 'group' : 'page'
+}
+
+function fullPathOf(parentPath: string, path: string): string {
+  if (path === '' || path === '/') return parentPath === '' ? '/' : parentPath
+  if (path.startsWith('/')) return path
+  return parentPath === '' ? `/${path}` : `${parentPath}/${path}`
+}
+
+function relativePathOf(parentPath: string, path: string, fullPath: string): string {
+  if (path === '' || path === '/') return '/'
+  if (parentPath === '') return fullPath
+  if (fullPath === parentPath) return '/'
+  if (!fullPath.startsWith(`${parentPath}/`)) {
+    throw new Error(`[web] 路由 "${path}" 的绝对路径 "${fullPath}" 不在父路径 "${parentPath}" 之下：子路由请写相对路径，或写以父路径开头的完整路径`)
+  }
+  return fullPath.slice(parentPath.length)
+}
+
+function paramKeysOf(path: string): readonly string[] {
+  const keys: string[] = []
+  for (const segment of path.split('/')) {
+    const matched = /^:([^/?]+)\??$/.exec(segment)
+    if (matched !== null && matched[1] !== undefined) keys.push(matched[1])
+  }
+  return Object.freeze(keys)
+}
+
+function mergedMeta(parent: Readonly<WebRouteMeta>, own: WebRouteMeta | undefined): Readonly<WebRouteMeta> {
+  if (own === undefined) return parent
+  return Object.freeze({ ...parent, ...own })
+}
+
+/**
+ * 把 `defineRoutes` 的树折成编译计划：算 fullPath、相对路径、参数名、meta 与链路，
+ * 同时校验只有装配期才知道的父子规则。
+ *
+ * 纯函数，不碰 React 或引擎；`router.tsx` 只负责把计划编译成引擎路由。
+ */
+export function planRoutes(routes: readonly WebAppRoute[]): readonly WebRoutePlanNode[] {
+  const pagePaths = new Map<string, WebAppRoute>()
+  const redirectPaths = new Map<string, WebAppRoute>()
+
+  const walk = (
+    list: readonly WebAppRoute[],
+    parentPath: string,
+    parentChain: readonly WebAppRoute[],
+    parentMeta: Readonly<WebRouteMeta>,
+  ): readonly WebRoutePlanNode[] => {
+    const nodes: WebRoutePlanNode[] = []
+    for (const route of list) {
+      if (!isDeclaredRoute(route)) {
+        throw new Error('[web] 路由树里存在未经 defineRoute 声明的节点')
+      }
+      const kind = routeKindOf(route)
+      const fullPath = fullPathOf(parentPath, route.path)
+      const relative = relativePathOf(parentPath, route.path, fullPath)
+
+      if (kind === 'page') {
+        const existing = pagePaths.get(fullPath)
+        if (existing !== undefined && existing !== route) {
+          throw new Error(`[web] 页面路径 "${fullPath}" 重复：一条路径只能由一个页面节点承载`)
+        }
+        pagePaths.set(fullPath, route)
+      }
+      if (kind === 'redirect') {
+        const existing = redirectPaths.get(fullPath)
+        if (existing !== undefined && existing !== route) {
+          throw new Error(`[web] 重定向路径 "${fullPath}" 重复`)
+        }
+        redirectPaths.set(fullPath, route)
+      }
+
+      const ownChildren: readonly WebAppRoute[] = kind === 'redirect'
+        ? []
+        : (route as WebAppTreePageRoute | WebAppTreeGroupRoute).children
+      if (kind === 'group' && ownChildren.length === 0) {
+        throw new Error(`[web] 分组 "${fullPath}" 没有子路由；分组只负责把 children 渲染下去`)
+      }
+
+      const chain = Object.freeze([...parentChain, route])
+      const meta = mergedMeta(parentMeta, route.meta)
+      const children = walk(ownChildren, fullPath, chain, meta)
+
+      nodes.push(Object.freeze({
+        kind,
+        route,
+        fullPath,
+        relative,
+        ownParamKeys: paramKeysOf(route.path),
+        chain,
+        meta,
+        children: Object.freeze(children),
+      }))
+    }
+    return Object.freeze(nodes)
+  }
+
+  return walk(routes, '', Object.freeze([]), Object.freeze({}))
 }

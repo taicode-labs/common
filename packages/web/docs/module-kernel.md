@@ -98,8 +98,20 @@
 渲染。页面不再需要 index 子路由来承载自己的内容——节点自己的 `component` 就是该路径的
 页面。
 
+`WebAppPageRoute` / `WebAppGroupRoute` / `WebAppRedirectRoute` 是**声明类型**：
+`defineRoute` 的返回值保留 `Path` / `Children` / `Search` / `Data` / `Uses` 泛型，
+`RouteEntries`（5.13.2）从这里推导 fullPath、参数、search 与 loader 数据。
+
+路由数组、编译计划与引擎里存放的是**擦除后的存储类型**：
+
 ```ts
-export type WebAppRoute = WebAppPageRoute | WebAppGroupRoute | WebAppRedirectRoute
+/** 与声明类型同形，但 search / loader 的具体泛型已擦除为 unknown */
+export interface WebAppTreePageRoute { /* path: string; search?: WebSearchSchema<unknown>; loader?: unknown; ... */ }
+export interface WebAppTreeGroupRoute { /* 同上 */ }
+export interface WebAppTreeRedirectRoute { /* 同上 */ }
+
+/** 树、planRoutes 与公共入口使用的联合 */
+export type WebAppRoute = WebAppTreePageRoute | WebAppTreeGroupRoute | WebAppTreeRedirectRoute
 
 export type DefaultSearch = Record<string, string | string[]>
 
@@ -342,7 +354,8 @@ export function defineRoutes<const Routes extends readonly WebAppRoute[]>(
 
 约束：
 
-- 顶层 `path` 必须以 `/` 开头；子路由不能以 `/` 开头（不做绝对子路径）。
+- 顶层 `path` 必须以 `/` 开头；子路由一般写相对路径，也可以写以父路径开头的完整路径
+  （`/manage` 下的 `/manage/users`）；不在父路径之下的绝对子路径在装配期报错。
 - 顶层 `path: '/'` 是合法的根节点；有 `component` 时它就是站点首页。
 - 带 `component` 的节点不接受空路径子路由：它自己的组件就是该路径的页面，子路由只在
   更深一层匹配。唯一的例外是**没有 `component` 的分组**可以用 `path: ''` 声明它自己这条
@@ -1239,22 +1252,24 @@ Context（5.3）或完整的 `path`。
 也不因接在哪条路由上而改变类型。节点数据通过模块的 `route` api 进入组件；模块声明自己
 消费的完整 `path`，两者的对应关系由装配期校验（5.13.4）。
 
-#### 5.13.1 当前缺口
+#### 5.13.1 落地状态
 
-| 能力 | 现状 | 影响 |
-| --- | --- | --- |
-| 路由模型 | `core/index.ts` 仍导出 v1 `defineRoute`，`app.ts` 的 `WebAppRoute` 没有 `children` | v2 路由无法从公共入口使用；两套模型类型不兼容 |
-| 路径字面量 | `defineRoute` 已用 `const Path` 保留 | 可用 |
-| 元组 | `defineRoute` 没有 `const Children`；`WebAppDefinition.routes` 是 `readonly WebAppRoute[]` | fullPath 与导航目标无法从树推导；节点自身数据不需要祖先 |
-| 视图与节点数据 | `WebPageComponent = ComponentType<Record<string, never>>`，`create` 上下文没有 `route` | 组件能闭包取 service，但拿不到自己节点的 params / search / data，也无法向子级提供 Context 值 |
-| loader 数据 | `loader` 返回 `unknown` | 页面与 `route.useRouteData` 都要手写泛型；结果不向子级继承 |
-| 导航 | `navigate(to: string)` | `to`、params、search 都不校验 |
-| 模块取值 | `handle.get<Value>(module): Value` 由调用方指定 `Value` | 取错类型不会报错 |
-| env | `defineClient` 的 `Env` 能推导到 `defineWebApp` | 可用 |
-| 单节点 search | `defineSearch` 的输出类型已可从节点取（`RouteNodeSearchOf<Route>`） | 每个节点只消费自己的声明；不需要祖先继承 |
+| 能力 | 现状 |
+| --- | --- |
+| 路由模型 | 已统一：`core/index.ts` 只导出 v2 `defineRoute` / `defineRoutes` / `planRoutes`；v1 扁平模型已删除 |
+| 路径字面量 | `defineRoute` 用 `const Path` 保留；`RouteParams` / `RouteSearchOf` / `RouteDataOf` 都按字面量推导 |
+| 元组 | `defineRoute` 用 `const Children`、`defineRoutes` 用 `const Routes` 保留整棵树；`WebRoutePlanNode` 另存装配期算出的 fullPath 与链 |
+| 存储类型 | 树里存 `WebAppTreePageRoute` 等擦除形状（5.1），`defineRoute` 返回值仍带完整泛型 |
+| 视图与节点数据 | `definePage` / `defineWebModule('react:page')` 的上下文注入本节点 `route` api（`useParams` / `useSearch` / `useRouteData`）；模块声明的 `path` 与节点 fullPath 在装配期校验（含懒加载） |
+| loader 数据 | `loader` 的返回类型进入节点与 `RouteDataOf`；上下文参数、search 都有类型；结果不向子级继承 |
+| 导航 | `router.navigate(path: string)` 仍是字符串；类型化 `navigate` / `Link`（P1）未做 |
+| 模块取值 | `handle.get` 从模块推导返回值，取错类型编译期报错 |
+| env | `defineClient` 的 `Env` 推导到 `defineWebApp` |
+| 单节点 search | `defineSearch` 的输出类型可从节点取（`RouteNodeSearchOf<Route>`） |
 
-结论：先统一 v1 / v2 路由模型，再补元组与路由作用域 API；所有节点只消费自己的定义，
-组件不进入路由树的类型契约。
+剩余工作集中在 P1 / P2（5.13.9）：类型化导航与 `WebRouter<Routes>`、`WebApp` 透传
+`Routes` 元组、guard meta 泛型、重复模块名类型检查与更严格的 tsconfig 选项。这些都不影响
+当前「节点只消费自己定义」的运行时语义。
 
 #### 5.13.2 推导链
 
@@ -1291,7 +1306,7 @@ type WideEntry =
       targetParams: Record<string, string | undefined>
       search: DefaultSearch
       data: unknown
-      route: WebAppPageRoute
+      route: WebAppTreePageRoute
     }
   | {
       kind: 'redirect'
@@ -1300,7 +1315,7 @@ type WideEntry =
       targetParams: Record<string, string | undefined>
       search: DefaultSearch
       data: undefined
-      route: WebAppRedirectRoute
+      route: WebAppTreeRedirectRoute
     }
   | {
       kind: 'group'
@@ -1309,7 +1324,7 @@ type WideEntry =
       targetParams: Record<string, string | undefined>
       search: DefaultSearch
       data: undefined
-      route: WebAppGroupRoute
+      route: WebAppTreeGroupRoute
     }
 
 type EntryOf<Route, ParentPath extends string> =
@@ -1467,7 +1482,7 @@ export type RouteNodeSearchOf<Route> =
 
 #### 5.13.3 路由树保留字面量与元组
 
-5.1 的目标形状已经按此修订，关键点：
+5.1 的形状已经按此修订，关键点：
 
 - `WebAppPageRoute` 与 `WebAppGroupRoute` 的 `children` 都是泛型元组，`defineRoute`
   两处重载都使用 `const Children`。
@@ -1475,10 +1490,11 @@ export type RouteNodeSearchOf<Route> =
   `DefaultSearch` 与 `undefined`，不用 `never` 哨兵，也不向上查找。
 - `defineRoutes` 保留整棵树的元组；应用入口用它声明 `routes`，不要直接写
   `readonly WebAppRoute[]`。
-- `WebAppDefinition` 与 `WebApp` 增加 `Routes` 泛型，`defineWebApp` 返回
-  `WebApp<Env, Routes>`，`startWebApp` 的 handle 也带同一组 `Routes`。
-- 公共入口只导出 v2：`defineRoute` / `defineRoutes` 来自 `core/route.ts`；`app.ts` 的 v1
-  `WebAppRoute` / 页面模型删除，不在兼容层保留第二套类型。
+- 树里存擦除泛型后的 `WebAppTree*` 形状（5.1）；声明处由 `defineRoute` 返回精确类型，
+  `RouteEntries` 从声明处推导。
+- `WebApp` / handle 目前不带 `Routes` 泛型，类型化导航留到 P1。
+- 公共入口只导出 v2：`defineRoute` / `defineRoutes` / `planRoutes` 来自 `core/route.ts`；
+  v1 扁平路由与页面模型已删除，不存在兼容层。
 
 #### 5.13.4 内核只管理到 route
 
@@ -1519,23 +1535,58 @@ export function defineWebModule<
 ): WebPageModule<Name, Path>
 ```
 
-叶子视图模块：`create` 里既能闭包注入 service，也能从 `route` 取本节点的数据。
+普通页面用 `definePage`：直接写 `render`，少一层「组件工厂」，不需要手写
+`WebPageComponent`。
+
+```ts
+/** definePage 的 render 上下文：create 上下文 + 子路由内容 */
+export type WebPageRenderContext<
+  Path extends string,
+  Uses extends readonly WebModule[] = [],
+> = PageDefinitionContext<Path, Uses> & { readonly children?: ReactNode }
+
+export function definePage<
+  const Name extends string,
+  const Path extends RoutePagePath<RegisteredRoutes>,
+  const Uses extends readonly WebModule[] = [],
+>(
+  definition: {
+    readonly name: Name
+    readonly path: Path
+    readonly uses?: Uses
+    render(context: WebPageRenderContext<Path, Uses>): ReactNode
+  },
+): WebPageModule<Name, Path>
+```
+
+`render` 在页面组件内部执行，hooks 与普通组件一致；`children` 只在节点有子路由时传入。
 
 ```tsx
 // pages/records/page.tsx
-export const recordsPage = defineWebModule('react:page', {
+export const recordsPage = definePage({
   name: 'records',
   path: '/manage/records',
   uses: [records],
-  create: ({ route, services }) => function RecordsPage() {
-    const search = route.useSearch()    // SearchOf<typeof recordsSearch>
-    const data = route.useRouteData()   // { items: ... }
+  render: ({ route, services }) => {
+    const search = route.useSearch()    // 本节点的 Search
+    const data = route.useRouteData()   // 本节点 loader 的返回类型
     return <RecordsList items={services.records.items} search={search} data={data} />
   },
 })
 ```
 
-带子路由的中间节点是同一件事，只是组件多收一个 `children`：
+带子路由的中间节点（布局）是同一件事，只是多收一个 `children`：
+
+```tsx
+// pages/layouts/page.tsx
+export const sharedLayoutPage = definePage({
+  name: 'layouts-shared',
+  path: '/layouts/shared',
+  render: ({ children }) => <SharedLayout>{children}</SharedLayout>,
+})
+```
+
+需要更多控制（比如 `create` 里做一次性准备工作，或复用已有实例）时用完整形式：
 
 ```tsx
 // views/dashboard.tsx
@@ -1698,26 +1749,25 @@ export type RegisteredRoutes = WebAppRegister extends {
 export interface WebAppDefinition<
   Clients extends readonly WebClientModule[] = readonly WebClientModule[],
   Services extends readonly WebServiceModule[] = readonly WebServiceModule[],
-  Routes extends readonly WebAppRoute[] = readonly WebAppRoute[],
 > {
   readonly clients?: Clients
   readonly services?: Services
-  readonly routes?: Routes
-  // ...其余字段不变
+  /** 路由树由 defineRoutes 声明；装配期折成 WebRoutePlanNode 计划并校验 */
+  readonly routes?: readonly WebAppRoute[]
+  readonly shell?: WebShellFactory
 }
 
 export function defineWebApp<
   const Clients extends readonly WebClientModule[] = [],
   const Services extends readonly WebServiceModule[] = [],
-  const Routes extends readonly WebAppRoute[] = [],
->(
-  definition: WebAppDefinition<Clients, Services, Routes>,
-): WebApp<DefinitionEnv<Clients>, Routes>
+>(definition: WebAppDefinition<Clients, Services>): WebApp<DefinitionEnv<Clients>>
 ```
 
-- `WebApp<Env, Routes>` 保留 `Env` 幻影字段与 `Routes` 元组；`startWebApp` /
-  `mountWebApp` 的 handle 带同一组类型，`handle.router` 是 `WebRouter<Routes>`。
-- `handle.get` 改成从模块取值，而不是由调用方指定：
+- `WebApp<Env>` 保留 `Env` 幻影字段；应用定义本身不可变、无状态，每次装配都从它重新开始。
+- 路由树的字面量元组保留在 `defineRoutes` 的返回值上，供 `RouteEntries` 推导（页面模块
+  `route` api 的类型就是这样来的）。`WebApp` / handle 目前不携带 `Routes` 泛型，
+  `handle.router` 是宽泛的 `WebRouter`；类型化导航目标属于 P1（5.13.9）。
+- `handle.get` 从模块取值，而不是由调用方指定：
 
 ```ts
 type ModuleValue<Module> =
@@ -1736,27 +1786,25 @@ get<Module extends WebModule>(module: Module): ModuleValue<Module>
 
 #### 5.13.8 类型测试与编译选项
 
-- 新增 `route.types.test.ts`、`page.types.test.ts`、`navigation.types.test.ts`、
-  `module.types.test.ts`，统一用 Vitest 的 `expectTypeOf`；负例用 `@ts-expect-error`
-  并确保没有未使用的指令。
-- 必须覆盖：`path` 字面量、`children` / `routes` 元组、`RouteParamsOf` 只含当前节点、
-  `RouteTargetParamsOf` 含完整路径、`RouteSearchOf` / `RouteDataOf` 不向祖先取、
-  模块 `route` api 的节点隔离（取不到祖先参数、取不到别的节点的 search）、
-  `navigate` / `Link` 的错误 `to` / 缺参数 / 缺 search / `preserveParams` /
-  `preserveSearch`、`handle.get` 的返回类型、重复模块名报错。
-- 运行时测试与类型测试分开：`pnpm typecheck` 负责类型，Vitest 负责行为；CI 两个都要跑。
-- `tsconfig` 先开低成本项：`noImplicitOverride`、`noFallthroughCasesInSwitch`、
-  `noPropertyAccessFromIndexSignature`。`noUncheckedIndexedAccess` 跟 P0 一起开；
-  `exactOptionalPropertyTypes` 等路由可选字段稳定后再单独一轮，避免和功能改动混在一起。
-- `target: es2017` 与 `lib: ES2022` 目前不一致；确认构建目标后统一，类型章节不依赖它。
+- 类型断言目前与行为测试放在一起（`route.test.ts` 里的 `expectType` / `@ts-expect-error`，
+  以及各模块测试对 `create` 上下文的推断）；`pnpm typecheck` 负责整体类型检查，
+  `pnpm test:ci` 负责行为，两者都进 CI。
+- 已覆盖：`path` 字面量、`children` / `routes` 元组、`RouteParams` 只含当前节点
+  （必填与可选参数）、`RouteSearchOf<Routes, Path>` 取叶子声明且无声明时退回 `DefaultSearch`、
+  自定义 search 节点能放进同一棵树、`defineRoute` / `defineRoutes` / `planRoutes` 的校验。
+- 待补：`navigate` / `Link` 的错误目标、`handle.get` 的负例、重复模块名的类型级检查
+  （随 P1 / P2 一起做）。
+- `tsconfig` 仍是 `strict: true`；`noUncheckedIndexedAccess`、
+  `exactOptionalPropertyTypes`、`noImplicitOverride` 等更严格选项尚未开启，等路由可选
+  字段与导航类型稳定后单独一轮处理，避免与功能改动混在一起。
 
 #### 5.13.9 优先级
 
-| 优先级 | 内容 | 主要文件 | 验收 |
+| 优先级 | 内容 | 主要文件 | 状态 |
 | --- | --- | --- | --- |
-| P0 | 统一路由模型（page / group / redirect）；公共入口导出；`children` / `routes` 元组；`Data` 泛型；`RouteEntries` / `RoutePath` / `RoutePagePath` / `RouteParamsOf` / `RouteTargetParamsOf` / `RouteSearchOf` / `RouteDataOf`；`RouteApi` / `RouteApiOf` 与 react:page 重载；`defineRoutes`；装配期校验模块 `path` 与 `fullPath` | `core/route.ts`、`core/app.ts`、`core/index.ts`、`core/define.ts` | 类型示例编译；视图模块在 `create` 里拿到本节点数据且不越界；路径不一致启动即报错 |
-| P1 | 类型化 `WebRouter` / `Link` / `useNavigate` / `href`；`params` / `search` / `preserveParams` / `preserveSearch`；`WebAppRegister`；handle 的 `router` 类型 | `core/router.tsx`、`core/app.ts`、`core/route.ts` | 错误目标 / 参数 / search 的负例；shell 与业务组件不需要手写泛型 |
-| P2 | guard meta 泛型与类型化 `to`；`handle.get` 取值推导；重复模块名类型级检查；`noUncheckedIndexedAccess` / `exactOptionalPropertyTypes` | `core/guard.ts`、`core/app.ts`、`core/define.ts`、`tsconfig.json` | 负例与编译时间达标；不引入运行期成本 |
+| P0 | 统一路由模型（page / group / redirect）；公共入口只导出 v2；`children` / `routes` 元组；`Data` 泛型；`RouteEntries` / `RoutePath` / `RoutePagePath` / `RouteParamsOf` / `RouteTargetParamsOf` / `RouteSearchOf` / `RouteDataOf`；`RouteApi` / `RouteApiOf` 与 react:page 重载；`definePage`；`defineRoutes`；装配期校验模块 `path` 与 `fullPath` | `core/route.ts`、`core/app.ts`、`core/index.ts`、`core/define.ts` | 已完成；`pnpm typecheck` / `test:ci` / demo 构建通过 |
+| P1 | 类型化 `WebRouter` / `Link` / `useNavigate` / `href`；`params` / `search` / `preserveParams` / `preserveSearch`；`WebApp` 透传 `Routes`；handle 的 `router` 类型 | `core/router.tsx`、`core/app.ts`、`core/route.ts` | 未开始；当前 `navigate(path: string)` |
+| P2 | guard meta 泛型与类型化 `to`；重复模块名类型级检查；`noUncheckedIndexedAccess` / `exactOptionalPropertyTypes` | `core/app.ts`、`core/define.ts`、`tsconfig.json` | 部分：`handle.get` 已从模块推导；其余未开始 |
 
 ## 6. Service 与生命周期
 
@@ -2005,6 +2053,11 @@ renderWebApp(app, { request, env }): Promise<{
   带用户态的页面不参与枚举。
 
 ## 9. 公共 API 变更
+
+> 本节是路由 v2 的**目标公共面**；截至本次迁移，已落地的是 `defineRoute` / `defineRoutes` /
+> `planRoutes`、`definePage`、`react:page` 的 `route` api 与 loader 类型推导。
+> `Link` / `useNavigate` / `defineGuard` / 类型化 `WebRouter` 等仍属 P1 / P2，
+> 实际导出以 `core/index.ts` 为准，落地状态见 5.13.1。
 
 新增（向后兼容）：
 

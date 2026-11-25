@@ -59,6 +59,7 @@ export function createAboutPage(service: TodosService): () => ReactElement {
 /** 路由懒加载返回的页面模块；service 依赖仍走模块图 */
 export const about = defineWebModule('react:page', {
   name: 'about',
+  path: '/about',
   uses: [todos],
   create: ({ services }) => createAboutPage(services.todos),
 })
