@@ -319,6 +319,52 @@ button.ghost:hover {
   line-height: 1.6;
 }
 
+.layout-frame {
+  display: grid;
+  gap: 16px;
+  max-width: 720px;
+  padding: 20px;
+  border: 1px solid var(--demo-border);
+  border-radius: 16px;
+  background: var(--demo-surface);
+}
+
+.layout-frame-alt {
+  border-color: rgba(155, 140, 255, 0.45);
+  background: linear-gradient(160deg, rgba(155, 140, 255, 0.1), var(--demo-surface) 55%);
+}
+
+.layout-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.layout-head .ghost {
+  margin-left: auto;
+}
+
+.layout-badge {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--demo-accent-soft);
+  color: var(--demo-accent);
+  font-size: 12px;
+}
+
+.layout-hint {
+  margin: 0;
+  color: var(--demo-muted);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.layout-body .panel-head {
+  margin-top: 8px;
+}
+
+
 @media (max-width: 760px) {
   .shell {
     grid-template-columns: minmax(0, 1fr);

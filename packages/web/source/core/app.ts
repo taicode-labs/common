@@ -8,7 +8,7 @@ import { WebAppRoot, createHashRouter } from './router.js'
 
 import type { WebClientModule, WebModule, WebPageModule, WebRootModule, WebServiceModule, WebViewOf } from './define.js'
 import type { WebLayer } from './layers.js'
-import type { WebLayout, WebRoute, WebRouter, WebShell } from './router.js'
+import type { WebLayout, WebRouter, WebShell } from './router.js'
 import type { ModuleNode, ModulePlan } from '@taicode/common-base/module'
 import type { ComponentType, ReactElement } from 'react'
 
@@ -283,7 +283,21 @@ function assertCompositionRoots(definition: WebAppDefinition, modules: readonly 
  * router 不是公开层，用户不再传 `react:router` 模块；需要替换成 react-router 等实现时，
  * 后续再用高级逃生口承载。
  */
-function createRootModule(definition: WebAppDefinition, resolveLazyPage: (page: WebPage) => Promise<WebPageComponent>): WebRootModule<'app', ReactElement> | undefined {
+interface ShellState {
+  shell?: WebShell
+}
+
+interface RootModuleOptions {
+  readonly definition: WebAppDefinition
+  readonly resolveLazyPage: (page: WebPage) => Promise<WebPageComponent>
+  /** 身份未变时沿用的 shell 组件；省略表示重新创建 */
+  readonly reuseShell?: WebShell
+  /** create 时把实际使用的 shell 组件回填给装配器，下一次更新可以继续沿用 */
+  readonly shellState: ShellState
+}
+
+function createRootModule(options: RootModuleOptions): WebRootModule<'app', ReactElement> | undefined {
+  const { definition, resolveLazyPage, reuseShell, shellState } = options
   const routeEntries = definition.routes
   if (routeEntries === undefined || routeEntries.length === 0) return undefined
 
@@ -294,7 +308,7 @@ function createRootModule(definition: WebAppDefinition, resolveLazyPage: (page: 
   const routerModule = defineWebModule<'react:router', 'router', WebRouter, readonly WebPage[]>('react:router', {
     name: 'router',
     uses: eagerPages,
-    create: ({ pages }) => createHashRouter(routeEntries.map((route): WebRoute => {
+    create: ({ pages }) => createHashRouter(routeEntries.map((route) => {
       const page = route.page
       if (typeof page === 'function') {
         return {
@@ -314,15 +328,26 @@ function createRootModule(definition: WebAppDefinition, resolveLazyPage: (page: 
   return defineWebModule<'react:app', 'app', ReactElement, typeof uses>('react:app', {
     name: 'app',
     uses,
-    create: ({ routers, services }) => createElement(WebAppRoot, {
-      router: routers.router,
-      shell: shell?.create({ services }),
-    }),
+    create: ({ routers, services }) => {
+      const shellComponent = shell === undefined ? undefined : (reuseShell ?? shell.create({ services }))
+      shellState.shell = shellComponent
+      return createElement(WebAppRoot, {
+        router: routers.router,
+        shell: shellComponent,
+      })
+    },
   })
 }
 
 export interface StartWebAppOptions<Env extends object = object> {
   readonly env: Env
+  /**
+   * 上一次装配的 handle：模块身份相同的直接沿用实例，不重新 create / init（HMR 用）。
+   *
+   * 被沿用的实例会转交给本次装配，旧 handle 释放时跳过它们；因此 `mountWebApp.update`
+   * 是先切换 React 树、再释放旧 handle。上一次装配失败或已释放时不复用。
+   */
+  readonly previous?: WebAppHandle
 }
 
 export interface WebAppHandle {
@@ -333,6 +358,16 @@ export interface WebAppHandle {
   /** 逆拓扑序释放全部模块；重复调用无副作用 */
   dispose(): Promise<void>
 }
+
+/** handle 的内部状态：复用上一次装配时需要原值，以及判断旧 handle 是否已释放 */
+interface HandleState {
+  readonly values: Map<WebModule, unknown>
+  readonly shell?: WebShell
+  readonly shellFactory?: WebShellFactory
+  readonly isDisposed: () => boolean
+}
+
+const handleStates = new WeakMap<WebAppHandle, HandleState>()
 
 interface GraphNode extends ModuleNode<WebLayer, WebModule> {
   readonly module: WebModule
@@ -487,7 +522,23 @@ export async function startWebApp<Env extends object = object>(app: WebApp<Env>,
     }
   }
 
-  const rootModule = createRootModule(app.definition, ensurePage)
+  const previousState = options.previous === undefined ? undefined : handleStates.get(options.previous)
+  const reusable = previousState === undefined || previousState.isDisposed() ? undefined : previousState
+
+  // shell 与它依赖的 service 都没变时沿用旧组件，React 才能保住 shell / layout 的实例与状态。
+  const shell = app.definition.shell
+  let reuseShell: WebShell | undefined
+  if (
+    shell !== undefined
+    && reusable?.shell !== undefined
+    && reusable.shellFactory === shell
+    && shell.uses.every((module) => reusable.values.has(module))
+  ) {
+    reuseShell = reusable.shell
+  }
+  const shellState: ShellState = {}
+
+  const rootModule = createRootModule({ definition: app.definition, resolveLazyPage: ensurePage, reuseShell, shellState })
   const entries = rootModule === undefined ? entriesOf(app.definition) : [...entriesOf(app.definition), rootModule]
   const modules = collectModules(entries)
   assertCompositionRoots(app.definition, modules)
@@ -498,6 +549,21 @@ export async function startWebApp<Env extends object = object>(app: WebApp<Env>,
 
   const created = new Set<WebModule>()
   const initialized = new Set<WebModule>()
+  const reused = new Set<WebModule>()
+
+  // 身份相同的模块沿用旧实例：不重新 create / init，所有权也转给本次装配。
+  if (reusable !== undefined) {
+    for (const node of nodes) {
+      if (!reusable.values.has(node.module)) continue
+      const value = reusable.values.get(node.module)
+      values.set(node.module, value)
+      layerValues[node.layer][node.name] = value
+      created.add(node.module)
+      initialized.add(node.module)
+      reused.add(node.module)
+    }
+    for (const module of reused) reusable.values.delete(module)
+  }
   const dependenciesOf = (node: GraphNode): readonly GraphNode[] => plan.dependencies.get(node) ?? []
   let failure: unknown
 
@@ -554,13 +620,15 @@ export async function startWebApp<Env extends object = object>(app: WebApp<Env>,
     .flatMap((layer) => [...plan.layers[layer]].reverse().map((node) => node.module))
 
   if (failure !== undefined) {
-    await disposeBuilt(staticDisposeOrder, values).catch(() => {})
+    // 沿用的实例属于上一次装配，失败时不能释放，所有权也要还回去。
+    await disposeBuilt(staticDisposeOrder.filter((module) => !reused.has(module)), values).catch(() => {})
+    for (const module of reused) reusable?.values.set(module, values.get(module))
     throw failure
   }
 
   const root = rootModule === undefined ? undefined : values.get(rootModule) as ReactElement | undefined
 
-  return {
+  const handle: WebAppHandle = {
     root,
     get<Value>(module: WebModule<WebLayer, string, Value>): Value {
       if (!values.has(module)) {
@@ -575,6 +643,15 @@ export async function startWebApp<Env extends object = object>(app: WebApp<Env>,
       await disposeBuilt(order, values)
     },
   }
+
+  handleStates.set(handle, {
+    values,
+    shell: shellState.shell,
+    shellFactory: app.definition.shell,
+    isDisposed: () => disposed,
+  })
+
+  return handle
 }
 
 /** 给 create / init 的失败补上模块与阶段，原始错误留在 `cause` 里 */

@@ -15,6 +15,10 @@
       "types": "./output/index.d.ts",
       "default": "./output/index.js"
     },
+    "./core": {
+      "types": "./output/core/index.d.ts",
+      "default": "./output/core/index.js"
+    },
     "./schema": {
       "types": "./output/http/schema/index.d.ts",
       "default": "./output/http/schema/index.js"

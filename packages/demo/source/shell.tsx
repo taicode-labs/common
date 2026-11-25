@@ -1,10 +1,10 @@
 import { useSyncExternalStore } from 'react'
 
-import { defineWebShell, useServiceState } from '@taicode/common-web/module'
+import { defineWebShell, useServiceState } from '@taicode/common-web/core'
 
 import { todos } from './todos.service.js'
 
-import type { WebShellProps } from '@taicode/common-web/module'
+import type { WebShellProps } from '@taicode/common-web/core'
 import type { ReactElement } from 'react'
 
 /**

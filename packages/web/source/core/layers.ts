@@ -8,12 +8,12 @@ import { defineLayerPolicy } from '@taicode/common-base/module'
  * | `client` | HTTP / WebSocket / 持久化等外部适配器 | 无 | `env` |
  * | `service` | MobX 状态 + 业务规则，**不依赖 React** | client / service | 无 |
  * | `react:page` | 页面 / 需要注入依赖的功能区块 | service / react:page | 无 |
- * | `react:router` | 路由表与路由守卫：把页组合成 `WebRouter` | react:page / service | 无 |
- * | `react:app` | common 内置根应用：路由出口、Suspense、error boundary；业务不直接声明 | react:router / service | 无 |
+ * | `react:router` | common 内置路由器：按 routes 组装路由表，首次访问时创建页面 | react:page / service | 无 |
+ * | `react:app` | common 内置根应用：路由出口、Suspense、error boundary | react:router / service | 无 |
  *
  * 两条硬规则：page 不直接依赖 client（要发请求就经过 service），service 不依赖 page。
- * router 与 app 之所以能依赖 service：守卫与 Provider 都是应用级逻辑，它们需要的是业务规则，
- * 而不是再开一条直连 client 的口子——真实应用里守卫读当前用户与权限，走的就是 service。
+ * 内置 router 与 app 之所以能依赖 service：外壳（布局、导航）是应用级逻辑，它需要的是业务
+ * 规则，而不是再开一条直连 client 的口子。
  *
  * 没有 `store` 层——web 的状态属于 service；也没有 `log` 输入——上报走 service。
  *

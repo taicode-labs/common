@@ -10,7 +10,7 @@ import {
   createSwitchFilterField,
   createTextFilterField,
 } from '@taicode/common-web/components/filter-bar'
-import { defineWebModule, useServiceState } from '@taicode/common-web/module'
+import { defineWebModule, useServiceState } from '@taicode/common-web/core'
 
 import { todos } from '../../todos.service.js'
 import { useDraft } from './use-draft.js'

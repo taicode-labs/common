@@ -1,4 +1,4 @@
-import { defineClient } from '@taicode/common-web/module'
+import { defineClient } from '@taicode/common-web/core'
 
 import type { AppEnv } from './env.js'
 

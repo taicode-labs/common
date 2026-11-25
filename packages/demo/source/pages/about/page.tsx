@@ -1,4 +1,4 @@
-import { defineWebModule } from '@taicode/common-web/module'
+import { defineWebModule } from '@taicode/common-web/core'
 
 import { todos } from '../../todos.service.js'
 
@@ -20,7 +20,7 @@ export function createAboutPage(service: TodosService): () => ReactElement {
         <header className="panel-head">
           <div>
             <h1>关于这个 demo</h1>
-            <p className="muted">验证 @taicode/common-web/module 的五层装配</p>
+            <p className="muted">验证 @taicode/common-web/core 的五层装配</p>
           </div>
         </header>
 

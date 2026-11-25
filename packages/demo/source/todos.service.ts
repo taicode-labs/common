@@ -1,4 +1,4 @@
-import { defineService } from '@taicode/common-web/module'
+import { defineService } from '@taicode/common-web/core'
 
 import { http } from './http.client.js'
 

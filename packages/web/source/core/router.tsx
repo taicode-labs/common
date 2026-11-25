@@ -13,8 +13,8 @@ export interface WebLayoutProps {
  */
 export type WebLayout = ComponentType<WebLayoutProps>
 
-/** 一条路由：页面已经是可渲染组件；懒加载在 `defineWebApp` 的 routes 里声明 */
-export interface WebRoute {
+/** 渲染用的路由条目：页面已经解析成组件，懒加载在 `defineWebApp` 时包成 `lazy()` */
+interface RouterEntry {
   readonly path: string
   readonly title: string
   readonly page: ComponentType
@@ -23,7 +23,7 @@ export interface WebRoute {
 
 /** common 内置路由需要的最小能力；替换成 react-router 等实现时保持这个形状即可 */
 export interface WebRouter {
-  readonly routes: readonly WebRoute[]
+  readonly routes: readonly RouterEntry[]
   current(): string
   subscribe(listener: () => void): () => void
   navigate(path: string): void
@@ -43,23 +43,29 @@ function readPath(): string {
   return path === '' ? '/' : path
 }
 
-/** 最小 hash 路由；不绑定具体路由库，装配器只依赖 `WebRouter` 接口 */
-export function createHashRouter(routes: readonly WebRoute[]): WebRouter {
-  const listeners = new Set<() => void>()
+/**
+ * hashchange 只监听一次：路由会在 HMR 里反复重建，每个 router 各挂一个监听会越积越多。
+ */
+const hashListeners = new Set<() => void>()
+let hashListening = false
 
-  if (typeof window !== 'undefined') {
+function subscribeHash(listener: () => void): () => void {
+  hashListeners.add(listener)
+  if (!hashListening && typeof window !== 'undefined') {
+    hashListening = true
     window.addEventListener('hashchange', () => {
-      for (const listener of listeners) listener()
+      for (const item of hashListeners) item()
     })
   }
+  return () => { hashListeners.delete(listener) }
+}
 
+/** 最小 hash 路由；不绑定具体路由库，装配器只依赖 `WebRouter` 接口 */
+export function createHashRouter(routes: readonly RouterEntry[]): WebRouter {
   return {
     routes,
     current: readPath,
-    subscribe(listener) {
-      listeners.add(listener)
-      return () => { listeners.delete(listener) }
-    },
+    subscribe: subscribeHash,
     navigate(path) {
       if (typeof window !== 'undefined') window.location.hash = path
     },
@@ -90,7 +96,7 @@ class PageErrorBoundary extends Component<PageErrorBoundaryProps, PageErrorBound
   }
 }
 
-export interface RouterViewProps {
+interface RouterViewProps {
   readonly router: WebRouter
   /** 页面 chunk 加载时的占位内容 */
   readonly fallback?: ReactNode
@@ -102,7 +108,7 @@ function PassThroughLayout(params: WebLayoutProps): ReactNode {
 }
 
 /** 路由出口：订阅当前路径，渲染命中的页面，并统一处理 lazy 加载与渲染错误 */
-export function RouterView(props: RouterViewProps): ReactElement {
+function RouterView(props: RouterViewProps): ReactElement {
   const { router, fallback = <div className="p-6 text-sm text-muted-foreground">加载中…</div> } = props
   const path = useSyncExternalStore(router.subscribe, router.current)
   const route = router.routes.find((item) => item.path === path)
@@ -121,7 +127,7 @@ export function RouterView(props: RouterViewProps): ReactElement {
   )
 }
 
-export interface WebAppRootProps {
+interface WebAppRootProps {
   readonly router: WebRouter
   readonly shell?: WebShell
 }

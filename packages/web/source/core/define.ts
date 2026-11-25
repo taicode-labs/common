@@ -86,8 +86,6 @@ export type WebModuleContext<Layer extends WebLayer, Uses extends readonly WebMo
 export type ClientContextFor<Uses extends readonly WebModule[] = [], Env = object> = WebModuleContext<'client', Uses, Env>
 export type ServiceContextFor<Uses extends readonly WebModule[] = []> = WebModuleContext<'service', Uses>
 export type PageContextFor<Uses extends readonly WebModule[] = []> = WebModuleContext<'react:page', Uses>
-export type RouterContextFor<Uses extends readonly WebModule[] = []> = WebModuleContext<'react:router', Uses>
-export type RootContextFor<Uses extends readonly WebModule[] = []> = WebModuleContext<'react:app', Uses>
 
 export type WebModuleDefinition<Layer extends WebLayer, Name extends string, Value, Uses extends readonly WebModule[] = [], Env = object> = {
   readonly name: Name

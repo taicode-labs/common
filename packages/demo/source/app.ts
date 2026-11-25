@@ -1,4 +1,4 @@
-import { defineWebApp } from '@taicode/common-web/module'
+import { defineWebApp } from '@taicode/common-web/core'
 
 import { http } from './http.client.js'
 import { routes } from './routes.js'
