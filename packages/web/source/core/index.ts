@@ -1,7 +1,7 @@
 // web 模块：分层策略 + 模块定义 + 装配器 + React 挂载入口。
 //
 // 只解决「谁先构造、谁拿得到谁、谁负责释放、渲染到哪」。路由组件不是模块：本节点数据由
-// props 注入，完整 core（env / router / get）由 `useWebCore()` 提供，因此不需要为每个页面
+// props 注入，完整 core（env / router / services）由 `useWebCore()` 提供，因此不需要为每个页面
 // 声明 uses，也没有页面级模块的生命周期。
 //
 // 公开面只保留业务要写的东西：client / service 模块、路由树、外壳与挂载入口；内置
@@ -76,8 +76,12 @@ export { defineWebApp, defineWebShell, startWebApp } from './app.js'
 export type {
   StartWebAppOptions,
   WebApp,
+  WebAppClients,
   WebAppDefinition,
+  WebAppEnv,
   WebAppHandle,
+  WebAppServices,
+  WebModuleGetter,
   WebShellContext,
   WebShellDefinition,
   WebShellFactory,
@@ -91,8 +95,8 @@ export type { ServiceStore } from './use-service-state.js'
 
 export { useWebCore } from './router.js'
 export type {
+  WebAppCore,
   WebCore,
-  WebModuleGetter,
   WebRouteMatchView,
   WebRouter,
   WebRouterRuntime,

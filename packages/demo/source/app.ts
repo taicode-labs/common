@@ -15,3 +15,6 @@ export const app = defineWebApp({
   routes,
   shell,
 })
+
+/** 应用类型：页面用它给 useWebCore 标出 env 与可消费的 service */
+export type DemoApp = typeof app

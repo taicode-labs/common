@@ -13,12 +13,14 @@ import type {
   WebViewOf,
 } from './define.js'
 import type { WebLayer } from './layers.js'
-import type { WebModuleGetter, WebRouterFactory, WebShell } from './router.js'
+import type { WebRouterFactory, WebShell } from './router.js'
 import type { WebAppRoute, WebRouteLoaderDefinition, WebRoutePlanNode } from './route.js'
 import type { ModuleNode, ModulePlan } from '@taicode/common-base/module'
 import type { ReactElement } from 'react'
 
 declare const WEB_APP_ENV: unique symbol
+declare const WEB_APP_CLIENTS: unique symbol
+declare const WEB_APP_SERVICES: unique symbol
 
 /** shell 工厂拿到的 service 视图：只包含它在 `uses` 里声明过的模块 */
 export interface WebShellContext<Uses extends readonly WebServiceModule[] = readonly WebServiceModule[]> {
@@ -121,10 +123,25 @@ type DefinitionEnv<Clients extends readonly WebClientModule[]> = [ClientEnv<Clie
  * 它**不可变**且**没有状态**——同一个应用可以装配多次（测试里换一份 env 重跑就是这样），
  * 每次装配都从这份定义重新开始。
  */
-export interface WebApp<Env extends object = object> {
-  readonly definition: WebAppDefinition<readonly WebClientModule[], readonly WebServiceModule[]>
-  readonly [WEB_APP_ENV]?: Env
+export interface WebApp<
+  Env extends object = object,
+  Clients extends readonly WebClientModule[] = readonly WebClientModule[],
+  Services extends readonly WebServiceModule[] = readonly WebServiceModule[],
+> {
+  readonly definition: WebAppDefinition<Clients, Services>
+  readonly [WEB_APP_ENV]: Env
+  readonly [WEB_APP_CLIENTS]: Clients
+  readonly [WEB_APP_SERVICES]: Services
 }
+
+/** `typeof app` 的应用级 env */
+export type WebAppEnv<App extends WebApp> = App[typeof WEB_APP_ENV]
+
+/** `typeof app` 登记的 client 模块 */
+export type WebAppClients<App extends WebApp> = App[typeof WEB_APP_CLIENTS]
+
+/** `typeof app` 登记的 service 模块；页面通过 `core.services` 消费的就是这一组 */
+export type WebAppServices<App extends WebApp> = App[typeof WEB_APP_SERVICES]
 
 function assertSlot(slot: string, layer: WebLayer, modules: readonly WebModule[] | undefined): void {
   if (modules === undefined) return
@@ -169,7 +186,7 @@ function routePlanOf(routes: readonly WebAppRoute[] | undefined): readonly WebRo
  * `routes` 与 `services` / `clients` 都是入口；路由组件不进入模块图，运行时通过
  * `useWebCore()` 取实例。
  */
-export function defineWebApp<Clients extends readonly WebClientModule[] = [], Services extends readonly WebServiceModule[] = []>(definition: WebAppDefinition<Clients, Services>): WebApp<DefinitionEnv<Clients>> {
+export function defineWebApp<Clients extends readonly WebClientModule[] = [], Services extends readonly WebServiceModule[] = []>(definition: WebAppDefinition<Clients, Services>): WebApp<DefinitionEnv<Clients>, Clients, Services> {
   if (definition == null) {
     throw new Error('[web] defineWebApp 需要定义对象')
   }
@@ -177,7 +194,7 @@ export function defineWebApp<Clients extends readonly WebClientModule[] = [], Se
   assertSlot('services', 'service', definition.services)
   routePlanOf(definition.routes)
 
-  return { definition }
+  return { definition } as WebApp<DefinitionEnv<Clients>, Clients, Services>
 }
 
 function entriesOf(definition: WebAppDefinition): readonly WebModule[] {
@@ -239,7 +256,6 @@ interface RootModuleOptions {
   readonly definition: WebAppDefinition
   readonly plan: readonly WebRoutePlanNode[]
   readonly env: object
-  readonly get: WebModuleGetter
   /** 身份未变时沿用的 shell 组件；省略表示重新创建 */
   readonly reuseShell?: WebShell
   /** create 时把实际使用的 shell 组件回填给装配器，下一次更新可以继续沿用 */
@@ -247,7 +263,7 @@ interface RootModuleOptions {
 }
 
 function createRootModule(options: RootModuleOptions): WebRootModule<'app', ReactElement> | undefined {
-  const { definition, plan, env, get, reuseShell, shellState } = options
+  const { definition, plan, env, reuseShell, shellState } = options
   if (plan.length === 0) return undefined
 
   const routerUses = routerUsesOf(plan, definition.services ?? [])
@@ -259,7 +275,6 @@ function createRootModule(options: RootModuleOptions): WebRootModule<'app', Reac
       plan,
       services: services as unknown as Readonly<Record<string, unknown>>,
       env,
-      get,
       shell,
     }),
   })
@@ -292,9 +307,12 @@ export interface StartWebAppOptions<Env extends object = object> {
   readonly previous?: WebAppHandle
 }
 
+/** 按模块身份取值；模块不在本次装配里时抛错。只用于装配器与测试，页面不经过它取 service */
+export type WebModuleGetter = <Value>(module: WebModule<WebLayer, string, Value>) => Value
+
 export interface WebAppHandle {
   /** 按模块身份取值；模块不在本次装配里时抛错 */
-  get<Value>(module: WebModule<WebLayer, string, Value>): Value
+  get: WebModuleGetter
   /** common 内置根应用产出的元素；没有声明 routes 时为 undefined */
   readonly root?: ReactElement
   /** 逆拓扑序释放全部模块；重复调用无副作用 */
@@ -443,7 +461,6 @@ export async function startWebApp<Env extends object = object>(app: WebApp<Env>,
     definition: app.definition,
     plan: routePlan,
     env: options.env,
-    get: getValue,
     reuseShell,
     shellState,
   })

@@ -4,8 +4,7 @@ import { app } from './app.js'
 import { readEnv } from './env.js'
 import './styles.css'
 
-import type { AppEnv } from './env.js'
-import type { WebApp } from '@taicode/common-web/core'
+import type { DemoApp } from './app.js'
 
 const container = document.getElementById('root')
 if (container === null) throw new Error('demo 缺少 #root 容器')
@@ -23,7 +22,7 @@ void mountWebApp(app, { container, env: readEnv() })
     // 页面 / service / client / shell / routes 的改动都会冒泡到 app 模块：
     // 原地重新装配、替换 React 树，浏览器不整页刷新。
     import.meta.hot.accept('./app.js', (next) => {
-      const nextApp = next?.app as WebApp<AppEnv> | undefined
+      const nextApp = next?.app as DemoApp | undefined
       if (nextApp === undefined) return
       mount.update(nextApp).catch((cause: unknown) => {
         console.error('[demo] 热更新失败，保留当前应用', cause)

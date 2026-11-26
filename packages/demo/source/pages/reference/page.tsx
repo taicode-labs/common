@@ -1,13 +1,12 @@
 import { useServiceState, useWebCore } from '@taicode/common-web/core'
 
-import { todos } from '../../todos.service.js'
 import {
   referenceRoutePath,
   referenceSearch,
   referenceSections,
 } from './model.js'
 
-import type { AppEnv } from '../../env.js'
+import type { DemoApp } from '../../app.js'
 import type { ReferenceData, ReferenceRoutePath, ReferenceSearch, ReferenceSection } from './model.js'
 import type { WebRouteComponentProps } from '@taicode/common-web/core'
 import type { ReactElement } from 'react'
@@ -31,7 +30,7 @@ const sectionNotes: Record<ReferenceSection, { readonly title: string; readonly 
   },
   core: {
     title: '路由之下统一用 useWebCore',
-    body: '组件不从上层接收 core：env、router、get 都由 useWebCore() 提供。get(todos) 按模块身份取值，返回类型直接来自模块本身，任意层级都不用重新声明 uses。',
+    body: '组件不从上层接收 core：env、router、services 都由 useWebCore() 提供。services 的键来自应用登记，类型由 defineWebApp 推导；页面只消费 service，client 不向页面开放。',
   },
 }
 
@@ -52,8 +51,8 @@ const propsSource = `function ReferencePage({
   ReferenceSearch,
   ReferenceData
 >) {
-  const core = useWebCore<AppEnv>()
-  const service = core.get(todos)
+  const core = useWebCore<DemoApp>()
+  const service = core.services.todos
   // ...
 }`
 
@@ -84,8 +83,8 @@ export function ReferencePage({
   search,
   data,
 }: WebRouteComponentProps<ReferenceRoutePath, ReferenceSearch, ReferenceData>): ReactElement {
-  const core = useWebCore<AppEnv>()
-  const service = core.get(todos)
+  const core = useWebCore<DemoApp>()
+  const service = core.services.todos
   const items = useServiceState(service)
 
   const active: ReferenceSection = params.section !== undefined
@@ -238,7 +237,7 @@ export function ReferencePage({
                   <dd>{core.router.current()}</dd>
                 </div>
                 <div>
-                  <dt>get(todos)</dt>
+                  <dt>services.todos</dt>
                   <dd>{items.length} 项，{items.filter((item) => !item.done).length} 项未完成</dd>
                 </div>
               </dl>
@@ -254,7 +253,7 @@ export function ReferencePage({
           <section className="ref-live">
             <h2>search + core 组合</h2>
             <p className="muted">
-              用 props.search.q 过滤 core.get(todos) 的实时数据，再按 search.limit 截断。
+              用 props.search.q 过滤 core.services.todos 的实时数据，再按 search.limit 截断。
               {keyword === '' ? ' 当前没有关键词，显示全部。' : ` 关键词 "${keyword}" 命中 ${matched.length} 项。`}
             </p>
             {visible.length === 0 ? (

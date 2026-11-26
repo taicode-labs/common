@@ -9,6 +9,7 @@ import { defineRoute } from './route.js'
 import { useWebCore } from './router.js'
 import { defineSearch, searchField } from './search.js'
 
+import type { WebApp } from './app.js'
 import type { WebAppRoute, WebRouteComponentProps } from './route.js'
 import type { WebShellProps } from './router.js'
 import type { ReactElement, ReactNode } from 'react'
@@ -101,9 +102,10 @@ describe('mountWebApp', () => {
       create: () => ({ title: 'hello' }),
     })
     const schema = defineSearch({ page: searchField.number({ default: 1 }) })
+    type DetailApp = WebApp<object, [], [typeof settings]>
 
     function Detail({ params, search, data }: WebRouteComponentProps<'/items/:id', { page: number }, { label: string }>): ReactElement {
-      const current = useWebCore().get(settings)
+      const current = useWebCore<DetailApp>().services.settings
       return <main>{params.id}:{search.page}:{data.label}:{current.title}</main>
     }
 
@@ -228,8 +230,10 @@ describe('mountWebApp', () => {
       create: () => ({ title: 'lazy' }),
     })
 
+    type AboutApp = WebApp<object, [], [typeof settings]>
+
     function About(): ReactElement {
-      const current = useWebCore().get(settings)
+      const current = useWebCore<AboutApp>().services.settings
       return <main>about:{current.title}</main>
     }
     const AboutLazy = lazy(async () => {
@@ -290,9 +294,11 @@ describe('mountWebApp', () => {
   it('组件读取未装配的 service 时展示路由错误视图', async () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
     const settings = defineWebModule('service', { name: 'settings', create: () => ({ title: 'missing' }) })
+    type MissingApp = WebApp<object, [], [typeof settings]>
 
     function About(): ReactElement {
-      const current = useWebCore().get(settings)
+      // 类型上声明了 settings，但本次装配没有登记它：运行期取到 undefined，渲染进入错误边界。
+      const current = useWebCore<MissingApp>().services.settings
       return <main>about:{current.title}</main>
     }
     const AboutLazy = lazy(async () => ({ default: About }))

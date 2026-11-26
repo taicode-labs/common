@@ -1098,7 +1098,7 @@ export interface WebRouter {
 | `props.search` | 本节点 `search` 的解析结果；没有声明时是 `DefaultSearch` |
 | `props.data` | 本节点 `loader` 的结果；没有声明时为 `undefined` |
 | `props.children` | 有子路由时的路由出口 |
-| `useWebCore()` | 应用级 `env` / `router`，以及 `get(module)` 按模块身份取实例 |
+| `useWebCore<typeof app>()` | 应用级 `env` / `router`，以及按登记名索引的 `services`；页面只消费 service |
 
 ```tsx
 export function UserPage({ params, search, data }: WebRouteComponentProps<
@@ -1107,7 +1107,7 @@ export function UserPage({ params, search, data }: WebRouteComponentProps<
   { user: User }
 >): ReactElement {
   const { id } = params                 // { id: string }，不含 locale
-  const settings = useWebCore().get(settingsModule)
+  const settings = useWebCore<typeof app>().services.settings
   return <UserDetail id={id} page={search.page} user={data.user} settings={settings} />
 }
 ```
@@ -1130,7 +1130,8 @@ export function UserPage({ params, search, data }: WebRouteComponentProps<
 
 业务组件只从 props 读自己节点的数据，没有「按路径取另一个节点的数据」的入口：谁定义，
 谁消费。应用级消费者（shell / 守卫）需要完整 URL 参数时用 `useRouteMatch().params`；
-路由之下任意层级的组件都可以用 `useWebCore()` 取 service 或 env。
+路由之下任意层级的组件都可以用 `useWebCore<typeof app>().services` 取 service，`env` /
+`router` 也在同一个 core 上。
 
 ### 5.9 路由出口与 UI 槽位
 
@@ -1585,28 +1586,40 @@ export function SharedLayoutPage({ children }: { readonly children?: ReactNode }
 逐层传，路由之下的任意组件都能直接取：
 
 ```ts
-export interface WebCore<Env extends object = object> {
+export interface WebCore<
+  Env extends object = object,
+  Services extends readonly WebServiceModule[] = readonly WebServiceModule[],
+> {
   readonly env: Env
   readonly router: WebRouter
-  get<Value>(module: WebModule<WebLayer, string, Value>): Value
+  readonly services: WebViewOf<Services, 'service'>
 }
 
-export function useWebCore<Env extends object = object>(): WebCore<Env>
+export type WebAppCore<App extends WebApp> = WebCore<WebAppEnv<App>, WebAppServices<App>>
+
+export function useWebCore<App extends WebApp = WebApp>(): WebAppCore<App>
 ```
 
 ```tsx
+export const app = defineWebApp({ clients: [http], services: [recordsService], routes })
+
 export function RecordsPage({ params, search }: WebRouteComponentProps<
   '/manage/records/:id',
   { page: number }
 >): ReactElement {
-  const records = useWebCore().get(recordsService)
+  const core = useWebCore<typeof app>()
+  const records = core.services.recordsService
   return <RecordsList items={records.items} id={params.id} page={search.page} />
 }
 ```
 
-`get` 的返回类型直接来自模块本身；取未装配的模块在运行期报错。`uses` 只描述模块之间的
-装配顺序（client / service / router / app），不进入组件层：页面或组件不会因为想要某个
-service 而声明 `uses`。
+`services` 的键就是 `defineWebApp({ services })` 里登记的模块名，值类型由模块本身推导：
+页面不需要 import 模块对象，也不需要声明 `uses`。模块层对页面只开放 service；client 等
+其它层不通过 core 暴露。页面读取未登记的 service 在运行期得到 `undefined`。
+
+`uses` 仍然只描述模块之间的装配顺序（client / service / router / app），不进入组件层：
+页面或组件不会因为想要某个 service 而声明 `uses`。装配器与测试需要按模块身份取值时，
+仍可用 `handle.get(module)`。
 
 **为什么不会形成类型环**：`WebRouteComponentProps` 的泛型来自同一个 `defineRoute` 调用
 里的 `path` / `search` / `loader`，不反向引用路由树，也不从组件自身推导；`WebAppPageRoute`
@@ -1981,10 +1994,11 @@ renderWebApp(app, { request, env }): Promise<{
 - `defineGuard` 增加 `server: 'run' | 'skip'`；守卫与 loader 上下文增加 `request`。
 - `createWebRouter`、`useRouter`、`useRouteMatch`、`useHash`、`useWebCore`；路由组件由
   内核按节点注入 `params` / `search` / `data` / `children`，路由之下任意组件都能通过
-  `useWebCore().get(module)` 取实例。
+  `useWebCore<typeof app>().services.<name>` 取 service。
 - 类型 API：`defineRoutes`、`WebRouteComponent` / `WebRouteComponentProps` /
-  `WebRouteComponentRef`、`WebCore` / `WebModuleGetter`、`RoutePath`、`RoutePagePath`、
-  `RouteParamsOf`、`RouteTargetParamsOf`、`RouteSearchOf<Routes, Path>`、`RouteDataOf`。
+  `WebRouteComponentRef`、`WebCore` / `WebAppCore` / `WebAppEnv` / `WebAppServices`、
+  `RoutePath`、`RoutePagePath`、`RouteParamsOf`、`RouteTargetParamsOf`、
+  `RouteSearchOf<Routes, Path>`、`RouteDataOf`。
 - `defineWebApp` / `startWebApp` / `mountWebApp`；`handle.get` 从模块推导返回值。
 - `renderWebApp`（阶段 5，未实现）。
 - 运行期依赖 `@tanstack/react-router`（引擎，固定 minor），不依赖 Start。

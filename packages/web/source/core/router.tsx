@@ -11,8 +11,8 @@ import {
 } from '@tanstack/react-router'
 import { Suspense, createContext, createElement, useContext } from 'react'
 
-import type { WebModule } from './define.js'
-import type { WebLayer } from './layers.js'
+import type { WebServiceModule, WebViewOf } from './define.js'
+import type { WebApp, WebAppEnv, WebAppServices } from './app.js'
 import type {
   WebAppGroupRoute,
   WebAppPageRoute,
@@ -58,38 +58,47 @@ export interface WebShellProps {
 /** 可选的应用外壳：布局、导航、全局 Provider 都放在这里，页面内容通过 children 传入 */
 export type WebShell = ComponentType<WebShellProps>
 
-/** 按模块身份取值；模块不在本次装配里时抛错 */
-export type WebModuleGetter = <Value>(module: WebModule<WebLayer, string, Value>) => Value
-
 /**
- * 路由组件能拿到的完整 core：应用级 env、路由器，以及按模块身份取实例的 `get`。
+ * 路由组件能拿到的完整 core：应用级 env、路由器，以及按模块名索引的 service 映射。
  *
- * `get` 的返回类型直接来自模块本身，不需要全局登记：
- * `useWebCore().get(todos)` 就是 `TodosService`。
+ * `services` 的键来自 `defineWebApp({ services })`，页面用 `core.services.todos` 直接取；
+ * 模块层只开放 service，client 不暴露给页面。
  */
-export interface WebCore<Env extends object = object> {
+export interface WebCore<
+  Env extends object = object,
+  Services extends readonly WebServiceModule[] = readonly WebServiceModule[],
+> {
   readonly env: Env
   readonly router: WebRouter
-  get<Value>(module: WebModule<WebLayer, string, Value>): Value
+  readonly services: WebViewOf<Services, 'service'>
 }
+
+/** `typeof app` 对应的 core：env 与 services 都从应用定义推导 */
+export type WebAppCore<App extends WebApp> = WebCore<WebAppEnv<App>, WebAppServices<App>>
 
 const WebCoreContext = createContext<WebCore | null>(null)
 
-/** 在路由组件、布局或任意后代组件里读取完整 core */
-export function useWebCore<Env extends object = object>(): WebCore<Env> {
+/**
+ * 在路由组件、布局或任意后代组件里读取 core。
+ *
+ * ```ts
+ * const core = useWebCore<typeof app>()
+ * const todos = core.services.todos
+ * ```
+ */
+export function useWebCore<App extends WebApp = WebApp>(): WebAppCore<App> {
   const core = useContext(WebCoreContext)
   if (core === null) {
     throw new Error('[web] useWebCore 只能在 web 应用内使用')
   }
-  // Context 无法按消费者泛型实例化；env 在装配时已唯一确定，这里的转型是安全的。
-  return core as unknown as WebCore<Env>
+  // Context 无法按消费者泛型实例化；env 与 services 在装配时已唯一确定，这里的转型是安全的。
+  return core as unknown as WebAppCore<App>
 }
 
 export interface WebRouterOptions {
   readonly plan: readonly WebRoutePlanNode[]
   readonly services: Readonly<Record<string, unknown>>
   readonly env: object
-  readonly get: WebModuleGetter
   readonly shell?: WebShell
 }
 
@@ -460,7 +469,7 @@ export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
     },
   }
 
-  const core: WebCore = { env: options.env, router, get: options.get }
+  const core: WebCore = { env: options.env, router, services: options.services }
   const element = (
     <WebCoreContext.Provider value={core}>
       <RootConfigContext.Provider value={{ router, shell: options.shell }}>

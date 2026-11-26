@@ -12,9 +12,9 @@ import {
 } from '@taicode/common-web/components/filter-bar'
 import { useServiceState, useWebCore } from '@taicode/common-web/core'
 
-import { todos } from '../../todos.service.js'
 import { useDraft } from './use-draft.js'
 
+import type { DemoApp } from '../../app.js'
 import type {
   DateRangeValue,
   FilterFieldDef,
@@ -65,7 +65,7 @@ function describe(cause: unknown): string {
 
 /** 首页：service 通过 useWebCore 取，路由只负责把组件放进树里 */
 export function HomePage(): ReactElement {
-  const service = useWebCore().get(todos)
+  const service = useWebCore<DemoApp>().services.todos
   const items = useServiceState(service)
   const draft = useDraft('')
   const [keyword, setKeyword] = useState('')

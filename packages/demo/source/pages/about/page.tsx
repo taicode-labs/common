@@ -1,7 +1,6 @@
 import { useWebCore } from '@taicode/common-web/core'
 
-import { todos } from '../../todos.service.js'
-
+import type { DemoApp } from '../../app.js'
 import type { ReactElement } from 'react'
 
 const layers = [
@@ -13,7 +12,7 @@ const layers = [
 
 /** 关于页：service 通过 core 上下文取，路由只负责懒加载与渲染 */
 export function AboutPage(): ReactElement {
-  const service = useWebCore().get(todos)
+  const service = useWebCore<DemoApp>().services.todos
   return (
     <section className="panel">
       <header className="panel-head">
@@ -30,7 +29,7 @@ export function AboutPage(): ReactElement {
         </div>
         <div>
           <dt>组件拿 service 的方式</dt>
-          <dd>useWebCore().get(todos)：路由之下任意层级都能取到完整 core，不用层层传 uses</dd>
+          <dd>useWebCore&lt;DemoApp&gt;().services.todos：路由之下任意层级都能按名字取 service，不用层层传 uses</dd>
         </div>
         <div>
           <dt>页面级临时状态</dt>
