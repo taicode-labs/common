@@ -23,6 +23,16 @@ export type {
 export { webLayers } from './layers.js'
 export type { WebLayer } from './layers.js'
 
+export { defineSearch, searchField } from './search.js'
+export type {
+  SearchOf,
+  SearchValueOf,
+  WebSearchDefinition,
+  WebSearchField,
+  WebSearchInput,
+  WebSearchSchema,
+} from './search.js'
+
 export { defineRoute, defineRoutes, planRoutes } from './route.js'
 export type {
   DefaultSearch,

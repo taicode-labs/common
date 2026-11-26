@@ -4,6 +4,12 @@ import { defineRoute, defineRoutes } from '@taicode/common-web/core'
 
 import { HomePage } from './pages/home/page.js'
 import { Other, SharedB, SharedLayoutPage } from './pages/layouts/page.js'
+import { ReferencePage } from './pages/reference/page.js'
+import {
+  referenceLoader,
+  referenceRoutePath,
+  referenceSearch,
+} from './pages/reference/model.js'
 
 const AboutPage = lazy(async () => {
   const { AboutPage: Component } = await import('./pages/about/page.js')
@@ -24,10 +30,20 @@ const LazyPage = lazy(async () => {
  *
  * 布局演示：`/layouts/shared` 是共享布局页面，切到它的子路由时保持挂载；
  * `/layouts/other` 是另一套布局节点，切进来会重新挂载。
+ *
+ * 路由参考：`/reference/:section?` 带可选参数、search schema 与 loader，
+ * 页面里演示 props 注入与 useWebCore；动态路径不进导航摘要，外壳手动补了链接。
  */
 export const routes = defineRoutes([
   defineRoute({ path: '/', title: '任务', component: HomePage }),
   defineRoute({ path: '/about', title: '关于', component: AboutPage }),
+  defineRoute({
+    path: referenceRoutePath,
+    title: '路由参考',
+    search: referenceSearch,
+    loader: referenceLoader,
+    component: ReferencePage,
+  }),
   defineRoute({
     path: '/layouts',
     title: '布局演示',

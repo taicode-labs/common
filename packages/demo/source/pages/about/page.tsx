@@ -40,6 +40,10 @@ export function AboutPage(): ReactElement {
           <dt>路由级 lazy</dt>
           <dd>routes 里的 about 用 React.lazy + import()，首次访问才加载组件，加载态由 common 托管</dd>
         </div>
+        <div>
+          <dt>路由数据</dt>
+          <dd>「路由参考」页演示可选参数、search schema、loader 与 useWebCore 的完整用法</dd>
+        </div>
       </dl>
 
       <ol className="layers">

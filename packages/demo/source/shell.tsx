@@ -42,6 +42,13 @@ export const shell = defineWebShell({
                   {item.title}
                 </a>
               ))}
+              {/* 动态路径无法生成无参链接，导航摘要会跳过它，这里手动补一条 */}
+              <a
+                href="#/reference"
+                className={path === '/reference' || path.startsWith('/reference/') ? 'nav-link active' : 'nav-link'}
+              >
+                路由参考
+              </a>
             </nav>
 
             <p className="sidebar-note">
