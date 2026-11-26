@@ -45,7 +45,7 @@ export const shell = defineWebShell({
             </nav>
 
             <p className="sidebar-note">
-              client → service → page → router
+              client → service → router → app
               <br />
               根应用由 common 内置，卸载时逆序 dispose
             </p>

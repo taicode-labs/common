@@ -1,36 +1,35 @@
 import { describe, expect, it } from 'vitest'
 
-import { definePage } from './define.js'
 import { defineRoute, defineRoutes, planRoutes } from './route.js'
 import { defineSearch, searchField } from './search.js'
 
-import type { RouteParams, RouteSearchOf, WebAppRoute } from './route.js'
+import type { DefaultSearch, RouteParams, RouteSearchOf, WebAppRoute } from './route.js'
+import type { ReactNode } from 'react'
 
 function expectType<T>(value: T): void { void value }
 
-function pageOf(name: string, path: string) {
-  return definePage({ name, path, render: () => null })
+function Page(): null {
+  return null
 }
 
 describe('defineRoute 形状', () => {
-  it('叶子保留 path 字面量与页面模块', () => {
-    const page = pageOf('users', '/manage/users/:id')
-    const route = defineRoute({ path: '/manage/users/:id', title: '用户', component: page })
+  it('叶子保留 path 字面量与组件引用', () => {
+    const route = defineRoute({ path: '/manage/users/:id', title: '用户', component: Page })
 
     expectType<'/manage/users/:id'>(route.path)
     expect(route.title).toBe('用户')
-    expect(route.component).toBe(page)
+    expect(route.component).toBe(Page)
     expect(Object.isFrozen(route)).toBe(true)
   })
 
   it("path: '' 是合法的 index 声明，由装配期校验位置", () => {
-    const route = defineRoute({ path: '', title: '首页', component: pageOf('home', '/') })
+    const route = defineRoute({ path: '', title: '首页', component: Page })
     expect(route.path).toBe('')
   })
 
   it('分组冻结 children 副本，并可声明 search', () => {
     const schema = defineSearch({ page: searchField.number({ default: 1 }) })
-    const child = defineRoute({ path: '', title: '首页', component: pageOf('home', '/manage') })
+    const child = defineRoute({ path: '', title: '首页', component: Page })
     const children = [child]
     const group = defineRoute({ path: '/manage', children, search: schema })
 
@@ -42,9 +41,12 @@ describe('defineRoute 形状', () => {
     expectType<readonly WebAppRoute[]>(group.children)
   })
 
-  it('带 children 的页面节点就是布局，接收 children', () => {
-    const child = defineRoute({ path: 'users', title: '用户', component: pageOf('users', '/manage/users') })
-    const route = defineRoute({ path: '/manage', title: '管理', component: pageOf('layout', '/manage'), children: [child] })
+  it('带 children 的页面节点就是布局，组件会收到 children', () => {
+    const child = defineRoute({ path: 'users', title: '用户', component: Page })
+    const route = defineRoute({ path: '/manage', title: '管理', component: ({ children }) => {
+      expectType<ReactNode>(children)
+      return children
+    }, children: [child] })
 
     expect(route.title).toBe('管理')
     expect(route.children).toEqual([child])
@@ -63,6 +65,47 @@ describe('defineRoute 形状', () => {
   })
 })
 
+describe('defineRoute 组件 props 推导', () => {
+  it('params / search / data 都来自本节点声明', () => {
+    const schema = defineSearch({ page: searchField.number({ default: 1 }) })
+
+    defineRoute({
+      path: '/records/:id',
+      title: '记录',
+      search: schema,
+      loader: ({ params, search }) => {
+        expectType<string>(params.id)
+        expectType<number>(search.page)
+        return { id: params.id, page: search.page }
+      },
+      component: ({ params, search, data }) => {
+        expectType<string>(params.id)
+        expectType<number>(search.page)
+        expectType<{ id: string; page: number }>(data)
+        return null
+      },
+    })
+  })
+
+  it('没有 search / loader 时退回通用 record 与 undefined', () => {
+    defineRoute({
+      path: '/plain',
+      title: '普通',
+      component: ({ search, data }) => {
+        expectType<DefaultSearch>(search)
+        expectType<undefined>(data)
+        return null
+      },
+    })
+  })
+
+  it('React.lazy 与内联组件都能通过重载', () => {
+    const Lazy = (() => null) as unknown as import('react').ExoticComponent<{ readonly data: undefined }>
+    const route = defineRoute({ path: '/lazy', title: '懒加载', component: Lazy })
+    expect(route.component).toBe(Lazy)
+  })
+})
+
 describe('defineRoute 校验', () => {
   it('拒绝非对象与非法 path', () => {
     expect(() => defineRoute(null as never)).toThrow('defineRoute 需要定义对象')
@@ -70,15 +113,15 @@ describe('defineRoute 校验', () => {
   })
 
   it('叶子必须有 title 与 component', () => {
-    expect(() => defineRoute({ path: '/x', component: pageOf('x', '/x') } as never)).toThrow('缺少 title')
+    expect(() => defineRoute({ path: '/x', component: Page } as never)).toThrow('缺少 title')
     expect(() => defineRoute({ path: '/x', title: 'X' } as never)).toThrow('需要 component、children 或 redirect 之一')
     expect(() => defineRoute({ path: '/x', title: 'X', component: {} } as never))
-      .toThrow('component 只接受 react:page 模块或懒加载函数')
+      .toThrow('必须是 React 组件或 React.lazy 的结果')
   })
 
   it('有 component 的节点不能再声明 index 子路由', () => {
-    const index = defineRoute({ path: '', title: '概览', component: pageOf('overview', '/manage') })
-    expect(() => defineRoute({ path: '/manage', title: '管理', component: pageOf('layout', '/manage'), children: [index] }))
+    const index = defineRoute({ path: '', title: '概览', component: Page })
+    expect(() => defineRoute({ path: '/manage', title: '管理', component: Page, children: [index] }))
       .toThrow('子路由不能再声明')
   })
 
@@ -88,7 +131,7 @@ describe('defineRoute 校验', () => {
   })
 
   it('分组不能同时声明 redirect', () => {
-    const child = defineRoute({ path: 'x', title: 'X', component: pageOf('x', '/manage/x') })
+    const child = defineRoute({ path: 'x', title: 'X', component: Page })
     expect(() => defineRoute({ path: '/manage', children: [child], redirect: '/x' } as never))
       .toThrow('重定向必须有独立节点')
   })
@@ -99,24 +142,22 @@ describe('defineRoute 校验', () => {
   })
 
   it('loader / search / meta 形状不对直接报错', () => {
-    const page = pageOf('x', '/x')
-    expect(() => defineRoute({ path: '/x', title: 'X', component: page, loader: { uses: [] } } as never))
+    expect(() => defineRoute({ path: '/x', title: 'X', component: Page, loader: { uses: [] } } as never))
       .toThrow('loader 只接受函数或')
-    expect(() => defineRoute({ path: '/x', title: 'X', component: page, search: {} } as never))
+    expect(() => defineRoute({ path: '/x', title: 'X', component: Page, search: {} } as never))
       .toThrow('search 必须是 WebSearchSchema')
-    expect(() => defineRoute({ path: '/x', title: 'X', component: page, meta: [] } as never))
+    expect(() => defineRoute({ path: '/x', title: 'X', component: Page, meta: [] } as never))
       .toThrow('meta 必须是对象')
   })
 })
 
 describe('defineRoutes', () => {
   it('顶层路由必须以 / 开头，path 不能重复', () => {
-    const page = pageOf('x', '/x')
-    expect(() => defineRoutes([defineRoute({ path: 'x', title: 'X', component: page })]))
+    expect(() => defineRoutes([defineRoute({ path: 'x', title: 'X', component: Page })]))
       .toThrow('必须以 / 开头')
     expect(() => defineRoutes([
-      defineRoute({ path: '/x', title: 'X', component: page }),
-      defineRoute({ path: '/x', title: 'X2', component: page }),
+      defineRoute({ path: '/x', title: 'X', component: Page }),
+      defineRoute({ path: '/x', title: 'X2', component: Page }),
     ])).toThrow('重复的 path')
   })
 
@@ -138,7 +179,7 @@ describe('planRoutes', () => {
             title: '用户',
             meta: { permission: 'users:list' },
             children: [
-              defineRoute({ path: ':id', title: '详情', component: pageOf('user', '/manage/users/:id'), meta: { requiresAuth: false } }),
+              defineRoute({ path: ':id', title: '详情', component: Page, meta: { requiresAuth: false } }),
             ],
           }),
         ],
@@ -163,7 +204,7 @@ describe('planRoutes', () => {
   it('index 子路由落回父路径，相对路径是 /', () => {
     const group = defineRoute({
       path: '/manage',
-      children: [defineRoute({ path: '', title: '概览', component: pageOf('overview', '/manage') })],
+      children: [defineRoute({ path: '', title: '概览', component: Page })],
     })
 
     const [node] = planRoutes([group])
@@ -174,17 +215,16 @@ describe('planRoutes', () => {
   it('绝对子路径必须落在父路径之下', () => {
     const group = defineRoute({
       path: '/manage',
-      children: [defineRoute({ path: '/other', title: '其他', component: pageOf('other', '/other') })],
+      children: [defineRoute({ path: '/other', title: '其他', component: Page })],
     })
 
     expect(() => planRoutes([group])).toThrow('不在父路径')
   })
 
   it('重复页面路径、空分组与未声明节点都会报错', () => {
-    const page = pageOf('x', '/x')
     expect(() => planRoutes([
-      defineRoute({ path: '/x', title: 'X', component: page }),
-      defineRoute({ path: '/x', title: 'X2', component: page }),
+      defineRoute({ path: '/x', title: 'X', component: Page }),
+      defineRoute({ path: '/x', title: 'X2', component: Page }),
     ])).toThrow('页面路径 "/x" 重复')
     expect(() => planRoutes([defineRoute({ path: '/empty', children: [] })])).toThrow('没有子路由')
     expect(() => planRoutes([{ path: '/x' }] as never)).toThrow('未经 defineRoute 声明')
@@ -224,8 +264,8 @@ describe('类型工具', () => {
       keyword: searchField.string({ optional: true }),
     })
     const routes = defineRoutes([
-      defineRoute({ path: '/records', title: '记录', component: pageOf('records', '/records'), search: schema }),
-      defineRoute({ path: '/plain', title: '普通', component: pageOf('plain', '/plain') }),
+      defineRoute({ path: '/records', title: '记录', component: Page, search: schema }),
+      defineRoute({ path: '/plain', title: '普通', component: Page }),
     ])
 
     type Search = RouteSearchOf<typeof routes, '/records'>

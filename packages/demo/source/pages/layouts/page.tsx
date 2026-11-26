@@ -1,9 +1,7 @@
-import { definePage } from '@taicode/common-web/core'
-
 import { OtherLayout } from '../../layouts/other-layout.js'
 import { SharedLayout } from '../../layouts/shared-layout.js'
 
-import type { ReactElement } from 'react'
+import type { ReactElement, ReactNode } from 'react'
 
 function DemoPanel(params: { readonly title: string; readonly description: string }): ReactElement {
   return (
@@ -22,32 +20,26 @@ function DemoPanel(params: { readonly title: string; readonly description: strin
 }
 
 /** 共享布局页面：自身是「布局 A」，子路由从这里渲染，切换时实例保持挂载 */
-export const sharedLayoutPage = definePage({
-  name: 'layouts-shared',
-  path: '/layouts/shared',
-  render: ({ children }) => (
+export function SharedLayoutPage({ children }: { readonly children?: ReactNode }): ReactElement {
+  return (
     <SharedLayout>
       <DemoPanel title="布局 A" description="与「布局 B」共用同一个布局节点。" />
       {children}
     </SharedLayout>
-  ),
-})
+  )
+}
 
-export const sharedB = definePage({
-  name: 'layouts-shared-b',
-  path: '/layouts/shared/b',
-  render: () => (
+export function SharedB(): ReactElement {
+  return (
     <DemoPanel title="布局 B" description="父节点保持挂载，只替换这一段内容。" />
-  ),
-})
+  )
+}
 
 /** 另一套布局：与共享布局是不同节点，切进来时重新挂载，state 归零 */
-export const other = definePage({
-  name: 'layouts-other',
-  path: '/layouts/other',
-  render: () => (
+export function Other(): ReactElement {
+  return (
     <OtherLayout>
       <DemoPanel title="另一套布局" description="换用不同的布局节点，用来对比重新挂载。" />
     </OtherLayout>
-  ),
-})
+  )
+}

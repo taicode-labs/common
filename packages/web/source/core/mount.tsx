@@ -16,8 +16,8 @@ export interface WebAppMount<Env extends object = object> {
    * 用新的应用定义替换当前应用（HMR 用）。
    *
    * 新定义先完成装配，再一次性把 React 树切过去，最后释放旧模块；装配失败时旧应用继续
-   * 运行。身份未变的模块（service / client / shell / 页面）沿用旧实例，因此 service 状态与
-   * shell / layout 的 state 会保留。多次调用按顺序串行执行。
+   * 运行。身份未变的模块（client / service / shell）沿用旧实例，因此 service 状态与
+   * shell / layout 的 state 会保留；路由组件按 React 位置与类型复用。多次调用按顺序串行执行。
    */
   update(app: WebApp<Env>): Promise<void>
   /** 卸载 React 树并逆拓扑序释放全部模块；重复调用无副作用 */

@@ -11,10 +11,19 @@ import {
 } from '@tanstack/react-router'
 import { Suspense, createContext, createElement, useContext } from 'react'
 
-import type { AnyRoute, AnyRouter } from '@tanstack/react-router'
-import type { WebPage, WebPageComponent, WebPageLoader } from './define.js'
-import type { WebAppGroupRoute, WebAppPageRoute, WebAppRoute, WebRoutePlanNode, WebRouteSummary } from './route.js'
+import type { WebModule } from './define.js'
+import type { WebLayer } from './layers.js'
+import type {
+  WebAppGroupRoute,
+  WebAppPageRoute,
+  WebAppRoute,
+  WebRouteComponentProps,
+  WebRouteComponentRef,
+  WebRoutePlanNode,
+  WebRouteSummary,
+} from './route.js'
 import type { WebSearchSchema } from './search.js'
+import type { AnyRoute, AnyRouter } from '@tanstack/react-router'
 import type { ComponentType, ReactElement, ReactNode } from 'react'
 
 /** common 内置路由需要的最小能力；替换成其它引擎时保持这个形状即可 */
@@ -49,13 +58,38 @@ export interface WebShellProps {
 /** 可选的应用外壳：布局、导航、全局 Provider 都放在这里，页面内容通过 children 传入 */
 export type WebShell = ComponentType<WebShellProps>
 
-/** 解析页面引用：装配器负责把模块或懒加载函数变成组件（懒加载包 `lazy()`） */
-export type WebPageResolver = (source: WebPage | WebPageLoader, path: string) => WebPageComponent
+/** 按模块身份取值；模块不在本次装配里时抛错 */
+export type WebModuleGetter = <Value>(module: WebModule<WebLayer, string, Value>) => Value
+
+/**
+ * 路由组件能拿到的完整 core：应用级 env、路由器，以及按模块身份取实例的 `get`。
+ *
+ * `get` 的返回类型直接来自模块本身，不需要全局登记：
+ * `useWebCore().get(todos)` 就是 `TodosService`。
+ */
+export interface WebCore<Env extends object = object> {
+  readonly env: Env
+  readonly router: WebRouter
+  get<Value>(module: WebModule<WebLayer, string, Value>): Value
+}
+
+const WebCoreContext = createContext<WebCore | null>(null)
+
+/** 在路由组件、布局或任意后代组件里读取完整 core */
+export function useWebCore<Env extends object = object>(): WebCore<Env> {
+  const core = useContext(WebCoreContext)
+  if (core === null) {
+    throw new Error('[web] useWebCore 只能在 web 应用内使用')
+  }
+  // Context 无法按消费者泛型实例化；env 在装配时已唯一确定，这里的转型是安全的。
+  return core as unknown as WebCore<Env>
+}
 
 export interface WebRouterOptions {
   readonly plan: readonly WebRoutePlanNode[]
   readonly services: Readonly<Record<string, unknown>>
-  readonly resolvePage: WebPageResolver
+  readonly env: object
+  readonly get: WebModuleGetter
   readonly shell?: WebShell
 }
 
@@ -70,13 +104,13 @@ export interface WebRouterRuntime {
 }
 
 /* -------------------------------------------------------------------------- */
-/* 编译期节点与上下文                                                          */
+/* 编译期节点与根上下文                                                        */
 /* -------------------------------------------------------------------------- */
 
 interface CompiledRouteNode {
   readonly plan: WebRoutePlanNode
-  /** 页面节点的组件；分组为空 */
-  readonly component?: WebPageComponent
+  /** 页面节点的组件；分组为空。具体泛型已在路由树里擦除，渲染时按节点数据注入 props */
+  readonly component?: WebRouteComponentRef<string, unknown, unknown>
   /** 本节点自己声明的 search；不继承父级 */
   readonly search?: WebSearchSchema<unknown>
 }
@@ -84,14 +118,6 @@ interface CompiledRouteNode {
 interface RouteStaticData {
   readonly node: CompiledRouteNode
 }
-
-interface RouteNodeValue {
-  readonly params: Readonly<Record<string, string | undefined>>
-  readonly search: unknown
-  readonly data: unknown
-}
-
-const RouteNodeContext = createContext<RouteNodeValue | null>(null)
 
 interface RootConfig {
   readonly router: WebRouter
@@ -101,36 +127,6 @@ interface RootConfig {
 const RootConfigContext = createContext<RootConfig | null>(null)
 
 const DEFAULT_LOADING: ReactNode = <div className="p-6 text-sm text-muted-foreground">加载中…</div>
-
-function useNodeValue(): RouteNodeValue {
-  const value = useContext(RouteNodeContext)
-  if (value === null) {
-    throw new Error('[web] route api 只能在对应的页面组件内使用')
-  }
-  return value
-}
-
-/**
- * 页面节点的 route api：按节点注入模块 create 上下文。
- *
- * 三个 hook 都读最近的 `RouteNodeContext`，因此同一个组件引用可以服务任意节点；
- * 切换兄弟节点时上下文整体替换，不会读到上一个节点的数据。
- */
-export interface RouteApiValue<Path extends string = string> {
-  readonly path: Path
-  useParams(): Readonly<Record<string, string | undefined>>
-  useSearch(): unknown
-  useRouteData(): unknown
-}
-
-export function createRouteApi<const Path extends string>(path: Path): RouteApiValue<Path> {
-  return {
-    path,
-    useParams: () => useNodeValue().params,
-    useSearch: () => useNodeValue().search,
-    useRouteData: () => useNodeValue().data,
-  }
-}
 
 /* -------------------------------------------------------------------------- */
 /* 路径折算                                                                    */
@@ -195,7 +191,7 @@ function servicesFor(
  * 所有页面节点共用的组件。
  *
  * 节点差异全部走 `staticData`：HMR 重建路由树时组件引用不变，React 才能按类型复用
- * 实例——页面的 state 因此只在它自己的模块变化时丢失。
+ * 实例——页面组件的 state 因此只在它自己的类型变化时丢失。
  */
 function RouteNodeView(): ReactElement {
   const compiled = useNode()
@@ -207,26 +203,23 @@ function RouteNodeView(): ReactElement {
     }),
   } as never) as { readonly params: Readonly<Record<string, unknown>>; readonly data: unknown }
   const searchStr = useRouterState({ select: (state) => state.location.searchStr })
-  const value: RouteNodeValue = {
-    params: pickParams(match.params, compiled.plan.ownParamKeys),
-    search: parseSearch(compiled.search, searchStr),
-    data: match.data,
-  }
   const Component = compiled.component
   if (Component === undefined) {
-    throw new Error(`[web] 页面路由 "${compiled.plan.fullPath}" 没有绑定页面组件`)
+    throw new Error(`[web] 页面路由 "${compiled.plan.fullPath}" 没有绑定组件`)
   }
   const fallback = (compiled.plan.route as WebAppPageRoute).loading ?? DEFAULT_LOADING
   const hasChildren = compiled.plan.children.length > 0
+  const props = {
+    params: pickParams(match.params, compiled.plan.ownParamKeys),
+    search: parseSearch(compiled.search, searchStr),
+    data: match.data,
+    ...(hasChildren ? { children: createElement(Outlet) } : {}),
+  } as WebRouteComponentProps<string, unknown, unknown>
 
   return (
-    <RouteNodeContext.Provider value={value}>
-      <Suspense fallback={fallback}>
-        {hasChildren
-          ? createElement(Component, null, createElement(Outlet))
-          : createElement(Component)}
-      </Suspense>
-    </RouteNodeContext.Provider>
+    <Suspense fallback={fallback}>
+      {createElement(Component as ComponentType<WebRouteComponentProps<string, unknown, unknown>>, props)}
+    </Suspense>
   )
 }
 
@@ -279,16 +272,14 @@ function useNode(): CompiledRouteNode {
 
 function compileList(
   plan: readonly WebRoutePlanNode[],
-  resolvePage: WebPageResolver,
   services: Readonly<Record<string, unknown>>,
   parent: AnyRoute,
 ): AnyRoute[] {
-  return plan.map((node) => compileNode(node, resolvePage, services, parent))
+  return plan.map((node) => compileNode(node, services, parent))
 }
 
 function compileNode(
   node: WebRoutePlanNode,
-  resolvePage: WebPageResolver,
   services: Readonly<Record<string, unknown>>,
   parent: AnyRoute,
 ): AnyRoute {
@@ -302,7 +293,7 @@ function compileNode(
     const page = route as WebAppPageRoute
     const compiled: CompiledRouteNode = {
       plan: node,
-      component: resolvePage(page.component, node.fullPath),
+      component: page.component as unknown as WebRouteComponentRef<string, unknown, unknown>,
       search: page.search as WebSearchSchema<unknown> | undefined,
     }
     options.staticData = { node: compiled } satisfies RouteStaticData
@@ -313,7 +304,7 @@ function compileNode(
       options.loader = createLoader(node, page.loader, services)
     }
     const route_ = createRoute(options as never) as unknown as AnyRoute
-    const children = compileList(node.children, resolvePage, services, route_)
+    const children = compileList(node.children, services, route_)
     if (children.length > 0) route_.addChildren(children)
     return route_
   }
@@ -328,7 +319,7 @@ function compileNode(
       options.loader = createLoader(node, group.loader, services)
     }
     const route_ = createRoute(options as never) as unknown as AnyRoute
-    const children = compileList(node.children, resolvePage, services, route_)
+    const children = compileList(node.children, services, route_)
     route_.addChildren(children)
     return route_
   }
@@ -433,7 +424,7 @@ export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
     component: RootShellView,
     notFoundComponent: RootNotFoundView,
   })
-  const children = compileList(options.plan, options.resolvePage, options.services, rootRoute)
+  const children = compileList(options.plan, options.services, rootRoute)
   if (children.length > 0) rootRoute.addChildren(children)
 
   const engine = createRouter({
@@ -469,10 +460,13 @@ export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
     },
   }
 
+  const core: WebCore = { env: options.env, router, get: options.get }
   const element = (
-    <RootConfigContext.Provider value={{ router, shell: options.shell }}>
-      <RouterProvider router={engine as never} />
-    </RootConfigContext.Provider>
+    <WebCoreContext.Provider value={core}>
+      <RootConfigContext.Provider value={{ router, shell: options.shell }}>
+        <RouterProvider router={engine as never} />
+      </RootConfigContext.Provider>
+    </WebCoreContext.Provider>
   )
 
   return { router, element, ready }

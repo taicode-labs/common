@@ -1,10 +1,10 @@
 # Web Module Kernel 设计（v2）
 
-状态：设计稿，未实现。
+状态：P0 已落地（四层内核、统一路由树、节点 props、`useWebCore`）；P1 / P2 见 5.13.9。
 
 关联分支：`feat/web-module-kernel`（本仓库）、`feat/kernel-pilot`（notice 试点）。
 
-最后更新：2026-11-25。
+最后更新：2026-11-26。
 
 > 阅读顺序：先看第 1 节决策摘要和第 3 节能力清单，确认方向；实现按第 12 节阶段推进；
 > 第 13 节是需要拍板的开放项。
@@ -25,7 +25,7 @@
 | 10 | 迁移 | 先桥接 service，再换组合根，逐页平移，最后移除旧的 TanStack 路由声明 | 每一步都可回滚，页面文件基本不动 |
 | 11 | 路由引擎 | 以 `@tanstack/react-router` 为引擎，内核只做编译与包装；不引入 Start | 匹配、Link、loader、SSR handler 都是成熟实现，内核契约仍可替换 |
 | 12 | SSR 预留 | history 为默认；路由增加 `loader` 与 `head`；守卫新增请求上下文与 `server` 声明 | 本期不做 SSR，但取数、head、鉴权三个落点先固定，避免返工 |
-| 13 | 类型推导 | 路由树是唯一类型源；loader data、路由作用域 API、导航目标、router / Link 都从树推导；内核的类型边界停在 route，每个节点只有一个视图组件，组件不接收路由 props | 业务不重复声明类型；组件不背负框架契约，可独立编写与复用 |
+| 13 | 类型推导 | 路由树是唯一类型源；loader data、节点 props、导航目标、router / Link 都从树推导；内核的类型边界停在 route，组件通过 props 拿本节点的 `params` / `search` / `data`，通过 `useWebCore()` 拿完整 core | 业务不重复声明类型；组件不承担模块生命周期，可独立编写与在路由下任意层级复用 |
 | 14 | 数据归属 | params / search / loader data 只属于定义它的节点；不合并、不继承、不设 `parent`；跨层共享走 React Context、完整路径或 service | 边界稳定，类型与运行时一致，避免隐式耦合 |
 
 ## 2. 目标与边界
@@ -69,7 +69,7 @@
 | # | 缺口 | 方案 |
 | --- | --- | --- |
 | 1 | 只有扁平 hash 路由，缺参数/search/嵌套/守卫/重定向/locale | 路由 v2：路由树 + 参数 + search + 守卫 + history/hash |
-| 2 | 页面拿不到路由参数/search | 路由出口 + 模块 `route` api（`useParams` / `useSearch` / `useRouteData`）+ `useHash` / `useRouteMatch` |
+| 2 | 页面拿不到路由参数/search | 路由组件按节点声明接收 `params` / `search` / `data` props，任意后代用 `useWebCore()` 取 core；另有 `useHash` / `useRouteMatch` |
 | 3 | 没有路由级鉴权 | 应用级 `guards` + 节点 `meta`，集中声明策略 |
 | 4 | client 层无拦截器/错误归一化 | 可选入口 `@taicode/common-web/http` |
 | 5 | service 与 MobX 不接 | 复用现有 `ServiceProvider` / `useService` / `useObserver` |
@@ -80,7 +80,7 @@
 | 10 | service 名与 ctx 键绑定 | 可选 `key`（低优先级，阶段 3） |
 | 11 | hash/query 语义交给具体路由实现 | 内核定义 URL 契约（5.6），两种模式 API 一致，配一致性测试 |
 | 12 | 取数、head、鉴权都绑在浏览器，SSR 无落点 | 路由补 `loader` / `head`，守卫补请求上下文，默认改 history（5.12 / 8.4） |
-| 13 | 类型靠手写；页面拿不到 params/search/data；导航目标不校验；v1/v2 两套路由模型并存 | 路由树类型推导链：元组保留 + `RouteEntries` + 路由作用域 API + 类型化导航（5.13） |
+| 13 | 类型靠手写；页面拿不到 params/search/data；导航目标不校验；v1/v2 两套路由模型并存 | 路由树类型推导链：元组保留 + `RouteEntries` + 节点 props + core context + 类型化导航（5.13） |
 
 ## 5. 路由 v2
 
@@ -116,25 +116,30 @@ export type WebAppRoute = WebAppTreePageRoute | WebAppTreeGroupRoute | WebAppTre
 export type DefaultSearch = Record<string, string | string[]>
 
 /**
- * 路由组件：不接收路由 props；有子路由时接收 children，自己决定包在哪（5.3）。
- * 完整定义与 props 形状见 5.13.4。
+ * 路由组件收到的本节点数据：由本节点的 `path` / `search` / `loader` 自动推导。
+ * 有子路由时额外收到 `children`，自己决定包在哪（5.3）。
  */
-export type WebPageComponent = ComponentType<{ readonly children?: ReactNode }>
-
-/**
- * 视图模块：`react:page` 层的值，声明自己消费的完整路径。
- * 路由节点必须挂在同一路径上；两者分处不同文件，由装配期校验（5.13.4）。
- */
-export interface WebPageModule<Name extends string = string, Path extends string = string> {
-  readonly layer: 'react:page'
-  readonly name: Name
-  readonly path: Path
-  /** 仅类型载体（永不赋值） */
-  readonly value?: WebPageComponent
+export interface WebRouteComponentProps<
+  Path extends string = string,
+  Search = DefaultSearch,
+  Data = undefined,
+> {
+  readonly params: Readonly<RouteParams<Path>>
+  readonly search: Search
+  readonly data: Data
+  readonly children?: ReactNode
 }
 
-export type WebPage = WebPageModule<string, string>
-export type WebPageLoader = () => Promise<WebPage>
+export type WebRouteComponent<Path, Search, Data> =
+  (props: WebRouteComponentProps<Path, Search, Data>) => ReactNode
+
+/** React.lazy / memo / forwardRef 等组件对象 */
+export type WebRouteExoticComponent<Path, Search, Data> =
+  ExoticComponent<WebRouteComponentProps<Path, Search, Data>>
+
+export type WebRouteComponentRef<Path, Search, Data> =
+  | WebRouteComponent<Path, Search, Data>
+  | WebRouteExoticComponent<Path, Search, Data>
 
 export interface WebRouteBase<
   Path extends string = string,
@@ -211,8 +216,8 @@ export interface WebAppPageRoute<
   Uses extends readonly WebModule[] = readonly WebModule[],
 > extends WebRouteBase<Path, Search, Data, Uses> {
   readonly title: string
-  /** 该路径的视图；有 children 时组件接收 children，自己决定包在哪（5.3） */
-  readonly component: WebPage | WebPageLoader
+  /** 该路径的组件；params / search / data 由本节点注入，有 children 时同时收到路由出口（5.3） */
+  readonly component: WebRouteComponentRef<Path, Search, Data>
   /** 元组原样保留，只用于推 fullPath 与导航；不推导祖先数据（5.13.2） */
   readonly children: Children
   /** 只由本节点的 component 消费；子路由不继承 */
@@ -258,7 +263,8 @@ export interface WebPageRouteInput<
 > {
   readonly path: Path
   readonly title: string
-  readonly component: WebPage | WebPageLoader
+  /** props 与 path / search / loader 共用泛型；内联箭头靠上下文类型，单独声明的组件标注 `WebRouteComponentProps` */
+  readonly component: WebRouteComponent<Path, Search, Data>
   /** 带 children 即布局：组件接收 children，自己决定包在哪（5.3） */
   readonly children?: Children
   readonly meta?: WebRouteMeta
@@ -310,6 +316,17 @@ export function defineRoute<
   definition: WebPageRouteInput<Path, Children, Search, Data, Uses>,
 ): WebAppPageRoute<Path, Children, Search, Data, Uses>
 
+/** 页面：React.lazy / memo / forwardRef 等组件对象 */
+export function defineRoute<
+  const Path extends string,
+  const Children extends readonly WebAppRoute[] = [],
+  Search = DefaultSearch,
+  Data = undefined,
+  const Uses extends readonly WebModule[] = readonly WebModule[],
+>(
+  definition: WebExoticPageRouteInput<Path, Children, Search, Data, Uses>,
+): WebAppPageRoute<Path, Children, Search, Data, Uses>
+
 /** 纯分组：没有自己的视图，只把 children 渲染下去 */
 export function defineRoute<
   const Path extends string,
@@ -339,11 +356,11 @@ export function defineRoutes<const Routes extends readonly WebAppRoute[]>(
 - `Search` 由本节点 `search` 的泛型推导；没有声明时默认是
   `Record<string, string | string[]>`（`DefaultSearch`），不继承父级。
 - `Data` 由本节点 `loader` 的返回类型推导；没有声明时是 `undefined`，不沿用祖先结果。
-  视图组件的 `route.useRouteData()` 只取本节点的 `RouteDataOf`（5.13.5）。
-- `component` 在路由节点上只保留 `WebPage`（`react:page` 层的视图模块），内核不推导也
-  不注入路由 props；模块声明自己消费的完整 `path`，`create` 上下文拿到本节点的 `route`
-  API（5.13.4）。有 `children` 时组件接收 `children`，自己决定包在哪。内核的类型边界
-  停在 route，组件不进入路由树的类型契约。
+  组件的 `data` prop 只取本节点的 `RouteDataOf`（5.13.5）。
+- `component` 的 props 与本节点的 `path` / `search` / `loader` 共用同一组泛型：内联箭头
+  直接得到上下文类型，单独声明或懒加载的组件可以标注 `WebRouteComponentProps`；两边不
+  一致时在 `component` 处报错（5.13.4）。有 `children` 时组件接收 `children`，自己决定
+  包在哪。内核的类型边界停在 route，组件不是模块，也没有模块生命周期。
 - `meta` 是声明式的策略数据，不承载函数；应用级守卫读取它（5.4），页面也能通过
   `useRouteMatch().meta` 读取。`meta` / `head` 的合并属于应用级组合，不受
   “谁定义谁消费”的参数 / search / data 规则影响。
@@ -364,8 +381,9 @@ export function defineRoutes<const Routes extends readonly WebAppRoute[]>(
 - 页面与重定向必须有 `title`；纯分组可以省略。
 - 完整路径模式（含参数占位）是路由身份，重复直接报错。
 - 重定向目标字符串可以自带 `?query` / `#hash`；需要结构化参数时在函数里自行序列化。
-- 视图链可以任意层；没有 `component` 的节点直接渲染 `children`（`PassThroughView` 的
-  语义）。每个组件只消费它所在节点的 params / search / data，不读取子路由的数据。
+- 组件链可以任意层；没有 `component` 的节点直接渲染 `children`（`PassThroughView` 的
+  语义）。每个组件只通过 props 消费它所在节点的 params / search / data，不读取子路由的
+  数据；需要 core 里的其它东西时用 `useWebCore()`。
 - `loader` 只取首屏必需数据；常规页面数据仍走 service，避免两套缓存。链上 loader
   并行执行，各自拿本节点的上下文，结果不向子级继承；失败进入错误槽。
 - `head` 与 `meta` 一样从根到叶合并；`head.title` 优先于节点 `title`，叶子就近覆盖。
@@ -376,16 +394,16 @@ export function defineRoutes<const Routes extends readonly WebAppRoute[]>(
 const manageRoute = defineRoute({
   path: '/manage',
   title: '管理',
-  component: dashboardView,   // 渲染 /manage 的内容，并把子路由作为 children
+  component: DashboardView,   // 渲染 /manage 的内容，并把子路由作为 children
   meta: { requiresAuth: true },
   children: [
     defineRoute({
       path: 'global-variables',
       title: '全局变量',
-      component: globalVariablesPage,
+      component: GlobalVariablesPage,
       search: globalVariableSearch,
     }),
-    defineRoute({ path: 'records', title: '记录', component: recordsPage }),
+    defineRoute({ path: 'records', title: '记录', component: RecordsPage }),
   ],
 })
 ```
@@ -472,14 +490,14 @@ export interface WebRouteSummary {
 
 ### 5.3 嵌套渲染与状态保留
 
-每个路由节点最多有一个视图组件（`WebPageComponent`），**不向业务引入 `Outlet`**（引擎内部
+每个路由节点最多有一个组件（`WebRouteComponent`），**不向业务引入 `Outlet`**（引擎内部
 映射成 `Outlet`，见 5.12）。有子路由的组件接收 `children`，自己决定把它放在哪：
 `({ children }) => <aside /><main>{children}</main>` 就是 Outlet 的全部语义。
 
 **布局不是独立概念**：带 `children` 的节点就是布局，它同时是自己的页面；没有 `component`
 的分组节点只把 `children` 原样渲染下去。组件不知道子路由是谁，也不读取子级数据；自己的
-params / search / data 用模块拿到的 `route` api 读取（5.13.4）；需要向子级共享时用 React
-Context（见下）。
+params / search / data 由内核按节点声明作为 props 注入（5.13.4），需要 core 里的 service
+或 env 时用 `useWebCore()`；需要向子级共享时用 React Context（见下）。
 
 #### 从 URL 到元素树
 
@@ -525,9 +543,9 @@ defineRoute({
           <GlobalVariablesPage />    // chain[2].component
 ```
 
-- 组件只收到 `children`，不接收路由 props，不知道子路由是谁，也不读取子级数据；自己节点的
-  params / search / data 通过模块的 `route` api 读取（5.13.4）。需要向子级共享自己的
-  params / data 时，用 React Context 包住 `children`。
+- 组件通过 props 收到自己节点的 params / search / data（有子路由时还有 `children`），
+  不知道子路由是谁，也不读取子级数据。需要向子级共享自己的 params / data 时，用 React
+  Context 包住 `children`。
 - `/manage` 这个路径自己的视图就是 `dashboardView`，不再需要 `path: ''` 的子路由：
   一个节点一条路径，一个路径一个组件。
 - 分组节点（没有 `component`）编译成不带元素的分组，只承载 `title` / `meta` / `search`
@@ -541,35 +559,25 @@ defineRoute({
 ```tsx
 const ProjectContext = createContext<{ projectId: string } | null>(null)
 
-// 视图模块声明自己的完整路径；create 拿到的 route api 只覆盖本节点
-export const projectView = defineWebModule('react:page', {
-  name: 'project',
-  path: '/projects/:projectId',
-  create: ({ route }) => function ProjectView({ children }: WebPageComponentProps) {
-    const { projectId } = route.useParams()
-    return (
-      <ProjectContext.Provider value={{ projectId }}>
-        {children}
-      </ProjectContext.Provider>
-    )
-  },
-})
+/** 父节点：props 里的 projectId 就是它自己路径上的参数 */
+export function ProjectView({ projectId, children }: WebRouteComponentProps<'/projects/:projectId'>): ReactElement {
+  return (
+    <ProjectContext.Provider value={{ projectId }}>
+      {children}
+    </ProjectContext.Provider>
+  )
+}
 
-export const recordsPage = defineWebModule('react:page', {
-  name: 'records',
-  path: '/projects/:projectId/records/:id',
-  create: ({ route }) => function RecordsPage() {
-    const { id } = route.useParams()
-    const { projectId } = useProjectContext()
-    // id 是自己的；projectId 来自父节点的 Context
-    return <RecordsList projectId={projectId} id={id} />
-  },
-})
+/** 子节点：id 是自己的；projectId 来自父节点的 Context */
+export function RecordsPage({ id }: WebRouteComponentProps<'records/:id'>): ReactElement {
+  const { projectId } = useProjectContext()
+  return <RecordsList projectId={projectId} id={id} />
+}
 ```
 
-`route.useParams()` 的类型来自**节点自己的那一段** `path`：`projectView` 的节点是
-`/projects/:projectId`，只看到 `projectId`；`recordsPage` 的节点是 `records/:id`，只看到
-`id`。模块声明里的完整路径只用于定位节点，不参与参数推导。
+`params` 的类型来自**节点自己的那一段** `path`：父节点是 `/projects/:projectId`，只看到
+`projectId`；子节点是 `records/:id`，只看到 `id`。子级需要父级参数时，要么走 Context，
+要么把自己的 `path` 写成完整路径，让 props 直接包含它。
 
 边界：
 
@@ -898,10 +906,10 @@ type GlobalVariableSearch = SearchOf<typeof globalVariableSearch>
 
 其它约定：
 
-- 任何节点都可以声明 `search`，但只有声明它的节点自己消费（它的视图组件与 loader）；
-  子路由不继承，也不解析父级的 schema。子级需要父级筛选值时，由父级视图通过 React
+- 任何节点都可以声明 `search`，但只有声明它的节点自己消费（它的组件与 loader）；
+  子路由不继承，也不解析父级的 schema。子级需要父级筛选值时，由父级组件通过 React
   Context 提供，或子路由自己声明一份。
-- 解析结果是稳定引用：URL 不变时 `route.useSearch()` 返回同一个对象；返回的是当前节点
+- 解析结果是稳定引用：URL 不变时传给组件的 `search` 是同一个对象；返回的是当前节点
   自己的解析结果。
 - `search` 改变不会重新挂载页面，只更新 hooks 与守卫。
 - 需要 zod 等外部校验时，写一个薄适配实现 `WebSearchSchema` 即可；内核不绑定具体库。
@@ -912,8 +920,7 @@ type GlobalVariableSearch = SearchOf<typeof globalVariableSearch>
 更新 query 的常用写法：
 
 ```tsx
-create: ({ route }) => function RecordsPage() {
-  const search = route.useSearch()
+function RecordsPage({ search }: WebRouteComponentProps<'/manage/records', { page: number }>): ReactElement {
   const navigate = useNavigate()
 
   return (
@@ -983,7 +990,7 @@ defineWebApp({
 
 - 解析使用 `URLSearchParams`：`+` 与百分号编码按标准解码；同名键出现多次时收成数组
   （只出现一次时仍是字符串），顺序保留。
-- 当前节点没有 `search` 声明时，`route.useSearch()` 返回
+- 当前节点没有 `search` 声明时，组件的 `search` prop 是
   `Record<string, string | string[]>`；不会去读父级 schema。
 - 序列化规则：目标路由声明了 `search` schema 时按 5.5 的字段规则输出（顺序稳定、
   默认值省略）；没有声明时，`string` / `number` / 布尔按字面量，数组重复同名键，
@@ -1082,26 +1089,27 @@ export interface WebRouter {
 `router.match()` 与 `useRouteMatch()` 在同一 URL 下返回稳定引用（可直接作为
 `useSyncExternalStore` 的快照）；URL 变化才重建 match 对象。
 
-视图组件不接收路由 props。视图模块声明自己消费的完整 `path`，`create` 拿到本节点的
-`route` api（5.13.4），组件只从这里读数据；`create` 仍可闭包注入 service。
+路由组件直接通过 props 拿本节点的数据，不需要额外的 route api；core 里的其它东西走
+`useWebCore()`。
 
-| 模块 `route` api | 返回 |
+| 来源 | 内容 |
 | --- | --- |
-| `route.useParams()` | 本节点 `path` 推导出的参数；祖先参数不合并 |
-| `route.useSearch()` | 本节点 `search` 的解析结果；没有声明时是 `DefaultSearch` |
-| `route.useRouteData()` | 本节点 `loader` 的结果；没有声明时为 `undefined` |
+| `props.params` | 本节点 `path` 推导出的参数；祖先参数不合并 |
+| `props.search` | 本节点 `search` 的解析结果；没有声明时是 `DefaultSearch` |
+| `props.data` | 本节点 `loader` 的结果；没有声明时为 `undefined` |
+| `props.children` | 有子路由时的路由出口 |
+| `useWebCore()` | 应用级 `env` / `router`，以及 `get(module)` 按模块身份取实例 |
 
 ```tsx
-export const userPage = defineWebModule('react:page', {
-  name: 'user',
-  path: '/manage/users/:id',
-  create: ({ route }) => function UserPage() {
-    const { id } = route.useParams()      // { id: string }，不含 locale
-    const search = route.useSearch()      // 只含该节点自己的声明
-    const data = route.useRouteData()
-    return <UserDetail id={id} search={search} data={data} />
-  },
-})
+export function UserPage({ params, search, data }: WebRouteComponentProps<
+  '/manage/users/:id',
+  { page: number },
+  { user: User }
+>): ReactElement {
+  const { id } = params                 // { id: string }，不含 locale
+  const settings = useWebCore().get(settingsModule)
+  return <UserDetail id={id} page={search.page} user={data.user} settings={settings} />
+}
 ```
 
 工具类型：
@@ -1114,16 +1122,15 @@ export const userPage = defineWebModule('react:page', {
 - `RouteSearchOf<Routes, Path>`：取该节点自己声明的 search 解析结果类型；不继承父级。
 - `RouteDataOf<Routes, Path>`：取该节点自己 loader 的返回类型；没有声明时为 `undefined`。
 - `RoutePath<Routes>`：可作为导航目标的路径模式联合（带 `component` 的节点与重定向）。
-  `RoutePagePath<Routes>` 是其中带 `component` 的部分，也是视图模块 `path` 能绑定的全集；
-  一个节点一条路径，不存在分组与 index 页面共用同一路径的情况。
+  `RoutePagePath<Routes>` 是其中带 `component` 的部分；一个节点一条路径，不存在分组与
+  index 页面共用同一路径的情况。
 - `SearchOf<Schema>`：由 `defineSearch` 的返回值取出解析结果类型。
+- `WebRouteComponentProps<Path, Search, Data>`：路由组件 props；单独声明的组件用它可以
+  拿到与节点一致的参数、search 与 loader 数据。
 
-业务组件一律用模块的 `route` api 读数据，没有「按路径取另一个节点」的入口：谁定义，
-谁消费。应用级消费者（shell / 守卫）需要完整 URL 参数时用 `useRouteMatch().params`。
-
-视图模块可以 `import type` 路由文件取 `AppRoutes`，把 `path` 约束成字符串字面量；这是
-类型导入，不产生运行期循环依赖。模块 `path` 与路由节点 `fullPath` 的一致性由装配期
-校验（5.13.4）。
+业务组件只从 props 读自己节点的数据，没有「按路径取另一个节点的数据」的入口：谁定义，
+谁消费。应用级消费者（shell / 守卫）需要完整 URL 参数时用 `useRouteMatch().params`；
+路由之下任意层级的组件都可以用 `useWebCore()` 取 service 或 env。
 
 ### 5.9 路由出口与 UI 槽位
 
@@ -1210,7 +1217,7 @@ defineWebApp({ ui: { loading: <RoutePending />, error: RouteError } })
 | `path: '/'` 无段节点 | pathless route（`id`） |
 | `path: ''` index（只允许在没有 `component` 的分组下） | 父路由下 `path: '/'` 的 index 子路由 |
 | 重定向节点 | `beforeLoad` 内 `throw redirect(...)`，不渲染 |
-| 模块 `route` api | 包装层用引擎的 `getRouteApi(id)` 取本节点的 api，注入模块 `create` 上下文；业务组件不接触引擎类型 |
+| 节点组件 props | 包装层从 match 取本节点的 `params` / `search` / `data`，有子路由时再带上 `Outlet` 作为 `children`，组装成 props 渲染组件；业务组件不接触引擎类型 |
 | `meta` / `head` | 挂到路由静态数据；守卫读 `meta`，渲染完成后同步 `head` |
 | `search` | 路由 `validateSearch` + 内核注入的 `parseSearch` / `stringifySearch` |
 | `guards` | 注入叶子节点的 `beforeLoad`，每次导航只跑一遍；合并后的 `meta` 编译期确定；重定向节点不注入 |
@@ -1242,15 +1249,15 @@ defineWebApp({ ui: { loading: <RoutePending />, error: RouteError } })
 
 ### 5.13 类型架构与推导
 
-类型是内核契约的一部分：路由树是唯一类型源，loader 数据、路由作用域 API、导航目标与
+类型是内核契约的一部分：路由树是唯一类型源，loader 数据、节点 props、导航目标与
 router / Link 都从它推导。业务侧只声明一次路径、search 与 loader，不重复写 interface。
 所有推导都遵守同一条归属规则：**谁定义，谁消费**——节点只拿到自己 `path` 的参数、
 自己声明的 search、自己 loader 的数据；跨层共享不进入类型系统，走运行期的 React
 Context（5.3）或完整的 `path`。
 
-内核的类型边界停在 route：每个节点最多一个 `react:page` 模块，组件不接收路由 props，
-也不因接在哪条路由上而改变类型。节点数据通过模块的 `route` api 进入组件；模块声明自己
-消费的完整 `path`，两者的对应关系由装配期校验（5.13.4）。
+内核的类型边界停在 route：每个节点最多一个普通 React 组件，组件不是模块，也不因接在
+哪条路由上而改变身份。节点数据按声明推导后作为 props 注入；路由之下的任意组件都能用
+`useWebCore()` 取完整 core，不需要通过 `uses` 逐层传递（5.13.4）。
 
 #### 5.13.1 落地状态
 
@@ -1260,7 +1267,7 @@ Context（5.3）或完整的 `path`。
 | 路径字面量 | `defineRoute` 用 `const Path` 保留；`RouteParams` / `RouteSearchOf` / `RouteDataOf` 都按字面量推导 |
 | 元组 | `defineRoute` 用 `const Children`、`defineRoutes` 用 `const Routes` 保留整棵树；`WebRoutePlanNode` 另存装配期算出的 fullPath 与链 |
 | 存储类型 | 树里存 `WebAppTreePageRoute` 等擦除形状（5.1），`defineRoute` 返回值仍带完整泛型 |
-| 视图与节点数据 | `definePage` / `defineWebModule('react:page')` 的上下文注入本节点 `route` api（`useParams` / `useSearch` / `useRouteData`）；模块声明的 `path` 与节点 fullPath 在装配期校验（含懒加载） |
+| 视图与节点数据 | 节点组件按 `path` / `search` / `loader` 推导 props（`params` / `search` / `data` / `children`）；组件不是模块，没有 `uses` 或路径绑定；core 通过 `useWebCore()` 提供 |
 | loader 数据 | `loader` 的返回类型进入节点与 `RouteDataOf`；上下文参数、search 都有类型；结果不向子级继承 |
 | 导航 | `router.navigate(path: string)` 仍是字符串；类型化 `navigate` / `Link`（P1）未做 |
 | 模块取值 | `handle.get` 从模块推导返回值，取错类型编译期报错 |
@@ -1278,7 +1285,7 @@ Context（5.3）或完整的 `path`。
   → RouteEntries<Routes>     // 铺平：fullPath、节点自己的 params / search / data
   → RoutePath / RoutePagePath
   → RouteParamsOf / RouteTargetParamsOf / RouteSearchOf / RouteDataOf
-  → RouteApi<Path, Entry>    // 模块 create 上下文里的 route api
+  → WebRouteComponentProps<Path, Search, Data>   // 节点组件的 props
   → WebRouter / Link / useNavigate
 ```
 
@@ -1400,30 +1407,26 @@ export type RouteDataOf<
 > = PageEntry<Routes, Path> extends { data: infer Data } ? Data : undefined
 
 /**
- * 模块 `route` api：由装配器按节点注入 `create` 上下文，只暴露该节点自己的定义。
- * 业务代码不自己构造，也没有按路径取另一个节点的入口。
+ * 由节点 entry 得到组件 props 的形状。业务侧不需要自己算，
+ * 直接用 `WebRouteComponentProps<Path, Search, Data>` 标注即可（5.13.4）。
  */
-export interface RouteApi<
-  Path extends string,
-  Entry extends { ownParams: unknown; search: unknown; data: unknown },
-> {
-  /** 本节点的路由模式（如 '/manage/users/:id'） */
-  readonly path: Path
-  useParams(): Entry['ownParams']
-  useSearch(): Entry['search']
-  useRouteData(): Entry['data']
-}
-
-/** 按模块声明的 path 取到节点 entry，得到该节点 `route` api 的类型 */
-export type RouteApiOf<
+export type RouteComponentPropsOf<
   Routes extends readonly WebAppRoute[],
   Path extends RoutePagePath<Routes>,
-> = RouteApi<Path, PageEntry<Routes, Path>>
-
+> = PageEntry<Routes, Path> extends {
+  ownParams: infer Params
+  search: infer Search
+  data: infer Data
+} ? {
+  readonly params: Readonly<Params>
+  readonly search: Search
+  readonly data: Data
+  readonly children?: ReactNode
+} : never
 ```
 
-`Path` 只用来在 `RouteEntries` 里定位节点；`useParams()` 的类型仍是该节点**自己那段**
-`path` 推导出的 `ownParams`（子节点是相对段），不是模块完整路径里的全部段。
+`Path` 只用来在 `RouteEntries` 里定位节点；props 里的 `params` 仍是该节点**自己那段**
+`path` 推导出的 `ownParams`（子节点是相对段），不是整条 URL 里的全部段。
 
 ```ts
 /** 应用级 match：params 是完整 URL 参数；search / data 是叶子自己的 */
@@ -1471,8 +1474,8 @@ export type RouteNodeSearchOf<Route> =
 - `RouteSearchOf` / `RouteDataOf` 只看当前 entry；没有声明时分别是 `DefaultSearch` 与
   `undefined`，不向上找。
 - `WebRouteMatchOf` 是应用级 match（shell / guard）：`params` 是完整 URL 参数，便于
-  locale 与鉴权；模块的 `RouteApi` 仍只暴露 `ownParams`。这条边界在 5.13.6 与 5.4
-  再强调。
+  locale 与鉴权；节点组件的 `props.params` 仍只包含 `ownParams`。这条边界在 5.13.6
+  与 5.4 再强调。
 - 重定向也进入 `RouteEntries`，但它的 `search` 是 `DefaultSearch`、`data` 是
   `undefined`；重定向函数拿到的是原始 query。
 - `RouteEntries` 对元组做 distributive 展开，递归深度等于路由树深度；路由数量不影响
@@ -1498,117 +1501,116 @@ export type RouteNodeSearchOf<Route> =
 
 #### 5.13.4 内核只管理到 route
 
-视图组件需要 `params` / `search` / `data`，中间节点还需要 `children`。这些信息只有在整棵树
-确定后才能算全。把组件 props 纳入路由树的类型契约，会让「路由 → 组件 → 路由」形成类型环，
-也要靠擦除 / 断言才能挂上去；更重要的是组件被迫背负框架契约，无法独立编写与复用。
+组件需要 `params` / `search` / `data`，布局还需要 `children`。这些类型在 `defineRoute`
+的声明处就能算全：`Path` 字面量、`search` schema 与 `loader` 返回值都在同一个调用里。
 
-内核因此**只管理到 route**：路由节点保存视图模块，模块自己声明消费的完整 `path`，
-`create` 拿到本节点的 `route` api。组件与路由树之间只有这一条类型联系。
+内核因此把组件 props 纳入路由树的类型契约，但不把组件变成模块：
+
+- 组件就是普通 React 组件（或 `React.lazy` / `memo` / `forwardRef` 对象），没有
+  `create` / `init` / `dispose`，没有 `uses`，也没有自己的 `path`。
+- `defineRoute` 用同一组泛型同时约束 `path` / `search` / `loader` 与 `component`；
+  内联箭头直接得到上下文类型，单独声明的组件标注 `WebRouteComponentProps`。两边不一致
+  时编译期在 `component` 处报错。
+- 有 `children` 的节点额外传入路由出口，布局不是独立类型。
 
 ```ts
-/** 视图组件：不接收路由 props；有子路由时接收 children（5.3） */
-export interface WebPageComponentProps {
+export interface WebRouteComponentProps<
+  Path extends string,
+  Search = DefaultSearch,
+  Data = undefined,
+> {
+  readonly params: Readonly<RouteParams<Path>>
+  readonly search: Search
+  readonly data: Data
   readonly children?: ReactNode
 }
-// WebPageComponent = ComponentType<WebPageComponentProps>：定义见 5.1
 
-/** react:page 的 create 上下文：本节点的 route api 由装配器注入（RegisteredRoutes 见 5.13.6） */
-export type PageDefinitionContext<
-  Path extends string,
-  Uses extends readonly WebModule[],
-> = PageContextFor<Uses> & { readonly route: RouteApiOf<RegisteredRoutes, Path> }
-
-/** react:page 重载：比通用定义多一个 path */
-export function defineWebModule<
-  const Name extends string,
-  const Path extends RoutePagePath<RegisteredRoutes>,
-  const Uses extends readonly WebModule[] = [],
->(
-  layer: 'react:page',
-  definition: {
-    readonly name: Name
-    /** 本模块消费的完整路径；必须与路由节点的 fullPath 一致（装配期校验） */
-    readonly path: Path
-    readonly uses?: Uses
-    create(ctx: PageDefinitionContext<Path, Uses>): WebPageComponent
-  },
-): WebPageModule<Name, Path>
+export interface WebPageRouteInput<Path, Children, Search, Data, Uses> {
+  readonly path: Path
+  readonly title: string
+  readonly component: WebRouteComponent<Path, Search, Data>
+  readonly search?: WebSearchSchema<Search>
+  readonly loader?: WebRouteLoader<Uses, Data, RouteParams<Path>, Search>
+  readonly children?: Children
+  // meta / head / loading / error / notFound 同 5.1
+}
 ```
 
-普通页面用 `definePage`：直接写 `render`，少一层「组件工厂」，不需要手写
-`WebPageComponent`。
-
-```ts
-/** definePage 的 render 上下文：create 上下文 + 子路由内容 */
-export type WebPageRenderContext<
-  Path extends string,
-  Uses extends readonly WebModule[] = [],
-> = PageDefinitionContext<Path, Uses> & { readonly children?: ReactNode }
-
-export function definePage<
-  const Name extends string,
-  const Path extends RoutePagePath<RegisteredRoutes>,
-  const Uses extends readonly WebModule[] = [],
->(
-  definition: {
-    readonly name: Name
-    readonly path: Path
-    readonly uses?: Uses
-    render(context: WebPageRenderContext<Path, Uses>): ReactNode
-  },
-): WebPageModule<Name, Path>
-```
-
-`render` 在页面组件内部执行，hooks 与普通组件一致；`children` 只在节点有子路由时传入。
+单独声明的组件标注 `WebRouteComponentProps`，props 和节点的 `path` / `search` / `loader`
+共用同一组泛型：
 
 ```tsx
 // pages/records/page.tsx
-export const recordsPage = definePage({
-  name: 'records',
+export function RecordsPage({ params, search, data }: WebRouteComponentProps<
+  '/manage/records/:id',
+  { page: number },
+  { record: Record }
+>): ReactElement {
+  return <RecordDetail id={params.id} page={search.page} record={data.record} />
+}
+```
+
+路由声明把组件和它的数据放回同一个节点：
+
+```tsx
+defineRoute({
+  path: '/manage/records/:id',
+  title: '记录',
+  search: recordsSearch,
+  loader: ({ params, search }) => loadRecord(params.id, search.page),
+  component: RecordsPage,
+})
+```
+
+内联组件不需要手写类型，`params` / `search` / `data` 直接由上下文得到：
+
+```tsx
+defineRoute({
   path: '/manage/records',
-  uses: [records],
-  render: ({ route, services }) => {
-    const search = route.useSearch()    // 本节点的 Search
-    const data = route.useRouteData()   // 本节点 loader 的返回类型
-    return <RecordsList items={services.records.items} search={search} data={data} />
-  },
+  title: '记录',
+  search: recordsSearch,
+  component: ({ search }) => <RecordsList page={search.page} />,
 })
 ```
 
-带子路由的中间节点（布局）是同一件事，只是多收一个 `children`：
+带子路由的节点是布局，只是多收一个 `children`：
 
 ```tsx
-// pages/layouts/page.tsx
-export const sharedLayoutPage = definePage({
-  name: 'layouts-shared',
-  path: '/layouts/shared',
-  render: ({ children }) => <SharedLayout>{children}</SharedLayout>,
-})
+export function SharedLayoutPage({ children }: { readonly children?: ReactNode }): ReactElement {
+  return <SharedLayout>{children}</SharedLayout>
+}
 ```
 
-需要更多控制（比如 `create` 里做一次性准备工作，或复用已有实例）时用完整形式：
+**core 通过 React Context 进入所有组件**：service、env、router 不通过 `uses` 或 props
+逐层传，路由之下的任意组件都能直接取：
+
+```ts
+export interface WebCore<Env extends object = object> {
+  readonly env: Env
+  readonly router: WebRouter
+  get<Value>(module: WebModule<WebLayer, string, Value>): Value
+}
+
+export function useWebCore<Env extends object = object>(): WebCore<Env>
+```
 
 ```tsx
-// views/dashboard.tsx
-export const dashboardView = defineWebModule('react:page', {
-  name: 'dashboard',
-  path: '/manage',
-  create: ({ route }) => function DashboardView({ children }: WebPageComponentProps) {
-    const { tab } = route.useSearch()
-    // params / search / data 都是 /manage 节点自己的；子级数据不在这里
-    return <section data-tab={tab}>{children}</section>
-  },
-})
+export function RecordsPage({ params, search }: WebRouteComponentProps<
+  '/manage/records/:id',
+  { page: number }
+>): ReactElement {
+  const records = useWebCore().get(recordsService)
+  return <RecordsList items={records.items} id={params.id} page={search.page} />
+}
 ```
 
-**为什么不会形成类型环**：`RouteApiOf` 的泛型来自 `RouteEntries`，而 `RouteEntries` 只读
-路由节点上的 `path` / `search` / `loader`，不读组件类型；模块 `path` 引用 `AppRoutes`
-只用于节点 `RouteApi` 的实例化，属于类型导入，运行期没有环。
+`get` 的返回类型直接来自模块本身；取未装配的模块在运行期报错。`uses` 只描述模块之间的
+装配顺序（client / service / router / app），不进入组件层：页面或组件不会因为想要某个
+service 而声明 `uses`。
 
-**已知边界**：`defineRoute` 调用处只能看到子路由的相对 `path`，`fullPath` 要整棵树拼
-出来，所以模块 `path` 与节点 `fullPath` 的相等关系无法在类型层比较。装配期校验两者，
-不一致直接报错，不会静默渲染错数据；类型层保证的是「模块声明的路径上能取到的数据一定是
-那个节点的数据」。
+**为什么不会形成类型环**：`WebRouteComponentProps` 的泛型来自同一个 `defineRoute` 调用
+里的 `path` / `search` / `loader`，不反向引用路由树，也不从组件自身推导；`WebAppPageRoute`
+的 `component` 只是用这组泛型约束 props。类型单向流动，运行期没有额外绑定。
 
 #### 5.13.5 loader 数据
 
@@ -1629,7 +1631,7 @@ export type WebRouteLoader<
   `params.id`、`search.page` 在声明处就有类型。
 - 输出节点保留 `Data`；`RouteDataOf<Routes, Path>` 只取该节点自己的 loader 结果。没有
   loader 就是 `undefined`，**不继承父级**。
-- `RouteEntries` 不向下传 `Data`；模块的 `route.useRouteData()` 只看本节点。
+- `RouteEntries` 不向下传 `Data`；组件的 `data` prop 只看本节点。
 - 没有 `parent`。子级需要父级数据时只有三条路：
   1. 父级 loader 取数，父级视图用 Context 把 `data` 提供给子页面；
   2. 子级路由把 `path` 写成完整路径（重复父段），让自己的 loader 直接拿到参数；
@@ -1638,110 +1640,24 @@ export type WebRouteLoader<
 
 #### 5.13.6 导航、router 与 Link
 
-`WebNavigateOptions` 的类型化形式从路由树取目标：
+当前 `WebRouter` 只有运行时最小形状（5.8）：`navigate` 接受字符串，`match()` 返回
+`WebRouteMatchView`，`back` / `forward` 直接转发给引擎。`Link` / `useNavigate` /
+类型化 `navigate({ to, params, search })` 仍属 P1（5.13.9），没有 `WebAppRegister`
+全局注册。
 
-```ts
-type RequiredKeys<Value> = {
-  [Key in keyof Value]-?: {} extends Pick<Value, Key> ? never : Key
-}[keyof Value]
+已经落地的类型工具只服务于「目标路径 → 参数 / search」的静态计算：
 
-type NavigateParams<Params extends object> = [RequiredKeys<Params>] extends [never]
-  ? { readonly params?: Readonly<Params> }
-  :
-    | { readonly params: Readonly<Params> }
-    | { readonly params?: Partial<Readonly<Params>>; readonly preserveParams: true }
+- `RoutePath<Routes>`：可作为导航目标的路径模式联合（带 `component` 的节点与重定向）。
+- `RouteTargetParamsOf<Routes, Path>`：目标完整路径的全部参数，用于构造 URL。
+- `RouteSearchOf<Routes, Path>`：目标节点自己声明的 search；没有声明时 `DefaultSearch`。
+- `RouteDataOf<Routes, Path>`：目标节点 loader 的返回类型；没有声明时 `undefined`。
 
-type NavigateSearch<Search> = [RequiredKeys<Search>] extends [never]
-  ? { readonly search?: Partial<Readonly<Search>>; readonly preserveSearch?: boolean }
-  :
-    | { readonly search: Readonly<Search> }
-    | { readonly search?: Partial<Readonly<Search>>; readonly preserveSearch: true }
+目标形态（P1）会在这个基础上加 `WebNavigateOptions<Routes, To>`、`href` 与 `Link`；
+届时 `params` / `search` / `preserveParams` / `preserveSearch` 的校验规则按 5.7 实现。
+在那之前，字符串形式是唯一的导航入口，不做类型校验。
 
-type RouteNavigateSearch<
-  Routes extends readonly WebAppRoute[],
-  To extends RoutePath<Routes>,
-> = To extends RoutePagePath<Routes> ? RouteSearchOf<Routes, To> : DefaultSearch
-
-export type WebNavigateOptions<
-  Routes extends readonly WebAppRoute[] = RegisteredRoutes,
-  To extends RoutePath<Routes> = RoutePath<Routes>,
-> = {
-  readonly to: To
-  readonly hash?: string
-  readonly replace?: boolean
-  readonly preserveParams?: boolean
-  readonly preserveHash?: boolean
-  readonly scroll?: 'auto' | 'top' | 'preserve'
-} & NavigateParams<RouteTargetParamsOf<Routes, To>>
-  & NavigateSearch<RouteNavigateSearch<Routes, To>>
-
-export type WebNavigateTarget<Routes extends readonly WebAppRoute[] = RegisteredRoutes> =
-  | string
-  | WebNavigateOptions<Routes>
-
-export interface WebRouter<Routes extends readonly WebAppRoute[] = RegisteredRoutes> {
-  readonly routes: readonly WebRouteSummary[]
-  current(): string
-  match(): WebRouteMatchOf<Routes> | undefined
-  subscribe(listener: () => void): () => void
-  navigate<To extends RoutePath<Routes>>(options: WebNavigateOptions<Routes, To>): void
-  navigate(target: string): void
-  href<To extends RoutePath<Routes>>(options: WebNavigateOptions<Routes, To>): string
-  back(): void
-  forward(): void
-}
-```
-
-- `params` 的类型是目标 `fullPath` 的全部参数（`RouteTargetParamsOf`），不是
-  `RouteApi.useParams()` 里的 `ownParams`。目标需要参数时 `params` 必填；也可以传
-  `preserveParams: true`，从当前 match 的完整参数里取目标需要的键，未提供的键仍由
-  `params` 局部覆盖。
-- `search` 按输出类型的必填键判断：没有必填字段时可以省略或只传局部；存在必填字段时
-  必须给全量 `RouteSearchOf`，或传 `preserveSearch: true` 继承当前 match 再局部覆盖。
-  注意 `defineSearch` 的 `default` 不会体现在输出类型里，这类字段目前仍算必填（保守
-  策略，P1 再用 schema 元信息收紧）。`RouteNavigateSearch` 让重定向目标退回原始 query。
-- 对象形式 `navigate({ to: '/manage/users/:id', params: { id } })` 会校验 `to` 是否在
-  `RoutePath<Routes>` 里、`params` 是否齐全、`search` 是否只含声明过的键。`params` 与
-  `to` 分开，避免在字符串模板里手写参数。
-- 字符串形式保留为逃生口，不参与校验；迁移期用它保持旧调用可用。
-- `Link` 接受同样的 `to` / `params` / `search` / `preserveParams` / `preserveSearch`，
-  组合规则与 `navigate` 一致；`href` 返回按 5.6 规范化后的完整地址。
-- `WebRouteMatchOf<Routes>` 是 `RouteEntries` 里页面 entry 按 `fullPath` 的联合；用
-  `match.pattern` 收窄后，`params` / `search` / `data` 一起收窄。`match.path` 是具体
-  URL，`match.pattern` 才是路由模式。这里的 `params` 是完整 URL 参数，供 shell / guard
-  使用；视图组件自己的参数仍走模块的 `route.useParams()`。
-- `useNavigate<Routes>()` 返回类型化的 `navigate`；视图模块不用它也可以，`route` api
-  只提供取数，导航仍走 `navigate` / `Link`。
-
-模块的 `route` api（定义见 5.13.2）由装配器按节点注入，业务侧拿到的类型就是本节点的：
-
-```tsx
-create: ({ route }) => function RecordsPage() {
-  const params = route.useParams()    // 本节点 path 推导出的参数，不含祖先
-  const search = route.useSearch()    // SearchOf<typeof recordsSearch>
-  const data = route.useRouteData()   // 本节点 loader 的结果
-  // …
-}
-```
-
-没有「按路径取另一个节点的 api」这种入口：每个模块只可能在它声明的 `path` 上渲染，
-`create` 拿到的就是那个节点的 api。
-
-路由树的注册入口：
-
-```ts
-export interface WebAppRegister {}
-
-export type RegisteredRoutes = WebAppRegister extends {
-  readonly routes: infer Routes extends readonly WebAppRoute[]
-}
-  ? Routes
-  : readonly WebAppRoute[]
-```
-
-应用在 `routes.ts` 里做一次 `declare module` 合并；视图模块的 `path`、`Link`、
-`useNavigate`、`WebRouter` 默认取 `RegisteredRoutes`。库代码和测试显式传 `Routes`，
-不依赖全局增强。同仓多个应用时用独立 tsconfig，避免声明合并互相覆盖。
+节点组件不需要任何 route api：`params` / `search` / `data` 已经是 props（5.13.4），
+应用级消费者（shell / guard）需要完整 URL 参数时用 `useRouteMatch().params`。
 
 #### 5.13.7 应用与模块装配
 
@@ -1764,8 +1680,8 @@ export function defineWebApp<
 ```
 
 - `WebApp<Env>` 保留 `Env` 幻影字段；应用定义本身不可变、无状态，每次装配都从它重新开始。
-- 路由树的字面量元组保留在 `defineRoutes` 的返回值上，供 `RouteEntries` 推导（页面模块
-  `route` api 的类型就是这样来的）。`WebApp` / handle 目前不携带 `Routes` 泛型，
+- 路由树的字面量元组保留在 `defineRoutes` 的返回值上，供 `RouteEntries` 推导（节点
+  组件的 props 类型就是这样来的）。`WebApp` / handle 目前不携带 `Routes` 泛型，
   `handle.router` 是宽泛的 `WebRouter`；类型化导航目标属于 P1（5.13.9）。
 - `handle.get` 从模块取值，而不是由调用方指定：
 
@@ -1802,7 +1718,7 @@ get<Module extends WebModule>(module: Module): ModuleValue<Module>
 
 | 优先级 | 内容 | 主要文件 | 状态 |
 | --- | --- | --- | --- |
-| P0 | 统一路由模型（page / group / redirect）；公共入口只导出 v2；`children` / `routes` 元组；`Data` 泛型；`RouteEntries` / `RoutePath` / `RoutePagePath` / `RouteParamsOf` / `RouteTargetParamsOf` / `RouteSearchOf` / `RouteDataOf`；`RouteApi` / `RouteApiOf` 与 react:page 重载；`definePage`；`defineRoutes`；装配期校验模块 `path` 与 `fullPath` | `core/route.ts`、`core/app.ts`、`core/index.ts`、`core/define.ts` | 已完成；`pnpm typecheck` / `test:ci` / demo 构建通过 |
+| P0 | 统一路由模型（page / group / redirect）；公共入口只导出 v2；`children` / `routes` 元组；`Data` 泛型；`RouteEntries` / `RoutePath` / `RoutePagePath` / `RouteParamsOf` / `RouteTargetParamsOf` / `RouteSearchOf` / `RouteDataOf`；`WebRouteComponentProps` 与节点 props 推导；`useWebCore` / `WebCore`；`defineRoutes` | `core/route.ts`、`core/router.tsx`、`core/app.ts`、`core/index.ts`、`core/define.ts` | 已完成；`pnpm typecheck` / `test:ci` / demo 构建通过 |
 | P1 | 类型化 `WebRouter` / `Link` / `useNavigate` / `href`；`params` / `search` / `preserveParams` / `preserveSearch`；`WebApp` 透传 `Routes`；handle 的 `router` 类型 | `core/router.tsx`、`core/app.ts`、`core/route.ts` | 未开始；当前 `navigate(path: string)` |
 | P2 | guard meta 泛型与类型化 `to`；重复模块名类型级检查；`noUncheckedIndexedAccess` / `exactOptionalPropertyTypes` | `core/app.ts`、`core/define.ts`、`tsconfig.json` | 部分：`handle.get` 已从模块推导；其余未开始 |
 
@@ -2054,26 +1970,22 @@ renderWebApp(app, { request, env }): Promise<{
 
 ## 9. 公共 API 变更
 
-> 本节是路由 v2 的**目标公共面**；截至本次迁移，已落地的是 `defineRoute` / `defineRoutes` /
-> `planRoutes`、`definePage`、`react:page` 的 `route` api 与 loader 类型推导。
-> `Link` / `useNavigate` / `defineGuard` / 类型化 `WebRouter` 等仍属 P1 / P2，
-> 实际导出以 `core/index.ts` 为准，落地状态见 5.13.1。
+> 本节是路由 v2 的公共面清单。已落地的是 `defineRoute` / `defineRoutes` / `planRoutes`、
+> 节点 props 推导与 `useWebCore` / `WebCore`；`Link` / `useNavigate` / `defineGuard` /
+> 类型化 `WebRouter` 等仍属 P1 / P2，实际导出以 `core/index.ts` 为准，落地状态见 5.13.1。
 
 新增（向后兼容）：
 
 - `defineRoute` 支持 `children` / `meta` / `head` / `loader` / `search` / `redirect` /
   `loading` / `error` / `notFound`；新增 `defineGuard`、`defineSearch`、`searchField`。
 - `defineGuard` 增加 `server: 'run' | 'skip'`；守卫与 loader 上下文增加 `request`。
-- `createWebRouter`、`Link`、`useRouter`、`useRouteMatch`、`useHash`、`useNavigate`、
-  `currentHref`；`react:page` 模块 `create` 上下文新增的 `route` api
-  （`useParams` / `useSearch` / `useRouteData`）。
-- 类型 API：`defineRoutes`、`WebPageComponent` / `WebPageComponentProps`、
-  `WebAppRegister`、`RoutePath`、`RoutePagePath`、`RouteParamsOf`、
-  `RouteTargetParamsOf`、`RouteSearchOf<Routes, Path>`、`RouteDataOf`、`RouteApi`、
-  `RouteApiOf`；`WebRouter<Routes>`、`WebNavigateOptions<Routes, To>`、
-  `Link` 的 `params` / `search` / `preserveParams` / `preserveSearch`。
-- `defineWebApp` / `startWebApp` / `mountWebApp` 的 `Routes` 元组透传；
-  `WebApp<Env, Routes>`；`handle.get` 从模块推导返回值。
+- `createWebRouter`、`useRouter`、`useRouteMatch`、`useHash`、`useWebCore`；路由组件由
+  内核按节点注入 `params` / `search` / `data` / `children`，路由之下任意组件都能通过
+  `useWebCore().get(module)` 取实例。
+- 类型 API：`defineRoutes`、`WebRouteComponent` / `WebRouteComponentProps` /
+  `WebRouteComponentRef`、`WebCore` / `WebModuleGetter`、`RoutePath`、`RoutePagePath`、
+  `RouteParamsOf`、`RouteTargetParamsOf`、`RouteSearchOf<Routes, Path>`、`RouteDataOf`。
+- `defineWebApp` / `startWebApp` / `mountWebApp`；`handle.get` 从模块推导返回值。
 - `renderWebApp`（阶段 5，未实现）。
 - 运行期依赖 `@tanstack/react-router`（引擎，固定 minor），不依赖 Start。
 - `defineWebApp({ guards, ui, router, root })`、`mountWebApp({ strict, onError })`。
@@ -2092,20 +2004,19 @@ renderWebApp(app, { request, env }): Promise<{
 - 匹配优先级由声明顺序改为引擎排名（静态 > 参数 > 可选 > 通配，同分按声明顺序）。
 - 守卫从渲染期 gate 改为导航期 `beforeLoad`：通过后才提交 URL。
 - `WebRouter` 增加 `match()`、`back()`、`forward()`；`current()` 保留，但只返回 pathname。
-- `navigate` 接受 `to` 加 `params` / `search` / `hash` / `replace` / `preserveParams` /
-  `preserveSearch` / `preserveHash` / `scroll` 选项；`params` 是目标 fullPath 的全部参数，
-  `search` 是目标节点自己的声明。字符串调用保持兼容，但对象形式才做类型校验。
+- `navigate` 目前接受字符串并由内核按 5.6 规范化；对象形式（`to` 加 `params` / `search` /
+  `hash` / `replace` / `preserveParams` / `preserveSearch` / `preserveHash` / `scroll`）
+  属 P1（5.13.6）。
 - `router.routes` 变为扁平页面摘要（静态、无参数的页面路径）；分组与重定向不出现。
 - `defineWebShell` 增加第二个泛型 `Env`（默认 `object`），现有调用不需要改。
-- 视图是 `react:page` 模块，模块多声明一个完整 `path`，`create` 上下文多一个 `route`
-  api；组件不接收路由 props，有子路由时接收 `children`。内核不推导、不注入组件 props。
-- `WebPageComponent = ComponentType<{ readonly children?: ReactNode }>`；不再有单独的
-  布局类型，带 `children` 的节点就是布局（5.3）。
-- `loader` 的返回类型进入 `RouteDataOf`；`route.useRouteData()` 不再需要显式泛型。loader
+- 视图是路由节点上的普通 React 组件，不是模块：没有 `create` / `uses` / 生命周期，
+  也没有独立的 `path`。内核按节点声明推导并注入 `params` / `search` / `data`，有子路由
+  时同时传入 `children`（5.13.4）。
+- 不再有单独的布局类型或页面组件类型；带 `children` 的节点就是布局（5.3）。
+- `loader` 的返回类型进入 `RouteDataOf`；组件的 `data` prop 直接得到该类型。loader
   上下文删除 `parent`，只含当前节点的 params / search；结果不向子级继承。
-- 单节点辅助 `RouteSearchOf<Route>` 改名为 `RouteNodeSearchOf<Route>`；树级入口是
-  `RouteSearchOf<Routes, Path>`。`route.useParams` / `route.useSearch` /
-  `route.useRouteData` 一律只含当前节点，不再合并祖先。
+- 树级入口是 `RouteSearchOf<Routes, Path>`；组件的 `params` / `search` / `data` 一律只含
+  当前节点，不再合并祖先。
 - `defineRoute` / `defineRoutes` 只来自 v2 路由模块；`app.ts` 的 v1 路由与页面类型移除。
 
 没有移除：`mountWebApp`、`startWebApp`、`useServiceState` 继续可用；旧扁平路由按第 10
@@ -2154,9 +2065,9 @@ notice 当前直接写 TanStack 文件路由；迁移后只写内核 DSL，DSL �
 | `defaultPendingComponent` | `ui.loading` 或叶子 `loading` |
 | `errorComponent` | 节点 `error` 或 `ui.error` |
 | `Link` / `useNavigate` | `Link` / `useNavigate` |
-| `useParams` / `useSearch` | 模块的 `route.useParams()` / `route.useSearch()`（只返回当前节点自己的定义） |
+| `useParams` / `useSearch` | 节点组件的 `props.params` / `props.search`（只含当前节点自己的定义） |
 | `useRouterState` | `useRouteMatch` / `router.subscribe` |
-| `createFileRoute` | 视图模块不变（多声明 `path`）；路由树集中声明，后续可再拆分 |
+| `createFileRoute` | 节点 `component`；路由树集中声明，后续可再拆分 |
 
 `guards.ts` 里的 `ROUTE_POLICIES` 改成「路由写 `meta` + 一个全局权限守卫」；
 缓存逻辑保留在守卫内部：
@@ -2268,10 +2179,8 @@ defineWebApp({ guards: [validateLocale, requireAuth, requirePermission], ... })
   StrictMode 幂等。
 - **类型**（`tsc --noEmit`）：`path` 字面量、`children` / `routes` 元组、`RouteParamsOf`
   只含当前节点、`RouteTargetParamsOf` 含完整路径、`RouteSearchOf` / `RouteDataOf` 不取
-  祖先、模块 `route` api 的节点隔离、
-  `navigate` / `Link` 的错误 `to` / 缺参数 / 缺 search / `preserveParams` /
-  `preserveSearch`、`handle.get`、重复模块名、`WebAppRegister` 注册与显式泛型两条路径；
-  负例用 `@ts-expect-error`。
+  祖先、`WebRouteComponentProps` 与节点 `path` / `search` / `loader` 一致、`useWebCore`
+  的 `get` 返回模块值、`handle.get`、重复模块名；负例用 `@ts-expect-error`。
 - **兼容**：迁移后的运行时测试通过；扁平路由 demo 行为不变；v2 路由可从公共入口导入。
 - **迁移冒烟**：notice 试点页 + console 全路由按 10.6 清单。
 
@@ -2279,8 +2188,8 @@ defineWebApp({ guards: [validateLocale, requireAuth, requirePermission], ... })
 
 | 阶段 | 内容 | 退出标准 |
 | --- | --- | --- |
-| 0 | 契约与类型骨架：URL 语义测试、统一路由模型（page / group / redirect）、`defineRoute` 字面量/元组、`RouteEntries` 与 `RouteApi` 类型测试、引擎编译映射与排名用例 | 契约测试先红后绿；类型示例可编译；公共入口只暴露新模型 |
-| 1 | 路由编译层：树模型 → 引擎路由树、嵌套渲染（component + children）、`route` api 注入、类型化导航/Link、默认 history、滚动/焦点、模块 `path` 装配期校验 | demo 有嵌套示例；运行时与类型测试通过；每个视图模块能拿到自己节点的 params/search/data |
+| 0 | 契约与类型骨架：URL 语义测试、统一路由模型（page / group / redirect）、`defineRoute` 字面量/元组、`WebRouteComponentProps` 类型测试、引擎编译映射与排名用例 | 契约测试先红后绿；类型示例可编译；公共入口只暴露新模型 |
+| 1 | 路由编译层：树模型 → 引擎路由树、嵌套渲染（component + children）、节点 props 注入、默认 history、滚动/焦点 | demo 有嵌套示例；运行时与类型测试通过；每个节点组件能拿到自己的 params/search/data |
 | 1.5 | 全局守卫（`beforeLoad`）、`defineSearch`、redirect、`loader`、`head`、UI 槽位、叶子 loading/error | 守卫、search、loader、head 测试通过；notice 路由可平移到测试桩 |
 | 2 | ServiceProvider 桥接、`defineMobxService`、`ready`、`createServiceStore`、shell env | notice 试点页不改页面代码可跑；生命周期测试通过 |
 | 3 | 可选 `http`、启动失败界面、`strict/onError`、service `key` | 独立入口构建通过；文档与示例补齐 |
@@ -2308,12 +2217,12 @@ defineWebApp({ guards: [validateLocale, requireAuth, requirePermission], ... })
 10. **hash 模式保留范围**：只作为无法配置 SPA fallback 的过渡，还是长期支持？影响 5.6
     的测试覆盖。
 11. **引擎版本策略**：锁 minor + 升级跑契约测试是否足够，还是需要更贴 latest？
-12. ~~视图模块与路由的绑定校验~~：内核只管理到 route，不引入 `definePages` 这类页面
-    注册表——页面就是模块，绑定发生在装配期：模块 `path` 与节点 `fullPath` 不一致直接
-    报错。类型层不比较两者（`defineRoute` 调用处看不到 `fullPath`），关闭。
-13. **全局注册 vs 显式泛型**：`WebAppRegister` 让视图模块的 `path`、`Link`、
-    `useNavigate` 自动取路由树；同仓多应用需要拆 tsconfig。是否接受全局增强？
-    （推荐应用侧使用，库 / 测试显式传 `Routes`。）
+12. ~~视图与路由的绑定校验~~：内核只管理到 route，不引入 `definePages` 这类页面注册表
+    ——页面是节点上的普通组件，没有独立 `path` 可校验；绑定在 `defineRoute` 调用处由
+    props 泛型检查，关闭。
+13. ~~全局注册 vs 显式泛型~~：已选择显式泛型（`defineRoutes` 元组 + `useWebCore`），
+    不引入 `WebAppRegister` 这类全局增强；库 / 测试需要时直接传 `Routes` 或
+    `WebRouteComponentProps`。
 14. ~~loader 的祖先上下文~~：按「谁定义谁消费」，loader 只拿当前节点上下文，不提供祖先
     params / search / data；跨层用完整路径、Context 或 service，关闭。`parent` 字段删除。
 15. **严格编译选项**：`exactOptionalPropertyTypes` 与 `noUncheckedIndexedAccess` 的

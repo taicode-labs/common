@@ -1,25 +1,19 @@
-import { lazy } from 'react'
-
 import { planModules } from '@taicode/common-base/module'
 
 import { defineWebModule, getWebModuleDefinition } from './define.js'
 import { webLayers } from './layers.js'
-import { createRouteApi, createWebRouter } from './router.js'
+import { createWebRouter } from './router.js'
 import { planRoutes } from './route.js'
 
 import type {
   WebClientModule,
   WebModule,
-  WebPage,
-  WebPageComponent,
-  WebPageLoader,
-  WebPageModule,
   WebRootModule,
   WebServiceModule,
   WebViewOf,
 } from './define.js'
 import type { WebLayer } from './layers.js'
-import type { RouteApiValue, WebRouterFactory, WebShell } from './router.js'
+import type { WebModuleGetter, WebRouterFactory, WebShell } from './router.js'
 import type { WebAppRoute, WebRouteLoaderDefinition, WebRoutePlanNode } from './route.js'
 import type { ModuleNode, ModulePlan } from '@taicode/common-base/module'
 import type { ReactElement } from 'react'
@@ -41,7 +35,7 @@ export interface WebShellDefinition<Uses extends readonly WebServiceModule[] = r
  * `defineWebShell` 的产物：带依赖声明的外壳工厂。
  *
  * 依赖用 `uses` 声明，service 通过 create 参数闭包注入；装配器把它并入内置根模块的
- * 依赖边，因此 shell 与页面一样，不需要任何全局查找。
+ * 依赖边，因此 shell 不需要任何全局查找。
  */
 export interface WebShellFactory<Uses extends readonly WebServiceModule[] = readonly WebServiceModule[]> {
   readonly uses: Uses
@@ -89,7 +83,7 @@ export function defineWebShell<Uses extends readonly WebServiceModule[] = []>(de
  * 不再有「列了也不构造」或「没列也能构造」两套语义。
  *
  * 根应用与 router 由 common 内置，不需要用户再写 `react:router` / `react:app`；
- * `routes` 直接声明每个 path 下的页面内容，`shell` 只负责布局和全局包装。
+ * `routes` 直接声明每个 path 下的组件，`shell` 只负责布局和全局包装。
  */
 export interface WebAppDefinition<
   Clients extends readonly WebClientModule[] = readonly WebClientModule[],
@@ -100,8 +94,8 @@ export interface WebAppDefinition<
   /**
    * 路由表：页面、分组、重定向组成一棵树（`defineRoutes`）。
    *
-   * 已装配的页面模块进入依赖闭包；`() => import()` 返回的页面模块在首次访问时创建，
-   * 加载态由根应用的 Suspense 托管。
+   * 页面组件是路由声明的一部分；需要按路由拆包时用 `React.lazy`，内核的 Suspense 托管
+   * 加载态。组件不进入模块图，它们通过 props 拿本节点数据、通过 `useWebCore()` 拿 core。
    */
   readonly routes?: readonly WebAppRoute[]
   /** 可选外壳：布局、导航、全局 Provider；页面内容通过 children 传入 */
@@ -147,8 +141,7 @@ function assertSlot(slot: string, layer: WebLayer, modules: readonly WebModule[]
 /**
  * 路由表在装配期折成计划：顶层规则、重复路径、index 位置、绝对子路径都在这里校验。
  *
- * 单条的 path / title / component 已经在 `defineRoute` 里拦过；懒加载函数返回的模块
- * 在真正加载时再校验 path。
+ * 单条的 path / title / component 已经在 `defineRoute` 里拦过。
  */
 function routePlanOf(routes: readonly WebAppRoute[] | undefined): readonly WebRoutePlanNode[] {
   if (routes === undefined) return []
@@ -166,15 +159,15 @@ function routePlanOf(routes: readonly WebAppRoute[] | undefined): readonly WebRo
  *   clients: [http],
  *   services: [todos],
  *   routes: [
- *     defineRoute({ path: '/', title: '任务', page: home }),
- *     defineRoute({ path: '/about', title: '关于', page: () => import('./about.js') }),
+ *     defineRoute({ path: '/', title: '任务', component: HomePage }),
+ *     defineRoute({ path: '/about', title: '关于', component: lazy(() => import('./about.js')) }),
  *   ],
  *   shell,
  * })
  * ```
  *
- * `routes` 与 `services` / `clients` 都是入口；已装配的页面模块会进入依赖闭包，
- * 懒加载函数返回的页面模块在首次访问时创建。
+ * `routes` 与 `services` / `clients` 都是入口；路由组件不进入模块图，运行时通过
+ * `useWebCore()` 取实例。
  */
 export function defineWebApp<Clients extends readonly WebClientModule[] = [], Services extends readonly WebServiceModule[] = []>(definition: WebAppDefinition<Clients, Services>): WebApp<DefinitionEnv<Clients>> {
   if (definition == null) {
@@ -197,7 +190,6 @@ function entriesOf(definition: WebAppDefinition): readonly WebModule[] {
 /**
  * client / service 必须登记在对应槽位：槽位就是组合根，也是 env 推导的唯一依据。
  *
- * 页面可以由 routes 里的页面模块带入（页面没有 env，也不对外取值），但 client / service
  * 如果只靠 `uses` 悄悄进图，槽位视图与实际实例就会产生第二套真相。
  */
 function assertCompositionRoots(definition: WebAppDefinition, modules: readonly WebModule[]): void {
@@ -225,87 +217,29 @@ interface ShellState {
   shell?: WebShell
 }
 
-interface PageBinding {
-  readonly node: WebRoutePlanNode
-  readonly page: WebPage | WebPageLoader
-}
-
-function pageBindingsOf(plan: readonly WebRoutePlanNode[]): readonly PageBinding[] {
-  const bindings: PageBinding[] = []
+/** router 的依赖：全部已登记的 service + loader 里声明过的 service */
+function routerUsesOf(plan: readonly WebRoutePlanNode[], services: readonly WebServiceModule[]): readonly WebServiceModule[] {
+  const uses = new Set<WebServiceModule>(services)
   const walk = (nodes: readonly WebRoutePlanNode[]): void => {
     for (const node of nodes) {
-      if (node.kind === 'page') {
-        bindings.push({ node, page: (node.route as { readonly component: WebPage | WebPageLoader }).component })
+      const loader = node.route.loader
+      if (loader !== null && loader !== undefined && typeof loader !== 'function') {
+        for (const module of (loader as WebRouteLoaderDefinition).uses) {
+          if (module.layer === 'service') uses.add(module as WebServiceModule)
+        }
       }
       walk(node.children)
     }
   }
   walk(plan)
-  return bindings
-}
-
-/**
- * 视图模块声明自己消费的完整路径；装配期必须与节点算出来的 fullPath 一致。
- *
- * 两者分处不同文件，这是唯一能发现「路由挪了、页面没跟」的地方。懒加载页面在真正
- * 加载时按同样规则校验（它的 path 还要用来取 route api）。
- */
-function assertPagePaths(bindings: readonly PageBinding[]): void {
-  for (const binding of bindings) {
-    if (typeof binding.page === 'function') continue
-    const definition = getWebModuleDefinition(binding.page)
-    if (definition.layer !== 'react:page') {
-      throw new Error(`[web] 路由 "${binding.node.fullPath}" 的 component 只能是 react:page 模块或懒加载函数`)
-    }
-    const declared = (binding.page as WebPageModule).path
-    if (declared !== binding.node.fullPath) {
-      throw new Error(`[web] 页面模块 "${definition.name}" 声明 path "${declared}"，但路由节点是 "${binding.node.fullPath}"`)
-    }
-  }
-}
-
-/** router 模块的依赖：所有已装配的页面模块 + loader / 页面用到的 service */
-function routerUsesOf(bindings: readonly PageBinding[]): readonly (WebPageModule | WebServiceModule)[] {
-  const uses = new Set<WebPageModule | WebServiceModule>()
-  for (const binding of bindings) {
-    if (typeof binding.page !== 'function') uses.add(binding.page)
-    const loader = binding.node.route.loader
-    if (loader !== null && loader !== undefined && typeof loader !== 'function') {
-      for (const module of (loader as WebRouteLoaderDefinition).uses) {
-        if (module.layer === 'service') uses.add(module as WebServiceModule)
-      }
-    }
-  }
   return [...uses]
-}
-
-function resolvePageOf(
-  source: WebPage | WebPageLoader,
-  path: string,
-  pages: Readonly<Record<string, unknown>>,
-  resolveLazyPage: (page: WebPage) => Promise<WebPageComponent>,
-): WebPageComponent {
-  if (typeof source === 'function') {
-    return lazy(async () => {
-      const module = await source()
-      const declared = (module as WebPageModule).path
-      if (declared !== path) {
-        throw new Error(`[web] 懒加载页面模块 "${module.name}" 声明 path "${declared}"，但路由节点是 "${path}"`)
-      }
-      return { default: await resolveLazyPage(module) }
-    }) as unknown as WebPageComponent
-  }
-  const component = pages[source.name]
-  if (typeof component !== 'function') {
-    throw new Error(`[web] 页面模块 "${source.name}" 不在本次装配里`)
-  }
-  return component as WebPageComponent
 }
 
 interface RootModuleOptions {
   readonly definition: WebAppDefinition
   readonly plan: readonly WebRoutePlanNode[]
-  readonly resolveLazyPage: (page: WebPage) => Promise<WebPageComponent>
+  readonly env: object
+  readonly get: WebModuleGetter
   /** 身份未变时沿用的 shell 组件；省略表示重新创建 */
   readonly reuseShell?: WebShell
   /** create 时把实际使用的 shell 组件回填给装配器，下一次更新可以继续沿用 */
@@ -313,21 +247,20 @@ interface RootModuleOptions {
 }
 
 function createRootModule(options: RootModuleOptions): WebRootModule<'app', ReactElement> | undefined {
-  const { definition, plan, resolveLazyPage, reuseShell, shellState } = options
+  const { definition, plan, env, get, reuseShell, shellState } = options
   if (plan.length === 0) return undefined
 
-  const bindings = pageBindingsOf(plan)
-  assertPagePaths(bindings)
-  const routerUses = routerUsesOf(bindings)
+  const routerUses = routerUsesOf(plan, definition.services ?? [])
 
   const routerModule = defineWebModule<'react:router', 'router', WebRouterFactory, typeof routerUses>('react:router', {
     name: 'router',
     uses: routerUses,
-    create: ({ pages, services }) => (shell) => createWebRouter({
+    create: ({ services }) => (shell) => createWebRouter({
       plan,
       services: services as unknown as Readonly<Record<string, unknown>>,
+      env,
+      get,
       shell,
-      resolvePage: (source, path) => resolvePageOf(source, path, pages as unknown as Readonly<Record<string, unknown>>, resolveLazyPage),
     }),
   })
 
@@ -341,6 +274,7 @@ function createRootModule(options: RootModuleOptions): WebRootModule<'app', Reac
       const shellComponent = shell === undefined ? undefined : (reuseShell ?? shell.create({ services }))
       shellState.shell = shellComponent
       const runtime = routers.router(shellComponent)
+      // 首次路由匹配在挂载前完成，页面 loader 也就在 service init 之后才执行。
       await runtime.ready
       return runtime.element
     },
@@ -438,7 +372,6 @@ function prepareContext(
   node: GraphNode,
   env: object,
   values: Readonly<Record<WebLayer, Record<string, unknown>>>,
-  routeApis: ReadonlyMap<string, RouteApiValue>,
 ): Record<string, unknown> {
   const definition = getWebModuleDefinition(node.module)
   const available: Record<string, unknown> = { env }
@@ -454,19 +387,8 @@ function prepareContext(
   if (definition.layer === 'service') {
     context.clients = pick(uses, 'client', values)
     context.services = pick(uses, 'service', values)
-  } else if (definition.layer === 'react:page') {
-    context.services = pick(uses, 'service', values)
-    context.pages = pick(uses, 'react:page', values)
-    // 页面模块声明的 path 就是它在路由树里的身份：装配期按 path 注入本节点的 api。
-    const path = (node.module as WebPageModule).path
-    const api = routeApis.get(path)
-    if (api === undefined) {
-      throw new Error(`[web] 页面模块 "${definition.name}" 的 path "${path}" 没有对应的页面路由`)
-    }
-    context.route = api
   } else if (definition.layer === 'react:router') {
     context.services = pick(uses, 'service', values)
-    context.pages = pick(uses, 'react:page', values)
   } else if (definition.layer === 'react:app') {
     context.services = pick(uses, 'service', values)
     context.routers = pick(uses, 'react:router', values)
@@ -481,8 +403,8 @@ function prepareContext(
  * 调度按依赖边而不是层屏障推进：`create` 只等依赖的 `create`，`init` 只等依赖的 `init`；
  * 互不依赖的模块在同一批里并行。失败后不再调度新节点，等在飞任务结束后按逆拓扑序释放。
  *
- * 路由懒加载的页面模块不在初始图里：首次访问时按它自己的 `uses` 创建，服务实例从本次
- * 装配里取；创建过的页面会加入释放队列。
+ * 路由组件不是模块：它们随路由树渲染，通过 props 与 `useWebCore()` 拿数据，不参与这里的
+ * 构造与释放。
  */
 export async function startWebApp<Env extends object = object>(app: WebApp<Env>, options: StartWebAppOptions<Env>): Promise<WebAppHandle> {
   if (app == null || app.definition == null) {
@@ -490,66 +412,15 @@ export async function startWebApp<Env extends object = object>(app: WebApp<Env>,
   }
 
   const routePlan = routePlanOf(app.definition.routes)
-  const routeApis = new Map<string, RouteApiValue>()
-  const collectApis = (nodes: readonly WebRoutePlanNode[]): void => {
-    for (const node of nodes) {
-      if (node.kind === 'page') routeApis.set(node.fullPath, createRouteApi(node.fullPath))
-      collectApis(node.children)
-    }
-  }
-  collectApis(routePlan)
-
   const values = new Map<WebModule, unknown>()
-  const layerValues: Record<WebLayer, Record<string, unknown>> = { client: {}, service: {}, 'react:page': {}, 'react:router': {}, 'react:app': {} }
-  const dynamicModules: WebModule[] = []
-  const pagePromises = new Map<WebModule, Promise<WebPageComponent>>()
+  const layerValues: Record<WebLayer, Record<string, unknown>> = { client: {}, service: {}, 'react:router': {}, 'react:app': {} }
   let disposed = false
 
-  /** 懒加载页面在首次访问时才创建；同一个页面模块只创建一次 */
-  const ensurePage = async (module: WebPage): Promise<WebPageComponent> => {
-    if (disposed) throw new Error('[web] 应用已释放，不能再加载页面')
-    if (values.has(module)) return values.get(module) as WebPageComponent
-
-    const pending = pagePromises.get(module)
-    if (pending !== undefined) return pending
-
-    const promise = (async (): Promise<WebPageComponent> => {
-      const definition = getWebModuleDefinition(module)
-      if (definition.layer !== 'react:page') {
-        throw new Error(`[web] 路由懒加载只能返回 react:page 模块，收到 ${definition.layer} "${definition.name}"`)
-      }
-      if (definition.name in layerValues['react:page']) {
-        throw new Error(`[web] 懒加载页面 "${definition.name}" 与已装配的页面重名`)
-      }
-      for (const dependency of definition.uses) {
-        const dependencyDefinition = getWebModuleDefinition(dependency)
-        if (dependencyDefinition.layer !== 'service' && dependencyDefinition.layer !== 'react:page') {
-          throw new Error(`[web] 懒加载页面 "${definition.name}" 不能引用 ${dependencyDefinition.layer} "${dependencyDefinition.name}"`)
-        }
-        if (!values.has(dependency)) {
-          throw new Error(`[web] 懒加载页面 "${definition.name}" 依赖的 ${dependencyDefinition.layer} "${dependencyDefinition.name}" 不在本次装配里：client / service 必须先登记在槽位`)
-        }
-      }
-
-      const node: GraphNode = { layer: 'react:page', name: definition.name, uses: definition.uses, module }
-      const created = await runStage(module, 'create', () => definition.create(prepareContext(node, options.env, layerValues, routeApis)))
-      const value = created as WebPageComponent
-      values.set(module, value)
-      layerValues['react:page'][definition.name] = value
-      dynamicModules.push(module)
-      if (definition.init !== undefined) {
-        await runStage(module, 'init', () => definition.init?.(value))
-      }
-      return value
-    })()
-
-    pagePromises.set(module, promise)
-    try {
-      return await promise
-    } catch (error) {
-      pagePromises.delete(module)
-      throw error
+  const getValue: WebModuleGetter = <Value>(module: WebModule<WebLayer, string, Value>): Value => {
+    if (!values.has(module)) {
+      throw new Error(`[web] "${module.name}" 不在本次装配里：只有组合根及其依赖闭包会被构造`)
     }
+    return values.get(module) as Value
   }
 
   const previousState = options.previous === undefined ? undefined : handleStates.get(options.previous)
@@ -568,7 +439,14 @@ export async function startWebApp<Env extends object = object>(app: WebApp<Env>,
   }
   const shellState: ShellState = {}
 
-  const rootModule = createRootModule({ definition: app.definition, plan: routePlan, resolveLazyPage: ensurePage, reuseShell, shellState })
+  const rootModule = createRootModule({
+    definition: app.definition,
+    plan: routePlan,
+    env: options.env,
+    get: getValue,
+    reuseShell,
+    shellState,
+  })
   const entries = rootModule === undefined ? entriesOf(app.definition) : [...entriesOf(app.definition), rootModule]
   const modules = collectModules(entries)
   assertCompositionRoots(app.definition, modules)
@@ -600,7 +478,7 @@ export async function startWebApp<Env extends object = object>(app: WebApp<Env>,
   const createNode = async (node: GraphNode): Promise<void> => {
     const definition = getWebModuleDefinition(node.module)
     try {
-      const value = await runStage(node.module, 'create', () => definition.create(prepareContext(node, options.env, layerValues, routeApis)))
+      const value = await runStage(node.module, 'create', () => definition.create(prepareContext(node, options.env, layerValues)))
       values.set(node.module, value)
       layerValues[definition.layer][node.name] = value
       created.add(node.module)
@@ -660,17 +538,11 @@ export async function startWebApp<Env extends object = object>(app: WebApp<Env>,
 
   const handle: WebAppHandle = {
     root,
-    get<Value>(module: WebModule<WebLayer, string, Value>): Value {
-      if (!values.has(module)) {
-        throw new Error(`[web] "${module.name}" 不在本次装配里：只有组合根及其依赖闭包会被构造`)
-      }
-      return values.get(module) as Value
-    },
+    get: getValue,
     async dispose(): Promise<void> {
       if (disposed) return
       disposed = true
-      const order = [...new Set([...dynamicModules.slice().reverse(), ...staticDisposeOrder])]
-      await disposeBuilt(order, values)
+      await disposeBuilt(staticDisposeOrder, values)
     },
   }
 

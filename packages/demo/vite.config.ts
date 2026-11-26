@@ -17,7 +17,7 @@ interface MockTodo {
 const seed: readonly MockTodo[] = [
   { id: 'seed-1', title: 'client 层从 env 读到接口地址', done: true, createdAt: '2026-11-10', tags: ['kernel', 'docs'], starred: true },
   { id: 'seed-2', title: 'service 层持有业务状态并在 init 时加载', done: false, createdAt: '2026-11-14', tags: ['service'], starred: false },
-  { id: 'seed-3', title: 'page 模块闭包传 service 给组件', done: false, createdAt: '2026-11-18', tags: ['page', 'kernel'], starred: false },
+  { id: 'seed-3', title: '组件通过 useWebCore 取 service', done: false, createdAt: '2026-11-18', tags: ['page', 'kernel'], starred: false },
   { id: 'seed-4', title: 'FilterBar 支持日期、标签与开关筛选', done: false, createdAt: '2026-11-21', tags: ['page', 'docs'], starred: true },
   { id: 'seed-5', title: '把页面临时状态留在组件里', done: true, createdAt: '2026-11-22', tags: ['service', 'docs'], starred: false },
 ]

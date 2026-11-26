@@ -7,7 +7,7 @@ import { todos } from './todos.service.js'
 
 /**
  * 槽位与路由表就是组合根：client / service 登记为入口，
- * 路由里的页面模块由 common 收集；根应用与 Suspense 由 common 内置。
+ * 路由组件由 common 按树挂载；根应用与 Suspense 由 common 内置。
  */
 export const app = defineWebApp({
   clients: [http],

@@ -1,25 +1,33 @@
+import { lazy } from 'react'
+
 import { defineRoute, defineRoutes } from '@taicode/common-web/core'
 
-import { home } from './pages/home/page.js'
-import { other, sharedB, sharedLayoutPage } from './pages/layouts/page.js'
+import { HomePage } from './pages/home/page.js'
+import { Other, SharedB, SharedLayoutPage } from './pages/layouts/page.js'
+
+const AboutPage = lazy(async () => {
+  const { AboutPage: Component } = await import('./pages/about/page.js')
+  return { default: Component }
+})
+
+const LazyPage = lazy(async () => {
+  const { LazyPage: Component } = await import('./pages/layouts/lazy.js')
+  return { default: Component }
+})
 
 /**
  * 路由树：页面节点带 component，有 children 时组件接收 children（布局不是独立概念）；
  * 没有 component 的分组只把 children 渲染下去。
  *
- * 关于页用 dynamic import 返回页面模块，common 在首次访问时创建它；
- * 页面模块的 service 依赖仍由它自己的 uses 声明。
+ * 关于页和懒加载布局用 React.lazy + dynamic import，首次访问才加载组件；
+ * 组件内部通过 useWebCore() 取 service，路由声明不需要 uses。
  *
  * 布局演示：`/layouts/shared` 是共享布局页面，切到它的子路由时保持挂载；
  * `/layouts/other` 是另一套布局节点，切进来会重新挂载。
  */
 export const routes = defineRoutes([
-  defineRoute({ path: '/', title: '任务', component: home }),
-  defineRoute({
-    path: '/about',
-    title: '关于',
-    component: () => import('./pages/about/page.js').then((module) => module.about),
-  }),
+  defineRoute({ path: '/', title: '任务', component: HomePage }),
+  defineRoute({ path: '/about', title: '关于', component: AboutPage }),
   defineRoute({
     path: '/layouts',
     title: '布局演示',
@@ -27,17 +35,13 @@ export const routes = defineRoutes([
       defineRoute({
         path: 'shared',
         title: '布局 A',
-        component: sharedLayoutPage,
+        component: SharedLayoutPage,
         children: [
-          defineRoute({ path: 'b', title: '布局 B', component: sharedB }),
-          defineRoute({
-            path: 'lazy',
-            title: '懒加载布局',
-            component: () => import('./pages/layouts/lazy.js').then((module) => module.lazyPage),
-          }),
+          defineRoute({ path: 'b', title: '布局 B', component: SharedB }),
+          defineRoute({ path: 'lazy', title: '懒加载布局', component: LazyPage }),
         ],
       }),
-      defineRoute({ path: 'other', title: '另一套布局', component: other }),
+      defineRoute({ path: 'other', title: '另一套布局', component: Other }),
     ],
   }),
 ])

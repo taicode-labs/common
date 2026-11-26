@@ -1,7 +1,7 @@
-import type { WebPage, WebPageLoader, WebModule, WebViewOf } from './define.js'
+import type { WebModule, WebViewOf } from './define.js'
 import type { WebRequestContext, WebRouteMeta } from './guard.js'
 import type { WebSearchSchema } from './search.js'
-import type { ComponentType, ReactNode } from 'react'
+import type { ComponentType, ExoticComponent, ReactNode } from 'react'
 
 /**
  * 统一路由树（设计文档 5.1 / 5.2）：节点只有页面、分组、重定向三种。
@@ -13,6 +13,44 @@ import type { ComponentType, ReactNode } from 'react'
  * 在装配期由 `planRoutes` 校验。
  */
 export type DefaultSearch = Record<string, string | string[]>
+
+/** 路由组件收到的本节点数据；由 `path` / `search` / `loader` 自动推导 */
+export interface WebRouteComponentProps<
+  Path extends string = string,
+  Search = DefaultSearch,
+  Data = undefined,
+> {
+  /** 本节点自己路径里的参数；不含祖先参数 */
+  readonly params: Readonly<RouteParams<Path>>
+  /** 本节点自己声明的 search；不继承父级 */
+  readonly search: Search
+  /** 本节点 loader 的返回值；没有 loader 时是 undefined */
+  readonly data: Data
+  /** 有子路由时由内核传入的路由出口 */
+  readonly children?: ReactNode
+}
+
+/** 普通函数组件；内联箭头会直接按这里的 props 做上下文类型 */
+export type WebRouteComponent<
+  Path extends string = string,
+  Search = DefaultSearch,
+  Data = undefined,
+> = (props: WebRouteComponentProps<Path, Search, Data>) => ReactNode
+
+/** 非函数组件（`React.lazy` / `React.memo` / `forwardRef` 等） */
+export type WebRouteExoticComponent<
+  Path extends string = string,
+  Search = DefaultSearch,
+  Data = undefined,
+> = ExoticComponent<WebRouteComponentProps<Path, Search, Data>>
+
+export type WebRouteComponentRef<
+  Path extends string = string,
+  Search = DefaultSearch,
+  Data = undefined,
+> =
+  | WebRouteComponent<Path, Search, Data>
+  | WebRouteExoticComponent<Path, Search, Data>
 
 export type WebRouteErrorComponent = ComponentType<{ error: unknown; reset: () => void }>
 export type WebRouteNotFoundComponent = ComponentType<{ path: string }>
@@ -89,8 +127,11 @@ export interface WebAppPageRoute<
   Uses extends readonly WebModule[] = readonly WebModule[],
 > extends WebRouteBase<Path, Search, Data, Uses> {
   readonly title: string
-  /** 该路径的视图；有 children 时组件接收 children，自己决定包在哪 */
-  readonly component: WebPage | WebPageLoader
+  /**
+   * 该路径的组件：本节点的 params / search / data 通过 props 注入；
+   * 有 children 时同时收到路由出口，自己决定包在哪。
+   */
+  readonly component: WebRouteComponentRef<Path, Search, Data>
   /** 元组原样保留，只用于推 fullPath 与导航；不推导祖先数据 */
   readonly children: Children
   /** 只由本节点的 component 消费；子路由不继承 */
@@ -132,7 +173,8 @@ export interface WebAppRedirectRoute<Path extends string = string> extends WebRo
 export interface WebAppTreePageRoute {
   readonly path: string
   readonly title: string
-  readonly component: WebPage | WebPageLoader
+  /** 擦除后的组件引用；编译期按节点声明的 props 渲染，不再保留具体泛型 */
+  readonly component: unknown
   readonly children: readonly WebAppRoute[]
   readonly meta?: WebRouteMeta
   readonly head?: WebRouteHead
@@ -172,17 +214,16 @@ export interface WebAppTreeRedirectRoute {
 
 export type WebAppRoute = WebAppTreePageRoute | WebAppTreeGroupRoute | WebAppTreeRedirectRoute
 
-export interface WebPageRouteInput<
-  Path extends string = string,
-  Children extends readonly WebAppRoute[] = readonly WebAppRoute[],
-  Search = DefaultSearch,
-  Data = undefined,
-  Uses extends readonly WebModule[] = readonly WebModule[],
+interface WebPageRouteBaseInput<
+  Path extends string,
+  Children extends readonly WebAppRoute[],
+  Search,
+  Data,
+  Uses extends readonly WebModule[],
 > {
   readonly path: Path
   readonly title: string
-  readonly component: WebPage | WebPageLoader
-  /** 带 children 即布局：组件接收 children，自己决定包在哪 */
+  /** 带 children 即布局：组件额外收到 children，自己决定包在哪 */
   readonly children?: Children
   readonly meta?: WebRouteMeta
   readonly head?: WebRouteHead
@@ -191,6 +232,31 @@ export interface WebPageRouteInput<
   readonly loading?: ReactNode
   readonly error?: WebRouteErrorComponent
   readonly notFound?: WebRouteNotFoundComponent
+}
+
+/**
+ * 组件的 props 与 `path` / `search` / `loader` 共用同一组泛型：内联箭头靠上下文类型，
+ * 单独声明的组件可以标注 `WebRouteComponentProps`；两边不一致时在 `component` 处报错。
+ */
+export interface WebPageRouteInput<
+  Path extends string = string,
+  Children extends readonly WebAppRoute[] = readonly WebAppRoute[],
+  Search = DefaultSearch,
+  Data = undefined,
+  Uses extends readonly WebModule[] = readonly WebModule[],
+> extends WebPageRouteBaseInput<Path, Children, Search, Data, Uses> {
+  readonly component: WebRouteComponent<Path, Search, Data>
+}
+
+/** 懒加载 / memo 等 React 组件对象；与普通函数组件分开重载，保证箭头组件仍有上下文类型 */
+export interface WebExoticPageRouteInput<
+  Path extends string = string,
+  Children extends readonly WebAppRoute[] = readonly WebAppRoute[],
+  Search = DefaultSearch,
+  Data = undefined,
+  Uses extends readonly WebModule[] = readonly WebModule[],
+> extends WebPageRouteBaseInput<Path, Children, Search, Data, Uses> {
+  readonly component: WebRouteExoticComponent<Path, Search, Data>
 }
 
 export interface WebGroupRouteInput<
@@ -283,7 +349,7 @@ type ParamUnion<Path extends string> =
 export type RouteParams<Path extends string> = Simplify<UnionToIntersection<ParamUnion<Path>>>
 
 /* -------------------------------------------------------------------------- */
-/* 推导链：Routes → RouteEntries → 路径 / 参数 / search / data → RouteApi      */
+/* 推导链：Routes → RouteEntries → 路径 / 参数 / search / data                 */
 /* -------------------------------------------------------------------------- */
 
 /**
@@ -370,7 +436,7 @@ export type RouteEntries<
 type PageEntry<Routes extends readonly WebAppRoute[], Path extends string> =
   Extract<RouteEntries<Routes>, { kind: 'page'; fullPath: Path }>
 
-/** 带 component 的节点路径：视图模块的 `path` 只能落在这里 */
+/** 带 component 的节点路径 */
 export type RoutePagePath<Routes extends readonly WebAppRoute[]> =
   Extract<RouteEntries<Routes>, { kind: 'page' }>['fullPath']
 
@@ -398,27 +464,6 @@ export type RouteDataOf<
   Routes extends readonly WebAppRoute[],
   Path extends RoutePagePath<Routes>,
 > = PageEntry<Routes, Path> extends { data: infer Data } ? Data : undefined
-
-/**
- * 模块 `route` api：由装配器按节点注入 `create` 上下文，只暴露该节点自己的定义。
- * 业务代码不自己构造，也没有按路径取另一个节点的入口。
- */
-export interface RouteApi<
-  Path extends string,
-  Entry extends { ownParams: unknown; search: unknown; data: unknown },
-> {
-  /** 本节点的路由模式（如 '/manage/users/:id'） */
-  readonly path: Path
-  useParams(): Entry['ownParams']
-  useSearch(): Entry['search']
-  useRouteData(): Entry['data']
-}
-
-/** 按模块声明的 path 取到节点 entry，得到该节点 `route` api 的类型 */
-export type RouteApiOf<
-  Routes extends readonly WebAppRoute[],
-  Path extends RoutePagePath<Routes>,
-> = RouteApi<Path, PageEntry<Routes, Path>>
 
 /** 应用级 match：params 是完整 URL 参数；search / data 是叶子自己的 */
 export type WebRouteMatchOf<Routes extends readonly WebAppRoute[]> =
@@ -449,18 +494,6 @@ export type RouteNodeSearchOf<Route> =
     : DefaultSearch
 
 /* -------------------------------------------------------------------------- */
-/* 路由树注册：应用在 routes.ts 做一次 declare module 合并                      */
-/* -------------------------------------------------------------------------- */
-
-export interface WebAppRegister {}
-
-export type RegisteredRoutes = WebAppRegister extends {
-  readonly routes: infer Routes extends readonly WebAppRoute[]
-}
-  ? Routes
-  : readonly WebAppRoute[]
-
-/* -------------------------------------------------------------------------- */
 /* defineRoute / defineRoutes                                                  */
 /* -------------------------------------------------------------------------- */
 
@@ -468,7 +501,7 @@ export type RegisteredRoutes = WebAppRegister extends {
 interface AnyRouteInput {
   readonly path: string
   readonly title?: string
-  readonly component?: WebPage | WebPageLoader
+  readonly component?: unknown
   readonly redirect?: string | ((match: WebRouteRedirectMatch) => string)
   readonly children?: readonly WebAppRoute[]
   readonly meta?: WebRouteMeta
@@ -517,11 +550,11 @@ function assertOptionalTitle(path: string, definition: AnyRouteInput): void {
 
 function assertComponent(path: string, definition: AnyRouteInput): void {
   const value = definition.component
-  const isModule = value !== null
+  const isExotic = value !== null
     && typeof value === 'object'
-    && (value as { layer?: unknown }).layer === 'react:page'
-  if (typeof value !== 'function' && !isModule) {
-    throw new Error(`[web] 路由 "${path}" 的 component 只接受 react:page 模块或懒加载函数`)
+    && '$$typeof' in value
+  if (typeof value !== 'function' && !isExotic) {
+    throw new Error(`[web] 路由 "${path}" 的 component 必须是 React 组件或 React.lazy 的结果`)
   }
 }
 
@@ -584,6 +617,14 @@ export function defineRoute<
   Data = undefined,
   Uses extends readonly WebModule[] = [],
 >(definition: WebPageRouteInput<Path, Children, Search, Data, Uses>): WebAppPageRoute<Path, Children, Search, Data, Uses>
+
+export function defineRoute<
+  const Path extends string,
+  const Children extends readonly WebAppRoute[] = [],
+  Search = DefaultSearch,
+  Data = undefined,
+  Uses extends readonly WebModule[] = [],
+>(definition: WebExoticPageRouteInput<Path, Children, Search, Data, Uses>): WebAppPageRoute<Path, Children, Search, Data, Uses>
 
 export function defineRoute<
   const Path extends string,
