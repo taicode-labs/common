@@ -1,7 +1,6 @@
 import 'jsoneditor/dist/jsoneditor.css'
 
 import JSONEditor from 'jsoneditor'
-import { observer } from 'mobx-react-lite'
 import { useEffect, useRef } from 'react'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 
@@ -23,7 +22,7 @@ export interface JsonViewProps {
   className?: string
 }
 
-export const JsonView = observer((props: JsonViewProps) => {
+export function JsonView(props: JsonViewProps) {
   const { value, onChange, readonly = false, className } = props
   const containerRef = useRef<HTMLDivElement>(null)
   const editorRef = useRef<JSONEditorInstanceLike | null>(null)
@@ -70,4 +69,4 @@ export const JsonView = observer((props: JsonViewProps) => {
   }, [value])
 
   return <div ref={containerRef} className={mergeClassNames('h-96 w-full', className)} />
-})
+}

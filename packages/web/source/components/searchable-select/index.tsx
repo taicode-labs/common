@@ -8,13 +8,13 @@ import {
   CommandGroup,
   CommandItem,
   CommandList,
-} from '../../components/command.js'
-import { Input } from '../../components/input.js'
+} from '../../ui/command.js'
+import { Input } from '../../ui/input.js'
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
-} from '../../components/popover.js'
+} from '../../ui/popover.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 
 export interface SearchableSelectProps<T = string> {

@@ -39,7 +39,7 @@ argument-hint: 'Describe the web page, route, component, or client change to imp
 - 先读取现有 route、layout、权限和状态模式，再新增页面或表单。
 - 页面的数据状态、空状态、错误状态和权限状态必须完整覆盖，不只靠前端隐藏按钮掩盖后端授权问题。
 - 使用 `catchIt`、Service 层和统一的 toast/错误映射处理异步请求；不要在 Service 层直接调用 UI 反馈。
-- 若项目使用 shadcn/ui、CommandPalette、AppSidebar、ServiceProvider 等全局方案，应先查现有实现再扩展，不自创一套完全不同的模式。
+- 若项目使用 shadcn/ui、CommandPalette、AppSidebar 等全局方案，应先查现有实现再扩展，不自创一套完全不同的模式。
 - 如果 API 契约变更，必须同步更新 `operationId`/path、生成 client、类型使用、权限展示和测试；不能只改 UI 表单。
 
 ## 编码细节优先级

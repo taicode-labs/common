@@ -1,16 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { configure } from 'mobx'
 
 import { AccessControl, createAccessKey } from './access-control.js'
 import type { AccessDecision, AccessEffect } from './access-control.js'
-
-configure({
-  enforceActions: 'never',
-  computedRequiresReaction: false,
-  reactionRequiresObservable: false,
-  observableRequiresReaction: false,
-  disableErrorBoundaries: true,
-})
 
 type Item = [service: string, operation: string, effect: AccessEffect]
 

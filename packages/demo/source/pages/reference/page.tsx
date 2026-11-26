@@ -30,7 +30,7 @@ const sectionNotes: Record<ReferenceSection, { readonly title: string; readonly 
   },
   core: {
     title: '路由之下统一用 useWebCore',
-    body: '组件不从上层接收 core：env、router、services 都由 useWebCore() 提供。services 的键来自应用登记，类型由 defineWebApp 推导；页面只消费 service，client 不向页面开放。',
+    body: '组件不从上层接收 core：env、router、services 都由 useWebCore() 提供。services 的键来自应用登记，类型由 defineWeb 推导；页面只消费 service，client 不向页面开放。',
   },
 }
 

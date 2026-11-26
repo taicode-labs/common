@@ -27,18 +27,18 @@ export interface WebAppMount<Env extends object = object> {
 /**
  * 启动并挂载 web 应用 = `startWebApp` + `createRoot`。
  *
- * 根应用由 common 内置：它接收 `defineWebApp` 里的 routes 与 shell，负责路由出口、
+ * 根应用由 common 内置：它接收 `defineWeb` 里的 routes 与 shell，负责路由出口、
  * Suspense 和错误边界。这里只负责把产出的元素挂到容器上。
  */
 export async function mountWebApp<Env extends object = object>(app: WebApp<Env>, options: MountWebAppOptions<Env>): Promise<WebAppMount<Env>> {
   const routes = app.definition.routes
   if (routes === undefined || routes.length === 0) {
-    throw new Error('[web] mountWebApp 需要 routes：在 defineWebApp 里声明至少一条路由')
+    throw new Error('[web] mountWebApp 需要 routes：在 defineWeb 里声明至少一条路由')
   }
 
   const first = await startWebApp(app, { env: options.env })
   if (first.root === undefined) {
-    throw new Error('[web] startWebApp 没有产出根应用：检查 defineWebApp 的 routes')
+    throw new Error('[web] startWebApp 没有产出根应用：检查 defineWeb 的 routes')
   }
 
   let current = first
@@ -60,7 +60,7 @@ export async function mountWebApp<Env extends object = object>(app: WebApp<Env>,
         const next = await startWebApp(nextApp, { env: options.env, previous: current })
         if (next.root === undefined) {
           await next.dispose().catch(() => {})
-          throw new Error('[web] startWebApp 没有产出根应用：检查 defineWebApp 的 routes')
+          throw new Error('[web] startWebApp 没有产出根应用：检查 defineWeb 的 routes')
         }
 
         const previous = current

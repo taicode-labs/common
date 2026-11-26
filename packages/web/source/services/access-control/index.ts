@@ -4,6 +4,7 @@ export type {
   AccessDecision,
   AccessEffect,
   AccessSnapshotLoader,
+  AccessState,
 } from './access-control.js'
 
 export { AccessControlProvider, useAccessControl } from './context.js'

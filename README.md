@@ -43,22 +43,22 @@
 
 #### @taicode/common-web
 
-基于 React 的 Web 应用开发工具，包含：
+基于 React 的 Web 应用开发工具，按能力域分层（与 `@taicode/common-server` 的目录风格一致）：
 
-**3.x 版本变化**：
-- ❌ **移除**：所有 Catalyst UI 组件（27 个）
-- ✅ **保留**：业务逻辑组件和工具
-- ✅ **新增**：基于 shadcn UI 的业务组件
+| 目录 | 内容 |
+|------|------|
+| `core` | 模块内核：`defineClient` / `defineService` / `defineWeb` / `defineWebShell`、路由与挂载 |
+| `ui` | 无业务语义的 shadcn UI 原语（button、dialog、table……） |
+| `components` | 通用业务组件（筛选条、分页、列表操作、状态页……） |
+| `features` | 完整业务流程（登录、确认弹窗、输入确认） |
+| `services` | 注册进模块图的状态服务（access-control、cached-fetch） |
+| `hooks` | 浏览器 / React 能力 Hook（use-loading、use-mobile、use-offline） |
+| `utils` | 纯工具 / 通用封装（cache-api、side-cache、avatar……） |
+| `layout` | 应用外壳 |
 
-**当前组件**：
-- **UI 组件**: LoadingButton（带加载状态）
-- **认证组件**: Signin（登录流程封装）
-- **通知组件**: Toaster（基于 sonner）
-- **React Hooks**: useSizeProvider, useObserver
-- **Web API 封装**: CacheAPI, SideCache
-- **服务封装**: Service 状态管理
+每个能力的入口都在 `package.json` 里显式列出，没有通配符：`@taicode/common-web/core`、`@taicode/common-web/ui`、`@taicode/common-web/components/filter-bar`、`@taicode/common-web/features/signin`……
 
-**UI 组件推荐**：使用 [shadcn/ui](https://ui.shadcn.com/)。共享库的包职责见 [Common 产品设计](./product/features/package-boundaries.md)。
+**UI 组件推荐**：业务 UI 直接从 `ui` 原语组合。共享库的包职责见 [Common 产品设计](./product/features/package-boundaries.md)。
 
 #### @taicode/common-server
 
@@ -122,22 +122,23 @@ logger.error('发生错误', { details: 'error info' })
 
 ```typescript
 // Toast 通知
-import { toast } from '@taicode/common-web'
+import { Toaster } from '@taicode/common-web/components/toaster'
 
-toast.success('操作成功！')
-toast.error('发生错误！')
+Toaster.success('操作成功！')
+Toaster.error('发生错误！')
 
 // 加载按钮
-import { LoadingButton } from '@taicode/common-web'
+import { LoadingButton } from '@taicode/common-web/components/loading-button'
 
 <LoadingButton loading={isLoading} onClick={handleClick}>
   提交
 </LoadingButton>
 
-// 尺寸观察
-import { useSizeProvider } from '@taicode/common-web'
+// 模块内核
+import { defineClient, defineService, defineWeb } from '@taicode/common-web/core'
 
-const { width, height } = useSizeProvider()
+// UI 原语
+import { Button, Dialog } from '@taicode/common-web/ui'
 ```
 
 **UI 组件**：推荐使用 [shadcn/ui](https://ui.shadcn.com/)
@@ -406,21 +407,23 @@ gh release create v3.2.0 --target main --title "Common 3.2.0" --generate-notes
 | `service` | 服务基类 |
 | `number/object/string` | 辅助工具函数 |
 
-#### common-web 主要模块（3.x）
+#### common-web 主要模块
 
-| 模块 | 说明 | 状态 |
-|------|------|------|
-| `loading-button` | 带加载状态的按钮 | ✅ 保留 |
-| `toaster` | Toast 通知（基于 sonner） | ✅ 保留 |
-| `signin` | 登录流程组件 | ✅ 保留 |
-| `cache-api` | 浏览器缓存 API 封装 | ✅ 保留 |
-| `size-provider` | 尺寸监听 Hook | ✅ 保留 |
-| `use-observer` | MobX Observer Hook | ✅ 保留 |
-| `side-cache` | 副作用缓存 | ✅ 保留 |
-| `service` | 服务状态管理 | ✅ 保留 |
-| **Catalyst 组件** | **27 个 UI 组件** | ❌ **已移除** |
+| 子路径 | 说明 |
+|------|------|
+| `core` | 模块内核与路由（`defineClient` / `defineService` / `defineWeb` / `useServiceState`） |
+| `ui` | shadcn UI 原语 |
+| `components/loading-button` | 带加载状态的按钮 |
+| `components/toaster` | Toast 通知（基于 sonner） |
+| `components/filter-bar` | 聚合条件筛选条 |
+| `components/page-state` / `components/pagination` / `components/list-actions` | 列表页常用块 |
+| `features/signin` | 登录流程（含 `SigninDialogService` 组件契约） |
+| `features/confirm-dialog` / `features/input-confirm` | 确认交互 |
+| `services/access-control` / `services/cached-fetch` | 可订阅状态服务 |
+| `hooks/use-loading` / `hooks/use-mobile` / `hooks/use-offline` | 常用 Hook |
+| `utils/cache-api` / `utils/side-cache` | 浏览器缓存封装 |
 
-**UI 组件替代方案**：使用 [shadcn/ui](https://ui.shadcn.com/)
+已移除：`useObserver` / MobX、`ServiceProvider` / `useService`（改用 `defineService` + `subscribe` / `snapshot`）、Catalyst 组件（改用 `ui` 原语）。
 
 #### common-server 主要模块
 

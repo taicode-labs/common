@@ -1,4 +1,4 @@
-import { defineWebApp } from '@taicode/common-web/core'
+import { defineWeb } from '@taicode/common-web/core'
 
 import { http } from './http.client.js'
 import { routes } from './routes.js'
@@ -9,7 +9,7 @@ import { todos } from './todos.service.js'
  * 槽位与路由表就是组合根：client / service 登记为入口，
  * 路由组件由 common 按树挂载；根应用与 Suspense 由 common 内置。
  */
-export const app = defineWebApp({
+export const app = defineWeb({
   clients: [http],
   services: [todos],
   routes,

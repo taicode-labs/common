@@ -10,41 +10,165 @@
   },
   "exports": {
     "./styles.css": "./styles.css",
-    "./components": {
-      "types": "./output/components/index.d.ts",
-      "default": "./output/components/index.js"
-    },
-    "./features/*": {
-      "types": "./output/features/*/index.d.ts",
-      "default": "./output/features/*/index.js"
-    },
-    "./components/*": {
-      "types": "./output/components/*/index.d.ts",
-      "default": "./output/components/*/index.js"
-    },
-    "./hooks/*": {
-      "types": "./output/hooks/*/index.d.ts",
-      "default": "./output/hooks/*/index.js"
-    },
-    "./services/*": {
-      "types": "./output/services/*/index.d.ts",
-      "default": "./output/services/*/index.js"
-    },
     "./core": {
       "types": "./output/core/index.d.ts",
       "default": "./output/core/index.js"
     },
-    "./utils/*": {
-      "types": "./output/utils/*/index.d.ts",
-      "default": "./output/utils/*/index.js"
+    "./ui": {
+      "types": "./output/ui/index.d.ts",
+      "default": "./output/ui/index.js"
+    },
+    "./components": {
+      "types": "./output/components/index.d.ts",
+      "default": "./output/components/index.js"
+    },
+    "./components/can": {
+      "types": "./output/components/can/index.d.ts",
+      "default": "./output/components/can/index.js"
+    },
+    "./components/filter-bar": {
+      "types": "./output/components/filter-bar/index.d.ts",
+      "default": "./output/components/filter-bar/index.js"
+    },
+    "./components/footer": {
+      "types": "./output/components/footer/index.d.ts",
+      "default": "./output/components/footer/index.js"
+    },
+    "./components/json-view": {
+      "types": "./output/components/json-view/index.d.ts",
+      "default": "./output/components/json-view/index.js"
+    },
+    "./components/json-view/lazy": {
+      "types": "./output/components/json-view/lazy/index.d.ts",
+      "default": "./output/components/json-view/lazy/index.js"
+    },
+    "./components/list-actions": {
+      "types": "./output/components/list-actions/index.d.ts",
+      "default": "./output/components/list-actions/index.js"
+    },
+    "./components/loading-button": {
+      "types": "./output/components/loading-button/index.d.ts",
+      "default": "./output/components/loading-button/index.js"
+    },
+    "./components/page-back-button": {
+      "types": "./output/components/page-back-button/index.d.ts",
+      "default": "./output/components/page-back-button/index.js"
+    },
+    "./components/page-state": {
+      "types": "./output/components/page-state.d.ts",
+      "default": "./output/components/page-state.js"
+    },
+    "./components/pagination": {
+      "types": "./output/components/pagination/index.d.ts",
+      "default": "./output/components/pagination/index.js"
+    },
+    "./components/route-pending-indicator": {
+      "types": "./output/components/route-pending-indicator/index.d.ts",
+      "default": "./output/components/route-pending-indicator/index.js"
+    },
+    "./components/searchable-select": {
+      "types": "./output/components/searchable-select/index.d.ts",
+      "default": "./output/components/searchable-select/index.js"
+    },
+    "./components/size-provider": {
+      "types": "./output/components/size-provider/index.d.ts",
+      "default": "./output/components/size-provider/index.js"
+    },
+    "./components/stat": {
+      "types": "./output/components/stat.d.ts",
+      "default": "./output/components/stat.js"
+    },
+    "./components/toaster": {
+      "types": "./output/components/toaster/index.d.ts",
+      "default": "./output/components/toaster/index.js"
+    },
+    "./features/confirm-dialog": {
+      "types": "./output/features/confirm-dialog/index.d.ts",
+      "default": "./output/features/confirm-dialog/index.js"
+    },
+    "./features/input-confirm": {
+      "types": "./output/features/input-confirm/index.d.ts",
+      "default": "./output/features/input-confirm/index.js"
+    },
+    "./features/signin": {
+      "types": "./output/features/signin/index.d.ts",
+      "default": "./output/features/signin/index.js"
+    },
+    "./hooks": {
+      "types": "./output/hooks/index.d.ts",
+      "default": "./output/hooks/index.js"
+    },
+    "./hooks/use-loading": {
+      "types": "./output/hooks/use-loading/index.d.ts",
+      "default": "./output/hooks/use-loading/index.js"
+    },
+    "./hooks/use-mobile": {
+      "types": "./output/hooks/use-mobile/index.d.ts",
+      "default": "./output/hooks/use-mobile/index.js"
+    },
+    "./hooks/use-offline": {
+      "types": "./output/hooks/use-offline/index.d.ts",
+      "default": "./output/hooks/use-offline/index.js"
+    },
+    "./services": {
+      "types": "./output/services/index.d.ts",
+      "default": "./output/services/index.js"
+    },
+    "./services/access-control": {
+      "types": "./output/services/access-control/index.d.ts",
+      "default": "./output/services/access-control/index.js"
+    },
+    "./services/cached-fetch": {
+      "types": "./output/services/cached-fetch/index.d.ts",
+      "default": "./output/services/cached-fetch/index.js"
+    },
+    "./utils": {
+      "types": "./output/utils/index.d.ts",
+      "default": "./output/utils/index.js"
+    },
+    "./utils/avatar": {
+      "types": "./output/utils/avatar/index.d.ts",
+      "default": "./output/utils/avatar/index.js"
+    },
+    "./utils/cache-api": {
+      "types": "./output/utils/cache-api/index.d.ts",
+      "default": "./output/utils/cache-api/index.js"
+    },
+    "./utils/delay": {
+      "types": "./output/utils/delay/index.d.ts",
+      "default": "./output/utils/delay/index.js"
+    },
+    "./utils/form": {
+      "types": "./output/utils/form/index.d.ts",
+      "default": "./output/utils/form/index.js"
+    },
+    "./utils/merge-class-names": {
+      "types": "./output/utils/merge-class-names/index.d.ts",
+      "default": "./output/utils/merge-class-names/index.js"
+    },
+    "./utils/performance": {
+      "types": "./output/utils/performance/index.d.ts",
+      "default": "./output/utils/performance/index.js"
+    },
+    "./utils/redirect": {
+      "types": "./output/utils/redirect/index.d.ts",
+      "default": "./output/utils/redirect/index.js"
+    },
+    "./utils/side-cache": {
+      "types": "./output/utils/side-cache/index.d.ts",
+      "default": "./output/utils/side-cache/index.js"
     },
     "./layout": {
       "types": "./output/layout/index.d.ts",
       "default": "./output/layout/index.js"
     },
-    "./layout/*": {
-      "types": "./output/layout/*/index.d.ts",
-      "default": "./output/layout/*/index.js"
+    "./layout/app": {
+      "types": "./output/layout/app/index.d.ts",
+      "default": "./output/layout/app/index.js"
+    },
+    "./layout/dashboard": {
+      "types": "./output/layout/dashboard/index.d.ts",
+      "default": "./output/layout/dashboard/index.js"
     }
   },
   "files": [
@@ -68,8 +192,6 @@
     "@needle-di/core": ">=1.0.0",
     "@taicode/common-base": "workspace:^",
     "@types/react": ">=18",
-    "mobx": ">=6",
-    "mobx-react-lite": "^4.1.1",
     "react": ">=18",
     "react-dom": ">=18"
   },
@@ -115,8 +237,6 @@
     "execa": "^8.0.1",
     "globals": "^16.5.0",
     "jsdom": "^23.2.0",
-    "mobx": "^6.15.0",
-    "mobx-react-lite": "^4.1.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "rollup-plugin-visualizer": "^5.14.0",

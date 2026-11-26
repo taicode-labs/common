@@ -1,4 +1,3 @@
-import { action, computed, observable, runInAction } from 'mobx'
 import { catchIt } from '@taicode/common-base'
 
 /**
@@ -20,6 +19,9 @@ import { catchIt } from '@taicode/common-base'
  * 本模块只提供状态机与判定逻辑，不注册任何全局状态；
  * 实例由调用方（业务应用）创建并持有，因此同一实例可以同时被
  * 路由守卫、侧边栏与按钮读取。
+ *
+ * 订阅走 `subscribe` / `snapshot`（6.1 契约）：组件用 `useServiceState(control)`
+ * 订阅，加载完成后重新渲染；判定方法本身是同步查表。
  */
 
 /** 权限 key：判定一项操作所需的最小信息（service + operation） */
@@ -43,6 +45,16 @@ export type AccessControlOptions = {
   ttlMs?: number
 }
 
+/** 供 `useServiceState` 订阅的只读状态；`version` 在允许项变化时自增 */
+export type AccessState = {
+  readonly inited: boolean
+  readonly loading: boolean
+  readonly size: number
+  readonly version: number
+}
+
+const INITIAL_STATE: AccessState = { inited: false, loading: false, size: 0, version: 0 }
+
 const DEFAULT_TTL_MS = 5 * 60_000
 
 /** 拼接判定键，与 account 的匹配规则一致 */
@@ -63,30 +75,40 @@ export class AccessControl {
   /** 重置代数：登出/切换用户后用于丢弃迟到的响应 */
   private generation = 0
 
-  /** 是否已完成过一次成功加载 */
-  @observable
-  public accessor inited: boolean = false
+  /** 允许项索引；替换整个 Map 表示一次快照更新 */
+  private effects = new Map<string, AccessEffect>()
 
-  /** 是否正在加载 */
-  @observable
-  public accessor loading: boolean = false
+  private state: AccessState = INITIAL_STATE
 
-  /**
-   * 允许项索引。
-   * 这里刻意用 observable.map：组件在 render 中调用 can()/canAnyInService()
-   * 时会自动建立依赖，加载完成后无需额外的订阅机制即可重新渲染。
-   */
-  private readonly effects = observable.map<string, AccessEffect>()
+  private readonly listeners = new Set<() => void>()
 
   constructor(options: AccessControlOptions) {
     this.loader = options.loader
     this.ttlMs = options.ttlMs ?? DEFAULT_TTL_MS
   }
 
+  /** 组件用 `useServiceState(control)` 订阅；稳定引用 */
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener)
+    return () => { this.listeners.delete(listener) }
+  }
+
+  /** 未变化时返回同一引用 */
+  snapshot = (): AccessState => this.state
+
+  /** 是否已完成过一次成功加载 */
+  public get inited(): boolean {
+    return this.state.inited
+  }
+
+  /** 是否正在加载 */
+  public get loading(): boolean {
+    return this.state.loading
+  }
+
   /** 已加载的允许项数量 */
-  @computed
-  get size(): number {
-    return this.effects.size
+  public get size(): number {
+    return this.state.size
   }
 
   /**
@@ -168,38 +190,40 @@ export class AccessControl {
   }
 
   /** 清空状态（登出、切换用户时调用），并丢弃在途响应 */
-  @action
   public reset(): void {
     this.generation++
     this.inFlight = null
-    this.effects.clear()
-    this.inited = false
-    this.loading = false
+    this.effects = new Map()
     this.expiresAt = 0
+    this.commit({ ...INITIAL_STATE, version: this.state.version + 1 })
+  }
+
+  private commit(patch: Partial<AccessState>): void {
+    this.state = { ...this.state, ...patch }
+    for (const listener of this.listeners) listener()
   }
 
   private async fetch(generation: number): Promise<void> {
-    runInAction(() => {
-      this.loading = true
-    })
+    this.commit({ loading: true })
 
     const result = await catchIt(() => this.loader())
 
     // 加载失败不覆盖已有结果：宁可沿用旧快照，也不要让界面整片消失
     if (!result.isError() && generation === this.generation) {
-      const list = result.value
-      runInAction(() => {
-        this.effects.replace(list.map((item): [string, AccessEffect] => [
-          createAccessKey(item.service, item.operation),
-          item.effect,
-        ]))
-        this.inited = true
-        this.expiresAt = Date.now() + this.ttlMs
+      this.effects = new Map(result.value.map((item): [string, AccessEffect] => [
+        createAccessKey(item.service, item.operation),
+        item.effect,
+      ]))
+      this.expiresAt = Date.now() + this.ttlMs
+      this.commit({
+        inited: true,
+        loading: false,
+        size: this.effects.size,
+        version: this.state.version + 1,
       })
+      return
     }
 
-    runInAction(() => {
-      this.loading = false
-    })
+    this.commit({ loading: false })
   }
 }

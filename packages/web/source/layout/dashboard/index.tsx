@@ -1,6 +1,6 @@
 import type { CSSProperties, ComponentProps, ReactNode } from 'react'
 
-import { SidebarInset, SidebarProvider } from '../../components/sidebar.js'
+import { SidebarInset, SidebarProvider } from '../../ui/sidebar.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 
 export { Pagination as DashboardPagination } from '../../components/pagination/index.js'

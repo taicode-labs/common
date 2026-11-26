@@ -20,13 +20,14 @@
 | 5 | 守卫 | 应用级 `guards`，像 server plugin 一样注册一次；读取节点 `meta` 决定行为 | 鉴权集中在一处，新增路由不会漏挂；`AbortSignal` 可取消 |
 | 6 | search | `defineSearch` 声明字段，内核同时得到 parse / serialize；每个节点只消费自己声明的 search | query 定义标准化；不引入跨层继承，避免隐式耦合 |
 | 7 | URL 契约 | 内核定义 history/hash、query、锚点语义，两种模式同一套 API | 不随底层路由实现漂移，可替换、可测试 |
-| 8 | service | 复用现有 `ServiceProvider` / `useService` / `useLocalService` / `useObserver` | notice 页面代码可以先不改 |
+| 8 | service 订阅 | service 自己持有状态并实现 `subscribe` / `snapshot`，组件用 `useServiceState`（内部 `useSyncExternalStore`）订阅；不引入 ServiceProvider / 注册表 / useService / useLocalService / useObserver，也不依赖任何状态库 | 契约只有一条，service 是普通对象，可独立测试 |
 | 9 | 生命周期 | `create → init（阻塞）→ 首次提交 → ready（不阻塞）` | 网络预热不拖住首屏，失败不砸应用 |
-| 10 | 迁移 | 先桥接 service，再换组合根，逐页平移，最后移除旧的 TanStack 路由声明 | 每一步都可回滚，页面文件基本不动 |
+| 10 | 迁移 | 先换组合根与路由树，再逐页把 service 取值与订阅切到 props + `useServiceState`，最后移除旧的 TanStack 路由声明 | 每一步都可回滚，路由先动、页面逐个改 |
 | 11 | 路由引擎 | 以 `@tanstack/react-router` 为引擎，内核只做编译与包装；不引入 Start | 匹配、Link、loader、SSR handler 都是成熟实现，内核契约仍可替换 |
 | 12 | SSR 预留 | history 为默认；路由增加 `loader` 与 `head`；守卫新增请求上下文与 `server` 声明 | 本期不做 SSR，但取数、head、鉴权三个落点先固定，避免返工 |
 | 13 | 类型推导 | 路由树是唯一类型源；loader data、节点 props、导航目标、router / Link 都从树推导；内核的类型边界停在 route，组件通过 props 拿本节点的 `params` / `search` / `data`，通过 `useWebCore()` 拿完整 core | 业务不重复声明类型；组件不承担模块生命周期，可独立编写与在路由下任意层级复用 |
 | 14 | 数据归属 | params / search / loader data 只属于定义它的节点；不合并、不继承、不设 `parent`；跨层共享走 React Context、完整路径或 service | 边界稳定，类型与运行时一致，避免隐式耦合 |
+| 15 | 组件契约 | 公共业务组件只声明所需 service 接口，业务实现后经 props 传入；组件包不携带业务实现类 | 组件与业务解耦，同一组件可接不同认证 / 数据系统 |
 
 ## 2. 目标与边界
 
@@ -37,8 +38,12 @@
 - **引擎负责**：路由匹配与排名、history、`Link`、search 管道、loader 编排。当前实现是
   `@tanstack/react-router`（5.12），内核只暴露自己的类型与契约。
 - **内核不负责**：HTTP 约定、状态库、i18n / 主题。它们通过可选入口或宿主外壳接入。
-- **页面不改写**：notice 现有页面继续使用 `useService` / `useLocalService` / `observer`，
-  迁移先换组合根，再逐页收口。
+- **服务取值靠 props，不靠容器**：页面组件从节点 props 或 `useWebCore().services` 取
+  service 实例，状态订阅走 `useServiceState`；没有 Provider、注册表或全局查找。
+- **组件契约在组件侧**：公共业务组件只声明自己需要的 service 接口，业务实现后经 props
+  注入（6.5）；组件包不包含业务实现，也不猜测业务的领域模型。
+- **不依赖状态库**：内核只认 `subscribe` / `snapshot`；common-web 不再依赖 MobX 等
+  状态库，业务可在自己的 service 内部使用（6.1）。
 - **URL 语义是内核契约**：路径参数、query、锚点、history/hash 两种模式的对外行为由
   内核定义（匹配本身交给引擎，5.12），不随引擎默认值漂移；契约由测试兜底。
 
@@ -72,8 +77,8 @@
 | 2 | 页面拿不到路由参数/search | 路由组件按节点声明接收 `params` / `search` / `data` props，任意后代用 `useWebCore()` 取 core；另有 `useHash` / `useRouteMatch` |
 | 3 | 没有路由级鉴权 | 应用级 `guards` + 节点 `meta`，集中声明策略 |
 | 4 | client 层无拦截器/错误归一化 | 可选入口 `@taicode/common-web/http` |
-| 5 | service 与 MobX 不接 | 复用现有 `ServiceProvider` / `useService` / `useObserver` |
-| 6 | 没有页面级 service | 复用 `useLocalService`（注册表由内核自动提供） |
+| 5 | service 与 React 没有统一订阅契约 | service 实现 `subscribe` / `snapshot`，组件用 `useServiceState`（`useSyncExternalStore`）；不引入 Provider / 注册表 |
+| 6 | 没有页面级 service | 组件内创建普通 service 实例（挂载级），用 `useServiceState` 订阅；不提供 `useLocalService` |
 | 7 | Provider/i18n/theme 无法共享 | shell 上下文补 `env`；全局实例做成 service/client；root 出口兜底 |
 | 8 | loading/error/notFound 文案硬编码 | 应用级 `ui` 槽位 + 路由级覆盖 |
 | 9 | 启动失败只 reject | `mountWebApp` 渲染 `ui.startupError` + `onError` |
@@ -535,7 +540,7 @@ defineRoute({
 3. 最后套上应用 shell，得到（由外向内阅读）：
 
 ```
-<Shell>                              // 应用外壳，来自 defineWebApp
+<Shell>                              // 应用外壳，来自 defineWeb
   <LocaleView>                       // chain[0].component
     <DashboardView>                  // chain[1].component
       <PageErrorBoundary key="/zh-CN/manage/global-variables">
@@ -630,7 +635,7 @@ React 按「位置 + 组件类型」复用实例；元素树只由声明链决�
 
 ### 5.4 守卫
 
-守卫是**应用级**的，像 server 的 plugin：在 `defineWebApp` 注册一次，每次导航按注册
+守卫是**应用级**的，像 server 的 plugin：在 `defineWeb` 注册一次，每次导航按注册
 顺序执行，读取匹配结果和节点 `meta` 决定是否放行。路由节点上不再挂守卫函数，
 只保留声明式的 `meta`。
 
@@ -736,7 +741,7 @@ const requirePermission = defineGuard({
   },
 })
 
-export const app = defineWebApp({
+export const app = defineWeb({
   guards: [validateLocale, requireAuth, requirePermission],
   services: [i18n, account, permission],
   routes: [
@@ -958,7 +963,7 @@ export interface WebRouterOptions {
 createWebRouter(routes, options: WebRouterOptions)
 
 // 常规用法不需要直接调 createWebRouter：
-defineWebApp({
+defineWeb({
   router: {
     mode: 'history',
     basename: '/console',
@@ -1146,7 +1151,7 @@ export interface WebAppUi {
   readonly startupError?: ComponentType<{ error: unknown; retry?: () => void }>
 }
 
-defineWebApp({ ui: { loading: <RoutePending />, error: RouteError } })
+defineWeb({ ui: { loading: <RoutePending />, error: RouteError } })
 ```
 
 - 叶子的 `loading`、链上的 `error` / `notFound` 覆盖应用级槽位。
@@ -1272,7 +1277,7 @@ Context（5.3）或完整的 `path`。
 | loader 数据 | `loader` 的返回类型进入节点与 `RouteDataOf`；上下文参数、search 都有类型；结果不向子级继承 |
 | 导航 | `router.navigate(path: string)` 仍是字符串；类型化 `navigate` / `Link`（P1）未做 |
 | 模块取值 | `handle.get` 从模块推导返回值，取错类型编译期报错 |
-| env | `defineClient` 的 `Env` 推导到 `defineWebApp` |
+| env | `defineClient` 的 `Env` 推导到 `defineWeb` |
 | 单节点 search | `defineSearch` 的输出类型可从节点取（`RouteNodeSearchOf<Route>`） |
 
 剩余工作集中在 P1 / P2（5.13.9）：类型化导航与 `WebRouter<Routes>`、`WebApp` 透传
@@ -1601,7 +1606,7 @@ export function useWebCore<App extends WebApp = WebApp>(): WebAppCore<App>
 ```
 
 ```tsx
-export const app = defineWebApp({ clients: [http], services: [recordsService], routes })
+export const app = defineWeb({ clients: [http], services: [recordsService], routes })
 
 export function RecordsPage({ params, search }: WebRouteComponentProps<
   '/manage/records/:id',
@@ -1613,7 +1618,7 @@ export function RecordsPage({ params, search }: WebRouteComponentProps<
 }
 ```
 
-`services` 的键就是 `defineWebApp({ services })` 里登记的模块名，值类型由模块本身推导：
+`services` 的键就是 `defineWeb({ services })` 里登记的模块名，值类型由模块本身推导：
 页面不需要 import 模块对象，也不需要声明 `uses`。模块层对页面只开放 service；client 等
 其它层不通过 core 暴露。页面读取未登记的 service 在运行期得到 `undefined`。
 
@@ -1686,7 +1691,7 @@ export interface WebAppDefinition<
   readonly shell?: WebShellFactory
 }
 
-export function defineWebApp<
+export function defineWeb<
   const Clients extends readonly WebClientModule[] = [],
   const Services extends readonly WebServiceModule[] = [],
 >(definition: WebAppDefinition<Clients, Services>): WebApp<DefinitionEnv<Clients>>
@@ -1708,7 +1713,7 @@ get<Module extends WebModule>(module: Module): ModuleValue<Module>
 - `Uses` 的 `WebViewOf`、`Env` 的 `UnionToIntersection` 已经可用，保持；
   `WebModuleUses` 收窄为 `readonly WebModule[]`，不再用 `any`。
 - 重复模块名目前只在运行期覆盖；P2 加 `UniqueModuleNames<Modules>` 约束（类型级检查
-  放在 `defineWebApp` / `defineWebShell` 入口，内部用 `never` 品牌报错，不增加运行期）。
+  放在 `defineWeb` / `defineWebShell` 入口，内部用 `never` 品牌报错，不增加运行期）。
 - `WebSearchField` 的 `any` 只保留在内部 `AnySearchField` 存在类型里；公开签名不出现
   `any`。异构字段表用 `readonly AnySearchField[]`，`SearchValueOf` 仍从
   `WebSearchField<infer T>` 推导。
@@ -1737,70 +1742,61 @@ get<Module extends WebModule>(module: Module): ModuleValue<Module>
 
 ## 6. Service 与生命周期
 
-### 6.1 复用现有 ServiceProvider
+### 6.1 订阅契约：subscribe + snapshot
 
-common-web 已有基于类注册表的 `ServiceProvider` / `useService` / `useLocalService` /
-`useObserver`。内核不重造状态层，而是把内核 service 实例注册进这套注册表：
-
-```ts
-export const account = defineMobxService(AccountService, { name: 'account' })
-```
-
-依赖 client / 其它 service 时加 `uses`，并在 `create` 里从 `context.clients` / `context.services` 取值。
-
-根应用自动把声明了 `provider` 的实例包进注册表：
-
-```tsx
-<ServiceProvider services={[
-  { provide: AccountService, useValue: accountInstance },
-  { provide: NoticeService, useValue: noticeInstance },
-]}>
-  {shell ? <Shell>{routerView}</Shell> : routerView}
-</ServiceProvider>
-```
-
-要点：
-
-- `ServiceProvider` 必须包住 shell 与路由出口；页面里的 `useService` / `useLocalService`
-  都依赖它。
-- `services` 数组在应用装配期构造一次并保持引用稳定，避免注册表反复重建。
-- 值注入条目 `{ provide, useValue }` 会被 `InitService` 跳过，初始化由内核生命周期负责。
-- 守卫不读 React 上下文；它通过模块 `ctx.services` 取值。
-- notice 现有页面里的 `useService(AccountService)`、`useLocalService(HomePageService)`、
-  `observer` 全部照常工作，**页面代码可以先不改**。
-
-### 6.2 defineMobxService
+内核不提供容器，也不绑定状态库。service 就是一个持有状态的普通对象，对外只承诺两个成员：
 
 ```ts
-export function defineMobxService<
-  Name extends string = string,
-  Instance extends Service = Service,
-  Uses extends readonly WebModule[] = [],
->(
-  provider: new (...args: never[]) => Instance,
-  options?: {
-    readonly name?: Name
-    readonly uses?: Uses
-    readonly create?: (context: ServiceContextFor<Uses>) => Instance | Promise<Instance>
-    readonly init?: (service: Instance) => boolean | Promise<boolean>
-    readonly ready?: (service: Instance) => void | Promise<void>
-    readonly dispose?: (service: Instance) => void | Promise<void>
-  },
-): WebServiceModule<Name, Instance> & { readonly provider: typeof provider }
+interface ServiceStore<State> {
+  readonly subscribe: (listener: () => void) => () => void
+  readonly snapshot: () => State
+}
 ```
 
-约定：
+- 两个成员必须是**稳定引用**（类字段箭头函数，或在 `create` 里 bind），否则每次渲染都会
+  退订重订。
+- `snapshot()` 在状态未变时返回同一引用；返回新对象就代表「变了」。
+- 组件用 `useServiceState(service)` 订阅，内部就是 React 的 `useSyncExternalStore`；
+  不经过 Provider、注册表或按类查找。
+- service 实例只有两个来源：模块图（应用级，6.2）与组件自己创建（页面级，6.4）。
+  页面从路由节点 props 或 `useWebCore().services` 拿到实例，再按需向下传。
+- MobX、Zustand 等状态库不进内核：需要就在 service 内部实现这两个成员，或自己包一层
+  适配 hook，内核不感知。
+- 服务端渲染时 `useServiceState` 需要 `getServerSnapshot`，初始值取自 `dehydrated`（8.4）。
 
-- `provider` 必填，供注册表按类查找；`name` 默认取类名。它作为只读字段冻结在模块对象上，
-  装配器从模块读取后生成 `{ provide, useValue }`；`uses` 仍收在内部定义里，供依赖闭包使用。
-- `create` 默认 `new provider()`；需要注入 client 时显式写。
-- 默认把 `Service.init()` 映射到 **ready** 阶段，不阻塞首屏：notice 的 `init()` 会发请求
-  （`AccountService.refresh()`），阻塞启动会在后端不可用时卡住整页。
-- 需要阻塞时显式声明 `init: (service) => service.init()`；内核 `await` 并校验 boolean。
-  此时不再把 `Service.init()` 映射到 ready，避免调用两次。
-- 显式 `ready` 优先于默认映射；显式 `init` + 默认 ready 映射不会同时生效。
-- `dispose` 默认调用 `service.dispose?.()`。
-- 非 MobX 的 service 继续用 `defineService` + `useServiceState`。
+### 6.2 定义 service
+
+应用级 service 用 `defineService` 声明，类自己实现订阅成员：
+
+```ts
+export class TodosService {
+  private items: readonly Todo[] = []
+  private readonly listeners = new Set<() => void>()
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener)
+    return () => { this.listeners.delete(listener) }
+  }
+
+  snapshot = (): readonly Todo[] => this.items
+
+  async add(title: string): Promise<void> {
+    this.items = [...this.items, { id: crypto.randomUUID(), title }]
+    for (const listener of this.listeners) listener()
+  }
+}
+
+export const todos = defineService({
+  name: 'todos',
+  uses: [http],
+  create: ({ clients }) => new TodosService(clients.http),
+})
+```
+
+- 状态与动作都在 service 里；组件只读 `snapshot()`、调用动作。
+- 不可变更新最简单；原地修改也可以，只要 `snapshot()` 的引用变化能表达「变了」。
+- `defineService` 不再接受 `provider` 之类的注册表元信息；`name` 只用于 ctx 键与重名检查。
+- 首次数据加载放 `ready`（6.3），默认不阻塞首屏；确需卡住启动才写 `init`。
 
 ### 6.3 生命周期与失败语义
 
@@ -1819,31 +1815,70 @@ export function defineMobxService<
 - `dispose` 按逆拓扑执行，`unmount()` 重复调用无副作用。
 - HMR 沿用的模块跳过 `create` / `init` / `ready`，所有权转交给新 handle。
 - React StrictMode 不会重复执行模块的 `create` / `init`；`ready` 由 effect 触发，可能被
-  调用两次，内核按幂等处理。`useLocalService` 的 `init()` 可能被调用两次，服务自身必须
-  幂等或共享 in-flight Promise。
-- `WebModuleDefinition` 增加可选 `ready`，`CompiledWebModuleDefinition` 同步保存；
-  `defineMobxService` 只是把它与 `Service.init()` 的默认映射包了一层。
+  调用两次，内核按幂等处理。页面级 service 由组件创建，StrictMode 下可能构造两次：
+  构造本身必须无副作用，初始化放 `useEffect` 且可重复。
+- `WebModuleDefinition` 增加可选 `ready`，`CompiledWebModuleDefinition` 同步保存。
 
 ### 6.4 页面级 service
 
-- `useLocalService(Class)` 在组件内创建局部实例，随组件卸载丢弃；注册表层级由
-  `ServiceProvider` 提供。
-- 局部 service 的 `init()` 在 effect 里执行；抛错会进入最近的错误边界。
-- 页面级 service 适合表单、筛选器等页面私有状态；跨页面共享的状态放内核 service。
-- StrictMode 下组件会挂载两次，局部 service 的创建与 init 必须可重复。
-- `useObserver(service, selector)` 继续用于 MobX 服务；非 MobX 用 `createServiceStore()`。
+页面级 service 是**挂载级**的普通 service：组件自己创建、自己订阅、卸载时丢弃。
 
-```ts
-const store = createServiceStore({ page: 1, total: 0 })
-store.snapshot()            // { page: 1, total: 0 }
-store.set({ page: 2, total: 0 })
-store.update((state) => ({ ...state, total: 10 }))
-store.subscribe(listener)   // 返回取消订阅函数
+```tsx
+function HomePage() {
+  const [draft] = useState(() => new DraftService())
+  const state = useServiceState(draft)
+
+  useEffect(() => () => { draft.dispose() }, [draft])
+  ...
+}
 ```
 
-`snapshot()` 在状态未变时返回同一引用，可以直接交给 `useServiceState(store)`。
+- 用 `useState` 惰性初始化或 `useRef` 持有实例，避免每次渲染重建。
+- 依赖别的 service 时从 props / `useWebCore()` 取，构造时传入，不查找容器。
+- 需要跨组件共享时用 React Context 往下传；需要跨页面共享就升级成模块图里的 service。
+- StrictMode 下组件会挂载两次，构造必须是纯的；副作用放 `useEffect`，清理函数里
+  `dispose()`，并保证可重复。
+- 适合表单、筛选器等页面私有状态；它不注册、不参与装配顺序，也不属于模块图。
 
-### 6.5 service 命名
+### 6.5 组件契约：接口由组件声明，实现由业务提供
+
+高级业务组件（列表、表单、上传、登录流程等）不把业务实现类打包进 common-web。组件只声明
+它需要的最小接口，业务用自己的实现满足，通过 props 传入：
+
+```ts
+// common-web：组件 + 契约
+export interface TodoListState {
+  readonly items: readonly Todo[]
+}
+
+export interface TodoListService extends ServiceStore<TodoListState> {
+  add(title: string): Promise<void>
+  toggle(id: string): Promise<void>
+}
+
+export function TodoList(props: { service: TodoListService }) {
+  const state = useServiceState(props.service)
+  ...
+}
+
+// 业务：结构满足即可，不需要 extends / implements / 注册
+<TodoList service={todos} />
+```
+
+- 状态放在 `snapshot()` 返回的 `State` 里，不直接挂在 service 上；需要跟随状态重渲染才
+  `extends ServiceStore`，纯命令型契约可以只声明方法。
+- 业务对象按结构类型满足契约，`implements` 可选；契约不能引用业务领域模型，用泛型或
+  最小字段表达。
+- 契约只包含组件真正用到的成员；多个 service 的能力由业务侧写适配器合成一个对象，
+  组件不感知内部拆分。
+- 契约不是模块：不进 `defineWeb`、没有生命周期；业务实现是否注册成模块 service
+  由业务决定。
+- 实例从 props 进入（路由节点 props、页面或上层组件传入），组件不查找容器；确需树级
+  注入时业务可以自己包 Provider，但组件仍只认契约。
+- 契约与组件一起导出（当前 `features/signin` 导出 `SigninDialogService` /
+  `SigninDialog`），业务从公共包导入类型即可提供自己的实现。
+
+### 6.6 service 命名
 
 阶段 3 可选：`defineService` 增加 `key`，`ctx.services` 用 `key` 作键，`name` 只做诊断与
 同层重名检查，解决 `services['global-variable']` 只能写字符串索引的问题。低优先级。
@@ -1935,7 +1970,7 @@ export interface WebRootContext<Env extends object = object> {
   readonly content: ReactNode
 }
 
-defineWebApp({
+defineWeb({
   root: ({ content }) => <CustomProvider>{content}</CustomProvider>,
 })
 ```
@@ -1987,6 +2022,17 @@ renderWebApp(app, { request, env }): Promise<{
 > 节点 props 推导与 `useWebCore` / `WebCore`；`Link` / `useNavigate` / `defineGuard` /
 > 类型化 `WebRouter` 等仍属 P1 / P2，实际导出以 `core/index.ts` 为准，落地状态见 5.13.1。
 
+目录与导出整理（不兼容）：
+
+- 顶层按能力域分：`core` / `ui` / `components` / `features` / `services` / `hooks` /
+  `utils` / `layout`。`components` 只保留通用业务组件，shadcn 原语移到 `ui`；
+  `services/cache-api`、`services/side-cache` 归入 `utils`，`services` 只放注册进模块图的
+  状态服务。
+- `package.json` 的 `exports` 逐条显式列出，删除 `./components/*`、`./features/*`、
+  `./hooks/*`、`./services/*`、`./utils/*`、`./layout/*` 通配符；未列出的子路径不是公开
+  API。原 `@taicode/common-web/loading-button` 这类写法改为
+  `@taicode/common-web/components/loading-button`。
+
 新增（向后兼容）：
 
 - `defineRoute` 支持 `children` / `meta` / `head` / `loader` / `search` / `redirect` /
@@ -1999,11 +2045,13 @@ renderWebApp(app, { request, env }): Promise<{
   `WebRouteComponentRef`、`WebCore` / `WebAppCore` / `WebAppEnv` / `WebAppServices`、
   `RoutePath`、`RoutePagePath`、`RouteParamsOf`、`RouteTargetParamsOf`、
   `RouteSearchOf<Routes, Path>`、`RouteDataOf`。
-- `defineWebApp` / `startWebApp` / `mountWebApp`；`handle.get` 从模块推导返回值。
+- `defineWeb` / `startWebApp` / `mountWebApp`；`handle.get` 从模块推导返回值。
 - `renderWebApp`（阶段 5，未实现）。
 - 运行期依赖 `@tanstack/react-router`（引擎，固定 minor），不依赖 Start。
-- `defineWebApp({ guards, ui, router, root })`、`mountWebApp({ strict, onError })`。
-- `defineMobxService`、`createServiceStore`、模块 `ready`、`handle.ready`。
+- `defineWeb({ guards, ui, router, root })`、`mountWebApp({ strict, onError })`。
+- 模块 `ready`、`handle.ready`；service 订阅统一用 `useServiceState`（`useSyncExternalStore`）。
+- `features/signin` 导出 `SigninDialog` / `SigninDialogProps` 与 `SigninDialogService`
+  契约；业务可实现该接口替换内置 `SigninService`。
 - 可选入口 `@taicode/common-web/http`。
 
 行为变化：
@@ -2032,6 +2080,10 @@ renderWebApp(app, { request, env }): Promise<{
 - 树级入口是 `RouteSearchOf<Routes, Path>`；组件的 `params` / `search` / `data` 一律只含
   当前节点，不再合并祖先。
 - `defineRoute` / `defineRoutes` 只来自 v2 路由模块；`app.ts` 的 v1 路由与页面类型移除。
+- 移除 `ServiceProvider` / `useService` / `useLocalService` / `useObserver` 及子路径
+  `services/service`、`hooks/use-observer`；`mobx` / `mobx-react-lite` 不再是依赖。
+  `AccessControl`、`SigninService`、`CachedFetchService` 改为普通类实现
+  `subscribe` / `snapshot`；`CacheApi`、`SideCache` 退化为普通工具类（不注册进模块图）。
 
 没有移除：`mountWebApp`、`startWebApp`、`useServiceState` 继续可用；旧扁平路由按第 10
 节迁移清单平移。
@@ -2041,7 +2093,7 @@ renderWebApp(app, { request, env }): Promise<{
 ### 10.1 目标形态
 
 ```tsx
-export const app = defineWebApp({
+export const app = defineWeb({
   clients: [http],
   services: [account, globalVariable, eventClass, emailProvider, template],
   guards: [validateLocale, requireAuth, requirePermission],
@@ -2060,7 +2112,9 @@ export const app = defineWebApp({
 - 组合根集中声明 client / service / guard / route 树 / shell。
 - locale 是顶层分组；登录、管理、404 都挂在它下面。
 - 鉴权与权限策略集中在 `guards`；路由树只写 `meta`。
-- 页面文件保持现有写法，先不动 `useService` / `useLocalService` / `observer`。
+- 页面从节点 props / `useWebCore().services` 取 service，状态订阅用 `useServiceState`；
+  页面里的 MobX `observer` / `useObserver` 逐步替换为 `useServiceState`；common-web 不再
+  依赖 MobX，也不引入新的状态库。
 
 ### 10.2 notice 现有用法 → 内核写法
 
@@ -2068,7 +2122,7 @@ notice 当前直接写 TanStack 文件路由；迁移后只写内核 DSL，DSL �
 
 | 当前（TanStack） | 迁移后（内核） |
 | --- | --- |
-| `rootRoute` | 应用根（`defineWebApp` 的 shell + ui） |
+| `rootRoute` | 应用根（`defineWeb` 的 shell + ui） |
 | `'/{-$locale}'` | `defineRoute({ path: '/:locale?', children })`；locale 由全局 `validateLocale` 守卫处理 |
 | `/manage` + `Outlet` | `defineRoute({ path: 'manage', title, component: dashboardView, meta: { requiresAuth: true }, children })`；组件把 `children` 放在原 `Outlet` 的位置 |
 | `indexRoute` | `defineRoute({ path: '', title, component })`，只挂在没有 `component` 的分组下 |
@@ -2106,7 +2160,7 @@ const requirePermission = defineGuard({
   },
 })
 
-defineWebApp({ guards: [validateLocale, requireAuth, requirePermission], ... })
+defineWeb({ guards: [validateLocale, requireAuth, requirePermission], ... })
 ```
 
 ### 10.3 守卫与 locale
@@ -2117,16 +2171,16 @@ defineWebApp({ guards: [validateLocale, requireAuth, requirePermission], ... })
   i18next。
 - 登录重定向保留 `redirect` query，登录成功后回到原地址；守卫里用 `currentHref()`
   生成，避免只带路径丢掉 query / hash。
-- 权限由 `meta.permission` 驱动，权限守卫只在 `defineWebApp` 注册一次；新增路由只需在
+- 权限由 `meta.permission` 驱动，权限守卫只在 `defineWeb` 注册一次；新增路由只需在
   路由树上写 `meta`，不会漏掉鉴权。
-- 守卫缓存放模块级 Map / MobX service，键包含用户与会话版本；登出时清空。
+- 守卫缓存放模块级 Map / service，键包含用户与会话版本；登出时清空。
 
 ### 10.4 迁移步骤与回滚
 
 | 步骤 | 内容 | 验收 | 回滚 |
 | --- | --- | --- | --- |
 | 0 | 记录现有路由、URL 形态、权限矩阵、关键截图；跑现有 e2e | 基线可重复 | — |
-| 1 | 加 `defineMobxService` 包装与 ServiceProvider 桥接；试点页不改页面代码 | 试点页数据、HMR、错误态正常 | 保留旧入口 |
+| 1 | service 改为 `subscribe` / `snapshot` 契约，试点页用 `useServiceState` 订阅 | 试点页数据、HMR、错误态正常 | 保留旧入口 |
 | 2 | 新入口（独立 html 或独立 build）只放 shell + 3 条路由 | 直接访问、刷新、locale、404 正常 | 删新入口即可 |
 | 3 | 全量平移路由树；页面文件不动；新入口跑通全路由 | 10.6 清单通过 | 继续用旧入口 |
 | 4 | 切换默认入口；移除 `createFileRoute` 文件路由与旧路由声明（引擎保留）；配置 SPA fallback | 生产预发冒烟通过 | 回退构建产物与入口 |
@@ -2205,7 +2259,7 @@ defineWebApp({ guards: [validateLocale, requireAuth, requirePermission], ... })
 | 0 | 契约与类型骨架：URL 语义测试、统一路由模型（page / group / redirect）、`defineRoute` 字面量/元组、`WebRouteComponentProps` 类型测试、引擎编译映射与排名用例 | 契约测试先红后绿；类型示例可编译；公共入口只暴露新模型 |
 | 1 | 路由编译层：树模型 → 引擎路由树、嵌套渲染（component + children）、节点 props 注入、默认 history、滚动/焦点 | demo 有嵌套示例；运行时与类型测试通过；每个节点组件能拿到自己的 params/search/data |
 | 1.5 | 全局守卫（`beforeLoad`）、`defineSearch`、redirect、`loader`、`head`、UI 槽位、叶子 loading/error | 守卫、search、loader、head 测试通过；notice 路由可平移到测试桩 |
-| 2 | ServiceProvider 桥接、`defineMobxService`、`ready`、`createServiceStore`、shell env | notice 试点页不改页面代码可跑；生命周期测试通过 |
+| 2 | service 订阅契约（`subscribe` / `snapshot` + `useSyncExternalStore`）、页面级 service、`ready`、shell env | 试点页用 `useServiceState` 跑通；生命周期测试通过 |
 | 3 | 可选 `http`、启动失败界面、`strict/onError`、service `key` | 独立入口构建通过；文档与示例补齐 |
 | 4 | notice 正式迁移 | 10.6 全量通过；旧路由声明移除，引擎保留 |
 | 5 | SSR / SSG（未排期）：`renderWebApp`、请求上下文、注水、静态枚举 | 首屏 SSR 与静态产出符合 8.4 |

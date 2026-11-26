@@ -61,7 +61,7 @@ export type WebShell = ComponentType<WebShellProps>
 /**
  * 路由组件能拿到的完整 core：应用级 env、路由器，以及按模块名索引的 service 映射。
  *
- * `services` 的键来自 `defineWebApp({ services })`，页面用 `core.services.todos` 直接取；
+ * `services` 的键来自 `defineWeb({ services })`，页面用 `core.services.todos` 直接取；
  * 模块层只开放 service，client 不暴露给页面。
  */
 export interface WebCore<

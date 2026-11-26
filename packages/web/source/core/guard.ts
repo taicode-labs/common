@@ -2,7 +2,7 @@ import type { WebModule, WebViewOf } from './define.js'
 import type { WebRouteMatch } from './route.js'
 
 /**
- * 守卫（设计文档 5.4）：在 `defineWebApp` 注册一次，每次导航按顺序执行。
+ * 守卫（设计文档 5.4）：在 `defineWeb` 注册一次，每次导航按顺序执行。
  *
  * 路由节点只声明 `meta`，守卫读取合并后的 meta 决定行为；这样鉴权策略集中在一处，
  * 新增路由不会漏挂守卫。

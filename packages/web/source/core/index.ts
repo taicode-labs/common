@@ -72,7 +72,7 @@ export type {
   WebRouteSummary,
 } from './route.js'
 
-export { defineWebApp, defineWebShell, startWebApp } from './app.js'
+export { defineWeb, defineWebShell, startWebApp } from './app.js'
 export type {
   StartWebAppOptions,
   WebApp,

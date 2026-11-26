@@ -23,7 +23,7 @@ npm install @taicode/common-web
 组件会自动检测 `onClick` 返回的 Promise，在异步操作期间显示 loading 状态：
 
 ```tsx
-import { LoadingButton } from '@taicode/common-web/loading-button'
+import { LoadingButton } from '@taicode/common-web/components/loading-button'
 
 function MyComponent() {
   const handleSave = async () => {
@@ -43,7 +43,7 @@ function MyComponent() {
 通过 `as` 参数支持任意按钮组件，保持原组件的样式和功能：
 
 ```tsx
-import { LoadingButton } from '@taicode/common-web/loading-button'
+import { LoadingButton } from '@taicode/common-web/components/loading-button'
 import { Button } from '@/components/ui/button' // 你的按钮组件
 
 function MyComponent() {
@@ -60,7 +60,7 @@ function MyComponent() {
 通过 `loading` prop 手动控制加载状态：
 
 ```tsx
-import { LoadingButton } from '@taicode/common-web/loading-button'
+import { LoadingButton } from '@taicode/common-web/components/loading-button'
 
 function MyComponent() {
   const [loading, setLoading] = useState(false)
@@ -138,7 +138,7 @@ function MyComponent() {
 
 ```tsx
 import * as Dialog from '@radix-ui/react-dialog'
-import { LoadingButton } from '@taicode/common-web/loading-button'
+import { LoadingButton } from '@taicode/common-web/components/loading-button'
 
 <Dialog.Root>
   <Dialog.Trigger asChild>
@@ -151,7 +151,7 @@ import { LoadingButton } from '@taicode/common-web/loading-button'
 
 ```tsx
 import { Button as ChakraButton } from '@chakra-ui/react'
-import { LoadingButton } from '@taicode/common-web/loading-button'
+import { LoadingButton } from '@taicode/common-web/components/loading-button'
 
 <LoadingButton
   as={ChakraButton}
@@ -166,7 +166,7 @@ import { LoadingButton } from '@taicode/common-web/loading-button'
 
 ```tsx
 import { Button as MuiButton } from '@mui/material'
-import { LoadingButton } from '@taicode/common-web/loading-button'
+import { LoadingButton } from '@taicode/common-web/components/loading-button'
 
 <LoadingButton
   as={MuiButton}

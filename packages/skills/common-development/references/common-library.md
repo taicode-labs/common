@@ -33,12 +33,12 @@ import { RedisQueueProvider } from '@taicode/common-server/redis-queue'
 ```ts
 import { LoadingButton } from '@taicode/common-web/components/loading-button'
 import { Signin } from '@taicode/common-web/features/signin'
-import { useMobile } from '@taicode/common-web/hooks/use-mobile'
-import { Service } from '@taicode/common-web/services/service'
+import { useIsMobile } from '@taicode/common-web/hooks/use-mobile'
+import { defineService, useServiceState } from '@taicode/common-web/core'
 import '@taicode/common-web/styles.css'
 ```
 
-当前能力按 `components`、`features`、`hooks`、`services`、`utils`、`layout` 分类。UI 组件优先遵循目标项目已有方案，不把 common-web 当成所有页面组件的倾倒目录。
+当前能力按 `core`、`ui`、`components`、`features`、`services`、`hooks`、`utils`、`layout` 分类：`ui` 是无业务语义的 shadcn 原语，`components` 才有业务语义，`services` 只放注册进模块图的服务（缓存、头像这类封装在 `utils`）。UI 组件优先遵循目标项目已有方案，不把 common-web 当成所有页面组件的倾倒目录。
 
 ## 抽象晋升门槛
 

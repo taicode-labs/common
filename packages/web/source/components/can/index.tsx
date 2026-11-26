@@ -1,6 +1,6 @@
-import { observer } from 'mobx-react-lite'
 import type { ReactNode } from 'react'
 
+import { useServiceState } from '../../core/use-service-state.js'
 import { useAccessControl } from '../../services/access-control/index.js'
 
 export type CanProps = {
@@ -19,12 +19,15 @@ export type CanProps = {
  * 判定 key 与后端完全一致（service + operation），不存在第二份权限事实。
  * 这里只负责减少不可用操作，不承担安全职责——服务端网关仍会拦截。
  */
-export const Can = observer(function Can(props: CanProps) {
+export function Can(props: CanProps) {
   const accessControl = useAccessControl()
+
+  // 订阅加载结果：快照就绪后此组件重新渲染
+  useServiceState(accessControl)
 
   if (!accessControl.can(props.service, props.operation)) {
     return <>{props.fallback ?? null}</>
   }
 
   return <>{props.children}</>
-})
+}

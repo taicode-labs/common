@@ -1,5 +1,4 @@
-import React, { useRef, useMemo, useCallback } from 'react'
-import { observer } from 'mobx-react-lite'
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import {
@@ -10,9 +9,11 @@ import {
 } from '@heroicons/react/24/outline'
 
 import { SigninService } from './service.js'
+import type { SigninState } from './service.js'
 import type { SigninApi } from './types.js'
 import { SigninContext } from './context.js'
-import { ServiceProvider } from '../../services/service/index.js'
+import { useServiceState } from '../../core/use-service-state.js'
+import type { ServiceStore } from '../../core/use-service-state.js'
 
 export { useSignin } from './context.js'
 
@@ -112,16 +113,36 @@ const Button = ({ variant = 'primary', className = '', children, ...props }: But
 }
 
 /**
+ * 登录弹窗需要的服务契约。
+ *
+ * 组件只依赖这个接口；业务可以用自己的实现（适配已有认证系统），
+ * 不必使用内置的 `SigninService`，直接结构满足即可。
+ */
+export interface SigninDialogService extends ServiceStore<SigninState> {
+  /** 弹窗是否打开（`dialogStatus !== 'idle'`） */
+  readonly isDialogOpen: boolean
+  /** 当前登录页地址；没有票据时为 null */
+  readonly signinUrl: string | null
+  /** 发起登录，返回需要打开的登录页地址；失败返回 null */
+  start(): Promise<string | null>
+  /** 关闭弹窗（保留票据状态） */
+  closeDialog(): Promise<void>
+  /** 取消登录流程并清空票据 */
+  cancel(): Promise<void>
+}
+
+/**
  * 登录状态弹窗组件
  */
-interface SigninDialogProps {
-  service: SigninService
+export interface SigninDialogProps {
+  service: SigninDialogService
   texts: Required<SigninDialogTexts>
 }
 
-const SigninDialog = observer((props: SigninDialogProps) => {
+export const SigninDialog = (props: SigninDialogProps): React.ReactElement => {
   const { service, texts } = props
-  const title = texts[`${service.dialogStatus}Title` as keyof SigninDialogTexts] ?? texts.waitingTitle
+  const state = useServiceState(service)
+  const title = texts[`${state.dialogStatus}Title` as keyof SigninDialogTexts] ?? texts.waitingTitle
 
   // 禁止关闭弹窗，防止用户误操作
   const preventClose = () => {
@@ -323,7 +344,7 @@ const SigninDialog = observer((props: SigninDialogProps) => {
         <XCircleIcon className="size-16 text-red-600 dark:text-red-400" />
       </motion.div>
       <p className="text-base font-semibold text-[var(--destructive)]">
-        {service.errorMessage || texts.errorDescription}
+        {state.errorMessage || texts.errorDescription}
       </p>
       <div className="mt-2 flex gap-2">
         <Button variant="primary" onClick={handleRetry}>
@@ -419,19 +440,19 @@ const SigninDialog = observer((props: SigninDialogProps) => {
           </DialogPrimitive.Title>
           <div className="flex flex-col items-center justify-center py-8">
             <AnimatePresence mode="wait">
-              {service.dialogStatus === 'opening' && <OpeningState />}
-              {service.dialogStatus === 'waiting' && <WaitingState />}
-              {service.dialogStatus === 'success' && <SuccessState />}
-              {service.dialogStatus === 'error' && <ErrorState />}
-              {service.dialogStatus === 'cancelled' && <CancelledState />}
-              {service.dialogStatus === 'expired' && <ExpiredState />}
+              {state.dialogStatus === 'opening' && <OpeningState />}
+              {state.dialogStatus === 'waiting' && <WaitingState />}
+              {state.dialogStatus === 'success' && <SuccessState />}
+              {state.dialogStatus === 'error' && <ErrorState />}
+              {state.dialogStatus === 'cancelled' && <CancelledState />}
+              {state.dialogStatus === 'expired' && <ExpiredState />}
             </AnimatePresence>
           </div>
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
   )
-})
+}
 
 /**
  * 登录弹窗 Provider
@@ -445,15 +466,16 @@ interface SigninDialogProviderProps {
   texts?: SigninDialogTexts
 }
 
-export const SigninDialogProvider = observer((props: SigninDialogProviderProps) => {
+export const SigninDialogProvider = (props: SigninDialogProviderProps): React.ReactElement => {
   const { children, apis: apiConfig, texts: customTexts } = props
 
-  // 创建服务实例，使用 useRef 保持引用稳定
-  const signinService = useRef<SigninService>()
-  if (!signinService.current) {
-    signinService.current = new SigninService(apiConfig)
-    signinService.current.init()
-  }
+  // 挂载级 service：实例随 Provider 存在，卸载时 dispose；不注册进任何容器
+  const [signinService] = useState(() => new SigninService(apiConfig))
+
+  useEffect(() => {
+    void signinService.init()
+    return () => { signinService.dispose() }
+  }, [signinService])
 
   // 合并默认文案和自定义文案
   const texts = useMemo(() => ({
@@ -462,11 +484,11 @@ export const SigninDialogProvider = observer((props: SigninDialogProviderProps) 
   }), [customTexts])
 
   const handleSignin = useCallback(async () => {
-    const url = await signinService.current?.start()
+    const url = await signinService.start()
     if (url) {
       window.open(url, '_blank')
     }
-  }, [])
+  }, [signinService])
 
   const contextValue = useMemo(() => ({
     signin: handleSignin
@@ -474,10 +496,8 @@ export const SigninDialogProvider = observer((props: SigninDialogProviderProps) 
 
   return (
     <SigninContext.Provider value={contextValue}>
-      <ServiceProvider services={[{ provide: SigninService, useValue: signinService.current! }]}>
-        {children}
-        {signinService.current && <SigninDialog service={signinService.current} texts={texts} />}
-      </ServiceProvider>
+      {children}
+      <SigninDialog service={signinService} texts={texts} />
     </SigninContext.Provider>
   )
-})
+}

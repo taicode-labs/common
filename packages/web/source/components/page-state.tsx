@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { LoaderCircleIcon, PlusIcon } from 'lucide-react'
 
-import { Button } from './button.js'
+import { Button } from '../ui/button.js'
 
 export interface EmptyProps {
   icon?: ReactNode

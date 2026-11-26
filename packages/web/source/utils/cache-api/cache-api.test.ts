@@ -1,15 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { runInAction, configure } from 'mobx'
 import { CacheApi } from './cache-api.js'
-
-// 配置 MobX 在测试环境中的行为
-configure({
-  enforceActions: 'never',
-  computedRequiresReaction: false,
-  reactionRequiresObservable: false,
-  observableRequiresReaction: false,
-  disableErrorBoundaries: true
-})
 
 describe('CacheApi', () => {
   let mockApiFunc: ReturnType<typeof vi.fn<(param: string, ...rest: unknown[]) => Promise<unknown>>>
@@ -257,39 +247,23 @@ describe('CacheApi', () => {
     })
   })
 
-  describe('MobX 集成', () => {
-    it('value 应该是一个 computed 属性', () => {
-      // 通过检查属性描述符来验证这是一个 computed 属性
+  describe('订阅', () => {
+    it('value 应该通过 getter 暴露且只读', () => {
       const descriptor = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(cacheApi), 'value')
       expect(descriptor).toBeDefined()
       expect(descriptor?.get).toBeDefined()
       expect(descriptor?.set).toBeUndefined()
     })
 
-    it('value 变化应该触发 MobX 反应', async () => {
-      let lastValue: unknown = undefined
-
-      // 创建一个简单的反应来监听 value 变化
-      const disposer = runInAction(() => {
-        const reaction = () => {
-          lastValue = cacheApi.value
-        }
-
-        // 初始调用
-        reaction()
-
-        return reaction
-      })
+    it('状态变化应该通知订阅者', async () => {
+      const states: unknown[] = []
+      const unsubscribe = cacheApi.subscribe(() => { states.push(cacheApi.value) })
 
       mockApiFunc.mockResolvedValue('new-value')
       await cacheApi.call('test', 1)
 
-      // 清理
-      if (typeof disposer === 'function') {
-        disposer()
-      }
-
-      expect(lastValue).toBe('new-value')
+      unsubscribe()
+      expect(states.at(-1)).toBe('new-value')
     })
   })
 

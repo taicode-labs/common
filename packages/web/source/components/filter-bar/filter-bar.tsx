@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Plus, X } from 'lucide-react'
 
-import { Popover, PopoverContent, PopoverTrigger } from '../popover.js'
+import { Popover, PopoverContent, PopoverTrigger } from '../../ui/popover.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 
 import type { ReactElement, ReactNode } from 'react'

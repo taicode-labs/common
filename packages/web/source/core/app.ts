@@ -118,7 +118,7 @@ type UnionToIntersection<Union> = (Union extends unknown ? (value: Union) => voi
 type DefinitionEnv<Clients extends readonly WebClientModule[]> = [ClientEnv<Clients[number]>] extends [never] ? object : UnionToIntersection<ClientEnv<Clients[number]>> & object
 
 /**
- * `defineWebApp()` 的产物：一份可被 `startWebApp` / `mountWebApp` 消费的定义。
+ * `defineWeb()` 的产物：一份可被 `startWebApp` / `mountWebApp` 消费的定义。
  *
  * 它**不可变**且**没有状态**——同一个应用可以装配多次（测试里换一份 env 重跑就是这样），
  * 每次装配都从这份定义重新开始。
@@ -146,11 +146,11 @@ export type WebAppServices<App extends WebApp> = App[typeof WEB_APP_SERVICES]
 function assertSlot(slot: string, layer: WebLayer, modules: readonly WebModule[] | undefined): void {
   if (modules === undefined) return
   if (!Array.isArray(modules)) {
-    throw new Error(`[web] defineWebApp 的 ${slot} 必须是数组（没有就省略）`)
+    throw new Error(`[web] defineWeb 的 ${slot} 必须是数组（没有就省略）`)
   }
   for (const module of modules) {
     if (module?.layer !== layer) {
-      throw new Error(`[web] defineWebApp 的 ${slot} 只接受 ${layer} 模块，收到 ${String(module?.layer)} "${String(module?.name)}"`)
+      throw new Error(`[web] defineWeb 的 ${slot} 只接受 ${layer} 模块，收到 ${String(module?.layer)} "${String(module?.name)}"`)
     }
   }
 }
@@ -163,7 +163,7 @@ function assertSlot(slot: string, layer: WebLayer, modules: readonly WebModule[]
 function routePlanOf(routes: readonly WebAppRoute[] | undefined): readonly WebRoutePlanNode[] {
   if (routes === undefined) return []
   if (!Array.isArray(routes)) {
-    throw new Error('[web] defineWebApp 的 routes 必须是数组（没有路由就省略）')
+    throw new Error('[web] defineWeb 的 routes 必须是数组（没有路由就省略）')
   }
   return planRoutes(routes)
 }
@@ -172,7 +172,7 @@ function routePlanOf(routes: readonly WebAppRoute[] | undefined): readonly WebRo
  * 声明一个 web 应用。
  *
  * ```ts
- * export const app = defineWebApp({
+ * export const app = defineWeb({
  *   clients: [http],
  *   services: [todos],
  *   routes: [
@@ -186,9 +186,9 @@ function routePlanOf(routes: readonly WebAppRoute[] | undefined): readonly WebRo
  * `routes` 与 `services` / `clients` 都是入口；路由组件不进入模块图，运行时通过
  * `useWebCore()` 取实例。
  */
-export function defineWebApp<Clients extends readonly WebClientModule[] = [], Services extends readonly WebServiceModule[] = []>(definition: WebAppDefinition<Clients, Services>): WebApp<DefinitionEnv<Clients>, Clients, Services> {
+export function defineWeb<Clients extends readonly WebClientModule[] = [], Services extends readonly WebServiceModule[] = []>(definition: WebAppDefinition<Clients, Services>): WebApp<DefinitionEnv<Clients>, Clients, Services> {
   if (definition == null) {
-    throw new Error('[web] defineWebApp 需要定义对象')
+    throw new Error('[web] defineWeb 需要定义对象')
   }
   assertSlot('clients', 'client', definition.clients)
   assertSlot('services', 'service', definition.services)
@@ -426,7 +426,7 @@ function prepareContext(
  */
 export async function startWebApp<Env extends object = object>(app: WebApp<Env>, options: StartWebAppOptions<Env>): Promise<WebAppHandle> {
   if (app == null || app.definition == null) {
-    throw new Error('[web] startWebApp 需要 defineWebApp 的产物')
+    throw new Error('[web] startWebApp 需要 defineWeb 的产物')
   }
 
   const routePlan = routePlanOf(app.definition.routes)

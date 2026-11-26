@@ -1,6 +1,6 @@
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-react'
 
-import { Button } from '../button.js'
+import { Button } from '../../ui/button.js'
 
 export interface PaginationProps {
   /**

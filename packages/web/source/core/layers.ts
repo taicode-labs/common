@@ -6,7 +6,7 @@ import { defineLayerPolicy } from '@taicode/common-base/module'
  * | layer | 放什么 | 允许依赖 | 输入 |
  * | --- | --- | --- | --- |
  * | `client` | HTTP / WebSocket / 持久化等外部适配器 | 无 | `env` |
- * | `service` | MobX 状态 + 业务规则，**不依赖 React** | client / service | 无 |
+ * | `service` | 状态 + 业务规则，**不依赖 React** | client / service | 无 |
  * | `react:router` | common 内置路由器：按 routes 组装路由表；组件由路由声明直接持有 | service | 无 |
  * | `react:app` | common 内置根应用：路由出口、Suspense、error boundary | react:router / service | 无 |
  *

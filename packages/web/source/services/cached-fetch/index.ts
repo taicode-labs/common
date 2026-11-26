@@ -1,9 +1,15 @@
-import { action, observable, runInAction } from 'mobx'
 import { Service } from '@taicode/common-base/service'
 
 interface CachedResult<T> {
   data: T
   expiresAt: number
+}
+
+/** 供 `useServiceState` 订阅的只读状态 */
+export type CachedFetchState<TData> = {
+  readonly inited: boolean
+  readonly loading: boolean
+  readonly data: TData | undefined
 }
 
 /**
@@ -12,7 +18,7 @@ interface CachedResult<T> {
  * 子类通过实现 `fetch` 方法定义数据获取逻辑，基类负责：
  * - 基于 cache key 的 TTL 缓存
  * - 相同 key 的并发请求去重
- * - observable 状态管理
+ * - 可订阅的状态（`subscribe` / `snapshot`），不依赖状态库
  *
  * @typeParam TData - 缓存的数据类型
  * @typeParam TParams - 查询参数类型（用于生成 cache key）
@@ -33,18 +39,34 @@ export abstract class CachedFetchService<
 > extends Service {
   protected cacheTTLMs = 5_000
 
-  @observable
-  public accessor inited = false
+  private state: CachedFetchState<TData> = { inited: false, loading: false, data: undefined }
 
-  @observable
-  public accessor loading = false
-
-  @observable.ref
-  public accessor data: TData | undefined
+  private readonly listeners = new Set<() => void>()
 
   private cache = new Map<string, CachedResult<TData>>()
   private inflight = new Map<string, Promise<TData>>()
   private lastKey: string | null = null
+
+  public get inited(): boolean {
+    return this.state.inited
+  }
+
+  public get loading(): boolean {
+    return this.state.loading
+  }
+
+  public get data(): TData | undefined {
+    return this.state.data
+  }
+
+  /** 稳定引用，可直接交给 `useServiceState` */
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener)
+    return () => { this.listeners.delete(listener) }
+  }
+
+  /** 未变化时返回同一引用 */
+  snapshot = (): CachedFetchState<TData> => this.state
 
   /**
    * 子类实现：实际的数据获取逻辑
@@ -65,7 +87,6 @@ export abstract class CachedFetchService<
   /**
    * 执行查询（带缓存和去重）
    */
-  @action
   public async query(params: TParams): Promise<TData> {
     const key = this.cacheKey(params)
 
@@ -73,9 +94,7 @@ export abstract class CachedFetchService<
     if (this.lastKey === key) {
       const cached = this.cache.get(key)
       if (cached && cached.expiresAt > this.now()) {
-        runInAction(() => {
-          this.data = cached.data
-        })
+        this.commit({ data: cached.data })
         return cached.data
       }
 
@@ -83,17 +102,13 @@ export abstract class CachedFetchService<
       const pending = this.inflight.get(key)
       if (pending) {
         const result = await pending
-        runInAction(() => {
-          this.data = result
-        })
+        this.commit({ data: result })
         return result
       }
     }
 
     this.lastKey = key
-    runInAction(() => {
-      this.loading = true
-    })
+    this.commit({ loading: true })
 
     const request = this.fetch(params)
       .then((result) => {
@@ -102,16 +117,12 @@ export abstract class CachedFetchService<
           expiresAt: this.now() + this.cacheTTLMs,
         }
         this.cache.set(key, cached)
-        runInAction(() => {
-          this.data = result
-        })
+        this.commit({ data: result })
         return result
       })
       .finally(() => {
         this.inflight.delete(key)
-        runInAction(() => {
-          this.loading = false
-        })
+        this.commit({ loading: false })
       })
 
     this.inflight.set(key, request)
@@ -121,7 +132,6 @@ export abstract class CachedFetchService<
   /**
    * 清除缓存
    */
-  @action
   public clearCache() {
     this.cache.clear()
     this.inflight.clear()
@@ -129,9 +139,12 @@ export abstract class CachedFetchService<
   }
 
   public async init(): Promise<boolean> {
-    runInAction(() => {
-      this.inited = true
-    })
+    this.commit({ inited: true })
     return true
+  }
+
+  private commit(patch: Partial<CachedFetchState<TData>>): void {
+    this.state = { ...this.state, ...patch }
+    for (const listener of this.listeners) listener()
   }
 }

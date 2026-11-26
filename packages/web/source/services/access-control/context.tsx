@@ -23,7 +23,7 @@ export function AccessControlProvider(props: AccessControlProviderProps) {
   )
 }
 
-/** 读取当前应用的访问控制实例；读取 observable 字段即可获得自动重渲染 */
+/** 读取当前应用的访问控制实例；需要随加载结果重渲染时用 `useServiceState(control)` 订阅 */
 export function useAccessControl(): AccessControl {
   const control = useContext(AccessControlContext)
 

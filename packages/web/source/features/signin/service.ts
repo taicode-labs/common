@@ -1,5 +1,4 @@
-import { computed, observable, runInAction, reaction } from 'mobx'
-import { Service, debounce, Disposer } from '@taicode/common-base'
+import { Service, debounce } from '@taicode/common-base'
 
 import type { SigninApi, ApplySigninResult, CheckStatusResult, SigninStatus } from './types.js'
 
@@ -27,6 +26,23 @@ interface PersistedState {
   timestamp: number
 }
 
+/** 供 `useServiceState` 订阅的只读状态 */
+export type SigninState = {
+  readonly inited: boolean
+  readonly dialogStatus: SigninDialogStatus
+  readonly errorMessage: string
+  readonly ticket: ApplySigninResult | null
+  readonly check: CheckStatusResult | null
+}
+
+const INITIAL_STATE: SigninState = {
+  inited: false,
+  dialogStatus: 'idle',
+  errorMessage: '',
+  ticket: null,
+  check: null,
+}
+
 const DEFAULT_CONFIG: Required<SigninServiceConfig> = {
   pollInterval: 2000,
   errorAutoCloseDelay: 3000,
@@ -35,28 +51,22 @@ const DEFAULT_CONFIG: Required<SigninServiceConfig> = {
 
 const STORAGE_KEY = '__signin_service_state__'
 
+/**
+ * 登录服务：票据申请、状态轮询、弹窗状态与持久化。
+ *
+ * 订阅走 `subscribe` / `snapshot`（6.1 契约）；状态变化显式 `commit`，
+ * 不再依赖状态库的 reaction 自动保存。
+ */
 export class SigninService extends Service {
-  @observable
-  public accessor inited: boolean = false
+
+  private state: SigninState = INITIAL_STATE
+
+  private readonly listeners = new Set<() => void>()
 
   private isPolling: boolean = false
-  private readonly disposer = new Disposer()
   private readonly apiConfig: SigninApi
   private readonly config: Required<SigninServiceConfig>
   private pollingTimer: ReturnType<typeof setTimeout> | null = null
-
-  @observable.ref
-  private accessor check: CheckStatusResult | null = null
-
-  @observable.ref
-  private accessor ticket: ApplySigninResult | null = null
-
-  // UI 状态管理
-  @observable
-  public accessor dialogStatus: SigninDialogStatus = 'idle'
-
-  @observable
-  public accessor errorMessage: string = ''
 
   constructor(apiConfig: SigninApi, config: SigninServiceConfig = {}) {
     super()
@@ -64,24 +74,49 @@ export class SigninService extends Service {
     this.config = { ...DEFAULT_CONFIG, ...config }
   }
 
-  @computed
+  /** 稳定引用，可直接交给 `useServiceState` */
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener)
+    return () => { this.listeners.delete(listener) }
+  }
+
+  /** 未变化时返回同一引用 */
+  snapshot = (): SigninState => this.state
+
+  public get inited(): boolean {
+    return this.state.inited
+  }
+
+  public get check(): CheckStatusResult | null {
+    return this.state.check
+  }
+
+  public get ticket(): ApplySigninResult | null {
+    return this.state.ticket
+  }
+
+  public get dialogStatus(): SigninDialogStatus {
+    return this.state.dialogStatus
+  }
+
+  public get errorMessage(): string {
+    return this.state.errorMessage
+  }
+
   public get status(): SigninStatus | null {
     if (this.ticket == null) return null
     if (this.check == null) return null
     return this.check.status
   }
 
-  @computed
   public get signinUrl(): string | null {
     return this.ticket?.signinUrl ?? null
   }
 
-  @computed
   public get isDialogOpen(): boolean {
     return this.dialogStatus !== 'idle'
   }
 
-  @computed
   public get hasActiveTicket(): boolean {
     return this.ticket != null
   }
@@ -92,6 +127,26 @@ export class SigninService extends Service {
   private isTicketExpired(ticket: ApplySigninResult): boolean {
     const expiredTime = new Date(ticket.expiredTime)
     return new Date() > expiredTime
+  }
+
+  /**
+   * 提交状态变更并通知订阅者；`persist` 为 false 时只更新内存状态
+   */
+  private commit(patch: Partial<SigninState>, persist: boolean = true): void {
+    this.state = { ...this.state, ...patch }
+    for (const listener of this.listeners) listener()
+    if (persist) this.persist()
+  }
+
+  /**
+   * 只在需要恢复的状态时保存（等待或打开中且有有效票据），否则清理
+   */
+  private persist(): void {
+    if (this.ticket && (this.dialogStatus === 'waiting' || this.dialogStatus === 'opening')) {
+      this.saveState()
+    } else {
+      this.clearPersistedState()
+    }
   }
 
   /**
@@ -127,18 +182,16 @@ export class SigninService extends Service {
 
       // 检查票据是否存在且未过期（使用票据本身的过期时间）
       if (state.ticket && !this.isTicketExpired(state.ticket)) {
-        runInAction(() => {
-          this.ticket = state.ticket
-          this.dialogStatus = state.dialogStatus
-          this.errorMessage = state.errorMessage
-        })
+        this.commit({
+          ticket: state.ticket,
+          dialogStatus: state.dialogStatus,
+          errorMessage: state.errorMessage,
+        }, false)
 
         // 如果是等待或打开中状态，恢复轮询并显示弹窗
         if (state.dialogStatus === 'waiting' || state.dialogStatus === 'opening') {
           // 确保弹窗显示
-          runInAction(() => {
-            this.dialogStatus = 'waiting'
-          })
+          this.commit({ dialogStatus: 'waiting' }, false)
           this.watchTicketStatus()
         }
 
@@ -172,15 +225,12 @@ export class SigninService extends Service {
    * 设置错误状态
    */
   private setError(message: string, autoClose: boolean = true) {
-    runInAction(() => {
-      this.dialogStatus = 'error'
-      this.errorMessage = message
-    })
+    this.commit({ dialogStatus: 'error', errorMessage: message })
 
     if (autoClose) {
       setTimeout(() => {
         if (this.dialogStatus === 'error') {
-          runInAction(() => this.dialogStatus = 'idle')
+          this.commit({ dialogStatus: 'idle' })
         }
       }, this.config.errorAutoCloseDelay)
     }
@@ -202,10 +252,7 @@ export class SigninService extends Service {
    */
   private async handleAuthSuccess(token: string) {
     try {
-      runInAction(() => {
-        this.ticket = null
-        this.dialogStatus = 'success'
-      })
+      this.commit({ ticket: null, dialogStatus: 'success' })
       this.clearPersistedState()
 
       // 显示成功状态一段时间
@@ -215,10 +262,7 @@ export class SigninService extends Service {
         await this.apiConfig.onSuccess(token)
       }
 
-      runInAction(() => {
-        this.dialogStatus = 'idle'
-        this.errorMessage = ''
-      })
+      this.commit({ dialogStatus: 'idle', errorMessage: '' })
     } catch (error) {
       console.error('Auth success handler failed:', error)
       this.setError('Failed to complete authentication')
@@ -261,7 +305,7 @@ export class SigninService extends Service {
         const check = result.value
 
         // 更新检查结果
-        runInAction(() => this.check = check)
+        this.commit({ check })
 
         // 根据状态处理
         switch (check.status) {
@@ -277,10 +321,7 @@ export class SigninService extends Service {
           case 'Cancelled':
             this.stopPolling()
 
-            runInAction(() => {
-              this.dialogStatus = 'cancelled'
-              this.ticket = null
-            })
+            this.commit({ dialogStatus: 'cancelled', ticket: null })
             this.clearPersistedState()
 
             // 调用 onCancel 回调
@@ -295,23 +336,20 @@ export class SigninService extends Service {
             // 显示取消状态后自动关闭
             setTimeout(() => {
               if (this.dialogStatus === 'cancelled') {
-                runInAction(() => this.dialogStatus = 'idle')
+                this.commit({ dialogStatus: 'idle' })
               }
             }, this.config.errorAutoCloseDelay)
             break
 
           case 'Expired':
             this.stopPolling()
-            runInAction(() => {
-              this.dialogStatus = 'expired'
-              this.ticket = null
-            })
+            this.commit({ dialogStatus: 'expired', ticket: null })
             this.clearPersistedState()
 
             // 显示过期状态后自动关闭
             setTimeout(() => {
               if (this.dialogStatus === 'expired') {
-                runInAction(() => this.dialogStatus = 'idle')
+                this.commit({ dialogStatus: 'idle' })
               }
             }, this.config.errorAutoCloseDelay)
             break
@@ -358,10 +396,7 @@ export class SigninService extends Service {
       return null
     }
 
-    runInAction(() => {
-      this.dialogStatus = 'opening'
-      this.errorMessage = ''
-    })
+    this.commit({ dialogStatus: 'opening', errorMessage: '' })
 
     try {
       // 调用外部提供的申请票据方法
@@ -381,11 +416,7 @@ export class SigninService extends Service {
         return null
       }
 
-      runInAction(() => {
-        this.check = null
-        this.ticket = ticket
-        this.dialogStatus = 'waiting'
-      })
+      this.commit({ check: null, ticket, dialogStatus: 'waiting' })
 
       // 开始轮询
       this.watchTicketStatus()
@@ -405,10 +436,7 @@ export class SigninService extends Service {
   async closeDialog() {
     this.stopPolling()
     this.clearPersistedState()
-    runInAction(() => {
-      this.dialogStatus = 'idle'
-      this.errorMessage = ''
-    })
+    this.commit({ dialogStatus: 'idle', errorMessage: '' })
   }
 
   /**
@@ -428,42 +456,20 @@ export class SigninService extends Service {
     }
 
     this.clearPersistedState()
-    runInAction(() => {
-      this.ticket = null
-      this.check = null
-      this.dialogStatus = 'idle'
-      this.errorMessage = ''
-    })
+    this.commit({ ticket: null, check: null, dialogStatus: 'idle', errorMessage: '' })
   }
 
   /**
-   * 初始化服务
+   * 初始化服务：恢复持久化状态后开始对外可用
    */
   @debounce(100)
   public async init(): Promise<boolean> {
-    // 清理不登记到 disposer：`Disposer.dispose()` 是异步的（逐项 await），
-    // 而 `dispose()` 必须**同步**把持久化状态清掉（调用方通常不 await `dispose()`）。
-    // 延迟清理会把 `dispose()` 之后写入的持久化状态一并抹掉。
-
-    // 监听状态变化并自动保存
-    this.disposer.add(reaction(
-      () => ({
-        ticket: this.ticket,
-        dialogStatus: this.dialogStatus,
-        errorMessage: this.errorMessage
-      }),
-      () => {
-        // 只在需要恢复的状态时保存（等待或打开中且有有效票据）
-        if (this.ticket && (this.dialogStatus === 'waiting' || this.dialogStatus === 'opening')) {
-          this.saveState()
-        } else {
-          this.clearPersistedState()
-        }
-      },
-      { delay: 100 }))
-
-    // 尝试恢复持久化状态
+    // 恢复持久化状态（恢复过程中不重复写回）
     this.restoreState()
+
+    if (!this.state.inited) {
+      this.commit({ inited: true }, false)
+    }
 
     return true
   }
@@ -474,22 +480,14 @@ export class SigninService extends Service {
   private cleanup() {
     this.stopPolling()
     this.clearPersistedState()
-    runInAction(() => {
-      this.ticket = null
-      this.check = null
-      this.dialogStatus = 'idle'
-      this.errorMessage = ''
-    })
+    this.commit({ ...INITIAL_STATE, inited: this.state.inited }, false)
   }
 
   /**
-   * 销毁服务
-   *
-   * 顺序固定：先**同步** cleanup（清持久化状态 / 停轮询 / 复位 observable），再 flush disposer
-   * （释放 reaction）。反过来说：`cleanup` 不能进 `disposer` —— 那样它会晚一个微任务才跑。
+   * 销毁服务：先同步清理（清持久化状态 / 停轮询 / 复位状态），再释放订阅
    */
   public dispose() {
     this.cleanup()
-    void this.disposer.dispose()
+    this.listeners.clear()
   }
 }

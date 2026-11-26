@@ -1,6 +1,6 @@
 import { RefreshCwIcon, XIcon, SearchIcon } from 'lucide-react'
 
-import { Button } from '../button.js'
+import { Button } from '../../ui/button.js'
 
 type RefreshButtonProps = {
   onClick: () => void

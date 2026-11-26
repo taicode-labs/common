@@ -9,7 +9,8 @@ export interface ServiceStore<State> {
 /**
  * 订阅 service 的状态快照。
  *
- * 参数就是页面模块在 create 时闭包传入的 service 实例，没有容器查找。
+ * 参数由调用方传入（路由节点 props、`useWebCore().services` 或组件自己创建的实例），
+ * 没有容器查找。
  * `subscribe` / `snapshot` 需要是稳定引用（类字段箭头函数，或在 create 里 bind），
  * 否则每次渲染都会退订重订。
  */

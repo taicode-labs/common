@@ -10,8 +10,8 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '../../components/alert-dialog.js'
-import { buttonVariants } from '../../components/button.js'
+} from '../../ui/alert-dialog.js'
+import { buttonVariants } from '../../ui/button.js'
 import type { VariantProps } from 'class-variance-authority'
 
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'

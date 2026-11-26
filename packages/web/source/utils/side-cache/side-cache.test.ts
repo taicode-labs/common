@@ -1,5 +1,4 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { runInAction } from 'mobx'
 import { SideCache } from './side-cache.js'
 
 describe('SideCache', () => {
@@ -322,19 +321,15 @@ describe('SideCache', () => {
       expect(cache.empty).toBe(true)
     })
 
-    it('应该在 MobX action 中正确更新状态', () => {
+    it('应该能连续更新与清理状态', () => {
       const mockFunc = vi.fn(() => 'action-result')
       const key = 'action-key'
 
-      runInAction(() => {
-        cache.handle(key, mockFunc)
-      })
+      cache.handle(key, mockFunc)
 
       expect(cache.value).toBe('action-result')
 
-      runInAction(() => {
-        cache.clear(key)
-      })
+      cache.clear(key)
 
       expect(cache.value).toBe(undefined)
       expect(cache.empty).toBe(true)

@@ -1,7 +1,7 @@
 import { lazy } from 'react'
 import { describe, expect, it } from 'vitest'
 
-import { defineWebApp, defineWebShell, startWebApp } from './app.js'
+import { defineWeb, defineWebShell, startWebApp } from './app.js'
 import { defineClient, defineService, defineWebModule, getWebModuleDefinition } from './define.js'
 import { webLayers } from './layers.js'
 import { defineRoute } from './route.js'
@@ -59,7 +59,7 @@ function createGraph(): TestGraph {
 }
 
 function appOf(graph: TestGraph) {
-  return defineWebApp({
+  return defineWeb({
     clients: [graph.http],
     services: [graph.account],
     routes: graph.routes,
@@ -132,29 +132,29 @@ describe('defineRoute', () => {
   })
 })
 
-describe('defineWebApp', () => {
+describe('defineWeb', () => {
   it('routes 的每一项都必须由 defineRoute 创建', () => {
-    expect(() => defineWebApp({ routes: [{ path: '/', title: '首页', component: Page }] } as never)).toThrow('未经 defineRoute 声明')
+    expect(() => defineWeb({ routes: [{ path: '/', title: '首页', component: Page }] } as never)).toThrow('未经 defineRoute 声明')
   })
 
   it('routes 拒绝重复的页面路径', () => {
-    expect(() => defineWebApp({ routes: [route('/'), route('/')] })).toThrow('页面路径 "/" 重复')
+    expect(() => defineWeb({ routes: [route('/'), route('/')] })).toThrow('页面路径 "/" 重复')
   })
 
   it('routes 必须是数组', () => {
-    expect(() => defineWebApp({ routes: 'bad' } as never)).toThrow('routes 必须是数组')
+    expect(() => defineWeb({ routes: 'bad' } as never)).toThrow('routes 必须是数组')
   })
 
   it('槽位拒绝别的层的模块', () => {
     const service = defineWebModule('service', { name: 'x', create: () => 1 })
     const client = defineWebModule('client', { name: 'y', create: () => 1 })
-    expect(() => defineWebApp({ services: [service] })).not.toThrow()
-    expect(() => defineWebApp({ clients: [service] } as never)).toThrow('clients 只接受 client 模块')
-    expect(() => defineWebApp({ services: [client] } as never)).toThrow('services 只接受 service 模块')
+    expect(() => defineWeb({ services: [service] })).not.toThrow()
+    expect(() => defineWeb({ clients: [service] } as never)).toThrow('clients 只接受 client 模块')
+    expect(() => defineWeb({ services: [client] } as never)).toThrow('services 只接受 service 模块')
   })
 
   it('槽位必须是数组', () => {
-    expect(() => defineWebApp({ services: 'bad' } as never)).toThrow('services 必须是数组')
+    expect(() => defineWeb({ services: 'bad' } as never)).toThrow('services 必须是数组')
   })
 })
 
@@ -181,7 +181,7 @@ describe('startWebApp', () => {
       return { default: Page }
     })
 
-    const handle = await startWebApp(defineWebApp({
+    const handle = await startWebApp(defineWeb({
       routes: [defineRoute({ path: '/', title: '首页', component: LazyPage })],
     }), { env: {} })
 
@@ -214,7 +214,7 @@ describe('startWebApp', () => {
 
     const first = make('first')
     const second = make('second')
-    const handlePromise = startWebApp(defineWebApp({ services: [first, second] }), { env: {} })
+    const handlePromise = startWebApp(defineWeb({ services: [first, second] }), { env: {} })
 
     await bothStarted
     expect(events).toEqual(['create first', 'create second', 'init first start', 'init second start'])
@@ -250,7 +250,7 @@ describe('startWebApp', () => {
       init: () => { events.push('init second') },
     })
 
-    const handle = await startWebApp(defineWebApp({ services: [first, second] }), { env: {} })
+    const handle = await startWebApp(defineWeb({ services: [first, second] }), { env: {} })
 
     expect(events).toEqual(['create first', 'create second', 'init first start', 'init first end', 'init second'])
     await handle.dispose()
@@ -258,7 +258,7 @@ describe('startWebApp', () => {
 
   it('没有 routes 时只装配槽位，不产出根应用', async () => {
     const service = defineWebModule('service', { name: 'service', create: () => 1 })
-    const handle = await startWebApp(defineWebApp({ services: [service] }), { env: {} })
+    const handle = await startWebApp(defineWeb({ services: [service] }), { env: {} })
 
     expect(handle.get(service)).toBe(1)
     expect(handle.root).toBeUndefined()
@@ -269,7 +269,7 @@ describe('startWebApp', () => {
     const http = defineWebModule<'client', 'http', string, [], TestEnv>('client', { name: 'http', create: ({ env }) => env.apiBaseUrl })
     const account = defineWebModule('service', { name: 'account', uses: [http], create: ({ clients }) => clients.http })
 
-    await expect(startWebApp(defineWebApp({ services: [account] }), { env: testEnv })).rejects.toThrow('client "http" 必须登记在 clients 槽位')
+    await expect(startWebApp(defineWeb({ services: [account] }), { env: testEnv })).rejects.toThrow('client "http" 必须登记在 clients 槽位')
   })
 
   it('shell 引用的 service 也必须登记在 services 槽位', async () => {
@@ -279,7 +279,7 @@ describe('startWebApp', () => {
       create: () => () => null,
     })
 
-    await expect(startWebApp(defineWebApp({ routes: [route('/')], shell }), { env: testEnv })).rejects.toThrow('service "settings" 必须登记在 services 槽位')
+    await expect(startWebApp(defineWeb({ routes: [route('/')], shell }), { env: testEnv })).rejects.toThrow('service "settings" 必须登记在 services 槽位')
   })
 
   it('client 能读 env，service 的 ctx 上没有 env', async () => {
@@ -294,7 +294,7 @@ describe('startWebApp', () => {
       create: (ctx) => { keys.push(Object.keys(ctx)) },
     })
 
-    const app = defineWebApp({ clients: [http], services: [probe] })
+    const app = defineWeb({ clients: [http], services: [probe] })
     const handle = await startWebApp(app, { env: testEnv })
 
     expect(keys).toEqual([['clients', 'services']])
@@ -328,7 +328,7 @@ describe('startWebApp', () => {
       dispose: () => { seen.push('dispose bad'); throw new Error('boom') },
     })
 
-    const handle = await startWebApp(defineWebApp({ clients: [client], services: [bad] }), { env: testEnv })
+    const handle = await startWebApp(defineWeb({ clients: [client], services: [bad] }), { env: testEnv })
     await expect(handle.dispose()).rejects.toThrow('1 个模块释放失败')
     expect(seen).toEqual(['dispose bad', 'dispose client'])
   })
@@ -350,14 +350,14 @@ describe('startWebApp', () => {
     const a = defineWebModule('service', { name: 'a', uses: [b], create: () => 2 })
     bUses.push(a)
 
-    await expect(startWebApp(defineWebApp({ services: [a, b] }), { env: {} })).rejects.toThrow('模块依赖存在环')
+    await expect(startWebApp(defineWeb({ services: [a, b] }), { env: {} })).rejects.toThrow('模块依赖存在环')
   })
 
   it('拒绝同层重名', async () => {
     const first = defineWebModule('service', { name: 'same', create: () => 1 })
     const second = defineWebModule('service', { name: 'same', create: () => 2 })
 
-    await expect(startWebApp(defineWebApp({ services: [first, second] }), { env: {} })).rejects.toThrow('重复的 name "same"')
+    await expect(startWebApp(defineWeb({ services: [first, second] }), { env: {} })).rejects.toThrow('重复的 name "same"')
   })
 
   it('拒绝越层引用', async () => {
@@ -365,13 +365,13 @@ describe('startWebApp', () => {
     // 类型层写不出来，运行期由策略兜底
     const service = defineWebModule('service', { name: 'service', uses: [router] as never, create: () => 1 })
 
-    await expect(startWebApp(defineWebApp({ services: [service] }), { env: {} })).rejects.toThrow('不能引用 react:router "router"')
+    await expect(startWebApp(defineWeb({ services: [service] }), { env: {} })).rejects.toThrow('不能引用 react:router "router"')
   })
 
   it('get 只认本次装配里的模块', async () => {
     const inside = defineWebModule('service', { name: 'inside', create: () => 1 })
     const outside = defineWebModule('service', { name: 'outside', create: () => 2 })
-    const handle = await startWebApp(defineWebApp({ services: [inside] }), { env: {} })
+    const handle = await startWebApp(defineWeb({ services: [inside] }), { env: {} })
 
     expect(handle.get(inside)).toBe(1)
     expect(() => handle.get(outside)).toThrow('不在本次装配里')
@@ -392,7 +392,7 @@ describe('startWebApp', () => {
       create: () => { throw new Error('network down') },
     })
 
-    await expect(startWebApp(defineWebApp({ clients: [client], services: [broken] }), { env: testEnv })).rejects.toThrow('service:broken 的 create 失败：network down')
+    await expect(startWebApp(defineWeb({ clients: [client], services: [broken] }), { env: testEnv })).rejects.toThrow('service:broken 的 create 失败：network down')
     expect(seen).toEqual(['dispose client'])
   })
 
