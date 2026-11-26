@@ -189,7 +189,6 @@
   },
   "peerDependencies": {
     "@heroicons/react": "^2.2.0",
-    "@needle-di/core": ">=1.0.0",
     "@taicode/common-base": "workspace:^",
     "@types/react": ">=18",
     "react": ">=18",
@@ -218,9 +217,7 @@
     "web-vitals": "^5.1.0"
   },
   "devDependencies": {
-    "@babel/plugin-proposal-decorators": "^7.28.0",
     "@eslint/js": "^9.39.3",
-    "@needle-di/core": "^1.1.1",
     "@taicode/common-base": "workspace:^",
     "@tailwindcss/vite": "^4.1.13",
     "@testing-library/jest-dom": "^6.9.1",
