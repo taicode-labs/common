@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { WebLogger, downloadText, errorLogFilename } from './logger.js'
+import { WebLogger, errorLogFilename } from './logger.js'
 
 import type { LogTransport } from '@taicode/common-base'
 
@@ -85,34 +85,28 @@ describe('WebLogger', () => {
     expect(logger.getEntries()).toHaveLength(1)
   })
 
-  it('export 带环境信息与每条日志', () => {
+  it('export 带平台提供的环境信息与每条日志', () => {
     const logger = silentLogger()
 
     logger.warn('注意')
 
-    const text = logger.export()
+    const text = logger.export(['URL: https://example.com'])
     expect(text).toContain('# @taicode/common-web 错误日志')
-    expect(text).toContain('URL:')
+    expect(text).toContain('# URL: https://example.com')
     expect(text).toContain('[WARN] 注意')
+  })
+
+  it('没有环境信息时只导出日志', () => {
+    const logger = silentLogger()
+
+    logger.warn('注意')
+
+    expect(logger.export()).not.toContain('# URL')
   })
 })
 
-describe('错误日志下载', () => {
-  it('文件名带时间戳且不含非法字符', () => {
+describe('错误日志文件名', () => {
+  it('带时间戳且不含非法字符', () => {
     expect(errorLogFilename(new Date('2026-01-02T03:04:05.678Z'))).toBe('error-log-2026-01-02T03-04-05-678Z.txt')
-  })
-
-  it('downloadText 用 Blob 触发下载链接', () => {
-    const createObjectURL = vi.fn(() => 'blob:mock')
-    Object.defineProperty(URL, 'createObjectURL', { value: createObjectURL, configurable: true })
-    Object.defineProperty(URL, 'revokeObjectURL', { value: vi.fn(), configurable: true })
-    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
-
-    downloadText('日志内容', 'error-log.txt')
-
-    expect(createObjectURL).toHaveBeenCalledTimes(1)
-    expect(click).toHaveBeenCalledTimes(1)
-    expect(click.mock.instances[0]).toBeInstanceOf(HTMLAnchorElement)
-    expect((click.mock.instances[0] as HTMLAnchorElement).download).toBe('error-log.txt')
   })
 })

@@ -2245,11 +2245,10 @@ export class WebLogger {
   subscribe(listener: () => void): () => void
   hasErrors(): boolean
   clear(): void
-  export(): string
+  export(environment?: readonly string[]): string
 }
 
 export const logger: WebLogger
-export function downloadText(content: string, filename: string): void
 export function errorLogFilename(now?: Date): string
 ```
 
@@ -2260,10 +2259,11 @@ export function errorLogFilename(now?: Date): string
   模块 `create` / `init` / `ready` / `dispose` 失败，以及 `window` 的 `error` 与
   `unhandledrejection`。业务在同一份日志里补自己的错误上下文。
 - 内存里出现 `error` / `fatal` 后，根视图在右下角挂「下载错误日志」入口并显示数量；点击
-  导出环境信息（URL、User-Agent、`<html lang>`、视口、时间）与全部内存日志，用户可以直接
-  附进工单。入口通过 `createPortal` 挂到 `body`，不受应用根容器样式影响。
-- SSR 阶段不渲染入口（服务端快照固定为空），注水后才订阅；`export()` 在没有 `window` 时
-  跳过环境信息。
+  通过 `platform.environment()` 取环境信息（URL、User-Agent、语言、视口、时间）、由
+  `platform.download()` 导出。入口通过 `createPortal` 挂到 `platform.document.portalTarget()`
+  （浏览器是 `body`），不受应用根容器样式影响。
+- SSR / 非 DOM 宿主不渲染入口（服务端快照固定为空、平台没有挂载点）；注水后才订阅。
+  内核本身不拼环境信息，`export()` 的环境行完全由平台提供。
 
 ```ts
 import { logger } from '@taicode/common-web/core'
@@ -2272,10 +2272,83 @@ logger.warn('接口降级', { path: '/todos' })
 logger.error('保存失败', error)
 ```
 
+#### 平台抽象（store / client）
+
+内核与模块层不直接读 `window` / `document` / `localStorage`：宿主能力统一收在
+`WebPlatform` 里，默认实现是浏览器，迁移到小程序、原生壳或其它 web 容器时实现同一组
+接口即可。
+
+```ts
+export interface WebStore {
+  get(key: string): string | null
+  set(key: string, value: string): void
+  remove(key: string): void
+}
+
+export interface WebPlatform {
+  readonly store: WebStore
+  readonly document: WebDocumentClient
+  readonly media: WebMediaClient
+  readonly events: WebEventsClient
+  download(content: string, filename: string): void
+  open(url: string): void
+  environment(): readonly string[]
+}
+
+export interface WebDocumentClient {
+  setLang(lang: string): void
+  applyHead(head: WebRouteHead | undefined): void
+  applyTheme(theme: WebResolvedTheme, darkClassName: string): void
+  portalTarget(): Element | null
+}
+
+export interface WebMediaClient {
+  prefersDark(): boolean
+  subscribe(listener: (prefersDark: boolean) => void): () => void
+}
+
+export interface WebEventsClient {
+  subscribe(listener: (error: unknown, kind: 'error' | 'rejection') => void): () => void
+}
+
+export const webStore: WebStore                 // localStorage，不可用时退回内存
+export function createWebStore(): WebStore
+export function createMemoryStore(initial?): WebStore
+export const webPlatform: WebPlatform           // 浏览器默认实现
+export function createWebPlatform(): WebPlatform
+export function createMemoryPlatform(options?): WebPlatform
+```
+
+注入与读取：
+
+```ts
+export const app = defineWeb({
+  clients: [http],
+  services: [todos],
+  routes,
+  // 省略时使用 webPlatform；SSR / 测试可以传 createMemoryPlatform()
+  platform: createMemoryPlatform(),
+})
+```
+
+- 模块层：`client` / `service` 的 `ctx.platform` 与应用是同一实例（层策略的 `inputs`
+  已含 `platform`）。持久化统一走 `ctx.platform.store`，不再出现 `localStorage`。
+- 页面 / shell：`useCore().platform` 或快捷方式 `usePlatform()`。
+- 内核对平台的用法：主题与 i18n 走 `store` 持久化、`document.setLang` / `applyTheme`；
+  路由 head 走 `document.applyHead`；错误日志走 `events` / `environment` / `download`；
+  登录弹窗走 `open`；`features/signin` 的状态持久化走 `platform.store`
+  （`SigninServiceConfig.store` 可覆盖）。
+- `createMemoryPlatform()` 是安全的空实现：内存存储、无文档副作用、没有浮层挂载点；
+  SSR、单元测试与没有对应能力的宿主直接使用。
+- **边界**：`ui` / `layout` / `components` / `hooks` 是浏览器渲染原语（Radix、滚动、
+  `matchMedia`、cookie 等），仍直接使用 DOM API；没有 DOM 的宿主本来就要换掉这层 UI。
+  本次抽象覆盖内核、模块层与状态型 feature，不强行给 UI 套宿主接口。
+
 #### 与 SSR 的边界
 
-主题与 i18n 的初始值依赖 `localStorage` / `matchMedia`，SSR 阶段只能用 `defaultTheme` /
-`defaultLocale`；注水后按本地偏好在客户端切换。SSR 本身仍未实现（8.4）。
+主题与 i18n 的初始值来自 `platform.store` 与 `platform.media`；SSR 用
+`createMemoryPlatform()` 时只能用 `defaultTheme` / `defaultLocale`，注水后按本地偏好切换。
+SSR 本身仍未实现（8.4）。
 
 ## 9. 公共 API 变更
 
@@ -2319,9 +2392,13 @@ logger.error('保存失败', error)
 - 标准应用能力从 `core` 导出：`useTheme`（`WebTheme` / `WebResolvedTheme` / `WebThemeConfig` /
   `WebThemeState`）、`defineI18n` / `useI18n`（`WebI18nConfig` / `WebI18nState` /
   `WebLocaleMessages` / `WebLocaleLoader` / `WebI18nKeys`）、`toaster` 的类型 `WebToast` /
-  `WebToastOptions`、`logger` / `WebLogger` / `downloadText` / `errorLogFilename`
+  `WebToastOptions`、`logger` / `WebLogger` / `errorLogFilename`
   （`WebLogEntry` / `WebLoggerOptions`）；`WebAppUi` 增加 `toaster` / `theme` / `i18n`
   （8.5）。错误边界只作为内核内部实现，不导出组件。
+- 平台抽象：`WebStore` / `createMemoryStore` / `createWebStore` / `webStore`、
+  `WebPlatform` / `createMemoryPlatform` / `createWebPlatform` / `webPlatform`、
+  `usePlatform`；`defineWeb({ platform })` 与模块 `ctx.platform`（8.5 平台抽象）。
+  `downloadText` 不再是公共 API，下载统一走 `platform.download`。
 
 行为变化：
 
@@ -2353,6 +2430,9 @@ logger.error('保存失败', error)
   否则会出现两个浮层；确实要自己托管时传 `ui.toaster: false`。
 - 主题 / i18n 的 Provider 改由内核挂载：shell 里原有的 `ThemeProvider` / `I18nextProvider`
   删除，改用 `useTheme` / `useI18n`（8.5）。
+- 浏览器能力统一走 `WebPlatform`：`theme` / `i18n` 的持久化、路由 head、错误日志下载、
+  登录新窗口与 `SigninService` 的持久化都不再直接读 `window` / `localStorage`。
+  `ThemeSwitcher` 改为消费 `useTheme()`（存储键也由主题配置决定，不再单独读写 `theme`）。
 - 移除 `ServiceProvider` / `useService` / `useLocalService` / `useObserver` 及子路径
   `services/service`、`hooks/use-observer`；`mobx` / `mobx-react-lite` 不再是依赖。
   `AccessControl`、`SigninService`、`CachedFetchService` 改为普通类实现

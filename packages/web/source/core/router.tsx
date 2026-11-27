@@ -17,7 +17,8 @@ import { WebErrorBoundary } from './error-boundary.js'
 
 import { Toaster as StandardToaster } from '../ui/sonner.js'
 import { WebI18nProvider, useI18n } from './i18n.js'
-import { downloadText, errorLogFilename, logger } from './logger.js'
+import { errorLogFilename, logger } from './logger.js'
+import { webPlatform } from './platform.js'
 import { WebThemeProvider, useTheme } from './theme.js'
 import { toaster } from './toast.js'
 
@@ -25,6 +26,7 @@ import type { WebViewOf } from './define.js'
 import type { WebGuardTask, WebRequestContext } from './guard.js'
 import type { WebI18nConfig } from './i18n.js'
 import type { WebLogEntry } from './logger.js'
+import type { WebPlatform } from './platform.js'
 import type { WebToast } from './toast.js'
 import type { WebThemeConfig } from './theme.js'
 import type { WebApp, WebAppEnv, WebAppServices } from './app.js'
@@ -108,6 +110,12 @@ export interface WebCore<App extends WebApp = WebApp> {
    * ```
    */
   readonly toaster: WebToast
+  /**
+   * 宿主平台：存储、文档 head、系统外观偏好、下载、全局错误等。
+   *
+   * 浏览器里是默认实现；迁移到别的 web 容器时由 `defineWeb({ platform })` 替换。
+   */
+  readonly platform: WebPlatform
 }
 
 /** 装配期的 core：env 与 services 已经确定，但还没和应用定义的类型对上 */
@@ -116,6 +124,7 @@ interface RuntimeCore {
   readonly router: WebRouter
   readonly services: Readonly<Record<string, unknown>>
   readonly toaster: WebToast
+  readonly platform: WebPlatform
 }
 
 const WebCoreContext = createContext<RuntimeCore | null>(null)
@@ -135,6 +144,11 @@ export function useCore<App extends WebApp = WebApp>(): WebCore<App> {
   }
   // Context 无法按消费者泛型实例化；env 与 services 在装配时已唯一确定，这里的转型是安全的。
   return core as unknown as WebCore<App>
+}
+
+/** 直接读取宿主平台：`useCore().platform` 的快捷方式 */
+export function usePlatform(): WebPlatform {
+  return useCore().platform
 }
 
 /** 订阅需要的原始状态字段；它们都是稳定值（字符串 / 对象引用），可以直接交给选择器 */
@@ -206,6 +220,8 @@ export interface WebRouterOptions {
   /** 应用级守卫；已归一化（函数形态统一成 `{ uses, run }`） */
   readonly guards?: readonly WebGuardTask[]
   readonly ui?: WebRouterUi
+  /** 宿主平台；省略时使用浏览器默认实现 */
+  readonly platform?: WebPlatform
   /**
    * SSR / SSG：用内存 history 从该 URL 开始，不读浏览器地址栏。
    *
@@ -256,33 +272,24 @@ function readServerLogs(): readonly WebLogEntry[] {
 function ErrorLogDock(): ReactElement | null {
   const entries = useSyncExternalStore(subscribeLogs, readLogs, readServerLogs)
   const { t } = useI18n()
+  const { platform } = useCore()
 
-  useEffect(() => {
-    if (typeof window === 'undefined') return
-    const onError = (event: ErrorEvent): void => {
-      logger.error('未捕获错误', event.error ?? event.message)
-    }
-    const onRejection = (event: PromiseRejectionEvent): void => {
-      logger.error('未处理的 Promise 拒绝', event.reason)
-    }
-    window.addEventListener('error', onError)
-    window.addEventListener('unhandledrejection', onRejection)
-    return () => {
-      window.removeEventListener('error', onError)
-      window.removeEventListener('unhandledrejection', onRejection)
-    }
-  }, [])
+  useEffect(() => platform.events.subscribe((error, kind) => {
+    logger.error(kind === 'error' ? '未捕获错误' : '未处理的 Promise 拒绝', error)
+  }), [platform])
 
   const errors = entries.filter((entry) => entry.level === 'error' || entry.level === 'fatal').length
   if (errors === 0) return null
-  if (typeof document === 'undefined') return null
+  // 渲染层仍是 React DOM；没有 DOM 的宿主（SSR、小程序）由平台决定不挂载
+  const target = platform.document.portalTarget()
+  if (target === null) return null
 
   // 挂到 body：外壳若带 transform，fixed 会被困在容器里；也避免污染应用根节点的文本
   return createPortal(
     <div style={{ position: 'fixed', right: 16, bottom: 16, zIndex: 2147483000, display: 'flex', alignItems: 'center', gap: 8 }}>
       <button
         type="button"
-        onClick={() => { downloadText(logger.export(), errorLogFilename()) }}
+        onClick={() => { platform.download(logger.export(platform.environment()), errorLogFilename()) }}
         style={{
           padding: '6px 12px',
           border: '1px solid rgb(220 38 38 / 45%)',
@@ -303,7 +310,7 @@ function ErrorLogDock(): ReactElement | null {
         {errors}
       </span>
     </div>,
-    document.body,
+    target,
   )
 }
 
@@ -839,17 +846,6 @@ function collectSummaries(plan: readonly WebRoutePlanNode[]): WebRouteSummary[] 
 /* 文档 head                                                                   */
 /* -------------------------------------------------------------------------- */
 
-/** 内核写入的 `<meta>` 统一带这个标记：每次导航先清掉旧的，再按合并结果重建 */
-const ROUTE_HEAD_ATTRIBUTE = 'data-web-route-head'
-
-/**
- * 内核接管前的标题；没有匹配时恢复成它。
- *
- * 在模块加载时取：此时 HTML 已经解析完（module script 是 defer 的），拿到的是页面原本
- * 声明的标题，而不是内核自己写过的值。
- */
-const defaultDocumentTitle = typeof document === 'undefined' ? '' : document.title
-
 interface HeadMetaEntry {
   readonly name?: string
   readonly property?: string
@@ -889,32 +885,12 @@ function readHead(engine: AnyRouter): WebRouteHead | undefined {
 }
 
 /**
- * 把当前命中的 `head` 写进 document：title、description 与自定义 meta。
+ * 把当前命中的 `head` 交给平台写入宿主：浏览器里是 title、description 与自定义 meta。
  *
- * 每次同步都先删掉内核写过的旧标签再重建，因此导航、重定向与 404 不会留下残留。
- * 没有命中的页面时把标题恢复成内核接管前的值。
+ * 写入方负责清理上一次的结果，因此导航、重定向与 404 不会留下残留。
  */
-function syncDocumentHead(engine: AnyRouter): void {
-  if (typeof document === 'undefined') return
-  const head = readHead(engine)
-
-  document.title = head?.title ?? defaultDocumentTitle
-
-  for (const element of document.querySelectorAll(`meta[${ROUTE_HEAD_ATTRIBUTE}]`)) element.remove()
-  if (head === undefined) return
-
-  const meta = head.meta ?? []
-  const entries: HeadMetaEntry[] = head.description === undefined
-    ? [...meta]
-    : [{ name: 'description', content: head.description }, ...meta]
-  for (const entry of entries) {
-    const element = document.createElement('meta')
-    element.setAttribute(ROUTE_HEAD_ATTRIBUTE, '')
-    if (entry.name !== undefined) element.setAttribute('name', entry.name)
-    if (entry.property !== undefined) element.setAttribute('property', entry.property)
-    element.setAttribute('content', entry.content)
-    document.head.appendChild(element)
-  }
+function syncDocumentHead(engine: AnyRouter, platform: WebPlatform): void {
+  platform.document.applyHead(readHead(engine))
 }
 
 /** 当前命中：应用级视图，参数取完整 URL 参数，search 失败不抛 */
@@ -950,6 +926,7 @@ export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
   const guardRunner = options.guards === undefined || options.guards.length === 0
     ? undefined
     : createGuardRunner(options.guards, options.services, isServer, options.request)
+  const platform = options.platform ?? webPlatform
 
   const rootRoute = createRootRoute({
     component: RootShellView,
@@ -977,7 +954,7 @@ export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
   const notify = (): void => { for (const listener of listeners) listener() }
   engine.subscribe('onResolved', () => {
     notify()
-    syncDocumentHead(engine)
+    syncDocumentHead(engine, platform)
   })
   const startupErrors: unknown[] = []
   const collectStartupError = (error: unknown): void => {
@@ -998,7 +975,7 @@ export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
           const error = (match as { readonly error?: unknown }).error
           if (error !== undefined) collectStartupError(error)
         }
-        syncDocumentHead(engine)
+        syncDocumentHead(engine, platform)
       })
     return started
   }
@@ -1022,7 +999,7 @@ export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
     },
   }
 
-  const core: RuntimeCore = { env: options.env, router, services: options.services, toaster }
+  const core: RuntimeCore = { env: options.env, router, services: options.services, toaster, platform }
   // 标准应用的公共细节由内核挂一次：主题与语言在最外层（页面、外壳、错误页、Toaster
   // 都能用）；应用级错误页 / 404 / 加载态走 Context；Toaster 挂在路由树旁边
   // （默认内置并跟随主题，`ui.toaster: false` 可关闭）。
@@ -1031,8 +1008,8 @@ export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
     : (options.ui?.toaster ?? createElement(DefaultToaster))
   const element = (
     <WebCoreContext.Provider value={core}>
-      <WebI18nProvider config={options.ui?.i18n}>
-        <WebThemeProvider config={options.ui?.theme}>
+      <WebI18nProvider config={options.ui?.i18n} platform={platform}>
+        <WebThemeProvider config={options.ui?.theme} platform={platform}>
           <RootConfigContext.Provider value={{ router, shell: options.shell, ui: options.ui }}>
             {/* 首次提交后触发 ready；SSR 没有 effect，ready 不会在服务端执行 */}
             <FirstCommitSignal onCommit={options.onFirstCommit} />

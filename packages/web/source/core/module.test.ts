@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { defineWeb, defineWebShell, startWebApp } from './app.js'
 import { defineClient, defineService, defineWebModule, getWebModuleDefinition } from './define.js'
 import { webLayers } from './layers.js'
+import { createMemoryPlatform } from './platform.js'
 import { defineRoute } from './route.js'
 import { ServiceStore } from './service-store.js'
 
@@ -346,9 +347,28 @@ describe('startWebApp', () => {
     const app = defineWeb({ clients: [http], services: [probe] })
     const handle = await startWebApp(app, { env: testEnv })
 
-    expect(keys).toEqual([['env', 'toaster'], ['toaster', 'clients', 'services']])
+    expect(keys).toEqual([['env', 'toaster', 'platform'], ['toaster', 'platform', 'clients', 'services']])
     expect(toasters[0]).toBe(toasters[1])
     expect(handle.get(http)).toBe('http://localhost:3000')
+    await handle.dispose()
+  })
+
+  it('platform 由应用定义注入，client / service 拿到同一实例', async () => {
+    const platform = createMemoryPlatform()
+    const seen: unknown[] = []
+    const storage = defineWebModule('client', {
+      name: 'storage',
+      create: (ctx) => { seen.push(ctx.platform) },
+    })
+    const probe = defineWebModule('service', {
+      name: 'probe',
+      uses: [storage],
+      create: (ctx) => { seen.push(ctx.platform) },
+    })
+
+    const handle = await startWebApp(defineWeb({ clients: [storage], services: [probe], platform }), { env: testEnv })
+
+    expect(seen).toEqual([platform, platform])
     await handle.dispose()
   })
 

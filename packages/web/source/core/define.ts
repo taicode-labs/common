@@ -1,4 +1,5 @@
 import type { WebLayer } from './layers.js'
+import type { WebPlatform } from './platform.js'
 import type { WebToast } from './toast.js'
 
 /**
@@ -69,18 +70,19 @@ export type WebViewOf<Uses extends readonly WebModule[], Layer extends WebLayer>
 /**
  * 模块工厂拿到的上下文：每层只出现它能用的键。
  *
- * | 层 | `env` | `clients` | `services` | `routers` | `toaster` |
- * | --- | --- | --- | --- | --- | --- |
- * | client | ✓ | — | — | — | ✓ |
- * | service | — | ✓ | ✓ | — | ✓ |
- * | react:router | — | — | ✓ | — | — |
- * | react:app | — | — | ✓ | ✓ | — |
+ * | 层 | `env` | `clients` | `services` | `routers` | `toaster` | `platform` |
+ * | --- | --- | --- | --- | --- | --- | --- |
+ * | client | ✓ | — | — | — | ✓ | ✓ |
+ * | service | — | ✓ | ✓ | — | ✓ | ✓ |
+ * | react:router | — | — | ✓ | — | — | — |
+ * | react:app | — | — | ✓ | ✓ | — | — |
  *
- * `toaster` 是内核注入的输入（层策略里的 `inputs`），不是模块：没有状态、没有构造顺序，
- * 所有业务模块拿到的是同一个实例。
+ * `toaster` 与 `platform` 是内核注入的输入（层策略里的 `inputs`），不是模块：没有状态、
+ * 没有构造顺序，所有业务模块拿到的是同一个实例。`platform.store` 是持久化的统一入口，
+ * 模块不直接读 `localStorage`。
  */
-export type WebModuleContext<Layer extends WebLayer, Uses extends readonly WebModule[] = [], Env = object> = (Layer extends 'client' ? { readonly env: Env; readonly toaster: WebToast } : unknown) &
-  (Layer extends 'service' ? { readonly clients: WebViewOf<Uses, 'client'>; readonly services: WebViewOf<Uses, 'service'>; readonly toaster: WebToast } : unknown) &
+export type WebModuleContext<Layer extends WebLayer, Uses extends readonly WebModule[] = [], Env = object> = (Layer extends 'client' ? { readonly env: Env; readonly toaster: WebToast; readonly platform: WebPlatform } : unknown) &
+  (Layer extends 'service' ? { readonly clients: WebViewOf<Uses, 'client'>; readonly services: WebViewOf<Uses, 'service'>; readonly toaster: WebToast; readonly platform: WebPlatform } : unknown) &
   (Layer extends 'react:router' ? { readonly services: WebViewOf<Uses, 'service'> } : unknown) &
   (Layer extends 'react:app' ? { readonly services: WebViewOf<Uses, 'service'>; readonly routers: WebViewOf<Uses, 'react:router'> } : unknown)
 

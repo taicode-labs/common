@@ -1,7 +1,9 @@
 import { debounce } from '@taicode/common-base'
 
 import { ServiceStore } from '../../core/service-store.js'
+import { webStore } from '../../core/store.js'
 
+import type { WebStore } from '../../core/store.js'
 import type { SigninApi, ApplySigninResult, CheckStatusResult, SigninStatus } from './types.js'
 
 export type SigninDialogStatus = 'idle' | 'opening' | 'waiting' | 'success' | 'error' | 'cancelled' | 'expired'
@@ -16,6 +18,8 @@ export interface SigninServiceConfig {
   errorAutoCloseDelay?: number
   /** 成功状态显示时长（毫秒），默认 1500ms */
   successDisplayDuration?: number
+  /** 持久化存储；默认浏览器实现（localStorage，不可用时退回内存） */
+  store?: WebStore
 }
 
 /**
@@ -48,7 +52,8 @@ const INITIAL_STATE: SigninState = {
 const DEFAULT_CONFIG: Required<SigninServiceConfig> = {
   pollInterval: 2000,
   errorAutoCloseDelay: 3000,
-  successDisplayDuration: 1500
+  successDisplayDuration: 1500,
+  store: webStore,
 }
 
 const STORAGE_KEY = '__signin_service_state__'
@@ -146,11 +151,9 @@ export class SigninService extends ServiceStore<SigninState> {
   }
 
   /**
-   * 保存状态到 localStorage
+   * 保存状态到平台存储
    */
   private saveState() {
-    if (typeof window === 'undefined' || !window.localStorage) return
-
     try {
       const state: PersistedState = {
         ticket: this.ticket,
@@ -158,20 +161,18 @@ export class SigninService extends ServiceStore<SigninState> {
         errorMessage: this.errorMessage,
         timestamp: Date.now()
       }
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
+      this.config.store.set(STORAGE_KEY, JSON.stringify(state))
     } catch (error) {
       console.warn('Failed to save signin state:', error)
     }
   }
 
   /**
-   * 从 localStorage 恢复状态
+   * 从平台存储恢复状态
    */
   private restoreState(): boolean {
-    if (typeof window === 'undefined' || !window.localStorage) return false
-
     try {
-      const data = localStorage.getItem(STORAGE_KEY)
+      const data = this.config.store.get(STORAGE_KEY)
       if (!data) return false
 
       const state: PersistedState = JSON.parse(data)
@@ -208,10 +209,8 @@ export class SigninService extends ServiceStore<SigninState> {
    * 清理持久化状态
    */
   private clearPersistedState() {
-    if (typeof window === 'undefined' || !window.localStorage) return
-
     try {
-      localStorage.removeItem(STORAGE_KEY)
+      this.config.store.remove(STORAGE_KEY)
     } catch (error) {
       console.warn('Failed to clear signin state:', error)
     }

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 
 import {
   buildHref,
@@ -9,10 +9,8 @@ import {
   parseHistoryLocation,
   parseLocation,
   parseQuery,
-  readBrowserLocation,
   serializeQuery,
   stripBasename,
-  subscribeBrowserLocation,
 } from './url.js'
 
 describe('normalizePath', () => {
@@ -169,36 +167,3 @@ describe('decodeHash', () => {
   })
 })
 
-describe('浏览器入口', () => {
-  afterEach(() => {
-    window.history.replaceState({}, '', '/')
-  })
-
-  it('readBrowserLocation 读取当前地址', () => {
-    window.history.replaceState({}, '', '/console/manage?page=2#profile')
-    expect(readBrowserLocation('history', '/console')).toEqual({ path: '/manage', search: 'page=2', hash: 'profile' })
-  })
-
-  it('同 key 的订阅共享监听，退订后不再触发', () => {
-    const first: string[] = []
-    const second: string[] = []
-    const unsubscribeFirst = subscribeBrowserLocation('history', '/console', () => { first.push('first') })
-    const unsubscribeSecond = subscribeBrowserLocation('history', '/console', () => { second.push('second') })
-
-    window.dispatchEvent(new Event('popstate'))
-    unsubscribeFirst()
-    window.dispatchEvent(new Event('popstate'))
-    unsubscribeSecond()
-
-    expect(first).toEqual(['first'])
-    expect(second).toEqual(['second', 'second'])
-  })
-
-  it('hash 模式监听 hashchange', () => {
-    let calls = 0
-    const unsubscribe = subscribeBrowserLocation('hash', undefined, () => { calls += 1 })
-    window.dispatchEvent(new Event('hashchange'))
-    unsubscribe()
-    expect(calls).toBe(1)
-  })
-})

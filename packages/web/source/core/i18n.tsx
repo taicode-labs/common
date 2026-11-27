@@ -1,6 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 
+import { webPlatform } from './platform.js'
+
 import type { WebApp, WebAppI18nKeys } from './app.js'
+import type { WebPlatform } from './platform.js'
 import type { ReactElement, ReactNode } from 'react'
 
 /** 一个语言包：扁平 key → 文案；`{name}` 由 `t(key, fallback, params)` 替换 */
@@ -24,7 +27,7 @@ export interface WebI18nConfig<Key extends string = string> {
   readonly locales?: Readonly<Record<string, WebLocaleLoader>>
   /** 当前语言缺词条时先查这里的语言包；仍缺则用兜底文案 */
   readonly fallbackLocale?: string
-  /** localStorage 键；传 false 不持久化 */
+  /** 存储键（`platform.store`）；传 false 不持久化 */
   readonly storageKey?: string | false
   /** 仅类型载体：`defineI18n<typeof en>` 从这里带出词条 key */
   readonly [WEB_I18N_KEYS]?: Key
@@ -76,18 +79,17 @@ function formatMessage(template: string, params?: Readonly<Record<string, string
   })
 }
 
-function readStored(storageKey: string | false): string | undefined {
-  if (storageKey === false || typeof window === 'undefined') return undefined
-  try {
-    return window.localStorage.getItem(storageKey) ?? undefined
-  } catch {
-    return undefined
-  }
+function readStored(platform: WebPlatform, storageKey: string | false): string | undefined {
+  if (storageKey === false) return undefined
+  return platform.store.get(storageKey) ?? undefined
 }
 
 /** 内核自动挂载的 i18n Provider；应用不需要自己包 */
-export function WebI18nProvider<Key extends string = string>(props: { readonly config?: WebI18nConfig<Key>; readonly children: ReactNode }): ReactElement {
+export function WebI18nProvider<Key extends string = string>(
+  props: { readonly config?: WebI18nConfig<Key>; readonly platform?: WebPlatform; readonly children: ReactNode },
+): ReactElement {
   const { config, children } = props
+  const platform = props.platform ?? webPlatform
   const storageKey = config?.storageKey ?? DEFAULT_STORAGE_KEY
   const defaultLocale = config?.defaultLocale ?? 'zh-CN'
   const fallbackLocale = config?.fallbackLocale
@@ -99,14 +101,14 @@ export function WebI18nProvider<Key extends string = string>(props: { readonly c
   const [messages, setMessages] = useState<Readonly<Record<string, WebLocaleMessages>>>({})
   const loads = useRef(new Map<string, Promise<WebLocaleMessages>>())
   const [locale, setLocaleState] = useState<string>(() => {
-    const stored = readStored(storageKey)
+    const stored = readStored(platform, storageKey)
     if (stored === undefined) return defaultLocale
     return languages.includes(stored) ? stored : defaultLocale
   })
 
   useEffect(() => {
-    if (typeof document !== 'undefined') document.documentElement.lang = locale
-  }, [locale])
+    platform.document.setLang(locale)
+  }, [locale, platform])
 
   const load = useCallback((code: string): Promise<WebLocaleMessages> | undefined => {
     const source = sources[code]
@@ -159,13 +161,9 @@ export function WebI18nProvider<Key extends string = string>(props: { readonly c
   const setLocale = useCallback((next: string): void => {
     if (!languages.includes(next)) return
     setLocaleState(next)
-    if (storageKey === false || typeof window === 'undefined') return
-    try {
-      window.localStorage.setItem(storageKey, next)
-    } catch {
-      // 隐私模式等场景写不进去；内存里的选择仍然生效
-    }
-  }, [languages, storageKey])
+    if (storageKey === false) return
+    platform.store.set(storageKey, next)
+  }, [languages, platform, storageKey])
 
   const t = useCallback((key: Key, fallback: string, params?: Readonly<Record<string, string | number>>): string => {
     const current = messages[locale]

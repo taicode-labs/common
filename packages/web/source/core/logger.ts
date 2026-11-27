@@ -88,18 +88,6 @@ function consolePrint(level: LogLevel, ...args: unknown[]): void {
   method(`[${level.toUpperCase()}]`, ...args)
 }
 
-function environmentLines(): string[] {
-  if (typeof window === 'undefined') return []
-  const viewport = `${window.innerWidth}×${window.innerHeight}`
-  return [
-    `URL: ${window.location.href}`,
-    `User-Agent: ${typeof navigator === 'undefined' ? '' : navigator.userAgent}`,
-    `语言: ${typeof document === 'undefined' ? '' : document.documentElement.lang}`,
-    `视口: ${viewport}`,
-    `时间: ${new Date().toISOString()}`,
-  ]
-}
-
 /**
  * 浏览器日志器：级别过滤、控制台输出与内存记录。
  *
@@ -165,8 +153,13 @@ export class WebLogger {
     this.store.clear()
   }
 
-  /** 导出为可直接附进工单的文本 */
-  export(): string {
+  /**
+   * 导出为可直接附进工单的文本。
+   *
+   * `environment` 由平台提供（URL / UA / 语言 / 视口），内核不直接读浏览器全局；
+   * 省略时只导出日志本身。
+   */
+  export(environment: readonly string[] = []): string {
     const lines = this.store.snapshot().map((entry) => {
       const head = `${entry.time} [${entry.level.toUpperCase()}] ${entry.message}`
       if (entry.detail === undefined) return head
@@ -174,7 +167,7 @@ export class WebLogger {
     })
     return [
       '# @taicode/common-web 错误日志',
-      ...environmentLines().map((line) => `# ${line}`),
+      ...environment.map((line) => `# ${line}`),
       '',
       ...lines,
       '',
@@ -182,19 +175,8 @@ export class WebLogger {
   }
 }
 
-/** 内核与业务共用的浏览器日志器 */
+/** 内核与业务共用的日志器 */
 export const logger = new WebLogger()
-
-/** 触发浏览器下载；非浏览器环境直接跳过 */
-export function downloadText(content: string, filename: string): void {
-  if (typeof document === 'undefined') return
-  const url = URL.createObjectURL(new Blob([content], { type: 'text/plain;charset=utf-8' }))
-  const anchor = document.createElement('a')
-  anchor.href = url
-  anchor.download = filename
-  anchor.click()
-  setTimeout(() => { URL.revokeObjectURL(url) }, 0)
-}
 
 /** 带时间戳的错误日志文件名 */
 export function errorLogFilename(now: Date = new Date()): string {

@@ -4,6 +4,7 @@ import { defineWebModule, getWebModuleDefinition } from './define.js'
 import { resolveGuard } from './guard.js'
 import { webLayers } from './layers.js'
 import { logger } from './logger.js'
+import { webPlatform } from './platform.js'
 import { createWebRouter } from './router.js'
 import { planRoutes } from './route.js'
 import { ServiceStore } from './service-store.js'
@@ -19,6 +20,7 @@ import type {
 import type { WebGuard, WebGuardTask, WebRequestContext } from './guard.js'
 import type { WebI18nConfig, WebI18nKeys } from './i18n.js'
 import type { WebLayer } from './layers.js'
+import type { WebPlatform } from './platform.js'
 import type { WebRouterFactory, WebRouterRuntime, WebRouterUi, WebShell } from './router.js'
 import type { WebAppRoute, WebRouteLoaderDefinition, WebRoutePlanNode } from './route.js'
 import type { ModuleNode, ModulePlan } from '@taicode/common-base/module'
@@ -126,6 +128,13 @@ export interface WebAppDefinition<
   readonly guards?: readonly WebGuard[]
   /** 错误页、404、加载态与全局 Toaster 的应用级兜底 */
   readonly ui?: WebAppUi<I18n>
+  /**
+   * 宿主平台适配：存储、文档 head、系统外观、下载与全局错误。
+   *
+   * 省略时使用浏览器默认实现；SSR、小程序或其它 web 宿主传入自己的实现即可，
+   * 内核与模块层都不会直接读浏览器全局。
+   */
+  readonly platform?: WebPlatform
 }
 
 /** client 模块上标注的 `Env`（`defineWebModule` 的最后一个泛型） */
@@ -330,6 +339,7 @@ interface RootModuleOptions {
   readonly definition: WebAppDefinition
   readonly plan: readonly WebRoutePlanNode[]
   readonly env: object
+  readonly platform: WebPlatform
   /** 身份未变时沿用的 shell 组件；省略表示重新创建 */
   readonly reuseShell?: WebShell
   /** create 时把实际使用的 shell 组件回填给装配器，下一次更新可以继续沿用 */
@@ -346,7 +356,7 @@ interface RootModuleOptions {
 }
 
 function createRootModule(options: RootModuleOptions): WebRootModule<'app', ReactElement> | undefined {
-  const { definition, plan, env, reuseShell, shellState, runtimeState, url, request, startupErrors, onFirstCommit } = options
+  const { definition, plan, env, platform, reuseShell, shellState, runtimeState, url, request, startupErrors, onFirstCommit } = options
   if (plan.length === 0) return undefined
 
   const guards = Object.freeze((definition.guards ?? []).map((guard) => resolveGuard(guard)))
@@ -359,6 +369,7 @@ function createRootModule(options: RootModuleOptions): WebRootModule<'app', Reac
       plan,
       services: services as unknown as Readonly<Record<string, unknown>>,
       env,
+      platform,
       shell,
       guards,
       ui: definition.ui,
@@ -519,10 +530,12 @@ function prepareContext(
   node: GraphNode,
   env: object,
   values: Readonly<Record<WebLayer, Record<string, unknown>>>,
+  platform: WebPlatform,
 ): Record<string, unknown> {
   const definition = getWebModuleDefinition(node.module)
-  // 内核注入的公共输入：`env` 只有 client 能读，`toaster` 是 client / service 共享的同一份实例
-  const available: Record<string, unknown> = { env, toaster }
+  // 内核注入的公共输入：`env` 只有 client 能读，`toaster` 是 client / service 共享的同一份实例，
+  // `platform` 由应用定义提供（默认浏览器实现）
+  const available: Record<string, unknown> = { env, toaster, platform }
   const context: Record<string, unknown> = {}
   for (const input of webLayers[definition.layer].inputs) {
     if (!(input in available)) {
@@ -561,6 +574,7 @@ export async function startWebApp<Env extends object = object>(app: WebApp<Env>,
   }
 
   const routePlan = routePlanOf(app.definition.routes)
+  const platform = app.definition.platform ?? webPlatform
   const startupErrors: unknown[] = []
   const readyErrors: unknown[] = []
   const values = new Map<WebModule, unknown>()
@@ -614,6 +628,7 @@ export async function startWebApp<Env extends object = object>(app: WebApp<Env>,
     definition: app.definition,
     plan: routePlan,
     env: options.env,
+    platform,
     reuseShell,
     shellState,
     runtimeState,
@@ -664,7 +679,7 @@ export async function startWebApp<Env extends object = object>(app: WebApp<Env>,
       if (failure !== undefined) return
       const definition = getWebModuleDefinition(node.module)
       try {
-        const value = await runStage(node.module, 'create', () => definition.create(prepareContext(node, options.env, layerValues)))
+        const value = await runStage(node.module, 'create', () => definition.create(prepareContext(node, options.env, layerValues, platform)))
         values.set(node.module, value)
         layerValues[definition.layer][node.name] = value
         created.add(node.module)

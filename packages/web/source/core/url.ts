@@ -4,8 +4,7 @@ import type { WebSearchInput } from './search.js'
  * URL 契约（设计文档 5.6）：history / hash 两种模式暴露同一组 path / search / hash。
  *
  * 这里只做「地址栏 ⇄ 结构化位置」的转换，不参与路由匹配；匹配由引擎负责，内核不重复
- * 解码路径。所有函数都不读全局状态，浏览器入口单独收在 `readBrowserLocation` /
- * `subscribeBrowserLocation`。
+ * 解码路径。所有函数都是纯函数，不读任何全局状态；浏览器地址由路由引擎与平台层负责。
  */
 export type WebRouterMode = 'history' | 'hash'
 
@@ -147,42 +146,4 @@ export function buildHref(mode: WebRouterMode, target: WebLocationTarget, basena
   const hash = target.hash === undefined || target.hash === '' ? '' : `#${encodeURIComponent(target.hash)}`
   const href = `${route}${search}${hash}`
   return mode === 'hash' ? `#${href}` : href
-}
-
-/** 浏览器当前地址；SSR / 非浏览器环境返回根位置 */
-export function readBrowserLocation(mode: WebRouterMode, basename?: string): WebLocation {
-  if (typeof window === 'undefined') return EMPTY_LOCATION
-  return mode === 'hash'
-    ? parseHashLocation(window.location.hash, basename)
-    : parseHistoryLocation(window.location.href, basename)
-}
-
-/**
- * 同模式 + 同 basename 只挂一个监听器；router 实例只登记回调，HMR 重建不会累积。
- *
- * `history` 监听 `popstate`，`hash` 监听 `hashchange`，两种模式的 API 完全一致。
- */
-const listeners = new Map<string, Set<() => void>>()
-const installed = new Set<string>()
-
-export function subscribeBrowserLocation(mode: WebRouterMode, basename: string | undefined, listener: () => void): () => void {
-  if (typeof window === 'undefined') return () => {}
-
-  const key = `${mode}:${normalizeBasename(basename)}`
-  let group = listeners.get(key)
-  if (group === undefined) {
-    group = new Set()
-    listeners.set(key, group)
-  }
-  group.add(listener)
-
-  if (!installed.has(key)) {
-    installed.add(key)
-    const groupKey = key
-    window.addEventListener(mode === 'hash' ? 'hashchange' : 'popstate', () => {
-      for (const item of listeners.get(groupKey) ?? []) item()
-    })
-  }
-
-  return () => { group?.delete(listener) }
 }

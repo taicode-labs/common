@@ -121,10 +121,22 @@ export type {
   WebLocaleMessages,
 } from './i18n.js'
 
-export { WebLogger, downloadText, errorLogFilename, logger } from './logger.js'
+export { WebLogger, errorLogFilename, logger } from './logger.js'
 export type { WebLogEntry, WebLoggerOptions } from './logger.js'
 
-export { useCore, useRouteMatch, useRoutePath } from './router.js'
+export { createMemoryStore, createWebStore, webStore } from './store.js'
+export type { WebStore } from './store.js'
+
+export { createMemoryPlatform, createWebPlatform, webPlatform } from './platform.js'
+export type {
+  WebDocumentClient,
+  WebEventsClient,
+  WebGlobalErrorKind,
+  WebMediaClient,
+  WebPlatform,
+} from './platform.js'
+
+export { useCore, usePlatform, useRouteMatch, useRoutePath } from './router.js'
 export type {
   WebCore,
   WebRouteMatchView,
