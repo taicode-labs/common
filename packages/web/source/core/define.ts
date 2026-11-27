@@ -3,7 +3,7 @@ import type { WebPlatform } from './platform.js'
 import type { WebToast } from './toast.js'
 
 /**
- * web 模块：`client` / `service` / `react:router` / `react:app` 四层的统一单元。
+ * web 模块：`store` / `client` / `service` / `react:router` / `react:app` 五层的统一单元。
  *
  * 与 server 的 `ModuleUnit` 同构，差别只有两个：
  * - 层名由 `webLayers` 决定（`WebLayer`），不是独立的一套 `ModuleKind`；
@@ -21,6 +21,7 @@ export interface WebModule<Layer extends WebLayer = WebLayer, Name extends strin
   readonly env?: Env
 }
 
+export type WebStoreModule<Name extends string = string, Value = unknown, Env = object> = WebModule<'store', Name, Value, Env>
 export type WebClientModule<Name extends string = string, Value = unknown, Env = object> = WebModule<'client', Name, Value, Env>
 export type WebServiceModule<Name extends string = string, Value = unknown> = WebModule<'service', Name, Value>
 export type WebRouterModule<Name extends string = string, Value = unknown> = WebModule<'react:router', Name, Value>
@@ -31,16 +32,18 @@ export type WebRootModule<Name extends string = string, Value = unknown> = WebMo
  *
  * | 层 | 允许引用 |
  * | --- | --- |
- * | client | 无（`never`） |
- * | service | client / service（同层只能引用**声明更早**的模块） |
+ * | store | 无（`never`） |
+ * | client | store |
+ * | service | store / client / service（同层只能引用**声明更早**的模块） |
  * | react:router | service |
  * | react:app | react:router / service |
  *
  * 路由组件不进入模块图：它们通过 props 拿路由数据、通过 `useCore()` 拿完整 core。
  */
 export interface WebModuleUses {
-  client: never
-  service: WebClientModule | WebServiceModule
+  store: never
+  client: WebStoreModule
+  service: WebStoreModule | WebClientModule | WebServiceModule
   'react:router': WebServiceModule
   'react:app': WebRouterModule | WebServiceModule
 }
@@ -70,22 +73,25 @@ export type WebViewOf<Uses extends readonly WebModule[], Layer extends WebLayer>
 /**
  * 模块工厂拿到的上下文：每层只出现它能用的键。
  *
- * | 层 | `env` | `clients` | `services` | `routers` | `toaster` | `platform` |
- * | --- | --- | --- | --- | --- | --- | --- |
- * | client | ✓ | — | — | — | ✓ | ✓ |
- * | service | — | ✓ | ✓ | — | ✓ | ✓ |
- * | react:router | — | — | ✓ | — | — | — |
- * | react:app | — | — | ✓ | ✓ | — | — |
+ * | 层 | `env` | `stores` | `clients` | `services` | `routers` | `toaster` | `platform` |
+ * | --- | --- | --- | --- | --- | --- | --- | --- |
+ * | store | ✓ | — | — | — | — | — | ✓ |
+ * | client | ✓ | ✓ | — | — | — | ✓ | ✓ |
+ * | service | — | ✓ | ✓ | ✓ | — | ✓ | ✓ |
+ * | react:router | — | — | — | ✓ | — | — | — |
+ * | react:app | — | — | — | ✓ | ✓ | — | — |
  *
  * `toaster` 与 `platform` 是内核注入的输入（层策略里的 `inputs`），不是模块：没有状态、
- * 没有构造顺序，所有业务模块拿到的是同一个实例。`platform.store` 是持久化的统一入口，
- * 模块不直接读 `localStorage`。
+ * 没有构造顺序，所有业务模块拿到的是同一个实例。`platform.store` 是底层存储原语，
+ * 模块不直接读 `localStorage`；业务持久化在 `store` 层封装，再由 service 消费。
  */
-export type WebModuleContext<Layer extends WebLayer, Uses extends readonly WebModule[] = [], Env = object> = (Layer extends 'client' ? { readonly env: Env; readonly toaster: WebToast; readonly platform: WebPlatform } : unknown) &
-  (Layer extends 'service' ? { readonly clients: WebViewOf<Uses, 'client'>; readonly services: WebViewOf<Uses, 'service'>; readonly toaster: WebToast; readonly platform: WebPlatform } : unknown) &
+export type WebModuleContext<Layer extends WebLayer, Uses extends readonly WebModule[] = [], Env = object> = (Layer extends 'store' ? { readonly env: Env; readonly platform: WebPlatform } : unknown) &
+  (Layer extends 'client' ? { readonly env: Env; readonly stores: WebViewOf<Uses, 'store'>; readonly toaster: WebToast; readonly platform: WebPlatform } : unknown) &
+  (Layer extends 'service' ? { readonly stores: WebViewOf<Uses, 'store'>; readonly clients: WebViewOf<Uses, 'client'>; readonly services: WebViewOf<Uses, 'service'>; readonly toaster: WebToast; readonly platform: WebPlatform } : unknown) &
   (Layer extends 'react:router' ? { readonly services: WebViewOf<Uses, 'service'> } : unknown) &
   (Layer extends 'react:app' ? { readonly services: WebViewOf<Uses, 'service'>; readonly routers: WebViewOf<Uses, 'react:router'> } : unknown)
 
+export type StoreContextFor<Env = object> = WebModuleContext<'store', [], Env>
 export type ClientContextFor<Uses extends readonly WebModule[] = [], Env = object> = WebModuleContext<'client', Uses, Env>
 export type ServiceContextFor<Uses extends readonly WebModule[] = []> = WebModuleContext<'service', Uses>
 
@@ -147,8 +153,8 @@ export function getWebModuleDefinition(module: WebModule): CompiledWebModuleDefi
 /**
  * 内核内部的模块声明原语：按层创建模块并做运行期校验。
  *
- * 业务侧只用 `defineClient` / `defineService`，它不从公共入口导出；`react:router`、
- * `react:app` 两层也由内核自己用同一原语声明。
+ * 业务侧只用 `defineStore` / `defineClient` / `defineService`，它不从公共入口导出；
+ * `react:router`、`react:app` 两层也由内核自己用同一原语声明。
  */
 export function defineWebModule<Layer extends WebLayer, Name extends string, Value, Uses extends readonly WebModule[] = [], Env = object>(layer: Layer, definition: WebModuleDefinition<NoInfer<Layer>, Name, Value, Uses, Env>): WebModule<Layer, Name, Value, Env>
 
@@ -175,6 +181,28 @@ export function defineWebModule(layer: string, definition: AnyModuleDefinition):
   })
   Object.freeze(module)
   return module as unknown as WebModule
+}
+
+/**
+ * 声明一个 store 模块：页面需要的持久化 / 本地缓存能力先落成 store，再由 service 组合。
+ *
+ * store 是最底层，只能读 `env` 与 `platform`（默认持久化原语是 `platform.store`），
+ * 不引用其它模块：
+ *
+ * ```ts
+ * export const drafts = defineStore({
+ *   name: 'drafts',
+ *   create: ({ platform }) => ({
+ *     read: (id: string) => platform.store.get(`draft:${id}`),
+ *     save: (id: string, value: string) => platform.store.set(`draft:${id}`, value),
+ *   }),
+ * })
+ * ```
+ */
+export function defineStore<Name extends string, Value, Env = object>(
+  definition: WebModuleDefinition<'store', Name, Value, [], Env>,
+): WebStoreModule<Name, Value, Env> {
+  return defineWebModule('store', definition)
 }
 
 /**

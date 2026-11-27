@@ -2,7 +2,7 @@ import { lazy } from 'react'
 import { describe, expect, it } from 'vitest'
 
 import { defineWeb, defineWebShell, startWebApp } from './app.js'
-import { defineClient, defineService, defineWebModule, getWebModuleDefinition } from './define.js'
+import { defineClient, defineService, defineStore, defineWebModule, getWebModuleDefinition } from './define.js'
 import { webLayers } from './layers.js'
 import { createMemoryPlatform } from './platform.js'
 import { defineRoute } from './route.js'
@@ -70,8 +70,9 @@ function appOf(graph: TestGraph) {
 
 describe('webLayers', () => {
   it('声明序即依赖序', () => {
-    expect(webLayers.client.uses).toEqual([])
-    expect(webLayers.service.uses).toEqual(['client', 'service'])
+    expect(webLayers.store.uses).toEqual([])
+    expect(webLayers.client.uses).toEqual(['store'])
+    expect(webLayers.service.uses).toEqual(['store', 'client', 'service'])
     expect(webLayers['react:router'].uses).toEqual(['service'])
     expect(webLayers['react:app'].uses).toEqual(['react:router', 'service'])
   })
@@ -109,6 +110,24 @@ describe('defineClient / defineService', () => {
   it('沿用 defineWebModule 的运行期校验', () => {
     expect(() => defineService({ name: '', create: () => 1 })).toThrow('缺少 name')
     expect(() => defineClient({ name: 'x' } as never)).toThrow('缺少 create 工厂')
+  })
+})
+
+describe('defineStore', () => {
+  it('是 store 层的简写，不带 uses', () => {
+    const drafts = defineStore({
+      name: 'drafts',
+      create: ({ platform }) => ({ read: (key: string) => platform.store.get(key) }),
+    })
+
+    expect(drafts.layer).toBe('store')
+    expect(drafts.name).toBe('drafts')
+    expect(getWebModuleDefinition(drafts).uses).toEqual([])
+  })
+
+  it('沿用 defineWebModule 的运行期校验', () => {
+    expect(() => defineStore({ name: '', create: () => 1 })).toThrow('缺少 name')
+    expect(() => defineStore({ name: 'x' } as never)).toThrow('缺少 create 工厂')
   })
 })
 
@@ -150,8 +169,10 @@ describe('defineWeb', () => {
   it('槽位拒绝别的层的模块', () => {
     const service = defineWebModule('service', { name: 'x', create: () => 1 })
     const client = defineWebModule('client', { name: 'y', create: () => 1 })
+    const store = defineStore({ name: 'z', create: () => 1 })
     expect(() => defineWeb({ services: [service] })).not.toThrow()
-    expect(() => defineWeb({ clients: [service] } as never)).toThrow('clients 只接受 client 模块')
+    expect(() => defineWeb({ stores: [client] } as never)).toThrow('stores 只接受 store 模块')
+    expect(() => defineWeb({ clients: [store] } as never)).toThrow('clients 只接受 client 模块')
     expect(() => defineWeb({ services: [client] } as never)).toThrow('services 只接受 service 模块')
   })
 
@@ -347,7 +368,10 @@ describe('startWebApp', () => {
     const app = defineWeb({ clients: [http], services: [probe] })
     const handle = await startWebApp(app, { env: testEnv })
 
-    expect(keys).toEqual([['env', 'toaster', 'platform'], ['toaster', 'platform', 'clients', 'services']])
+    expect(keys).toEqual([
+      ['env', 'toaster', 'platform', 'stores'],
+      ['toaster', 'platform', 'stores', 'clients', 'services'],
+    ])
     expect(toasters[0]).toBe(toasters[1])
     expect(handle.get(http)).toBe('http://localhost:3000')
     await handle.dispose()
@@ -370,6 +394,55 @@ describe('startWebApp', () => {
 
     expect(seen).toEqual([platform, platform])
     await handle.dispose()
+  })
+
+  it('store 先于 client / service 构造，两层都能在 ctx 里拿到同一份实例', async () => {
+    const platform = createMemoryPlatform()
+    const platformSeen: unknown[] = []
+    const seen: string[] = []
+
+    const drafts = defineStore({
+      name: 'drafts',
+      create: (ctx) => {
+        platformSeen.push(ctx.platform)
+        seen.push('create store:drafts')
+        ctx.platform.store.set('draft', 'hello')
+        return { read: () => ctx.platform.store.get('draft') }
+      },
+    })
+    const http = defineClient<'http', string, [typeof drafts], TestEnv>({
+      name: 'http',
+      uses: [drafts],
+      create: ({ stores, env }) => {
+        seen.push(`create client:http:${String(stores.drafts.read())}`)
+        return env.apiBaseUrl
+      },
+    })
+    const probe = defineService({
+      name: 'probe',
+      uses: [drafts, http],
+      create: ({ stores, clients }) => {
+        seen.push('create service:probe')
+        return { draft: stores.drafts.read(), baseUrl: clients.http }
+      },
+    })
+
+    const handle = await startWebApp(
+      defineWeb({ stores: [drafts], clients: [http], services: [probe], platform }),
+      { env: testEnv },
+    )
+
+    expect(seen).toEqual(['create store:drafts', 'create client:http:hello', 'create service:probe'])
+    expect(platformSeen).toEqual([platform])
+    expect(handle.get(probe)).toEqual({ draft: 'hello', baseUrl: 'http://localhost:3000' })
+    await handle.dispose()
+  })
+
+  it('store 必须登记在 stores 槽位', async () => {
+    const drafts = defineStore({ name: 'drafts', create: () => ({}) })
+    const probe = defineService({ name: 'probe', uses: [drafts], create: ({ stores }) => stores.drafts })
+
+    await expect(startWebApp(defineWeb({ services: [probe] }), { env: {} })).rejects.toThrow('store "drafts" 必须登记在 stores 槽位')
   })
 
   it('释放按逆拓扑序：引用者先于被引用者', async () => {

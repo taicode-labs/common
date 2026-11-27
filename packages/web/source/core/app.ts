@@ -15,6 +15,7 @@ import type {
   WebModule,
   WebRootModule,
   WebServiceModule,
+  WebStoreModule,
   WebViewOf,
 } from './define.js'
 import type { WebGuard, WebGuardTask, WebRequestContext } from './guard.js'
@@ -27,6 +28,7 @@ import type { ModuleNode, ModulePlan } from '@taicode/common-base/module'
 import type { ReactElement } from 'react'
 
 declare const WEB_APP_ENV: unique symbol
+declare const WEB_APP_STORES: unique symbol
 declare const WEB_APP_CLIENTS: unique symbol
 declare const WEB_APP_SERVICES: unique symbol
 declare const WEB_APP_I18N: unique symbol
@@ -107,7 +109,14 @@ export interface WebAppDefinition<
   Clients extends readonly WebClientModule[] = readonly WebClientModule[],
   Services extends readonly WebServiceModule[] = readonly WebServiceModule[],
   I18n extends WebI18nConfig = WebI18nConfig,
+  Stores extends readonly WebStoreModule[] = readonly WebStoreModule[],
 > {
+  /**
+   * 持久化与本地缓存模块：页面需要的存储能力先落成 store，再由 service 组合。
+   *
+   * 与 server 的 stores 槽位同义；store 排在最底层，client / service 通过 `uses` 声明依赖。
+   */
+  readonly stores?: Stores
   readonly clients?: Clients
   readonly services?: Services
   /**
@@ -137,18 +146,23 @@ export interface WebAppDefinition<
   readonly platform?: WebPlatform
 }
 
-/** client 模块上标注的 `Env`（`defineWebModule` 的最后一个泛型） */
-type ClientEnv<Module> = Module extends WebModule<'client', string, unknown, infer Env> ? Env : never
+/** 能读 `env` 的模块（store / client）上标注的 `Env`（`defineWebModule` 的最后一个泛型） */
+type ModuleEnv<Module> = Module extends WebModule<'store' | 'client', string, unknown, infer Env> ? Env : never
 
 type UnionToIntersection<Union> = (Union extends unknown ? (value: Union) => void : never) extends (value: infer Intersection) => void ? Intersection : never
 
 /**
- * 应用级 env：**由 client 模块的 `Env` 泛型合并得出**，交集正是「每个 client 都能读到的字段」。
+ * 应用级 env：**由 store / client 模块的 `Env` 泛型合并得出**，交集正是「每个模块都能读到的字段」。
  *
- * 应用侧在 client 的 `defineWebModule` 上标注一次 `Env`，`startWebApp({ env })` 就自动被约束；
- * 没有 client（或都没标注）时退化成 `object`，不限制。
+ * 应用侧在 store / client 的 `defineWebModule` 上标注一次 `Env`，`startWebApp({ env })` 就自动
+ * 被约束；没有 store / client（或都没标注）时退化成 `object`，不限制。
  */
-type DefinitionEnv<Clients extends readonly WebClientModule[]> = [ClientEnv<Clients[number]>] extends [never] ? object : UnionToIntersection<ClientEnv<Clients[number]>> & object
+type DefinitionEnv<
+  Stores extends readonly WebStoreModule[],
+  Clients extends readonly WebClientModule[],
+> = [ModuleEnv<Stores[number] | Clients[number]>] extends [never]
+  ? object
+  : UnionToIntersection<ModuleEnv<Stores[number] | Clients[number]>> & object
 
 /**
  * `defineWeb()` 的产物：一份可被 `startWebApp` / `mountWebApp` 消费的定义。
@@ -161,9 +175,11 @@ export interface WebApp<
   Clients extends readonly WebClientModule[] = readonly WebClientModule[],
   Services extends readonly WebServiceModule[] = readonly WebServiceModule[],
   I18n extends WebI18nConfig = WebI18nConfig,
+  Stores extends readonly WebStoreModule[] = readonly WebStoreModule[],
 > {
-  readonly definition: WebAppDefinition<Clients, Services, I18n>
+  readonly definition: WebAppDefinition<Clients, Services, I18n, Stores>
   readonly [WEB_APP_ENV]: Env
+  readonly [WEB_APP_STORES]: Stores
   readonly [WEB_APP_CLIENTS]: Clients
   readonly [WEB_APP_SERVICES]: Services
   readonly [WEB_APP_I18N]: I18n
@@ -171,6 +187,9 @@ export interface WebApp<
 
 /** `typeof app` 的应用级 env */
 export type WebAppEnv<App extends WebApp> = App[typeof WEB_APP_ENV]
+
+/** `typeof app` 登记的 store 模块 */
+export type WebAppStores<App extends WebApp> = App[typeof WEB_APP_STORES]
 
 /** `typeof app` 登记的 client 模块 */
 export type WebAppClients<App extends WebApp> = App[typeof WEB_APP_CLIENTS]
@@ -253,21 +272,24 @@ export function defineWeb<
   Clients extends readonly WebClientModule[] = [],
   Services extends readonly WebServiceModule[] = [],
   I18n extends WebI18nConfig = WebI18nConfig,
->(definition: WebAppDefinition<Clients, Services, I18n>): WebApp<DefinitionEnv<Clients>, Clients, Services, I18n> {
+  Stores extends readonly WebStoreModule[] = [],
+>(definition: WebAppDefinition<Clients, Services, I18n, Stores>): WebApp<DefinitionEnv<Stores, Clients>, Clients, Services, I18n, Stores> {
   if (definition == null) {
     throw new Error('[web] defineWeb 需要定义对象')
   }
+  assertSlot('stores', 'store', definition.stores)
   assertSlot('clients', 'client', definition.clients)
   assertSlot('services', 'service', definition.services)
   assertGuards(definition.guards)
   assertUi(definition)
   routePlanOf(definition.routes)
 
-  return { definition } as WebApp<DefinitionEnv<Clients>, Clients, Services, I18n>
+  return { definition } as WebApp<DefinitionEnv<Stores, Clients>, Clients, Services, I18n, Stores>
 }
 
 function entriesOf(definition: WebAppDefinition): readonly WebModule[] {
   return [
+    ...(definition.stores ?? []),
     ...(definition.clients ?? []),
     ...(definition.services ?? []),
   ]
@@ -279,11 +301,15 @@ function entriesOf(definition: WebAppDefinition): readonly WebModule[] {
  * 如果只靠 `uses` 悄悄进图，槽位视图与实际实例就会产生第二套真相。
  */
 function assertCompositionRoots(definition: WebAppDefinition, modules: readonly WebModule[]): void {
+  const stores = new Set<WebModule>(definition.stores ?? [])
   const clients = new Set<WebModule>(definition.clients ?? [])
   const services = new Set<WebModule>(definition.services ?? [])
 
   for (const module of modules) {
     const layer = getWebModuleDefinition(module).layer
+    if (layer === 'store' && !stores.has(module)) {
+      throw new Error(`[web] store "${module.name}" 必须登记在 stores 槽位：槽位即组合根`)
+    }
     if (layer === 'client' && !clients.has(module)) {
       throw new Error(`[web] client "${module.name}" 必须登记在 clients 槽位：未登记的 client 会静默失去 env 约束`)
     }
@@ -533,8 +559,8 @@ function prepareContext(
   platform: WebPlatform,
 ): Record<string, unknown> {
   const definition = getWebModuleDefinition(node.module)
-  // 内核注入的公共输入：`env` 只有 client 能读，`toaster` 是 client / service 共享的同一份实例，
-  // `platform` 由应用定义提供（默认浏览器实现）
+  // 内核注入的公共输入：`env` 只有 store / client 能读，`toaster` 是 client / service 共享的
+  // 同一份实例，`platform` 由应用定义提供（默认浏览器实现）
   const available: Record<string, unknown> = { env, toaster, platform }
   const context: Record<string, unknown> = {}
   for (const input of webLayers[definition.layer].inputs) {
@@ -545,7 +571,10 @@ function prepareContext(
   }
 
   const uses = definition.uses
-  if (definition.layer === 'service') {
+  if (definition.layer === 'client') {
+    context.stores = pick(uses, 'store', values)
+  } else if (definition.layer === 'service') {
+    context.stores = pick(uses, 'store', values)
     context.clients = pick(uses, 'client', values)
     context.services = pick(uses, 'service', values)
   } else if (definition.layer === 'react:router') {
@@ -578,7 +607,7 @@ export async function startWebApp<Env extends object = object>(app: WebApp<Env>,
   const startupErrors: unknown[] = []
   const readyErrors: unknown[] = []
   const values = new Map<WebModule, unknown>()
-  const layerValues: Record<WebLayer, Record<string, unknown>> = { client: {}, service: {}, 'react:router': {}, 'react:app': {} }
+  const layerValues: Record<WebLayer, Record<string, unknown>> = { store: {}, client: {}, service: {}, 'react:router': {}, 'react:app': {} }
   let disposed = false
 
   // ready 的完成信号：永不 reject；未触发就被释放时直接结算，避免宿主永远等下去。

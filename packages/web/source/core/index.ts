@@ -6,16 +6,18 @@
 //
 // 公开面只保留业务要写的东西：client / service 模块、路由树、外壳与挂载入口；内置
 // router / 根应用以及 react:router、react:app 两层的模块类型都是实现细节。
-export { defineClient, defineService } from './define.js'
+export { defineClient, defineService, defineStore } from './define.js'
 export type {
   ClientContextFor,
   ServiceContextFor,
+  StoreContextFor,
   WebClientModule,
   WebModule,
   WebModuleContext,
   WebModuleDefinition,
   WebModuleUses,
   WebServiceModule,
+  WebStoreModule,
   WebViewOf,
 } from './define.js'
 
@@ -93,6 +95,7 @@ export type {
   WebAppI18n,
   WebAppI18nKeys,
   WebAppServices,
+  WebAppStores,
   WebAppUi,
   WebModuleGetter,
   WebShellContext,

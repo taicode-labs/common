@@ -1,6 +1,7 @@
 # Web Module Kernel 设计（v2）
 
-状态：P0 已落地（四层内核、统一路由树、节点 props、`useCore`、应用级守卫、`head` 同步、
+状态：P0 已落地（五层内核：store / client / service / router / app、统一路由树、节点 props、
+`useCore`、应用级守卫、`head` 同步、
 `handle.startupErrors`、`ServiceStore` 自动释放、按依赖逐个推进的模块调度）；标准应用能力
 （错误边界与 Suspense、`toaster`、主题、i18n、日志与错误日志下载）已落地并作为 `core`
 API 导出（8.5）。
@@ -1654,7 +1655,7 @@ export function RecordsPage({ params, search }: WebRouteComponentProps<
 页面不需要 import 模块对象，也不需要声明 `uses`。模块层对页面只开放 service；client 等
 其它层不通过 core 暴露。页面读取未登记的 service 在运行期得到 `undefined`。
 
-`uses` 仍然只描述模块之间的装配顺序（client / service / router / app），不进入组件层：
+`uses` 仍然只描述模块之间的装配顺序（store / client / service / router / app），不进入组件层：
 页面或组件不会因为想要某个 service 而声明 `uses`。装配器与测试需要按模块身份取值时，
 仍可用 `handle.get(module)`。
 
@@ -1715,7 +1716,11 @@ export type WebRouteLoader<
 export interface WebAppDefinition<
   Clients extends readonly WebClientModule[] = readonly WebClientModule[],
   Services extends readonly WebServiceModule[] = readonly WebServiceModule[],
+  I18n extends WebI18nConfig = WebI18nConfig,
+  Stores extends readonly WebStoreModule[] = readonly WebStoreModule[],
 > {
+  /** 持久化与本地缓存：页面需要的存储能力先落成 store，再由 service 组合 */
+  readonly stores?: Stores
   readonly clients?: Clients
   readonly services?: Services
   /** 路由树是 defineRoute 的普通数组；装配期折成 WebRoutePlanNode 计划并校验 */
@@ -1726,7 +1731,9 @@ export interface WebAppDefinition<
 export function defineWeb<
   const Clients extends readonly WebClientModule[] = [],
   const Services extends readonly WebServiceModule[] = [],
->(definition: WebAppDefinition<Clients, Services>): WebApp<DefinitionEnv<Clients>>
+  const I18n extends WebI18nConfig = WebI18nConfig,
+  const Stores extends readonly WebStoreModule[] = [],
+>(definition: WebAppDefinition<Clients, Services, I18n, Stores>): WebApp<DefinitionEnv<Stores, Clients>, Clients, Services, I18n, Stores>
 ```
 
 - `WebApp<Env>` 保留 `Env` 幻影字段；应用定义本身不可变、无状态，每次装配都从它重新开始。
@@ -1957,18 +1964,21 @@ notice 迁移初期继续用生成的 API client，client 层后置。
 export interface WebAppDefinition<
   Clients extends readonly WebClientModule[] = readonly WebClientModule[],
   Services extends readonly WebServiceModule[] = readonly WebServiceModule[],
-  Routes extends readonly WebAppRoute[] = readonly WebAppRoute[],
+  I18n extends WebI18nConfig = WebI18nConfig,
+  Stores extends readonly WebStoreModule[] = readonly WebStoreModule[],
 > {
+  /** 持久化与本地缓存；页面需要的存储能力先落成 store，再由 service 组合 */
+  readonly stores?: Stores
   readonly clients?: Clients
   readonly services?: Services
   /** 应用级守卫，按注册顺序执行；uses 并入路由层依赖闭包 */
   readonly guards?: readonly WebGuard[]
   /** 路由数组：元素是 defineRoute 的返回值，不要标注成 readonly WebAppRoute[] */
-  readonly routes?: Routes
+  readonly routes?: readonly WebAppRoute[]
   readonly shell?: WebShellFactory
-  readonly router?: WebRouterOptions
-  readonly ui?: WebAppUi
-  readonly root?: (context: WebRootContext) => ReactElement
+  readonly ui?: WebAppUi<I18n>
+  /** 宿主平台：省略时使用浏览器默认实现 */
+  readonly platform?: WebPlatform
 }
 ```
 
@@ -2272,7 +2282,7 @@ logger.warn('接口降级', { path: '/todos' })
 logger.error('保存失败', error)
 ```
 
-#### 平台抽象（store / client）
+#### 宿主平台抽象（platform）
 
 内核与模块层不直接读 `window` / `document` / `localStorage`：宿主能力统一收在
 `WebPlatform` 里，默认实现是浏览器，迁移到小程序、原生壳或其它 web 容器时实现同一组
@@ -2331,8 +2341,9 @@ export const app = defineWeb({
 })
 ```
 
-- 模块层：`client` / `service` 的 `ctx.platform` 与应用是同一实例（层策略的 `inputs`
-  已含 `platform`）。持久化统一走 `ctx.platform.store`，不再出现 `localStorage`。
+- 模块层：`store` / `client` / `service` 的 `ctx.platform` 与应用是同一实例（层策略的
+  `inputs` 已含 `platform`）。`ctx.platform.store` 是底层原语；业务持久化在 `store` 层
+  封装成模块，再由 service 组合，内核与模块层不再出现 `localStorage`。
 - 页面 / shell：`useCore().platform` 或快捷方式 `usePlatform()`。
 - 内核对平台的用法：主题与 i18n 走 `store` 持久化、`document.setLang` / `applyTheme`；
   路由 head 走 `document.applyHead`；错误日志走 `events` / `environment` / `download`；
@@ -2343,6 +2354,40 @@ export const app = defineWeb({
 - **边界**：`ui` / `layout` / `components` / `hooks` 是浏览器渲染原语（Radix、滚动、
   `matchMedia`、cookie 等），仍直接使用 DOM API；没有 DOM 的宿主本来就要换掉这层 UI。
   本次抽象覆盖内核、模块层与状态型 feature，不强行给 UI 套宿主接口。
+
+#### store 层
+
+与 server 的 store 层同义：页面需要的持久化 / 本地缓存先落成 store 模块，再由 service 组合；
+页面只消费 service，不直接拿 store。
+
+| layer | 输入 | ctx | 允许依赖 |
+| --- | --- | --- | --- |
+| store | `env` / `platform` | `env` / `platform` | 无 |
+| client | `env` / `toaster` / `platform` | `env` / `stores` / `toaster` / `platform` | store |
+| service | `toaster` / `platform` | `stores` / `clients` / `services` / `toaster` / `platform` | store / client / service |
+
+```ts
+export const drafts = defineStore({
+  name: 'drafts',
+  create: ({ platform }) => ({
+    read: (id: string) => platform.store.get(`draft:${id}`),
+    save: (id: string, value: string) => { platform.store.set(`draft:${id}`, value) },
+  }),
+})
+
+export const todosService = defineService({
+  name: 'todos',
+  uses: [drafts, http],
+  create: ({ stores, clients }) => new TodosService(clients.http, stores.drafts),
+})
+
+export const app = defineWeb({ stores: [drafts], clients: [http], services: [todosService], routes })
+```
+
+- `store` 是最底层，不声明 `uses`；client / service 通过 `uses` 得到 `ctx.stores` 视图。
+- 组合根：`defineWeb({ stores })` 与 clients / services 一样是入口，被引用但没登记的
+  store 会报「必须登记在 stores 槽位」。
+- env 推导合并 store 与 client 的 `Env` 泛型（两者都能读 `env`）。
 
 #### 与 SSR 的边界
 
@@ -2379,10 +2424,13 @@ SSR 本身仍未实现（8.4）。
   `WebRouteComponentRef`、`WebCore`（`WebAppEnv` / `WebAppServices` 是它的推导输入）、
   `RoutePath`、`RoutePagePath`、`RouteParamsOf`、`RouteTargetParamsOf`、
   `RouteSearchOf<Routes, Path>`、`RouteDataOf`。
-- `defineWeb` / `startWebApp` / `mountWebApp`；`handle.get` 从模块推导返回值。
+- `defineStore` / `defineClient` / `defineService`（`WebStoreModule` / `WebClientModule` /
+  `WebServiceModule`、`StoreContextFor` / `ClientContextFor` / `ServiceContextFor`）；
+  `defineWeb` / `startWebApp` / `mountWebApp`；`handle.get` 从模块推导返回值，
+  `WebAppStores` / `WebAppClients` / `WebAppServices` 是应用声明的推导输入。
 - `renderWeb`（SSR / SSG 首屏）：`{ html, head?, startupErrors }`，每次调用独立装配并在返回前释放模块。
 - 运行期依赖 `@tanstack/react-router`（引擎，固定 minor），不依赖 Start。
-- `defineWeb({ clients, services, routes, shell, guards, ui })`、`mountWebApp({ container, env })`、
+- `defineWeb({ stores, clients, services, routes, shell, guards, ui })`、`mountWebApp({ container, env })`、
   `handle.startupErrors`、`handle.ready` / `handle.readyErrors`。
 - service 订阅统一用 `useServiceState`（`useSyncExternalStore`）；可选基类 `ServiceStore`
   （`StateSource`）提供 subscribe / snapshot / dispose，模块释放后内核自动释放它。
@@ -2402,6 +2450,9 @@ SSR 本身仍未实现（8.4）。
 
 行为变化：
 
+- 新增 `store` 层（`defineStore` / `defineWeb({ stores })`）：与 server 的 store 层同义，
+  排在最底层，可读 `env` / `platform`；client / service 通过 `uses` 拿到 `ctx.stores`。
+  env 推导改为合并 store 与 client 的 `Env` 泛型。
 - 守卫从路由节点移到应用级 `guards`；`defineRoute` 不再接受 `guard`，改用 `meta`。
 - `loading` 只在带 `component` 的节点上生效；分组与重定向的 loading 由应用
   `ui.loading` 兜底。
@@ -2461,7 +2512,7 @@ export const app = defineWeb({
 })
 ```
 
-- 组合根集中声明 client / service / guard / route 树 / shell。
+- 组合根集中声明 store / client / service / guard / route 树 / shell。
 - locale 是顶层分组；登录、管理、404 都挂在它下面。
 - 鉴权与权限策略集中在 `guards`；路由树只写 `meta`。
 - 页面从节点 props / `useCore().services` 取 service，状态订阅用 `useServiceState`；
