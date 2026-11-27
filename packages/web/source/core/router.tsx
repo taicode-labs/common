@@ -1039,7 +1039,11 @@ export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
       ? (mode === 'history' ? createBrowserHistory() : createHashHistory())
       : createMemoryHistory({ initialEntries: [options.url] }),
     parseSearch: (raw: string) => Object.fromEntries(new URLSearchParams(raw)),
-    stringifySearch: (search: Record<string, unknown>) => new URLSearchParams(search as Record<string, string>).toString(),
+    // 引擎把返回值直接拼在 pathname 后面，`?` 要由这里补上
+    stringifySearch: (search: Record<string, unknown>) => {
+      const query = new URLSearchParams(search as Record<string, string>).toString()
+      return query === '' ? '' : `?${query}`
+    },
   } as never) as unknown as AnyRouter
 
   const listeners = new Set<() => void>()

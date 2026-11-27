@@ -171,6 +171,19 @@ describe('Link', () => {
   })
 })
 
+describe('navigate 携带 search', () => {
+  it('查询串带 `?` 写进地址，不会被并进 pathname', async () => {
+    const { mount } = await mountApp()
+
+    await act(async () => {
+      captured?.navigate('/events/:id', { params: { id: 12 }, search: { page: 2, keyword: 'x' } })
+    })
+    await waitFor(() => { expect(window.location.hash).toBe('#/events/12?page=2&keyword=x') })
+
+    await act(async () => { await mount.unmount() })
+  })
+})
+
 describe('useNavigate', () => {
   it('按路由表导航并透传 replace', async () => {
     const { container, mount } = await mountApp()
