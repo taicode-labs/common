@@ -1212,6 +1212,11 @@ defineWeb({ ui: { loading: <RoutePending />, error: RouteError } })
 新装配失败时旧应用继续运行；旧模块在新树提交后按逆拓扑释放。身份未变的模块跳过
 `create` / `init` 并转交所有权。
 
+开发期可视化（宿主侧能力，不属于内核语义）：demo 入口在 `vite:beforeUpdate` 到提交
+结束之间观察容器上的 DOM 改动，改动安静下来后在改动区域的公共祖先上盖一层黄色遮罩
+闪一下（`packages/demo/source/hmr-flash.ts`）。没有 DOM 改动的热更新（例如只改
+service）不闪；整屏级别的改动只勾边不铺满。
+
 ### 5.11 兼容性
 
 - 现有扁平路由（绝对路径、无 children）继续有效：每个节点都是合法的顶层节点，

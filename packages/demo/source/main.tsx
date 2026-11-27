@@ -2,6 +2,7 @@ import { mountWebApp } from '@taicode/common-web/core'
 
 import { app } from './app.js'
 import { readEnv } from './env.js'
+import { installHmrFlash } from './hmr-flash.js'
 import './styles.css'
 
 import type { DemoApp } from './app.js'
@@ -19,6 +20,9 @@ void mountWebApp(app, { container, env: readEnv() })
 
     if (!import.meta.hot) return
 
+    // 改动区域闪一层黄色遮罩：确认热更新替换了哪一块
+    const stopFlash = installHmrFlash(import.meta.hot, container)
+
     // 页面 / service / client / shell / routes 的改动都会冒泡到 app 模块：
     // 原地重新装配、替换 React 树，浏览器不整页刷新。
     import.meta.hot.accept('./app.js', (next) => {
@@ -30,7 +34,10 @@ void mountWebApp(app, { container, env: readEnv() })
     })
 
     // 入口自身改动时先卸干净，避免在同一个容器上叠出第二棵 React 树。
-    import.meta.hot.dispose(() => { void mount.unmount() })
+    import.meta.hot.dispose(() => {
+      stopFlash()
+      void mount.unmount()
+    })
     import.meta.hot.accept()
   })
   .catch((cause: unknown) => {
