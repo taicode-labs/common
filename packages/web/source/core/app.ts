@@ -170,7 +170,7 @@ export interface WebApp<
   Stores extends readonly WebStoreModule[] = readonly WebStoreModule[],
 > {
   /**
-   * 宿主平台：存储、文档 head、系统外观、下载与全局错误。
+   * 宿主平台：存储、请求与日志出口。
    *
    * 浏览器用 `webPlatform`，SSR / 测试用 `createMemoryPlatform()`，其它 web 宿主实现
    * `WebPlatform` 即可；内核与模块层都不会直接读浏览器全局。
