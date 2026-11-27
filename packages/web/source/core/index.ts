@@ -132,29 +132,29 @@ export {
   LocalStore,
   SessionStore,
   createMemoryStore,
-  createWebSessionStore,
-  createWebStore,
-  webSessionStore,
-  webStore,
+  createLocalStorageStore,
+  createSessionStorageStore,
+  localStorageStore,
+  sessionStorageStore,
 } from './store.js'
-export type { WebCookieStoreOptions, WebStore, WebStoreOptions } from './store.js'
+export type { CookieStoreOptions, KeyValueStore, KeyValueStoreOptions } from './store.js'
 
 export {
   createConsoleLogSink,
   createMemoryCookieClient,
   createMemoryPlatform,
-  createWebCookieClient,
-  createWebPlatform,
-  webPlatform,
+  createBrowserCookieClient,
+  createBrowserPlatform,
+  browserPlatform,
 } from './platform.js'
 export type {
-  WebCookieClient,
-  WebCookieOptions,
-  WebFetch,
-  WebLogSink,
-  WebMemoryPlatformOptions,
-  WebPlatform,
-  WebStorage,
+  CookieClient,
+  CookieOptions,
+  FetchLike,
+  LogSink,
+  MemoryPlatformOptions,
+  Platform,
+  PlatformStorage,
 } from './platform.js'
 
 export { useCore, usePlatform, useRouteMatch, useRoutePath } from './router.js'

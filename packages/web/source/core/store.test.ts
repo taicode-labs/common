@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { createMemoryPlatform, createWebPlatform } from './platform.js'
-import { CookieStore, LocalStore, SessionStore, createMemoryStore, createWebSessionStore, createWebStore } from './store.js'
+import { createMemoryPlatform, createBrowserPlatform } from './platform.js'
+import { CookieStore, LocalStore, SessionStore, createMemoryStore, createSessionStorageStore, createLocalStorageStore } from './store.js'
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -28,9 +28,9 @@ describe('createMemoryStore', () => {
   })
 })
 
-describe('createWebStore', () => {
+describe('createLocalStorageStore', () => {
   it('默认落到 localStorage', () => {
-    const store = createWebStore()
+    const store = createLocalStorageStore()
 
     store.set('key', 'value')
     expect(window.localStorage.getItem('key')).toBe('value')
@@ -45,7 +45,7 @@ describe('createWebStore', () => {
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked') })
     vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => { throw new Error('blocked') })
 
-    const store = createWebStore()
+    const store = createLocalStorageStore()
     store.set('key', 'value')
 
     expect(store.get('key')).toBe('value')
@@ -55,9 +55,9 @@ describe('createWebStore', () => {
   })
 })
 
-describe('createWebSessionStore', () => {
+describe('createSessionStorageStore', () => {
   it('默认落到 sessionStorage', () => {
-    const store = createWebSessionStore()
+    const store = createSessionStorageStore()
 
     store.set('key', 'value')
     expect(window.sessionStorage.getItem('key')).toBe('value')
@@ -102,7 +102,7 @@ describe('CookieStore', () => {
   })
 
   it('浏览器平台走 document.cookie', () => {
-    const store = new CookieStore(createWebPlatform(), { prefix: 'web:' })
+    const store = new CookieStore(createBrowserPlatform(), { prefix: 'web:' })
 
     store.set('a', '1')
     expect(store.get('a')).toBe('1')

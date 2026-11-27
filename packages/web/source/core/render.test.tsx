@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { defineWeb, defineWebShell } from './app.js'
 import { defineWebModule } from './define.js'
 import { defineGuard } from './guard.js'
-import { webPlatform } from './platform.js'
+import { browserPlatform } from './platform.js'
 import { renderWeb } from './render.js'
 import { defineRoute } from './route.js'
 import { defineSearch, searchField } from './search.js'
@@ -28,7 +28,7 @@ describe('renderWeb', () => {
     })
     const schema = defineSearch({ tab: searchField.string({ optional: true }) })
 
-    const app = defineWeb(webPlatform, {
+    const app = defineWeb(browserPlatform, {
       services: [settings],
       routes: [
         defineRoute({
@@ -69,7 +69,7 @@ describe('renderWeb', () => {
       ready,
     })
 
-    const result = await renderWeb(defineWeb(webPlatform, {
+    const result = await renderWeb(defineWeb(browserPlatform, {
       services: [settings],
       routes: [defineRoute({ path: '/', title: '首页', component: () => <main>server html</main> })],
     }), { url: '/', env: {} })
@@ -85,7 +85,7 @@ describe('renderWeb', () => {
       create: () => ({ user: undefined as string | undefined }),
     })
 
-    const app = defineWeb(webPlatform, {
+    const app = defineWeb(browserPlatform, {
       services: [auth],
       guards: [
         defineGuard({
@@ -130,7 +130,7 @@ describe('renderWeb', () => {
       default: () => <main>lazy about</main>,
     }))
 
-    const app = defineWeb(webPlatform, {
+    const app = defineWeb(browserPlatform, {
       routes: [
         defineRoute({ path: '/', title: '首页', component: () => <main>home</main> }),
         defineRoute({ path: '/about', title: '关于', component: About }),
@@ -142,7 +142,7 @@ describe('renderWeb', () => {
   })
 
   it('没有命中的路径输出 404，head 省略', async () => {
-    const app = defineWeb(webPlatform, {
+    const app = defineWeb(browserPlatform, {
       routes: [defineRoute({ path: '/', title: '首页', component: () => <main>home</main> })],
     })
 
@@ -160,7 +160,7 @@ describe('renderWeb', () => {
     const counter = new Counter()
     const counterModule = defineWebModule('service', { name: 'counter', create: () => counter })
 
-    const app = defineWeb(webPlatform, {
+    const app = defineWeb(browserPlatform, {
       services: [counterModule],
       routes: [
         defineRoute({
@@ -180,7 +180,7 @@ describe('renderWeb', () => {
 
   it('loader 抛错由错误边界接管，错误进 startupErrors，HTML 照常产出', async () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const app = defineWeb(webPlatform, {
+    const app = defineWeb(browserPlatform, {
       routes: [
         defineRoute({
           path: '/broken',
@@ -201,7 +201,7 @@ describe('renderWeb', () => {
   })
 
   it('shell 与 Toaster 都在输出里，且没有 routes 时拒绝渲染', async () => {
-    const app = defineWeb(webPlatform, {
+    const app = defineWeb(browserPlatform, {
       routes: [defineRoute({ path: '/', title: '首页', component: () => <main>home</main> })],
       shell: defineWebShell({
         create: () => ({ children }) => <section data-shell="app">{children}</section>,
@@ -212,7 +212,7 @@ describe('renderWeb', () => {
     expect(result.html).toContain('data-shell="app"')
     expect(result.html).toContain('home')
 
-    const empty = defineWeb(webPlatform, { services: [defineWebModule('service', { name: 'noop', create: () => 1 })] })
+    const empty = defineWeb(browserPlatform, { services: [defineWebModule('service', { name: 'noop', create: () => 1 })] })
     await expect(renderWeb(empty, { url: '/', env: {} })).rejects.toThrow('renderWeb 需要 routes')
   })
 })

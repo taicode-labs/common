@@ -1,7 +1,7 @@
 import { logger } from './logger.js'
-import { createMemoryStore, webSessionStore, webStore } from './store.js'
+import { createMemoryStore, localStorageStore, sessionStorageStore } from './store.js'
 
-import type { WebStore } from './store.js'
+import type { KeyValueStore } from './store.js'
 
 /**
  * 宿主平台抽象。
@@ -11,38 +11,38 @@ import type { WebStore } from './store.js'
  * `host.ts` 里，不进入平台契约——平台越小，宿主实现越不容易做错，业务模块也拿不到
  * 任意操作宿主的入口。
  */
-export interface WebPlatform {
+export interface Platform {
   /** 键值存储与 cookie：local 持久化、session 会话级、cookie 随请求发送 */
-  readonly storage: WebStorage
+  readonly storage: PlatformStorage
   /**
    * HTTP 请求：浏览器默认是全局 `fetch`；非 web 宿主可以用自己的实现处理 cookie、
    * 证书或鉴权头，业务 client 只依赖这里。
    */
-  readonly fetch: WebFetch
+  readonly fetch: FetchLike
   /** 日志出口：业务与内核都通过它输出，不直接调用全局 console */
-  readonly logger: WebLogSink
+  readonly logger: LogSink
 }
 
 /** 日志出口：只要求 console 的四个方法，宿主可以接到自己的日志系统 */
-export interface WebLogSink {
+export interface LogSink {
   debug(...args: unknown[]): void
   info(...args: unknown[]): void
   warn(...args: unknown[]): void
   error(...args: unknown[]): void
 }
 
-export interface WebStorage {
+export interface PlatformStorage {
   /** 持久化存储；浏览器是 localStorage，不可用时退回内存 */
-  readonly local: WebStore
+  readonly local: KeyValueStore
   /** 会话级存储；浏览器是 sessionStorage，不可用时退回内存 */
-  readonly session: WebStore
+  readonly session: KeyValueStore
   /** cookie 读写；浏览器走 document.cookie，非 web 宿主实现自己的 cookie jar */
-  readonly cookie: WebCookieClient
+  readonly cookie: CookieClient
 }
 
-export type WebFetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>
+export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>
 
-export interface WebCookieOptions {
+export interface CookieOptions {
   readonly path?: string
   readonly domain?: string
   /** 有效期（秒）；≤ 0 表示立即过期 */
@@ -55,19 +55,19 @@ export interface WebCookieOptions {
 /**
  * cookie 原语：只负责单个 cookie 的读写，编码与属性合并由 store 层的 `CookieStore` 处理。
  */
-export interface WebCookieClient {
+export interface CookieClient {
   /** 原始值（未解码）；不存在返回 null */
   get(name: string): string | null
-  set(name: string, value: string, options?: WebCookieOptions): void
-  remove(name: string, options?: Pick<WebCookieOptions, 'path' | 'domain'>): void
+  set(name: string, value: string, options?: CookieOptions): void
+  remove(name: string, options?: Pick<CookieOptions, 'path' | 'domain'>): void
 }
 
-export interface WebMemoryPlatformOptions {
-  readonly local?: WebStore
-  readonly session?: WebStore
-  readonly cookie?: WebCookieClient
-  readonly fetch?: WebFetch
-  readonly logger?: WebLogSink
+export interface MemoryPlatformOptions {
+  readonly local?: KeyValueStore
+  readonly session?: KeyValueStore
+  readonly cookie?: CookieClient
+  readonly fetch?: FetchLike
+  readonly logger?: LogSink
 }
 
 function globalFetch(input: string | URL | Request, init?: RequestInit): Promise<Response> {
@@ -78,9 +78,9 @@ function globalFetch(input: string | URL | Request, init?: RequestInit): Promise
 }
 
 /** 内存 cookie jar：属性与过期只影响当前实例，不做持久化 */
-export function createMemoryCookieClient(): WebCookieClient {
+export function createMemoryCookieClient(): CookieClient {
   const values = new Map<string, string>()
-  const expired = (options: WebCookieOptions | undefined): boolean =>
+  const expired = (options: CookieOptions | undefined): boolean =>
     (options?.maxAge !== undefined && options.maxAge <= 0)
     || (options?.expires !== undefined && options.expires.getTime() <= Date.now())
 
@@ -98,8 +98,8 @@ export function createMemoryCookieClient(): WebCookieClient {
 }
 
 /** 默认日志出口：写到运行环境的 console，没有 console 时静默 */
-export function createConsoleLogSink(): WebLogSink {
-  const write = (method: keyof WebLogSink, args: readonly unknown[]): void => {
+export function createConsoleLogSink(): LogSink {
+  const write = (method: keyof LogSink, args: readonly unknown[]): void => {
     if (typeof console === 'undefined') return
     const target = typeof console[method] === 'function' ? console[method] : console.log
     target.call(console, ...args)
@@ -113,7 +113,7 @@ export function createConsoleLogSink(): WebLogSink {
 }
 
 /** 非浏览器兜底：内存存储、console 日志、没有文档副作用；SSR、测试直接用 */
-export function createMemoryPlatform(options: WebMemoryPlatformOptions = {}): WebPlatform {
+export function createMemoryPlatform(options: MemoryPlatformOptions = {}): Platform {
   return {
     storage: {
       local: options.local ?? createMemoryStore(),
@@ -125,7 +125,7 @@ export function createMemoryPlatform(options: WebMemoryPlatformOptions = {}): We
   }
 }
 
-function cookieHeader(options: WebCookieOptions): string {
+function cookieHeader(options: CookieOptions): string {
   const parts: string[] = []
   if (options.path !== undefined) parts.push(`path=${options.path}`)
   if (options.domain !== undefined) parts.push(`domain=${options.domain}`)
@@ -137,7 +137,7 @@ function cookieHeader(options: WebCookieOptions): string {
 }
 
 /** 浏览器 cookie：通过 document.cookie 读写 */
-export function createWebCookieClient(): WebCookieClient {
+export function createBrowserCookieClient(): CookieClient {
   return {
     get(name) {
       if (typeof document === 'undefined') return null
@@ -160,12 +160,12 @@ export function createWebCookieClient(): WebCookieClient {
 }
 
 /** 浏览器实现；所有副作用都带 `document` / `window` 存在性判断 */
-export function createWebPlatform(): WebPlatform {
+export function createBrowserPlatform(): Platform {
   return {
     storage: {
-      local: webStore,
-      session: webSessionStore,
-      cookie: createWebCookieClient(),
+      local: localStorageStore,
+      session: sessionStorageStore,
+      cookie: createBrowserCookieClient(),
     },
     fetch(input, init) {
       if (typeof window === 'undefined' || typeof window.fetch !== 'function') {
@@ -179,4 +179,4 @@ export function createWebPlatform(): WebPlatform {
 }
 
 /** 默认的浏览器平台；直接在浏览器里运行时使用 */
-export const webPlatform: WebPlatform = createWebPlatform()
+export const browserPlatform: Platform = createBrowserPlatform()

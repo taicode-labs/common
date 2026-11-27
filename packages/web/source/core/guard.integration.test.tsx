@@ -5,7 +5,7 @@ import { defineWeb } from './app.js'
 import { defineService } from './define.js'
 import { defineGuard } from './guard.js'
 import { mountWebApp } from './mount.js'
-import { webPlatform } from './platform.js'
+import { browserPlatform } from './platform.js'
 import { defineRoute } from './route.js'
 
 import type { ReactElement, ReactNode } from 'react'
@@ -45,7 +45,7 @@ describe('defineWeb guards', () => {
 
     window.location.hash = '/projects/demo/reports/7?tab=open#top'
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(defineWeb(webPlatform, {
+    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
       guards: [record],
       services: [session],
       routes: [defineRoute({
@@ -90,7 +90,7 @@ describe('defineWeb guards', () => {
 
     window.location.hash = '/private'
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(defineWeb(webPlatform, {
+    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
       guards: [first, gate, last],
       routes: [
         defineRoute({
@@ -130,7 +130,7 @@ describe('defineWeb guards', () => {
 
     window.location.hash = '/private'
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(defineWeb(webPlatform, {
+    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
       guards: [gate],
       routes: [
         defineRoute({ path: '/private', title: '私有', meta: { requiresAuth: true }, component: pageOf('private') }),
@@ -150,7 +150,7 @@ describe('defineWeb guards', () => {
 
     window.location.hash = '/go'
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(defineWeb(webPlatform, {
+    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
       guards: [record],
       routes: [
         defineRoute({ path: '/go', title: '跳转', redirect: '/target' }),
@@ -175,7 +175,7 @@ describe('defineWeb guards', () => {
 
     window.location.hash = '/'
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(defineWeb(webPlatform, {
+    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
       guards: [boom],
       routes: [defineRoute({ path: '/', title: '首页', component: pageOf('home') })],
       ui: { error: RootFallback },

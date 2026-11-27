@@ -1,9 +1,9 @@
 import { debounce } from '@taicode/common-base'
 
 import { ServiceStore } from '../../core/service-store.js'
-import { webStore } from '../../core/store.js'
+import { localStorageStore } from '../../core/store.js'
 
-import type { WebStore } from '../../core/store.js'
+import type { KeyValueStore } from '../../core/store.js'
 import type { SigninApi, ApplySigninResult, CheckStatusResult, SigninStatus } from './types.js'
 
 export type SigninDialogStatus = 'idle' | 'opening' | 'waiting' | 'success' | 'error' | 'cancelled' | 'expired'
@@ -19,7 +19,7 @@ export interface SigninServiceConfig {
   /** 成功状态显示时长（毫秒），默认 1500ms */
   successDisplayDuration?: number
   /** 持久化存储；默认浏览器实现（localStorage，不可用时退回内存） */
-  store?: WebStore
+  store?: KeyValueStore
 }
 
 /**
@@ -53,7 +53,7 @@ const DEFAULT_CONFIG: Required<SigninServiceConfig> = {
   pollInterval: 2000,
   errorAutoCloseDelay: 3000,
   successDisplayDuration: 1500,
-  store: webStore,
+  store: localStorageStore,
 }
 
 const STORAGE_KEY = '__signin_service_state__'

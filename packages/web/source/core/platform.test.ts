@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { logger } from './logger.js'
-import { createConsoleLogSink, createMemoryPlatform, createWebPlatform } from './platform.js'
+import { createConsoleLogSink, createMemoryPlatform, createBrowserPlatform } from './platform.js'
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -69,9 +69,9 @@ describe('createConsoleLogSink', () => {
   })
 })
 
-describe('createWebPlatform', () => {
+describe('createBrowserPlatform', () => {
   it('cookie 通过 document.cookie 读写并支持删除', () => {
-    const platform = createWebPlatform()
+    const platform = createBrowserPlatform()
 
     platform.storage.cookie.set('web-test', 'value', { path: '/' })
     expect(platform.storage.cookie.get('web-test')).toBe('value')
@@ -83,7 +83,7 @@ describe('createWebPlatform', () => {
   it('fetch 转发到宿主的全局 fetch', async () => {
     const fetchMock = vi.fn(async () => new Response('ok'))
     vi.stubGlobal('fetch', fetchMock)
-    const platform = createWebPlatform()
+    const platform = createBrowserPlatform()
 
     const response = await platform.fetch('https://example.com', { method: 'POST' })
 
@@ -92,6 +92,6 @@ describe('createWebPlatform', () => {
   })
 
   it('logger 与内核日志器是同一个实例', () => {
-    expect(createWebPlatform().logger).toBe(logger)
+    expect(createBrowserPlatform().logger).toBe(logger)
   })
 })

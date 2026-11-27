@@ -1,6 +1,6 @@
 import { defineClient } from '@taicode/common-web/core'
 
-import type { WebFetch } from '@taicode/common-web/core'
+import type { FetchLike } from '@taicode/common-web/core'
 import type { AppEnv } from './env.js'
 
 export interface HttpClient {
@@ -9,7 +9,7 @@ export interface HttpClient {
   post<T>(path: string, body: unknown): Promise<T>
 }
 
-function createHttpClient(baseUrl: string, request: WebFetch): HttpClient {
+function createHttpClient(baseUrl: string, request: FetchLike): HttpClient {
   const send = async <T>(path: string, init?: RequestInit): Promise<T> => {
     const response = await request(`${baseUrl}${path}`, init)
     if (!response.ok) {

@@ -25,7 +25,7 @@ import {
 } from './host.js'
 import { WebI18nProvider, useI18n } from './i18n.js'
 import { errorLogFilename, logger } from './logger.js'
-import { webPlatform } from './platform.js'
+import { browserPlatform } from './platform.js'
 import { WebThemeProvider, useTheme } from './theme.js'
 import { toaster } from './toast.js'
 
@@ -33,7 +33,7 @@ import type { WebViewOf } from './define.js'
 import type { WebGuardTask, WebRequestContext } from './guard.js'
 import type { WebI18nConfig } from './i18n.js'
 import type { WebLogEntry } from './logger.js'
-import type { WebPlatform } from './platform.js'
+import type { Platform } from './platform.js'
 import type { WebToast } from './toast.js'
 import type { WebThemeConfig } from './theme.js'
 import type { WebApp, WebAppEnv, WebAppServices } from './app.js'
@@ -122,7 +122,7 @@ export interface WebCore<App extends WebApp = WebApp> {
    *
    * 浏览器里是默认实现；迁移到别的 web 容器时替换 `defineWeb` 的第一个参数。
    */
-  readonly platform: WebPlatform
+  readonly platform: Platform
 }
 
 /** 装配期的 core：env 与 services 已经确定，但还没和应用定义的类型对上 */
@@ -131,7 +131,7 @@ interface RuntimeCore {
   readonly router: WebRouter
   readonly services: Readonly<Record<string, unknown>>
   readonly toaster: WebToast
-  readonly platform: WebPlatform
+  readonly platform: Platform
 }
 
 const WebCoreContext = createContext<RuntimeCore | null>(null)
@@ -154,7 +154,7 @@ export function useCore<App extends WebApp = WebApp>(): WebCore<App> {
 }
 
 /** 直接读取宿主平台：`useCore().platform` 的快捷方式 */
-export function usePlatform(): WebPlatform {
+export function usePlatform(): Platform {
   return useCore().platform
 }
 
@@ -228,7 +228,7 @@ export interface WebRouterOptions {
   readonly guards?: readonly WebGuardTask[]
   readonly ui?: WebRouterUi
   /** 宿主平台；省略时使用浏览器默认实现 */
-  readonly platform?: WebPlatform
+  readonly platform?: Platform
   /**
    * SSR / SSG：用内存 history 从该 URL 开始，不读浏览器地址栏。
    *
@@ -932,7 +932,7 @@ export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
   const guardRunner = options.guards === undefined || options.guards.length === 0
     ? undefined
     : createGuardRunner(options.guards, options.services, isServer, options.request)
-  const platform = options.platform ?? webPlatform
+  const platform = options.platform ?? browserPlatform
 
   const rootRoute = createRootRoute({
     component: RootShellView,

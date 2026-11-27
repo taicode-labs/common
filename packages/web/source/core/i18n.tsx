@@ -1,10 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 
 import { applyDocumentLang } from './host.js'
-import { webPlatform } from './platform.js'
+import { browserPlatform } from './platform.js'
 
 import type { WebApp, WebAppI18nKeys } from './app.js'
-import type { WebPlatform } from './platform.js'
+import type { Platform } from './platform.js'
 import type { ReactElement, ReactNode } from 'react'
 
 /** 一个语言包：扁平 key → 文案；`{name}` 由 `t(key, fallback, params)` 替换 */
@@ -80,17 +80,17 @@ function formatMessage(template: string, params?: Readonly<Record<string, string
   })
 }
 
-function readStored(platform: WebPlatform, storageKey: string | false): string | undefined {
+function readStored(platform: Platform, storageKey: string | false): string | undefined {
   if (storageKey === false) return undefined
   return platform.storage.local.get(storageKey) ?? undefined
 }
 
 /** 内核自动挂载的 i18n Provider；应用不需要自己包 */
 export function WebI18nProvider<Key extends string = string>(
-  props: { readonly config?: WebI18nConfig<Key>; readonly platform?: WebPlatform; readonly children: ReactNode },
+  props: { readonly config?: WebI18nConfig<Key>; readonly platform?: Platform; readonly children: ReactNode },
 ): ReactElement {
   const { config, children } = props
-  const platform = props.platform ?? webPlatform
+  const platform = props.platform ?? browserPlatform
   const storageKey = config?.storageKey ?? DEFAULT_STORAGE_KEY
   const defaultLocale = config?.defaultLocale ?? 'zh-CN'
   const fallbackLocale = config?.fallbackLocale

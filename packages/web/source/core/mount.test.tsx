@@ -6,7 +6,7 @@ import { defineWeb, defineWebShell, startWebApp } from './app.js'
 import { defineWebModule } from './define.js'
 import { logger } from './logger.js'
 import { mountWebApp } from './mount.js'
-import { webPlatform } from './platform.js'
+import { browserPlatform } from './platform.js'
 import { defineRoute } from './route.js'
 import { useCore } from './router.js'
 import { defineSearch, searchField } from './search.js'
@@ -43,7 +43,7 @@ describe('mountWebApp', () => {
     })
 
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(defineWeb(webPlatform, {
+    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
       services: [settings],
       routes: [route('/', pageOf('hello web module'))],
     }), { container, env: {} }))
@@ -69,7 +69,7 @@ describe('mountWebApp', () => {
 
     const container = document.createElement('div')
     const shell = defineWebShell({ create: () => Shell })
-    const mount = await act(async () => mountWebApp(defineWeb(webPlatform, { routes: [route('/', pageOf('shell content'), '首页')], shell }), { container, env: {} }))
+    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, { routes: [route('/', pageOf('shell content'), '首页')], shell }), { container, env: {} }))
 
     expect(container.textContent).toBe('首页shell content')
 
@@ -94,7 +94,7 @@ describe('mountWebApp', () => {
     })
 
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(defineWeb(webPlatform, { services: [settings], routes: [route('/', pageOf('page'))], shell }), { container, env: {} }))
+    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, { services: [settings], routes: [route('/', pageOf('page'))], shell }), { container, env: {} }))
 
     expect(seen).toBe(mount.handle.get(settings))
     expect(container.textContent).toBe('[ready]page')
@@ -119,7 +119,7 @@ describe('mountWebApp', () => {
     })
 
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(defineWeb(webPlatform, {
+    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
       services: [settings],
       routes: [route('/', pageOf('first paint'))],
     }), { container, env: {} }))
@@ -151,7 +151,7 @@ describe('mountWebApp', () => {
     })
 
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(defineWeb(webPlatform, {
+    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
       services: [broken, healthy],
       routes: [route('/', pageOf('still here'))],
     }), { container, env: {} }))
@@ -184,7 +184,7 @@ describe('mountWebApp', () => {
     })
 
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(defineWeb(webPlatform, {
+    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
       services: [first, second],
       routes: [route('/', pageOf('home'))],
     }), { container, env: {} }))
@@ -209,14 +209,14 @@ describe('mountWebApp', () => {
     })
 
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(defineWeb(webPlatform, {
+    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
       services: [settings],
       routes: [route('/', pageOf('v1'))],
     }), { container, env: {} }))
     await act(async () => { await mount.handle.ready })
     expect(ready).toBe(1)
 
-    await act(async () => mount.update(defineWeb(webPlatform, {
+    await act(async () => mount.update(defineWeb(browserPlatform, {
       services: [settings, added],
       routes: [route('/', pageOf('v2'))],
     })))
@@ -236,7 +236,7 @@ describe('mountWebApp', () => {
       ready: headlessReady,
     })
 
-    const first = await startWebApp(defineWeb(webPlatform, { services: [headless] }), { env: {} })
+    const first = await startWebApp(defineWeb(browserPlatform, { services: [headless] }), { env: {} })
     await first.ready
     expect(headlessReady).toHaveBeenCalledTimes(1)
     await first.dispose()
@@ -247,7 +247,7 @@ describe('mountWebApp', () => {
       create: () => ({}),
       ready: mountedReady,
     })
-    const second = await startWebApp(defineWeb(webPlatform, {
+    const second = await startWebApp(defineWeb(browserPlatform, {
       services: [settings],
       routes: [route('/', pageOf('home'))],
     }), { env: {} })
@@ -278,7 +278,7 @@ describe('mountWebApp', () => {
 
     window.location.hash = '/items/42?page=2'
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(defineWeb(webPlatform, {
+    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
       services: [settings],
       routes: [defineRoute({
         path: '/items/:id',
@@ -301,7 +301,7 @@ describe('mountWebApp', () => {
 
     window.location.hash = '/layouts/a'
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(defineWeb(webPlatform, {
+    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
       routes: [defineRoute({
         path: '/layouts',
         title: '布局',
@@ -328,7 +328,7 @@ describe('mountWebApp', () => {
 
     window.location.hash = '/layouts/a'
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(defineWeb(webPlatform, {
+    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
       routes: [defineRoute({
         path: '/layouts',
         title: '布局',
@@ -368,7 +368,7 @@ describe('mountWebApp', () => {
 
     window.location.hash = '/first'
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(defineWeb(webPlatform, {
+    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
       routes: [
         defineRoute({ path: '/first', title: '一', component: FirstPage }),
         defineRoute({ path: '/second', title: '二', component: pageOf('second') }),
@@ -408,7 +408,7 @@ describe('mountWebApp', () => {
       return { default: About }
     })
 
-    const app = defineWeb(webPlatform, {
+    const app = defineWeb(browserPlatform, {
       services: [settings],
       routes: [
         route('/', pageOf('home')),
@@ -435,7 +435,7 @@ describe('mountWebApp', () => {
 
     window.location.hash = '/layouts/lazy'
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(defineWeb(webPlatform, {
+    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
       routes: [
         defineRoute({ path: '/', title: '首页', component: pageOf('home') }),
         defineRoute({
@@ -472,7 +472,7 @@ describe('mountWebApp', () => {
 
     window.location.hash = '/about'
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(defineWeb(webPlatform, {
+    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
       routes: [
         route('/', pageOf('home')),
         defineRoute({ path: '/about', title: '关于', component: AboutLazy }),
@@ -496,13 +496,13 @@ describe('mountWebApp', () => {
     const second = version('v2')
 
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(defineWeb(webPlatform, {
+    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
       services: [first],
       routes: [route('/', pageOf('v1'))],
     }), { container, env: {} }))
     expect(container.textContent).toBe('v1')
 
-    await act(async () => mount.update(defineWeb(webPlatform, {
+    await act(async () => mount.update(defineWeb(browserPlatform, {
       services: [second],
       routes: [route('/', pageOf('v2'))],
     })))
@@ -526,13 +526,13 @@ describe('mountWebApp', () => {
     })
 
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(defineWeb(webPlatform, {
+    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
       services: [settings],
       routes: [route('/', pageOf('v1'))],
     }), { container, env: {} }))
 
     await act(async () => {
-      await expect(mount.update(defineWeb(webPlatform, {
+      await expect(mount.update(defineWeb(browserPlatform, {
         services: [settings, broken],
         routes: [route('/', pageOf('v1'))],
       }))).rejects.toThrow('boom')
@@ -556,7 +556,7 @@ describe('mountWebApp', () => {
     })
 
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(defineWeb(webPlatform, {
+    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
       services: [settings],
       routes: [route('/', pageOf('v1'))],
     }), { container, env: {} }))
@@ -564,7 +564,7 @@ describe('mountWebApp', () => {
     const first = mount.handle.get(settings)
     first.count = 7
 
-    await act(async () => mount.update(defineWeb(webPlatform, {
+    await act(async () => mount.update(defineWeb(browserPlatform, {
       services: [settings],
       routes: [route('/', pageOf('v2'))],
     })))
@@ -601,14 +601,14 @@ describe('mountWebApp', () => {
 
     window.location.hash = '/layouts/a'
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(defineWeb(webPlatform, { routes: routes(pageOf('v1')), shell }), { container, env: {} }))
+    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, { routes: routes(pageOf('v1')), shell }), { container, env: {} }))
 
     await act(async () => {
       container.querySelector('button')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
     expect(container.textContent).toContain('layout:1')
 
-    await act(async () => mount.update(defineWeb(webPlatform, { routes: routes(pageOf('v2')), shell })))
+    await act(async () => mount.update(defineWeb(browserPlatform, { routes: routes(pageOf('v2')), shell })))
 
     expect(container.querySelector('[data-shell="app"]')).not.toBeNull()
     expect(container.textContent).toContain('layout:1')
@@ -625,7 +625,7 @@ describe('mountWebApp', () => {
       dispose: () => { seen.push('dispose settings') },
     })
 
-    const mount = await act(async () => mountWebApp(defineWeb(webPlatform, {
+    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
       services: [settings],
       routes: [route('/', pageOf('home'))],
     }), { container: document.createElement('div'), env: {} }))
@@ -640,7 +640,7 @@ describe('mountWebApp', () => {
     const service = defineWebModule('service', { name: 'service', create: () => 1 })
     const container = document.createElement('div')
 
-    await expect(mountWebApp(defineWeb(webPlatform, { services: [service] }), { container, env: {} })).rejects.toThrow('mountWebApp 需要 routes')
+    await expect(mountWebApp(defineWeb(browserPlatform, { services: [service] }), { container, env: {} })).rejects.toThrow('mountWebApp 需要 routes')
     expect(container.innerHTML).toBe('')
   })
 
@@ -652,7 +652,7 @@ describe('mountWebApp', () => {
 
     const container = document.createElement('div')
 
-    await expect(mountWebApp(defineWeb(webPlatform, { services: [broken], routes: [route('/', pageOf('home'))] }), { container, env: {} })).rejects.toThrow('service:broken 的 create 失败：boom')
+    await expect(mountWebApp(defineWeb(browserPlatform, { services: [broken], routes: [route('/', pageOf('home'))] }), { container, env: {} })).rejects.toThrow('service:broken 的 create 失败：boom')
     expect(container.innerHTML).toBe('')
   })
 })

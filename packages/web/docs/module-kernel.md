@@ -377,7 +377,7 @@ export const routes = [
   }),
 ]
 
-const app = defineWeb(webPlatform, { routes })
+const app = defineWeb(browserPlatform, { routes })
 ```
 
 每个 `defineRoute` 的返回值都带着自己的字面量与泛型；`defineWeb` / `planRoutes` 按
@@ -773,7 +773,7 @@ const requirePermission = defineGuard({
   },
 })
 
-export const app = defineWeb(webPlatform, {
+export const app = defineWeb(browserPlatform, {
   guards: [validateLocale, requireAuth, requirePermission],
   services: [i18n, account, permission],
   routes: [
@@ -1179,7 +1179,7 @@ export interface WebAppUi {
   readonly i18n?: WebI18nConfig
 }
 
-defineWeb(webPlatform, { ui: { loading: <RoutePending />, error: RouteError } })
+defineWeb(browserPlatform, { ui: { loading: <RoutePending />, error: RouteError } })
 ```
 
 - 叶子的 `loading`、链上的 `error` / `notFound` 覆盖应用级槽位。
@@ -1639,7 +1639,7 @@ export function useCore<App extends WebApp = WebApp>(): WebCore<App>
 ```
 
 ```tsx
-export const app = defineWeb(webPlatform, { clients: [http], services: [recordsService], routes })
+export const app = defineWeb(browserPlatform, { clients: [http], services: [recordsService], routes })
 
 export function RecordsPage({ params, search }: WebRouteComponentProps<
   '/manage/records/:id',
@@ -1733,10 +1733,10 @@ export function defineWeb<
   const Services extends readonly WebServiceModule[] = [],
   const I18n extends WebI18nConfig = WebI18nConfig,
   const Stores extends readonly WebStoreModule[] = [],
->(platform: WebPlatform, definition: WebAppDefinition<Clients, Services, I18n, Stores>): WebApp<DefinitionEnv<Stores, Clients>, Clients, Services, I18n, Stores>
+>(platform: Platform, definition: WebAppDefinition<Clients, Services, I18n, Stores>): WebApp<DefinitionEnv<Stores, Clients>, Clients, Services, I18n, Stores>
 ```
 
-- 第一个参数是宿主平台：浏览器传内置的 `webPlatform`，SSR / 测试传 `createMemoryPlatform()`。
+- 第一个参数是宿主平台：浏览器传内置的 `browserPlatform`，SSR / 测试传 `createMemoryPlatform()`。
   平台必须显式给出，内核不再在装配时兜底到浏览器实现；`WebApp.platform` 保留同一份实例。
 
 - `WebApp<Env>` 保留 `Env` 幻影字段；应用定义本身不可变、无状态，每次装配都从它重新开始。
@@ -2027,7 +2027,7 @@ export interface WebRootContext<Env extends object = object> {
   readonly content: ReactNode
 }
 
-defineWeb(webPlatform, {
+defineWeb(browserPlatform, {
   root: ({ content }) => <CustomProvider>{content}</CustomProvider>,
 })
 ```
@@ -2211,7 +2211,7 @@ const { locale, locales, setLocale, t } = useI18n<typeof app>()
 ```ts
 import type english from './locales/en.json'
 
-export const app = defineWeb(webPlatform, {
+export const app = defineWeb(browserPlatform, {
   ui: {
     i18n: defineI18n<typeof english>({
       defaultLocale: 'zh-CN',
@@ -2293,43 +2293,43 @@ class、系统外观、全局错误、下载、新窗口与环境信息都是浏
 宿主的入口。
 
 ```ts
-export interface WebStore {
+export interface KeyValueStore {
   get(key: string): string | null
   set(key: string, value: string): void
   remove(key: string): void
 }
 
-export interface WebPlatform {
-  readonly storage: WebStorage
-  readonly fetch: WebFetch
-  readonly logger: WebLogSink
+export interface Platform {
+  readonly storage: PlatformStorage
+  readonly fetch: FetchLike
+  readonly logger: LogSink
 }
 
-export interface WebStorage {
-  readonly local: WebStore          // localStorage，不可用时退回内存
-  readonly session: WebStore        // sessionStorage，不可用时退回内存
-  readonly cookie: WebCookieClient  // document.cookie / 宿主 cookie jar
+export interface PlatformStorage {
+  readonly local: KeyValueStore    // localStorage，不可用时退回内存
+  readonly session: KeyValueStore  // sessionStorage，不可用时退回内存
+  readonly cookie: CookieClient    // document.cookie / 宿主 cookie jar
 }
 
-export interface WebCookieClient {
+export interface CookieClient {
   get(name: string): string | null
-  set(name: string, value: string, options?: WebCookieOptions): void
-  remove(name: string, options?: Pick<WebCookieOptions, 'path' | 'domain'>): void
+  set(name: string, value: string, options?: CookieOptions): void
+  remove(name: string, options?: Pick<CookieOptions, 'path' | 'domain'>): void
 }
 
-export type WebFetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>
+export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>
 
-export interface WebLogSink {
+export interface LogSink {
   debug(...args: unknown[]): void
   info(...args: unknown[]): void
   warn(...args: unknown[]): void
   error(...args: unknown[]): void
 }
 
-export const webPlatform: WebPlatform           // 浏览器默认实现
-export function createWebPlatform(): WebPlatform
-export function createMemoryPlatform(options?): WebPlatform
-export function createConsoleLogSink(): WebLogSink
+export const browserPlatform: Platform           // 浏览器默认实现
+export function createBrowserPlatform(): Platform
+export function createMemoryPlatform(options?): Platform
+export function createConsoleLogSink(): LogSink
 ```
 
 `fetch` 放在平台上，而不是让业务 client 直接用全局 `fetch`：非 web 宿主（小程序、原生
@@ -2340,26 +2340,26 @@ export function createConsoleLogSink(): WebLogSink
 `logger` 是业务与内核的输出口：浏览器默认就是内核的 `logger`，所以
 `ctx.platform.logger.info(...)` 写的日志同样进入内存记录、可以随错误日志一起下载；
 宿主可以换成自己的日志系统，只要求 `debug` / `info` / `warn` / `error` 四个方法——
-`console` 本身就能直接用作 `WebLogSink`。
+`console` 本身就能直接用作 `LogSink`。
 
 平台存储与默认 store：
 
 ```ts
-export const webStore: WebStore                 // localStorage
-export const webSessionStore: WebStore          // sessionStorage
-export function createMemoryStore(initial?): WebStore
-export function createWebStore(): WebStore
-export function createWebSessionStore(): WebStore
-export function createWebCookieClient(): WebCookieClient
-export function createMemoryCookieClient(): WebCookieClient
+export const localStorageStore: KeyValueStore    // localStorage
+export const sessionStorageStore: KeyValueStore  // sessionStorage
+export function createMemoryStore(initial?): KeyValueStore
+export function createLocalStorageStore(): KeyValueStore
+export function createSessionStorageStore(): KeyValueStore
+export function createBrowserCookieClient(): CookieClient
+export function createMemoryCookieClient(): CookieClient
 
-export class LocalStore implements WebStore     // 包 platform.storage.local
-export class SessionStore implements WebStore   // 包 platform.storage.session
-export class CookieStore implements WebStore    // 包 platform.storage.cookie，URI 编码
+export class LocalStore implements KeyValueStore    // 包 platform.storage.local
+export class SessionStore implements KeyValueStore  // 包 platform.storage.session
+export class CookieStore implements KeyValueStore   // 包 platform.storage.cookie，URI 编码
 ```
 
-注入与读取：平台是 `defineWeb` 的第一个参数，浏览器传 `webPlatform`，SSR / 测试传
-`createMemoryPlatform()`，其它宿主实现 `WebPlatform` 即可。
+注入与读取：平台是 `defineWeb` 的第一个参数，浏览器传 `browserPlatform`，SSR / 测试传
+`createMemoryPlatform()`，其它宿主实现 `Platform` 即可。
 
 ```ts
 export const app = defineWeb(createMemoryPlatform(), {
@@ -2377,7 +2377,7 @@ export const app = defineWeb(createMemoryPlatform(), {
 - 内核对平台的用法：主题与 i18n 用 `storage.local` 持久化、业务 client 走 `fetch`。
   其余浏览器行为（路由 head、主题 class、文档语言、系统外观、全局错误、错误日志下载、
   登录新窗口）由内核的 `host.ts` 直接操作浏览器，没有 DOM 时全部是空操作；
-  `features/signin` 的状态持久化默认走 `webStore`（`SigninServiceConfig.store` 可覆盖）。
+  `features/signin` 的状态持久化默认走 `localStorageStore`（`SigninServiceConfig.store` 可覆盖）。
 - `createMemoryPlatform({ local, session, cookie, fetch, logger })`：内存存储、内存 cookie
   jar、console 日志；`fetch` 默认转发运行环境的全局 `fetch`，SSR、单元测试与没有对应
   能力的宿主直接使用。
@@ -2418,7 +2418,7 @@ export const todosService = defineService({
   create: ({ stores, clients }) => new TodosService(clients.http, stores.drafts),
 })
 
-export const app = defineWeb(webPlatform, { stores: [drafts], clients: [http], services: [todosService], routes })
+export const app = defineWeb(browserPlatform, { stores: [drafts], clients: [http], services: [todosService], routes })
 ```
 
 - `store` 是最底层，不声明 `uses`；client / service 通过 `uses` 得到 `ctx.stores` 视图。
@@ -2480,10 +2480,10 @@ export const app = defineWeb(webPlatform, { stores: [drafts], clients: [http], s
   `WebToastOptions`、`logger` / `WebLogger` / `errorLogFilename`
   （`WebLogEntry` / `WebLoggerOptions`）；`WebAppUi` 增加 `toaster` / `theme` / `i18n`
   （8.5）。错误边界只作为内核内部实现，不导出组件。
-- 平台抽象：`WebStore` / `createMemoryStore` / `createWebStore` / `createWebSessionStore` /
-  `webStore` / `webSessionStore`、内置 `LocalStore` / `SessionStore` / `CookieStore`、
-  `WebCookieClient` / `WebFetch` / `WebLogSink`、`WebPlatform` / `createMemoryPlatform` /
-  `createWebPlatform` / `webPlatform` / `createConsoleLogSink`、
+- 平台抽象：`KeyValueStore` / `createMemoryStore` / `createLocalStorageStore` / `createSessionStorageStore` /
+  `localStorageStore` / `sessionStorageStore`、内置 `LocalStore` / `SessionStore` / `CookieStore`、
+  `CookieClient` / `FetchLike` / `LogSink`、`Platform` / `createMemoryPlatform` /
+  `createBrowserPlatform` / `browserPlatform` / `createConsoleLogSink`、
   `usePlatform`；`defineWeb(platform, definition)` 与模块 `ctx.platform`（8.5 平台抽象）。
   `downloadText` 只在内核内部使用，不对外导出。
 
@@ -2492,7 +2492,7 @@ export const app = defineWeb(webPlatform, { stores: [drafts], clients: [http], s
 - 新增 `store` 层（`defineStore` / `defineWeb` 的 `stores` 槽位）：与 server 的 store 层同义，
   排在最底层，可读 `env` / `platform`；client / service 通过 `uses` 拿到 `ctx.stores`。
   env 推导改为合并 store 与 client 的 `Env` 泛型。
-- `WebPlatform.store` 拆成 `platform.storage`（`local` / `session` / `cookie`），并新增
+- `Platform.store` 拆成 `platform.storage`（`local` / `session` / `cookie`），并新增
   `platform.fetch`；主题与 i18n 改用 `storage.local`，业务 client 改用 `platform.fetch`。
   内置的 `LocalStore` / `SessionStore` / `CookieStore` 直接包这三种原语。
 - 平台收敛为 `storage` / `fetch` / `logger` 三样原语：原 `document` / `media` / `events` /
@@ -2543,7 +2543,7 @@ export const app = defineWeb(webPlatform, { stores: [drafts], clients: [http], s
 ### 10.1 目标形态
 
 ```tsx
-export const app = defineWeb(webPlatform, {
+export const app = defineWeb(browserPlatform, {
   clients: [http],
   services: [account, globalVariable, eventClass, emailProvider, template],
   guards: [validateLocale, requireAuth, requirePermission],
@@ -2609,7 +2609,7 @@ const requirePermission = defineGuard({
   },
 })
 
-defineWeb(webPlatform, { guards: [validateLocale, requireAuth, requirePermission], ... })
+defineWeb(browserPlatform, { guards: [validateLocale, requireAuth, requirePermission], ... })
 ```
 
 ### 10.3 守卫与 locale

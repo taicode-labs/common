@@ -20,7 +20,7 @@ import type {
 import type { WebGuard, WebGuardTask, WebRequestContext } from './guard.js'
 import type { WebI18nConfig, WebI18nKeys } from './i18n.js'
 import type { WebLayer } from './layers.js'
-import type { WebPlatform } from './platform.js'
+import type { Platform } from './platform.js'
 import type { WebRouterFactory, WebRouterRuntime, WebRouterUi, WebShell } from './router.js'
 import type { WebAppRoute, WebRouteLoaderDefinition, WebRoutePlanNode } from './route.js'
 import type { ModuleNode, ModulePlan } from '@taicode/common-base/module'
@@ -172,10 +172,10 @@ export interface WebApp<
   /**
    * 宿主平台：存储、请求与日志出口。
    *
-   * 浏览器用 `webPlatform`，SSR / 测试用 `createMemoryPlatform()`，其它 web 宿主实现
-   * `WebPlatform` 即可；内核与模块层都不会直接读浏览器全局。
+   * 浏览器用 `browserPlatform`，SSR / 测试用 `createMemoryPlatform()`，其它 web 宿主实现
+   * `Platform` 即可；内核与模块层都不会直接读浏览器全局。
    */
-  readonly platform: WebPlatform
+  readonly platform: Platform
   readonly definition: WebAppDefinition<Clients, Services, I18n, Stores>
   readonly [WEB_APP_ENV]: Env
   readonly [WEB_APP_STORES]: Stores
@@ -252,11 +252,11 @@ function routePlanOf(routes: readonly WebAppRoute[] | undefined): readonly WebRo
 /**
  * 声明一个 web 应用。
  *
- * 第一个参数是宿主平台（浏览器传 `webPlatform`，SSR / 测试传 `createMemoryPlatform()`），
+ * 第一个参数是宿主平台（浏览器传 `browserPlatform`，SSR / 测试传 `createMemoryPlatform()`），
  * 第二个参数才是模块槽位与路由表：
  *
  * ```ts
- * export const app = defineWeb(webPlatform, {
+ * export const app = defineWeb(browserPlatform, {
  *   stores: [drafts],
  *   clients: [http],
  *   services: [todos],
@@ -276,9 +276,9 @@ export function defineWeb<
   Services extends readonly WebServiceModule[] = [],
   I18n extends WebI18nConfig = WebI18nConfig,
   Stores extends readonly WebStoreModule[] = [],
->(platform: WebPlatform, definition: WebAppDefinition<Clients, Services, I18n, Stores>): WebApp<DefinitionEnv<Stores, Clients>, Clients, Services, I18n, Stores> {
+>(platform: Platform, definition: WebAppDefinition<Clients, Services, I18n, Stores>): WebApp<DefinitionEnv<Stores, Clients>, Clients, Services, I18n, Stores> {
   if (platform == null) {
-    throw new Error('[web] defineWeb 需要宿主平台：浏览器传 webPlatform，SSR / 测试传 createMemoryPlatform()')
+    throw new Error('[web] defineWeb 需要宿主平台：浏览器传 browserPlatform，SSR / 测试传 createMemoryPlatform()')
   }
   if (definition == null) {
     throw new Error('[web] defineWeb 需要定义对象')
@@ -371,7 +371,7 @@ interface RootModuleOptions {
   readonly definition: WebAppDefinition
   readonly plan: readonly WebRoutePlanNode[]
   readonly env: object
-  readonly platform: WebPlatform
+  readonly platform: Platform
   /** 身份未变时沿用的 shell 组件；省略表示重新创建 */
   readonly reuseShell?: WebShell
   /** create 时把实际使用的 shell 组件回填给装配器，下一次更新可以继续沿用 */
@@ -562,7 +562,7 @@ function prepareContext(
   node: GraphNode,
   env: object,
   values: Readonly<Record<WebLayer, Record<string, unknown>>>,
-  platform: WebPlatform,
+  platform: Platform,
 ): Record<string, unknown> {
   const definition = getWebModuleDefinition(node.module)
   // 内核注入的公共输入：`env` 只有 store / client 能读，`toaster` 是 client / service 共享的

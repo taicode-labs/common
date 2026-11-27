@@ -1,4 +1,4 @@
-import type { WebCookieOptions, WebPlatform } from './platform.js'
+import type { CookieOptions, Platform } from './platform.js'
 
 /**
  * 键值存储抽象。
@@ -7,19 +7,19 @@ import type { WebCookieOptions, WebPlatform } from './platform.js'
  * 环境或别的宿主（小程序、原生壳、测试）换成内存实现或宿主自己的持久化即可，内核代码
  * 不直接碰浏览器的存储全局。
  */
-export interface WebStore {
+export interface KeyValueStore {
   get(key: string): string | null
   set(key: string, value: string): void
   remove(key: string): void
 }
 
-export interface WebStoreOptions {
+export interface KeyValueStoreOptions {
   /** 键前缀：同一份宿主存储里隔离不同业务，默认不加前缀 */
   readonly prefix?: string
 }
 
 /** 内存实现：进程内可读写、不持久化，用作 SSR / 测试 / 非浏览器平台的兜底 */
-export function createMemoryStore(initial: Readonly<Record<string, string>> = {}): WebStore {
+export function createMemoryStore(initial: Readonly<Record<string, string>> = {}): KeyValueStore {
   const values = new Map(Object.entries(initial))
   return {
     get: (key) => values.get(key) ?? null,
@@ -41,11 +41,11 @@ function browserStorage(pick: () => Storage): Storage | undefined {
  *
  * 降级值按实现实例隔离，不会串到其他 store。
  */
-function createBrowserStore(pick: () => Storage): WebStore {
+function createBrowserStore(pick: () => Storage): KeyValueStore {
   if (typeof window === 'undefined') return createMemoryStore()
 
-  let fallback: WebStore | undefined
-  const memory = (): WebStore => (fallback ??= createMemoryStore())
+  let fallback: KeyValueStore | undefined
+  const memory = (): KeyValueStore => (fallback ??= createMemoryStore())
 
   return {
     get(key) {
@@ -85,20 +85,20 @@ function createBrowserStore(pick: () => Storage): WebStore {
 }
 
 /** 浏览器 localStorage 实现；不可用时退回内存 */
-export function createWebStore(): WebStore {
+export function createLocalStorageStore(): KeyValueStore {
   return createBrowserStore(() => window.localStorage)
 }
 
 /** 浏览器 sessionStorage 实现；不可用时退回内存 */
-export function createWebSessionStore(): WebStore {
+export function createSessionStorageStore(): KeyValueStore {
   return createBrowserStore(() => window.sessionStorage)
 }
 
 /** 默认的浏览器本地存储；非浏览器环境自动退回内存实现 */
-export const webStore: WebStore = createWebStore()
+export const localStorageStore: KeyValueStore = createLocalStorageStore()
 
 /** 默认的浏览器会话存储；非浏览器环境自动退回内存实现 */
-export const webSessionStore: WebStore = createWebSessionStore()
+export const sessionStorageStore: KeyValueStore = createSessionStorageStore()
 
 function keyOf(prefix: string, key: string): string {
   return `${prefix}${key}`
@@ -114,11 +114,11 @@ function keyOf(prefix: string, key: string): string {
  * })
  * ```
  */
-export class LocalStore implements WebStore {
-  private readonly platform: WebPlatform
+export class LocalStore implements KeyValueStore {
+  private readonly platform: Platform
   private readonly prefix: string
 
-  constructor(platform: WebPlatform, options: WebStoreOptions = {}) {
+  constructor(platform: Platform, options: KeyValueStoreOptions = {}) {
     this.platform = platform
     this.prefix = options.prefix ?? ''
   }
@@ -141,11 +141,11 @@ export class LocalStore implements WebStore {
  *
  * 适合登录票据、一次性引导状态这类不需要跨会话保留的数据。
  */
-export class SessionStore implements WebStore {
-  private readonly platform: WebPlatform
+export class SessionStore implements KeyValueStore {
+  private readonly platform: Platform
   private readonly prefix: string
 
-  constructor(platform: WebPlatform, options: WebStoreOptions = {}) {
+  constructor(platform: Platform, options: KeyValueStoreOptions = {}) {
     this.platform = platform
     this.prefix = options.prefix ?? ''
   }
@@ -163,7 +163,7 @@ export class SessionStore implements WebStore {
   }
 }
 
-export interface WebCookieStoreOptions extends WebStoreOptions, WebCookieOptions {}
+export interface CookieStoreOptions extends KeyValueStoreOptions, CookieOptions {}
 
 /**
  * 默认的 cookie store：包一层 `platform.storage.cookie`，值按 URI 编码后写入。
@@ -179,12 +179,12 @@ export interface WebCookieStoreOptions extends WebStoreOptions, WebCookieOptions
  * })
  * ```
  */
-export class CookieStore implements WebStore {
-  private readonly platform: WebPlatform
+export class CookieStore implements KeyValueStore {
+  private readonly platform: Platform
   private readonly prefix: string
-  private readonly options: WebCookieOptions
+  private readonly options: CookieOptions
 
-  constructor(platform: WebPlatform, options: WebCookieStoreOptions = {}) {
+  constructor(platform: Platform, options: CookieStoreOptions = {}) {
     const { prefix = '', ...cookie } = options
     this.platform = platform
     this.prefix = prefix

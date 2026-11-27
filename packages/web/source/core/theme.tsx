@@ -1,10 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 
 import { applyDocumentTheme, prefersDark, subscribePrefersDark } from './host.js'
-import { webPlatform } from './platform.js'
+import { browserPlatform } from './platform.js'
 
 import type { ReactElement, ReactNode } from 'react'
-import type { WebPlatform } from './platform.js'
+import type { Platform } from './platform.js'
 
 export type WebTheme = 'light' | 'dark' | 'system'
 export type WebResolvedTheme = 'light' | 'dark'
@@ -40,7 +40,7 @@ function isTheme(value: unknown): value is WebTheme {
   return value === 'light' || value === 'dark' || value === 'system'
 }
 
-function readStored(platform: WebPlatform, storageKey: string | false): WebTheme | undefined {
+function readStored(platform: Platform, storageKey: string | false): WebTheme | undefined {
   if (storageKey === false) return undefined
   const value = platform.storage.local.get(storageKey)
   return isTheme(value) ? value : undefined
@@ -48,10 +48,10 @@ function readStored(platform: WebPlatform, storageKey: string | false): WebTheme
 
 /** 内核自动挂载的主题 Provider；应用不需要自己包 */
 export function WebThemeProvider(
-  props: { readonly config?: WebThemeConfig; readonly platform?: WebPlatform; readonly children: ReactNode },
+  props: { readonly config?: WebThemeConfig; readonly platform?: Platform; readonly children: ReactNode },
 ): ReactElement {
   const { config, children } = props
-  const platform = props.platform ?? webPlatform
+  const platform = props.platform ?? browserPlatform
   const storageKey = config?.storageKey ?? DEFAULT_STORAGE_KEY
   const darkClassName = config?.darkClassName ?? 'dark'
   const [theme, setThemeState] = useState<WebTheme>(

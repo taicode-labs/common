@@ -1,5 +1,5 @@
 import type { WebLayer } from './layers.js'
-import type { WebPlatform } from './platform.js'
+import type { Platform } from './platform.js'
 import type { WebToast } from './toast.js'
 
 /**
@@ -87,9 +87,9 @@ export type WebViewOf<Uses extends readonly WebModule[], Layer extends WebLayer>
  * 在 `store` 层用内置的 `LocalStore` / `SessionStore` / `CookieStore` 封装，再由 service
  * 消费。
  */
-export type WebModuleContext<Layer extends WebLayer, Uses extends readonly WebModule[] = [], Env = object> = (Layer extends 'store' ? { readonly env: Env; readonly platform: WebPlatform } : unknown) &
-  (Layer extends 'client' ? { readonly env: Env; readonly stores: WebViewOf<Uses, 'store'>; readonly toaster: WebToast; readonly platform: WebPlatform } : unknown) &
-  (Layer extends 'service' ? { readonly stores: WebViewOf<Uses, 'store'>; readonly clients: WebViewOf<Uses, 'client'>; readonly services: WebViewOf<Uses, 'service'>; readonly toaster: WebToast; readonly platform: WebPlatform } : unknown) &
+export type WebModuleContext<Layer extends WebLayer, Uses extends readonly WebModule[] = [], Env = object> = (Layer extends 'store' ? { readonly env: Env; readonly platform: Platform } : unknown) &
+  (Layer extends 'client' ? { readonly env: Env; readonly stores: WebViewOf<Uses, 'store'>; readonly toaster: WebToast; readonly platform: Platform } : unknown) &
+  (Layer extends 'service' ? { readonly stores: WebViewOf<Uses, 'store'>; readonly clients: WebViewOf<Uses, 'client'>; readonly services: WebViewOf<Uses, 'service'>; readonly toaster: WebToast; readonly platform: Platform } : unknown) &
   (Layer extends 'react:router' ? { readonly services: WebViewOf<Uses, 'service'> } : unknown) &
   (Layer extends 'react:app' ? { readonly services: WebViewOf<Uses, 'service'>; readonly routers: WebViewOf<Uses, 'react:router'> } : unknown)
 
