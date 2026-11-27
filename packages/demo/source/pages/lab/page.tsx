@@ -41,7 +41,7 @@ export function LabPage({
   const path = useRoutePath()
   const lazyStats = items.filter((item) => !item.done).length
   const theme = useTheme()
-  const i18n = useI18n()
+  const i18n = useI18n<DemoApp>()
 
   return (
     <section className="panel reference">
@@ -214,13 +214,13 @@ export function LabPage({
               <dd>{i18n.locale}</dd>
             </div>
             <div>
-              <dt>t('lab.greeting')</dt>
-              <dd>{i18n.t('lab.greeting', { name: '内核' })}</dd>
+              <dt>t('lab.greeting', '…', {'{name}'})</dt>
+              <dd>{i18n.t('lab.greeting', '{name}，你好', { name: '内核' })}</dd>
             </div>
           </dl>
           <p className="muted">
-            Provider 由内核挂在外层，应用只提供语言包；切换在左侧栏。toast 文案不经过内核，
-            需要应用自己用 t() 组装。
+            Provider 由内核挂在外层，中文直接写在 t() 的兜底参数里；英文语言包按需加载，
+            切换在左侧栏。toast 文案不经过内核，需要应用自己用 t() 组装。
           </p>
         </article>
       </div>

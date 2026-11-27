@@ -10,18 +10,21 @@ import {
   useMatch,
   useRouterState,
 } from '@tanstack/react-router'
-import { Suspense, createContext, createElement, useContext, useEffect, useMemo } from 'react'
+import { Suspense, createContext, createElement, useContext, useEffect, useMemo, useSyncExternalStore } from 'react'
+import { createPortal } from 'react-dom'
 
 import { WebErrorBoundary } from './error-boundary.js'
 
 import { Toaster as StandardToaster } from '../ui/sonner.js'
-import { WebI18nProvider } from './i18n.js'
+import { WebI18nProvider, useI18n } from './i18n.js'
+import { downloadText, errorLogFilename, logger } from './logger.js'
 import { WebThemeProvider, useTheme } from './theme.js'
 import { toaster } from './toast.js'
 
 import type { WebViewOf } from './define.js'
 import type { WebGuardTask, WebRequestContext } from './guard.js'
 import type { WebI18nConfig } from './i18n.js'
+import type { WebLogEntry } from './logger.js'
 import type { WebToast } from './toast.js'
 import type { WebThemeConfig } from './theme.js'
 import type { WebApp, WebAppEnv, WebAppServices } from './app.js'
@@ -180,7 +183,7 @@ export function useRouteMatch(): WebRouteMatchView | undefined {
  * 全局 Toaster、主题与语言。内核负责在正确的时机渲染 / 挂载，应用只决定长什么样、
  * 有哪些语言文案。
  */
-export interface WebRouterUi {
+export interface WebRouterUi<I18n extends WebI18nConfig = WebI18nConfig> {
   /** 链上没有任何 `error` 时由根路由渲染 */
   readonly error?: WebRouteErrorComponent
   /** 未匹配路径时由根路由渲染；默认内置文案 */
@@ -191,8 +194,8 @@ export interface WebRouterUi {
   readonly toaster?: ReactNode | false
   /** 主题：持久化键、默认值、暗色 class；不传则跟随系统、键为 `web-theme` */
   readonly theme?: WebThemeConfig
-  /** 语言包与默认语言；不传时 `t(key)` 原样返回 key */
-  readonly i18n?: WebI18nConfig
+  /** 语言包与默认语言；不传时 `t(key, fallback)` 直接返回兜底文案 */
+  readonly i18n?: I18n
 }
 
 export interface WebRouterOptions {
@@ -228,6 +231,80 @@ export interface WebRouterOptions {
 function FirstCommitSignal({ onCommit }: { readonly onCommit?: () => void }): null {
   useEffect(() => { onCommit?.() }, [onCommit])
   return null
+}
+
+const EMPTY_LOGS: readonly WebLogEntry[] = []
+
+function subscribeLogs(listener: () => void): () => void {
+  return logger.subscribe(listener)
+}
+
+function readLogs(): readonly WebLogEntry[] {
+  return logger.getEntries()
+}
+
+function readServerLogs(): readonly WebLogEntry[] {
+  return EMPTY_LOGS
+}
+
+/**
+ * 错误日志下载入口：出现过 error / fatal 时固定在右下角。
+ *
+ * 文本包含内存日志与运行环境（URL、UA、语言、视口），用户可以直接附进工单；
+ * 服务端渲染不显示，注水后才订阅，避免首屏闪烁与失配。
+ */
+function ErrorLogDock(): ReactElement | null {
+  const entries = useSyncExternalStore(subscribeLogs, readLogs, readServerLogs)
+  const { t } = useI18n()
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const onError = (event: ErrorEvent): void => {
+      logger.error('未捕获错误', event.error ?? event.message)
+    }
+    const onRejection = (event: PromiseRejectionEvent): void => {
+      logger.error('未处理的 Promise 拒绝', event.reason)
+    }
+    window.addEventListener('error', onError)
+    window.addEventListener('unhandledrejection', onRejection)
+    return () => {
+      window.removeEventListener('error', onError)
+      window.removeEventListener('unhandledrejection', onRejection)
+    }
+  }, [])
+
+  const errors = entries.filter((entry) => entry.level === 'error' || entry.level === 'fatal').length
+  if (errors === 0) return null
+  if (typeof document === 'undefined') return null
+
+  // 挂到 body：外壳若带 transform，fixed 会被困在容器里；也避免污染应用根节点的文本
+  return createPortal(
+    <div style={{ position: 'fixed', right: 16, bottom: 16, zIndex: 2147483000, display: 'flex', alignItems: 'center', gap: 8 }}>
+      <button
+        type="button"
+        onClick={() => { downloadText(logger.export(), errorLogFilename()) }}
+        style={{
+          padding: '6px 12px',
+          border: '1px solid rgb(220 38 38 / 45%)',
+          borderRadius: 999,
+          background: 'rgb(255 255 255 / 94%)',
+          color: '#b91c1c',
+          fontSize: 12,
+          cursor: 'pointer',
+          boxShadow: '0 4px 16px rgb(0 0 0 / 12%)',
+        }}
+      >
+        {t('errorLog.download', '下载错误日志')}
+      </button>
+      <span
+        aria-hidden
+        style={{ minWidth: 18, padding: '0 5px', borderRadius: 999, background: '#dc2626', color: '#fff', fontSize: 11, lineHeight: '18px', textAlign: 'center' }}
+      >
+        {errors}
+      </span>
+    </div>,
+    document.body,
+  )
 }
 
 /** 装配器的 router 模块值：外壳要到 app 模块 create 时才知道，所以延后一步 */
@@ -422,7 +499,10 @@ function RouteNodeView(): ReactElement {
   const errorComponent = compiled.error
   if (errorComponent === undefined) return content
   return (
-    <WebErrorBoundary fallback={(error, reset) => createElement(errorComponent, { error, reset })}>
+    <WebErrorBoundary
+      onError={(error) => { logger.error(`页面渲染失败：${compiled.plan.fullPath}`, error) }}
+      fallback={(error, reset) => createElement(errorComponent, { error, reset })}
+    >
       {content}
     </WebErrorBoundary>
   )
@@ -901,7 +981,9 @@ export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
   })
   const startupErrors: unknown[] = []
   const collectStartupError = (error: unknown): void => {
-    if (!startupErrors.includes(error)) startupErrors.push(error)
+    if (startupErrors.includes(error)) return
+    startupErrors.push(error)
+    logger.error(`路由启动失败：${engine.state.location.pathname}`, error)
   }
   // HMR update 会复用同一位置的 RouterProvider 实例，TanStack 不会再对新 router 做首次
   // 加载；先自己加载完再交给 React，挂载时才能直接复用原来的页面实例（而不是先卸载空树）。
@@ -956,10 +1038,14 @@ export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
             <FirstCommitSignal onCommit={options.onFirstCommit} />
             {/* 整个应用（外壳、路由出口、Toaster 所在层）也在内核边界内：渲染错误由
                 `ui.error` 兜底，业务不需要自己包 Provider 或错误边界。 */}
-            <WebErrorBoundary fallback={(error, reset) => <RootErrorView error={error} reset={reset} />}>
+            <WebErrorBoundary
+              onError={(error) => { logger.error('应用渲染失败', error) }}
+              fallback={(error, reset) => <RootErrorView error={error} reset={reset} />}
+            >
               <RouterProvider router={engine as never} />
               {toasterElement}
             </WebErrorBoundary>
+            <ErrorLogDock />
           </RootConfigContext.Provider>
         </WebThemeProvider>
       </WebI18nProvider>

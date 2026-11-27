@@ -2,7 +2,8 @@
 
 状态：P0 已落地（四层内核、统一路由树、节点 props、`useCore`、应用级守卫、`head` 同步、
 `handle.startupErrors`、`ServiceStore` 自动释放、按依赖逐个推进的模块调度）；标准应用能力
-（错误边界与 Suspense、`toaster`、主题、i18n）已落地并作为 `core` API 导出（8.5）。
+（错误边界与 Suspense、`toaster`、主题、i18n、日志与错误日志下载）已落地并作为 `core`
+API 导出（8.5）。
 SSR / SSG 的首屏渲染已落地：`renderWeb(app, { url, env, headers?, signal? })` 装配一次、
 跑守卫与 loader、输出 HTML 与合并后的 `head`（8.4）；客户端注水与 service 快照脱水
 尚未实现。`ready` 生命周期阶段已落地（首次 React 提交后执行、不阻塞首屏，失败进
@@ -34,7 +35,7 @@ SSR / SSG 的首屏渲染已落地：`renderWeb(app, { url, env, headers?, signa
 | 13 | 类型推导 | 路由树是唯一类型源；loader data、节点 props、导航目标、router / Link 都从树推导；内核的类型边界停在 route，组件通过 props 拿本节点的 `params` / `search` / `data`，通过 `useCore()` 拿完整 core | 业务不重复声明类型；组件不承担模块生命周期，可独立编写与在路由下任意层级复用 |
 | 14 | 数据归属 | params / search / loader data 只属于定义它的节点；不合并、不继承、不设 `parent`；跨层共享走 React Context、完整路径或 service | 边界稳定，类型与运行时一致，避免隐式耦合 |
 | 15 | 组件契约 | 公共业务组件只声明所需 service 接口，业务实现后经 props 传入；组件包不携带业务实现类 | 组件与业务解耦，同一组件可接不同认证 / 数据系统 |
-| 16 | 标准应用能力 | 错误边界 / Suspense、`toaster`、主题、i18n 由内核挂载并作为 `core` 公开 API 提供，应用只在 `defineWeb({ ui })` 里配置、在组件里调 hook | 每个应用都要用的横切能力只实现一次；错误页、shell、页面共享同一套主题与语言状态 |
+| 16 | 标准应用能力 | 错误边界 / Suspense、`toaster`、主题、i18n、日志由内核挂载并作为 `core` 公开 API 提供，应用只在 `defineWeb({ ui })` 里配置、在组件里调 hook | 每个应用都要用的横切能力只实现一次；错误页、shell、页面共享同一套主题、语言与日志 |
 
 ## 2. 目标与边界
 
@@ -44,7 +45,7 @@ SSR / SSG 的首屏渲染已落地：`renderWeb(app, { url, env, headers?, signa
   URL 语义。
 - **引擎负责**：路由匹配与排名、history、`Link`、search 管道、loader 编排。当前实现是
   `@tanstack/react-router`（5.12），内核只暴露自己的类型与契约。
-- **内核负责标准应用的公共能力**：错误边界与 Suspense、`toaster`、主题、i18n
+- **内核负责标准应用的公共能力**：错误边界与 Suspense、`toaster`、主题、i18n、日志
   由内核统一挂载并提供 API（8.5），应用只写配置、调 hook，不各自再接一套 Provider。
 - **内核不负责**：HTTP 约定、状态库。前者走可选入口 `@taicode/common-web/http`，后者由
   service 内部自行选择，内核只认 `subscribe` / `snapshot`。
@@ -81,7 +82,8 @@ SSR / SSG 的首屏渲染已落地：`renderWeb(app, { url, env, headers?, signa
 | 内置 Suspense（配 `React.lazy`）、内核内部错误边界 | 8.5 | 2 |
 | 统一 `toaster`（组件走 `useCore().toaster`，模块走 ctx） | 8.5 | 2 |
 | 主题（light / dark / system）与 `useTheme` | 8.5 | 2 |
-| i18n（locale、插值、回退）与 `useI18n` | 8.5 | 2 |
+| i18n（JSON 语言包、按需加载、类型化 `t`）与 `useI18n` | 8.5 | 2 |
+| 公共 `logger`（transport 扩展）与错误日志下载入口 | 8.5 | 2 |
 
 ## 4. 缺口与方案对照
 
@@ -2173,25 +2175,102 @@ const { theme, resolvedTheme, setTheme, toggle } = useTheme()
 
 ```ts
 export type WebLocaleMessages = Readonly<Record<string, string>>
+export type WebLocaleLoader = WebLocaleMessages | (() => WebLocaleMessages | Promise<WebLocaleMessages>)
 
-export interface WebI18nConfig {
+export interface WebI18nConfig<Key extends string = string> {
   readonly defaultLocale: string
-  readonly locales: Readonly<Record<string, WebLocaleMessages>>
+  readonly locales?: Readonly<Record<string, WebLocaleLoader>>   // 只放默认语言之外的语言
   readonly fallbackLocale?: string
   readonly storageKey?: string | false   // 默认 'web-locale'
 }
 
-const { locale, locales, setLocale, t } = useI18n()
+const { locale, locales, setLocale, t } = useI18n<typeof app>()
 ```
 
-- `t(key, params?)` 支持 `{name}` 插值；当前 locale 缺失时回退 `fallbackLocale`，再回退
-  key 本身，不抛错——词条漏翻译不会把页面打挂。
+- 默认语言的文案直接写在 `t` 的第二个参数里（中文兜底），不需要语言包；其他语言每个语种
+  一个独立 JSON，按需加载。`locales` 的值可以是消息表，也可以是返回消息表的函数（可
+  async），第一次切到该语言时加载一次并缓存，失败后允许重试，期间继续用兜底文案。
+- 英文 JSON 同时是类型来源：`import type english from './locales/en.json'` 只拿类型，
+  `defineI18n<typeof english>` 让 `t` 的 key 来自英文词条；运行时用动态 import 加载，
+  默认不打进首包。非默认语言的词条可以缺，缺了回退兜底。
+
+```ts
+import type english from './locales/en.json'
+
+export const app = defineWeb({
+  ui: {
+    i18n: defineI18n<typeof english>({
+      defaultLocale: 'zh-CN',
+      locales: { en: () => import('./locales/en.json').then((module) => module.default) },
+    }),
+  },
+})
+
+const { t } = useI18n<typeof app>()
+t('lab.greeting', '{name}，你好', { name: '内核' })
+```
+
+- `t(key, fallback, params?)` 支持 `{name}` 插值；解析顺序是当前语言 → `fallbackLocale`
+  → 代码里的兜底文案，不抛错——词条漏翻译不会把页面打挂。
 - `setLocale` 校验目标存在于 `locales` 才生效并持久化；`<html lang>` 随 locale 同步。
-- 词条由应用提供，内核不内置文案；URL 里的 locale 段不自动映射。需要 URL 驱动时，由
-  shell 或页面读 `useRouteMatch().params.locale` 后调 `setLocale`（10.3）——守卫在渲染
-  之前执行，拿不到 React 状态，只负责校验与重定向。
-- Provider 自动挂载，应用不需要也不应该再包一层 i18n Provider；需要外部词条表（如
-  i18next 生成的 JSON）时，在应用里转成 `WebLocaleMessages` 交给 `ui.i18n`。
+  URL 里的 locale 段不自动映射：需要 URL 驱动时，由 shell 或页面读
+  `useRouteMatch().params.locale` 后调 `setLocale`（10.3）——守卫在渲染之前执行，拿不到
+  React 状态，只负责校验与重定向。
+- Provider 自动挂载，应用不需要也不应该再包一层 i18n Provider。
+- 类型推断依赖 JSON 的 `resolveJsonModule`；类型链路是 `defineI18n<typeof english>` →
+  `WebAppI18nKeys<typeof app>` → `useI18n<typeof app>()`，与 `useCore<typeof app>()` 一致。
+
+#### 日志与错误日志下载
+
+```ts
+export type WebLogEntry = {
+  readonly time: string
+  readonly level: LogLevel
+  readonly message: string
+  readonly detail?: string
+}
+
+export interface WebLoggerOptions {
+  readonly level?: LogLevel          // 默认 'info'
+  readonly maxEntries?: number       // 内存保留条数，默认 200
+  readonly transports?: readonly LogTransport[]
+}
+
+export class WebLogger {
+  trace/debug/info/warn/error/fatal(...args: unknown[]): void
+  level: LogLevel
+  addTransport(transport: LogTransport): void
+  removeTransport(name: string): void
+  getEntries(): readonly WebLogEntry[]
+  subscribe(listener: () => void): () => void
+  hasErrors(): boolean
+  clear(): void
+  export(): string
+}
+
+export const logger: WebLogger
+export function downloadText(content: string, filename: string): void
+export function errorLogFilename(now?: Date): string
+```
+
+- 与 server 的 `logger` 共用 `LogLevel` / `LogRecord` / `LogTransport` 语义：级别过滤、
+  控制台输出、`addTransport` 追加出口（后续错误上报、埋点都从这里接），默认额外挂一个
+  内存出口保留最近 200 条。
+- 内核在错误链路上自动写 `logger.error`：路由节点与根错误边界、启动期守卫 / loader 失败、
+  模块 `create` / `init` / `ready` / `dispose` 失败，以及 `window` 的 `error` 与
+  `unhandledrejection`。业务在同一份日志里补自己的错误上下文。
+- 内存里出现 `error` / `fatal` 后，根视图在右下角挂「下载错误日志」入口并显示数量；点击
+  导出环境信息（URL、User-Agent、`<html lang>`、视口、时间）与全部内存日志，用户可以直接
+  附进工单。入口通过 `createPortal` 挂到 `body`，不受应用根容器样式影响。
+- SSR 阶段不渲染入口（服务端快照固定为空），注水后才订阅；`export()` 在没有 `window` 时
+  跳过环境信息。
+
+```ts
+import { logger } from '@taicode/common-web/core'
+
+logger.warn('接口降级', { path: '/todos' })
+logger.error('保存失败', error)
+```
 
 #### 与 SSR 的边界
 
@@ -2238,9 +2317,11 @@ const { locale, locales, setLocale, t } = useI18n()
   契约；业务可实现该接口替换内置 `SigninService`。
 - 可选入口 `@taicode/common-web/http`。
 - 标准应用能力从 `core` 导出：`useTheme`（`WebTheme` / `WebResolvedTheme` / `WebThemeConfig` /
-  `WebThemeState`）、`useI18n`（`WebI18nConfig` / `WebI18nState` / `WebLocaleMessages`）、
-  `toaster` 的类型 `WebToast` / `WebToastOptions`；`WebAppUi` 增加 `toaster` / `theme` /
-  `i18n`（8.5）。错误边界只作为内核内部实现，不导出组件。
+  `WebThemeState`）、`defineI18n` / `useI18n`（`WebI18nConfig` / `WebI18nState` /
+  `WebLocaleMessages` / `WebLocaleLoader` / `WebI18nKeys`）、`toaster` 的类型 `WebToast` /
+  `WebToastOptions`、`logger` / `WebLogger` / `downloadText` / `errorLogFilename`
+  （`WebLogEntry` / `WebLoggerOptions`）；`WebAppUi` 增加 `toaster` / `theme` / `i18n`
+  （8.5）。错误边界只作为内核内部实现，不导出组件。
 
 行为变化：
 
@@ -2361,8 +2442,8 @@ defineWeb({ guards: [validateLocale, requireAuth, requirePermission], ... })
   语言由 shell 或 locale 分组视图读 `useRouteMatch().params.locale` 后调 `setLocale`
   （8.5）——守卫在渲染前执行，读不到 React 状态。
 - locale 分组没有自己的视图，只负责包装与 index 页面装配；页面文案走 `useI18n().t`。
-  需要沿用现有 i18next 资源时，在应用里把资源转成 `WebLocaleMessages` 交给 `ui.i18n`，
-  页面不再直接依赖 i18next 的 Provider。
+  需要沿用现有 i18next 资源时，在应用里把资源转成 `WebLocaleMessages`（或返回它的 loader）
+  交给 `ui.i18n`，页面不再直接依赖 i18next 的 Provider。
 - 登录重定向保留 `redirect` query，登录成功后回到原地址；守卫里用 `currentHref()`
   生成，避免只带路径丢掉 query / hash。
 - 权限由 `meta.permission` 驱动，权限守卫只在 `defineWeb` 注册一次；新增路由只需在
@@ -2448,7 +2529,8 @@ defineWeb({ guards: [validateLocale, requireAuth, requirePermission], ... })
   内置 Suspense 托管 `React.lazy` 页面、内核错误边界的 fallback / reset（内部组件测试）、
   `useCore().toaster` 与模块 ctx 的 `toaster` 是同一实例、`ui.toaster: false`、
   主题（system 解析、持久化、`dark` class、`color-scheme`）、
-  i18n（插值、回退、非法 locale、`<html lang>`、持久化）。
+  i18n（插值、回退、按需加载、非法 locale、`<html lang>`、持久化、类型化的 key）；
+  logger（级别过滤、transport、订阅、导出内容、下载文件名）。
 - **SSR / SSG**：`renderWeb` 按 URL 装配、loader 与 head、request（cookie / header）、
   `server: 'skip'` 守卫、`React.lazy` 等内容就绪再输出、404 无 head、loader 错误进
   `startupErrors` 且 `error` 组件照常输出、渲染后模块已释放。

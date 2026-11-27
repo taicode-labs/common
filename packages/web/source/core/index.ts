@@ -90,6 +90,8 @@ export type {
   WebAppDefinition,
   WebAppEnv,
   WebAppHandle,
+  WebAppI18n,
+  WebAppI18nKeys,
   WebAppServices,
   WebAppUi,
   WebModuleGetter,
@@ -110,8 +112,17 @@ export { useServiceState } from './use-service-state.js'
 export type { WebToast, WebToastOptions } from './toast.js'
 export { useTheme } from './theme.js'
 export type { WebResolvedTheme, WebTheme, WebThemeConfig, WebThemeState } from './theme.js'
-export { useI18n } from './i18n.js'
-export type { WebI18nConfig, WebI18nState, WebLocaleMessages } from './i18n.js'
+export { defineI18n, useI18n } from './i18n.js'
+export type {
+  WebI18nConfig,
+  WebI18nKeys,
+  WebI18nState,
+  WebLocaleLoader,
+  WebLocaleMessages,
+} from './i18n.js'
+
+export { WebLogger, downloadText, errorLogFilename, logger } from './logger.js'
+export type { WebLogEntry, WebLoggerOptions } from './logger.js'
 
 export { useCore, useRouteMatch, useRoutePath } from './router.js'
 export type {

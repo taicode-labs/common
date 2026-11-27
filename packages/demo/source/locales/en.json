@@ -1,0 +1,15 @@
+{
+  "shell.pending": "{count} pending · @taicode/common-web",
+  "shell.theme": "Theme",
+  "shell.theme.light": "Light",
+  "shell.theme.dark": "Dark",
+  "shell.theme.system": "System",
+  "shell.locale": "Language",
+  "shell.locale.zh-CN": "中文",
+  "shell.locale.en": "English",
+  "shell.nav.reference": "Routes",
+  "shell.nav.lab": "Kernel lab",
+  "shell.note": "client → service → router → app",
+  "lab.greeting": "Hello, {name}",
+  "errorLog.download": "Download error log"
+}

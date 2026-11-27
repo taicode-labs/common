@@ -3,6 +3,7 @@ import { planModules } from '@taicode/common-base/module'
 import { defineWebModule, getWebModuleDefinition } from './define.js'
 import { resolveGuard } from './guard.js'
 import { webLayers } from './layers.js'
+import { logger } from './logger.js'
 import { createWebRouter } from './router.js'
 import { planRoutes } from './route.js'
 import { ServiceStore } from './service-store.js'
@@ -16,6 +17,7 @@ import type {
   WebViewOf,
 } from './define.js'
 import type { WebGuard, WebGuardTask, WebRequestContext } from './guard.js'
+import type { WebI18nConfig, WebI18nKeys } from './i18n.js'
 import type { WebLayer } from './layers.js'
 import type { WebRouterFactory, WebRouterRuntime, WebRouterUi, WebShell } from './router.js'
 import type { WebAppRoute, WebRouteLoaderDefinition, WebRoutePlanNode } from './route.js'
@@ -25,6 +27,7 @@ import type { ReactElement } from 'react'
 declare const WEB_APP_ENV: unique symbol
 declare const WEB_APP_CLIENTS: unique symbol
 declare const WEB_APP_SERVICES: unique symbol
+declare const WEB_APP_I18N: unique symbol
 
 /** shell 工厂拿到的 service 视图：只包含它在 `uses` 里声明过的模块 */
 export interface WebShellContext<Uses extends readonly WebServiceModule[] = readonly WebServiceModule[]> {
@@ -96,11 +99,12 @@ export function defineWebShell<Uses extends readonly WebServiceModule[] = []>(de
  *
  * 路由级声明优先（节点 `loading` / `error`），应用级只兜底；Toaster 由内核挂一次。
  */
-export type WebAppUi = WebRouterUi
+export type WebAppUi<I18n extends WebI18nConfig = WebI18nConfig> = WebRouterUi<I18n>
 
 export interface WebAppDefinition<
   Clients extends readonly WebClientModule[] = readonly WebClientModule[],
   Services extends readonly WebServiceModule[] = readonly WebServiceModule[],
+  I18n extends WebI18nConfig = WebI18nConfig,
 > {
   readonly clients?: Clients
   readonly services?: Services
@@ -121,7 +125,7 @@ export interface WebAppDefinition<
    */
   readonly guards?: readonly WebGuard[]
   /** 错误页、404、加载态与全局 Toaster 的应用级兜底 */
-  readonly ui?: WebAppUi
+  readonly ui?: WebAppUi<I18n>
 }
 
 /** client 模块上标注的 `Env`（`defineWebModule` 的最后一个泛型） */
@@ -147,11 +151,13 @@ export interface WebApp<
   Env extends object = object,
   Clients extends readonly WebClientModule[] = readonly WebClientModule[],
   Services extends readonly WebServiceModule[] = readonly WebServiceModule[],
+  I18n extends WebI18nConfig = WebI18nConfig,
 > {
-  readonly definition: WebAppDefinition<Clients, Services>
+  readonly definition: WebAppDefinition<Clients, Services, I18n>
   readonly [WEB_APP_ENV]: Env
   readonly [WEB_APP_CLIENTS]: Clients
   readonly [WEB_APP_SERVICES]: Services
+  readonly [WEB_APP_I18N]: I18n
 }
 
 /** `typeof app` 的应用级 env */
@@ -162,6 +168,12 @@ export type WebAppClients<App extends WebApp> = App[typeof WEB_APP_CLIENTS]
 
 /** `typeof app` 登记的 service 模块；页面通过 `core.services` 消费的就是这一组 */
 export type WebAppServices<App extends WebApp> = App[typeof WEB_APP_SERVICES]
+
+/** `typeof app` 的 i18n 配置（带英文语言包推出的 key 联合） */
+export type WebAppI18n<App extends WebApp> = App[typeof WEB_APP_I18N]
+
+/** `typeof app` 可用的词条 key；`useI18n<App>()` 用它约束 `t` */
+export type WebAppI18nKeys<App extends WebApp> = WebI18nKeys<WebAppI18n<App>>
 
 function assertUi(definition: WebAppDefinition): void {
   const ui = definition.ui
@@ -228,7 +240,11 @@ function routePlanOf(routes: readonly WebAppRoute[] | undefined): readonly WebRo
  * `routes` 与 `services` / `clients` 都是入口；路由组件不进入模块图，运行时通过
  * `useCore()` 取实例。
  */
-export function defineWeb<Clients extends readonly WebClientModule[] = [], Services extends readonly WebServiceModule[] = []>(definition: WebAppDefinition<Clients, Services>): WebApp<DefinitionEnv<Clients>, Clients, Services> {
+export function defineWeb<
+  Clients extends readonly WebClientModule[] = [],
+  Services extends readonly WebServiceModule[] = [],
+  I18n extends WebI18nConfig = WebI18nConfig,
+>(definition: WebAppDefinition<Clients, Services, I18n>): WebApp<DefinitionEnv<Clients>, Clients, Services, I18n> {
   if (definition == null) {
     throw new Error('[web] defineWeb 需要定义对象')
   }
@@ -238,7 +254,7 @@ export function defineWeb<Clients extends readonly WebClientModule[] = [], Servi
   assertUi(definition)
   routePlanOf(definition.routes)
 
-  return { definition } as WebApp<DefinitionEnv<Clients>, Clients, Services>
+  return { definition } as WebApp<DefinitionEnv<Clients>, Clients, Services, I18n>
 }
 
 function entriesOf(definition: WebAppDefinition): readonly WebModule[] {
@@ -775,7 +791,9 @@ async function runStage<Value>(module: WebModule, stage: 'create' | 'init' | 're
     return await run()
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error)
-    throw Object.assign(new Error(`[web] ${module.layer}:${module.name} 的 ${stage} 失败：${detail}`), { cause: error })
+    const wrapped = Object.assign(new Error(`[web] ${module.layer}:${module.name} 的 ${stage} 失败：${detail}`), { cause: error })
+    logger.error(`[web] 模块 ${stage} 失败`, wrapped)
+    throw wrapped
   }
 }
 
@@ -796,7 +814,9 @@ async function disposeBuilt(order: readonly WebModule[], values: ReadonlyMap<Web
         await definition.dispose(value)
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error)
-        failures.push(Object.assign(new Error(`[web] ${module.layer}:${module.name} 的 dispose 失败：${detail}`), { cause: error }))
+        const wrapped = Object.assign(new Error(`[web] ${module.layer}:${module.name} 的 dispose 失败：${detail}`), { cause: error })
+        logger.error('[web] 模块 dispose 失败', wrapped)
+        failures.push(wrapped)
       }
     }
     if (value instanceof ServiceStore) {
@@ -804,7 +824,9 @@ async function disposeBuilt(order: readonly WebModule[], values: ReadonlyMap<Web
         value.dispose()
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error)
-        failures.push(Object.assign(new Error(`[web] ${module.layer}:${module.name} 的状态释放失败：${detail}`), { cause: error }))
+        const wrapped = Object.assign(new Error(`[web] ${module.layer}:${module.name} 的状态释放失败：${detail}`), { cause: error })
+        logger.error('[web] 模块状态释放失败', wrapped)
+        failures.push(wrapped)
       }
     }
   }

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { defineWeb, defineWebShell, startWebApp } from './app.js'
 import { defineWebModule } from './define.js'
+import { logger } from './logger.js'
 import { mountWebApp } from './mount.js'
 import { defineRoute } from './route.js'
 import { useCore } from './router.js'
@@ -24,7 +25,11 @@ function route(path: string, component: () => ReactElement, title = path): WebAp
   return defineRoute({ path, title, component })
 }
 
-beforeEach(() => { window.location.hash = '' })
+beforeEach(() => {
+  window.location.hash = ''
+  // 错误日志是应用级单例，避免上一个用例的错误触发下一个用例的下载浮层
+  logger.clear()
+})
 afterEach(() => { window.location.hash = '' })
 
 describe('mountWebApp', () => {
