@@ -215,6 +215,38 @@ describe('AccessControl', () => {
       expect(control.size).toBe(0)
     })
 
+    it('reset 后新请求在途时，旧请求的收尾不会清掉新请求的 loading', async () => {
+      const first = createDeferred<AccessDecision[]>()
+      const second = createDeferred<AccessDecision[]>()
+      let calls = 0
+      const control = new AccessControl({
+        loader: () => {
+          calls += 1
+          return calls === 1 ? first.promise : second.promise
+        },
+      })
+
+      const oldLoad = control.load()
+      control.reset()
+
+      const newLoad = control.load()
+      expect(control.loading).toBe(true)
+
+      // 旧身份的响应迟到：既不能写回，也不能把新请求的 loading 关掉
+      first.resolve(createSnapshot([['expense', 'queryDetail', 'Allow']]))
+      await oldLoad
+      expect(control.loading).toBe(true)
+      expect(control.inited).toBe(false)
+
+      second.resolve(createSnapshot([['expense', 'createDetail', 'Allow']]))
+      await newLoad
+
+      expect(control.loading).toBe(false)
+      expect(control.inited).toBe(true)
+      expect(control.can('expense', 'createDetail')).toBe(true)
+      expect(control.can('expense', 'queryDetail')).toBe(false)
+    })
+
     it('reset 后重新加载可以拿到新身份的权限', async () => {
       const items: Item[] = [['expense', 'queryDetail', 'Allow']]
       const control = new AccessControl({

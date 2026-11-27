@@ -13,7 +13,7 @@ import type { SigninState } from './service.js'
 import type { SigninApi } from './types.js'
 import { SigninContext } from './context.js'
 import { useServiceState } from '../../core/use-service-state.js'
-import type { ServiceStore } from '../../core/use-service-state.js'
+import type { StateSource } from '../../core/service-store.js'
 
 export { useSignin } from './context.js'
 
@@ -118,7 +118,7 @@ const Button = ({ variant = 'primary', className = '', children, ...props }: But
  * 组件只依赖这个接口；业务可以用自己的实现（适配已有认证系统），
  * 不必使用内置的 `SigninService`，直接结构满足即可。
  */
-export interface SigninDialogService extends ServiceStore<SigninState> {
+export interface SigninDialogService extends StateSource<SigninState> {
   /** 弹窗是否打开（`dialogStatus !== 'idle'`） */
   readonly isDialogOpen: boolean
   /** 当前登录页地址；没有票据时为 null */
@@ -470,9 +470,16 @@ export const SigninDialogProvider = (props: SigninDialogProviderProps): React.Re
   const { children, apis: apiConfig, texts: customTexts } = props
 
   // 挂载级 service：实例随 Provider 存在，卸载时 dispose；不注册进任何容器
-  const [signinService] = useState(() => new SigninService(apiConfig))
+  const [signinService, setSigninService] = useState(() => new SigninService(apiConfig))
 
   useEffect(() => {
+    // StrictMode 会 mount → cleanup → mount 重放 effect。清理时实例已经 dispose，
+    // 如果重放继续用它，整棵子树订阅的就是死 store（弹窗永远不再更新）；这里换一个新实例，
+    // 下一次 effect 再在它上面 init。真实卸载时 effect 不会重放，实例按原计划释放。
+    if (signinService.isDisposed()) {
+      setSigninService(new SigninService(apiConfig))
+      return
+    }
     void signinService.init()
     return () => { signinService.dispose() }
   }, [signinService])

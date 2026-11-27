@@ -1,4 +1,6 @@
-import { Service, debounce } from '@taicode/common-base'
+import { debounce } from '@taicode/common-base'
+
+import { ServiceStore } from '../../core/service-store.js'
 
 import type { SigninApi, ApplySigninResult, CheckStatusResult, SigninStatus } from './types.js'
 
@@ -54,14 +56,12 @@ const STORAGE_KEY = '__signin_service_state__'
 /**
  * 登录服务：票据申请、状态轮询、弹窗状态与持久化。
  *
- * 订阅走 `subscribe` / `snapshot`（6.1 契约）；状态变化显式 `commit`，
+ * 继承 `ServiceStore`：订阅与快照缓存由基类负责；状态变化显式 `commit`（内部 `emit`），
  * 不再依赖状态库的 reaction 自动保存。
  */
-export class SigninService extends Service {
+export class SigninService extends ServiceStore<SigninState> {
 
   private state: SigninState = INITIAL_STATE
-
-  private readonly listeners = new Set<() => void>()
 
   private isPolling: boolean = false
   private readonly apiConfig: SigninApi
@@ -74,14 +74,10 @@ export class SigninService extends Service {
     this.config = { ...DEFAULT_CONFIG, ...config }
   }
 
-  /** 稳定引用，可直接交给 `useServiceState` */
-  subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener)
-    return () => { this.listeners.delete(listener) }
+  /** 状态全部收在 `state` 上；订阅与快照缓存由基类负责 */
+  protected build(): SigninState {
+    return this.state
   }
-
-  /** 未变化时返回同一引用 */
-  snapshot = (): SigninState => this.state
 
   public get inited(): boolean {
     return this.state.inited
@@ -134,7 +130,7 @@ export class SigninService extends Service {
    */
   private commit(patch: Partial<SigninState>, persist: boolean = true): void {
     this.state = { ...this.state, ...patch }
-    for (const listener of this.listeners) listener()
+    this.emit()
     if (persist) this.persist()
   }
 
@@ -488,6 +484,6 @@ export class SigninService extends Service {
    */
   public dispose() {
     this.cleanup()
-    this.listeners.clear()
+    super.dispose()
   }
 }

@@ -1,4 +1,5 @@
 import type { WebLayer } from './layers.js'
+import type { WebToast } from './toast.js'
 
 /**
  * web 模块：`client` / `service` / `react:router` / `react:app` 四层的统一单元。
@@ -34,7 +35,7 @@ export type WebRootModule<Name extends string = string, Value = unknown> = WebMo
  * | react:router | service |
  * | react:app | react:router / service |
  *
- * 路由组件不进入模块图：它们通过 props 拿路由数据、通过 `useWebCore()` 拿完整 core。
+ * 路由组件不进入模块图：它们通过 props 拿路由数据、通过 `useCore()` 拿完整 core。
  */
 export interface WebModuleUses {
   client: never
@@ -51,8 +52,8 @@ type ModuleValue<Module, Layer extends WebLayer> = Module extends WebModule<Laye
  * `uses` → `ctx` 的按层视图。
  *
  * ```ts
- * const http = defineWebModule('client', { name: 'http', … })
- * const account = defineWebModule('service', { name: 'account', uses: [http], … })
+ * const http = defineClient({ name: 'http', … })
+ * const account = defineService({ name: 'account', uses: [http], … })
  * type Ctx = WebModuleContext<'service', [typeof http, typeof account]>
  * // Ctx['clients'] = { readonly http: HttpClient }
  * // Ctx['services'] = { readonly account: AccountService }
@@ -68,15 +69,18 @@ export type WebViewOf<Uses extends readonly WebModule[], Layer extends WebLayer>
 /**
  * 模块工厂拿到的上下文：每层只出现它能用的键。
  *
- * | 层 | `env` | `clients` | `services` | `routers` |
- * | --- | --- | --- | --- | --- |
- * | client | ✓ | — | — | — |
- * | service | — | ✓ | ✓ | — |
- * | react:router | — | — | ✓ | — |
- * | react:app | — | — | ✓ | ✓ |
+ * | 层 | `env` | `clients` | `services` | `routers` | `toaster` |
+ * | --- | --- | --- | --- | --- | --- |
+ * | client | ✓ | — | — | — | ✓ |
+ * | service | — | ✓ | ✓ | — | ✓ |
+ * | react:router | — | — | ✓ | — | — |
+ * | react:app | — | — | ✓ | ✓ | — |
+ *
+ * `toaster` 是内核注入的输入（层策略里的 `inputs`），不是模块：没有状态、没有构造顺序，
+ * 所有业务模块拿到的是同一个实例。
  */
-export type WebModuleContext<Layer extends WebLayer, Uses extends readonly WebModule[] = [], Env = object> = (Layer extends 'client' ? { readonly env: Env } : unknown) &
-  (Layer extends 'service' ? { readonly clients: WebViewOf<Uses, 'client'>; readonly services: WebViewOf<Uses, 'service'> } : unknown) &
+export type WebModuleContext<Layer extends WebLayer, Uses extends readonly WebModule[] = [], Env = object> = (Layer extends 'client' ? { readonly env: Env; readonly toaster: WebToast } : unknown) &
+  (Layer extends 'service' ? { readonly clients: WebViewOf<Uses, 'client'>; readonly services: WebViewOf<Uses, 'service'>; readonly toaster: WebToast } : unknown) &
   (Layer extends 'react:router' ? { readonly services: WebViewOf<Uses, 'service'> } : unknown) &
   (Layer extends 'react:app' ? { readonly services: WebViewOf<Uses, 'service'>; readonly routers: WebViewOf<Uses, 'react:router'> } : unknown)
 
@@ -120,30 +124,20 @@ interface AnyModuleDefinition {
   readonly dispose?: unknown
 }
 
-/** 读取模块的定义；不是 `defineWebModule` 产出的对象直接报错 */
+/** 读取模块的定义；不是内核模块定义产出的对象直接报错 */
 export function getWebModuleDefinition(module: WebModule): CompiledWebModuleDefinition {
   const definition = definitions.get(module)
   if (definition === undefined) {
-    throw new Error(`[web] "${String(module?.name)}" 不是 defineWebModule 的产物`)
+    throw new Error(`[web] "${String(module?.name)}" 不是内核模块定义的产物`)
   }
   return definition
 }
 
 /**
- * 声明一个 web 模块。
+ * 内核内部的模块声明原语：按层创建模块并做运行期校验。
  *
- * ```ts
- * const http = defineWebModule<'client', 'http', HttpClient, [], AppEnv>({
- *   name: 'http',
- *   create: (ctx) => new HttpClient(ctx.env.apiBaseUrl),
- * })
- *
- * const account = defineWebModule('service', {
- *   name: 'account',
- *   uses: [http],
- *   create: ({ clients }) => new AccountService(clients.http),
- * })
- * ```
+ * 业务侧只用 `defineClient` / `defineService`，它不从公共入口导出；`react:router`、
+ * `react:app` 两层也由内核自己用同一原语声明。
  */
 export function defineWebModule<Layer extends WebLayer, Name extends string, Value, Uses extends readonly WebModule[] = [], Env = object>(layer: Layer, definition: WebModuleDefinition<NoInfer<Layer>, Name, Value, Uses, Env>): WebModule<Layer, Name, Value, Env>
 
@@ -172,7 +166,7 @@ export function defineWebModule(layer: string, definition: AnyModuleDefinition):
 }
 
 /**
- * 声明一个 client 模块：`defineWebModule('client', …)` 的层内简写。
+ * 声明一个 client 模块。
  *
  * client 是唯一能读 env 的层，`Env` 需要在泛型上标注一次：
  *
@@ -190,7 +184,7 @@ export function defineClient<Name extends string, Value, Uses extends readonly W
 }
 
 /**
- * 声明一个 service 模块：`defineWebModule('service', …)` 的层内简写。
+ * 声明一个 service 模块。
  *
  * ```ts
  * export const account = defineService({

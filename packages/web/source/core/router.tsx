@@ -9,16 +9,29 @@ import {
   useMatch,
   useRouterState,
 } from '@tanstack/react-router'
-import { Suspense, createContext, createElement, useContext } from 'react'
+import { Suspense, createContext, createElement, useContext, useMemo } from 'react'
 
-import type { WebServiceModule, WebViewOf } from './define.js'
+import { Toaster as StandardToaster } from '../ui/sonner.js'
+import { WebI18nProvider } from './i18n.js'
+import { WebThemeProvider, useTheme } from './theme.js'
+import { toaster } from './toast.js'
+
+import type { WebViewOf } from './define.js'
+import type { WebGuardTask } from './guard.js'
+import type { WebI18nConfig } from './i18n.js'
+import type { WebToast } from './toast.js'
+import type { WebThemeConfig } from './theme.js'
 import type { WebApp, WebAppEnv, WebAppServices } from './app.js'
 import type {
   WebAppGroupRoute,
   WebAppPageRoute,
   WebAppRoute,
+  WebAppTreePageRoute,
   WebRouteComponentProps,
   WebRouteComponentRef,
+  WebRouteErrorComponent,
+  WebRouteNotFoundComponent,
+  WebRoutePageMatch,
   WebRoutePlanNode,
   WebRouteSummary,
 } from './route.js'
@@ -40,13 +53,23 @@ export interface WebRouter {
   forward(): void
 }
 
-/** `router.match()` 的视图：参数已按节点自己的路径过滤，search 已解析 */
+/**
+ * `router.match()` 的视图：应用级查询，`params` 是完整 URL 参数（含祖先节点声明的参数），
+ * 与 `WebRouteMatchOf` 的类型承诺一致。
+ *
+ * 它是只读查询，渲染期会被每帧调用，所以不抛错：叶子节点的 search 解析失败时
+ * `search` 为 undefined，原因放在 `searchError` 里，由调用方决定怎么展示。
+ */
 export interface WebRouteMatchView {
   readonly path: string
   readonly chain: readonly WebAppRoute[]
   readonly meta: Readonly<Record<string, unknown>>
+  /** 完整 URL 参数；节点自己只消费 `ownParamKeys` 的部分 */
   readonly params: Readonly<Record<string, string | undefined>>
+  /** 叶子节点声明的 search 的解析结果；解析失败时为 undefined */
   readonly search: unknown
+  /** 叶子 search 解析失败时的错误；解析成功时不存在 */
+  readonly searchError?: unknown
   readonly hash: string
 }
 
@@ -61,38 +84,111 @@ export type WebShell = ComponentType<WebShellProps>
 /**
  * 路由组件能拿到的完整 core：应用级 env、路由器，以及按模块名索引的 service 映射。
  *
- * `services` 的键来自 `defineWeb({ services })`，页面用 `core.services.todos` 直接取；
- * 模块层只开放 service，client 不暴露给页面。
+ * 泛型参数就是 `defineWeb` 的产物：页面写 `useCore<typeof app>()`，env 与 services
+ * 都从应用定义推导。`services` 的键来自 `defineWeb({ services })`；模块层只开放
+ * service，client 不暴露给页面。
  */
-export interface WebCore<
-  Env extends object = object,
-  Services extends readonly WebServiceModule[] = readonly WebServiceModule[],
-> {
-  readonly env: Env
+export interface WebCore<App extends WebApp = WebApp> {
+  readonly env: WebAppEnv<App>
   readonly router: WebRouter
-  readonly services: WebViewOf<Services, 'service'>
+  readonly services: WebViewOf<WebAppServices<App>, 'service'>
+  /**
+   * 统一 toast：与 service / client 模块在 `create` 里拿到的 `toaster` 是同一实例。
+   *
+   * ```ts
+   * const core = useCore<typeof app>()
+   * core.toaster.info('已保存')
+   * ```
+   */
+  readonly toaster: WebToast
 }
 
-/** `typeof app` 对应的 core：env 与 services 都从应用定义推导 */
-export type WebAppCore<App extends WebApp> = WebCore<WebAppEnv<App>, WebAppServices<App>>
+/** 装配期的 core：env 与 services 已经确定，但还没和应用定义的类型对上 */
+interface RuntimeCore {
+  readonly env: object
+  readonly router: WebRouter
+  readonly services: Readonly<Record<string, unknown>>
+  readonly toaster: WebToast
+}
 
-const WebCoreContext = createContext<WebCore | null>(null)
+const WebCoreContext = createContext<RuntimeCore | null>(null)
 
 /**
  * 在路由组件、布局或任意后代组件里读取 core。
  *
  * ```ts
- * const core = useWebCore<typeof app>()
+ * const core = useCore<typeof app>()
  * const todos = core.services.todos
  * ```
  */
-export function useWebCore<App extends WebApp = WebApp>(): WebAppCore<App> {
+export function useCore<App extends WebApp = WebApp>(): WebCore<App> {
   const core = useContext(WebCoreContext)
   if (core === null) {
-    throw new Error('[web] useWebCore 只能在 web 应用内使用')
+    throw new Error('[web] useCore 只能在 web 应用内使用')
   }
   // Context 无法按消费者泛型实例化；env 与 services 在装配时已唯一确定，这里的转型是安全的。
-  return core as unknown as WebAppCore<App>
+  return core as unknown as WebCore<App>
+}
+
+/** 订阅需要的原始状态字段；它们都是稳定值（字符串 / 对象引用），可以直接交给选择器 */
+function useRouteSignals(): readonly unknown[] {
+  const pathname = useRouterState({ select: (state) => state.location.pathname })
+  const searchStr = useRouterState({ select: (state) => state.location.searchStr })
+  const hash = useRouterState({ select: (state) => state.location.hash })
+  const leaf = useRouterState({ select: (state) => state.matches[state.matches.length - 1] })
+  return [pathname, searchStr, hash, leaf]
+}
+
+/**
+ * 响应式读取当前路径（不含查询串与锚点）。
+ *
+ * 外壳和页面不要自己 `useSyncExternalStore(router.subscribe, router.current)`：
+ * 订阅与缓存由内核管理，这个 hook 只在路径真正变化时触发重渲染。
+ */
+export function useRoutePath(): string {
+  return useRouterState({ select: (state) => state.location.pathname })
+}
+
+/**
+ * 响应式读取当前命中的页面（`router.match()` 的订阅版）。
+ *
+ * 路径、查询串、锚点或命中的节点变化时重新计算；返回 `WebRouteMatchView`，
+ * 与直接调用 `router.match()` 的视图完全一致。
+ */
+export function useRouteMatch(): WebRouteMatchView | undefined {
+  const core = useContext(WebCoreContext)
+  if (core === null) {
+    throw new Error('[web] useRouteMatch 只能在 web 应用内使用')
+  }
+  const router = core.router
+  const [pathname, searchStr, hash, leaf] = useRouteSignals()
+  return useMemo(
+    () => router.match(),
+    // 原始字段一变，match() 的结果就可能变；leaf 的引用覆盖参数与 loader 数据
+    [hash, leaf, pathname, router, searchStr],
+  )
+}
+
+/**
+ * 标准应用的界面兜底槽位：由 `defineWeb({ ui })` 传入，路由级声明优先于这里。
+ *
+ * 这些是每个 web 应用都要处理、但没有业务含义的公共细节：错误页、404、加载态、
+ * 全局 Toaster、主题与语言。内核负责在正确的时机渲染 / 挂载，应用只决定长什么样、
+ * 有哪些语言文案。
+ */
+export interface WebRouterUi {
+  /** 链上没有任何 `error` 时由根路由渲染 */
+  readonly error?: WebRouteErrorComponent
+  /** 未匹配路径时由根路由渲染；默认内置文案 */
+  readonly notFound?: WebRouteNotFoundComponent
+  /** 路由懒加载 / Suspense 的默认加载态；节点自己的 `loading` 优先 */
+  readonly loading?: ReactNode
+  /** 全局 Toaster，默认挂内置的 sonner Toaster；传 false 关闭 */
+  readonly toaster?: ReactNode | false
+  /** 主题：持久化键、默认值、暗色 class；不传则跟随系统、键为 `web-theme` */
+  readonly theme?: WebThemeConfig
+  /** 语言包与默认语言；不传时 `t(key)` 原样返回 key */
+  readonly i18n?: WebI18nConfig
 }
 
 export interface WebRouterOptions {
@@ -100,6 +196,9 @@ export interface WebRouterOptions {
   readonly services: Readonly<Record<string, unknown>>
   readonly env: object
   readonly shell?: WebShell
+  /** 应用级守卫；已归一化（函数形态统一成 `{ uses, run }`） */
+  readonly guards?: readonly WebGuardTask[]
+  readonly ui?: WebRouterUi
 }
 
 /** 装配器的 router 模块值：外壳要到 app 模块 create 时才知道，所以延后一步 */
@@ -108,8 +207,18 @@ export type WebRouterFactory = (shell?: WebShell) => WebRouterRuntime
 export interface WebRouterRuntime {
   readonly router: WebRouter
   readonly element: ReactElement
-  /** 首次匹配已经写入引擎状态；挂载前 await 它，避免先渲染空树再补内容 */
-  readonly ready: Promise<void>
+  /**
+   * 首次加载时被吞掉的 loader 错误。
+   *
+   * 首屏错误已经由路由错误边界渲染，`start()` 不会 reject；错误本身留在这里，供
+   * `WebAppHandle.startupErrors` 暴露给宿主（上报、测试断言）。
+   */
+  readonly startupErrors: readonly unknown[]
+  /**
+   * 启动首次匹配并把结果写入引擎状态；由根应用在 init 阶段调用（此时依赖的 service 已
+   * init，loader 才能读到初始化后的数据）。重复调用返回同一个 promise。
+   */
+  start(): Promise<void>
 }
 
 /* -------------------------------------------------------------------------- */
@@ -122,6 +231,13 @@ interface CompiledRouteNode {
   readonly component?: WebRouteComponentRef<string, unknown, unknown>
   /** 本节点自己声明的 search；不继承父级 */
   readonly search?: WebSearchSchema<unknown>
+  /**
+   * 有效错误组件：本节点 `error` ?? 链上最近的 `error`。
+   *
+   * 编译期就算好，只有非空时才挂 `errorComponent`；没有声明的节点交给引擎上冒，
+   * 最终由根路由的应用级兜底接管。渲染错误组件时直接用它，不再只读本节点。
+   */
+  readonly error?: WebRouteErrorComponent
 }
 
 interface RouteStaticData {
@@ -131,11 +247,18 @@ interface RouteStaticData {
 interface RootConfig {
   readonly router: WebRouter
   readonly shell?: WebShell
+  readonly ui?: WebRouterUi
 }
 
 const RootConfigContext = createContext<RootConfig | null>(null)
 
 const DEFAULT_LOADING: ReactNode = <div className="p-6 text-sm text-muted-foreground">加载中…</div>
+
+/** 内置 Toaster 跟随内核主题，而不是自己再读一遍系统偏好 */
+function DefaultToaster(): ReactElement {
+  const theme = useTheme()
+  return <StandardToaster theme={theme.resolvedTheme} />
+}
 
 /* -------------------------------------------------------------------------- */
 /* 路径折算                                                                    */
@@ -168,6 +291,17 @@ function pickParams(
   return result
 }
 
+/** 完整 URL 参数：只去掉非字符串值，不按节点过滤 */
+function allParams(
+  params: Readonly<Record<string, unknown>>,
+): Readonly<Record<string, string | undefined>> {
+  const result: Record<string, string | undefined> = {}
+  for (const [key, value] of Object.entries(params)) {
+    if (typeof value === 'string') result[key] = value
+  }
+  return result
+}
+
 function parseSearch(schema: WebSearchSchema<unknown> | undefined, searchStr: string): unknown {
   if (schema === undefined) return {}
   return schema.parse(new URLSearchParams(searchStr))
@@ -177,6 +311,20 @@ function nearestSearchSchema(chain: readonly { readonly search?: WebSearchSchema
   for (let index = chain.length - 1; index >= 0; index -= 1) {
     const schema = chain[index]?.search
     if (schema !== undefined) return schema
+  }
+  return undefined
+}
+
+/** 链上最近的声明（从叶子往上找）；`chain` 是路由本身，含本节点 */
+function nearestOnChain<T>(
+  chain: readonly WebAppRoute[],
+  pick: (route: WebAppRoute) => T | undefined,
+): T | undefined {
+  for (let index = chain.length - 1; index >= 0; index -= 1) {
+    const route = chain[index]
+    if (route === undefined) continue
+    const value = pick(route)
+    if (value !== undefined) return value
   }
   return undefined
 }
@@ -204,6 +352,7 @@ function servicesFor(
  */
 function RouteNodeView(): ReactElement {
   const compiled = useNode()
+  const config = useContext(RootConfigContext)
   // 引擎的泛型需要整棵注册过的路由树，这里只用到最近匹配的少量字段，直接按形状取。
   const match = useMatch({
     select: (item: { readonly params: unknown; readonly loaderData?: unknown }) => ({
@@ -212,15 +361,18 @@ function RouteNodeView(): ReactElement {
     }),
   } as never) as { readonly params: Readonly<Record<string, unknown>>; readonly data: unknown }
   const searchStr = useRouterState({ select: (state) => state.location.searchStr })
+  // 同一 searchStr 下 props.search 保持引用稳定；解析失败照旧抛给本节点的错误边界
+  const search = useMemo(() => parseSearch(compiled.search, searchStr), [compiled.search, searchStr])
   const Component = compiled.component
   if (Component === undefined) {
     throw new Error(`[web] 页面路由 "${compiled.plan.fullPath}" 没有绑定组件`)
   }
-  const fallback = (compiled.plan.route as WebAppPageRoute).loading ?? DEFAULT_LOADING
+  // 节点自己的 loading 优先，其次是应用级 ui.loading；两者都没有时用内置加载态
+  const fallback = (compiled.plan.route as WebAppPageRoute).loading ?? config?.ui?.loading ?? DEFAULT_LOADING
   const hasChildren = compiled.plan.children.length > 0
   const props = {
     params: pickParams(match.params, compiled.plan.ownParamKeys),
-    search: parseSearch(compiled.search, searchStr),
+    search,
     data: match.data,
     ...(hasChildren ? { children: createElement(Outlet) } : {}),
   } as WebRouteComponentProps<string, unknown, unknown>
@@ -245,15 +397,29 @@ function RootShellView(): ReactElement {
   return createElement(config.shell, { router: config.router, children: createElement(Outlet) })
 }
 
+/** 未匹配路径由根路由接管：优先应用级 `ui.notFound` */
 function RootNotFoundView(): ReactElement {
+  const config = useContext(RootConfigContext)
   const path = useRouterState({ select: (state) => state.location.pathname })
+  const Component = config?.ui?.notFound
+  if (Component !== undefined) return createElement(Component, { path })
   return <div className="p-6 text-sm text-muted-foreground">没有这个页面：{path}</div>
 }
 
-/** 页面渲染错误：优先用节点声明的 error 组件 */
+/** 页面渲染错误：渲染编译期算出的有效组件（本节点 ?? 链上最近） */
 function RouteErrorView(props: { readonly error: unknown; readonly reset?: () => void }): ReactElement {
   const compiled = useNode()
-  const Component = compiled.plan.route.error
+  const Component = compiled.error
+  if (Component !== undefined) {
+    return createElement(Component, { error: props.error, reset: props.reset ?? (() => {}) })
+  }
+  return <div className="p-6 text-sm text-muted-foreground">页面渲染失败</div>
+}
+
+/** 应用级兜底：整条链都没有声明 `error` 时由根路由接管，优先用 `ui.error` */
+function RootErrorView(props: { readonly error: unknown; readonly reset?: () => void }): ReactElement {
+  const config = useContext(RootConfigContext)
+  const Component = config?.ui?.error
   if (Component !== undefined) {
     return createElement(Component, { error: props.error, reset: props.reset ?? (() => {}) })
   }
@@ -263,8 +429,9 @@ function RouteErrorView(props: { readonly error: unknown; readonly reset?: () =>
 /** 路径没匹配上时 TanStack 交给就近节点；这里统一按当前路径展示 */
 function RouteNotFoundView(): ReactElement {
   const compiled = useNode()
+  const config = useContext(RootConfigContext)
   const path = useRouterState({ select: (state) => state.location.pathname })
-  const Component = compiled.plan.route.notFound
+  const Component = compiled.plan.route.notFound ?? config?.ui?.notFound
   if (Component !== undefined) return createElement(Component, { path })
   return <div className="p-6 text-sm text-muted-foreground">没有这个页面：{path}</div>
 }
@@ -283,19 +450,25 @@ function compileList(
   plan: readonly WebRoutePlanNode[],
   services: Readonly<Record<string, unknown>>,
   parent: AnyRoute,
+  guardRunner: GuardRunner | undefined,
 ): AnyRoute[] {
-  return plan.map((node) => compileNode(node, services, parent))
+  return plan.map((node) => compileNode(node, services, parent, guardRunner))
 }
 
 function compileNode(
   node: WebRoutePlanNode,
   services: Readonly<Record<string, unknown>>,
   parent: AnyRoute,
+  guardRunner: GuardRunner | undefined,
 ): AnyRoute {
   const route = node.route
+  // 错误边界按「叶子 → 链上最近 → 根兜底」回退：先算本节点的有效组件，没有就不挂
+  // errorComponent，让引擎把错误交给链上最近的声明者。
+  const error = nearestOnChain(node.chain, (item) => item.error)
   const options: Record<string, unknown> = {
     getParentRoute: () => parent,
     path: enginePathOf(node.relative),
+    ...(error === undefined ? {} : { errorComponent: RouteErrorView }),
   }
 
   if (node.kind === 'page') {
@@ -304,31 +477,35 @@ function compileNode(
       plan: node,
       component: page.component as unknown as WebRouteComponentRef<string, unknown, unknown>,
       search: page.search as WebSearchSchema<unknown> | undefined,
+      ...(error === undefined ? {} : { error }),
     }
     options.staticData = { node: compiled } satisfies RouteStaticData
     options.component = RouteNodeView
-    options.errorComponent = RouteErrorView
     options.notFoundComponent = RouteNotFoundView
     if (page.loader !== undefined) {
       options.loader = createLoader(node, page.loader, services)
     }
+    if (guardRunner !== undefined) {
+      options.beforeLoad = (context: GuardBeforeLoadContext) => guardRunner(node, compiled, context)
+    }
     const route_ = createRoute(options as never) as unknown as AnyRoute
-    const children = compileList(node.children, services, route_)
+    const children = compileList(node.children, services, route_, guardRunner)
     if (children.length > 0) route_.addChildren(children)
     return route_
   }
 
   if (node.kind === 'group') {
     const group = route as WebAppGroupRoute
-    options.staticData = { node: { plan: node } satisfies CompiledRouteNode } satisfies RouteStaticData
+    options.staticData = {
+      node: { plan: node, ...(error === undefined ? {} : { error }) } satisfies CompiledRouteNode,
+    } satisfies RouteStaticData
     options.component = GroupOutletView
-    options.errorComponent = RouteErrorView
     options.notFoundComponent = RouteNotFoundView
     if (group.loader !== undefined) {
       options.loader = createLoader(node, group.loader, services)
     }
     const route_ = createRoute(options as never) as unknown as AnyRoute
-    const children = compileList(node.children, services, route_)
+    const children = compileList(node.children, services, route_, guardRunner)
     route_.addChildren(children)
     return route_
   }
@@ -388,6 +565,123 @@ function createLoader(
   }
 }
 
+/** `beforeLoad` 里用得到的引擎上下文；只按形状取，避免把引擎泛型带进内核 */
+interface GuardBeforeLoadContext {
+  readonly location: {
+    readonly pathname: string
+    readonly searchStr: string
+    readonly hash: string
+  }
+  readonly matches: readonly {
+    readonly staticData?: unknown
+    readonly params?: Readonly<Record<string, unknown>>
+  }[]
+  readonly abortController: AbortController
+  readonly preload: boolean
+}
+
+type GuardRunner = (
+  node: WebRoutePlanNode,
+  compiled: CompiledRouteNode,
+  context: GuardBeforeLoadContext,
+) => Promise<void>
+
+/**
+ * 把应用级守卫编译进页面的 `beforeLoad`。
+ *
+ * 守卫是应用级的（设计文档 5.4）：只挂在页面上、只由真正命中的叶子执行，父节点的
+ * `beforeLoad` 在同一次导航里可能先跑过，但那时看到的不是最终匹配。重定向节点不跑
+ * 守卫——跳到目标后按目标路由重新执行。
+ *
+ * 同一个目标位置在一次导航里会被引擎加载多次（首屏预载、`RouterProvider` 挂载、
+ * `replace` 触发的 history 回调），而守卫带副作用（请求、跳转），因此按「叶子 + 位置」
+ * 去重：同一位置在成功执行后不再重复执行，位置真正变化后自然重新执行。
+ *
+ * 返回字符串或 `{ to }` 立即短路重定向，默认 `replace: true`；抛错交给本节点的错误
+ * 边界（与页面渲染错误同一套兜底）。
+ */
+function createGuardRunner(
+  guards: readonly WebGuardTask[],
+  services: Readonly<Record<string, unknown>>,
+): GuardRunner {
+  let passed: { readonly compiled: CompiledRouteNode; readonly location: string } | undefined
+  let inFlight: { readonly compiled: CompiledRouteNode; readonly location: string; readonly task: Promise<void> } | undefined
+
+  // 去重键不含锚点：hash 单独变化不重新执行守卫（5.4）。引擎会为锚点变化重走 beforeLoad，
+  // 但访问控制只看路径与 query，重复跑一遍没有意义。
+  const locationOf = (context: GuardBeforeLoadContext): string =>
+    `${context.location.pathname}${context.location.searchStr}`
+
+  return async (node, compiled, context) => {
+    // 预加载（hover / prefetch）不跑守卫；真正导航时引擎会重新走 beforeLoad
+    if (context.preload) return
+    const leaf = context.matches[context.matches.length - 1]
+    // 只有命中的叶子页面执行；同一导航里父节点的 beforeLoad 直接放行
+    if ((leaf?.staticData as RouteStaticData | undefined)?.node !== compiled) return
+
+    const location = locationOf(context)
+    if (passed?.compiled === compiled && passed.location === location) return
+    if (inFlight?.compiled === compiled && inFlight.location === location) return inFlight.task
+
+    const task = (async (): Promise<void> => {
+      const params = allParams(leaf?.params ?? {})
+      let search: unknown
+      try {
+        search = parseSearch(compiled.search, context.location.searchStr)
+      } catch {
+        // search 解析失败交给页面渲染时的错误边界，守卫拿不到解析结果
+        search = undefined
+      }
+      const match: WebRoutePageMatch = {
+        kind: 'page',
+        path: context.location.pathname,
+        chain: node.chain,
+        leaf: node.route as WebAppTreePageRoute,
+        meta: node.meta,
+        params,
+        search,
+        hash: context.location.hash,
+      }
+      const signal = context.abortController.signal
+
+      for (const guard of guards) {
+        if (signal.aborted) return
+        const result = await guard.run({
+          path: context.location.pathname,
+          match,
+          meta: node.meta,
+          params,
+          search,
+          hash: context.location.hash,
+          services: servicesFor(guard, services),
+          signal,
+        } as never)
+        if (signal.aborted) return
+
+        if (typeof result === 'string') {
+          throw engineRedirect({ href: result, replace: true })
+        }
+        if (result !== undefined && result !== null) {
+          throw engineRedirect({
+            to: result.to,
+            ...(result.search === undefined ? {} : { search: result.search as never }),
+            ...(result.hash === undefined ? {} : { hash: result.hash }),
+            replace: result.replace ?? true,
+          })
+        }
+      }
+    })()
+
+    inFlight = { compiled, location, task }
+    try {
+      await task
+      passed = { compiled, location }
+    } finally {
+      if (inFlight?.task === task) inFlight = undefined
+    }
+  }
+}
+
 /* -------------------------------------------------------------------------- */
 /* 装配                                                                        */
 /* -------------------------------------------------------------------------- */
@@ -406,34 +700,127 @@ function collectSummaries(plan: readonly WebRoutePlanNode[]): WebRouteSummary[] 
   return summaries
 }
 
-/** 当前命中：参数与 search 都按叶子节点自己的声明解读 */
+/* -------------------------------------------------------------------------- */
+/* 文档 head                                                                   */
+/* -------------------------------------------------------------------------- */
+
+/** 内核写入的 `<meta>` 统一带这个标记：每次导航先清掉旧的，再按合并结果重建 */
+const ROUTE_HEAD_ATTRIBUTE = 'data-web-route-head'
+
+/**
+ * 内核接管前的标题；没有匹配时恢复成它。
+ *
+ * 在模块加载时取：此时 HTML 已经解析完（module script 是 defer 的），拿到的是页面原本
+ * 声明的标题，而不是内核自己写过的值。
+ */
+const defaultDocumentTitle = typeof document === 'undefined' ? '' : document.title
+
+interface HeadMetaEntry {
+  readonly name?: string
+  readonly property?: string
+  readonly content: string
+}
+
+interface ResolvedHead {
+  readonly title?: string
+  readonly description?: string
+  readonly meta: readonly HeadMetaEntry[]
+}
+
+/** root → leaf 合并 `head`；整条链都没写 title 时退回叶子页面的 `title` */
+function resolveHead(leaf: CompiledRouteNode): ResolvedHead {
+  let title: string | undefined
+  let description: string | undefined
+  const metas = new Map<string, HeadMetaEntry>()
+  for (const route of leaf.plan.chain) {
+    const head = route.head
+    if (head === undefined) continue
+    if (head.title !== undefined) title = head.title
+    if (head.description !== undefined) description = head.description
+    for (const entry of head.meta ?? []) {
+      metas.set(entry.name === undefined ? `property:${entry.property ?? ''}` : `name:${entry.name}`, entry)
+    }
+  }
+  if (title === undefined && leaf.plan.kind === 'page') {
+    title = (leaf.plan.route as WebAppPageRoute).title
+  }
+  return {
+    ...(title === undefined ? {} : { title }),
+    ...(description === undefined ? {} : { description }),
+    meta: [...metas.values()],
+  }
+}
+
+/**
+ * 把当前命中的 `head` 写进 document：title、description 与自定义 meta。
+ *
+ * 每次同步都先删掉内核写过的旧标签再重建，因此导航、重定向与 404 不会留下残留。
+ * 没有命中的页面时把标题恢复成内核接管前的值。
+ */
+function syncDocumentHead(engine: AnyRouter): void {
+  if (typeof document === 'undefined') return
+  const matches = engine.state.matches
+  const leaf = matches[matches.length - 1]
+  const compiled = (leaf?.staticData as RouteStaticData | undefined)?.node
+  const head = compiled === undefined ? undefined : resolveHead(compiled)
+
+  document.title = head?.title ?? defaultDocumentTitle
+
+  for (const element of document.querySelectorAll(`meta[${ROUTE_HEAD_ATTRIBUTE}]`)) element.remove()
+  if (head === undefined) return
+
+  const entries: HeadMetaEntry[] = head.description === undefined
+    ? [...head.meta]
+    : [{ name: 'description', content: head.description }, ...head.meta]
+  for (const entry of entries) {
+    const element = document.createElement('meta')
+    element.setAttribute(ROUTE_HEAD_ATTRIBUTE, '')
+    if (entry.name !== undefined) element.setAttribute('name', entry.name)
+    if (entry.property !== undefined) element.setAttribute('property', entry.property)
+    element.setAttribute('content', entry.content)
+    document.head.appendChild(element)
+  }
+}
+
+/** 当前命中：应用级视图，参数取完整 URL 参数，search 失败不抛 */
 function readMatch(engine: AnyRouter): WebRouteMatchView | undefined {
   const matches = engine.state.matches
   const leaf = matches[matches.length - 1]
   if (leaf === undefined) return undefined
   const compiled = (leaf.staticData as RouteStaticData | undefined)?.node
   if (compiled === undefined || compiled.plan.kind !== 'page') return undefined
+  const params = (leaf as { readonly params: Readonly<Record<string, unknown>> }).params
+  let search: unknown
+  let searchError: unknown
+  try {
+    search = parseSearch(compiled.search, engine.state.location.searchStr)
+  } catch (error) {
+    searchError = error
+  }
   return {
     path: engine.state.location.pathname,
     chain: compiled.plan.chain,
     meta: compiled.plan.meta as Readonly<Record<string, unknown>>,
-    params: pickParams(
-      (leaf as { readonly params: Readonly<Record<string, unknown>> }).params,
-      compiled.plan.ownParamKeys,
-    ),
-    search: parseSearch(compiled.search, engine.state.location.searchStr),
+    params: allParams(params),
+    search,
+    ...(searchError === undefined ? {} : { searchError }),
     hash: engine.state.location.hash,
   }
 }
 
 export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
   const summaries = Object.freeze(collectSummaries(options.plan))
+  const guardRunner = options.guards === undefined || options.guards.length === 0
+    ? undefined
+    : createGuardRunner(options.guards, options.services)
 
   const rootRoute = createRootRoute({
     component: RootShellView,
+    // 应用级兜底：链上没有任何 `error` 声明时，错误一路冒到这里
+    errorComponent: RootErrorView,
     notFoundComponent: RootNotFoundView,
   })
-  const children = compileList(options.plan, options.services, rootRoute)
+  const children = compileList(options.plan, options.services, rootRoute, guardRunner)
   if (children.length > 0) rootRoute.addChildren(children)
 
   const engine = createRouter({
@@ -445,10 +832,31 @@ export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
 
   const listeners = new Set<() => void>()
   const notify = (): void => { for (const listener of listeners) listener() }
-  engine.subscribe('onResolved', notify)
+  engine.subscribe('onResolved', () => {
+    notify()
+    syncDocumentHead(engine)
+  })
+  const startupErrors: unknown[] = []
+  const collectStartupError = (error: unknown): void => {
+    if (!startupErrors.includes(error)) startupErrors.push(error)
+  }
   // HMR update 会复用同一位置的 RouterProvider 实例，TanStack 不会再对新 router 做首次
   // 加载；先自己加载完再交给 React，挂载时才能直接复用原来的页面实例（而不是先卸载空树）。
-  const ready = engine.load({ sync: true }).catch(() => {})
+  let started: Promise<void> | undefined
+  const start = (): Promise<void> => {
+    started ??= engine.load({ sync: true })
+      // beforeLoad（守卫）抛错会 reject；页面照常由错误边界渲染，错误留给宿主观察
+      .catch((error: unknown) => { collectStartupError(error) })
+      .then(() => {
+        // loader 抛错由引擎记在 match 上并正常 resolve，同样要交给宿主
+        for (const match of engine.state.matches) {
+          const error = (match as { readonly error?: unknown }).error
+          if (error !== undefined) collectStartupError(error)
+        }
+        syncDocumentHead(engine)
+      })
+    return started
+  }
 
   const router: WebRouter = {
     routes: summaries,
@@ -469,14 +877,30 @@ export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
     },
   }
 
-  const core: WebCore = { env: options.env, router, services: options.services }
+  const core: RuntimeCore = { env: options.env, router, services: options.services, toaster }
+  // 标准应用的公共细节由内核挂一次：主题与语言在最外层（页面、外壳、错误页、Toaster
+  // 都能用）；应用级错误页 / 404 / 加载态走 Context；Toaster 挂在路由树旁边
+  // （默认内置并跟随主题，`ui.toaster: false` 可关闭）。
+  const toasterElement = options.ui?.toaster === false
+    ? null
+    : (options.ui?.toaster ?? createElement(DefaultToaster))
   const element = (
     <WebCoreContext.Provider value={core}>
-      <RootConfigContext.Provider value={{ router, shell: options.shell }}>
-        <RouterProvider router={engine as never} />
-      </RootConfigContext.Provider>
+      <WebI18nProvider config={options.ui?.i18n}>
+        <WebThemeProvider config={options.ui?.theme}>
+          <RootConfigContext.Provider value={{ router, shell: options.shell, ui: options.ui }}>
+            <RouterProvider router={engine as never} />
+            {toasterElement}
+          </RootConfigContext.Provider>
+        </WebThemeProvider>
+      </WebI18nProvider>
     </WebCoreContext.Provider>
   )
 
-  return { router, element, ready }
+  return {
+    router,
+    element,
+    start,
+    get startupErrors() { return Object.freeze([...startupErrors]) },
+  }
 }

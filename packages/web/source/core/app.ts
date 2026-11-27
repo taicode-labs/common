@@ -1,9 +1,12 @@
 import { planModules } from '@taicode/common-base/module'
 
 import { defineWebModule, getWebModuleDefinition } from './define.js'
+import { resolveGuard } from './guard.js'
 import { webLayers } from './layers.js'
 import { createWebRouter } from './router.js'
 import { planRoutes } from './route.js'
+import { ServiceStore } from './service-store.js'
+import { toaster } from './toast.js'
 
 import type {
   WebClientModule,
@@ -12,8 +15,9 @@ import type {
   WebServiceModule,
   WebViewOf,
 } from './define.js'
+import type { WebGuard, WebGuardTask } from './guard.js'
 import type { WebLayer } from './layers.js'
-import type { WebRouterFactory, WebShell } from './router.js'
+import type { WebRouterFactory, WebRouterRuntime, WebRouterUi, WebShell } from './router.js'
 import type { WebAppRoute, WebRouteLoaderDefinition, WebRoutePlanNode } from './route.js'
 import type { ModuleNode, ModulePlan } from '@taicode/common-base/module'
 import type { ReactElement } from 'react'
@@ -87,6 +91,13 @@ export function defineWebShell<Uses extends readonly WebServiceModule[] = []>(de
  * 根应用与 router 由 common 内置，不需要用户再写 `react:router` / `react:app`；
  * `routes` 直接声明每个 path 下的组件，`shell` 只负责布局和全局包装。
  */
+/**
+ * 标准应用的公共界面兜底：每个应用都要处理、但没有业务含义的细节。
+ *
+ * 路由级声明优先（节点 `loading` / `error`），应用级只兜底；Toaster 由内核挂一次。
+ */
+export type WebAppUi = WebRouterUi
+
 export interface WebAppDefinition<
   Clients extends readonly WebClientModule[] = readonly WebClientModule[],
   Services extends readonly WebServiceModule[] = readonly WebServiceModule[],
@@ -97,11 +108,20 @@ export interface WebAppDefinition<
    * 路由表：页面、分组、重定向组成一棵树（`defineRoutes`）。
    *
    * 页面组件是路由声明的一部分；需要按路由拆包时用 `React.lazy`，内核的 Suspense 托管
-   * 加载态。组件不进入模块图，它们通过 props 拿本节点数据、通过 `useWebCore()` 拿 core。
+   * 加载态。组件不进入模块图，它们通过 props 拿本节点数据、通过 `useCore()` 拿 core。
    */
   readonly routes?: readonly WebAppRoute[]
   /** 可选外壳：布局、导航、全局 Provider；页面内容通过 children 传入 */
   readonly shell?: WebShellFactory
+  /**
+   * 应用级守卫：每次页面导航按注册顺序执行，读取节点合并后的 `meta` 决定放行或重定向。
+   *
+   * 守卫用 `uses` 声明依赖的 service，这些依赖会并入路由模块的依赖边；依赖本身仍须
+   * 登记在 `services` 槽位。
+   */
+  readonly guards?: readonly WebGuard[]
+  /** 错误页、404、加载态与全局 Toaster 的应用级兜底 */
+  readonly ui?: WebAppUi
 }
 
 /** client 模块上标注的 `Env`（`defineWebModule` 的最后一个泛型） */
@@ -142,6 +162,28 @@ export type WebAppClients<App extends WebApp> = App[typeof WEB_APP_CLIENTS]
 
 /** `typeof app` 登记的 service 模块；页面通过 `core.services` 消费的就是这一组 */
 export type WebAppServices<App extends WebApp> = App[typeof WEB_APP_SERVICES]
+
+function assertUi(definition: WebAppDefinition): void {
+  const ui = definition.ui
+  if (ui === undefined) return
+  if (ui === null || typeof ui !== 'object' || Array.isArray(ui)) {
+    throw new Error('[web] defineWeb 的 ui 必须是对象')
+  }
+  if (ui.error !== undefined && typeof ui.error !== 'function') {
+    throw new Error('[web] defineWeb 的 ui.error 必须是组件')
+  }
+  if (ui.notFound !== undefined && typeof ui.notFound !== 'function') {
+    throw new Error('[web] defineWeb 的 ui.notFound 必须是组件')
+  }
+}
+
+function assertGuards(guards: readonly WebGuard[] | undefined): void {
+  if (guards === undefined) return
+  if (!Array.isArray(guards)) {
+    throw new Error('[web] defineWeb 的 guards 必须是数组（没有守卫就省略）')
+  }
+  for (const guard of guards) resolveGuard(guard)
+}
 
 function assertSlot(slot: string, layer: WebLayer, modules: readonly WebModule[] | undefined): void {
   if (modules === undefined) return
@@ -184,7 +226,7 @@ function routePlanOf(routes: readonly WebAppRoute[] | undefined): readonly WebRo
  * ```
  *
  * `routes` 与 `services` / `clients` 都是入口；路由组件不进入模块图，运行时通过
- * `useWebCore()` 取实例。
+ * `useCore()` 取实例。
  */
 export function defineWeb<Clients extends readonly WebClientModule[] = [], Services extends readonly WebServiceModule[] = []>(definition: WebAppDefinition<Clients, Services>): WebApp<DefinitionEnv<Clients>, Clients, Services> {
   if (definition == null) {
@@ -192,6 +234,8 @@ export function defineWeb<Clients extends readonly WebClientModule[] = [], Servi
   }
   assertSlot('clients', 'client', definition.clients)
   assertSlot('services', 'service', definition.services)
+  assertGuards(definition.guards)
+  assertUi(definition)
   routePlanOf(definition.routes)
 
   return { definition } as WebApp<DefinitionEnv<Clients>, Clients, Services>
@@ -234,8 +278,12 @@ interface ShellState {
   shell?: WebShell
 }
 
-/** router 的依赖：全部已登记的 service + loader 里声明过的 service */
-function routerUsesOf(plan: readonly WebRoutePlanNode[], services: readonly WebServiceModule[]): readonly WebServiceModule[] {
+/** router 的依赖：全部已登记的 service + loader / 守卫里声明过的 service */
+function routerUsesOf(
+  plan: readonly WebRoutePlanNode[],
+  services: readonly WebServiceModule[],
+  guards: readonly WebGuardTask[],
+): readonly WebServiceModule[] {
   const uses = new Set<WebServiceModule>(services)
   const walk = (nodes: readonly WebRoutePlanNode[]): void => {
     for (const node of nodes) {
@@ -249,6 +297,11 @@ function routerUsesOf(plan: readonly WebRoutePlanNode[], services: readonly WebS
     }
   }
   walk(plan)
+  for (const guard of guards) {
+    for (const module of guard.uses) {
+      if (module.layer === 'service') uses.add(module as WebServiceModule)
+    }
+  }
   return [...uses]
 }
 
@@ -260,13 +313,16 @@ interface RootModuleOptions {
   readonly reuseShell?: WebShell
   /** create 时把实际使用的 shell 组件回填给装配器，下一次更新可以继续沿用 */
   readonly shellState: ShellState
+  /** 收集根应用 init 期间被错误边界接管的错误 */
+  readonly startupErrors: unknown[]
 }
 
 function createRootModule(options: RootModuleOptions): WebRootModule<'app', ReactElement> | undefined {
-  const { definition, plan, env, reuseShell, shellState } = options
+  const { definition, plan, env, reuseShell, shellState, startupErrors } = options
   if (plan.length === 0) return undefined
 
-  const routerUses = routerUsesOf(plan, definition.services ?? [])
+  const guards = Object.freeze((definition.guards ?? []).map((guard) => resolveGuard(guard)))
+  const routerUses = routerUsesOf(plan, definition.services ?? [], guards)
 
   const routerModule = defineWebModule<'react:router', 'router', WebRouterFactory, typeof routerUses>('react:router', {
     name: 'router',
@@ -276,22 +332,31 @@ function createRootModule(options: RootModuleOptions): WebRootModule<'app', Reac
       services: services as unknown as Readonly<Record<string, unknown>>,
       env,
       shell,
+      guards,
+      ui: definition.ui,
     }),
+    // 路由模块没有自己的初始化；这个空 init 的语义是「等依赖的 service 全部 init 完」。
+    // 根应用的 init 依赖它，首次 loader 因而不会跑在未初始化的 service 上。
+    init: () => undefined,
   })
 
   const shell = definition.shell
   const uses = [routerModule, ...(shell?.uses ?? [])] as const
+  let runtime: WebRouterRuntime | undefined
 
   return defineWebModule<'react:app', 'app', ReactElement, typeof uses>('react:app', {
     name: 'app',
     uses,
-    create: async ({ routers, services }) => {
+    create: ({ routers, services }) => {
       const shellComponent = shell === undefined ? undefined : (reuseShell ?? shell.create({ services }))
       shellState.shell = shellComponent
-      const runtime = routers.router(shellComponent)
-      // 首次路由匹配在挂载前完成，页面 loader 也就在 service init 之后才执行。
-      await runtime.ready
+      runtime = routers.router(shellComponent)
       return runtime.element
+    },
+    // 首次路由匹配放在 init：此时依赖的 service 都已 init，loader 才能读到初始化后的数据。
+    init: async () => {
+      await runtime?.start()
+      if (runtime !== undefined) startupErrors.push(...runtime.startupErrors)
     },
   })
 }
@@ -315,6 +380,12 @@ export interface WebAppHandle {
   get: WebModuleGetter
   /** common 内置根应用产出的元素；没有声明 routes 时为 undefined */
   readonly root?: ReactElement
+  /**
+   * 首屏加载时被路由错误边界接管的错误（loader 抛错等）。
+   *
+   * 首屏照常渲染，不会阻塞启动；宿主可据此上报，测试可直接断言。
+   */
+  readonly startupErrors: readonly unknown[]
   /** 逆拓扑序释放全部模块；重复调用无副作用 */
   dispose(): Promise<void>
 }
@@ -392,7 +463,8 @@ function prepareContext(
   values: Readonly<Record<WebLayer, Record<string, unknown>>>,
 ): Record<string, unknown> {
   const definition = getWebModuleDefinition(node.module)
-  const available: Record<string, unknown> = { env }
+  // 内核注入的公共输入：`env` 只有 client 能读，`toaster` 是 client / service 共享的同一份实例
+  const available: Record<string, unknown> = { env, toaster }
   const context: Record<string, unknown> = {}
   for (const input of webLayers[definition.layer].inputs) {
     if (!(input in available)) {
@@ -418,10 +490,11 @@ function prepareContext(
 /**
  * 装配器的核心：把模块图变成一份可运行的实例。
  *
- * 调度按依赖边而不是层屏障推进：`create` 只等依赖的 `create`，`init` 只等依赖的 `init`；
- * 互不依赖的模块在同一批里并行。失败后不再调度新节点，等在飞任务结束后按逆拓扑序释放。
+ * 调度按依赖边逐节点推进：`create` 只等依赖的 `create`，`init` 只等依赖的 `init`，互不相关
+ * 的模块各自并行，不再有「整批 await」的屏障——某个慢 `init` 不会拖住其它分支的 `create`。
+ * 失败后不再启动新节点，等在飞任务全部结算后按逆拓扑序释放。
  *
- * 路由组件不是模块：它们随路由树渲染，通过 props 与 `useWebCore()` 拿数据，不参与这里的
+ * 路由组件不是模块：它们随路由树渲染，通过 props 与 `useCore()` 拿数据，不参与这里的
  * 构造与释放。
  */
 export async function startWebApp<Env extends object = object>(app: WebApp<Env>, options: StartWebAppOptions<Env>): Promise<WebAppHandle> {
@@ -430,6 +503,7 @@ export async function startWebApp<Env extends object = object>(app: WebApp<Env>,
   }
 
   const routePlan = routePlanOf(app.definition.routes)
+  const startupErrors: unknown[] = []
   const values = new Map<WebModule, unknown>()
   const layerValues: Record<WebLayer, Record<string, unknown>> = { client: {}, service: {}, 'react:router': {}, 'react:app': {} }
   let disposed = false
@@ -463,6 +537,7 @@ export async function startWebApp<Env extends object = object>(app: WebApp<Env>,
     env: options.env,
     reuseShell,
     shellState,
+    startupErrors,
   })
   const entries = rootModule === undefined ? entriesOf(app.definition) : [...entriesOf(app.definition), rootModule]
   const modules = collectModules(entries)
@@ -492,51 +567,57 @@ export async function startWebApp<Env extends object = object>(app: WebApp<Env>,
   const dependenciesOf = (node: GraphNode): readonly GraphNode[] => plan.dependencies.get(node) ?? []
   let failure: unknown
 
-  const createNode = async (node: GraphNode): Promise<void> => {
-    const definition = getWebModuleDefinition(node.module)
-    try {
-      const value = await runStage(node.module, 'create', () => definition.create(prepareContext(node, options.env, layerValues)))
-      values.set(node.module, value)
-      layerValues[definition.layer][node.name] = value
-      created.add(node.module)
-      if (definition.init === undefined) initialized.add(node.module)
-    } catch (error) {
-      failure ??= error
-    }
+  // 每个节点的两个阶段各是一个记忆化的 promise：谁先就绪谁先跑，不再整批等待。
+  const createTasks = new Map<GraphNode, Promise<void>>()
+  const initTasks = new Map<GraphNode, Promise<void>>()
+
+  const createOf = (node: GraphNode): Promise<void> => {
+    const existing = createTasks.get(node)
+    if (existing !== undefined) return existing
+    const task = (async (): Promise<void> => {
+      if (created.has(node.module)) return
+      await Promise.all(dependenciesOf(node).map(createOf))
+      // 依赖链上有失败就不再构造本节点；任务本身必须结算，释放才能按序进行
+      if (failure !== undefined) return
+      const definition = getWebModuleDefinition(node.module)
+      try {
+        const value = await runStage(node.module, 'create', () => definition.create(prepareContext(node, options.env, layerValues)))
+        values.set(node.module, value)
+        layerValues[definition.layer][node.name] = value
+        created.add(node.module)
+        if (definition.init === undefined) initialized.add(node.module)
+      } catch (error) {
+        failure ??= error
+      }
+    })()
+    createTasks.set(node, task)
+    return task
   }
 
-  const initNode = async (node: GraphNode): Promise<void> => {
-    const definition = getWebModuleDefinition(node.module)
-    try {
-      await runStage(node.module, 'init', () => definition.init?.(values.get(node.module)))
-      initialized.add(node.module)
-    } catch (error) {
-      failure ??= error
-    }
+  const initOf = (node: GraphNode): Promise<void> => {
+    const existing = initTasks.get(node)
+    if (existing !== undefined) return existing
+    const task = (async (): Promise<void> => {
+      if (initialized.has(node.module)) return
+      await createOf(node)
+      if (failure !== undefined || !created.has(node.module)) return
+      await Promise.all(dependenciesOf(node).map(initOf))
+      if (failure !== undefined) return
+      const definition = getWebModuleDefinition(node.module)
+      try {
+        await runStage(node.module, 'init', () => definition.init?.(values.get(node.module)))
+        initialized.add(node.module)
+      } catch (error) {
+        failure ??= error
+      }
+    })()
+    initTasks.set(node, task)
+    return task
   }
 
-  while (created.size < nodes.length || initialized.size < nodes.length) {
-    if (failure !== undefined) break
-
-    const createBatch = nodes.filter((node) => (
-      !created.has(node.module)
-      && dependenciesOf(node).every((dependency) => created.has(dependency.module))
-    ))
-    const initBatch = nodes.filter((node) => (
-      created.has(node.module)
-      && !initialized.has(node.module)
-      && dependenciesOf(node).every((dependency) => initialized.has(dependency.module))
-    ))
-
-    if (createBatch.length === 0 && initBatch.length === 0) {
-      failure = new Error('[web] 模块调度无法继续：依赖关系未就绪')
-      break
-    }
-
-    await Promise.all([
-      ...createBatch.map((node) => createNode(node)),
-      ...initBatch.map((node) => initNode(node)),
-    ])
+  await Promise.all([...nodes.map(createOf), ...nodes.map(initOf)])
+  if (failure === undefined && (created.size < nodes.length || initialized.size < nodes.length)) {
+    failure = new Error('[web] 模块调度无法继续：依赖关系未就绪')
   }
 
   const staticDisposeOrder = plan.order
@@ -556,6 +637,7 @@ export async function startWebApp<Env extends object = object>(app: WebApp<Env>,
   const handle: WebAppHandle = {
     root,
     get: getValue,
+    startupErrors: Object.freeze([...startupErrors]),
     async dispose(): Promise<void> {
       if (disposed) return
       disposed = true
@@ -583,18 +665,33 @@ async function runStage<Value>(module: WebModule, stage: 'create' | 'init', run:
   }
 }
 
-/** 按逆拓扑序释放已构造的模块；失败全部收集后一次性抛出，不打断其余释放 */
+/**
+ * 按逆拓扑序释放已构造的模块；失败全部收集后一次性抛出，不打断其余释放。
+ *
+ * `ServiceStore` 的订阅关系由内核统一收尾：先跑模块自己的 `dispose`，再释放 store。
+ * 应用只写业务清理，不需要记住调用基类的 `dispose()`。
+ */
 async function disposeBuilt(order: readonly WebModule[], values: ReadonlyMap<WebModule, unknown>): Promise<void> {
   const failures: Error[] = []
   for (const module of order) {
     if (!values.has(module)) continue
     const definition = getWebModuleDefinition(module)
-    if (definition.dispose === undefined) continue
-    try {
-      await definition.dispose(values.get(module))
-    } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error)
-      failures.push(Object.assign(new Error(`[web] ${module.layer}:${module.name} 的 dispose 失败：${detail}`), { cause: error }))
+    const value = values.get(module)
+    if (definition.dispose !== undefined) {
+      try {
+        await definition.dispose(value)
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error)
+        failures.push(Object.assign(new Error(`[web] ${module.layer}:${module.name} 的 dispose 失败：${detail}`), { cause: error }))
+      }
+    }
+    if (value instanceof ServiceStore) {
+      try {
+        value.dispose()
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error)
+        failures.push(Object.assign(new Error(`[web] ${module.layer}:${module.name} 的状态释放失败：${detail}`), { cause: error }))
+      }
     }
   }
   if (failures.length > 0) {

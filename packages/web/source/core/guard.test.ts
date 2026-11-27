@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 
+import { defineWeb } from './app.js'
 import { defineWebModule } from './define.js'
 import { defineGuard } from './guard.js'
+import { defineRoute } from './route.js'
 
 import type { WebRouteMeta } from './guard.js'
 
@@ -66,5 +68,42 @@ describe('defineGuard', () => {
     const meta: WebRouteMeta = { requiresAuth: true, permission: 'record:read' }
     expectType<boolean | undefined>(meta.requiresAuth)
     expectType<string | undefined>(meta.permission)
+  })
+})
+
+describe('defineWeb guards', () => {
+  const routes = [defineRoute({ path: '/', title: '首页', component: () => null })]
+
+  it('接受函数形态和带 uses 的 defineGuard', () => {
+    expect(() => defineWeb({
+      guards: [() => undefined, defineGuard({ uses: [counter], run: () => undefined })],
+      services: [counter],
+      routes,
+    })).not.toThrow()
+  })
+
+  it('guards 必须是数组', () => {
+    expect(() => defineWeb({ guards: 'nope' as never, routes }))
+      .toThrow('guards 必须是数组')
+  })
+
+  it('每一项必须是函数或 defineGuard 的产物，且要有 run', () => {
+    expect(() => defineWeb({ guards: [42] as never, routes }))
+      .toThrow('守卫必须是函数或 defineGuard 的产物，收到 number')
+    expect(() => defineWeb({ guards: [{}] as never, routes }))
+      .toThrow('守卫缺少 run 函数')
+  })
+
+  it('uses 只接受 service 模块', () => {
+    const client = { layer: 'client', name: 'http' } as never
+    expect(() => defineWeb({ guards: [defineGuard({ uses: [client], run: () => undefined })], routes }))
+      .toThrow('守卫的 uses 只接受 service 模块，收到 client "http"')
+  })
+
+  it('server 只能是 run / skip', () => {
+    expect(() => defineGuard({ run: () => undefined, server: 'always' } as never))
+      .toThrow("defineGuard 的 server 只能是 'run' / 'skip'")
+    expect(() => defineWeb({ guards: [{ run: () => undefined, server: 'always' }] as never, routes }))
+      .toThrow("守卫的 server 只能是 'run' / 'skip'")
   })
 })

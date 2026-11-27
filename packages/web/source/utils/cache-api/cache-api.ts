@@ -1,5 +1,6 @@
 import { catchIt } from '@taicode/common-base'
 
+import { ServiceStore } from '../../core/service-store.js'
 import { SideCache } from '../side-cache/index.js'
 
 type ApiFunc<P extends unknown[], R = unknown> = (...args: P) => Promise<R>
@@ -15,10 +16,10 @@ export type CacheApiState<R> = {
  * 把「一个异步接口 + 缓存」包成可订阅的状态工具，不是 service 模块：
  * 它没有 name / uses，不参与模块图，只由页面或 service 自己创建持有。
  *
- * 订阅走 `subscribe` / `snapshot`（6.1 契约），需要响应式更新时交给
- * `useServiceState`，不依赖状态库。
+ * 继承 `ServiceStore`：需要响应式更新时交给 `useServiceState`，也可以被 service 用
+ * `follow()` 并进更大的状态里，不依赖状态库。
  */
-export class CacheApi<P extends unknown[], R> {
+export class CacheApi<P extends unknown[], R> extends ServiceStore<CacheApiState<R>> {
 
   private readonly cache = new SideCache<R>()
 
@@ -28,31 +29,29 @@ export class CacheApi<P extends unknown[], R> {
   // 记录当前正在进行的请求数量
   private pendingRequests = 0
 
-  private state: CacheApiState<R> = { loading: false, empty: true, value: undefined }
-
-  private readonly listeners = new Set<() => void>()
-
-  constructor(private func: ApiFunc<P, R>) {}
-
-  /** 稳定引用，可直接交给 `useServiceState` */
-  subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener)
-    return () => { this.listeners.delete(listener) }
+  constructor(private func: ApiFunc<P, R>) {
+    super()
   }
 
-  /** 未变化时返回同一引用 */
-  snapshot = (): CacheApiState<R> => this.state
+  /** 快照由缓存与在途请求数折出；值不变时 `commit` 不会作废它 */
+  protected build(): CacheApiState<R> {
+    return {
+      loading: this.pendingRequests > 0,
+      empty: this.cache.empty,
+      value: this.cache.value,
+    }
+  }
 
   public get loading(): boolean {
-    return this.state.loading
+    return this.pendingRequests > 0
   }
 
   public get empty(): boolean {
-    return this.state.empty
+    return this.cache.empty
   }
 
   public get value(): R | undefined {
-    return this.state.value
+    return this.cache.value
   }
 
   public call = async (...args: P): Promise<R> => {
@@ -111,19 +110,15 @@ export class CacheApi<P extends unknown[], R> {
   }
 
   private commit(): void {
-    const next: CacheApiState<R> = {
-      loading: this.pendingRequests > 0,
-      empty: this.cache.empty,
-      value: this.cache.value,
-    }
+    const next = this.build()
+    const current = this.snapshot()
 
     if (
-      next.loading === this.state.loading
-      && next.empty === this.state.empty
-      && Object.is(next.value, this.state.value)
+      next.loading === current.loading
+      && next.empty === current.empty
+      && Object.is(next.value, current.value)
     ) return
 
-    this.state = next
-    for (const listener of this.listeners) listener()
+    this.emit()
   }
 }

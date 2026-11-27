@@ -1,15 +1,14 @@
 // web 模块：分层策略 + 模块定义 + 装配器 + React 挂载入口。
 //
 // 只解决「谁先构造、谁拿得到谁、谁负责释放、渲染到哪」。路由组件不是模块：本节点数据由
-// props 注入，完整 core（env / router / services）由 `useWebCore()` 提供，因此不需要为每个页面
+// props 注入，完整 core（env / router / services）由 `useCore()` 提供，因此不需要为每个页面
 // 声明 uses，也没有页面级模块的生命周期。
 //
 // 公开面只保留业务要写的东西：client / service 模块、路由树、外壳与挂载入口；内置
 // router / 根应用以及 react:router、react:app 两层的模块类型都是实现细节。
-export { defineClient, defineService, defineWebModule, getWebModuleDefinition } from './define.js'
+export { defineClient, defineService } from './define.js'
 export type {
   ClientContextFor,
-  CompiledWebModuleDefinition,
   ServiceContextFor,
   WebClientModule,
   WebModule,
@@ -32,6 +31,17 @@ export type {
   WebSearchInput,
   WebSearchSchema,
 } from './search.js'
+
+export { defineGuard } from './guard.js'
+export type {
+  WebGuard,
+  WebGuardContext,
+  WebGuardDefinition,
+  WebGuardFunction,
+  WebGuardResult,
+  WebRequestContext,
+  WebRouteMeta,
+} from './guard.js'
 
 export { defineRoute, defineRoutes, planRoutes } from './route.js'
 export type {
@@ -81,6 +91,7 @@ export type {
   WebAppEnv,
   WebAppHandle,
   WebAppServices,
+  WebAppUi,
   WebModuleGetter,
   WebShellContext,
   WebShellDefinition,
@@ -90,15 +101,19 @@ export type {
 export { mountWebApp } from './mount.js'
 export type { MountWebAppOptions, WebAppMount } from './mount.js'
 
+export { ServiceStore } from './service-store.js'
+export type { StateSource } from './service-store.js'
 export { useServiceState } from './use-service-state.js'
-export type { ServiceStore } from './use-service-state.js'
+export type { WebToast, WebToastOptions } from './toast.js'
+export { useTheme } from './theme.js'
+export type { WebResolvedTheme, WebTheme, WebThemeConfig, WebThemeState } from './theme.js'
+export { useI18n } from './i18n.js'
+export type { WebI18nConfig, WebI18nState, WebLocaleMessages } from './i18n.js'
 
-export { useWebCore } from './router.js'
+export { useCore, useRouteMatch, useRoutePath } from './router.js'
 export type {
-  WebAppCore,
   WebCore,
   WebRouteMatchView,
   WebRouter,
-  WebRouterRuntime,
   WebShellProps,
 } from './router.js'

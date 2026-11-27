@@ -1,4 +1,4 @@
-import { Service } from '@taicode/common-base/service'
+import { ServiceStore } from '../../core/service-store.js'
 
 interface CachedResult<T> {
   data: T
@@ -18,7 +18,7 @@ export type CachedFetchState<TData> = {
  * 子类通过实现 `fetch` 方法定义数据获取逻辑，基类负责：
  * - 基于 cache key 的 TTL 缓存
  * - 相同 key 的并发请求去重
- * - 可订阅的状态（`subscribe` / `snapshot`），不依赖状态库
+ * - 可订阅的状态（继承 `ServiceStore`），不依赖状态库
  *
  * @typeParam TData - 缓存的数据类型
  * @typeParam TParams - 查询参数类型（用于生成 cache key）
@@ -36,16 +36,16 @@ export type CachedFetchState<TData> = {
 export abstract class CachedFetchService<
   TData,
   TParams = void,
-> extends Service {
+> extends ServiceStore<CachedFetchState<TData>> {
   protected cacheTTLMs = 5_000
 
   private state: CachedFetchState<TData> = { inited: false, loading: false, data: undefined }
 
-  private readonly listeners = new Set<() => void>()
-
   private cache = new Map<string, CachedResult<TData>>()
   private inflight = new Map<string, Promise<TData>>()
   private lastKey: string | null = null
+  /** 每次发起新请求自增；迟到的旧请求不能覆盖新请求的 loading / data */
+  private requestId = 0
 
   public get inited(): boolean {
     return this.state.inited
@@ -59,14 +59,10 @@ export abstract class CachedFetchService<
     return this.state.data
   }
 
-  /** 稳定引用，可直接交给 `useServiceState` */
-  subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener)
-    return () => { this.listeners.delete(listener) }
+  /** 状态全部收在 `state` 上；订阅与快照缓存由基类负责 */
+  protected build(): CachedFetchState<TData> {
+    return this.state
   }
-
-  /** 未变化时返回同一引用 */
-  snapshot = (): CachedFetchState<TData> => this.state
 
   /**
    * 子类实现：实际的数据获取逻辑
@@ -102,12 +98,14 @@ export abstract class CachedFetchService<
       const pending = this.inflight.get(key)
       if (pending) {
         const result = await pending
-        this.commit({ data: result })
+        // 等到了结果，但期间可能已切到别的 key；不要用旧结果覆盖新状态
+        if (this.lastKey === key) this.commit({ data: result })
         return result
       }
     }
 
     this.lastKey = key
+    const requestId = ++this.requestId
     this.commit({ loading: true })
 
     const request = this.fetch(params)
@@ -117,12 +115,13 @@ export abstract class CachedFetchService<
           expiresAt: this.now() + this.cacheTTLMs,
         }
         this.cache.set(key, cached)
-        this.commit({ data: result })
+        // 缓存照写（按 key 隔离），但只有最新请求能改可见状态
+        if (requestId === this.requestId) this.commit({ data: result })
         return result
       })
       .finally(() => {
         this.inflight.delete(key)
-        this.commit({ loading: false })
+        if (requestId === this.requestId) this.commit({ loading: false })
       })
 
     this.inflight.set(key, request)
@@ -145,6 +144,6 @@ export abstract class CachedFetchService<
 
   private commit(patch: Partial<CachedFetchState<TData>>): void {
     this.state = { ...this.state, ...patch }
-    for (const listener of this.listeners) listener()
+    this.emit()
   }
 }

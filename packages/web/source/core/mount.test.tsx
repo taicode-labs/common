@@ -6,7 +6,7 @@ import { defineWeb, defineWebShell } from './app.js'
 import { defineWebModule } from './define.js'
 import { mountWebApp } from './mount.js'
 import { defineRoute } from './route.js'
-import { useWebCore } from './router.js'
+import { useCore } from './router.js'
 import { defineSearch, searchField } from './search.js'
 
 import type { WebApp } from './app.js'
@@ -96,7 +96,7 @@ describe('mountWebApp', () => {
     await act(async () => { await mount.unmount() })
   })
 
-  it('路由组件按 props 拿到 params / search / data，并通过 useWebCore 取 service', async () => {
+  it('路由组件按 props 拿到 params / search / data，并通过 useCore 取 service', async () => {
     const settings = defineWebModule('service', {
       name: 'settings',
       create: () => ({ title: 'hello' }),
@@ -105,7 +105,7 @@ describe('mountWebApp', () => {
     type DetailApp = WebApp<object, [], [typeof settings]>
 
     function Detail({ params, search, data }: WebRouteComponentProps<'/items/:id', { page: number }, { label: string }>): ReactElement {
-      const current = useWebCore<DetailApp>().services.settings
+      const current = useCore<DetailApp>().services.settings
       return <main>{params.id}:{search.page}:{data.label}:{current.title}</main>
     }
 
@@ -223,7 +223,7 @@ describe('mountWebApp', () => {
     await act(async () => { await mount.unmount() })
   })
 
-  it('路由懒加载在首次访问时加载组件，并通过 useWebCore 取 service', async () => {
+  it('路由懒加载在首次访问时加载组件，并通过 useCore 取 service', async () => {
     let loaded = 0
     const settings = defineWebModule('service', {
       name: 'settings',
@@ -233,7 +233,7 @@ describe('mountWebApp', () => {
     type AboutApp = WebApp<object, [], [typeof settings]>
 
     function About(): ReactElement {
-      const current = useWebCore<AboutApp>().services.settings
+      const current = useCore<AboutApp>().services.settings
       return <main>about:{current.title}</main>
     }
     const AboutLazy = lazy(async () => {
@@ -298,7 +298,7 @@ describe('mountWebApp', () => {
 
     function About(): ReactElement {
       // 类型上声明了 settings，但本次装配没有登记它：运行期取到 undefined，渲染进入错误边界。
-      const current = useWebCore<MissingApp>().services.settings
+      const current = useCore<MissingApp>().services.settings
       return <main>about:{current.title}</main>
     }
     const AboutLazy = lazy(async () => ({ default: About }))

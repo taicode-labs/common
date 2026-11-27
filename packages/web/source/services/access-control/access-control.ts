@@ -1,5 +1,7 @@
 import { catchIt } from '@taicode/common-base'
 
+import { ServiceStore } from '../../core/service-store.js'
+
 /**
  * 访问控制（界面权限）原语。
  *
@@ -20,8 +22,8 @@ import { catchIt } from '@taicode/common-base'
  * 实例由调用方（业务应用）创建并持有，因此同一实例可以同时被
  * 路由守卫、侧边栏与按钮读取。
  *
- * 订阅走 `subscribe` / `snapshot`（6.1 契约）：组件用 `useServiceState(control)`
- * 订阅，加载完成后重新渲染；判定方法本身是同步查表。
+ * 继承 `ServiceStore`：组件用 `useServiceState(control)` 订阅，加载完成后重新渲染；
+ * 判定方法本身是同步查表。
  */
 
 /** 权限 key：判定一项操作所需的最小信息（service + operation） */
@@ -62,7 +64,7 @@ export function createAccessKey(service: string, operation: string): string {
   return `${service}:${operation}`
 }
 
-export class AccessControl {
+export class AccessControl extends ServiceStore<AccessState> {
 
   private readonly loader: AccessSnapshotLoader
 
@@ -80,21 +82,16 @@ export class AccessControl {
 
   private state: AccessState = INITIAL_STATE
 
-  private readonly listeners = new Set<() => void>()
-
   constructor(options: AccessControlOptions) {
+    super()
     this.loader = options.loader
     this.ttlMs = options.ttlMs ?? DEFAULT_TTL_MS
   }
 
-  /** 组件用 `useServiceState(control)` 订阅；稳定引用 */
-  subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener)
-    return () => { this.listeners.delete(listener) }
+  /** 状态全部收在 `state` 上；订阅与快照缓存由基类负责 */
+  protected build(): AccessState {
+    return this.state
   }
-
-  /** 未变化时返回同一引用 */
-  snapshot = (): AccessState => this.state
 
   /** 是否已完成过一次成功加载 */
   public get inited(): boolean {
@@ -200,7 +197,7 @@ export class AccessControl {
 
   private commit(patch: Partial<AccessState>): void {
     this.state = { ...this.state, ...patch }
-    for (const listener of this.listeners) listener()
+    this.emit()
   }
 
   private async fetch(generation: number): Promise<void> {
@@ -208,8 +205,11 @@ export class AccessControl {
 
     const result = await catchIt(() => this.loader())
 
+    // reset() 之后迟到的响应整体作废：既不改数据，也不清 loading —— 新请求可能正在飞
+    if (generation !== this.generation) return
+
     // 加载失败不覆盖已有结果：宁可沿用旧快照，也不要让界面整片消失
-    if (!result.isError() && generation === this.generation) {
+    if (!result.isError()) {
       this.effects = new Map(result.value.map((item): [string, AccessEffect] => [
         createAccessKey(item.service, item.operation),
         item.effect,

@@ -229,6 +229,34 @@ describe('planRoutes', () => {
     expect(() => planRoutes([defineRoute({ path: '/empty', children: [] })])).toThrow('没有子路由')
     expect(() => planRoutes([{ path: '/x' }] as never)).toThrow('未经 defineRoute 声明')
   })
+
+  it('页面、分组、重定向互相占用同一路径都会报错', () => {
+    expect(() => planRoutes([
+      defineRoute({ path: '/x', title: 'X', component: Page }),
+      defineRoute({ path: '/x', children: [defineRoute({ path: 'y', title: 'Y', component: Page })] }),
+    ])).toThrow('路径 "/x" 被 page 与 group 同时占用')
+
+    expect(() => planRoutes([
+      defineRoute({ path: '/r', title: 'R', component: Page }),
+      defineRoute({ path: '/r', title: 'R2', redirect: '/x' }),
+    ])).toThrow('路径 "/r" 被 page 与 redirect 同时占用')
+
+    expect(() => planRoutes([
+      defineRoute({ path: '/g', children: [defineRoute({ path: 'a', title: 'A', component: Page })] }),
+      defineRoute({ path: '/g', children: [defineRoute({ path: 'b', title: 'B', component: Page })] }),
+    ])).toThrow('路径 "/g" 被 group 与 group 同时占用')
+  })
+
+  it('分组下的 index 页面与分组共享路径是允许的', () => {
+    const nodes = planRoutes([
+      defineRoute({
+        path: '/g',
+        children: [defineRoute({ path: '', title: '概览', component: Page })],
+      }),
+    ])
+    expect(nodes[0]?.kind).toBe('group')
+    expect(nodes[0]?.children[0]?.fullPath).toBe('/g')
+  })
 })
 
 describe('类型工具', () => {

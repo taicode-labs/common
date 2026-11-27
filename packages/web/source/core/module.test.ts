@@ -5,6 +5,7 @@ import { defineWeb, defineWebShell, startWebApp } from './app.js'
 import { defineClient, defineService, defineWebModule, getWebModuleDefinition } from './define.js'
 import { webLayers } from './layers.js'
 import { defineRoute } from './route.js'
+import { ServiceStore } from './service-store.js'
 
 import type { WebModule } from './define.js'
 import type { WebAppRoute } from './route.js'
@@ -232,6 +233,46 @@ describe('startWebApp', () => {
     await handle.dispose()
   })
 
+  it('慢 init 不阻塞无关模块的 create / init', async () => {
+    let release: () => void = () => {}
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    let slowFinished = false
+    let fastFinished = false
+    let markFastFinished: () => void = () => {}
+    const fastFinishedPromise = new Promise<void>((resolve) => { markFastFinished = resolve })
+
+    const slow = defineWebModule('service', {
+      name: 'slow',
+      create: () => ({}),
+      init: async () => {
+        await gate
+        slowFinished = true
+      },
+    })
+    const fast = defineWebModule('service', {
+      name: 'fast',
+      create: () => ({}),
+      init: () => {
+        fastFinished = true
+        markFastFinished()
+      },
+    })
+
+    let settled = false
+    const handlePromise = startWebApp(defineWeb({ services: [slow, fast] }), { env: {} })
+    void handlePromise.then(() => { settled = true })
+
+    await fastFinishedPromise
+    expect(fastFinished).toBe(true)
+    expect(slowFinished).toBe(false)
+    expect(settled).toBe(false)
+
+    release()
+    const handle = await handlePromise
+    expect(slowFinished).toBe(true)
+    await handle.dispose()
+  })
+
   it('init 等依赖的 init 完成后再开始', async () => {
     const events: string[] = []
     const first = defineWebModule('service', {
@@ -282,22 +323,31 @@ describe('startWebApp', () => {
     await expect(startWebApp(defineWeb({ routes: [route('/')], shell }), { env: testEnv })).rejects.toThrow('service "settings" 必须登记在 services 槽位')
   })
 
-  it('client 能读 env，service 的 ctx 上没有 env', async () => {
+  it('client 能读 env，service 的 ctx 上没有 env；两边都拿得到同一个 toaster', async () => {
     const keys: string[][] = []
+    const toasters: unknown[] = []
     const http = defineWebModule<'client', 'http', string, [], TestEnv>('client', {
       name: 'http',
-      create: ({ env }) => env.apiBaseUrl,
+      create: (ctx) => {
+        keys.push(Object.keys(ctx))
+        toasters.push(ctx.toaster)
+        return ctx.env.apiBaseUrl
+      },
     })
     const probe = defineWebModule('service', {
       name: 'probe',
       uses: [http],
-      create: (ctx) => { keys.push(Object.keys(ctx)) },
+      create: (ctx) => {
+        keys.push(Object.keys(ctx))
+        toasters.push(ctx.toaster)
+      },
     })
 
     const app = defineWeb({ clients: [http], services: [probe] })
     const handle = await startWebApp(app, { env: testEnv })
 
-    expect(keys).toEqual([['clients', 'services']])
+    expect(keys).toEqual([['env', 'toaster'], ['toaster', 'clients', 'services']])
+    expect(toasters[0]).toBe(toasters[1])
     expect(handle.get(http)).toBe('http://localhost:3000')
     await handle.dispose()
   })
@@ -312,6 +362,28 @@ describe('startWebApp', () => {
       'dispose service:account',
       'dispose client:http',
     ])
+  })
+
+  it('service 值继承 ServiceStore 时，模块 dispose 之后内核自动释放 store', async () => {
+    class Counter extends ServiceStore<number> {
+      protected build(): number { return 0 }
+    }
+    let store: Counter | undefined
+    const seen: string[] = []
+    const counter = defineWebModule('service', {
+      name: 'counter',
+      create: () => {
+        store = new Counter()
+        return store
+      },
+      dispose: (value) => { seen.push(`module-dispose:${String(value.isDisposed())}`) },
+    })
+
+    const handle = await startWebApp(defineWeb({ services: [counter] }), { env: {} })
+    await handle.dispose()
+
+    expect(seen).toEqual(['module-dispose:false'])
+    expect(store?.isDisposed()).toBe(true)
   })
 
   it('dispose 失败会继续释放其余模块，最后聚合抛错', async () => {

@@ -804,8 +804,8 @@ function mergedMeta(parent: Readonly<WebRouteMeta>, own: WebRouteMeta | undefine
  * 纯函数，不碰 React 或引擎；`router.tsx` 只负责把计划编译成引擎路由。
  */
 export function planRoutes(routes: readonly WebAppRoute[]): readonly WebRoutePlanNode[] {
-  const pagePaths = new Map<string, WebAppRoute>()
-  const redirectPaths = new Map<string, WebAppRoute>()
+  /** 按 fullPath 统一登记：页面、分组、重定向互相冲突都要在装配期报错 */
+  const byPath = new Map<string, { readonly route: WebAppRoute; readonly kind: WebRoutePlanNode['kind'] }>()
 
   const walk = (
     list: readonly WebAppRoute[],
@@ -822,20 +822,18 @@ export function planRoutes(routes: readonly WebAppRoute[]): readonly WebRoutePla
       const fullPath = fullPathOf(parentPath, route.path)
       const relative = relativePathOf(parentPath, route.path, fullPath)
 
-      if (kind === 'page') {
-        const existing = pagePaths.get(fullPath)
-        if (existing !== undefined && existing !== route) {
-          throw new Error(`[web] 页面路径 "${fullPath}" 重复：一条路径只能由一个页面节点承载`)
+      const existing = byPath.get(fullPath)
+      if (existing !== undefined && existing.route !== route) {
+        // 分组与它自己的 index 页面共享路径是正常结构（分组只负责装配 children）
+        const indexUnderGroup = existing.kind === 'group' && kind === 'page' && relative === '/'
+        if (!indexUnderGroup) {
+          if (existing.kind === 'page' && kind === 'page') {
+            throw new Error(`[web] 页面路径 "${fullPath}" 重复：一条路径只能由一个页面节点承载`)
+          }
+          throw new Error(`[web] 路径 "${fullPath}" 被 ${existing.kind} 与 ${kind} 同时占用：一条路径只能由一个节点承载（分组下的 index 页面除外）`)
         }
-        pagePaths.set(fullPath, route)
       }
-      if (kind === 'redirect') {
-        const existing = redirectPaths.get(fullPath)
-        if (existing !== undefined && existing !== route) {
-          throw new Error(`[web] 重定向路径 "${fullPath}" 重复`)
-        }
-        redirectPaths.set(fullPath, route)
-      }
+      byPath.set(fullPath, { route, kind })
 
       const ownChildren: readonly WebAppRoute[] = kind === 'redirect'
         ? []
