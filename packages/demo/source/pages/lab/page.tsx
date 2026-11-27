@@ -66,6 +66,10 @@ export function LabPage({
               <dd>{live.settledAt === undefined ? '尚未完成' : timeOf(live.settledAt)}</dd>
             </div>
             <div>
+              <dt>labReady.ready 执行于</dt>
+              <dd>{live.warmedAt === undefined ? '尚未执行' : timeOf(live.warmedAt)}</dd>
+            </div>
+            <div>
               <dt>todosStats 创建于</dt>
               <dd>{timeOf(statsCreatedAt)}</dd>
             </div>
@@ -80,7 +84,8 @@ export function LabPage({
           </dl>
           <p className="muted">
             todosStats 只依赖 todos，与 labReady 毫无关系：调度按依赖逐节点推进后，它不再等
-            labReady.init（差值为负即表示先于 init 完成创建）。首屏仍会等全部 init 结束。
+            labReady.init（差值为负即表示先于 init 完成创建）。首屏仍会等全部 init 结束；
+            ready 在首次提交后才执行，所以 warmedAt 必定晚于 settledAt。
           </p>
         </article>
 

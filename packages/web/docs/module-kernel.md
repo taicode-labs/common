@@ -5,7 +5,8 @@
 （错误边界与 Suspense、`toaster`、主题、i18n）已落地并作为 `core` API 导出（8.5）。
 SSR / SSG 的首屏渲染已落地：`renderWeb(app, { url, env, headers?, signal? })` 装配一次、
 跑守卫与 loader、输出 HTML 与合并后的 `head`（8.4）；客户端注水与 service 快照脱水
-尚未实现。`ready` 生命周期阶段尚未实现，与 P1 / P2 一起见 5.13.9。
+尚未实现。`ready` 生命周期阶段已落地（首次 React 提交后执行、不阻塞首屏，失败进
+`handle.readyErrors`）；P1 剩余的类型化导航与 `Routes` 透传见 5.13.9。
 
 关联分支：`feat/web-module-kernel`（本仓库）、`feat/kernel-pilot`（notice 试点）。
 
@@ -26,7 +27,7 @@ SSR / SSG 的首屏渲染已落地：`renderWeb(app, { url, env, headers?, signa
 | 6 | search | `defineSearch` 声明字段，内核同时得到 parse / serialize；每个节点只消费自己声明的 search | query 定义标准化；不引入跨层继承，避免隐式耦合 |
 | 7 | URL 契约 | 内核定义 history/hash、query、锚点语义，两种模式同一套 API | 不随底层路由实现漂移，可替换、可测试 |
 | 8 | service 订阅 | service 自己持有状态并实现 `subscribe` / `snapshot`，组件用 `useServiceState`（内部 `useSyncExternalStore`）订阅；不引入 ServiceProvider / 注册表 / useService / useLocalService / useObserver，也不依赖任何状态库 | 契约只有一条，service 是普通对象，可独立测试 |
-| 9 | 生命周期 | `create → init（阻塞）→ 首次提交`；`ready`（首次提交后、不阻塞）列 P1 | 每个节点在依赖就绪时立即推进，慢初始化不拖住无关模块；失败不砸应用 |
+| 9 | 生命周期 | `create → init（阻塞）→ 首次提交 → ready（不阻塞）`；ready 失败只记录，不砸应用 | 每个节点在依赖就绪时立即推进，慢初始化不拖住无关模块；首屏后的预热不阻塞渲染 |
 | 10 | 迁移 | 先换组合根与路由树，再逐页把 service 取值与订阅切到 props + `useServiceState`，最后移除旧的 TanStack 路由声明 | 每一步都可回滚，路由先动、页面逐个改 |
 | 11 | 路由引擎 | 以 `@tanstack/react-router` 为引擎，内核只做编译与包装；不引入 Start | 匹配、Link、loader、SSR handler 都是成熟实现，内核契约仍可替换 |
 | 12 | SSR / SSG | `renderWeb(app, { url, env, headers?, signal? })`：按 URL 用内存 history 装配，守卫与 loader 拿到请求上下文，输出 HTML 与合并后的 `head`；`server: 'skip'` 的守卫在服务端跳过；客户端注水与 service 脱水属后续能力 | 取数、head、鉴权三个落点已经打通，宿主只负责套 HTML 模板与状态码 |
@@ -1766,7 +1767,7 @@ get<Module extends WebModule>(module: Module): ModuleValue<Module>
 | 优先级 | 内容 | 主要文件 | 状态 |
 | --- | --- | --- | --- |
 | P0 | 统一路由模型（page / group / redirect）；公共入口只导出 v2；`children` / `routes` 元组；`Data` 泛型；`RouteEntries` / `RoutePath` / `RoutePagePath` / `RouteParamsOf` / `RouteTargetParamsOf` / `RouteSearchOf` / `RouteDataOf`；`WebRouteComponentProps` 与节点 props 推导；`useCore` / `WebCore` | `core/route.ts`、`core/router.tsx`、`core/app.ts`、`core/index.ts`、`core/define.ts` | 已完成；`pnpm typecheck` / `test:ci` / demo 构建通过 |
-| P1 | `ready` 生命周期阶段（首次提交后执行、不阻塞，含失败上报）；类型化 `WebRouter` / `Link` / `useNavigate` / `href`；`params` / `search` / `preserveParams` / `preserveSearch`；`WebApp` 透传 `Routes`；handle 的 `router` 类型 | `core/router.tsx`、`core/app.ts`、`core/define.ts`、`core/route.ts` | 未开始；当前 `navigate(path: string)` |
+| P1 | `ready` 生命周期阶段（首次提交后执行、不阻塞，含失败上报）；类型化 `WebRouter` / `Link` / `useNavigate` / `href`；`params` / `search` / `preserveParams` / `preserveSearch`；`WebApp` 透传 `Routes`；handle 的 `router` 类型 | `core/router.tsx`、`core/app.ts`、`core/define.ts`、`core/route.ts` | `ready` 已完成；类型化导航与 `Routes` 透传未开始，当前 `navigate(path: string)` |
 | P2 | guard meta 泛型与类型化 `to`；重复模块名类型级检查；`noUncheckedIndexedAccess` / `exactOptionalPropertyTypes` | `core/app.ts`、`core/define.ts`、`tsconfig.json` | 部分：`handle.get` 已从模块推导；其余未开始 |
 
 ## 6. Service 与生命周期
@@ -1829,7 +1830,7 @@ export const todos = defineService({
 - 状态与动作都在 service 里；组件只读 `snapshot()`、调用动作。
 - 不可变更新最简单；原地修改也可以，只要 `snapshot()` 的引用变化能表达「变了」。
 - `defineService` 不再接受 `provider` 之类的注册表元信息；`name` 只用于 ctx 键与重名检查。
-- 首次数据加载放在首屏后的组件 `useEffect` 或路由 `loader`，不阻塞启动；`ready` 阶段列 P1。
+- 首次数据加载放在首屏后的组件 `useEffect`、路由 `loader` 或模块 `ready`，不阻塞启动。
 
 ### 6.3 生命周期与失败语义
 
@@ -1837,16 +1838,20 @@ export const todos = defineService({
 | --- | --- | --- | --- |
 | `create` | 装配期，依赖的 `create` 完成后立即创建 | 是 | 释放已构造模块并 reject，错误里带失败模块名 |
 | `init` | 依赖的 `init` 完成后立即执行 | 是 | 同上 |
+| `ready` | 首次 React 提交后；没有路由时装配完成即执行 | 否 | 记录到 `handle.readyErrors`，其余模块继续 |
 | `dispose` | 卸载或 HMR 替换后 | — | 逐个执行，聚合错误，不阻断其他模块 |
 
 - `create` / `init` 按依赖边逐个推进：每个节点只等自己依赖的阶段完成，互不相关的模块
   并行，慢 `init` 不会拖住其它分支。
 - `init` 只做依赖就绪（读 token、建连接），必须快；网络预热不要放进 `init`。
-- **`ready` 阶段（首次 React 提交后执行、不阻塞渲染）尚未实现**：`WebModuleDefinition` 目前
-  没有 `ready` 字段，handle 上也没有 `ready` promise。需要在首屏后执行的工作暂时由组件
-  `useEffect` 承担（StrictMode 会重放，必须幂等），或放进页面 `loader`。
+- `ready` 由根应用首次提交后的 effect 触发，SSR 不执行；同样按依赖边推进，依赖的 ready
+  完成后才跑本节点。`handle.ready` 在所有任务结算后 resolve，永不 reject；失败按模块包装
+  收进 `handle.readyErrors`，供宿主决定是否提示降级。
+- 未挂载的装配没有「首次提交」：`dispose()` 会把尚未执行的 `handle.ready` 直接结算。
+- 每次装配最多执行一次 `ready`（StrictMode 的 effect 重放由装配器拦掉）；HMR 沿用的模块
+  跳过 `ready`，实例更新后随新装配重新执行。
 - `dispose` 按逆拓扑执行，`unmount()` 重复调用无副作用。
-- HMR 沿用的模块跳过 `create` / `init`，所有权转交给新 handle。
+- HMR 沿用的模块跳过 `create` / `init` / `ready`，所有权转交给新 handle。
 - React StrictMode 不会重复执行模块的 `create` / `init`；页面级 service 由组件创建，
   StrictMode 下可能构造两次：构造本身必须无副作用，初始化放 `useEffect` 且可重复。
 
@@ -2019,11 +2024,14 @@ root 只负责最外层包装，不参与 shell 复用与根元素复用；路�
 const mount = await mountWebApp(app, { container, env })
 
 mount.handle.startupErrors   // 首屏守卫 / loader 的错误，供宿主上报
+await mount.handle.ready     // 首次提交后跑完 ready 阶段（不阻塞首屏）
+mount.handle.readyErrors     // ready 阶段的失败，供宿主决定是否提示降级
 await mount.update(nextApp)  // HMR：先装配新定义，再一次性切树
 await mount.unmount()
 ```
 
 - 首屏守卫 / loader 的错误收进 `handle.startupErrors`，页面照常由错误边界渲染。
+- `handle.ready` 在首次提交后结算；每个模块的 `ready` 按依赖顺序执行，失败不中断其余模块。
 - `update(app)` 串行执行；装配失败时旧应用继续运行，新模块被释放。
 - `unmount()` 卸载 React 树并逆拓扑释放模块。
 
@@ -2223,7 +2231,7 @@ const { locale, locales, setLocale, t } = useI18n()
 - `renderWeb`（SSR / SSG 首屏）：`{ html, head?, startupErrors }`，每次调用独立装配并在返回前释放模块。
 - 运行期依赖 `@tanstack/react-router`（引擎，固定 minor），不依赖 Start。
 - `defineWeb({ clients, services, routes, shell, guards, ui })`、`mountWebApp({ container, env })`、
-  `handle.startupErrors`。
+  `handle.startupErrors`、`handle.ready` / `handle.readyErrors`。
 - service 订阅统一用 `useServiceState`（`useSyncExternalStore`）；可选基类 `ServiceStore`
   （`StateSource`）提供 subscribe / snapshot / dispose，模块释放后内核自动释放它。
 - `features/signin` 导出 `SigninDialog` / `SigninDialogProps` 与 `SigninDialogService`
@@ -2434,7 +2442,8 @@ defineWeb({ guards: [validateLocale, requireAuth, requirePermission], ... })
 - **HMR**：改叶子保留父视图/shell/service；改中间节点只重挂该子树；改 routes 结构；
   改 service 重建实例；改 shell 重挂整树。
 - **生命周期**：create/init 顺序与按依赖并行、失败语义、dispose 逆序、HMR 跳过阶段、
-  StrictMode 幂等（`ready` 阶段实现后补对应用例）。
+  首次提交后执行 ready、ready 失败进 `readyErrors` 且不砸应用、SSR 不执行 ready、
+  未挂载的装配在释放时结算 ready、StrictMode 幂等。
 - **标准应用能力**：错误边界三级回退（本节点 / 祖先 / `ui.error`）、`searchError` 不抛错、
   内置 Suspense 托管 `React.lazy` 页面、内核错误边界的 fallback / reset（内部组件测试）、
   `useCore().toaster` 与模块 ctx 的 `toaster` 是同一实例、`ui.toaster: false`、
@@ -2478,7 +2487,7 @@ defineWeb({ guards: [validateLocale, requireAuth, requirePermission], ... })
 6. **滚动默认值**：`scrollRestoration: 'auto'` 是否符合 notice 的列表页习惯？
    （推荐按 5.7 实现，迁移验收时确认。）
 7. **焦点托管**：`focusOnNavigate` 默认关闭，是否需要默认开启以满足无障碍要求？
-8. **`ready`（P1）失败面**：实现 `ready` 时是否需要在 handle 上追加 `readyErrors`，方便宿主展示降级提示？
+8. ~~`ready` 失败面~~：已在 handle 上补 `ready` / `readyErrors`；失败只记录，不中断其余模块，关闭。
 9. **SSR / SSG 启动时机**：先做静态页（SSG）还是直接 SSR？决定阶段 5 的排期。
 10. **hash 模式保留范围**：只作为无法配置 SPA fallback 的过渡，还是长期支持？影响 5.6
     的测试覆盖。

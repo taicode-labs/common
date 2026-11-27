@@ -10,7 +10,7 @@ import {
   useMatch,
   useRouterState,
 } from '@tanstack/react-router'
-import { Suspense, createContext, createElement, useContext, useMemo } from 'react'
+import { Suspense, createContext, createElement, useContext, useEffect, useMemo } from 'react'
 
 import { WebErrorBoundary } from './error-boundary.js'
 
@@ -212,6 +212,22 @@ export interface WebRouterOptions {
   readonly url?: string
   /** SSR / SSG：透传给守卫与 loader 的请求上下文 */
   readonly request?: WebRequestContext
+  /**
+   * 首次 React 提交后通知装配器执行 `ready` 阶段。
+   *
+   * 依赖在 effect 里触发：SSR 不执行 effect，`ready` 因而只属于浏览器侧。
+   */
+  readonly onFirstCommit?: () => void
+}
+
+/**
+ * 首次提交信号：effect 依赖 `onCommit`，HMR 换 handle 后新回调会重新触发。
+ *
+ * StrictMode 会重放 effect，装配器负责幂等。
+ */
+function FirstCommitSignal({ onCommit }: { readonly onCommit?: () => void }): null {
+  useEffect(() => { onCommit?.() }, [onCommit])
+  return null
 }
 
 /** 装配器的 router 模块值：外壳要到 app 模块 create 时才知道，所以延后一步 */
@@ -936,6 +952,8 @@ export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
       <WebI18nProvider config={options.ui?.i18n}>
         <WebThemeProvider config={options.ui?.theme}>
           <RootConfigContext.Provider value={{ router, shell: options.shell, ui: options.ui }}>
+            {/* 首次提交后触发 ready；SSR 没有 effect，ready 不会在服务端执行 */}
+            <FirstCommitSignal onCommit={options.onFirstCommit} />
             {/* 整个应用（外壳、路由出口、Toaster 所在层）也在内核边界内：渲染错误由
                 `ui.error` 兜底，业务不需要自己包 Provider 或错误边界。 */}
             <WebErrorBoundary fallback={(error, reset) => <RootErrorView error={error} reset={reset} />}>

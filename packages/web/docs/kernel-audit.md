@@ -7,7 +7,8 @@
 > （`core/standard-app.test.tsx`、`core/module.test.ts`、`core/guard.integration.test.tsx`、
 > `core/route.test.ts`）。下文保留原始复现记录，修复后的行为以测试为准；同一轮还补齐了
 > 标准应用能力（错误边界与内置 Suspense、`toaster`、主题、i18n，见 `module-kernel.md` 8.5）。
-> A3 只修了调度；`ready` 阶段仍未实现，`module-kernel.md` 6.3 / 5.13.9 已明确标注并移到 P1。
+> A3 的调度已修复；`ready` 阶段随后补齐（首次提交后执行、失败进 `handle.readyErrors`），
+> 见 `module-kernel.md` 6.3 / 8.3。
 
 复现入口：`pnpm --filter @taicode/demo-web dev`，然后访问
 
@@ -30,7 +31,7 @@
 | --- | --- | --- | --- | --- |
 | A1 | 错误边界不按「叶子 → 链上最近 → 应用」回退，父级 `error` 永远不生效 | 高 | 违反 5.3 / 5.9 / 9 | 已修复 |
 | A2 | `router.match()` 丢掉祖先参数，且解析 search 会抛；`WebRouteMatchOf` 的类型与运行时不符 | 高 | 违反 5.13.6 / 1482 行 | 已修复 |
-| A3 | 调度是「整批屏障」：慢 init 拖住无关模块的 create 与首屏；文档的 `ready` 阶段没有实现 | 中高 | 与 6.3 的措辞不符 | 调度已修复（按依赖逐个推进）；`ready` 未实现，文档已移到 P1 |
+| A3 | 调度是「整批屏障」：慢 init 拖住无关模块的 create 与首屏；文档的 `ready` 阶段没有实现 | 中高 | 与 6.3 的措辞不符 | 已修复（按依赖逐个推进；`ready` 在首次提交后执行，失败进 `readyErrors`） |
 | A4 | `head` 只有类型，没有任何运行时实现 | 中 | 违反 5.9 / 5.12 映射表 | 已修复 |
 | A5 | `guard.ts` 与路由 `meta` 没接线：不导出、不执行 | 中 | 违反 5.4 | 已修复 |
 | A6 | 初始匹配的 loader 失败被吞掉，宿主拿不到任何信号 | 低中 | 与 6.3 的失败语义不一致 | 已修复 |

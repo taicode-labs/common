@@ -325,10 +325,12 @@ interface RootModuleOptions {
   readonly request?: WebRequestContext
   /** 收集根应用 init 期间被错误边界接管的错误 */
   readonly startupErrors: unknown[]
+  /** 根应用首次提交后通知装配器执行 ready 阶段 */
+  readonly onFirstCommit: () => void
 }
 
 function createRootModule(options: RootModuleOptions): WebRootModule<'app', ReactElement> | undefined {
-  const { definition, plan, env, reuseShell, shellState, runtimeState, url, request, startupErrors } = options
+  const { definition, plan, env, reuseShell, shellState, runtimeState, url, request, startupErrors, onFirstCommit } = options
   if (plan.length === 0) return undefined
 
   const guards = Object.freeze((definition.guards ?? []).map((guard) => resolveGuard(guard)))
@@ -346,6 +348,7 @@ function createRootModule(options: RootModuleOptions): WebRootModule<'app', Reac
       ui: definition.ui,
       ...(url === undefined ? {} : { url }),
       ...(request === undefined ? {} : { request }),
+      onFirstCommit,
     }),
     // 路由模块没有自己的初始化；这个空 init 的语义是「等依赖的 service 全部 init 完」。
     // 根应用的 init 依赖它，首次 loader 因而不会跑在未初始化的 service 上。
@@ -410,6 +413,20 @@ export interface WebAppHandle {
    * 首屏照常渲染，不会阻塞启动；宿主可据此上报，测试可直接断言。
    */
   readonly startupErrors: readonly unknown[]
+  /**
+   * 首次 React 提交后执行 `ready` 阶段；全部任务结算（含失败）后 resolve，永不 reject。
+   *
+   * 没有声明 routes（没有 React 树）时装配完成即执行；直接 `startWebApp` 但没有挂载
+   * 根元素时不会执行，`dispose()` 会把尚未执行的 ready 结算掉。
+   */
+  readonly ready: Promise<void>
+  /**
+   * `ready` 阶段的失败，按模块包装后收集；失败不中断其余模块，也不砸应用。
+   *
+   * 与 `startupErrors` 分开：首屏错误已经由错误边界呈现，ready 的失败需要宿主自行决定
+   * 是否提示。
+   */
+  readonly readyErrors: readonly unknown[]
   /** 逆拓扑序释放全部模块；重复调用无副作用 */
   dispose(): Promise<void>
 }
@@ -529,9 +546,29 @@ export async function startWebApp<Env extends object = object>(app: WebApp<Env>,
 
   const routePlan = routePlanOf(app.definition.routes)
   const startupErrors: unknown[] = []
+  const readyErrors: unknown[] = []
   const values = new Map<WebModule, unknown>()
   const layerValues: Record<WebLayer, Record<string, unknown>> = { client: {}, service: {}, 'react:router': {}, 'react:app': {} }
   let disposed = false
+
+  // ready 的完成信号：永不 reject；未触发就被释放时直接结算，避免宿主永远等下去。
+  let readySettled = false
+  let resolveReady: () => void = () => {}
+  const ready = new Promise<void>((resolve) => { resolveReady = resolve })
+  const settleReady = (): void => {
+    if (readySettled) return
+    readySettled = true
+    resolveReady()
+  }
+
+  // 根应用首次提交（或没有根应用时装配完成）触发一次；StrictMode 重放由这个开关兜住。
+  let readyStarted = false
+  let runReady: () => void = settleReady
+  const onFirstCommit = (): void => {
+    if (readyStarted) return
+    readyStarted = true
+    runReady()
+  }
 
   const getValue: WebModuleGetter = <Value>(module: WebModule<WebLayer, string, Value>): Value => {
     if (!values.has(module)) {
@@ -567,6 +604,7 @@ export async function startWebApp<Env extends object = object>(app: WebApp<Env>,
     ...(options.url === undefined ? {} : { url: options.url }),
     ...(options.request === undefined ? {} : { request: options.request }),
     startupErrors,
+    onFirstCommit,
   })
   const entries = rootModule === undefined ? entriesOf(app.definition) : [...entriesOf(app.definition), rootModule]
   const modules = collectModules(entries)
@@ -663,13 +701,46 @@ export async function startWebApp<Env extends object = object>(app: WebApp<Env>,
 
   const root = rootModule === undefined ? undefined : values.get(rootModule) as ReactElement | undefined
 
+  // ready 按依赖边推进：依赖的 ready 完成后才跑本节点；失败只记录，不阻断后续节点。
+  const readyTasks = new Map<GraphNode, Promise<void>>()
+  const readyOf = (node: GraphNode): Promise<void> => {
+    const existing = readyTasks.get(node)
+    if (existing !== undefined) return existing
+    const task = (async (): Promise<void> => {
+      await Promise.all(dependenciesOf(node).map(readyOf))
+      // 释放后不再启动新的 ready；已经在飞的任务无法取消
+      if (disposed) return
+      // 沿用的模块在上一次装配里已经 ready 过
+      if (reused.has(node.module)) return
+      const definition = getWebModuleDefinition(node.module)
+      if (definition.ready === undefined) return
+      try {
+        await runStage(node.module, 'ready', () => definition.ready?.(values.get(node.module)))
+      } catch (error) {
+        readyErrors.push(error)
+      }
+    })()
+    readyTasks.set(node, task)
+    return task
+  }
+  runReady = (): void => {
+    if (disposed) {
+      settleReady()
+      return
+    }
+    void Promise.all(nodes.map(readyOf)).then(settleReady, settleReady)
+  }
+
   const handle: WebAppHandle = {
     root,
     get: getValue,
     startupErrors: Object.freeze([...startupErrors]),
+    get ready() { return ready },
+    get readyErrors() { return Object.freeze([...readyErrors]) },
     async dispose(): Promise<void> {
       if (disposed) return
       disposed = true
+      settleReady()
       await disposeBuilt(staticDisposeOrder, values)
     },
   }
@@ -681,6 +752,9 @@ export async function startWebApp<Env extends object = object>(app: WebApp<Env>,
     runtime: runtimeState.runtime,
     isDisposed: () => disposed,
   })
+
+  // 没有路由就没有 React 树，不存在「首次提交」；装配完成即可执行 ready。
+  if (root === undefined) onFirstCommit()
 
   return handle
 }
@@ -695,8 +769,8 @@ export function routerRuntimeOf(handle: WebAppHandle): WebRouterRuntime | undefi
   return handleStates.get(handle)?.runtime
 }
 
-/** 给 create / init 的失败补上模块与阶段，原始错误留在 `cause` 里 */
-async function runStage<Value>(module: WebModule, stage: 'create' | 'init', run: () => Value | Promise<Value>): Promise<Value> {
+/** 给 create / init / ready 的失败补上模块与阶段，原始错误留在 `cause` 里 */
+async function runStage<Value>(module: WebModule, stage: 'create' | 'init' | 'ready', run: () => Value | Promise<Value>): Promise<Value> {
   try {
     return await run()
   } catch (error) {

@@ -2,7 +2,7 @@ import { act, waitFor } from '@testing-library/react'
 import { createElement, lazy, useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { defineWeb, defineWebShell } from './app.js'
+import { defineWeb, defineWebShell, startWebApp } from './app.js'
 import { defineWebModule } from './define.js'
 import { mountWebApp } from './mount.js'
 import { defineRoute } from './route.js'
@@ -94,6 +94,167 @@ describe('mountWebApp', () => {
     expect(container.textContent).toBe('[ready]page')
 
     await act(async () => { await mount.unmount() })
+  })
+
+  it('ready 在首次提交后执行，不阻塞首屏', async () => {
+    const stages: string[] = []
+    let releaseReady: () => void = () => {}
+    const settings = defineWebModule('service', {
+      name: 'settings',
+      create: () => {
+        stages.push('create')
+        return { title: 'ready' }
+      },
+      init: () => { stages.push('init') },
+      ready: () => new Promise<void>((resolve) => {
+        stages.push('ready')
+        releaseReady = resolve
+      }),
+    })
+
+    const container = document.createElement('div')
+    const mount = await act(async () => mountWebApp(defineWeb({
+      services: [settings],
+      routes: [route('/', pageOf('first paint'))],
+    }), { container, env: {} }))
+
+    // ready 还没结束，首屏已经渲染
+    expect(container.textContent).toBe('first paint')
+    expect(stages).toEqual(['create', 'init', 'ready'])
+
+    await act(async () => {
+      releaseReady()
+      await mount.handle.ready
+    })
+    expect(mount.handle.readyErrors).toEqual([])
+
+    await act(async () => { await mount.unmount() })
+  })
+
+  it('ready 失败记入 readyErrors，不打断应用与其余模块', async () => {
+    const seen: string[] = []
+    const broken = defineWebModule('service', {
+      name: 'broken',
+      create: () => ({}),
+      ready: () => { throw new Error('warmup down') },
+    })
+    const healthy = defineWebModule('service', {
+      name: 'healthy',
+      create: () => ({}),
+      ready: () => { seen.push('healthy') },
+    })
+
+    const container = document.createElement('div')
+    const mount = await act(async () => mountWebApp(defineWeb({
+      services: [broken, healthy],
+      routes: [route('/', pageOf('still here'))],
+    }), { container, env: {} }))
+
+    await act(async () => { await mount.handle.ready })
+
+    expect(container.textContent).toBe('still here')
+    expect(seen).toEqual(['healthy'])
+    expect(mount.handle.readyErrors).toHaveLength(1)
+    expect((mount.handle.readyErrors[0] as Error).message).toContain('service:broken 的 ready 失败：warmup down')
+
+    await act(async () => { await mount.unmount() })
+  })
+
+  it('ready 按依赖顺序执行', async () => {
+    const order: string[] = []
+    const first = defineWebModule('service', {
+      name: 'first',
+      create: () => ({}),
+      ready: async () => {
+        await Promise.resolve()
+        order.push('first')
+      },
+    })
+    const second = defineWebModule('service', {
+      name: 'second',
+      uses: [first],
+      create: () => ({}),
+      ready: () => { order.push('second') },
+    })
+
+    const container = document.createElement('div')
+    const mount = await act(async () => mountWebApp(defineWeb({
+      services: [first, second],
+      routes: [route('/', pageOf('home'))],
+    }), { container, env: {} }))
+
+    await act(async () => { await mount.handle.ready })
+    expect(order).toEqual(['first', 'second'])
+
+    await act(async () => { await mount.unmount() })
+  })
+
+  it('HMR 沿用的模块不重复执行 ready，新模块照常执行', async () => {
+    let ready = 0
+    const settings = defineWebModule('service', {
+      name: 'settings',
+      create: () => ({}),
+      ready: () => { ready += 1 },
+    })
+    const added = defineWebModule('service', {
+      name: 'added',
+      create: () => ({}),
+      ready: () => { ready += 1 },
+    })
+
+    const container = document.createElement('div')
+    const mount = await act(async () => mountWebApp(defineWeb({
+      services: [settings],
+      routes: [route('/', pageOf('v1'))],
+    }), { container, env: {} }))
+    await act(async () => { await mount.handle.ready })
+    expect(ready).toBe(1)
+
+    await act(async () => mount.update(defineWeb({
+      services: [settings, added],
+      routes: [route('/', pageOf('v2'))],
+    })))
+    await act(async () => { await mount.handle.ready })
+
+    expect(container.textContent).toBe('v2')
+    expect(ready).toBe(2)
+
+    await act(async () => { await mount.unmount() })
+  })
+
+  it('没有路由时装配完成即执行 ready；未挂载的装配在释放时结算', async () => {
+    const headlessReady = vi.fn()
+    const headless = defineWebModule('service', {
+      name: 'headless',
+      create: () => ({}),
+      ready: headlessReady,
+    })
+
+    const first = await startWebApp(defineWeb({ services: [headless] }), { env: {} })
+    await first.ready
+    expect(headlessReady).toHaveBeenCalledTimes(1)
+    await first.dispose()
+
+    const mountedReady = vi.fn()
+    const settings = defineWebModule('service', {
+      name: 'settings',
+      create: () => ({}),
+      ready: mountedReady,
+    })
+    const second = await startWebApp(defineWeb({
+      services: [settings],
+      routes: [route('/', pageOf('home'))],
+    }), { env: {} })
+
+    const settled = vi.fn()
+    void second.ready.then(settled)
+    await Promise.resolve()
+    expect(settled).not.toHaveBeenCalled()
+    expect(mountedReady).not.toHaveBeenCalled()
+
+    await second.dispose()
+    expect(settled).toHaveBeenCalledTimes(1)
+    expect(mountedReady).not.toHaveBeenCalled()
   })
 
   it('路由组件按 props 拿到 params / search / data，并通过 useCore 取 service', async () => {

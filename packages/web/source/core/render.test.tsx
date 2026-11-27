@@ -60,6 +60,23 @@ describe('renderWeb', () => {
     expect(disposed).toEqual(['settings'])
   })
 
+  it('ready 属于浏览器首次提交，SSR 渲染不执行', async () => {
+    const ready = vi.fn()
+    const settings = defineWebModule('service', {
+      name: 'settings',
+      create: () => ({ site: 'taicode' }),
+      ready,
+    })
+
+    const result = await renderWeb(defineWeb({
+      services: [settings],
+      routes: [defineRoute({ path: '/', title: '首页', component: () => <main>server html</main> })],
+    }), { url: '/', env: {} })
+
+    expect(textOf(result.html)).toContain('server html')
+    expect(ready).not.toHaveBeenCalled()
+  })
+
   it('守卫与 loader 拿到 request（cookie / header），server: skip 的守卫不执行', async () => {
     const seen: string[] = []
     const auth = defineWebModule('service', {

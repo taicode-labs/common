@@ -94,6 +94,13 @@ export type WebModuleDefinition<Layer extends WebLayer, Name extends string, Val
   create(ctx: WebModuleContext<Layer, Uses, Env>): Value | Promise<Value>
   /** 本模块 create 成功且依赖的 init 完成后调用；互不依赖的模块并行 */
   init?(value: Value): void | Promise<void>
+  /**
+   * 首次 React 提交后调用；不阻塞渲染，失败记入 `handle.readyErrors` 而不中断应用。
+   *
+   * 适合放首屏之后的预热（订阅、预取）。每次装配最多执行一次；HMR 沿用的模块跳过，
+   * 实例更新后随新装配重新执行。
+   */
+  ready?(value: Value): void | Promise<void>
   /** 按逆拓扑序释放本模块；失败会被收集，全部执行完再抛 */
   dispose?(value: Value): void | Promise<void>
 }
@@ -110,6 +117,7 @@ export interface CompiledWebModuleDefinition {
   readonly uses: readonly WebModule[]
   readonly create: (ctx: unknown) => unknown
   readonly init?: (value: unknown) => void | Promise<void>
+  readonly ready?: (value: unknown) => void | Promise<void>
   readonly dispose?: (value: unknown) => void | Promise<void>
 }
 
@@ -121,6 +129,7 @@ interface AnyModuleDefinition {
   readonly create?: unknown
   readonly uses?: unknown
   readonly init?: unknown
+  readonly ready?: unknown
   readonly dispose?: unknown
 }
 
@@ -159,6 +168,7 @@ export function defineWebModule(layer: string, definition: AnyModuleDefinition):
     uses: (definition.uses ?? []) as readonly WebModule[],
     create: definition.create as (ctx: unknown) => unknown,
     init: definition.init as ((value: unknown) => void | Promise<void>) | undefined,
+    ready: definition.ready as ((value: unknown) => void | Promise<void>) | undefined,
     dispose: definition.dispose as ((value: unknown) => void | Promise<void>) | undefined,
   })
   Object.freeze(module)
