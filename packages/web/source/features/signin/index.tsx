@@ -12,7 +12,7 @@ import { SigninService } from './service.js'
 import type { SigninState } from './service.js'
 import type { SigninApi } from './types.js'
 import { SigninContext } from './context.js'
-import { usePlatform } from '../../core/router.js'
+import { openExternal } from '../../core/host.js'
 import { useServiceState } from '../../core/use-service-state.js'
 import type { StateSource } from '../../core/service-store.js'
 
@@ -142,7 +142,6 @@ export interface SigninDialogProps {
 
 export const SigninDialog = (props: SigninDialogProps): React.ReactElement => {
   const { service, texts } = props
-  const platform = usePlatform()
   const state = useServiceState(service)
   const title = texts[`${state.dialogStatus}Title` as keyof SigninDialogTexts] ?? texts.waitingTitle
 
@@ -180,7 +179,7 @@ export const SigninDialog = (props: SigninDialogProps): React.ReactElement => {
    * 打开登录窗口
    */
   const openSigninWindow = (url: string) => {
-    platform.open(url)
+    openExternal(url)
   }
 
   /**
@@ -469,7 +468,6 @@ interface SigninDialogProviderProps {
 }
 
 export const SigninDialogProvider = (props: SigninDialogProviderProps): React.ReactElement => {
-  const platform = usePlatform()
   const { children, apis: apiConfig, texts: customTexts } = props
 
   // 挂载级 service：实例随 Provider 存在，卸载时 dispose；不注册进任何容器
@@ -496,9 +494,9 @@ export const SigninDialogProvider = (props: SigninDialogProviderProps): React.Re
   const handleSignin = useCallback(async () => {
     const url = await signinService.start()
     if (url) {
-      platform.open(url)
+      openExternal(url)
     }
-  }, [platform, signinService])
+  }, [signinService])
 
   const contextValue = useMemo(() => ({
     signin: handleSignin

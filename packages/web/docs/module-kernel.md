@@ -2273,11 +2273,10 @@ export function errorLogFilename(now?: Date): string
   模块 `create` / `init` / `ready` / `dispose` 失败，以及 `window` 的 `error` 与
   `unhandledrejection`。业务在同一份日志里补自己的错误上下文。
 - 内存里出现 `error` / `fatal` 后，根视图在右下角挂「下载错误日志」入口并显示数量；点击
-  通过 `platform.environment()` 取环境信息（URL、User-Agent、语言、视口、时间）、由
-  `platform.download()` 导出。入口通过 `createPortal` 挂到 `platform.document.portalTarget()`
-  （浏览器是 `body`），不受应用根容器样式影响。
-- SSR / 非 DOM 宿主不渲染入口（服务端快照固定为空、平台没有挂载点）；注水后才订阅。
-  内核本身不拼环境信息，`export()` 的环境行完全由平台提供。
+  时内核读取浏览器环境信息（URL、User-Agent、语言、视口、时间）并导出下载。入口通过
+  `createPortal` 挂到 `document.body`，不受应用根容器样式影响。
+- SSR / 非 DOM 宿主不渲染入口（服务端快照固定为空、没有 `document`）；注水后才订阅。
+  `logger.export(environment?)` 的环境行是可选的，内核在浏览器里自动传入。
 
 ```ts
 import { logger } from '@taicode/common-web/core'
@@ -2288,9 +2287,10 @@ logger.error('保存失败', error)
 
 #### 宿主平台抽象（platform）
 
-内核与模块层不直接读 `window` / `document` / `localStorage`：宿主能力统一收在
-`WebPlatform` 里，默认实现是浏览器，迁移到小程序、原生壳或其它 web 容器时实现同一组
-接口即可。
+平台只保留换宿主时**真正需要替换**的三样原语：存储、请求与日志出口。文档 head、主题
+class、系统外观、全局错误、下载、新窗口与环境信息都是浏览器专属副作用，收在内核的
+`host.ts` 里，不进入契约——平台越小，宿主实现越不容易做错，业务模块也拿不到任意操作
+宿主的入口。
 
 ```ts
 export interface WebStore {
@@ -2302,12 +2302,7 @@ export interface WebStore {
 export interface WebPlatform {
   readonly storage: WebStorage
   readonly fetch: WebFetch
-  readonly document: WebDocumentClient
-  readonly media: WebMediaClient
-  readonly events: WebEventsClient
-  download(content: string, filename: string): void
-  open(url: string): void
-  environment(): readonly string[]
+  readonly logger: WebLogSink
 }
 
 export interface WebStorage {
@@ -2324,31 +2319,28 @@ export interface WebCookieClient {
 
 export type WebFetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>
 
-export interface WebDocumentClient {
-  setLang(lang: string): void
-  applyHead(head: WebRouteHead | undefined): void
-  applyTheme(theme: WebResolvedTheme, darkClassName: string): void
-  portalTarget(): Element | null
-}
-
-export interface WebMediaClient {
-  prefersDark(): boolean
-  subscribe(listener: (prefersDark: boolean) => void): () => void
-}
-
-export interface WebEventsClient {
-  subscribe(listener: (error: unknown, kind: 'error' | 'rejection') => void): () => void
+export interface WebLogSink {
+  debug(...args: unknown[]): void
+  info(...args: unknown[]): void
+  warn(...args: unknown[]): void
+  error(...args: unknown[]): void
 }
 
 export const webPlatform: WebPlatform           // 浏览器默认实现
 export function createWebPlatform(): WebPlatform
 export function createMemoryPlatform(options?): WebPlatform
+export function createConsoleLogSink(): WebLogSink
 ```
 
 `fetch` 放在平台上，而不是让业务 client 直接用全局 `fetch`：非 web 宿主（小程序、原生
 壳、SSR）可以用自己的实现处理 cookie、鉴权头或证书，`http` 这类 client 只依赖
 `ctx.platform.fetch`。它同时意味着 `CookieStore` 读到的 cookie 与请求带上的是同一份
 宿主状态，而不是浏览器独有的 `document.cookie`。
+
+`logger` 是业务与内核的输出口：浏览器默认就是内核的 `logger`，所以
+`ctx.platform.logger.info(...)` 写的日志同样进入内存记录、可以随错误日志一起下载；
+宿主可以换成自己的日志系统，只要求 `debug` / `info` / `warn` / `error` 四个方法——
+`console` 本身就能直接用作 `WebLogSink`。
 
 平台存储与默认 store：
 
@@ -2382,13 +2374,13 @@ export const app = defineWeb(createMemoryPlatform(), {
   用内置的 `LocalStore` / `SessionStore` / `CookieStore` 封装成模块，再由 service 组合；
   内核与模块层不再出现 `localStorage` / `document.cookie`。
 - 页面 / shell：`useCore().platform` 或快捷方式 `usePlatform()`。
-- 内核对平台的用法：主题与 i18n 走 `storage.local` 持久化、`document.setLang` /
-  `applyTheme`；路由 head 走 `document.applyHead`；错误日志走 `events` /
-  `environment` / `download`；登录弹窗走 `open`；`features/signin` 的状态持久化默认走
-  `webStore`（`SigninServiceConfig.store` 可覆盖）。
-- `createMemoryPlatform({ local, session, cookie, fetch })` 是安全的空实现：内存存储、
-  内存 cookie jar、无文档副作用、没有浮层挂载点；`fetch` 默认转发运行环境的全局 `fetch`，
-  SSR、单元测试与没有对应能力的宿主直接使用。
+- 内核对平台的用法：主题与 i18n 用 `storage.local` 持久化、业务 client 走 `fetch`。
+  其余浏览器行为（路由 head、主题 class、文档语言、系统外观、全局错误、错误日志下载、
+  登录新窗口）由内核的 `host.ts` 直接操作浏览器，没有 DOM 时全部是空操作；
+  `features/signin` 的状态持久化默认走 `webStore`（`SigninServiceConfig.store` 可覆盖）。
+- `createMemoryPlatform({ local, session, cookie, fetch, logger })`：内存存储、内存 cookie
+  jar、console 日志；`fetch` 默认转发运行环境的全局 `fetch`，SSR、单元测试与没有对应
+  能力的宿主直接使用。
 - **边界**：`ui` / `layout` / `components` / `hooks` 是浏览器渲染原语（Radix、滚动、
   `matchMedia` 等），仍直接使用 DOM API；没有 DOM 的宿主本来就要换掉这层 UI。
   本次抽象覆盖内核、模块层与状态型 feature，不强行给 UI 套宿主接口。
@@ -2436,9 +2428,9 @@ export const app = defineWeb(webPlatform, { stores: [drafts], clients: [http], s
 
 #### 与 SSR 的边界
 
-主题与 i18n 的初始值来自 `platform.storage.local` 与 `platform.media`；SSR 用
-`createMemoryPlatform()` 时只能用 `defaultTheme` / `defaultLocale`，注水后按本地偏好切换。
-SSR 本身仍未实现（8.4）。
+主题与 i18n 的初始值来自 `platform.storage.local` 与系统外观（`matchMedia`，没有 DOM 时
+按浅色）；SSR 用 `createMemoryPlatform()` 时只能用 `defaultTheme` / `defaultLocale`，
+注水后按本地偏好切换。SSR 本身仍未实现（8.4）。
 
 ## 9. 公共 API 变更
 
@@ -2490,10 +2482,10 @@ SSR 本身仍未实现（8.4）。
   （8.5）。错误边界只作为内核内部实现，不导出组件。
 - 平台抽象：`WebStore` / `createMemoryStore` / `createWebStore` / `createWebSessionStore` /
   `webStore` / `webSessionStore`、内置 `LocalStore` / `SessionStore` / `CookieStore`、
-  `WebCookieClient` / `WebFetch`、`WebPlatform` / `createMemoryPlatform` /
-  `createWebPlatform` / `webPlatform`、
+  `WebCookieClient` / `WebFetch` / `WebLogSink`、`WebPlatform` / `createMemoryPlatform` /
+  `createWebPlatform` / `webPlatform` / `createConsoleLogSink`、
   `usePlatform`；`defineWeb(platform, definition)` 与模块 `ctx.platform`（8.5 平台抽象）。
-  `downloadText` 不再是公共 API，下载统一走 `platform.download`。
+  `downloadText` 只在内核内部使用，不对外导出。
 
 行为变化：
 
@@ -2503,6 +2495,9 @@ SSR 本身仍未实现（8.4）。
 - `WebPlatform.store` 拆成 `platform.storage`（`local` / `session` / `cookie`），并新增
   `platform.fetch`；主题与 i18n 改用 `storage.local`，业务 client 改用 `platform.fetch`。
   内置的 `LocalStore` / `SessionStore` / `CookieStore` 直接包这三种原语。
+- 平台收敛为 `storage` / `fetch` / `logger` 三样原语：原 `document` / `media` / `events` /
+  `download` / `open` / `environment` 移出契约，改为内核内部的浏览器实现（`host.ts`），
+  没有 DOM 时为空操作；新增 `platform.logger` 作为业务与内核的统一日志出口。
 - 守卫从路由节点移到应用级 `guards`；`defineRoute` 不再接受 `guard`，改用 `meta`。
 - `loading` 只在带 `component` 的节点上生效；分组与重定向的 loading 由应用
   `ui.loading` 兜底。
@@ -2531,8 +2526,9 @@ SSR 本身仍未实现（8.4）。
   否则会出现两个浮层；确实要自己托管时传 `ui.toaster: false`。
 - 主题 / i18n 的 Provider 改由内核挂载：shell 里原有的 `ThemeProvider` / `I18nextProvider`
   删除，改用 `useTheme` / `useI18n`（8.5）。
-- 浏览器能力统一走 `WebPlatform`：`theme` / `i18n` 的持久化、路由 head、错误日志下载、
-  登录新窗口与 `SigninService` 的持久化都不再直接读 `window` / `localStorage`。
+- 浏览器能力统一收敛在内核：`theme` / `i18n` 的持久化、路由 head、错误日志下载、登录
+  新窗口与 `SigninService` 的持久化都不再散落在业务里；平台只对外暴露 `storage` /
+  `fetch` / `logger` 三样原语。
   `ThemeSwitcher` 改为消费 `useTheme()`（存储键也由主题配置决定，不再单独读写 `theme`）。
 - 移除 `ServiceProvider` / `useService` / `useLocalService` / `useObserver` 及子路径
   `services/service`、`hooks/use-observer`；`mobx` / `mobx-react-lite` 不再是依赖。

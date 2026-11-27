@@ -16,6 +16,13 @@ import { createPortal } from 'react-dom'
 import { WebErrorBoundary } from './error-boundary.js'
 
 import { Toaster as StandardToaster } from '../ui/sonner.js'
+import {
+  applyRouteHead,
+  downloadText,
+  environmentLines,
+  portalTarget,
+  subscribeGlobalErrors,
+} from './host.js'
 import { WebI18nProvider, useI18n } from './i18n.js'
 import { errorLogFilename, logger } from './logger.js'
 import { webPlatform } from './platform.js'
@@ -111,7 +118,7 @@ export interface WebCore<App extends WebApp = WebApp> {
    */
   readonly toaster: WebToast
   /**
-   * 宿主平台：存储、文档 head、系统外观偏好、下载、全局错误等。
+   * 宿主平台：存储、请求与日志出口。
    *
    * 浏览器里是默认实现；迁移到别的 web 容器时替换 `defineWeb` 的第一个参数。
    */
@@ -272,16 +279,15 @@ function readServerLogs(): readonly WebLogEntry[] {
 function ErrorLogDock(): ReactElement | null {
   const entries = useSyncExternalStore(subscribeLogs, readLogs, readServerLogs)
   const { t } = useI18n()
-  const { platform } = useCore()
 
-  useEffect(() => platform.events.subscribe((error, kind) => {
+  useEffect(() => subscribeGlobalErrors((error, kind) => {
     logger.error(kind === 'error' ? '未捕获错误' : '未处理的 Promise 拒绝', error)
-  }), [platform])
+  }), [])
 
   const errors = entries.filter((entry) => entry.level === 'error' || entry.level === 'fatal').length
   if (errors === 0) return null
-  // 渲染层仍是 React DOM；没有 DOM 的宿主（SSR、小程序）由平台决定不挂载
-  const target = platform.document.portalTarget()
+  // 渲染层仍是 React DOM；没有 DOM（SSR、小程序）时不挂载
+  const target = portalTarget()
   if (target === null) return null
 
   // 挂到 body：外壳若带 transform，fixed 会被困在容器里；也避免污染应用根节点的文本
@@ -289,7 +295,7 @@ function ErrorLogDock(): ReactElement | null {
     <div style={{ position: 'fixed', right: 16, bottom: 16, zIndex: 2147483000, display: 'flex', alignItems: 'center', gap: 8 }}>
       <button
         type="button"
-        onClick={() => { platform.download(logger.export(platform.environment()), errorLogFilename()) }}
+        onClick={() => { downloadText(logger.export(environmentLines()), errorLogFilename()) }}
         style={{
           padding: '6px 12px',
           border: '1px solid rgb(220 38 38 / 45%)',
@@ -885,12 +891,12 @@ function readHead(engine: AnyRouter): WebRouteHead | undefined {
 }
 
 /**
- * 把当前命中的 `head` 交给平台写入宿主：浏览器里是 title、description 与自定义 meta。
+ * 把当前命中的 `head` 写入宿主：title、description 与自定义 meta。
  *
  * 写入方负责清理上一次的结果，因此导航、重定向与 404 不会留下残留。
  */
-function syncDocumentHead(engine: AnyRouter, platform: WebPlatform): void {
-  platform.document.applyHead(readHead(engine))
+function syncDocumentHead(engine: AnyRouter): void {
+  applyRouteHead(readHead(engine))
 }
 
 /** 当前命中：应用级视图，参数取完整 URL 参数，search 失败不抛 */
@@ -954,7 +960,7 @@ export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
   const notify = (): void => { for (const listener of listeners) listener() }
   engine.subscribe('onResolved', () => {
     notify()
-    syncDocumentHead(engine, platform)
+    syncDocumentHead(engine)
   })
   const startupErrors: unknown[] = []
   const collectStartupError = (error: unknown): void => {
@@ -975,7 +981,7 @@ export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
           const error = (match as { readonly error?: unknown }).error
           if (error !== undefined) collectStartupError(error)
         }
-        syncDocumentHead(engine, platform)
+        syncDocumentHead(engine)
       })
     return started
   }

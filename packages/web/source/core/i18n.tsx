@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 
+import { applyDocumentLang } from './host.js'
 import { webPlatform } from './platform.js'
 
 import type { WebApp, WebAppI18nKeys } from './app.js'
@@ -107,8 +108,8 @@ export function WebI18nProvider<Key extends string = string>(
   })
 
   useEffect(() => {
-    platform.document.setLang(locale)
-  }, [locale, platform])
+    applyDocumentLang(locale)
+  }, [locale])
 
   const load = useCallback((code: string): Promise<WebLocaleMessages> | undefined => {
     const source = sources[code]

@@ -22,8 +22,9 @@ import { defineLayerPolicy } from '@taicode/common-base/module'
  *
  * `toaster`、`env` 与 `platform` 一样是**内核注入的输入**，不是模块：它们没有状态、
  * 不需要构造顺序，也不该占用 `uses`。store / client / service 的 `create` 直接从 ctx
- * 拿到同一份实例；`platform.storage` 是底层存储原语（local / session / cookie），
- * store 层用内置的 `LocalStore` / `SessionStore` / `CookieStore` 或宿主实现封装业务语义。
+ * 拿到同一份实例；平台只有三样原语：`storage`（local / session / cookie）、`fetch` 与
+ * `logger`。store 层用内置的 `LocalStore` / `SessionStore` / `CookieStore` 或宿主实现
+ * 封装业务语义。
  */
 export const webLayers = defineLayerPolicy({
   store: { uses: [], inputs: ['env', 'platform'] },

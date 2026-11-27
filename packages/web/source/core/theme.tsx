@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 
+import { applyDocumentTheme, prefersDark, subscribePrefersDark } from './host.js'
 import { webPlatform } from './platform.js'
 
 import type { ReactElement, ReactNode } from 'react'
@@ -56,17 +57,17 @@ export function WebThemeProvider(
   const [theme, setThemeState] = useState<WebTheme>(
     () => readStored(platform, storageKey) ?? config?.defaultTheme ?? 'system',
   )
-  const [system, setSystem] = useState<WebResolvedTheme>(() => (platform.media.prefersDark() ? 'dark' : 'light'))
+  const [system, setSystem] = useState<WebResolvedTheme>(() => (prefersDark() ? 'dark' : 'light'))
 
-  useEffect(() => platform.media.subscribe((prefersDark) => {
-    setSystem(prefersDark ? 'dark' : 'light')
-  }), [platform])
+  useEffect(() => subscribePrefersDark((dark) => {
+    setSystem(dark ? 'dark' : 'light')
+  }), [])
 
   const resolvedTheme: WebResolvedTheme = theme === 'system' ? system : theme
 
   useEffect(() => {
-    platform.document.applyTheme(resolvedTheme, darkClassName)
-  }, [darkClassName, platform, resolvedTheme])
+    applyDocumentTheme(resolvedTheme, darkClassName)
+  }, [darkClassName, resolvedTheme])
 
   const setTheme = useCallback((next: WebTheme): void => {
     setThemeState(next)

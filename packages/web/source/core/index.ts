@@ -140,6 +140,7 @@ export {
 export type { WebCookieStoreOptions, WebStore, WebStoreOptions } from './store.js'
 
 export {
+  createConsoleLogSink,
   createMemoryCookieClient,
   createMemoryPlatform,
   createWebCookieClient,
@@ -149,11 +150,8 @@ export {
 export type {
   WebCookieClient,
   WebCookieOptions,
-  WebDocumentClient,
-  WebEventsClient,
   WebFetch,
-  WebGlobalErrorKind,
-  WebMediaClient,
+  WebLogSink,
   WebMemoryPlatformOptions,
   WebPlatform,
   WebStorage,

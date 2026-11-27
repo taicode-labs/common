@@ -82,9 +82,10 @@ export type WebViewOf<Uses extends readonly WebModule[], Layer extends WebLayer>
  * | react:app | — | — | — | ✓ | ✓ | — | — |
  *
  * `toaster` 与 `platform` 是内核注入的输入（层策略里的 `inputs`），不是模块：没有状态、
- * 没有构造顺序，所有业务模块拿到的是同一个实例。`platform.storage` 是底层存储原语
- * （local / session / cookie），模块不直接读浏览器存储全局；业务持久化在 `store` 层
- * 用内置的 `LocalStore` / `SessionStore` / `CookieStore` 封装，再由 service 消费。
+ * 没有构造顺序，所有业务模块拿到的是同一个实例。平台只有三样原语：`storage`
+ * （local / session / cookie）、`fetch` 与 `logger`，模块不直接读浏览器全局；业务持久化
+ * 在 `store` 层用内置的 `LocalStore` / `SessionStore` / `CookieStore` 封装，再由 service
+ * 消费。
  */
 export type WebModuleContext<Layer extends WebLayer, Uses extends readonly WebModule[] = [], Env = object> = (Layer extends 'store' ? { readonly env: Env; readonly platform: WebPlatform } : unknown) &
   (Layer extends 'client' ? { readonly env: Env; readonly stores: WebViewOf<Uses, 'store'>; readonly toaster: WebToast; readonly platform: WebPlatform } : unknown) &
