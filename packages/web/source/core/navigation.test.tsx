@@ -45,12 +45,11 @@ const routes = [
   defineRoute({ path: '/team/:name?', title: '团队', component: () => <main>team</main> }),
 ]
 
-async function mountApp(mode?: 'hash' | 'history'): Promise<{ container: HTMLDivElement; mount: WebAppMount }> {
+async function mountApp(): Promise<{ container: HTMLDivElement; mount: WebAppMount }> {
   window.history.replaceState({}, '', '/')
   const container = document.createElement('div')
   const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
     routes,
-    ...(mode === undefined ? {} : { router: { mode } }),
   }), { container, env: {} }))
   return { container, mount }
 }
@@ -60,7 +59,6 @@ function click(element: Element, init: MouseEventInit = {}): void {
 }
 
 beforeEach(() => {
-  // 只改 URL 而不动 location.hash：赋 hash 会触发上一轮路由实例的监听器，把旧地址写回来
   window.history.replaceState({}, '', '/')
   captured = undefined
   logger.clear()
@@ -76,13 +74,13 @@ describe('router.href', () => {
   it('填充路径参数、按 schema 序列化 search 并带上锚点', async () => {
     const { mount } = await mountApp()
 
-    expect(captured?.href('/events/:id', { params: { id: 42 }, search: { page: 2 } })).toBe('#/events/42?page=2')
-    expect(captured?.href('/events/:id', { params: { id: 42 }, search: { page: 1 } })).toBe('#/events/42')
-    expect(captured?.href('/events/:id', { params: { id: 42 }, search: { keyword: 'a b' } })).toBe('#/events/42?keyword=a+b')
-    expect(captured?.href('/events/:id', { params: { id: 42 }, hash: '#section' })).toBe('#/events/42#section')
-    expect(captured?.href('/')).toBe('#/')
-    expect(captured?.href('/team/:name?')).toBe('#/team')
-    expect(captured?.href('/team/:name?', { params: { name: 'core' } })).toBe('#/team/core')
+    expect(captured?.href('/events/:id', { params: { id: 42 }, search: { page: 2 } })).toBe('/events/42?page=2')
+    expect(captured?.href('/events/:id', { params: { id: 42 }, search: { page: 1 } })).toBe('/events/42')
+    expect(captured?.href('/events/:id', { params: { id: 42 }, search: { keyword: 'a b' } })).toBe('/events/42?keyword=a+b')
+    expect(captured?.href('/events/:id', { params: { id: 42 }, hash: '#section' })).toBe('/events/42#section')
+    expect(captured?.href('/')).toBe('/')
+    expect(captured?.href('/team/:name?')).toBe('/team')
+    expect(captured?.href('/team/:name?', { params: { name: 'core' } })).toBe('/team/core')
 
     await act(async () => { await mount.unmount() })
   })
@@ -95,8 +93,8 @@ describe('router.href', () => {
     await act(async () => { await mount.unmount() })
   })
 
-  it('history 模式生成不带 # 的地址', async () => {
-    const { container, mount } = await mountApp('history')
+  it('Link 生成不带 # 的地址', async () => {
+    const { container, mount } = await mountApp()
     const [open] = anchorsOf(container)
 
     expect(open?.getAttribute('href')).toBe('/events/7?page=3')
@@ -110,11 +108,11 @@ function anchorsOf(container: Element): HTMLAnchorElement[] {
 }
 
 describe('Link', () => {
-  it('默认 hash 模式渲染 # 开头的 href', async () => {
+  it('按 history 模式渲染 href', async () => {
     const { container, mount } = await mountApp()
 
     expect(anchorsOf(container).map((link) => link.getAttribute('href')))
-      .toEqual(['#/events/7?page=3', '#/events/8', '#/events/9', '#/events/11'])
+      .toEqual(['/events/7?page=3', '/events/8', '/events/9', '/events/11'])
 
     await act(async () => { await mount.unmount() })
   })
@@ -149,7 +147,7 @@ describe('Link', () => {
       hash: undefined,
       replace: true,
     })
-    await waitFor(() => { expect(window.location.hash).toBe('#/events/9') })
+    await waitFor(() => { expect(window.location.pathname).toBe('/events/9') })
 
     await act(async () => { await mount.unmount() })
   })
@@ -165,7 +163,7 @@ describe('Link', () => {
     click(blank as Element)
     click(blocked as Element)
     expect(spy).not.toHaveBeenCalled()
-    expect(window.location.hash).toBe('')
+    expect(window.location.pathname).toBe('/')
 
     await act(async () => { await mount.unmount() })
   })
@@ -178,7 +176,7 @@ describe('navigate 携带 search', () => {
     await act(async () => {
       captured?.navigate('/events/:id', { params: { id: 12 }, search: { page: 2, keyword: 'x' } })
     })
-    await waitFor(() => { expect(window.location.hash).toBe('#/events/12?page=2&keyword=x') })
+    await waitFor(() => { expect(`${window.location.pathname}${window.location.search}`).toBe('/events/12?page=2&keyword=x') })
 
     await act(async () => { await mount.unmount() })
   })
@@ -197,7 +195,7 @@ describe('useNavigate', () => {
       hash: undefined,
       replace: false,
     })
-    await waitFor(() => { expect(window.location.hash).toBe('#/events/10') })
+    await waitFor(() => { expect(window.location.pathname).toBe('/events/10') })
 
     await act(async () => { await mount.unmount() })
   })

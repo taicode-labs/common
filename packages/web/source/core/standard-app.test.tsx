@@ -18,8 +18,8 @@ function pageOf(content: string): () => ReactElement {
   }
 }
 
-beforeEach(() => { window.location.hash = '' })
-afterEach(() => { window.location.hash = '' })
+beforeEach(() => { window.history.replaceState({}, '', '/') })
+afterEach(() => { window.history.replaceState({}, '', '/') })
 
 describe('标准应用 ui 槽位', () => {
   it('search 解析失败时 match() 不抛错，并暴露 searchError 与完整参数', async () => {
@@ -37,7 +37,7 @@ describe('标准应用 ui 槽位', () => {
       )
     }
 
-    window.location.hash = '/lab/demo/child/7?fail=oops'
+    window.history.replaceState({}, '', '/lab/demo/child/7?fail=oops')
     const container = document.createElement('div')
     const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
       routes: [defineRoute({
@@ -75,7 +75,7 @@ describe('标准应用 ui 槽位', () => {
       return <main>ancestor-boundary:{view?.path}</main>
     }
 
-    window.location.hash = '/layouts/boom'
+    window.history.replaceState({}, '', '/layouts/boom')
     const container = document.createElement('div')
     const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
       routes: [defineRoute({
@@ -92,40 +92,30 @@ describe('标准应用 ui 槽位', () => {
     await act(async () => { await mount.unmount() })
   })
 
-  it('整条链都没有 error 时落到 ui.error', async () => {
+  it('整条链都没有 error 时用内核内置兜底页', async () => {
     function Boom(): ReactElement {
       throw new Error('根级炸了')
     }
 
-    function RootFallback({ error }: { readonly error: unknown }): ReactElement {
-      return <main>root-ui-error:{error instanceof Error ? error.message : String(error)}</main>
-    }
-
-    window.location.hash = '/boom'
+    window.history.replaceState({}, '', '/boom')
     const container = document.createElement('div')
     const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
       routes: [defineRoute({ path: '/boom', title: '出错', component: Boom })],
-      ui: { error: RootFallback },
     }), { container, env: {} }))
 
-    await waitFor(() => { expect(container.textContent).toContain('root-ui-error:根级炸了') })
+    await waitFor(() => { expect(container.textContent).toContain('页面渲染失败') })
 
     await act(async () => { await mount.unmount() })
   })
 
-  it('未匹配路径使用 ui.notFound', async () => {
-    function NotFound({ path }: { readonly path: string }): ReactElement {
-      return <main>not-found:{path}</main>
-    }
-
-    window.location.hash = '/missing'
+  it('未匹配路径使用内核内置 404', async () => {
+    window.history.replaceState({}, '', '/missing')
     const container = document.createElement('div')
     const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
       routes: [defineRoute({ path: '/', title: '首页', component: pageOf('home') })],
-      ui: { notFound: NotFound },
     }), { container, env: {} }))
 
-    await waitFor(() => { expect(container.textContent).toContain('not-found:/missing') })
+    await waitFor(() => { expect(container.textContent).toContain('没有这个页面：/missing') })
 
     await act(async () => { await mount.unmount() })
   })
@@ -147,7 +137,7 @@ describe('标准应用 ui 槽位', () => {
       return <main>ancestor-boundary</main>
     }
 
-    window.location.hash = '/parent/child'
+    window.history.replaceState({}, '', '/parent/child')
     const container = document.createElement('div')
     const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
       routes: [defineRoute({
@@ -175,7 +165,7 @@ describe('core 提供的基础能力', () => {
   it('路由节点用内置 Suspense 托管 React.lazy 页面', async () => {
     const LazyPage = lazy(async () => ({ default: () => <main>lazy-page</main> }))
 
-    window.location.hash = '/lazy'
+    window.history.replaceState({}, '', '/lazy')
     const container = document.createElement('div')
     const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
       routes: [defineRoute({
@@ -224,7 +214,7 @@ describe('core 运行时视图', () => {
       )
     }
 
-    window.location.hash = '/items/1'
+    window.history.replaceState({}, '', '/items/1')
     const container = document.createElement('div')
     const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
       routes: [defineRoute({ path: '/items/:id', title: '详情', meta: { permission: 'item:read' }, component: Detail })],
@@ -247,7 +237,7 @@ describe('core 运行时视图', () => {
       return <main>page<button onClick={() => { core.toaster.success('已保存') }}>save</button></main>
     }
 
-    window.location.hash = '/'
+    window.history.replaceState({}, '', '/')
     const container = document.createElement('div')
     // sonner 把 toast 挂到 document.body，容器必须真正在文档里
     document.body.appendChild(container)
@@ -272,7 +262,7 @@ describe('core 运行时视图', () => {
       return <main>guide<button onClick={() => { core.router.navigate('/missing') }}>leave</button></main>
     }
 
-    window.location.hash = '/docs/guide'
+    window.history.replaceState({}, '', '/docs/guide')
     const container = document.createElement('div')
     const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
       routes: [defineRoute({
@@ -316,11 +306,7 @@ describe('core 运行时视图', () => {
   })
 
   it('首屏 loader 失败记进 startupErrors，页面照常渲染错误边界', async () => {
-    function LoaderFallback({ error }: { readonly error: unknown }): ReactElement {
-      return <main>loader-error:{error instanceof Error ? error.message : String(error)}</main>
-    }
-
-    window.location.hash = '/'
+    window.history.replaceState({}, '', '/')
     const container = document.createElement('div')
     const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
       routes: [defineRoute({
@@ -329,10 +315,9 @@ describe('core 运行时视图', () => {
         component: pageOf('home'),
         loader: () => { throw new Error('首屏取数失败') },
       })],
-      ui: { error: LoaderFallback },
     }), { container, env: {} }))
 
-    await waitFor(() => { expect(container.textContent).toContain('loader-error:首屏取数失败') })
+    await waitFor(() => { expect(container.textContent).toContain('页面渲染失败') })
     expect(mount.handle.startupErrors).toHaveLength(1)
     expect(String((mount.handle.startupErrors[0] as Error).message)).toContain('首屏取数失败')
 

@@ -22,8 +22,8 @@ function layoutOf(content: string): (props: { readonly children?: ReactNode }) =
   }
 }
 
-beforeEach(() => { window.location.hash = '' })
-afterEach(() => { window.location.hash = '' })
+beforeEach(() => { window.history.replaceState({}, '', '/') })
+afterEach(() => { window.history.replaceState({}, '', '/') })
 
 describe('defineWeb guards', () => {
   it('只由命中的叶子执行一次，拿到合并后的 meta、完整参数与 uses 里的 service', async () => {
@@ -43,7 +43,7 @@ describe('defineWeb guards', () => {
       },
     })
 
-    window.location.hash = '/projects/demo/reports/7?tab=open#top'
+    window.history.replaceState({}, '', '/projects/demo/reports/7?tab=open#top')
     const container = document.createElement('div')
     const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
       guards: [record],
@@ -88,7 +88,7 @@ describe('defineWeb guards', () => {
     })
     const last = defineGuard({ run: ({ path }) => { order.push(`last:${path}`) } })
 
-    window.location.hash = '/private'
+    window.history.replaceState({}, '', '/private')
     const container = document.createElement('div')
     const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
       guards: [first, gate, last],
@@ -128,7 +128,7 @@ describe('defineWeb guards', () => {
         : undefined),
     })
 
-    window.location.hash = '/private'
+    window.history.replaceState({}, '', '/private')
     const container = document.createElement('div')
     const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
       guards: [gate],
@@ -139,7 +139,7 @@ describe('defineWeb guards', () => {
     }), { container, env: {} }))
 
     await waitFor(() => { expect(container.textContent).toContain('login') })
-    expect(decodeURIComponent(window.location.hash)).toContain('redirect=/private')
+    expect(decodeURIComponent(window.location.search)).toContain('redirect=/private')
 
     await act(async () => { await mount.unmount() })
   })
@@ -148,7 +148,7 @@ describe('defineWeb guards', () => {
     const paths: string[] = []
     const record = defineGuard({ run: ({ path }) => { paths.push(path) } })
 
-    window.location.hash = '/go'
+    window.history.replaceState({}, '', '/go')
     const container = document.createElement('div')
     const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
       guards: [record],
@@ -164,24 +164,19 @@ describe('defineWeb guards', () => {
     await act(async () => { await mount.unmount() })
   })
 
-  it('守卫抛错进入错误槽：链上没声明 error 时落到 ui.error', async () => {
-    function RootFallback({ error }: { readonly error: unknown }): ReactElement {
-      return <main>guard-error:{error instanceof Error ? error.message : String(error)}</main>
-    }
-
+  it('守卫抛错进入错误槽：链上没声明 error 时用内核内置兜底页', async () => {
     const boom = defineGuard({
       run: () => { throw new Error('守卫炸了') },
     })
 
-    window.location.hash = '/'
+    window.history.replaceState({}, '', '/')
     const container = document.createElement('div')
     const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
       guards: [boom],
       routes: [defineRoute({ path: '/', title: '首页', component: pageOf('home') })],
-      ui: { error: RootFallback },
     }), { container, env: {} }))
 
-    await waitFor(() => { expect(container.textContent).toContain('guard-error:守卫炸了') })
+    await waitFor(() => { expect(container.textContent).toContain('页面渲染失败') })
 
     await act(async () => { await mount.unmount() })
   })

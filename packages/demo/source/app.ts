@@ -18,15 +18,13 @@ export const app = defineWeb(browserPlatform, {
   services: [todos, todosStats, labReady],
   routes,
   shell,
-  ui: {
-    // 英文语言包只作为 type 引入：key 的类型由它推断，运行时按需加载
-    i18n: defineI18n<typeof english>({
-      defaultLocale: 'zh-CN',
-      locales: {
-        en: () => import('./locales/en.json').then((module) => module.default),
-      },
-    }),
-  },
+  // 英文语言包只作为 type 引入：key 的类型由它推断，运行时按需加载
+  i18n: defineI18n<typeof english>({
+    defaultLocale: 'zh-CN',
+    locales: {
+      en: () => import('./locales/en.json').then((module) => module.default),
+    },
+  }),
 })
 
 /** 应用类型：页面用它给 useCore 标出 env 与可消费的 service */

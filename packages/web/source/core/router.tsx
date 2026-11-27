@@ -2,7 +2,6 @@ import {
   Outlet,
   RouterProvider,
   createBrowserHistory,
-  createHashHistory,
   createMemoryHistory,
   createRootRoute,
   createRoute,
@@ -37,7 +36,6 @@ import type { WebI18nConfig } from './i18n.js'
 import type { WebLogEntry } from './logger.js'
 import type { Platform } from './platform.js'
 import type { WebToast } from './toast.js'
-import type { WebThemeConfig } from './theme.js'
 import type { WebRouterMode } from './url.js'
 import type { WebApp, WebAppEnv, WebAppServices } from './app.js'
 import type {
@@ -49,7 +47,6 @@ import type {
   WebRouteComponentRef,
   WebRouteErrorComponent,
   WebRouteHead,
-  WebRouteNotFoundComponent,
   WebRoutePageMatch,
   WebRoutePlanNode,
   WebRouteSummary,
@@ -222,33 +219,6 @@ export function useRouteMatch(): WebRouteMatchView | undefined {
   )
 }
 
-/**
- * 标准应用的界面兜底槽位：由 `defineWeb` 的 `ui` 槽位传入，路由级声明优先于这里。
- *
- * 这些是每个 web 应用都要处理、但没有业务含义的公共细节：错误页、404、加载态、
- * 全局 Toaster、主题与语言。内核负责在正确的时机渲染 / 挂载，应用只决定长什么样、
- * 有哪些语言文案。
- */
-export interface WebRouterUi<I18n extends WebI18nConfig = WebI18nConfig> {
-  /** 链上没有任何 `error` 时由根路由渲染 */
-  readonly error?: WebRouteErrorComponent
-  /** 未匹配路径时由根路由渲染；默认内置文案 */
-  readonly notFound?: WebRouteNotFoundComponent
-  /** 路由懒加载 / Suspense 的默认加载态；节点自己的 `loading` 优先 */
-  readonly loading?: ReactNode
-  /** 全局 Toaster，默认挂内置的 sonner Toaster；传 false 关闭 */
-  readonly toaster?: ReactNode | false
-  /** 主题：持久化键、默认值、暗色 class；不传则跟随系统、键为 `web-theme` */
-  readonly theme?: WebThemeConfig
-  /** 语言包与默认语言；不传时 `t(key, fallback)` 直接返回兜底文案 */
-  readonly i18n?: I18n
-}
-
-/** 浏览器地址策略：`hash`（默认，兼容静态托管）或 `history`（需要 SPA fallback） */
-export interface WebRouterConfig {
-  readonly mode?: WebRouterMode
-}
-
 export interface WebRouterOptions {
   readonly plan: readonly WebRoutePlanNode[]
   readonly services: Readonly<Record<string, unknown>>
@@ -256,11 +226,10 @@ export interface WebRouterOptions {
   readonly shell?: WebShell
   /** 应用级守卫；已归一化（函数形态统一成 `{ uses, run }`） */
   readonly guards?: readonly WebGuardTask[]
-  readonly ui?: WebRouterUi
+  /** 语言包声明；不传时 `t(key, fallback)` 直接返回兜底文案 */
+  readonly i18n?: WebI18nConfig
   /** 宿主平台；省略时使用浏览器默认实现 */
   readonly platform?: Platform
-  /** 浏览器地址策略；SSR / SSG 始终用内存 history，不受这里影响 */
-  readonly mode?: WebRouterMode
   /**
    * SSR / SSG：用内存 history 从该 URL 开始，不读浏览器地址栏。
    *
@@ -404,7 +373,6 @@ interface RouteStaticData {
 interface RootConfig {
   readonly router: WebRouter
   readonly shell?: WebShell
-  readonly ui?: WebRouterUi
 }
 
 const RootConfigContext = createContext<RootConfig | null>(null)
@@ -509,7 +477,6 @@ function servicesFor(
  */
 function RouteNodeView(): ReactElement {
   const compiled = useNode()
-  const config = useContext(RootConfigContext)
   // 引擎的泛型需要整棵注册过的路由树，这里只用到最近匹配的少量字段，直接按形状取。
   const match = useMatch({
     select: (item: { readonly params: unknown; readonly loaderData?: unknown }) => ({
@@ -524,8 +491,8 @@ function RouteNodeView(): ReactElement {
   if (Component === undefined) {
     throw new Error(`[web] 页面路由 "${compiled.plan.fullPath}" 没有绑定组件`)
   }
-  // 节点自己的 loading 优先，其次是应用级 ui.loading；两者都没有时用内置加载态
-  const fallback = (compiled.plan.route as WebAppPageRoute).loading ?? config?.ui?.loading ?? DEFAULT_LOADING
+  // 节点自己声明的 loading 优先，没有时用内核内置加载态
+  const fallback = (compiled.plan.route as WebAppPageRoute).loading ?? DEFAULT_LOADING
   const hasChildren = compiled.plan.children.length > 0
   const props = {
     params: pickParams(match.params, compiled.plan.ownParamKeys),
@@ -566,12 +533,9 @@ function RootShellView(): ReactElement {
   return createElement(config.shell, { router: config.router, children: createElement(Outlet) })
 }
 
-/** 未匹配路径由根路由接管：优先应用级 `ui.notFound` */
+/** 未匹配路径由根路由接管：用内核内置 404 */
 function RootNotFoundView(): ReactElement {
-  const config = useContext(RootConfigContext)
   const path = useRouterState({ select: (state) => state.location.pathname })
-  const Component = config?.ui?.notFound
-  if (Component !== undefined) return createElement(Component, { path })
   return <div className="p-6 text-sm text-muted-foreground">没有这个页面：{path}</div>
 }
 
@@ -585,22 +549,16 @@ function RouteErrorView(props: { readonly error: unknown; readonly reset?: () =>
   return <div className="p-6 text-sm text-muted-foreground">页面渲染失败</div>
 }
 
-/** 应用级兜底：整条链都没有声明 `error` 时由根路由接管，优先用 `ui.error` */
-function RootErrorView(props: { readonly error: unknown; readonly reset?: () => void }): ReactElement {
-  const config = useContext(RootConfigContext)
-  const Component = config?.ui?.error
-  if (Component !== undefined) {
-    return createElement(Component, { error: props.error, reset: props.reset ?? (() => {}) })
-  }
+/** 应用级兜底：整条链都没有声明 `error` 时由根路由接管 */
+function RootErrorView(): ReactElement {
   return <div className="p-6 text-sm text-muted-foreground">页面渲染失败</div>
 }
 
-/** 路径没匹配上时 TanStack 交给就近节点；这里统一按当前路径展示 */
+/** 路径没匹配上时 TanStack 交给就近节点；节点声明了 notFound 就用它，否则内置文案 */
 function RouteNotFoundView(): ReactElement {
   const compiled = useNode()
-  const config = useContext(RootConfigContext)
   const path = useRouterState({ select: (state) => state.location.pathname })
-  const Component = compiled.plan.route.notFound ?? config?.ui?.notFound
+  const Component = compiled.plan.route.notFound
   if (Component !== undefined) return createElement(Component, { path })
   return <div className="p-6 text-sm text-muted-foreground">没有这个页面：{path}</div>
 }
@@ -988,7 +946,8 @@ function fillPathPattern(path: string, params: WebHrefOptions['params']): string
 }
 
 export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
-  const mode: WebRouterMode = options.mode ?? 'hash'
+  // 地址策略固定为 history：不带 `#` 的地址是应用的常态，静态托管靠宿主 SPA fallback
+  const mode: WebRouterMode = 'history'
   const searchSchemas = new Map<string, WebSearchSchema<unknown> | undefined>()
   const indexSearches = (nodes: readonly WebRoutePlanNode[]): void => {
     for (const node of nodes) {
@@ -1036,7 +995,7 @@ export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
     // 测试环境与生产环境表现一致。
     isServer,
     history: options.url === undefined
-      ? (mode === 'history' ? createBrowserHistory() : createHashHistory())
+      ? createBrowserHistory()
       : createMemoryHistory({ initialEntries: [options.url] }),
     parseSearch: (raw: string) => Object.fromEntries(new URLSearchParams(raw)),
     // 引擎把返回值直接拼在 pathname 后面，`?` 要由这里补上
@@ -1106,27 +1065,23 @@ export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
   }
 
   const core: RuntimeCore = { env: options.env, router, services: options.services, toaster, platform }
-  // 标准应用的公共细节由内核挂一次：主题与语言在最外层（页面、外壳、错误页、Toaster
-  // 都能用）；应用级错误页 / 404 / 加载态走 Context；Toaster 挂在路由树旁边
-  // （默认内置并跟随主题，`ui.toaster: false` 可关闭）。
-  const toasterElement = options.ui?.toaster === false
-    ? null
-    : (options.ui?.toaster ?? createElement(DefaultToaster))
+  // 标准应用的公共细节由内核挂一次，应用不参与配置：主题与语言在最外层（页面、外壳、
+  // 错误页、Toaster 都能用），Toaster 挂在路由树旁边并跟随主题。
   const element = (
     <WebCoreContext.Provider value={core}>
-      <WebI18nProvider config={options.ui?.i18n} platform={platform}>
-        <WebThemeProvider config={options.ui?.theme} platform={platform}>
-          <RootConfigContext.Provider value={{ router, shell: options.shell, ui: options.ui }}>
+      <WebI18nProvider config={options.i18n} platform={platform}>
+        <WebThemeProvider platform={platform}>
+          <RootConfigContext.Provider value={{ router, shell: options.shell }}>
             {/* 首次提交后触发 ready；SSR 没有 effect，ready 不会在服务端执行 */}
             <FirstCommitSignal onCommit={options.onFirstCommit} />
             {/* 整个应用（外壳、路由出口、Toaster 所在层）也在内核边界内：渲染错误由
-                `ui.error` 兜底，业务不需要自己包 Provider 或错误边界。 */}
+                内置兜底页接管，业务不需要自己包 Provider 或错误边界。 */}
             <WebErrorBoundary
               onError={(error) => { logger.error('应用渲染失败', error) }}
-              fallback={(error, reset) => <RootErrorView error={error} reset={reset} />}
+              fallback={() => <RootErrorView />}
             >
               <RouterProvider router={engine as never} />
-              {toasterElement}
+              <DefaultToaster />
             </WebErrorBoundary>
             <ErrorLogDock />
           </RootConfigContext.Provider>

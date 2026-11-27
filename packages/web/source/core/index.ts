@@ -97,7 +97,6 @@ export type {
   WebAppI18nKeys,
   WebAppServices,
   WebAppStores,
-  WebAppUi,
   WebModuleGetter,
   WebShellContext,
   WebShellDefinition,
@@ -171,7 +170,6 @@ export type {
   WebNavigateOptions,
   WebRouteMatchView,
   WebRouter,
-  WebRouterConfig,
   WebShellProps,
 } from './router.js'
 

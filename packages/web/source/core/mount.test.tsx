@@ -27,11 +27,11 @@ function route(path: string, component: () => ReactElement, title = path): WebAp
 }
 
 beforeEach(() => {
-  window.location.hash = ''
+  window.history.replaceState({}, '', '/')
   // 错误日志是应用级单例，避免上一个用例的错误触发下一个用例的下载浮层
   logger.clear()
 })
-afterEach(() => { window.location.hash = '' })
+afterEach(() => { window.history.replaceState({}, '', '/') })
 
 describe('mountWebApp', () => {
   it('挂载内置根应用，卸载时逆拓扑序释放模块', async () => {
@@ -276,7 +276,7 @@ describe('mountWebApp', () => {
       return <main>{params.id}:{search.page}:{data.label}:{current.title}</main>
     }
 
-    window.location.hash = '/items/42?page=2'
+    window.history.replaceState({}, '', '/items/42?page=2')
     const container = document.createElement('div')
     const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
       services: [settings],
@@ -299,7 +299,7 @@ describe('mountWebApp', () => {
       return <section data-layout="app"><header>chrome</header>{children}</section>
     }
 
-    window.location.hash = '/layouts/a'
+    window.history.replaceState({}, '', '/layouts/a')
     const container = document.createElement('div')
     const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
       routes: [defineRoute({
@@ -326,7 +326,7 @@ describe('mountWebApp', () => {
       )
     }
 
-    window.location.hash = '/layouts/a'
+    window.history.replaceState({}, '', '/layouts/a')
     const container = document.createElement('div')
     const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
       routes: [defineRoute({
@@ -346,7 +346,7 @@ describe('mountWebApp', () => {
     expect(container.textContent).toContain('layout:1')
 
     await act(async () => {
-      window.location.hash = '/layouts/b'
+      window.history.replaceState({}, '', '/layouts/b')
       window.dispatchEvent(new HashChangeEvent('hashchange'))
     })
     await waitFor(() => { expect(container.textContent).toContain('second') })
@@ -366,7 +366,7 @@ describe('mountWebApp', () => {
       )
     }
 
-    window.location.hash = '/first'
+    window.history.replaceState({}, '', '/first')
     const container = document.createElement('div')
     const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
       routes: [
@@ -381,7 +381,7 @@ describe('mountWebApp', () => {
     expect(container.textContent).toContain('first:1')
 
     await act(async () => {
-      window.location.hash = '/second'
+      window.history.replaceState({}, '', '/second')
       window.dispatchEvent(new HashChangeEvent('hashchange'))
     })
     await waitFor(() => { expect(container.textContent).toBe('second') })
@@ -416,7 +416,7 @@ describe('mountWebApp', () => {
       ],
     })
 
-    window.location.hash = '/about'
+    window.history.replaceState({}, '', '/about')
     const container = document.createElement('div')
     const mount = await act(async () => mountWebApp(app, { container, env: {} }))
 
@@ -433,7 +433,7 @@ describe('mountWebApp', () => {
       return <div data-layout="app">{children}</div>
     }
 
-    window.location.hash = '/layouts/lazy'
+    window.history.replaceState({}, '', '/layouts/lazy')
     const container = document.createElement('div')
     const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
       routes: [
@@ -470,7 +470,7 @@ describe('mountWebApp', () => {
     }
     const AboutLazy = lazy(async () => ({ default: About }))
 
-    window.location.hash = '/about'
+    window.history.replaceState({}, '', '/about')
     const container = document.createElement('div')
     const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
       routes: [
@@ -599,7 +599,7 @@ describe('mountWebApp', () => {
       children: [defineRoute({ path: 'a', title: '页面', component: page })],
     })]
 
-    window.location.hash = '/layouts/a'
+    window.history.replaceState({}, '', '/layouts/a')
     const container = document.createElement('div')
     const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, { routes: routes(pageOf('v1')), shell }), { container, env: {} }))
 

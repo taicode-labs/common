@@ -21,7 +21,7 @@ import type { WebGuard, WebGuardTask, WebRequestContext } from './guard.js'
 import type { WebI18nConfig, WebI18nKeys } from './i18n.js'
 import type { WebLayer } from './layers.js'
 import type { Platform } from './platform.js'
-import type { WebRouterConfig, WebRouterFactory, WebRouterRuntime, WebRouterUi, WebShell } from './router.js'
+import type { WebRouterFactory, WebRouterRuntime, WebShell } from './router.js'
 import type { WebAppRoute, WebRouteLoaderDefinition, WebRoutePlanNode } from './route.js'
 import type { ModuleNode, ModulePlan } from '@taicode/common-base/module'
 import type { ReactElement } from 'react'
@@ -97,13 +97,6 @@ export function defineWebShell<Uses extends readonly WebServiceModule[] = []>(de
  * 根应用与 router 由 common 内置，不需要用户再写 `react:router` / `react:app`；
  * `routes` 直接声明每个 path 下的组件，`shell` 只负责布局和全局包装。
  */
-/**
- * 标准应用的公共界面兜底：每个应用都要处理、但没有业务含义的细节。
- *
- * 路由级声明优先（节点 `loading` / `error`），应用级只兜底；Toaster 由内核挂一次。
- */
-export type WebAppUi<I18n extends WebI18nConfig = WebI18nConfig> = WebRouterUi<I18n>
-
 export interface WebAppDefinition<
   Clients extends readonly WebClientModule[] = readonly WebClientModule[],
   Services extends readonly WebServiceModule[] = readonly WebServiceModule[],
@@ -128,20 +121,18 @@ export interface WebAppDefinition<
   /** 可选外壳：布局、导航、全局 Provider；页面内容通过 children 传入 */
   readonly shell?: WebShellFactory
   /**
-   * 路由运行配置：浏览器地址用 hash 还是 history。
-   *
-   * 不传时用 hash（静态托管无需额外配置）；history 模式需要宿主的 SPA fallback。
-   */
-  readonly router?: WebRouterConfig
-  /**
    * 应用级守卫：每次页面导航按注册顺序执行，读取节点合并后的 `meta` 决定放行或重定向。
    *
    * 守卫用 `uses` 声明依赖的 service，这些依赖会并入路由模块的依赖边；依赖本身仍须
    * 登记在 `services` 槽位。
    */
   readonly guards?: readonly WebGuard[]
-  /** 错误页、404、加载态与全局 Toaster 的应用级兜底 */
-  readonly ui?: WebAppUi<I18n>
+  /**
+   * 语言包声明：默认语言与按需加载的语言脚本。
+   *
+   * 不传时 `t(key, fallback)` 直接返回代码里的兜底文案。
+   */
+  readonly i18n?: I18n
 }
 
 /** 能读 `env` 的模块（store / client）上标注的 `Env`（`defineWebModule` 的最后一个泛型） */
@@ -207,30 +198,6 @@ export type WebAppI18n<App extends WebApp> = App[typeof WEB_APP_I18N]
 
 /** `typeof app` 可用的词条 key；`useI18n<App>()` 用它约束 `t` */
 export type WebAppI18nKeys<App extends WebApp> = WebI18nKeys<WebAppI18n<App>>
-
-function assertUi(definition: WebAppDefinition): void {
-  const ui = definition.ui
-  if (ui === undefined) return
-  if (ui === null || typeof ui !== 'object' || Array.isArray(ui)) {
-    throw new Error('[web] defineWeb 的 ui 必须是对象')
-  }
-  if (ui.error !== undefined && typeof ui.error !== 'function') {
-    throw new Error('[web] defineWeb 的 ui.error 必须是组件')
-  }
-  if (ui.notFound !== undefined && typeof ui.notFound !== 'function') {
-    throw new Error('[web] defineWeb 的 ui.notFound 必须是组件')
-  }
-}
-
-function assertRouterConfig(config: WebRouterConfig | undefined): void {
-  if (config === undefined) return
-  if (config === null || typeof config !== 'object' || Array.isArray(config)) {
-    throw new Error('[web] defineWeb 的 router 必须是对象')
-  }
-  if (config.mode !== undefined && config.mode !== 'hash' && config.mode !== 'history') {
-    throw new Error(`[web] router.mode 只能是 "hash" 或 "history"，收到 ${String(config.mode)}`)
-  }
-}
 
 function assertGuards(guards: readonly WebGuard[] | undefined): void {
   if (guards === undefined) return
@@ -303,8 +270,6 @@ export function defineWeb<
   assertSlot('clients', 'client', definition.clients)
   assertSlot('services', 'service', definition.services)
   assertGuards(definition.guards)
-  assertRouterConfig(definition.router)
-  assertUi(definition)
   routePlanOf(definition.routes)
 
   return { platform, definition } as WebApp<DefinitionEnv<Stores, Clients>, Clients, Services, I18n, Stores>
@@ -421,8 +386,7 @@ function createRootModule(options: RootModuleOptions): WebRootModule<'app', Reac
       platform,
       shell,
       guards,
-      ui: definition.ui,
-      ...(definition.router?.mode === undefined ? {} : { mode: definition.router.mode }),
+      ...(definition.i18n === undefined ? {} : { i18n: definition.i18n }),
       ...(url === undefined ? {} : { url }),
       ...(request === undefined ? {} : { request }),
       onFirstCommit,
