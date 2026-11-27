@@ -21,7 +21,7 @@ import type { WebGuard, WebGuardTask, WebRequestContext } from './guard.js'
 import type { WebI18nConfig, WebI18nKeys } from './i18n.js'
 import type { WebLayer } from './layers.js'
 import type { Platform } from './platform.js'
-import type { WebRouterFactory, WebRouterRuntime, WebRouterUi, WebShell } from './router.js'
+import type { WebRouterConfig, WebRouterFactory, WebRouterRuntime, WebRouterUi, WebShell } from './router.js'
 import type { WebAppRoute, WebRouteLoaderDefinition, WebRoutePlanNode } from './route.js'
 import type { ModuleNode, ModulePlan } from '@taicode/common-base/module'
 import type { ReactElement } from 'react'
@@ -128,6 +128,12 @@ export interface WebAppDefinition<
   /** 可选外壳：布局、导航、全局 Provider；页面内容通过 children 传入 */
   readonly shell?: WebShellFactory
   /**
+   * 路由运行配置：浏览器地址用 hash 还是 history。
+   *
+   * 不传时用 hash（静态托管无需额外配置）；history 模式需要宿主的 SPA fallback。
+   */
+  readonly router?: WebRouterConfig
+  /**
    * 应用级守卫：每次页面导航按注册顺序执行，读取节点合并后的 `meta` 决定放行或重定向。
    *
    * 守卫用 `uses` 声明依赖的 service，这些依赖会并入路由模块的依赖边；依赖本身仍须
@@ -216,6 +222,16 @@ function assertUi(definition: WebAppDefinition): void {
   }
 }
 
+function assertRouterConfig(config: WebRouterConfig | undefined): void {
+  if (config === undefined) return
+  if (config === null || typeof config !== 'object' || Array.isArray(config)) {
+    throw new Error('[web] defineWeb 的 router 必须是对象')
+  }
+  if (config.mode !== undefined && config.mode !== 'hash' && config.mode !== 'history') {
+    throw new Error(`[web] router.mode 只能是 "hash" 或 "history"，收到 ${String(config.mode)}`)
+  }
+}
+
 function assertGuards(guards: readonly WebGuard[] | undefined): void {
   if (guards === undefined) return
   if (!Array.isArray(guards)) {
@@ -287,6 +303,7 @@ export function defineWeb<
   assertSlot('clients', 'client', definition.clients)
   assertSlot('services', 'service', definition.services)
   assertGuards(definition.guards)
+  assertRouterConfig(definition.router)
   assertUi(definition)
   routePlanOf(definition.routes)
 
@@ -405,6 +422,7 @@ function createRootModule(options: RootModuleOptions): WebRootModule<'app', Reac
       shell,
       guards,
       ui: definition.ui,
+      ...(definition.router?.mode === undefined ? {} : { mode: definition.router.mode }),
       ...(url === undefined ? {} : { url }),
       ...(request === undefined ? {} : { request }),
       onFirstCommit,

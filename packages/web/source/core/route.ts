@@ -460,6 +460,33 @@ export type RouteSearchOf<
   Path extends RoutePagePath<Routes>,
 > = PageEntry<Routes, Path> extends { search: infer Search } ? Search : DefaultSearch
 
+/** 有必填键的参数对象不能省略；全可选或没有参数时可以省略 `params` */
+type HasRequiredKey<T> = {} extends T ? never : T
+
+type TargetParamsField<Params> = [HasRequiredKey<Params>] extends [never]
+  ? { readonly params?: Params }
+  : { readonly params: Params }
+
+type TargetSearchOf<Routes extends readonly WebAppRoute[], Path extends string> =
+  Path extends RoutePagePath<Routes> ? RouteSearchOf<Routes, Path> : DefaultSearch
+
+/**
+ * 导航目标：`Link` / `useNavigate` / `router.href` / `router.navigate` 共用同一份形状。
+ *
+ * `to` 是路由声明的路径模式（可以带 `:id` 占位），参数按模式推导：路径里有必填段时
+ * `params` 必填，全可选或没有参数时可以省略。
+ */
+export type WebRouteTarget<Routes extends readonly WebAppRoute[]> =
+  RoutePath<Routes> extends infer Path extends string
+    ? {
+        readonly to: Path
+        readonly search?: TargetSearchOf<Routes, Path>
+        readonly hash?: string
+        /** `true` 时用替换而不是压栈 */
+        readonly replace?: boolean
+      } & TargetParamsField<RouteTargetParamsOf<Routes, Path>>
+    : never
+
 export type RouteDataOf<
   Routes extends readonly WebAppRoute[],
   Path extends RoutePagePath<Routes>,

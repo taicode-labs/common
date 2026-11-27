@@ -1,6 +1,7 @@
 import {
   Outlet,
   RouterProvider,
+  createBrowserHistory,
   createHashHistory,
   createMemoryHistory,
   createRootRoute,
@@ -28,6 +29,7 @@ import { errorLogFilename, logger } from './logger.js'
 import { browserPlatform } from './platform.js'
 import { WebThemeProvider, useTheme } from './theme.js'
 import { toaster } from './toast.js'
+import { buildHref, serializeQuery } from './url.js'
 
 import type { WebViewOf } from './define.js'
 import type { WebGuardTask, WebRequestContext } from './guard.js'
@@ -36,6 +38,7 @@ import type { WebLogEntry } from './logger.js'
 import type { Platform } from './platform.js'
 import type { WebToast } from './toast.js'
 import type { WebThemeConfig } from './theme.js'
+import type { WebRouterMode } from './url.js'
 import type { WebApp, WebAppEnv, WebAppServices } from './app.js'
 import type {
   WebAppGroupRoute,
@@ -51,9 +54,24 @@ import type {
   WebRoutePlanNode,
   WebRouteSummary,
 } from './route.js'
-import type { WebSearchSchema } from './search.js'
+import type { WebSearchInput, WebSearchSchema } from './search.js'
 import type { AnyRoute, AnyRouter } from '@tanstack/react-router'
 import type { ComponentType, ReactElement, ReactNode } from 'react'
+
+/** 生成地址时的结构化参数：`path` 里对应的 `:name` / `:name?` 占位由 params 填充 */
+export interface WebHrefOptions {
+  /** 填充路径参数；缺失必填段会抛错，缺失可选段会整段省略 */
+  readonly params?: Readonly<Record<string, string | number | undefined>>
+  /** 结构化查询；节点声明了 search 时按它的 serialize 写回 URL */
+  readonly search?: unknown
+  /** 锚点：不带 `#` */
+  readonly hash?: string
+}
+
+export interface WebNavigateOptions extends WebHrefOptions {
+  /** `true` 时替换当前历史记录而不是压栈（登录重定向等） */
+  readonly replace?: boolean
+}
 
 /** common 内置路由需要的最小能力；替换成其它引擎时保持这个形状即可 */
 export interface WebRouter {
@@ -64,7 +82,14 @@ export interface WebRouter {
   /** 当前命中的页面节点；没有匹配或仍停在重定向时是 undefined */
   match(): WebRouteMatchView | undefined
   subscribe(listener: () => void): () => void
-  navigate(path: string): void
+  /**
+   * 生成可以直接写进 `<a href>` 的地址。
+   *
+   * hash 模式返回 `#/x?...`，history 模式返回 `/x?...`；`Link` 用它保证中键 / 新标签页
+   * 打开的地址与 `navigate` 一致。
+   */
+  href(path: string, options?: WebHrefOptions): string
+  navigate(path: string, options?: WebNavigateOptions): void
   back(): void
   forward(): void
 }
@@ -219,6 +244,11 @@ export interface WebRouterUi<I18n extends WebI18nConfig = WebI18nConfig> {
   readonly i18n?: I18n
 }
 
+/** 浏览器地址策略：`hash`（默认，兼容静态托管）或 `history`（需要 SPA fallback） */
+export interface WebRouterConfig {
+  readonly mode?: WebRouterMode
+}
+
 export interface WebRouterOptions {
   readonly plan: readonly WebRoutePlanNode[]
   readonly services: Readonly<Record<string, unknown>>
@@ -229,6 +259,8 @@ export interface WebRouterOptions {
   readonly ui?: WebRouterUi
   /** 宿主平台；省略时使用浏览器默认实现 */
   readonly platform?: Platform
+  /** 浏览器地址策略；SSR / SSG 始终用内存 history，不受这里影响 */
+  readonly mode?: WebRouterMode
   /**
    * SSR / SSG：用内存 history 从该 URL 开始，不读浏览器地址栏。
    *
@@ -925,7 +957,61 @@ function readMatch(engine: AnyRouter): WebRouteMatchView | undefined {
   }
 }
 
+/** 按路径模式填充参数；可选段缺值整段省略，必填段缺值直接报错 */
+function fillPathPattern(path: string, params: WebHrefOptions['params']): string {
+  const filled: string[] = []
+
+  for (const segment of path.split('/')) {
+    const optional = /^:([^/?]+)\?$/.exec(segment)
+    if (optional !== null) {
+      const value = params?.[optional[1] as string]
+      if (value === undefined || value === '') continue
+      filled.push(encodeURIComponent(String(value)))
+      continue
+    }
+
+    const required = /^:([^/?]+)$/.exec(segment)
+    if (required !== null) {
+      const value = params?.[required[1] as string]
+      if (value === undefined || value === '') {
+        throw new Error(`[web] 路由 "${path}" 缺少必填参数 "${required[1]}"`)
+      }
+      filled.push(encodeURIComponent(String(value)))
+      continue
+    }
+
+    filled.push(segment)
+  }
+
+  const joined = filled.join('/')
+  return joined === '' ? '/' : joined
+}
+
 export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
+  const mode: WebRouterMode = options.mode ?? 'hash'
+  const searchSchemas = new Map<string, WebSearchSchema<unknown> | undefined>()
+  const indexSearches = (nodes: readonly WebRoutePlanNode[]): void => {
+    for (const node of nodes) {
+      if (node.kind === 'page') {
+        searchSchemas.set(node.fullPath, (node.route as WebAppPageRoute).search as WebSearchSchema<unknown> | undefined)
+      }
+      indexSearches(node.children)
+    }
+  }
+  indexSearches(options.plan)
+
+  /** 把「路径模式 + 结构化参数」折成 location 三要素；search 按节点声明序列化 */
+  const resolveTarget = (path: string, hrefOptions: WebHrefOptions = {}): { path: string; search: string; hash: string } => {
+    const pathname = fillPathPattern(path, hrefOptions.params)
+    const schema = searchSchemas.get(path)
+    const search = hrefOptions.search === undefined
+      ? ''
+      : serializeQuery(schema?.serialize === undefined
+        ? hrefOptions.search as WebSearchInput
+        : schema.serialize(hrefOptions.search))
+    const hash = hrefOptions.hash === undefined ? '' : hrefOptions.hash.replace(/^#/, '')
+    return { path: pathname, search, hash }
+  }
   const summaries = Object.freeze(collectSummaries(options.plan))
   // `url` 存在即本次装配是服务端渲染：用内存 history 复现该 URL，不读浏览器地址栏
   const isServer = options.url !== undefined
@@ -950,7 +1036,7 @@ export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
     // 测试环境与生产环境表现一致。
     isServer,
     history: options.url === undefined
-      ? createHashHistory()
+      ? (mode === 'history' ? createBrowserHistory() : createHashHistory())
       : createMemoryHistory({ initialEntries: [options.url] }),
     parseSearch: (raw: string) => Object.fromEntries(new URLSearchParams(raw)),
     stringifySearch: (search: Record<string, unknown>) => new URLSearchParams(search as Record<string, string>).toString(),
@@ -994,8 +1080,18 @@ export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
       listeners.add(listener)
       return () => { listeners.delete(listener) }
     },
-    navigate(path) {
-      engine.navigate({ to: path } as never)
+    href(path, hrefOptions) {
+      const target = resolveTarget(path, hrefOptions)
+      return buildHref(mode, target)
+    },
+    navigate(path, navigateOptions) {
+      const target = resolveTarget(path, navigateOptions)
+      const search = target.search === '' ? '' : `?${target.search}`
+      const hash = target.hash === '' ? '' : `#${encodeURIComponent(target.hash)}`
+      engine.navigate({
+        href: `${target.path}${search}${hash}`,
+        ...(navigateOptions?.replace === true ? { replace: true } : {}),
+      } as never)
     },
     back() {
       engine.history.back()

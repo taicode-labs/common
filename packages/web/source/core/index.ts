@@ -82,6 +82,7 @@ export type {
   WebRoutePlanNode,
   WebRouteRedirectMatch,
   WebRouteSummary,
+  WebRouteTarget,
 } from './route.js'
 
 export { defineWeb, defineWebShell, startWebApp } from './app.js'
@@ -166,7 +167,13 @@ export type {
 export { useCore, usePlatform, useRouteMatch, useRoutePath } from './router.js'
 export type {
   WebCore,
+  WebHrefOptions,
+  WebNavigateOptions,
   WebRouteMatchView,
   WebRouter,
+  WebRouterConfig,
   WebShellProps,
 } from './router.js'
+
+export { Link, useNavigate } from './navigation.js'
+export type { WebLinkProps, WebNavigate } from './navigation.js'

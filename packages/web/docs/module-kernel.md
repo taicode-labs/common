@@ -8,7 +8,7 @@ API 导出（8.5）。
 SSR / SSG 的首屏渲染已落地：`renderWeb(app, { url, env, headers?, signal? })` 装配一次、
 跑守卫与 loader、输出 HTML 与合并后的 `head`（8.4）；客户端注水与 service 快照脱水
 尚未实现。`ready` 生命周期阶段已落地（首次 React 提交后执行、不阻塞首屏，失败进
-`handle.readyErrors`）；P1 剩余的类型化导航与 `Routes` 透传见 5.13.9。
+`handle.readyErrors`）；类型化导航已落地，`WebApp` 透传 `Routes` 仍待做（5.13.9）。
 
 关联分支：`feat/web-module-kernel`（本仓库）、`feat/kernel-pilot`（notice 试点）。
 
@@ -971,10 +971,17 @@ function RecordsPage({ search }: WebRouteComponentProps<'/manage/records', { pag
 }
 ```
 
-> 对象形式导航（`to` + `search` + `replace`）属 P1（5.13.6）；当前 `navigate` 接受字符串。
+类型化写法（推荐）：
 
-`Link` / `navigate` 另提供 `preserveSearch: true` 与 `preserveParams: true`，用于「跳到
-另一个页面但保留当前筛选 / 当前路径参数」。
+```tsx
+const navigate = useNavigate<typeof routes>()
+
+navigate({ to: '/manage/events', search: { page: 2 } })
+navigate({ to: '/manage/events/:id', params: { id: event.id }, replace: true })
+```
+
+`preserveSearch` / `preserveParams` / `preserveHash` / `scroll` 仍是契约目标，尚未进入
+`WebNavigateOptions`（5.13.9）。
 
 ### 5.6 URL 契约
 
@@ -989,6 +996,8 @@ export interface WebRouterOptions {
   readonly shell?: WebShell
   readonly guards?: readonly WebGuardTask[]
   readonly ui?: WebRouterUi
+  /** 浏览器地址策略，默认 `hash`；SSR / SSG 忽略，始终用内存 history */
+  readonly mode?: WebRouterMode
   /** SSR / SSG：用内存 history 从该 URL 开始，不读浏览器地址栏；存在即服务端渲染 */
   readonly url?: string
   /** SSR / SSG：透传给守卫与 loader 的请求上下文 */
@@ -999,18 +1008,26 @@ export interface WebRouterOptions {
 常规用法不直接调 `createWebRouter`，而是通过应用入口：浏览器用 `mountWebApp(app, {
 container, env })`，SSR / SSG 用 `renderWeb(app, { url, env, headers? })`（8.4）。
 
-**当前实现**：浏览器入口固定使用 hash history；SSR / SSG 用内存 history，从调用方给的
-URL 开始。两种入口暴露同一套 `router` / `useRoutePath` / `useRouteMatch` API，地址栏的
-编码方式只在浏览器侧存在：
+**当前实现**：浏览器地址策略由 `defineWeb` 的 `router.mode` 决定，默认 `hash`；SSR / SSG
+一律用内存 history，从调用方给的 URL 开始。两种入口暴露同一套 `router` /
+`useRoutePath` / `useRouteMatch` API，地址栏的编码方式只在浏览器侧存在：
+
+```ts
+defineWeb(browserPlatform, {
+  router: { mode: 'history' },
+  routes,
+})
+```
 
 | 入口 | 地址栏形态 | 监听 |
 | --- | --- | --- |
-| 浏览器（hash） | `#/manage/users?page=2#profile` | `hashchange` |
+| 浏览器（hash，默认） | `#/manage/users?page=2#profile` | `hashchange` |
+| 浏览器（history） | `/manage/users?page=2#profile` | `popstate` |
 | SSR / SSG（memory） | 无地址栏，URL 由 `renderWeb` 的 `url` 决定 | 无 |
 
-- `mode: 'history' | 'hash'`、`basename`、`scrollRestoration`、`focusOnNavigate` 是
-  契约里的目标选项，**尚未进入 `WebRouterOptions`**（P1）。history 模式是深链接与
-  no-hash 部署的前提，但要求宿主提供 SPA fallback，落地时补齐测试后再对外开放。
+- history 模式需要宿主提供 SPA fallback（把未命中的路径回落到入口 HTML）。
+- `basename`、`scrollRestoration`、`focusOnNavigate` 仍是契约目标，**尚未进入
+  `WebRouterConfig`**（P2）。
 - hash 模式在 `#` 之后的片段里再出现 `#` 时，第一个是锚点分隔符：路由部分是
   `#<basename>/path?query`，锚点部分是第二个 `#` 之后的内容。
 - URL 规范化：去掉末尾 `/`、路径逐段解码一次、query 保持原始顺序。
@@ -1037,57 +1054,33 @@ URL 开始。两种入口暴露同一套 `router` / `useRoutePath` / `useRouteMa
 ### 5.7 导航、Link、滚动与焦点
 
 ```ts
-export interface WebNavigateOptions {
-  /** 路由路径模式，如 '/manage/users/:id'；具体地址写法仍兼容 */
-  readonly to: string
-  /** 目标完整路径的参数；`to` 已是具体地址时可省略。父级段可用 preserveParams 带上 */
-  readonly params?: Readonly<Record<string, string>>
-  /** 结构化 search：目标路由声明了 search schema 时交给它，否则按 WebSearchInput 规则序列化 */
+export interface WebHrefOptions {
+  /** 填充 `path` 里的 `:name` 占位；缺必填段抛错，缺 `:name?` 段整段省略 */
+  readonly params?: Readonly<Record<string, string | number | undefined>>
+  /** 结构化 search；目标节点声明了 schema 时交给它的 serialize */
   readonly search?: unknown
+  /** 锚点，不带 `#` */
   readonly hash?: string
-  readonly replace?: boolean
-  /** 保留当前位置的 query；与 search 同时存在时 search 优先 */
-  readonly preserveSearch?: boolean
-  /** 保留当前 match 的路径参数；与 params 同时存在时 params 优先 */
-  readonly preserveParams?: boolean
-  /** 保留当前位置的锚点；与 hash 同时存在时 hash 优先 */
-  readonly preserveHash?: boolean
-  /** auto: 路径变化回顶部；top: 总是回顶部；preserve: 不动 */
-  readonly scroll?: 'auto' | 'top' | 'preserve'
 }
 
-export type WebNavigateTarget = string | WebNavigateOptions
+export interface WebNavigateOptions extends WebHrefOptions {
+  /** `true` 时替换当前历史记录，不压栈 */
+  readonly replace?: boolean
+}
 ```
 
-- 上面的字段是运行时契约；类型化签名（`Routes` / `To` 泛型、`params` 与 `search` 从路由树
-  推导）见 5.13.6。字符串 `to` 始终保留为逃生口，不参与类型校验。
-- `navigate(target)` 用于程序化导航：对象形式 `navigate({ to, ... })` 走类型校验；字符串
-  形式 `navigate('/manage/users/1')` 是具体地址，作为逃生口。
-- 对象形式的 `to` 是路径模式，`params` 需要覆盖路径里的全部参数；只改子级段时用
-  `preserveParams: true` 从当前 match 带上父级段。字符串形式已经是具体地址，不再参与
-  `params` 拼接。
-- `to` 字符串可以自带 `?query` / `#hash`，与 `search` / `hash` 同时存在时以结构化字段为准；
-  `Link` 的 `to` 同理。
-- `back()` / `forward()` 走浏览器历史。
-- `currentHref()`（独立导入的函数）返回当前完整地址（含 basename、query、锚点），
-  用于登录回跳这类需要原样带回的场景；只要 pathname 时用 `router.current()`。
-- 滚动规则（`scrollRestoration: 'auto'`）：
-  - 路径变化：滚到顶部；若带 `hash` 且元素存在，滚到该元素。
-  - 只改 query：保持当前位置。
-  - 只改锚点：元素存在则滚到元素，否则保持。
-  - `popstate` 前进/后退：恢复保存的滚动位置。
-  - 导航显式 `scroll: 'preserve'` 时跳过上述规则。
-- 焦点：默认不抢焦点。开启 `focusOnNavigate: true` 后，提交渲染后把焦点移到
-  `[data-route-focus]`，没有则 `main` 或 `h1`（`preventScroll: true`）。
-- `<Link>`：
-  - 渲染真实 `<a href>`，无修饰键左键点击时拦截；`target`、`download`、修饰键、
-    跨源地址不拦截。
-  - 支持 `to` / `search` / `hash` / `replace` / `preserveSearch` / `preserveParams` /
-    `preserveHash` / `exact` / `scroll`。
-  - `exact` 为 true 时精确匹配才加 `aria-current="page"`；分组导航默认前缀匹配，
-    只加 active 样式，不加 `aria-current`。
-  - 外部协议（`http:`、`https:`、`mailto:`、`tel:`、`//`）按普通链接渲染，
-    不参与路由匹配。
+- `router.href(path, options)` 生成地址（hash 模式带 `#`，history 模式不带）；不触发导航，
+  可用于复制链接、预渲染。
+- `router.navigate(path, options)` 命令式导航；`path` 是路由表的路径模式（`/events/:id`），
+  `params` 填充占位；`search` 交给目标节点的 schema 序列化，默认值不写进 URL。
+- `router.back()` / `router.forward()` 走浏览器历史。
+- `<Link to params search hash replace>`：渲染真实 `<a href>`，href 由 `router.href` 生成；
+  无修饰键左键点击时 `preventDefault` 后走内核导航。修饰键、中键、`target` 非 `_self`、
+  已 `preventDefault` 的点击不拦截，保留浏览器默认行为。
+- `useNavigate<typeof routes>()` 返回类型化的 `navigate(target)`，`to` / `params` /
+  `search` 从路由树推导（5.13.6）。
+- 尚未实现：`preserveSearch` / `preserveParams` / `preserveHash` / `scroll` /
+  `focusOnNavigate`；`to` 里的 `?query` / `#hash` 请改用结构化 `search` / `hash`。
 
 ### 5.8 Hooks 与类型
 
@@ -1097,9 +1090,10 @@ export interface WebRouter {
   /** 规范化后的路由 pathname，不含 query / 锚点 */
   current(): string
   /** 当前匹配；未命中时 undefined。同一 URL 下引用稳定 */
-  match(): WebRouteMatch | undefined
+  match(): WebRouteMatchView | undefined
   subscribe(listener: () => void): () => void
-  navigate(target: WebNavigateTarget): void
+  href(path: string, options?: WebHrefOptions): string
+  navigate(path: string, options?: WebNavigateOptions): void
   back(): void
   forward(): void
 }
@@ -1112,9 +1106,9 @@ export interface WebRouter {
 | `useRouteMatch()` | `WebRouteMatchOf<Routes> \| undefined` | 当前匹配；含 `chain` / `params` / `search` / `meta` / `hash`，类型化联合见 5.13.6 |
 | `useRouteMatch().params` | `Record<string, string \| undefined>` | 应用级完整 URL 参数；shell / guard 用 |
 
-程序化导航走 `useCore().router.navigate` / `back` / `forward`；需要 location 的快照直接
-读 `router.current()`。这里给的是运行时最小形状；带路由树推导的 `WebRouter<Routes>`、
-`match()` / `navigate()` 的类型化签名见 5.13.6。
+程序化导航优先用 `useNavigate<typeof routes>()`，组件里的链接用 `<Link>`；需要原始
+`router` 时走 `useCore().router`，`href` / `navigate` 的运行时形状见 5.7。`WebRouter`
+本身不携带 `Routes` 泛型，类型化入口是 `Link` / `useNavigate`（5.13.6）。
 
 `router.match()` 与 `useRouteMatch()` 在同一 URL 下返回稳定引用（可直接作为
 `useSyncExternalStore` 的快照）；URL 变化才重建 match 对象。
@@ -1313,14 +1307,14 @@ Context（5.3）或完整的 `path`。
 | 存储类型 | 树里存 `WebAppTreePageRoute` 等擦除形状（5.1），`defineRoute` 返回值仍带完整泛型 |
 | 视图与节点数据 | 节点组件按 `path` / `search` / `loader` 推导 props（`params` / `search` / `data` / `children`）；组件不是模块，没有 `uses` 或路径绑定；core 通过 `useCore()` 提供 |
 | loader 数据 | `loader` 的返回类型进入节点与 `RouteDataOf`；上下文参数、search 都有类型；结果不向子级继承 |
-| 导航 | `router.navigate(path: string)` 仍是字符串；类型化 `navigate` / `Link`（P1）未做 |
+| 导航 | `WebRouter.href` / `navigate(path, options)`；类型化 `Link` 与 `useNavigate<Routes>` 从路由树推导目标；`WebApp` 仍不携带 `Routes` |
 | 模块取值 | `handle.get` 从模块推导返回值，取错类型编译期报错 |
 | env | `defineClient` 的 `Env` 推导到 `defineWeb` |
 | 单节点 search | `defineSearch` 的输出类型可从节点取（`RouteNodeSearchOf<Route>`） |
 
-剩余工作集中在 P1 / P2（5.13.9）：类型化导航与 `WebRouter<Routes>`、`WebApp` 透传
-`Routes` 元组、guard meta 泛型、重复模块名类型检查与更严格的 tsconfig 选项。这些都不影响
-当前「节点只消费自己定义」的运行时语义。
+剩余工作集中在 P1 / P2（5.13.9）：`WebApp` 透传 `Routes` 元组、guard meta 泛型、
+重复模块名类型检查与更严格的 tsconfig 选项。这些都不影响当前「节点只消费自己定义」的
+运行时语义。
 
 #### 5.13.2 推导链
 
@@ -1691,21 +1685,46 @@ export type WebRouteLoader<
 
 #### 5.13.6 导航、router 与 Link
 
-当前 `WebRouter` 只有运行时最小形状（5.8）：`navigate` 接受字符串，`match()` 返回
-`WebRouteMatchView`，`back` / `forward` 直接转发给引擎。`Link` / `useNavigate` /
-类型化 `navigate({ to, params, search })` 仍属 P1（5.13.9），没有 `WebAppRegister`
-全局注册。
+`WebRouter` 保持运行时最小形状（5.8），不携带 `Routes`；类型化入口是 `Link` 与
+`useNavigate`，二者都接收 `WebRouteTarget<Routes>`：
 
-已经落地的类型工具只服务于「目标路径 → 参数 / search」的静态计算：
+```ts
+export type WebRouteTarget<Routes extends readonly WebAppRoute[]> =
+  RoutePath<Routes> extends infer Path extends string
+    ? {
+        readonly to: Path
+        readonly search?: RouteSearchOf<Routes, Path>
+        readonly hash?: string
+        readonly replace?: boolean
+      } & TargetParamsField<RouteTargetParamsOf<Routes, Path>>
+    : never
+```
 
 - `RoutePath<Routes>`：可作为导航目标的路径模式联合（带 `component` 的节点与重定向）。
-- `RouteTargetParamsOf<Routes, Path>`：目标完整路径的全部参数，用于构造 URL。
+- `RouteTargetParamsOf<Routes, Path>`：目标完整路径的全部参数。
 - `RouteSearchOf<Routes, Path>`：目标节点自己声明的 search；没有声明时 `DefaultSearch`。
+- `TargetParamsField<Params>`：有必填段时 `params` 必填；全可选或没有参数时可以省略。
 - `RouteDataOf<Routes, Path>`：目标节点 loader 的返回类型；没有声明时 `undefined`。
 
-目标形态（P1）会在这个基础上加 `WebNavigateOptions<Routes, To>`、`href` 与 `Link`；
-届时 `params` / `search` / `preserveParams` / `preserveSearch` 的校验规则按 5.7 实现。
-在那之前，字符串形式是唯一的导航入口，不做类型校验。
+用法：
+
+```tsx
+const routes = [defineRoute({ path: '/events/:id', title: '详情', search: eventsSearch, component: EventsDetail })]
+
+function EventsPage(): ReactElement {
+  const navigate = useNavigate<typeof routes>()
+  return (
+    <>
+      <Link<typeof routes> to="/events/:id" params={{ id: '1' }} search={{ page: 2 }}>查看</Link>
+      <button onClick={() => { navigate({ to: '/events/:id', params: { id: '2' } }) }}>下一个</button>
+    </>
+  )
+}
+```
+
+`WebApp` 还没有携带 `Routes` 泛型，所以页面要写 `useNavigate<typeof routes>()` /
+`Link<typeof routes>`；`WebApp` 透传 `Routes` 后可以省略（5.13.7、5.13.9）。
+`preserveParams` / `preserveSearch` 等保留类选项尚未实现。
 
 节点组件不需要任何 route api：`params` / `search` / `data` 已经是 props（5.13.4），
 应用级消费者（shell / guard）需要完整 URL 参数时用 `useRouteMatch().params`。
@@ -1742,7 +1761,8 @@ export function defineWeb<
 - `WebApp<Env>` 保留 `Env` 幻影字段；应用定义本身不可变、无状态，每次装配都从它重新开始。
 - 路由树每个元素的字面量与泛型保留在 `defineRoute` 的返回值上，`RouteEntries` 从
   数组元素推导（节点组件的 props 类型就是这样来的）。`WebApp` / handle 目前不携带
-  `Routes` 泛型，`handle.router` 是宽泛的 `WebRouter`；类型化导航目标属于 P1（5.13.9）。
+  `Routes` 泛型，`handle.router` 是宽泛的 `WebRouter`；类型化导航用
+  `useNavigate<typeof routes>()` / `Link<typeof routes>`，透传 `Routes` 属于 P1（5.13.9）。
 - `handle.get` 从模块取值，而不是由调用方指定：
 
 ```ts
@@ -1768,8 +1788,8 @@ get<Module extends WebModule>(module: Module): ModuleValue<Module>
 - 已覆盖：`path` 字面量、`children` / `routes` 元组、`RouteParams` 只含当前节点
   （必填与可选参数）、`RouteSearchOf<Routes, Path>` 取叶子声明且无声明时退回 `DefaultSearch`、
   自定义 search 节点能放进同一棵树、`defineRoute` / `planRoutes` 的校验。
-- 待补：`navigate` / `Link` 的错误目标、`handle.get` 的负例、重复模块名的类型级检查
-  （随 P1 / P2 一起做）。
+- 待补：`handle.get` 的负例、重复模块名的类型级检查（随 P2 一起做）；`Link` /
+  `useNavigate` 的导航目标类型已由 `WebRouteTarget<Routes>` 约束。
 - `tsconfig` 仍是 `strict: true`；`noUncheckedIndexedAccess`、
   `exactOptionalPropertyTypes`、`noImplicitOverride` 等更严格选项尚未开启，等路由可选
   字段与导航类型稳定后单独一轮处理，避免与功能改动混在一起。
@@ -1779,7 +1799,7 @@ get<Module extends WebModule>(module: Module): ModuleValue<Module>
 | 优先级 | 内容 | 主要文件 | 状态 |
 | --- | --- | --- | --- |
 | P0 | 统一路由模型（page / group / redirect）；公共入口只导出 v2；`children` / `routes` 元组；`Data` 泛型；`RouteEntries` / `RoutePath` / `RoutePagePath` / `RouteParamsOf` / `RouteTargetParamsOf` / `RouteSearchOf` / `RouteDataOf`；`WebRouteComponentProps` 与节点 props 推导；`useCore` / `WebCore` | `core/route.ts`、`core/router.tsx`、`core/app.ts`、`core/index.ts`、`core/define.ts` | 已完成；`pnpm typecheck` / `test:ci` / demo 构建通过 |
-| P1 | `ready` 生命周期阶段（首次提交后执行、不阻塞，含失败上报）；类型化 `WebRouter` / `Link` / `useNavigate` / `href`；`params` / `search` / `preserveParams` / `preserveSearch`；`WebApp` 透传 `Routes`；handle 的 `router` 类型 | `core/router.tsx`、`core/app.ts`、`core/define.ts`、`core/route.ts` | `ready` 已完成；类型化导航与 `Routes` 透传未开始，当前 `navigate(path: string)` |
+| P1 | `ready` 生命周期阶段（首次提交后执行、不阻塞，含失败上报）；类型化 `Link` / `useNavigate` / `href` / `navigate(path, options)`；`router.mode`；`preserveParams` / `preserveSearch`；`WebApp` 透传 `Routes`；handle 的 `router` 类型 | `core/router.tsx`、`core/app.ts`、`core/define.ts`、`core/route.ts`、`core/navigation.tsx` | `ready`、类型化导航、`href` / `navigate` options、`router.mode` 已完成；保留类导航选项与 `Routes` 透传未开始 |
 | P2 | guard meta 泛型与类型化 `to`；重复模块名类型级检查；`noUncheckedIndexedAccess` / `exactOptionalPropertyTypes` | `core/app.ts`、`core/define.ts`、`tsconfig.json` | 部分：`handle.get` 已从模块推导；其余未开始 |
 
 ## 6. Service 与生命周期
@@ -1980,6 +2000,8 @@ export interface WebAppDefinition<
   readonly routes?: readonly WebAppRoute[]
   readonly shell?: WebShellFactory
   readonly ui?: WebAppUi<I18n>
+  /** 浏览器地址策略，默认 hash；SSR / SSG 忽略 */
+  readonly router?: WebRouterConfig
 }
 ```
 
@@ -2447,8 +2469,9 @@ export const app = defineWeb(browserPlatform, { stores: [drafts], clients: [http
 ## 9. 公共 API 变更
 
 > 本节是路由 v2 的公共面清单。已落地的是 `defineRoute` / `planRoutes`、
-> `defineGuard`、节点 props 推导与 `useCore` / `WebCore`；`Link` / 对象形式 `navigate` /
-> 类型化 `WebRouter` 等仍属 P1 / P2，实际导出以 `core/index.ts` 为准，落地状态见 5.13.1。
+> `defineGuard`、节点 props 推导、`useCore` / `WebCore`、`Link` / `useNavigate` /
+> `href` / 对象形式 `navigate` 与 `router.mode`；保留类导航选项与 `WebApp` 的 `Routes`
+> 透传仍属 P1 / P2，实际导出以 `core/index.ts` 为准，落地状态见 5.13.1。
 
 目录与导出整理（不兼容）：
 
@@ -2516,13 +2539,14 @@ export const app = defineWeb(browserPlatform, { stores: [drafts], clients: [http
 - `defineRoute` 的 `title` 对分组变为可选；带 `component` 的节点与重定向仍必填。
 - `path: ''` 只允许出现在没有 `component` 的分组下（index 子路由）；合法性在装配期按
   父子关系校验。
-- 默认路由模式从 hash 改为 history；`hash` 作为显式可选。
+- 地址策略可配：`defineWeb(platform, { router: { mode: 'history' | 'hash' } })`，默认
+  `hash`；history 模式要求宿主提供 SPA fallback。
 - 匹配优先级由声明顺序改为引擎排名（静态 > 参数 > 可选 > 通配，同分按声明顺序）。
 - 守卫从渲染期 gate 改为导航期 `beforeLoad`：通过后才提交 URL。
 - `WebRouter` 增加 `match()`、`back()`、`forward()`；`current()` 保留，但只返回 pathname。
-- `navigate` 目前接受字符串并由内核按 5.6 规范化；对象形式（`to` 加 `params` / `search` /
-  `hash` / `replace` / `preserveParams` / `preserveSearch` / `preserveHash` / `scroll`）
-  属 P1（5.13.6）。
+- `navigate(path, options)` 接受路径模式与结构化 `params` / `search` / `hash` / `replace`；
+  `href(path, options)` 生成同一套地址；`preserveParams` / `preserveSearch` /
+  `preserveHash` / `scroll` 属 P1 剩余项（5.13.6）。
 - `router.routes` 变为扁平页面摘要（静态、无参数的页面路径）；分组与重定向不出现。
 - `defineWebShell` 增加第二个泛型 `Env`（默认 `object`），现有调用不需要改。
 - 视图是路由节点上的普通 React 组件，不是模块：没有 `create` / `uses` / 生命周期，
@@ -2702,8 +2726,9 @@ defineWeb(browserPlatform, { guards: [validateLocale, requireAuth, requirePermis
 - **search**：当前节点自己的声明、`defineSearch` 的 default / optional / enum / list、
   多值报错、未知键丢弃、serialize 省略默认值、解析失败进 error 槽、引用稳定；子路由不
   读取父级 schema。
-- **导航**：history/hash、basename、Link 修饰键、前进后退、外部链接不拦截、
-  `aria-current`、preserveParams / preserveSearch / preserveHash。
+- **导航**：`href` 的参数填充、schema 序列化、默认值省略、锚点；hash / history 两种模式；
+  Link 修饰键 / target / preventDefault；`navigate` 透传 `replace`；`useNavigate` 的
+  类型化目标（`navigation.test.tsx`）。basename、`aria-current`、preserve 类选项待补。
 - **URL 契约**：同一组路径在两种模式下得出相同的 match（params/search/hash）；
   query 同名键、编码字符、空值、数组；只改 query 不重挂页面；只改锚点走 replace；
   跨路径清空锚点；锚点解码。
