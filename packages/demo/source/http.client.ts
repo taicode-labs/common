@@ -1,5 +1,6 @@
 import { defineClient } from '@taicode/common-web/core'
 
+import type { WebFetch } from '@taicode/common-web/core'
 import type { AppEnv } from './env.js'
 
 export interface HttpClient {
@@ -8,9 +9,9 @@ export interface HttpClient {
   post<T>(path: string, body: unknown): Promise<T>
 }
 
-function createHttpClient(baseUrl: string): HttpClient {
-  const request = async <T>(path: string, init?: RequestInit): Promise<T> => {
-    const response = await fetch(`${baseUrl}${path}`, init)
+function createHttpClient(baseUrl: string, request: WebFetch): HttpClient {
+  const send = async <T>(path: string, init?: RequestInit): Promise<T> => {
+    const response = await request(`${baseUrl}${path}`, init)
     if (!response.ok) {
       throw new Error(`${init?.method ?? 'GET'} ${path} 失败：${response.status} ${response.statusText}`)
     }
@@ -19,8 +20,8 @@ function createHttpClient(baseUrl: string): HttpClient {
 
   return {
     baseUrl,
-    get: <T>(path: string) => request<T>(path),
-    post: <T>(path: string, body: unknown) => request<T>(path, {
+    get: <T>(path: string) => send<T>(path),
+    post: <T>(path: string, body: unknown) => send<T>(path, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),
@@ -31,5 +32,5 @@ function createHttpClient(baseUrl: string): HttpClient {
 /** client 模块：唯一能读 env 的层；它的值就是配置好的接口客户端 */
 export const http = defineClient<'http', HttpClient, [], AppEnv>({
   name: 'http',
-  create: ({ env }) => createHttpClient(env.apiBaseUrl),
+  create: ({ env, platform }) => createHttpClient(env.apiBaseUrl, platform.fetch),
 })

@@ -127,16 +127,36 @@ export type {
 export { WebLogger, errorLogFilename, logger } from './logger.js'
 export type { WebLogEntry, WebLoggerOptions } from './logger.js'
 
-export { createMemoryStore, createWebStore, webStore } from './store.js'
-export type { WebStore } from './store.js'
+export {
+  CookieStore,
+  LocalStore,
+  SessionStore,
+  createMemoryStore,
+  createWebSessionStore,
+  createWebStore,
+  webSessionStore,
+  webStore,
+} from './store.js'
+export type { WebCookieStoreOptions, WebStore, WebStoreOptions } from './store.js'
 
-export { createMemoryPlatform, createWebPlatform, webPlatform } from './platform.js'
+export {
+  createMemoryCookieClient,
+  createMemoryPlatform,
+  createWebCookieClient,
+  createWebPlatform,
+  webPlatform,
+} from './platform.js'
 export type {
+  WebCookieClient,
+  WebCookieOptions,
   WebDocumentClient,
   WebEventsClient,
+  WebFetch,
   WebGlobalErrorKind,
   WebMediaClient,
+  WebMemoryPlatformOptions,
   WebPlatform,
+  WebStorage,
 } from './platform.js'
 
 export { useCore, usePlatform, useRouteMatch, useRoutePath } from './router.js'

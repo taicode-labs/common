@@ -1,13 +1,21 @@
+import type { WebCookieOptions, WebPlatform } from './platform.js'
+
 /**
  * 键值存储抽象。
  *
- * 内核只依赖这个接口：浏览器里落到 `localStorage`，非浏览器环境或别的宿主（小程序、
- * 原生壳、测试）换成内存实现或宿主自己的持久化即可，内核代码不直接碰 `localStorage`。
+ * 内核只依赖这个接口：浏览器里落到 `localStorage` / `sessionStorage` / cookie，非浏览器
+ * 环境或别的宿主（小程序、原生壳、测试）换成内存实现或宿主自己的持久化即可，内核代码
+ * 不直接碰浏览器的存储全局。
  */
 export interface WebStore {
   get(key: string): string | null
   set(key: string, value: string): void
   remove(key: string): void
+}
+
+export interface WebStoreOptions {
+  /** 键前缀：同一份宿主存储里隔离不同业务，默认不加前缀 */
+  readonly prefix?: string
 }
 
 /** 内存实现：进程内可读写、不持久化，用作 SSR / 测试 / 非浏览器平台的兜底 */
@@ -20,35 +28,55 @@ export function createMemoryStore(initial: Readonly<Record<string, string>> = {}
   }
 }
 
+function browserStorage(pick: () => Storage): Storage | undefined {
+  try {
+    return pick()
+  } catch {
+    return undefined
+  }
+}
+
 /**
- * 浏览器实现：读写异常（隐私模式、配额、被禁用）时静默降级到内存。
+ * 浏览器 Storage 实现：读不到或读写异常（隐私模式、配额、被禁用）时静默降级到内存。
  *
  * 降级值按实现实例隔离，不会串到其他 store。
  */
-export function createWebStore(): WebStore {
-  if (typeof window === 'undefined' || window.localStorage === undefined) return createMemoryStore()
+function createBrowserStore(pick: () => Storage): WebStore {
+  if (typeof window === 'undefined') return createMemoryStore()
 
   let fallback: WebStore | undefined
   const memory = (): WebStore => (fallback ??= createMemoryStore())
 
   return {
     get(key) {
+      const storage = browserStorage(pick)
+      if (storage === undefined) return memory().get(key)
       try {
-        return window.localStorage.getItem(key)
+        return storage.getItem(key)
       } catch {
         return memory().get(key)
       }
     },
     set(key, value) {
+      const storage = browserStorage(pick)
+      if (storage === undefined) {
+        memory().set(key, value)
+        return
+      }
       try {
-        window.localStorage.setItem(key, value)
+        storage.setItem(key, value)
       } catch {
         memory().set(key, value)
       }
     },
     remove(key) {
+      const storage = browserStorage(pick)
+      if (storage === undefined) {
+        memory().remove(key)
+        return
+      }
       try {
-        window.localStorage.removeItem(key)
+        storage.removeItem(key)
       } catch {
         memory().remove(key)
       }
@@ -56,5 +84,132 @@ export function createWebStore(): WebStore {
   }
 }
 
-/** 默认的浏览器存储；非浏览器环境自动退回内存实现 */
+/** 浏览器 localStorage 实现；不可用时退回内存 */
+export function createWebStore(): WebStore {
+  return createBrowserStore(() => window.localStorage)
+}
+
+/** 浏览器 sessionStorage 实现；不可用时退回内存 */
+export function createWebSessionStore(): WebStore {
+  return createBrowserStore(() => window.sessionStorage)
+}
+
+/** 默认的浏览器本地存储；非浏览器环境自动退回内存实现 */
 export const webStore: WebStore = createWebStore()
+
+/** 默认的浏览器会话存储；非浏览器环境自动退回内存实现 */
+export const webSessionStore: WebStore = createWebSessionStore()
+
+function keyOf(prefix: string, key: string): string {
+  return `${prefix}${key}`
+}
+
+/**
+ * 默认的持久化 store：包一层 `platform.storage.local`，供 store 层的业务模块直接用。
+ *
+ * ```ts
+ * export const drafts = defineStore({
+ *   name: 'drafts',
+ *   create: ({ platform }) => new LocalStore(platform, { prefix: 'draft:' }),
+ * })
+ * ```
+ */
+export class LocalStore implements WebStore {
+  private readonly platform: WebPlatform
+  private readonly prefix: string
+
+  constructor(platform: WebPlatform, options: WebStoreOptions = {}) {
+    this.platform = platform
+    this.prefix = options.prefix ?? ''
+  }
+
+  get(key: string): string | null {
+    return this.platform.storage.local.get(keyOf(this.prefix, key))
+  }
+
+  set(key: string, value: string): void {
+    this.platform.storage.local.set(keyOf(this.prefix, key), value)
+  }
+
+  remove(key: string): void {
+    this.platform.storage.local.remove(keyOf(this.prefix, key))
+  }
+}
+
+/**
+ * 默认的会话 store：包一层 `platform.storage.session`，关闭会话后由宿主清理。
+ *
+ * 适合登录票据、一次性引导状态这类不需要跨会话保留的数据。
+ */
+export class SessionStore implements WebStore {
+  private readonly platform: WebPlatform
+  private readonly prefix: string
+
+  constructor(platform: WebPlatform, options: WebStoreOptions = {}) {
+    this.platform = platform
+    this.prefix = options.prefix ?? ''
+  }
+
+  get(key: string): string | null {
+    return this.platform.storage.session.get(keyOf(this.prefix, key))
+  }
+
+  set(key: string, value: string): void {
+    this.platform.storage.session.set(keyOf(this.prefix, key), value)
+  }
+
+  remove(key: string): void {
+    this.platform.storage.session.remove(keyOf(this.prefix, key))
+  }
+}
+
+export interface WebCookieStoreOptions extends WebStoreOptions, WebCookieOptions {}
+
+/**
+ * 默认的 cookie store：包一层 `platform.storage.cookie`，值按 URI 编码后写入。
+ *
+ * 注意 cookie 有约 4KB 的大小限制、每次请求都会带上，适合存小段的偏好 / 标记，不适合
+ * 存业务数据。`path` 默认 `/`，其余属性（`maxAge` / `expires` / `sameSite` / `secure` /
+ * `domain`）透传给宿主。
+ *
+ * ```ts
+ * export const locale = defineStore({
+ *   name: 'locale',
+ *   create: ({ platform }) => new CookieStore(platform, { maxAge: 60 * 60 * 24 * 365 }),
+ * })
+ * ```
+ */
+export class CookieStore implements WebStore {
+  private readonly platform: WebPlatform
+  private readonly prefix: string
+  private readonly options: WebCookieOptions
+
+  constructor(platform: WebPlatform, options: WebCookieStoreOptions = {}) {
+    const { prefix = '', ...cookie } = options
+    this.platform = platform
+    this.prefix = prefix
+    this.options = { path: '/', ...cookie }
+  }
+
+  get(key: string): string | null {
+    const value = this.platform.storage.cookie.get(keyOf(this.prefix, key))
+    if (value === null) return null
+    try {
+      return decodeURIComponent(value)
+    } catch {
+      // 宿主或服务端写入的值可能不是 URI 编码，按原样返回
+      return value
+    }
+  }
+
+  set(key: string, value: string): void {
+    this.platform.storage.cookie.set(keyOf(this.prefix, key), encodeURIComponent(value), this.options)
+  }
+
+  remove(key: string): void {
+    this.platform.storage.cookie.remove(keyOf(this.prefix, key), {
+      path: this.options.path,
+      domain: this.options.domain,
+    })
+  }
+}

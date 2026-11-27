@@ -27,7 +27,7 @@ export interface WebI18nConfig<Key extends string = string> {
   readonly locales?: Readonly<Record<string, WebLocaleLoader>>
   /** 当前语言缺词条时先查这里的语言包；仍缺则用兜底文案 */
   readonly fallbackLocale?: string
-  /** 存储键（`platform.store`）；传 false 不持久化 */
+  /** 存储键（`platform.storage.local`）；传 false 不持久化 */
   readonly storageKey?: string | false
   /** 仅类型载体：`defineI18n<typeof en>` 从这里带出词条 key */
   readonly [WEB_I18N_KEYS]?: Key
@@ -81,7 +81,7 @@ function formatMessage(template: string, params?: Readonly<Record<string, string
 
 function readStored(platform: WebPlatform, storageKey: string | false): string | undefined {
   if (storageKey === false) return undefined
-  return platform.store.get(storageKey) ?? undefined
+  return platform.storage.local.get(storageKey) ?? undefined
 }
 
 /** 内核自动挂载的 i18n Provider；应用不需要自己包 */
@@ -162,7 +162,7 @@ export function WebI18nProvider<Key extends string = string>(
     if (!languages.includes(next)) return
     setLocaleState(next)
     if (storageKey === false) return
-    platform.store.set(storageKey, next)
+    platform.storage.local.set(storageKey, next)
   }, [languages, platform, storageKey])
 
   const t = useCallback((key: Key, fallback: string, params?: Readonly<Record<string, string | number>>): string => {

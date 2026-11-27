@@ -1,4 +1,4 @@
-import { createMemoryStore, webStore } from './store.js'
+import { createMemoryStore, webSessionStore, webStore } from './store.js'
 
 import type { WebStore } from './store.js'
 import type { WebRouteHead } from './route.js'
@@ -7,13 +7,19 @@ import type { WebResolvedTheme } from './theme.js'
 /**
  * 宿主平台抽象。
  *
- * 内核（client / service / router / 主题 / i18n / 日志）只通过这个接口访问浏览器能力，
- * 不直接读 `window`、`document` 或 `localStorage`。默认实现是浏览器，迁移到小程序、
- * 原生壳或其他 web 容器时，实现同一组接口并作为 `defineWeb` 的第一个参数传入即可。
+ * 内核（client / service / router / 主题 / i18n / 日志）只通过这个接口访问宿主能力，
+ * 不直接读 `window`、`document`、`localStorage` 或全局 `fetch`。默认实现是浏览器，
+ * 迁移到小程序、原生壳或其他 web 容器时，实现同一组接口并作为 `defineWeb` 的第一个
+ * 参数传入即可。
  */
 export interface WebPlatform {
-  /** 持久化存储；浏览器默认 localStorage，没有则内存 */
-  readonly store: WebStore
+  /** 键值存储与 cookie：local 持久化、session 会话级、cookie 随请求发送 */
+  readonly storage: WebStorage
+  /**
+   * HTTP 请求：浏览器默认是全局 `fetch`；非 web 宿主可以用自己的实现处理 cookie、
+   * 证书或鉴权头，业务 client 只依赖这里。
+   */
+  readonly fetch: WebFetch
   readonly document: WebDocumentClient
   readonly media: WebMediaClient
   readonly events: WebEventsClient
@@ -23,6 +29,37 @@ export interface WebPlatform {
   open(url: string): void
   /** 错误日志头部的环境信息；拿不到的条目直接省略 */
   environment(): readonly string[]
+}
+
+export interface WebStorage {
+  /** 持久化存储；浏览器是 localStorage，不可用时退回内存 */
+  readonly local: WebStore
+  /** 会话级存储；浏览器是 sessionStorage，不可用时退回内存 */
+  readonly session: WebStore
+  /** cookie 读写；浏览器走 document.cookie，非 web 宿主实现自己的 cookie jar */
+  readonly cookie: WebCookieClient
+}
+
+export type WebFetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>
+
+export interface WebCookieOptions {
+  readonly path?: string
+  readonly domain?: string
+  /** 有效期（秒）；≤ 0 表示立即过期 */
+  readonly maxAge?: number
+  readonly expires?: Date
+  readonly sameSite?: 'Strict' | 'Lax' | 'None'
+  readonly secure?: boolean
+}
+
+/**
+ * cookie 原语：只负责单个 cookie 的读写，编码与属性合并由 store 层的 `CookieStore` 处理。
+ */
+export interface WebCookieClient {
+  /** 原始值（未解码）；不存在返回 null */
+  get(name: string): string | null
+  set(name: string, value: string, options?: WebCookieOptions): void
+  remove(name: string, options?: Pick<WebCookieOptions, 'path' | 'domain'>): void
 }
 
 /** 文档级副作用：语言、head、主题都写在宿主根节点上 */
@@ -49,10 +86,49 @@ export interface WebEventsClient {
   subscribe(listener: (error: unknown, kind: WebGlobalErrorKind) => void): () => void
 }
 
-/** 非浏览器兜底：内存存储、无副作用；SSR、测试与没有对应能力的宿主都可以直接用 */
-export function createMemoryPlatform(options: { readonly store?: WebStore } = {}): WebPlatform {
+export interface WebMemoryPlatformOptions {
+  readonly local?: WebStore
+  readonly session?: WebStore
+  readonly cookie?: WebCookieClient
+  readonly fetch?: WebFetch
+}
+
+function globalFetch(input: string | URL | Request, init?: RequestInit): Promise<Response> {
+  if (typeof globalThis.fetch !== 'function') {
+    return Promise.reject(new Error('[web] 当前运行环境没有 fetch：请在平台的 fetch 里提供实现'))
+  }
+  return globalThis.fetch(input as RequestInfo, init)
+}
+
+/** 内存 cookie jar：属性与过期只影响当前实例，不做持久化 */
+export function createMemoryCookieClient(): WebCookieClient {
+  const values = new Map<string, string>()
+  const expired = (options: WebCookieOptions | undefined): boolean =>
+    (options?.maxAge !== undefined && options.maxAge <= 0)
+    || (options?.expires !== undefined && options.expires.getTime() <= Date.now())
+
   return {
-    store: options.store ?? createMemoryStore(),
+    get: (name) => values.get(name) ?? null,
+    set(name, value, options) {
+      if (expired(options)) {
+        values.delete(name)
+        return
+      }
+      values.set(name, value)
+    },
+    remove: (name) => { values.delete(name) },
+  }
+}
+
+/** 非浏览器兜底：内存存储、无副作用；SSR、测试与没有对应能力的宿主都可以直接用 */
+export function createMemoryPlatform(options: WebMemoryPlatformOptions = {}): WebPlatform {
+  return {
+    storage: {
+      local: options.local ?? createMemoryStore(),
+      session: options.session ?? createMemoryStore(),
+      cookie: options.cookie ?? createMemoryCookieClient(),
+    },
+    fetch: options.fetch ?? globalFetch,
     document: {
       setLang: () => {},
       applyHead: () => {},
@@ -80,6 +156,40 @@ interface HeadMetaEntry {
   readonly content: string
 }
 
+function cookieHeader(options: WebCookieOptions): string {
+  const parts: string[] = []
+  if (options.path !== undefined) parts.push(`path=${options.path}`)
+  if (options.domain !== undefined) parts.push(`domain=${options.domain}`)
+  if (options.maxAge !== undefined) parts.push(`max-age=${Math.floor(options.maxAge)}`)
+  if (options.expires !== undefined) parts.push(`expires=${options.expires.toUTCString()}`)
+  if (options.sameSite !== undefined) parts.push(`samesite=${options.sameSite}`)
+  if (options.secure === true) parts.push('secure')
+  return parts.join('; ')
+}
+
+/** 浏览器 cookie：通过 document.cookie 读写 */
+export function createWebCookieClient(): WebCookieClient {
+  return {
+    get(name) {
+      if (typeof document === 'undefined') return null
+      for (const pair of document.cookie.split(';')) {
+        const index = pair.indexOf('=')
+        if (index < 0) continue
+        if (pair.slice(0, index).trim() === name) return pair.slice(index + 1).trim()
+      }
+      return null
+    },
+    set(name, value, options = {}) {
+      if (typeof document === 'undefined') return
+      const attributes = cookieHeader(options)
+      document.cookie = attributes === '' ? `${name}=${value}` : `${name}=${value}; ${attributes}`
+    },
+    remove(name, options = {}) {
+      this.set(name, '', { ...options, maxAge: 0, expires: new Date(0) })
+    },
+  }
+}
+
 /** 浏览器实现；所有副作用都带 `document` / `window` 存在性判断 */
 export function createWebPlatform(): WebPlatform {
   const hasWindow = (): boolean => typeof window !== 'undefined'
@@ -88,7 +198,17 @@ export function createWebPlatform(): WebPlatform {
   const initialTitle = hasDocument() ? document.title : ''
 
   return {
-    store: webStore,
+    storage: {
+      local: webStore,
+      session: webSessionStore,
+      cookie: createWebCookieClient(),
+    },
+    fetch(input, init) {
+      if (!hasWindow() || typeof window.fetch !== 'function') {
+        return Promise.reject(new Error('[web] 浏览器平台没有可用的 fetch'))
+      }
+      return window.fetch(input as RequestInfo, init)
+    },
     document: {
       setLang(lang) {
         if (hasDocument()) document.documentElement.lang = lang
@@ -175,5 +295,5 @@ export function createWebPlatform(): WebPlatform {
   }
 }
 
-/** 默认的浏览器平台；`defineWeb` 没传 `platform` 时使用 */
+/** 默认的浏览器平台；直接在浏览器里运行时使用 */
 export const webPlatform: WebPlatform = createWebPlatform()

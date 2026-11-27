@@ -16,7 +16,7 @@ export type WebResolvedTheme = 'light' | 'dark'
  */
 export interface WebThemeConfig {
   readonly defaultTheme?: WebTheme
-  /** 存储键（`platform.store`）；传 false 不持久化 */
+  /** 存储键（`platform.storage.local`）；传 false 不持久化 */
   readonly storageKey?: string | false
   /** 暗色时给 `<html>` 加的 class，默认 `'dark'` */
   readonly darkClassName?: string
@@ -41,7 +41,7 @@ function isTheme(value: unknown): value is WebTheme {
 
 function readStored(platform: WebPlatform, storageKey: string | false): WebTheme | undefined {
   if (storageKey === false) return undefined
-  const value = platform.store.get(storageKey)
+  const value = platform.storage.local.get(storageKey)
   return isTheme(value) ? value : undefined
 }
 
@@ -71,7 +71,7 @@ export function WebThemeProvider(
   const setTheme = useCallback((next: WebTheme): void => {
     setThemeState(next)
     if (storageKey === false) return
-    platform.store.set(storageKey, next)
+    platform.storage.local.set(storageKey, next)
   }, [platform, storageKey])
 
   const toggle = useCallback((): void => {

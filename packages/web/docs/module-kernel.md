@@ -2300,7 +2300,8 @@ export interface WebStore {
 }
 
 export interface WebPlatform {
-  readonly store: WebStore
+  readonly storage: WebStorage
+  readonly fetch: WebFetch
   readonly document: WebDocumentClient
   readonly media: WebMediaClient
   readonly events: WebEventsClient
@@ -2308,6 +2309,20 @@ export interface WebPlatform {
   open(url: string): void
   environment(): readonly string[]
 }
+
+export interface WebStorage {
+  readonly local: WebStore          // localStorage，不可用时退回内存
+  readonly session: WebStore        // sessionStorage，不可用时退回内存
+  readonly cookie: WebCookieClient  // document.cookie / 宿主 cookie jar
+}
+
+export interface WebCookieClient {
+  get(name: string): string | null
+  set(name: string, value: string, options?: WebCookieOptions): void
+  remove(name: string, options?: Pick<WebCookieOptions, 'path' | 'domain'>): void
+}
+
+export type WebFetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>
 
 export interface WebDocumentClient {
   setLang(lang: string): void
@@ -2325,12 +2340,30 @@ export interface WebEventsClient {
   subscribe(listener: (error: unknown, kind: 'error' | 'rejection') => void): () => void
 }
 
-export const webStore: WebStore                 // localStorage，不可用时退回内存
-export function createWebStore(): WebStore
-export function createMemoryStore(initial?): WebStore
 export const webPlatform: WebPlatform           // 浏览器默认实现
 export function createWebPlatform(): WebPlatform
 export function createMemoryPlatform(options?): WebPlatform
+```
+
+`fetch` 放在平台上，而不是让业务 client 直接用全局 `fetch`：非 web 宿主（小程序、原生
+壳、SSR）可以用自己的实现处理 cookie、鉴权头或证书，`http` 这类 client 只依赖
+`ctx.platform.fetch`。它同时意味着 `CookieStore` 读到的 cookie 与请求带上的是同一份
+宿主状态，而不是浏览器独有的 `document.cookie`。
+
+平台存储与默认 store：
+
+```ts
+export const webStore: WebStore                 // localStorage
+export const webSessionStore: WebStore          // sessionStorage
+export function createMemoryStore(initial?): WebStore
+export function createWebStore(): WebStore
+export function createWebSessionStore(): WebStore
+export function createWebCookieClient(): WebCookieClient
+export function createMemoryCookieClient(): WebCookieClient
+
+export class LocalStore implements WebStore     // 包 platform.storage.local
+export class SessionStore implements WebStore   // 包 platform.storage.session
+export class CookieStore implements WebStore    // 包 platform.storage.cookie，URI 编码
 ```
 
 注入与读取：平台是 `defineWeb` 的第一个参数，浏览器传 `webPlatform`，SSR / 测试传
@@ -2345,17 +2378,19 @@ export const app = defineWeb(createMemoryPlatform(), {
 ```
 
 - 模块层：`store` / `client` / `service` 的 `ctx.platform` 与应用是同一实例（层策略的
-  `inputs` 已含 `platform`）。`ctx.platform.store` 是底层原语；业务持久化在 `store` 层
-  封装成模块，再由 service 组合，内核与模块层不再出现 `localStorage`。
+  `inputs` 已含 `platform`）。`ctx.platform.storage` 是底层原语，业务持久化在 `store` 层
+  用内置的 `LocalStore` / `SessionStore` / `CookieStore` 封装成模块，再由 service 组合；
+  内核与模块层不再出现 `localStorage` / `document.cookie`。
 - 页面 / shell：`useCore().platform` 或快捷方式 `usePlatform()`。
-- 内核对平台的用法：主题与 i18n 走 `store` 持久化、`document.setLang` / `applyTheme`；
-  路由 head 走 `document.applyHead`；错误日志走 `events` / `environment` / `download`；
-  登录弹窗走 `open`；`features/signin` 的状态持久化走 `platform.store`
-  （`SigninServiceConfig.store` 可覆盖）。
-- `createMemoryPlatform()` 是安全的空实现：内存存储、无文档副作用、没有浮层挂载点；
+- 内核对平台的用法：主题与 i18n 走 `storage.local` 持久化、`document.setLang` /
+  `applyTheme`；路由 head 走 `document.applyHead`；错误日志走 `events` /
+  `environment` / `download`；登录弹窗走 `open`；`features/signin` 的状态持久化默认走
+  `webStore`（`SigninServiceConfig.store` 可覆盖）。
+- `createMemoryPlatform({ local, session, cookie, fetch })` 是安全的空实现：内存存储、
+  内存 cookie jar、无文档副作用、没有浮层挂载点；`fetch` 默认转发运行环境的全局 `fetch`，
   SSR、单元测试与没有对应能力的宿主直接使用。
 - **边界**：`ui` / `layout` / `components` / `hooks` 是浏览器渲染原语（Radix、滚动、
-  `matchMedia`、cookie 等），仍直接使用 DOM API；没有 DOM 的宿主本来就要换掉这层 UI。
+  `matchMedia` 等），仍直接使用 DOM API；没有 DOM 的宿主本来就要换掉这层 UI。
   本次抽象覆盖内核、模块层与状态型 feature，不强行给 UI 套宿主接口。
 
 #### store 层
@@ -2372,10 +2407,17 @@ export const app = defineWeb(createMemoryPlatform(), {
 ```ts
 export const drafts = defineStore({
   name: 'drafts',
-  create: ({ platform }) => ({
-    read: (id: string) => platform.store.get(`draft:${id}`),
-    save: (id: string, value: string) => { platform.store.set(`draft:${id}`, value) },
-  }),
+  create: ({ platform }) => new LocalStore(platform, { prefix: 'draft:' }),
+})
+
+export const session = defineStore({
+  name: 'session',
+  create: ({ platform }) => new SessionStore(platform),
+})
+
+export const locale = defineStore({
+  name: 'locale',
+  create: ({ platform }) => new CookieStore(platform, { maxAge: 60 * 60 * 24 * 365 }),
 })
 
 export const todosService = defineService({
@@ -2394,7 +2436,7 @@ export const app = defineWeb(webPlatform, { stores: [drafts], clients: [http], s
 
 #### 与 SSR 的边界
 
-主题与 i18n 的初始值来自 `platform.store` 与 `platform.media`；SSR 用
+主题与 i18n 的初始值来自 `platform.storage.local` 与 `platform.media`；SSR 用
 `createMemoryPlatform()` 时只能用 `defaultTheme` / `defaultLocale`，注水后按本地偏好切换。
 SSR 本身仍未实现（8.4）。
 
@@ -2446,8 +2488,10 @@ SSR 本身仍未实现（8.4）。
   `WebToastOptions`、`logger` / `WebLogger` / `errorLogFilename`
   （`WebLogEntry` / `WebLoggerOptions`）；`WebAppUi` 增加 `toaster` / `theme` / `i18n`
   （8.5）。错误边界只作为内核内部实现，不导出组件。
-- 平台抽象：`WebStore` / `createMemoryStore` / `createWebStore` / `webStore`、
-  `WebPlatform` / `createMemoryPlatform` / `createWebPlatform` / `webPlatform`、
+- 平台抽象：`WebStore` / `createMemoryStore` / `createWebStore` / `createWebSessionStore` /
+  `webStore` / `webSessionStore`、内置 `LocalStore` / `SessionStore` / `CookieStore`、
+  `WebCookieClient` / `WebFetch`、`WebPlatform` / `createMemoryPlatform` /
+  `createWebPlatform` / `webPlatform`、
   `usePlatform`；`defineWeb(platform, definition)` 与模块 `ctx.platform`（8.5 平台抽象）。
   `downloadText` 不再是公共 API，下载统一走 `platform.download`。
 
@@ -2456,6 +2500,9 @@ SSR 本身仍未实现（8.4）。
 - 新增 `store` 层（`defineStore` / `defineWeb` 的 `stores` 槽位）：与 server 的 store 层同义，
   排在最底层，可读 `env` / `platform`；client / service 通过 `uses` 拿到 `ctx.stores`。
   env 推导改为合并 store 与 client 的 `Env` 泛型。
+- `WebPlatform.store` 拆成 `platform.storage`（`local` / `session` / `cookie`），并新增
+  `platform.fetch`；主题与 i18n 改用 `storage.local`，业务 client 改用 `platform.fetch`。
+  内置的 `LocalStore` / `SessionStore` / `CookieStore` 直接包这三种原语。
 - 守卫从路由节点移到应用级 `guards`；`defineRoute` 不再接受 `guard`，改用 `meta`。
 - `loading` 只在带 `component` 的节点上生效；分组与重定向的 loading 由应用
   `ui.loading` 兜底。

@@ -117,7 +117,7 @@ describe('defineStore', () => {
   it('是 store 层的简写，不带 uses', () => {
     const drafts = defineStore({
       name: 'drafts',
-      create: ({ platform }) => ({ read: (key: string) => platform.store.get(key) }),
+      create: ({ platform }) => ({ read: (key: string) => platform.storage.local.get(key) }),
     })
 
     expect(drafts.layer).toBe('store')
@@ -406,8 +406,8 @@ describe('startWebApp', () => {
       create: (ctx) => {
         platformSeen.push(ctx.platform)
         seen.push('create store:drafts')
-        ctx.platform.store.set('draft', 'hello')
-        return { read: () => ctx.platform.store.get('draft') }
+        ctx.platform.storage.local.set('draft', 'hello')
+        return { read: () => ctx.platform.storage.local.get('draft') }
       },
     })
     const http = defineClient<'http', string, [typeof drafts], TestEnv>({

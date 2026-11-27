@@ -6,6 +6,11 @@ const originalMatchMedia = window.matchMedia
 
 afterEach(() => {
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+  for (const pair of document.cookie.split(';')) {
+    const name = pair.split('=')[0]?.trim()
+    if (name !== undefined && name !== '') document.cookie = `${name}=; max-age=0; path=/`
+  }
   document.title = ''
   document.documentElement.lang = ''
   document.documentElement.classList.remove('dark')
@@ -32,12 +37,21 @@ function installMatchMedia(initial: boolean) {
 }
 
 describe('createMemoryPlatform', () => {
-  it('内存存储可用，其余能力是安全的空实现', () => {
+  it('内存存储与 cookie 可用，其余能力是安全的空实现', () => {
     const platform = createMemoryPlatform()
 
-    platform.store.set('key', 'value')
-    expect(platform.store.get('key')).toBe('value')
-    expect(platform.store.get('missing')).toBeNull()
+    platform.storage.local.set('key', 'value')
+    expect(platform.storage.local.get('key')).toBe('value')
+    expect(platform.storage.local.get('missing')).toBeNull()
+
+    platform.storage.session.set('key', 'session')
+    expect(platform.storage.session.get('key')).toBe('session')
+    expect(platform.storage.local.get('key')).toBe('value')
+
+    platform.storage.cookie.set('token', 'abc')
+    expect(platform.storage.cookie.get('token')).toBe('abc')
+    platform.storage.cookie.set('token', 'abc', { maxAge: 0 })
+    expect(platform.storage.cookie.get('token')).toBeNull()
 
     expect(() => {
       platform.document.setLang('en')
@@ -52,6 +66,15 @@ describe('createMemoryPlatform', () => {
     expect(platform.environment()).toEqual([])
     expect(platform.media.subscribe(() => {})()).toBeUndefined()
     expect(platform.events.subscribe(() => {})()).toBeUndefined()
+  })
+
+  it('fetch 可以换成宿主实现', async () => {
+    const platform = createMemoryPlatform({
+      fetch: async (input) => new Response(String(input)),
+    })
+
+    const response = await platform.fetch('https://example.com/data')
+    expect(await response.text()).toBe('https://example.com/data')
   })
 })
 
@@ -132,6 +155,27 @@ describe('createWebPlatform', () => {
 
     expect(click).toHaveBeenCalledTimes(1)
     expect((click.mock.instances[0] as HTMLAnchorElement).download).toBe('error-log.txt')
+  })
+
+  it('cookie 通过 document.cookie 读写并支持删除', () => {
+    const platform = createWebPlatform()
+
+    platform.storage.cookie.set('web-test', 'value', { path: '/' })
+    expect(platform.storage.cookie.get('web-test')).toBe('value')
+
+    platform.storage.cookie.remove('web-test', { path: '/' })
+    expect(platform.storage.cookie.get('web-test')).toBeNull()
+  })
+
+  it('fetch 转发到宿主的全局 fetch', async () => {
+    const fetchMock = vi.fn(async () => new Response('ok'))
+    vi.stubGlobal('fetch', fetchMock)
+    const platform = createWebPlatform()
+
+    const response = await platform.fetch('https://example.com', { method: 'POST' })
+
+    expect(await response.text()).toBe('ok')
+    expect(fetchMock).toHaveBeenCalledWith('https://example.com', { method: 'POST' })
   })
 
   it('open 在新窗口打开，environment 带上运行环境', () => {

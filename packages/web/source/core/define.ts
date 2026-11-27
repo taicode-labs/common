@@ -82,8 +82,9 @@ export type WebViewOf<Uses extends readonly WebModule[], Layer extends WebLayer>
  * | react:app | — | — | — | ✓ | ✓ | — | — |
  *
  * `toaster` 与 `platform` 是内核注入的输入（层策略里的 `inputs`），不是模块：没有状态、
- * 没有构造顺序，所有业务模块拿到的是同一个实例。`platform.store` 是底层存储原语，
- * 模块不直接读 `localStorage`；业务持久化在 `store` 层封装，再由 service 消费。
+ * 没有构造顺序，所有业务模块拿到的是同一个实例。`platform.storage` 是底层存储原语
+ * （local / session / cookie），模块不直接读浏览器存储全局；业务持久化在 `store` 层
+ * 用内置的 `LocalStore` / `SessionStore` / `CookieStore` 封装，再由 service 消费。
  */
 export type WebModuleContext<Layer extends WebLayer, Uses extends readonly WebModule[] = [], Env = object> = (Layer extends 'store' ? { readonly env: Env; readonly platform: WebPlatform } : unknown) &
   (Layer extends 'client' ? { readonly env: Env; readonly stores: WebViewOf<Uses, 'store'>; readonly toaster: WebToast; readonly platform: WebPlatform } : unknown) &
@@ -186,16 +187,18 @@ export function defineWebModule(layer: string, definition: AnyModuleDefinition):
 /**
  * 声明一个 store 模块：页面需要的持久化 / 本地缓存能力先落成 store，再由 service 组合。
  *
- * store 是最底层，只能读 `env` 与 `platform`（默认持久化原语是 `platform.store`），
- * 不引用其它模块：
+ * store 是最底层，只能读 `env` 与 `platform`，不引用其它模块。默认的三种存储直接复用
+ * 内置实现：`LocalStore` 持久化、`SessionStore` 会话级、`CookieStore` 写 cookie：
  *
  * ```ts
  * export const drafts = defineStore({
  *   name: 'drafts',
- *   create: ({ platform }) => ({
- *     read: (id: string) => platform.store.get(`draft:${id}`),
- *     save: (id: string, value: string) => platform.store.set(`draft:${id}`, value),
- *   }),
+ *   create: ({ platform }) => new LocalStore(platform, { prefix: 'draft:' }),
+ * })
+ *
+ * export const session = defineStore({
+ *   name: 'session',
+ *   create: ({ platform }) => new SessionStore(platform),
  * })
  * ```
  */

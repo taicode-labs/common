@@ -1,10 +1,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { createMemoryStore, createWebStore } from './store.js'
+import { createMemoryPlatform, createWebPlatform } from './platform.js'
+import { CookieStore, LocalStore, SessionStore, createMemoryStore, createWebSessionStore, createWebStore } from './store.js'
 
 afterEach(() => {
   vi.restoreAllMocks()
   window.localStorage.clear()
+  window.sessionStorage.clear()
+  for (const pair of document.cookie.split(';')) {
+    const name = pair.split('=')[0]?.trim()
+    if (name !== undefined && name !== '') document.cookie = `${name}=; max-age=0; path=/`
+  }
 })
 
 describe('createMemoryStore', () => {
@@ -46,5 +52,63 @@ describe('createWebStore', () => {
 
     store.remove('key')
     expect(store.get('key')).toBeNull()
+  })
+})
+
+describe('createWebSessionStore', () => {
+  it('默认落到 sessionStorage', () => {
+    const store = createWebSessionStore()
+
+    store.set('key', 'value')
+    expect(window.sessionStorage.getItem('key')).toBe('value')
+    expect(store.get('key')).toBe('value')
+
+    store.remove('key')
+    expect(window.sessionStorage.getItem('key')).toBeNull()
+  })
+})
+
+describe('LocalStore / SessionStore', () => {
+  it('落到平台的对应存储，前缀只影响自己实例', () => {
+    const platform = createMemoryPlatform()
+    const local = new LocalStore(platform, { prefix: 'app:' })
+    const session = new SessionStore(platform, { prefix: 'app:' })
+
+    local.set('a', '1')
+    session.set('a', '2')
+
+    expect(platform.storage.local.get('app:a')).toBe('1')
+    expect(platform.storage.session.get('app:a')).toBe('2')
+    expect(local.get('a')).toBe('1')
+    expect(session.get('a')).toBe('2')
+
+    local.remove('a')
+    expect(local.get('a')).toBeNull()
+    expect(session.get('a')).toBe('2')
+  })
+})
+
+describe('CookieStore', () => {
+  it('写入前按 URI 编码，删除后读不到', () => {
+    const platform = createMemoryPlatform()
+    const store = new CookieStore(platform, { prefix: 't:' })
+
+    store.set('name', '中 文')
+    expect(store.get('name')).toBe('中 文')
+    expect(platform.storage.cookie.get('t:name')).toBe(encodeURIComponent('中 文'))
+
+    store.remove('name')
+    expect(store.get('name')).toBeNull()
+  })
+
+  it('浏览器平台走 document.cookie', () => {
+    const store = new CookieStore(createWebPlatform(), { prefix: 'web:' })
+
+    store.set('a', '1')
+    expect(store.get('a')).toBe('1')
+    expect(document.cookie).toContain('web:a=1')
+
+    store.remove('a')
+    expect(store.get('a')).toBeNull()
   })
 })
