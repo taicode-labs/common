@@ -1,10 +1,8 @@
-import { useSyncExternalStore } from 'react'
-
-import { defineWebShell, useServiceState } from '@taicode/common-web/core'
+import { defineWebShell, useI18n, useRoutePath, useServiceState, useTheme } from '@taicode/common-web/core'
 
 import { todos } from './todos.service.js'
 
-import type { WebShellProps } from '@taicode/common-web/core'
+import type { WebShellProps, WebTheme } from '@taicode/common-web/core'
 import type { ReactElement } from 'react'
 
 /**
@@ -17,9 +15,11 @@ export const shell = defineWebShell({
   uses: [todos],
   create: ({ services }) => {
     function Shell({ router, children }: WebShellProps): ReactElement {
-      const path = useSyncExternalStore(router.subscribe, router.current)
+      const path = useRoutePath()
       const items = useServiceState(services.todos)
       const pending = items.filter((item) => !item.done).length
+      const theme = useTheme()
+      const { t, locale, locales, setLocale } = useI18n()
 
       return (
         <div className="shell">
@@ -28,7 +28,7 @@ export const shell = defineWebShell({
               <span className="brand-mark" />
               <div>
                 <strong>module demo</strong>
-                <small>{pending} 项未完成 · @taicode/common-web</small>
+                <small>{t('shell.pending', { count: pending })}</small>
               </div>
             </div>
 
@@ -47,12 +47,41 @@ export const shell = defineWebShell({
                 href="#/reference"
                 className={path === '/reference' || path.startsWith('/reference/') ? 'nav-link active' : 'nav-link'}
               >
-                路由参考
+                {t('shell.nav.reference')}
+              </a>
+              {/* 实验台同样含参数段，导航摘要里没有它 */}
+              <a
+                href="#/lab/demo"
+                className={path.startsWith('/lab') ? 'nav-link active' : 'nav-link'}
+              >
+                {t('shell.nav.lab')}
               </a>
             </nav>
 
+            <div className="shell-prefs">
+              <label>
+                <span>{t('shell.theme')}</span>
+                <select
+                  value={theme.theme}
+                  onChange={(event) => { theme.setTheme(event.target.value as WebTheme) }}
+                >
+                  <option value="light">{t('shell.theme.light')}</option>
+                  <option value="dark">{t('shell.theme.dark')}</option>
+                  <option value="system">{t('shell.theme.system')}</option>
+                </select>
+              </label>
+              <label>
+                <span>{t('shell.locale')}</span>
+                <select value={locale} onChange={(event) => { setLocale(event.target.value) }}>
+                  {locales.map((code) => (
+                    <option key={code} value={code}>{t(`shell.locale.${code}`)}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
             <p className="sidebar-note">
-              client → service → router → app
+              {t('shell.note')}
               <br />
               根应用由 common 内置，卸载时逆序 dispose
             </p>

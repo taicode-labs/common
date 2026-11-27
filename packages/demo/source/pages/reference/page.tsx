@@ -1,4 +1,4 @@
-import { useServiceState, useWebCore } from '@taicode/common-web/core'
+import { useServiceState, useCore } from '@taicode/common-web/core'
 
 import {
   referenceRoutePath,
@@ -29,8 +29,8 @@ const sectionNotes: Record<ReferenceSection, { readonly title: string; readonly 
     body: 'referenceLoader 用 uses 声明依赖 todos；装配器把对应 service 交给 load，返回值原样成为组件的 data。loader 只在节点匹配时执行，不会把数据向子级继承。',
   },
   core: {
-    title: '路由之下统一用 useWebCore',
-    body: '组件不从上层接收 core：env、router、services 都由 useWebCore() 提供。services 的键来自应用登记，类型由 defineWeb 推导；页面只消费 service，client 不向页面开放。',
+    title: '路由之下统一用 useCore',
+    body: '组件不从上层接收 core：env、router、services 都由 useCore() 提供。services 的键来自应用登记，类型由 defineWeb 推导；页面只消费 service，client 不向页面开放。',
   },
 }
 
@@ -51,7 +51,7 @@ const propsSource = `function ReferencePage({
   ReferenceSearch,
   ReferenceData
 >) {
-  const core = useWebCore<DemoApp>()
+  const core = useCore<DemoApp>()
   const service = core.services.todos
   // ...
 }`
@@ -83,7 +83,7 @@ export function ReferencePage({
   search,
   data,
 }: WebRouteComponentProps<ReferenceRoutePath, ReferenceSearch, ReferenceData>): ReactElement {
-  const core = useWebCore<DemoApp>()
+  const core = useCore<DemoApp>()
   const service = core.services.todos
   const items = useServiceState(service)
 
@@ -103,7 +103,7 @@ export function ReferencePage({
       <header className="panel-head">
         <div>
           <h1>路由参考</h1>
-          <p className="muted">一个节点同时演示 params、search、loader 与 useWebCore</p>
+          <p className="muted">一个节点同时演示 params、search、loader 与 useCore</p>
         </div>
         <code className="ref-route">{referenceRoutePath}</code>
       </header>
@@ -226,7 +226,7 @@ export function ReferencePage({
             </article>
 
             <article className="ref-card">
-              <h2>useWebCore()</h2>
+              <h2>useCore()</h2>
               <dl className="ref-kv">
                 <div>
                   <dt>env.apiBaseUrl</dt>

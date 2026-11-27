@@ -98,11 +98,51 @@ nav {
   color: var(--demo-accent);
 }
 
-.sidebar-note {
+.shell-prefs {
+  display: grid;
+  gap: 10px;
   margin-top: auto;
+  padding-top: 18px;
+  border-top: 1px solid var(--demo-border);
+}
+
+.shell-prefs label {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  color: var(--demo-muted);
+  font-size: 12px;
+}
+
+.shell-prefs select {
+  padding: 6px 8px;
+  border: 1px solid var(--demo-border);
+  border-radius: 8px;
+  background: var(--demo-surface);
+  color: var(--demo-text);
+  font-size: 12px;
+  outline: none;
+}
+
+.sidebar-note {
   color: var(--demo-muted);
   font-size: 12px;
   line-height: 1.7;
+}
+
+/* 主题只切 <html> 的 class；浅色时把调色板换成亮色，组件写法保持不变 */
+:root:not(.dark) {
+  color-scheme: light;
+  --demo-bg: #f4f7fb;
+  --demo-surface: #ffffff;
+  --demo-surface-raised: #eef3f9;
+  --demo-border: #dbe3ec;
+  --demo-text: #17202b;
+  --demo-muted: #5d6b7c;
+  --demo-accent: #2563eb;
+  --demo-accent-soft: rgba(37, 99, 235, 0.12);
+  --demo-danger: #d92d20;
 }
 
 main {

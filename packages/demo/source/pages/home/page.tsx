@@ -10,7 +10,7 @@ import {
   createSwitchFilterField,
   createTextFilterField,
 } from '@taicode/common-web/components/filter-bar'
-import { useServiceState, useWebCore } from '@taicode/common-web/core'
+import { useServiceState, useCore } from '@taicode/common-web/core'
 
 import { useDraft } from './use-draft.js'
 
@@ -63,9 +63,9 @@ function describe(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause)
 }
 
-/** 首页：service 通过 useWebCore 取，路由只负责把组件放进树里 */
+/** 首页：service 通过 useCore 取，路由只负责把组件放进树里 */
 export function HomePage(): ReactElement {
-  const service = useWebCore<DemoApp>().services.todos
+  const service = useCore<DemoApp>().services.todos
   const items = useServiceState(service)
   const draft = useDraft('')
   const [keyword, setKeyword] = useState('')

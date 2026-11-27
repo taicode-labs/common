@@ -1,7 +1,8 @@
-import { defineService } from '@taicode/common-web/core'
+import { defineService, ServiceStore } from '@taicode/common-web/core'
 
 import { http } from './http.client.js'
 
+import type { WebToast } from '@taicode/common-web/core'
 import type { HttpClient } from './http.client.js'
 
 export interface Todo {
@@ -18,27 +19,24 @@ export interface Todo {
  * 业务状态与读写都收在 service 里；组件只通过 subscribe / snapshot 订阅，
  * 不经过任何容器查找。
  */
-export class TodosService {
+export class TodosService extends ServiceStore<readonly Todo[]> {
   private items: readonly Todo[] = []
-  private readonly listeners = new Set<() => void>()
   /** 供「关于」页展示：client 是 service 的依赖，页面看不到 client */
   readonly apiBaseUrl: string
 
-  constructor(private readonly http: HttpClient) {
+  constructor(private readonly http: HttpClient, private readonly toaster: WebToast) {
+    super()
     this.apiBaseUrl = http.baseUrl
   }
 
   async init(): Promise<void> {
     this.items = await this.http.get<Todo[]>('/api/todos')
-    this.notify()
+    this.emit()
   }
 
-  subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener)
-    return () => { this.listeners.delete(listener) }
+  protected build(): readonly Todo[] {
+    return this.items
   }
-
-  snapshot = (): readonly Todo[] => this.items
 
   async add(title: string): Promise<void> {
     this.items = [...this.items, {
@@ -49,24 +47,22 @@ export class TodosService {
       tags: [],
       starred: false,
     }]
-    this.notify()
+    this.emit()
+    // 非 React 的 service 从 ctx 拿到的是与 useCore().toaster 同一个实例
+    this.toaster.info(`已添加：${title}`)
     await this.persist()
   }
 
   async toggle(id: string): Promise<void> {
     this.items = this.items.map((item) => (item.id === id ? { ...item, done: !item.done } : item))
-    this.notify()
+    this.emit()
     await this.persist()
   }
 
   async remove(id: string): Promise<void> {
     this.items = this.items.filter((item) => item.id !== id)
-    this.notify()
+    this.emit()
     await this.persist()
-  }
-
-  private notify(): void {
-    for (const listener of this.listeners) listener()
   }
 
   private async persist(): Promise<void> {
@@ -77,6 +73,6 @@ export class TodosService {
 export const todos = defineService({
   name: 'todos',
   uses: [http],
-  create: ({ clients }) => new TodosService(clients.http),
+  create: ({ clients, toaster }) => new TodosService(clients.http, toaster),
   init: (service) => service.init(),
 })
