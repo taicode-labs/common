@@ -5,6 +5,7 @@ import { CookieStore, LocalStore, SessionStore, createMemoryStore, createSession
 
 afterEach(() => {
   vi.restoreAllMocks()
+  vi.useRealTimers()
   window.localStorage.clear()
   window.sessionStorage.clear()
   for (const pair of document.cookie.split(';')) {
@@ -88,6 +89,65 @@ describe('LocalStore / SessionStore', () => {
   })
 })
 
+describe('store TTL', () => {
+  function useClock(iso: string): void {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(iso))
+  }
+
+  it('LocalStore 到期后读不到，并清掉底层键', () => {
+    useClock('2026-01-01T00:00:00Z')
+    const platform = createMemoryPlatform()
+    const store = new LocalStore(platform, { prefix: 't:', ttl: 1000 })
+
+    store.set('a', '1')
+    expect(store.get('a')).toBe('1')
+    expect(platform.storage.local.get('t:a')).not.toBe('1')
+
+    vi.setSystemTime(new Date('2026-01-01T00:00:00.999Z'))
+    expect(store.get('a')).toBe('1')
+
+    vi.setSystemTime(new Date('2026-01-01T00:00:01.001Z'))
+    expect(store.get('a')).toBeNull()
+    expect(platform.storage.local.get('t:a')).toBeNull()
+  })
+
+  it('按次 ttl 覆盖实例默认值；没配 ttl 的写入永久有效', () => {
+    useClock('2026-01-01T00:00:00Z')
+    const platform = createMemoryPlatform()
+    const store = new LocalStore(platform, { ttl: 1000 })
+
+    store.set('short', '1')
+    store.set('long', '2', { ttl: 10_000 })
+
+    vi.setSystemTime(new Date('2026-01-01T00:00:02Z'))
+    expect(store.get('short')).toBeNull()
+    expect(store.get('long')).toBe('2')
+
+    const session = new SessionStore(platform)
+    session.set('a', '1')
+    vi.setSystemTime(new Date('2027-01-01T00:00:00Z'))
+    expect(session.get('a')).toBe('1')
+  })
+
+  it('按次 ttl 为 0 表示立即过期', () => {
+    useClock('2026-01-01T00:00:00Z')
+    const store = new LocalStore(createMemoryPlatform())
+
+    store.set('a', '1', { ttl: 0 })
+
+    expect(store.get('a')).toBeNull()
+  })
+
+  it('宿主里已有的原始字符串照常读取', () => {
+    const platform = createMemoryPlatform()
+    const store = new LocalStore(platform, { prefix: 't:' })
+    platform.storage.local.set('t:a', 'plain')
+
+    expect(store.get('a')).toBe('plain')
+  })
+})
+
 describe('CookieStore', () => {
   it('写入前按 URI 编码，删除后读不到', () => {
     const platform = createMemoryPlatform()
@@ -122,6 +182,28 @@ describe('CookieStore', () => {
     store.set('a', '1', { expires })
 
     expect(set).toHaveBeenLastCalledWith('a', '1', { path: '/', expires })
+  })
+
+  it('ttl 换算成 maxAge 秒', () => {
+    const platform = createMemoryPlatform()
+    const set = vi.spyOn(platform.storage.cookie, 'set')
+    const store = new CookieStore(platform, { ttl: 90_000 })
+
+    store.set('a', '1')
+    expect(set).toHaveBeenLastCalledWith('a', '1', { path: '/', maxAge: 90 })
+
+    store.set('b', '2', { ttl: 500 })
+    expect(set).toHaveBeenLastCalledWith('b', '2', { path: '/', maxAge: 1 })
+  })
+
+  it('本次指定 ttl 时不带上实例默认的 expires', () => {
+    const platform = createMemoryPlatform()
+    const set = vi.spyOn(platform.storage.cookie, 'set')
+    const store = new CookieStore(platform, { expires: new Date('2030-01-01T00:00:00Z') })
+
+    store.set('a', '1', { ttl: 60_000 })
+
+    expect(set).toHaveBeenLastCalledWith('a', '1', { path: '/', maxAge: 60 })
   })
 
   it('删除时可以按 key 覆盖 path / domain', () => {

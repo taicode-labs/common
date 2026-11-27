@@ -2295,7 +2295,7 @@ class、系统外观、全局错误、下载、新窗口与环境信息都是浏
 ```ts
 export interface KeyValueStore {
   get(key: string): string | null
-  set(key: string, value: string): void
+  set(key: string, value: string, options?: KeyValueStoreSetOptions): void
   remove(key: string): void
 }
 
@@ -2358,6 +2358,11 @@ export class SessionStore implements KeyValueStore  // 包 platform.storage.sess
 export class CookieStore implements KeyValueStore   // 包 platform.storage.cookie，URI 编码
 ```
 
+`LocalStore` / `SessionStore` / `CookieStore` 都支持 `ttl`（毫秒）：构造时作为默认存活
+时间，`set(key, value, { ttl })` 按次覆盖，不传则永久有效。local / session 的值会带上
+过期时间落盘，读到过期值时就地删除；cookie 侧换算成 `maxAge` 秒（向上取整）。TTL 属于
+业务持久化策略，平台原语（`createMemoryStore` 等）仍只存字符串。
+
 注入与读取：平台是 `defineWeb` 的第一个参数，浏览器传 `browserPlatform`，SSR / 测试传
 `createMemoryPlatform()`，其它宿主实现 `Platform` 即可。
 
@@ -2399,7 +2404,8 @@ export const app = defineWeb(createMemoryPlatform(), {
 ```ts
 export const drafts = defineStore({
   name: 'drafts',
-  create: ({ platform }) => new LocalStore(platform, { prefix: 'draft:' }),
+  // 草稿保留 7 天
+  create: ({ platform }) => new LocalStore(platform, { prefix: 'draft:', ttl: 7 * 24 * 60 * 60 * 1000 }),
 })
 
 export const session = defineStore({
@@ -2409,7 +2415,7 @@ export const session = defineStore({
 
 export const locale = defineStore({
   name: 'locale',
-  create: ({ platform }) => new CookieStore(platform, { maxAge: 60 * 60 * 24 * 365 }),
+  create: ({ platform }) => new CookieStore(platform, { ttl: 365 * 24 * 60 * 60 * 1000 }),
 })
 
 export const todosService = defineService({
@@ -2425,9 +2431,12 @@ export const app = defineWeb(browserPlatform, { stores: [drafts], clients: [http
 - 组合根：`defineWeb` 的 `stores` 槽位与 clients / services 一样是入口，被引用但没登记的
   store 会报「必须登记在 stores 槽位」。
 - env 推导合并 store 与 client 的 `Env` 泛型（两者都能读 `env`）。
-- `CookieStore` 构造时的属性是默认值，`set(key, value, options)` 可按 key 覆盖 `maxAge` /
-  `expires` / `path` 等；`remove(key, options)` 可覆盖 `path` / `domain`，用于删除写入
-  位置与实例默认值不一致的 cookie。本次写入只指定一种有效期时，不会带上另一种。
+- 三种 store 都支持 `ttl`（毫秒）：构造时是默认存活时间，`set(key, value, { ttl })` 按次
+  覆盖，不传则永久有效。`LocalStore` / `SessionStore` 把过期时间跟值一起落盘，过期后读到
+  即删；`CookieStore` 换算成 `maxAge` 秒（向上取整）。
+- `CookieStore` 构造时的属性是默认值，`set(key, value, options)` 可按 key 覆盖 `ttl` /
+  `maxAge` / `expires` / `path` 等；`remove(key, options)` 可覆盖 `path` / `domain`，用于
+  删除写入位置与实例默认值不一致的 cookie。本次写入只指定一种有效期时，不会带上另一种。
 
 #### 与 SSR 的边界
 

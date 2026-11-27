@@ -9,13 +9,21 @@ import type { CookieOptions, Platform } from './platform.js'
  */
 export interface KeyValueStore {
   get(key: string): string | null
-  set(key: string, value: string): void
+  /** 写入；`options.ttl` 覆盖实例默认存活时间 */
+  set(key: string, value: string, options?: KeyValueStoreSetOptions): void
   remove(key: string): void
 }
 
 export interface KeyValueStoreOptions {
   /** 键前缀：同一份宿主存储里隔离不同业务，默认不加前缀 */
   readonly prefix?: string
+  /** 默认存活时间（毫秒）；不传表示永久 */
+  readonly ttl?: number
+}
+
+export interface KeyValueStoreSetOptions {
+  /** 本次写入的存活时间（毫秒）；覆盖实例默认值，`<= 0` 表示立即过期 */
+  readonly ttl?: number
 }
 
 /** 内存实现：进程内可读写、不持久化，用作 SSR / 测试 / 非浏览器平台的兜底 */
@@ -104,73 +112,108 @@ function keyOf(prefix: string, key: string): string {
   return `${prefix}${key}`
 }
 
+// 带 TTL 的值包成信封再落盘：宿主存储只认字符串，过期时间只能跟值一起存。
+// 用哨兵前缀区分信封与普通值，历史上写入的原始字符串照常读取。
+const TTL_MARK = '\u0000ttl:'
+
+interface TtlEnvelope {
+  readonly expiresAt: number
+  readonly value: string
+}
+
+function wrapTtl(value: string, ttl: number | undefined): string {
+  if (ttl === undefined) return value
+  const envelope: TtlEnvelope = { expiresAt: Date.now() + ttl, value }
+  return `${TTL_MARK}${JSON.stringify(envelope)}`
+}
+
+function unwrapTtl(raw: string): TtlEnvelope | null {
+  if (!raw.startsWith(TTL_MARK)) return null
+  try {
+    const parsed: unknown = JSON.parse(raw.slice(TTL_MARK.length))
+    if (typeof parsed !== 'object' || parsed === null) return null
+    const { expiresAt, value } = parsed as Partial<TtlEnvelope>
+    if (typeof expiresAt !== 'number' || typeof value !== 'string') return null
+    return { expiresAt, value }
+  } catch {
+    return null
+  }
+}
+
+/** 基于平台键值存储的 store：统一处理前缀与 TTL 信封 */
+abstract class PlatformStore implements KeyValueStore {
+  private readonly storage: KeyValueStore
+  private readonly prefix: string
+  private readonly ttl: number | undefined
+
+  protected constructor(storage: KeyValueStore, options: KeyValueStoreOptions = {}) {
+    this.storage = storage
+    this.prefix = options.prefix ?? ''
+    this.ttl = options.ttl
+  }
+
+  get(key: string): string | null {
+    const storageKey = keyOf(this.prefix, key)
+    const raw = this.storage.get(storageKey)
+    if (raw === null) return null
+    const envelope = unwrapTtl(raw)
+    if (envelope === null) return raw
+    if (envelope.expiresAt > Date.now()) return envelope.value
+    // 过期即删，别让失效数据一直占着宿主存储
+    this.storage.remove(storageKey)
+    return null
+  }
+
+  set(key: string, value: string, options: KeyValueStoreSetOptions = {}): void {
+    this.storage.set(keyOf(this.prefix, key), wrapTtl(value, options.ttl ?? this.ttl))
+  }
+
+  remove(key: string): void {
+    this.storage.remove(keyOf(this.prefix, key))
+  }
+}
+
 /**
  * 默认的持久化 store：包一层 `platform.storage.local`，供 store 层的业务模块直接用。
+ *
+ * 构造时的 `ttl` 是该实例的默认存活时间（毫秒），`set` 的第三个参数按次覆盖；不传
+ * ttl 的写入永久有效。
  *
  * ```ts
  * export const drafts = defineStore({
  *   name: 'drafts',
- *   create: ({ platform }) => new LocalStore(platform, { prefix: 'draft:' }),
+ *   create: ({ platform }) => new LocalStore(platform, { prefix: 'draft:', ttl: 60_000 }),
  * })
  * ```
  */
-export class LocalStore implements KeyValueStore {
-  private readonly platform: Platform
-  private readonly prefix: string
-
+export class LocalStore extends PlatformStore {
   constructor(platform: Platform, options: KeyValueStoreOptions = {}) {
-    this.platform = platform
-    this.prefix = options.prefix ?? ''
-  }
-
-  get(key: string): string | null {
-    return this.platform.storage.local.get(keyOf(this.prefix, key))
-  }
-
-  set(key: string, value: string): void {
-    this.platform.storage.local.set(keyOf(this.prefix, key), value)
-  }
-
-  remove(key: string): void {
-    this.platform.storage.local.remove(keyOf(this.prefix, key))
+    super(platform.storage.local, options)
   }
 }
 
 /**
  * 默认的会话 store：包一层 `platform.storage.session`，关闭会话后由宿主清理。
  *
- * 适合登录票据、一次性引导状态这类不需要跨会话保留的数据。
+ * 适合登录票据、一次性引导状态这类不需要跨会话保留的数据；也可以用 `ttl` 在会话内
+ * 提前失效。
  */
-export class SessionStore implements KeyValueStore {
-  private readonly platform: Platform
-  private readonly prefix: string
-
+export class SessionStore extends PlatformStore {
   constructor(platform: Platform, options: KeyValueStoreOptions = {}) {
-    this.platform = platform
-    this.prefix = options.prefix ?? ''
-  }
-
-  get(key: string): string | null {
-    return this.platform.storage.session.get(keyOf(this.prefix, key))
-  }
-
-  set(key: string, value: string): void {
-    this.platform.storage.session.set(keyOf(this.prefix, key), value)
-  }
-
-  remove(key: string): void {
-    this.platform.storage.session.remove(keyOf(this.prefix, key))
+    super(platform.storage.session, options)
   }
 }
 
 export interface CookieStoreOptions extends KeyValueStoreOptions, CookieOptions {}
+
+export interface CookieStoreSetOptions extends KeyValueStoreSetOptions, CookieOptions {}
 
 /**
  * 默认的 cookie store：包一层 `platform.storage.cookie`，值按 URI 编码后写入。
  *
  * 注意 cookie 有约 4KB 的大小限制、每次请求都会带上，适合存小段的偏好 / 标记，不适合
  * 存业务数据。`path` 默认 `/`，其余属性（`maxAge` / `expires` / `sameSite` / `secure` /
- * `domain`）透传给宿主。
+ * `domain`）透传给宿主；也可以直接用 `ttl`（毫秒），内部按秒向上取整换算成 `maxAge`。
  *
  * 构造时的属性是**默认值**：同一个 store 里的不同 key 有效期往往不同（偏好存一年、
  * 引导标记只存一天），`set` 的第三个参数按次覆盖，未给的字段沿用默认值。
@@ -178,11 +221,11 @@ export interface CookieStoreOptions extends KeyValueStoreOptions, CookieOptions 
  * ```ts
  * export const preferences = defineStore({
  *   name: 'preferences',
- *   create: ({ platform }) => new CookieStore(platform, { maxAge: 60 * 60 * 24 * 365 }),
+ *   create: ({ platform }) => new CookieStore(platform, { ttl: 365 * 24 * 60 * 60 * 1000 }),
  * })
  *
  * preferences.set('locale', 'zh-CN')
- * preferences.set('banner-dismissed', '1', { maxAge: 60 * 60 * 24 })
+ * preferences.set('banner-dismissed', '1', { ttl: 24 * 60 * 60 * 1000 })
  * ```
  */
 export class CookieStore implements KeyValueStore {
@@ -194,7 +237,7 @@ export class CookieStore implements KeyValueStore {
     const { prefix = '', ...cookie } = options
     this.platform = platform
     this.prefix = prefix
-    this.options = { path: '/', ...cookie }
+    this.options = { path: '/', ...toCookieOptions(cookie) }
   }
 
   get(key: string): string | null {
@@ -209,7 +252,7 @@ export class CookieStore implements KeyValueStore {
   }
 
   /** 写入；第三个参数按次覆盖构造时的属性（例如给单个 key 不同的有效期） */
-  set(key: string, value: string, options?: CookieOptions): void {
+  set(key: string, value: string, options: CookieStoreSetOptions = {}): void {
     this.platform.storage.cookie.set(keyOf(this.prefix, key), encodeURIComponent(value), this.resolveOptions(options))
   }
 
@@ -221,8 +264,8 @@ export class CookieStore implements KeyValueStore {
     })
   }
 
-  private resolveOptions(overrides: CookieOptions = {}): CookieOptions {
-    const merged: CookieOptions = { ...this.options, ...overrides }
+  private resolveOptions(overrides: CookieStoreSetOptions): CookieOptions {
+    const merged: CookieOptions = { ...this.options, ...toCookieOptions(overrides) }
     const base: CookieOptions = {
       path: merged.path,
       domain: merged.domain,
@@ -230,8 +273,22 @@ export class CookieStore implements KeyValueStore {
       secure: merged.secure,
     }
     // 两种有效期同时出现时浏览器只认一种，按本次写入的意图只保留一种
-    if (overrides.maxAge !== undefined) return { ...base, maxAge: merged.maxAge }
+    if (overrides.ttl !== undefined || overrides.maxAge !== undefined) return { ...base, maxAge: merged.maxAge }
     if (overrides.expires !== undefined) return { ...base, expires: merged.expires }
     return merged
+  }
+}
+
+/** `ttl`（毫秒）换算成 cookie 的 `maxAge`（秒）；两者同时给时以 `ttl` 为准 */
+function toCookieOptions(options: CookieStoreOptions | CookieStoreSetOptions): CookieOptions {
+  const { ttl, ...cookie } = options
+  if (ttl === undefined) return cookie
+  // 只合并显式给出的属性，别让 undefined 覆盖调用方已有的默认值
+  return {
+    ...(cookie.path === undefined ? {} : { path: cookie.path }),
+    ...(cookie.domain === undefined ? {} : { domain: cookie.domain }),
+    ...(cookie.sameSite === undefined ? {} : { sameSite: cookie.sameSite }),
+    ...(cookie.secure === undefined ? {} : { secure: cookie.secure }),
+    maxAge: Math.ceil(ttl / 1000),
   }
 }

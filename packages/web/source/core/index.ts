@@ -137,7 +137,13 @@ export {
   localStorageStore,
   sessionStorageStore,
 } from './store.js'
-export type { CookieStoreOptions, KeyValueStore, KeyValueStoreOptions } from './store.js'
+export type {
+  CookieStoreOptions,
+  CookieStoreSetOptions,
+  KeyValueStore,
+  KeyValueStoreOptions,
+  KeyValueStoreSetOptions,
+} from './store.js'
 
 export {
   createConsoleLogSink,
