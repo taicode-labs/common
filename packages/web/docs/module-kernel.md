@@ -37,6 +37,7 @@ SSR / SSG 的首屏渲染已落地：`renderWeb(app, { url, env, headers?, signa
 | 14 | 数据归属 | params / search / loader data 只属于定义它的节点；不合并、不继承、不设 `parent`；跨层共享走 React Context、完整路径或 service | 边界稳定，类型与运行时一致，避免隐式耦合 |
 | 15 | 组件契约 | 公共业务组件只声明所需 service 接口，业务实现后经 props 传入；组件包不携带业务实现类 | 组件与业务解耦，同一组件可接不同认证 / 数据系统 |
 | 16 | 标准应用能力 | 错误边界 / Suspense、`toaster`、主题、i18n、日志由内核按默认值挂载并作为 `core` 公开 API 提供；应用不提供 UI 配置，只在组件里调 hook（i18n 语言包除外） | 每个应用都要用的横切能力只实现一次；错误页、shell、页面共享同一套主题、语言与日志 |
+| 17 | 页面状态归属 | 不提供页面级 service：业务逻辑一律做成全局 service，页面只消费全局 service，并用自己的 React state 管理纯 UI 状态（弹窗、选中、表单草稿） | service 生命周期只有一条（跟应用走），不引入挂载级实例带来的 StrictMode / 缓存语义分叉；页面保持可独立编写 |
 
 ## 2. 目标与边界
 
@@ -78,7 +79,7 @@ SSR / SSG 的首屏渲染已落地：`renderWeb(app, { url, env, headers?, signa
 | 页面标题、active 状态 | 5.7 / 5.9 | 1 |
 | 路由树类型推导、路由作用域 hooks、loader data | 5.13 | 1 |
 | HMR 保留父视图 / service / 页面状态 | 5.10 | 1 |
-| service 注入、页面级 service | 6 | 2 |
+| 全局 service 注入与页面消费（不做页面级 service） | 6 | 2 |
 | 错误边界三级回退（本节点 / 祖先 / 应用） | 5.9 / 8.5 | 2 |
 | 内置 Suspense（配 `React.lazy`）、内核内部错误边界 | 8.5 | 2 |
 | 统一 `toaster`（组件走 `useCore().toaster`，模块走 ctx） | 8.5 | 2 |
@@ -95,7 +96,7 @@ SSR / SSG 的首屏渲染已落地：`renderWeb(app, { url, env, headers?, signa
 | 3 | 没有路由级鉴权 | 应用级 `guards` + 节点 `meta`，集中声明策略 |
 | 4 | client 层无拦截器/错误归一化 | 可选入口 `@taicode/common-web/http` |
 | 5 | service 与 React 没有统一订阅契约 | service 实现 `subscribe` / `snapshot`，组件用 `useServiceState`（`useSyncExternalStore`）；不引入 Provider / 注册表 |
-| 6 | 没有页面级 service | 组件内创建普通 service 实例（挂载级），用 `useServiceState` 订阅；不提供 `useLocalService` |
+| 6 | 页面私有状态没有归属约定 | 明确**不做**页面级 service（6.4）：业务一律做成全局 service，页面只消费全局 service + 自己的 React UI 状态；不提供 `useLocalService` |
 | 7 | Provider/i18n/theme 无法共享 | 内核自动挂载主题 / i18n Provider，并导出 `useTheme` / `useI18n`（8.5）；其余全局实例做成 service/client；shell 上下文补 `env`；root 出口兜底 |
 | 8 | loading/error/notFound 文案硬编码 | 内核内置兜底页 + 路由级覆盖 |
 | 9 | 启动失败只 reject | 首屏 beforeLoad / loader 的错误记进 `handle.startupErrors`；页面照常由错误边界渲染 |
@@ -1808,8 +1809,8 @@ interface StateSource<State> {
 - `snapshot()` 在状态未变时返回同一引用；返回新对象就代表「变了」。
 - 组件用 `useServiceState(source)` 订阅，内部就是 React 的 `useSyncExternalStore`；
   不经过 Provider、注册表或按类查找。
-- service 实例只有两个来源：模块图（应用级，6.2）与组件自己创建（页面级，6.4）。
-  页面从路由节点 props 或 `useCore().services` 拿到实例，再按需向下传。
+- service 实例只有一个来源：模块图（6.2）。页面从路由节点 props 或 `useCore().services`
+  拿到实例，再按需向下传；页面不自建 service（6.4）。
 - MobX、Zustand 等状态库不进内核：需要就在 service 内部实现这两个成员，或自己包一层
   适配 hook，内核不感知。
 - 服务端渲染时给 `useServiceState(source, () => initial)` 传初始快照，取自 `dehydrated`（8.4）。
@@ -1870,29 +1871,35 @@ export const todos = defineService({
   跳过 `ready`，实例更新后随新装配重新执行。
 - `dispose` 按逆拓扑执行，`unmount()` 重复调用无副作用。
 - HMR 沿用的模块跳过 `create` / `init` / `ready`，所有权转交给新 handle。
-- React StrictMode 不会重复执行模块的 `create` / `init`；页面级 service 由组件创建，
-  StrictMode 下可能构造两次：构造本身必须无副作用，初始化放 `useEffect` 且可重复。
+- React StrictMode 不会重复执行模块的 `create` / `init`；组件内部自己持有的辅助对象
+  （如弹窗里的状态机）归 React 管，构造必须无副作用，副作用放 `useEffect` 且可重复。
 
-### 6.4 页面级 service
+### 6.4 页面状态：消费全局 service，只管自己的 UI 状态
 
-页面级 service 是**挂载级**的普通 service：组件自己创建、自己订阅、卸载时丢弃。
+**不提供页面级 service。** 业务逻辑一律做成模块图里的全局 service（6.2），页面只做两件事：
 
 ```tsx
-function HomePage() {
-  const [draft] = useState(() => new DraftService())
-  const state = useServiceState(draft)
+function TodoPage() {
+  const { todos } = useCore().services
+  const state = useServiceState(todos)
+  const [selected, setSelected] = useState<string>()
 
-  useEffect(() => () => { draft.dispose() }, [draft])
+  useEffect(() => { void todos.ensureLoaded() }, [todos])
   ...
 }
 ```
 
-- 用 `useState` 惰性初始化或 `useRef` 持有实例，避免每次渲染重建。
-- 依赖别的 service 时从 props / `useCore()` 取，构造时传入，不查找容器。
-- 需要跨组件共享时用 React Context 往下传；需要跨页面共享就升级成模块图里的 service。
-- StrictMode 下组件会挂载两次，构造必须是纯的；副作用放 `useEffect`，清理函数里
-  `dispose()`，并保证可重复。
-- 适合表单、筛选器等页面私有状态；它不注册、不参与装配顺序，也不属于模块图。
+- 取数、写库、缓存、去重、跨页面共享都归 service；页面通过路由节点 props 或
+  `useCore().services` 拿到实例，再用 `useServiceState` 订阅。
+- 页面自己的状态只指纯 UI 状态：弹窗开关、选中项、展开折叠、表单草稿、局部筛选条件。
+  用 `useState` / `useReducer` 管，不需要生命周期契约。
+- 首次加载写在页面 `useEffect` 里调用 service 的 `ensureLoaded()` 一类的动作，不阻塞启动
+  （6.2）；不要为某个页面在模块级别 `new XxxService()` 建单例，那等于绕开模块图，应改成
+  `defineService` 注册进 `defineWeb`。
+- 需要在本页多个组件间共享 UI 状态时，用 props 或 React Context 往下传；这份状态一旦要
+  跨路由存活或参与业务规则，它就属于业务，挪进全局 service，而不是换个地方存。
+- 组件内部的实现细节（如登录弹窗自带的小状态机）可以 new 一个不注册的普通对象，用
+  `useRef` 持有、清理函数里释放；它不暴露、不共享，也不是本节说的 service。
 
 ### 6.5 组件契约：接口由组件声明，实现由业务提供
 
@@ -2658,7 +2665,7 @@ defineWeb(browserPlatform, { guards: [validateLocale, requireAuth, requirePermis
 | locale 可选段与静态路由冲突 | 可选段优先跳过，静态路由仍写在参数路由之前；加 `/manage`、`/zh-CN/manage`、`/xx/manage` 用例 |
 | history 地址需要 SPA fallback | 预发先验证；部署前确认宿主的回落规则 |
 | 重定向循环 | 10 跳上限 + 守卫单测 |
-| StrictMode 下局部 service 初始化两次 | service 的 init 幂等 / 共享 in-flight |
+| StrictMode 下页面重复挂载、重复取数 | 全局 service 的加载动作幂等并共享 in-flight；页面 effect 可重复调用 |
 | 滚动与锚点行为变化 | 验收时覆盖返回列表页、深链接、锚点跳转 |
 | 页面依赖 TanStack 上下文 | 先保留页面文件，用 hooks 垫片或组合根适配，逐页替换 |
 | 页面 / loader 依赖祖先 params / search | 语义已收窄为当前节点；迁移时把需要的段写进自己的 `path`，或由父级视图通过 Context 提供 |
@@ -2733,7 +2740,7 @@ defineWeb(browserPlatform, { guards: [validateLocale, requireAuth, requirePermis
 | 0 | 契约与类型骨架：URL 语义测试、统一路由模型（page / group / redirect）、`defineRoute` 字面量/元组、`WebRouteComponentProps` 类型测试、引擎编译映射与排名用例 | 契约测试先红后绿；类型示例可编译；公共入口只暴露新模型 |
 | 1 | 路由编译层：树模型 → 引擎路由树、嵌套渲染（component + children）、节点 props 注入、默认 history、滚动/焦点 | demo 有嵌套示例；运行时与类型测试通过；每个节点组件能拿到自己的 params/search/data |
 | 1.5 | 全局守卫（`beforeLoad`）、`defineSearch`、redirect、`loader`、`head`、内置兜底页、叶子 loading/error | 守卫、search、loader、head 测试通过；notice 路由可平移到测试桩 |
-| 2 | service 订阅契约（`subscribe` / `snapshot` + `useSyncExternalStore`）、页面级 service、shell env | 试点页用 `useServiceState` 跑通；生命周期测试通过 |
+| 2 | service 订阅契约（`subscribe` / `snapshot` + `useSyncExternalStore`）、全局 service 注入与页面消费、shell env | 试点页用 `useServiceState` 订阅全局 service 跑通；生命周期测试通过 |
 | 3 | 可选 `http`、`handle.startupErrors` 上报、service `key` | 独立入口构建通过；文档与示例补齐 |
 | 4 | notice 正式迁移 | 10.6 全量通过；旧路由声明移除，引擎保留 |
 | 5 | SSR / SSG：`renderWeb`、请求上下文、head、静态枚举（首屏已落地）；客户端注水与脱水未排期 | 首屏 SSR 输出符合 8.4 |

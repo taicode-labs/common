@@ -107,7 +107,7 @@ export abstract class ServiceStore<State> implements StateSource<State> {
    * 解绑全部关联的状态源并清空订阅者；重复调用无副作用。
    *
    * 装配期：service 值继承 `ServiceStore` 时，装配器在模块自己的 `dispose` 之后自动调用，
-   * 应用不需要在 `defineService` 里再写一次。页面级实例仍由组件的清理函数负责。
+   * 应用不需要在 `defineService` 里再写一次。组件内部自己持有的实例仍由组件的清理函数负责。
    * 基类不持有计时器或请求，这里只负责订阅关系。
    */
   dispose(): void {

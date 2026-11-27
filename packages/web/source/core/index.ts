@@ -2,7 +2,8 @@
 //
 // 只解决「谁先构造、谁拿得到谁、谁负责释放、渲染到哪」。路由组件不是模块：本节点数据由
 // props 注入，完整 core（env / router / services）由 `useCore()` 提供，因此不需要为每个页面
-// 声明 uses，也没有页面级模块的生命周期。
+// 声明 uses。页面不持有模块，也没有页面级 service：业务状态统一由全局 service 承担，页面
+// 只保留自己的 UI 状态。
 //
 // 公开面只保留业务要写的东西：client / service 模块、路由树、外壳与挂载入口；内置
 // router / 根应用以及 react:router、react:app 两层的模块类型都是实现细节。

@@ -475,7 +475,7 @@ export interface SigninDialogProviderProps {
 export const SigninDialogProvider = (props: SigninDialogProviderProps): React.ReactElement => {
   const { children, apis: apiConfig, texts: customTexts } = props
 
-  // 挂载级 service：实例随 Provider 存在，卸载时 dispose；不注册进任何容器
+  // 组件内部实例：随 Provider 存在、卸载时 dispose，不注册进任何容器
   const [signinService, setSigninService] = useState(() => new SigninService(apiConfig))
 
   useEffect(() => {
