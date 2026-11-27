@@ -2,6 +2,7 @@ import {
   Outlet,
   RouterProvider,
   createHashHistory,
+  createMemoryHistory,
   createRootRoute,
   createRoute,
   createRouter,
@@ -11,13 +12,15 @@ import {
 } from '@tanstack/react-router'
 import { Suspense, createContext, createElement, useContext, useMemo } from 'react'
 
+import { WebErrorBoundary } from './error-boundary.js'
+
 import { Toaster as StandardToaster } from '../ui/sonner.js'
 import { WebI18nProvider } from './i18n.js'
 import { WebThemeProvider, useTheme } from './theme.js'
 import { toaster } from './toast.js'
 
 import type { WebViewOf } from './define.js'
-import type { WebGuardTask } from './guard.js'
+import type { WebGuardTask, WebRequestContext } from './guard.js'
 import type { WebI18nConfig } from './i18n.js'
 import type { WebToast } from './toast.js'
 import type { WebThemeConfig } from './theme.js'
@@ -30,6 +33,7 @@ import type {
   WebRouteComponentProps,
   WebRouteComponentRef,
   WebRouteErrorComponent,
+  WebRouteHead,
   WebRouteNotFoundComponent,
   WebRoutePageMatch,
   WebRoutePlanNode,
@@ -199,6 +203,15 @@ export interface WebRouterOptions {
   /** 应用级守卫；已归一化（函数形态统一成 `{ uses, run }`） */
   readonly guards?: readonly WebGuardTask[]
   readonly ui?: WebRouterUi
+  /**
+   * SSR / SSG：用内存 history 从该 URL 开始，不读浏览器地址栏。
+   *
+   * 省略时使用 hash history（浏览器）。同时存在即表示本次装配是服务端渲染：
+   * `server: 'skip'` 的守卫不执行。
+   */
+  readonly url?: string
+  /** SSR / SSG：透传给守卫与 loader 的请求上下文 */
+  readonly request?: WebRequestContext
 }
 
 /** 装配器的 router 模块值：外壳要到 app 模块 create 时才知道，所以延后一步 */
@@ -214,6 +227,12 @@ export interface WebRouterRuntime {
    * `WebAppHandle.startupErrors` 暴露给宿主（上报、测试断言）。
    */
   readonly startupErrors: readonly unknown[]
+  /**
+   * 当前命中的文档 head（root → leaf 合并）；没有命中页面时 undefined。
+   *
+   * 浏览器里由内核同步到 document；SSR / SSG 由宿主拼进返回的 HTML。
+   */
+  head(): WebRouteHead | undefined
   /**
    * 启动首次匹配并把结果写入引擎状态；由根应用在 init 阶段调用（此时依赖的 service 已
    * init，loader 才能读到初始化后的数据）。重复调用返回同一个 promise。
@@ -377,10 +396,19 @@ function RouteNodeView(): ReactElement {
     ...(hasChildren ? { children: createElement(Outlet) } : {}),
   } as WebRouteComponentProps<string, unknown, unknown>
 
-  return (
+  const content = (
     <Suspense fallback={fallback}>
       {createElement(Component as ComponentType<WebRouteComponentProps<string, unknown, unknown>>, props)}
     </Suspense>
+  )
+  // 内核给节点自动挂错误边界：有效组件在编译期算好（本节点 ?? 链上最近），渲染错误
+  // 停在最近的声明者；没有声明时不挂，交给上层的应用级边界。
+  const errorComponent = compiled.error
+  if (errorComponent === undefined) return content
+  return (
+    <WebErrorBoundary fallback={(error, reset) => createElement(errorComponent, { error, reset })}>
+      {content}
+    </WebErrorBoundary>
   )
 }
 
@@ -451,8 +479,9 @@ function compileList(
   services: Readonly<Record<string, unknown>>,
   parent: AnyRoute,
   guardRunner: GuardRunner | undefined,
+  request: WebRequestContext | undefined,
 ): AnyRoute[] {
-  return plan.map((node) => compileNode(node, services, parent, guardRunner))
+  return plan.map((node) => compileNode(node, services, parent, guardRunner, request))
 }
 
 function compileNode(
@@ -460,6 +489,7 @@ function compileNode(
   services: Readonly<Record<string, unknown>>,
   parent: AnyRoute,
   guardRunner: GuardRunner | undefined,
+  request: WebRequestContext | undefined,
 ): AnyRoute {
   const route = node.route
   // 错误边界按「叶子 → 链上最近 → 根兜底」回退：先算本节点的有效组件，没有就不挂
@@ -483,13 +513,13 @@ function compileNode(
     options.component = RouteNodeView
     options.notFoundComponent = RouteNotFoundView
     if (page.loader !== undefined) {
-      options.loader = createLoader(node, page.loader, services)
+      options.loader = createLoader(node, page.loader, services, request)
     }
     if (guardRunner !== undefined) {
       options.beforeLoad = (context: GuardBeforeLoadContext) => guardRunner(node, compiled, context)
     }
     const route_ = createRoute(options as never) as unknown as AnyRoute
-    const children = compileList(node.children, services, route_, guardRunner)
+    const children = compileList(node.children, services, route_, guardRunner, request)
     if (children.length > 0) route_.addChildren(children)
     return route_
   }
@@ -502,10 +532,10 @@ function compileNode(
     options.component = GroupOutletView
     options.notFoundComponent = RouteNotFoundView
     if (group.loader !== undefined) {
-      options.loader = createLoader(node, group.loader, services)
+      options.loader = createLoader(node, group.loader, services, request)
     }
     const route_ = createRoute(options as never) as unknown as AnyRoute
-    const children = compileList(node.children, services, route_, guardRunner)
+    const children = compileList(node.children, services, route_, guardRunner, request)
     route_.addChildren(children)
     return route_
   }
@@ -545,6 +575,7 @@ function createLoader(
   node: WebRoutePlanNode,
   source: NonNullable<WebAppPageRoute['loader']>,
   services: Readonly<Record<string, unknown>>,
+  request: WebRequestContext | undefined,
 ): (context: {
   readonly params: Readonly<Record<string, unknown>>
   readonly abortController: AbortController
@@ -559,6 +590,7 @@ function createLoader(
       search: parseSearch(ownSearchOf(node), context.location.searchStr),
       meta: node.meta,
       services: servicesFor({ uses }, services),
+      ...(request === undefined ? {} : { request }),
       signal: context.abortController.signal,
     }
     return isFunction ? source(loaderContext as never) : definition?.load(loaderContext as never)
@@ -599,10 +631,15 @@ type GuardRunner = (
  *
  * 返回字符串或 `{ to }` 立即短路重定向，默认 `replace: true`；抛错交给本节点的错误
  * 边界（与页面渲染错误同一套兜底）。
+ *
+ * SSR 时 `request` 可见；声明 `server: 'skip'` 的守卫不执行（它们只用于依赖浏览器的
+ * 非访问控制逻辑，客户端 hydration 后会补跑）。
  */
 function createGuardRunner(
   guards: readonly WebGuardTask[],
   services: Readonly<Record<string, unknown>>,
+  isServer: boolean,
+  request: WebRequestContext | undefined,
 ): GuardRunner {
   let passed: { readonly compiled: CompiledRouteNode; readonly location: string } | undefined
   let inFlight: { readonly compiled: CompiledRouteNode; readonly location: string; readonly task: Promise<void> } | undefined
@@ -646,6 +683,7 @@ function createGuardRunner(
 
       for (const guard of guards) {
         if (signal.aborted) return
+        if (isServer && guard.server === 'skip') continue
         const result = await guard.run({
           path: context.location.pathname,
           match,
@@ -654,6 +692,7 @@ function createGuardRunner(
           search,
           hash: context.location.hash,
           services: servicesFor(guard, services),
+          ...(request === undefined ? {} : { request }),
           signal,
         } as never)
         if (signal.aborted) return
@@ -721,14 +760,8 @@ interface HeadMetaEntry {
   readonly content: string
 }
 
-interface ResolvedHead {
-  readonly title?: string
-  readonly description?: string
-  readonly meta: readonly HeadMetaEntry[]
-}
-
 /** root → leaf 合并 `head`；整条链都没写 title 时退回叶子页面的 `title` */
-function resolveHead(leaf: CompiledRouteNode): ResolvedHead {
+function resolveHead(leaf: CompiledRouteNode): WebRouteHead {
   let title: string | undefined
   let description: string | undefined
   const metas = new Map<string, HeadMetaEntry>()
@@ -751,6 +784,14 @@ function resolveHead(leaf: CompiledRouteNode): ResolvedHead {
   }
 }
 
+/** 当前命中的文档 head；没有命中页面（或停在重定向）时 undefined */
+function readHead(engine: AnyRouter): WebRouteHead | undefined {
+  const matches = engine.state.matches
+  const leaf = matches[matches.length - 1]
+  const compiled = (leaf?.staticData as RouteStaticData | undefined)?.node
+  return compiled === undefined ? undefined : resolveHead(compiled)
+}
+
 /**
  * 把当前命中的 `head` 写进 document：title、description 与自定义 meta。
  *
@@ -759,19 +800,17 @@ function resolveHead(leaf: CompiledRouteNode): ResolvedHead {
  */
 function syncDocumentHead(engine: AnyRouter): void {
   if (typeof document === 'undefined') return
-  const matches = engine.state.matches
-  const leaf = matches[matches.length - 1]
-  const compiled = (leaf?.staticData as RouteStaticData | undefined)?.node
-  const head = compiled === undefined ? undefined : resolveHead(compiled)
+  const head = readHead(engine)
 
   document.title = head?.title ?? defaultDocumentTitle
 
   for (const element of document.querySelectorAll(`meta[${ROUTE_HEAD_ATTRIBUTE}]`)) element.remove()
   if (head === undefined) return
 
+  const meta = head.meta ?? []
   const entries: HeadMetaEntry[] = head.description === undefined
-    ? [...head.meta]
-    : [{ name: 'description', content: head.description }, ...head.meta]
+    ? [...meta]
+    : [{ name: 'description', content: head.description }, ...meta]
   for (const entry of entries) {
     const element = document.createElement('meta')
     element.setAttribute(ROUTE_HEAD_ATTRIBUTE, '')
@@ -810,9 +849,11 @@ function readMatch(engine: AnyRouter): WebRouteMatchView | undefined {
 
 export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
   const summaries = Object.freeze(collectSummaries(options.plan))
+  // `url` 存在即本次装配是服务端渲染：用内存 history 复现该 URL，不读浏览器地址栏
+  const isServer = options.url !== undefined
   const guardRunner = options.guards === undefined || options.guards.length === 0
     ? undefined
-    : createGuardRunner(options.guards, options.services)
+    : createGuardRunner(options.guards, options.services, isServer, options.request)
 
   const rootRoute = createRootRoute({
     component: RootShellView,
@@ -820,12 +861,18 @@ export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
     errorComponent: RootErrorView,
     notFoundComponent: RootNotFoundView,
   })
-  const children = compileList(options.plan, options.services, rootRoute, guardRunner)
+  const children = compileList(options.plan, options.services, rootRoute, guardRunner, options.request)
   if (children.length > 0) rootRoute.addChildren(children)
 
   const engine = createRouter({
     routeTree: rootRoute,
-    history: createHashHistory(),
+    // 渲染期语义（loader 错误交给 errorComponent 而不是抛出、`<Outlet />` 读提交后的
+    // matches）由引擎的 isServer 决定。显式传，不依赖打包条件与 NODE_ENV，SSR 才能在
+    // 测试环境与生产环境表现一致。
+    isServer,
+    history: options.url === undefined
+      ? createHashHistory()
+      : createMemoryHistory({ initialEntries: [options.url] }),
     parseSearch: (raw: string) => Object.fromEntries(new URLSearchParams(raw)),
     stringifySearch: (search: Record<string, unknown>) => new URLSearchParams(search as Record<string, string>).toString(),
   } as never) as unknown as AnyRouter
@@ -889,8 +936,12 @@ export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
       <WebI18nProvider config={options.ui?.i18n}>
         <WebThemeProvider config={options.ui?.theme}>
           <RootConfigContext.Provider value={{ router, shell: options.shell, ui: options.ui }}>
-            <RouterProvider router={engine as never} />
-            {toasterElement}
+            {/* 整个应用（外壳、路由出口、Toaster 所在层）也在内核边界内：渲染错误由
+                `ui.error` 兜底，业务不需要自己包 Provider 或错误边界。 */}
+            <WebErrorBoundary fallback={(error, reset) => <RootErrorView error={error} reset={reset} />}>
+              <RouterProvider router={engine as never} />
+              {toasterElement}
+            </WebErrorBoundary>
           </RootConfigContext.Provider>
         </WebThemeProvider>
       </WebI18nProvider>
@@ -901,6 +952,7 @@ export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
     router,
     element,
     start,
+    head: () => readHead(engine),
     get startupErrors() { return Object.freeze([...startupErrors]) },
   }
 }

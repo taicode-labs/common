@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { defineRoute, defineRoutes, planRoutes } from './route.js'
+import { defineRoute, planRoutes } from './route.js'
 import { defineSearch, searchField } from './search.js'
 
 import type { DefaultSearch, RouteParams, RouteSearchOf, WebAppRoute } from './route.js'
@@ -151,24 +151,9 @@ describe('defineRoute 校验', () => {
   })
 })
 
-describe('defineRoutes', () => {
-  it('顶层路由必须以 / 开头，path 不能重复', () => {
-    expect(() => defineRoutes([defineRoute({ path: 'x', title: 'X', component: Page })]))
-      .toThrow('必须以 / 开头')
-    expect(() => defineRoutes([
-      defineRoute({ path: '/x', title: 'X', component: Page }),
-      defineRoute({ path: '/x', title: 'X2', component: Page }),
-    ])).toThrow('重复的 path')
-  })
-
-  it('每一项都必须由 defineRoute 创建', () => {
-    expect(() => defineRoutes([{ path: '/x', title: 'X' }] as never)).toThrow('必须由 defineRoute 创建')
-  })
-})
-
 describe('planRoutes', () => {
   it('算 fullPath、相对路径、参数名、meta 与链', () => {
-    const routes = defineRoutes([
+    const routes = [
       defineRoute({
         path: '/manage',
         title: '管理',
@@ -184,7 +169,7 @@ describe('planRoutes', () => {
           }),
         ],
       }),
-    ])
+    ]
 
     const [manage] = planRoutes(routes)
     const users = manage?.children[0]
@@ -219,6 +204,11 @@ describe('planRoutes', () => {
     })
 
     expect(() => planRoutes([group])).toThrow('不在父路径')
+  })
+
+  it('顶层路由必须以 / 开头', () => {
+    expect(() => planRoutes([defineRoute({ path: 'x', title: 'X', component: Page })]))
+      .toThrow('必须以 / 开头')
   })
 
   it('重复页面路径、空分组与未声明节点都会报错', () => {
@@ -291,10 +281,10 @@ describe('类型工具', () => {
       page: searchField.number({ default: 1 }),
       keyword: searchField.string({ optional: true }),
     })
-    const routes = defineRoutes([
+    const routes = [
       defineRoute({ path: '/records', title: '记录', component: Page, search: schema }),
       defineRoute({ path: '/plain', title: '普通', component: Page }),
-    ])
+    ]
 
     type Search = RouteSearchOf<typeof routes, '/records'>
     expectType<Search>({ page: 1, keyword: undefined })

@@ -15,7 +15,7 @@ import type {
   WebServiceModule,
   WebViewOf,
 } from './define.js'
-import type { WebGuard, WebGuardTask } from './guard.js'
+import type { WebGuard, WebGuardTask, WebRequestContext } from './guard.js'
 import type { WebLayer } from './layers.js'
 import type { WebRouterFactory, WebRouterRuntime, WebRouterUi, WebShell } from './router.js'
 import type { WebAppRoute, WebRouteLoaderDefinition, WebRoutePlanNode } from './route.js'
@@ -105,7 +105,7 @@ export interface WebAppDefinition<
   readonly clients?: Clients
   readonly services?: Services
   /**
-   * 路由表：页面、分组、重定向组成一棵树（`defineRoutes`）。
+   * 路由表：页面、分组、重定向组成一棵树，顶层数组直接传进来。
    *
    * 页面组件是路由声明的一部分；需要按路由拆包时用 `React.lazy`，内核的 Suspense 托管
    * 加载态。组件不进入模块图，它们通过 props 拿本节点数据、通过 `useCore()` 拿 core。
@@ -278,6 +278,11 @@ interface ShellState {
   shell?: WebShell
 }
 
+/** create 时把 router 运行时回填给装配器；SSR 读 head 用 */
+interface RuntimeState {
+  runtime?: WebRouterRuntime
+}
+
 /** router 的依赖：全部已登记的 service + loader / 守卫里声明过的 service */
 function routerUsesOf(
   plan: readonly WebRoutePlanNode[],
@@ -313,12 +318,17 @@ interface RootModuleOptions {
   readonly reuseShell?: WebShell
   /** create 时把实际使用的 shell 组件回填给装配器，下一次更新可以继续沿用 */
   readonly shellState: ShellState
+  /** create 时回填 router 运行时 */
+  readonly runtimeState: RuntimeState
+  /** SSR / SSG：内存 history 的起始 URL 与请求上下文 */
+  readonly url?: string
+  readonly request?: WebRequestContext
   /** 收集根应用 init 期间被错误边界接管的错误 */
   readonly startupErrors: unknown[]
 }
 
 function createRootModule(options: RootModuleOptions): WebRootModule<'app', ReactElement> | undefined {
-  const { definition, plan, env, reuseShell, shellState, startupErrors } = options
+  const { definition, plan, env, reuseShell, shellState, runtimeState, url, request, startupErrors } = options
   if (plan.length === 0) return undefined
 
   const guards = Object.freeze((definition.guards ?? []).map((guard) => resolveGuard(guard)))
@@ -334,6 +344,8 @@ function createRootModule(options: RootModuleOptions): WebRootModule<'app', Reac
       shell,
       guards,
       ui: definition.ui,
+      ...(url === undefined ? {} : { url }),
+      ...(request === undefined ? {} : { request }),
     }),
     // 路由模块没有自己的初始化；这个空 init 的语义是「等依赖的 service 全部 init 完」。
     // 根应用的 init 依赖它，首次 loader 因而不会跑在未初始化的 service 上。
@@ -351,6 +363,7 @@ function createRootModule(options: RootModuleOptions): WebRootModule<'app', Reac
       const shellComponent = shell === undefined ? undefined : (reuseShell ?? shell.create({ services }))
       shellState.shell = shellComponent
       runtime = routers.router(shellComponent)
+      runtimeState.runtime = runtime
       return runtime.element
     },
     // 首次路由匹配放在 init：此时依赖的 service 都已 init，loader 才能读到初始化后的数据。
@@ -363,6 +376,17 @@ function createRootModule(options: RootModuleOptions): WebRootModule<'app', Reac
 
 export interface StartWebAppOptions<Env extends object = object> {
   readonly env: Env
+  /**
+   * SSR / SSG：从该 URL 开始匹配（内存 history），不读浏览器地址栏。
+   *
+   * 浏览器启动时省略；`renderWeb` 就是带上它调用 `startWebApp`。
+   */
+  readonly url?: string
+  /**
+   * SSR / SSG：请求上下文，透传给守卫与 loader 的 `request`；同时表示本次是服务端渲染，
+   * 声明 `server: 'skip'` 的守卫不执行。
+   */
+  readonly request?: WebRequestContext
   /**
    * 上一次装配的 handle：模块身份相同的直接沿用实例，不重新 create / init（HMR 用）。
    *
@@ -395,6 +419,7 @@ interface HandleState {
   readonly values: Map<WebModule, unknown>
   readonly shell?: WebShell
   readonly shellFactory?: WebShellFactory
+  readonly runtime?: WebRouterRuntime
   readonly isDisposed: () => boolean
 }
 
@@ -530,6 +555,7 @@ export async function startWebApp<Env extends object = object>(app: WebApp<Env>,
     reuseShell = reusable.shell
   }
   const shellState: ShellState = {}
+  const runtimeState: RuntimeState = {}
 
   const rootModule = createRootModule({
     definition: app.definition,
@@ -537,6 +563,9 @@ export async function startWebApp<Env extends object = object>(app: WebApp<Env>,
     env: options.env,
     reuseShell,
     shellState,
+    runtimeState,
+    ...(options.url === undefined ? {} : { url: options.url }),
+    ...(options.request === undefined ? {} : { request: options.request }),
     startupErrors,
   })
   const entries = rootModule === undefined ? entriesOf(app.definition) : [...entriesOf(app.definition), rootModule]
@@ -649,10 +678,21 @@ export async function startWebApp<Env extends object = object>(app: WebApp<Env>,
     values,
     shell: shellState.shell,
     shellFactory: app.definition.shell,
+    runtime: runtimeState.runtime,
     isDisposed: () => disposed,
   })
 
   return handle
+}
+
+/**
+ * 内核内部入口：取根应用的 router 运行时。
+ *
+ * `renderWeb` 用它读首屏 `head`；不从公共入口导出——业务侧通过 `useCore().router` 与
+ * 挂载结果拿需要的东西。
+ */
+export function routerRuntimeOf(handle: WebAppHandle): WebRouterRuntime | undefined {
+  return handleStates.get(handle)?.runtime
 }
 
 /** 给 create / init 的失败补上模块与阶段，原始错误留在 `cause` 里 */

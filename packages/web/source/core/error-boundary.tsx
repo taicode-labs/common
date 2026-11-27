@@ -15,11 +15,11 @@ interface WebErrorBoundaryState {
 }
 
 /**
- * 标准错误边界。
+ * 内核内部的错误边界。
  *
- * 路由节点与根路由已经由内核挂好边界，应用只有在「路由之外」的子树需要隔离时
- * 才用它（例如 shell 里某个独立区块）。fallback 的签名与 `WebRouteErrorComponent`
- * 一致，错误页组件可以复用。
+ * 内核自动在两层挂它：每个路由节点的页面内容（有效组件为「本节点 `error` ?? 链上最近」）
+ * 与整个应用（外壳、路由出口、Toaster 所在层，由 `ui.error` 兜底）。它不从公共入口导出，
+ * 业务只需要声明 `error` / `ui.error`，不需要自己包边界。
  */
 export class WebErrorBoundary extends Component<WebErrorBoundaryProps, WebErrorBoundaryState> {
   state: WebErrorBoundaryState = { failed: false }

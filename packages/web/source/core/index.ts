@@ -43,7 +43,7 @@ export type {
   WebRouteMeta,
 } from './guard.js'
 
-export { defineRoute, defineRoutes, planRoutes } from './route.js'
+export { defineRoute, planRoutes } from './route.js'
 export type {
   DefaultSearch,
   RouteDataOf,
@@ -100,6 +100,9 @@ export type {
 
 export { mountWebApp } from './mount.js'
 export type { MountWebAppOptions, WebAppMount } from './mount.js'
+
+export { renderWeb } from './render.js'
+export type { RenderWebOptions, WebRenderResult } from './render.js'
 
 export { ServiceStore } from './service-store.js'
 export type { StateSource } from './service-store.js'

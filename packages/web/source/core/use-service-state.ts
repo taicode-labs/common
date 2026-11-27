@@ -9,9 +9,10 @@ import type { StateSource } from './service-store.js'
  * 没有容器查找。任何实现了 stable `subscribe` / `snapshot` 的对象都可以订阅：
  * `ServiceStore` 的子类、`CacheApi`，或业务自己写的最小实现。
  *
- * 服务端渲染时传入第三方的初始快照（取自 dehydrated 数据），否则 React 会警告缺少
- * `getServerSnapshot`。
+ * 服务端渲染时 React 要求提供 `getServerSnapshot`，否则直接抛错。没有显式传入时退回
+ * 当前实例的快照：SSR 期间实例只被这次请求使用，快照就是初始状态；需要和客户端
+ * dehydrated 数据对齐时再显式传入。
  */
 export function useServiceState<State>(source: StateSource<State>, getServerSnapshot?: () => State): State {
-  return useSyncExternalStore(source.subscribe, source.snapshot, getServerSnapshot)
+  return useSyncExternalStore(source.subscribe, source.snapshot, getServerSnapshot ?? source.snapshot)
 }

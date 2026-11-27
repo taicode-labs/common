@@ -494,7 +494,7 @@ export type RouteNodeSearchOf<Route> =
     : DefaultSearch
 
 /* -------------------------------------------------------------------------- */
-/* defineRoute / defineRoutes                                                  */
+/* defineRoute                                                                 */
 /* -------------------------------------------------------------------------- */
 
 /** 运行时统一按「字段都可能缺」的形状检查，分支判断完再断言成对应节点类型 */
@@ -705,43 +705,6 @@ export function defineRoute(definition: AnyRouteInput): never {
   return route as never
 }
 
-/**
- * 声明整棵路由树：保留元组类型，并把顶层规则（以 `/` 开头、路径不重复）一次校验完。
- *
- * ```ts
- * export const routes = defineRoutes([
- *   defineRoute({ path: '/', title: '首页', component: home }),
- *   defineRoute({
- *     path: '/manage',
- *     title: '管理',
- *     component: manageLayout,
- *     children: [defineRoute({ path: '', title: '概览', component: overview })],
- *   }),
- * ])
- * ```
- */
-export function defineRoutes<const Routes extends readonly WebAppRoute[]>(routes: Routes): Routes {
-  if (!Array.isArray(routes)) {
-    throw new Error('[web] defineRoutes 需要路由数组')
-  }
-
-  const paths = new Set<string>()
-  for (const route of routes) {
-    if (!isDeclaredRoute(route)) {
-      throw new Error('[web] defineRoutes 的每一项都必须由 defineRoute 创建')
-    }
-    if (!route.path.startsWith('/')) {
-      throw new Error(`[web] 顶层路由 "${route.path}" 必须以 / 开头（子路由才用相对路径）`)
-    }
-    if (paths.has(route.path)) {
-      throw new Error(`[web] defineRoutes 存在重复的 path "${route.path}"`)
-    }
-    paths.add(route.path)
-  }
-
-  return Object.freeze([...routes]) as unknown as Routes
-}
-
 /* -------------------------------------------------------------------------- */
 /* planRoutes：装配期把路由树折成编译计划                                       */
 /* -------------------------------------------------------------------------- */
@@ -798,8 +761,8 @@ function mergedMeta(parent: Readonly<WebRouteMeta>, own: WebRouteMeta | undefine
 }
 
 /**
- * 把 `defineRoutes` 的树折成编译计划：算 fullPath、相对路径、参数名、meta 与链路，
- * 同时校验只有装配期才知道的父子规则。
+ * 把路由树折成编译计划：算 fullPath、相对路径、参数名、meta 与链路，同时校验顶层规则
+ * （以 `/` 开头、路径不重复）和只有装配期才知道的父子规则。
  *
  * 纯函数，不碰 React 或引擎；`router.tsx` 只负责把计划编译成引擎路由。
  */
@@ -817,6 +780,9 @@ export function planRoutes(routes: readonly WebAppRoute[]): readonly WebRoutePla
     for (const route of list) {
       if (!isDeclaredRoute(route)) {
         throw new Error('[web] 路由树里存在未经 defineRoute 声明的节点')
+      }
+      if (parentPath === '' && !route.path.startsWith('/')) {
+        throw new Error(`[web] 顶层路由 "${route.path}" 必须以 / 开头（子路由才用相对路径）`)
       }
       const kind = routeKindOf(route)
       const fullPath = fullPathOf(parentPath, route.path)

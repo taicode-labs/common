@@ -1,6 +1,6 @@
 import { lazy } from 'react'
 
-import { defineRoute, defineRoutes } from '@taicode/common-web/core'
+import { defineRoute } from '@taicode/common-web/core'
 
 import { HomePage } from './pages/home/page.js'
 import { LabBoundary, LabLeafPage, LabPage } from './pages/lab/page.js'
@@ -42,7 +42,7 @@ const LazyPage = lazy(async () => {
  * 路由参考：`/reference/:section?` 带可选参数、search schema 与 loader，
  * 页面里演示 props 注入与 useCore；动态路径不进导航摘要，外壳手动补了链接。
  */
-export const routes = defineRoutes([
+export const routes = [
   defineRoute({ path: '/', title: '任务', component: HomePage }),
   defineRoute({ path: '/about', title: '关于', component: AboutPage }),
   defineRoute({
@@ -105,4 +105,4 @@ export const routes = defineRoutes([
       defineRoute({ path: 'other', title: '另一套布局', component: Other }),
     ],
   }),
-])
+]
