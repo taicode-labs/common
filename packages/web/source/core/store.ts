@@ -172,11 +172,17 @@ export interface CookieStoreOptions extends KeyValueStoreOptions, CookieOptions 
  * 存业务数据。`path` 默认 `/`，其余属性（`maxAge` / `expires` / `sameSite` / `secure` /
  * `domain`）透传给宿主。
  *
+ * 构造时的属性是**默认值**：同一个 store 里的不同 key 有效期往往不同（偏好存一年、
+ * 引导标记只存一天），`set` 的第三个参数按次覆盖，未给的字段沿用默认值。
+ *
  * ```ts
- * export const locale = defineStore({
- *   name: 'locale',
+ * export const preferences = defineStore({
+ *   name: 'preferences',
  *   create: ({ platform }) => new CookieStore(platform, { maxAge: 60 * 60 * 24 * 365 }),
  * })
+ *
+ * preferences.set('locale', 'zh-CN')
+ * preferences.set('banner-dismissed', '1', { maxAge: 60 * 60 * 24 })
  * ```
  */
 export class CookieStore implements KeyValueStore {
@@ -202,14 +208,30 @@ export class CookieStore implements KeyValueStore {
     }
   }
 
-  set(key: string, value: string): void {
-    this.platform.storage.cookie.set(keyOf(this.prefix, key), encodeURIComponent(value), this.options)
+  /** 写入；第三个参数按次覆盖构造时的属性（例如给单个 key 不同的有效期） */
+  set(key: string, value: string, options?: CookieOptions): void {
+    this.platform.storage.cookie.set(keyOf(this.prefix, key), encodeURIComponent(value), this.resolveOptions(options))
   }
 
-  remove(key: string): void {
+  /** 删除；`path` / `domain` 与写入时不一致时按次覆盖，否则删不掉 */
+  remove(key: string, options?: Pick<CookieOptions, 'path' | 'domain'>): void {
     this.platform.storage.cookie.remove(keyOf(this.prefix, key), {
-      path: this.options.path,
-      domain: this.options.domain,
+      path: options?.path ?? this.options.path,
+      domain: options?.domain ?? this.options.domain,
     })
+  }
+
+  private resolveOptions(overrides: CookieOptions = {}): CookieOptions {
+    const merged: CookieOptions = { ...this.options, ...overrides }
+    const base: CookieOptions = {
+      path: merged.path,
+      domain: merged.domain,
+      sameSite: merged.sameSite,
+      secure: merged.secure,
+    }
+    // 两种有效期同时出现时浏览器只认一种，按本次写入的意图只保留一种
+    if (overrides.maxAge !== undefined) return { ...base, maxAge: merged.maxAge }
+    if (overrides.expires !== undefined) return { ...base, expires: merged.expires }
+    return merged
   }
 }

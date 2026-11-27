@@ -101,6 +101,41 @@ describe('CookieStore', () => {
     expect(store.get('name')).toBeNull()
   })
 
+  it('每次写入可以按 key 覆盖实例的过期属性', () => {
+    const platform = createMemoryPlatform()
+    const set = vi.spyOn(platform.storage.cookie, 'set')
+    const store = new CookieStore(platform, { maxAge: 3600, sameSite: 'Lax' })
+
+    store.set('a', '1')
+    expect(set).toHaveBeenLastCalledWith('a', '1', { path: '/', sameSite: 'Lax', maxAge: 3600 })
+
+    store.set('b', '2', { maxAge: 60 })
+    expect(set).toHaveBeenLastCalledWith('b', '2', { path: '/', sameSite: 'Lax', maxAge: 60 })
+  })
+
+  it('本次指定 expires 时不带上实例默认的 maxAge', () => {
+    const platform = createMemoryPlatform()
+    const set = vi.spyOn(platform.storage.cookie, 'set')
+    const store = new CookieStore(platform, { maxAge: 3600 })
+    const expires = new Date('2030-01-01T00:00:00Z')
+
+    store.set('a', '1', { expires })
+
+    expect(set).toHaveBeenLastCalledWith('a', '1', { path: '/', expires })
+  })
+
+  it('删除时可以按 key 覆盖 path / domain', () => {
+    const platform = createMemoryPlatform()
+    const remove = vi.spyOn(platform.storage.cookie, 'remove')
+    const store = new CookieStore(platform, { path: '/app' })
+
+    store.remove('a')
+    expect(remove).toHaveBeenLastCalledWith('a', { path: '/app', domain: undefined })
+
+    store.remove('a', { path: '/', domain: 'example.com' })
+    expect(remove).toHaveBeenLastCalledWith('a', { path: '/', domain: 'example.com' })
+  })
+
   it('浏览器平台走 document.cookie', () => {
     const store = new CookieStore(createBrowserPlatform(), { prefix: 'web:' })
 

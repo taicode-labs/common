@@ -2425,6 +2425,9 @@ export const app = defineWeb(browserPlatform, { stores: [drafts], clients: [http
 - 组合根：`defineWeb` 的 `stores` 槽位与 clients / services 一样是入口，被引用但没登记的
   store 会报「必须登记在 stores 槽位」。
 - env 推导合并 store 与 client 的 `Env` 泛型（两者都能读 `env`）。
+- `CookieStore` 构造时的属性是默认值，`set(key, value, options)` 可按 key 覆盖 `maxAge` /
+  `expires` / `path` 等；`remove(key, options)` 可覆盖 `path` / `domain`，用于删除写入
+  位置与实例默认值不一致的 cookie。本次写入只指定一种有效期时，不会带上另一种。
 
 #### 与 SSR 的边界
 
