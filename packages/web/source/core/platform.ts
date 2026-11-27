@@ -9,7 +9,7 @@ import type { WebResolvedTheme } from './theme.js'
  *
  * 内核（client / service / router / 主题 / i18n / 日志）只通过这个接口访问浏览器能力，
  * 不直接读 `window`、`document` 或 `localStorage`。默认实现是浏览器，迁移到小程序、
- * 原生壳或其他 web 容器时，实现同一组接口并通过 `defineWeb({ platform })` 注入即可。
+ * 原生壳或其他 web 容器时，实现同一组接口并作为 `defineWeb` 的第一个参数传入即可。
  */
 export interface WebPlatform {
   /** 持久化存储；浏览器默认 localStorage，没有则内存 */

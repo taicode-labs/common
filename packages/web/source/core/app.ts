@@ -4,7 +4,6 @@ import { defineWebModule, getWebModuleDefinition } from './define.js'
 import { resolveGuard } from './guard.js'
 import { webLayers } from './layers.js'
 import { logger } from './logger.js'
-import { webPlatform } from './platform.js'
 import { createWebRouter } from './router.js'
 import { planRoutes } from './route.js'
 import { ServiceStore } from './service-store.js'
@@ -137,13 +136,6 @@ export interface WebAppDefinition<
   readonly guards?: readonly WebGuard[]
   /** 错误页、404、加载态与全局 Toaster 的应用级兜底 */
   readonly ui?: WebAppUi<I18n>
-  /**
-   * 宿主平台适配：存储、文档 head、系统外观、下载与全局错误。
-   *
-   * 省略时使用浏览器默认实现；SSR、小程序或其它 web 宿主传入自己的实现即可，
-   * 内核与模块层都不会直接读浏览器全局。
-   */
-  readonly platform?: WebPlatform
 }
 
 /** 能读 `env` 的模块（store / client）上标注的 `Env`（`defineWebModule` 的最后一个泛型） */
@@ -177,6 +169,13 @@ export interface WebApp<
   I18n extends WebI18nConfig = WebI18nConfig,
   Stores extends readonly WebStoreModule[] = readonly WebStoreModule[],
 > {
+  /**
+   * 宿主平台：存储、文档 head、系统外观、下载与全局错误。
+   *
+   * 浏览器用 `webPlatform`，SSR / 测试用 `createMemoryPlatform()`，其它 web 宿主实现
+   * `WebPlatform` 即可；内核与模块层都不会直接读浏览器全局。
+   */
+  readonly platform: WebPlatform
   readonly definition: WebAppDefinition<Clients, Services, I18n, Stores>
   readonly [WEB_APP_ENV]: Env
   readonly [WEB_APP_STORES]: Stores
@@ -253,8 +252,12 @@ function routePlanOf(routes: readonly WebAppRoute[] | undefined): readonly WebRo
 /**
  * 声明一个 web 应用。
  *
+ * 第一个参数是宿主平台（浏览器传 `webPlatform`，SSR / 测试传 `createMemoryPlatform()`），
+ * 第二个参数才是模块槽位与路由表：
+ *
  * ```ts
- * export const app = defineWeb({
+ * export const app = defineWeb(webPlatform, {
+ *   stores: [drafts],
  *   clients: [http],
  *   services: [todos],
  *   routes: [
@@ -265,7 +268,7 @@ function routePlanOf(routes: readonly WebAppRoute[] | undefined): readonly WebRo
  * })
  * ```
  *
- * `routes` 与 `services` / `clients` 都是入口；路由组件不进入模块图，运行时通过
+ * `stores` / `clients` / `services` / `routes` 都是入口；路由组件不进入模块图，运行时通过
  * `useCore()` 取实例。
  */
 export function defineWeb<
@@ -273,7 +276,10 @@ export function defineWeb<
   Services extends readonly WebServiceModule[] = [],
   I18n extends WebI18nConfig = WebI18nConfig,
   Stores extends readonly WebStoreModule[] = [],
->(definition: WebAppDefinition<Clients, Services, I18n, Stores>): WebApp<DefinitionEnv<Stores, Clients>, Clients, Services, I18n, Stores> {
+>(platform: WebPlatform, definition: WebAppDefinition<Clients, Services, I18n, Stores>): WebApp<DefinitionEnv<Stores, Clients>, Clients, Services, I18n, Stores> {
+  if (platform == null) {
+    throw new Error('[web] defineWeb 需要宿主平台：浏览器传 webPlatform，SSR / 测试传 createMemoryPlatform()')
+  }
   if (definition == null) {
     throw new Error('[web] defineWeb 需要定义对象')
   }
@@ -284,7 +290,7 @@ export function defineWeb<
   assertUi(definition)
   routePlanOf(definition.routes)
 
-  return { definition } as WebApp<DefinitionEnv<Stores, Clients>, Clients, Services, I18n, Stores>
+  return { platform, definition } as WebApp<DefinitionEnv<Stores, Clients>, Clients, Services, I18n, Stores>
 }
 
 function entriesOf(definition: WebAppDefinition): readonly WebModule[] {
@@ -603,7 +609,7 @@ export async function startWebApp<Env extends object = object>(app: WebApp<Env>,
   }
 
   const routePlan = routePlanOf(app.definition.routes)
-  const platform = app.definition.platform ?? webPlatform
+  const platform = app.platform
   const startupErrors: unknown[] = []
   const readyErrors: unknown[] = []
   const values = new Map<WebModule, unknown>()

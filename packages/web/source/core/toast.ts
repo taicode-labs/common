@@ -25,7 +25,7 @@ export interface WebToast {
 /**
  * 标准应用的统一 toast 能力。
  *
- * 内核在根上挂一次 Toaster（`defineWeb({ ui: { toaster } })` 可替换或关闭），业务只调用
+ * 内核在根上挂一次 Toaster（`defineWeb` 的 `ui.toaster` 可替换或关闭），业务只调用
  * 这一份实例，不直接依赖 sonner；以后换实现也只改内核。
  *
  * 组件里通过 `useCore().toaster` 拿（不需要 hooks，也不需要订阅）；service / client

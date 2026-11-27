@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { defineWeb } from './app.js'
 import { WebErrorBoundary } from './error-boundary.js'
 import { mountWebApp } from './mount.js'
+import { webPlatform } from './platform.js'
 import { defineRoute } from './route.js'
 import { useCore, useRouteMatch, useRoutePath } from './router.js'
 import { defineSearch, searchField } from './search.js'
@@ -38,7 +39,7 @@ describe('标准应用 ui 槽位', () => {
 
     window.location.hash = '/lab/demo/child/7?fail=oops'
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(defineWeb({
+    const mount = await act(async () => mountWebApp(defineWeb(webPlatform, {
       routes: [defineRoute({
         path: '/lab/:scope',
         title: '实验台',
@@ -76,7 +77,7 @@ describe('标准应用 ui 槽位', () => {
 
     window.location.hash = '/layouts/boom'
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(defineWeb({
+    const mount = await act(async () => mountWebApp(defineWeb(webPlatform, {
       routes: [defineRoute({
         path: '/layouts',
         title: '布局',
@@ -102,7 +103,7 @@ describe('标准应用 ui 槽位', () => {
 
     window.location.hash = '/boom'
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(defineWeb({
+    const mount = await act(async () => mountWebApp(defineWeb(webPlatform, {
       routes: [defineRoute({ path: '/boom', title: '出错', component: Boom })],
       ui: { error: RootFallback },
     }), { container, env: {} }))
@@ -119,7 +120,7 @@ describe('标准应用 ui 槽位', () => {
 
     window.location.hash = '/missing'
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(defineWeb({
+    const mount = await act(async () => mountWebApp(defineWeb(webPlatform, {
       routes: [defineRoute({ path: '/', title: '首页', component: pageOf('home') })],
       ui: { notFound: NotFound },
     }), { container, env: {} }))
@@ -148,7 +149,7 @@ describe('标准应用 ui 槽位', () => {
 
     window.location.hash = '/parent/child'
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(defineWeb({
+    const mount = await act(async () => mountWebApp(defineWeb(webPlatform, {
       routes: [defineRoute({
         path: '/parent',
         title: '父',
@@ -176,7 +177,7 @@ describe('core 提供的基础能力', () => {
 
     window.location.hash = '/lazy'
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(defineWeb({
+    const mount = await act(async () => mountWebApp(defineWeb(webPlatform, {
       routes: [defineRoute({
         path: '/lazy',
         title: '懒加载',
@@ -225,7 +226,7 @@ describe('core 运行时视图', () => {
 
     window.location.hash = '/items/1'
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(defineWeb({
+    const mount = await act(async () => mountWebApp(defineWeb(webPlatform, {
       routes: [defineRoute({ path: '/items/:id', title: '详情', meta: { permission: 'item:read' }, component: Detail })],
     }), { container, env: {} }))
 
@@ -250,7 +251,7 @@ describe('core 运行时视图', () => {
     const container = document.createElement('div')
     // sonner 把 toast 挂到 document.body，容器必须真正在文档里
     document.body.appendChild(container)
-    const mount = await act(async () => mountWebApp(defineWeb({
+    const mount = await act(async () => mountWebApp(defineWeb(webPlatform, {
       routes: [defineRoute({ path: '/', title: '首页', component: Page })],
     }), { container, env: {} }))
 
@@ -273,7 +274,7 @@ describe('core 运行时视图', () => {
 
     window.location.hash = '/docs/guide'
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(defineWeb({
+    const mount = await act(async () => mountWebApp(defineWeb(webPlatform, {
       routes: [defineRoute({
         path: '/docs',
         title: '文档',
@@ -321,7 +322,7 @@ describe('core 运行时视图', () => {
 
     window.location.hash = '/'
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(defineWeb({
+    const mount = await act(async () => mountWebApp(defineWeb(webPlatform, {
       routes: [defineRoute({
         path: '/',
         title: '首页',

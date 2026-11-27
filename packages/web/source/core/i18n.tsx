@@ -15,7 +15,7 @@ export type WebLocaleLoader = WebLocaleMessages | (() => WebLocaleMessages | Pro
 declare const WEB_I18N_KEYS: unique symbol
 
 /**
- * i18n 配置：由 `defineWeb({ ui: { i18n } })` 传入。
+ * i18n 配置：由 `defineWeb` 的 `ui.i18n` 槽位传入。
  *
  * 默认语言的文案不在语言包里，由 `t(key, fallback)` 的兜底参数提供；其余语言按
  * `locales` 里的 loader 按需加载。`defineI18n<typeof en>(…)` 用英文语言包的类型带出

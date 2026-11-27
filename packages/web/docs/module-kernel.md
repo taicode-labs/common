@@ -36,7 +36,7 @@ SSR / SSG 的首屏渲染已落地：`renderWeb(app, { url, env, headers?, signa
 | 13 | 类型推导 | 路由树是唯一类型源；loader data、节点 props、导航目标、router / Link 都从树推导；内核的类型边界停在 route，组件通过 props 拿本节点的 `params` / `search` / `data`，通过 `useCore()` 拿完整 core | 业务不重复声明类型；组件不承担模块生命周期，可独立编写与在路由下任意层级复用 |
 | 14 | 数据归属 | params / search / loader data 只属于定义它的节点；不合并、不继承、不设 `parent`；跨层共享走 React Context、完整路径或 service | 边界稳定，类型与运行时一致，避免隐式耦合 |
 | 15 | 组件契约 | 公共业务组件只声明所需 service 接口，业务实现后经 props 传入；组件包不携带业务实现类 | 组件与业务解耦，同一组件可接不同认证 / 数据系统 |
-| 16 | 标准应用能力 | 错误边界 / Suspense、`toaster`、主题、i18n、日志由内核挂载并作为 `core` 公开 API 提供，应用只在 `defineWeb({ ui })` 里配置、在组件里调 hook | 每个应用都要用的横切能力只实现一次；错误页、shell、页面共享同一套主题、语言与日志 |
+| 16 | 标准应用能力 | 错误边界 / Suspense、`toaster`、主题、i18n、日志由内核挂载并作为 `core` 公开 API 提供，应用只在 `defineWeb` 的 `ui` 槽位里配置、在组件里调 hook | 每个应用都要用的横切能力只实现一次；错误页、shell、页面共享同一套主题、语言与日志 |
 
 ## 2. 目标与边界
 
@@ -377,7 +377,7 @@ export const routes = [
   }),
 ]
 
-const app = defineWeb({ routes })
+const app = defineWeb(webPlatform, { routes })
 ```
 
 每个 `defineRoute` 的返回值都带着自己的字面量与泛型；`defineWeb` / `planRoutes` 按
@@ -773,7 +773,7 @@ const requirePermission = defineGuard({
   },
 })
 
-export const app = defineWeb({
+export const app = defineWeb(webPlatform, {
   guards: [validateLocale, requireAuth, requirePermission],
   services: [i18n, account, permission],
   routes: [
@@ -1179,7 +1179,7 @@ export interface WebAppUi {
   readonly i18n?: WebI18nConfig
 }
 
-defineWeb({ ui: { loading: <RoutePending />, error: RouteError } })
+defineWeb(webPlatform, { ui: { loading: <RoutePending />, error: RouteError } })
 ```
 
 - 叶子的 `loading`、链上的 `error` / `notFound` 覆盖应用级槽位。
@@ -1639,7 +1639,7 @@ export function useCore<App extends WebApp = WebApp>(): WebCore<App>
 ```
 
 ```tsx
-export const app = defineWeb({ clients: [http], services: [recordsService], routes })
+export const app = defineWeb(webPlatform, { clients: [http], services: [recordsService], routes })
 
 export function RecordsPage({ params, search }: WebRouteComponentProps<
   '/manage/records/:id',
@@ -1651,7 +1651,7 @@ export function RecordsPage({ params, search }: WebRouteComponentProps<
 }
 ```
 
-`services` 的键就是 `defineWeb({ services })` 里登记的模块名，值类型由模块本身推导：
+`services` 的键就是 `defineWeb` 的 `services` 槽位里登记的模块名，值类型由模块本身推导：
 页面不需要 import 模块对象，也不需要声明 `uses`。模块层对页面只开放 service；client 等
 其它层不通过 core 暴露。页面读取未登记的 service 在运行期得到 `undefined`。
 
@@ -1733,8 +1733,11 @@ export function defineWeb<
   const Services extends readonly WebServiceModule[] = [],
   const I18n extends WebI18nConfig = WebI18nConfig,
   const Stores extends readonly WebStoreModule[] = [],
->(definition: WebAppDefinition<Clients, Services, I18n, Stores>): WebApp<DefinitionEnv<Stores, Clients>, Clients, Services, I18n, Stores>
+>(platform: WebPlatform, definition: WebAppDefinition<Clients, Services, I18n, Stores>): WebApp<DefinitionEnv<Stores, Clients>, Clients, Services, I18n, Stores>
 ```
+
+- 第一个参数是宿主平台：浏览器传内置的 `webPlatform`，SSR / 测试传 `createMemoryPlatform()`。
+  平台必须显式给出，内核不再在装配时兜底到浏览器实现；`WebApp.platform` 保留同一份实例。
 
 - `WebApp<Env>` 保留 `Env` 幻影字段；应用定义本身不可变、无状态，每次装配都从它重新开始。
 - 路由树每个元素的字面量与泛型保留在 `defineRoute` 的返回值上，`RouteEntries` 从
@@ -1977,10 +1980,11 @@ export interface WebAppDefinition<
   readonly routes?: readonly WebAppRoute[]
   readonly shell?: WebShellFactory
   readonly ui?: WebAppUi<I18n>
-  /** 宿主平台：省略时使用浏览器默认实现 */
-  readonly platform?: WebPlatform
 }
 ```
+
+宿主平台不在这里，而是 `defineWeb` 的第一个参数（8.5 平台抽象）：应用定义本身保持纯数据，
+同一个定义可以配浏览器平台跑在页面里，也可以配 `createMemoryPlatform()` 做 SSR 或测试。
 
 ### 8.1 shell 上下文
 
@@ -2023,7 +2027,7 @@ export interface WebRootContext<Env extends object = object> {
   readonly content: ReactNode
 }
 
-defineWeb({
+defineWeb(webPlatform, {
   root: ({ content }) => <CustomProvider>{content}</CustomProvider>,
 })
 ```
@@ -2102,7 +2106,7 @@ const page = `<!doctype html><html><head>
 
 ### 8.5 标准应用能力（错误边界与 Suspense / `toaster` / 主题 / i18n）
 
-标准应用都会用到的横切能力集中在内核，应用只在 `defineWeb({ ui })` 里配置、在组件里调
+标准应用都会用到的横切能力集中在内核，应用只在 `defineWeb` 的 `ui` 槽位里配置、在组件里调
 hook 或函数。全部从 `@taicode/common-web/core` 导出，不新增子路径：
 
 #### 错误边界
@@ -2207,7 +2211,7 @@ const { locale, locales, setLocale, t } = useI18n<typeof app>()
 ```ts
 import type english from './locales/en.json'
 
-export const app = defineWeb({
+export const app = defineWeb(webPlatform, {
   ui: {
     i18n: defineI18n<typeof english>({
       defaultLocale: 'zh-CN',
@@ -2329,15 +2333,14 @@ export function createWebPlatform(): WebPlatform
 export function createMemoryPlatform(options?): WebPlatform
 ```
 
-注入与读取：
+注入与读取：平台是 `defineWeb` 的第一个参数，浏览器传 `webPlatform`，SSR / 测试传
+`createMemoryPlatform()`，其它宿主实现 `WebPlatform` 即可。
 
 ```ts
-export const app = defineWeb({
+export const app = defineWeb(createMemoryPlatform(), {
   clients: [http],
   services: [todos],
   routes,
-  // 省略时使用 webPlatform；SSR / 测试可以传 createMemoryPlatform()
-  platform: createMemoryPlatform(),
 })
 ```
 
@@ -2381,11 +2384,11 @@ export const todosService = defineService({
   create: ({ stores, clients }) => new TodosService(clients.http, stores.drafts),
 })
 
-export const app = defineWeb({ stores: [drafts], clients: [http], services: [todosService], routes })
+export const app = defineWeb(webPlatform, { stores: [drafts], clients: [http], services: [todosService], routes })
 ```
 
 - `store` 是最底层，不声明 `uses`；client / service 通过 `uses` 得到 `ctx.stores` 视图。
-- 组合根：`defineWeb({ stores })` 与 clients / services 一样是入口，被引用但没登记的
+- 组合根：`defineWeb` 的 `stores` 槽位与 clients / services 一样是入口，被引用但没登记的
   store 会报「必须登记在 stores 槽位」。
 - env 推导合并 store 与 client 的 `Env` 泛型（两者都能读 `env`）。
 
@@ -2430,7 +2433,7 @@ SSR 本身仍未实现（8.4）。
   `WebAppStores` / `WebAppClients` / `WebAppServices` 是应用声明的推导输入。
 - `renderWeb`（SSR / SSG 首屏）：`{ html, head?, startupErrors }`，每次调用独立装配并在返回前释放模块。
 - 运行期依赖 `@tanstack/react-router`（引擎，固定 minor），不依赖 Start。
-- `defineWeb({ stores, clients, services, routes, shell, guards, ui })`、`mountWebApp({ container, env })`、
+- `defineWeb(platform, { stores, clients, services, routes, shell, guards, ui })`、`mountWebApp({ container, env })`、
   `handle.startupErrors`、`handle.ready` / `handle.readyErrors`。
 - service 订阅统一用 `useServiceState`（`useSyncExternalStore`）；可选基类 `ServiceStore`
   （`StateSource`）提供 subscribe / snapshot / dispose，模块释放后内核自动释放它。
@@ -2445,12 +2448,12 @@ SSR 本身仍未实现（8.4）。
   （8.5）。错误边界只作为内核内部实现，不导出组件。
 - 平台抽象：`WebStore` / `createMemoryStore` / `createWebStore` / `webStore`、
   `WebPlatform` / `createMemoryPlatform` / `createWebPlatform` / `webPlatform`、
-  `usePlatform`；`defineWeb({ platform })` 与模块 `ctx.platform`（8.5 平台抽象）。
+  `usePlatform`；`defineWeb(platform, definition)` 与模块 `ctx.platform`（8.5 平台抽象）。
   `downloadText` 不再是公共 API，下载统一走 `platform.download`。
 
 行为变化：
 
-- 新增 `store` 层（`defineStore` / `defineWeb({ stores })`）：与 server 的 store 层同义，
+- 新增 `store` 层（`defineStore` / `defineWeb` 的 `stores` 槽位）：与 server 的 store 层同义，
   排在最底层，可读 `env` / `platform`；client / service 通过 `uses` 拿到 `ctx.stores`。
   env 推导改为合并 store 与 client 的 `Env` 泛型。
 - 守卫从路由节点移到应用级 `guards`；`defineRoute` 不再接受 `guard`，改用 `meta`。
@@ -2497,7 +2500,7 @@ SSR 本身仍未实现（8.4）。
 ### 10.1 目标形态
 
 ```tsx
-export const app = defineWeb({
+export const app = defineWeb(webPlatform, {
   clients: [http],
   services: [account, globalVariable, eventClass, emailProvider, template],
   guards: [validateLocale, requireAuth, requirePermission],
@@ -2563,7 +2566,7 @@ const requirePermission = defineGuard({
   },
 })
 
-defineWeb({ guards: [validateLocale, requireAuth, requirePermission], ... })
+defineWeb(webPlatform, { guards: [validateLocale, requireAuth, requirePermission], ... })
 ```
 
 ### 10.3 守卫与 locale

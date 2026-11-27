@@ -78,7 +78,7 @@
 
 1. 编译期算出每个节点的「有效错误组件」＝本节点 `error` ?? 祖先最近的 `error`，没有就不挂
    `errorComponent`，让引擎按自己的规则上冒；`RouteErrorView` 改为读有效值。
-2. 补 `ui` 槽位（`defineWeb({ ui: { error, notFound, loading } })`），作为最终兜底。
+2. 补 `ui` 槽位（`defineWeb` 的 `ui: { error, notFound, loading }`），作为最终兜底。
 3. 补一组测试：叶子 loader 失败、叶子渲染失败、分组 loader 失败、未匹配路径各断言落点。
 
 ## A2 `router.match()` 的祖先参数与解析副作用

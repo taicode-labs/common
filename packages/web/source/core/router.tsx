@@ -94,7 +94,7 @@ export type WebShell = ComponentType<WebShellProps>
  * 路由组件能拿到的完整 core：应用级 env、路由器，以及按模块名索引的 service 映射。
  *
  * 泛型参数就是 `defineWeb` 的产物：页面写 `useCore<typeof app>()`，env 与 services
- * 都从应用定义推导。`services` 的键来自 `defineWeb({ services })`；模块层只开放
+ * 都从应用定义推导。`services` 的键来自 `defineWeb` 的 `services` 槽位；模块层只开放
  * service，client 不暴露给页面。
  */
 export interface WebCore<App extends WebApp = WebApp> {
@@ -113,7 +113,7 @@ export interface WebCore<App extends WebApp = WebApp> {
   /**
    * 宿主平台：存储、文档 head、系统外观偏好、下载、全局错误等。
    *
-   * 浏览器里是默认实现；迁移到别的 web 容器时由 `defineWeb({ platform })` 替换。
+   * 浏览器里是默认实现；迁移到别的 web 容器时替换 `defineWeb` 的第一个参数。
    */
   readonly platform: WebPlatform
 }
@@ -191,7 +191,7 @@ export function useRouteMatch(): WebRouteMatchView | undefined {
 }
 
 /**
- * 标准应用的界面兜底槽位：由 `defineWeb({ ui })` 传入，路由级声明优先于这里。
+ * 标准应用的界面兜底槽位：由 `defineWeb` 的 `ui` 槽位传入，路由级声明优先于这里。
  *
  * 这些是每个 web 应用都要处理、但没有业务含义的公共细节：错误页、404、加载态、
  * 全局 Toaster、主题与语言。内核负责在正确的时机渲染 / 挂载，应用只决定长什么样、

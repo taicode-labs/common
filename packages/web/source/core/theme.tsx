@@ -9,7 +9,7 @@ export type WebTheme = 'light' | 'dark' | 'system'
 export type WebResolvedTheme = 'light' | 'dark'
 
 /**
- * 主题配置：由 `defineWeb({ ui: { theme } })` 传入。
+ * 主题配置：由 `defineWeb` 的 `ui.theme` 槽位传入。
  *
  * 内核负责把解析后的主题写到宿主根节点（浏览器里是 `<html>` 的 `class="dark"` 与
  * `color-scheme`）、跟随系统偏好并持久化；应用只通过 `useTheme()` 读写。
