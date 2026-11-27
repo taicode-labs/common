@@ -132,4 +132,51 @@ describe('CachedFetchService', () => {
 
     expect(loader).toHaveBeenCalledTimes(2)
   })
+
+  it('切回有效期内的旧 key 直接命中缓存', async () => {
+    const loader = vi.fn(async ({ id }: Params) => `${id}-data`)
+    const probe = new Probe(loader)
+
+    await probe.query({ id: 'a' })
+    await probe.query({ id: 'b' })
+    expect(await probe.query({ id: 'a' })).toBe('a-data')
+
+    expect(loader).toHaveBeenCalledTimes(2)
+    expect(probe.data).toBe('a-data')
+  })
+
+  it('切走再切回时，同一个 key 的在途请求仍然只发一次', async () => {
+    const slow = createDeferred<string>()
+    const fast = createDeferred<string>()
+    const loader = vi.fn(({ id }: Params) => (id === 'a' ? slow.promise : fast.promise))
+    const probe = new Probe(loader)
+
+    const first = probe.query({ id: 'a' })
+    const second = probe.query({ id: 'b' })
+    const back = probe.query({ id: 'a' })
+
+    fast.resolve('b-data')
+    await second
+    slow.resolve('a-data')
+
+    expect(await first).toBe('a-data')
+    expect(await back).toBe('a-data')
+    expect(loader).toHaveBeenCalledTimes(2)
+    expect(probe.data).toBe('a-data')
+  })
+
+  it('命中缓存不会让另一个 key 的在途请求覆盖可见数据', async () => {
+    const slow = createDeferred<string>()
+    const probe = new Probe(({ id }) => (id === 'a' ? Promise.resolve('a-data') : slow.promise))
+
+    await probe.query({ id: 'a' })
+    const pending = probe.query({ id: 'b' })
+    expect(await probe.query({ id: 'a' })).toBe('a-data')
+
+    slow.resolve('b-data')
+    await pending
+
+    expect(probe.data).toBe('a-data')
+    expect(probe.loading).toBe(false)
+  })
 })

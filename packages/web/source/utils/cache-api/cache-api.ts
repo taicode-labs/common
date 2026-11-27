@@ -26,24 +26,24 @@ export class CacheApi<P extends unknown[], R> extends ServiceStore<CacheApiState
   // 记录最近一次调用的参数
   private lastArgs: P | undefined
 
-  // 记录当前正在进行的请求数量
-  private pendingRequests = 0
+  // 当前在途请求：reset 需要等它们结算，而不是轮询计数
+  private readonly pending = new Set<Promise<unknown>>()
 
   constructor(private func: ApiFunc<P, R>) {
     super()
   }
 
-  /** 快照由缓存与在途请求数折出；值不变时 `commit` 不会作废它 */
+  /** 快照由缓存与在途请求折出；值不变时 `commit` 不会作废它 */
   protected build(): CacheApiState<R> {
     return {
-      loading: this.pendingRequests > 0,
+      loading: this.pending.size > 0,
       empty: this.cache.empty,
       value: this.cache.value,
     }
   }
 
   public get loading(): boolean {
-    return this.pendingRequests > 0
+    return this.pending.size > 0
   }
 
   public get empty(): boolean {
@@ -58,25 +58,25 @@ export class CacheApi<P extends unknown[], R> extends ServiceStore<CacheApiState
     // 记录最近一次调用的参数
     this.lastArgs = args
 
-    // 增加待处理请求计数
-    this.pendingRequests++
-    this.commit()
-
-    const result = await catchIt(async () => {
+    const task = catchIt(async () => {
       return await this.cache.handle(args, async () => {
         return await this.func(...args)
       })
     })
 
-    // 减少待处理请求计数
-    this.pendingRequests--
+    this.pending.add(task)
     this.commit()
 
-    if (result.isError()) {
-      throw result.error
+    try {
+      const result = await task
+      if (result.isError()) {
+        throw result.error
+      }
+      return result.value
+    } finally {
+      this.pending.delete(task)
+      this.commit()
     }
-
-    return result.value
   }
 
   /**
@@ -87,6 +87,7 @@ export class CacheApi<P extends unknown[], R> extends ServiceStore<CacheApiState
     if (this.lastArgs === undefined) {
       throw new Error('没有可用的参数来刷新数据，请先调用 call 方法')
     }
+
 
     if (force) {
       // 强制刷新，先清除缓存
@@ -101,9 +102,8 @@ export class CacheApi<P extends unknown[], R> extends ServiceStore<CacheApiState
    * 重置缓存和状态
    */
   public reset = async (): Promise<void> => {
-    while (this.pendingRequests > 0) {
-      await new Promise(resolve => setTimeout(resolve, 0))
-    }
+    // 等当前这批请求结算完再清空；失败由各自的调用方处理
+    await Promise.allSettled([...this.pending])
     this.lastArgs = undefined
     this.cache.clear()
     this.commit()

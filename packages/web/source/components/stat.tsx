@@ -2,7 +2,7 @@ import * as React from 'react'
 
 import { mergeClassNames } from '../utils/merge-class-names/index.js'
 
-type StatGroupParams = {
+export type StatGroupProps = {
   /** 指标列数上限；实际列数按容器宽度取，窄卡片里不会强行撑开 */
   columns?: 2 | 3 | 4
   className?: string
@@ -30,7 +30,7 @@ const columnClasses = {
  * 列数跟着容器宽度走而不是视口宽度：同一个组件放在整页（约 1100px）里是四列，
  * 放在侧栏卡片（约 300px）里自动退成两列，调用方不用为窄场景再写一遍断点。
  */
-function StatGroup(params: StatGroupParams) {
+function StatGroup(params: StatGroupProps) {
   const { className, columns = 4, children } = params
   return (
     <div data-slot="stat-group" className="@container">
@@ -41,7 +41,7 @@ function StatGroup(params: StatGroupParams) {
   )
 }
 
-type StatParams = {
+export type StatProps = {
   label: React.ReactNode
   value: React.ReactNode
   /** 读数口径或次要读数；完整内容留在 title 里 */
@@ -72,7 +72,7 @@ const toneClasses = {
  * 数字用等宽字体并对齐数位，多行读数并排时小数点才会落在同一列。
  * 图标只出现在标签行，跟着标签一起当「这一格是什么」的指引，不参与数字排版。
  */
-function Stat(params: StatParams) {
+function Stat(params: StatProps) {
   const { label, value, hint, icon: Icon, tone = 'default', onClick, className } = params
   const content = (
     <>

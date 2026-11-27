@@ -1,4 +1,4 @@
-interface RoutePendingIndicatorProps {
+export interface RoutePendingIndicatorProps {
   /** 进度条的 aria-label */
   label?: string
 }

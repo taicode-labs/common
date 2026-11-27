@@ -2,7 +2,7 @@ import { RefreshCwIcon, XIcon, SearchIcon } from 'lucide-react'
 
 import { Button } from '../../ui/button.js'
 
-type RefreshButtonProps = {
+export type RefreshButtonProps = {
   onClick: () => void
   loading?: boolean
   label?: string
@@ -18,7 +18,7 @@ export function RefreshButton(props: RefreshButtonProps) {
   )
 }
 
-type ResetButtonProps = {
+export type ResetButtonProps = {
   onClick: () => void
   label?: string
 }
@@ -33,7 +33,7 @@ export function ResetButton(props: ResetButtonProps) {
   )
 }
 
-type FilterActionsProps = {
+export type FilterActionsProps = {
   onApply: () => void
   onReset: () => void
   onRefresh?: () => void

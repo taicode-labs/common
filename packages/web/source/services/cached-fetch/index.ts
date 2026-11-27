@@ -44,8 +44,10 @@ export abstract class CachedFetchService<
   private cache = new Map<string, CachedResult<TData>>()
   private inflight = new Map<string, Promise<TData>>()
   private lastKey: string | null = null
-  /** 每次发起新请求自增；迟到的旧请求不能覆盖新请求的 loading / data */
+  /** 每次切换可见 key 自增；迟到的旧请求不能覆盖当前可见的数据 */
   private requestId = 0
+  /** 每个 key 的在途请求数：loading 只反映当前可见 key 是否在加载 */
+  private pendingKeys = new Map<string, number>()
 
   public get inited(): boolean {
     return this.state.inited
@@ -86,26 +88,25 @@ export abstract class CachedFetchService<
   public async query(params: TParams): Promise<TData> {
     const key = this.cacheKey(params)
 
-    // 相同 key 且缓存有效
-    if (this.lastKey === key) {
-      const cached = this.cache.get(key)
-      if (cached && cached.expiresAt > this.now()) {
-        this.commit({ data: cached.data })
-        return cached.data
-      }
-
-      // 相同 key 的请求正在进行中
-      const pending = this.inflight.get(key)
-      if (pending) {
-        const result = await pending
-        // 等到了结果，但期间可能已切到别的 key；不要用旧结果覆盖新状态
-        if (this.lastKey === key) this.commit({ data: result })
-        return result
-      }
+    const cached = this.cache.get(key)
+    if (cached !== undefined && cached.expiresAt > this.now()) {
+      this.select(key)
+      this.commit({ data: cached.data, loading: false })
+      return cached.data
     }
 
-    this.lastKey = key
-    const requestId = ++this.requestId
+    // 同一个 key 的在途请求共享结果，即使期间切到过别的 key 也一样
+    const inflight = this.inflight.get(key)
+    if (inflight !== undefined) {
+      this.select(key)
+      this.commit({ loading: true })
+      const result = await inflight
+      if (this.lastKey === key) this.commit({ data: result })
+      return result
+    }
+
+    const requestId = this.select(key)
+    this.pendingKeys.set(key, (this.pendingKeys.get(key) ?? 0) + 1)
     this.commit({ loading: true })
 
     const request = this.fetch(params)
@@ -115,17 +116,27 @@ export abstract class CachedFetchService<
           expiresAt: this.now() + this.cacheTTLMs,
         }
         this.cache.set(key, cached)
-        // 缓存照写（按 key 隔离），但只有最新请求能改可见状态
-        if (requestId === this.requestId) this.commit({ data: result })
+        // 缓存照写（按 key 隔离），但只有当前可见且最新的请求能改状态
+        if (requestId === this.requestId && this.lastKey === key) this.commit({ data: result })
         return result
       })
       .finally(() => {
         this.inflight.delete(key)
-        if (requestId === this.requestId) this.commit({ loading: false })
+        const remaining = (this.pendingKeys.get(key) ?? 1) - 1
+        if (remaining > 0) this.pendingKeys.set(key, remaining)
+        else this.pendingKeys.delete(key)
+        // 别的 key 还在途不影响当前视图的 loading
+        this.commit({ loading: this.lastKey !== null && (this.pendingKeys.get(this.lastKey) ?? 0) > 0 })
       })
 
     this.inflight.set(key, request)
     return request
+  }
+
+  /** 切换可见 key，并让此前发起的请求不再写入可见状态 */
+  private select(key: string): number {
+    this.lastKey = key
+    return ++this.requestId
   }
 
   /**
@@ -137,9 +148,8 @@ export abstract class CachedFetchService<
     this.lastKey = null
   }
 
-  public async init(): Promise<boolean> {
+  public async init(): Promise<void> {
     this.commit({ inited: true })
-    return true
   }
 
   private commit(patch: Partial<CachedFetchState<TData>>): void {

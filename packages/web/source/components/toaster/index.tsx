@@ -2,7 +2,7 @@ import React, { useEffect, useRef } from 'react'
 import { toast, Toaster as SonnerToaster } from 'sonner'
 import { SystemError, UserError } from '@taicode/common-base'
 
-interface ToastCatcherProps {
+export interface ToastCatcherProps {
   defaultMessage?: string
   children: React.ReactNode
   messages: Partial<Record<string, string>>

@@ -2,7 +2,7 @@ import { ArrowLeftIcon } from 'lucide-react'
 
 import { Button } from '../../ui/button.js'
 
-type PageBackButtonProps = {
+export type PageBackButtonProps = {
   label?: string
   context?: string
   onClick: () => void

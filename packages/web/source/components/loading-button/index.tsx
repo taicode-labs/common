@@ -39,6 +39,8 @@ function LoadingSpinner(params: LoadingSpinnerParams) {
 /**
  * 多态组件的 Props 类型
  */
+export type LoadingButtonProps<T extends ElementType = 'button'> = PolymorphicProps<T>
+
 type PolymorphicProps<T extends ElementType> = {
   as?: T
   loading?: boolean

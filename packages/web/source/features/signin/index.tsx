@@ -137,11 +137,16 @@ export interface SigninDialogService extends StateSource<SigninState> {
  */
 export interface SigninDialogProps {
   service: SigninDialogService
-  texts: Required<SigninDialogTexts>
+  /** 覆盖默认文案；未传的字段使用内置中文文案 */
+  texts?: Partial<SigninDialogTexts>
 }
 
 export const SigninDialog = (props: SigninDialogProps): React.ReactElement => {
-  const { service, texts } = props
+  const { service } = props
+  const texts = useMemo<Required<SigninDialogTexts>>(
+    () => ({ ...defaultTexts, ...props.texts }),
+    [props.texts],
+  )
   const state = useServiceState(service)
   const title = texts[`${state.dialogStatus}Title` as keyof SigninDialogTexts] ?? texts.waitingTitle
 
@@ -459,7 +464,7 @@ export const SigninDialog = (props: SigninDialogProps): React.ReactElement => {
  * 登录弹窗 Provider
  * 提供登录方法给子组件使用
  */
-interface SigninDialogProviderProps {
+export interface SigninDialogProviderProps {
   children: React.ReactNode
   /** API 配置，用于适配不同的认证系统 */
   apis: SigninApi

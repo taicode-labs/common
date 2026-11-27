@@ -16,7 +16,7 @@ import type { VariantProps } from 'class-variance-authority'
 
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 
-interface ConfirmDialogProps {
+export interface ConfirmDialogProps {
   /** 是否打开对话框 */
   open: boolean
   /** 打开状态变化回调 */

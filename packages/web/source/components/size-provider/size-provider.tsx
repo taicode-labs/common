@@ -1,7 +1,7 @@
 import clsx from 'clsx'
 import React, { useRef, useState, useEffect, type ReactNode } from 'react'
 
-interface SizeProviderProps {
+export interface SizeProviderProps {
   className?: string
   render?: (width: number, height: number) => ReactNode
   children?: (width: number, height: number) => ReactNode
