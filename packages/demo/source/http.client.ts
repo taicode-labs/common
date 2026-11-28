@@ -29,8 +29,8 @@ function createHttpClient(baseUrl: string, request: FetchLike): HttpClient {
   }
 }
 
-/** client 模块：唯一能读 env 的层；它的值就是配置好的接口客户端 */
+/** client 模块：业务的请求边界；用 ctx.fetch（= platform.fetch）构造接口客户端 */
 export const http = defineClient<'http', HttpClient, [], AppEnv>({
   name: 'http',
-  create: ({ env, platform }) => createHttpClient(env.apiBaseUrl, platform.fetch),
+  create: ({ env, fetch }) => createHttpClient(env.apiBaseUrl, fetch),
 })

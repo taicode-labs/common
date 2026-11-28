@@ -76,6 +76,12 @@ describe('webLayers', () => {
     expect(webLayers['react:router'].uses).toEqual(['service'])
     expect(webLayers['react:app'].uses).toEqual(['react:router', 'service'])
   })
+
+  it('三层都注入 env，client 独有 fetch', () => {
+    expect(webLayers.store.inputs).toEqual(['env', 'platform'])
+    expect(webLayers.client.inputs).toEqual(['env', 'toaster', 'platform', 'fetch'])
+    expect(webLayers.service.inputs).toEqual(['env', 'toaster', 'platform'])
+  })
 })
 
 describe('defineWebModule', () => {
@@ -345,33 +351,40 @@ describe('startWebApp', () => {
     await expect(startWebApp(defineWeb(browserPlatform, { routes: [route('/')], shell }), { env: testEnv })).rejects.toThrow('service "settings" 必须登记在 services 槽位')
   })
 
-  it('client 能读 env，service 的 ctx 上没有 env；两边都拿得到同一个 toaster', async () => {
+  it('client 能读 env / fetch，service 能读 env；两边都拿得到同一个 toaster', async () => {
+    const platform = createMemoryPlatform()
     const keys: string[][] = []
     const toasters: unknown[] = []
+    const fetches: unknown[] = []
+    const environments: unknown[] = []
     const http = defineWebModule<'client', 'http', string, [], TestEnv>('client', {
       name: 'http',
       create: (ctx) => {
         keys.push(Object.keys(ctx))
         toasters.push(ctx.toaster)
+        fetches.push(ctx.fetch)
         return ctx.env.apiBaseUrl
       },
     })
-    const probe = defineWebModule('service', {
+    const probe = defineWebModule<'service', 'probe', void, [typeof http], TestEnv>('service', {
       name: 'probe',
       uses: [http],
       create: (ctx) => {
         keys.push(Object.keys(ctx))
         toasters.push(ctx.toaster)
+        environments.push(ctx.env)
       },
     })
 
-    const app = defineWeb(browserPlatform, { clients: [http], services: [probe] })
+    const app = defineWeb(platform, { clients: [http], services: [probe] })
     const handle = await startWebApp(app, { env: testEnv })
 
     expect(keys).toEqual([
-      ['env', 'toaster', 'platform', 'stores'],
-      ['toaster', 'platform', 'stores', 'clients', 'services'],
+      ['env', 'toaster', 'platform', 'fetch', 'stores'],
+      ['env', 'toaster', 'platform', 'stores', 'clients', 'services'],
     ])
+    expect(fetches).toEqual([platform.fetch])
+    expect(environments).toEqual([testEnv])
     expect(toasters[0]).toBe(toasters[1])
     expect(handle.get(http)).toBe('http://localhost:3000')
     await handle.dispose()

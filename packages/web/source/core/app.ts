@@ -135,23 +135,25 @@ export interface WebAppDefinition<
   readonly i18n?: I18n
 }
 
-/** 能读 `env` 的模块（store / client）上标注的 `Env`（`defineWebModule` 的最后一个泛型） */
-type ModuleEnv<Module> = Module extends WebModule<'store' | 'client', string, unknown, infer Env> ? Env : never
+/** 能读 `env` 的模块（store / client / service）上标注的 `Env`（`defineWebModule` 的最后一个泛型） */
+type ModuleEnv<Module> = Module extends WebModule<'store' | 'client' | 'service', string, unknown, infer Env> ? Env : never
 
 type UnionToIntersection<Union> = (Union extends unknown ? (value: Union) => void : never) extends (value: infer Intersection) => void ? Intersection : never
 
 /**
- * 应用级 env：**由 store / client 模块的 `Env` 泛型合并得出**，交集正是「每个模块都能读到的字段」。
+ * 应用级 env：**由 store / client / service 模块的 `Env` 泛型合并得出**，交集正是「每个模块
+ * 都能读到的字段」。
  *
- * 应用侧在 store / client 的 `defineWebModule` 上标注一次 `Env`，`startWebApp({ env })` 就自动
- * 被约束；没有 store / client（或都没标注）时退化成 `object`，不限制。
+ * 应用侧在模块的 `defineWebModule` 上标注一次 `Env`，`startWebApp({ env })` 就自动被约束；
+ * 没有这些模块（或都没标注）时退化成 `object`，不限制。
  */
 type DefinitionEnv<
   Stores extends readonly WebStoreModule[],
   Clients extends readonly WebClientModule[],
-> = [ModuleEnv<Stores[number] | Clients[number]>] extends [never]
+  Services extends readonly WebServiceModule[],
+> = [ModuleEnv<Stores[number] | Clients[number] | Services[number]>] extends [never]
   ? object
-  : UnionToIntersection<ModuleEnv<Stores[number] | Clients[number]>> & object
+  : UnionToIntersection<ModuleEnv<Stores[number] | Clients[number] | Services[number]>> & object
 
 /**
  * `defineWeb()` 的产物：一份可被 `startWebApp` / `mountWebApp` 消费的定义。
@@ -259,7 +261,7 @@ export function defineWeb<
   Services extends readonly WebServiceModule[] = [],
   I18n extends WebI18nConfig = WebI18nConfig,
   Stores extends readonly WebStoreModule[] = [],
->(platform: Platform, definition: WebAppDefinition<Clients, Services, I18n, Stores>): WebApp<DefinitionEnv<Stores, Clients>, Clients, Services, I18n, Stores> {
+>(platform: Platform, definition: WebAppDefinition<Clients, Services, I18n, Stores>): WebApp<DefinitionEnv<Stores, Clients, Services>, Clients, Services, I18n, Stores> {
   if (platform == null) {
     throw new Error('[web] defineWeb 需要宿主平台：浏览器传 browserPlatform，SSR / 测试传 createMemoryPlatform()')
   }
@@ -272,7 +274,7 @@ export function defineWeb<
   assertGuards(definition.guards)
   routePlanOf(definition.routes)
 
-  return { platform, definition } as WebApp<DefinitionEnv<Stores, Clients>, Clients, Services, I18n, Stores>
+  return { platform, definition } as WebApp<DefinitionEnv<Stores, Clients, Services>, Clients, Services, I18n, Stores>
 }
 
 function entriesOf(definition: WebAppDefinition): readonly WebModule[] {
@@ -547,9 +549,10 @@ function prepareContext(
   platform: Platform,
 ): Record<string, unknown> {
   const definition = getWebModuleDefinition(node.module)
-  // 内核注入的公共输入：`env` 只有 store / client 能读，`toaster` 是 client / service 共享的
-  // 同一份实例，`platform` 由应用定义提供（默认浏览器实现）
-  const available: Record<string, unknown> = { env, toaster, platform }
+  // 内核注入的公共输入：`env` 由 store / client / service 共享，`toaster` 是 client / service
+  // 共享的同一实例，`platform` 由应用定义提供（默认浏览器实现），`fetch` 是 client 专用的
+  // `platform.fetch` 快捷入口
+  const available: Record<string, unknown> = { env, toaster, platform, fetch: platform.fetch }
   const context: Record<string, unknown> = {}
   for (const input of webLayers[definition.layer].inputs) {
     if (!(input in available)) {

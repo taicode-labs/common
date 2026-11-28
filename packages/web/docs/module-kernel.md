@@ -47,7 +47,8 @@ notice 试点中发现的契约缺口（client 注入、异步查询、错误策
 | 22 | store 可选 | 单点持久化直接用 `platform.storage`；需要共享、前缀 / TTL / 命名规范时才封装 store | 不为一次读写强加一个模块 |
 
 > 18–22 是 2026-11-28 按 notice 试点反馈确认的方向（`notice-feedback.md` C1 / C3 / C4 /
-> C6 / C7 / C9），其中 18 / 19 / 20 / 21 尚未实现，落地以代码为准。
+> C6 / C7 / C9）。其中 18 / 19 已实现（client 的 `ctx.fetch` 输入、service 读 `env` 与
+> `DefinitionEnv` 合并）；20 / 21 尚未实现；22 是使用约定，无需额外实现。落地以代码为准。
 
 ## 2. 目标与边界
 
@@ -1754,7 +1755,7 @@ export function defineWeb<
   const Services extends readonly WebServiceModule[] = [],
   const I18n extends WebI18nConfig = WebI18nConfig,
   const Stores extends readonly WebStoreModule[] = [],
->(platform: Platform, definition: WebAppDefinition<Clients, Services, I18n, Stores>): WebApp<DefinitionEnv<Stores, Clients>, Clients, Services, I18n, Stores>
+>(platform: Platform, definition: WebAppDefinition<Clients, Services, I18n, Stores>): WebApp<DefinitionEnv<Stores, Clients, Services>, Clients, Services, I18n, Stores>
 ```
 
 - 第一个参数是宿主平台：浏览器传内置的 `browserPlatform`，SSR / 测试传 `createMemoryPlatform()`。
@@ -1777,8 +1778,8 @@ get<Module extends WebModule>(module: Module): ModuleValue<Module>
 - `Uses` 的 `WebViewOf`、`Env` 的 `UnionToIntersection` 已经可用，保持；
   `WebModuleUses` 收窄为 `readonly WebModule[]`，不再用 `any`。
 - service 也能读 `env`（8.5 层表）后，`DefinitionEnv` 的合并来源从 `Stores / Clients`
-  扩到 `Stores / Clients / Services`，`defineService` 的泛型与 `defineClient` 对齐；
-  当前代码仍是 `DefinitionEnv<Stores, Clients>`，属已定未实现。
+  扩到 `Stores / Clients / Services`，`defineService` 的泛型与 `defineClient` 对齐
+  （2026-11-28 已实现，`core/app.ts` 的 `ModuleEnv` 按 store / client / service 三层取并集）。
 - 重复模块名目前只在运行期覆盖；P2 加 `UniqueModuleNames<Modules>` 约束（类型级检查
   放在 `defineWeb` / `defineWebShell` 入口，内部用 `never` 品牌报错，不增加运行期）。
 - `WebSearchField` 的 `any` 只保留在内部 `AnySearchField` 存在类型里；公开签名不出现
@@ -1997,15 +1998,16 @@ http.get<T>(path) / http.post<T>(path, body) / http.request(...)
 
 notice 迁移初期继续用生成的 API client，client 层后置。
 
-### 7.1 client 的注入与请求出口（已定，未实现）
+### 7.1 client 的注入与请求出口（`fetch` 已实现，lint 约束待补）
 
 notice 试点确认后，client 层不只是「一个值 + 装配顺序」，而是业务访问网络的唯一边界：
 
-- **唯一 SDK 入口**：只有 client 模块可以 import 生成的 SDK / 第三方 client；对外导出
-  绑定好本次实例的函数或对象（`fn({ client })`、闭包都行）。service 通过 `ctx.clients`
-  拿到的就是它，业务代码直接 import SDK 视为越界，用 `no-restricted-imports` 拦住。
-- **请求出口来自平台**：`create` 上下文补 `fetch`（等于 `ctx.platform.fetch`）；生成
-  client 必须用它构造（hey-api 的 `createClient({ fetch })` / `setConfig({ fetch })`），
+- **唯一 SDK 入口（约定，lint 未接）**：只有 client 模块可以 import 生成的 SDK / 第三方
+  client；对外导出绑定好本次实例的函数或对象（`fn({ client })`、闭包都行）。service 通过
+  `ctx.clients` 拿到的就是它，业务代码直接 import SDK 视为越界，用
+  `no-restricted-imports` 拦住。
+- **请求出口来自平台（已实现）**：`create` 上下文补 `fetch`（等于 `ctx.platform.fetch`）；
+  生成 client 必须用它构造（hey-api 的 `createClient({ fetch })` / `setConfig({ fetch })`），
   不允许回落到 `globalThis.fetch`。SSR、测试替身与非浏览器宿主因此只需要换 platform。
 - **配置随装配走**：baseUrl、拦截器、凭据都在 `create` 里按本次装配设置；需要撤销的注册
   用可选 `dispose` 清掉。不允许 `configured` 这类模块级 once 标志——同一份定义允许重复
@@ -2403,9 +2405,9 @@ export function createConsoleLogSink(): LogSink
 ```
 
 `fetch` 放在平台上，而不是让业务 client 直接用全局 `fetch`：非 web 宿主（小程序、原生
-壳、SSR）可以用自己的实现处理 cookie、鉴权头或证书，`http` 这类 client 只依赖
-`ctx.platform.fetch`。它同时意味着 `CookieStore` 读到的 cookie 与请求带上的是同一份
-宿主状态，而不是浏览器独有的 `document.cookie`。
+壳、SSR）可以用自己的实现处理 cookie、鉴权头或证书，`http` 这类 client 只依赖内核注入的
+`ctx.fetch`（等于 `ctx.platform.fetch`）。它同时意味着 `CookieStore` 读到的 cookie 与
+请求带上的是同一份宿主状态，而不是浏览器独有的 `document.cookie`。
 
 `logger` 是业务与内核的输出口：浏览器默认就是内核的 `logger`，所以
 `ctx.platform.logger.info(...)` 写的日志同样进入内存记录、可以随错误日志一起下载；
@@ -2450,7 +2452,8 @@ export const app = defineWeb(createMemoryPlatform(), {
   `CookieStore` 封装成 store，由 service 组合；内核与模块层不再出现 `localStorage` /
   `document.cookie`。
 - 页面 / shell：`useCore().platform` 或快捷方式 `usePlatform()`。
-- 内核对平台的用法：主题与 i18n 用 `storage.local` 持久化、业务 client 走 `fetch`。
+- 内核对平台的用法：主题与 i18n 用 `storage.local` 持久化、业务 client 走
+  `ctx.fetch`（= `platform.fetch`）。
   其余浏览器行为（路由 head、主题 class、文档语言、系统外观、全局错误、错误日志下载、
   登录新窗口）由内核的 `host.ts` 直接操作浏览器，没有 DOM 时全部是空操作；
   `features/signin` 的状态持久化默认走 `localStorageStore`（`SigninServiceConfig.store` 可覆盖）。
@@ -2470,7 +2473,7 @@ store 模块，再由 service 组合；单点读写可以直接用 `platform.sto
 | layer | 输入 | ctx | 允许依赖 |
 | --- | --- | --- | --- |
 | store | `env` / `platform` | `env` / `platform` | 无 |
-| client | `env` / `toaster` / `platform` | `env` / `stores` / `toaster` / `platform` | store |
+| client | `env` / `toaster` / `platform` / `fetch` | `env` / `stores` / `toaster` / `platform` / `fetch` | store |
 | service | `env` / `toaster` / `platform` | `env` / `stores` / `clients` / `services` / `toaster` / `platform` | store / client / service |
 
 ```ts
@@ -2578,10 +2581,11 @@ export const app = defineWeb(browserPlatform, { stores: [drafts], clients: [http
 
 - 新增 `store` 层（`defineStore` / `defineWeb` 的 `stores` 槽位）：与 server 的 store 层同义，
   排在最底层，可读 `env` / `platform`；client / service 通过 `uses` 拿到 `ctx.stores`。
-  env 推导改为合并 store 与 client 的 `Env` 泛型。
+  env 推导改为合并 store / client / service 的 `Env` 泛型。
 - `Platform.store` 拆成 `platform.storage`（`local` / `session` / `cookie`），并新增
-  `platform.fetch`；主题与 i18n 改用 `storage.local`，业务 client 改用 `platform.fetch`。
-  内置的 `LocalStore` / `SessionStore` / `CookieStore` 直接包这三种原语。
+  `platform.fetch`；主题与 i18n 改用 `storage.local`，业务 client 改用内核注入的
+  `ctx.fetch`（= `platform.fetch`）。内置的 `LocalStore` / `SessionStore` / `CookieStore`
+  直接包这三种原语。
 - 平台收敛为 `storage` / `fetch` / `logger` 三样原语：原 `document` / `media` / `events` /
   `download` / `open` / `environment` 移出契约，改为内核内部的浏览器实现（`host.ts`），
   没有 DOM 时为空操作；新增 `platform.logger` 作为业务与内核的统一日志出口。

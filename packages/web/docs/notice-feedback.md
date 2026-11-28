@@ -15,7 +15,8 @@
 >
 > 2026-11-28 逐条确认了处理决定（见总表「决定」列与每条的「决定」段）：采纳 C1 / C3 /
 > C4 / C6 / C9，不采纳 C2 / C5 / C7 / C8。采纳项对应的契约已写进 `module-kernel.md`，
-> 标「已定、未实现」的以代码为准。
+> 标「已定、未实现」的以代码为准。C1 的 `ctx.fetch` 注入与 C6 的 service `env` 已落地；
+> C1 的 lint 约束以及 C3 / C4 / C9 仍待实现。
 
 ## 结论总表
 
@@ -88,6 +89,9 @@ function configure(baseUrl: string): void {
    不允许回落到 `globalThis.fetch`。
 3. 全局配置（baseUrl、拦截器、凭据）只在 `create` 里按本次装配设置，需要撤销的用可选
    `dispose` 清掉；不允许模块级 once 标志——同一份定义允许重复装配。
+
+2026-11-28 已落地第 2 条：client 的 `create` 上下文提供 `ctx.fetch`（内核装配时取自
+`platform.fetch`），demo 的 `http` client 已改用 `ctx.fetch`。第 1 条的 lint 约束尚未接。
 
 ## C2 `uses` 混淆了顺序与消费
 
@@ -258,7 +262,8 @@ service 目前不需要 env（外部地址都在 client 配置里），但只要
 
 **决定（2026-11-28）**：采纳。`env` 加进 service 的 `inputs`；`defineService` 增加 `Env`
 泛型（与 `defineClient` 对齐），`WebAppEnv` 合并 store / client / service 三层。约定
-service 只在 `create` 里读一次 env，之后用注入值。
+service 只在 `create` 里读一次 env，之后用注入值。已落地：`WebServiceModule` /
+`ServiceContextFor` / `defineService` 带 `Env` 泛型，`DefinitionEnv` 合并三层。
 
 ## C7 store 层在真实项目里空转
 

@@ -1,5 +1,5 @@
 import type { WebLayer } from './layers.js'
-import type { Platform } from './platform.js'
+import type { FetchLike, Platform } from './platform.js'
 import type { WebToast } from './toast.js'
 
 /**
@@ -17,13 +17,13 @@ export interface WebModule<Layer extends WebLayer = WebLayer, Name extends strin
   readonly name: Name
   /** 仅类型载体（永不赋值）：`WebViewOf` 从这里取 `Value` */
   readonly value?: Value
-  /** 仅类型载体（永不赋值）：client 模块声明它需要的 env 形状 */
+  /** 仅类型载体（永不赋值）：store / client / service 模块声明它需要的 env 形状 */
   readonly env?: Env
 }
 
 export type WebStoreModule<Name extends string = string, Value = unknown, Env = object> = WebModule<'store', Name, Value, Env>
 export type WebClientModule<Name extends string = string, Value = unknown, Env = object> = WebModule<'client', Name, Value, Env>
-export type WebServiceModule<Name extends string = string, Value = unknown> = WebModule<'service', Name, Value>
+export type WebServiceModule<Name extends string = string, Value = unknown, Env = object> = WebModule<'service', Name, Value, Env>
 export type WebRouterModule<Name extends string = string, Value = unknown> = WebModule<'react:router', Name, Value>
 export type WebRootModule<Name extends string = string, Value = unknown> = WebModule<'react:app', Name, Value>
 
@@ -73,29 +73,41 @@ export type WebViewOf<Uses extends readonly WebModule[], Layer extends WebLayer>
 /**
  * 模块工厂拿到的上下文：每层只出现它能用的键。
  *
- * | 层 | `env` | `stores` | `clients` | `services` | `routers` | `toaster` | `platform` |
- * | --- | --- | --- | --- | --- | --- | --- | --- |
- * | store | ✓ | — | — | — | — | — | ✓ |
- * | client | ✓ | ✓ | — | — | — | ✓ | ✓ |
- * | service | — | ✓ | ✓ | ✓ | — | ✓ | ✓ |
- * | react:router | — | — | — | ✓ | — | — | — |
- * | react:app | — | — | — | ✓ | ✓ | — | — |
+ * | 层 | `env` | `stores` | `clients` | `services` | `routers` | `toaster` | `platform` | `fetch` |
+ * | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+ * | store | ✓ | — | — | — | — | — | ✓ | — |
+ * | client | ✓ | ✓ | — | — | — | ✓ | ✓ | ✓ |
+ * | service | ✓ | ✓ | ✓ | ✓ | — | ✓ | ✓ | — |
+ * | react:router | — | — | — | ✓ | — | — | — | — |
+ * | react:app | — | — | — | ✓ | ✓ | — | — | — |
  *
- * `toaster` 与 `platform` 是内核注入的输入（层策略里的 `inputs`），不是模块：没有状态、
- * 没有构造顺序，所有业务模块拿到的是同一个实例。平台只有三样原语：`storage`
- * （local / session / cookie）、`fetch` 与 `logger`，模块不直接读浏览器全局；业务持久化
- * 在 `store` 层用内置的 `LocalStore` / `SessionStore` / `CookieStore` 封装，再由 service
- * 消费。
+ * `toaster`、`platform` 与 `fetch` 是内核注入的输入（层策略里的 `inputs`），不是模块：
+ * 没有状态、没有构造顺序，所有业务模块拿到的是同一个实例。`fetch` 只给 client 层，等于
+ * `platform.fetch`：client 是业务的请求边界，生成 SDK / 第三方 client 一律用它构造。
+ * 平台只有三样原语：`storage`（local / session / cookie）、`fetch` 与 `logger`，模块不
+ * 直接读浏览器全局；业务持久化在需要共享 / 前缀 / TTL 时用内置的 `LocalStore` /
+ * `SessionStore` / `CookieStore` 封装成 store，单点读写直接用 `platform.storage`。
  */
 export type WebModuleContext<Layer extends WebLayer, Uses extends readonly WebModule[] = [], Env = object> = (Layer extends 'store' ? { readonly env: Env; readonly platform: Platform } : unknown) &
-  (Layer extends 'client' ? { readonly env: Env; readonly stores: WebViewOf<Uses, 'store'>; readonly toaster: WebToast; readonly platform: Platform } : unknown) &
-  (Layer extends 'service' ? { readonly stores: WebViewOf<Uses, 'store'>; readonly clients: WebViewOf<Uses, 'client'>; readonly services: WebViewOf<Uses, 'service'>; readonly toaster: WebToast; readonly platform: Platform } : unknown) &
+  (Layer extends 'client'
+    ? { readonly env: Env; readonly stores: WebViewOf<Uses, 'store'>; readonly toaster: WebToast; readonly platform: Platform; readonly fetch: FetchLike }
+    : unknown) &
+  (Layer extends 'service'
+    ? {
+        readonly env: Env
+        readonly stores: WebViewOf<Uses, 'store'>
+        readonly clients: WebViewOf<Uses, 'client'>
+        readonly services: WebViewOf<Uses, 'service'>
+        readonly toaster: WebToast
+        readonly platform: Platform
+      }
+    : unknown) &
   (Layer extends 'react:router' ? { readonly services: WebViewOf<Uses, 'service'> } : unknown) &
   (Layer extends 'react:app' ? { readonly services: WebViewOf<Uses, 'service'>; readonly routers: WebViewOf<Uses, 'react:router'> } : unknown)
 
 export type StoreContextFor<Env = object> = WebModuleContext<'store', [], Env>
 export type ClientContextFor<Uses extends readonly WebModule[] = [], Env = object> = WebModuleContext<'client', Uses, Env>
-export type ServiceContextFor<Uses extends readonly WebModule[] = []> = WebModuleContext<'service', Uses>
+export type ServiceContextFor<Uses extends readonly WebModule[] = [], Env = object> = WebModuleContext<'service', Uses, Env>
 
 export type WebModuleDefinition<Layer extends WebLayer, Name extends string, Value, Uses extends readonly WebModule[] = [], Env = object> = {
   readonly name: Name
@@ -212,12 +224,13 @@ export function defineStore<Name extends string, Value, Env = object>(
 /**
  * 声明一个 client 模块。
  *
- * client 是唯一能读 env 的层，`Env` 需要在泛型上标注一次：
+ * client 是业务的请求边界：`create` 拿到 `env` 与 `fetch`（等于 `ctx.platform.fetch`），
+ * 返回本次装配的实例。`Env` 需要在泛型上标注一次，参与 `defineWeb` 的 env 推导：
  *
  * ```ts
  * export const http = defineClient<'http', HttpClient, [], AppEnv>({
  *   name: 'http',
- *   create: ({ env }) => new HttpClient(env.apiBaseUrl),
+ *   create: ({ env, fetch }) => new HttpClient(env.apiBaseUrl, fetch),
  * })
  * ```
  */
@@ -230,16 +243,19 @@ export function defineClient<Name extends string, Value, Uses extends readonly W
 /**
  * 声明一个 service 模块。
  *
+ * service 和 store / client 一样能读 `env`；需要应用级配置时在泛型上标注 `Env`，
+ * 它同样参与 `defineWeb` 的 env 推导。配置只在 `create` 里读一次，之后用注入值。
+ *
  * ```ts
- * export const account = defineService({
+ * export const account = defineService<'account', AccountService, [typeof http], AppEnv>({
  *   name: 'account',
  *   uses: [http],
- *   create: ({ clients }) => new AccountService(clients.http),
+ *   create: ({ env, clients }) => new AccountService(clients.http, env.pageSize),
  * })
  * ```
  */
-export function defineService<Name extends string, Value, Uses extends readonly WebModule[] = []>(
-  definition: WebModuleDefinition<'service', Name, Value, Uses>,
-): WebServiceModule<Name, Value> {
+export function defineService<Name extends string, Value, Uses extends readonly WebModule[] = [], Env = object>(
+  definition: WebModuleDefinition<'service', Name, Value, Uses, Env>,
+): WebServiceModule<Name, Value, Env> {
   return defineWebModule('service', definition)
 }

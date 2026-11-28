@@ -6,8 +6,8 @@ import { defineLayerPolicy } from '@taicode/common-base/module'
  * | layer | 放什么 | 允许依赖 | 输入 |
  * | --- | --- | --- | --- |
  * | `store` | 持久化与本地缓存：包一层 `platform.storage` / IndexedDB / 内存仓库 | 无 | `env` / `platform` |
- * | `client` | HTTP / WebSocket / 第三方 SDK 等外部适配器 | store | `env` / `toaster` / `platform` |
- * | `service` | 状态 + 业务规则，**不依赖 React** | store / client / service | `toaster` / `platform` |
+ * | `client` | HTTP / WebSocket / 第三方 SDK 等外部适配器 | store | `env` / `toaster` / `platform` / `fetch` |
+ * | `service` | 状态 + 业务规则，**不依赖 React** | store / client / service | `env` / `toaster` / `platform` |
  * | `react:router` | common 内置路由器：按 routes 组装路由表；组件由路由声明直接持有 | service | 无 |
  * | `react:app` | common 内置根应用：路由出口、Suspense、error boundary | react:router / service | 无 |
  *
@@ -25,11 +25,14 @@ import { defineLayerPolicy } from '@taicode/common-base/module'
  * 拿到同一份实例；平台只有三样原语：`storage`（local / session / cookie）、`fetch` 与
  * `logger`。store 层用内置的 `LocalStore` / `SessionStore` / `CookieStore` 或宿主实现
  * 封装业务语义。
+ *
+ * `fetch` 是 `platform.fetch` 的快捷输入，只给 client 层：client 是业务的请求边界，
+ * 生成 SDK / 第三方 client 一律用它构造，避免回落到 `globalThis.fetch`。
  */
 export const webLayers = defineLayerPolicy({
   store: { uses: [], inputs: ['env', 'platform'] },
-  client: { uses: ['store'], inputs: ['env', 'toaster', 'platform'] },
-  service: { uses: ['store', 'client', 'service'], inputs: ['toaster', 'platform'] },
+  client: { uses: ['store'], inputs: ['env', 'toaster', 'platform', 'fetch'] },
+  service: { uses: ['store', 'client', 'service'], inputs: ['env', 'toaster', 'platform'] },
   'react:router': { uses: ['service'], inputs: [] },
   'react:app': { uses: ['react:router', 'service'], inputs: [] },
 })
