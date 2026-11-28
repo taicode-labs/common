@@ -11,6 +11,8 @@ SSR / SSG 的首屏渲染已落地：`renderWeb(app, { url, env, headers?, signa
 `handle.readyErrors`）；类型化导航已落地，`WebApp` 透传 `Routes` 仍待做（5.13.9）。
 
 关联分支：`feat/web-module-kernel`（本仓库）、`feat/kernel-pilot`（notice 试点）。
+notice 试点中发现的契约缺口（client 注入、异步查询、错误策略、SSR 脱水等）单独记录在
+`notice-feedback.md`（C1–C9），本文不重复。
 
 最后更新：2026-11-27。
 
@@ -38,6 +40,14 @@ SSR / SSG 的首屏渲染已落地：`renderWeb(app, { url, env, headers?, signa
 | 15 | 组件契约 | 公共业务组件只声明所需 service 接口，业务实现后经 props 传入；组件包不携带业务实现类 | 组件与业务解耦，同一组件可接不同认证 / 数据系统 |
 | 16 | 标准应用能力 | 错误边界 / Suspense、`toaster`、主题、i18n、日志由内核按默认值挂载并作为 `core` 公开 API 提供；应用不提供 UI 配置，只在组件里调 hook（i18n 语言包除外） | 每个应用都要用的横切能力只实现一次；错误页、shell、页面共享同一套主题、语言与日志 |
 | 17 | 页面状态归属 | 不提供页面级 service：业务逻辑一律做成全局 service，页面只消费全局 service，并用自己的 React state 管理纯 UI 状态（弹窗、选中、表单草稿） | service 生命周期只有一条（跟应用走），不引入挂载级实例带来的 StrictMode / 缓存语义分叉；页面保持可独立编写 |
+| 18 | client 注入 | client 模块是唯一 import 生成 SDK 的地方，对外只导出绑定好本次实例的函数；`create` 上下文补 `fetch`（`ctx.platform.fetch`），全局配置随装配创建并在可选 `dispose` 里撤销 | 模块级单例 SDK 不支持重复装配；请求出口必须能随宿主替换 |
+| 19 | service 读 env | `env` 加进 service 的 `inputs`，`defineService` 声明 `Env` 并参与 `WebAppEnv` 合并 | env 是注入配置而非宿主能力，三层读法应一致 |
+| 20 | 错误策略 | client 只抛结构化错误；应用级策略拿到 router / services / request，统一决定提示、跳转与错误页 | 展示决策不该写在 transport；跨页面规则集中一处 |
+| 21 | 异步查询 | 不新增内核层：`services` 提供 `QueryStore` / `defineQuery` 工具，由 service 在 `create` 里组合 | 状态机可复用，内核契约仍只有 `subscribe` / `snapshot` |
+| 22 | store 可选 | 单点持久化直接用 `platform.storage`；需要共享、前缀 / TTL / 命名规范时才封装 store | 不为一次读写强加一个模块 |
+
+> 18–22 是 2026-11-28 按 notice 试点反馈确认的方向（`notice-feedback.md` C1 / C3 / C4 /
+> C6 / C7 / C9），其中 18 / 19 / 20 / 21 尚未实现，落地以代码为准。
 
 ## 2. 目标与边界
 
@@ -51,6 +61,9 @@ SSR / SSG 的首屏渲染已落地：`renderWeb(app, { url, env, headers?, signa
   由内核统一挂载并提供 API（8.5），应用只写配置、调 hook，不各自再接一套 Provider。
 - **内核不负责**：HTTP 约定、状态库。前者走可选入口 `@taicode/common-web/http`，后者由
   service 内部自行选择，内核只认 `subscribe` / `snapshot`。
+- **异步查询是工具，不是内核层**：列表、分页、TTL 缓存与竞态合并由
+  `@taicode/common-web/services` 的 `QueryStore` / `defineQuery` 提供，service 在 `create`
+  里组合（6.2）。
 - **服务取值靠 props，不靠容器**：页面组件从节点 props 或 `useCore().services` 取
   service 实例，状态订阅走 `useServiceState`；没有 Provider、注册表或全局查找。
 - **组件契约在组件侧**：公共业务组件只声明自己需要的 service 接口，业务实现后经 props
@@ -83,6 +96,8 @@ SSR / SSG 的首屏渲染已落地：`renderWeb(app, { url, env, headers?, signa
 | 错误边界三级回退（本节点 / 祖先 / 应用） | 5.9 / 8.5 | 2 |
 | 内置 Suspense（配 `React.lazy`）、内核内部错误边界 | 8.5 | 2 |
 | 统一 `toaster`（组件走 `useCore().toaster`，模块走 ctx） | 8.5 | 2 |
+| 应用级错误策略（异步错误的统一呈现与跳转，经内核 router） | 8.5 | 2.5 |
+| 异步查询工具（TTL / 并发合并 / 列表分页，供 service 组合） | 6.2 / `services` | 2.5 |
 | 主题（light / dark / system）与 `useTheme` | 8.5 | 2 |
 | i18n（JSON 语言包、按需加载、类型化 `t`）与 `useI18n` | 8.5 | 2 |
 | 公共 `logger`（transport 扩展）与错误日志下载入口 | 8.5 | 2 |
@@ -1761,6 +1776,9 @@ get<Module extends WebModule>(module: Module): ModuleValue<Module>
 
 - `Uses` 的 `WebViewOf`、`Env` 的 `UnionToIntersection` 已经可用，保持；
   `WebModuleUses` 收窄为 `readonly WebModule[]`，不再用 `any`。
+- service 也能读 `env`（8.5 层表）后，`DefinitionEnv` 的合并来源从 `Stores / Clients`
+  扩到 `Stores / Clients / Services`，`defineService` 的泛型与 `defineClient` 对齐；
+  当前代码仍是 `DefinitionEnv<Stores, Clients>`，属已定未实现。
 - 重复模块名目前只在运行期覆盖；P2 加 `UniqueModuleNames<Modules>` 约束（类型级检查
   放在 `defineWeb` / `defineWebShell` 入口，内部用 `never` 品牌报错，不增加运行期）。
 - `WebSearchField` 的 `any` 只保留在内部 `AnySearchField` 存在类型里；公开签名不出现
@@ -1850,6 +1868,10 @@ export const todos = defineService({
 - 不可变更新最简单；原地修改也可以，只要 `snapshot()` 的引用变化能表达「变了」。
 - `defineService` 不再接受 `provider` 之类的注册表元信息；`name` 只用于 ctx 键与重名检查。
 - 首次数据加载放在首屏后的组件 `useEffect`、路由 `loader` 或模块 `ready`，不阻塞启动。
+- service 可以读 `env`（与 store / client 相同，见 8.5 的层表）：配置只在 `create` 里读
+  一次，之后用注入值，不在动作里反复读宿主配置。
+- 列表、分页、TTL 缓存与并发合并用 `QueryStore` / `defineQuery` 在 `create` 里组合，
+  不用每个 service 重写一套状态机；内核仍只承诺 `subscribe` / `snapshot`（6.1）。
 
 ### 6.3 生命周期与失败语义
 
@@ -1942,6 +1964,9 @@ export function TodoList(props: { service: TodoListService }) {
 
 ### 6.6 service 命名
 
+模块名在层内唯一，跨层可同名：`clients.account` 与 `services.account` 表示两个层的两个
+职责，靠 ctx 前缀区分，不额外加 `Client` / `Service` 后缀。
+
 阶段 3 可选：`defineService` 增加 `key`，`ctx.services` 用 `key` 作键，`name` 只做诊断与
 同层重名检查，解决 `services['global-variable']` 只能写字符串索引的问题。低优先级。
 
@@ -1971,6 +1996,24 @@ http.get<T>(path) / http.post<T>(path, body) / http.request(...)
 - 鉴权刷新用 `onUnauthorized` 返回重试描述；single-flight 留在业务侧。
 
 notice 迁移初期继续用生成的 API client，client 层后置。
+
+### 7.1 client 的注入与请求出口（已定，未实现）
+
+notice 试点确认后，client 层不只是「一个值 + 装配顺序」，而是业务访问网络的唯一边界：
+
+- **唯一 SDK 入口**：只有 client 模块可以 import 生成的 SDK / 第三方 client；对外导出
+  绑定好本次实例的函数或对象（`fn({ client })`、闭包都行）。service 通过 `ctx.clients`
+  拿到的就是它，业务代码直接 import SDK 视为越界，用 `no-restricted-imports` 拦住。
+- **请求出口来自平台**：`create` 上下文补 `fetch`（等于 `ctx.platform.fetch`）；生成
+  client 必须用它构造（hey-api 的 `createClient({ fetch })` / `setConfig({ fetch })`），
+  不允许回落到 `globalThis.fetch`。SSR、测试替身与非浏览器宿主因此只需要换 platform。
+- **配置随装配走**：baseUrl、拦截器、凭据都在 `create` 里按本次装配设置；需要撤销的注册
+  用可选 `dispose` 清掉。不允许 `configured` 这类模块级 once 标志——同一份定义允许重复
+  装配（`renderWeb` 每个请求一次，测试换 env 重跑）。
+- 内核仍不规定 client 的形态：`@taicode/common-web/http` 只是其中一种实现，生成的 SDK
+  也可以；两者都遵守上面三条。
+- 展示副作用（重定向、toast）不在这里：client 只抛结构化错误，用户看到什么由应用级错误
+  策略决定（8.5）。
 
 ## 8. 外壳、根与挂载
 
@@ -2113,7 +2156,9 @@ const page = `<!doctype html><html><head>
 **尚未实现**（后续能力，不影响现有契约）：
 
 - 客户端注水：宿主拿到 HTML 后仍在客户端 `mountWebApp` 重新装配；loader 数据与 service
-  快照还没有脱水通道，首屏数据会在客户端再取一次。
+  快照还没有脱水通道，首屏数据会在客户端再取一次。已定：支持 SSR 不等于必须现在接入
+  注水，本项不作为当前阶段目标（`notice-feedback.md` C5），需求出现时再定义 `dehydrated`
+  契约；现有骨架与接口保留。
 - 重定向与状态码：守卫 / loader 的服务端重定向按普通渲染处理；`{ status, headers }`
   的返回、302 / 308 由后续版本补齐。
 - `basename` / 滚动恢复等 URL 选项（5.6）。
@@ -2132,6 +2177,21 @@ const page = `<!doctype html><html><head>
 - 错误边界是内核内部实现，不单独导出组件；路由之外的子树需要隔离时，在所属路由节点上
   声明 `error`，或把这段渲染放进一个路由节点。内置兜底页与节点 `error` 的签名一致
   （`WebRouteErrorComponent`），错误页组件可以复用。
+
+#### 应用级错误策略（已定，未实现）
+
+路由错误边界只管渲染期；service 动作、事件回调里 `await` 出来的错误，页面各自 catch 既
+容易漏，也无法统一「未初始化 → setup」「会话过期 → 登录」这类跨页面规则。内核在
+`defineWeb` 上提供一处应用级策略，拿到本次请求的上下文：
+
+- 输入：结构化错误（status / code / body / request，见 7 节）与 `router` / `services` /
+  `request`（SSR）；返回动作（如跳转、提示、状态码），由内核执行。
+- client 不做展示决策：不调 `window.location`、不拼 locale；跳转一律经内核 router，
+  SSR 侧由守卫读 `request` 决定。
+- 路由渲染错误仍走节点 `error` → 链上最近 `error` → 内置兜底页（5.9）；策略负责节点
+  之外的异步错误与全局跳转规则。页面可以局部覆盖，但默认不需要每个 `await` 都 catch。
+- 错误提示只从策略出；service 只返回结果或抛结构化错误，不各自弹错误 toast
+  （成功提示仍可由页面或策略给）。
 
 #### 异步页面（内置 Suspense + `React.lazy`）
 
@@ -2158,6 +2218,8 @@ export const About = lazy(async () => {
 - `toaster` 是内核注入的共享输入，没有状态、不占 `uses`：client / service 在 `create`
   的 ctx 里拿到它，组件用 `useCore().toaster`，是同一个实例。应用不直接依赖 sonner，
   也不从 core 直接 import 实例。
+- 错误提示不逐处调用：service 只抛结构化错误，由应用级错误策略统一决定 toast / 跳转 /
+  错误页（见上）；这里的 API 留给成功提示与页面内提示。
 
 ```tsx
 const core = useCore<typeof app>()
@@ -2383,9 +2445,10 @@ export const app = defineWeb(createMemoryPlatform(), {
 ```
 
 - 模块层：`store` / `client` / `service` 的 `ctx.platform` 与应用是同一实例（层策略的
-  `inputs` 已含 `platform`）。`ctx.platform.storage` 是底层原语，业务持久化在 `store` 层
-  用内置的 `LocalStore` / `SessionStore` / `CookieStore` 封装成模块，再由 service 组合；
-  内核与模块层不再出现 `localStorage` / `document.cookie`。
+  `inputs` 已含 `platform`）。`ctx.platform.storage` 是底层原语：单点读写可以直接用，
+  需要共享、前缀 / TTL / 命名规范时再用内置的 `LocalStore` / `SessionStore` /
+  `CookieStore` 封装成 store，由 service 组合；内核与模块层不再出现 `localStorage` /
+  `document.cookie`。
 - 页面 / shell：`useCore().platform` 或快捷方式 `usePlatform()`。
 - 内核对平台的用法：主题与 i18n 用 `storage.local` 持久化、业务 client 走 `fetch`。
   其余浏览器行为（路由 head、主题 class、文档语言、系统外观、全局错误、错误日志下载、
@@ -2400,14 +2463,15 @@ export const app = defineWeb(createMemoryPlatform(), {
 
 #### store 层
 
-与 server 的 store 层同义：页面需要的持久化 / 本地缓存先落成 store 模块，再由 service 组合；
+与 server 的 store 层同义：把需要共享、前缀 / TTL / 命名规范的持久化与本地缓存封装成
+store 模块，再由 service 组合；单点读写可以直接用 `platform.storage`（可选层）。
 页面只消费 service，不直接拿 store。
 
 | layer | 输入 | ctx | 允许依赖 |
 | --- | --- | --- | --- |
 | store | `env` / `platform` | `env` / `platform` | 无 |
 | client | `env` / `toaster` / `platform` | `env` / `stores` / `toaster` / `platform` | store |
-| service | `toaster` / `platform` | `stores` / `clients` / `services` / `toaster` / `platform` | store / client / service |
+| service | `env` / `toaster` / `platform` | `env` / `stores` / `clients` / `services` / `toaster` / `platform` | store / client / service |
 
 ```ts
 export const drafts = defineStore({
@@ -2438,7 +2502,10 @@ export const app = defineWeb(browserPlatform, { stores: [drafts], clients: [http
 - `store` 是最底层，不声明 `uses`；client / service 通过 `uses` 得到 `ctx.stores` 视图。
 - 组合根：`defineWeb` 的 `stores` 槽位与 clients / services 一样是入口，被引用但没登记的
   store 会报「必须登记在 stores 槽位」。
-- env 推导合并 store 与 client 的 `Env` 泛型（两者都能读 `env`）。
+- store 是可选层：只有一处读写的持久化直接用 `platform.storage`；需要跨页面共享、前缀 /
+  TTL / 命名规范时才封装成 store，不为一次读取长出一个模块。
+- env 推导合并 store / client / service 的 `Env` 泛型（三层都能读 `env`；service 侧见
+  5.13.7 的落地说明）。
 - 三种 store 都支持 `ttl`（毫秒）：构造时是默认存活时间，`set(key, value, { ttl })` 按次
   覆盖，不传则永久有效。`LocalStore` / `SessionStore` 把过期时间跟值一起落盘，过期后读到
   即删；`CookieStore` 换算成 `maxAge` 秒（向上取整）。

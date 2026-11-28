@@ -2,6 +2,8 @@
 
 用 demo 里的「内核实验台」把内核的边界情况跑了一遍，逐条对照设计文档。下面每一条都给出复现
 方式、实际观测和代码位置；标「文档」的地方指 `module-kernel.md` 的对应小节。
+本文只覆盖 demo 实验台上的实现偏差；notice 试点中暴露的契约缺口（真实业务里仍然要自己
+补的能力）记录在 `notice-feedback.md`。
 
 > **修复状态（2026-11-27）**：A1–A8 均已在 `feat/web-module-kernel` 上修复并补了测试
 > （`core/standard-app.test.tsx`、`core/module.test.ts`、`core/guard.integration.test.tsx`、
