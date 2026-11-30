@@ -16,7 +16,7 @@
 > 2026-11-28 逐条确认了处理决定（见总表「决定」列与每条的「决定」段）：采纳 C1 / C3 /
 > C4 / C6 / C9，不采纳 C2 / C5 / C7 / C8。采纳项对应的契约已写进 `module-kernel.md`，
 > 标「已定、未实现」的以代码为准。C1 的 `ctx.fetch` 注入、C6 的 service `env` 与 C3 的
-> 应用级错误策略已落地；C1 的 lint 约束以及 C4 / C9 仍待实现。
+> 应用级错误策略已落地（notice 侧也已按 C3 改造）；C1 的 lint 约束以及 C4 / C9 仍待实现。
 
 ## 结论总表
 
@@ -166,8 +166,13 @@ notice 的 `errorInterceptor` 在 4xx 且 `status` 命中「未初始化」时�
 2026-11-30 已落地第 2 条的内核侧：`defineWeb({ onError })` 拿到 `source` / `router` /
 `services` / `request`，返回 `navigate` / `toast` / `status` 动作由内核执行（见
 `module-kernel.md` 8.5）；模块启动、ready、首屏 loader / 守卫与运行期未捕获的异步错误
-走同一处。notice 的 `errorInterceptor` 仍保留 `window.location` 跳转，改为只抛结构化
-错误、把跨页面规则搬进策略属于试点侧后续。
+走同一处。
+
+2026-11-30 试点侧同步改造完成：`errorInterceptor` 只抛 `HttpError { status, code, body,
+request }`（`clients/http-error.ts`），不再跳转、不拼 locale，也不再折叠 4xx / 5xx——
+console 里已经没有 `UserError` / `SystemError` 的构造点；`app.ts` 新增 `onError`，
+「未初始化 → setup」「401 / 令牌失效 → 登录」经内核 router 跳转，登录后带回原地址。
+`window.location` 只剩登录 / 退出页在重定向回原页面时读取查询串，与错误处理无关。
 
 ## C4 没有异步查询原语
 
