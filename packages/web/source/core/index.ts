@@ -86,6 +86,14 @@ export type {
   WebRouteTarget,
 } from './route.js'
 
+export type {
+  WebErrorAction,
+  WebErrorContext,
+  WebErrorDecision,
+  WebErrorPolicy,
+  WebErrorSource,
+} from './errors.js'
+
 export { defineWeb, defineWebShell, startWebApp } from './app.js'
 export type {
   StartWebAppOptions,

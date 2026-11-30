@@ -47,8 +47,9 @@ notice 试点中发现的契约缺口（client 注入、异步查询、错误策
 | 22 | store 可选 | 单点持久化直接用 `platform.storage`；需要共享、前缀 / TTL / 命名规范时才封装 store | 不为一次读写强加一个模块 |
 
 > 18–22 是 2026-11-28 按 notice 试点反馈确认的方向（`notice-feedback.md` C1 / C3 / C4 /
-> C6 / C7 / C9）。其中 18 / 19 已实现（client 的 `ctx.fetch` 输入、service 读 `env` 与
-> `DefinitionEnv` 合并）；20 / 21 尚未实现；22 是使用约定，无需额外实现。落地以代码为准。
+> C6 / C7 / C9）。其中 18 / 19 / 20 已实现（client 的 `ctx.fetch` 输入、service 读 `env`
+> 与 `DefinitionEnv` 合并、`defineWeb` 的 `onError` 应用级错误策略）；21 尚未实现；22 是
+> 使用约定，无需额外实现。落地以代码为准。
 
 ## 2. 目标与边界
 
@@ -2180,20 +2181,45 @@ const page = `<!doctype html><html><head>
   声明 `error`，或把这段渲染放进一个路由节点。内置兜底页与节点 `error` 的签名一致
   （`WebRouteErrorComponent`），错误页组件可以复用。
 
-#### 应用级错误策略（已定，未实现）
+#### 应用级错误策略（已实现）
 
 路由错误边界只管渲染期；service 动作、事件回调里 `await` 出来的错误，页面各自 catch 既
 容易漏，也无法统一「未初始化 → setup」「会话过期 → 登录」这类跨页面规则。内核在
-`defineWeb` 上提供一处应用级策略，拿到本次请求的上下文：
+`defineWeb` 上提供一处应用级策略：
 
-- 输入：结构化错误（status / code / body / request，见 7 节）与 `router` / `services` /
-  `request`（SSR）；返回动作（如跳转、提示、状态码），由内核执行。
-- client 不做展示决策：不调 `window.location`、不拼 locale；跳转一律经内核 router，
-  SSR 侧由守卫读 `request` 决定。
-- 路由渲染错误仍走节点 `error` → 链上最近 `error` → 内置兜底页（5.9）；策略负责节点
-  之外的异步错误与全局跳转规则。页面可以局部覆盖，但默认不需要每个 `await` 都 catch。
+```ts
+const app = defineWeb(browserPlatform, {
+  onError: ({ error, source, router, services, request }) => {
+    const status = (error as { status?: number }).status
+    if (status === 401 && router !== undefined) {
+      services.account.reset()
+      return { type: 'navigate', path: '/login', options: { replace: true } }
+    }
+    if (source === 'async') return { type: 'toast', message: '操作失败，请稍后重试' }
+    if (source === 'startup' && request === undefined) return { type: 'status', status: 503 }
+  },
+})
+```
+
+- **上下文**：`error`（结构化错误，见 7 节）、`source`、`router`、`services`（本次装配
+  的全部 service，与页面 `core.services` 一致）与 `request`（仅 SSR / SSG）。
+- **`source`**：`startup`（模块 `create` / `init` 失败）、`ready`（首屏后的预热失败，
+  按降级处理）、`route`（首屏 loader / 守卫抛错）、`async`（运行期未捕获的 Promise
+  拒绝与全局错误，例如事件回调里没有 catch 的 `await`）。
+- **动作**：`navigate`（路径与参数语义同 `router.navigate`）、`toast`（级别默认
+  `error`）、`status`（SSR 响应状态码）。返回单个动作、动作数组或 `void`；内核按顺序
+  执行，次数不限。
+- **router 的作用域**：`startup` 失败发生在路由建立之前，此时 `router` 为 `undefined`，
+  `navigate` 会被跳过并记一条 warn；其余来源都带 router。
+- **跳转一律经内核 router**：策略不读 `window.location`、不拼 locale；SSR 侧由守卫与
+  策略读 `request` 决定。
+- **状态码出口**：`status` 动作记在 `handle.errorStatus`，`renderWeb` 把它作为返回值的
+  `status` 交给宿主；浏览器里该动作被忽略。
+- 路由渲染错误仍走节点 `error` → 链上最近 `error` → 内置兜底页（5.9），不经过策略；
+  策略负责节点之外的异步错误与全局跳转规则。页面可以局部 catch 覆盖，但默认不需要
+  每个 `await` 都 catch。
 - 错误提示只从策略出；service 只返回结果或抛结构化错误，不各自弹错误 toast
-  （成功提示仍可由页面或策略给）。
+  （成功提示仍可由页面或策略给）。策略自身抛错只记日志，不替代原错误。
 
 #### 异步页面（内置 Suspense + `React.lazy`）
 

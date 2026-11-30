@@ -1,7 +1,9 @@
 import { planModules } from '@taicode/common-base/module'
 
 import { defineWebModule, getWebModuleDefinition } from './define.js'
+import { runErrorPolicy } from './errors.js'
 import { resolveGuard } from './guard.js'
+import { subscribeGlobalErrors } from './host.js'
 import { webLayers } from './layers.js'
 import { logger } from './logger.js'
 import { createWebRouter } from './router.js'
@@ -17,6 +19,7 @@ import type {
   WebStoreModule,
   WebViewOf,
 } from './define.js'
+import type { WebErrorPolicy, WebErrorSource } from './errors.js'
 import type { WebGuard, WebGuardTask, WebRequestContext } from './guard.js'
 import type { WebI18nConfig, WebI18nKeys } from './i18n.js'
 import type { WebLayer } from './layers.js'
@@ -133,6 +136,14 @@ export interface WebAppDefinition<
    * 不传时 `t(key, fallback)` 直接返回代码里的兜底文案。
    */
   readonly i18n?: I18n
+  /**
+   * 应用级错误策略：模块启动 / ready 失败、首屏 loader / 守卫错误、运行期未捕获的异步
+   * 错误都交给它；策略返回的跳转、提示与状态码由内核执行，跳转一律经内核 router。
+   *
+   * 页面可以局部 catch 覆盖，但默认不需要每个 `await` 都 catch。路由渲染错误仍走节点
+   * `error` → 链上最近 `error` → 内置兜底页，不经过策略。
+   */
+  readonly onError?: WebErrorPolicy<Services>
 }
 
 /** 能读 `env` 的模块（store / client / service）上标注的 `Env`（`defineWebModule` 的最后一个泛型） */
@@ -273,6 +284,9 @@ export function defineWeb<
   assertSlot('services', 'service', definition.services)
   assertGuards(definition.guards)
   routePlanOf(definition.routes)
+  if (definition.onError !== undefined && typeof definition.onError !== 'function') {
+    throw new Error('[web] defineWeb 的 onError 必须是函数')
+  }
 
   return { platform, definition } as WebApp<DefinitionEnv<Stores, Clients, Services>, Clients, Services, I18n, Stores>
 }
@@ -367,12 +381,14 @@ interface RootModuleOptions {
   readonly request?: WebRequestContext
   /** 收集根应用 init 期间被错误边界接管的错误 */
   readonly startupErrors: unknown[]
+  /** 首屏 loader / 守卫错误同时交给应用级错误策略 */
+  readonly reportError: (source: WebErrorSource, error: unknown) => Promise<void>
   /** 根应用首次提交后通知装配器执行 ready 阶段 */
   readonly onFirstCommit: () => void
 }
 
 function createRootModule(options: RootModuleOptions): WebRootModule<'app', ReactElement> | undefined {
-  const { definition, plan, env, platform, reuseShell, shellState, runtimeState, url, request, startupErrors, onFirstCommit } = options
+  const { definition, plan, env, platform, reuseShell, shellState, runtimeState, url, request, startupErrors, reportError, onFirstCommit } = options
   if (plan.length === 0) return undefined
 
   const guards = Object.freeze((definition.guards ?? []).map((guard) => resolveGuard(guard)))
@@ -415,7 +431,11 @@ function createRootModule(options: RootModuleOptions): WebRootModule<'app', Reac
     // 首次路由匹配放在 init：此时依赖的 service 都已 init，loader 才能读到初始化后的数据。
     init: async () => {
       await runtime?.start()
-      if (runtime !== undefined) startupErrors.push(...runtime.startupErrors)
+      if (runtime === undefined) return
+      for (const error of runtime.startupErrors) {
+        startupErrors.push(error)
+        await reportError('route', error)
+      }
     },
   })
 }
@@ -470,6 +490,12 @@ export interface WebAppHandle {
    * 是否提示。
    */
   readonly readyErrors: readonly unknown[]
+  /**
+   * 错误策略返回的 HTTP 状态码（`status` 动作），最后一次决定生效。
+   *
+   * 浏览器里通常没有；SSR 宿主用它设置响应状态。
+   */
+  readonly errorStatus?: number
   /** 逆拓扑序释放全部模块；重复调用无副作用 */
   dispose(): Promise<void>
 }
@@ -644,6 +670,24 @@ export async function startWebApp<Env extends object = object>(app: WebApp<Env>,
   const shellState: ShellState = {}
   const runtimeState: RuntimeState = {}
 
+  /** 错误策略返回的状态码；`renderWeb` 用它设置 SSR 响应 */
+  let errorStatus: number | undefined
+  const reportError = async (source: WebErrorSource, error: unknown): Promise<void> => {
+    const policy = app.definition.onError
+    if (policy === undefined) return
+    await runErrorPolicy(
+      policy as WebErrorPolicy<readonly WebServiceModule[]>,
+      {
+        error,
+        source,
+        router: runtimeState.runtime?.router,
+        services: layerValues.service as WebViewOf<readonly WebServiceModule[], 'service'>,
+        ...(options.request === undefined ? {} : { request: options.request }),
+      },
+      { onStatus: (status) => { errorStatus = status } },
+    )
+  }
+
   const rootModule = createRootModule({
     definition: app.definition,
     plan: routePlan,
@@ -655,6 +699,7 @@ export async function startWebApp<Env extends object = object>(app: WebApp<Env>,
     ...(options.url === undefined ? {} : { url: options.url }),
     ...(options.request === undefined ? {} : { request: options.request }),
     startupErrors,
+    reportError,
     onFirstCommit,
   })
   const entries = rootModule === undefined ? entriesOf(app.definition) : [...entriesOf(app.definition), rootModule]
@@ -705,7 +750,10 @@ export async function startWebApp<Env extends object = object>(app: WebApp<Env>,
         created.add(node.module)
         if (definition.init === undefined) initialized.add(node.module)
       } catch (error) {
-        failure ??= error
+        if (failure === undefined) {
+          failure = error
+          await reportError('startup', error)
+        }
       }
     })()
     createTasks.set(node, task)
@@ -726,7 +774,10 @@ export async function startWebApp<Env extends object = object>(app: WebApp<Env>,
         await runStage(node.module, 'init', () => definition.init?.(values.get(node.module)))
         initialized.add(node.module)
       } catch (error) {
-        failure ??= error
+        if (failure === undefined) {
+          failure = error
+          await reportError('startup', error)
+        }
       }
     })()
     initTasks.set(node, task)
@@ -769,6 +820,7 @@ export async function startWebApp<Env extends object = object>(app: WebApp<Env>,
         await runStage(node.module, 'ready', () => definition.ready?.(values.get(node.module)))
       } catch (error) {
         readyErrors.push(error)
+        await reportError('ready', error)
       }
     })()
     readyTasks.set(node, task)
@@ -782,15 +834,22 @@ export async function startWebApp<Env extends object = object>(app: WebApp<Env>,
     void Promise.all(nodes.map(readyOf)).then(settleReady, settleReady)
   }
 
+  // 运行期未捕获的异步错误统一进策略（C9.1）；浏览器之外是空操作。
+  const stopGlobalErrors = app.definition.onError === undefined
+    ? undefined
+    : subscribeGlobalErrors((error) => { void reportError('async', error) })
+
   const handle: WebAppHandle = {
     root,
     get: getValue,
     startupErrors: Object.freeze([...startupErrors]),
     get ready() { return ready },
     get readyErrors() { return Object.freeze([...readyErrors]) },
+    get errorStatus() { return errorStatus },
     async dispose(): Promise<void> {
       if (disposed) return
       disposed = true
+      stopGlobalErrors?.()
       settleReady()
       await disposeBuilt(staticDisposeOrder, values)
     },
