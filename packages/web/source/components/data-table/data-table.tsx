@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import Fuse from 'fuse.js'
 import {
   ArrowDownIcon,
   ArrowUpDownIcon,
@@ -42,6 +43,8 @@ export interface DataTableColumn<T> {
   readonly sortValue?: (row: T) => string | number | null | undefined
   /** 筛选/搜索取值；缺省表示该列不参与筛选 */
   readonly filterValue?: (row: T) => string | number | null | undefined
+  /** 全局搜索里的字段权重，默认 1；名称类字段可以给更高权重 */
+  readonly filterWeight?: number
   /** 文本对齐，默认左对齐 */
   readonly align?: 'left' | 'right'
   /** 额外单元格 className */
@@ -137,11 +140,6 @@ function defaultHidden<T>(columns: readonly DataTableColumn<T>[]): string[] {
   return columns.filter(column => column.defaultHidden).map(column => column.key)
 }
 
-function includesKeyword(value: unknown, keyword: string): boolean {
-  if (value === null || value === undefined) return false
-  return String(value).toLocaleLowerCase().includes(keyword)
-}
-
 export function DataTable<T>(props: DataTableProps<T>) {
   const {
     columns,
@@ -205,26 +203,62 @@ export function DataTable<T>(props: DataTableProps<T>) {
   )
 
   const localFiltering = filterMode === 'local'
-  const activeFilters = localFiltering
-    ? Object.entries(filters).filter(([, value]) => value.trim() !== '')
-    : []
+  const activeFilters = useMemo(
+    () => (localFiltering
+      ? Object.entries(filters).filter(([, value]) => value.trim() !== '')
+      : []),
+    [filters, localFiltering],
+  )
   const keyword = localFiltering ? search.trim().toLocaleLowerCase() : ''
+
+  const searchableColumns = useMemo(
+    () => columns.filter(column => column.filterValue),
+    [columns],
+  )
+
+  const rowFuse = useMemo(() => {
+    if (keyword === '' || searchableColumns.length === 0) return null
+    return new Fuse(rows, {
+      includeScore: true,
+      threshold: 0.45,
+      ignoreLocation: true,
+      minMatchCharLength: 1,
+      keys: searchableColumns.map(column => ({
+        name: column.key,
+        weight: column.filterWeight ?? 1,
+        getFn: (row: T) => String(column.filterValue?.(row) ?? ''),
+      })),
+    })
+  }, [keyword, rows, searchableColumns])
+
+  const columnFuses = useMemo(() => {
+    const map = new Map<string, Fuse<{ row: T; text: string }>>()
+    for (const [key] of activeFilters) {
+      const column = columnMap.get(key)
+      if (!column?.filterValue) continue
+      map.set(key, new Fuse(
+        rows.map(row => ({ row, text: String(column.filterValue?.(row) ?? '') })),
+        { keys: ['text'], includeScore: true, threshold: 0.45, ignoreLocation: true, minMatchCharLength: 1 },
+      ))
+    }
+    return map
+  }, [activeFilters, columnMap, rows])
 
   const filteredRows = useMemo(() => {
     let result = [...rows]
 
-    if (keyword !== '') {
-      const searchableColumns = columns.filter(column => column.filterValue)
-      result = result.filter(row =>
-        searchableColumns.some(column => includesKeyword(column.filterValue?.(row), keyword)),
-      )
+    if (keyword !== '' && rowFuse) {
+      result = rowFuse.search(search.trim()).map(hit => hit.item)
     }
 
     for (const [key, value] of activeFilters) {
-      const column = columnMap.get(key)
-      if (!column?.filterValue) continue
       const needle = value.trim().toLocaleLowerCase()
-      result = result.filter(row => includesKeyword(column.filterValue?.(row), needle))
+      if (needle === '') continue
+      const fuse = columnFuses.get(key)
+      if (fuse) {
+        const matched = new Set(fuse.search(value.trim()).map(hit => hit.item.row))
+        result = result.filter(row => matched.has(row))
+      }
     }
 
     if (sort) {
@@ -245,7 +279,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
     }
 
     return result
-  }, [rows, keyword, activeFilters, sort, columnMap])
+  }, [rows, keyword, activeFilters, sort, columnMap, rowFuse, columnFuses])
 
   const toggleSort = (column: DataTableColumn<T>) => {
     if (!column.sortValue) return

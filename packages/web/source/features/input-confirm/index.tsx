@@ -162,7 +162,7 @@ export function InputConfirmProvider(props: InputConfirmProviderProps) {
               ))}
             </DialogDescription>
           </DialogHeader>
-          <div className="w-full min-w-0 space-y-1.5 py-4">
+          <div className="w-full min-w-0 space-y-1.5 px-4 py-4">
             <div className="flex w-full min-w-0 items-center gap-2">
               <Input
                 autoFocus
@@ -176,7 +176,7 @@ export function InputConfirmProvider(props: InputConfirmProviderProps) {
             </div>
             {mismatch && (
               <p className="text-ui-xs text-destructive">
-                {options.mismatchText ?? 'Input does not match'}
+                {options.mismatchText ?? mismatchText}
               </p>
             )}
           </div>

@@ -17,6 +17,8 @@ import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 export interface JsonViewProps {
   value?: unknown
   onChange?: (value: unknown) => void
+  /** 源码文本变化（包含非法 JSON 的中间态），供需要自行校验的调用方使用 */
+  onTextChange?: (text: string) => void
   readonly?: boolean
   className?: string
   minHeight?: number
@@ -207,7 +209,7 @@ function CodeBlock(props: { text: string }) {
  * - 源码模式：行号 + 语法着色；可编辑时提供格式化与有效性提示
  */
 export function JsonView(props: JsonViewProps) {
-  const { value, onChange, readonly = false, className, minHeight = 160 } = props
+  const { value, onChange, onTextChange, readonly = false, className, minHeight = 160 } = props
   const editable = !readonly && typeof onChange === 'function'
   const [mode, setMode] = useState<JsonMode>(readonly ? 'tree' : 'code')
   const [expanded, setExpanded] = useState<Set<string>>(() => defaultExpanded(value))
@@ -264,6 +266,7 @@ export function JsonView(props: JsonViewProps) {
 
   const handleCodeChange = (nextText: string) => {
     setText(nextText)
+    onTextChange?.(nextText)
     if (nextText.trim() === '') {
       setError('JSON 不能为空')
       return
@@ -282,6 +285,7 @@ export function JsonView(props: JsonViewProps) {
       const parsed = JSON.parse(text)
       const next = JSON.stringify(parsed, null, 2)
       setText(next)
+      onTextChange?.(next)
       setError(null)
       onChange?.(parsed)
     } catch (cause) {

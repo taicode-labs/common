@@ -1,5 +1,5 @@
 import type React from 'react'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Check } from 'lucide-react'
 
 import {
@@ -16,6 +16,7 @@ import {
   PopoverTrigger,
 } from '../../ui/popover.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
+import { createFuzzySearch } from '../../utils/fuzzy/index.js'
 
 export interface SearchableSelectProps<T = string> {
   /** 当前选中值 */
@@ -72,9 +73,11 @@ export function SearchableSelect<T = string>(props: SearchableSelectProps<T>) {
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState(false)
 
-  const matched = options.filter((item) =>
-    displayValue(item).toLowerCase().includes(query.toLowerCase()),
+  const search = useMemo(
+    () => createFuzzySearch(options.map(item => ({ item, text: displayValue(item) }))),
+    [options, displayValue],
   )
+  const matched = query.trim() === '' ? options : search(query)
 
   const handleSelect = (item: T) => {
     onChange(item)
@@ -117,7 +120,7 @@ export function SearchableSelect<T = string>(props: SearchableSelectProps<T>) {
                   const isSelected = displayValue(value) === label
                   return (
                     <CommandItem
-                      key={index}
+                      key={`${displayValue(item)}-${index}`}
                       value={label}
                       onSelect={() => handleSelect(item)}
                     >

@@ -80,6 +80,13 @@ export interface DashboardContentProps {
    * 共用内容区顶部的一行，而不是单独占据一条带底边线的导航带。
    */
   navigation?: ReactNode
+  /**
+   * 二级导航的层级位置。
+   *
+   * - `inline`（默认）：与筛选、页面动作共用一行，适合筛选就是页面主操作的小型页；
+   * - `above`：单独占一行并带下边框，适合「分区 tab 与筛选属于不同层级」的页面。
+   */
+  navigationPosition?: 'inline' | 'above'
   children: ReactNode
   /**
    * 渲染隐藏的假输入框，防止浏览器自动填充
@@ -103,7 +110,16 @@ export function DashboardMain(props: ComponentProps<'div'>) {
 }
 
 export function DashboardContent(props: DashboardContentProps) {
-  const { title, back, toolbar, filters, navigation, children, antiAutoFill = false } = props
+  const {
+    title,
+    back,
+    toolbar,
+    filters,
+    navigation,
+    navigationPosition = 'inline',
+    children,
+    antiAutoFill = false,
+  } = props
 
   return (
     <div className="flex min-w-0 flex-1 flex-col pb-6">
@@ -114,10 +130,15 @@ export function DashboardContent(props: DashboardContentProps) {
       <h1 className="sr-only">{title}</h1>
       <div className="flex w-full flex-col gap-2 px-(--layout-page-gutter) pt-2.5 sm:px-(--layout-page-gutter-md)">
         {back}
+        {navigation !== undefined && navigationPosition === 'above' && (
+          <div className="flex min-w-0 items-center overflow-x-auto overflow-y-hidden border-b border-(--cf-line-overlay) pb-2">
+            {navigation}
+          </div>
+        )}
         {(navigation !== undefined || filters !== undefined || toolbar !== undefined) && (
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 lg:flex-nowrap">
             {filters && <div className="min-w-0">{filters}</div>}
-            {navigation !== undefined && (
+            {navigation !== undefined && navigationPosition === 'inline' && (
               <div className="flex min-w-0 shrink-0 items-center overflow-x-auto overflow-y-hidden">
                 {navigation}
               </div>

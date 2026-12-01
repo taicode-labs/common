@@ -46,7 +46,8 @@ export function ListAction(props: ListActionProps) {
 }
 
 export function ListActions(props: PropsWithChildren) {
-  return <div className="flex flex-wrap items-center justify-end gap-0.5">{props.children}</div>
+  // 操作列必须保持单行：换行会把 44px 的行撑高，也会让「启用/编辑/删除」看起来不齐
+  return <div className="flex items-center justify-end gap-0.5 whitespace-nowrap">{props.children}</div>
 }
 
 export type RefreshButtonProps = {

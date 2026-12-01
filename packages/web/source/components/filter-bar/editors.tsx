@@ -6,6 +6,7 @@ import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 import { Button } from '../../ui/button.js'
 import { Calendar } from '../../ui/calendar.js'
 import { Input } from '../../ui/input.js'
+import { createFuzzySearch } from '../../utils/fuzzy/index.js'
 import { Switch } from '../../ui/switch.js'
 
 import type { ReactElement, ReactNode } from 'react'
@@ -147,9 +148,12 @@ function OptionSearch(props: OptionSearchProps): ReactElement {
 }
 
 function matchOptions<T extends string>(options: readonly SelectOption<T>[], query: string): readonly SelectOption<T>[] {
-  const keyword = query.trim().toLowerCase()
-  if (keyword === '') return options
-  return options.filter((option) => option.label.toLowerCase().includes(keyword))
+  if (query.trim() === '') return options
+  const search = createFuzzySearch(options.flatMap(option => [
+    { item: option, text: option.label, weight: 1 },
+    { item: option, text: option.value, weight: 0.7 },
+  ]))
+  return search(query)
 }
 
 interface OptionRowProps {
