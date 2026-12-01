@@ -1,6 +1,7 @@
 // 通用业务组件：带业务语义、但仍不绑定具体领域模型的组件。
 // 无业务语义的 UI 原语在 `ui`，业务流程在 `features`。
 export * from './can/index.js'
+export * from './chart-card/index.js'
 export * from './command-palette/index.js'
 export * from './data-table/index.js'
 export * from './filter-bar/index.js'
