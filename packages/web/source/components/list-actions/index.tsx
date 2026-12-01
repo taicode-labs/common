@@ -1,6 +1,53 @@
+import type { PropsWithChildren, ReactNode } from 'react'
 import { RefreshCwIcon, XIcon, SearchIcon } from 'lucide-react'
 
 import { Button } from '../../ui/button.js'
+import { mergeClassNames } from '../../utils/merge-class-names/index.js'
+
+export interface ListActionProps {
+  /** 操作图标，建议传 14px 的 lucide 图标 */
+  icon: ReactNode
+  label: string
+  onClick: () => void
+  /** 危险操作使用红色描边/文字 */
+  tone?: 'default' | 'danger'
+  disabled?: boolean
+  className?: string
+}
+
+/**
+ * 列表操作列的统一样式：图标 + 文字。
+ *
+ * 表格里不要再用「一会儿纯图标、一会儿纯文字」的两套操作：
+ * 纯图标辨识成本高，纯文字又缺少视觉锚点，图标 + 文字是统一且高效的读法。
+ */
+export function ListAction(props: ListActionProps) {
+  const { icon, label, onClick, tone = 'default', disabled, className } = props
+
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      className={mergeClassNames(
+        'h-7 gap-1.5 px-2 text-ui-xs font-medium',
+        tone === 'danger' && 'text-destructive hover:bg-destructive/10 hover:text-destructive',
+        className,
+      )}
+      onClick={onClick}
+      disabled={disabled}
+      aria-label={label}
+      title={label}
+    >
+      <span className="[&>svg]:size-3.5" aria-hidden="true">{icon}</span>
+      <span>{label}</span>
+    </Button>
+  )
+}
+
+export function ListActions(props: PropsWithChildren) {
+  return <div className="flex flex-wrap items-center justify-end gap-0.5">{props.children}</div>
+}
 
 export type RefreshButtonProps = {
   onClick: () => void

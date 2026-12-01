@@ -41,6 +41,8 @@ export interface ReferenceTagProps extends Omit<React.ComponentProps<'span'>, 'r
    * 点击弹出详情卡片，并可复制引用值。
    */
   readonly detail?: ReferenceTagDetail
+  /** 详情浮层打开 / 关闭回调，业务侧可在此按需拉取引用对象详情 */
+  readonly onOpenChange?: (open: boolean) => void
 }
 
 /**
@@ -81,7 +83,7 @@ export function getReferenceTagToneClassName(key: string): string {
  * 这是「引用类型可交互」的统一基础件，业务侧不再各自实现弹层。
  */
 export function ReferenceTag(props: ReferenceTagProps) {
-  const { className, mono, truncate, toneKey, neutral, detail, children, ...rest } = props
+  const { className, mono, truncate, toneKey, neutral, detail, onOpenChange, children, ...rest } = props
   const derivedKey = toneKey ?? (typeof children === 'string' || typeof children === 'number' ? String(children) : '')
   const toneClassName = neutral || !derivedKey
     ? 'bg-(--cf-surface-fill) text-foreground'
@@ -106,7 +108,7 @@ export function ReferenceTag(props: ReferenceTagProps) {
   }
 
   return (
-    <Popover>
+    <Popover onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>
         <button
           type="button"

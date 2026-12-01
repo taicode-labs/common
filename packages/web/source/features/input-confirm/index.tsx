@@ -1,5 +1,5 @@
 import React, { useCallback, useContext, useRef, useState } from 'react'
-import { useForm } from 'react-hook-form'
+import { useForm, useWatch } from 'react-hook-form'
 
 import { LoadingButton } from '../../components/loading-button/index.js'
 import { Button } from '../../ui/button.js'
@@ -14,7 +14,20 @@ import {
 import { Input } from '../../ui/input.js'
 
 type InputConfirmContextType = {
-  resolve: (value: string) => Promise<unknown>
+  resolve: (value: string, options?: InputConfirmOptions) => Promise<unknown>
+  /** 需要确认时返回 true；用户取消时返回 false，页面无需处理 rejection */
+  confirm: (value: string, options?: InputConfirmOptions) => Promise<boolean>
+}
+
+/** 单次确认可覆盖的文案，让业务侧按场景说明「这次要确认什么」 */
+export interface InputConfirmOptions {
+  title?: string
+  /** 需要展示目标值时用 `{value}` 占位 */
+  description?: string
+  cancelText?: string
+  confirmText?: string
+  /** 输入不一致时的提示 */
+  mismatchText?: string
 }
 
 type InputForm = {
@@ -40,6 +53,10 @@ export interface InputConfirmProviderProps extends React.PropsWithChildren {
    * 确认按钮文案
    */
   confirmText?: string
+  /**
+   * 输入与目标值不一致时的提示
+   */
+  mismatchText?: string
 }
 
 export function InputConfirmProvider(props: InputConfirmProviderProps) {
@@ -48,15 +65,17 @@ export function InputConfirmProvider(props: InputConfirmProviderProps) {
     description = (value) => `Type "${value}" to confirm`,
     cancelText = 'Cancel',
     confirmText = 'Confirm',
+    mismatchText = 'Input does not match',
     children,
   } = props
   const [open, setOpen] = useState(false)
   const [value, setValue] = useState<string>()
+  const [options, setOptions] = useState<InputConfirmOptions>({})
   const rejectRef = useRef<((value: unknown) => void) | undefined>(undefined)
   const resolveRef = useRef<((value: unknown) => void) | undefined>(undefined)
   const form = useForm<InputForm>({ defaultValues: { value: '' } })
 
-  const handleResolve = useCallback((value: string) => {
+  const handleResolve = useCallback((value: string, nextOptions?: InputConfirmOptions) => {
     if (rejectRef.current != null || resolveRef.current != null) {
       throw new Error('There are previous confirmations that are not completed')
     }
@@ -64,10 +83,20 @@ export function InputConfirmProvider(props: InputConfirmProviderProps) {
       resolveRef.current = resolve
       rejectRef.current = reject
       setValue(value)
+      setOptions(nextOptions ?? {})
       setOpen(true)
     })
     return promise
   }, [])
+
+  const handleConfirm = useCallback(async (value: string, nextOptions?: InputConfirmOptions) => {
+    try {
+      await handleResolve(value, nextOptions)
+      return true
+    } catch {
+      return false
+    }
+  }, [handleResolve])
 
   const clearPromiseRef = () => {
     rejectRef.current = undefined
@@ -78,6 +107,7 @@ export function InputConfirmProvider(props: InputConfirmProviderProps) {
     rejectRef.current?.(undefined)
     clearPromiseRef()
     form.reset()
+    setOptions({})
     setOpen(false)
   }
 
@@ -86,6 +116,7 @@ export function InputConfirmProvider(props: InputConfirmProviderProps) {
       resolveRef.current?.(undefined)
       clearPromiseRef()
       form.reset()
+      setOptions({})
       setOpen(false)
     }
   }, [value, form])
@@ -94,30 +125,56 @@ export function InputConfirmProvider(props: InputConfirmProviderProps) {
     form.handleSubmit(handleTry)()
   }, [form, handleTry])
 
+  const mergedTitle = options.title ?? title
+  const mergedDescription = options.description ?? description(value)
+  const mergedCancelText = options.cancelText ?? cancelText
+  const mergedConfirmText = options.confirmText ?? confirmText
+  const typedValue = useWatch({ control: form.control, name: 'value' })
+  const mismatch = typedValue.length > 0 && typedValue !== value
+
   return (
-    <InputConfirmContext.Provider value={{ resolve: handleResolve }}>
+    <InputConfirmContext.Provider value={{ resolve: handleResolve, confirm: handleConfirm }}>
       <Dialog open={open} onOpenChange={(isOpen) => !isOpen && handleClose()}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-              {title}
+              {mergedTitle}
             </DialogTitle>
             <DialogDescription>
-              {description(value)}
+              {mergedDescription.split('{value}').map((part, index, parts) => (
+                <span key={index}>
+                  {part}
+                  {index < parts.length - 1 && (
+                    <code className="rounded bg-(--cf-surface-recessed) px-1 py-0.5 font-mono text-ui-xs text-foreground">
+                      {value}
+                    </code>
+                  )}
+                </span>
+              ))}
             </DialogDescription>
           </DialogHeader>
-          <div className="py-4">
-            <Input {...form.register('value', { validate: v => v === value })} />
+          <div className="space-y-1.5 py-4">
+            <Input
+              autoFocus
+              className="font-mono"
+              aria-invalid={mismatch}
+              {...form.register('value', { validate: v => v === value })}
+            />
+            {mismatch && (
+              <p className="text-ui-xs text-destructive">
+                {options.mismatchText ?? 'Input does not match'}
+              </p>
+            )}
           </div>
           <DialogFooter>
             <LoadingButton as={Button} variant="outline" onClick={handleClose}>
-              {cancelText}
+              {mergedCancelText}
             </LoadingButton>
             <Button
               disabled={!form.formState.isValid}
               onClick={onSubmit}
             >
-              {confirmText}
+              {mergedConfirmText}
             </Button>
           </DialogFooter>
         </DialogContent>
