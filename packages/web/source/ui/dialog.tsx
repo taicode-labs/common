@@ -78,7 +78,11 @@ function DialogContent(params: React.ComponentProps<typeof DialogPrimitive.Conte
         {...props}
       >
         <div className="flex max-h-[inherit] w-full flex-col overflow-hidden rounded-t-xl bg-(--cf-surface-elevated) p-1.5 shadow-(--shadow-dialog) ring-1 ring-(--cf-line-overlay) sm:rounded-xl">
-          <div className="flex min-h-0 w-full flex-1 flex-col overflow-hidden rounded-lg bg-card ring-1 ring-(--cf-surface-fill)">
+          {/*
+           * 内容面板的 1px ring 需要压在 footer 之上，否则 footer 的浅灰底色会盖掉下沿，
+           * 弹窗主体看起来就像没有下边框。抬一层 z-index 让 ring 完整露出。
+           */}
+          <div className="relative z-10 flex min-h-0 w-full flex-1 flex-col overflow-hidden rounded-lg bg-card ring-1 ring-(--cf-surface-fill)">
             {content}
           </div>
           {footer}

@@ -45,10 +45,11 @@ export function ChartCard(props: ChartCardProps) {
       </header>
       {/*
        * 白色内容面从标题条下方叠进去，只靠圆角和一层很轻的阴影分层。
-       * 不再给内容面单独加描边，避免出现内外两层边框。
+       * 内容面只补上沿一条 1px 描边，让白色纸面在灰色标题条下有清晰的上边界；
+       * 左右两侧交给外层 ring，不再加第二圈整框，避免出现双层边框。
        */}
       <div className={mergeClassNames(
-        'relative -mt-2 min-h-0 flex-1 rounded-(--radius-ui-lg) bg-card px-4 pb-4 pt-2',
+        'relative -mt-2 min-h-0 flex-1 rounded-(--radius-ui-lg) border-t border-(--cf-line) bg-card px-4 pb-4 pt-2',
         'shadow-[0_1px_3px_rgb(0_0_0/0.06)]',
         bodyClassName,
       )}
