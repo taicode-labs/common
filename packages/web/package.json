@@ -182,6 +182,10 @@
       "types": "./output/utils/side-cache/index.d.ts",
       "default": "./output/utils/side-cache/index.js"
     },
+    "./utils/short-id": {
+      "types": "./output/utils/short-id/index.d.ts",
+      "default": "./output/utils/short-id/index.js"
+    },
     "./layout": {
       "types": "./output/layout/index.d.ts",
       "default": "./output/layout/index.js"

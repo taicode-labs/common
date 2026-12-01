@@ -440,7 +440,20 @@ export class SigninService extends ServiceStore<SigninState> {
         return null
       }
 
-      this.commit({ check: null, ticket, dialogStatus: 'waiting' })
+      // 登录页地址由申请票据接口下发，宿主应用不再自行拼接路径与域名
+      const signinUrl = (ticket.signinUrl ?? '').trim()
+      if (!signinUrl) {
+        this.setError('Signin ticket did not include a sign-in URL')
+        return null
+      }
+      try {
+        new URL(signinUrl)
+      } catch {
+        this.setError('Signin ticket returned an invalid sign-in URL')
+        return null
+      }
+
+      this.commit({ check: null, ticket: { ...ticket, signinUrl }, dialogStatus: 'waiting' })
 
       // 开始轮询
       this.watchTicketStatus()

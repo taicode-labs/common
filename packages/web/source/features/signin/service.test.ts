@@ -73,6 +73,29 @@ describe('SigninService', () => {
   })
 
   describe('状态持久化', () => {
+    it('应该直接使用申请票据接口返回的登录地址', async () => {
+      await service.init()
+
+      const url = await service.start()
+
+      expect(url).toBe(mockTicket.signinUrl)
+      expect(service.signinUrl).toBe(mockTicket.signinUrl)
+    })
+
+    it('票据缺少登录地址时应该报错而不是自行拼接', async () => {
+      mockApi.applySignin = vi.fn().mockResolvedValue({
+        isError: () => false,
+        value: { ...mockTicket, signinUrl: '' }
+      })
+      service = new SigninService(mockApi)
+      await service.init()
+
+      const url = await service.start()
+
+      expect(url).toBeNull()
+      expect(service.dialogStatus).toBe('error')
+    })
+
     it('应该在状态变化时自动保存到 localStorage', async () => {
       await service.init()
 
