@@ -46,6 +46,20 @@
   --cf-pink-500: #be185d;
   --cf-pink-100: #fce7f3;
 
+  /*
+   * Categorical data palette.
+   *
+   * Charts must stay readable when the product palette changes. These colors
+   * only identify a series and never carry success / warning / danger meaning,
+   * so they deliberately do not reference --cf-primary or --cf-brand.
+   */
+  --cf-chart-1: #2563eb;
+  --cf-chart-2: #7c3aed;
+  --cf-chart-3: #0d9488;
+  --cf-chart-4: #ea580c;
+  --cf-chart-5: #db2777;
+  --cf-chart-6: #65a30d;
+
   /* Semantic color */
   --cf-canvas: var(--cf-neutral-50);
   --cf-canvas-elevated: var(--cf-neutral-25);
@@ -185,17 +199,19 @@
   --border: var(--cf-line);
   --input: var(--cf-line-strong);
   --ring: var(--cf-focus);
-  --chart-1: var(--cf-primary);
-  --chart-2: var(--cf-success);
-  --chart-3: var(--cf-brand);
-  --chart-4: var(--cf-danger);
-  --chart-5: var(--cf-neutral-400);
+  --chart-1: var(--cf-chart-1);
+  --chart-2: var(--cf-chart-2);
+  --chart-3: var(--cf-chart-3);
+  --chart-4: var(--cf-chart-4);
+  --chart-5: var(--cf-chart-5);
+  --chart-6: var(--cf-chart-6);
   /* 分类图表色板：只表达「第几类」，不承载成功 / 失败语义 */
-  --chart-cat-1: var(--cf-primary);
-  --chart-cat-2: var(--cf-violet);
-  --chart-cat-3: var(--cf-teal);
-  --chart-cat-4: var(--cf-brand);
-  --chart-cat-5: var(--cf-pink);
+  --chart-cat-1: var(--cf-chart-1);
+  --chart-cat-2: var(--cf-chart-2);
+  --chart-cat-3: var(--cf-chart-3);
+  --chart-cat-4: var(--cf-chart-4);
+  --chart-cat-5: var(--cf-chart-5);
+  --chart-cat-6: var(--cf-chart-6);
   --sidebar: var(--cf-canvas);
   --sidebar-foreground: var(--cf-ink);
   --sidebar-primary: var(--cf-primary);
@@ -257,6 +273,14 @@
   --cf-teal-100: #122e2b;
   --cf-pink-500: #f9a8d4;
   --cf-pink-100: #3b0f24;
+
+  /* Categorical chart colors stay vivid against dark surfaces. */
+  --cf-chart-1: #6aa2ff;
+  --cf-chart-2: #b9a2ff;
+  --cf-chart-3: #5eead4;
+  --cf-chart-4: #ffad69;
+  --cf-chart-5: #f9a8d4;
+  --cf-chart-6: #bef264;
 
   --cf-canvas: var(--cf-neutral-50);
   --cf-canvas-elevated: var(--cf-neutral-25);
@@ -401,11 +425,13 @@ html.dark[data-palette="neutral"] {
   --color-chart-3: var(--chart-3);
   --color-chart-2: var(--chart-2);
   --color-chart-1: var(--chart-1);
+  --color-chart-6: var(--chart-6);
   --color-chart-cat-1: var(--chart-cat-1);
   --color-chart-cat-2: var(--chart-cat-2);
   --color-chart-cat-3: var(--chart-cat-3);
   --color-chart-cat-4: var(--chart-cat-4);
   --color-chart-cat-5: var(--chart-cat-5);
+  --color-chart-cat-6: var(--chart-cat-6);
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);

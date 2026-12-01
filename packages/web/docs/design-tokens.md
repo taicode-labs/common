@@ -20,6 +20,7 @@ the runtime package.
 | Primary action and focus | `--cf-primary`, `--cf-primary-hover`, `--cf-focus` |
 | Notice brand orange | `--cf-brand`, `--cf-brand-hover`, `--cf-brand-soft` |
 | Status colors | `--cf-success*`, `--cf-warning*`, `--cf-danger*`, `--cf-info*` |
+| Categorical chart colors | `--cf-chart-1` through `--cf-chart-6` (also exposed as `--chart-cat-1..6`) |
 | Body / UI typography scale | `--type-ui-2xs` through `--type-ui-display-md` |
 | Sidebar and header geometry | `--layout-sidebar-width`, `--layout-header-height` |
 | Page width, gutters, and content density | `--layout-content-max`, `--layout-home-max`, `--layout-page-gutter*`, `--layout-page-header-y`, `--layout-content-gap` |
@@ -69,6 +70,12 @@ html.dark[data-palette="neutral"] { /* dark overrides */ }
 Only semantic action/brand/status-adjacent tokens are remapped. Components must
 continue to consume `--cf-*`, `--primary*`, `--chart-*`, and radius/shadow
 tokens; a product palette must never introduce component-level color branches.
+
+Categorical charts are the deliberate exception to palette remapping:
+`--chart-1..6` and `--chart-cat-1..6` point at the fixed `--cf-chart-*`
+foundation. Switching the product palette changes actions and brand emphasis,
+but never turns a multi-series chart monochrome. Status charts keep using the
+semantic success / warning / danger / info tokens.
 
 The current geometry baseline was measured from the Cloudflare account
 dashboard: `259px` sidebar, `58px` header, `1000px` home-column maximum, and
