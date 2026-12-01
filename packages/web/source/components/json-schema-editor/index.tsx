@@ -3,12 +3,18 @@ import {
   AlertCircleIcon,
   BracesIcon,
   CheckCircle2Icon,
+  CheckIcon,
+  ListTreeIcon,
   Minimize2Icon,
+  PlusIcon,
   SparklesIcon,
+  Trash2Icon,
 } from 'lucide-react'
 
-import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 import { Button } from '../../ui/button.js'
+import { Input } from '../../ui/input.js'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select.js'
+import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 
 type JsonSchemaIssue = {
   readonly message: string
@@ -19,6 +25,30 @@ type JsonSchemaIssue = {
 type JsonSchemaParseResult =
   | { readonly value: Record<string, unknown>; readonly issue: null }
   | { readonly value: null; readonly issue: JsonSchemaIssue }
+
+type EditorMode = 'visual' | 'json'
+
+type SchemaNodeType = 'string' | 'number' | 'integer' | 'boolean' | 'object' | 'array'
+
+interface SchemaNode {
+  readonly id: string
+  readonly name: string
+  readonly type: SchemaNodeType
+  readonly description: string
+  readonly required: boolean
+  readonly children: SchemaNode[]
+  readonly itemType: SchemaNodeType
+  readonly itemChildren: SchemaNode[]
+  /** 不支持的 items 写法（如 tuple）原样保留 */
+  readonly itemRaw: unknown
+  /** type / description / properties / required / items 之外的字段原样保留 */
+  readonly extra: Record<string, unknown>
+}
+
+interface SchemaRoot {
+  readonly nodes: SchemaNode[]
+  readonly extra: Record<string, unknown>
+}
 
 export interface JsonSchemaEditorProps {
   readonly value: string
@@ -34,6 +64,193 @@ export interface JsonSchemaEditorProps {
   readonly 'aria-invalid'?: boolean
 }
 
+const NODE_TYPES: ReadonlyArray<{ readonly value: SchemaNodeType; readonly label: string }> = [
+  { value: 'string', label: '字符串' },
+  { value: 'number', label: '数字' },
+  { value: 'integer', label: '整数' },
+  { value: 'boolean', label: '布尔' },
+  { value: 'object', label: '对象' },
+  { value: 'array', label: '数组' },
+]
+
+const NODE_TYPE_SET = new Set<SchemaNodeType>(NODE_TYPES.map(item => item.value))
+
+let nodeSequence = 0
+
+function createNode(patch: Partial<SchemaNode> = {}): SchemaNode {
+  nodeSequence += 1
+  return {
+    id: `schema-node-${nodeSequence}`,
+    name: '',
+    type: 'string',
+    description: '',
+    required: false,
+    children: [],
+    itemType: 'string',
+    itemChildren: [],
+    itemRaw: undefined,
+    extra: {},
+    ...patch,
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function resolveNodeType(schema: Record<string, unknown>): SchemaNodeType {
+  const type = schema.type
+  if (typeof type === 'string' && NODE_TYPE_SET.has(type as SchemaNodeType)) {
+    return type as SchemaNodeType
+  }
+  if (isRecord(schema.properties)) return 'object'
+  if (schema.items !== undefined) return 'array'
+  return 'string'
+}
+
+function nodesFromProperties(properties: Record<string, unknown>, required: readonly string[]): SchemaNode[] {
+  return Object.entries(properties).map(([name, raw]) => {
+    const schema = isRecord(raw) ? raw : {}
+    const type = resolveNodeType(schema)
+    const {
+      type: _type,
+      description,
+      properties: childProperties,
+      required: childRequired,
+      items,
+      ...extra
+    } = schema
+
+    const requiredList = Array.isArray(childRequired) ? childRequired.filter(item => typeof item === 'string') : []
+    const children = isRecord(childProperties) ? nodesFromProperties(childProperties, requiredList) : []
+
+    let itemType: SchemaNodeType = 'string'
+    let itemChildren: SchemaNode[] = []
+    let itemRaw: unknown
+    if (isRecord(items)) {
+      itemType = resolveNodeType(items)
+      if (isRecord(items.properties)) {
+        const itemRequired = Array.isArray(items.required) ? items.required.filter(item => typeof item === 'string') : []
+        itemChildren = nodesFromProperties(items.properties, itemRequired)
+      }
+    } else if (items !== undefined) {
+      itemRaw = items
+    }
+
+    return createNode({
+      name,
+      type,
+      description: typeof description === 'string' ? description : '',
+      required: required.includes(name),
+      children,
+      itemType,
+      itemChildren,
+      itemRaw,
+      extra,
+    })
+  })
+}
+
+function schemaToRoot(schema: Record<string, unknown>): SchemaRoot {
+  const {
+    type: _type,
+    properties,
+    required,
+    ...extra
+  } = schema
+  const requiredList = Array.isArray(required) ? required.filter(item => typeof item === 'string') : []
+  return {
+    nodes: isRecord(properties) ? nodesFromProperties(properties, requiredList) : [],
+    extra,
+  }
+}
+
+function uniquePropertyName(raw: string, used: Set<string>): string {
+  const base = raw.trim() || 'field'
+  if (!used.has(base)) return base
+  let index = 2
+  while (used.has(`${base}_${index}`)) index += 1
+  return `${base}_${index}`
+}
+
+function nodeToSchema(node: SchemaNode): Record<string, unknown> {
+  const schema: Record<string, unknown> = { ...node.extra, type: node.type }
+  if (node.description.trim()) schema.description = node.description.trim()
+
+  if (node.type === 'object') {
+    const { properties, required } = propertiesToSchema(node.children)
+    schema.properties = properties
+    if (required.length > 0) schema.required = required
+  }
+
+  if (node.type === 'array') {
+    if (node.itemType === 'object') {
+      const { properties, required } = propertiesToSchema(node.itemChildren)
+      schema.items = { type: 'object', properties, ...(required.length > 0 ? { required } : {}) }
+    } else if (node.itemRaw !== undefined) {
+      schema.items = node.itemRaw
+    } else {
+      schema.items = { type: node.itemType }
+    }
+  }
+
+  return schema
+}
+
+function propertiesToSchema(nodes: readonly SchemaNode[]): {
+  properties: Record<string, unknown>
+  required: string[]
+} {
+  const properties: Record<string, unknown> = {}
+  const required: string[] = []
+  const used = new Set<string>()
+
+  for (const node of nodes) {
+    const name = uniquePropertyName(node.name || `field_${nodes.indexOf(node) + 1}`, used)
+    used.add(name)
+    properties[name] = nodeToSchema(node)
+    if (node.required) required.push(name)
+  }
+
+  return { properties, required }
+}
+
+function rootToSchema(root: SchemaRoot): Record<string, unknown> {
+  const { properties, required } = propertiesToSchema(root.nodes)
+  return {
+    ...root.extra,
+    type: 'object',
+    properties,
+    ...(required.length > 0 ? { required } : {}),
+  }
+}
+
+function updateNode(nodes: readonly SchemaNode[], id: string, updater: (node: SchemaNode) => SchemaNode): SchemaNode[] {
+  return nodes.map((node) => {
+    if (node.id === id) return updater(node)
+    return {
+      ...node,
+      children: updateNode(node.children, id, updater),
+      itemChildren: updateNode(node.itemChildren, id, updater),
+    }
+  })
+}
+
+function removeNode(nodes: readonly SchemaNode[], id: string): SchemaNode[] {
+  return nodes.filter(node => node.id !== id).map(node => ({
+    ...node,
+    children: removeNode(node.children, id),
+    itemChildren: removeNode(node.itemChildren, id),
+  }))
+}
+
+function countNodes(nodes: readonly SchemaNode[]): number {
+  return nodes.reduce(
+    (total, node) => total + 1 + countNodes(node.children) + countNodes(node.itemChildren),
+    0,
+  )
+}
+
 function positionFromError(message: string, source: string): Pick<JsonSchemaIssue, 'line' | 'column'> {
   const lineColumn = message.match(/line\s+(\d+)\s+column\s+(\d+)/i)
   if (lineColumn) {
@@ -47,6 +264,15 @@ function positionFromError(message: string, source: string): Pick<JsonSchemaIssu
   const before = source.slice(0, offset)
   const lines = before.split('\n')
   return { line: lines.length, column: lines[lines.length - 1].length + 1 }
+}
+
+function friendlyJsonError(message: string): string {
+  if (/double-quoted property name|property name/i.test(message)) return '属性名必须使用双引号'
+  if (/unexpected end|unterminated/i.test(message)) return 'JSON 内容尚未闭合'
+  if (/expected ','|after property value/i.test(message)) return '属性值后需要逗号或右花括号'
+  if (/expected ':'|after property key/i.test(message)) return '属性名后需要冒号'
+  if (/unexpected token|unexpected character/i.test(message)) return '存在无法解析的字符'
+  return message.replace(/\s*in JSON at position \d+.*$/i, '')
 }
 
 function parseSchema(source: string): JsonSchemaParseResult {
@@ -66,30 +292,197 @@ function parseSchema(source: string): JsonSchemaParseResult {
     }
   }
 
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+  if (!isRecord(parsed)) {
     return {
       value: null,
       issue: { message: 'Schema 根节点必须是一个 JSON 对象（Object）' },
     }
   }
 
-  return { value: parsed as Record<string, unknown>, issue: null }
+  return { value: parsed, issue: null }
 }
 
-function friendlyJsonError(message: string): string {
-  if (/double-quoted property name|property name/i.test(message)) return '属性名必须使用双引号'
-  if (/unexpected end|unterminated/i.test(message)) return 'JSON 内容尚未闭合'
-  if (/expected ','|after property value/i.test(message)) return '属性值后需要逗号或右花括号'
-  if (/expected ':'|after property key/i.test(message)) return '属性名后需要冒号'
-  if (/unexpected token|unexpected character/i.test(message)) return '存在无法解析的字符'
-  return message.replace(/\s*in JSON at position \d+.*$/i, '')
+/** 校验并返回可提交的 JSON 对象；非法时返回 null。 */
+export function parseJsonSchema(source: string): Record<string, unknown> | null {
+  return parseSchema(source).value
 }
 
-/**
- * 可复用的 JSON Schema 编辑器：格式校验、错误定位、格式化与压缩。
- * 组件保持字符串受控，具体业务只负责提交 JSON 字符串。
- */
-export function JsonSchemaEditor(props: JsonSchemaEditorProps) {
+interface NodeCardProps {
+  readonly node: SchemaNode
+  readonly index: number
+  readonly disabled?: boolean
+  readonly onBlur?: () => void
+  readonly onChange: (patch: Partial<SchemaNode>) => void
+  readonly onRemove: () => void
+}
+
+function NodeCard(props: NodeCardProps) {
+  const { node, index, disabled, onBlur, onChange, onRemove } = props
+  const placeholder = `field_${index + 1}`
+  const isContainer = node.type === 'object' || (node.type === 'array' && node.itemType === 'object')
+
+  return (
+    <div className="rounded-(--radius-ui-md) bg-card p-2 shadow-[0_0_0_1px_var(--cf-line-overlay)]">
+      <div className="flex items-center gap-1.5">
+        <Input
+          value={node.name}
+          onChange={event => onChange({ name: event.target.value })}
+          onBlur={onBlur}
+          disabled={disabled}
+          placeholder={placeholder}
+          aria-label="字段名"
+          spellCheck={false}
+          className="h-7 min-w-0 flex-1 bg-(--cf-surface-fill) px-2 font-mono text-ui-xs shadow-none"
+        />
+        <Select
+          value={node.type}
+          disabled={disabled}
+          onValueChange={value => onChange({ type: value as SchemaNodeType })}
+        >
+          <SelectTrigger size="sm" className="h-7 w-[96px] shrink-0 px-2 text-ui-xs">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {NODE_TYPES.map(type => (
+              <SelectItem key={type.value} value={type.value} className="text-ui-xs">
+                {type.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          disabled={disabled}
+          onClick={onRemove}
+          aria-label={`删除字段 ${node.name || placeholder}`}
+          className="shrink-0 text-muted-foreground hover:text-destructive"
+        >
+          <Trash2Icon />
+        </Button>
+      </div>
+
+      <div className="mt-1.5 flex items-center gap-1.5">
+        <button
+          type="button"
+          aria-pressed={node.required}
+          disabled={disabled}
+          onClick={() => onChange({ required: !node.required })}
+          className={mergeClassNames(
+            'inline-flex h-7 shrink-0 items-center gap-1 rounded-(--radius-ui-sm) px-2 text-ui-2xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
+            node.required
+              ? 'bg-(--cf-primary-soft) text-[var(--cf-info)]'
+              : 'bg-(--cf-surface-fill) text-muted-foreground hover:text-foreground',
+          )}
+        >
+          {node.required && <CheckIcon className="size-3" aria-hidden="true" />}
+          必填
+        </button>
+        <Input
+          value={node.description}
+          onChange={event => onChange({ description: event.target.value })}
+          onBlur={onBlur}
+          disabled={disabled}
+          placeholder="字段描述（可选）"
+          aria-label="字段描述"
+          className="h-7 min-w-0 flex-1 bg-(--cf-surface-fill) px-2 text-ui-xs shadow-none"
+        />
+      </div>
+
+      {isContainer && (
+        <div className="mt-2 rounded-(--radius-ui-sm) border border-dashed border-border bg-(--cf-surface-recessed) p-2">
+          {node.type === 'array' && (
+            <div className="mb-2 flex items-center gap-2">
+              <span className="text-ui-2xs text-muted-foreground">数组元素类型</span>
+              <Select
+                value={node.itemType}
+                disabled={disabled}
+                onValueChange={value => onChange({ itemType: value as SchemaNodeType })}
+              >
+                <SelectTrigger size="sm" className="h-7 w-[96px] px-2 text-ui-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {NODE_TYPES.map(type => (
+                    <SelectItem key={type.value} value={type.value} className="text-ui-xs">
+                      {type.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+          <NodeList
+            nodes={node.type === 'array' ? node.itemChildren : node.children}
+            disabled={disabled}
+            onBlur={onBlur}
+            onChange={children => onChange(node.type === 'array' ? { itemChildren: children } : { children })}
+          />
+        </div>
+      )}
+    </div>
+  )
+}
+
+interface NodeListProps {
+  readonly nodes: readonly SchemaNode[]
+  readonly disabled?: boolean
+  readonly onBlur?: () => void
+  readonly onChange: (nodes: SchemaNode[]) => void
+}
+
+function NodeList(props: NodeListProps) {
+  const { nodes, disabled, onBlur, onChange } = props
+
+  return (
+    <div className="space-y-1.5">
+      {nodes.length === 0 && (
+        <p className="px-1 py-1 text-ui-2xs text-muted-foreground">还没有字段</p>
+      )}
+      {nodes.map((node, index) => (
+        <NodeCard
+          key={node.id}
+          node={node}
+          index={index}
+          disabled={disabled}
+          onBlur={onBlur}
+          onChange={(patch) => {
+            onChange(nodes.map(item => item.id === node.id ? { ...item, ...patch } : item))
+          }}
+          onRemove={() => onChange(removeNode(nodes, node.id))}
+        />
+      ))}
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        disabled={disabled}
+        onClick={() => onChange([...nodes, createNode()])}
+        className="h-7 gap-1.5 px-2 text-ui-xs text-muted-foreground hover:text-foreground"
+      >
+        <PlusIcon className="size-3.5" aria-hidden="true" />
+        添加字段
+      </Button>
+    </div>
+  )
+}
+
+interface JsonModeProps {
+  readonly value: string
+  readonly onChange: (value: string) => void
+  readonly onBlur?: () => void
+  readonly id?: string
+  readonly name?: string
+  readonly disabled?: boolean
+  readonly placeholder?: string
+  readonly minHeight: number
+  readonly parseResult: JsonSchemaParseResult
+  readonly ariaDescribedBy?: string
+  readonly ariaInvalid?: boolean
+}
+
+function JsonModeEditor(props: JsonModeProps) {
   const {
     value,
     onChange,
@@ -98,14 +491,12 @@ export function JsonSchemaEditor(props: JsonSchemaEditorProps) {
     name,
     disabled,
     placeholder,
-    className,
-    minHeight = 188,
-    'aria-describedby': ariaDescribedBy,
-    'aria-invalid': ariaInvalid,
+    minHeight,
+    parseResult,
+    ariaDescribedBy,
+    ariaInvalid,
   } = props
   const gutterRef = React.useRef<HTMLDivElement>(null)
-  const parseResult = React.useMemo(() => parseSchema(value), [value])
-  const invalid = Boolean(parseResult.issue) || Boolean(ariaInvalid)
   const lineCount = Math.max(value.split('\n').length, 1)
 
   const runTransform = (mode: 'format' | 'compact') => {
@@ -133,48 +524,7 @@ export function JsonSchemaEditor(props: JsonSchemaEditorProps) {
   }
 
   return (
-    <div
-      data-slot="json-schema-editor"
-      data-invalid={invalid ? '' : undefined}
-      className={mergeClassNames(
-        'overflow-hidden rounded-(--radius-ui-md) bg-card ring-1 transition-shadow duration-(--motion-fast) ring-(--cf-line-overlay) focus-within:ring-2 focus-within:ring-ring',
-        invalid && 'ring-(--destructive) focus-within:ring-(--destructive)',
-        disabled && 'cursor-not-allowed opacity-60',
-        className,
-      )}
-    >
-      <div className="flex h-10 items-center justify-between gap-2 border-b border-border bg-(--cf-surface-recessed) px-2 pl-3">
-        <span className="flex min-w-0 items-center gap-2 text-ui-xs font-medium text-muted-foreground">
-          <BracesIcon className="size-3.5 shrink-0" aria-hidden="true" />
-          <span className="truncate">JSON Schema</span>
-          <span className="hidden text-ui-2xs font-normal text-muted-foreground/75 sm:inline">Object</span>
-        </span>
-        <span className="flex shrink-0 items-center gap-1">
-          <Button
-            type="button"
-            variant="ghost"
-            size="xs"
-            disabled={disabled || Boolean(parseResult.issue)}
-            onClick={() => runTransform('format')}
-            title="格式化 JSON"
-          >
-            <SparklesIcon />
-            格式化
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            disabled={disabled || Boolean(parseResult.issue)}
-            onClick={() => runTransform('compact')}
-            aria-label="压缩 JSON"
-            title="压缩 JSON"
-          >
-            <Minimize2Icon />
-          </Button>
-        </span>
-      </div>
-
+    <>
       <div className="relative flex" style={{ minHeight }}>
         <div
           ref={gutterRef}
@@ -192,7 +542,7 @@ export function JsonSchemaEditor(props: JsonSchemaEditorProps) {
           onChange={event => onChange(event.target.value)}
           onBlur={onBlur}
           onKeyDown={handleKeyDown}
-          onScroll={event => {
+          onScroll={(event) => {
             if (gutterRef.current) gutterRef.current.scrollTop = event.currentTarget.scrollTop
           }}
           disabled={disabled}
@@ -201,11 +551,162 @@ export function JsonSchemaEditor(props: JsonSchemaEditorProps) {
           autoCorrect="off"
           placeholder={placeholder}
           aria-describedby={ariaDescribedBy}
-          aria-invalid={invalid ? true : undefined}
+          aria-invalid={ariaInvalid || !parseResult.value ? true : undefined}
           className="min-h-full w-full resize-y bg-transparent px-3 py-3 font-mono text-ui-sm leading-5 text-foreground outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed"
           style={{ minHeight }}
         />
       </div>
+      <div className="flex shrink-0 items-center gap-1 px-2">
+        <Button
+          type="button"
+          variant="ghost"
+          size="xs"
+          disabled={disabled || Boolean(parseResult.issue)}
+          onClick={() => runTransform('format')}
+          title="格式化 JSON"
+          className="gap-1"
+        >
+          <SparklesIcon />
+          格式化
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          disabled={disabled || Boolean(parseResult.issue)}
+          onClick={() => runTransform('compact')}
+          aria-label="压缩 JSON"
+          title="压缩 JSON"
+        >
+          <Minimize2Icon />
+        </Button>
+      </div>
+    </>
+  )
+}
+
+/**
+ * JSON Schema 编辑器：可视化字段构建 + JSON 双模式。
+ *
+ * - 可视化模式按字段声明（名称 / 类型 / 必填 / 描述 / 嵌套对象 / 数组元素），
+ *   没有字段名或重名时按 `field_N` 规则稳定补全；
+ * - JSON 模式保留完整原文能力（格式化、压缩、错误定位），用于高级关键字；
+ * - 两个模式共用同一份字符串值，切换时双向同步；JSON 非法时停留
+ *   在 JSON 模式并给出定位提示。
+ */
+export function JsonSchemaEditor(props: JsonSchemaEditorProps) {
+  const {
+    value,
+    onChange,
+    onBlur,
+    id,
+    name,
+    disabled,
+    placeholder,
+    className,
+    minHeight = 188,
+    'aria-describedby': ariaDescribedBy,
+    'aria-invalid': ariaInvalid,
+  } = props
+
+  const parseResult = React.useMemo(() => parseSchema(value), [value])
+  const [mode, setMode] = React.useState<EditorMode>('visual')
+  const [root, setRoot] = React.useState<SchemaRoot>(() => schemaToRoot(parseResult.value ?? {}))
+  const lastValueRef = React.useRef(value)
+
+  // 外部重置（表单 reset / 回填）时重建可视化树；自己发出的值不重复解析
+  React.useEffect(() => {
+    if (value === lastValueRef.current) return
+    const result = parseSchema(value)
+    if (result.value) setRoot(schemaToRoot(result.value))
+    lastValueRef.current = value
+  }, [value])
+
+  const commit = (next: SchemaRoot) => {
+    setRoot(next)
+    const json = JSON.stringify(rootToSchema(next), null, 2)
+    lastValueRef.current = json
+    onChange(json)
+  }
+
+  const invalid = Boolean(parseResult.issue) || Boolean(ariaInvalid)
+  const canSwitchToVisual = parseResult.value !== null
+
+  return (
+    <div
+      data-slot="json-schema-editor"
+      data-mode={mode}
+      data-invalid={invalid ? '' : undefined}
+      className={mergeClassNames(
+        'overflow-hidden rounded-(--radius-ui-md) bg-card ring-1 transition-shadow duration-(--motion-fast) ring-(--cf-line-overlay) focus-within:ring-2 focus-within:ring-ring',
+        invalid && 'ring-(--destructive) focus-within:ring-(--destructive)',
+        disabled && 'cursor-not-allowed opacity-60',
+        className,
+      )}
+    >
+      <div className="flex h-10 items-center justify-between gap-2 border-b border-border bg-(--cf-surface-recessed) px-2 pl-3">
+        <span className="flex min-w-0 items-center gap-2 text-ui-xs font-medium text-muted-foreground">
+          <BracesIcon className="size-3.5 shrink-0" aria-hidden="true" />
+          <span className="truncate">JSON Schema</span>
+          <span className="hidden text-ui-2xs font-normal text-muted-foreground/75 sm:inline">Object</span>
+        </span>
+        <div
+          role="group"
+          aria-label="Schema 编辑模式"
+          className="flex shrink-0 items-center gap-0.5 rounded-(--radius-ui-sm) bg-(--cf-surface-fill) p-0.5"
+        >
+          <button
+            type="button"
+            aria-pressed={mode === 'visual'}
+            disabled={disabled || (!canSwitchToVisual && mode !== 'visual')}
+            onClick={() => setMode('visual')}
+            title={canSwitchToVisual ? '可视化编辑' : 'JSON 有效后才能切换到可视化'}
+            className={mode === 'visual'
+              ? 'inline-flex h-6 items-center gap-1 rounded-(--radius-ui-2xs) bg-background px-2 text-ui-2xs font-medium text-foreground shadow-[0_0_0_1px_var(--cf-line-overlay)]'
+              : 'inline-flex h-6 items-center gap-1 rounded-(--radius-ui-2xs) px-2 text-ui-2xs text-muted-foreground transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50'}
+          >
+            <ListTreeIcon className="size-3" aria-hidden="true" />
+            可视化
+          </button>
+          <button
+            type="button"
+            aria-pressed={mode === 'json'}
+            disabled={disabled}
+            onClick={() => setMode('json')}
+            className={mode === 'json'
+              ? 'inline-flex h-6 items-center gap-1 rounded-(--radius-ui-2xs) bg-background px-2 text-ui-2xs font-medium text-foreground shadow-[0_0_0_1px_var(--cf-line-overlay)]'
+              : 'inline-flex h-6 items-center gap-1 rounded-(--radius-ui-2xs) px-2 text-ui-2xs text-muted-foreground transition-colors hover:text-foreground'}
+          >
+            <BracesIcon className="size-3" aria-hidden="true" />
+            JSON
+          </button>
+        </div>
+      </div>
+
+      {mode === 'visual' ? (
+        <div className="max-h-[340px] overflow-y-auto p-3">
+          <NodeList
+            nodes={root.nodes}
+            disabled={disabled}
+            onBlur={onBlur}
+            onChange={nodes => commit({ ...root, nodes: updateNodesTree(root.nodes, nodes) })}
+          />
+        </div>
+      ) : (
+        <JsonModeEditor
+          value={value}
+          onChange={onChange}
+          onBlur={onBlur}
+          id={id}
+          name={name}
+          disabled={disabled}
+          placeholder={placeholder}
+          minHeight={minHeight}
+          parseResult={parseResult}
+          ariaDescribedBy={ariaDescribedBy}
+          ariaInvalid={ariaInvalid}
+        />
+      )}
 
       <div
         className={mergeClassNames(
@@ -225,8 +726,12 @@ export function JsonSchemaEditor(props: JsonSchemaEditorProps) {
         ) : (
           <>
             <CheckCircle2Icon className="size-3.5 shrink-0 text-[var(--success)]" aria-hidden="true" />
-            <span className="min-w-0 flex-1">JSON 有效 · 根节点 Object</span>
-            <span className="shrink-0 tabular-nums">{value.length} 字符</span>
+            <span className="min-w-0 flex-1">
+              {mode === 'visual'
+                ? `${countNodes(root.nodes)} 个字段 · 根节点 Object`
+                : 'JSON 有效 · 根节点 Object'}
+            </span>
+            {mode === 'json' && <span className="shrink-0 tabular-nums">{value.length} 字符</span>}
           </>
         )}
       </div>
@@ -234,7 +739,20 @@ export function JsonSchemaEditor(props: JsonSchemaEditorProps) {
   )
 }
 
-/** 校验并返回可提交的 JSON 对象；非法时返回 null。 */
-export function parseJsonSchema(source: string): Record<string, unknown> | null {
-  return parseSchema(source).value
+/**
+ * NodeList 内部只替换当前层，嵌套层通过 id 递归更新；
+ * 这里把「当前层的新数组」合并回完整树，保持嵌套节点不丢。
+ */
+function updateNodesTree(current: readonly SchemaNode[], next: readonly SchemaNode[]): SchemaNode[] {
+  if (current.length !== next.length) return [...next]
+  const nextById = new Map(next.map(node => [node.id, node]))
+  return current.map((node) => {
+    const updated = nextById.get(node.id)
+    if (!updated) return node
+    return {
+      ...updated,
+      children: updateNodesTree(node.children, updated.children),
+      itemChildren: updateNodesTree(node.itemChildren, updated.itemChildren),
+    }
+  })
 }
