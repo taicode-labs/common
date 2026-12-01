@@ -42,7 +42,15 @@ export function ChartCard(props: ChartCardProps) {
         </div>
         {actions !== undefined && <div className="flex shrink-0 items-center gap-1">{actions}</div>}
       </header>
-      <div className={mergeClassNames('min-h-0 flex-1 bg-card px-4 py-4', bodyClassName)}>{children}</div>
+      <div
+        className={mergeClassNames(
+          'm-1.5 mt-0 min-h-0 flex-1 rounded-(--radius-ui-md) bg-card px-4 py-4 ring-1 ring-border/70',
+          'shadow-[0_1px_2px_rgb(0_0_0/0.05)]',
+          bodyClassName,
+        )}
+      >
+        {children}
+      </div>
     </section>
   )
 }
