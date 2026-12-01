@@ -87,6 +87,12 @@ export interface DataTableProps<T> {
   readonly footer?: ReactNode
   /** 是否显示全局搜索框 */
   readonly searchable?: boolean
+  /**
+   * 筛选职责：
+   * - `local`：表格自己处理搜索与列筛选（默认，适合纯前端小表）
+   * - `external`：筛选与请求由页面 FilterBar 负责，表格只保留排序、列设置与拖拽
+   */
+  readonly filterMode?: 'local' | 'external'
   readonly skeletonRows?: number
   readonly className?: string
 }
@@ -148,6 +154,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
     toolbar,
     footer,
     searchable = true,
+    filterMode = 'local',
     skeletonRows = 6,
     className,
   } = props
@@ -197,8 +204,11 @@ export function DataTable<T>(props: DataTableProps<T>) {
     [orderedColumns, hidden],
   )
 
-  const activeFilters = Object.entries(filters).filter(([, value]) => value.trim() !== '')
-  const keyword = search.trim().toLocaleLowerCase()
+  const localFiltering = filterMode === 'local'
+  const activeFilters = localFiltering
+    ? Object.entries(filters).filter(([, value]) => value.trim() !== '')
+    : []
+  const keyword = localFiltering ? search.trim().toLocaleLowerCase() : ''
 
   const filteredRows = useMemo(() => {
     let result = [...rows]
@@ -298,7 +308,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
     <div className={mergeClassNames('surface-card overflow-hidden', className)}>
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
         <div className="flex min-w-0 flex-1 items-center gap-2">
-          {searchable && (
+          {searchable && localFiltering && (
             <div className="relative w-full max-w-64">
               <SearchIcon className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
               <Input
@@ -378,7 +388,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
           <TableRow>
             {visibleColumns.map((column) => {
               const sortable = Boolean(column.sortValue)
-              const filterable = Boolean(column.filterValue)
+              const filterable = localFiltering && Boolean(column.filterValue)
               const activeFilter = (filters[column.key] ?? '').trim() !== ''
               const ariaSort = sort?.key === column.key
                 ? (sort.order === 'asc' ? 'ascending' : 'descending')
