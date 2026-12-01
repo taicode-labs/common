@@ -43,6 +43,8 @@
   --cf-violet-100: #ede9fe;
   --cf-teal-500: #0f766e;
   --cf-teal-100: #dcf5f1;
+  --cf-pink-500: #be185d;
+  --cf-pink-100: #fce7f3;
 
   /* Semantic color */
   --cf-canvas: var(--cf-neutral-50);
@@ -84,6 +86,8 @@
   --cf-violet-soft: var(--cf-violet-100);
   --cf-teal: var(--cf-teal-500);
   --cf-teal-soft: var(--cf-teal-100);
+  --cf-pink: var(--cf-pink-500);
+  --cf-pink-soft: var(--cf-pink-100);
 
   /* Type scale. Components use the `text-ui-*` utilities. */
   --font-ui: "Inter Variable", "Inter", ui-sans-serif, system-ui, sans-serif;
@@ -186,6 +190,12 @@
   --chart-3: var(--cf-brand);
   --chart-4: var(--cf-danger);
   --chart-5: var(--cf-neutral-400);
+  /* 分类图表色板：只表达「第几类」，不承载成功 / 失败语义 */
+  --chart-cat-1: var(--cf-primary);
+  --chart-cat-2: var(--cf-violet);
+  --chart-cat-3: var(--cf-teal);
+  --chart-cat-4: var(--cf-brand);
+  --chart-cat-5: var(--cf-pink);
   --sidebar: var(--cf-canvas);
   --sidebar-foreground: var(--cf-ink);
   --sidebar-primary: var(--cf-primary);
@@ -245,6 +255,8 @@
   --cf-violet-100: #241d3b;
   --cf-teal-500: #6fd8ca;
   --cf-teal-100: #122e2b;
+  --cf-pink-500: #f9a8d4;
+  --cf-pink-100: #3b0f24;
 
   --cf-canvas: var(--cf-neutral-50);
   --cf-canvas-elevated: var(--cf-neutral-25);
@@ -284,6 +296,8 @@
   --cf-violet-soft: var(--cf-violet-100);
   --cf-teal: var(--cf-teal-500);
   --cf-teal-soft: var(--cf-teal-100);
+  --cf-pink: var(--cf-pink-500);
+  --cf-pink-soft: var(--cf-pink-100);
 
   --shadow-control: 0 1px 2px rgb(0 0 0 / 35%);
   --shadow-popover: 0 8px 24px rgb(0 0 0 / 45%);
@@ -340,6 +354,11 @@
   --color-chart-3: var(--chart-3);
   --color-chart-2: var(--chart-2);
   --color-chart-1: var(--chart-1);
+  --color-chart-cat-1: var(--chart-cat-1);
+  --color-chart-cat-2: var(--chart-cat-2);
+  --color-chart-cat-3: var(--chart-cat-3);
+  --color-chart-cat-4: var(--chart-cat-4);
+  --color-chart-cat-5: var(--chart-cat-5);
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);

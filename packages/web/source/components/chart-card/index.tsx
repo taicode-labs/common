@@ -16,24 +16,33 @@ export interface ChartCardProps extends Omit<ComponentProps<'section'>, 'title'>
 /**
  * 图表卡片
  *
- * 标题区、描述与操作区的排列在所有统计页保持一致，避免每张图各写一套内边距。
+ * 结构对齐 Cloudflare 的图表卡片：浅灰标题条 + 白色绘图区，整体 8px 圆角、
+ * 1px 细描边，不使用阴影。标题条只放「这张图是什么」，口径说明跟在标题后面，
+ * 避免每张卡片都多出一行描述把图表往下压。
+ *
  * 卡片本身不固定高度：同一行里高度由最高的卡片决定，图表用 `h-full` 撑满即可。
  */
 export function ChartCard(props: ChartCardProps) {
   const { title, description, actions, children, className, bodyClassName, ...rest } = props
 
   return (
-    <section className={mergeClassNames('surface-card flex min-w-0 flex-col', className)} {...rest}>
-      <header className="flex items-start justify-between gap-3 border-b border-border px-4 py-3">
-        <div className="min-w-0">
-          <h2 className="text-ui-sm font-semibold tracking-[-0.01em] text-foreground">{title}</h2>
+    <section
+      className={mergeClassNames(
+        'flex min-w-0 flex-col overflow-hidden rounded-(--radius-ui-lg) bg-card ring-1 ring-border',
+        className,
+      )}
+      {...rest}
+    >
+      <header className="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-border bg-(--cf-surface-elevated) pl-4 pr-2">
+        <div className="flex min-w-0 items-baseline gap-2">
+          <h2 className="shrink-0 text-ui-md font-medium text-muted-foreground">{title}</h2>
           {description !== undefined && (
-            <p className="mt-0.5 text-ui-xs leading-5 text-muted-foreground">{description}</p>
+            <p className="min-w-0 truncate text-ui-xs text-muted-foreground">{description}</p>
           )}
         </div>
         {actions !== undefined && <div className="flex shrink-0 items-center gap-1">{actions}</div>}
       </header>
-      <div className={mergeClassNames('min-h-0 flex-1 px-4 py-4', bodyClassName)}>{children}</div>
+      <div className={mergeClassNames('min-h-0 flex-1 bg-card px-4 py-4', bodyClassName)}>{children}</div>
     </section>
   )
 }
