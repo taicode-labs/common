@@ -30,8 +30,9 @@ export function ListAction(props: ListActionProps) {
       variant="ghost"
       size="sm"
       className={mergeClassNames(
-        'h-7 gap-1.5 px-2 text-ui-xs font-medium',
-        tone === 'danger' && 'text-destructive hover:bg-destructive/10 hover:text-destructive',
+        // hover 必须可见：表格操作列靠它反馈可点，过淡等于没有反馈
+        'h-7 gap-1.5 px-2 text-ui-xs font-medium transition-colors hover:bg-foreground/10 hover:text-foreground',
+        tone === 'danger' && 'text-destructive hover:bg-destructive/15 hover:text-destructive',
         className,
       )}
       onClick={onClick}
