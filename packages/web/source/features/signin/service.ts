@@ -39,6 +39,10 @@ export type SigninState = {
   readonly errorMessage: string
   readonly ticket: ApplySigninResult | null
   readonly check: CheckStatusResult | null
+  /** 当前票据已发起的检查次数，用于等待态展示轮询进度 */
+  readonly pollCount: number
+  /** 最近一次检查的时间戳 */
+  readonly lastCheckedAt: number | null
 }
 
 const INITIAL_STATE: SigninState = {
@@ -47,6 +51,8 @@ const INITIAL_STATE: SigninState = {
   errorMessage: '',
   ticket: null,
   check: null,
+  pollCount: 0,
+  lastCheckedAt: null,
 }
 
 const DEFAULT_CONFIG: Required<SigninServiceConfig> = {
@@ -286,6 +292,12 @@ export class SigninService extends ServiceStore<SigninState> {
           return
         }
 
+        // 每次真正发起检查时递增计数，让等待态能展示后台轮询节奏
+        this.commit({
+          pollCount: this.state.pollCount + 1,
+          lastCheckedAt: Date.now(),
+        }, false)
+
         // 调用外部提供的检查方法
         const result = await this.apiConfig.checkStatus(this.ticket.ticket)
 
@@ -391,7 +403,12 @@ export class SigninService extends ServiceStore<SigninState> {
       return null
     }
 
-    this.commit({ dialogStatus: 'opening', errorMessage: '' })
+    this.commit({
+      dialogStatus: 'opening',
+      errorMessage: '',
+      pollCount: 0,
+      lastCheckedAt: null,
+    })
 
     try {
       // 调用外部提供的申请票据方法

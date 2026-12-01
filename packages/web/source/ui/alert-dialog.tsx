@@ -51,8 +51,13 @@ function AlertDialogContent(params: React.ComponentProps<typeof AlertDialogPrimi
   const {
   className,
   size = 'default',
+  children,
   ...props
 } = params
+  const childArray = React.Children.toArray(children)
+  const footer = childArray.filter(child => React.isValidElement(child) && child.type === AlertDialogFooter)
+  const content = childArray.filter(child => !(React.isValidElement(child) && child.type === AlertDialogFooter))
+
   return (
     <AlertDialogPortal>
       <AlertDialogOverlay />
@@ -60,11 +65,22 @@ function AlertDialogContent(params: React.ComponentProps<typeof AlertDialogPrimi
         data-slot="alert-dialog-content"
         data-size={size}
         className={mergeClassNames(
-          'data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 data-closed:zoom-out-95 data-open:zoom-in-95 bg-background ring-foreground/10 gap-6 rounded-xl p-6 ring-1 duration-100 data-[size=default]:max-w-xs data-[size=sm]:max-w-xs data-[size=default]:sm:max-w-lg group/alert-dialog-content fixed top-1/2 left-1/2 z-50 grid w-full -translate-x-1/2 -translate-y-1/2 outline-none',
+          // 与 DialogContent 共用同一套外框：灰色 6px 边框 + 白色内面板，
+          // 确认框不再另起一种居中白卡样式。
+          'data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 data-closed:zoom-out-95 data-open:zoom-in-95 fixed inset-x-0 bottom-0 z-50 flex max-h-[85dvh] w-full max-w-none flex-col p-0 text-ui-md duration-(--motion-fast) outline-none sm:top-16 sm:bottom-auto sm:left-1/2 sm:max-h-[calc(100dvh-5rem)] sm:w-[calc(100%-2rem)] sm:max-w-md sm:-translate-x-1/2 group/alert-dialog-content',
           className
         )}
         {...props}
-      />
+      >
+        <div className="flex max-h-[inherit] w-full flex-col overflow-hidden rounded-t-xl bg-(--cf-surface-elevated) p-1.5 shadow-(--shadow-dialog) ring-1 ring-(--cf-line-overlay) sm:rounded-xl">
+          <div className="flex min-h-0 w-full flex-1 flex-col overflow-y-auto rounded-lg bg-card px-4 py-4 ring-1 ring-(--cf-surface-fill)">
+            {content}
+          </div>
+          {footer.length > 0 ? (
+            <div className="shrink-0 bg-(--cf-surface-elevated) px-4 pt-3 pb-3">{footer}</div>
+          ) : null}
+        </div>
+      </AlertDialogPrimitive.Content>
     </AlertDialogPortal>
   )
 }
@@ -122,7 +138,7 @@ function AlertDialogTitle(params: React.ComponentProps<typeof AlertDialogPrimiti
   return (
     <AlertDialogPrimitive.Title
       data-slot="alert-dialog-title"
-      className={mergeClassNames('text-lg font-medium sm:group-data-[size=default]/alert-dialog-content:group-has-data-[slot=alert-dialog-media]/alert-dialog-content:col-start-2', className)}
+      className={mergeClassNames('text-[1rem] font-semibold leading-6 tracking-[-0.01em] sm:group-data-[size=default]/alert-dialog-content:group-has-data-[slot=alert-dialog-media]/alert-dialog-content:col-start-2', className)}
       {...props}
     />
   )

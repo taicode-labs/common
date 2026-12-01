@@ -120,7 +120,7 @@ export const LoadingButton = forwardRef<HTMLButtonElement, PolymorphicProps<Elem
 
     // 默认 button 样式（仅当使用默认 button 时应用）
     const defaultButtonClass = !as
-      ? 'inline-flex items-center justify-center gap-2 rounded-[var(--radius)] bg-[var(--primary)] px-4 py-2 text-sm font-medium text-[var(--primary-foreground)] shadow-sm transition-opacity hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-[var(--ring)] focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed'
+      ? 'inline-flex items-center justify-center gap-2 rounded-(--radius-ui-md) bg-[var(--primary)] px-4 py-2 text-ui-sm font-medium text-[var(--primary-foreground)] shadow-(--shadow-control) transition-opacity duration-(--motion-fast) hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-[var(--ring)] focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed'
       : ''
 
     const finalClassName = `${defaultButtonClass} ${className}`.trim()

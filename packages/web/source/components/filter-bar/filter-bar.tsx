@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Plus, X } from 'lucide-react'
+import { ChevronDown, Plus, X } from 'lucide-react'
 
 import { Popover, PopoverContent, PopoverTrigger } from '../../ui/popover.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
@@ -82,24 +82,25 @@ function FilterChip(props: FilterChipProps): ReactElement {
   return (
     <div
       className={mergeClassNames(
-        'inline-flex max-w-full items-center overflow-hidden rounded-full border border-border bg-muted/60 text-sm',
-        field.pinned === true && 'border-primary/40 bg-primary/10'
+        'inline-flex h-full max-w-full shrink-0 items-center gap-1 border-l border-border/60 pl-0 pr-1 text-ui-md first:border-l-0',
+        field.pinned === true && 'bg-primary/5'
       )}
     >
       <Popover open={editing} onOpenChange={onEditingChange}>
         <PopoverTrigger asChild>
           <button
             type="button"
-            className="inline-flex min-w-0 max-w-80 items-center gap-1.5 px-3 py-1.5 hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="inline-flex h-full min-w-0 max-w-80 items-center gap-1.5 pl-3 pr-2 hover:bg-(--cf-surface-recessed) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             aria-expanded={editing}
           >
-            <span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground">{field.label}</span>
+            <span className="shrink-0 whitespace-nowrap text-ui-md text-muted-foreground">{field.label}</span>
             {field.summary === '' ? (
               // 空值也要有可见文字，否则 chip 上只剩字段名，像渲染坏了
-              <span className="min-w-0 truncate text-muted-foreground">{field.placeholder ?? '待填写'}</span>
+              <span className="min-w-0 truncate text-ui-md text-muted-foreground">{field.placeholder ?? '待填写'}</span>
             ) : (
-              <span className="min-w-0 truncate font-medium">{field.summary}</span>
+              <span className="min-w-0 truncate text-ui-md font-medium text-foreground">{field.summary}</span>
             )}
+            <ChevronDown className="size-3 shrink-0 text-muted-foreground/70" aria-hidden="true" />
           </button>
         </PopoverTrigger>
         <PopoverContent
@@ -114,7 +115,7 @@ function FilterChip(props: FilterChipProps): ReactElement {
       {field.pinned === true ? null : (
         <button
           type="button"
-          className="flex shrink-0 items-center self-stretch border-l border-border px-2 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+          className="flex size-6 shrink-0 items-center justify-center rounded-(--radius-ui-sm) text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           aria-label={`移除「${field.label}」条件`}
           onClick={onRemove}
         >
@@ -219,58 +220,65 @@ export function FilterBar(props: FilterBarProps): ReactElement {
   return (
     <div className={mergeClassNames('flex flex-wrap items-center gap-2', className)}>
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-        {activeFields.map((field) => (
-          <FilterChip
-            key={field.key}
-            field={field}
-            editing={editingKey === field.key}
-            onEditingChange={(editing) => { handleEditingChange(field, editing) }}
-            onRemove={() => { handleRemove(field) }}
-          />
-        ))}
+        <div
+          className={mergeClassNames(
+            'flex h-(--control-md) min-w-0 max-w-full items-center overflow-x-auto overflow-y-hidden rounded-(--radius-ui-md) bg-card [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
+            'shadow-[0_0_0_1px_var(--cf-line-overlay),0_1px_2px_rgb(0_0_0/0.04)]'
+          )}
+        >
+          {activeFields.map((field) => (
+            <FilterChip
+              key={field.key}
+              field={field}
+              editing={editingKey === field.key}
+              onEditingChange={(editing) => { handleEditingChange(field, editing) }}
+              onRemove={() => { handleRemove(field) }}
+            />
+          ))}
 
-        {activeFields.length === 0 && emptyText !== undefined ? (
-          <span className="text-sm text-muted-foreground">{emptyText}</span>
-        ) : null}
+          {activeFields.length === 0 && emptyText !== undefined ? (
+            <span className="px-3 text-ui-md text-muted-foreground">{emptyText}</span>
+          ) : null}
 
-        {/* 字段全部加完就隐藏「添加条件」而不是置灰 —— 置灰会让人以为是权限问题 */}
-        {inactiveFields.length === 0 ? null : (
-          <Popover open={pickerOpen} onOpenChange={setPickerOpen}>
-            <PopoverTrigger asChild>
-              <button
-                type="button"
-                className="inline-flex items-center gap-1 rounded-full border border-dashed border-border px-3 py-1.5 text-sm text-muted-foreground hover:border-foreground/40 hover:text-foreground"
+          {/* 字段全部加完就隐藏「添加条件」而不是置灰 —— 置灰会让人以为是权限问题 */}
+          {inactiveFields.length === 0 ? null : (
+            <Popover open={pickerOpen} onOpenChange={setPickerOpen}>
+              <PopoverTrigger asChild>
+                <button
+                  type="button"
+                  className="inline-flex h-full shrink-0 items-center gap-1.5 border-l border-border/60 px-3 text-ui-md text-muted-foreground transition-colors hover:bg-(--cf-surface-recessed) hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&:first-child]:border-l-0"
+                >
+                  <Plus className="size-3" />
+                  <span>{addText}</span>
+                </button>
+              </PopoverTrigger>
+              <PopoverContent
+                align="start"
+                className="w-48 p-1"
+                /*
+                 * 「点菜单里的字段 → 关菜单 + 开 chip 浮层」同时发生。Radix 会在
+                 * 菜单卸载时异步把焦点还给「添加条件」按钮，chip 浮层随即收到
+                 * focusin，把自己当成被点击外部而关闭，刚加的条件就凭空消失了。
+                 * 官方解法就是在这里阻止一次焦点归还。
+                 */
+                onCloseAutoFocus={(event) => { event.preventDefault() }}
               >
-                <Plus className="size-3.5" />
-                <span>{addText}</span>
-              </button>
-            </PopoverTrigger>
-            <PopoverContent
-              align="start"
-              className="w-48 p-1"
-              /*
-               * 「点菜单里的字段 → 关菜单 + 开 chip 浮层」同时发生。Radix 会在
-               * 菜单卸载时异步把焦点还给「添加条件」按钮，chip 浮层随即收到
-               * focusin，把自己当成被点击外部而关闭，刚加的条件就凭空消失了。
-               * 官方解法就是在这里阻止一次焦点归还。
-               */
-              onCloseAutoFocus={(event) => { event.preventDefault() }}
-            >
-              <div className="flex flex-col">
-                {inactiveFields.map((field) => (
-                  <button
-                    key={field.key}
-                    type="button"
-                    className="rounded-sm px-2 py-1.5 text-left text-sm hover:bg-accent hover:text-accent-foreground"
-                    onClick={() => { handleAdd(field) }}
-                  >
-                    {field.label}
-                  </button>
-                ))}
-              </div>
-            </PopoverContent>
-          </Popover>
-        )}
+                <div className="flex flex-col">
+                  {inactiveFields.map((field) => (
+                    <button
+                      key={field.key}
+                      type="button"
+                      className="rounded-sm px-2 py-1.5 text-left text-sm hover:bg-accent hover:text-accent-foreground"
+                      onClick={() => { handleAdd(field) }}
+                    >
+                      {field.label}
+                    </button>
+                  ))}
+                </div>
+              </PopoverContent>
+            </Popover>
+          )}
+        </div>
       </div>
 
       {actions === undefined || actions === null ? null : (

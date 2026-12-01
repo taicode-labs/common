@@ -49,7 +49,7 @@ function DialogOverlay(params: React.ComponentProps<typeof DialogPrimitive.Overl
   return (
     <DialogPrimitive.Overlay
       data-slot="dialog-overlay"
-      className={mergeClassNames('data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 bg-black/10 duration-100 supports-backdrop-filter:backdrop-blur-xs fixed inset-0 isolate z-50', className)}
+      className={mergeClassNames('data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 bg-(--cf-scrim) duration-150 fixed inset-0 isolate z-50', className)}
       {...props}
     />
   )
@@ -62,27 +62,35 @@ function DialogContent(params: React.ComponentProps<typeof DialogPrimitive.Conte
   showCloseButton = true,
   ...props
 } = params
+  const childArray = React.Children.toArray(children)
+  const footer = childArray.filter(child => React.isValidElement(child) && child.type === DialogFooter)
+  const content = childArray.filter(child => !(React.isValidElement(child) && child.type === DialogFooter))
+
   return (
     <DialogPortal>
       <DialogOverlay />
       <DialogPrimitive.Content
         data-slot="dialog-content"
         className={mergeClassNames(
-          'bg-background data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 data-closed:zoom-out-95 data-open:zoom-in-95 ring-foreground/10 grid max-w-[calc(100%-2rem)] gap-6 rounded-xl p-6 text-sm ring-1 duration-100 sm:max-w-md fixed top-1/2 left-1/2 z-50 w-full -translate-x-1/2 -translate-y-1/2 outline-none',
+          'text-card-foreground data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 data-closed:zoom-out-95 data-open:zoom-in-95 fixed inset-x-0 bottom-0 z-50 flex max-h-[85dvh] w-full max-w-none flex-col p-0 text-ui-md duration-(--motion-fast) outline-none sm:top-16 sm:bottom-auto sm:left-1/2 sm:max-h-[calc(100dvh-5rem)] sm:w-full sm:max-w-md sm:-translate-x-1/2',
           className
         )}
         {...props}
       >
-        {children}
-        {showCloseButton && (
-          <DialogPrimitive.Close data-slot="dialog-close" asChild>
-            <Button variant="ghost" className="absolute top-4 right-4" size="icon-sm">
-              <XIcon
-              />
-              <span className="sr-only">Close</span>
-            </Button>
-          </DialogPrimitive.Close>
-        )}
+        <div className="flex max-h-[inherit] w-full flex-col overflow-hidden rounded-t-xl bg-(--cf-surface-elevated) p-1.5 shadow-(--shadow-dialog) ring-1 ring-(--cf-line-overlay) sm:rounded-xl">
+          <div className="flex min-h-0 w-full flex-1 flex-col overflow-hidden rounded-lg bg-card ring-1 ring-(--cf-surface-fill)">
+            {content}
+          </div>
+          {footer}
+          {showCloseButton && (
+            <DialogPrimitive.Close data-slot="dialog-close" asChild>
+              <Button variant="ghost" className="absolute top-3.5 right-3.5 z-10" size="icon-sm">
+                <XIcon />
+                <span className="sr-only">Close</span>
+              </Button>
+            </DialogPrimitive.Close>
+          )}
+        </div>
       </DialogPrimitive.Content>
     </DialogPortal>
   )
@@ -93,7 +101,18 @@ function DialogHeader(params: React.ComponentProps<'div'>) {
   return (
     <div
       data-slot="dialog-header"
-      className={mergeClassNames('gap-2 flex flex-col', className)}
+      className={mergeClassNames('flex shrink-0 flex-col gap-1.5 px-4 py-4 pr-12', className)}
+      {...props}
+    />
+  )
+}
+
+function DialogBody(params: React.ComponentProps<'div'>) {
+  const { className, ...props } = params
+  return (
+    <div
+      data-slot="dialog-body"
+      className={mergeClassNames('min-h-0 flex-1 scroll-pb-2 overflow-y-auto px-4 py-4', className)}
       {...props}
     />
   )
@@ -110,7 +129,9 @@ function DialogFooter(params: React.ComponentProps<'div'> & DialogFooterParams) 
     <div
       data-slot="dialog-footer"
       className={mergeClassNames(
-        'gap-2 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end',
+        'flex shrink-0 flex-col-reverse gap-2 bg-(--cf-surface-elevated) px-4 pt-3 pb-3 sm:flex-row sm:justify-end sm:px-4',
+        // 移动端底部弹层：按钮铺满整行，主操作在 DOM 末尾但在视觉上方
+        '[&>*]:w-full sm:[&>*]:w-auto',
         className
       )}
       {...props}
@@ -133,7 +154,7 @@ function DialogTitle(params: React.ComponentProps<typeof DialogPrimitive.Title>)
   return (
     <DialogPrimitive.Title
       data-slot="dialog-title"
-      className={mergeClassNames('leading-none font-medium', className)}
+      className={mergeClassNames('text-[1rem] font-semibold leading-6 tracking-[-0.01em]', className)}
       {...props}
     />
   )
@@ -147,7 +168,7 @@ function DialogDescription(params: React.ComponentProps<typeof DialogPrimitive.D
   return (
     <DialogPrimitive.Description
       data-slot="dialog-description"
-      className={mergeClassNames('text-muted-foreground *:[a]:hover:text-foreground text-sm *:[a]:underline *:[a]:underline-offset-3', className)}
+      className={mergeClassNames('text-muted-foreground *:[a]:hover:text-foreground text-ui-md *:[a]:underline *:[a]:underline-offset-3', className)}
       {...props}
     />
   )
@@ -155,6 +176,7 @@ function DialogDescription(params: React.ComponentProps<typeof DialogPrimitive.D
 
 export {
   Dialog,
+  DialogBody,
   DialogClose,
   DialogContent,
   DialogDescription,

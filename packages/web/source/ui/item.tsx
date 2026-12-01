@@ -38,7 +38,7 @@ function ItemSeparator(params: React.ComponentProps<typeof Separator>) {
 }
 
 const itemVariants = cva(
-  "[a]:hover:bg-muted rounded-md border text-sm w-full group/item focus-visible:border-ring focus-visible:ring-ring/50 flex items-center flex-wrap outline-none transition-colors duration-100 focus-visible:ring-[3px] [a]:transition-colors",
+  "[a]:hover:bg-muted rounded-(--radius-ui-md) border text-ui-md w-full group/item focus-visible:border-ring focus-visible:ring-ring/50 flex items-center flex-wrap outline-none transition-colors duration-(--motion-fast) focus-visible:ring-2 [a]:transition-colors",
   {
     variants: {
       variant: {

@@ -176,7 +176,7 @@ function ChartTooltipContent(params: ChartTooltipContentParams & React.Component
   const nestLabel = payload.length === 1 && indicator !== 'dot'
 
   return (
-    <div className={mergeClassNames('border-border/50 bg-background gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs shadow-xl grid min-w-[8rem] items-start', className)}>
+    <div className={mergeClassNames('border-border/50 bg-background gap-1.5 rounded-(--radius-ui-md) border px-2.5 py-1.5 text-ui-xs shadow-(--shadow-overlay) grid min-w-[8rem] items-start', className)}>
       {!nestLabel ? tooltipLabel : null}
       <div className="grid gap-1.5">
         {payload
@@ -204,7 +204,7 @@ function ChartTooltipContent(params: ChartTooltipContentParams & React.Component
                       !hideIndicator && (
                         <div
                           className={mergeClassNames(
-                            'shrink-0 rounded-[2px] border-(--color-border) bg-(--color-bg)',
+                            'shrink-0 rounded-(--radius-ui-2xs) border-(--color-border) bg-(--color-bg)',
                             {
                               'h-2.5 w-2.5': indicator === 'dot',
                               'w-1': indicator === 'line',
@@ -264,7 +264,7 @@ function ChartLegendContent(params: ChartLegendContentParams & React.ComponentPr
                 <itemConfig.icon />
               ) : (
                 <div
-                  className="h-2 w-2 shrink-0 rounded-[2px]"
+                  className="h-2 w-2 shrink-0 rounded-(--radius-ui-2xs)"
                   style={{
                     backgroundColor: item.color,
                   }}

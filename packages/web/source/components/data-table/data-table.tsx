@@ -1,0 +1,530 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  ArrowDownIcon,
+  ArrowUpDownIcon,
+  ArrowUpIcon,
+  FilterIcon,
+  GripVerticalIcon,
+  RotateCcwIcon,
+  Columns3Icon,
+  SearchIcon,
+  XIcon,
+} from 'lucide-react'
+
+import { Button } from '../../ui/button.js'
+import { Checkbox } from '../../ui/checkbox.js'
+import { Input } from '../../ui/input.js'
+import { Popover, PopoverContent, PopoverTrigger } from '../../ui/popover.js'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js'
+import { mergeClassNames } from '../../utils/merge-class-names/index.js'
+
+import type { ReactNode } from 'react'
+
+export type DataTableSortOrder = 'asc' | 'desc'
+
+export interface DataTableSort {
+  readonly key: string
+  readonly order: DataTableSortOrder
+}
+
+/**
+ * 一列的定义。
+ *
+ * `sortValue` / `filterValue` 决定这一列能否排序 / 参与筛选：
+ * 没有提供对应取值函数的列仍然可以展示，但不会出现在排序与筛选中。
+ */
+export interface DataTableColumn<T> {
+  /** 列唯一键，也是持久化顺序与显隐的标识 */
+  readonly key: string
+  readonly header: ReactNode
+  readonly cell: (row: T) => ReactNode
+  /** 排序取值；返回 undefined 的行排在最后 */
+  readonly sortValue?: (row: T) => string | number | null | undefined
+  /** 筛选/搜索取值；缺省表示该列不参与筛选 */
+  readonly filterValue?: (row: T) => string | number | null | undefined
+  /** 文本对齐，默认左对齐 */
+  readonly align?: 'left' | 'right'
+  /** 额外单元格 className */
+  readonly className?: string
+  readonly headerClassName?: string
+  /** 初始不展示（仍可在列设置里打开） */
+  readonly defaultHidden?: boolean
+  /** 是否允许在列设置里隐藏；操作列通常是 false */
+  readonly canHide?: boolean
+  /** 是否允许拖动排序；操作列通常是 false */
+  readonly draggable?: boolean
+  /** 固定最小宽度，避免窄屏被压扁 */
+  readonly minWidth?: number
+}
+
+export interface DataTableLabels {
+  readonly columns: string
+  readonly reset: string
+  readonly search: string
+  readonly filter: string
+  readonly filterPlaceholder: string
+  readonly clearFilter: string
+  readonly clearAllFilters: string
+  /** 筛选生效时的本页结果提示；服务端分页总数不会因本页筛选而改变 */
+  readonly filteredSummary?: (visible: number, total: number) => string
+  readonly sortAsc: string
+  readonly sortDesc: string
+  readonly noResult: string
+}
+
+export interface DataTableProps<T> {
+  readonly columns: readonly DataTableColumn<T>[]
+  readonly rows: readonly T[]
+  readonly rowKey: (row: T) => string
+  /** localStorage 键；不同表必须唯一 */
+  readonly storageKey: string
+  readonly labels: DataTableLabels
+  readonly loading?: boolean
+  readonly empty?: ReactNode
+  /** 工具栏右侧的操作（刷新、新建等） */
+  readonly toolbar?: ReactNode
+  /** 表格底部的附加内容（分页等），与表格共用一个卡片 */
+  readonly footer?: ReactNode
+  /** 是否显示全局搜索框 */
+  readonly searchable?: boolean
+  readonly skeletonRows?: number
+  readonly className?: string
+}
+
+interface TablePreference {
+  order?: string[]
+  hidden?: string[]
+}
+
+/** 列顺序 / 显隐是纯界面偏好，按表持久化；坏数据直接忽略 */
+function readPreference(storageKey: string): TablePreference {
+  if (typeof window === 'undefined') return {}
+  try {
+    const raw = window.localStorage.getItem(`common-web.table.${storageKey}`)
+    if (!raw) return {}
+    const parsed: unknown = JSON.parse(raw)
+    if (typeof parsed !== 'object' || parsed === null) return {}
+    const value = parsed as TablePreference
+    return {
+      order: Array.isArray(value.order) ? value.order.filter(item => typeof item === 'string') : undefined,
+      hidden: Array.isArray(value.hidden) ? value.hidden.filter(item => typeof item === 'string') : undefined,
+    }
+  } catch {
+    return {}
+  }
+}
+
+function writePreference(storageKey: string, value: TablePreference): void {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.setItem(`common-web.table.${storageKey}`, JSON.stringify(value))
+  } catch {
+    // 隐私模式或配额满：偏好降级为本次会话内生效
+  }
+}
+
+function defaultOrder<T>(columns: readonly DataTableColumn<T>[]): string[] {
+  return columns.map(column => column.key)
+}
+
+function defaultHidden<T>(columns: readonly DataTableColumn<T>[]): string[] {
+  return columns.filter(column => column.defaultHidden).map(column => column.key)
+}
+
+function includesKeyword(value: unknown, keyword: string): boolean {
+  if (value === null || value === undefined) return false
+  return String(value).toLocaleLowerCase().includes(keyword)
+}
+
+export function DataTable<T>(props: DataTableProps<T>) {
+  const {
+    columns,
+    rows,
+    rowKey,
+    storageKey,
+    labels,
+    loading = false,
+    empty = null,
+    toolbar,
+    footer,
+    searchable = true,
+    skeletonRows = 6,
+    className,
+  } = props
+
+  const initial = useRef<TablePreference>(readPreference(storageKey))
+  const [order, setOrder] = useState<string[]>(() => {
+    const known = new Set(defaultOrder(columns))
+    const stored = (initial.current.order ?? []).filter(key => known.has(key))
+    const missing = defaultOrder(columns).filter(key => !stored.includes(key))
+    return [...stored, ...missing]
+  })
+  const [hidden, setHidden] = useState<string[]>(() => initial.current.hidden ?? defaultHidden(columns))
+  const [sort, setSort] = useState<DataTableSort | null>(null)
+  const [search, setSearch] = useState('')
+  const [filters, setFilters] = useState<Record<string, string>>({})
+  const [draggingKey, setDraggingKey] = useState<string | null>(null)
+  const [dropTargetKey, setDropTargetKey] = useState<string | null>(null)
+
+  // 列定义增删（例如权限变化）时补齐顺序，避免新列永远不出现
+  useEffect(() => {
+    const known = new Set(columns.map(column => column.key))
+    setOrder(current => {
+      const kept = current.filter(key => known.has(key))
+      const missing = defaultOrder(columns).filter(key => !kept.includes(key))
+      return missing.length === 0 ? current : [...kept, ...missing]
+    })
+    setHidden(current => current.filter(key => known.has(key)))
+  }, [columns])
+
+  const persist = (nextOrder: string[], nextHidden: string[]) => {
+    writePreference(storageKey, { order: nextOrder, hidden: nextHidden })
+  }
+
+  const columnMap = useMemo(() => {
+    const map = new Map<string, DataTableColumn<T>>()
+    for (const column of columns) map.set(column.key, column)
+    return map
+  }, [columns])
+
+  const orderedColumns = useMemo(
+    () => order.map(key => columnMap.get(key)).filter((column): column is DataTableColumn<T> => column !== undefined),
+    [order, columnMap],
+  )
+
+  const visibleColumns = useMemo(
+    () => orderedColumns.filter(column => !hidden.includes(column.key)),
+    [orderedColumns, hidden],
+  )
+
+  const activeFilters = Object.entries(filters).filter(([, value]) => value.trim() !== '')
+  const keyword = search.trim().toLocaleLowerCase()
+
+  const filteredRows = useMemo(() => {
+    let result = [...rows]
+
+    if (keyword !== '') {
+      const searchableColumns = columns.filter(column => column.filterValue)
+      result = result.filter(row =>
+        searchableColumns.some(column => includesKeyword(column.filterValue?.(row), keyword)),
+      )
+    }
+
+    for (const [key, value] of activeFilters) {
+      const column = columnMap.get(key)
+      if (!column?.filterValue) continue
+      const needle = value.trim().toLocaleLowerCase()
+      result = result.filter(row => includesKeyword(column.filterValue?.(row), needle))
+    }
+
+    if (sort) {
+      const column = columnMap.get(sort.key)
+      if (column?.sortValue) {
+        const direction = sort.order === 'asc' ? 1 : -1
+        result = result.sort((left, right) => {
+          const a = column.sortValue?.(left)
+          const b = column.sortValue?.(right)
+          if (a === b) return 0
+          // 空值始终沉底，升序降序都不打断视线
+          if (a === null || a === undefined) return 1
+          if (b === null || b === undefined) return -1
+          if (typeof a === 'number' && typeof b === 'number') return (a - b) * direction
+          return String(a).localeCompare(String(b), 'zh-Hans-CN') * direction
+        })
+      }
+    }
+
+    return result
+  }, [rows, keyword, activeFilters, sort, columnMap])
+
+  const toggleSort = (column: DataTableColumn<T>) => {
+    if (!column.sortValue) return
+    setSort(current => {
+      if (current?.key !== column.key) return { key: column.key, order: 'asc' }
+      if (current.order === 'asc') return { key: column.key, order: 'desc' }
+      return null
+    })
+  }
+
+  const toggleColumn = (key: string, visible: boolean) => {
+    setHidden(current => {
+      const next = visible ? current.filter(item => item !== key) : [...current, key]
+      persist(order, next)
+      return next
+    })
+  }
+
+  const reset = () => {
+    const nextOrder = defaultOrder(columns)
+    const nextHidden = defaultHidden(columns)
+    setOrder(nextOrder)
+    setHidden(nextHidden)
+    persist(nextOrder, nextHidden)
+  }
+
+  const moveColumn = (fromKey: string, toKey: string) => {
+    if (fromKey === toKey) return
+    setOrder(current => {
+      const next = [...current]
+      const from = next.indexOf(fromKey)
+      const to = next.indexOf(toKey)
+      if (from < 0 || to < 0) return current
+      next.splice(from, 1)
+      next.splice(to, 0, fromKey)
+      persist(next, hidden)
+      return next
+    })
+  }
+
+  const setFilter = (key: string, value: string) => {
+    setFilters(current => {
+      const next = { ...current }
+      if (value.trim() === '') delete next[key]
+      else next[key] = value
+      return next
+    })
+  }
+
+  const colSpan = Math.max(visibleColumns.length, 1)
+
+  const renderSortIcon = (column: DataTableColumn<T>) => {
+    if (!column.sortValue) return null
+    if (sort?.key !== column.key) return <ArrowUpDownIcon className="size-3 text-muted-foreground/50" aria-hidden="true" />
+    if (sort.order === 'asc') return <ArrowUpIcon className="size-3" aria-hidden="true" />
+    return <ArrowDownIcon className="size-3" aria-hidden="true" />
+  }
+
+  return (
+    <div className={mergeClassNames('surface-card overflow-hidden', className)}>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          {searchable && (
+            <div className="relative w-full max-w-64">
+              <SearchIcon className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+              <Input
+                value={search}
+                onChange={event => setSearch(event.target.value)}
+                placeholder={labels.search}
+                aria-label={labels.search}
+                className="h-8 bg-background pl-8 text-ui-xs"
+              />
+            </div>
+          )}
+          {activeFilters.length > 0 && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="gap-1.5 text-ui-xs text-muted-foreground"
+              onClick={() => setFilters({})}
+            >
+              <XIcon className="size-3.5" aria-hidden="true" />
+              {labels.clearAllFilters}
+            </Button>
+          )}
+          {(keyword !== '' || activeFilters.length > 0) && labels.filteredSummary && (
+            <span className="shrink-0 text-ui-2xs tabular-nums text-muted-foreground">
+              {labels.filteredSummary(filteredRows.length, rows.length)}
+            </span>
+          )}
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          {toolbar}
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button type="button" variant="outline" size="sm" className="gap-1.5 text-ui-xs">
+                <Columns3Icon className="size-3.5" aria-hidden="true" />
+                {labels.columns}
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="end" className="w-56 p-2">
+              <div className="flex items-center justify-between px-1.5 pb-1.5">
+                <span className="text-ui-xs font-medium text-muted-foreground">{labels.columns}</span>
+                <Button type="button" variant="ghost" size="sm" className="h-6 gap-1 px-1.5 text-ui-2xs" onClick={reset}>
+                  <RotateCcwIcon className="size-3" aria-hidden="true" />
+                  {labels.reset}
+                </Button>
+              </div>
+              <div className="max-h-64 space-y-0.5 overflow-y-auto">
+                {orderedColumns.map(column => {
+                  const hideable = column.canHide !== false
+                  const checked = !hidden.includes(column.key)
+                  return (
+                    <label
+                      key={column.key}
+                      className={mergeClassNames(
+                        'flex items-center gap-2 rounded-(--radius-ui-xs) px-1.5 py-1.5 text-ui-xs',
+                        hideable ? 'cursor-pointer hover:bg-muted/60' : 'cursor-not-allowed opacity-60',
+                      )}
+                    >
+                      <Checkbox
+                        checked={checked}
+                        disabled={!hideable || (checked && visibleColumns.length <= 1)}
+                        onCheckedChange={value => toggleColumn(column.key, value === true)}
+                      />
+                      <span className="min-w-0 flex-1 truncate">{column.header}</span>
+                    </label>
+                  )
+                })}
+              </div>
+            </PopoverContent>
+          </Popover>
+        </div>
+      </div>
+
+      {/* 与 Cloudflare 控制台一致：单元格用 12px 内边距，保证 1274 宽度下核心列不被挤出 */}
+      <Table className="[&_td]:px-3 [&_th]:px-3">
+        <TableHeader>
+          <TableRow>
+            {visibleColumns.map((column) => {
+              const sortable = Boolean(column.sortValue)
+              const filterable = Boolean(column.filterValue)
+              const activeFilter = (filters[column.key] ?? '').trim() !== ''
+              const ariaSort = sort?.key === column.key
+                ? (sort.order === 'asc' ? 'ascending' : 'descending')
+                : 'none'
+              const draggable = column.draggable !== false
+
+              return (
+                <TableHead
+                  key={column.key}
+                  aria-sort={sortable ? ariaSort : undefined}
+                  style={column.minWidth === undefined ? undefined : { minWidth: column.minWidth }}
+                  className={mergeClassNames(
+                    'group/head select-none',
+                    column.align === 'right' && 'text-right',
+                    column.headerClassName,
+                    draggingKey === column.key && 'opacity-50',
+                    dropTargetKey === column.key && draggingKey !== column.key && 'bg-muted/60',
+                  )}
+                  draggable={draggable}
+                  onDragStart={(event) => {
+                    if (!draggable) return
+                    setDraggingKey(column.key)
+                    event.dataTransfer.effectAllowed = 'move'
+                    event.dataTransfer.setData('text/plain', column.key)
+                  }}
+                  onDragOver={(event) => {
+                    if (!draggingKey || draggingKey === column.key) return
+                    event.preventDefault()
+                    setDropTargetKey(column.key)
+                  }}
+                  onDragLeave={() => setDropTargetKey(current => (current === column.key ? null : current))}
+                  onDrop={(event) => {
+                    event.preventDefault()
+                    const from = draggingKey ?? event.dataTransfer.getData('text/plain')
+                    if (from) moveColumn(from, column.key)
+                    setDraggingKey(null)
+                    setDropTargetKey(null)
+                  }}
+                  onDragEnd={() => {
+                    setDraggingKey(null)
+                    setDropTargetKey(null)
+                  }}
+                >
+                  <div className={mergeClassNames('flex min-w-0 items-center gap-1', column.align === 'right' && 'justify-end')}>
+                    {draggable && (
+                      <GripVerticalIcon
+                        className="hidden size-3 shrink-0 cursor-grab text-muted-foreground/40 group-hover/head:block"
+                        aria-hidden="true"
+                      />
+                    )}
+                    {sortable ? (
+                      <button
+                        type="button"
+                        onClick={() => toggleSort(column)}
+                        className="flex min-w-0 items-center gap-1 rounded-(--radius-ui-xs) px-0.5 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                        title={sort?.key === column.key && sort.order === 'asc' ? labels.sortDesc : labels.sortAsc}
+                      >
+                        <span className="truncate">{column.header}</span>
+                        {renderSortIcon(column)}
+                      </button>
+                    ) : (
+                      <span className="truncate">{column.header}</span>
+                    )}
+                    {filterable && (
+                      <Popover>
+                        <PopoverTrigger asChild>
+                          <button
+                            type="button"
+                            aria-label={labels.filter}
+                            className={mergeClassNames(
+                              'rounded-(--radius-ui-xs) p-0.5 outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring',
+                              activeFilter ? 'text-brand' : 'text-muted-foreground/40 hover:text-muted-foreground',
+                            )}
+                          >
+                            <FilterIcon className="size-3" aria-hidden="true" />
+                          </button>
+                        </PopoverTrigger>
+                        <PopoverContent align="start" className="w-56 p-2">
+                          <div className="space-y-2">
+                            <p className="px-0.5 text-ui-2xs font-medium text-muted-foreground">{labels.filter}</p>
+                            <Input
+                              autoFocus
+                              value={filters[column.key] ?? ''}
+                              onChange={event => setFilter(column.key, event.target.value)}
+                              placeholder={labels.filterPlaceholder}
+                              aria-label={`${labels.filter}: ${String(column.header)}`}
+                              className="h-8 text-ui-xs"
+                            />
+                            {activeFilter && (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                className="h-7 w-full justify-start gap-1.5 px-1.5 text-ui-xs"
+                                onClick={() => setFilter(column.key, '')}
+                              >
+                                <XIcon className="size-3.5" aria-hidden="true" />
+                                {labels.clearFilter}
+                              </Button>
+                            )}
+                          </div>
+                        </PopoverContent>
+                      </Popover>
+                    )}
+                  </div>
+                </TableHead>
+              )
+            })}
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {loading && rows.length === 0 ? (
+            Array.from({ length: skeletonRows }).map((_, rowIndex) => (
+              <TableRow key={`skeleton-${rowIndex}`}>
+                {visibleColumns.map(column => (
+                  <TableCell key={column.key} className={column.className}>
+                    <div className="h-4 w-full max-w-40 animate-pulse rounded bg-muted" />
+                  </TableCell>
+                ))}
+              </TableRow>
+            ))
+          ) : filteredRows.length === 0 ? (
+            <TableRow className="hover:bg-transparent">
+              <TableCell colSpan={colSpan} className="px-4 py-10">
+                {rows.length === 0 ? empty : (
+                  <p className="text-center text-ui-sm text-muted-foreground">{labels.noResult}</p>
+                )}
+              </TableCell>
+            </TableRow>
+          ) : (
+            filteredRows.map((row) => (
+              <TableRow key={rowKey(row)}>
+                {visibleColumns.map(column => (
+                  <TableCell
+                    key={column.key}
+                    className={mergeClassNames(column.align === 'right' && 'text-right', column.className)}
+                  >
+                    {column.cell(row)}
+                  </TableCell>
+                ))}
+              </TableRow>
+            ))
+          )}
+        </TableBody>
+      </Table>
+      {footer}
+    </div>
+  )
+}

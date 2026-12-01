@@ -15,9 +15,9 @@ type CardParams = {
 }
 
 const cardVariantClasses = {
-  default: 'border-border bg-card border',
-  muted: 'border-transparent bg-muted/50 border',
-  plain: 'border-transparent bg-transparent border',
+  default: 'bg-card shadow-(--shadow-card)',
+  muted: 'bg-muted/60',
+  plain: 'bg-transparent',
 } as const
 
 function Card(params: React.ComponentProps<'div'> & CardParams) {
@@ -28,7 +28,7 @@ function Card(params: React.ComponentProps<'div'> & CardParams) {
       data-size={size}
       data-variant={variant}
       className={mergeClassNames(
-        'text-card-foreground group/card flex flex-col gap-5 overflow-hidden rounded-xl py-5 text-sm has-[>img:first-child]:pt-0 data-[size=sm]:gap-4 data-[size=sm]:py-4 *:[img:first-child]:rounded-t-xl *:[img:last-child]:rounded-b-xl',
+        'text-card-foreground group/card flex flex-col overflow-hidden rounded-(--radius-ui-md) text-ui-sm *:[img:first-child]:rounded-t-(--radius-ui-md) *:[img:last-child]:rounded-b-(--radius-ui-md)',
         cardVariantClasses[variant],
         className,
       )}
@@ -43,7 +43,7 @@ function CardHeader(params: React.ComponentProps<'div'>) {
     <div
       data-slot="card-header"
       className={mergeClassNames(
-        'gap-1 rounded-t-xl px-5 group-data-[size=sm]/card:px-4 [.border-b]:pb-5 group-data-[size=sm]/card:[.border-b]:pb-4 group/card-header @container/card-header grid auto-rows-min items-start has-data-[slot=card-action]:grid-cols-[1fr_auto] has-data-[slot=card-description]:grid-rows-[auto_auto]',
+        'group/card-header @container/card-header flex flex-col gap-1 bg-(--cf-surface-elevated) px-4 py-4 group-data-[size=sm]/card:px-3 group-data-[size=sm]/card:py-3',
         className,
       )}
       {...props}
@@ -56,7 +56,7 @@ function CardTitle(params: React.ComponentProps<'div'>) {
   return (
     <div
       data-slot="card-title"
-      className={mergeClassNames('text-sm leading-normal font-medium group-data-[size=sm]/card:text-[13px]', className)}
+      className={mergeClassNames('text-ui-md font-medium text-muted-foreground group-data-[size=sm]/card:text-ui-sm', className)}
       {...props}
     />
   )
@@ -64,7 +64,7 @@ function CardTitle(params: React.ComponentProps<'div'>) {
 
 function CardDescription(params: React.ComponentProps<'div'>) {
   const { className, ...props } = params
-  return <div data-slot="card-description" className={mergeClassNames('text-muted-foreground text-[13px] leading-5', className)} {...props} />
+  return <div data-slot="card-description" className={mergeClassNames('text-muted-foreground text-ui-sm', className)} {...props} />
 }
 
 function CardAction(params: React.ComponentProps<'div'>) {
@@ -72,7 +72,7 @@ function CardAction(params: React.ComponentProps<'div'>) {
   return (
     <div
       data-slot="card-action"
-      className={mergeClassNames('col-start-2 row-span-2 row-start-1 self-start justify-self-end', className)}
+      className={mergeClassNames('ml-auto self-start', className)}
       {...props}
     />
   )
@@ -80,7 +80,7 @@ function CardAction(params: React.ComponentProps<'div'>) {
 
 function CardContent(params: React.ComponentProps<'div'>) {
   const { className, ...props } = params
-  return <div data-slot="card-content" className={mergeClassNames('px-5 group-data-[size=sm]/card:px-4', className)} {...props} />
+  return <div data-slot="card-content" className={mergeClassNames('px-4 py-4 group-data-[size=sm]/card:px-3 group-data-[size=sm]/card:py-3', className)} {...props} />
 }
 
 function CardFooter(params: React.ComponentProps<'div'>) {
@@ -88,7 +88,7 @@ function CardFooter(params: React.ComponentProps<'div'>) {
   return (
     <div
       data-slot="card-footer"
-      className={mergeClassNames('px-5 pb-5 group-data-[size=sm]/card:pb-4 flex items-center [.border-t]:pt-5 group-data-[size=sm]/card:[.border-t]:pt-4', className)}
+      className={mergeClassNames('flex items-center px-4 py-3 group-data-[size=sm]/card:px-3', className)}
       {...props}
     />
   )

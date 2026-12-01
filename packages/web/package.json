@@ -26,6 +26,14 @@
       "types": "./output/components/can/index.d.ts",
       "default": "./output/components/can/index.js"
     },
+    "./components/command-palette": {
+      "types": "./output/components/command-palette/index.d.ts",
+      "default": "./output/components/command-palette/index.js"
+    },
+    "./components/data-table": {
+      "types": "./output/components/data-table/index.d.ts",
+      "default": "./output/components/data-table/index.js"
+    },
     "./components/filter-bar": {
       "types": "./output/components/filter-bar/index.d.ts",
       "default": "./output/components/filter-bar/index.js"
@@ -41,6 +49,10 @@
     "./components/json-view/lazy": {
       "types": "./output/components/json-view/lazy/index.d.ts",
       "default": "./output/components/json-view/lazy/index.js"
+    },
+    "./components/json-schema-editor": {
+      "types": "./output/components/json-schema-editor/index.d.ts",
+      "default": "./output/components/json-schema-editor/index.js"
     },
     "./components/list-actions": {
       "types": "./output/components/list-actions/index.d.ts",
@@ -61,6 +73,10 @@
     "./components/pagination": {
       "types": "./output/components/pagination/index.d.ts",
       "default": "./output/components/pagination/index.js"
+    },
+    "./components/reference-tag": {
+      "types": "./output/components/reference-tag/index.d.ts",
+      "default": "./output/components/reference-tag/index.js"
     },
     "./components/route-pending-indicator": {
       "types": "./output/components/route-pending-indicator/index.d.ts",

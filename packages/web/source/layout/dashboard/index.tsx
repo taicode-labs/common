@@ -21,7 +21,7 @@ export function DashboardLayout(props: DashboardLayoutProps) {
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {header}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <div className="@container/main flex min-w-0 flex-1 flex-col gap-2">{children}</div>
+          <div className="@container/main flex min-w-0 flex-1 flex-col">{children}</div>
         </div>
       </div>
     </>
@@ -42,20 +42,24 @@ export interface DashboardShellProps {
  * 包含响应式侧边栏 + 内容区，开箱即用
  */
 export function DashboardShell(props: DashboardShellProps) {
-  const { sidebar, header, children, sidebarWidth = 60, headerHeight = 12, className } = props
+  const { sidebar, header, children, sidebarWidth, headerHeight, className } = props
 
   const style = {
-    '--sidebar-width': `calc(var(--spacing) * ${sidebarWidth})`,
-    '--header-height': `calc(var(--spacing) * ${headerHeight})`,
+    '--sidebar-width': sidebarWidth === undefined
+      ? 'var(--layout-sidebar-width)'
+      : `calc(var(--spacing) * ${sidebarWidth})`,
+    '--header-height': headerHeight === undefined
+      ? 'var(--layout-header-height)'
+      : `calc(var(--spacing) * ${headerHeight})`,
   } as CSSProperties
 
   return (
     <SidebarProvider style={style}>
       {sidebar}
-      <SidebarInset className={mergeClassNames('min-w-0', className)}>
+      <SidebarInset className={mergeClassNames('min-w-0 bg-background', className)}>
         {header}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <div className="@container/main flex min-w-0 flex-1 flex-col gap-2">{children}</div>
+          <div className="@container/main flex min-w-0 flex-1 flex-col">{children}</div>
         </div>
       </SidebarInset>
     </SidebarProvider>
@@ -71,6 +75,11 @@ export interface DashboardContentProps {
   back?: ReactNode
   toolbar?: ReactNode
   filters?: ReactNode
+  /**
+   * 页面二级导航，例如分区 tab。与 Cloudflare 一致，它和筛选、页面动作
+   * 共用内容区顶部的一行，而不是单独占据一条带底边线的导航带。
+   */
+  navigation?: ReactNode
   children: ReactNode
   /**
    * 渲染隐藏的假输入框，防止浏览器自动填充
@@ -82,31 +91,42 @@ export interface DashboardContentProps {
 export function DashboardMain(props: ComponentProps<'div'>) {
   const { className, ...rest } = props
 
-  return <div className={mergeClassNames('w-full min-w-0 px-4 lg:px-6', className)} {...rest} />
+  return (
+    <div
+      className={mergeClassNames(
+        'w-full min-w-0 px-(--layout-page-gutter) sm:px-(--layout-page-gutter-md)',
+        className,
+      )}
+      {...rest}
+    />
+  )
 }
 
 export function DashboardContent(props: DashboardContentProps) {
-  const { title, description, back, toolbar, filters, children, antiAutoFill = false } = props
+  const { title, back, toolbar, filters, navigation, children, antiAutoFill = false } = props
 
   return (
-    <div className="flex min-w-0 flex-col gap-4 pb-4 md:gap-5">
-      {/* 页头只承担「这一页是什么」：标题 + 一行说明 + 操作。导航交给面包屑，这里不再放返回入口 */}
-      <div className="flex flex-col gap-2.5 border-b px-4 py-3 lg:px-6">
+    <div className="flex min-w-0 flex-1 flex-col pb-6">
+      {/*
+       * 页面身份已经由顶栏面包屑表达，这里不再重复一个同名的特大标题。
+       * 页头只保留筛选条和页面级操作，并让它们共用一行，首屏直接进入内容。
+       */}
+      <h1 className="sr-only">{title}</h1>
+      <div className="flex w-full flex-col gap-2 px-(--layout-page-gutter) pt-2.5 sm:px-(--layout-page-gutter-md)">
         {back}
-        <div className="flex min-w-0 items-center justify-between gap-3">
-          <div className="min-w-0 flex-1">
-            <h1 className="truncate text-base font-semibold leading-6 tracking-tight">{title}</h1>
-            {description && (
-              <p className="mt-0.5 line-clamp-2 text-[13px] leading-5 text-muted-foreground">
-                {description}
-              </p>
+        {(navigation !== undefined || filters !== undefined || toolbar !== undefined) && (
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 lg:flex-nowrap">
+            {filters && <div className="min-w-0">{filters}</div>}
+            {navigation !== undefined && (
+              <div className="flex min-w-0 shrink-0 items-center overflow-x-auto overflow-y-hidden">
+                {navigation}
+              </div>
             )}
+            {toolbar && <div className="ml-auto flex shrink-0 flex-nowrap items-center justify-end gap-2">{toolbar}</div>}
           </div>
-          {toolbar && <div className="flex min-h-8 shrink-0 items-center justify-end gap-2">{toolbar}</div>}
-        </div>
-        {filters && <div className="flex flex-col gap-2">{filters}</div>}
+        )}
       </div>
-      <DashboardMain className="space-y-4 md:space-y-5">{children}</DashboardMain>
+      <DashboardMain className="space-y-(--layout-content-gap) pt-(--layout-content-gap)">{children}</DashboardMain>
       {antiAutoFill && (
         <>
           <input type="text" name="fake-username" autoComplete="off" tabIndex={-1} style={{ position: 'absolute', top: -1000, left: -1000 }} />

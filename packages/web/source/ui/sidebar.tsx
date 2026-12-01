@@ -52,9 +52,9 @@ type SidebarProviderParams = {
 
 const SIDEBAR_COOKIE_NAME = 'sidebar_state'
 const SIDEBAR_COOKIE_MAX_AGE = 60 * 60 * 24 * 7
-const SIDEBAR_WIDTH = '16rem'
-const SIDEBAR_WIDTH_MOBILE = '18rem'
-const SIDEBAR_WIDTH_ICON = '3rem'
+const SIDEBAR_WIDTH = 'var(--layout-sidebar-width)'
+const SIDEBAR_WIDTH_MOBILE = 'var(--layout-sidebar-mobile-width)'
+const SIDEBAR_WIDTH_ICON = 'var(--layout-sidebar-icon-width)'
 const SIDEBAR_KEYBOARD_SHORTCUT = 'b'
 
 type SidebarContextProps = {
@@ -149,7 +149,7 @@ function SidebarProvider(params: React.ComponentProps<'div'> & SidebarProviderPa
               ...style,
             } as React.CSSProperties
           }
-          className={mergeClassNames('group/sidebar-wrapper has-data-[variant=inset]:bg-sidebar flex min-h-svh w-full', className)}
+          className={mergeClassNames('group/sidebar-wrapper bg-sidebar has-data-[variant=inset]:bg-sidebar flex min-h-svh w-full', className)}
           {...props}
         >
           {children}
@@ -167,7 +167,7 @@ function Sidebar(params: React.ComponentProps<'div'> & SidebarParams) {
     return (
       <div
         data-slot="sidebar"
-        className={mergeClassNames('bg-sidebar text-sidebar-foreground flex h-full w-(--sidebar-width) flex-col', className)}
+        className={mergeClassNames('bg-sidebar text-sidebar-foreground flex h-full w-(--sidebar-width) flex-col border-r border-sidebar-border', className)}
         {...props}
       >
         {children}
@@ -183,7 +183,7 @@ function Sidebar(params: React.ComponentProps<'div'> & SidebarParams) {
           data-sidebar="sidebar"
           data-slot="sidebar"
           data-mobile="true"
-          className="bg-sidebar text-sidebar-foreground w-(--sidebar-width) p-0 [&>button]:hidden"
+          className="bg-sidebar text-sidebar-foreground w-(--sidebar-width) border-r border-sidebar-border p-0 [&>button]:hidden"
           style={
             {
               '--sidebar-width': SIDEBAR_WIDTH_MOBILE,
@@ -214,7 +214,7 @@ function Sidebar(params: React.ComponentProps<'div'> & SidebarParams) {
       <div
         data-slot="sidebar-gap"
         className={mergeClassNames(
-          'transition-[width] duration-200 ease-linear relative w-(--sidebar-width) bg-transparent',
+          'transition-[width] duration-(--motion-base) ease-(--ease-standard) relative w-(--sidebar-width) bg-transparent',
           'group-data-[collapsible=offcanvas]:w-0',
           'group-data-[side=right]:rotate-180',
           variant === 'floating' || variant === 'inset'
@@ -226,7 +226,7 @@ function Sidebar(params: React.ComponentProps<'div'> & SidebarParams) {
         data-slot="sidebar-container"
         data-side={side}
         className={mergeClassNames(
-          'fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) transition-[left,right,width] duration-200 ease-linear data-[side=left]:left-0 data-[side=left]:group-data-[collapsible=offcanvas]:left-[calc(var(--sidebar-width)*-1)] data-[side=right]:right-0 data-[side=right]:group-data-[collapsible=offcanvas]:right-[calc(var(--sidebar-width)*-1)] md:flex',
+          'fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) transition-[left,right,width] duration-(--motion-base) ease-(--ease-standard) data-[side=left]:left-0 data-[side=left]:group-data-[collapsible=offcanvas]:left-[calc(var(--sidebar-width)*-1)] data-[side=right]:right-0 data-[side=right]:group-data-[collapsible=offcanvas]:right-[calc(var(--sidebar-width)*-1)] md:flex',
           // Adjust the padding for floating and inset variants.
           variant === 'floating' || variant === 'inset'
             ? 'p-2 group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4))+2px)]'
@@ -238,7 +238,7 @@ function Sidebar(params: React.ComponentProps<'div'> & SidebarParams) {
         <div
           data-sidebar="sidebar"
           data-slot="sidebar-inner"
-          className="bg-sidebar group-data-[variant=floating]:ring-sidebar-border group-data-[variant=floating]:rounded-lg group-data-[variant=floating]:shadow-sm group-data-[variant=floating]:ring-1 flex size-full flex-col"
+          className="bg-sidebar group-data-[variant=floating]:ring-sidebar-border group-data-[variant=floating]:rounded-(--radius-ui-md) group-data-[variant=floating]:shadow-(--shadow-control) group-data-[variant=floating]:ring-1 flex size-full flex-col"
         >
           {children}
         </div>
@@ -302,7 +302,7 @@ function SidebarInset(params: React.ComponentProps<'main'>) {
     <main
       data-slot="sidebar-inset"
       className={mergeClassNames(
-        'bg-background md:peer-data-[variant=inset]:m-2 md:peer-data-[variant=inset]:ml-0 md:peer-data-[variant=inset]:rounded-xl md:peer-data-[variant=inset]:shadow-sm md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ml-2 relative flex w-full flex-1 flex-col',
+        'bg-background md:peer-data-[variant=inset]:m-2 md:peer-data-[variant=inset]:ml-0 md:peer-data-[variant=inset]:rounded-(--radius-ui-md) md:peer-data-[variant=inset]:shadow-(--shadow-control) md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ml-2 relative flex min-h-svh w-full flex-1 flex-col',
         className,
       )}
       {...props}
@@ -320,14 +320,14 @@ function SidebarInput(params: React.ComponentProps<typeof Input>) {
 function SidebarHeader(params: React.ComponentProps<'div'>) {
   const { className, ...props } = params
   return (
-    <div data-slot="sidebar-header" data-sidebar="header" className={mergeClassNames('gap-2 p-2 flex flex-col', className)} {...props} />
+    <div data-slot="sidebar-header" data-sidebar="header" className={mergeClassNames('gap-2 px-3 py-3 flex flex-col', className)} {...props} />
   )
 }
 
 function SidebarFooter(params: React.ComponentProps<'div'>) {
   const { className, ...props } = params
   return (
-    <div data-slot="sidebar-footer" data-sidebar="footer" className={mergeClassNames('gap-2 p-2 flex flex-col', className)} {...props} />
+    <div data-slot="sidebar-footer" data-sidebar="footer" className={mergeClassNames('gap-2 p-3 flex flex-col', className)} {...props} />
   )
 }
 
@@ -344,7 +344,7 @@ function SidebarContent(params: React.ComponentProps<'div'>) {
     <div
       data-slot="sidebar-content"
       data-sidebar="content"
-      className={mergeClassNames('no-scrollbar gap-2 flex min-h-0 flex-1 flex-col overflow-auto group-data-[collapsible=icon]:overflow-hidden', className)}
+      className={mergeClassNames('no-scrollbar gap-1 flex min-h-0 flex-1 flex-col overflow-auto px-2 group-data-[collapsible=icon]:overflow-hidden', className)}
       {...props}
     />
   )
@@ -353,7 +353,7 @@ function SidebarContent(params: React.ComponentProps<'div'>) {
 function SidebarGroup(params: React.ComponentProps<'div'>) {
   const { className, ...props } = params
   return (
-    <div data-slot="sidebar-group" data-sidebar="group" className={mergeClassNames('p-2 relative flex w-full min-w-0 flex-col', className)} {...props} />
+    <div data-slot="sidebar-group" data-sidebar="group" className={mergeClassNames('px-1 relative flex w-full min-w-0 flex-col', className)} {...props} />
   )
 }
 
@@ -366,7 +366,9 @@ function SidebarGroupLabel(params: React.ComponentProps<'div'> & SidebarGroupLab
       data-slot="sidebar-group-label"
       data-sidebar="group-label"
       className={mergeClassNames(
-        'text-sidebar-foreground/70 ring-sidebar-ring h-8 rounded-md px-2 text-xs font-medium transition-[margin,opacity] duration-200 ease-linear group-data-[collapsible=icon]:-mt-8 group-data-[collapsible=icon]:opacity-0 focus-visible:ring-2 [&>svg]:size-4 flex shrink-0 items-center outline-hidden [&>svg]:shrink-0',
+        // Cloudflare section label: 13px/15.29, 500, #737373,
+        // margin-top 16px / margin-bottom 8px, 12px horizontal padding.
+        'text-muted-foreground ring-sidebar-ring mt-4 mb-1.5 flex h-auto shrink-0 items-center rounded-(--radius-ui-sm) px-3 text-ui-sm leading-[15.29px] font-medium tracking-[-0.01em] transition-[margin,opacity] duration-(--motion-base) ease-(--ease-standard) group-data-[collapsible=icon]:-mt-8 group-data-[collapsible=icon]:opacity-0 focus-visible:ring-2 [&>svg]:size-4 outline-hidden [&>svg]:shrink-0',
         className,
       )}
       {...props}
@@ -401,7 +403,7 @@ function SidebarGroupContent(params: React.ComponentProps<'div'>) {
 function SidebarMenu(params: React.ComponentProps<'ul'>) {
   const { className, ...props } = params
   return (
-    <ul data-slot="sidebar-menu" data-sidebar="menu" className={mergeClassNames('gap-1 flex w-full min-w-0 flex-col', className)} {...props} />
+    <ul data-slot="sidebar-menu" data-sidebar="menu" className={mergeClassNames('gap-px flex w-full min-w-0 flex-col', className)} {...props} />
   )
 }
 
@@ -413,7 +415,7 @@ function SidebarMenuItem(params: React.ComponentProps<'li'>) {
 }
 
 const sidebarMenuButtonVariants = cva(
-  'ring-sidebar-ring hover:bg-sidebar-accent hover:text-sidebar-accent-foreground active:bg-sidebar-accent active:text-sidebar-accent-foreground data-active:bg-sidebar-accent data-active:text-sidebar-accent-foreground data-open:hover:bg-sidebar-accent data-open:hover:text-sidebar-accent-foreground gap-2 rounded-md p-2 text-left text-sm transition-[width,height,padding] group-has-data-[sidebar=menu-action]/menu-item:pr-8 group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-2! focus-visible:ring-2 data-active:font-medium peer/menu-button flex w-full items-center overflow-hidden outline-hidden group/menu-button disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 [&>span:last-child]:truncate [&_svg]:size-4 [&_svg]:shrink-0',
+  'ring-sidebar-ring hover:bg-sidebar-accent hover:text-sidebar-accent-foreground active:bg-sidebar-accent active:text-sidebar-accent-foreground data-active:bg-sidebar-accent data-active:text-sidebar-accent-foreground data-open:hover:bg-sidebar-accent data-open:hover:text-sidebar-accent-foreground gap-2 rounded-(--radius-ui-md) px-3 py-0 text-left text-ui-sm leading-[15.29px] font-medium tracking-[-0.01em] transition-[width,height,padding,background-color,color] duration-(--motion-fast) group-has-data-[sidebar=menu-action]/menu-item:pr-8 group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-2! focus-visible:ring-2 peer/menu-button flex w-full items-center overflow-hidden outline-hidden group/menu-button disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 [&>span:last-child]:truncate [&_svg]:size-4 [&_svg]:shrink-0',
   {
     variants: {
       variant: {
@@ -421,7 +423,7 @@ const sidebarMenuButtonVariants = cva(
         outline: 'bg-background hover:bg-sidebar-accent hover:text-sidebar-accent-foreground shadow-[0_0_0_1px_hsl(var(--sidebar-border))] hover:shadow-[0_0_0_1px_hsl(var(--sidebar-accent))]',
       },
       size: {
-        default: 'h-8 text-sm',
+        default: 'h-(--row-nav) text-ui-sm',
         sm: 'h-7 text-xs',
         lg: 'h-12 text-sm group-data-[collapsible=icon]:p-0!',
       },
