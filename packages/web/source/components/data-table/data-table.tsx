@@ -37,6 +37,13 @@ export interface DataTableSort {
 export interface DataTableColumn<T> {
   /** 列唯一键，也是持久化顺序与显隐的标识 */
   readonly key: string
+  /**
+   * 服务端排序字段。
+   *
+   * 列 key 负责界面顺序与显隐，排序字段可能和它不同（例如「事件类型」列按 classId 排）。
+   * 缺省时直接用列 key。
+   */
+  readonly sortKey?: string
   readonly header: ReactNode
   readonly cell: (row: T) => ReactNode
   /** 排序取值；返回 undefined 的行排在最后 */
@@ -96,6 +103,14 @@ export interface DataTableProps<T> {
    * - `external`：筛选与请求由页面 FilterBar 负责，表格只保留排序、列设置与拖拽
    */
   readonly filterMode?: 'local' | 'external'
+  /**
+   * 受控排序。
+   *
+   * 传入 `onSortChange` 后表头点击只上报排序意图，不再对当前页数据排序——
+   * 服务端分页的列表必须由请求结果决定顺序，否则会出现“只排了本页”的错觉。
+   */
+  readonly sort?: DataTableSort | null
+  readonly onSortChange?: (sort: DataTableSort | null) => void
   readonly skeletonRows?: number
   readonly className?: string
 }
@@ -140,6 +155,35 @@ function defaultHidden<T>(columns: readonly DataTableColumn<T>[]): string[] {
   return columns.filter(column => column.defaultHidden).map(column => column.key)
 }
 
+/**
+ * 合并「用户保存的顺序」与「当前列定义」。
+ *
+ * 新加的列不能直接追加到末尾：用户看到的会是「操作」列后面多长出来两列。
+ * 这里按列定义里的相对位置插入，新增列会出现在它声明的前一列之后。
+ */
+function mergeColumnOrder<T>(storedKeys: readonly string[], columns: readonly DataTableColumn<T>[]): string[] {
+  const defaults = defaultOrder(columns)
+  const known = new Set(defaults)
+  const result = storedKeys.filter(key => known.has(key))
+  if (result.length === 0) return defaults
+
+  defaults.forEach((key, index) => {
+    if (result.includes(key)) return
+
+    let insertAt = 0
+    for (let prev = index - 1; prev >= 0; prev--) {
+      const prevIndex = result.indexOf(defaults[prev])
+      if (prevIndex !== -1) {
+        insertAt = prevIndex + 1
+        break
+      }
+    }
+    result.splice(insertAt, 0, key)
+  })
+
+  return result
+}
+
 export function DataTable<T>(props: DataTableProps<T>) {
   const {
     columns,
@@ -153,19 +197,20 @@ export function DataTable<T>(props: DataTableProps<T>) {
     footer,
     searchable = true,
     filterMode = 'local',
+    sort: controlledSort,
+    onSortChange,
     skeletonRows = 6,
     className,
   } = props
 
   const initial = useRef<TablePreference>(readPreference(storageKey))
-  const [order, setOrder] = useState<string[]>(() => {
-    const known = new Set(defaultOrder(columns))
-    const stored = (initial.current.order ?? []).filter(key => known.has(key))
-    const missing = defaultOrder(columns).filter(key => !stored.includes(key))
-    return [...stored, ...missing]
-  })
+  const [order, setOrder] = useState<string[]>(() => (
+    mergeColumnOrder(initial.current.order ?? [], columns)
+  ))
   const [hidden, setHidden] = useState<string[]>(() => initial.current.hidden ?? defaultHidden(columns))
-  const [sort, setSort] = useState<DataTableSort | null>(null)
+  const [internalSort, setInternalSort] = useState<DataTableSort | null>(null)
+  const sort = onSortChange === undefined ? internalSort : (controlledSort ?? null)
+  const localSorting = onSortChange === undefined
   const [search, setSearch] = useState('')
   const [filters, setFilters] = useState<Record<string, string>>({})
   const [draggingKey, setDraggingKey] = useState<string | null>(null)
@@ -175,9 +220,10 @@ export function DataTable<T>(props: DataTableProps<T>) {
   useEffect(() => {
     const known = new Set(columns.map(column => column.key))
     setOrder(current => {
-      const kept = current.filter(key => known.has(key))
-      const missing = defaultOrder(columns).filter(key => !kept.includes(key))
-      return missing.length === 0 ? current : [...kept, ...missing]
+      const next = mergeColumnOrder(current, columns)
+      return next.length === current.length && next.every((key, index) => key === current[index])
+        ? current
+        : next
     })
     setHidden(current => current.filter(key => known.has(key)))
   }, [columns])
@@ -261,7 +307,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
       }
     }
 
-    if (sort) {
+    if (sort && localSorting) {
       const column = columnMap.get(sort.key)
       if (column?.sortValue) {
         const direction = sort.order === 'asc' ? 1 : -1
@@ -279,15 +325,21 @@ export function DataTable<T>(props: DataTableProps<T>) {
     }
 
     return result
-  }, [rows, keyword, activeFilters, sort, columnMap, rowFuse, columnFuses])
+  }, [rows, keyword, activeFilters, sort, localSorting, columnMap, rowFuse, columnFuses])
 
   const toggleSort = (column: DataTableColumn<T>) => {
     if (!column.sortValue) return
-    setSort(current => {
-      if (current?.key !== column.key) return { key: column.key, order: 'asc' }
-      if (current.order === 'asc') return { key: column.key, order: 'desc' }
-      return null
-    })
+    const key = column.sortKey ?? column.key
+    const next = sort?.key !== key
+      ? { key, order: 'asc' as const }
+      : sort.order === 'asc'
+        ? { key, order: 'desc' as const }
+        : null
+    if (onSortChange === undefined) {
+      setInternalSort(next)
+    } else {
+      onSortChange(next)
+    }
   }
 
   const toggleColumn = (key: string, visible: boolean) => {
@@ -333,7 +385,9 @@ export function DataTable<T>(props: DataTableProps<T>) {
 
   const renderSortIcon = (column: DataTableColumn<T>) => {
     if (!column.sortValue) return null
-    if (sort?.key !== column.key) return <ArrowUpDownIcon className="size-3 text-muted-foreground/50" aria-hidden="true" />
+    if (sort?.key !== (column.sortKey ?? column.key)) {
+      return <ArrowUpDownIcon className="size-3 text-muted-foreground/50" aria-hidden="true" />
+    }
     if (sort.order === 'asc') return <ArrowUpIcon className="size-3" aria-hidden="true" />
     return <ArrowDownIcon className="size-3" aria-hidden="true" />
   }
@@ -424,7 +478,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
               const sortable = Boolean(column.sortValue)
               const filterable = localFiltering && Boolean(column.filterValue)
               const activeFilter = (filters[column.key] ?? '').trim() !== ''
-              const ariaSort = sort?.key === column.key
+              const ariaSort = sort?.key === (column.sortKey ?? column.key)
                 ? (sort.order === 'asc' ? 'ascending' : 'descending')
                 : 'none'
               const draggable = column.draggable !== false
@@ -478,7 +532,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
                         type="button"
                         onClick={() => toggleSort(column)}
                         className="flex min-w-0 items-center gap-1 rounded-(--radius-ui-xs) px-0.5 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-                        title={sort?.key === column.key && sort.order === 'asc' ? labels.sortDesc : labels.sortAsc}
+                        title={sort?.key === (column.sortKey ?? column.key) && sort.order === 'asc' ? labels.sortDesc : labels.sortAsc}
                       >
                         <span className="truncate">{column.header}</span>
                         {renderSortIcon(column)}
