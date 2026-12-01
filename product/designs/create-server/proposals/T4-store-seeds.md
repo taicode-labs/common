@@ -19,7 +19,7 @@
 
 - **定义**：`defineStoreSeed<StoreValue>({ name, deps, load, clean? })` 声明 seed 模块，再列进 `defineStore({ …, seeds: [seedModule] })`；
 - **装载**：`core/boot/seeds.ts` 的 `runSeeds(registry)`；
-- **入口**：`startServer`（仅可清理环境）、`createTestServer` / `reprovision()`；
+- **入口**：`startServer`（所有环境）、`createTestServer` / `reprovision()`；
 - **复位**：`TestServer.reset()` 先逆序调用 seed 的 `clean`，再重放 seeds。
 
 没有 `defineTestData`、没有 `defineServer({ testdata })`、没有 `packages/server/testdata/` 目录约定。
@@ -32,13 +32,22 @@
 // seeds/baseline.ts —— seed 是独立模块，可以放在单独文件、被复用
 export const baselineTodosSeed = defineStoreSeed<MemoryStore>({
   name: 'baseline-todos',
-  load(value, { env }) {
+  load(value) {
     value.todos.set('seed-milk', { … })
-    if (env.ENV === 'development') value.todos.set('seed-dev', { … })
   },
   clean(value) {
     // 所属 store 没有 clean 时，复位按 seed 逆序调用：只回滚本 seed 写下的标记
     value.todos.delete('seed-milk')
+  },
+})
+
+// 开发演示数据必须是独立模块，只由开发入口装载，不能混进上面的生产 seed
+export const demoTodosSeed = defineStoreSeed<MemoryStore>({
+  name: 'demo-todos',
+  load(value) {
+    value.todos.set('seed-dev', { … })
+  },
+  clean(value) {
     value.todos.delete('seed-dev')
   },
 })
@@ -125,7 +134,7 @@ service，也不给 `app`：
 - 种子之间需要共享的常量走普通模块 import；
 - `app.inject()` 等于用业务链路造数据，失败语义、顺序、耗时都会失控，基线不再确定。
 
-`env` 的类型由 store 的 `Env` 泛型给出，可以按环境分支（`development` 多几条、`test` 保持确定）。
+`env` 的类型由 store 的 `Env` 泛型给出，但 **不得按环境分支混装数据**；生产基线、开发演示、测试夹具必须拆成独立 seed 模块，由对应入口装载。
 
 **`clean` 的范围与顺序**：与 `load` 同一个签名、同一份上下文。`reset()` / `reprovision()`
 按 seed 执行序**逆序**调用它（后装载的先清理，依赖方先于被依赖方）。
@@ -177,7 +186,7 @@ export const memoryStore = defineStore({
 
 ```
 … → services → plugins → routes → onClose → ready() → readyTasks
-   → runSeeds()   ← 仅当 ENV ∈ CLEANABLE_ENVS（development / test）
+   → runSeeds()   ← 所有环境
    → 就绪日志 → listen(+ signal)
 ```
 
@@ -186,9 +195,9 @@ export const memoryStore = defineStore({
 
 | 入口 | 是否装载 | 为什么 |
 |---|---|---|
-| `startServer` | 是（仅可清理环境；否则静默跳过） | dev 下 `pnpm dev` 起来就有基线数据；生产本就不该有 |
+| `startServer` | 是（所有环境） | 所有环境启动时补齐基线数据 |
 | `createTestServer` / `reprovision()` | 是 | 入口的闸门已经保证可清理；重新装配天然重新装载 |
-| `buildApp`（T3） | 是（同一规则：可清理才装） | 否则同一 ENV 下 `buildApp` 与 `startServer` 装配出的实例不一样 |
+| `buildApp`（T3） | 是（所有环境） | 否则同一 ENV 下 `buildApp` 与 `startServer` 装配出的实例不一样 |
 | `generateOpenApi` | 否 | 它不构造任何单元，也不执行插件；store 模块只被 import |
 
 ### 2.3 `reset()` 回到基线
@@ -215,7 +224,7 @@ export const memoryStore = defineStore({
   seed 不再执行。不做半滚——`load` 是任意代码，记不准已经写了哪些。
 - **`clean` 失败同样冒泡**：`reset()` / `reprovision()` reject，后续 store / seed 的 `clean`
   都不再执行。清理是基线的一部分，吞掉错误只会让下一次用例踩在不确定的数据上。
-- **必须幂等**：development 每次启动都会重跑且**不会先清空数据**；契约按这个最严情况写
+- **必须幂等**：每次启动都会重跑且**不会先清空数据**；契约按这个最严情况写
   （upsert / 先删后写）。测试里因为先 `cleanSeeds()` 所以看起来无所谓，但不能依赖它。
 - **装载后刷新 configs**：`runSeeds` 返回「是否有 seed 被装载」，装配入口在有 seed 时刷新
   一次，让写配置源（如 `SystemConfig` 表）的预置数据在同一次装配内生效；`reset()` 在重放后
@@ -232,15 +241,21 @@ export const memoryStore = defineStore({
 // packages/server/demo/seeds/baseline-todos.ts
 export const baselineTodosSeed = defineStoreSeed<MemoryStore>({
   name: 'baseline-todos',
-  load(value, { env }) {
+  load(value) {
     const createdAt = '2026-01-01T00:00:00.000Z'
     value.todos.set('seed-milk', { id: 'seed-milk', title: '买牛奶', done: false, createdAt })
     value.todos.set('seed-docs', { id: 'seed-docs', title: '写文档', done: true, createdAt })
-    if (env.ENV === 'development') {
-      value.todos.set('seed-dev', { id: 'seed-dev', title: '开发环境专属待办', done: false, createdAt })
-    }
   },
   // 没有 clean：store 声明了 clean（下面），复位时整体清空，seed 的标记回滚用不上
+})
+
+// 开发演示数据：独立模块，由开发入口装载，不进 store.seeds
+export const demoTodosSeed = defineStoreSeed<MemoryStore>({
+  name: 'demo-todos',
+  load(value) {
+    const createdAt = '2026-01-01T00:00:00.000Z'
+    value.todos.set('seed-dev', { id: 'seed-dev', title: '开发环境专属待办', done: false, createdAt })
+  },
 })
 
 // packages/server/demo/units/memory-store.ts

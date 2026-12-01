@@ -538,8 +538,8 @@ describe('store seeds', () => {
   })
 })
 
-describe('startServer 的环境闸门', () => {
-  it('不可清理环境跳过 store seeds，不抛错', async () => {
+describe('startServer 的 seeds 装载', () => {
+  it('生产环境同样装载 store seeds', async () => {
     process.env.ENV = 'production'
     process.env.DATABASE_URL = ''
 
@@ -558,6 +558,6 @@ describe('startServer 的环境闸门', () => {
     const app = await startServer(server)
     await app.close()
 
-    expect(loaded).toBe(false)
+    expect(loaded).toBe(true)
   })
 })

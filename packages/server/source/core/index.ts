@@ -74,7 +74,7 @@ export type { RateLimitStore } from './builtin/rate-limit/index.js'
 
 // ── store 预置数据 ────────────────────────────────────────────────────────
 // seed 是独立声明的模块：`defineStoreSeed<StoreValue>({ name, deps, load })`，再列进对应
-// store 的 `seeds` 数组。能放单独文件、可复用；只在可清理环境（development / test）装载。
+// store 的 `seeds` 数组。能放单独文件、可复用；启动时装载。
 export { defineStoreSeed } from './design/unit/store-seed.js'
 export type { StoreSeedContext, StoreSeedDefinition, StoreSeedUnit } from './design/unit/store-seed.js'
 

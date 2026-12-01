@@ -16,7 +16,7 @@ import {
 import { runSeeds } from './boot/seeds.js'
 import { attachSignalHandlers } from './boot/signal.js'
 import { runBootStage } from '../../builtin/logging/stage.js'
-import { CLEANABLE_ENVS, loadEnvironment } from '../env/index.js'
+import { loadEnvironment } from '../env/index.js'
 import { buildOpenApi } from '../../builtin/openapi/index.js'
 import { registerSystemRoutes } from '../../builtin/system-routes/index.js'
 
@@ -53,7 +53,7 @@ function formatAddress(app: FastifyInstance): string {
  * ```
  * env → stores(create+init) → core → configs(首份 + 60s 重跑) → clients → services
  *     → plugins → routes(系统路由 + 业务路由) → ready → readyTasks
- *     → seeds(仅可清理环境) → listen(+ signal)
+ *     → seeds → listen(+ signal)
  * ```
  *
  * 每一步都经 `runBootStage` 打一条 `[boot] <stage>`（`info`，带 `elapsedMs` 与计数）；失败时
@@ -136,8 +136,8 @@ export async function startServer<Env, Stores extends readonly StoreUnit[], Conf
       () => ({ tasks: registry.readyTasks.length }),
     )
 
-    // 生产环境本来就不该有预置数据：跳过而不是抛错（`createTestServer` 由闸门决定）
-    const seeds = await runBootStage(log, 'seeds', () => (CLEANABLE_ENVS.includes(env.ENV) ? runSeeds(registry) : 0), (count) => ({ seeds: count }))
+    // 预置数据是所有环境启动基线的一部分：生产也在这里补齐默认数据
+    const seeds = await runBootStage(log, 'seeds', () => runSeeds(registry), (count) => ({ seeds: count }))
     if (seeds > 0) {
       // seed 可能写配置源（如 SystemConfig 表）：同一次装配内读到的必须已经是新值
       await registry.configRefresh.refresh()

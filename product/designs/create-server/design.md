@@ -193,7 +193,7 @@ export interface ServerDefinition<Stores, Configs, Clients, Services> {
 | routes | ✅ 注册到 Fastify | ❌ 只读声明 | ✅ |
 | 关闭序挂载 | ✅ | ❌ | ✅ |
 | `ready()` → readyTasks | ✅ | ❌ | ✅ |
-| seeds | ✅ 仅可清理环境 | ❌ | ✅ |
+| seeds | ✅ | ❌ | ✅ |
 | `listen` + 信号 | ✅ | ❌ | ❌（测试用 `inject`） |
 
 `generateOpenApi` 是**纯投影**：`buildOpenApi({ app, routes })` 只把身份块与路由声明投影成 `zod-openapi` 的
@@ -448,34 +448,45 @@ export function definePlugin<Name extends string, Uses extends RouteUses = []>(d
 
 ### 4.8 store `seeds`：预置数据 ✅（详见 T4）
 
-预置数据**定义在 store 自己的配置上**：它写的就是这个 store 的数据，开发与测试都需要，生产不需要。
+预置数据**定义在 store 自己的配置上**：它写的就是这个 store 的数据，所有环境启动时都需要。
 
 ```ts
+// 生产基线：所有环境启动时装载
 export const baselineTodosSeed = defineStoreSeed<MemoryStore>({
   name: 'baseline-todos',
-  load(value, { env }) {
+  load(value) {
     value.todos.set('seed-milk', { … })
-    if (env.ENV === 'development') value.todos.set('seed-dev', { … })
   },
   clean(value) {
     // 所属 store 没声明 clean 时的兜底：按自己写下的标记精确回滚，不碰别人的数据
     value.todos.delete('seed-milk')
-    value.todos.delete('seed-dev')
+  },
+})
+
+// 开发演示：独立模块，只由开发入口装载，绝不放进 store.seeds
+export const demoTodosSeed = defineStoreSeed<MemoryStore>({
+  name: 'demo-todos',
+  load(value) {
+    value.todos.set('seed-demo', { … })
+  },
+  clean(value) {
+    value.todos.delete('seed-demo')
   },
 })
 
 export const memoryStore = defineStore({
   name: 'memory',
   create: () => createMemoryStore(),
-  seeds: [baselineTodosSeed],
+  seeds: [baselineTodosSeed],   // 只放生产基线
   clean: (store) => store.todos.clear(),   // 复位时优先走这里：整体清空（结构与连接保留）
 })
 ```
 
 - **执行序**：store 声明序 → 每个 store 的 `seeds` 数组序；`deps`（其它 seed 的 `name`，可跨 store）优先。`deps` 只排顺序，不注入数据。
 - **`load` 的范围**：只拿**自己的 store 值**与 `{ env, log }`；不拿其它单元，也不给 `app`（用 HTTP 造数据会让基线不确定）。
-- **装载时机**：`readyTasks` 之后、就绪日志之前；`startServer` 仅可清理环境装载（其余环境静默跳过），`createTestServer` 总是装载，`generateOpenApi` 不装载。
-- **失败与幂等**：任一 `load` 抛错即整个入口失败，不做半滚；`load` 必须幂等（development 每次启动重跑且不先清空）。
+- **禁止混装**：一个 seed 模块只能承载一类数据（生产基线 / 开发演示 / 测试夹具）。`store.seeds` 在所有环境执行，因此只放生产基线；开发 / 测试专属数据必须拆成独立模块，由对应入口单独装载，不能在 `load` 里按 `env.ENV` 分支。
+- **装载时机**：`readyTasks` 之后、就绪日志之前；`startServer` 在所有环境装载，`createTestServer` 总是装载，`generateOpenApi` 不装载。
+- **失败与幂等**：任一 `load` 抛错即整个入口失败，不做半滚；`load` 必须幂等（每次启动都会重跑且不先清空）。
 - **两个 `clean` 的分工**：
 
   | | `seed.clean` | `store.clean` |
@@ -704,7 +715,7 @@ resolveAppEnv(loadEnvironment())
 → registerRoutersOn    // 编译 + 注册每条路由，记录 RouteInfo
 → onClose(registry.close) + onClose(信号 detach)
 → app.ready() → runReadyTasks(registry)
-→ runSeeds（仅 ENV ∈ CLEANABLE_ENVS）→ 有 seed 则 configRefresh.refresh() 一次
+→ runSeeds → 有 seed 则 configRefresh.refresh() 一次
 → listen(API_PORT, '0.0.0.0') → attachSignalHandlers
 ```
 

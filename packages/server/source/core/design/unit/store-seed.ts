@@ -5,15 +5,19 @@ import type { StoreUnit } from './define.js'
 /**
  * store 预置数据（设计 §4.5）——**seed 是独立声明的单元**，挂在 store 自己的 `seeds` 数组上。
  *
- * 预置数据不是服务级概念：它写的就是某个 store 的数据，只在可清理环境（`development` /
- * `test`）里装载。`seeds` 是普通数组，数组位置就是默认执行序；每个元素是
+ * 预置数据不是服务级概念：它写的就是某个 store 的数据，启动时装载。`seeds` 是普通数组，
+ * 数组位置就是默认执行序；每个元素是
  * `defineStoreSeed(...)` 的产物，可以放在单独文件里、被多个 store 复用。
+ *
+ * **一个 seed 模块只承载一类数据**：生产基线、开发演示、测试夹具必须拆成不同模块。
+ * `store.seeds` 会在所有环境执行，因此只放生产基线；开发 / 测试专属数据必须由独立模块
+ * 和对应入口单独装载，禁止在 `load` 里按 `env.ENV` 分支混装。
  *
  * ```ts
  * // seeds/baseline-todos.ts —— 只知道自己写了哪些标记
  * export const baselineTodosSeed = defineStoreSeed<MemoryStore>({
  *   name: 'baseline-todos',
- *   load(value, { env }) { value.todos.set('seed-milk', …) },
+ *   load(value) { value.todos.set('seed-milk', …) },
  *   clean(value) { value.todos.delete('seed-milk') },   // 精确回滚自己写下的标记
  * })
  *
@@ -45,7 +49,7 @@ export interface StoreSeedDefinition<Value, Env = object> {
   readonly name: string
   /** 这些 seed 执行完之后再执行本 seed（写 seed 的 name，可跨 store） */
   readonly deps?: readonly string[]
-  /** 装载本 store 的预置数据；失败即整个入口失败。**必须幂等**（dev 重启会重跑，不清库） */
+  /** 装载本 store 的预置数据；失败即整个入口失败。**必须幂等**（每次启动会重跑，不清库）；不得按环境分支混装数据 */
   load(store: Value, ctx: StoreSeedContext<Env>): void | Promise<void>
   /**
    * **精确回滚 `load` 写下的东西**（`reset()` / `reprovision()`）。

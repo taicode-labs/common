@@ -4,7 +4,7 @@ import { getStoreSeedDefinition, resolveSeedOrder } from '../../unit/store-seed.
 import type { UnitRegistry } from './modules.js'
 
 /**
- * 装载 store 预置数据（`readyTasks` 之后；仅可清理环境）。
+ * 装载 store 预置数据（`readyTasks` 之后）。
  *
  * 顺序由 `resolveSeedOrder` 给出：store 声明序 → seeds 数组序，`deps` 优先。每个 seed
  * 只拿自己的 store 值与 `{ env, log }`。

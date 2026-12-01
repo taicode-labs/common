@@ -164,7 +164,7 @@ export type ModuleDefinition<
  * `NoInfer` 让 `Value` / `Env` 只由 `create` 推断，seed 模块不会把 store 的类型带偏。
  */
 export type StoreDefinition<Name extends string, Value, Env = object> = ModuleDefinition<'store', Name, Value, [], Env> & {
-  /** 本 store 的预置数据；只在可清理环境装载，`deps` 决定跨 seed 的执行顺序 */
+  /** 本 store 的预置数据；启动时装载，`deps` 决定跨 seed 的执行顺序 */
   readonly seeds?: readonly StoreSeedUnit<NoInfer<Value>, NoInfer<Env>>[]
   /**
    * **整体清空本 store 拥有的全部数据**（store 层的复位钩子）。

@@ -183,7 +183,7 @@ export async function buildApp<...>(
 
 做的事与 `startServer` / `createTestServer` **逐行相同**：stores（create + init）→ core → configs →
 clients → services → plugins → routes → `onClose` → `ready()` → readyTasks →
-`runSeeds`（T4：仅 `development` / `test` 下装载，其它环境跳过）。不做的事只有三件：
+`runSeeds`（T4：所有环境启动时装载）。不做的事只有三件：
 **不加载 env、不 `listen`、不装信号处理器**。
 
 ### 2.2 与既有入口的关系
