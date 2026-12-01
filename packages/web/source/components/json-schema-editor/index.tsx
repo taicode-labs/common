@@ -14,6 +14,7 @@ import {
 import { Button } from '../../ui/button.js'
 import { Input } from '../../ui/input.js'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select.js'
+import { Textarea } from '../../ui/textarea.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 
 type JsonSchemaIssue = {
@@ -36,9 +37,13 @@ interface SchemaNode {
   readonly type: SchemaNodeType
   readonly description: string
   readonly required: boolean
+  /** 每行一个枚举值；空字符串表示不限制 */
+  readonly enumText: string
   readonly children: SchemaNode[]
   readonly itemType: SchemaNodeType
   readonly itemChildren: SchemaNode[]
+  /** 数组元素的枚举值，每行一个 */
+  readonly itemEnumText: string
   /** 不支持的 items 写法（如 tuple）原样保留 */
   readonly itemRaw: unknown
   /** type / description / properties / required / items 之外的字段原样保留 */
@@ -85,9 +90,11 @@ function createNode(patch: Partial<SchemaNode> = {}): SchemaNode {
     type: 'string',
     description: '',
     required: false,
+    enumText: '',
     children: [],
     itemType: 'string',
     itemChildren: [],
+    itemEnumText: '',
     itemRaw: undefined,
     extra: {},
     ...patch,
@@ -108,6 +115,47 @@ function resolveNodeType(schema: Record<string, unknown>): SchemaNodeType {
   return 'string'
 }
 
+function formatEnumText(value: unknown): string {
+  if (!Array.isArray(value)) return ''
+  return value
+    .map(item => typeof item === 'string' ? item : JSON.stringify(item))
+    .filter(item => item !== undefined)
+    .join('\n')
+}
+
+function parseEnumText(text: string, type: SchemaNodeType): unknown[] | undefined {
+  const lines = text.split('\n').map(line => line.trim()).filter(Boolean)
+  if (lines.length === 0) return undefined
+
+  if (type === 'number' || type === 'integer') {
+    const values = lines
+      .map(line => Number(line))
+      .filter(value => Number.isFinite(value) && (type === 'number' || Number.isInteger(value)))
+    return values.length > 0 ? values : undefined
+  }
+
+  if (type === 'boolean') {
+    const values = lines
+      .map(line => line === 'true' ? true : line === 'false' ? false : undefined)
+      .filter((value): value is boolean => value !== undefined)
+    return values.length > 0 ? values : undefined
+  }
+
+  if (type === 'array' || type === 'object') {
+    const values: unknown[] = []
+    for (const line of lines) {
+      try {
+        values.push(JSON.parse(line))
+      } catch {
+        return undefined
+      }
+    }
+    return values
+  }
+
+  return lines
+}
+
 function nodesFromProperties(properties: Record<string, unknown>, required: readonly string[]): SchemaNode[] {
   return Object.entries(properties).map(([name, raw]) => {
     const schema = isRecord(raw) ? raw : {}
@@ -118,6 +166,7 @@ function nodesFromProperties(properties: Record<string, unknown>, required: read
       properties: childProperties,
       required: childRequired,
       items,
+      enum: rawEnum,
       ...extra
     } = schema
 
@@ -126,9 +175,11 @@ function nodesFromProperties(properties: Record<string, unknown>, required: read
 
     let itemType: SchemaNodeType = 'string'
     let itemChildren: SchemaNode[] = []
+    let itemEnumText = ''
     let itemRaw: unknown
     if (isRecord(items)) {
       itemType = resolveNodeType(items)
+      itemEnumText = formatEnumText(items.enum)
       if (isRecord(items.properties)) {
         const itemRequired = Array.isArray(items.required) ? items.required.filter(item => typeof item === 'string') : []
         itemChildren = nodesFromProperties(items.properties, itemRequired)
@@ -142,9 +193,11 @@ function nodesFromProperties(properties: Record<string, unknown>, required: read
       type,
       description: typeof description === 'string' ? description : '',
       required: required.includes(name),
+      enumText: formatEnumText(rawEnum),
       children,
       itemType,
       itemChildren,
+      itemEnumText,
       itemRaw,
       extra,
     })
@@ -177,6 +230,9 @@ function nodeToSchema(node: SchemaNode): Record<string, unknown> {
   const schema: Record<string, unknown> = { ...node.extra, type: node.type }
   if (node.description.trim()) schema.description = node.description.trim()
 
+  const enumValues = parseEnumText(node.enumText, node.type)
+  if (enumValues) schema.enum = enumValues
+
   if (node.type === 'object') {
     const { properties, required } = propertiesToSchema(node.children)
     schema.properties = properties
@@ -190,7 +246,8 @@ function nodeToSchema(node: SchemaNode): Record<string, unknown> {
     } else if (node.itemRaw !== undefined) {
       schema.items = node.itemRaw
     } else {
-      schema.items = { type: node.itemType }
+      const itemEnumValues = parseEnumText(node.itemEnumText, node.itemType)
+      schema.items = { type: node.itemType, ...(itemEnumValues ? { enum: itemEnumValues } : {}) }
     }
   }
 
@@ -318,8 +375,14 @@ interface NodeCardProps {
 
 function NodeCard(props: NodeCardProps) {
   const { node, index, disabled, onBlur, onChange, onRemove } = props
+  const [enumOpen, setEnumOpen] = React.useState(false)
+  const [itemEnumOpen, setItemEnumOpen] = React.useState(false)
   const placeholder = `field_${index + 1}`
-  const isContainer = node.type === 'object' || (node.type === 'array' && node.itemType === 'object')
+  const isContainer = node.type === 'object' || node.type === 'array'
+  const supportsEnum = node.type !== 'object'
+  const supportsItemEnum = node.itemType !== 'object'
+  const enumVisible = enumOpen || Boolean(node.enumText)
+  const itemEnumVisible = itemEnumOpen || Boolean(node.itemEnumText)
 
   return (
     <div className="rounded-(--radius-ui-md) bg-card p-2 shadow-[0_0_0_1px_var(--cf-line-overlay)]">
@@ -388,7 +451,38 @@ function NodeCard(props: NodeCardProps) {
           aria-label="字段描述"
           className="h-7 min-w-0 flex-1 bg-(--cf-surface-fill) px-2 text-ui-xs shadow-none"
         />
+        {supportsEnum && (
+          <button
+            type="button"
+            aria-pressed={enumVisible}
+            disabled={disabled}
+            onClick={() => setEnumOpen(open => !open)}
+            className={mergeClassNames(
+              'inline-flex h-7 shrink-0 items-center rounded-(--radius-ui-sm) px-2 text-ui-2xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
+              enumVisible
+                ? 'bg-(--cf-primary-soft) text-[var(--cf-info)]'
+                : 'bg-(--cf-surface-fill) text-muted-foreground hover:text-foreground',
+            )}
+          >
+            枚举
+          </button>
+        )}
       </div>
+
+      {enumVisible && (
+        <Textarea
+          value={node.enumText}
+          onChange={event => onChange({ enumText: event.target.value })}
+          onBlur={onBlur}
+          disabled={disabled}
+          placeholder={node.type === 'array' || node.type === 'object'
+            ? '每行一个 JSON 枚举值'
+            : '每行一个枚举值'}
+          aria-label="枚举值"
+          spellCheck={false}
+          className="mt-1.5 min-h-14 bg-(--cf-surface-fill) px-2 py-1.5 font-mono text-ui-xs shadow-none"
+        />
+      )}
 
       {isContainer && (
         <div className="mt-2 rounded-(--radius-ui-sm) border border-dashed border-border bg-(--cf-surface-recessed) p-2">
@@ -411,14 +505,44 @@ function NodeCard(props: NodeCardProps) {
                   ))}
                 </SelectContent>
               </Select>
+              {supportsItemEnum && (
+                <button
+                  type="button"
+                  aria-pressed={itemEnumVisible}
+                  disabled={disabled}
+                  onClick={() => setItemEnumOpen(open => !open)}
+                  className={mergeClassNames(
+                    'inline-flex h-7 shrink-0 items-center rounded-(--radius-ui-sm) px-2 text-ui-2xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
+                    itemEnumVisible
+                      ? 'bg-(--cf-primary-soft) text-[var(--cf-info)]'
+                      : 'bg-(--cf-surface-fill) text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  元素枚举
+                </button>
+              )}
             </div>
           )}
-          <NodeList
-            nodes={node.type === 'array' ? node.itemChildren : node.children}
-            disabled={disabled}
-            onBlur={onBlur}
-            onChange={children => onChange(node.type === 'array' ? { itemChildren: children } : { children })}
-          />
+          {node.type === 'array' && itemEnumVisible && (
+            <Textarea
+              value={node.itemEnumText}
+              onChange={event => onChange({ itemEnumText: event.target.value })}
+              onBlur={onBlur}
+              disabled={disabled}
+              placeholder="每行一个元素枚举值"
+              aria-label="数组元素枚举值"
+              spellCheck={false}
+              className="mb-2 min-h-14 bg-(--cf-surface-fill) px-2 py-1.5 font-mono text-ui-xs shadow-none"
+            />
+          )}
+          {(node.type === 'object' || node.itemType === 'object') && (
+            <NodeList
+              nodes={node.type === 'array' ? node.itemChildren : node.children}
+              disabled={disabled}
+              onBlur={onBlur}
+              onChange={children => onChange(node.type === 'array' ? { itemChildren: children } : { children })}
+            />
+          )}
         </div>
       )}
     </div>
@@ -437,9 +561,6 @@ function NodeList(props: NodeListProps) {
 
   return (
     <div className="space-y-1.5">
-      {nodes.length === 0 && (
-        <p className="px-1 py-1 text-ui-2xs text-muted-foreground">还没有字段</p>
-      )}
       {nodes.map((node, index) => (
         <NodeCard
           key={node.id}
