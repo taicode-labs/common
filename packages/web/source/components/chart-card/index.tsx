@@ -36,9 +36,9 @@ export function ChartCard(props: ChartCardProps) {
     >
       <header className="flex h-11 shrink-0 items-center justify-between gap-3 bg-(--cf-surface-elevated) pb-2 pl-4 pr-2">
         <div className="flex min-w-0 items-baseline gap-2">
-          <h2 className="shrink-0 text-ui-md font-medium text-muted-foreground">{title}</h2>
+          <h2 className="shrink-0 text-ui-sm font-medium text-muted-foreground">{title}</h2>
           {description !== undefined && (
-            <p className="min-w-0 truncate text-ui-xs text-muted-foreground">{description}</p>
+            <p className="min-w-0 truncate text-ui-2xs text-muted-foreground">{description}</p>
           )}
         </div>
         {actions !== undefined && <div className="flex shrink-0 items-center gap-1">{actions}</div>}
