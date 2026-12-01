@@ -34,7 +34,7 @@ export function ChartCard(props: ChartCardProps) {
       )}
       {...rest}
     >
-      <header className="flex h-11 shrink-0 items-center justify-between gap-3 bg-(--cf-surface-elevated) pl-4 pr-2">
+      <header className="flex h-11 shrink-0 items-center justify-between gap-3 bg-(--cf-surface-elevated) pb-2 pl-4 pr-2">
         <div className="flex min-w-0 items-baseline gap-2">
           <h2 className="shrink-0 text-ui-md font-medium text-muted-foreground">{title}</h2>
           {description !== undefined && (
@@ -48,7 +48,7 @@ export function ChartCard(props: ChartCardProps) {
        * 不再给内容面单独加描边，避免出现内外两层边框。
        */}
       <div className={mergeClassNames(
-        'relative -mt-3 min-h-0 flex-1 rounded-(--radius-ui-lg) bg-card px-4 pb-4 pt-3',
+        'relative -mt-2 min-h-0 flex-1 rounded-(--radius-ui-lg) bg-card px-4 pb-4 pt-2',
         'shadow-[0_1px_3px_rgb(0_0_0/0.06)]',
         bodyClassName,
       )}
