@@ -140,7 +140,13 @@ export function ReferenceTag(props: ReferenceTagProps) {
             {detail.fields.map(field => (
               <div key={field.label} className="flex items-start justify-between gap-3 text-ui-xs">
                 <dt className="shrink-0 text-muted-foreground">{field.label}</dt>
-                <dd className={mergeClassNames('min-w-0 break-all text-right text-foreground', field.mono && 'font-mono')}>
+                <dd
+                  className={mergeClassNames(
+                    'min-w-0 text-right text-foreground',
+                    field.mono ? 'truncate font-mono' : 'break-all',
+                  )}
+                  title={field.mono && typeof field.value === 'string' ? field.value : undefined}
+                >
                   {field.value}
                 </dd>
               </div>
