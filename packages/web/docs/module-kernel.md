@@ -2285,6 +2285,29 @@ const { theme, resolvedTheme, setTheme, toggle } = useTheme()
   不会在 `light` / `dark` 之间来回时又落回 `system`。
 - Provider 在根视图最外层初始化，shell、页面、错误页、Toaster 用的是同一份状态。
 
+#### 产品主题色
+
+```ts
+export type WebColorTheme =
+  | 'cloudflare'
+  | 'indigo'
+  | 'teal'
+  | 'violet'
+  | 'emerald'
+  | 'graphite'
+
+const { colorTheme, setColorTheme, resetColorTheme } = useColorTheme()
+```
+
+- 这是独立于 `light / dark / system` 的产品色板，不会覆盖暗色语义。
+- 内核自动挂载 `WebColorThemeProvider`，默认 `cloudflare`，存储键
+  `web-color-theme`，并同步 `<html data-palette="...">`。
+- 六套色板只重映射 `common-web/styles.css` 中的语义 token；组件、图表、引用标签、
+  FilterBar 和焦点环继续消费同一批变量。
+- `ui.ColorThemeSwitcher` 提供开箱即用的 popover 选择器；
+  `core.WEB_COLOR_THEMES` 提供 id、名称、说明和预览色元数据。
+- 无效的本地存储值会回退到默认色板；`resetColorTheme()` 会移除已保存的自定义值。
+
 #### i18n
 
 ```ts

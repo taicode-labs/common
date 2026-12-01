@@ -34,6 +34,41 @@ the runtime package.
 Dark mode remaps the same semantic tokens under `.dark`. Layout and type scales
 are shared unless a dark-specific override is necessary.
 
+## Product color themes
+
+The runtime palette switch is built into `common-web`; applications do not
+duplicate palette CSS or write `localStorage` directly.
+
+```tsx
+import { useColorTheme, WEB_COLOR_THEMES } from '@taicode/common-web/core'
+import { ColorThemeSwitcher } from '@taicode/common-web/ui'
+
+const { colorTheme, setColorTheme, resetColorTheme } = useColorTheme()
+```
+
+The kernel mounts `WebColorThemeProvider` automatically. It:
+
+- defaults to `cloudflare`;
+- persists to `web-color-theme` through the app platform;
+- writes `<html data-palette="cloudflare|indigo|teal|violet|emerald|graphite">`;
+- ignores invalid stored values and falls back safely;
+- keeps light/dark mode independent from the product palette.
+
+`ColorThemeSwitcher` is the reusable popover picker. `WEB_COLOR_THEMES` exposes
+the id, display name, description, representative primary color, and brand
+accent for labs or custom pickers.
+
+All runtime overrides live in `styles.css` beside the base token layer:
+
+```css
+html[data-palette="indigo"] { /* light overrides */ }
+html.dark[data-palette="indigo"] { /* dark overrides */ }
+```
+
+Only semantic action/brand/status-adjacent tokens are remapped. Components must
+continue to consume `--cf-*`, `--primary*`, `--chart-*`, and radius/shadow
+tokens; a product palette must never introduce component-level color branches.
+
 The current geometry baseline was measured from the Cloudflare account
 dashboard: `259px` sidebar, `58px` header, `1000px` home-column maximum, and
 `32px` desktop gutters. Management/list content deliberately fills the

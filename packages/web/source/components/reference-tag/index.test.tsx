@@ -28,4 +28,9 @@ describe('ReferenceTag 动态配色', () => {
   it('输出可直接交给 CSS 的 oklch 变量', () => {
     expect(readTone('support.ticket_replied')).toMatch(/^oklch\(0\.\d+ 0\.\d+ \d+\)$/)
   })
+
+  it('使用足够鲜明的彩度，避免引用标签发灰', () => {
+    const chroma = Number(readTone('support.ticket_replied').split(' ')[1])
+    expect(chroma).toBeGreaterThanOrEqual(0.14)
+  })
 })

@@ -86,8 +86,8 @@ export function getReferenceTagToneClassName(key: string): string {
 export function getReferenceTagToneStyle(key: string): React.CSSProperties {
   const hash = hashString(key)
   const hue = hash % 360
-  const chroma = 0.1 + ((hash >>> 7) % 5) * 0.015
-  const lightness = 0.38 + ((hash >>> 12) % 4) * 0.015
+  const chroma = 0.14 + ((hash >>> 7) % 5) * 0.018
+  const lightness = 0.36 + ((hash >>> 12) % 4) * 0.012
   return {
     '--reference-tone': `oklch(${lightness} ${chroma} ${hue})`,
   } as React.CSSProperties
@@ -184,7 +184,13 @@ export function ReferenceTag(props: ReferenceTagProps) {
   )
 }
 
-function ReferenceCopyButton({ value, label }: { readonly value: string; readonly label?: string }) {
+interface ReferenceCopyButtonProps {
+  readonly value: string
+  readonly label?: string
+}
+
+function ReferenceCopyButton(props: ReferenceCopyButtonProps) {
+  const { label, value } = props
   const [copied, setCopied] = React.useState(false)
 
   const handleCopy = async () => {

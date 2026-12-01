@@ -16,6 +16,7 @@ import { createPortal } from 'react-dom'
 import { WebErrorBoundary } from './error-boundary.js'
 
 import { Toaster as StandardToaster } from '../ui/sonner.js'
+import { WebColorThemeProvider } from './color-theme.js'
 import {
   applyRouteHead,
   downloadText,
@@ -1070,22 +1071,24 @@ export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
   const element = (
     <WebCoreContext.Provider value={core}>
       <WebI18nProvider config={options.i18n} platform={platform}>
-        <WebThemeProvider platform={platform}>
-          <RootConfigContext.Provider value={{ router, shell: options.shell }}>
-            {/* 首次提交后触发 ready；SSR 没有 effect，ready 不会在服务端执行 */}
-            <FirstCommitSignal onCommit={options.onFirstCommit} />
-            {/* 整个应用（外壳、路由出口、Toaster 所在层）也在内核边界内：渲染错误由
-                内置兜底页接管，业务不需要自己包 Provider 或错误边界。 */}
-            <WebErrorBoundary
-              onError={(error) => { logger.error('应用渲染失败', error) }}
-              fallback={() => <RootErrorView />}
-            >
-              <RouterProvider router={engine as never} />
-              <DefaultToaster />
-            </WebErrorBoundary>
-            <ErrorLogDock />
-          </RootConfigContext.Provider>
-        </WebThemeProvider>
+        <WebColorThemeProvider platform={platform}>
+          <WebThemeProvider platform={platform}>
+            <RootConfigContext.Provider value={{ router, shell: options.shell }}>
+              {/* 首次提交后触发 ready；SSR 没有 effect，ready 不会在服务端执行 */}
+              <FirstCommitSignal onCommit={options.onFirstCommit} />
+              {/* 整个应用（外壳、路由出口、Toaster 所在层）也在内核边界内：渲染错误由
+                  内置兜底页接管，业务不需要自己包 Provider 或错误边界。 */}
+              <WebErrorBoundary
+                onError={(error) => { logger.error('应用渲染失败', error) }}
+                fallback={() => <RootErrorView />}
+              >
+                <RouterProvider router={engine as never} />
+                <DefaultToaster />
+              </WebErrorBoundary>
+              <ErrorLogDock />
+            </RootConfigContext.Provider>
+          </WebThemeProvider>
+        </WebColorThemeProvider>
       </WebI18nProvider>
     </WebCoreContext.Provider>
   )

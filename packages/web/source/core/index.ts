@@ -124,6 +124,19 @@ export { useServiceState } from './use-service-state.js'
 export type { WebToast, WebToastOptions } from './toast.js'
 export { useTheme } from './theme.js'
 export type { WebResolvedTheme, WebTheme, WebThemeConfig, WebThemeState } from './theme.js'
+export {
+  DEFAULT_WEB_COLOR_THEME,
+  WEB_COLOR_THEMES,
+  WEB_COLOR_THEME_ATTRIBUTE,
+  WebColorThemeProvider,
+  useColorTheme,
+} from './color-theme.js'
+export type {
+  WebColorTheme,
+  WebColorThemeConfig,
+  WebColorThemeOption,
+  WebColorThemeState,
+} from './color-theme.js'
 export { defineI18n, useI18n } from './i18n.js'
 export type {
   WebI18nConfig,
