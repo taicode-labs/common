@@ -28,6 +28,8 @@ export interface InputConfirmOptions {
   confirmText?: string
   /** 输入不一致时的提示 */
   mismatchText?: string
+  /** 「快速填入」按钮文案 */
+  fillText?: string
 }
 
 type InputForm = {
@@ -57,6 +59,7 @@ export interface InputConfirmProviderProps extends React.PropsWithChildren {
    * 输入与目标值不一致时的提示
    */
   mismatchText?: string
+  fillText?: string
 }
 
 export function InputConfirmProvider(props: InputConfirmProviderProps) {
@@ -66,6 +69,7 @@ export function InputConfirmProvider(props: InputConfirmProviderProps) {
     cancelText = 'Cancel',
     confirmText = 'Confirm',
     mismatchText = 'Input does not match',
+    fillText = 'Fill',
     children,
   } = props
   const [open, setOpen] = useState(false)
@@ -125,6 +129,11 @@ export function InputConfirmProvider(props: InputConfirmProviderProps) {
     form.handleSubmit(handleTry)()
   }, [form, handleTry])
 
+  const handleFill = useCallback(() => {
+    if (value === undefined) return
+    form.setValue('value', value, { shouldValidate: true, shouldDirty: true })
+  }, [form, value])
+
   const mergedTitle = options.title ?? title
   const mergedDescription = options.description ?? description(value)
   const mergedCancelText = options.cancelText ?? cancelText
@@ -135,7 +144,7 @@ export function InputConfirmProvider(props: InputConfirmProviderProps) {
   return (
     <InputConfirmContext.Provider value={{ resolve: handleResolve, confirm: handleConfirm }}>
       <Dialog open={open} onOpenChange={(isOpen) => !isOpen && handleClose()}>
-        <DialogContent>
+        <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>
               {mergedTitle}
@@ -145,7 +154,7 @@ export function InputConfirmProvider(props: InputConfirmProviderProps) {
                 <span key={index}>
                   {part}
                   {index < parts.length - 1 && (
-                    <code className="rounded bg-(--cf-surface-recessed) px-1 py-0.5 font-mono text-ui-xs text-foreground">
+                    <code className="rounded bg-(--cf-surface-recessed) px-1 py-0.5 font-mono text-ui-xs text-foreground break-all">
                       {value}
                     </code>
                   )}
@@ -153,13 +162,18 @@ export function InputConfirmProvider(props: InputConfirmProviderProps) {
               ))}
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-1.5 py-4">
-            <Input
-              autoFocus
-              className="font-mono"
-              aria-invalid={mismatch}
-              {...form.register('value', { validate: v => v === value })}
-            />
+          <div className="w-full min-w-0 space-y-1.5 py-4">
+            <div className="flex w-full min-w-0 items-center gap-2">
+              <Input
+                autoFocus
+                className="min-w-0 flex-1 font-mono"
+                aria-invalid={mismatch}
+                {...form.register('value', { validate: v => v === value })}
+              />
+              <Button type="button" variant="outline" size="sm" className="shrink-0" onClick={handleFill}>
+                {options.fillText ?? fillText}
+              </Button>
+            </div>
             {mismatch && (
               <p className="text-ui-xs text-destructive">
                 {options.mismatchText ?? 'Input does not match'}
