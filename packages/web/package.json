@@ -34,6 +34,10 @@
       "types": "./output/components/data-table/index.d.ts",
       "default": "./output/components/data-table/index.js"
     },
+    "./components/error-details": {
+      "types": "./output/components/error-details/index.d.ts",
+      "default": "./output/components/error-details/index.js"
+    },
     "./components/chart-card": {
       "types": "./output/components/chart-card/index.d.ts",
       "default": "./output/components/chart-card/index.js"
@@ -129,6 +133,10 @@
     "./hooks/use-loading": {
       "types": "./output/hooks/use-loading/index.d.ts",
       "default": "./output/hooks/use-loading/index.js"
+    },
+    "./hooks/use-debounced-callback": {
+      "types": "./output/hooks/use-debounced-callback/index.d.ts",
+      "default": "./output/hooks/use-debounced-callback/index.js"
     },
     "./hooks/use-mobile": {
       "types": "./output/hooks/use-mobile/index.d.ts",

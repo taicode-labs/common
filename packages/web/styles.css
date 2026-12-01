@@ -448,6 +448,20 @@
   }
 
   /*
+   * 引用标签按业务 key 生成稳定色相；浅色 / 深色分别混入当前表面色，
+   * 保证同一 key 不因页面、排序或刷新而变色，同时避免只有 7 种语义色可用。
+   */
+  .reference-tone {
+    background-color: color-mix(in oklab, var(--reference-tone) 18%, var(--cf-surface));
+    color: var(--reference-tone);
+  }
+
+  .dark .reference-tone {
+    background-color: color-mix(in oklab, var(--reference-tone) 26%, var(--cf-surface));
+    color: color-mix(in oklab, var(--reference-tone) 50%, var(--cf-ink-strong));
+  }
+
+  /*
    * Cloudflare 表格行高 44px：单元格 8px 上下内边距 + 28px 操作按钮。
    * 表格里的 sm 按钮不能沿用页面工具栏的 32px，否则整行会被撑到 48px。
    */

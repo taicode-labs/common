@@ -23,6 +23,8 @@ export interface FilterFieldBaseOptions {
   defaultActive?: boolean
   placeholder?: string
   editorWidth?: number
+  /** 文本条件停止输入后提交的等待时间，默认 3 秒 */
+  debounceMs?: number
 }
 
 function pad(value: number): string {
@@ -52,7 +54,7 @@ export interface TextFilterFieldOptions extends FilterFieldBaseOptions {
 
 /** 文本条件：空串视为不筛选，摘要显示去空格后的值 */
 export function createTextFilterField(options: TextFilterFieldOptions): FilterFieldDef {
-  const { value, onChange, inputPlaceholder, ...base } = options
+  const { value, onChange, inputPlaceholder, debounceMs, ...base } = options
   const trimmed = value.trim()
 
   return {
@@ -67,6 +69,7 @@ export function createTextFilterField(options: TextFilterFieldOptions): FilterFi
         onChange={onChange}
         close={close}
         placeholder={inputPlaceholder ?? '输入关键词'}
+        debounceMs={debounceMs}
       />
     ),
   }
@@ -100,11 +103,21 @@ export interface DateRangeFilterFieldOptions extends FilterFieldBaseOptions {
   onChange(value: DateRangeValue | undefined): void
   format?(value: DateRangeValue): string
   locale?: Locale
+  maxDays?: number
+  disableFuture?: boolean
 }
 
 /** 日期范围条件：起止任一端有值即生效，摘要兼容只选了单端的情况 */
 export function createDateRangeFilterField(options: DateRangeFilterFieldOptions): FilterFieldDef {
-  const { value, onChange, format = formatDateRange, locale, ...base } = options
+  const {
+    value,
+    onChange,
+    format = formatDateRange,
+    locale,
+    maxDays,
+    disableFuture,
+    ...base
+  } = options
   const active = value !== undefined && (value.from !== undefined || value.to !== undefined)
 
   return {
@@ -115,7 +128,14 @@ export function createDateRangeFilterField(options: DateRangeFilterFieldOptions)
     editorWidth: base.editorWidth ?? 640,
     onRemove: () => { onChange(undefined) },
     renderEditor: (close): ReactElement => (
-      <DateRangeFilterEditor value={value} onChange={onChange} close={close} locale={locale} />
+      <DateRangeFilterEditor
+        value={value}
+        onChange={onChange}
+        close={close}
+        locale={locale}
+        maxDays={maxDays}
+        disableFuture={disableFuture}
+      />
     ),
   }
 }
@@ -138,7 +158,7 @@ export function createSelectFilterField<T extends string>(options: SelectFilterF
   return {
     ...base,
     active: value !== undefined,
-    summary: selected?.label ?? '',
+    summary: selected?.summary ?? selected?.label ?? '',
     placeholder: base.placeholder ?? allLabel ?? '全部',
     onRemove: () => { onChange(undefined) },
     onAdd: first === undefined ? undefined : () => { onChange(first.value) },

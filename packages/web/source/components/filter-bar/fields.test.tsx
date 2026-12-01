@@ -1,12 +1,13 @@
 import '@testing-library/jest-dom/vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
   MultiSelectFilterEditor,
   SelectFilterEditor,
   SortFilterEditor,
   SwitchFilterEditor,
+  TextFilterEditor,
 } from './editors.js'
 import {
   createDateFilterField,
@@ -118,6 +119,20 @@ describe('筛选字段工厂', () => {
     expect(onChange).toHaveBeenCalledWith(undefined)
   })
 
+  it('单选字段的 chip 摘要可以独立于下拉展示名', () => {
+    const field = createSelectFilterField({
+      key: 'eventClass',
+      label: '事件类型',
+      value: 'class-1',
+      options: [
+        { value: 'class-1', label: '密码变更', summary: 'security.password_changed' },
+      ],
+      onChange: vi.fn(),
+    })
+
+    expect(field.summary).toBe('security.password_changed')
+  })
+
   it('多选字段摘要最多展开两项，清空后不再生效', () => {
     const onChange = vi.fn()
     const options = [
@@ -222,10 +237,46 @@ describe('筛选字段工厂', () => {
 })
 
 describe('筛选编辑器', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
   const options: ReadonlyArray<SelectOption<'open' | 'done'>> = [
     { value: 'open', label: '未完成' },
     { value: 'done', label: '已完成' },
   ]
+
+  it('文本编辑器连续输入只在停止 3 秒后提交，回车立即提交', () => {
+    vi.useFakeTimers()
+    const onChange = vi.fn()
+
+    render(
+      <TextFilterEditor
+        value=""
+        onChange={onChange}
+        close={vi.fn()}
+        placeholder="搜索当前列表"
+      />
+    )
+
+    fireEvent.change(screen.getByLabelText('搜索当前列表'), { target: { value: 'a' } })
+    fireEvent.change(screen.getByLabelText('搜索当前列表'), { target: { value: 'abc' } })
+    expect(onChange).not.toHaveBeenCalled()
+
+    act(() => {
+      vi.advanceTimersByTime(2999)
+    })
+    expect(onChange).not.toHaveBeenCalled()
+
+    act(() => {
+      vi.advanceTimersByTime(1)
+    })
+    expect(onChange).toHaveBeenCalledWith('abc')
+
+    fireEvent.change(screen.getByLabelText('搜索当前列表'), { target: { value: 'latest' } })
+    fireEvent.keyDown(screen.getByLabelText('搜索当前列表'), { key: 'Enter' })
+    expect(onChange).toHaveBeenLastCalledWith('latest')
+  })
 
   it('单选编辑器点中选项后回传值并收起', () => {
     const onChange = vi.fn()

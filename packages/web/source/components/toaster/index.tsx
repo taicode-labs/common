@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react'
 import { toast, Toaster as SonnerToaster } from 'sonner'
 import { SystemError, UserError } from '@taicode/common-base'
+import { ErrorDetails } from '../error-details/index.js'
 
 export interface ToastCatcherProps {
   defaultMessage?: string
@@ -13,9 +14,33 @@ export function Toaster(props: ToastCatcherProps) {
   const addEventListened = useRef(false)
   const { messages = {}, defaultMessage } = props
   const handledErrors = useRef(new WeakSet<Error>())
+  const messagesRef = useRef(messages)
+  const defaultMessageRef = useRef(defaultMessage)
+
+  useEffect(() => {
+    messagesRef.current = messages
+    defaultMessageRef.current = defaultMessage
+  }, [defaultMessage, messages])
 
   useEffect(() => {
     if (addEventListened.current) return
+
+    const notifyError = (errorObject: Error) => {
+      const currentMessages = messagesRef.current
+      const currentDefaultMessage = defaultMessageRef.current
+      const title = (SystemError.is(errorObject) || UserError.is(errorObject))
+        ? currentMessages[errorObject.type] ?? currentDefaultMessage ?? '操作失败'
+        : currentDefaultMessage ?? '操作失败'
+      toast.error(
+        <ErrorDetails
+          error={errorObject}
+          title={title}
+          description={errorObject.message || title}
+          className="rounded-md bg-transparent p-0"
+        />,
+        { duration: 8000 },
+      )
+    }
 
     const errorHandler = (event: ErrorEvent) => {
       const errorObject = event.error
@@ -33,7 +58,7 @@ export function Toaster(props: ToastCatcherProps) {
         handledErrors.current.add(errorObject)
         event.preventDefault()
         event.stopPropagation()
-        Toaster.error(messages[errorObject.type] || defaultMessage)
+        notifyError(errorObject)
       }
     }
 
@@ -53,7 +78,7 @@ export function Toaster(props: ToastCatcherProps) {
         handledErrors.current.add(errorObject)
         event.preventDefault()
         event.stopPropagation()
-        Toaster.error(messages[errorObject.type] || defaultMessage)
+        notifyError(errorObject)
       }
     }
 

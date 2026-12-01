@@ -7,6 +7,7 @@ import { Button } from '../../ui/button.js'
 import { Calendar } from '../../ui/calendar.js'
 import { Input } from '../../ui/input.js'
 import { createFuzzySearch } from '../../utils/fuzzy/index.js'
+import { useDebouncedCallback } from '../../hooks/use-debounced-callback/index.js'
 import { Switch } from '../../ui/switch.js'
 
 import type { ReactElement, ReactNode } from 'react'
@@ -16,6 +17,8 @@ import type { Locale } from 'react-day-picker'
 export interface SelectOption<T extends string = string> {
   value: T
   label: string
+  /** chip 上使用的短摘要；缺省时回退到 label，适合名称长、Key 短的业务引用 */
+  summary?: string
 }
 
 /** 日期范围。与 react-day-picker 的 `DateRange` 结构一致，便于直接传入 Calendar */
@@ -29,20 +32,45 @@ export interface TextFilterEditorProps {
   onChange(value: string): void
   close(): void
   placeholder?: string
+  /** 输入型条件的统一等待时间；默认 3 秒 */
+  debounceMs?: number
 }
 
-/** 文本筛选编辑器：输入即生效，回车收起浮层 */
+/**
+ * 文本筛选编辑器。
+ *
+ * 输入期间只更新本地草稿，连续停止输入 3 秒后才把条件提交给业务层；
+ * 回车、关闭浮层或卸载组件时会立即提交最后一次草稿，保证不丢条件。
+ */
 export function TextFilterEditor(props: TextFilterEditorProps): ReactElement {
-  const { value, onChange, close, placeholder = '输入关键词' } = props
+  const { value, onChange, close, placeholder = '输入关键词', debounceMs } = props
+  const [draft, setDraft] = useState(value)
+  const debouncedChange = useDebouncedCallback(onChange, debounceMs)
+
+  useEffect(() => {
+    setDraft(value)
+  }, [value])
+
+  const commitAndClose = (): void => {
+    debouncedChange.flush()
+    close()
+  }
+
   return (
     <Input
       autoFocus
-      value={value}
+      value={draft}
       placeholder={placeholder}
       aria-label={placeholder}
       className="h-8 w-60"
-      onChange={(event) => { onChange(event.target.value) }}
-      onKeyDown={(event) => { if (event.key === 'Enter') close() }}
+      onChange={(event) => {
+        const next = event.target.value
+        setDraft(next)
+        debouncedChange.run(next)
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') commitAndClose()
+      }}
     />
   )
 }
@@ -95,11 +123,18 @@ export interface DateRangeFilterEditorProps {
   onChange(value: DateRangeValue | undefined): void
   close(): void
   locale?: Locale
+  /** 单次可选的最大自然日跨度 */
+  maxDays?: number
+  /** 记录类查询通常不需要未来日期 */
+  disableFuture?: boolean
 }
 
-/** 日期范围筛选编辑器：选满起止两天后收起；窄屏只排一个月，避免被浮层挤扁 */
+/**
+ * 日期范围筛选编辑器：选满起止两天后收起；窄屏只排一个月，避免被浮层挤扁。
+ * 只处理自然日，不提供时分秒选择。
+ */
 export function DateRangeFilterEditor(props: DateRangeFilterEditorProps): ReactElement {
-  const { value, onChange, close, locale = zhCN } = props
+  const { value, onChange, close, locale = zhCN, maxDays, disableFuture = false } = props
   const wide = useWideViewport('(min-width: 1100px)')
 
   return (
@@ -107,9 +142,11 @@ export function DateRangeFilterEditor(props: DateRangeFilterEditorProps): ReactE
       autoFocus
       mode="range"
       min={1}
+      max={maxDays}
       numberOfMonths={wide ? 2 : 1}
       locale={locale}
       selected={value}
+      disabled={disableFuture ? { after: new Date() } : undefined}
       onSelect={(range) => {
         onChange(range)
         if (range?.from !== undefined && range.to !== undefined) close()

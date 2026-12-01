@@ -77,17 +77,36 @@ export function getReferenceTagToneClassName(key: string): string {
 }
 
 /**
+ * 为引用 key 生成可扩展的颜色变量。
+ *
+ * 原先只从 7 个语义色里取模，表格稍多就会出现大量不同 key 共用同一种颜色。
+ * 现在用 key 的稳定哈希生成色相、彩度和明度，并交给 `.reference-tone`
+ * 根据浅色 / 深色主题合成可读的前景与底色。
+ */
+export function getReferenceTagToneStyle(key: string): React.CSSProperties {
+  const hash = hashString(key)
+  const hue = hash % 360
+  const chroma = 0.1 + ((hash >>> 7) % 5) * 0.015
+  const lightness = 0.38 + ((hash >>> 12) % 4) * 0.015
+  return {
+    '--reference-tone': `oklch(${lightness} ${chroma} ${hue})`,
+  } as React.CSSProperties
+}
+
+/**
  * 数据引用标签：分类、模板、事件类型、用户与各类 ID 共用的读法。
  *
  * 默认纯展示；传入 `detail` 后升级为可交互引用（点击查看详情、复制原始值）。
  * 这是「引用类型可交互」的统一基础件，业务侧不再各自实现弹层。
  */
 export function ReferenceTag(props: ReferenceTagProps) {
-  const { className, mono, truncate, toneKey, neutral, detail, onOpenChange, children, ...rest } = props
+  const { className, mono, truncate, toneKey, neutral, detail, onOpenChange, children, style, ...rest } = props
   const derivedKey = toneKey ?? (typeof children === 'string' || typeof children === 'number' ? String(children) : '')
   const toneClassName = neutral || !derivedKey
     ? 'bg-(--cf-surface-fill) text-foreground'
-    : getReferenceTagToneClassName(derivedKey)
+    : 'reference-tone'
+  const toneStyle = neutral || !derivedKey ? undefined : getReferenceTagToneStyle(derivedKey)
+  const rootStyle = toneStyle ? { ...toneStyle, ...style } : style
 
   const tagClassName = mergeClassNames(
     'inline-flex h-6 max-w-full items-center gap-1 rounded-(--radius-ui-sm) px-2 align-middle text-ui-xs font-medium whitespace-nowrap',
@@ -101,7 +120,7 @@ export function ReferenceTag(props: ReferenceTagProps) {
 
   if (!detail) {
     return (
-      <span data-slot="reference-tag" className={tagClassName} {...rest}>
+      <span data-slot="reference-tag" className={tagClassName} style={rootStyle} {...rest}>
         {content}
       </span>
     )
@@ -117,6 +136,7 @@ export function ReferenceTag(props: ReferenceTagProps) {
             tagClassName,
             'group cursor-pointer outline-none transition-[filter,box-shadow] hover:brightness-95 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background dark:hover:brightness-110',
           )}
+          style={rootStyle}
           {...rest}
         >
           {content}
