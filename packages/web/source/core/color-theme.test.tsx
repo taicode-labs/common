@@ -42,18 +42,18 @@ describe('WebColorThemeProvider', () => {
       wrapper: wrapperOf({ storageKey: 'color-theme-test-persist' }),
     })
 
-    act(() => { result.current.setColorTheme('teal') })
-    expect(result.current.colorTheme).toBe('teal')
-    expect(document.documentElement.getAttribute(WEB_COLOR_THEME_ATTRIBUTE)).toBe('teal')
-    expect(window.localStorage.getItem('color-theme-test-persist')).toBe('teal')
+    act(() => { result.current.setColorTheme('cloudflare') })
+    expect(result.current.colorTheme).toBe('cloudflare')
+    expect(document.documentElement.getAttribute(WEB_COLOR_THEME_ATTRIBUTE)).toBe('cloudflare')
+    expect(window.localStorage.getItem('color-theme-test-persist')).toBe('cloudflare')
   })
 
   it('restores a stored palette and ignores invalid values', () => {
-    window.localStorage.setItem('color-theme-test-stored', 'violet')
+    window.localStorage.setItem('color-theme-test-stored', 'cloudflare')
     const stored = renderHook(() => useColorTheme(), {
       wrapper: wrapperOf({ storageKey: 'color-theme-test-stored' }),
     })
-    expect(stored.result.current.colorTheme).toBe('violet')
+    expect(stored.result.current.colorTheme).toBe('cloudflare')
 
     window.localStorage.setItem('color-theme-test-invalid', 'not-a-palette')
     const invalid = renderHook(() => useColorTheme(), {
@@ -63,14 +63,14 @@ describe('WebColorThemeProvider', () => {
   })
 
   it('resets to the configured default and removes the stored value', () => {
-    window.localStorage.setItem('color-theme-test-reset', 'emerald')
+    window.localStorage.setItem('color-theme-test-reset', 'cloudflare')
     const { result } = renderHook(() => useColorTheme(), {
-      wrapper: wrapperOf({ storageKey: 'color-theme-test-reset', defaultColorTheme: 'indigo' }),
+      wrapper: wrapperOf({ storageKey: 'color-theme-test-reset', defaultColorTheme: 'neutral' }),
     })
 
     act(() => { result.current.resetColorTheme() })
-    expect(result.current.colorTheme).toBe('indigo')
-    expect(document.documentElement.getAttribute(WEB_COLOR_THEME_ATTRIBUTE)).toBe('indigo')
+    expect(result.current.colorTheme).toBe('neutral')
+    expect(document.documentElement.getAttribute(WEB_COLOR_THEME_ATTRIBUTE)).toBe('neutral')
     expect(window.localStorage.getItem('color-theme-test-reset')).toBeNull()
   })
 
@@ -79,8 +79,8 @@ describe('WebColorThemeProvider', () => {
       wrapper: wrapperOf({ storageKey: false }),
     })
 
-    act(() => { result.current.setColorTheme('graphite') })
-    expect(result.current.colorTheme).toBe('graphite')
+    act(() => { result.current.setColorTheme('cloudflare') })
+    expect(result.current.colorTheme).toBe('cloudflare')
     expect(window.localStorage.length).toBe(0)
   })
 

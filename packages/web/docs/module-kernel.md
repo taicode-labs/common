@@ -2288,21 +2288,15 @@ const { theme, resolvedTheme, setTheme, toggle } = useTheme()
 #### 产品主题色
 
 ```ts
-export type WebColorTheme =
-  | 'cloudflare'
-  | 'indigo'
-  | 'teal'
-  | 'violet'
-  | 'emerald'
-  | 'graphite'
+export type WebColorTheme = 'neutral' | 'cloudflare'
 
 const { colorTheme, setColorTheme, resetColorTheme } = useColorTheme()
 ```
 
 - 这是独立于 `light / dark / system` 的产品色板，不会覆盖暗色语义。
-- 内核自动挂载 `WebColorThemeProvider`，默认 `cloudflare`，存储键
+- 内核自动挂载 `WebColorThemeProvider`，默认 `neutral`，存储键
   `web-color-theme`，并同步 `<html data-palette="...">`。
-- 六套色板只重映射 `common-web/styles.css` 中的语义 token；组件、图表、引用标签、
+- 两套色板（中性石墨 / Cloudflare 蓝）只重映射 `common-web/styles.css` 中的语义 token；组件、图表、引用标签、
   FilterBar 和焦点环继续消费同一批变量。
 - `ui.ColorThemeSwitcher` 提供开箱即用的 popover 选择器；
   `core.WEB_COLOR_THEMES` 提供 id、名称、说明和预览色元数据。

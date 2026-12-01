@@ -5,13 +5,7 @@ import { browserPlatform } from './platform.js'
 import type { ReactElement, ReactNode } from 'react'
 import type { Platform } from './platform.js'
 
-export type WebColorTheme =
-  | 'cloudflare'
-  | 'indigo'
-  | 'teal'
-  | 'violet'
-  | 'emerald'
-  | 'graphite'
+export type WebColorTheme = 'cloudflare' | 'neutral'
 
 export interface WebColorThemeOption {
   readonly id: WebColorTheme
@@ -29,50 +23,22 @@ export interface WebColorThemeOption {
  */
 export const WEB_COLOR_THEMES: readonly WebColorThemeOption[] = Object.freeze([
   {
+    id: 'neutral',
+    name: 'Neutral Graphite',
+    description: 'Near-black actions and graphite accents keep operational data quiet and neutral.',
+    primary: '#1f1f1f',
+    brand: '#525252',
+  },
+  {
     id: 'cloudflare',
     name: 'Cloudflare Blue',
     description: 'Cloudflare blue for actions, with orange reserved for brand emphasis.',
     primary: '#619eff',
     brand: '#f6821f',
   },
-  {
-    id: 'indigo',
-    name: 'Indigo',
-    description: 'A calm indigo for dense operational screens.',
-    primary: '#6366f1',
-    brand: '#b45309',
-  },
-  {
-    id: 'teal',
-    name: 'Teal',
-    description: 'A clear blue-green for observability and delivery workbenches.',
-    primary: '#0d9488',
-    brand: '#c2410c',
-  },
-  {
-    id: 'violet',
-    name: 'Violet',
-    description: 'A distinctive violet that keeps neutral data surfaces quiet.',
-    primary: '#8b5cf6',
-    brand: '#a16207',
-  },
-  {
-    id: 'emerald',
-    name: 'Emerald',
-    description: 'A delivery-oriented green adjacent to success without replacing it.',
-    primary: '#10b981',
-    brand: '#a16207',
-  },
-  {
-    id: 'graphite',
-    name: 'Graphite',
-    description: 'A near-black action color for long-running operational views.',
-    primary: '#475569',
-    brand: '#0891b2',
-  },
 ])
 
-export const DEFAULT_WEB_COLOR_THEME: WebColorTheme = 'cloudflare'
+export const DEFAULT_WEB_COLOR_THEME: WebColorTheme = 'neutral'
 
 export interface WebColorThemeConfig {
   readonly defaultColorTheme?: WebColorTheme

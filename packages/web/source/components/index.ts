@@ -2,6 +2,7 @@
 // 无业务语义的 UI 原语在 `ui`，业务流程在 `features`。
 export * from './can/index.js'
 export * from './chart-card/index.js'
+export * from './code-block/index.js'
 export * from './command-palette/index.js'
 export * from './data-table/index.js'
 export * from './error-details/index.js'

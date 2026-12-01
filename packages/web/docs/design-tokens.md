@@ -25,6 +25,7 @@ the runtime package.
 | Page width, gutters, and content density | `--layout-content-max`, `--layout-home-max`, `--layout-page-gutter*`, `--layout-page-header-y`, `--layout-content-gap` |
 | Control height | `--control-xs`, `--control-sm`, `--control-md`, `--control-lg` |
 | Search field height | `--control-search` |
+| Code token colors | `--cf-info` (functions), `--cf-success` (strings), `--cf-warning` (numbers), `--cf-violet` (keywords), `--cf-teal` (types) |
 | Navigation / list / table density | `--row-nav`, `--row-menu`, `--row-list`, `--row-table-head` |
 | Corner radii | `--radius-ui-2xs`, `--radius-ui-xs`, `--radius-ui-sm`, `--radius-ui-md`, `--radius-ui-lg` |
 | Dialog widths | `--dialog-width-sm`, `--dialog-width-md`, `--dialog-width-lg`, `--dialog-width-xl`, `--dialog-width-signin` |
@@ -48,9 +49,9 @@ const { colorTheme, setColorTheme, resetColorTheme } = useColorTheme()
 
 The kernel mounts `WebColorThemeProvider` automatically. It:
 
-- defaults to `cloudflare`;
+- defaults to `neutral`;
 - persists to `web-color-theme` through the app platform;
-- writes `<html data-palette="cloudflare|indigo|teal|violet|emerald|graphite">`;
+- writes `<html data-palette="neutral|cloudflare">`;
 - ignores invalid stored values and falls back safely;
 - keeps light/dark mode independent from the product palette.
 
@@ -61,8 +62,8 @@ accent for labs or custom pickers.
 All runtime overrides live in `styles.css` beside the base token layer:
 
 ```css
-html[data-palette="indigo"] { /* light overrides */ }
-html.dark[data-palette="indigo"] { /* dark overrides */ }
+html[data-palette="neutral"] { /* light overrides */ }
+html.dark[data-palette="neutral"] { /* dark overrides */ }
 ```
 
 Only semantic action/brand/status-adjacent tokens are remapped. Components must
@@ -96,6 +97,40 @@ Use token-backed geometry and type utilities:
 ```
 
 For one-off custom CSS, use `var(--token-name)` instead of a literal value.
+
+## Code blocks
+
+`components/code-block` is the shared read-only code viewer. It handles
+lightweight syntax highlighting, optional line numbers, and both vertical and
+horizontal scrolling without pulling in a large editor dependency.
+
+```tsx
+import { CodeBlock } from '@taicode/common-web/components'
+
+<CodeBlock
+  code={generatedCode}
+  language="typescript"
+  showLineNumbers
+  className="flex-1"
+/>
+```
+
+`language` accepts `typescript`, `go`, `json`, or `text`. The component owns
+`min-h-0 overflow-auto`; give it a constrained parent (for example
+`flex-1` inside a flex column) when it should fill the remaining dialog or
+panel height. Highlight colors are semantic tokens rather than literals:
+
+| Token kind | Semantic variable |
+| --- | --- |
+| keyword | `--cf-violet` |
+| string | `--cf-success` |
+| number | `--cf-warning` |
+| function | `--cf-info` |
+| type | `--cf-teal` |
+| comment | `text-muted-foreground` |
+
+The token mapping lives in `components/code-block/index.tsx`; tuning the
+palette or dark mode does not require changes in each consumer.
 
 ## Global command palette
 
