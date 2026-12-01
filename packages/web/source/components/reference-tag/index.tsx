@@ -1,8 +1,33 @@
 import * as React from 'react'
+import { CheckIcon, ChevronDownIcon, CopyIcon } from 'lucide-react'
 
+import { Popover, PopoverContent, PopoverTrigger } from '../../ui/popover.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 
-export interface ReferenceTagProps extends React.ComponentProps<'span'> {
+/** 引用详情中的一行字段 */
+export interface ReferenceTagDetailField {
+  readonly label: string
+  readonly value: React.ReactNode
+  /** 机器可读的值使用等宽字体 */
+  readonly mono?: boolean
+}
+
+/** 引用详情：标签本身是触发器，点击后展示被引用对象的信息 */
+export interface ReferenceTagDetail {
+  /** 详情标题，缺省时使用标签文本 */
+  readonly title?: React.ReactNode
+  /** 副标题 / 说明 */
+  readonly description?: React.ReactNode
+  readonly fields?: readonly ReferenceTagDetailField[]
+  /** 需要复制到剪贴板的原始值 */
+  readonly copyValue?: string
+  /** 复制按钮文案 */
+  readonly copyLabel?: string
+  /** 附加操作（例如「查看详情」跳转） */
+  readonly actions?: React.ReactNode
+}
+
+export interface ReferenceTagProps extends Omit<React.ComponentProps<'span'>, 'ref'> {
   /** 用于 ID、Key 等机器可读引用 */
   readonly mono?: boolean
   /** 让标签在父容器内收缩，而不是撑破表格单元格 */
@@ -11,6 +36,11 @@ export interface ReferenceTagProps extends React.ComponentProps<'span'> {
   readonly toneKey?: string
   /** 关闭自动配色，使用中性底色 */
   readonly neutral?: boolean
+  /**
+   * 引用详情。提供后标签自动获得交互能力：
+   * 点击弹出详情卡片，并可复制引用值。
+   */
+  readonly detail?: ReferenceTagDetail
 }
 
 /**
@@ -46,28 +76,107 @@ export function getReferenceTagToneClassName(key: string): string {
 
 /**
  * 数据引用标签：分类、模板、事件类型、用户与各类 ID 共用的读法。
- * 纯展示，不携带点击行为；需要复制时把 CopyableId 等内容放进来。
+ *
+ * 默认纯展示；传入 `detail` 后升级为可交互引用（点击查看详情、复制原始值）。
+ * 这是「引用类型可交互」的统一基础件，业务侧不再各自实现弹层。
  */
 export function ReferenceTag(props: ReferenceTagProps) {
-  const { className, mono, truncate, toneKey, neutral, children, ...rest } = props
+  const { className, mono, truncate, toneKey, neutral, detail, children, ...rest } = props
   const derivedKey = toneKey ?? (typeof children === 'string' || typeof children === 'number' ? String(children) : '')
   const toneClassName = neutral || !derivedKey
     ? 'bg-(--cf-surface-fill) text-foreground'
     : getReferenceTagToneClassName(derivedKey)
 
+  const tagClassName = mergeClassNames(
+    'inline-flex h-6 max-w-full items-center gap-1 rounded-(--radius-ui-sm) px-2 align-middle text-ui-xs font-medium whitespace-nowrap',
+    toneClassName,
+    mono && 'font-mono tracking-[-0.01em]',
+    truncate && 'min-w-0 overflow-hidden',
+    className,
+  )
+
+  const content = truncate ? <span className="min-w-0 truncate">{children}</span> : children
+
+  if (!detail) {
+    return (
+      <span data-slot="reference-tag" className={tagClassName} {...rest}>
+        {content}
+      </span>
+    )
+  }
+
   return (
-    <span
-      data-slot="reference-tag"
-      className={mergeClassNames(
-        'inline-flex h-6 max-w-full items-center gap-1 rounded-(--radius-ui-sm) px-2 align-middle text-ui-xs font-medium whitespace-nowrap',
-        toneClassName,
-        mono && 'font-mono tracking-[-0.01em]',
-        truncate && 'min-w-0 overflow-hidden',
-        className,
-      )}
-      {...rest}
+    <Popover>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          data-slot="reference-tag"
+          className={mergeClassNames(
+            tagClassName,
+            'group cursor-pointer outline-none transition-[filter,box-shadow] hover:brightness-95 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background dark:hover:brightness-110',
+          )}
+          {...rest}
+        >
+          {content}
+          <ChevronDownIcon
+            className="size-3 shrink-0 opacity-45 transition-transform group-data-[state=open]:rotate-180"
+            aria-hidden="true"
+          />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-80 gap-2.5 p-3.5">
+        <div className="min-w-0">
+          <p className="truncate text-ui-sm font-semibold text-foreground">
+            {detail.title ?? children}
+          </p>
+          {detail.description && (
+            <p className="mt-0.5 text-ui-xs leading-5 text-muted-foreground">{detail.description}</p>
+          )}
+        </div>
+        {detail.fields && detail.fields.length > 0 && (
+          <dl className="space-y-1.5 rounded-(--radius-ui-sm) bg-(--cf-surface-recessed) px-2.5 py-2">
+            {detail.fields.map(field => (
+              <div key={field.label} className="flex items-start justify-between gap-3 text-ui-xs">
+                <dt className="shrink-0 text-muted-foreground">{field.label}</dt>
+                <dd className={mergeClassNames('min-w-0 break-all text-right text-foreground', field.mono && 'font-mono')}>
+                  {field.value}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        )}
+        {(detail.copyValue || detail.actions) && (
+          <div className="flex items-center justify-end gap-1.5">
+            {detail.copyValue && <ReferenceCopyButton value={detail.copyValue} label={detail.copyLabel} />}
+            {detail.actions}
+          </div>
+        )}
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+function ReferenceCopyButton({ value, label }: { readonly value: string; readonly label?: string }) {
+  const [copied, setCopied] = React.useState(false)
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(value)
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 1600)
+    } catch {
+      // 剪贴板不可用时保持静默，避免打断阅读
+    }
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={() => void handleCopy()}
+      className="inline-flex h-7 items-center gap-1.5 rounded-(--radius-ui-sm) px-2 text-ui-xs text-muted-foreground outline-none transition-colors hover:bg-(--cf-surface-fill) hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
     >
-      {truncate ? <span className="min-w-0 truncate">{children}</span> : children}
-    </span>
+      {copied ? <CheckIcon className="size-3.5" aria-hidden="true" /> : <CopyIcon className="size-3.5" aria-hidden="true" />}
+      {copied ? '已复制' : (label ?? '复制')}
+    </button>
   )
 }

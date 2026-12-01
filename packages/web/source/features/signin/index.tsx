@@ -15,6 +15,7 @@ import type { SigninDialogStatus, SigninState } from './service.js'
 import type { SigninApi } from './types.js'
 import { SigninContext } from './context.js'
 import { Button } from '../../ui/button.js'
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../../ui/tooltip.js'
 import { openExternal } from '../../core/host.js'
 import { useServiceState } from '../../core/use-service-state.js'
 import type { StateSource } from '../../core/service-store.js'
@@ -50,6 +51,8 @@ export interface SigninDialogTexts {
   openingDescription?: string
   /** 请在新窗口中完成登录描述 */
   waitingDescription?: string
+  /** 检查接口连续失败时的描述 */
+  waitingRetryingDescription?: string
   /** 登录成功描述 */
   successDescription?: string
   /** 登录成功后此窗口将自动关闭提示 */
@@ -68,6 +71,12 @@ export interface SigninDialogTexts {
   cancelButton?: string
   /** 关闭按钮文字 */
   closeButton?: string
+  /** 已检查次数的提示，`{count}` 为次数 */
+  pollCheckedLabel?: string
+  /** 下次检查倒计时，`{seconds}` 为秒数 */
+  pollNextCheckLabel?: string
+  /** 正在发起下一次检查 */
+  pollRunningLabel?: string
 }
 
 /**
@@ -82,6 +91,7 @@ const defaultTexts: Required<SigninDialogTexts> = {
   expiredTitle: '登录已过期',
   openingDescription: '正在为您打开登录窗口...',
   waitingDescription: '请在新窗口中完成登录',
+  waitingRetryingDescription: '暂时无法连接认证服务，正在自动重试…',
   successDescription: '登录成功！正在跳转...',
   waitingHint: '登录成功后此窗口将自动关闭',
   errorDescription: '登录过程中出现错误',
@@ -90,7 +100,10 @@ const defaultTexts: Required<SigninDialogTexts> = {
   reopenButton: '重新打开登录窗口',
   retryButton: '重新登录',
   cancelButton: '取消',
-  closeButton: '关闭'
+  closeButton: '关闭',
+  pollCheckedLabel: '已检查 {count} 次',
+  pollNextCheckLabel: '下次检查 {seconds} 秒后',
+  pollRunningLabel: '正在检查…',
 }
 
 /**
@@ -168,13 +181,33 @@ export const SigninDialog = (props: SigninDialogProps): React.ReactElement => {
   const status = state.dialogStatus === 'idle' ? 'waiting' : state.dialogStatus
   const title = texts[`${status}Title` as keyof SigninDialogTexts] ?? texts.waitingTitle
   const isWaiting = status === 'opening' || status === 'waiting'
+  const [clock, setClock] = useState(() => Date.now())
+
+  // 倒计时需要常驻的 1s tick；只在等待态运行，避免空转
+  useEffect(() => {
+    if (status !== 'waiting') return
+    setClock(Date.now())
+    const timer = window.setInterval(() => setClock(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [status])
+
+  const secondsToNextCheck = state.nextCheckAt === null
+    ? null
+    : Math.max(0, Math.ceil((state.nextCheckAt - clock) / 1000))
+  const pollSummary = [
+    state.pollCount > 0 ? texts.pollCheckedLabel.replace('{count}', String(state.pollCount)) : null,
+    secondsToNextCheck === null
+      ? texts.pollRunningLabel
+      : texts.pollNextCheckLabel.replace('{seconds}', String(secondsToNextCheck)),
+  ].filter(Boolean).join(' · ')
 
   const description = (() => {
     switch (status) {
       case 'opening':
         return texts.openingDescription
       case 'waiting':
-        return texts.waitingDescription
+        // 检查接口的返回状态直接反映在文案上：网络异常时明确告知正在重试
+        return state.lastCheckError ? texts.waitingRetryingDescription : texts.waitingDescription
       case 'success':
         return texts.successDescription
       case 'error':
@@ -225,19 +258,27 @@ export const SigninDialog = (props: SigninDialogProps): React.ReactElement => {
                 {description}
               </DialogPrimitive.Description>
               {status === 'waiting' && (
-                <>
-                  <div className="mt-2.5 flex items-center gap-2 text-ui-xs font-medium text-muted-foreground">
-                    <span className="relative flex size-2 shrink-0" aria-hidden="true">
-                      <span className="absolute inline-flex size-full animate-ping rounded-full bg-brand/45 motion-reduce:animate-none" />
-                      <span className="relative inline-flex size-2 rounded-full bg-brand" />
-                    </span>
-                    <span role="status">正在自动检查登录状态</span>
-                    <span className="ml-auto whitespace-nowrap text-ui-2xs font-normal tabular-nums text-muted-foreground/70" aria-hidden="true">
-                      {state.pollCount > 0 ? `已检查 ${state.pollCount} 次` : '准备检查'}
-                    </span>
-                  </div>
-                  <p className="mt-1.5 text-ui-xs text-muted-foreground">{texts.waitingHint}</p>
-                </>
+                <div className="mt-3 flex items-center gap-2 text-ui-xs text-muted-foreground">
+                  <TooltipProvider>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <span
+                          tabIndex={0}
+                          className="relative flex size-2.5 shrink-0 cursor-default items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-brand/50"
+                          aria-label={pollSummary}
+                        >
+                          <span className="absolute inline-flex size-full animate-ping rounded-full bg-brand/35 motion-reduce:animate-none" />
+                          <span className="relative inline-flex size-1.5 rounded-full bg-brand" />
+                        </span>
+                      </TooltipTrigger>
+                      <TooltipContent side="top" align="start" sideOffset={6}>
+                        {pollSummary}
+                      </TooltipContent>
+                    </Tooltip>
+                  </TooltipProvider>
+                  <span>{texts.waitingHint}</span>
+                  <span role="status" className="sr-only">{pollSummary}</span>
+                </div>
               )}
             </div>
           </div>

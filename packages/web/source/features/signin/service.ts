@@ -43,6 +43,10 @@ export type SigninState = {
   readonly pollCount: number
   /** 最近一次检查的时间戳 */
   readonly lastCheckedAt: number | null
+  /** 下一次检查的预定时间戳；正在检查时为 null */
+  readonly nextCheckAt: number | null
+  /** 最近一次检查请求的失败信息；成功后清空 */
+  readonly lastCheckError: string
 }
 
 const INITIAL_STATE: SigninState = {
@@ -53,6 +57,8 @@ const INITIAL_STATE: SigninState = {
   check: null,
   pollCount: 0,
   lastCheckedAt: null,
+  nextCheckAt: null,
+  lastCheckError: '',
 }
 
 const DEFAULT_CONFIG: Required<SigninServiceConfig> = {
@@ -242,6 +248,7 @@ export class SigninService extends ServiceStore<SigninState> {
    */
   private stopPolling() {
     this.isPolling = false
+    if (this.state.nextCheckAt !== null) this.commit({ nextCheckAt: null }, false)
     if (this.pollingTimer) {
       clearTimeout(this.pollingTimer)
       this.pollingTimer = null
@@ -296,6 +303,7 @@ export class SigninService extends ServiceStore<SigninState> {
         this.commit({
           pollCount: this.state.pollCount + 1,
           lastCheckedAt: Date.now(),
+          nextCheckAt: null,
         }, false)
 
         // 调用外部提供的检查方法
@@ -304,7 +312,8 @@ export class SigninService extends ServiceStore<SigninState> {
         // 检查是否有错误
         if (result.isError()) {
           console.error('Check ticket failed:', result.error)
-          // API 调用失败，继续轮询
+          // API 调用失败，继续轮询；等待态据此提示「正在自动重试」
+          this.commit({ lastCheckError: result.error.message || 'CHECK_STATUS_FAILED' }, false)
           this.scheduleNextPoll(poll)
           return
         }
@@ -312,7 +321,7 @@ export class SigninService extends ServiceStore<SigninState> {
         const check = result.value
 
         // 更新检查结果
-        this.commit({ check })
+        this.commit({ check, lastCheckError: '' })
 
         // 根据状态处理
         switch (check.status) {
@@ -387,6 +396,7 @@ export class SigninService extends ServiceStore<SigninState> {
   private scheduleNextPoll(pollFn: () => Promise<void>) {
     if (!this.isPolling) return
 
+    this.commit({ nextCheckAt: Date.now() + this.config.pollInterval }, false)
     this.pollingTimer = setTimeout(() => {
       pollFn()
     }, this.config.pollInterval)
@@ -408,6 +418,8 @@ export class SigninService extends ServiceStore<SigninState> {
       errorMessage: '',
       pollCount: 0,
       lastCheckedAt: null,
+      nextCheckAt: null,
+      lastCheckError: '',
     })
 
     try {
