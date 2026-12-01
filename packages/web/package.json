@@ -42,6 +42,10 @@
       "types": "./output/components/footer/index.d.ts",
       "default": "./output/components/footer/index.js"
     },
+    "./components/html-content": {
+      "types": "./output/components/html-content/index.d.ts",
+      "default": "./output/components/html-content/index.js"
+    },
     "./components/json-view": {
       "types": "./output/components/json-view/index.d.ts",
       "default": "./output/components/json-view/index.js"
