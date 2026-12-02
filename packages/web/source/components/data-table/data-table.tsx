@@ -499,12 +499,12 @@ export function DataTable<T>(props: DataTableProps<T>) {
                   aria-sort={sortable ? ariaSort : undefined}
                   style={column.minWidth === undefined ? undefined : { minWidth: column.minWidth }}
                   className={mergeClassNames(
-                    'group/head select-none',
+                    'group/head top-[var(--layout-header-height,0px)] z-[2] select-none',
                     column.align === 'right' && 'text-right',
                     column.headerClassName,
                     draggingKey === column.key && 'opacity-50',
                     dropTargetKey === column.key && draggingKey !== column.key && 'bg-muted/60',
-                    pinnedRight && 'right-0 z-20 bg-background',
+                    pinnedRight && 'right-0 z-[3] bg-background',
                   )}
                   draggable={draggable}
                   onDragStart={(event) => {
@@ -608,7 +608,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
                     className={mergeClassNames(
                       column.className,
                       (column.pinRight ?? (column.key === 'actions' && column.align === 'right' && column.canHide === false))
-                        && 'sticky right-0 z-10 bg-card group-hover/row:bg-(--cf-surface-recessed)',
+                        && 'sticky right-0 z-[1] bg-card group-hover/row:bg-(--cf-surface-recessed)',
                     )}
                   >
                     <div className="h-4 w-full max-w-40 animate-pulse rounded bg-muted" />
@@ -634,7 +634,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
                       column.align === 'right' && 'text-right',
                       column.className,
                       (column.pinRight ?? (column.key === 'actions' && column.align === 'right' && column.canHide === false))
-                        && 'sticky right-0 z-10 bg-card group-hover/row:bg-(--cf-surface-recessed)',
+                        && 'sticky right-0 z-[1] bg-card group-hover/row:bg-(--cf-surface-recessed)',
                     )}
                   >
                     {column.cell(row)}
