@@ -1,162 +1,130 @@
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-react'
 
+import { useCommonT } from '../internal/use-common-t.js'
 import { Button } from '../../ui/button.js'
 
+export interface PaginationLabels {
+  showingResults?: (start: number, end: number, total: number) => string
+  previous?: string
+  next?: string
+  pageOf?: (current: number, total: number) => string
+}
+
 export interface PaginationProps {
-  /**
-   * 当前页码（从1开始）
-   */
+  /** 当前页码（从 1 开始） */
   currentPage: number
-  /**
-   * 每页数量
-   */
+  /** 每页数量 */
   pageSize: number
-  /**
-   * 总数据量
-   */
+  /** 总数据量 */
   total: number
-  /**
-   * 页码改变回调
-   */
+  /** 页码改变回调 */
   onPageChange: (page: number) => void
   /**
-   * 文案（可选，用于 i18n 覆盖）
+   * `compact` 是列表页默认的紧凑页脚；`full` 提供首尾页与页码跳转，
+   * 适合独立的大表格页。
    */
-  labels?: {
-    showingResults?: (start: number, end: number, total: number) => string
-    previous?: string
-    next?: string
-    pageOf?: (current: number, total: number) => string
-  }
+  variant?: 'compact' | 'full'
+  /** 文案覆盖；不传时读取应用语言包的 `common_web.pagination.*` */
+  labels?: PaginationLabels
 }
 
 export function Pagination(props: PaginationProps) {
-  const { currentPage, pageSize, total, onPageChange, labels } = props
+  const { currentPage, pageSize, total, onPageChange, variant = 'compact', labels } = props
+  const t = useCommonT()
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize))
 
-  const getPageNumbers = () => {
-    const pages: (number | string)[] = []
-    const maxVisible = 7
+  if (total === 0) return null
 
-    if (totalPages <= maxVisible) {
-      for (let i = 1; i <= totalPages; i++) {
-        pages.push(i)
-      }
-    } else {
-      if (currentPage <= 4) {
-        for (let i = 1; i <= 5; i++) {
-          pages.push(i)
-        }
-        pages.push('...')
-        pages.push(totalPages)
-      } else if (currentPage >= totalPages - 3) {
-        pages.push(1)
-        pages.push('...')
-        for (let i = totalPages - 4; i <= totalPages; i++) {
-          pages.push(i)
-        }
-      } else {
-        pages.push(1)
-        pages.push('...')
-        for (let i = currentPage - 1; i <= currentPage + 1; i++) {
-          pages.push(i)
-        }
-        pages.push('...')
-        pages.push(totalPages)
-      }
-    }
+  const start = (currentPage - 1) * pageSize + 1
+  const end = Math.min(currentPage * pageSize, total)
+  const showingResults = labels?.showingResults?.(start, end, total)
+    ?? t('common_web.pagination.showing_results', '显示 {start} 到 {end}，共 {total} 条', { start, end, total })
+  const previousLabel = labels?.previous ?? t('common_web.pagination.previous', '上一页')
+  const nextLabel = labels?.next ?? t('common_web.pagination.next', '下一页')
+  const pageOfLabel = labels?.pageOf?.(currentPage, totalPages)
+    ?? t('common_web.pagination.page_of', '第 {current} 页，共 {total} 页', { current: currentPage, total: totalPages })
 
-    return pages
+  if (variant === 'compact') {
+    return (
+      <div className="flex h-12 shrink-0 items-center justify-between gap-3 border-t border-(--cf-line-overlay) px-4">
+        <div className="truncate text-ui-sm text-muted-foreground">{showingResults}</div>
+        <div className="flex shrink-0 items-center gap-2">
+          <span className="text-ui-sm text-muted-foreground">{pageOfLabel}</span>
+          <Button
+            variant="outline"
+            size="icon-sm"
+            aria-label={previousLabel}
+            onClick={() => onPageChange(currentPage - 1)}
+            disabled={currentPage <= 1}
+          >
+            <ChevronLeft />
+          </Button>
+          <Button
+            variant="outline"
+            size="icon-sm"
+            aria-label={nextLabel}
+            onClick={() => onPageChange(currentPage + 1)}
+            disabled={currentPage >= totalPages}
+          >
+            <ChevronRight />
+          </Button>
+        </div>
+      </div>
+    )
   }
 
-  const pageNumbers = getPageNumbers()
-
-  const handleFirst = () => {
-    onPageChange(1)
+  const pages: Array<number | '...'> = []
+  if (totalPages <= 7) {
+    for (let page = 1; page <= totalPages; page += 1) pages.push(page)
+  } else if (currentPage <= 4) {
+    pages.push(1, 2, 3, 4, 5, '...', totalPages)
+  } else if (currentPage >= totalPages - 3) {
+    pages.push(1, '...', totalPages - 4, totalPages - 3, totalPages - 2, totalPages - 1, totalPages)
+  } else {
+    pages.push(1, '...', currentPage - 1, currentPage, currentPage + 1, '...', totalPages)
   }
-
-  const handlePrevious = () => {
-    if (currentPage > 1) {
-      onPageChange(currentPage - 1)
-    }
-  }
-
-  const handleNext = () => {
-    if (currentPage < totalPages) {
-      onPageChange(currentPage + 1)
-    }
-  }
-
-  const handleLast = () => {
-    onPageChange(totalPages)
-  }
-
-  const handlePageClick = (page: number | string) => {
-    if (typeof page === 'number') {
-      onPageChange(page)
-    }
-  }
-
-  const startIndex = (currentPage - 1) * pageSize + 1
-  const endIndex = Math.min(currentPage * pageSize, total)
-
-  if (total === 0) {
-    return null
-  }
-
-  const showingResults = labels?.showingResults ? labels.showingResults(startIndex, endIndex, total) : `Showing ${startIndex} to ${endIndex} of ${total} results`
-  const previousLabel = labels?.previous ?? 'Previous'
-  const nextLabel = labels?.next ?? 'Next'
-  const pageOfLabel = labels?.pageOf ? labels.pageOf(currentPage, totalPages) : `Page ${currentPage} of ${totalPages}`
 
   return (
-    <div className="flex items-center justify-between px-4">
-      <div className="text-muted-foreground hidden flex-1 text-sm lg:flex">{showingResults}</div>
-
+    <div className="flex items-center justify-between gap-3 border-t border-(--cf-line-overlay) px-4 py-3">
+      <div className="hidden flex-1 text-ui-sm text-muted-foreground lg:block">{showingResults}</div>
       <div className="flex w-full items-center justify-between gap-1 lg:hidden">
-        <Button variant="outline" size="sm" className="shrink-0 px-2" onClick={handlePrevious} disabled={currentPage === 1}>
-          <ChevronLeft className="h-4 w-4" />
+        <Button variant="outline" size="sm" className="shrink-0 px-2" onClick={() => onPageChange(currentPage - 1)} disabled={currentPage === 1}>
+          <ChevronLeft className="size-4" />
           {previousLabel}
         </Button>
         <div className="min-w-0 truncate px-1 text-center text-xs font-medium">{pageOfLabel}</div>
-        <Button variant="outline" size="sm" className="shrink-0 px-2" onClick={handleNext} disabled={currentPage === totalPages}>
+        <Button variant="outline" size="sm" className="shrink-0 px-2" onClick={() => onPageChange(currentPage + 1)} disabled={currentPage === totalPages}>
           {nextLabel}
-          <ChevronRight className="h-4 w-4" />
+          <ChevronRight className="size-4" />
         </Button>
       </div>
-
-      <div className="hidden w-full items-center gap-2 lg:flex lg:w-fit">
-        <Button variant="outline" className="size-8 p-0" onClick={handleFirst} disabled={currentPage === 1}>
-          <span className="sr-only">Go to first page</span>
-          <ChevronsLeft className="h-4 w-4" />
+      <div className="hidden w-fit items-center gap-2 lg:flex">
+        <Button variant="outline" size="icon-sm" onClick={() => onPageChange(1)} disabled={currentPage === 1} aria-label={previousLabel}>
+          <ChevronsLeft />
         </Button>
-        <Button variant="outline" className="size-8 p-0" onClick={handlePrevious} disabled={currentPage === 1}>
-          <span className="sr-only">Go to previous page</span>
-          <ChevronLeft className="h-4 w-4" />
+        <Button variant="outline" size="icon-sm" onClick={() => onPageChange(currentPage - 1)} disabled={currentPage === 1} aria-label={previousLabel}>
+          <ChevronLeft />
         </Button>
-
         <div className="flex items-center gap-1">
-          {pageNumbers.map((page, index) =>
-            typeof page === 'number' ? (
-              <Button key={`page-${page}`} variant={page === currentPage ? 'default' : 'outline'} className="size-8 p-0" onClick={() => handlePageClick(page)}>
+          {pages.map((page, index) => page === '...'
+            ? <span key={`ellipsis-${index}`} className="flex size-8 items-center justify-center text-muted-foreground">{page}</span>
+            : (
+              <Button
+                key={`page-${page}`}
+                variant={page === currentPage ? 'default' : 'outline'}
+                size="icon-sm"
+                onClick={() => onPageChange(page)}
+              >
                 {page}
               </Button>
-            ) : (
-              <span key={`ellipsis-${index}`} className="flex size-8 items-center justify-center text-muted-foreground">
-                {page}
-              </span>
-            ),
-          )}
+            ))}
         </div>
-
-        <Button variant="outline" className="size-8 p-0" onClick={handleNext} disabled={currentPage === totalPages}>
-          <span className="sr-only">Go to next page</span>
-          <ChevronRight className="h-4 w-4" />
+        <Button variant="outline" size="icon-sm" onClick={() => onPageChange(currentPage + 1)} disabled={currentPage === totalPages} aria-label={nextLabel}>
+          <ChevronRight />
         </Button>
-        <Button variant="outline" className="size-8 p-0" onClick={handleLast} disabled={currentPage === totalPages}>
-          <span className="sr-only">Go to last page</span>
-          <ChevronsRight className="h-4 w-4" />
+        <Button variant="outline" size="icon-sm" onClick={() => onPageChange(totalPages)} disabled={currentPage === totalPages} aria-label={nextLabel}>
+          <ChevronsRight />
         </Button>
       </div>
     </div>

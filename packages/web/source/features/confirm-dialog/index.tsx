@@ -15,6 +15,7 @@ import { buttonVariants } from '../../ui/button.js'
 import type { VariantProps } from 'class-variance-authority'
 
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
+import { useCommonT } from '../../components/internal/use-common-t.js'
 
 export interface ConfirmDialogProps {
   /** 是否打开对话框 */
@@ -53,13 +54,14 @@ export interface ConfirmDialogProps {
  * 统一的确认对话框组件
  */
 export function ConfirmDialog(params: ConfirmDialogProps) {
+  const t = useCommonT()
   const {
     open,
     onOpenChange,
     title,
     description,
-    confirmText = 'Confirm',
-    cancelText = 'Cancel',
+    confirmText = t('common_web.confirm.confirm', '确认'),
+    cancelText = t('common_web.confirm.cancel', '取消'),
     variant = 'default',
     onConfirm,
     loading = false,
@@ -67,8 +69,8 @@ export function ConfirmDialog(params: ConfirmDialogProps) {
     confirmPhrase,
     confirmValue = '',
     onConfirmValueChange,
-    confirmPhraseLabel = (phrase) => `Type "${phrase}" to confirm`,
-    loadingText = 'Processing...',
+    confirmPhraseLabel = (phrase) => t('common_web.confirm.phrase_label', '输入“{phrase}”以确认', { phrase }),
+    loadingText = t('common_web.confirm.processing', '处理中…'),
   } = params
   const phraseValid = !confirmPhrase || confirmValue === confirmPhrase
   return (

@@ -1,6 +1,6 @@
 import type { ComponentProps, ReactNode } from 'react'
 
-import { mergeClassNames } from '../../utils/merge-class-names/index.js'
+import { SurfaceCard } from '../surface-card/index.js'
 
 export interface ChartCardProps extends Omit<ComponentProps<'section'>, 'title'> {
   /** 卡片标题；图表读数的口径放在 description 里，标题只写「这张图是什么」 */
@@ -26,36 +26,16 @@ export function ChartCard(props: ChartCardProps) {
   const { title, description, actions, children, className, bodyClassName, ...rest } = props
 
   return (
-    <section
-      className={mergeClassNames(
-        'flex min-w-0 flex-col overflow-hidden rounded-(--radius-ui-lg) bg-card ring-1 ring-border',
-        'shadow-[0_1px_2px_rgb(0_0_0/0.04)]',
-        className,
-      )}
+    <SurfaceCard
+      title={title}
+      description={description}
+      actions={actions}
+      bodyOverlay
+      className={className}
+      bodyClassName={bodyClassName}
       {...rest}
     >
-      <header className="flex h-11 shrink-0 items-center justify-between gap-3 bg-(--cf-surface-elevated) pb-2 pl-4 pr-2">
-        <div className="flex min-w-0 items-baseline gap-2">
-          <h2 className="shrink-0 text-ui-sm font-medium text-muted-foreground">{title}</h2>
-          {description !== undefined && (
-            <p className="min-w-0 truncate text-ui-2xs text-muted-foreground">{description}</p>
-          )}
-        </div>
-        {actions !== undefined && <div className="flex shrink-0 items-center gap-1">{actions}</div>}
-      </header>
-      {/*
-       * 白色内容面从标题条下方叠进去，只靠圆角和一层很轻的阴影分层。
-       * 内容面只补上沿一条 1px 描边，让白色纸面在灰色标题条下有清晰的上边界；
-       * 左右两侧交给外层 ring，不再加第二圈整框，避免出现双层边框。
-       */}
-      <div className={mergeClassNames(
-        'relative -mt-2 min-h-0 flex-1 rounded-(--radius-ui-lg) border-t border-(--cf-line) bg-card px-4 pb-4 pt-2',
-        'shadow-[0_1px_3px_rgb(0_0_0/0.06)]',
-        bodyClassName,
-      )}
-      >
-        {children}
-      </div>
-    </section>
+      {children}
+    </SurfaceCard>
   )
 }

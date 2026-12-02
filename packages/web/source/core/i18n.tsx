@@ -193,3 +193,13 @@ export function useI18n<App extends WebApp = WebApp>(): WebI18nState<WebAppI18nK
   }
   return state as WebI18nState<WebAppI18nKeys<App>>
 }
+
+/**
+ * 可选读取当前 i18n。
+ *
+ * 公共组件在应用内应使用应用语言包，但在单元测试、设计页或独立预览里可能没有
+ * Provider；此时返回 `null`，组件回退到内置中文文案，而不是直接抛错。
+ */
+export function useOptionalI18n<App extends WebApp = WebApp>(): WebI18nState<WebAppI18nKeys<App>> | null {
+  return useContext(I18nContext) as WebI18nState<WebAppI18nKeys<App>> | null
+}

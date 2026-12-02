@@ -1,6 +1,6 @@
 {
   "name": "@taicode/common-web",
-  "version": "4.0.0-beta.34",
+  "version": "4.0.0-beta.35",
   "author": "Alain",
   "license": "ISC",
   "description": "",
@@ -38,6 +38,10 @@
       "types": "./output/components/error-details/index.d.ts",
       "default": "./output/components/error-details/index.js"
     },
+    "./components/entity-reference": {
+      "types": "./output/components/entity-reference/index.d.ts",
+      "default": "./output/components/entity-reference/index.js"
+    },
     "./components/chart-card": {
       "types": "./output/components/chart-card/index.d.ts",
       "default": "./output/components/chart-card/index.js"
@@ -50,9 +54,17 @@
       "types": "./output/components/footer/index.d.ts",
       "default": "./output/components/footer/index.js"
     },
+    "./components/form-dialog": {
+      "types": "./output/components/form-dialog/index.d.ts",
+      "default": "./output/components/form-dialog/index.js"
+    },
     "./components/html-content": {
       "types": "./output/components/html-content/index.d.ts",
       "default": "./output/components/html-content/index.js"
+    },
+    "./components/id-cell": {
+      "types": "./output/components/id-cell/index.d.ts",
+      "default": "./output/components/id-cell/index.js"
     },
     "./components/json-view": {
       "types": "./output/components/json-view/index.d.ts",
@@ -90,6 +102,10 @@
       "types": "./output/components/pagination/index.d.ts",
       "default": "./output/components/pagination/index.js"
     },
+    "./components/phone-number-field": {
+      "types": "./output/components/phone-number-field/index.d.ts",
+      "default": "./output/components/phone-number-field/index.js"
+    },
     "./components/reference-tag": {
       "types": "./output/components/reference-tag/index.d.ts",
       "default": "./output/components/reference-tag/index.js"
@@ -110,9 +126,17 @@
       "types": "./output/components/stat.d.ts",
       "default": "./output/components/stat.js"
     },
+    "./components/surface-card": {
+      "types": "./output/components/surface-card/index.d.ts",
+      "default": "./output/components/surface-card/index.js"
+    },
     "./components/toaster": {
       "types": "./output/components/toaster/index.d.ts",
       "default": "./output/components/toaster/index.js"
+    },
+    "./components/user-search": {
+      "types": "./output/components/user-search/index.d.ts",
+      "default": "./output/components/user-search/index.js"
     },
     "./features/confirm-dialog": {
       "types": "./output/features/confirm-dialog/index.d.ts",
@@ -173,6 +197,14 @@
     "./utils/delay": {
       "types": "./output/utils/delay/index.d.ts",
       "default": "./output/utils/delay/index.js"
+    },
+    "./utils/date-range": {
+      "types": "./output/utils/date-range/index.d.ts",
+      "default": "./output/utils/date-range/index.js"
+    },
+    "./utils/datetime": {
+      "types": "./output/utils/datetime/index.d.ts",
+      "default": "./output/utils/datetime/index.js"
     },
     "./utils/form": {
       "types": "./output/utils/form/index.d.ts",

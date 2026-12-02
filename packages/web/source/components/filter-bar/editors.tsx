@@ -9,6 +9,8 @@ import { Input } from '../../ui/input.js'
 import { createFuzzySearch } from '../../utils/fuzzy/index.js'
 import { useDebouncedCallback } from '../../hooks/use-debounced-callback/index.js'
 import { Switch } from '../../ui/switch.js'
+import { clampDateRange, lastNaturalDays } from '../../utils/date-range/index.js'
+import { useCommonT } from '../internal/use-common-t.js'
 
 import type { ReactElement, ReactNode } from 'react'
 import type { Locale } from 'react-day-picker'
@@ -136,22 +138,39 @@ export interface DateRangeFilterEditorProps {
 export function DateRangeFilterEditor(props: DateRangeFilterEditorProps): ReactElement {
   const { value, onChange, close, locale = zhCN, maxDays, disableFuture = false } = props
   const wide = useWideViewport('(min-width: 1100px)')
+  const t = useCommonT()
+
+  const applyPreset = (days: number) => {
+    const range = clampDateRange(lastNaturalDays(days), { maxDays })
+    onChange(range)
+    close()
+  }
 
   return (
-    <Calendar
-      autoFocus
-      mode="range"
-      min={1}
-      max={maxDays}
-      numberOfMonths={wide ? 2 : 1}
-      locale={locale}
-      selected={value}
-      disabled={disableFuture ? { after: new Date() } : undefined}
-      onSelect={(range) => {
-        onChange(range)
-        if (range?.from !== undefined && range.to !== undefined) close()
-      }}
-    />
+    <div className="space-y-2 p-1">
+      <div className="flex items-center gap-1">
+        <Button type="button" variant="outline" size="xs" onClick={() => applyPreset(7)}>
+          {t('common_web.date_range.last_7_days', '最近 7 天')}
+        </Button>
+        <Button type="button" variant="outline" size="xs" onClick={() => applyPreset(30)}>
+          {t('common_web.date_range.last_30_days', '最近 30 天')}
+        </Button>
+      </div>
+      <Calendar
+        autoFocus
+        mode="range"
+        min={1}
+        max={maxDays}
+        numberOfMonths={wide ? 2 : 1}
+        locale={locale}
+        selected={value}
+        disabled={disableFuture ? { after: new Date() } : undefined}
+        onSelect={(range) => {
+          onChange(range)
+          if (range?.from !== undefined && range.to !== undefined) close()
+        }}
+      />
+    </div>
   )
 }
 

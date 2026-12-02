@@ -18,6 +18,7 @@ import { Input } from '../../ui/input.js'
 import { Popover, PopoverContent, PopoverTrigger } from '../../ui/popover.js'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
+import { useCommonT } from '../internal/use-common-t.js'
 
 import type { ReactNode } from 'react'
 
@@ -90,7 +91,10 @@ export interface DataTableProps<T> {
   readonly rowKey: (row: T) => string
   /** localStorage 键；不同表必须唯一 */
   readonly storageKey: string
-  readonly labels: DataTableLabels
+  /** 应用级命名空间前缀，例如 `account` / `notice` */
+  readonly storageKeyPrefix?: string
+  /** 文案覆盖；不传时读取应用语言包的 `common_web.data_table.*` */
+  readonly labels?: Partial<DataTableLabels>
   readonly loading?: boolean
   readonly empty?: ReactNode
   /** 工具栏右侧的操作（刷新、新建等） */
@@ -115,6 +119,8 @@ export interface DataTableProps<T> {
   readonly onSortChange?: (sort: DataTableSort | null) => void
   readonly skeletonRows?: number
   readonly className?: string
+  /** 空状态已处在卡片内部时使用 compact，去掉 Empty 自带的卡片外观 */
+  readonly emptyVariant?: 'default' | 'compact'
 }
 
 interface TablePreference {
@@ -191,8 +197,9 @@ export function DataTable<T>(props: DataTableProps<T>) {
     columns,
     rows,
     rowKey,
-    storageKey,
-    labels,
+    storageKey: storageKeyProp,
+    storageKeyPrefix,
+    labels: labelsProp,
     loading = false,
     empty = null,
     toolbar,
@@ -203,7 +210,28 @@ export function DataTable<T>(props: DataTableProps<T>) {
     onSortChange,
     skeletonRows = 6,
     className,
+    emptyVariant = 'default',
   } = props
+
+  const t = useCommonT()
+  const labels = useMemo<DataTableLabels>(() => ({
+    columns: labelsProp?.columns ?? t('common_web.data_table.columns', '列设置'),
+    reset: labelsProp?.reset ?? t('common_web.data_table.reset', '重置'),
+    search: labelsProp?.search ?? t('common_web.data_table.search_placeholder', '搜索当前列表'),
+    filter: labelsProp?.filter ?? t('common_web.data_table.filter', '筛选'),
+    filterPlaceholder: labelsProp?.filterPlaceholder ?? t('common_web.data_table.filter_placeholder', '包含…'),
+    clearFilter: labelsProp?.clearFilter ?? t('common_web.data_table.clear_filter', '清除筛选'),
+    clearAllFilters: labelsProp?.clearAllFilters ?? t('common_web.data_table.clear_all_filters', '清除全部筛选'),
+    filteredSummary: labelsProp?.filteredSummary ?? ((visible, total) => {
+      const prefix = t('common_web.data_table.filtered_summary', '本页筛选')
+      return `${prefix} ${visible} / ${total}`
+    }),
+    sortAsc: labelsProp?.sortAsc ?? t('common_web.data_table.sort_asc', '升序排列'),
+    sortDesc: labelsProp?.sortDesc ?? t('common_web.data_table.sort_desc', '降序排列'),
+    noResult: labelsProp?.noResult ?? t('common_web.data_table.no_result', '没有符合筛选条件的数据'),
+  }), [labelsProp, t])
+
+  const storageKey = storageKeyPrefix === undefined ? storageKeyProp : `${storageKeyPrefix}.${storageKeyProp}`
 
   const initial = useRef<TablePreference>(readPreference(storageKey))
   const [order, setOrder] = useState<string[]>(() => (
@@ -648,7 +676,11 @@ export function DataTable<T>(props: DataTableProps<T>) {
           ) : filteredRows.length === 0 ? (
             <TableRow className="hover:bg-transparent">
               <TableCell colSpan={colSpan} className="px-4 py-10">
-                {rows.length === 0 ? empty : (
+                {rows.length === 0 ? (
+                  emptyVariant === 'compact' && empty !== null
+                    ? <div className="py-2 [&>div]:min-h-0 [&>div]:rounded-none [&>div]:bg-transparent [&>div]:py-4 [&>div]:shadow-none md:[&>div]:min-h-0">{empty}</div>
+                    : empty
+                ) : (
                   <p className="text-center text-ui-sm text-muted-foreground">{labels.noResult}</p>
                 )}
               </TableCell>

@@ -116,3 +116,24 @@
 2. 再抽查 `/manage/providers/:id`（灰面读数）、`/manage/models`（表格 + 读数标签）、
    `/manage/model-requests/:id`（详情分块）；
 3. 最后跑 `pnpm typecheck`（web 包）与 `pnpm build:ts`（console）。
+
+## 十、common 统一规范（B1–B14）
+
+以下规则由 common 统一实现，业务页面直接引用对应组件，不再各自写一套。
+
+| # | 规范 | 归属组件 / 工具 |
+| --- | --- | --- |
+| B1 | 按钮按场景取尺寸：正文 / 独立操作 `sm`，嵌入卡片、表格、弹窗用 `xs`，纯图标用 `icon-sm` | `Button` |
+| B2 | 表格操作列只用 `icon + 文字`，不混用纯图标与纯文字 | `ListAction` |
+| B3 | 删除、启用 / 禁用、权限变更等破坏性操作必须二次输入确认 | `InputConfirm` / `ConfirmDialog` |
+| B4 | 「类型 / 分类」切换与「字段筛选」分两行，代表不同层级 | `FilterBar` + Tabs |
+| B5 | 搜索 / 筛选输入统一 3 秒防抖，由共用 Hook 保证 | `useDebouncedCallback`（`DEFAULT_DEBOUNCE_MS = 3000`） |
+| B6 | 接口错误除一行提示外，提供 `{...}` 按钮打开错误详情弹窗 | `ErrorDetails` |
+| B7 | 大数据列表默认最近 7 天、单次最多 30 天、不支持到时分秒；预设「最近 7 天 / 30 天」 | `utils/date-range`、`FilterBar` 日期编辑器 |
+| B8 | 统一骨架加载，禁止「加载中…」纯文字占位 | `LoadingSkeleton` |
+| B9 | 自身 ID 灰色可复制；引用 ID 彩色可交互；超长 ID 一律截断 | `IdCell`、`EntityReference`、`toShortId` |
+| B10 | 图表图例可点击切换；hover 显示系列名；分类色用 `--chart-cat-*`，**不跟随产品主题色** | `ChartCard`、图表套件 |
+| B11 | 单层卡片表面：8px 圆角、1px 描边、极轻阴影、44px 标题条；卡片内不再套卡片 | `SurfaceCard` / `ChartCard` |
+| B12 | 复杂详情页用侧边导航，横向 Tabs 只用于简单分类切换 | 页面布局 |
+| B13 | 弹窗统一 header / body / footer 与宽度 token，禁止内容顶边 | `FormDialog` |
+| B14 | 本地搜索统一用 `fuse.js`，并为名称类字段配置更高权重 | `DataTable` 本地筛选、`SearchableSelect` |

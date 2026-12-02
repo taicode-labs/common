@@ -1,16 +1,43 @@
 # Common 包边界
 
+本文件规定每个 common 包**拥有什么**、**不拥有什么**。判断一个能力该放哪，
+先问「它是跨产品的通用语义，还是某个产品的业务规则」。
+
+## 总原则
+
+- **视觉与交互规范由 common 全权负责。** 业务项目不再各自维护一套「表面、字号、
+  按钮尺寸、错误提示、加载骨架、图表配色」的规则；它们只提供导航数据、权限判断和
+  领域字段。
+- **组件自带国际化。** 公共组件读取应用挂载的 i18n（`useCommonT` 读取
+  `common_web.*` 词条），业务不再逐处传文案。业务只需把 `commonWebMessages`
+  合并进自己的语言包。
+- **业务只做适配，不复制实现。** 当一个业务组件和另一个产品重复时，把实现下沉到
+  common，业务侧保留一个薄适配（映射 props / 提供领域 loader）。
+
 ## Base
 
-`@taicode/common-base` 提供缓存、错误处理、日志、事件和流程控制等跨运行环境工具，不依赖 React、Fastify 或具体业务服务。
+`@taicode/common-base` 提供缓存、错误处理、日志、事件和流程控制等跨运行环境工具，
+不依赖 React、Fastify 或具体业务服务。
 
 ## Server
 
-`@taicode/common-server` 提供 Redis 队列、Schema 校验和 Fastify 集成能力。它不拥有业务数据模型，业务规则应留在调用方服务中。
+`@taicode/common-server` 提供 Redis 队列、Schema 校验和 Fastify 集成能力。它不拥有
+业务数据模型，业务规则应留在调用方服务中。
 
 ## Web
 
-`@taicode/common-web` 提供 React 业务工具、Hooks、浏览器 API 封装和少量通用组件。页面业务和产品视觉规范由各业务项目维护。
+`@taicode/common-web` 提供 React 业务工具、Hooks、浏览器 API 封装、通用组件、
+布局骨架与视觉规范。**产品视觉规范同样由它拥有**，不再由各业务项目维护。
+
+组件按层组织：
+
+| 目录 | 职责 | 例子 |
+| --- | --- | --- |
+| `ui/` | 无业务语义的原语 | `Button`、`Drawer`、`ThemeSwitcher`、`ColorThemeSwitcher` |
+| `components/` | 带通用业务语义、但不绑定领域模型 | `DataTable`、`FilterBar`、`Pagination`、`IdCell`、`EntityReference`、`UserSearch`、`SurfaceCard`、`PhoneNumberField` |
+| `features/` | 完整业务流程 | `ConfirmDialog`、`InputConfirm`、`Signin` |
+| `layout/` | 应用外壳 | `dashboard`、`app` |
+| `utils/` | 纯函数 | `datetime`、`date-range`、`short-id` |
 
 ## Skills
 
