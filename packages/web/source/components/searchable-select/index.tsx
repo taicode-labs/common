@@ -1,6 +1,5 @@
 import type React from 'react'
 import { useMemo, useState } from 'react'
-import { Check } from 'lucide-react'
 
 import {
   Command,
@@ -126,14 +125,9 @@ export function SearchableSelect<T = string>(props: SearchableSelectProps<T>) {
                     <CommandItem
                       key={`${displayValue(item)}-${index}`}
                       value={label}
+                      data-checked={isSelected}
                       onSelect={() => handleSelect(item)}
                     >
-                      <Check
-                        className={mergeClassNames(
-                          'mr-2 h-4 w-4',
-                          isSelected ? 'opacity-100' : 'opacity-0',
-                        )}
-                      />
                       {label}
                     </CommandItem>
                   )
