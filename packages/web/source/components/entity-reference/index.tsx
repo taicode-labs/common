@@ -52,6 +52,8 @@ export interface EntityReferenceProps<T> {
   readonly load?: (id: string) => Promise<T | null>
   /** 详情标题；缺省用 label / id */
   readonly title?: (profile: T | null) => ReactNode
+  /** 详情副标题（口径说明）；缺省不展示 */
+  readonly description?: (profile: T | null) => ReactNode
   /** 详情字段；缺省只展示原始 ID */
   readonly fields?: (profile: T | null) => readonly ReferenceTagDetailField[]
   readonly onOpenChange?: (open: boolean) => void
@@ -62,7 +64,7 @@ export interface EntityReferenceProps<T> {
  * 实体引用：默认展示可读名称，点击后加载并展示档案，原始 ID 始终可复制。
  */
 export function EntityReference<T>(props: EntityReferenceProps<T>) {
-  const { id, label, toneKey, load, title, fields, onOpenChange, className } = props
+  const { id, label, toneKey, load, title, description, fields, onOpenChange, className } = props
   const t = useTranslate(messages)
   const [profile, setProfile] = useState<T | null | undefined>(undefined)
   const [loading, setLoading] = useState(false)
@@ -90,6 +92,7 @@ export function EntityReference<T>(props: EntityReferenceProps<T>) {
       onOpenChange={handleOpenChange}
       detail={{
         title: title?.(profile ?? null) ?? label ?? toShortId(id),
+        description: description?.(profile ?? null),
         fields: detailFields,
         copyValue: id,
         copyLabel: t('copy'),
