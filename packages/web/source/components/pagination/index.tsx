@@ -1,7 +1,22 @@
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-react'
 
-import { useCommonT } from '../internal/use-common-t.js'
+import { useTranslate } from '../../core/use-translate.js'
 import { Button } from '../../ui/button.js'
+
+const messages = {
+  'zh-CN': {
+    showing_results: '显示 {start} 到 {end}，共 {total} 条',
+    page_of: '第 {current} 页，共 {total} 页',
+    previous: '上一页',
+    next: '下一页',
+  },
+  'en-US': {
+    showing_results: 'Showing {start} to {end} of {total}',
+    page_of: 'Page {current} of {total}',
+    previous: 'Previous',
+    next: 'Next',
+  },
+}
 
 export interface PaginationLabels {
   showingResults?: (start: number, end: number, total: number) => string
@@ -24,13 +39,13 @@ export interface PaginationProps {
    * 适合独立的大表格页。
    */
   variant?: 'compact' | 'full'
-  /** 文案覆盖；不传时读取应用语言包的 `common_web.pagination.*` */
+  /** 文案覆盖；不传时使用组件自带语言包 */
   labels?: PaginationLabels
 }
 
 export function Pagination(props: PaginationProps) {
   const { currentPage, pageSize, total, onPageChange, variant = 'compact', labels } = props
-  const t = useCommonT()
+  const t = useTranslate(messages)
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize))
 
@@ -39,11 +54,11 @@ export function Pagination(props: PaginationProps) {
   const start = (currentPage - 1) * pageSize + 1
   const end = Math.min(currentPage * pageSize, total)
   const showingResults = labels?.showingResults?.(start, end, total)
-    ?? t('common_web.pagination.showing_results', '显示 {start} 到 {end}，共 {total} 条', { start, end, total })
-  const previousLabel = labels?.previous ?? t('common_web.pagination.previous', '上一页')
-  const nextLabel = labels?.next ?? t('common_web.pagination.next', '下一页')
+    ?? t('showing_results', { start, end, total })
+  const previousLabel = labels?.previous ?? t('previous')
+  const nextLabel = labels?.next ?? t('next')
   const pageOfLabel = labels?.pageOf?.(currentPage, totalPages)
-    ?? t('common_web.pagination.page_of', '第 {current} 页，共 {total} 页', { current: currentPage, total: totalPages })
+    ?? t('page_of', { current: currentPage, total: totalPages })
 
   if (variant === 'compact') {
     return (

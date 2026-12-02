@@ -1,6 +1,11 @@
-import { useCommonT } from '../internal/use-common-t.js'
+import { useTranslate } from '../../core/use-translate.js'
 import { Input } from '../../ui/input.js'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select.js'
+
+const messages = {
+  'zh-CN': { country_code: '国家/地区码', placeholder: '138 0000 0000' },
+  'en-US': { country_code: 'Country / region code', placeholder: '138 0000 0000' },
+}
 
 export const COUNTRY_CODES = [
   { code: '+86', label: '中国' },
@@ -63,12 +68,12 @@ export interface PhoneNumberFieldProps {
 /** 手机号录入：国家/地区码与本地号码分开存储，避免把 +86 混进号码本体 */
 export function PhoneNumberField(props: PhoneNumberFieldProps) {
   const { countryCode, value, disabled, onCountryCodeChange, onValueChange, id = 'phone', countryCodeLabel, placeholder } = props
-  const t = useCommonT()
+  const t = useTranslate(messages)
 
   return (
     <div className="grid grid-cols-[9rem_minmax(0,1fr)] gap-2">
       <Select value={countryCode} onValueChange={onCountryCodeChange} disabled={disabled}>
-        <SelectTrigger aria-label={countryCodeLabel ?? t('common_web.phone.country_code', '国家/地区码')}>
+        <SelectTrigger aria-label={countryCodeLabel ?? t('country_code')}>
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -85,7 +90,7 @@ export function PhoneNumberField(props: PhoneNumberFieldProps) {
         autoComplete="tel-national"
         disabled={disabled}
         value={value}
-        placeholder={placeholder ?? t('common_web.phone.placeholder', '138 0000 0000')}
+        placeholder={placeholder ?? t('placeholder')}
         onChange={event => onValueChange(event.target.value)}
       />
     </div>

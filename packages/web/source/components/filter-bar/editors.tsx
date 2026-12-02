@@ -10,7 +10,12 @@ import { createFuzzySearch } from '../../utils/fuzzy/index.js'
 import { useDebouncedCallback } from '../../hooks/use-debounced-callback/index.js'
 import { Switch } from '../../ui/switch.js'
 import { clampDateRange, lastNaturalDays } from '../../utils/date-range/index.js'
-import { useCommonT } from '../internal/use-common-t.js'
+import { useTranslate } from '../../core/use-translate.js'
+
+const messages = {
+  'zh-CN': { last_7_days: '最近 7 天', last_30_days: '最近 30 天' },
+  'en-US': { last_7_days: 'Last 7 days', last_30_days: 'Last 30 days' },
+}
 
 import type { ReactElement, ReactNode } from 'react'
 import type { Locale } from 'react-day-picker'
@@ -138,7 +143,7 @@ export interface DateRangeFilterEditorProps {
 export function DateRangeFilterEditor(props: DateRangeFilterEditorProps): ReactElement {
   const { value, onChange, close, locale = zhCN, maxDays, disableFuture = false } = props
   const wide = useWideViewport('(min-width: 1100px)')
-  const t = useCommonT()
+  const t = useTranslate(messages)
 
   const applyPreset = (days: number) => {
     const range = clampDateRange(lastNaturalDays(days), { maxDays })
@@ -150,10 +155,10 @@ export function DateRangeFilterEditor(props: DateRangeFilterEditorProps): ReactE
     <div className="space-y-2 p-1">
       <div className="flex items-center gap-1">
         <Button type="button" variant="outline" size="xs" onClick={() => applyPreset(7)}>
-          {t('common_web.date_range.last_7_days', '最近 7 天')}
+          {t('last_7_days')}
         </Button>
         <Button type="button" variant="outline" size="xs" onClick={() => applyPreset(30)}>
-          {t('common_web.date_range.last_30_days', '最近 30 天')}
+          {t('last_30_days')}
         </Button>
       </div>
       <Calendar

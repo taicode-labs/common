@@ -18,7 +18,36 @@ import { Input } from '../../ui/input.js'
 import { Popover, PopoverContent, PopoverTrigger } from '../../ui/popover.js'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
-import { useCommonT } from '../internal/use-common-t.js'
+import { useTranslate } from '../../core/use-translate.js'
+
+const messages = {
+  'zh-CN': {
+    columns: '列设置',
+    reset: '重置',
+    search: '搜索当前列表',
+    filter: '筛选',
+    filter_placeholder: '包含…',
+    clear_filter: '清除筛选',
+    clear_all_filters: '清除全部筛选',
+    filtered_summary: '本页筛选',
+    sort_asc: '升序排列',
+    sort_desc: '降序排列',
+    no_result: '没有符合筛选条件的数据',
+  },
+  'en-US': {
+    columns: 'Columns',
+    reset: 'Reset',
+    search: 'Search this list',
+    filter: 'Filter',
+    filter_placeholder: 'Contains…',
+    clear_filter: 'Clear filter',
+    clear_all_filters: 'Clear all filters',
+    filtered_summary: 'Filtered on this page',
+    sort_asc: 'Sort ascending',
+    sort_desc: 'Sort descending',
+    no_result: 'No rows match the current filters',
+  },
+}
 
 import type { ReactNode } from 'react'
 
@@ -93,7 +122,7 @@ export interface DataTableProps<T> {
   readonly storageKey: string
   /** 应用级命名空间前缀，例如 `account` / `notice` */
   readonly storageKeyPrefix?: string
-  /** 文案覆盖；不传时读取应用语言包的 `common_web.data_table.*` */
+  /** 文案覆盖；不传时使用组件自带语言包 */
   readonly labels?: Partial<DataTableLabels>
   readonly loading?: boolean
   readonly empty?: ReactNode
@@ -213,22 +242,22 @@ export function DataTable<T>(props: DataTableProps<T>) {
     emptyVariant = 'default',
   } = props
 
-  const t = useCommonT()
+  const t = useTranslate(messages)
   const labels = useMemo<DataTableLabels>(() => ({
-    columns: labelsProp?.columns ?? t('common_web.data_table.columns', '列设置'),
-    reset: labelsProp?.reset ?? t('common_web.data_table.reset', '重置'),
-    search: labelsProp?.search ?? t('common_web.data_table.search_placeholder', '搜索当前列表'),
-    filter: labelsProp?.filter ?? t('common_web.data_table.filter', '筛选'),
-    filterPlaceholder: labelsProp?.filterPlaceholder ?? t('common_web.data_table.filter_placeholder', '包含…'),
-    clearFilter: labelsProp?.clearFilter ?? t('common_web.data_table.clear_filter', '清除筛选'),
-    clearAllFilters: labelsProp?.clearAllFilters ?? t('common_web.data_table.clear_all_filters', '清除全部筛选'),
+    columns: labelsProp?.columns ?? t('columns'),
+    reset: labelsProp?.reset ?? t('reset'),
+    search: labelsProp?.search ?? t('search'),
+    filter: labelsProp?.filter ?? t('filter'),
+    filterPlaceholder: labelsProp?.filterPlaceholder ?? t('filter_placeholder'),
+    clearFilter: labelsProp?.clearFilter ?? t('clear_filter'),
+    clearAllFilters: labelsProp?.clearAllFilters ?? t('clear_all_filters'),
     filteredSummary: labelsProp?.filteredSummary ?? ((visible, total) => {
-      const prefix = t('common_web.data_table.filtered_summary', '本页筛选')
+      const prefix = t('filtered_summary')
       return `${prefix} ${visible} / ${total}`
     }),
-    sortAsc: labelsProp?.sortAsc ?? t('common_web.data_table.sort_asc', '升序排列'),
-    sortDesc: labelsProp?.sortDesc ?? t('common_web.data_table.sort_desc', '降序排列'),
-    noResult: labelsProp?.noResult ?? t('common_web.data_table.no_result', '没有符合筛选条件的数据'),
+    sortAsc: labelsProp?.sortAsc ?? t('sort_asc'),
+    sortDesc: labelsProp?.sortDesc ?? t('sort_desc'),
+    noResult: labelsProp?.noResult ?? t('no_result'),
   }), [labelsProp, t])
 
   const storageKey = storageKeyPrefix === undefined ? storageKeyProp : `${storageKeyPrefix}.${storageKeyProp}`

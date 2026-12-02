@@ -1,10 +1,15 @@
 import { useCallback, useState } from 'react'
 import { CheckIcon, CopyIcon } from 'lucide-react'
 
-import { useCommonT } from '../internal/use-common-t.js'
+import { useTranslate } from '../../core/use-translate.js'
 import { ReferenceTag, type ReferenceTagDetail } from '../reference-tag/index.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 import { toShortId } from '../../utils/short-id/index.js'
+
+const messages = {
+  'zh-CN': { copy: '复制', copy_title: '点击复制', copied: '已复制' },
+  'en-US': { copy: 'Copy', copy_title: 'Click to copy', copied: 'Copied' },
+}
 
 export interface IdCellProps {
   /** 完整 ID；复制时写入剪贴板的始终是这个值 */
@@ -44,7 +49,7 @@ export function IdCell(props: IdCellProps) {
     className,
     onOpenChange,
   } = props
-  const t = useCommonT()
+  const t = useTranslate(messages)
   const [copied, setCopied] = useState(false)
 
   const handleCopy = useCallback(async () => {
@@ -63,7 +68,7 @@ export function IdCell(props: IdCellProps) {
         mono={mono}
         truncate
         toneKey={toneKey ?? value}
-        detail={detail ?? { copyValue: value, copyLabel: t('common_web.entity.copy', '复制') }}
+        detail={detail ?? { copyValue: value, copyLabel: t('copy') }}
         onOpenChange={onOpenChange}
         className={className}
       >
@@ -76,8 +81,8 @@ export function IdCell(props: IdCellProps) {
     <button
       type="button"
       onClick={() => void handleCopy()}
-      title={`${value}\n${t('common_web.id.copy_title', '点击复制')}`}
-      aria-label={copied ? t('common_web.id.copied', '已复制') : t('common_web.id.copy_title', '点击复制')}
+      title={`${value}\n${t('copy_title')}`}
+      aria-label={copied ? t('copied') : t('copy_title')}
       className={mergeClassNames(
         'group inline-flex h-6 max-w-40 items-center gap-1 rounded-(--radius-ui-sm) bg-(--cf-surface-fill) px-2 text-ui-xs font-medium text-foreground transition-colors hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:hover:brightness-110',
         mono && 'font-mono tracking-[-0.01em]',

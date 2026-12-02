@@ -1,6 +1,11 @@
 import { useId, type ReactNode } from 'react'
 
-import { useCommonT } from '../internal/use-common-t.js'
+import { useTranslate } from '../../core/use-translate.js'
+
+const messages = {
+  'zh-CN': { submit: '提交', cancel: '取消' },
+  'en-US': { submit: 'Submit', cancel: 'Cancel' },
+}
 import { Button } from '../../ui/button.js'
 import {
   Dialog,
@@ -63,7 +68,7 @@ export function FormDialog(props: FormDialogProps) {
     className,
     bodyClassName,
   } = props
-  const t = useCommonT()
+  const t = useTranslate(messages)
   const formId = `common-form-dialog-${useId()}`
 
   return (
@@ -87,7 +92,7 @@ export function FormDialog(props: FormDialogProps) {
           {footer ?? (
             <>
               <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>
-                {cancelText ?? t('common_web.form_dialog.cancel', '取消')}
+                {cancelText ?? t('cancel')}
               </Button>
               {onSubmit !== undefined && (
                 <LoadingButton
@@ -98,7 +103,7 @@ export function FormDialog(props: FormDialogProps) {
                   loading={loading}
                   disabled={submitDisabled}
                 >
-                  {submitText ?? t('common_web.form_dialog.submit', '提交')}
+                  {submitText ?? t('submit')}
                 </LoadingButton>
               )}
             </>

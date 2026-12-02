@@ -7,7 +7,22 @@ import {
 } from '../core/color-theme.js'
 import { Button } from './button.js'
 import { Popover, PopoverContent, PopoverTrigger } from './popover.js'
-import { useCommonT } from '../components/internal/use-common-t.js'
+import { useTranslate } from '../core/use-translate.js'
+
+const messages = {
+  'zh-CN': {
+    trigger: '切换主题色',
+    title: '主题色',
+    description: '选择全站操作色与品牌色。',
+    reset: '恢复默认',
+  },
+  'en-US': {
+    trigger: 'Change color theme',
+    title: 'Color theme',
+    description: 'Choose the action and brand colors used across every component.',
+    reset: 'Restore default',
+  },
+}
 
 export interface ColorThemeSwitcherProps {
   readonly triggerLabel?: string
@@ -22,12 +37,12 @@ export interface ColorThemeSwitcherProps {
  * the runtime tokens.
  */
 export function ColorThemeSwitcher(props: ColorThemeSwitcherProps) {
-  const t = useCommonT()
+  const t = useTranslate(messages)
   const {
-    triggerLabel = t('common_web.color_theme.trigger', '切换主题色'),
-    title = t('common_web.color_theme.title', '主题色'),
-    description = t('common_web.color_theme.description', '选择全站操作色与品牌色。'),
-    resetLabel = t('common_web.color_theme.reset', '恢复默认'),
+    triggerLabel = t('trigger'),
+    title = t('title'),
+    description = t('description'),
+    resetLabel = t('reset'),
   } = props
   const { colorTheme, resetColorTheme, setColorTheme } = useColorTheme()
 

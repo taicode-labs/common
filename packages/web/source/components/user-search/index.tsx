@@ -2,12 +2,27 @@ import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { SearchIcon } from 'lucide-react'
 
-import { useCommonT } from '../internal/use-common-t.js'
+import { useTranslate } from '../../core/use-translate.js'
 import { ErrorDetails } from '../error-details/index.js'
 import { Input } from '../../ui/input.js'
 import { useDebouncedCallback, DEFAULT_DEBOUNCE_MS } from '../../hooks/use-debounced-callback/index.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 import { toShortId } from '../../utils/short-id/index.js'
+
+const messages = {
+  'zh-CN': {
+    placeholder: '输入用户名、昵称或 ID 进行搜索',
+    title: '搜索用户',
+    loading: '加载中…',
+    empty: '没有找到匹配的用户',
+  },
+  'en-US': {
+    placeholder: 'Search by username, nickname or ID',
+    title: 'Search users',
+    loading: 'Loading…',
+    empty: 'No matching users',
+  },
+}
 
 export interface UserSearchItem {
   readonly id: string
@@ -45,7 +60,7 @@ export function UserSearch<T extends UserSearchItem>(props: UserSearchProps<T>) 
     debounceMs = DEFAULT_DEBOUNCE_MS,
     renderItem,
   } = props
-  const t = useCommonT()
+  const t = useTranslate(messages)
   const [query, setQuery] = useState('')
   const [users, setUsers] = useState<readonly T[]>([])
   const [loading, setLoading] = useState(false)
@@ -79,7 +94,7 @@ export function UserSearch<T extends UserSearchItem>(props: UserSearchProps<T>) 
           autoFocus={autoFocus}
           value={query}
           className="pl-8"
-          placeholder={placeholder ?? t('common_web.user_search.placeholder', '输入用户名、昵称或 ID 进行搜索')}
+          placeholder={placeholder ?? t('placeholder')}
           onChange={(event) => {
             const next = event.target.value
             setQuery(next)
@@ -94,14 +109,14 @@ export function UserSearch<T extends UserSearchItem>(props: UserSearchProps<T>) 
         />
       </div>
 
-      {error !== null && <ErrorDetails error={error} title={t('common_web.user_search.title', '搜索用户')} />}
+      {error !== null && <ErrorDetails error={error} title={t('title')} />}
 
       <div className="min-h-24 max-h-72 overflow-y-auto rounded-(--radius-ui-md) ring-1 ring-(--cf-line-overlay)">
         {loading && (
-          <p className="px-3 py-6 text-center text-ui-sm text-muted-foreground">{t('common_web.entity.loading', '加载中…')}</p>
+          <p className="px-3 py-6 text-center text-ui-sm text-muted-foreground">{t('loading')}</p>
         )}
         {!loading && users.length === 0 && (
-          <p className="px-3 py-6 text-center text-ui-sm text-muted-foreground">{t('common_web.user_search.empty', '没有找到匹配的用户')}</p>
+          <p className="px-3 py-6 text-center text-ui-sm text-muted-foreground">{t('empty')}</p>
         )}
         {!loading && users.map((user) => (
           <button

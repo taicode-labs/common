@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 
-import { useCommonT } from '../internal/use-common-t.js'
+import { useTranslate } from '../../core/use-translate.js'
 import { ReferenceTag, type ReferenceTagDetailField } from '../reference-tag/index.js'
 import { toShortId } from '../../utils/short-id/index.js'
+
+const messages = {
+  'zh-CN': { loading: '加载中…', copy: '复制' },
+  'en-US': { loading: 'Loading…', copy: 'Copy' },
+}
 
 /**
  * 按 ID 解析实体的可读名称。
@@ -58,7 +63,7 @@ export interface EntityReferenceProps<T> {
  */
 export function EntityReference<T>(props: EntityReferenceProps<T>) {
   const { id, label, toneKey, load, title, fields, onOpenChange, className } = props
-  const t = useCommonT()
+  const t = useTranslate(messages)
   const [profile, setProfile] = useState<T | null | undefined>(undefined)
   const [loading, setLoading] = useState(false)
 
@@ -73,7 +78,7 @@ export function EntityReference<T>(props: EntityReferenceProps<T>) {
   }, [id, load, loading, onOpenChange, profile])
 
   const detailFields: readonly ReferenceTagDetailField[] = loading
-    ? [{ label: t('common_web.entity.loading', '加载中…'), value: '…' }]
+    ? [{ label: t('loading'), value: '…' }]
     : fields?.(profile ?? null) ?? []
 
   return (
@@ -87,7 +92,7 @@ export function EntityReference<T>(props: EntityReferenceProps<T>) {
         title: title?.(profile ?? null) ?? label ?? toShortId(id),
         fields: detailFields,
         copyValue: id,
-        copyLabel: t('common_web.entity.copy', '复制'),
+        copyLabel: t('copy'),
       }}
     >
       {label ?? toShortId(id)}

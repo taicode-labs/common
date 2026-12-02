@@ -138,7 +138,12 @@ export type {
   WebColorThemeState,
 } from './color-theme.js'
 export { defineI18n, useI18n, useOptionalI18n } from './i18n.js'
-export { commonWebMessages } from './common-messages.js'
+export { useTranslate } from './use-translate.js'
+export type {
+  Translate,
+  TranslateMessages,
+  TranslateParams,
+} from './use-translate.js'
 export type {
   WebI18nConfig,
   WebI18nKeys,

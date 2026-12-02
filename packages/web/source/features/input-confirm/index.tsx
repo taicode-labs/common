@@ -12,7 +12,26 @@ import {
   DialogTitle,
 } from '../../ui/dialog.js'
 import { Input } from '../../ui/input.js'
-import { useCommonT } from '../../components/internal/use-common-t.js'
+import { useTranslate } from '../../core/use-translate.js'
+
+const messages = {
+  'zh-CN': {
+    title: '确认操作',
+    description: '请输入 “{value}” 以确认',
+    cancel: '取消',
+    confirm: '确认',
+    mismatch: '输入内容不一致',
+    fill: '快速填入',
+  },
+  'en-US': {
+    title: 'Confirm action',
+    description: 'Type "{value}" to confirm',
+    cancel: 'Cancel',
+    confirm: 'Confirm',
+    mismatch: 'Input does not match',
+    fill: 'Fill',
+  },
+}
 
 type InputConfirmContextType = {
   resolve: (value: string, options?: InputConfirmOptions) => Promise<unknown>
@@ -64,14 +83,14 @@ export interface InputConfirmProviderProps extends React.PropsWithChildren {
 }
 
 export function InputConfirmProvider(props: InputConfirmProviderProps) {
-  const t = useCommonT()
+  const t = useTranslate(messages)
   const {
-    title = t('common_web.input_confirm.title', '确认操作'),
-    description = (value) => t('common_web.input_confirm.description', '请输入“{value}”以确认', { value: value ?? '' }),
-    cancelText = t('common_web.confirm.cancel', '取消'),
-    confirmText = t('common_web.confirm.confirm', '确认'),
-    mismatchText = t('common_web.input_confirm.mismatch', '输入不一致'),
-    fillText = t('common_web.input_confirm.fill', '快速填入'),
+    title = t('title'),
+    description = (value) => t('description', { value: value ?? '' }),
+    cancelText = t('cancel'),
+    confirmText = t('confirm'),
+    mismatchText = t('mismatch'),
+    fillText = t('fill'),
     children,
   } = props
   const [open, setOpen] = useState(false)
