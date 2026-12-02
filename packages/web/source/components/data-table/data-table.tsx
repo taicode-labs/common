@@ -217,6 +217,8 @@ export function DataTable<T>(props: DataTableProps<T>) {
   const [filters, setFilters] = useState<Record<string, string>>({})
   const [draggingKey, setDraggingKey] = useState<string | null>(null)
   const [dropTargetKey, setDropTargetKey] = useState<string | null>(null)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const [pinnedShadow, setPinnedShadow] = useState(false)
 
   // 列定义增删（例如权限变化）时补齐顺序，避免新列永远不出现
   useEffect(() => {
@@ -229,6 +231,27 @@ export function DataTable<T>(props: DataTableProps<T>) {
     })
     setHidden(current => current.filter(key => known.has(key)))
   }, [columns])
+
+  // 横向滚动时给右侧固定列加一道单侧阴影，提示它浮在内容之上
+  useEffect(() => {
+    const container = rootRef.current?.querySelector<HTMLElement>('[data-slot="table-container"]')
+    if (!container) return
+
+    const update = () => {
+      const maxScroll = container.scrollWidth - container.clientWidth
+      setPinnedShadow(maxScroll > 1 && container.scrollLeft < maxScroll - 1)
+    }
+
+    update()
+    container.addEventListener('scroll', update, { passive: true })
+    const observer = new ResizeObserver(update)
+    observer.observe(container)
+    if (container.firstElementChild) observer.observe(container.firstElementChild)
+    return () => {
+      container.removeEventListener('scroll', update)
+      observer.disconnect()
+    }
+  }, [columns.length, hidden.length, rows.length, loading])
 
   const persist = (nextOrder: string[], nextHidden: string[]) => {
     writePreference(storageKey, { order: nextOrder, hidden: nextHidden })
@@ -384,6 +407,9 @@ export function DataTable<T>(props: DataTableProps<T>) {
   }
 
   const colSpan = Math.max(visibleColumns.length, 1)
+  const pinnedShadowClass = pinnedShadow
+    ? 'shadow-[-8px_0_10px_-8px_rgba(15,23,42,0.28)]'
+    : ''
 
   const renderSortIcon = (column: DataTableColumn<T>) => {
     if (!column.sortValue) return null
@@ -395,7 +421,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
   }
 
   return (
-    <div className={mergeClassNames('surface-card overflow-hidden', className)}>
+    <div ref={rootRef} className={mergeClassNames('surface-card overflow-hidden', className)}>
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
         <div className="flex min-w-0 flex-1 items-center gap-2">
           {searchable && localFiltering && (
@@ -504,7 +530,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
                     column.headerClassName,
                     draggingKey === column.key && 'opacity-50',
                     dropTargetKey === column.key && draggingKey !== column.key && 'bg-muted/60',
-                    pinnedRight && 'right-0 z-[3] bg-background',
+                    pinnedRight && mergeClassNames('right-0 z-[3] bg-background', pinnedShadowClass),
                   )}
                   draggable={draggable}
                   onDragStart={(event) => {
@@ -608,7 +634,10 @@ export function DataTable<T>(props: DataTableProps<T>) {
                     className={mergeClassNames(
                       column.className,
                       (column.pinRight ?? (column.key === 'actions' && column.align === 'right' && column.canHide === false))
-                        && 'sticky right-0 z-[1] bg-card group-hover/row:bg-(--cf-surface-recessed)',
+                        && mergeClassNames(
+                          'sticky right-0 z-[1] bg-card group-hover/row:bg-(--cf-surface-recessed)',
+                          pinnedShadowClass,
+                        ),
                     )}
                   >
                     <div className="h-4 w-full max-w-40 animate-pulse rounded bg-muted" />
@@ -634,7 +663,10 @@ export function DataTable<T>(props: DataTableProps<T>) {
                       column.align === 'right' && 'text-right',
                       column.className,
                       (column.pinRight ?? (column.key === 'actions' && column.align === 'right' && column.canHide === false))
-                        && 'sticky right-0 z-[1] bg-card group-hover/row:bg-(--cf-surface-recessed)',
+                        && mergeClassNames(
+                          'sticky right-0 z-[1] bg-card group-hover/row:bg-(--cf-surface-recessed)',
+                          pinnedShadowClass,
+                        ),
                     )}
                   >
                     {column.cell(row)}
