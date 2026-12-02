@@ -525,7 +525,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
                   aria-sort={sortable ? ariaSort : undefined}
                   style={column.minWidth === undefined ? undefined : { minWidth: column.minWidth }}
                   className={mergeClassNames(
-                    'group/head top-[var(--layout-header-height,0px)] z-[2] select-none',
+                    'group/head top-0 z-[2] select-none',
                     column.align === 'right' && 'text-right',
                     column.headerClassName,
                     draggingKey === column.key && 'opacity-50',
