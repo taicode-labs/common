@@ -19,6 +19,8 @@ import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 import { createFuzzySearch } from '../../utils/fuzzy/index.js'
 
 export interface SearchableSelectProps<T = string> {
+  /** 输入框 id，用于关联表单 Label */
+  id?: string
   /** 当前选中值 */
   value: T
   /** 可选项列表 */
@@ -61,6 +63,7 @@ export function SearchableSelect<T = string>(props: SearchableSelectProps<T>) {
   const {
     value,
     options,
+    id,
     loading = false,
     onChange,
     displayValue,
@@ -92,6 +95,7 @@ export function SearchableSelect<T = string>(props: SearchableSelectProps<T>) {
       <PopoverTrigger asChild>
         <div className={mergeClassNames('relative', className)}>
           <Input
+            id={id}
             value={display}
             onChange={(event: React.ChangeEvent<HTMLInputElement>) => {
               setQuery(event.target.value)

@@ -63,6 +63,8 @@ export interface DataTableColumn<T> {
   readonly canHide?: boolean
   /** 是否允许拖动排序；操作列通常是 false */
   readonly draggable?: boolean
+  /** 窄屏横向滚动时固定在右侧；动作列默认启用 */
+  readonly pinRight?: boolean
   /** 固定最小宽度，避免窄屏被压扁 */
   readonly minWidth?: number
 }
@@ -471,7 +473,10 @@ export function DataTable<T>(props: DataTableProps<T>) {
       </div>
 
       {/* 与 Cloudflare 控制台一致：单元格用 12px 内边距，保证 1274 宽度下核心列不被挤出 */}
-      <Table className="[&_td]:px-3 [&_th]:px-3">
+      <Table
+        className="min-w-full [&_td]:px-3 [&_th]:px-3"
+        containerClassName="pb-0.5 [scrollbar-width:thin] [&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-(--cf-line-strong) [&::-webkit-scrollbar-track]:bg-transparent"
+      >
         <TableHeader>
           <TableRow>
             {visibleColumns.map((column) => {
@@ -482,6 +487,11 @@ export function DataTable<T>(props: DataTableProps<T>) {
                 ? (sort.order === 'asc' ? 'ascending' : 'descending')
                 : 'none'
               const draggable = column.draggable !== false
+              const pinnedRight = column.pinRight ?? (
+                column.key === 'actions'
+                && column.align === 'right'
+                && column.canHide === false
+              )
 
               return (
                 <TableHead
@@ -494,6 +504,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
                     column.headerClassName,
                     draggingKey === column.key && 'opacity-50',
                     dropTargetKey === column.key && draggingKey !== column.key && 'bg-muted/60',
+                    pinnedRight && 'right-0 z-20 bg-background',
                   )}
                   draggable={draggable}
                   onDragStart={(event) => {
@@ -590,9 +601,16 @@ export function DataTable<T>(props: DataTableProps<T>) {
         <TableBody>
           {loading && rows.length === 0 ? (
             Array.from({ length: skeletonRows }).map((_, rowIndex) => (
-              <TableRow key={`skeleton-${rowIndex}`}>
+              <TableRow key={`skeleton-${rowIndex}`} className="group/row">
                 {visibleColumns.map(column => (
-                  <TableCell key={column.key} className={column.className}>
+                  <TableCell
+                    key={column.key}
+                    className={mergeClassNames(
+                      column.className,
+                      (column.pinRight ?? (column.key === 'actions' && column.align === 'right' && column.canHide === false))
+                        && 'sticky right-0 z-10 bg-card group-hover/row:bg-(--cf-surface-recessed)',
+                    )}
+                  >
                     <div className="h-4 w-full max-w-40 animate-pulse rounded bg-muted" />
                   </TableCell>
                 ))}
@@ -608,11 +626,16 @@ export function DataTable<T>(props: DataTableProps<T>) {
             </TableRow>
           ) : (
             filteredRows.map((row) => (
-              <TableRow key={rowKey(row)}>
+              <TableRow key={rowKey(row)} className="group/row">
                 {visibleColumns.map(column => (
                   <TableCell
                     key={column.key}
-                    className={mergeClassNames(column.align === 'right' && 'text-right', column.className)}
+                    className={mergeClassNames(
+                      column.align === 'right' && 'text-right',
+                      column.className,
+                      (column.pinRight ?? (column.key === 'actions' && column.align === 'right' && column.canHide === false))
+                        && 'sticky right-0 z-10 bg-card group-hover/row:bg-(--cf-surface-recessed)',
+                    )}
                   >
                     {column.cell(row)}
                   </TableCell>

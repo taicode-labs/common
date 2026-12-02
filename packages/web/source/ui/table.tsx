@@ -2,10 +2,18 @@ import * as React from "react"
 
 import { mergeClassNames } from "../utils/merge-class-names/index.js"
 
-function Table(params: React.ComponentProps<"table">) {
-  const { className, ...props } = params
+interface TableProps extends React.ComponentProps<"table"> {
+  /** 横向滚动容器的样式，用于统一滚动条与粘性列背景 */
+  containerClassName?: string
+}
+
+function Table(params: TableProps) {
+  const { className, containerClassName, ...props } = params
   return (
-    <div data-slot="table-container" className="relative w-full overflow-x-auto">
+    <div
+      data-slot="table-container"
+      className={mergeClassNames("relative w-full overflow-x-auto", containerClassName)}
+    >
       <table
         data-slot="table"
         className={mergeClassNames("w-full caption-bottom text-ui-md", className)}
