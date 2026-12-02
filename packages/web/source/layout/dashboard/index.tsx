@@ -3,31 +3,6 @@ import type { CSSProperties, ComponentProps, ReactNode } from 'react'
 import { SidebarInset, SidebarProvider } from '../../ui/sidebar.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 
-export { Pagination as DashboardPagination } from '../../components/pagination/index.js'
-export type { PaginationProps as DashboardPaginationProps } from '../../components/pagination/index.js'
-
-export interface DashboardLayoutProps {
-  sidebar?: ReactNode
-  header?: ReactNode
-  children: ReactNode
-}
-
-export function DashboardLayout(props: DashboardLayoutProps) {
-  const { sidebar, header, children } = props
-
-  return (
-    <>
-      {sidebar}
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {header}
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <div className="@container/main flex min-w-0 flex-1 flex-col">{children}</div>
-        </div>
-      </div>
-    </>
-  )
-}
-
 export interface DashboardShellProps {
   sidebar: ReactNode
   header?: ReactNode
@@ -69,10 +44,6 @@ export function DashboardShell(props: DashboardShellProps) {
 export interface DashboardContentProps {
   title: ReactNode
   description?: ReactNode
-  /**
-   * @deprecated 页头的返回入口与面包屑重复，新页面不要再传。保留字段仅为兼容存量调用。
-   */
-  back?: ReactNode
   toolbar?: ReactNode
   filters?: ReactNode
   /**
@@ -112,7 +83,6 @@ export function DashboardMain(props: ComponentProps<'div'>) {
 export function DashboardContent(props: DashboardContentProps) {
   const {
     title,
-    back,
     toolbar,
     filters,
     navigation,
@@ -129,7 +99,6 @@ export function DashboardContent(props: DashboardContentProps) {
        */}
       <h1 className="sr-only">{title}</h1>
       <div className="flex w-full flex-col gap-2 px-(--layout-page-gutter) pt-2.5 sm:px-(--layout-page-gutter-md)">
-        {back}
         {navigation !== undefined && navigationPosition === 'above' && (
           <div className="flex min-w-0 items-center overflow-x-auto overflow-y-hidden border-b border-(--cf-line-overlay) pb-2">
             {navigation}

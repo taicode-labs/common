@@ -1,6 +1,6 @@
 {
   "name": "@taicode/common-web",
-  "version": "4.0.0-beta.37",
+  "version": "4.0.0-beta.39",
   "author": "Alain",
   "license": "ISC",
   "description": "",
@@ -90,17 +90,13 @@
       "types": "./output/components/loading-button/index.d.ts",
       "default": "./output/components/loading-button/index.js"
     },
-    "./components/page-back-button": {
-      "types": "./output/components/page-back-button/index.d.ts",
-      "default": "./output/components/page-back-button/index.js"
+    "./components/pagination": {
+      "types": "./output/components/pagination/index.d.ts",
+      "default": "./output/components/pagination/index.js"
     },
     "./components/page-state": {
       "types": "./output/components/page-state.d.ts",
       "default": "./output/components/page-state.js"
-    },
-    "./components/pagination": {
-      "types": "./output/components/pagination/index.d.ts",
-      "default": "./output/components/pagination/index.js"
     },
     "./components/phone-number-field": {
       "types": "./output/components/phone-number-field/index.d.ts",
@@ -110,17 +106,9 @@
       "types": "./output/components/reference-tag/index.d.ts",
       "default": "./output/components/reference-tag/index.js"
     },
-    "./components/route-pending-indicator": {
-      "types": "./output/components/route-pending-indicator/index.d.ts",
-      "default": "./output/components/route-pending-indicator/index.js"
-    },
     "./components/searchable-select": {
       "types": "./output/components/searchable-select/index.d.ts",
       "default": "./output/components/searchable-select/index.js"
-    },
-    "./components/size-provider": {
-      "types": "./output/components/size-provider/index.d.ts",
-      "default": "./output/components/size-provider/index.js"
     },
     "./components/stat": {
       "types": "./output/components/stat.d.ts",
