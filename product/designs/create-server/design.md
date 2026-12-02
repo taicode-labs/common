@@ -124,7 +124,7 @@
 | 扩展字段 | `AppEnv<Env> = ConfigEnv & Env`，只是**类型**声明；`resolveAppEnv` 把所有字符串型 `process.env` 键直接并入，不映射、不校验、不给默认值 |
 | 出 spec | `generateOpenApi` **不加载 .env 文件**，只用 `resolveConfigEnv()` 读进程已注入的值 |
 | 工具进程 | `prisma.config.ts` / `scripts/*.ts` 等构建工具进程不受 `startServer` 覆盖，须显式调用 `loadRuntimeEnvironment()` |
-| 测试闸门 | `CLEANABLE_ENVS = ['development', 'test']`；`createTestServer` / `reset()` / `reprovision()` 在其它环境下拒绝执行（§7.4） |
+| 测试闸门 | 测试入口 / `clean` / `reset()` / `reprovision()` 只在可清理环境执行；`startServer` 不受 `CLEANABLE_ENVS` 限制，按 seed 自己声明的 `environments` 执行初始化（§4.8 / §7.4） |
 
 **② config 是多份具名单元，不是一个大对象（✅）**
 
@@ -193,7 +193,7 @@ export interface ServerDefinition<Stores, Configs, Clients, Services> {
 | routes | ✅ 注册到 Fastify | ❌ 只读声明 | ✅ |
 | 关闭序挂载 | ✅ | ❌ | ✅ |
 | `ready()` → readyTasks | ✅ | ❌ | ✅ |
-| seeds | ✅ 仅可清理环境 | ❌ | ✅ |
+| seeds | ✅ 执行匹配当前环境的 seed（含 production 基础数据） | ❌ | ✅ |
 | `listen` + 信号 | ✅ | ❌ | ❌（测试用 `inject`） |
 
 `generateOpenApi` 是**纯投影**：`buildOpenApi({ app, routes })` 只把身份块与路由声明投影成 `zod-openapi` 的
@@ -446,18 +446,29 @@ export function definePlugin<Name extends string, Uses extends RouteUses = []>(d
 
 ### 4.8 store `seeds`：预置数据 ✅（详见 T4）
 
-预置数据**定义在 store 自己的配置上**：它写的就是这个 store 的数据，开发与测试都需要，生产不需要。
+预置数据**定义在 store 自己的配置上**：它写的就是这个 store 的数据。生产、开发、测试都可以有初始化数据；每个 seed 必须显式声明自己适用的 `environments`，启动时只执行与当前 `env.ENV` 匹配的模块。
 
 ```ts
 export const baselineTodosSeed = defineStoreSeed<MemoryStore>({
   name: 'baseline-todos',
-  load(value, { env }) {
+  environments: ['development', 'production', 'test'],
+  load(value) {
     value.todos.set('seed-milk', { … })
-    if (env.ENV === 'development') value.todos.set('seed-dev', { … })
   },
   clean(value) {
     // 软复位：按 seed 自己写下的标记精确回滚，不碰别人的数据
     value.todos.delete('seed-milk')
+  },
+})
+
+// 开发演示数据必须是独立模块，禁止在生产 seed 里按 env 分支混装
+export const developmentTodosSeed = defineStoreSeed<MemoryStore>({
+  name: 'development-todos',
+  environments: ['development'],
+  load(value) {
+    value.todos.set('seed-dev', { … })
+  },
+  clean(value) {
     value.todos.delete('seed-dev')
   },
 })
@@ -465,15 +476,16 @@ export const baselineTodosSeed = defineStoreSeed<MemoryStore>({
 export const memoryStore = defineStore({
   name: 'memory',
   create: () => createMemoryStore(),
-  seeds: [baselineTodosSeed],
+  seeds: [baselineTodosSeed, developmentTodosSeed],
   clean: (store) => store.todos.clear(),   // 硬复位：整体清空（结构与连接保留）
 })
 ```
 
 - **执行序**：store 声明序 → 每个 store 的 `seeds` 数组序；`deps`（其它 seed 的 `name`，可跨 store）优先。`deps` 只排顺序，不注入数据。
+- **环境声明**：每个 seed 必须声明非空 `environments`（`development` / `production` / `test`）。基础数据可以声明多个环境；开发演示数据只声明 `development`，测试夹具只声明 `test`。**生产、开发、测试专属数据必须拆成独立模块**，禁止在同一个 seed 里按 env 混装。
 - **`load` 的范围**：只拿**自己的 store 值**与 `{ env, log }`；不拿其它单元，也不给 `app`（用 HTTP 造数据会让基线不确定）。
-- **装载时机**：`readyTasks` 之后、就绪日志之前；`startServer` 仅可清理环境装载（其余环境静默跳过），`createTestServer` 总是装载，`generateOpenApi` 不装载。
-- **失败与幂等**：任一 `load` 抛错即整个入口失败，不做半滚；`load` 必须幂等（development 每次启动重跑且不先清空）。
+- **装载时机**：`app.ready()` 之后、`onReady` 之前；`startServer` / `createTestServer` 都按当前 `ENV` 过滤 seed，`generateOpenApi` 不装载。
+- **失败与幂等**：任一 `load` 抛错即整个入口失败，不做半滚；`load` 必须幂等（每次进程启动与生产发布都会重跑，且不先清空）。
 - **两个 `clean` 的分工**：
 
   | | `seed.clean` | `store.clean` |
@@ -701,8 +713,9 @@ resolveAppEnv(loadEnvironment())
 → registerSurfacesOn   // plugins：内置能力 plugin（auth → rateLimit）排在数组头部，业务 plugin 按声明序 await setup，收集 onReady
 → registerRoutersOn    // 编译 + 注册每条路由，记录 RouteInfo
 → onClose(registry.close) + onClose(信号 detach)
-→ app.ready() → runReadyTasks(registry)
-→ runSeeds（仅 ENV ∈ CLEANABLE_ENVS）→ 有 seed 则 configRefresh.refresh() 一次
+→ app.ready()
+→ runSeeds（只执行声明了当前 ENV 的 seed）→ 有 seed 则 configRefresh.refresh() 一次
+→ runReadyTasks(registry)  // onReady 依赖 seed 写入的基础数据
 → listen(API_PORT, '0.0.0.0') → attachSignalHandlers
 ```
 
@@ -788,7 +801,7 @@ loadEnvironment({ mode: 'test' })        // .env.dev < .env < .env.local < .env.
 这三步是**同一个函数**，不是「先调 A 再调 B」的约定：测试入口拿到的任何 env 都已经过闸门，不存在「只加载、不校验」的调用方式。闸门函数本身不导出，也不回显连接串（含密码，且错误文本常被原样贴进 issue / CI 日志）。
 
 - **测试连接串只来自 env 文件**：`.env.test`（可提交）声明测试库的 `DATABASE_URL`，`.env.test.local` 做本机覆盖。没有第二个变量（如 `TEST_DATABASE_URL`），也不从应用连接串派生——加载路径只有 `loadEnvironment()` 一条。
-- **两道闸门**：环境闸门（`CLEANABLE_ENVS`）+ schema 闸门（`DATABASE_URL` 的 schema 必须以 `_test` 结尾；连接串为空同样拒绝）。
+- **两道闸门**：测试入口环境闸门（只允许可清理环境）+ schema 闸门（`DATABASE_URL` 的 schema 必须以 `_test` 结尾；连接串为空同样拒绝）。这两道闸门约束测试与清理，不约束生产 seed。
 - **不改写 `process.env`**：env 快照只属于本次装配；`entries.test.ts` 有回归用例。
 - **无 override 参数**：测试要替换依赖时**改组合，不改装配**（换一份 `defineServer` 传入 stub 单元）。一旦允许覆盖，测试就绕过了生产接线，绿得没有证明力。
 - **测试支撑的出口**：装配层 `createTestServer`；单元层 `createTestStore` / `createTestService`（📋 T5，未实现）；工具进程与直连工厂的测试直接调 `loadEnvironment({ mode: 'test' })`（**单独的闸门 / 派生函数不导出**，也没有包装函数）。运行期工具进程仍用 `loadRuntimeEnvironment()`。
@@ -819,7 +832,7 @@ loadEnvironment({ mode: 'test' })        // .env.dev < .env < .env.local < .env.
 |---|---|---|
 | `service` | `app.service` | 框架（logger base） |
 | `env` | `ENV` | 框架（logger base） |
-| `stage` | `env` / `stores` / `core` / `configs` / `clients` / `services` / `plugins` / `routes` / `ready` / `seeds` / `listen`（另加 `config` / `shutdown`） | 各步 |
+| `stage` | `env` / `stores` / `core` / `configs` / `clients` / `services` / `plugins` / `routes` / `ready` / `seeds` / `tasks` / `lifecycle` / `listen`（另加 `config` / `shutdown`） | 各步 |
 | `unit` | `store:database` / `service:todo` / `plugin:auth` | 单元 / 插件明细 |
 | `elapsedMs` | 毫秒数（`number`） | 各步 |
 | `requestId` | 入站 header 或 `randomUUID` | `LogController` + `request.log` |
@@ -830,7 +843,7 @@ loadEnvironment({ mode: 'test' })        // .env.dev < .env < .env.local < .env.
 | 面 | 时机 | 一条记录 | 约束 |
 |---|---|---|---|
 | 结构 | `createUnitRegistry` 之后、任何单元 `create` 之前 | `msg='[boot] structure'`：`service` / `version` / `stores` / `configs` / `clients` / `services` / `plugins` / `routes` | **只读声明**（不读 env / config / 单元值）；层序 + 声明序；**一次一条**，不逐单元刷屏；只有名字 / `uses` / 标记，没有配置值与凭证 |
-| 过程 | 每个装配步 | `msg='[boot] <stage>'`：`stage` / `elapsedMs` / 该步计数（`units=3`、`routes=12`…）；`listen` 行带地址；`plugins` 行带各能力的实现来源 | 步名固定：`env` / `stores` / `core` / `configs` / `clients` / `services` / `plugins` / `routes` / `ready` / `seeds` / `listen`；单元明细 `[module] created` / `[module] initialized` 保持 `debug` |
+| 过程 | 每个装配步 | `msg='[boot] <stage>'`：`stage` / `elapsedMs` / 该步计数（`units=3`、`routes=12`…）；`listen` 行带地址；`plugins` 行带各能力的实现来源 | 步名固定：`env` / `stores` / `core` / `configs` / `clients` / `services` / `plugins` / `routes` / `ready` / `seeds` / `tasks` / `lifecycle` / `listen`；单元明细 `[module] created` / `[module] initialized` 保持 `debug` |
 
 结构行的字段形状（生产下是**单行** JSON，开发 / 测试下同一记录由 pino-pretty 展开；`level` / `time` / `pid` / `hostname` / `env` 这些 base 字段同时存在；关系由每个单元的 `uses` 表达，不画 ASCII 树——一条记录既干净又能按字段查）：
 

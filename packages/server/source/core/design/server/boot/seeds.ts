@@ -4,16 +4,19 @@ import { getStoreSeedDefinition, resolveSeedOrder } from '../../unit/store-seed.
 import type { UnitRegistry } from './modules.js'
 
 /**
- * 装载 store 预置数据（`readyTasks` 之后；仅可清理环境）。
+ * 装载当前环境适用的 store 预置数据（`app.ready()` 之后、`onReady` 之前）。
  *
- * 顺序由 `resolveSeedOrder` 给出：store 声明序 → seeds 数组序，`deps` 优先。每个 seed
- * 只拿自己的 store 值与 `{ env, log }`。
+ * 顺序由 `resolveSeedOrder` 给出：store 声明序 → seeds 数组序，`deps` 优先；随后只保留
+ * 声明了当前 `env.ENV` 的模块。生产启动也会执行声明了 `production` 的基础数据。
+ * 每个 seed 只拿自己的 store 值与 `{ env, log }`。
  *
  * 不在这里刷新 configs：`reset()` 与装配入口的刷新时机不同（reset 无论有没有 seed 都要
- * 回到当前配置）。返回**装载的 seed 数量**（`0` 表示没有 seed），入口据此决定要不要多跑一次 config。
+ * 回到当前配置）。返回**实际装载的 seed 数量**（`0` 表示当前环境没有 seed），入口据此决定
+ * 要不要多跑一次 config。
  */
 export async function runSeeds(registry: UnitRegistry): Promise<number> {
   const order = resolveSeedOrder(registry.definition)
+    .filter((entry) => (getStoreSeedDefinition(entry.seed).environments as readonly string[]).includes(registry.env.ENV))
   if (order.length === 0) {
     return 0
   }
@@ -53,6 +56,7 @@ export interface CleanSeedsOptions {
  */
 export async function cleanSeeds(registry: UnitRegistry, options: CleanSeedsOptions = {}): Promise<void> {
   const order = resolveSeedOrder(registry.definition)
+    .filter((entry) => (getStoreSeedDefinition(entry.seed).environments as readonly string[]).includes(registry.env.ENV))
   const skipStores = options.skipStores
 
   for (const entry of [...order].reverse()) {

@@ -91,7 +91,7 @@ export interface TestServer<Env, Stores extends readonly StoreUnit[], Configs ex
    *
    * ```
    * 闸门 → cleanSeeds()（seed 逆序，各自回滚自己写下的数据）
-   *   → 重放 onReady 基线任务 → 重放 store seeds → 重跑 configs（一次）
+   *   → 重放 store seeds → 重放 onReady 基线任务 → 重跑 configs（一次）
    * ```
    *
    * `reset({ full: true })` 是**硬复位**（整体清空 store，再重放基线）：
@@ -99,7 +99,7 @@ export interface TestServer<Env, Stores extends readonly StoreUnit[], Configs ex
    * ```
    * 闸门 → cleanStores()（store 声明序，清空声明了 clean 的 store）
    *   → cleanSeeds()（跳过已被清空的 store 的 seed）
-   *   → 重放 onReady 基线任务 → 重放 store seeds → 重跑 configs（一次）
+   *   → 重放 store seeds → 重放 onReady 基线任务 → 重跑 configs（一次）
    * ```
    *
    * 两种复位回到的都是**装配后的基线**（含 store 预置数据），不是空服务；差别只在清理依据：
@@ -205,24 +205,19 @@ async function assemble<Env, Stores extends readonly StoreUnit[], Configs extend
       () => ({ routes: registry.routes.length }),
     )
 
-    await runBootStage(
-      log,
-      'ready',
-      async () => {
-        await app.ready()
-        await runReadyTasks(registry)
-      },
-      () => ({ tasks: registry.readyTasks.length }),
-    )
+    await runBootStage(log, 'ready', () => app.ready())
 
-    // 入口闸门已经保证可清理环境：这里无条件装载，失败即整个入口失败
+    // 测试环境只执行声明了 test 的 seed；生产 / 开发模块不会被测试入口误装
     const seeds = await runBootStage(log, 'seeds', () => runSeeds(registry), (count) => ({ seeds: count }))
     if (seeds > 0) {
       // seed 可能写配置源：同一次装配内读到的必须已经是新值
       await registry.configRefresh.refresh()
     }
 
-    // 与生产同一条路径：业务阶段在 seed 之后、监听之前
+    // onReady 依赖 seed 写入的基础数据，必须放在 seeds 之后
+    await runBootStage(log, 'tasks', () => runReadyTasks(registry), () => ({ tasks: registry.readyTasks.length }))
+
+    // 与生产同一条路径：业务阶段在 seed / onReady 之后、监听之前
     await runBootStage(log, 'lifecycle', () => runSetupLifecycles(registry), () => ({ phases: registry.lifecycles.filter((phase) => phase.direction === 'setup').length }))
   } catch (error) {
     // `[boot] failed` 已由 `runBootStage` 打过一次：这里只负责释放已构造的单元并原样抛出
@@ -254,10 +249,10 @@ async function assemble<Env, Stores extends readonly StoreUnit[], Configs extend
         // 软复位：每个 seed 按自己写下的标记回滚，手工 / 运行期数据保留
         await cleanSeeds(registry)
       }
-      // 基线任务写的是「服务能正常判定的前提」，重放必须幂等
-      await runReadyTasks(registry)
       // seeds 是基线的一部分（刚才已被清理）；`reprovision()` 经重新装配自然重放
       await runSeeds(registry)
+      // 基线任务依赖 seed 写入的数据，执行顺序与装配期一致；重放必须幂等
+      await runReadyTasks(registry)
       // 无论有没有 seed，reset 后都要按当前数据重跑一次 configs；整条路径只在这里刷新一次
       await registry.configRefresh.refresh()
     },

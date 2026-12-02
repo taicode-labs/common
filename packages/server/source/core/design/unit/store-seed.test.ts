@@ -6,7 +6,7 @@ import { defineStoreSeed, getStoreSeedDefinition } from './store-seed.js'
 import { createTestServer } from '../../test-support/test-server.js'
 import { defineConfig, defineStore } from './define.js'
 
-import type { StoreSeedContext } from './store-seed.js'
+import type { SeedEnvironment, StoreSeedContext } from './store-seed.js'
 
 const ORIGINAL_ENV = { ...process.env }
 
@@ -28,8 +28,15 @@ interface MemoryValue {
 }
 
 /** seed 模块都是独立声明的，测试里用一个薄封装省掉重复泛型 */
-function seed(name: string, load: (value: MemoryValue, ctx: StoreSeedContext) => void | Promise<void>, deps?: readonly string[], clean?: (value: MemoryValue, ctx: StoreSeedContext) => void | Promise<void>) {
-  return defineStoreSeed<MemoryValue>({ name, deps, load, clean })
+// eslint-disable-next-line peculiar/func-signature-linebreak
+function seed(
+  name: string,
+  load: (value: MemoryValue, ctx: StoreSeedContext) => void | Promise<void>,
+  deps?: readonly string[],
+  clean?: (value: MemoryValue, ctx: StoreSeedContext) => void | Promise<void>,
+  environments: readonly SeedEnvironment[] = ['test'],
+) {
+  return defineStoreSeed<MemoryValue>({ name, environments, deps, load, clean })
 }
 
 function defineMemory() {
@@ -41,20 +48,25 @@ function defineMemory() {
 
 describe('defineStoreSeed', () => {
   it('校验 name / load / deps，产物冻结', () => {
-    expect(() => defineStoreSeed({ name: '', load: () => {} })).toThrow(/缺少 name/)
-    expect(() => defineStoreSeed({ name: 'seed' } as never)).toThrow(/缺少 load/)
-    expect(() => defineStoreSeed({ name: 'seed', deps: 'nope', load: () => {} } as never)).toThrow(/deps 必须是数组/)
-    expect(() => defineStoreSeed({ name: 'seed', deps: [''], load: () => {} })).toThrow(/非空字符串/)
-    expect(() => defineStoreSeed({ name: 'seed', deps: ['seed'], load: () => {} })).toThrow(/不能依赖自己/)
-    expect(() => defineStoreSeed({ name: 'seed', load: () => {}, clean: 'nope' } as never)).toThrow(/clean 必须是函数/)
+    expect(() => defineStoreSeed({ name: '', load: () => {} } as never)).toThrow(/缺少 name/)
+    expect(() => defineStoreSeed({ name: 'seed', load: () => {} } as never)).toThrow(/environments 必须是非空数组/)
+    expect(() => defineStoreSeed({ name: 'seed', environments: [], load: () => {} })).toThrow(/environments 必须是非空数组/)
+    expect(() => defineStoreSeed({ name: 'seed', environments: ['staging' as never], load: () => {} })).toThrow(/不支持的值/)
+    expect(() => defineStoreSeed({ name: 'seed', environments: ['test', 'test'], load: () => {} })).toThrow(/不能重复声明/)
+    expect(() => defineStoreSeed({ name: 'seed', environments: ['test'] } as never)).toThrow(/缺少 load/)
+    expect(() => defineStoreSeed({ name: 'seed', environments: ['test'], deps: 'nope', load: () => {} } as never)).toThrow(/deps 必须是数组/)
+    expect(() => defineStoreSeed({ name: 'seed', environments: ['test'], deps: [''], load: () => {} })).toThrow(/非空字符串/)
+    expect(() => defineStoreSeed({ name: 'seed', environments: ['test'], deps: ['seed'], load: () => {} })).toThrow(/不能依赖自己/)
+    expect(() => defineStoreSeed({ name: 'seed', environments: ['test'], load: () => {}, clean: 'nope' } as never)).toThrow(/clean 必须是函数/)
 
-    const unit = defineStoreSeed({ name: 'seed', deps: ['other'], load: () => {} })
+    const unit = defineStoreSeed({ name: 'seed', environments: ['test'], deps: ['other'], load: () => {} })
     expect(unit.kind).toBe('store-seed')
     expect(unit.name).toBe('seed')
     expect(Object.isFrozen(unit)).toBe(true)
 
     const definition = getStoreSeedDefinition(unit)
     expect(definition.name).toBe('seed')
+    expect(definition.environments).toEqual(['test'])
     expect(definition.deps).toEqual(['other'])
   })
 
@@ -538,19 +550,35 @@ describe('store seeds', () => {
   })
 })
 
-describe('startServer 的环境闸门', () => {
-  it('不可清理环境跳过 store seeds，不抛错', async () => {
+describe('startServer 的环境过滤', () => {
+  it('生产只执行声明了 production 的 seed，不执行其它环境的 seed', async () => {
     process.env.ENV = 'production'
     process.env.DATABASE_URL = ''
 
-    let loaded = false
+    let testLoaded = false
+    let productionLoaded = false
     const memory = defineStore({
       name: 'memory',
       create: () => ({}),
       seeds: [
-        seed('seed', () => {
-          loaded = true
-        }),
+        seed(
+          'test-only',
+          () => {
+            testLoaded = true
+          },
+          undefined,
+          undefined,
+          ['test'],
+        ),
+        seed(
+          'production-baseline',
+          () => {
+            productionLoaded = true
+          },
+          undefined,
+          undefined,
+          ['production'],
+        ),
       ],
     })
     const server = defineServer({ app: identity, stores: [memory], configs: [], services: [], routes: [] })
@@ -558,6 +586,7 @@ describe('startServer 的环境闸门', () => {
     const app = await startServer(server)
     await app.close()
 
-    expect(loaded).toBe(false)
+    expect(testLoaded).toBe(false)
+    expect(productionLoaded).toBe(true)
   })
 })

@@ -78,10 +78,11 @@ export type {
 export type { RateLimitStore } from './builtin/rate-limit/index.js'
 
 // ── store 预置数据 ────────────────────────────────────────────────────────
-// seed 是独立声明的模块：`defineStoreSeed<StoreValue>({ name, deps, load })`，再列进对应
-// store 的 `seeds` 数组。能放单独文件、可复用；只在可清理环境（development / test）装载。
-export { defineStoreSeed } from './design/unit/store-seed.js'
-export type { StoreSeedContext, StoreSeedDefinition, StoreSeedUnit } from './design/unit/store-seed.js'
+// seed 是独立声明的模块：`defineStoreSeed<StoreValue>({ name, environments, load })`，再列进
+// 对应 store 的 `seeds` 数组。能放单独文件、可复用；每个 seed 声明适用环境，生产基础数据也由
+// seeds 初始化。
+export { ALL_SEED_ENVIRONMENTS, defineStoreSeed, SEED_ENVIRONMENTS } from './design/unit/store-seed.js'
+export type { SeedEnvironment, StoreSeedContext, StoreSeedDefinition, StoreSeedUnit } from './design/unit/store-seed.js'
 
 // ── 路由声明 ──────────────────────────────────────────────────────────────
 // 一条 `defineRouter` 就是一条路由：method / path / operationId / access / request / response

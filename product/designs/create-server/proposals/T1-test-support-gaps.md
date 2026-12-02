@@ -209,7 +209,7 @@ export async function cleanSeeds(registry: UnitRegistry, options: CleanSeedsOpti
 - **闸门不变**：`reset()` / `reprovision()` 先过 `assertCleanableEnvironment(env.ENV)`，且看的是**装配快照**（事后改 `process.env.ENV` 不改变结论）。
 - **失败即抛出**：清理没做干净还继续跑，后面全是伪绿；任一 `clean` 失败即中止，后续 store / seed 都不再清理。
 - **不碰结构**：任何 `DROP` / `ALTER` / `prisma db push` 都不属于这里。表结构在 store 的 `create` / `init` 或 npm script 里建，`clean` 只清数据（详见 §2.3 的撤销裁定）。
-- **预置数据成对声明 `load` / `clean`**：软复位由「`cleanSeeds()`（seed 逆序）→ 重放 readyTasks → 重放 store seeds → 重跑 configs」完成；硬复位在 `cleanSeeds()` 前多一道 `cleanStores()`。seed `clean` 可选，但不写就不会被软复位清掉；要把手工 / 运行期数据也清掉，就声明 `store.clean` 并走硬复位——代价是不能与同库并行测试。
+- **预置数据成对声明 `load` / `clean`**：软复位由「`cleanSeeds()`（seed 逆序）→ 重放 store seeds → 重放 readyTasks → 重跑 configs」完成；硬复位在 `cleanSeeds()` 前多一道 `cleanStores()`。seed `clean` 可选，但不写就不会被软复位清掉；要把手工 / 运行期数据也清掉，就声明 `store.clean` 并走硬复位——代价是不能与同库并行测试。
 
 ### 3.5 验收
 

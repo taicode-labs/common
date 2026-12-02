@@ -1,6 +1,6 @@
 {
   "name": "@taicode/common-web",
-  "version": "4.0.0-beta.39",
+  "version": "4.0.0-beta.41",
   "author": "Alain",
   "license": "ISC",
   "description": "",
@@ -29,6 +29,10 @@
     "./components/command-palette": {
       "types": "./output/components/command-palette/index.d.ts",
       "default": "./output/components/command-palette/index.js"
+    },
+    "./components/copy-button": {
+      "types": "./output/components/copy-button/index.d.ts",
+      "default": "./output/components/copy-button/index.js"
     },
     "./components/data-table": {
       "types": "./output/components/data-table/index.d.ts",
@@ -73,6 +77,10 @@
     "./components/json-view/lazy": {
       "types": "./output/components/json-view/lazy/index.d.ts",
       "default": "./output/components/json-view/lazy/index.js"
+    },
+    "./components/json-value-tag": {
+      "types": "./output/components/json-value-tag/index.d.ts",
+      "default": "./output/components/json-value-tag/index.js"
     },
     "./components/json-schema-editor": {
       "types": "./output/components/json-schema-editor/index.d.ts",
@@ -197,6 +205,10 @@
     "./utils/form": {
       "types": "./output/utils/form/index.d.ts",
       "default": "./output/utils/form/index.js"
+    },
+    "./utils/http-error": {
+      "types": "./output/utils/http-error/index.d.ts",
+      "default": "./output/utils/http-error/index.js"
     },
     "./utils/merge-class-names": {
       "types": "./output/utils/merge-class-names/index.d.ts",

@@ -19,6 +19,12 @@ export interface ReferenceTagDetail {
   /** 副标题 / 说明 */
   readonly description?: React.ReactNode
   readonly fields?: readonly ReferenceTagDetailField[]
+  /** 字段区之后的富内容，例如只读 JSON、Markdown 说明或自定义详情 */
+  readonly content?: React.ReactNode
+  /** 富内容容器的附加样式 */
+  readonly contentClassName?: string
+  /** 详情浮层宽度；复杂内容可以覆盖默认的 `w-80` */
+  readonly widthClassName?: string
   /** 需要复制到剪贴板的原始值 */
   readonly copyValue?: string
   /** 复制按钮文案 */
@@ -146,7 +152,13 @@ export function ReferenceTag(props: ReferenceTagProps) {
           />
         </button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-80 gap-2.5 p-3.5">
+      <PopoverContent
+        align="start"
+        className={mergeClassNames(
+          detail.widthClassName ?? 'w-80',
+          'gap-2.5 p-3.5',
+        )}
+      >
         <div className="min-w-0">
           <p className="truncate text-ui-sm font-semibold text-foreground">
             {detail.title ?? children}
@@ -172,6 +184,11 @@ export function ReferenceTag(props: ReferenceTagProps) {
               </div>
             ))}
           </dl>
+        )}
+        {detail.content && (
+          <div className={mergeClassNames('min-w-0', detail.contentClassName)}>
+            {detail.content}
+          </div>
         )}
         {(detail.copyValue || detail.actions) && (
           <div className="flex items-center justify-end gap-1.5">

@@ -149,7 +149,7 @@ const envStore = defineStore<'envStore', { token: string | undefined }, ExtraEnv
   create: (ctx) => ({ token: ctx.env.APP_TOKEN }),
 })
 
-const mismatchedSeed = defineStoreSeed<{ other: number }>({ name: 'mismatchedSeed', load: () => {} })
+const mismatchedSeed = defineStoreSeed<{ other: number }>({ name: 'mismatchedSeed', environments: ['test'], load: () => {} })
 // @ts-expect-error seed 的 Value 必须与 create 推出的 Value 一致：NoInfer 不允许 seed 反过来带偏 store 的类型
 const storeWithMismatchedSeed = defineStore({
   name: 'storeWithMismatchedSeed',

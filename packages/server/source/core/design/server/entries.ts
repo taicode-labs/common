@@ -17,7 +17,7 @@ import {
 import { runSeeds } from './boot/seeds.js'
 import { attachSignalHandlers } from './boot/signal.js'
 import { runBootStage } from '../../builtin/logging/stage.js'
-import { CLEANABLE_ENVS, loadEnvironment } from '../env/index.js'
+import { loadEnvironment } from '../env/index.js'
 import { buildOpenApi } from '../../builtin/openapi/index.js'
 import { registerSystemRoutes } from '../../builtin/system-routes/index.js'
 
@@ -53,8 +53,8 @@ function formatAddress(app: FastifyInstance): string {
  * `listen` 与信号处理器：
  * ```
  * env → stores(create+init) → core → configs(首份 + 60s 重跑) → clients → services
- *     → plugins → routes(系统路由 + 业务路由) → ready → readyTasks
- *     → seeds(仅可清理环境) → listen(+ signal)
+ *     → plugins → routes(系统路由 + 业务路由) → app.ready()
+ *     → seeds(当前环境适用的基础数据) → onReady → listen(+ signal)
  * ```
  *
  * 每一步都经 `runBootStage` 打一条 `[boot] <stage>`（`info`，带 `elapsedMs` 与计数）；失败时
@@ -127,24 +127,19 @@ export async function startServer<Env, Stores extends readonly StoreUnit[], Conf
       () => ({ routes: registry.routes.length }),
     )
 
-    await runBootStage(
-      log,
-      'ready',
-      async () => {
-        await app.ready()
-        await runReadyTasks(registry)
-      },
-      () => ({ tasks: registry.readyTasks.length }),
-    )
+    await runBootStage(log, 'ready', () => app.ready())
 
-    // 生产环境本来就不该有预置数据：跳过而不是抛错（`createTestServer` 由闸门决定）
-    const seeds = await runBootStage(log, 'seeds', () => (CLEANABLE_ENVS.includes(env.ENV) ? runSeeds(registry) : 0), (count) => ({ seeds: count }))
+    // 生产、开发、测试都只执行声明了当前环境的 seed；清理闸门只约束 reset，不约束初始化
+    const seeds = await runBootStage(log, 'seeds', () => runSeeds(registry), (count) => ({ seeds: count }))
     if (seeds > 0) {
       // seed 可能写配置源（如 SystemConfig 表）：同一次装配内读到的必须已经是新值
       await registry.configRefresh.refresh()
     }
 
-    // 业务阶段放在最后：单元、路由、基线任务与 seed 都已就绪
+    // onReady 依赖 seed 写入的基础数据，必须放在 seeds 之后
+    await runBootStage(log, 'tasks', () => runReadyTasks(registry), () => ({ tasks: registry.readyTasks.length }))
+
+    // 业务阶段放在最后：单元、路由、seed 与 onReady 任务都已就绪
     await runBootStage(log, 'lifecycle', () => runSetupLifecycles(registry), () => ({ phases: registry.lifecycles.filter((phase) => phase.direction === 'setup').length }))
 
     await runBootStage(log, 'listen', () => app.listen({ port: resolvePort(env), host: DEFAULT_HOST }), () => ({ address: formatAddress(app) }))

@@ -1,4 +1,5 @@
 import { defineStore } from '../../output/index.js'
+import { developmentTodosSeed } from './seed-development.ts'
 import { baselineTodosSeed } from './seed.ts'
 
 /** 一条待办 */
@@ -38,5 +39,8 @@ export const memoryStore = defineStore({
   dispose(store) {
     store.connected = false
   },
-  seeds: [baselineTodosSeed],
+  clean(store) {
+    store.todos.clear()
+  },
+  seeds: [baselineTodosSeed, developmentTodosSeed],
 })
