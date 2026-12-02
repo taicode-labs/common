@@ -414,8 +414,8 @@ export function DataTable<T>(props: DataTableProps<T>) {
             <Button
               type="button"
               variant="ghost"
-              size="sm"
-              className="gap-1.5 text-ui-xs text-muted-foreground"
+              size="xs"
+              className="text-muted-foreground"
               onClick={() => setFilters({})}
             >
               <XIcon className="size-3.5" aria-hidden="true" />
@@ -432,7 +432,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
           {toolbar}
           <Popover>
             <PopoverTrigger asChild>
-              <Button type="button" variant="outline" size="sm" className="gap-1.5 text-ui-xs">
+              <Button type="button" variant="outline" size="xs">
                 <Columns3Icon className="size-3.5" aria-hidden="true" />
                 {labels.columns}
               </Button>
@@ -440,7 +440,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
             <PopoverContent align="end" className="w-56 p-2">
               <div className="flex items-center justify-between px-1.5 pb-1.5">
                 <span className="text-ui-xs font-medium text-muted-foreground">{labels.columns}</span>
-                <Button type="button" variant="ghost" size="sm" className="h-6 gap-1 px-1.5 text-ui-2xs" onClick={reset}>
+                <Button type="button" variant="ghost" size="xs" onClick={reset}>
                   <RotateCcwIcon className="size-3" aria-hidden="true" />
                   {labels.reset}
                 </Button>
@@ -580,8 +580,8 @@ export function DataTable<T>(props: DataTableProps<T>) {
                               <Button
                                 type="button"
                                 variant="ghost"
-                                size="sm"
-                                className="h-7 w-full justify-start gap-1.5 px-1.5 text-ui-xs"
+                                size="xs"
+                                className="w-full justify-start"
                                 onClick={() => setFilter(column.key, '')}
                               >
                                 <XIcon className="size-3.5" aria-hidden="true" />

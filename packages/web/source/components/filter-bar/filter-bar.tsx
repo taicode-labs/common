@@ -81,10 +81,7 @@ function FilterChip(props: FilterChipProps): ReactElement {
 
   return (
     <div
-      className={mergeClassNames(
-        'inline-flex h-full max-w-full shrink-0 items-center gap-1 border-l border-border/60 pl-0 pr-1 text-ui-md first:border-l-0',
-        field.pinned === true && 'bg-primary/5'
-      )}
+      className="inline-flex h-full max-w-full shrink-0 items-center gap-1 border-l border-border/60 pl-0 pr-1 text-ui-md first:border-l-0"
     >
       <Popover open={editing} onOpenChange={onEditingChange}>
         <PopoverTrigger asChild>
