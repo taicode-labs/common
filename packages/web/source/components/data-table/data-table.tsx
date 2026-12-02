@@ -627,7 +627,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
         <TableBody>
           {loading && rows.length === 0 ? (
             Array.from({ length: skeletonRows }).map((_, rowIndex) => (
-              <TableRow key={`skeleton-${rowIndex}`} className="group/row">
+              <TableRow key={`skeleton-${rowIndex}`} className="group/row bg-card">
                 {visibleColumns.map(column => (
                   <TableCell
                     key={column.key}
@@ -635,7 +635,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
                       column.className,
                       (column.pinRight ?? (column.key === 'actions' && column.align === 'right' && column.canHide === false))
                         && mergeClassNames(
-                          'sticky right-0 z-[1] bg-card group-hover/row:bg-(--cf-surface-recessed)',
+                          'sticky right-0 z-[1] bg-inherit',
                           pinnedShadowClass,
                         ),
                     )}
@@ -655,7 +655,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
             </TableRow>
           ) : (
             filteredRows.map((row) => (
-              <TableRow key={rowKey(row)} className="group/row">
+              <TableRow key={rowKey(row)} className="group/row bg-card">
                 {visibleColumns.map(column => (
                   <TableCell
                     key={column.key}
@@ -664,7 +664,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
                       column.className,
                       (column.pinRight ?? (column.key === 'actions' && column.align === 'right' && column.canHide === false))
                         && mergeClassNames(
-                          'sticky right-0 z-[1] bg-card group-hover/row:bg-(--cf-surface-recessed)',
+                          'sticky right-0 z-[1] bg-inherit',
                           pinnedShadowClass,
                         ),
                     )}
