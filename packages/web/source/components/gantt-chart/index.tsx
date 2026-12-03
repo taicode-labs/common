@@ -271,7 +271,7 @@ export function GanttChart(props: GanttChartProps) {
       >
         <div style={{ width: totalWidth }} role="table" aria-label={ariaLabel}>
           {/* 表头 */}
-          <div className="sticky top-0 z-20 flex" role="row">
+          <div className="sticky top-0 z-20 flex shadow-[0_1px_3px_rgb(0_0_0/0.06)]" role="row">
             <div
               className="sticky left-0 z-30 flex shrink-0 flex-col justify-center border-r border-border bg-(--cf-surface-elevated) px-4 py-2"
               style={{ width: labelWidth }}
