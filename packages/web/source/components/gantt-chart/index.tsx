@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 
 import { useOptionalI18n } from '../../core/i18n.js'
@@ -32,28 +32,28 @@ interface ToneStyle {
 const TONE_STYLES: Record<GanttChartTone, ToneStyle> = {
   neutral: {
     background: 'var(--cf-surface-recessed)',
-    color: 'var(--cf-ink)',
+    color: 'var(--cf-neutral-700)',
     accent: 'var(--cf-neutral-400)',
   },
   info: {
-    background: 'var(--cf-blue-100)',
-    color: 'var(--cf-blue-700)',
-    accent: 'var(--cf-blue-500)',
+    background: 'var(--cf-info-soft)',
+    color: 'var(--cf-info)',
+    accent: 'var(--cf-info)',
   },
   success: {
-    background: 'var(--cf-green-100)',
-    color: 'var(--cf-green-500)',
-    accent: 'var(--cf-green-500)',
+    background: 'var(--cf-success-soft)',
+    color: 'var(--cf-success)',
+    accent: 'var(--cf-success)',
   },
   warning: {
-    background: 'var(--cf-amber-100)',
-    color: 'var(--cf-amber-500)',
-    accent: 'var(--cf-amber-500)',
+    background: 'var(--cf-warning-soft)',
+    color: 'var(--cf-warning)',
+    accent: 'var(--cf-warning)',
   },
   danger: {
-    background: 'var(--cf-red-100)',
-    color: 'var(--cf-red-500)',
-    accent: 'var(--cf-red-500)',
+    background: 'var(--cf-danger-soft)',
+    color: 'var(--cf-danger)',
+    accent: 'var(--cf-danger)',
   },
 }
 
@@ -61,6 +61,8 @@ export interface GanttChartItem {
   readonly id: string
   /** 条形与行标题共用的主文案 */
   readonly title: ReactNode
+  /** 条形内展示的文案；缺省时回退到 `title`。用于避免与左侧标题重复 */
+  readonly barLabel?: ReactNode
   /** 生效起点；整条都落在范围外时会被裁剪到边界 */
   readonly start: Date
   /** 生效终点；不传视为「持续到时间轴末端」 */
@@ -176,6 +178,28 @@ export function GanttChart(props: GanttChartProps) {
   const i18n = useOptionalI18n()
   const locale = i18n?.locale ?? 'zh-CN'
 
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const [viewportWidth, setViewportWidth] = useState(0)
+
+  useEffect(() => {
+    const element = scrollRef.current
+    if (!element) return
+
+    const measure = () => {
+      setViewportWidth(element.clientWidth)
+    }
+    measure()
+
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', measure)
+      return () => window.removeEventListener('resize', measure)
+    }
+
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+
   const rangeStart = startOfDay(range.start)
   const rangeEnd = startOfDay(range.end) + DAY
   const totalDays = Math.max(1, Math.round((rangeEnd - rangeStart) / DAY))
@@ -197,7 +221,10 @@ export function GanttChart(props: GanttChartProps) {
 
   const monthSegments = useMemo(() => buildMonthSegments(days), [days])
   const todayIndex = days.findIndex(day => day.today)
-  const axisWidth = totalDays * dayWidth
+  // 时间轴至少铺满可视区，避免宽屏下右侧留下大片空白；可视区更窄时才横向滚动
+  const minAxisWidth = totalDays * dayWidth
+  const axisWidth = Math.max(minAxisWidth, Math.max(0, viewportWidth - labelWidth))
+  const effectiveDayWidth = axisWidth / totalDays
   const totalWidth = labelWidth + axisWidth
 
   const weekdayLabels = useMemo(() => {
@@ -238,6 +265,7 @@ export function GanttChart(props: GanttChartProps) {
       )}
     >
       <div
+        ref={scrollRef}
         className="overflow-auto"
         style={{ maxHeight: typeof maxHeight === 'number' ? `${maxHeight}px` : maxHeight }}
       >
@@ -263,7 +291,7 @@ export function GanttChart(props: GanttChartProps) {
                   <div
                     key={segment.key}
                     className="shrink-0 whitespace-nowrap px-2 pt-1.5 text-ui-2xs font-medium text-muted-foreground"
-                    style={{ width: segment.span * dayWidth }}
+                    style={{ width: segment.span * effectiveDayWidth }}
                   >
                     {segment.label}
                   </div>
@@ -278,7 +306,7 @@ export function GanttChart(props: GanttChartProps) {
                       day.weekend && 'bg-(--cf-surface-recessed)',
                       day.today && 'bg-(--cf-primary-soft)',
                     )}
-                    style={{ width: dayWidth }}
+                    style={{ width: effectiveDayWidth }}
                   >
                     {day.today && (
                       <>
@@ -352,8 +380,8 @@ export function GanttChart(props: GanttChartProps) {
               {group.items.map((item) => {
                 const itemStart = startOfDay(item.start)
                 const itemEnd = item.end ? startOfDay(item.end) + DAY : rangeEnd
-                const left = clamp((itemStart - rangeStart) / DAY, 0, totalDays) * dayWidth
-                const right = clamp((itemEnd - rangeStart) / DAY, 0, totalDays) * dayWidth
+                const left = clamp((itemStart - rangeStart) / DAY, 0, totalDays) * effectiveDayWidth
+                const right = clamp((itemEnd - rangeStart) / DAY, 0, totalDays) * effectiveDayWidth
                 const width = Math.max(8, right - left)
                 const tone = TONE_STYLES[item.tone ?? 'neutral']
                 const rangeVisible = itemEnd > rangeStart && itemStart < rangeEnd
@@ -392,11 +420,11 @@ export function GanttChart(props: GanttChartProps) {
                       style={{ ...gridStyle }}
                       role="cell"
                     >
-                      <DayGrid days={days} dayWidth={dayWidth} />
+                      <DayGrid days={days} dayWidth={effectiveDayWidth} />
                       {todayIndex >= 0 && (
                         <div
                           className="pointer-events-none absolute inset-y-0 z-[1] w-px bg-(--cf-danger)/50"
-                          style={{ left: todayIndex * dayWidth + dayWidth / 2 }}
+                          style={{ left: todayIndex * effectiveDayWidth + effectiveDayWidth / 2 }}
                           aria-hidden="true"
                         />
                       )}
@@ -415,7 +443,7 @@ export function GanttChart(props: GanttChartProps) {
                           disabled={item.disabled || !onItemClick}
                           title={item.tooltip ?? (typeof item.title === 'string' ? item.title : undefined)}
                         >
-                          <span className="min-w-0 flex-1 truncate font-medium">{item.title}</span>
+                          <span className="min-w-0 flex-1 truncate font-medium">{item.barLabel ?? item.title}</span>
                           {item.meta !== undefined && (
                             <span className="hidden shrink-0 opacity-80 @[9rem]:inline">{item.meta}</span>
                           )}
