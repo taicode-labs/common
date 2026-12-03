@@ -33,6 +33,8 @@ const messages = {
     sort_asc: '升序排列',
     sort_desc: '降序排列',
     no_result: '没有符合筛选条件的数据',
+    summary_total: '共 {total} 条',
+    summary_visible: '共 {total} 条，当前显示 {visible} 条',
   },
   'en-US': {
     columns: 'Columns',
@@ -46,6 +48,8 @@ const messages = {
     sort_asc: 'Sort ascending',
     sort_desc: 'Sort descending',
     no_result: 'No rows match the current filters',
+    summary_total: '{total} total',
+    summary_visible: '{total} total, showing {visible}',
   },
 }
 
@@ -150,6 +154,46 @@ export interface DataTableProps<T> {
   readonly className?: string
   /** 空状态已处在卡片内部时使用 compact，去掉 Empty 自带的卡片外观 */
   readonly emptyVariant?: 'default' | 'compact'
+  /** 没有自定义 footer 时，是否自动渲染统一的条数统计 */
+  readonly showSummary?: boolean
+  /** 统计里的总数；默认取当前 rows 数量，外部已过滤时可用它保留全量总数 */
+  readonly summaryTotal?: number
+}
+
+export interface DataTableSummaryProps {
+  readonly total: number
+  /** 当前筛选后仍可见的条数；与 total 相同时只显示总数 */
+  readonly visible?: number
+  /** 右侧操作区，例如自定义按钮 */
+  readonly actions?: ReactNode
+  readonly className?: string
+}
+
+/**
+ * 数据表统一页脚统计。
+ *
+ * 列表页没有分页时直接用它，避免每个页面各写一条 `border-t + 共 N 条`。
+ */
+export function DataTableSummary(props: DataTableSummaryProps) {
+  const { total, visible, actions, className } = props
+  const t = useTranslate(messages)
+  const showVisible = visible !== undefined && visible !== total
+
+  return (
+    <div
+      className={mergeClassNames(
+        'flex min-h-10 items-center justify-between gap-3 border-t border-(--cf-line-overlay) px-4 py-2 text-ui-xs text-muted-foreground tabular-nums',
+        className,
+      )}
+    >
+      <span className="min-w-0 truncate">
+        {showVisible
+          ? t('summary_visible', { total, visible })
+          : t('summary_total', { total })}
+      </span>
+      {actions !== undefined && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
+    </div>
+  )
 }
 
 interface TablePreference {
@@ -240,6 +284,8 @@ export function DataTable<T>(props: DataTableProps<T>) {
     skeletonRows = 6,
     className,
     emptyVariant = 'default',
+    showSummary = true,
+    summaryTotal,
   } = props
 
   const t = useTranslate(messages)
@@ -783,7 +829,9 @@ export function DataTable<T>(props: DataTableProps<T>) {
             <div style={{ width: hScroll.contentWidth }} className="h-px" />
           </div>
         )}
-        {footer}
+        {footer ?? (showSummary
+          ? <DataTableSummary total={summaryTotal ?? rows.length} visible={filteredRows.length} />
+          : null)}
       </div>
     </div>
   )

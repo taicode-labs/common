@@ -437,21 +437,29 @@ export function GanttChart(props: GanttChartProps) {
                         {rangeVisible && (
                           <button
                             type="button"
-                            className="@container absolute top-1/2 z-[2] flex h-6 -translate-y-1/2 items-center gap-1.5 overflow-hidden rounded-(--radius-ui-sm) border-l-[3px] px-2 text-left text-ui-2xs ring-1 ring-inset ring-black/[0.04] transition-shadow hover:shadow-[0_1px_4px_rgb(0_0_0/0.14)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-default"
+                            className="@container absolute top-1/2 z-[2] flex h-7 -translate-y-1/2 items-center gap-2 overflow-hidden rounded-(--radius-ui-sm) px-2.5 text-left text-ui-2xs shadow-[0_1px_2px_rgb(0_0_0/0.06)] ring-1 ring-inset ring-black/[0.05] transition-[box-shadow,transform] hover:shadow-[0_2px_6px_rgb(0_0_0/0.12)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-default"
                             style={{
                               left,
                               width,
                               backgroundColor: tone.background,
                               color: tone.color,
-                              borderLeftColor: tone.accent,
                             }}
                             onClick={() => onItemClick?.(item, group)}
                             disabled={item.disabled || !onItemClick}
                             title={item.tooltip ?? (typeof item.title === 'string' ? item.title : undefined)}
                           >
-                            <span className="min-w-0 flex-1 truncate font-medium">{item.barLabel ?? item.title}</span>
+                            <span
+                              className="pointer-events-none absolute inset-y-0 left-0 w-[3px] rounded-l-(--radius-ui-sm)"
+                              style={{ backgroundColor: tone.accent }}
+                              aria-hidden="true"
+                            />
+                            <span className="min-w-0 flex-1 truncate pl-0.5 font-medium">
+                              {item.barLabel ?? item.title}
+                            </span>
                             {item.meta !== undefined && (
-                              <span className="hidden shrink-0 opacity-80 @[9rem]:inline">{item.meta}</span>
+                              <span className="hidden shrink-0 rounded-full bg-white/65 px-1.5 py-0.5 text-[10px] font-medium leading-none text-foreground/70 @[10rem]:inline">
+                                {item.meta}
+                              </span>
                             )}
                           </button>
                         )}
