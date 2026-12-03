@@ -1,6 +1,6 @@
 import type { WebModule, WebViewOf } from './define.js'
 import type { WebRequestContext, WebRouteMeta } from './guard.js'
-import type { WebSearchSchema } from './search.js'
+import type { WebSearchSchema, WebSearchUpdate } from './search.js'
 import type { ComponentType, ExoticComponent, ReactNode } from 'react'
 
 /**
@@ -24,6 +24,8 @@ export interface WebRouteComponentProps<
   readonly params: Readonly<RouteParams<Path>>
   /** 本节点自己声明的 search；不继承父级 */
   readonly search: Search
+  /** 合并更新本节点 search；由路由内核提供，类型从同一份 schema 推导 */
+  readonly updateSearch: WebSearchUpdate<Search>
   /** 本节点 loader 的返回值；没有 loader 时是 undefined */
   readonly data: Data
   /** 有子路由时由内核传入的路由出口 */

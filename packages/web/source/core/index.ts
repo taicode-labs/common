@@ -32,7 +32,10 @@ export type {
   WebSearchDefinition,
   WebSearchField,
   WebSearchInput,
+  WebSearchPatch,
   WebSearchSchema,
+  WebSearchUpdate,
+  WebSearchUpdateOptions,
 } from './search.js'
 
 export { defineGuard } from './guard.js'

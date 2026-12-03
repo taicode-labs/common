@@ -10,7 +10,7 @@ import {
   useMatch,
   useRouterState,
 } from '@tanstack/react-router'
-import { Suspense, createContext, createElement, useContext, useEffect, useMemo, useSyncExternalStore } from 'react'
+import { Suspense, createContext, createElement, useCallback, useContext, useEffect, useMemo, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 
 import { WebErrorBoundary } from './error-boundary.js'
@@ -52,7 +52,7 @@ import type {
   WebRoutePlanNode,
   WebRouteSummary,
 } from './route.js'
-import type { WebSearchInput, WebSearchSchema } from './search.js'
+import type { WebSearchInput, WebSearchPatch, WebSearchSchema, WebSearchUpdateOptions } from './search.js'
 import type { AnyRoute, AnyRouter } from '@tanstack/react-router'
 import type { ComponentType, ReactElement, ReactNode } from 'react'
 
@@ -478,6 +478,7 @@ function servicesFor(
  */
 function RouteNodeView(): ReactElement {
   const compiled = useNode()
+  const { router } = useCore()
   // 引擎的泛型需要整棵注册过的路由树，这里只用到最近匹配的少量字段，直接按形状取。
   const match = useMatch({
     select: (item: { readonly params: unknown; readonly loaderData?: unknown }) => ({
@@ -488,6 +489,18 @@ function RouteNodeView(): ReactElement {
   const searchStr = useRouterState({ select: (state) => state.location.searchStr })
   // 同一 searchStr 下 props.search 保持引用稳定；解析失败照旧抛给本节点的错误边界
   const search = useMemo(() => parseSearch(compiled.search, searchStr), [compiled.search, searchStr])
+  const updateSearch = useCallback((
+    patch: WebSearchPatch<unknown> | ((current: unknown) => WebSearchPatch<unknown>),
+    options?: WebSearchUpdateOptions,
+  ) => {
+    const current = parseSearch(compiled.search, searchStr)
+    const nextPatch = typeof patch === 'function' ? patch(current) : patch
+    router.navigate(compiled.plan.fullPath, {
+      params: match.params as Readonly<Record<string, string | number | undefined>>,
+      search: { ...(current as Record<string, unknown>), ...nextPatch },
+      replace: options?.replace === true,
+    })
+  }, [compiled.plan.fullPath, compiled.search, match.params, router, searchStr])
   const Component = compiled.component
   if (Component === undefined) {
     throw new Error(`[web] 页面路由 "${compiled.plan.fullPath}" 没有绑定组件`)
@@ -498,6 +511,7 @@ function RouteNodeView(): ReactElement {
   const props = {
     params: pickParams(match.params, compiled.plan.ownParamKeys),
     search,
+    updateSearch,
     data: match.data,
     ...(hasChildren ? { children: createElement(Outlet) } : {}),
   } as WebRouteComponentProps<string, unknown, unknown>

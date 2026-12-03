@@ -8,6 +8,20 @@ export type WebSearchInput = Readonly<
   Record<string, string | number | boolean | readonly string[] | null | undefined>
 >
 
+/** 对当前页面 search 做局部更新；字段名与值由路由 schema 推导 */
+export type WebSearchPatch<Search> = Partial<Search>
+
+export interface WebSearchUpdateOptions {
+  /** `true` 时替换当前历史记录而不是压栈 */
+  readonly replace?: boolean
+}
+
+/** 路由组件拿到的 search 更新函数 */
+export type WebSearchUpdate<Search> = (
+  patch: WebSearchPatch<Search> | ((current: Search) => WebSearchPatch<Search>),
+  options?: WebSearchUpdateOptions,
+) => void
+
 export interface WebSearchSchema<Search = Record<string, string | string[]>> {
   parse(input: URLSearchParams): Search
   /** 可选：navigate / Link 传入结构化 search 时用它序列化 */
