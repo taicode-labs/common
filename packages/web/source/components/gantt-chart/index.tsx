@@ -339,8 +339,8 @@ export function GanttChart(props: GanttChartProps) {
             </div>
           </div>
 
-          {/* 内容面白色并带顶部内圆角，紧贴浅灰表头，与 SurfaceCard 的内容面一致 */}
-          <div className="relative rounded-t-(--radius-ui-lg) bg-card shadow-[0_1px_3px_rgb(0_0_0/0.06)] [clip-path:inset(0_round_var(--radius-ui-lg)_var(--radius-ui-lg)_0_0)]">
+          {/* 内容面白色并带顶部内圆角与上边框，与 SurfaceCard / 数据表内容面一致 */}
+          <div className="relative rounded-t-(--radius-ui-lg) border-t border-(--cf-line) bg-card shadow-[0_1px_3px_rgb(0_0_0/0.06)] [clip-path:inset(0_round_var(--radius-ui-lg)_var(--radius-ui-lg)_0_0)]">
             {visibleGroups.map(group => (
               <div key={group.id} role="rowgroup">
                 {/* 分组标题行 */}
