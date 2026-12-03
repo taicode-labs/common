@@ -581,10 +581,13 @@ export function DataTable<T>(props: DataTableProps<T>) {
         </div>
       </div>
 
-      {/* 与 Cloudflare 控制台一致：单元格用 12px 内边距，保证 1274 宽度下核心列不被挤出 */}
+      {/*
+        与 Cloudflare 控制台一致：单元格用 12px 内边距，保证 1274 宽度下核心列不被挤出。
+        横向滚动只保留卡片底部那条同步滚动条，因此隐藏表格容器的原生横向滚动条，避免出现两条。
+      */}
       <Table
         className="min-w-full [&_td]:px-3 [&_th]:px-3"
-        containerClassName="pb-0.5 [scrollbar-width:thin] [&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-(--cf-line-strong) [&::-webkit-scrollbar-track]:bg-transparent"
+        containerClassName="pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         <TableHeader>
           <TableRow>
