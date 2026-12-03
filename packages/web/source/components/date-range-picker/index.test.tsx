@@ -93,6 +93,20 @@ describe('DateRangePicker', () => {
     expect(screen.getByText(/2026\/12\/01/)).toBeInTheDocument()
     expect(screen.queryByText(/2026\/11\/27/)).not.toBeInTheDocument()
   })
+
+  it('已有完整范围时，单次点击只重选起点，不立即提交', () => {
+    const onChange = vi.fn()
+    render(
+      <DateRangePicker
+        value={{ from: new Date(2026, 10, 24), to: new Date(2026, 11, 3) }}
+        onChange={onChange}
+        presets={false}
+      />,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: /2026年11月20日/ }))
+    expect(onChange).not.toHaveBeenCalled()
+  })
 })
 
 describe('DateRangePresetSelect', () => {

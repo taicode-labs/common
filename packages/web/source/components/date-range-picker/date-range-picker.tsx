@@ -244,7 +244,9 @@ export function DateRangePicker(props: DateRangePickerProps): ReactElement {
         key={defaultMonth.getTime()}
         defaultMonth={defaultMonth}
         mode="range"
-        min={1}
+        // 已有完整范围时，下一次点击应从新的起点重新选择，避免一次点击就把范围拉长并触发查询
+        resetOnSelect
+        min={withTime ? 0 : 1}
         {...(maxDays === undefined ? {} : { max: maxDays })}
         numberOfMonths={monthCount}
         locale={locale}
