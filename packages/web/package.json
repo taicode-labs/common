@@ -1,6 +1,6 @@
 {
   "name": "@taicode/common-web",
-  "version": "4.0.0-beta.51",
+  "version": "4.0.0-beta.52",
   "author": "Alain",
   "license": "ISC",
   "description": "",
@@ -65,6 +65,10 @@
     "./components/form-dialog": {
       "types": "./output/components/form-dialog/index.d.ts",
       "default": "./output/components/form-dialog/index.js"
+    },
+    "./components/gantt-chart": {
+      "types": "./output/components/gantt-chart/index.d.ts",
+      "default": "./output/components/gantt-chart/index.js"
     },
     "./components/html-content": {
       "types": "./output/components/html-content/index.d.ts",
