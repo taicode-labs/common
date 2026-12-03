@@ -505,8 +505,11 @@ export function DataTable<T>(props: DataTableProps<T>) {
 
   return (
     <div ref={rootRef} className={mergeClassNames('surface-card overflow-clip', className)}>
-      {/* 顶部工具条使用 SurfaceCard 的浅灰标题条，内容面白色并向上叠入，形成内圆角 */}
-      <div className="surface-bar flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+      {/*
+        顶部工具条用更明确的灰色，和白色表头区分开；底部留出内边距，
+        内容面向上叠入时搜索框不会贴住内容面。
+      */}
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-(--cf-surface-recessed) px-3 pb-4 pt-2">
         <div className="flex min-w-0 flex-1 items-center gap-2">
           {searchable && localFiltering && (
             <div className="relative w-full max-w-64">
@@ -516,7 +519,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
                 onChange={event => setSearch(event.target.value)}
                 placeholder={labels.search}
                 aria-label={labels.search}
-                className="h-8 bg-background pl-8 text-ui-xs"
+                className="h-7 bg-background pl-8 text-ui-xs"
               />
             </div>
           )}
@@ -582,7 +585,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
         </div>
       </div>
 
-      <div className="relative -mt-2 rounded-t-(--radius-ui-lg) border-t border-(--cf-line) bg-card pt-2 shadow-[0_1px_3px_rgb(0_0_0/0.06)]">
+      <div className="relative -mt-2 rounded-t-(--radius-ui-lg) border-t border-(--cf-line) bg-card shadow-[0_1px_3px_rgb(0_0_0/0.06)] [clip-path:inset(0_round_var(--radius-ui-lg)_var(--radius-ui-lg)_0_0)]">
         {/*
           与 Cloudflare 控制台一致：单元格用 12px 内边距，保证 1274 宽度下核心列不被挤出。
           横向滚动只保留卡片底部那条同步滚动条，因此隐藏表格容器的原生横向滚动条，避免出现两条。
