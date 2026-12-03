@@ -264,7 +264,7 @@ export function DateRangePicker(props: DateRangePickerProps): ReactElement {
         {visiblePresets.length === 0 ? null : (
           <nav
             aria-label={t('presets')}
-            className="flex w-28 shrink-0 flex-col gap-0.5 border-r border-border pr-2 pt-1"
+            className="flex w-28 shrink-0 flex-col gap-0.5 border-r border-border pr-2 pt-0"
           >
             {visiblePresets.map(preset => {
               const active = isPresetActive(preset)
@@ -309,7 +309,7 @@ export function DateRangePicker(props: DateRangePickerProps): ReactElement {
                 ? 'rdp-months relative flex flex-row gap-x-5'
                 : 'rdp-months relative flex flex-col gap-y-4',
             }}
-            className="mx-auto bg-transparent"
+            className="mx-auto bg-transparent p-0"
           />
 
           {withTime ? (
