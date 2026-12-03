@@ -273,7 +273,7 @@ export function GanttChart(props: GanttChartProps) {
           {/* 表头 */}
           <div className="sticky top-0 z-20 flex" role="row">
             <div
-              className="sticky left-0 z-30 flex shrink-0 flex-col justify-center border-b border-r border-border bg-(--cf-surface-elevated) px-4 py-2"
+              className="sticky left-0 z-30 flex shrink-0 flex-col justify-center border-b border-r border-border bg-card px-4 py-2"
               style={{ width: labelWidth }}
               role="columnheader"
             >
@@ -282,7 +282,7 @@ export function GanttChart(props: GanttChartProps) {
               </span>
             </div>
             <div
-              className="relative flex shrink-0 flex-col border-b border-border bg-(--cf-surface-elevated)"
+              className="relative flex shrink-0 flex-col border-b border-border bg-card"
               style={gridStyle}
               role="columnheader"
             >
@@ -303,7 +303,7 @@ export function GanttChart(props: GanttChartProps) {
                     key={day.time}
                     className={mergeClassNames(
                       'relative flex shrink-0 flex-col items-center gap-0.5 border-r border-border/50 py-1',
-                      day.weekend && 'bg-(--cf-surface-recessed)',
+                      day.weekend && 'bg-(--cf-surface-recessed)/50',
                       day.today && 'bg-(--cf-primary-soft)',
                     )}
                     style={{ width: effectiveDayWidth }}
@@ -344,7 +344,7 @@ export function GanttChart(props: GanttChartProps) {
               {/* 分组标题行 */}
               <div className="flex" role="row">
                 <div
-                  className="sticky left-0 z-10 flex shrink-0 items-center gap-2 border-b border-r border-border bg-(--cf-surface-recessed) px-4 py-1.5"
+                  className="sticky left-0 z-10 flex shrink-0 items-center gap-2 border-b border-r border-border bg-card px-4 py-1.5"
                   style={{ width: labelWidth }}
                   role="rowheader"
                 >
@@ -366,7 +366,7 @@ export function GanttChart(props: GanttChartProps) {
                   </span>
                 </div>
                 <div
-                  className="flex shrink-0 items-center border-b border-border bg-(--cf-surface-recessed) px-3"
+                  className="flex shrink-0 items-center border-b border-border bg-card px-3"
                   style={gridStyle}
                   role="cell"
                 >
@@ -476,7 +476,7 @@ function DayGrid(props: DayGridProps) {
           key={day.time}
           className={mergeClassNames(
             'h-full shrink-0 border-r border-border/40 last:border-r-0',
-            day.weekend && 'bg-(--cf-surface-recessed)/60',
+            day.weekend && 'bg-(--cf-surface-recessed)/40',
           )}
           style={{ width: dayWidth }}
         />
