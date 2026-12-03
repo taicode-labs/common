@@ -9,7 +9,7 @@ type ButtonParams = {
 }
 
 const buttonVariants = cva(
-  "focus-visible:ring-ring/35 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:ring-2 rounded-(--radius-ui-md) border-0 text-ui-md font-medium focus-visible:ring-2 [&_svg:not([class*='size-'])]:size-4 inline-flex items-center justify-center whitespace-nowrap transition-[background-color,color,box-shadow,opacity] duration-(--motion-fast) disabled:pointer-events-none disabled:opacity-45 [&_svg]:pointer-events-none shrink-0 [&_svg]:shrink-0 outline-none group/button select-none",
+  "focus-visible:ring-ring/35 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:ring-2 rounded-(--radius-ui-md) border-0 text-ui-sm font-medium focus-visible:ring-2 [&_svg:not([class*='size-'])]:size-4 inline-flex items-center justify-center whitespace-nowrap transition-[background-color,color,box-shadow,opacity] duration-(--motion-fast) disabled:pointer-events-none disabled:opacity-45 [&_svg]:pointer-events-none shrink-0 [&_svg]:shrink-0 outline-none group/button select-none",
   {
     variants: {
       variant: {
