@@ -17,20 +17,15 @@ export interface JsonValueTagProps {
 
 function toCompactJson(value: unknown): string {
   try {
+    if (typeof value === 'string') return value
     return JSON.stringify(value ?? null)
   } catch {
     return 'null'
   }
 }
 
-/** 生成 `{...}` 读法，完整内容由详情浮层承载 */
+/** 生成真实 JSON 的截断读法，完整内容由详情浮层承载 */
 export function summarizeJsonValue(value: unknown, maxLength = 34): string {
-  if (Array.isArray(value)) {
-    return value.length === 0 ? '[]' : '[xxxxxx....]'
-  }
-  if (value !== null && typeof value === 'object') {
-    return Object.keys(value).length === 0 ? '{}' : '{xxxxxx....}'
-  }
   const text = toCompactJson(value)
   return text.length > maxLength ? `${text.slice(0, maxLength)}…` : text
 }
@@ -38,7 +33,7 @@ export function summarizeJsonValue(value: unknown, maxLength = 34): string {
 /**
  * 紧凑 JSON 值标签。
  *
- * 表格里只展示截断后的 `{...}`，点击后以只读 JsonView 展示完整结构，
+ * 表格里展示真实 JSON 的紧凑截断，点击后以只读 JsonView 展示完整结构，
  * 并复用 ReferenceTag 的统一复制按钮与浮层交互。
  */
 export function JsonValueTag(props: JsonValueTagProps) {

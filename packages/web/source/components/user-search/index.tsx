@@ -81,8 +81,13 @@ export function UserSearch<T extends UserSearchItem>(props: UserSearchProps<T>) 
   const debounced = useDebouncedCallback(runSearch, debounceMs)
 
   useEffect(() => {
-    if (loadOnMount) runSearch('')
-    return () => debounced.cancel()
+    const initialSearch = loadOnMount
+      ? window.setTimeout(() => runSearch(''), 0)
+      : undefined
+    return () => {
+      if (initialSearch !== undefined) window.clearTimeout(initialSearch)
+      debounced.cancel()
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -128,11 +133,14 @@ export function UserSearch<T extends UserSearchItem>(props: UserSearchProps<T>) 
             {renderItem?.(user) ?? (
               <>
                 <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-(--cf-surface-fill) text-ui-xs font-medium uppercase">
-                  {(user.nickname ?? user.username).slice(0, 1)}
+                  {(user.username || user.nickname || user.id).slice(0, 1)}
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-ui-sm font-medium">{user.nickname ?? user.username}</span>
-                  <span className="block truncate text-ui-xs text-muted-foreground">{user.username} · {toShortId(user.id)}</span>
+                  <span className="block truncate text-ui-sm font-medium">{user.username || user.nickname || toShortId(user.id)}</span>
+                  <span className="block truncate text-ui-xs text-muted-foreground">
+                    {user.nickname && user.nickname !== user.username ? `${user.nickname} · ` : ''}
+                    {toShortId(user.id)}
+                  </span>
                 </span>
               </>
             )}

@@ -275,7 +275,12 @@ export function DataTable<T>(props: DataTableProps<T>) {
   const [draggingKey, setDraggingKey] = useState<string | null>(null)
   const [dropTargetKey, setDropTargetKey] = useState<string | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
+  const hScrollBarRef = useRef<HTMLDivElement>(null)
   const [pinnedShadow, setPinnedShadow] = useState(false)
+  const [hScroll, setHScroll] = useState<{ needed: boolean; contentWidth: number }>({
+    needed: false,
+    contentWidth: 0,
+  })
 
   // 列定义增删（例如权限变化）时补齐顺序，避免新列永远不出现
   useEffect(() => {
@@ -297,6 +302,14 @@ export function DataTable<T>(props: DataTableProps<T>) {
     const update = () => {
       const maxScroll = container.scrollWidth - container.clientWidth
       setPinnedShadow(maxScroll > 1 && container.scrollLeft < maxScroll - 1)
+      setHScroll(current => (
+        current.needed === (maxScroll > 1) && current.contentWidth === container.scrollWidth
+          ? current
+          : { needed: maxScroll > 1, contentWidth: container.scrollWidth }
+      ))
+      if (hScrollBarRef.current) {
+        hScrollBarRef.current.scrollLeft = container.scrollLeft
+      }
     }
 
     update()
@@ -309,6 +322,19 @@ export function DataTable<T>(props: DataTableProps<T>) {
       observer.disconnect()
     }
   }, [columns.length, hidden.length, rows.length, loading])
+
+  // 长表格的原生横向滚动条落在表格底部，用户常常够不到；这里在视口底部放一条同步的滚动条
+  useEffect(() => {
+    const bar = hScrollBarRef.current
+    const container = rootRef.current?.querySelector<HTMLElement>('[data-slot="table-container"]')
+    if (!bar || !container) return
+
+    const sync = () => {
+      container.scrollLeft = bar.scrollLeft
+    }
+    bar.addEventListener('scroll', sync, { passive: true })
+    return () => bar.removeEventListener('scroll', sync)
+  }, [hScroll.needed, hScroll.contentWidth])
 
   const persist = (nextOrder: string[], nextHidden: string[]) => {
     writePreference(storageKey, { order: nextOrder, hidden: nextHidden })
@@ -478,7 +504,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
   }
 
   return (
-    <div ref={rootRef} className={mergeClassNames('surface-card overflow-hidden', className)}>
+    <div ref={rootRef} className={mergeClassNames('surface-card overflow-clip', className)}>
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
         <div className="flex min-w-0 flex-1 items-center gap-2">
           {searchable && localFiltering && (
@@ -738,6 +764,16 @@ export function DataTable<T>(props: DataTableProps<T>) {
           )}
         </TableBody>
       </Table>
+      {hScroll.needed && (
+        <div
+          ref={hScrollBarRef}
+          data-slot="table-hscroll"
+          aria-hidden="true"
+          className="sticky bottom-0 z-20 overflow-x-auto overflow-y-hidden border-t border-border bg-card/95 py-1 backdrop-blur [scrollbar-width:thin] [&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-(--cf-line-strong) [&::-webkit-scrollbar-track]:bg-transparent"
+        >
+          <div style={{ width: hScroll.contentWidth }} className="h-px" />
+        </div>
+      )}
       {footer}
     </div>
   )

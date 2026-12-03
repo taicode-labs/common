@@ -1,5 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
-import type { ReactNode } from 'react'
+import { useMemo, useState } from 'react'
 import {
   AlertCircleIcon,
   BracesIcon,
@@ -10,9 +9,47 @@ import {
   ListTreeIcon,
   WandSparklesIcon,
 } from 'lucide-react'
+import CodeMirror, { EditorView } from '@uiw/react-codemirror'
+import { json } from '@codemirror/lang-json'
+import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
+import { tags } from '@lezer/highlight'
 
 import { Button } from '../../ui/button.js'
+import { useTranslate } from '../../core/use-translate.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
+
+const messages = {
+  'zh-CN': {
+    tree: '结构',
+    code: 'JSON',
+    expand_all: '展开全部',
+    collapse_all: '收起全部',
+    format: '格式化',
+    copy: '复制',
+    copied: '已复制',
+    valid: 'JSON 有效',
+    invalid_empty: 'JSON 不能为空',
+    invalid_format: 'JSON 格式不正确',
+    char_count: '{count} 字符',
+    collapse: '收起',
+    expand: '展开',
+  },
+  'en-US': {
+    tree: 'Tree',
+    code: 'JSON',
+    expand_all: 'Expand all',
+    collapse_all: 'Collapse all',
+    format: 'Format',
+    copy: 'Copy',
+    copied: 'Copied',
+    valid: 'Valid JSON',
+    invalid_empty: 'JSON cannot be empty',
+    invalid_format: 'Invalid JSON',
+    char_count: '{count} chars',
+    collapse: 'Collapse',
+    expand: 'Expand',
+  },
+} as const
 
 export interface JsonViewProps {
   value?: unknown
@@ -84,6 +121,7 @@ interface JsonNodeProps {
 
 function JsonNode(props: JsonNodeProps) {
   const { name, path, value, depth, expanded, onToggle } = props
+  const t = useTranslate(messages)
   const container = isContainer(value)
   const open = expanded.has(path)
   const entries: Array<[string, unknown]> = Array.isArray(value)
@@ -103,7 +141,7 @@ function JsonNode(props: JsonNodeProps) {
           <button
             type="button"
             className="mr-0.5 mt-0.5 inline-flex size-4 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
-            aria-label={open ? 'Collapse' : 'Expand'}
+            aria-label={open ? t('collapse') : t('expand')}
             aria-expanded={open}
             onClick={() => onToggle(path)}
           >
@@ -153,53 +191,46 @@ function JsonNode(props: JsonNodeProps) {
   )
 }
 
-function highlightJsonLine(line: string): ReactNode[] {
-  const tokenPattern = /("(?:[^"\\]|\\.)*")(\s*:)?|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|\b(true|false|null)\b/g
-  const nodes: ReactNode[] = []
-  let lastIndex = 0
-  let match: RegExpExecArray | null
-  let key = 0
+const jsonEditorTheme = EditorView.theme({
+  '&': {
+    backgroundColor: 'transparent',
+    color: 'var(--foreground)',
+    fontSize: 'var(--text-ui-xs, 12px)',
+  },
+  '&.cm-focused': {
+    outline: 'none',
+  },
+  '.cm-content': {
+    caretColor: 'var(--foreground)',
+    fontFamily: 'var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace)',
+    padding: '8px 0',
+  },
+  '.cm-gutters': {
+    backgroundColor: 'transparent',
+    borderRight: '1px solid var(--border)',
+    color: 'color-mix(in srgb, var(--muted-foreground) 45%, transparent)',
+  },
+  '.cm-activeLine': {
+    backgroundColor: 'color-mix(in srgb, var(--muted) 45%, transparent)',
+  },
+  '.cm-activeLineGutter': {
+    backgroundColor: 'transparent',
+  },
+  '.cm-selectionBackground, .cm-content ::selection': {
+    backgroundColor: 'color-mix(in srgb, var(--primary) 18%, transparent) !important',
+  },
+  '.cm-scroller': {
+    overflow: 'auto',
+  },
+})
 
-  while ((match = tokenPattern.exec(line)) !== null) {
-    if (match.index > lastIndex) nodes.push(line.slice(lastIndex, match.index))
-
-    const [token, stringToken, colon, numberToken, literalToken] = match
-    if (stringToken !== undefined) {
-      const isKey = colon !== undefined
-      nodes.push(
-        <span key={key++} className={isKey ? 'text-foreground/80' : 'text-[var(--cf-success)]'}>
-          {stringToken}
-        </span>,
-      )
-      if (colon !== undefined) nodes.push(colon)
-    } else if (numberToken !== undefined) {
-      nodes.push(<span key={key++} className="text-[var(--cf-primary)]">{token}</span>)
-    } else if (literalToken !== undefined) {
-      nodes.push(<span key={key++} className="text-[var(--cf-warning)]">{token}</span>)
-    }
-
-    lastIndex = match.index + token.length
-  }
-
-  if (lastIndex < line.length) nodes.push(line.slice(lastIndex))
-  return nodes
-}
-
-function CodeBlock(props: { text: string }) {
-  const lines = props.text.split('\n')
-  return (
-    <div className="min-w-full py-1.5 font-mono text-ui-xs leading-5">
-      {lines.map((line, index) => (
-        <div key={index} className="flex px-1 hover:bg-muted/40">
-          <span className="w-9 shrink-0 select-none pr-3 text-right text-ui-2xs tabular-nums text-muted-foreground/35">
-            {index + 1}
-          </span>
-          <span className="whitespace-pre text-foreground/85">{highlightJsonLine(line)}</span>
-        </div>
-      ))}
-    </div>
-  )
-}
+/** 跟随主题变量的 JSON 语法高亮，避免默认亮色主题在深色弹窗里白底红字 */
+const jsonHighlightStyle = HighlightStyle.define([
+  { tag: tags.propertyName, color: 'var(--foreground)' },
+  { tag: tags.string, color: 'var(--cf-success)' },
+  { tag: [tags.number, tags.bool, tags.null], color: 'var(--cf-primary)' },
+  { tag: [tags.brace, tags.squareBracket, tags.punctuation, tags.separator], color: 'var(--muted-foreground)' },
+])
 
 /**
  * 统一的 JSON 面板（只读查看 / 可编辑源码）。
@@ -210,32 +241,33 @@ function CodeBlock(props: { text: string }) {
  */
 export function JsonView(props: JsonViewProps) {
   const { value, onChange, onTextChange, readonly = false, className, minHeight = 160 } = props
+  const t = useTranslate(messages)
   const editable = !readonly && typeof onChange === 'function'
   const [mode, setMode] = useState<JsonMode>(readonly ? 'tree' : 'code')
-  const [expanded, setExpanded] = useState<Set<string>>(() => defaultExpanded(value))
-  const [text, setText] = useState(() => toText(value))
+  const [expandedState, setExpandedState] = useState(() => ({
+    source: toText(value),
+    paths: defaultExpanded(value),
+  }))
+  const [textState, setTextState] = useState(() => ({
+    source: toText(value),
+    text: toText(value),
+  }))
   const [error, setError] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
   const [focused, setFocused] = useState(false)
 
   const valueText = useMemo(() => toText(value), [value])
-
-  useEffect(() => {
-    setExpanded(defaultExpanded(value))
-    // 以序列化文本为边界：父组件每次渲染都新建对象时，不应重置用户的折叠状态
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [valueText])
-
-  useEffect(() => {
-    if (!focused) setText(valueText)
-  }, [valueText, focused])
+  const expanded = expandedState.source === valueText
+    ? expandedState.paths
+    : defaultExpanded(value)
+  const text = focused ? textState.text : valueText
 
   const toggle = (path: string) => {
-    setExpanded((current) => {
-      const next = new Set(current)
+    setExpandedState(() => {
+      const next = new Set(expanded)
       if (next.has(path)) next.delete(path)
       else next.add(path)
-      return next
+      return { source: valueText, paths: next }
     })
   }
 
@@ -248,10 +280,13 @@ export function JsonView(props: JsonViewProps) {
     }
     walk(value, '')
     return paths
-  }, [value])
+  }, [valueText])
 
   const toggleAll = () => {
-    setExpanded(current => current.size >= allExpanded.size ? new Set() : allExpanded)
+    setExpandedState(() => ({
+      source: valueText,
+      paths: expanded.size >= allExpanded.size ? new Set() : allExpanded,
+    }))
   }
 
   const handleCopy = async () => {
@@ -265,10 +300,10 @@ export function JsonView(props: JsonViewProps) {
   }
 
   const handleCodeChange = (nextText: string) => {
-    setText(nextText)
+    setTextState({ source: valueText, text: nextText })
     onTextChange?.(nextText)
     if (nextText.trim() === '') {
-      setError('JSON 不能为空')
+      setError(t('invalid_empty'))
       return
     }
     try {
@@ -276,7 +311,7 @@ export function JsonView(props: JsonViewProps) {
       setError(null)
       onChange?.(parsed)
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'JSON 格式不正确')
+      setError(cause instanceof Error ? cause.message : t('invalid_format'))
     }
   }
 
@@ -284,12 +319,12 @@ export function JsonView(props: JsonViewProps) {
     try {
       const parsed = JSON.parse(text)
       const next = JSON.stringify(parsed, null, 2)
-      setText(next)
+      setTextState({ source: toText(parsed), text: next })
       onTextChange?.(next)
       setError(null)
       onChange?.(parsed)
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'JSON 格式不正确')
+      setError(cause instanceof Error ? cause.message : t('invalid_format'))
     }
   }
 
@@ -311,7 +346,7 @@ export function JsonView(props: JsonViewProps) {
             onClick={() => setMode('tree')}
           >
             <ListTreeIcon className="size-3" aria-hidden="true" />
-            结构
+            {t('tree')}
           </button>
           <button
             type="button"
@@ -322,27 +357,27 @@ export function JsonView(props: JsonViewProps) {
             onClick={() => setMode('code')}
           >
             <BracesIcon className="size-3" aria-hidden="true" />
-            JSON
+            {t('code')}
           </button>
         </div>
 
         <div className="flex items-center gap-1">
           {mode === 'tree' && (
             <Button type="button" variant="ghost" size="sm" className="h-6 px-1.5 text-ui-2xs text-muted-foreground" onClick={toggleAll}>
-              {expanded.size >= allExpanded.size ? '收起全部' : '展开全部'}
+              {expanded.size >= allExpanded.size ? t('collapse_all') : t('expand_all')}
             </Button>
           )}
           {mode === 'code' && editable && (
             <Button type="button" variant="ghost" size="sm" className="h-6 gap-1 px-1.5 text-ui-2xs text-muted-foreground" onClick={handleFormat}>
               <WandSparklesIcon className="size-3" aria-hidden="true" />
-              格式化
+              {t('format')}
             </Button>
           )}
           <Button type="button" variant="ghost" size="sm" className="h-6 gap-1 px-1.5 text-ui-2xs text-muted-foreground" onClick={() => { void handleCopy() }}>
             {copied
               ? <CheckIcon className="size-3 text-[var(--cf-success)]" aria-hidden="true" />
               : <CopyIcon className="size-3" aria-hidden="true" />}
-            {copied ? '已复制' : '复制'}
+            {copied ? t('copied') : t('copy')}
           </Button>
         </div>
       </div>
@@ -350,19 +385,35 @@ export function JsonView(props: JsonViewProps) {
       <div className="min-h-0 flex-1 overflow-auto" style={{ minHeight }}>
         {mode === 'tree'
           ? <JsonTree value={value ?? null} expanded={expanded} onToggle={toggle} />
-          : editable
-            ? (
-              <textarea
-                className="block h-full min-h-full w-full resize-none bg-transparent px-3 py-2 font-mono text-ui-xs leading-5 text-foreground outline-none"
-                style={{ minHeight }}
-                spellCheck={false}
-                value={text}
-                onFocus={() => setFocused(true)}
-                onBlur={() => setFocused(false)}
-                onChange={(event) => handleCodeChange(event.target.value)}
-              />
-            )
-            : <CodeBlock text={valueText} />}
+          : (
+            <CodeMirror
+              value={editable ? text : valueText}
+              height="100%"
+              minHeight={`${minHeight}px`}
+              editable={editable}
+              basicSetup={{
+                lineNumbers: true,
+                highlightActiveLine: true,
+                highlightActiveLineGutter: false,
+                foldGutter: false,
+                autocompletion: editable,
+                bracketMatching: true,
+                closeBrackets: editable,
+                history: editable,
+              }}
+              theme="none"
+              extensions={[json(), jsonEditorTheme, syntaxHighlighting(jsonHighlightStyle), EditorView.lineWrapping]}
+              className="h-full [&_.cm-editor]:h-full [&_.cm-scroller]:h-full"
+              onFocus={() => {
+                setTextState({ source: valueText, text })
+                setFocused(true)
+              }}
+              onBlur={() => setFocused(false)}
+              onChange={(nextText) => {
+                if (editable) handleCodeChange(nextText)
+              }}
+            />
+          )}
       </div>
 
       {mode === 'code' && editable && (
@@ -375,8 +426,8 @@ export function JsonView(props: JsonViewProps) {
           ) : (
             <>
               <CheckIcon className="size-3 text-[var(--cf-success)]" aria-hidden="true" />
-              <span>JSON 有效</span>
-              <span className="ml-auto tabular-nums">{valueText.length} 字符</span>
+              <span>{t('valid')}</span>
+              <span className="ml-auto tabular-nums">{t('char_count', { count: text.length })}</span>
             </>
           )}
         </div>

@@ -154,6 +154,7 @@ export function ReferenceTag(props: ReferenceTagProps) {
       </PopoverTrigger>
       <PopoverContent
         align="start"
+        collisionPadding={8}
         className={mergeClassNames(
           detail.widthClassName ?? 'w-80',
           'gap-2.5 p-3.5',
