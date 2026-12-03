@@ -266,14 +266,14 @@ export function GanttChart(props: GanttChartProps) {
     >
       <div
         ref={scrollRef}
-        className="overflow-auto"
+        className="overflow-auto bg-(--cf-surface-elevated)"
         style={{ maxHeight: typeof maxHeight === 'number' ? `${maxHeight}px` : maxHeight }}
       >
         <div style={{ width: totalWidth }} role="table" aria-label={ariaLabel}>
           {/* 表头 */}
           <div className="sticky top-0 z-20 flex" role="row">
             <div
-              className="sticky left-0 z-30 flex shrink-0 flex-col justify-center border-b border-r border-border bg-card px-4 py-2"
+              className="sticky left-0 z-30 flex shrink-0 flex-col justify-center border-b border-r border-border bg-(--cf-surface-elevated) px-4 py-2"
               style={{ width: labelWidth }}
               role="columnheader"
             >
@@ -282,7 +282,7 @@ export function GanttChart(props: GanttChartProps) {
               </span>
             </div>
             <div
-              className="relative flex shrink-0 flex-col border-b border-border bg-card"
+              className="relative flex shrink-0 flex-col border-b border-border bg-(--cf-surface-elevated)"
               style={gridStyle}
               role="columnheader"
             >
@@ -339,122 +339,125 @@ export function GanttChart(props: GanttChartProps) {
             </div>
           </div>
 
-          {visibleGroups.map(group => (
-            <div key={group.id} role="rowgroup">
-              {/* 分组标题行 */}
-              <div className="flex" role="row">
-                <div
-                  className="sticky left-0 z-10 flex shrink-0 items-center gap-2 border-b border-r border-border bg-card px-4 py-1.5"
-                  style={{ width: labelWidth }}
-                  role="rowheader"
-                >
-                  {onGroupClick ? (
-                    <button
-                      type="button"
-                      className="min-w-0 truncate text-left text-ui-sm font-semibold text-foreground hover:text-primary"
-                      onClick={() => onGroupClick(group)}
-                    >
-                      {group.title}
-                    </button>
-                  ) : (
-                    <span className="min-w-0 truncate text-ui-sm font-semibold text-foreground">
-                      {group.title}
-                    </span>
-                  )}
-                  <span className="ml-auto shrink-0 rounded-full bg-card px-1.5 text-ui-2xs leading-4 text-muted-foreground ring-1 ring-border/60">
-                    {group.items.length}
-                  </span>
-                </div>
-                <div
-                  className="flex shrink-0 items-center border-b border-border bg-card px-3"
-                  style={gridStyle}
-                  role="cell"
-                >
-                  {group.description !== undefined && (
-                    <span className="truncate text-ui-2xs text-muted-foreground">{group.description}</span>
-                  )}
-                </div>
-              </div>
-
-              {/* 任务行 */}
-              {group.items.map((item) => {
-                const itemStart = startOfDay(item.start)
-                const itemEnd = item.end ? startOfDay(item.end) + DAY : rangeEnd
-                const left = clamp((itemStart - rangeStart) / DAY, 0, totalDays) * effectiveDayWidth
-                const right = clamp((itemEnd - rangeStart) / DAY, 0, totalDays) * effectiveDayWidth
-                const width = Math.max(8, right - left)
-                const tone = TONE_STYLES[item.tone ?? 'neutral']
-                const rangeVisible = itemEnd > rangeStart && itemStart < rangeEnd
-
-                return (
+          {/* 内容面白色并带顶部内圆角，向上贴合浅灰表头，与 SurfaceCard 的内容面一致 */}
+          <div className="relative rounded-t-(--radius-ui-lg) bg-card pt-2 shadow-[0_1px_3px_rgb(0_0_0/0.06)]">
+            {visibleGroups.map(group => (
+              <div key={group.id} role="rowgroup">
+                {/* 分组标题行 */}
+                <div className="flex" role="row">
                   <div
-                    key={item.id}
-                    className="group/row flex"
-                    role="row"
+                    className="sticky left-0 z-10 flex shrink-0 items-center gap-2 border-b border-r border-border bg-card px-4 py-1.5"
+                    style={{ width: labelWidth }}
+                    role="rowheader"
                   >
-                    <div
-                      className="sticky left-0 z-10 flex shrink-0 items-center gap-2 border-b border-r border-border bg-card px-4 py-2"
-                      style={{ width: labelWidth }}
-                      role="rowheader"
-                    >
-                      <span
-                        className="size-1.5 shrink-0 rounded-full"
-                        style={{ backgroundColor: tone.accent }}
-                        aria-hidden="true"
-                      />
+                    {onGroupClick ? (
                       <button
                         type="button"
-                        className="min-w-0 flex-1 truncate text-left text-ui-sm text-foreground transition-colors hover:text-primary disabled:cursor-default disabled:hover:text-foreground"
-                        onClick={() => onItemClick?.(item, group)}
-                        disabled={item.disabled || !onItemClick}
-                        title={item.tooltip}
+                        className="min-w-0 truncate text-left text-ui-sm font-semibold text-foreground hover:text-primary"
+                        onClick={() => onGroupClick(group)}
                       >
-                        {item.title}
+                        {group.title}
                       </button>
-                      {item.status !== undefined && (
-                        <span className="shrink-0 text-ui-2xs text-muted-foreground">{item.status}</span>
-                      )}
-                    </div>
+                    ) : (
+                      <span className="min-w-0 truncate text-ui-sm font-semibold text-foreground">
+                        {group.title}
+                      </span>
+                    )}
+                    <span className="ml-auto shrink-0 rounded-full bg-card px-1.5 text-ui-2xs leading-4 text-muted-foreground ring-1 ring-border/60">
+                      {group.items.length}
+                    </span>
+                  </div>
+                  <div
+                    className="flex shrink-0 items-center border-b border-border bg-card px-3"
+                    style={gridStyle}
+                    role="cell"
+                  >
+                    {group.description !== undefined && (
+                      <span className="truncate text-ui-2xs text-muted-foreground">{group.description}</span>
+                    )}
+                  </div>
+                </div>
+  
+                {/* 任务行 */}
+                {group.items.map((item) => {
+                  const itemStart = startOfDay(item.start)
+                  const itemEnd = item.end ? startOfDay(item.end) + DAY : rangeEnd
+                  const left = clamp((itemStart - rangeStart) / DAY, 0, totalDays) * effectiveDayWidth
+                  const right = clamp((itemEnd - rangeStart) / DAY, 0, totalDays) * effectiveDayWidth
+                  const width = Math.max(8, right - left)
+                  const tone = TONE_STYLES[item.tone ?? 'neutral']
+                  const rangeVisible = itemEnd > rangeStart && itemStart < rangeEnd
+  
+                  return (
                     <div
-                      className="relative shrink-0 border-b border-border/60 group-hover/row:bg-(--cf-surface-hover)"
-                      style={{ ...gridStyle }}
-                      role="cell"
+                      key={item.id}
+                      className="group/row flex"
+                      role="row"
                     >
-                      <DayGrid days={days} dayWidth={effectiveDayWidth} />
-                      {todayIndex >= 0 && (
-                        <div
-                          className="pointer-events-none absolute inset-y-0 z-[1] w-px bg-(--cf-danger)/50"
-                          style={{ left: todayIndex * effectiveDayWidth + effectiveDayWidth / 2 }}
+                      <div
+                        className="sticky left-0 z-10 flex shrink-0 items-center gap-2 border-b border-r border-border bg-card px-4 py-2"
+                        style={{ width: labelWidth }}
+                        role="rowheader"
+                      >
+                        <span
+                          className="size-1.5 shrink-0 rounded-full"
+                          style={{ backgroundColor: tone.accent }}
                           aria-hidden="true"
                         />
-                      )}
-                      {rangeVisible && (
                         <button
                           type="button"
-                          className="@container absolute top-1/2 z-[2] flex h-6 -translate-y-1/2 items-center gap-1.5 overflow-hidden rounded-(--radius-ui-sm) border-l-[3px] px-2 text-left text-ui-2xs ring-1 ring-inset ring-black/[0.04] transition-shadow hover:shadow-[0_1px_4px_rgb(0_0_0/0.14)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-default"
-                          style={{
-                            left,
-                            width,
-                            backgroundColor: tone.background,
-                            color: tone.color,
-                            borderLeftColor: tone.accent,
-                          }}
+                          className="min-w-0 flex-1 truncate text-left text-ui-sm text-foreground transition-colors hover:text-primary disabled:cursor-default disabled:hover:text-foreground"
                           onClick={() => onItemClick?.(item, group)}
                           disabled={item.disabled || !onItemClick}
-                          title={item.tooltip ?? (typeof item.title === 'string' ? item.title : undefined)}
+                          title={item.tooltip}
                         >
-                          <span className="min-w-0 flex-1 truncate font-medium">{item.barLabel ?? item.title}</span>
-                          {item.meta !== undefined && (
-                            <span className="hidden shrink-0 opacity-80 @[9rem]:inline">{item.meta}</span>
-                          )}
+                          {item.title}
                         </button>
-                      )}
+                        {item.status !== undefined && (
+                          <span className="shrink-0 text-ui-2xs text-muted-foreground">{item.status}</span>
+                        )}
+                      </div>
+                      <div
+                        className="relative shrink-0 border-b border-border/60 group-hover/row:bg-(--cf-surface-hover)"
+                        style={{ ...gridStyle }}
+                        role="cell"
+                      >
+                        <DayGrid days={days} dayWidth={effectiveDayWidth} />
+                        {todayIndex >= 0 && (
+                          <div
+                            className="pointer-events-none absolute inset-y-0 z-[1] w-px bg-(--cf-danger)/50"
+                            style={{ left: todayIndex * effectiveDayWidth + effectiveDayWidth / 2 }}
+                            aria-hidden="true"
+                          />
+                        )}
+                        {rangeVisible && (
+                          <button
+                            type="button"
+                            className="@container absolute top-1/2 z-[2] flex h-6 -translate-y-1/2 items-center gap-1.5 overflow-hidden rounded-(--radius-ui-sm) border-l-[3px] px-2 text-left text-ui-2xs ring-1 ring-inset ring-black/[0.04] transition-shadow hover:shadow-[0_1px_4px_rgb(0_0_0/0.14)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-default"
+                            style={{
+                              left,
+                              width,
+                              backgroundColor: tone.background,
+                              color: tone.color,
+                              borderLeftColor: tone.accent,
+                            }}
+                            onClick={() => onItemClick?.(item, group)}
+                            disabled={item.disabled || !onItemClick}
+                            title={item.tooltip ?? (typeof item.title === 'string' ? item.title : undefined)}
+                          >
+                            <span className="min-w-0 flex-1 truncate font-medium">{item.barLabel ?? item.title}</span>
+                            {item.meta !== undefined && (
+                              <span className="hidden shrink-0 opacity-80 @[9rem]:inline">{item.meta}</span>
+                            )}
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                )
-              })}
-            </div>
-          ))}
+                  )
+                })}
+              </div>
+            ))}
+          </div>
         </div>
       </div>
 

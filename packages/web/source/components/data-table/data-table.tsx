@@ -505,7 +505,8 @@ export function DataTable<T>(props: DataTableProps<T>) {
 
   return (
     <div ref={rootRef} className={mergeClassNames('surface-card overflow-clip', className)}>
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
+      {/* 顶部工具条使用 SurfaceCard 的浅灰标题条，内容面白色并向上叠入，形成内圆角 */}
+      <div className="surface-bar flex flex-wrap items-center justify-between gap-2 px-3 py-2">
         <div className="flex min-w-0 flex-1 items-center gap-2">
           {searchable && localFiltering && (
             <div className="relative w-full max-w-64">
@@ -581,14 +582,15 @@ export function DataTable<T>(props: DataTableProps<T>) {
         </div>
       </div>
 
-      {/*
-        与 Cloudflare 控制台一致：单元格用 12px 内边距，保证 1274 宽度下核心列不被挤出。
-        横向滚动只保留卡片底部那条同步滚动条，因此隐藏表格容器的原生横向滚动条，避免出现两条。
-      */}
-      <Table
-        className="min-w-full [&_td]:px-3 [&_th]:px-3"
-        containerClassName="[scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-      >
+      <div className="relative -mt-2 rounded-t-(--radius-ui-lg) border-t border-(--cf-line) bg-card pt-2 shadow-[0_1px_3px_rgb(0_0_0/0.06)]">
+        {/*
+          与 Cloudflare 控制台一致：单元格用 12px 内边距，保证 1274 宽度下核心列不被挤出。
+          横向滚动只保留卡片底部那条同步滚动条，因此隐藏表格容器的原生横向滚动条，避免出现两条。
+        */}
+        <Table
+          className="min-w-full [&_td]:px-3 [&_th]:px-3"
+          containerClassName="[scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
         <TableHeader>
           <TableRow>
             {visibleColumns.map((column) => {
@@ -766,19 +768,20 @@ export function DataTable<T>(props: DataTableProps<T>) {
             ))
           )}
         </TableBody>
-      </Table>
-      {hScroll.needed && (
-        /* 只保留一条细滚动条：不加分割线，滚动条本身就是唯一可见的线条 */
-        <div
-          ref={hScrollBarRef}
-          data-slot="table-hscroll"
-          aria-hidden="true"
-          className="sticky bottom-0 z-20 overflow-x-auto overflow-y-hidden bg-card py-0.5 [scrollbar-width:thin] [&::-webkit-scrollbar]:h-1 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-(--cf-line-strong)/70 hover:[&::-webkit-scrollbar-thumb]:bg-(--cf-line-strong)"
-        >
-          <div style={{ width: hScroll.contentWidth }} className="h-px" />
-        </div>
-      )}
-      {footer}
+        </Table>
+        {hScroll.needed && (
+          /* 只保留一条细滚动条：不加分割线，滚动条本身就是唯一可见的线条 */
+          <div
+            ref={hScrollBarRef}
+            data-slot="table-hscroll"
+            aria-hidden="true"
+            className="sticky bottom-0 z-20 overflow-x-auto overflow-y-hidden bg-card py-0.5 [scrollbar-width:thin] [&::-webkit-scrollbar]:h-1 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-(--cf-line-strong)/70 hover:[&::-webkit-scrollbar-thumb]:bg-(--cf-line-strong)"
+          >
+            <div style={{ width: hScroll.contentWidth }} className="h-px" />
+          </div>
+        )}
+        {footer}
+      </div>
     </div>
   )
 }
