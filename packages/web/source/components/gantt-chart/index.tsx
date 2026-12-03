@@ -273,7 +273,7 @@ export function GanttChart(props: GanttChartProps) {
           {/* 表头 */}
           <div className="sticky top-0 z-20 flex" role="row">
             <div
-              className="sticky left-0 z-30 flex shrink-0 flex-col justify-center border-b border-r border-border bg-(--cf-surface-elevated) px-4 py-2"
+              className="sticky left-0 z-30 flex shrink-0 flex-col justify-center border-r border-border bg-(--cf-surface-elevated) px-4 py-2"
               style={{ width: labelWidth }}
               role="columnheader"
             >
@@ -282,7 +282,7 @@ export function GanttChart(props: GanttChartProps) {
               </span>
             </div>
             <div
-              className="relative flex shrink-0 flex-col border-b border-border bg-(--cf-surface-elevated)"
+              className="relative flex shrink-0 flex-col bg-(--cf-surface-elevated)"
               style={gridStyle}
               role="columnheader"
             >
