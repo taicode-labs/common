@@ -61,7 +61,7 @@ export function RefreshButton(props: RefreshButtonProps) {
   const { onClick, loading = false, label = 'Refresh' } = props
 
   return (
-    <Button variant="outline" size="icon" className="size-9" onClick={onClick} disabled={loading} aria-label={label} title={label}>
+    <Button variant="outline" size="icon-sm" onClick={onClick} disabled={loading} aria-label={label} title={label}>
       <RefreshCwIcon className={loading ? 'size-4 animate-spin' : 'size-4'} />
     </Button>
   )
@@ -76,7 +76,7 @@ export function ResetButton(props: ResetButtonProps) {
   const { onClick, label = 'Reset' } = props
 
   return (
-    <Button onClick={onClick} variant="outline" size="icon" className="size-9" aria-label={label} title={label}>
+    <Button onClick={onClick} variant="outline" size="icon-sm" aria-label={label} title={label}>
       <XIcon className="size-4" />
     </Button>
   )
@@ -97,7 +97,7 @@ export function FilterActions(props: FilterActionsProps) {
 
   return (
     <div className="flex shrink-0 items-center gap-2">
-      <Button onClick={onApply} className="h-9">
+      <Button onClick={onApply} size="sm">
         <SearchIcon className="size-4" />
         {applyLabel}
       </Button>

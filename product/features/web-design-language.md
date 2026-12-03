@@ -133,7 +133,7 @@
 | B8 | 统一骨架加载，禁止「加载中…」纯文字占位 | `LoadingSkeleton` |
 | B9 | 自身 ID 灰色可复制；引用 ID 彩色可交互；超长 ID 一律截断 | `IdCell`、`EntityReference`、`toShortId` |
 | B10 | 图表图例可点击切换；hover 显示系列名；分类色用 `--chart-cat-*`，**不跟随产品主题色** | `ChartCard`、图表套件 |
-| B11 | 单层卡片表面：8px 圆角、1px 描边、极轻阴影、44px 标题条；卡片内不再套卡片 | `SurfaceCard` / `ChartCard` |
+| B11 | 单层卡片表面：8px 圆角、1px 描边、极轻阴影、44px 标题条；表格、图表、甘特图必须共用 `SurfaceCardShell / Header / Body`，不得各自拼头部、内容面或使用 `clip-path` 伪造圆角 | `SurfaceCard` / `ChartCard` / `DataTable` / `GanttChart` |
 | B12 | 复杂详情页用侧边导航，横向 Tabs 只用于简单分类切换 | 页面布局 |
 | B13 | 弹窗统一 header / body / footer 与宽度 token，禁止内容顶边 | `FormDialog` |
 | B14 | 本地搜索统一用 `fuse.js`，并为名称类字段配置更高权重 | `DataTable` 本地筛选、`SearchableSelect` |

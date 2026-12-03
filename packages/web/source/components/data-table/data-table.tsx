@@ -17,6 +17,7 @@ import { Checkbox } from '../../ui/checkbox.js'
 import { Input } from '../../ui/input.js'
 import { Popover, PopoverContent, PopoverTrigger } from '../../ui/popover.js'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js'
+import { SurfaceCardBody, SurfaceCardHeader, SurfaceCardShell } from '../surface-card/index.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 import { useTranslate } from '../../core/use-translate.js'
 
@@ -320,7 +321,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
   const [filters, setFilters] = useState<Record<string, string>>({})
   const [draggingKey, setDraggingKey] = useState<string | null>(null)
   const [dropTargetKey, setDropTargetKey] = useState<string | null>(null)
-  const rootRef = useRef<HTMLDivElement>(null)
+  const rootRef = useRef<HTMLElement>(null)
   const hScrollBarRef = useRef<HTMLDivElement>(null)
   const [pinnedShadow, setPinnedShadow] = useState(false)
   const [hScroll, setHScroll] = useState<{ needed: boolean; contentWidth: number }>({
@@ -550,12 +551,15 @@ export function DataTable<T>(props: DataTableProps<T>) {
   }
 
   return (
-    <div ref={rootRef} className={mergeClassNames('surface-card overflow-clip', className)}>
+    <SurfaceCardShell ref={rootRef} className={mergeClassNames('w-full', className)}>
       {/*
         顶部工具条用更明确的灰色，和白色表头区分开；底部留出内边距，
         内容面向上叠入时搜索框不会贴住内容面。
       */}
-      <div className="flex flex-wrap items-center justify-between gap-2 bg-(--cf-surface-recessed) px-3 pb-4 pt-2">
+      <SurfaceCardHeader
+        bodyOverlay
+        className="flex-wrap justify-between gap-2 bg-(--cf-surface-recessed) px-3 pb-4 pt-2"
+      >
         <div className="flex min-w-0 flex-1 items-center gap-2">
           {searchable && localFiltering && (
             <div className="relative w-full max-w-64">
@@ -629,9 +633,9 @@ export function DataTable<T>(props: DataTableProps<T>) {
             </PopoverContent>
           </Popover>
         </div>
-      </div>
+      </SurfaceCardHeader>
 
-      <div className="relative -mt-2 rounded-t-(--radius-ui-lg) border-t border-(--cf-line) bg-card shadow-[0_1px_3px_rgb(0_0_0/0.06)] [clip-path:inset(0_round_var(--radius-ui-lg)_var(--radius-ui-lg)_0_0)]">
+      <SurfaceCardBody bodyOverlay className="overflow-hidden p-0">
         {/*
           与 Cloudflare 控制台一致：单元格用 12px 内边距，保证 1274 宽度下核心列不被挤出。
           横向滚动只保留卡片底部那条同步滚动条，因此隐藏表格容器的原生横向滚动条，避免出现两条。
@@ -832,7 +836,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
         {footer ?? (showSummary
           ? <DataTableSummary total={summaryTotal ?? rows.length} visible={filteredRows.length} />
           : null)}
-      </div>
-    </div>
+      </SurfaceCardBody>
+    </SurfaceCardShell>
   )
 }

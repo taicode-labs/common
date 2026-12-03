@@ -4,6 +4,7 @@ import type { CSSProperties, ReactNode } from 'react'
 import { useOptionalI18n } from '../../core/i18n.js'
 import { useTranslate } from '../../core/use-translate.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
+import { SurfaceCardBody, SurfaceCardHeader, SurfaceCardShell } from '../surface-card/index.js'
 
 const DAY = 24 * 60 * 60 * 1000
 
@@ -243,13 +244,11 @@ export function GanttChart(props: GanttChartProps) {
 
   if (itemCount === 0) {
     return (
-      <div className={mergeClassNames('text-ui-sm text-muted-foreground', className)}>
-        {empty ?? (
-          <div className="flex min-h-40 items-center justify-center rounded-(--radius-ui-lg) ring-1 ring-border">
-            {t('empty')}
-          </div>
-        )}
-      </div>
+      <SurfaceCardShell className={className}>
+        <SurfaceCardBody className="flex min-h-40 items-center justify-center text-ui-sm text-muted-foreground">
+          {empty ?? t('empty')}
+        </SurfaceCardBody>
+      </SurfaceCardShell>
     )
   }
 
@@ -258,12 +257,7 @@ export function GanttChart(props: GanttChartProps) {
   }
 
   return (
-    <div
-      className={mergeClassNames(
-        'relative overflow-hidden rounded-(--radius-ui-lg) ring-1 ring-border',
-        className,
-      )}
-    >
+    <SurfaceCardShell className={className}>
       <div
         ref={scrollRef}
         className="overflow-auto bg-(--cf-surface-elevated)"
@@ -271,7 +265,11 @@ export function GanttChart(props: GanttChartProps) {
       >
         <div style={{ width: totalWidth }} role="table" aria-label={ariaLabel}>
           {/* 表头 */}
-          <div className="sticky top-0 z-20 flex shadow-[0_1px_3px_rgb(0_0_0/0.06)]" role="row">
+          <SurfaceCardHeader
+            bodyOverlay
+            className="sticky top-0 z-20 h-auto justify-start gap-0 px-0 pb-2 shadow-[0_1px_3px_rgb(0_0_0/0.06)]"
+            role="row"
+          >
             <div
               className="sticky left-0 z-30 flex shrink-0 flex-col justify-center border-r border-border bg-(--cf-surface-elevated) px-4 py-2"
               style={{ width: labelWidth }}
@@ -337,14 +335,13 @@ export function GanttChart(props: GanttChartProps) {
                 ))}
               </div>
             </div>
-          </div>
+          </SurfaceCardHeader>
 
           {/*
-            内容面白色并带顶部内圆角与上边框，与 SurfaceCard / 数据表内容面一致。
-            用 overflow-clip + border-radius 让上边框沿圆角弯折；clip-path 只会把
-            直边框裁掉，圆角看起来会像直角。
+            内容面由 SurfaceCardBody 统一提供圆角、上边框与阴影，
+            不再由表格或甘特图各自拼一套近似样式。
           */}
-          <div className="relative overflow-clip rounded-t-(--radius-ui-lg) border-t border-(--cf-line) bg-card shadow-[0_1px_3px_rgb(0_0_0/0.06)]">
+          <SurfaceCardBody bodyOverlay className="overflow-hidden p-0">
             {visibleGroups.map(group => (
               <div key={group.id} role="rowgroup">
                 {/* 分组标题行 */}
@@ -469,11 +466,11 @@ export function GanttChart(props: GanttChartProps) {
                 })}
               </div>
             ))}
-          </div>
+          </SurfaceCardBody>
         </div>
       </div>
 
-    </div>
+    </SurfaceCardShell>
   )
 }
 
