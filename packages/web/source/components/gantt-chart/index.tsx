@@ -339,8 +339,12 @@ export function GanttChart(props: GanttChartProps) {
             </div>
           </div>
 
-          {/* 内容面白色并带顶部内圆角与上边框，与 SurfaceCard / 数据表内容面一致 */}
-          <div className="relative rounded-t-(--radius-ui-lg) border-t border-(--cf-line) bg-card shadow-[0_1px_3px_rgb(0_0_0/0.06)] [clip-path:inset(0_round_var(--radius-ui-lg)_var(--radius-ui-lg)_0_0)]">
+          {/*
+            内容面白色并带顶部内圆角与上边框，与 SurfaceCard / 数据表内容面一致。
+            用 overflow-clip + border-radius 让上边框沿圆角弯折；clip-path 只会把
+            直边框裁掉，圆角看起来会像直角。
+          */}
+          <div className="relative overflow-clip rounded-t-(--radius-ui-lg) border-t border-(--cf-line) bg-card shadow-[0_1px_3px_rgb(0_0_0/0.06)]">
             {visibleGroups.map(group => (
               <div key={group.id} role="rowgroup">
                 {/* 分组标题行 */}
