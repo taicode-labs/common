@@ -133,7 +133,13 @@
 | B8 | 统一骨架加载，禁止「加载中…」纯文字占位 | `LoadingSkeleton` |
 | B9 | 自身 ID 灰色可复制；引用 ID 彩色可交互；超长 ID 一律截断 | `IdCell`、`EntityReference`、`toShortId` |
 | B10 | 图表图例可点击切换；hover 显示系列名；分类色用 `--chart-cat-*`，**不跟随产品主题色** | `ChartCard`、图表套件 |
-| B11 | 单层卡片表面：8px 圆角、1px 描边、极轻阴影、44px 标题条；表格、图表、甘特图必须共用 `SurfaceCardShell / Header / Body`，不得各自拼头部、内容面或使用 `clip-path` 伪造圆角 | `SurfaceCard` / `ChartCard` / `DataTable` / `GanttChart` |
+| B11 | 单层卡片表面：8px 圆角、1px 描边、极轻阴影、44px 标题条；标题条与白色内容面各自保留完整圆角，内容面不得因表格或滚动容器铺满而丢失圆角。表格、图表、甘特图必须共用 `SurfaceCardShell / Header / Body`，不得各自拼头部、内容面或使用 `clip-path` 伪造圆角 | `SurfaceCard` / `ChartCard` / `DataTable` / `GanttChart` |
 | B12 | 复杂详情页用侧边导航，横向 Tabs 只用于简单分类切换 | 页面布局 |
 | B13 | 弹窗统一 header / body / footer 与宽度 token，禁止内容顶边 | `FormDialog` |
 | B14 | 本地搜索统一用 `fuse.js`，并为名称类字段配置更高权重 | `DataTable` 本地筛选、`SearchableSelect` |
+| B15 | 表格筛选工具条与 `SurfaceCardHeader` 保持同一固定高度，不因输入框或按钮撑高；控件在固定高度内垂直居中，禁止用上下 padding、负外边距或内容面叠入伪造居中，并保证并排卡片标题条对齐 | `DataTable`、`SurfaceCardHeader` |
+| B16 | 弹出层内的选项宽度必须服从内容区，禁止固定宽度越过 popover padding；hover / focus 背景只能在内容区内 | `FilterBar`、所有 popover/select 选项 |
+| B17 | 页面级的新建、添加、导入、导出、刷新等操作必须放在 `DashboardContent.toolbar`，与刷新等页面动作并列；详情子页可通过页面工具栏 portal 上送，禁止塞进表格头。`DataTable.toolbar` 只承载列设置、局部搜索、批量选择等表格级工具 | `DashboardContent`、`DataTable` |
+| B18 | 导航与面包屑中的每一级路由都必须按当前语言解析；存在对应 locale key 时禁止回退展示 URL slug | `DashboardBreadcrumb`、路由定义 |
+| B19 | 表格列拖拽手柄固定在表头右侧并保留占位，不能因 hover 出现/消失挤动表头内容；放置目标必须有清楚的底色，并按插入方向显示左侧或右侧指示条 | `DataTable` |
+| B20 | 页面级筛选条件必须由路由 search schema 声明，页面通过类型安全的 `search` / `updateSearch` 读写；`search` 与 `updateSearch` 一并作为 props 传入筛选组件，组件不得自行维护第二份权威筛选状态。服务端分页列表不得用仅过滤当前页的表格内搜索伪装成全量搜索 | 路由定义、`RoutePageProps`、`FilterBar`、`DataTable` |

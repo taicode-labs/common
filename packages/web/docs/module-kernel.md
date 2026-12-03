@@ -1184,8 +1184,9 @@ defineRoute({ path: '/boss', component: Boss, loading: <RoutePending />, error: 
 - 首屏错误：`beforeLoad`（守卫）抛错会让 `engine.load` reject，`loader` 抛错由引擎记在
   match 上并正常 resolve；两者都收进 `handle.startupErrors`，页面照常由错误边界渲染。
   宿主据此上报，容器不会留白。
-- head：`head` 从根到叶合并，`head.title` 覆盖节点 `title`（都没有时用叶子 `title`），
-  叶子就近覆盖。
+- head：`head` 从根到叶合并，叶子就近覆盖。路由 `title` 是导航/外壳文案，**不会**
+  自动写入 `document.title`；只有显式声明的 `head.title` 才接管浏览器标题。应用需要
+  本地化标题时，由 shell 根据命中的 `route.title` 设置。
   - 客户端：匹配变化时同步 `document.title` 与 `head.meta`；内核写入的 `<meta>` 带
     `data-web-route-head` 标记，下次写入前先移除旧标记，不碰宿主的其它标签。
   - 未命中页面时清掉这些标记，并把标题恢复成内核接管前的值（模块加载时取到的

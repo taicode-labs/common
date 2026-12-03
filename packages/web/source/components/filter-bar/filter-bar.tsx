@@ -106,7 +106,7 @@ function FilterChip(props: FilterChipProps): ReactElement {
           align="start"
           collisionPadding={12}
           className={mergeClassNames(
-            'w-auto min-w-56 max-w-[calc(100vw-2rem)]',
+            'w-64 min-w-0 max-w-[calc(100vw-2rem)]',
             field.editorFlush === true ? 'p-0' : 'p-2',
           )}
           style={field.editorWidth === undefined

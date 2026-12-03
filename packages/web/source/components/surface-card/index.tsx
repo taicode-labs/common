@@ -24,19 +24,15 @@ export const SurfaceCardShell = forwardRef<HTMLElement, SurfaceCardShellProps>(
   },
 )
 
-export interface SurfaceCardHeaderProps extends ComponentProps<'header'> {
-  /** 与内容面叠放时，给内容面的负外边距预留空间 */
-  readonly bodyOverlay?: boolean
-}
+export type SurfaceCardHeaderProps = ComponentProps<'header'>
 
 export function SurfaceCardHeader(props: SurfaceCardHeaderProps) {
-  const { bodyOverlay = false, className, ...rest } = props
+  const { className, ...rest } = props
 
   return (
     <header
       className={mergeClassNames(
-        'flex h-11 shrink-0 items-center justify-between gap-3 bg-(--cf-surface-elevated) px-4',
-        bodyOverlay && 'pb-2 pl-4 pr-2',
+        'flex h-11 shrink-0 items-center justify-between gap-3 rounded-t-(--radius-ui-md) bg-(--cf-surface-elevated) px-4 py-0',
         className,
       )}
       {...rest}
@@ -44,20 +40,15 @@ export function SurfaceCardHeader(props: SurfaceCardHeaderProps) {
   )
 }
 
-export interface SurfaceCardBodyProps extends ComponentProps<'div'> {
-  /** 白色内容面向上叠入标题条，只保留一条上沿描边 */
-  readonly bodyOverlay?: boolean
-}
+export type SurfaceCardBodyProps = ComponentProps<'div'>
 
 export function SurfaceCardBody(props: SurfaceCardBodyProps) {
-  const { bodyOverlay = false, className, ...rest } = props
+  const { className, ...rest } = props
 
   return (
     <div
       className={mergeClassNames(
-        bodyOverlay
-          ? 'relative -mt-2 min-h-0 flex-1 rounded-(--radius-ui-md) border-t border-(--cf-line) bg-card px-4 pb-4 pt-2 shadow-[0_1px_3px_rgb(0_0_0/0.06)]'
-          : 'min-h-0 flex-1 border-t border-(--cf-line) px-4 py-4',
+        'min-h-0 flex-1 rounded-(--radius-ui-md) border-t border-(--cf-line) bg-card px-4 py-4',
         className,
       )}
       {...rest}
@@ -76,8 +67,6 @@ export interface SurfaceCardProps extends Omit<ComponentProps<'section'>, 'title
   readonly bodyClassName?: string
   /** 不渲染标题条，仅保留内容面 */
   readonly bare?: boolean
-  /** 图表卡：白色内容面向上叠入标题条，只保留一条上沿描边 */
-  readonly bodyOverlay?: boolean
   readonly headerClassName?: string
 }
 
@@ -97,7 +86,6 @@ export const SurfaceCard = forwardRef<HTMLElement, SurfaceCardProps>(function Su
     bodyClassName,
     headerClassName,
     bare = false,
-    bodyOverlay = false,
     ...rest
   } = props
 
@@ -107,8 +95,8 @@ export const SurfaceCard = forwardRef<HTMLElement, SurfaceCardProps>(function Su
 
   return (
     <SurfaceCardShell ref={ref} className={className} {...rest}>
-      <SurfaceCardHeader bodyOverlay={bodyOverlay} className={headerClassName}>
-        <div className="flex min-w-0 items-baseline gap-2">
+      <SurfaceCardHeader className={headerClassName}>
+        <div className="flex min-w-0 items-center gap-2">
           {title !== undefined && (
             <h2 className="shrink-0 text-ui-sm font-medium text-muted-foreground">{title}</h2>
           )}
@@ -117,12 +105,12 @@ export const SurfaceCard = forwardRef<HTMLElement, SurfaceCardProps>(function Su
           )}
         </div>
         {actions !== undefined && (
-          <div className={mergeClassNames('flex shrink-0 items-center', bodyOverlay ? 'gap-1' : 'gap-2')}>
+          <div className="flex shrink-0 items-center gap-2">
             {actions}
           </div>
         )}
       </SurfaceCardHeader>
-      <SurfaceCardBody bodyOverlay={bodyOverlay} className={bodyClassName}>
+      <SurfaceCardBody className={bodyClassName}>
         {children}
       </SurfaceCardBody>
     </SurfaceCardShell>

@@ -131,7 +131,7 @@ export interface DataTableProps<T> {
   readonly labels?: Partial<DataTableLabels>
   readonly loading?: boolean
   readonly empty?: ReactNode
-  /** 工具栏右侧的操作（刷新、新建等） */
+  /** 表格级工具（批量操作、局部动作等）；页面级的新建、刷新请放在 DashboardContent.toolbar */
   readonly toolbar?: ReactNode
   /** 表格底部的附加内容（分页等），与表格共用一个卡片 */
   readonly footer?: ReactNode
@@ -320,7 +320,10 @@ export function DataTable<T>(props: DataTableProps<T>) {
   const [search, setSearch] = useState('')
   const [filters, setFilters] = useState<Record<string, string>>({})
   const [draggingKey, setDraggingKey] = useState<string | null>(null)
-  const [dropTargetKey, setDropTargetKey] = useState<string | null>(null)
+  const [dropTarget, setDropTarget] = useState<{
+    key: string
+    edge: 'before' | 'after'
+  } | null>(null)
   const rootRef = useRef<HTMLElement>(null)
   const hScrollBarRef = useRef<HTMLDivElement>(null)
   const [pinnedShadow, setPinnedShadow] = useState(false)
@@ -513,15 +516,17 @@ export function DataTable<T>(props: DataTableProps<T>) {
     persist(nextOrder, nextHidden)
   }
 
-  const moveColumn = (fromKey: string, toKey: string) => {
+  const moveColumn = (fromKey: string, toKey: string, edge: 'before' | 'after') => {
     if (fromKey === toKey) return
     setOrder(current => {
       const next = [...current]
       const from = next.indexOf(fromKey)
-      const to = next.indexOf(toKey)
-      if (from < 0 || to < 0) return current
+      const targetIndex = next.indexOf(toKey)
+      if (from < 0 || targetIndex < 0) return current
       next.splice(from, 1)
-      next.splice(to, 0, fromKey)
+      const withoutFromTargetIndex = next.indexOf(toKey)
+      const insertAt = edge === 'after' ? withoutFromTargetIndex + 1 : withoutFromTargetIndex
+      next.splice(insertAt, 0, fromKey)
       persist(next, hidden)
       return next
     })
@@ -552,13 +557,9 @@ export function DataTable<T>(props: DataTableProps<T>) {
 
   return (
     <SurfaceCardShell ref={rootRef} className={mergeClassNames('w-full', className)}>
-      {/*
-        顶部工具条用更明确的灰色，和白色表头区分开；底部留出内边距，
-        内容面向上叠入时搜索框不会贴住内容面。
-      */}
+      {/* 工具条始终使用 SurfaceCardHeader 的固定高度，控件只在内容区垂直居中。 */}
       <SurfaceCardHeader
-        bodyOverlay
-        className="flex-wrap justify-between gap-2 bg-(--cf-surface-recessed) px-3 pb-4 pt-2"
+        className="flex-nowrap justify-between gap-2 bg-(--cf-surface-recessed) px-3"
       >
         <div className="flex min-w-0 flex-1 items-center gap-2">
           {searchable && localFiltering && (
@@ -635,7 +636,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
         </div>
       </SurfaceCardHeader>
 
-      <SurfaceCardBody bodyOverlay className="overflow-hidden p-0">
+      <SurfaceCardBody className="overflow-hidden p-0">
         {/*
           与 Cloudflare 控制台一致：单元格用 12px 内边距，保证 1274 宽度下核心列不被挤出。
           横向滚动只保留卡片底部那条同步滚动条，因此隐藏表格容器的原生横向滚动条，避免出现两条。
@@ -666,11 +667,19 @@ export function DataTable<T>(props: DataTableProps<T>) {
                   aria-sort={sortable ? ariaSort : undefined}
                   style={column.minWidth === undefined ? undefined : { minWidth: column.minWidth }}
                   className={mergeClassNames(
-                    'group/head top-0 z-[2] select-none',
+                    'group/head relative top-0 z-[2] select-none',
                     column.align === 'right' && 'text-right',
                     column.headerClassName,
                     draggingKey === column.key && 'opacity-50',
-                    dropTargetKey === column.key && draggingKey !== column.key && 'bg-muted/60',
+                    dropTarget?.key === column.key
+                      && draggingKey !== column.key
+                      && "bg-brand/10 ring-1 ring-inset ring-brand/30 after:absolute after:inset-y-1 after:w-0.5 after:rounded-full after:bg-brand after:content-['']",
+                    dropTarget?.key === column.key
+                      && dropTarget.edge === 'before'
+                      && 'after:left-0',
+                    dropTarget?.key === column.key
+                      && dropTarget.edge === 'after'
+                      && 'after:right-0',
                     pinnedRight && mergeClassNames('right-0 z-[3] bg-background', pinnedShadowClass),
                   )}
                   draggable={draggable}
@@ -683,41 +692,42 @@ export function DataTable<T>(props: DataTableProps<T>) {
                   onDragOver={(event) => {
                     if (!draggingKey || draggingKey === column.key) return
                     event.preventDefault()
-                    setDropTargetKey(column.key)
+                    const bounds = event.currentTarget.getBoundingClientRect()
+                    setDropTarget({
+                      key: column.key,
+                      edge: event.clientX < bounds.left + bounds.width / 2 ? 'before' : 'after',
+                    })
                   }}
-                  onDragLeave={() => setDropTargetKey(current => (current === column.key ? null : current))}
+                  onDragLeave={() => setDropTarget(current => (current?.key === column.key ? null : current))}
                   onDrop={(event) => {
                     event.preventDefault()
                     const from = draggingKey ?? event.dataTransfer.getData('text/plain')
-                    if (from) moveColumn(from, column.key)
+                    const edge = dropTarget?.key === column.key ? dropTarget.edge : 'before'
+                    if (from) moveColumn(from, column.key, edge)
                     setDraggingKey(null)
-                    setDropTargetKey(null)
+                    setDropTarget(null)
                   }}
                   onDragEnd={() => {
                     setDraggingKey(null)
-                    setDropTargetKey(null)
+                    setDropTarget(null)
                   }}
                 >
                   <div className={mergeClassNames('flex min-w-0 items-center gap-1', column.align === 'right' && 'justify-end')}>
-                    {draggable && (
-                      <GripVerticalIcon
-                        className="hidden size-3 shrink-0 cursor-grab text-muted-foreground/40 group-hover/head:block"
-                        aria-hidden="true"
-                      />
-                    )}
-                    {sortable ? (
-                      <button
-                        type="button"
-                        onClick={() => toggleSort(column)}
-                        className="flex min-w-0 items-center gap-1 rounded-(--radius-ui-xs) px-0.5 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-                        title={sort?.key === (column.sortKey ?? column.key) && sort.order === 'asc' ? labels.sortDesc : labels.sortAsc}
-                      >
+                    <div className={mergeClassNames('flex min-w-0 flex-1 items-center gap-1', column.align === 'right' && 'justify-end')}>
+                      {sortable ? (
+                        <button
+                          type="button"
+                          onClick={() => toggleSort(column)}
+                          className="flex min-w-0 items-center gap-1 rounded-(--radius-ui-xs) px-0.5 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                          title={sort?.key === (column.sortKey ?? column.key) && sort.order === 'asc' ? labels.sortDesc : labels.sortAsc}
+                        >
+                          <span className="truncate">{column.header}</span>
+                          {renderSortIcon(column)}
+                        </button>
+                      ) : (
                         <span className="truncate">{column.header}</span>
-                        {renderSortIcon(column)}
-                      </button>
-                    ) : (
-                      <span className="truncate">{column.header}</span>
-                    )}
+                      )}
+                    </div>
                     {filterable && (
                       <Popover>
                         <PopoverTrigger asChild>
@@ -758,6 +768,12 @@ export function DataTable<T>(props: DataTableProps<T>) {
                           </div>
                         </PopoverContent>
                       </Popover>
+                    )}
+                    {draggable && (
+                      <GripVerticalIcon
+                        className="size-3 shrink-0 cursor-grab text-muted-foreground/35 opacity-0 transition-opacity group-hover/head:opacity-100"
+                        aria-hidden="true"
+                      />
                     )}
                   </div>
                 </TableHead>

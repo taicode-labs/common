@@ -305,6 +305,25 @@ describe('core 运行时视图', () => {
     await act(async () => { await mount.unmount() })
   })
 
+  it('未声明 head.title 时不会用路由 title 覆盖应用标题', async () => {
+    function Page(): ReactElement {
+      return <main>plain</main>
+    }
+
+    document.title = 'Account Console'
+    window.history.replaceState({}, '', '/plain')
+    const container = document.createElement('div')
+    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
+      routes: [defineRoute({ path: '/plain', title: 'routes.plain', component: Page })],
+    }), { container, env: {} }))
+
+    await waitFor(() => { expect(container.textContent).toContain('plain') })
+    expect(document.title).toBe('Account Console')
+
+    await act(async () => { await mount.unmount() })
+    document.title = ''
+  })
+
   it('首屏 loader 失败记进 startupErrors，页面照常渲染错误边界', async () => {
     window.history.replaceState({}, '', '/')
     const container = document.createElement('div')

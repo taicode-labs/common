@@ -863,7 +863,13 @@ interface HeadMetaEntry {
   readonly content: string
 }
 
-/** root → leaf 合并 `head`；整条链都没写 title 时退回叶子页面的 `title` */
+/**
+ * root → leaf 合并 `head`。
+ *
+ * 路由 `title` 是导航/外壳文案，不自动写入 `document.title`；只有显式声明的
+ * `head.title` 才接管浏览器标题。应用需要本地化标题时，由 shell 根据命中的
+ * `route.title` 自行设置。
+ */
 function resolveHead(leaf: CompiledRouteNode): WebRouteHead {
   let title: string | undefined
   let description: string | undefined
@@ -876,9 +882,6 @@ function resolveHead(leaf: CompiledRouteNode): WebRouteHead {
     for (const entry of head.meta ?? []) {
       metas.set(entry.name === undefined ? `property:${entry.property ?? ''}` : `name:${entry.name}`, entry)
     }
-  }
-  if (title === undefined && leaf.plan.kind === 'page') {
-    title = (leaf.plan.route as WebAppPageRoute).title
   }
   return {
     ...(title === undefined ? {} : { title }),

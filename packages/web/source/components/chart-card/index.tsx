@@ -30,7 +30,6 @@ export function ChartCard(props: ChartCardProps) {
       title={title}
       description={description}
       actions={actions}
-      bodyOverlay
       className={className}
       bodyClassName={bodyClassName}
       {...rest}

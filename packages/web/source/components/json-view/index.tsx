@@ -9,7 +9,12 @@ import {
   ListTreeIcon,
   WandSparklesIcon,
 } from 'lucide-react'
-import CodeMirror, { EditorView } from '@uiw/react-codemirror'
+import CodeMirror, {
+  EditorSelection,
+  EditorState,
+  EditorView,
+  keymap,
+} from '@uiw/react-codemirror'
 import { json } from '@codemirror/lang-json'
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import { tags } from '@lezer/highlight'
@@ -54,6 +59,8 @@ const messages = {
 export interface JsonViewProps {
   value?: unknown
   onChange?: (value: unknown) => void
+  /** 当前源码是否为合法 JSON；可编辑模式下用于阻止调用方提交无效中间态 */
+  onValidityChange?: (valid: boolean) => void
   /** 源码文本变化（包含非法 JSON 的中间态），供需要自行校验的调用方使用 */
   onTextChange?: (text: string) => void
   readonly?: boolean
@@ -224,6 +231,46 @@ const jsonEditorTheme = EditorView.theme({
   },
 })
 
+function selectNextOccurrence(view: EditorView): boolean {
+  const { state } = view
+  let ranges = [...state.selection.ranges]
+  let primary = state.selection.main
+
+  if (primary.empty) {
+    const word = state.wordAt(primary.head)
+    if (!word) return false
+    primary = EditorSelection.range(word.from, word.to)
+    ranges = [primary]
+  }
+
+  const selectedText = state.sliceDoc(primary.from, primary.to)
+  if (!selectedText) return false
+
+  const occupied = new Set(ranges.map(range => `${range.from}:${range.to}`))
+  const searchStart = ranges.reduce((last, range) => Math.max(last, range.to), 0)
+  const documentText = state.doc.toString()
+  let nextFrom = documentText.indexOf(selectedText, searchStart)
+  if (nextFrom < 0) nextFrom = state.sliceDoc(0, searchStart).indexOf(selectedText)
+  if (nextFrom < 0) return false
+
+  const nextRange = EditorSelection.range(nextFrom, nextFrom + selectedText.length)
+  if (occupied.has(`${nextRange.from}:${nextRange.to}`)) return false
+
+  view.dispatch({
+    selection: EditorSelection.create([...ranges, nextRange], ranges.length),
+    scrollIntoView: true,
+    userEvent: 'select',
+  })
+  return true
+}
+
+const multiSelectionExtension = [
+  EditorState.allowMultipleSelections.of(true),
+  keymap.of([
+    { key: 'Mod-d', run: selectNextOccurrence },
+  ]),
+]
+
 /** 跟随主题变量的 JSON 语法高亮，避免默认亮色主题在深色弹窗里白底红字 */
 const jsonHighlightStyle = HighlightStyle.define([
   { tag: tags.propertyName, color: 'var(--foreground)' },
@@ -240,7 +287,15 @@ const jsonHighlightStyle = HighlightStyle.define([
  * - 源码模式：行号 + 语法着色；可编辑时提供格式化与有效性提示
  */
 export function JsonView(props: JsonViewProps) {
-  const { value, onChange, onTextChange, readonly = false, className, minHeight = 160 } = props
+  const {
+    value,
+    onChange,
+    onValidityChange,
+    onTextChange,
+    readonly = false,
+    className,
+    minHeight = 160,
+  } = props
   const t = useTranslate(messages)
   const editable = !readonly && typeof onChange === 'function'
   const [mode, setMode] = useState<JsonMode>(readonly ? 'tree' : 'code')
@@ -304,14 +359,17 @@ export function JsonView(props: JsonViewProps) {
     onTextChange?.(nextText)
     if (nextText.trim() === '') {
       setError(t('invalid_empty'))
+      onValidityChange?.(false)
       return
     }
     try {
       const parsed = JSON.parse(nextText)
       setError(null)
+      onValidityChange?.(true)
       onChange?.(parsed)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : t('invalid_format'))
+      onValidityChange?.(false)
     }
   }
 
@@ -322,9 +380,11 @@ export function JsonView(props: JsonViewProps) {
       setTextState({ source: toText(parsed), text: next })
       onTextChange?.(next)
       setError(null)
+      onValidityChange?.(true)
       onChange?.(parsed)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : t('invalid_format'))
+      onValidityChange?.(false)
     }
   }
 
@@ -402,7 +462,13 @@ export function JsonView(props: JsonViewProps) {
                 history: editable,
               }}
               theme="none"
-              extensions={[json(), jsonEditorTheme, syntaxHighlighting(jsonHighlightStyle), EditorView.lineWrapping]}
+              extensions={[
+                json(),
+                jsonEditorTheme,
+                syntaxHighlighting(jsonHighlightStyle),
+                EditorView.lineWrapping,
+                multiSelectionExtension,
+              ]}
               className="h-full [&_.cm-editor]:h-full [&_.cm-scroller]:h-full"
               onFocus={() => {
                 setTextState({ source: valueText, text })

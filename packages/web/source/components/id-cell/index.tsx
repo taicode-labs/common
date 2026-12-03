@@ -81,7 +81,6 @@ export function IdCell(props: IdCellProps) {
     <button
       type="button"
       onClick={() => void handleCopy()}
-      title={`${value}\n${t('copy_title')}`}
       aria-label={copied ? t('copied') : t('copy_title')}
       className={mergeClassNames(
         'group inline-flex h-6 max-w-40 items-center gap-1 rounded-(--radius-ui-sm) bg-(--cf-surface-fill) px-2 text-ui-xs font-medium text-foreground transition-colors hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:hover:brightness-110',

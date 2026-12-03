@@ -11,13 +11,13 @@ import { toShortId } from '../../utils/short-id/index.js'
 
 const messages = {
   'zh-CN': {
-    placeholder: '输入用户名、昵称或 ID 进行搜索',
+    placeholder: '搜索用户名、昵称、ID、组织、备注等',
     title: '搜索用户',
     loading: '加载中…',
     empty: '没有找到匹配的用户',
   },
   'en-US': {
-    placeholder: 'Search by username, nickname or ID',
+    placeholder: 'Search username, nickname, ID, organization, notes...',
     title: 'Search users',
     loading: 'Loading…',
     empty: 'No matching users',

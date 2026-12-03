@@ -58,7 +58,7 @@ export function TextFilterEditor(props: TextFilterEditorProps): ReactElement {
       value={draft}
       placeholder={placeholder}
       aria-label={placeholder}
-      className="h-8 w-60"
+      className="h-8 w-full"
       onChange={(event) => {
         const next = event.target.value
         setDraft(next)
@@ -189,7 +189,7 @@ function OptionRow(props: OptionRowProps): ReactElement {
       role="option"
       aria-selected={props.selected}
       className={mergeClassNames(
-        'flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm hover:bg-accent hover:text-accent-foreground',
+        'flex w-full min-w-0 items-center gap-2 rounded-(--radius-ui-sm) px-2 py-1.5 text-left text-sm outline-hidden transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground',
         props.selected && 'font-medium',
       )}
       onClick={props.onPick}
@@ -200,7 +200,7 @@ function OptionRow(props: OptionRowProps): ReactElement {
           props.selected ? 'opacity-100' : 'opacity-0',
         )}
       />
-      <span className="truncate">{props.children}</span>
+      <span className="min-w-0 flex-1 truncate">{props.children}</span>
     </button>
   )
 }
@@ -238,9 +238,9 @@ export function SelectFilterEditor<T extends string>(props: SelectFilterEditorPr
   const matched = matchOptions(options, query)
 
   return (
-    <div className="flex w-60 flex-col gap-1.5">
+    <div className="flex w-full min-w-0 flex-col gap-1.5">
       {searchable ? <OptionSearch value={query} onChange={setQuery} /> : null}
-      <div role="listbox" className="flex max-h-64 flex-col overflow-y-auto">
+      <div role="listbox" className="flex max-h-64 min-w-0 flex-col overflow-y-auto">
         {allLabel === undefined ? null : (
           <OptionRow
             selected={value === undefined}
@@ -289,9 +289,9 @@ export function MultiSelectFilterEditor<T extends string>(props: MultiSelectFilt
   }
 
   return (
-    <div className="flex w-60 flex-col gap-1.5">
+    <div className="flex w-full min-w-0 flex-col gap-1.5">
       {searchable ? <OptionSearch value={query} onChange={setQuery} /> : null}
-      <div role="listbox" aria-multiselectable="true" className="flex max-h-64 flex-col overflow-y-auto">
+      <div role="listbox" aria-multiselectable="true" className="flex max-h-64 min-w-0 flex-col overflow-y-auto">
         <OptionList
           options={matched}
           isSelected={(option) => value.includes(option.value)}
@@ -346,8 +346,8 @@ export function SortFilterEditor<T extends string>(props: SortFilterEditorProps<
   }
 
   return (
-    <div className="flex w-60 flex-col gap-1.5">
-      <div role="listbox" className="flex max-h-64 flex-col overflow-y-auto">
+    <div className="flex w-full min-w-0 flex-col gap-1.5">
+      <div role="listbox" className="flex max-h-64 min-w-0 flex-col overflow-y-auto">
         <OptionList
           options={options}
           isSelected={(option) => option.value === value?.key}
