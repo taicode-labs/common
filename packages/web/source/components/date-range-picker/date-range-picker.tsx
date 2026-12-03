@@ -6,7 +6,7 @@ import { useTranslate } from '../../core/use-translate.js'
 import { Button } from '../../ui/button.js'
 import { Calendar } from '../../ui/calendar.js'
 import { Input } from '../../ui/input.js'
-import { clampDateRange, lastNaturalDays } from '../../utils/date-range/index.js'
+import { clampDateRange, endOfDay, lastNaturalDays, startOfDay } from '../../utils/date-range/index.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 
 import {
@@ -17,6 +17,7 @@ import {
   maxSelectableDay,
   mergeDateAndTime,
   mergeSelectedDay,
+  sameCalendarDay,
 } from './utils.js'
 
 import type { ReactElement, RefObject } from 'react'
@@ -25,8 +26,12 @@ import type { DateRangePreset, DateRangeValue } from './utils.js'
 
 const messages = {
   'zh-CN': {
+    today: '今天',
     last_7_days: '最近 7 天',
     last_30_days: '最近 30 天',
+    this_month: '本月',
+    last_month: '上月',
+    presets: '快捷选择',
     clear: '清空',
     cancel: '取消',
     apply: '应用',
@@ -41,8 +46,12 @@ const messages = {
     clear_end: '清除结束时间',
   },
   'en-US': {
+    today: 'Today',
     last_7_days: 'Last 7 days',
     last_30_days: 'Last 30 days',
+    this_month: 'This month',
+    last_month: 'Last month',
+    presets: 'Quick ranges',
     clear: 'Clear',
     cancel: 'Cancel',
     apply: 'Apply',
@@ -147,11 +156,17 @@ export function DateRangePicker(props: DateRangePickerProps): ReactElement {
   }, [valueKey, disableFuture, monthCount])
 
   const defaultPresets: readonly DateRangePreset[] = [
+    { days: 1, label: t('today') },
     { days: 7, label: t('last_7_days') },
     { days: 30, label: t('last_30_days') },
+    { month: 0, label: t('this_month') },
+    { month: -1, label: t('last_month') },
   ]
   const visiblePresets = (presets === false ? [] : presets ?? defaultPresets)
-    .filter(preset => maxDays === undefined || preset.days <= maxDays)
+    .filter(preset => preset.month !== undefined
+      || maxDays === undefined
+      || preset.days === undefined
+      || preset.days <= maxDays)
   const summary = formatDateRangeSummary(draft, {
     locale,
     withTime,
@@ -167,12 +182,34 @@ export function DateRangePicker(props: DateRangePickerProps): ReactElement {
     onClose?.()
   }
 
+  const resolvePresetRange = (preset: DateRangePreset): { from: Date; to: Date } => {
+    if (preset.month !== undefined) {
+      const now = new Date()
+      const first = new Date(now.getFullYear(), now.getMonth() + preset.month, 1)
+      const last = new Date(now.getFullYear(), now.getMonth() + preset.month + 1, 0)
+      return { from: startOfDay(first), to: endOfDay(last) }
+    }
+    return lastNaturalDays(preset.days ?? 7)
+  }
+
+  const normalizePresetRange = (preset: DateRangePreset): { from: Date; to: Date } => {
+    const raw = resolvePresetRange(preset)
+    return maxDays !== undefined
+      ? clampDateRange(raw, { maxDays, ...(disableFuture ? { now: new Date() } : {}) })
+      : disableFuture
+        ? { from: raw.from, to: new Date(Math.min(raw.to.getTime(), endOfDay(new Date()).getTime())) }
+        : raw
+  }
+
   const applyPreset = (preset: DateRangePreset): void => {
-    const range = clampDateRange(lastNaturalDays(preset.days), {
-      maxDays,
-      ...(disableFuture ? { now: new Date() } : {}),
-    })
+    const range = normalizePresetRange(preset)
     commit({ from: range.from, to: range.to })
+  }
+
+  const isPresetActive = (preset: DateRangePreset): boolean => {
+    if (draft?.from === undefined || draft.to === undefined) return false
+    const range = normalizePresetRange(preset)
+    return sameCalendarDay(draft.from, range.from) && sameCalendarDay(draft.to, range.to)
   }
 
   const handleCalendarSelect = (range: DateRange | undefined): void => {
@@ -219,97 +256,116 @@ export function DateRangePicker(props: DateRangePickerProps): ReactElement {
       ref={containerRef}
       data-slot="date-range-picker"
       className={mergeClassNames(
-        'flex w-full flex-col gap-3 p-3',
+        'flex w-full flex-col p-3',
         className,
       )}
     >
-      {visiblePresets.length === 0 ? null : (
-        <div className="flex flex-wrap items-center gap-1.5">
-          {visiblePresets.map(preset => (
-            <Button
-              key={`${preset.days}:${preset.label}`}
-              type="button"
-              variant="secondary"
-              size="xs"
-              onClick={() => { applyPreset(preset) }}
-            >
-              {preset.label}
-            </Button>
-          ))}
+      <div className="flex min-h-0">
+        {visiblePresets.length === 0 ? null : (
+          <nav
+            aria-label={t('presets')}
+            className="flex w-28 shrink-0 flex-col gap-0.5 border-r border-border pr-2 pt-1"
+          >
+            {visiblePresets.map(preset => {
+              const active = isPresetActive(preset)
+              return (
+                <button
+                  key={`${preset.days ?? `m${preset.month}`}:${preset.label}`}
+                  type="button"
+                  className={mergeClassNames(
+                    'flex h-8 items-center rounded-(--radius-ui-sm) px-2 text-left text-ui-sm transition-colors',
+                    active
+                      ? 'bg-(--cf-surface-recessed) font-medium text-foreground'
+                      : 'text-muted-foreground hover:bg-(--cf-surface-hover) hover:text-foreground',
+                  )}
+                  onClick={() => { applyPreset(preset) }}
+                >
+                  {preset.label}
+                </button>
+              )
+            })}
+          </nav>
+        )}
+
+        <div className="min-w-0 flex-1 pl-3">
+          <Calendar
+            autoFocus
+            key={defaultMonth.getTime()}
+            defaultMonth={defaultMonth}
+            mode="range"
+            // 已有完整范围时，下一次点击应从新的起点重新选择，避免一次点击就把范围拉长并触发查询
+            resetOnSelect
+            min={withTime ? 0 : 1}
+            {...(maxDays === undefined ? {} : { max: maxDays })}
+            numberOfMonths={monthCount}
+            locale={locale}
+            selected={draft}
+            disabled={disableFuture
+              ? { after: maxSelectableDay(true) as Date }
+              : undefined}
+            onSelect={handleCalendarSelect}
+            classNames={{
+              months: monthCount >= 2
+                ? 'rdp-months relative flex flex-row gap-x-5'
+                : 'rdp-months relative flex flex-col gap-y-4',
+            }}
+            className="mx-auto bg-transparent"
+          />
+
+          {withTime ? (
+            <div className="mt-3 grid gap-2 border-t border-border/60 pt-3 sm:grid-cols-2">
+              <label className="grid gap-1.5">
+                <span className="text-ui-2xs font-medium text-muted-foreground">{t('start_time')}</span>
+                <span className="flex items-center gap-1.5">
+                  <Input
+                    type="time"
+                    value={draft?.from === undefined ? '' : formatTime(draft.from)}
+                    disabled={draft?.from === undefined}
+                    aria-label={t('start_time')}
+                    className="h-8 min-w-0 flex-1 tabular-nums"
+                    onChange={(event) => { setTime('from', event.target.value) }}
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    disabled={draft?.from === undefined}
+                    aria-label={t('clear_start')}
+                    onClick={() => { clearEdge('from') }}
+                  >
+                    <XIcon />
+                  </Button>
+                </span>
+              </label>
+              <label className="grid gap-1.5">
+                <span className="text-ui-2xs font-medium text-muted-foreground">{t('end_time')}</span>
+                <span className="flex items-center gap-1.5">
+                  <Input
+                    type="time"
+                    value={draft?.to === undefined ? '' : formatTime(draft.to)}
+                    disabled={draft?.to === undefined}
+                    aria-label={t('end_time')}
+                    className="h-8 min-w-0 flex-1 tabular-nums"
+                    onChange={(event) => { setTime('to', event.target.value) }}
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    disabled={draft?.to === undefined}
+                    aria-label={t('clear_end')}
+                    onClick={() => { clearEdge('to') }}
+                  >
+                    <XIcon />
+                  </Button>
+                </span>
+              </label>
+            </div>
+          ) : null}
         </div>
-      )}
+      </div>
 
-      <Calendar
-        autoFocus
-        key={defaultMonth.getTime()}
-        defaultMonth={defaultMonth}
-        mode="range"
-        // 已有完整范围时，下一次点击应从新的起点重新选择，避免一次点击就把范围拉长并触发查询
-        resetOnSelect
-        min={withTime ? 0 : 1}
-        {...(maxDays === undefined ? {} : { max: maxDays })}
-        numberOfMonths={monthCount}
-        locale={locale}
-        selected={draft}
-        disabled={disableFuture
-          ? { after: maxSelectableDay(true) as Date }
-          : undefined}
-        onSelect={handleCalendarSelect}
-        className="mx-auto bg-transparent p-1"
-      />
-
-      {withTime ? (
-        <div className="grid gap-2 border-t border-border/60 pt-3 sm:grid-cols-2">
-          <label className="grid gap-1.5">
-            <span className="text-ui-2xs font-medium text-muted-foreground">{t('start_time')}</span>
-            <span className="flex items-center gap-1.5">
-              <Input
-                type="time"
-                value={draft?.from === undefined ? '' : formatTime(draft.from)}
-                disabled={draft?.from === undefined}
-                aria-label={t('start_time')}
-                className="h-8 min-w-0 flex-1 tabular-nums"
-                onChange={(event) => { setTime('from', event.target.value) }}
-              />
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                disabled={draft?.from === undefined}
-                aria-label={t('clear_start')}
-                onClick={() => { clearEdge('from') }}
-              >
-                <XIcon />
-              </Button>
-            </span>
-          </label>
-          <label className="grid gap-1.5">
-            <span className="text-ui-2xs font-medium text-muted-foreground">{t('end_time')}</span>
-            <span className="flex items-center gap-1.5">
-              <Input
-                type="time"
-                value={draft?.to === undefined ? '' : formatTime(draft.to)}
-                disabled={draft?.to === undefined}
-                aria-label={t('end_time')}
-                className="h-8 min-w-0 flex-1 tabular-nums"
-                onChange={(event) => { setTime('to', event.target.value) }}
-              />
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                disabled={draft?.to === undefined}
-                aria-label={t('clear_end')}
-                onClick={() => { clearEdge('to') }}
-              >
-                <XIcon />
-              </Button>
-            </span>
-          </label>
-        </div>
-      ) : null}
-
-      <div className="flex flex-col gap-2 border-t border-border/60 pt-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="mt-3 flex flex-col gap-2 border-t border-border/60 pt-3 sm:flex-row sm:items-center sm:justify-between">
         <p className="min-w-0 truncate text-ui-xs text-muted-foreground" title={summary}>
           {summary}
         </p>

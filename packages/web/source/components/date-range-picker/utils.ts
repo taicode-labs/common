@@ -8,8 +8,10 @@ export interface DateRangeValue {
 }
 
 export interface DateRangePreset {
-  /** 预设覆盖的自然日数，含今天 */
-  readonly days: number
+  /** 预设覆盖的自然日数，含今天；与 `month` 二选一 */
+  readonly days?: number
+  /** 相对当前月的月份偏移：`0` 本月，`-1` 上月 */
+  readonly month?: number
   readonly label: string
 }
 

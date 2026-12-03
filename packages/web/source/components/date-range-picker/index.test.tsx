@@ -107,6 +107,25 @@ describe('DateRangePicker', () => {
     fireEvent.click(screen.getByRole('button', { name: /2026年11月20日/ }))
     expect(onChange).not.toHaveBeenCalled()
   })
+
+  it('默认提供今天 / 本月 / 上月等快捷范围', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 11, 3, 10, 30))
+    const onChange = vi.fn()
+    render(<DateRangePicker value={undefined} onChange={onChange} />)
+
+    for (const label of ['今天', '最近 7 天', '最近 30 天', '本月', '上月']) {
+      expect(screen.getByRole('button', { name: label })).toBeInTheDocument()
+    }
+
+    fireEvent.click(screen.getByRole('button', { name: '上月' }))
+    const range = onChange.mock.calls[0]?.[0] as { from: Date; to: Date }
+    expect(range.from.getFullYear()).toBe(2026)
+    expect(range.from.getMonth()).toBe(10)
+    expect(range.from.getDate()).toBe(1)
+    expect(range.to.getMonth()).toBe(10)
+    expect(range.to.getDate()).toBe(30)
+  })
 })
 
 describe('DateRangePresetSelect', () => {
