@@ -16,7 +16,7 @@ function Table(params: TableProps) {
     >
       <table
         data-slot="table"
-        className={mergeClassNames("w-full caption-bottom text-ui-md", className)}
+        className={mergeClassNames("w-full caption-bottom text-ui-sm", className)}
         {...props}
       />
     </div>
@@ -83,7 +83,7 @@ function TableCell(params: React.ComponentProps<"td">) {
   return (
     <td
       data-slot="table-cell"
-      className={mergeClassNames("h-11 px-4 py-2 align-middle text-ui-md leading-[21px] whitespace-nowrap [&:has([role=checkbox])]:pr-0", className)}
+      className={mergeClassNames("h-11 px-4 py-2 align-middle text-ui-sm leading-[18px] whitespace-nowrap [&:has([role=checkbox])]:pr-0", className)}
       {...props}
     />
   )

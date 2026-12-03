@@ -83,7 +83,7 @@ function FilterChip(props: FilterChipProps): ReactElement {
 
   return (
     <div
-      className="inline-flex h-full max-w-full shrink-0 items-center gap-1 border-l border-border/60 pl-0 pr-1 text-ui-md first:border-l-0"
+      className="inline-flex h-full max-w-full shrink-0 items-center gap-1 border-l border-border/60 pl-0 pr-1 text-ui-sm first:border-l-0"
     >
       <Popover open={editing} onOpenChange={onEditingChange}>
         <PopoverTrigger asChild>
@@ -92,12 +92,12 @@ function FilterChip(props: FilterChipProps): ReactElement {
             className="inline-flex h-full min-w-0 max-w-80 items-center gap-1.5 pl-3 pr-2 hover:bg-(--cf-surface-recessed) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             aria-expanded={editing}
           >
-            <span className="shrink-0 whitespace-nowrap text-ui-md text-muted-foreground">{field.label}</span>
+            <span className="shrink-0 whitespace-nowrap text-ui-sm text-muted-foreground">{field.label}</span>
             {field.summary === '' ? (
               // 空值也要有可见文字，否则 chip 上只剩字段名，像渲染坏了
-              <span className="min-w-0 truncate text-ui-md text-muted-foreground">{field.placeholder ?? '待填写'}</span>
+              <span className="min-w-0 truncate text-ui-sm text-muted-foreground">{field.placeholder ?? '待填写'}</span>
             ) : (
-              <span className="min-w-0 truncate text-ui-md font-medium text-foreground">{field.summary}</span>
+              <span className="min-w-0 truncate text-ui-sm font-medium text-foreground">{field.summary}</span>
             )}
             <ChevronDown className="size-3 shrink-0 text-muted-foreground/70" aria-hidden="true" />
           </button>
@@ -242,7 +242,7 @@ export function FilterBar(props: FilterBarProps): ReactElement {
           ))}
 
           {activeFields.length === 0 && emptyText !== undefined ? (
-            <span className="px-3 text-ui-md text-muted-foreground">{emptyText}</span>
+            <span className="px-3 text-ui-sm text-muted-foreground">{emptyText}</span>
           ) : null}
 
           {/* 字段全部加完就隐藏「添加条件」而不是置灰 —— 置灰会让人以为是权限问题 */}
@@ -251,7 +251,7 @@ export function FilterBar(props: FilterBarProps): ReactElement {
               <PopoverTrigger asChild>
                 <button
                   type="button"
-                  className="inline-flex h-full shrink-0 items-center gap-1.5 border-l border-border/60 px-3 text-ui-md text-muted-foreground transition-colors hover:bg-(--cf-surface-recessed) hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&:first-child]:border-l-0"
+                  className="inline-flex h-full shrink-0 items-center gap-1.5 border-l border-border/60 px-3 text-ui-sm text-muted-foreground transition-colors hover:bg-(--cf-surface-recessed) hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&:first-child]:border-l-0"
                 >
                   <Plus className="size-3" />
                   <span>{addText}</span>
