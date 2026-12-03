@@ -587,7 +587,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
       */}
       <Table
         className="min-w-full [&_td]:px-3 [&_th]:px-3"
-        containerClassName="pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        containerClassName="[scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         <TableHeader>
           <TableRow>
@@ -768,11 +768,12 @@ export function DataTable<T>(props: DataTableProps<T>) {
         </TableBody>
       </Table>
       {hScroll.needed && (
+        /* 只保留一条细滚动条：不加分割线，滚动条本身就是唯一可见的线条 */
         <div
           ref={hScrollBarRef}
           data-slot="table-hscroll"
           aria-hidden="true"
-          className="sticky bottom-0 z-20 overflow-x-auto overflow-y-hidden border-t border-border bg-card/95 py-1 backdrop-blur [scrollbar-width:thin] [&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-(--cf-line-strong) [&::-webkit-scrollbar-track]:bg-transparent"
+          className="sticky bottom-0 z-20 overflow-x-auto overflow-y-hidden bg-card py-0.5 [scrollbar-width:thin] [&::-webkit-scrollbar]:h-1 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-(--cf-line-strong)/70 hover:[&::-webkit-scrollbar-thumb]:bg-(--cf-line-strong)"
         >
           <div style={{ width: hScroll.contentWidth }} className="h-px" />
         </div>
