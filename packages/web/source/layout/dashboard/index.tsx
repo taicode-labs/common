@@ -105,14 +105,14 @@ export function DashboardContent(props: DashboardContentProps) {
           </div>
         )}
         {(navigation !== undefined || filters !== undefined || toolbar !== undefined) && (
-          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 lg:flex-nowrap">
-            {filters && <div className="min-w-0">{filters}</div>}
+          <div className="flex min-w-0 flex-col gap-y-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-3 lg:flex-nowrap">
+            {filters && <div className="min-w-0 flex-1">{filters}</div>}
             {navigation !== undefined && navigationPosition === 'inline' && (
               <div className="flex min-w-0 shrink-0 items-center overflow-x-auto overflow-y-hidden">
                 {navigation}
               </div>
             )}
-            {toolbar && <div className="ml-auto flex shrink-0 flex-nowrap items-center justify-end gap-2">{toolbar}</div>}
+            {toolbar && <div className="flex shrink-0 flex-nowrap items-center justify-end gap-2 sm:ml-auto">{toolbar}</div>}
           </div>
         )}
       </div>

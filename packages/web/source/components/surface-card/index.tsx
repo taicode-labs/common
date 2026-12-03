@@ -32,7 +32,7 @@ export function SurfaceCardHeader(props: SurfaceCardHeaderProps) {
   return (
     <header
       className={mergeClassNames(
-        'flex h-11 shrink-0 items-center justify-between gap-3 rounded-t-(--radius-ui-md) bg-(--cf-surface-elevated) px-4 py-0',
+        'flex h-10 shrink-0 items-center justify-between gap-3 bg-(--cf-surface-elevated) px-4 py-0',
         className,
       )}
       {...rest}
@@ -48,7 +48,7 @@ export function SurfaceCardBody(props: SurfaceCardBodyProps) {
   return (
     <div
       className={mergeClassNames(
-        'min-h-0 flex-1 rounded-(--radius-ui-md) border-t border-(--cf-line) bg-card px-4 py-4',
+        'min-h-0 flex-1 border-t border-(--cf-line) bg-card px-4 py-4',
         className,
       )}
       {...rest}

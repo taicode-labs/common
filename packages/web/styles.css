@@ -512,8 +512,13 @@ html.dark[data-palette="neutral"] {
    */
   .surface-card {
     background-color: var(--cf-surface);
+    border: 1px solid var(--cf-line-overlay);
     border-radius: var(--radius-ui-md);
-    box-shadow: var(--shadow-card);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 5%);
+  }
+
+  .dark .surface-card {
+    box-shadow: 0 1px 2px rgb(0 0 0 / 35%);
   }
 
   .surface-bar {
