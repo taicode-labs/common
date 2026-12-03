@@ -9,16 +9,11 @@ import { Input } from '../../ui/input.js'
 import { createFuzzySearch } from '../../utils/fuzzy/index.js'
 import { useDebouncedCallback } from '../../hooks/use-debounced-callback/index.js'
 import { Switch } from '../../ui/switch.js'
-import { clampDateRange, lastNaturalDays } from '../../utils/date-range/index.js'
-import { useTranslate } from '../../core/use-translate.js'
-
-const messages = {
-  'zh-CN': { last_7_days: '最近 7 天', last_30_days: '最近 30 天' },
-  'en-US': { last_7_days: 'Last 7 days', last_30_days: 'Last 30 days' },
-}
+import { DateRangePicker } from '../date-range-picker/index.js'
 
 import type { ReactElement, ReactNode } from 'react'
 import type { Locale } from 'react-day-picker'
+import type { DateRangePreset, DateRangeValue } from '../date-range-picker/index.js'
 
 /** 下拉筛选项；`value` 交给业务状态持有，组件只负责显示与回调 */
 export interface SelectOption<T extends string = string> {
@@ -26,12 +21,6 @@ export interface SelectOption<T extends string = string> {
   label: string
   /** chip 上使用的短摘要；缺省时回退到 label，适合名称长、Key 短的业务引用 */
   summary?: string
-}
-
-/** 日期范围。与 react-day-picker 的 `DateRange` 结构一致，便于直接传入 Calendar */
-export interface DateRangeValue {
-  from: Date | undefined
-  to?: Date | undefined
 }
 
 export interface TextFilterEditorProps {
@@ -106,25 +95,6 @@ export function DateFilterEditor(props: DateFilterEditorProps): ReactElement {
   )
 }
 
-function useWideViewport(query: string): boolean {
-  const [matches, setMatches] = useState(() => (
-    typeof window === 'undefined' || typeof window.matchMedia !== 'function'
-      ? false
-      : window.matchMedia(query).matches
-  ))
-
-  useEffect(() => {
-    if (typeof window.matchMedia !== 'function') return
-    const media = window.matchMedia(query)
-    const update = (): void => { setMatches(media.matches) }
-    update()
-    media.addEventListener('change', update)
-    return () => { media.removeEventListener('change', update) }
-  }, [query])
-
-  return matches
-}
-
 export interface DateRangeFilterEditorProps {
   value: DateRangeValue | undefined
   onChange(value: DateRangeValue | undefined): void
@@ -134,48 +104,37 @@ export interface DateRangeFilterEditorProps {
   maxDays?: number
   /** 记录类查询通常不需要未来日期 */
   disableFuture?: boolean
+  /** 覆盖默认的「最近 7 / 30 天」预设 */
+  presets?: readonly DateRangePreset[] | false
 }
 
 /**
- * 日期范围筛选编辑器：选满起止两天后收起；窄屏只排一个月，避免被浮层挤扁。
- * 只处理自然日，不提供时分秒选择。
+ * FilterBar 对公共 DateRangePicker 的薄适配。
+ *
+ * 日期范围本身由 `components/date-range-picker` 拥有；这里只负责把确认动作
+ * 转成关闭 chip 浮层，避免业务页面为了复用日历而伪造 FilterField。
  */
 export function DateRangeFilterEditor(props: DateRangeFilterEditorProps): ReactElement {
-  const { value, onChange, close, locale = zhCN, maxDays, disableFuture = false } = props
-  const wide = useWideViewport('(min-width: 1100px)')
-  const t = useTranslate(messages)
-
-  const applyPreset = (days: number) => {
-    const range = clampDateRange(lastNaturalDays(days), { maxDays })
-    onChange(range)
-    close()
-  }
+  const {
+    value,
+    onChange,
+    close,
+    locale = zhCN,
+    maxDays,
+    disableFuture = false,
+    presets,
+  } = props
 
   return (
-    <div className="space-y-2 p-1">
-      <div className="flex items-center gap-1">
-        <Button type="button" variant="outline" size="xs" onClick={() => applyPreset(7)}>
-          {t('last_7_days')}
-        </Button>
-        <Button type="button" variant="outline" size="xs" onClick={() => applyPreset(30)}>
-          {t('last_30_days')}
-        </Button>
-      </div>
-      <Calendar
-        autoFocus
-        mode="range"
-        min={1}
-        max={maxDays}
-        numberOfMonths={wide ? 2 : 1}
-        locale={locale}
-        selected={value}
-        disabled={disableFuture ? { after: new Date() } : undefined}
-        onSelect={(range) => {
-          onChange(range)
-          if (range?.from !== undefined && range.to !== undefined) close()
-        }}
-      />
-    </div>
+    <DateRangePicker
+      value={value}
+      onChange={onChange}
+      onClose={close}
+      locale={locale}
+      maxDays={maxDays}
+      disableFuture={disableFuture}
+      presets={presets}
+    />
   )
 }
 

@@ -1,6 +1,6 @@
 {
   "name": "@taicode/common-web",
-  "version": "4.0.0-beta.45",
+  "version": "4.0.0-beta.50",
   "author": "Alain",
   "license": "ISC",
   "description": "",
@@ -37,6 +37,10 @@
     "./components/data-table": {
       "types": "./output/components/data-table/index.d.ts",
       "default": "./output/components/data-table/index.js"
+    },
+    "./components/date-range-picker": {
+      "types": "./output/components/date-range-picker/index.d.ts",
+      "default": "./output/components/date-range-picker/index.js"
     },
     "./components/error-details": {
       "types": "./output/components/error-details/index.d.ts",

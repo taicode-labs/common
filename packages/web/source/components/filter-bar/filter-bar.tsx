@@ -55,6 +55,8 @@ export interface FilterFieldDef {
   renderEditor(close: () => void): ReactNode
   /** 编辑浮层的宽度上限；不传则按内容自然撑开 */
   editorWidth?: number
+  /** 编辑器自行负责内边距（例如日期范围选择器） */
+  editorFlush?: boolean
 }
 
 export interface FilterBarProps {
@@ -102,8 +104,14 @@ function FilterChip(props: FilterChipProps): ReactElement {
         </PopoverTrigger>
         <PopoverContent
           align="start"
-          className="w-auto min-w-56 max-w-80 p-2"
-          style={field.editorWidth === undefined ? undefined : { maxWidth: field.editorWidth }}
+          collisionPadding={12}
+          className={mergeClassNames(
+            'w-auto min-w-56 max-w-[calc(100vw-2rem)]',
+            field.editorFlush === true ? 'p-0' : 'p-2',
+          )}
+          style={field.editorWidth === undefined
+            ? undefined
+            : { width: `min(${field.editorWidth}px, calc(100vw - 2rem))` }}
         >
           {field.renderEditor(() => { onEditingChange(false) })}
         </PopoverContent>

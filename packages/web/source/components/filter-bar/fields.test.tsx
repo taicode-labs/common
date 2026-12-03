@@ -87,7 +87,7 @@ describe('筛选字段工厂', () => {
     expect(range.summary).toBe('2026-01-05 ~ 2026-01-09')
     expect(fromOnly.summary).toBe('2026-01-05 起')
     expect(toOnly.summary).toBe('截至 2026-01-09')
-    expect(range.editorWidth).toBe(640)
+    expect(range.editorWidth).toBe(620)
 
     range.onRemove?.()
     expect(onChange).toHaveBeenCalledWith(undefined)

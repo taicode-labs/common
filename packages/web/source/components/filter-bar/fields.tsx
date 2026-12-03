@@ -8,7 +8,8 @@ import {
   TextFilterEditor,
 } from './editors.js'
 
-import type { DateRangeValue, SelectOption, SortDirection, SortValue } from './editors.js'
+import type { SelectOption, SortDirection, SortValue } from './editors.js'
+import type { DateRangePreset, DateRangeValue } from '../date-range-picker/index.js'
 import type { FilterFieldDef } from './filter-bar.js'
 import type { Locale } from 'react-day-picker'
 import type { ReactElement } from 'react'
@@ -105,6 +106,7 @@ export interface DateRangeFilterFieldOptions extends FilterFieldBaseOptions {
   locale?: Locale
   maxDays?: number
   disableFuture?: boolean
+  presets?: readonly DateRangePreset[] | false
 }
 
 /** 日期范围条件：起止任一端有值即生效，摘要兼容只选了单端的情况 */
@@ -116,6 +118,7 @@ export function createDateRangeFilterField(options: DateRangeFilterFieldOptions)
     locale,
     maxDays,
     disableFuture,
+    presets,
     ...base
   } = options
   const active = value !== undefined && (value.from !== undefined || value.to !== undefined)
@@ -125,7 +128,8 @@ export function createDateRangeFilterField(options: DateRangeFilterFieldOptions)
     active,
     summary: active && value !== undefined ? format(value) : '',
     placeholder: base.placeholder ?? '选择时间范围',
-    editorWidth: base.editorWidth ?? 640,
+    editorWidth: base.editorWidth ?? 620,
+    editorFlush: true,
     onRemove: () => { onChange(undefined) },
     renderEditor: (close): ReactElement => (
       <DateRangeFilterEditor
@@ -135,6 +139,7 @@ export function createDateRangeFilterField(options: DateRangeFilterFieldOptions)
         locale={locale}
         maxDays={maxDays}
         disableFuture={disableFuture}
+        presets={presets}
       />
     ),
   }
