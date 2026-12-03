@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { useRef, useEffect } from 'react'
-import { DayPicker, getDefaultClassNames, type DayButton, type Locale } from 'react-day-picker'
+import { DayPicker, getDefaultClassNames, useDayPicker, type DayButton, type Locale } from 'react-day-picker'
 import { ChevronLeftIcon, ChevronRightIcon, ChevronDownIcon } from 'lucide-react'
 
 import { mergeClassNames } from '../utils/merge-class-names/index.js'
@@ -68,7 +68,8 @@ function Calendar(params: React.ComponentProps<typeof DayPicker> & CalendarParam
           'flex h-8 select-none items-center justify-center text-ui-2xs font-medium text-muted-foreground',
           defaultClassNames.weekday,
         ),
-        week: mergeClassNames('mt-0.5 grid w-full grid-cols-7', defaultClassNames.week),
+        // 行与行之间不留空隙，让选中区间连成一条完整的色带。
+        week: mergeClassNames('grid w-full grid-cols-7', defaultClassNames.week),
         week_number_header: mergeClassNames('select-none w-(--cell-size)', defaultClassNames.week_number_header),
         week_number: mergeClassNames('text-ui-xs select-none text-muted-foreground', defaultClassNames.week_number),
         day: mergeClassNames(
@@ -76,10 +77,10 @@ function Calendar(params: React.ComponentProps<typeof DayPicker> & CalendarParam
           '[&[data-today=true]_button]:font-semibold',
           defaultClassNames.day,
         ),
-        range_start: mergeClassNames('rounded-l-(--cell-radius)', defaultClassNames.range_start),
+        range_start: mergeClassNames('rounded-(--cell-radius)', defaultClassNames.range_start),
         // 中段直接用底层色块连成一条带；两端由按钮自己填充，不会出现断开的小圆角。
         range_middle: mergeClassNames('rounded-none bg-primary/15', defaultClassNames.range_middle),
-        range_end: mergeClassNames('rounded-r-(--cell-radius)', defaultClassNames.range_end),
+        range_end: mergeClassNames('rounded-(--cell-radius)', defaultClassNames.range_end),
         today: defaultClassNames.today,
         outside: mergeClassNames('text-muted-foreground aria-selected:text-muted-foreground', defaultClassNames.outside),
         disabled: mergeClassNames('text-muted-foreground opacity-50', defaultClassNames.disabled),
@@ -116,15 +117,47 @@ function Calendar(params: React.ComponentProps<typeof DayPicker> & CalendarParam
   )
 }
 
+type NormalizedRange = { readonly from: Date; readonly to: Date }
+
+function normalizeRange(value: unknown): NormalizedRange | null {
+  if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+    const record = value as { from?: unknown; to?: unknown }
+    if (record.from instanceof Date && record.to instanceof Date) {
+      return { from: record.from, to: record.to }
+    }
+  }
+  return null
+}
+
+function offsetDay(value: Date, amount: number): Date {
+  const next = new Date(value)
+  next.setDate(next.getDate() + amount)
+  return next
+}
+
+function isSameCalendarDay(a: Date, b: Date): boolean {
+  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate()
+}
+
 function CalendarDayButton(
   params: React.ComponentProps<typeof DayButton> & CalendarDayButtonParams,
 ) {
   const { className, day, modifiers, locale, ...props } = params
+  const { selected } = useDayPicker()
 
   const ref = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (modifiers.focused) ref.current?.focus()
   }, [modifiers.focused])
+
+  const range = normalizeRange(selected)
+  // 区间色带在紧邻起点/终点的第一天补上圆角，形成与虚线端点一致的收口。
+  const roundBandLeft = modifiers.range_middle
+    && range !== null
+    && isSameCalendarDay(offsetDay(range.from, 1), day.date)
+  const roundBandRight = modifiers.range_middle
+    && range !== null
+    && isSameCalendarDay(offsetDay(range.to, -1), day.date)
 
   return (
     <button
@@ -142,9 +175,9 @@ function CalendarDayButton(
         'disabled:pointer-events-none',
         'data-[selected-single=true]:bg-primary data-[selected-single=true]:text-primary-foreground',
         'data-[range-start=true]:bg-primary data-[range-start=true]:text-primary-foreground',
-        'data-[range-start=true]:rounded-r-none',
         'data-[range-end=true]:bg-primary data-[range-end=true]:text-primary-foreground',
-        'data-[range-end=true]:rounded-l-none',
+        roundBandLeft ? 'rounded-l-(--cell-radius)' : '',
+        roundBandRight ? 'rounded-r-(--cell-radius)' : '',
         className,
       )}
       {...props}
