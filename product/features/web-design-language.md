@@ -158,7 +158,7 @@
 3. 在浅色 + 深色、`neutral` + `cloudflare` 两种色板下各看一眼图表与按钮，确认
    图表颜色不随色板漂移。
 
-## 十、common 统一规范（B1–B23）
+## 十、common 统一规范（B1–B24）
 
 以下规则由 common 统一实现，业务页面直接引用对应组件，不再各自写一套。
 
@@ -187,6 +187,7 @@
 | B21 | 页面级筛选与页面动作共用 `DashboardContent` 顶部一行：筛选占用剩余宽度，刷新、清理、新建等动作在右侧对齐；桌面端禁止拆成两条独立工具带。移动端只在空间不足时换行，且动作组仍靠右 | `DashboardContent`、`FilterBar` |
 | B22 | 主题切换内置：明暗走 `useTheme()` / `ThemeSwitcher`，产品色板走 `useColorTheme()` / `ColorThemeSwitcher`；业务不得自建 `data-theme` / `data-palette` 机制，也不得在组件里写死品牌色 | 内核 Provider、`styles.css` token |
 | B23 | 业务仓库不得自建基础组件：缺的组件先补到 common，再回业务页面替换 | common `ui/` 与 `components/` |
+| B24 | 筛选条件保持单行；放不下的条件必须按原顺序收进末尾「更多」菜单，菜单内仍可查看摘要、编辑和移除。禁止把隐藏条件只藏在横向滚动区里，也不得让条件把页面动作或「更多」入口挤出可见区域 | `FilterBar` |
 
 ## 十一、组件清单
 
