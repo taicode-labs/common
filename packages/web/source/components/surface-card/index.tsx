@@ -3,7 +3,18 @@ import type { ComponentProps, ReactNode } from 'react'
 
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 
-export type SurfaceCardShellProps = ComponentProps<'section'>
+export type SurfaceCardPadding = 'none' | 'default' | 'compact'
+
+export interface SurfaceCardShellProps extends ComponentProps<'section'> {
+  /** 独立内容面的内边距；默认由业务布局决定 */
+  readonly padding?: SurfaceCardPadding
+}
+
+const paddingClasses: Record<SurfaceCardPadding, string> = {
+  none: '',
+  default: 'p-4',
+  compact: 'px-4 py-3',
+}
 
 /**
  * 所有单一表面容器的唯一外壳。
@@ -12,12 +23,16 @@ export type SurfaceCardShellProps = ComponentProps<'section'>
  */
 export const SurfaceCardShell = forwardRef<HTMLElement, SurfaceCardShellProps>(
   function SurfaceCardShell(props, ref) {
-    const { className, ...rest } = props
+    const { className, padding = 'none', ...rest } = props
 
     return (
       <section
         ref={ref}
-        className={mergeClassNames('surface-card isolate flex min-w-0 flex-col overflow-hidden', className)}
+        className={mergeClassNames(
+          'surface-card isolate flex min-w-0 flex-col overflow-hidden',
+          paddingClasses[padding],
+          className,
+        )}
         {...rest}
       />
     )
@@ -78,6 +93,8 @@ export interface SurfaceCardProps extends Omit<ComponentProps<'section'>, 'title
   /** 不渲染标题条，仅保留内容面 */
   readonly bare?: boolean
   readonly headerClassName?: string
+  /** 仅 `bare` 模式使用的内容面内边距 */
+  readonly padding?: SurfaceCardPadding
 }
 
 /**
@@ -96,11 +113,12 @@ export const SurfaceCard = forwardRef<HTMLElement, SurfaceCardProps>(function Su
     bodyClassName,
     headerClassName,
     bare = false,
+    padding = 'none',
     ...rest
   } = props
 
   if (bare) {
-    return <SurfaceCardShell ref={ref} className={className} {...rest}>{children}</SurfaceCardShell>
+    return <SurfaceCardShell ref={ref} className={className} padding={padding} {...rest}>{children}</SurfaceCardShell>
   }
 
   return (

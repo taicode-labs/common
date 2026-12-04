@@ -2,7 +2,7 @@ import '@testing-library/jest-dom/vitest'
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 
-import { SurfaceCard, SurfaceCardBody, SurfaceCardHeader } from './index.js'
+import { SurfaceCard, SurfaceCardBody, SurfaceCardHeader, SurfaceCardShell } from './index.js'
 
 describe('SurfaceCard', () => {
   it('只由外壳持有外轮廓，标题条保持 44px 并形成内容接缝', () => {
@@ -45,5 +45,20 @@ describe('SurfaceCard', () => {
 
     expect(screen.getByText('内容')).not.toHaveClass('-mt-2', 'rounded-t-(--radius-ui-lg)')
     expect(screen.getByText('内容')).toHaveClass('px-4', 'py-4')
+  })
+
+  it('独立内容卡使用公共内边距，不在业务侧重复间距类', () => {
+    const { container } = render(
+      <>
+        <SurfaceCardShell padding="default">默认</SurfaceCardShell>
+        <SurfaceCardShell padding="compact">紧凑</SurfaceCardShell>
+        <SurfaceCard bare padding="compact">裸卡</SurfaceCard>
+      </>
+    )
+
+    const sections = container.querySelectorAll('section')
+    expect(sections[0]).toHaveClass('p-4')
+    expect(sections[1]).toHaveClass('px-4', 'py-3')
+    expect(sections[2]).toHaveClass('px-4', 'py-3')
   })
 })

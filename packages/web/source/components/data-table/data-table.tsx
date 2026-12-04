@@ -284,7 +284,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
     onSortChange,
     skeletonRows = 6,
     className,
-    emptyVariant = 'default',
+    emptyVariant = 'compact',
     showSummary = true,
     summaryTotal,
   } = props

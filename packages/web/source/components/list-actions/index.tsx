@@ -1,4 +1,4 @@
-import type { PropsWithChildren, ReactNode } from 'react'
+import type { ComponentProps, PropsWithChildren, ReactNode } from 'react'
 import { RefreshCwIcon, XIcon, SearchIcon } from 'lucide-react'
 
 import { Button } from '../../ui/button.js'
@@ -49,6 +49,37 @@ export function ListAction(props: ListActionProps) {
 export function ListActions(props: PropsWithChildren) {
   // 操作列必须保持单行：换行会把 44px 的行撑高，也会让「启用/编辑/删除」看起来不齐
   return <div className="flex items-center justify-end gap-0.5 whitespace-nowrap">{props.children}</div>
+}
+
+export interface ResponsiveActionButtonProps extends Omit<ComponentProps<typeof Button>, 'children' | 'size'> {
+  readonly icon: ReactNode
+  readonly label: string
+}
+
+/**
+ * 列表页的主操作按钮。
+ *
+ * 桌面端显示图标与文案；窄屏收成与 `sm` 按钮等宽的图标按钮，既不让工具条
+ * 挤压筛选，也保留可访问名称。页面不要再重复手写这套断点类名。
+ */
+export function ResponsiveActionButton(props: ResponsiveActionButtonProps) {
+  const { icon, label, className, type = 'button', ...rest } = props
+
+  return (
+    <Button
+      {...rest}
+      type={type}
+      size="sm"
+      className={mergeClassNames(
+        'w-(--control-sm) gap-1.5 px-0 md:w-auto md:px-2.5',
+        className,
+      )}
+      aria-label={rest['aria-label'] ?? label}
+    >
+      {icon}
+      <span className="sr-only md:not-sr-only">{label}</span>
+    </Button>
+  )
 }
 
 export type RefreshButtonProps = {
