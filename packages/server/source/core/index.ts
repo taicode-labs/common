@@ -20,6 +20,11 @@ export type {
   ServerConfigs,
   ServerDefinition,
   ServerEnv,
+  // lifecycles 是业务侧手写的值（`defineServer({ lifecycles })`），不是框架内部形状：
+  // phase 要自己标注类型、`run(node, value)` 的入参也得有名字，所以这两个必须从这里 export。
+  // expense 已经需要（此前只能从 `ServerDefinition['lifecycles']` 反向推导）。
+  ServerLifecycleNode,
+  ServerLifecyclePhase,
   ServerRoleDefinition,
   ServerServices,
   ServerStores,
