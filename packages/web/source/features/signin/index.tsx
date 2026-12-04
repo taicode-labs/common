@@ -19,6 +19,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../../
 import { openExternal } from '../../core/host.js'
 import { useServiceState } from '../../core/use-service-state.js'
 import type { StateSource } from '../../core/service-store.js'
+import { useTranslate, type Translate } from '../../core/use-translate.js'
 
 export { useSignin } from './context.js'
 
@@ -79,31 +80,82 @@ export interface SigninDialogTexts {
   pollRunningLabel?: string
 }
 
-/**
- * 默认文案
- */
-const defaultTexts: Required<SigninDialogTexts> = {
-  openingTitle: '正在打开登录页',
-  waitingTitle: '等待登录',
-  successTitle: '登录成功',
-  errorTitle: '登录失败',
-  cancelledTitle: '登录已取消',
-  expiredTitle: '登录已过期',
-  openingDescription: '正在为您打开登录窗口...',
-  waitingDescription: '请在新窗口中完成登录',
-  waitingRetryingDescription: '暂时无法连接认证服务，正在自动重试…',
-  successDescription: '登录成功！正在跳转...',
-  waitingHint: '登录成功后此窗口将自动关闭',
-  errorDescription: '登录过程中出现错误',
-  cancelledDescription: '您已取消本次登录',
-  expiredDescription: '登录票据已过期，请重新登录',
-  reopenButton: '重新打开登录窗口',
-  retryButton: '重新登录',
-  cancelButton: '取消',
-  closeButton: '关闭',
-  pollCheckedLabel: '已检查 {count} 次',
-  pollNextCheckLabel: '下次检查 {seconds} 秒后',
-  pollRunningLabel: '正在检查…',
+const messages = {
+  'zh-CN': {
+    opening_title: '正在打开登录页',
+    waiting_title: '等待登录',
+    success_title: '登录成功',
+    error_title: '登录失败',
+    cancelled_title: '登录已取消',
+    expired_title: '登录已过期',
+    opening_description: '正在为您打开登录窗口...',
+    waiting_description: '请在新窗口中完成登录',
+    waiting_retrying_description: '暂时无法连接认证服务，正在自动重试…',
+    success_description: '登录成功！正在跳转...',
+    waiting_hint: '登录成功后此窗口将自动关闭',
+    error_description: '登录过程中出现错误',
+    cancelled_description: '您已取消本次登录',
+    expired_description: '登录票据已过期，请重新登录',
+    reopen_button: '重新打开登录窗口',
+    retry_button: '重新登录',
+    cancel_button: '取消',
+    close_button: '关闭',
+    poll_checked_label: '已检查 {count} 次',
+    poll_next_check_label: '下次检查 {seconds} 秒后',
+    poll_running_label: '正在检查…',
+  },
+  'en-US': {
+    opening_title: 'Opening Login Page',
+    waiting_title: 'Waiting for Login',
+    success_title: 'Signed in',
+    error_title: 'Login Failed',
+    cancelled_title: 'Login Cancelled',
+    expired_title: 'Login Expired',
+    opening_description: 'Opening the login window...',
+    waiting_description: 'Please complete login in the new window',
+    waiting_retrying_description: 'Unable to reach the authentication service. Retrying automatically…',
+    success_description: 'Signed in. Redirecting...',
+    waiting_hint: 'This window will close automatically after successful login',
+    error_description: 'An error occurred during login',
+    cancelled_description: 'You cancelled this login',
+    expired_description: 'The login ticket has expired. Please sign in again',
+    reopen_button: 'Reopen Login Window',
+    retry_button: 'Sign in again',
+    cancel_button: 'Cancel',
+    close_button: 'Close',
+    poll_checked_label: 'Checked {count} times',
+    poll_next_check_label: 'Next check in {seconds}s',
+    poll_running_label: 'Checking…',
+  },
+} as const
+
+type SigninMessageKey = keyof typeof messages['zh-CN']
+type SigninTranslate = Translate<SigninMessageKey>
+
+function createDefaultTexts(t: SigninTranslate): Required<SigninDialogTexts> {
+  return {
+    openingTitle: t('opening_title'),
+    waitingTitle: t('waiting_title'),
+    successTitle: t('success_title'),
+    errorTitle: t('error_title'),
+    cancelledTitle: t('cancelled_title'),
+    expiredTitle: t('expired_title'),
+    openingDescription: t('opening_description'),
+    waitingDescription: t('waiting_description'),
+    waitingRetryingDescription: t('waiting_retrying_description'),
+    successDescription: t('success_description'),
+    waitingHint: t('waiting_hint'),
+    errorDescription: t('error_description'),
+    cancelledDescription: t('cancelled_description'),
+    expiredDescription: t('expired_description'),
+    reopenButton: t('reopen_button'),
+    retryButton: t('retry_button'),
+    cancelButton: t('cancel_button'),
+    closeButton: t('close_button'),
+    pollCheckedLabel: t('poll_checked_label'),
+    pollNextCheckLabel: t('poll_next_check_label'),
+    pollRunningLabel: t('poll_running_label'),
+  }
 }
 
 /**
@@ -130,7 +182,7 @@ export interface SigninDialogService extends StateSource<SigninState> {
  */
 export interface SigninDialogProps {
   service: SigninDialogService
-  /** 覆盖默认文案；未传的字段使用内置中文文案 */
+  /** 覆盖默认文案；未传的字段使用当前语言的内置文案 */
   texts?: Partial<SigninDialogTexts>
 }
 
@@ -173,9 +225,10 @@ function SigninStateIcon({ status }: { status: SigninDialogStatus }): React.Reac
 
 export const SigninDialog = (props: SigninDialogProps): React.ReactElement => {
   const { service } = props
+  const t = useTranslate(messages)
   const texts = useMemo<Required<SigninDialogTexts>>(
-    () => ({ ...defaultTexts, ...props.texts }),
-    [props.texts],
+    () => ({ ...createDefaultTexts(t), ...props.texts }),
+    [props.texts, t],
   )
   const state = useServiceState(service)
   const status = state.dialogStatus === 'idle' ? 'waiting' : state.dialogStatus
@@ -330,6 +383,7 @@ export interface SigninDialogProviderProps {
 
 export const SigninDialogProvider = (props: SigninDialogProviderProps): React.ReactElement => {
   const { children, apis: apiConfig, texts: customTexts } = props
+  const t = useTranslate(messages)
 
   // 组件内部实例：随 Provider 存在、卸载时 dispose，不注册进任何容器
   const [signinService, setSigninService] = useState(() => new SigninService(apiConfig))
@@ -348,9 +402,9 @@ export const SigninDialogProvider = (props: SigninDialogProviderProps): React.Re
 
   // 合并默认文案和自定义文案
   const texts = useMemo(() => ({
-    ...defaultTexts,
+    ...createDefaultTexts(t),
     ...customTexts
-  }), [customTexts])
+  }), [customTexts, t])
 
   const handleSignin = useCallback(async () => {
     const url = await signinService.start()

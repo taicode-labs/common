@@ -2,7 +2,10 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight, Ellipsis, Plus, X } from 'lucide-react'
 
 import { Popover, PopoverContent, PopoverTrigger } from '../../ui/popover.js'
+import { useTranslate } from '../../core/use-translate.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
+
+import { filterBarMessages } from './messages.js'
 
 import type { ReactElement, ReactNode } from 'react'
 
@@ -85,6 +88,7 @@ const FILTER_MORE_BUTTON_CLASSES = 'inline-flex h-full shrink-0 items-center gap
 
 function FilterChip(props: FilterChipProps): ReactElement {
   const { field, editing, onEditingChange, onRemove } = props
+  const t = useTranslate(filterBarMessages)
 
   return (
     <div
@@ -101,7 +105,9 @@ function FilterChip(props: FilterChipProps): ReactElement {
             <span className="shrink-0 whitespace-nowrap text-ui-sm text-muted-foreground">{field.label}</span>
             {field.summary === '' ? (
               // 空值也要有可见文字，否则 chip 上只剩字段名，像渲染坏了
-              <span className="min-w-0 truncate text-ui-sm text-muted-foreground">{field.placeholder ?? '待填写'}</span>
+              <span className="min-w-0 truncate text-ui-sm text-muted-foreground">
+                {field.placeholder ?? t('empty_value')}
+              </span>
             ) : (
               <span className="min-w-0 truncate text-ui-sm font-medium text-foreground">{field.summary}</span>
             )}
@@ -127,7 +133,7 @@ function FilterChip(props: FilterChipProps): ReactElement {
         <button
           type="button"
           className="flex size-6 shrink-0 items-center justify-center rounded-(--radius-ui-sm) text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          aria-label={`移除「${field.label}」条件`}
+          aria-label={t('remove_condition', { label: field.label })}
           onClick={onRemove}
         >
           <X className="size-3" />
@@ -150,6 +156,7 @@ interface FilterChipMeasureProps {
  */
 function FilterChipMeasure(props: FilterChipMeasureProps): ReactElement {
   const { field } = props
+  const t = useTranslate(filterBarMessages)
 
   return (
     <div
@@ -165,7 +172,7 @@ function FilterChipMeasure(props: FilterChipMeasureProps): ReactElement {
             field.summary === '' ? 'text-muted-foreground' : 'font-medium text-foreground',
           )}
         >
-          {field.summary === '' ? (field.placeholder ?? '待填写') : field.summary}
+          {field.summary === '' ? (field.placeholder ?? t('empty_value')) : field.summary}
         </span>
         <ChevronDown className="size-3 shrink-0 text-muted-foreground/70" aria-hidden="true" />
       </div>
@@ -181,7 +188,9 @@ function FilterChipMeasure(props: FilterChipMeasureProps): ReactElement {
  * 菜单里仍可编辑和移除，不把功能藏进不可发现的横向滚动。
  */
 export function FilterBar(props: FilterBarProps): ReactElement {
-  const { fields, actions, addText = '添加条件', emptyText, className } = props
+  const { fields, actions, addText, emptyText, className } = props
+  const t = useTranslate(filterBarMessages)
+  const addLabel = addText ?? t('add_condition')
 
   const [pickerOpen, setPickerOpen] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
@@ -382,12 +391,12 @@ export function FilterBar(props: FilterBarProps): ReactElement {
             {inactiveFields.length === 0 ? null : (
               <div ref={measureAddRef} className={FILTER_CHIP_ACTION_CLASSES} data-filter-measure-kind="add">
                 <Plus className="size-3" />
-                <span>{addText}</span>
+                <span>{addLabel}</span>
               </div>
             )}
             <div ref={measureMoreRef} className={FILTER_MORE_BUTTON_CLASSES} data-filter-measure-kind="more">
               <Ellipsis className="size-3" />
-              <span>更多 {activeFields.length}</span>
+              <span>{t('more')} {activeFields.length}</span>
             </div>
           </div>
         ) : null}
@@ -421,7 +430,7 @@ export function FilterBar(props: FilterBarProps): ReactElement {
                   className={mergeClassNames(FILTER_CHIP_ACTION_CLASSES, '[&:first-child]:border-l-0')}
                 >
                   <Plus className="size-3" />
-                  <span>{addText}</span>
+                  <span>{addLabel}</span>
                 </button>
               </PopoverTrigger>
               <PopoverContent
@@ -457,10 +466,10 @@ export function FilterBar(props: FilterBarProps): ReactElement {
                 <button
                   type="button"
                   className={FILTER_MORE_BUTTON_CLASSES}
-                  aria-label={`更多条件，${hiddenFields.length} 项未展开`}
+                  aria-label={t('more_aria', { count: hiddenFields.length })}
                 >
                   <Ellipsis className="size-3" />
-                  <span>更多</span>
+                  <span>{t('more')}</span>
                   <span className="text-ui-2xs text-muted-foreground/80">{hiddenFields.length}</span>
                 </button>
               </PopoverTrigger>
@@ -469,7 +478,9 @@ export function FilterBar(props: FilterBarProps): ReactElement {
                 className="w-72 max-w-[calc(100vw-2rem)] p-1.5"
                 onCloseAutoFocus={(event) => { event.preventDefault() }}
               >
-                <p className="px-2 pb-1 pt-0.5 text-ui-2xs font-medium text-muted-foreground">未展开条件</p>
+                <p className="px-2 pb-1 pt-0.5 text-ui-2xs font-medium text-muted-foreground">
+                  {t('hidden_conditions')}
+                </p>
                 <div className="flex flex-col gap-0.5">
                   {hiddenFields.map((field) => (
                     <div key={field.key} className="flex min-w-0 items-center gap-0.5">
@@ -482,7 +493,7 @@ export function FilterBar(props: FilterBarProps): ReactElement {
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-ui-sm font-medium text-foreground">{field.label}</span>
                           <span className="block truncate text-ui-2xs text-muted-foreground">
-                            {field.summary === '' ? (field.placeholder ?? '待填写') : field.summary}
+                            {field.summary === '' ? (field.placeholder ?? t('empty_value')) : field.summary}
                           </span>
                         </span>
                         <ChevronRight className="size-3.5 shrink-0 text-muted-foreground/70" aria-hidden="true" />
@@ -491,7 +502,7 @@ export function FilterBar(props: FilterBarProps): ReactElement {
                         <button
                           type="button"
                           className="flex size-7 shrink-0 items-center justify-center rounded-(--radius-ui-sm) text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                          aria-label={`移除「${field.label}」条件`}
+                          aria-label={t('remove_condition', { label: field.label })}
                           onClick={() => { handleRemove(field) }}
                         >
                           <X className="size-3" />

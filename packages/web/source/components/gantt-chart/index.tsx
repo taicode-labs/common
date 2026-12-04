@@ -24,38 +24,12 @@ const messages = {
 /** 甘特条的语义色；只表达状态含义，不绑定任何具体业务字段。 */
 export type GanttChartTone = 'neutral' | 'info' | 'success' | 'warning' | 'danger'
 
-interface ToneStyle {
-  readonly background: string
-  readonly color: string
-  readonly accent: string
-}
-
-const TONE_STYLES: Record<GanttChartTone, ToneStyle> = {
-  neutral: {
-    background: 'var(--cf-surface-recessed)',
-    color: 'var(--cf-neutral-700)',
-    accent: 'var(--cf-neutral-400)',
-  },
-  info: {
-    background: 'var(--cf-info-soft)',
-    color: 'var(--cf-info)',
-    accent: 'var(--cf-info)',
-  },
-  success: {
-    background: 'var(--cf-success-soft)',
-    color: 'var(--cf-success)',
-    accent: 'var(--cf-success)',
-  },
-  warning: {
-    background: 'var(--cf-warning-soft)',
-    color: 'var(--cf-warning)',
-    accent: 'var(--cf-warning)',
-  },
-  danger: {
-    background: 'var(--cf-danger-soft)',
-    color: 'var(--cf-danger)',
-    accent: 'var(--cf-danger)',
-  },
+const TONE_COLORS: Record<GanttChartTone, string> = {
+  neutral: 'var(--cf-neutral-400)',
+  info: 'var(--cf-info)',
+  success: 'var(--cf-success)',
+  warning: 'var(--cf-warning)',
+  danger: 'var(--cf-danger)',
 }
 
 export interface GanttChartItem {
@@ -100,6 +74,8 @@ export interface GanttChartProps {
   /** 滚动视口最大高度；用于长列表内部纵向滚动并保持表头吸顶 */
   readonly maxHeight?: number | string
   readonly className?: string
+  /** 固定在滚动区域下方的页脚，可配合 DataTableSummary 展示统计信息 */
+  readonly footer?: ReactNode
   /** 空数据占位；不传时使用组件内置文案 */
   readonly empty?: ReactNode
   readonly ariaLabel?: string
@@ -156,7 +132,7 @@ function buildMonthSegments(days: readonly DayColumn[]): MonthSegment[] {
  * 只负责时间轴、分组、条形定位与交互，不绑定任何业务模型：
  * - 左侧标题列与顶部时间轴在滚动时吸顶 / 吸附；
  * - 支持月份 + 日期两层表头、周末底色、今天标记；
- * - 条形使用语义色（tone）与 CSS token，跟随主题变化；
+ * - 语义色只用于状态圆点，条形保持中性表面以突出排期内容；
  * - 跨范围的任务会被裁剪到时间轴边界。
  *
  * 业务侧（例如公告投放排期）只负责把数据映射成 `groups[].items[]`。
@@ -172,6 +148,7 @@ export function GanttChart(props: GanttChartProps) {
     labelWidth = 224,
     maxHeight = 560,
     className,
+    footer,
     empty,
     ariaLabel,
   } = props
@@ -181,6 +158,7 @@ export function GanttChart(props: GanttChartProps) {
 
   const scrollRef = useRef<HTMLDivElement>(null)
   const [viewportWidth, setViewportWidth] = useState(0)
+  const [initialNow] = useState(() => Date.now())
 
   useEffect(() => {
     const element = scrollRef.current
@@ -205,7 +183,7 @@ export function GanttChart(props: GanttChartProps) {
   const rangeEnd = startOfDay(range.end) + DAY
   const totalDays = Math.max(1, Math.round((rangeEnd - rangeStart) / DAY))
 
-  const today = useMemo(() => (now ? startOfDay(now) : startOfDay(Date.now())), [now])
+  const today = useMemo(() => startOfDay(now ?? initialNow), [now, initialNow])
 
   const days = useMemo<DayColumn[]>(() => {
     return Array.from({ length: totalDays }, (_, index) => {
@@ -260,6 +238,7 @@ export function GanttChart(props: GanttChartProps) {
     <SurfaceCardShell className={className}>
       <div
         ref={scrollRef}
+        data-slot="gantt-scroll"
         className="overflow-auto bg-(--cf-surface-elevated)"
         style={{ maxHeight: typeof maxHeight === 'number' ? `${maxHeight}px` : maxHeight }}
       >
@@ -338,10 +317,10 @@ export function GanttChart(props: GanttChartProps) {
           </SurfaceCardHeader>
 
           {/*
-            内容面由 SurfaceCardBody 统一提供圆角、上边框与阴影，
-            不再由表格或甘特图各自拼一套近似样式。
+            月份与日期属于甘特图表头，内容面从表头下方开始。
+            保留 SurfaceCardBody 的圆角、上边框与阴影，但不向表头内嵌。
           */}
-          <SurfaceCardBody contentInset className="overflow-hidden p-0">
+          <SurfaceCardBody contentInset className="mt-0 overflow-hidden px-0 pb-0">
             {visibleGroups.map(group => (
               <div key={group.id} role="rowgroup">
                 {/* 分组标题行 */}
@@ -386,7 +365,7 @@ export function GanttChart(props: GanttChartProps) {
                   const left = clamp((itemStart - rangeStart) / DAY, 0, totalDays) * effectiveDayWidth
                   const right = clamp((itemEnd - rangeStart) / DAY, 0, totalDays) * effectiveDayWidth
                   const width = Math.max(8, right - left)
-                  const tone = TONE_STYLES[item.tone ?? 'neutral']
+                  const toneColor = TONE_COLORS[item.tone ?? 'neutral']
                   const rangeVisible = itemEnd > rangeStart && itemStart < rangeEnd
   
                   return (
@@ -402,7 +381,7 @@ export function GanttChart(props: GanttChartProps) {
                       >
                         <span
                           className="size-1.5 shrink-0 rounded-full"
-                          style={{ backgroundColor: tone.accent }}
+                          style={{ backgroundColor: toneColor }}
                           aria-hidden="true"
                         />
                         <button
@@ -420,7 +399,7 @@ export function GanttChart(props: GanttChartProps) {
                       </div>
                       <div
                         className="relative shrink-0 border-b border-border/60 group-hover/row:bg-(--cf-surface-hover)"
-                        style={{ ...gridStyle }}
+                        style={gridStyle}
                         role="cell"
                       >
                         <DayGrid days={days} dayWidth={effectiveDayWidth} />
@@ -434,27 +413,25 @@ export function GanttChart(props: GanttChartProps) {
                         {rangeVisible && (
                           <button
                             type="button"
-                            className="@container absolute top-1/2 z-[2] flex h-7 -translate-y-1/2 items-center gap-2 overflow-hidden rounded-(--radius-ui-sm) px-2.5 text-left text-ui-2xs shadow-[0_1px_2px_rgb(0_0_0/0.06)] ring-1 ring-inset ring-black/[0.05] transition-[box-shadow,transform] hover:shadow-[0_2px_6px_rgb(0_0_0/0.12)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-default"
+                            className="@container absolute top-1/2 z-[2] flex h-7 -translate-y-1/2 items-center gap-1.5 overflow-hidden rounded-(--radius-ui-sm) border border-(--cf-line) bg-(--cf-surface) px-2 text-left text-ui-2xs text-foreground shadow-[0_1px_2px_rgb(0_0_0/0.04)] transition-[background-color,border-color,box-shadow,transform] hover:bg-(--cf-surface-hover) hover:shadow-[0_2px_6px_rgb(0_0_0/0.08)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-default"
                             style={{
                               left,
                               width,
-                              backgroundColor: tone.background,
-                              color: tone.color,
                             }}
                             onClick={() => onItemClick?.(item, group)}
                             disabled={item.disabled || !onItemClick}
                             title={item.tooltip ?? (typeof item.title === 'string' ? item.title : undefined)}
                           >
                             <span
-                              className="pointer-events-none absolute inset-y-0 left-0 w-[3px] rounded-l-(--radius-ui-sm)"
-                              style={{ backgroundColor: tone.accent }}
+                              className="size-1.5 shrink-0 rounded-full"
+                              style={{ backgroundColor: toneColor }}
                               aria-hidden="true"
                             />
-                            <span className="min-w-0 flex-1 truncate pl-0.5 font-medium">
+                            <span className="min-w-0 flex-1 truncate font-medium">
                               {item.barLabel ?? item.title}
                             </span>
                             {item.meta !== undefined && (
-                              <span className="hidden shrink-0 rounded-full bg-white/65 px-1.5 py-0.5 text-[10px] font-medium leading-none text-foreground/70 @[10rem]:inline">
+                              <span className="hidden shrink-0 rounded-full bg-(--cf-surface-recessed) px-1.5 py-0.5 text-[10px] font-medium leading-none text-muted-foreground @[10rem]:inline">
                                 {item.meta}
                               </span>
                             )}
@@ -469,7 +446,11 @@ export function GanttChart(props: GanttChartProps) {
           </SurfaceCardBody>
         </div>
       </div>
-
+      {footer !== undefined && (
+        <div data-slot="gantt-footer" className="shrink-0">
+          {footer}
+        </div>
+      )}
     </SurfaceCardShell>
   )
 }

@@ -85,8 +85,8 @@ describe('筛选字段工厂', () => {
     })
 
     expect(range.summary).toBe('2026-01-05 ~ 2026-01-09')
-    expect(fromOnly.summary).toBe('2026-01-05 起')
-    expect(toOnly.summary).toBe('截至 2026-01-09')
+    expect(fromOnly.summary).toBe('2026-01-05 ~')
+    expect(toOnly.summary).toBe('~ 2026-01-09')
     expect(range.editorWidth).toBe(620)
 
     range.onRemove?.()
@@ -162,8 +162,8 @@ describe('筛选字段工厂', () => {
       onChange,
     })
 
-    expect(two.summary).toBe('甲、丙')
-    expect(many.summary).toBe('甲、乙 等 3 项')
+    expect(two.summary).toBe('甲, 丙')
+    expect(many.summary).toBe('甲, 乙 +1')
     expect(none.active).toBe(false)
 
     two.onRemove?.()
@@ -193,10 +193,10 @@ describe('筛选字段工厂', () => {
     })
 
     expect(field.active).toBe(true)
-    expect(field.summary).toBe('标题 降序')
+    expect(field.summary).toBe('标题 ↓')
     expect(none.active).toBe(false)
     expect(none.summary).toBe('')
-    expect(none.placeholder).toBe('选择排序')
+    expect(none.placeholder).toBeUndefined()
 
     field.onAdd?.()
     expect(onChange).toHaveBeenCalledWith({ key: 'createdAt', direction: 'desc' })

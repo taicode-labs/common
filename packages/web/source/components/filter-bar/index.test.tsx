@@ -2,6 +2,7 @@ import '@testing-library/jest-dom/vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { WebI18nProvider } from '../../core/i18n.js'
 import { FilterBar } from './index.js'
 
 import type { FilterFieldDef } from './index.js'
@@ -37,6 +38,23 @@ describe('FilterBar', () => {
     expect(screen.getByText('待填写')).toBeInTheDocument()
     expect(screen.getByText('模型')).toBeInTheDocument()
     expect(screen.queryByText('状态')).not.toBeInTheDocument()
+  })
+
+  it('英文应用使用组件内置英文文案', () => {
+    render(
+      <WebI18nProvider config={{ defaultLocale: 'en-US' }}>
+        <FilterBar
+          fields={[
+            fieldOf({ key: 'keyword', label: 'Keyword', defaultActive: true }),
+            fieldOf({ key: 'status', label: 'Status' }),
+          ]}
+        />
+      </WebI18nProvider>,
+    )
+
+    expect(screen.getByText('Not provided')).toBeInTheDocument()
+    expect(screen.getByText('Add condition')).toBeInTheDocument()
+    expect(screen.getByLabelText('Remove "Keyword" condition')).toBeInTheDocument()
   })
 
   it('常驻字段没有移除按钮，其余条件可以移除并回调', () => {

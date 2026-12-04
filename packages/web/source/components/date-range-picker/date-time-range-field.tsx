@@ -1,12 +1,12 @@
 import { useState } from 'react'
 import { CalendarRangeIcon, ChevronDownIcon } from 'lucide-react'
-import { zhCN } from 'react-day-picker/locale'
 
 import { useTranslate } from '../../core/use-translate.js'
 import { Popover, PopoverContent, PopoverTrigger } from '../../ui/popover.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 
 import { DateRangePicker } from './date-range-picker.js'
+import { useDayPickerLocale } from './use-day-picker-locale.js'
 import { formatPickerDate, isEmptyDateRange } from './utils.js'
 
 import type { ReactElement } from 'react'
@@ -38,8 +38,9 @@ export interface DateTimeRangeFieldProps {
 
 /** 自然日 + 分钟级时间的区间字段，供公告排期等业务使用。 */
 export function DateTimeRangeField(props: DateTimeRangeFieldProps): ReactElement {
-  const { value, onChange, locale = zhCN, disabled = false, id, className, ...aria } = props
+  const { value, onChange, locale: requestedLocale, disabled = false, id, className, ...aria } = props
   const t = useTranslate(messages)
+  const locale = useDayPickerLocale(requestedLocale)
   const [open, setOpen] = useState(false)
 
   const content = isEmptyDateRange(value)

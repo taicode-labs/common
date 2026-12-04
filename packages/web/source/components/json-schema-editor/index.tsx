@@ -15,6 +15,7 @@ import { Button } from '../../ui/button.js'
 import { Input } from '../../ui/input.js'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select.js'
 import { Textarea } from '../../ui/textarea.js'
+import { useTranslate, type Translate } from '../../core/use-translate.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 
 type JsonSchemaIssue = {
@@ -69,13 +70,106 @@ export interface JsonSchemaEditorProps {
   readonly 'aria-invalid'?: boolean
 }
 
-const NODE_TYPES: ReadonlyArray<{ readonly value: SchemaNodeType; readonly label: string }> = [
-  { value: 'string', label: '字符串' },
-  { value: 'number', label: '数字' },
-  { value: 'integer', label: '整数' },
-  { value: 'boolean', label: '布尔' },
-  { value: 'object', label: '对象' },
-  { value: 'array', label: '数组' },
+const messages = {
+  'zh-CN': {
+    type_string: '字符串',
+    type_number: '数字',
+    type_integer: '整数',
+    type_boolean: '布尔',
+    type_object: '对象',
+    type_array: '数组',
+    error_double_quoted: '属性名必须使用双引号',
+    error_unclosed: 'JSON 内容尚未闭合',
+    error_missing_comma: '属性值后需要逗号或右花括号',
+    error_missing_colon: '属性名后需要冒号',
+    error_invalid_character: '存在无法解析的字符',
+    error_root_object: 'Schema 根节点必须是一个 JSON 对象（Object）',
+    field_name: '字段名',
+    delete_field: '删除字段 {name}',
+    required: '必填',
+    field_description_placeholder: '字段描述（可选）',
+    field_description: '字段描述',
+    enum: '枚举',
+    enum_values: '枚举值',
+    enum_placeholder_json: '每行一个 JSON 枚举值',
+    enum_placeholder: '每行一个枚举值',
+    array_item_type: '数组元素类型',
+    item_enum: '元素枚举',
+    item_enum_values: '数组元素枚举值',
+    item_enum_placeholder: '每行一个元素枚举值',
+    add_field: '添加字段',
+    format_json: '格式化 JSON',
+    format: '格式化',
+    compact_json: '压缩 JSON',
+    schema_edit_mode: 'Schema 编辑模式',
+    visual_edit: '可视化编辑',
+    visual_unavailable: 'JSON 有效后才能切换到可视化',
+    visual: '可视化',
+    fields_summary: '{count} 个字段 · 根节点 Object',
+    json_valid: 'JSON 有效 · 根节点 Object',
+    chars: '{count} 字符',
+    issue_location: '（第 {line} 行，第 {column} 列）',
+  },
+  'en-US': {
+    type_string: 'String',
+    type_number: 'Number',
+    type_integer: 'Integer',
+    type_boolean: 'Boolean',
+    type_object: 'Object',
+    type_array: 'Array',
+    error_double_quoted: 'Property names must use double quotes',
+    error_unclosed: 'The JSON document is not closed',
+    error_missing_comma: 'Expected a comma or closing brace after the property value',
+    error_missing_colon: 'Expected a colon after the property name',
+    error_invalid_character: 'The JSON contains an unparseable character',
+    error_root_object: 'The Schema root must be a JSON object',
+    field_name: 'Field name',
+    delete_field: 'Delete field {name}',
+    required: 'Required',
+    field_description_placeholder: 'Field description (optional)',
+    field_description: 'Field description',
+    enum: 'Enum',
+    enum_values: 'Enum values',
+    enum_placeholder_json: 'One JSON enum value per line',
+    enum_placeholder: 'One enum value per line',
+    array_item_type: 'Array item type',
+    item_enum: 'Item enum',
+    item_enum_values: 'Array item enum values',
+    item_enum_placeholder: 'One item enum value per line',
+    add_field: 'Add field',
+    format_json: 'Format JSON',
+    format: 'Format',
+    compact_json: 'Minify JSON',
+    schema_edit_mode: 'Schema edit mode',
+    visual_edit: 'Visual editor',
+    visual_unavailable: 'Switch to the visual editor after the JSON is valid',
+    visual: 'Visual',
+    fields_summary: '{count} fields · Root Object',
+    json_valid: 'Valid JSON · Root Object',
+    chars: '{count} characters',
+    issue_location: ' (line {line}, column {column})',
+  },
+} as const
+
+type SchemaEditorMessageKey = keyof typeof messages['zh-CN']
+type SchemaEditorTranslate = Translate<SchemaEditorMessageKey>
+
+const translateDefault: SchemaEditorTranslate = (key, params) => {
+  const template = messages['zh-CN'][key]
+  if (params === undefined) return template
+  return template.replace(/\{(\w+)\}/g, (match, name: string) => {
+    const value = params[name]
+    return value === undefined ? match : String(value)
+  })
+}
+
+const NODE_TYPES: ReadonlyArray<{ readonly value: SchemaNodeType; readonly labelKey: SchemaEditorMessageKey }> = [
+  { value: 'string', labelKey: 'type_string' },
+  { value: 'number', labelKey: 'type_number' },
+  { value: 'integer', labelKey: 'type_integer' },
+  { value: 'boolean', labelKey: 'type_boolean' },
+  { value: 'object', labelKey: 'type_object' },
+  { value: 'array', labelKey: 'type_array' },
 ]
 
 const NODE_TYPE_SET = new Set<SchemaNodeType>(NODE_TYPES.map(item => item.value))
@@ -323,16 +417,16 @@ function positionFromError(message: string, source: string): Pick<JsonSchemaIssu
   return { line: lines.length, column: lines[lines.length - 1].length + 1 }
 }
 
-function friendlyJsonError(message: string): string {
-  if (/double-quoted property name|property name/i.test(message)) return '属性名必须使用双引号'
-  if (/unexpected end|unterminated/i.test(message)) return 'JSON 内容尚未闭合'
-  if (/expected ','|after property value/i.test(message)) return '属性值后需要逗号或右花括号'
-  if (/expected ':'|after property key/i.test(message)) return '属性名后需要冒号'
-  if (/unexpected token|unexpected character/i.test(message)) return '存在无法解析的字符'
+function friendlyJsonError(message: string, t: SchemaEditorTranslate): string {
+  if (/double-quoted property name|property name/i.test(message)) return t('error_double_quoted')
+  if (/unexpected end|unterminated/i.test(message)) return t('error_unclosed')
+  if (/expected ','|after property value/i.test(message)) return t('error_missing_comma')
+  if (/expected ':'|after property key/i.test(message)) return t('error_missing_colon')
+  if (/unexpected token|unexpected character/i.test(message)) return t('error_invalid_character')
   return message.replace(/\s*in JSON at position \d+.*$/i, '')
 }
 
-function parseSchema(source: string): JsonSchemaParseResult {
+function parseSchema(source: string, t: SchemaEditorTranslate = translateDefault): JsonSchemaParseResult {
   if (!source.trim()) return { value: {}, issue: null }
 
   let parsed: unknown
@@ -343,7 +437,7 @@ function parseSchema(source: string): JsonSchemaParseResult {
     return {
       value: null,
       issue: {
-        message: friendlyJsonError(message),
+        message: friendlyJsonError(message, t),
         ...positionFromError(message, source),
       },
     }
@@ -352,7 +446,7 @@ function parseSchema(source: string): JsonSchemaParseResult {
   if (!isRecord(parsed)) {
     return {
       value: null,
-      issue: { message: 'Schema 根节点必须是一个 JSON 对象（Object）' },
+      issue: { message: t('error_root_object') },
     }
   }
 
@@ -368,13 +462,14 @@ interface NodeCardProps {
   readonly node: SchemaNode
   readonly index: number
   readonly disabled?: boolean
+  readonly t: SchemaEditorTranslate
   readonly onBlur?: () => void
   readonly onChange: (patch: Partial<SchemaNode>) => void
   readonly onRemove: () => void
 }
 
 function NodeCard(props: NodeCardProps) {
-  const { node, index, disabled, onBlur, onChange, onRemove } = props
+  const { node, index, disabled, t, onBlur, onChange, onRemove } = props
   const [enumOpen, setEnumOpen] = React.useState(false)
   const [itemEnumOpen, setItemEnumOpen] = React.useState(false)
   const placeholder = `field_${index + 1}`
@@ -393,7 +488,7 @@ function NodeCard(props: NodeCardProps) {
           onBlur={onBlur}
           disabled={disabled}
           placeholder={placeholder}
-          aria-label="字段名"
+          aria-label={t('field_name')}
           spellCheck={false}
           className="h-7 min-w-0 flex-1 bg-(--cf-surface-fill) px-2 font-mono text-ui-xs shadow-none"
         />
@@ -408,7 +503,7 @@ function NodeCard(props: NodeCardProps) {
           <SelectContent>
             {NODE_TYPES.map(type => (
               <SelectItem key={type.value} value={type.value} className="text-ui-xs">
-                {type.label}
+                {t(type.labelKey)}
               </SelectItem>
             ))}
           </SelectContent>
@@ -419,7 +514,7 @@ function NodeCard(props: NodeCardProps) {
           size="icon-xs"
           disabled={disabled}
           onClick={onRemove}
-          aria-label={`删除字段 ${node.name || placeholder}`}
+          aria-label={t('delete_field', { name: node.name || placeholder })}
           className="shrink-0 text-muted-foreground hover:text-destructive"
         >
           <Trash2Icon />
@@ -440,15 +535,15 @@ function NodeCard(props: NodeCardProps) {
           )}
         >
           {node.required && <CheckIcon className="size-3" aria-hidden="true" />}
-          必填
+          {t('required')}
         </button>
         <Input
           value={node.description}
           onChange={event => onChange({ description: event.target.value })}
           onBlur={onBlur}
           disabled={disabled}
-          placeholder="字段描述（可选）"
-          aria-label="字段描述"
+          placeholder={t('field_description_placeholder')}
+          aria-label={t('field_description')}
           className="h-7 min-w-0 flex-1 bg-(--cf-surface-fill) px-2 text-ui-xs shadow-none"
         />
         {supportsEnum && (
@@ -464,7 +559,7 @@ function NodeCard(props: NodeCardProps) {
                 : 'bg-(--cf-surface-fill) text-muted-foreground hover:text-foreground',
             )}
           >
-            枚举
+            {t('enum')}
           </button>
         )}
       </div>
@@ -476,9 +571,9 @@ function NodeCard(props: NodeCardProps) {
           onBlur={onBlur}
           disabled={disabled}
           placeholder={node.type === 'array' || node.type === 'object'
-            ? '每行一个 JSON 枚举值'
-            : '每行一个枚举值'}
-          aria-label="枚举值"
+            ? t('enum_placeholder_json')
+            : t('enum_placeholder')}
+          aria-label={t('enum_values')}
           spellCheck={false}
           className="mt-1.5 min-h-14 bg-(--cf-surface-fill) px-2 py-1.5 font-mono text-ui-xs shadow-none"
         />
@@ -488,7 +583,7 @@ function NodeCard(props: NodeCardProps) {
         <div className="mt-2 rounded-(--radius-ui-sm) border border-dashed border-border bg-(--cf-surface-recessed) p-2">
           {node.type === 'array' && (
             <div className="mb-2 flex items-center gap-2">
-              <span className="text-ui-2xs text-muted-foreground">数组元素类型</span>
+              <span className="text-ui-2xs text-muted-foreground">{t('array_item_type')}</span>
               <Select
                 value={node.itemType}
                 disabled={disabled}
@@ -500,7 +595,7 @@ function NodeCard(props: NodeCardProps) {
                 <SelectContent>
                   {NODE_TYPES.map(type => (
                     <SelectItem key={type.value} value={type.value} className="text-ui-xs">
-                      {type.label}
+                      {t(type.labelKey)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -518,7 +613,7 @@ function NodeCard(props: NodeCardProps) {
                       : 'bg-(--cf-surface-fill) text-muted-foreground hover:text-foreground',
                   )}
                 >
-                  元素枚举
+                  {t('item_enum')}
                 </button>
               )}
             </div>
@@ -529,8 +624,8 @@ function NodeCard(props: NodeCardProps) {
               onChange={event => onChange({ itemEnumText: event.target.value })}
               onBlur={onBlur}
               disabled={disabled}
-              placeholder="每行一个元素枚举值"
-              aria-label="数组元素枚举值"
+              placeholder={t('item_enum_placeholder')}
+              aria-label={t('item_enum_values')}
               spellCheck={false}
               className="mb-2 min-h-14 bg-(--cf-surface-fill) px-2 py-1.5 font-mono text-ui-xs shadow-none"
             />
@@ -539,6 +634,7 @@ function NodeCard(props: NodeCardProps) {
             <NodeList
               nodes={node.type === 'array' ? node.itemChildren : node.children}
               disabled={disabled}
+              t={t}
               onBlur={onBlur}
               onChange={children => onChange(node.type === 'array' ? { itemChildren: children } : { children })}
             />
@@ -552,12 +648,13 @@ function NodeCard(props: NodeCardProps) {
 interface NodeListProps {
   readonly nodes: readonly SchemaNode[]
   readonly disabled?: boolean
+  readonly t: SchemaEditorTranslate
   readonly onBlur?: () => void
   readonly onChange: (nodes: SchemaNode[]) => void
 }
 
 function NodeList(props: NodeListProps) {
-  const { nodes, disabled, onBlur, onChange } = props
+  const { nodes, disabled, t, onBlur, onChange } = props
 
   return (
     <div className="space-y-1.5">
@@ -567,6 +664,7 @@ function NodeList(props: NodeListProps) {
           node={node}
           index={index}
           disabled={disabled}
+          t={t}
           onBlur={onBlur}
           onChange={(patch) => {
             onChange(nodes.map(item => item.id === node.id ? { ...item, ...patch } : item))
@@ -583,7 +681,7 @@ function NodeList(props: NodeListProps) {
         className="h-7 gap-1.5 px-2 text-ui-xs text-muted-foreground hover:text-foreground"
       >
         <PlusIcon className="size-3.5" aria-hidden="true" />
-        添加字段
+        {t('add_field')}
       </Button>
     </div>
   )
@@ -598,6 +696,7 @@ interface JsonModeProps {
   readonly disabled?: boolean
   readonly placeholder?: string
   readonly minHeight: number
+  readonly t: SchemaEditorTranslate
   readonly parseResult: JsonSchemaParseResult
   readonly ariaDescribedBy?: string
   readonly ariaInvalid?: boolean
@@ -613,6 +712,7 @@ function JsonModeEditor(props: JsonModeProps) {
     disabled,
     placeholder,
     minHeight,
+    t,
     parseResult,
     ariaDescribedBy,
     ariaInvalid,
@@ -684,11 +784,11 @@ function JsonModeEditor(props: JsonModeProps) {
           size="xs"
           disabled={disabled || Boolean(parseResult.issue)}
           onClick={() => runTransform('format')}
-          title="格式化 JSON"
+          title={t('format_json')}
           className="gap-1"
         >
           <SparklesIcon />
-          格式化
+          {t('format')}
         </Button>
         <Button
           type="button"
@@ -696,8 +796,8 @@ function JsonModeEditor(props: JsonModeProps) {
           size="icon-xs"
           disabled={disabled || Boolean(parseResult.issue)}
           onClick={() => runTransform('compact')}
-          aria-label="压缩 JSON"
-          title="压缩 JSON"
+          aria-label={t('compact_json')}
+          title={t('compact_json')}
         >
           <Minimize2Icon />
         </Button>
@@ -729,8 +829,9 @@ export function JsonSchemaEditor(props: JsonSchemaEditorProps) {
     'aria-describedby': ariaDescribedBy,
     'aria-invalid': ariaInvalid,
   } = props
+  const t = useTranslate(messages)
 
-  const parseResult = React.useMemo(() => parseSchema(value), [value])
+  const parseResult = React.useMemo(() => parseSchema(value, t), [t, value])
   const [mode, setMode] = React.useState<EditorMode>('visual')
   const [root, setRoot] = React.useState<SchemaRoot>(() => schemaToRoot(parseResult.value ?? {}))
   const lastValueRef = React.useRef(value)
@@ -738,10 +839,10 @@ export function JsonSchemaEditor(props: JsonSchemaEditorProps) {
   // 外部重置（表单 reset / 回填）时重建可视化树；自己发出的值不重复解析
   React.useEffect(() => {
     if (value === lastValueRef.current) return
-    const result = parseSchema(value)
+    const result = parseSchema(value, t)
     if (result.value) setRoot(schemaToRoot(result.value))
     lastValueRef.current = value
-  }, [value])
+  }, [t, value])
 
   const commit = (next: SchemaRoot) => {
     setRoot(next)
@@ -773,7 +874,7 @@ export function JsonSchemaEditor(props: JsonSchemaEditorProps) {
         </span>
         <div
           role="group"
-          aria-label="Schema 编辑模式"
+          aria-label={t('schema_edit_mode')}
           className="flex shrink-0 items-center gap-0.5 rounded-(--radius-ui-sm) bg-(--cf-surface-fill) p-0.5"
         >
           <button
@@ -781,13 +882,13 @@ export function JsonSchemaEditor(props: JsonSchemaEditorProps) {
             aria-pressed={mode === 'visual'}
             disabled={disabled || (!canSwitchToVisual && mode !== 'visual')}
             onClick={() => setMode('visual')}
-            title={canSwitchToVisual ? '可视化编辑' : 'JSON 有效后才能切换到可视化'}
+            title={canSwitchToVisual ? t('visual_edit') : t('visual_unavailable')}
             className={mode === 'visual'
               ? 'inline-flex h-6 items-center gap-1 rounded-(--radius-ui-2xs) bg-background px-2 text-ui-2xs font-medium text-foreground shadow-[0_0_0_1px_var(--cf-line-overlay)]'
               : 'inline-flex h-6 items-center gap-1 rounded-(--radius-ui-2xs) px-2 text-ui-2xs text-muted-foreground transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50'}
           >
             <ListTreeIcon className="size-3" aria-hidden="true" />
-            可视化
+            {t('visual')}
           </button>
           <button
             type="button"
@@ -809,6 +910,7 @@ export function JsonSchemaEditor(props: JsonSchemaEditorProps) {
           <NodeList
             nodes={root.nodes}
             disabled={disabled}
+            t={t}
             onBlur={onBlur}
             onChange={nodes => commit({ ...root, nodes: updateNodesTree(root.nodes, nodes) })}
           />
@@ -823,6 +925,7 @@ export function JsonSchemaEditor(props: JsonSchemaEditorProps) {
           disabled={disabled}
           placeholder={placeholder}
           minHeight={minHeight}
+          t={t}
           parseResult={parseResult}
           ariaDescribedBy={ariaDescribedBy}
           ariaInvalid={ariaInvalid}
@@ -841,7 +944,12 @@ export function JsonSchemaEditor(props: JsonSchemaEditorProps) {
             <AlertCircleIcon className="size-3.5 shrink-0" aria-hidden="true" />
             <span className="min-w-0 flex-1 truncate">
               {parseResult.issue.message}
-              {parseResult.issue.line ? `（第 ${parseResult.issue.line} 行，第 ${parseResult.issue.column} 列）` : ''}
+              {parseResult.issue.line
+                ? t('issue_location', {
+                    line: parseResult.issue.line,
+                    column: parseResult.issue.column ?? 0,
+                  })
+                : ''}
             </span>
           </>
         ) : (
@@ -849,10 +957,10 @@ export function JsonSchemaEditor(props: JsonSchemaEditorProps) {
             <CheckCircle2Icon className="size-3.5 shrink-0 text-[var(--success)]" aria-hidden="true" />
             <span className="min-w-0 flex-1">
               {mode === 'visual'
-                ? `${countNodes(root.nodes)} 个字段 · 根节点 Object`
-                : 'JSON 有效 · 根节点 Object'}
+                ? t('fields_summary', { count: countNodes(root.nodes) })
+                : t('json_valid')}
             </span>
-            {mode === 'json' && <span className="shrink-0 tabular-nums">{value.length} 字符</span>}
+            {mode === 'json' && <span className="shrink-0 tabular-nums">{t('chars', { count: value.length })}</span>}
           </>
         )}
       </div>

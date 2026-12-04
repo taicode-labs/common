@@ -74,6 +74,21 @@ describe('GanttChart', () => {
     expect(screen.getByText('今天')).toBeInTheDocument()
   })
 
+  it('将页脚固定在滚动区域之外', () => {
+    const { container } = render(
+      <GanttChart
+        groups={makeGroups()}
+        range={range}
+        now={new Date(2026, 11, 3)}
+        footer={<div>共 2 条</div>}
+      />,
+    )
+
+    const footer = screen.getByText('共 2 条')
+    expect(container.querySelector('[data-slot="gantt-footer"]')).toContainElement(footer)
+    expect(container.querySelector('[data-slot="gantt-scroll"]')).not.toContainElement(footer)
+  })
+
   it('数据为空时展示占位文案', () => {
     render(<GanttChart groups={[]} range={range} />)
     expect(screen.getByText('当前范围内没有可展示的安排')).toBeInTheDocument()

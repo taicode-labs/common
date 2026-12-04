@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import { Check } from 'lucide-react'
-import { zhCN } from 'react-day-picker/locale'
 
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 import { Button } from '../../ui/button.js'
@@ -10,10 +9,13 @@ import { createFuzzySearch } from '../../utils/fuzzy/index.js'
 import { useDebouncedCallback } from '../../hooks/use-debounced-callback/index.js'
 import { Switch } from '../../ui/switch.js'
 import { DateRangePicker } from '../date-range-picker/index.js'
+import { useDayPickerLocale } from '../date-range-picker/use-day-picker-locale.js'
+import { useTranslate } from '../../core/use-translate.js'
 
 import type { ReactElement, ReactNode } from 'react'
 import type { Locale } from 'react-day-picker'
 import type { DateRangePreset, DateRangeValue } from '../date-range-picker/index.js'
+import { filterBarMessages } from './messages.js'
 
 /** 下拉筛选项；`value` 交给业务状态持有，组件只负责显示与回调 */
 export interface SelectOption<T extends string = string> {
@@ -39,7 +41,9 @@ export interface TextFilterEditorProps {
  * 回车、关闭浮层或卸载组件时会立即提交最后一次草稿，保证不丢条件。
  */
 export function TextFilterEditor(props: TextFilterEditorProps): ReactElement {
-  const { value, onChange, close, placeholder = '输入关键词', debounceMs } = props
+  const { value, onChange, close, placeholder, debounceMs } = props
+  const t = useTranslate(filterBarMessages)
+  const effectivePlaceholder = placeholder ?? t('input_keyword')
   const [draft, setDraft] = useState(value)
   const debouncedChange = useDebouncedCallback(onChange, debounceMs)
 
@@ -56,8 +60,8 @@ export function TextFilterEditor(props: TextFilterEditorProps): ReactElement {
     <Input
       autoFocus
       value={draft}
-      placeholder={placeholder}
-      aria-label={placeholder}
+      placeholder={effectivePlaceholder}
+      aria-label={effectivePlaceholder}
       className="h-8 w-full"
       onChange={(event) => {
         const next = event.target.value
@@ -80,7 +84,8 @@ export interface DateFilterEditorProps {
 
 /** 单日期筛选编辑器：选中即收起 */
 export function DateFilterEditor(props: DateFilterEditorProps): ReactElement {
-  const { value, onChange, close, locale = zhCN } = props
+  const { value, onChange, close, locale: requestedLocale } = props
+  const locale = useDayPickerLocale(requestedLocale)
   return (
     <Calendar
       autoFocus
@@ -119,11 +124,12 @@ export function DateRangeFilterEditor(props: DateRangeFilterEditorProps): ReactE
     value,
     onChange,
     close,
-    locale = zhCN,
+    locale: requestedLocale,
     maxDays,
     disableFuture = false,
     presets,
   } = props
+  const locale = useDayPickerLocale(requestedLocale)
 
   return (
     <DateRangePicker
@@ -155,12 +161,13 @@ interface OptionSearchProps {
 }
 
 function OptionSearch(props: OptionSearchProps): ReactElement {
+  const t = useTranslate(filterBarMessages)
   return (
     <Input
       autoFocus
       value={props.value}
-      placeholder="搜索选项"
-      aria-label="搜索选项"
+      placeholder={t('search_options')}
+      aria-label={t('search_options')}
       className="h-8"
       onChange={(event) => { props.onChange(event.target.value) }}
     />
@@ -234,6 +241,7 @@ function OptionList<T extends string>(props: OptionListProps<T>): ReactElement {
 /** 单选筛选编辑器：点中选项即收起；支持可选的「全部」项与搜索 */
 export function SelectFilterEditor<T extends string>(props: SelectFilterEditorProps<T>): ReactElement {
   const { options, value, onChange, close, searchable = false, allLabel } = props
+  const t = useTranslate(filterBarMessages)
   const [query, setQuery] = useState('')
   const matched = matchOptions(options, query)
 
@@ -259,7 +267,7 @@ export function SelectFilterEditor<T extends string>(props: SelectFilterEditorPr
             onChange(option.value)
             close()
           }}
-          emptyText="没有匹配项"
+          emptyText={t('no_match')}
         />
       </div>
     </div>
@@ -277,6 +285,7 @@ export interface MultiSelectFilterEditorProps<T extends string> {
 /** 多选筛选编辑器：点选不收起，可在浮层内继续挑选、搜索和清空 */
 export function MultiSelectFilterEditor<T extends string>(props: MultiSelectFilterEditorProps<T>): ReactElement {
   const { options, value, onChange, close, searchable = false } = props
+  const t = useTranslate(filterBarMessages)
   const [query, setQuery] = useState('')
   const matched = matchOptions(options, query)
 
@@ -296,11 +305,13 @@ export function MultiSelectFilterEditor<T extends string>(props: MultiSelectFilt
           options={matched}
           isSelected={(option) => value.includes(option.value)}
           onPick={toggle}
-          emptyText="没有匹配项"
+          emptyText={t('no_match')}
         />
       </div>
       <div className="flex items-center justify-between border-t border-border pt-1.5">
-        <span className="px-2 text-xs text-muted-foreground">已选 {value.length} 项</span>
+        <span className="px-2 text-xs text-muted-foreground">
+          {t('selected_count', { count: value.length })}
+        </span>
         <div className="flex items-center gap-1">
           <Button
             type="button"
@@ -309,9 +320,9 @@ export function MultiSelectFilterEditor<T extends string>(props: MultiSelectFilt
             disabled={value.length === 0}
             onClick={() => { onChange([]) }}
           >
-            清空
+            {t('clear')}
           </Button>
-          <Button type="button" variant="secondary" size="xs" onClick={close}>完成</Button>
+          <Button type="button" variant="secondary" size="xs" onClick={close}>{t('done')}</Button>
         </div>
       </div>
     </div>
@@ -337,6 +348,7 @@ export interface SortFilterEditorProps<T extends string> {
 /** 排序筛选编辑器：选字段即收起，方向切换留在浮层里便于反复比较 */
 export function SortFilterEditor<T extends string>(props: SortFilterEditorProps<T>): ReactElement {
   const { options, value, onChange, close, defaultDirection = 'asc' } = props
+  const t = useTranslate(filterBarMessages)
   const direction = value?.direction ?? defaultDirection
 
   const pickDirection = (next: SortDirection): void => {
@@ -355,11 +367,11 @@ export function SortFilterEditor<T extends string>(props: SortFilterEditorProps<
             onChange({ key: option.value, direction })
             close()
           }}
-          emptyText="没有可排序字段"
+          emptyText={t('no_sortable_fields')}
         />
       </div>
       <div className="flex items-center justify-between border-t border-border pt-1.5">
-        <span className="px-2 text-xs text-muted-foreground">方向</span>
+        <span className="px-2 text-xs text-muted-foreground">{t('direction')}</span>
         <div className="flex items-center gap-1">
           <Button
             type="button"
@@ -368,7 +380,7 @@ export function SortFilterEditor<T extends string>(props: SortFilterEditorProps<
             aria-pressed={direction === 'asc'}
             onClick={() => { pickDirection('asc') }}
           >
-            升序
+            {t('ascending')}
           </Button>
           <Button
             type="button"
@@ -377,7 +389,7 @@ export function SortFilterEditor<T extends string>(props: SortFilterEditorProps<
             aria-pressed={direction === 'desc'}
             onClick={() => { pickDirection('desc') }}
           >
-            降序
+            {t('descending')}
           </Button>
         </div>
       </div>

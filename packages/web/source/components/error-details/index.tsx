@@ -11,8 +11,26 @@ import {
   DialogHeader,
   DialogTitle,
 } from '../../ui/dialog.js'
+import { useTranslate } from '../../core/use-translate.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 import { JsonView } from '../json-view/index.js'
+
+const messages = {
+  'zh-CN': {
+    fallback_message: '请求失败，请稍后重试。',
+    default_title: '请求失败',
+    view_details: '查看错误详情',
+    technical_description: '技术详情用于排查接口、鉴权或数据问题；不会改变当前页面状态。',
+    close: '关闭',
+  },
+  'en-US': {
+    fallback_message: 'The request failed. Please try again.',
+    default_title: 'Request failed',
+    view_details: 'View error details',
+    technical_description: 'Technical details help diagnose API, authentication, or data issues. They do not change the current page state.',
+    close: 'Close',
+  },
+} as const
 
 export interface ErrorDetailsProps {
   /** 原始错误对象；不要提前转成字符串，否则弹窗里会丢失 type / context / stack */
@@ -36,12 +54,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }
 
-function errorMessage(error: unknown): string {
+function errorMessage(error: unknown, fallback: string): string {
   if (isRecord(error) && typeof error.message === 'string' && error.message.trim() !== '') {
     return error.message.trim()
   }
   if (typeof error === 'string' && error.trim() !== '') return error.trim()
-  return '请求失败，请稍后重试。'
+  return fallback
 }
 
 function safeValue(value: unknown, seen: WeakSet<object>, depth: number): unknown {
@@ -98,15 +116,16 @@ export function serializeErrorForDetails(error: unknown): unknown {
  * 摘要只占用一行，管理员需要排查时可点 `{...}` 查看类型、上下文、cause、stack。
  */
 export function ErrorDetails(props: ErrorDetailsProps): ReactNode {
+  const t = useTranslate(messages)
   const {
     error,
-    title = '请求失败',
+    title = t('default_title'),
     description,
     action,
     className,
   } = props
   const [open, setOpen] = useState(false)
-  const message = errorMessage(error)
+  const message = errorMessage(error, t('fallback_message'))
   const serialized = serializeErrorForDetails(error)
 
   return (
@@ -132,8 +151,8 @@ export function ErrorDetails(props: ErrorDetailsProps): ReactNode {
             variant="ghost"
             size="icon-xs"
             className="text-[var(--cf-danger)] hover:bg-[color-mix(in_oklab,var(--cf-danger)_12%,transparent)] hover:text-[var(--cf-danger)]"
-            aria-label="查看错误详情"
-            title="查看错误详情"
+            aria-label={t('view_details')}
+            title={t('view_details')}
             onClick={() => setOpen(true)}
           >
             <BracesIcon aria-hidden="true" />
@@ -146,7 +165,7 @@ export function ErrorDetails(props: ErrorDetailsProps): ReactNode {
           <DialogHeader>
             <DialogTitle>{title}</DialogTitle>
             <DialogDescription>
-              技术详情用于排查接口、鉴权或数据问题；不会改变当前页面状态。
+              {t('technical_description')}
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="space-y-3">
@@ -156,7 +175,7 @@ export function ErrorDetails(props: ErrorDetailsProps): ReactNode {
             <JsonView value={serialized} readonly minHeight={180} className="max-h-[52vh]" />
           </DialogBody>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setOpen(false)}>关闭</Button>
+            <Button variant="outline" onClick={() => setOpen(false)}>{t('close')}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

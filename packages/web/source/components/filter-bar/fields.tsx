@@ -41,8 +41,8 @@ function formatDateRange(value: DateRangeValue): string {
   const from = value.from === undefined ? undefined : formatFilterDate(value.from)
   const to = value.to === undefined ? undefined : formatFilterDate(value.to)
   if (from !== undefined && to !== undefined) return `${from} ~ ${to}`
-  if (from !== undefined) return `${from} 起`
-  if (to !== undefined) return `截至 ${to}`
+  if (from !== undefined) return `${from} ~`
+  if (to !== undefined) return `~ ${to}`
   return ''
 }
 
@@ -62,14 +62,14 @@ export function createTextFilterField(options: TextFilterFieldOptions): FilterFi
     ...base,
     active: trimmed !== '',
     summary: trimmed,
-    placeholder: base.placeholder ?? '输入关键词',
+    placeholder: base.placeholder,
     onRemove: () => { onChange('') },
     renderEditor: (close): ReactElement => (
       <TextFilterEditor
         value={value}
         onChange={onChange}
         close={close}
-        placeholder={inputPlaceholder ?? '输入关键词'}
+        placeholder={inputPlaceholder}
         debounceMs={debounceMs}
       />
     ),
@@ -91,7 +91,7 @@ export function createDateFilterField(options: DateFilterFieldOptions): FilterFi
     ...base,
     active: value !== undefined,
     summary: value === undefined ? '' : format(value),
-    placeholder: base.placeholder ?? '选择日期',
+    placeholder: base.placeholder,
     onRemove: () => { onChange(undefined) },
     renderEditor: (close): ReactElement => (
       <DateFilterEditor value={value} onChange={onChange} close={close} locale={locale} />
@@ -127,7 +127,7 @@ export function createDateRangeFilterField(options: DateRangeFilterFieldOptions)
     ...base,
     active,
     summary: active && value !== undefined ? format(value) : '',
-    placeholder: base.placeholder ?? '选择时间范围',
+    placeholder: base.placeholder,
     editorWidth: base.editorWidth ?? 620,
     editorFlush: true,
     onRemove: () => { onChange(undefined) },
@@ -164,7 +164,7 @@ export function createSelectFilterField<T extends string>(options: SelectFilterF
     ...base,
     active: value !== undefined,
     summary: selected?.summary ?? selected?.label ?? '',
-    placeholder: base.placeholder ?? allLabel ?? '全部',
+    placeholder: base.placeholder ?? allLabel,
     onRemove: () => { onChange(undefined) },
     onAdd: first === undefined ? undefined : () => { onChange(first.value) },
     renderEditor: (close): ReactElement => (
@@ -184,9 +184,9 @@ function summarizeSelection<T extends string>(options: readonly SelectOption<T>[
   const labels = options
     .filter((option) => value.includes(option.value))
     .map((option) => option.label)
-  if (labels.length === 0) return value.length === 0 ? '' : `${value.length} 项`
-  if (labels.length <= 2) return labels.join('、')
-  return `${labels.slice(0, 2).join('、')} 等 ${labels.length} 项`
+  if (labels.length === 0) return value.length === 0 ? '' : String(value.length)
+  if (labels.length <= 2) return labels.join(', ')
+  return `${labels.slice(0, 2).join(', ')} +${labels.length - 2}`
 }
 
 export interface MultiSelectFilterFieldOptions<T extends string> extends FilterFieldBaseOptions {
@@ -206,7 +206,7 @@ export function createMultiSelectFilterField<T extends string>(
     ...base,
     active: value.length > 0,
     summary: summarizeSelection(items, value),
-    placeholder: base.placeholder ?? '全部',
+    placeholder: base.placeholder,
     onRemove: () => { onChange([]) },
     renderEditor: (close): ReactElement => (
       <MultiSelectFilterEditor
@@ -226,11 +226,20 @@ export interface SortFilterFieldOptions<T extends string> extends FilterFieldBas
   onChange(value: SortValue<T> | undefined): void
   /** 加入条件时使用的方向 */
   defaultDirection?: SortDirection
+  /** 摘要里的方向文案；不传时使用与语言无关的方向箭头 */
+  directionLabels?: Readonly<Record<SortDirection, string>>
 }
 
 /** 排序条件：`undefined` 表示沿用数据源顺序；加入时默认选中第一个字段 */
 export function createSortFilterField<T extends string>(options: SortFilterFieldOptions<T>): FilterFieldDef {
-  const { value, options: items, onChange, defaultDirection = 'asc', ...base } = options
+  const {
+    value,
+    options: items,
+    onChange,
+    defaultDirection = 'asc',
+    directionLabels = { asc: '↑', desc: '↓' },
+    ...base
+  } = options
   const selected = items.find((item) => item.value === value?.key)
   const first = items[0]
 
@@ -239,8 +248,8 @@ export function createSortFilterField<T extends string>(options: SortFilterField
     active: value !== undefined,
     summary: selected === undefined || value === undefined
       ? ''
-      : `${selected.label} ${value.direction === 'asc' ? '升序' : '降序'}`,
-    placeholder: base.placeholder ?? '选择排序',
+      : `${selected.label} ${directionLabels[value.direction]}`,
+    placeholder: base.placeholder,
     onRemove: () => { onChange(undefined) },
     onAdd: first === undefined
       ? undefined
@@ -273,8 +282,8 @@ export function createSwitchFilterField(options: SwitchFilterFieldOptions): Filt
   const {
     checked,
     onChange,
-    summaryOn = '已开启',
-    summaryOff = '已关闭',
+    summaryOn = '✓',
+    summaryOff = '',
     switchLabel,
     ...base
   } = options

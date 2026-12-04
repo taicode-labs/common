@@ -2,6 +2,12 @@ import React, { useEffect, useRef } from 'react'
 import { toast, Toaster as SonnerToaster } from 'sonner'
 import { SystemError, UserError } from '@taicode/common-base'
 import { ErrorDetails } from '../error-details/index.js'
+import { useTranslate } from '../../core/use-translate.js'
+
+const defaultMessages = {
+  'zh-CN': { default_error: '操作失败' },
+  'en-US': { default_error: 'Operation failed' },
+} as const
 
 export interface ToastCatcherProps {
   defaultMessage?: string
@@ -11,6 +17,7 @@ export interface ToastCatcherProps {
 
 /** 自动捕获和处理异步错误，无法识别的错误会保持原样 */
 export function Toaster(props: ToastCatcherProps) {
+  const t = useTranslate(defaultMessages)
   const addEventListened = useRef(false)
   const { messages = {}, defaultMessage } = props
   const handledErrors = useRef(new WeakSet<Error>())
@@ -29,8 +36,8 @@ export function Toaster(props: ToastCatcherProps) {
       const currentMessages = messagesRef.current
       const currentDefaultMessage = defaultMessageRef.current
       const title = (SystemError.is(errorObject) || UserError.is(errorObject))
-        ? currentMessages[errorObject.type] ?? currentDefaultMessage ?? '操作失败'
-        : currentDefaultMessage ?? '操作失败'
+        ? currentMessages[errorObject.type] ?? currentDefaultMessage ?? t('default_error')
+        : currentDefaultMessage ?? t('default_error')
       toast.error(
         <ErrorDetails
           error={errorObject}
@@ -92,7 +99,7 @@ export function Toaster(props: ToastCatcherProps) {
       addEventListened.current = false
       handledErrors.current = new WeakSet<Error>()
     }
-  }, [])
+  }, [t])
 
   return (
     <>

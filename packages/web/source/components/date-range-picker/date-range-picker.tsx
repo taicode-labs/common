@@ -1,6 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { XIcon } from 'lucide-react'
-import { zhCN } from 'react-day-picker/locale'
 
 import { useTranslate } from '../../core/use-translate.js'
 import { Button } from '../../ui/button.js'
@@ -19,6 +18,7 @@ import {
   mergeSelectedDay,
   sameCalendarDay,
 } from './utils.js'
+import { useDayPickerLocale } from './use-day-picker-locale.js'
 
 import type { ReactElement, RefObject } from 'react'
 import type { DateRange, Locale } from 'react-day-picker'
@@ -116,7 +116,7 @@ export function DateRangePicker(props: DateRangePickerProps): ReactElement {
     value,
     onChange,
     onClose,
-    locale = zhCN,
+    locale: requestedLocale,
     maxDays,
     disableFuture = false,
     presets,
@@ -125,6 +125,7 @@ export function DateRangePicker(props: DateRangePickerProps): ReactElement {
     className,
   } = props
   const t = useTranslate(messages)
+  const locale = useDayPickerLocale(requestedLocale)
   const [containerRef, containerWidth] = useContainerWidth()
   const [draft, setDraft] = useState<DateRangeValue | undefined>(value)
 

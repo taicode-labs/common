@@ -2,6 +2,7 @@ import '@testing-library/jest-dom/vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
+import { WebI18nProvider } from '../../core/i18n.js'
 import { DateRangePicker } from './date-range-picker.js'
 import { DateRangePresetSelect } from './date-range-preset-select.js'
 
@@ -125,6 +126,21 @@ describe('DateRangePicker', () => {
     expect(range.from.getDate()).toBe(1)
     expect(range.to.getMonth()).toBe(10)
     expect(range.to.getDate()).toBe(30)
+  })
+
+  it('英文应用自动切换预设和日历语言', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 11, 3, 10, 30))
+
+    render(
+      <WebI18nProvider config={{ defaultLocale: 'en-US' }}>
+        <DateRangePicker value={undefined} onChange={vi.fn()} />
+      </WebI18nProvider>,
+    )
+
+    expect(screen.getByRole('navigation', { name: 'Quick ranges' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Today' })).toBeInTheDocument()
+    expect(screen.getAllByText(/December 2026/).length).toBeGreaterThan(0)
   })
 })
 

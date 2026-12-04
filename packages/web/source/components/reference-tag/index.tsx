@@ -2,7 +2,13 @@ import * as React from 'react'
 import { CheckIcon, ChevronDownIcon, CopyIcon } from 'lucide-react'
 
 import { Popover, PopoverContent, PopoverTrigger } from '../../ui/popover.js'
+import { useTranslate } from '../../core/use-translate.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
+
+const copyMessages = {
+  'zh-CN': { copy: '复制', copied: '已复制' },
+  'en-US': { copy: 'Copy', copied: 'Copied' },
+} as const
 
 /** 引用详情中的一行字段 */
 export interface ReferenceTagDetailField {
@@ -209,6 +215,7 @@ interface ReferenceCopyButtonProps {
 
 function ReferenceCopyButton(props: ReferenceCopyButtonProps) {
   const { label, value } = props
+  const t = useTranslate(copyMessages)
   const [copied, setCopied] = React.useState(false)
 
   const handleCopy = async () => {
@@ -228,7 +235,7 @@ function ReferenceCopyButton(props: ReferenceCopyButtonProps) {
       className="inline-flex h-7 items-center gap-1.5 rounded-(--radius-ui-sm) px-2 text-ui-xs text-muted-foreground outline-none transition-colors hover:bg-(--cf-surface-fill) hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
     >
       {copied ? <CheckIcon className="size-3.5" aria-hidden="true" /> : <CopyIcon className="size-3.5" aria-hidden="true" />}
-      {copied ? '已复制' : (label ?? '复制')}
+      {copied ? t('copied') : (label ?? t('copy'))}
     </button>
   )
 }
