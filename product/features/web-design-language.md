@@ -13,7 +13,7 @@
 | 层 | 用途 | 实现 |
 | --- | --- | --- |
 | 画布 | 页面底 | `bg-background`（纯白/近黑），内容区不加装饰 |
-| 卡片 | 需要被单独识别、可点击的模块 | `SurfaceCardShell / Header / Body`，8px 圆角、1px 边框、极轻环境阴影 |
+| 卡片 | 需要被单独识别、可点击的模块 | `SurfaceCardShell / Header / Body`，12px 外圆角、1px 边框、极轻环境阴影 |
 | 灰面 | 读数、摘要、只读分组 | `<StatGroup>` 或 `bg-muted/50`，无描边 |
 
 判断顺序只有一个问题：**这块内容是否是一个需要被点击/独立打开的模块？**
@@ -25,7 +25,7 @@
 
 - 表单里的字段分组用 `Card variant="plain"`，靠间距分组，不靠第二层边框。
 - 并列的信息块（如配置项概览）用 `Card variant="muted"`。
-- 数据表格、图表、甘特图都基于 `SurfaceCardShell / Header / Body`；工具条使用同一 40px 头部，不要在表格外面再套一层卡片。
+- 数据表格、图表、甘特图都基于 `SurfaceCardShell / Header / Body`；工具条使用同一 44px 头部，不要在表格外面再套一层卡片。
 - 指标一律进 `StatGroup`，**不要给每个数字单独包一张卡片**。这是曾经最严重的层级
   膨胀来源。
 
@@ -79,7 +79,7 @@
 ## 五、单层表面、发丝描边
 
 - 业务页面不自行使用 `shadow-*`。卡片只使用 `surface-card` 提供的 1px 边框与极轻环境阴影；边框由外壳直接绘制，避免 inset 内阴影被 Header/Body 背景覆盖而出现断线。
-- 卡片外圆角、描边、阴影与溢出裁切只能由 `SurfaceCardShell` 持有。`SurfaceCardHeader` / `SurfaceCardBody` 不重复圆角，也不使用 `clip-path` 或叠层伪造圆角。
+- 卡片外圆角、描边、阴影与溢出裁切只能由 `SurfaceCardShell` 持有。`SurfaceCardHeader` / `SurfaceCardBody` 通过 `contentInset` 统一生成 8px 接缝与内容面顶部圆角，业务页面不得自行拼这套样式，也不得使用 `clip-path` 或叠层伪造圆角。
 - 分隔线用 `border-b` / `border-t`，只画在真正的分界处，不要给每行都画框。
 - 圆角：容器 `rounded-xl`，控件 `rounded-md`，胶囊 `rounded-4xl`。同一层级只用一种。
 
@@ -133,11 +133,11 @@
 | B8 | 统一骨架加载，禁止「加载中…」纯文字占位 | `LoadingSkeleton` |
 | B9 | 自身 ID 灰色可复制；引用 ID 彩色可交互；超长 ID 一律截断 | `IdCell`、`EntityReference`、`toShortId` |
 | B10 | 图表图例可点击切换；hover 显示系列名；分类色用 `--chart-cat-*`，**不跟随产品主题色** | `ChartCard`、图表套件 |
-| B11 | 单层卡片表面：8px 圆角、1px 真实边框、极轻环境阴影、40px 标题条。外圆角、边框、阴影与溢出裁切只能由 `SurfaceCardShell` 持有；`SurfaceCardHeader` / `SurfaceCardBody` 不得重复绘制整体圆角或伪造叠层。表格、图表、甘特图必须共用这套基础组件，不得各自拼头部、内容面或使用 `clip-path` 伪造圆角 | `SurfaceCard` / `ChartCard` / `DataTable` / `GanttChart` |
+| B11 | 单层卡片表面：12px 外圆角、1px 真实边框、极轻环境阴影、44px 标题条。外圆角、边框、阴影与溢出裁切只能由 `SurfaceCardShell` 持有；`SurfaceCardHeader` / `SurfaceCardBody` 用 `contentInset` 生成 8px 接缝和内容面顶部圆角，不得让页面自行拼装。表格、图表、甘特图必须共用这套基础组件，不得各自拼头部、内容面或使用 `clip-path` 伪造圆角 | `SurfaceCard` / `ChartCard` / `DataTable` / `GanttChart` |
 | B12 | 复杂详情页用侧边导航，横向 Tabs 只用于简单分类切换 | 页面布局 |
 | B13 | 弹窗统一 header / body / footer 与宽度 token，禁止内容顶边 | `FormDialog` |
 | B14 | 本地搜索统一用 `fuse.js`，并为名称类字段配置更高权重 | `DataTable` 本地筛选、`SearchableSelect` |
-| B15 | 表格筛选工具条与 40px `SurfaceCardHeader` 保持同一固定高度，不因输入框或按钮撑高；控件在固定高度内按视觉重心对齐，禁止用上下 padding、负外边距或内容面叠入伪造居中，并保证并排卡片标题条对齐 | `DataTable`、`SurfaceCardHeader` |
+| B15 | 表格筛选工具条与 44px `SurfaceCardHeader` 保持同一固定高度，不因输入框或按钮撑高；控件在固定高度内按视觉重心对齐，业务页面禁止用上下 padding 或负外边距伪造居中，并保证并排卡片标题条对齐 | `DataTable`、`SurfaceCardHeader` |
 | B16 | 弹出层内的选项宽度必须服从内容区，禁止固定宽度越过 popover padding；hover / focus 背景只能在内容区内 | `FilterBar`、所有 popover/select 选项 |
 | B17 | 页面级的新建、添加、导入、导出、刷新等操作必须放在 `DashboardContent.toolbar`，与刷新等页面动作并列；详情子页可通过页面工具栏 portal 上送，禁止塞进表格头。`DataTable.toolbar` 只承载列设置、局部搜索、批量选择等表格级工具 | `DashboardContent`、`DataTable` |
 | B18 | 导航与面包屑中的每一级路由都必须按当前语言解析；存在对应 locale key 时禁止回退展示 URL slug | `DashboardBreadcrumb`、路由定义 |
@@ -149,9 +149,9 @@
 
 这一节是 B11、B15、B17、B21 的实施说明，页面实现与本节冲突时以本节为准。
 
-1. **表面只有一个所有者。** `SurfaceCardShell` 负责圆角、描边、环境阴影和裁切；`Header` 只负责 40px 标题条与背景，`Body` 只负责内容面、上分隔线和内边距。不得在业务页面复制这些样式。
+1. **表面只有一个所有者。** `SurfaceCardShell` 负责外圆角、描边、环境阴影和裁切；`Header` 负责 44px 标题条与背景，`Body` 通过 `contentInset` 负责内容面顶部圆角、上分隔线、8px 接缝和内边距。不得在业务页面复制这些样式。
 2. **边框只能画一次。** `surface-card` 在外壳上绘制 1px 真实边框；Header/Body 的背景不得覆盖边框。不要用 `inset` 阴影模拟边框，也不要在业务侧再补 `ring` 或 `border`。
-3. **工具条保持固定节奏。** 卡片头固定 40px，内部控件靠 flex 对齐，不用增加头部高度、上下 padding 或负 margin 来“补视觉”。并排卡片的头部必须齐平。
+3. **工具条保持固定节奏。** 卡片头固定 44px，内部控件靠 flex 对齐，不用增加头部高度、上下 padding 或负 margin 来“补视觉”。并排卡片的头部必须齐平。
 4. **页面操作在页面层。** 新建、添加、导入、导出、刷新、清理等动作进入 `DashboardContent.toolbar`；列设置、局部搜索、批量选择等才留在 `DataTable.toolbar`。
 5. **桌面一行，移动端有序换行。** 页面级筛选占剩余宽度，页面操作在桌面同一行右侧对齐；空间不足时筛选与操作分行，但操作组仍右对齐，不产生横向页面溢出。
 6. **筛选状态由路由拥有。** 页面导出 search schema，筛选组件同时接收 `search` 与类型安全的 `updateSearch`；不得在组件里再造一份与 URL 脱离的权威状态。

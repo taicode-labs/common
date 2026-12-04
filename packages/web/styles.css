@@ -506,14 +506,15 @@ html.dark[data-palette="neutral"] {
   /*
    * Cloudflare surface primitives.
    *
-   * `surface-card` is the measured 8px card recipe: white plane, 1px 10% black
-   * ring and a 1px/2px ambient shadow. `surface-bar` is the 0.98 elevated strip
+   * `surface-card` is the 12px card recipe: white plane, 1px 10% black border
+   * and a 1px/2px ambient shadow. `surface-bar` is the 0.98 elevated strip
    * used by card headers and dialog frames.
    */
   .surface-card {
     background-color: var(--cf-surface);
+    background-clip: padding-box;
     border: 1px solid var(--cf-line-overlay);
-    border-radius: var(--radius-ui-md);
+    border-radius: var(--radius-ui-lg);
     box-shadow: 0 1px 2px rgb(0 0 0 / 5%);
   }
 

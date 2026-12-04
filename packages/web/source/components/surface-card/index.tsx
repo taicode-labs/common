@@ -17,22 +17,26 @@ export const SurfaceCardShell = forwardRef<HTMLElement, SurfaceCardShellProps>(
     return (
       <section
         ref={ref}
-        className={mergeClassNames('surface-card flex min-w-0 flex-col overflow-hidden', className)}
+        className={mergeClassNames('surface-card isolate flex min-w-0 flex-col overflow-hidden', className)}
         {...rest}
       />
     )
   },
 )
 
-export type SurfaceCardHeaderProps = ComponentProps<'header'>
+export interface SurfaceCardHeaderProps extends ComponentProps<'header'> {
+  /** 内容面向上嵌入标题条时为接缝预留空间 */
+  readonly contentInset?: boolean
+}
 
 export function SurfaceCardHeader(props: SurfaceCardHeaderProps) {
-  const { className, ...rest } = props
+  const { contentInset = false, className, ...rest } = props
 
   return (
     <header
       className={mergeClassNames(
-        'flex h-10 shrink-0 items-center justify-between gap-3 bg-(--cf-surface-elevated) px-4 py-0',
+        'flex h-11 shrink-0 items-center justify-between gap-3 bg-(--cf-surface-elevated) px-4',
+        contentInset ? 'pb-2' : 'py-0',
         className,
       )}
       {...rest}
@@ -40,15 +44,21 @@ export function SurfaceCardHeader(props: SurfaceCardHeaderProps) {
   )
 }
 
-export type SurfaceCardBodyProps = ComponentProps<'div'>
+export interface SurfaceCardBodyProps extends ComponentProps<'div'> {
+  /** 与标题条重叠 8px，形成内容面的圆角接缝 */
+  readonly contentInset?: boolean
+}
 
 export function SurfaceCardBody(props: SurfaceCardBodyProps) {
-  const { className, ...rest } = props
+  const { contentInset = false, className, ...rest } = props
 
   return (
     <div
       className={mergeClassNames(
-        'min-h-0 flex-1 border-t border-(--cf-line) bg-card px-4 py-4',
+        'min-h-0 flex-1 border-t border-(--cf-line) bg-card',
+        contentInset
+          ? 'relative z-10 -mt-2 rounded-t-(--radius-ui-lg) px-4 pb-4 pt-2 shadow-[0_1px_3px_rgb(0_0_0/0.06)]'
+          : 'px-4 py-4',
         className,
       )}
       {...rest}
@@ -73,7 +83,7 @@ export interface SurfaceCardProps extends Omit<ComponentProps<'section'>, 'title
 /**
  * Dashboard 分区 / 图表的唯一表面。
  *
- * 浅灰标题条 + 白色内容面、8px 圆角、1px 描边、极轻阴影；卡片内部不再套第二层卡片。
+ * 浅灰标题条 + 白色内容面、12px 外圆角、1px 真实边框、极轻阴影；卡片内部不再套第二层卡片。
  * `SectionCard`、`ChartCard` 都基于它，避免各页面自己拼 `h2 + border-b`。
  */
 export const SurfaceCard = forwardRef<HTMLElement, SurfaceCardProps>(function SurfaceCard(props, ref) {
@@ -95,7 +105,7 @@ export const SurfaceCard = forwardRef<HTMLElement, SurfaceCardProps>(function Su
 
   return (
     <SurfaceCardShell ref={ref} className={className} {...rest}>
-      <SurfaceCardHeader className={headerClassName}>
+      <SurfaceCardHeader contentInset className={headerClassName}>
         <div className="flex min-w-0 items-center gap-2">
           {title !== undefined && (
             <h2 className="shrink-0 text-ui-sm font-medium text-muted-foreground">{title}</h2>
@@ -110,7 +120,7 @@ export const SurfaceCard = forwardRef<HTMLElement, SurfaceCardProps>(function Su
           </div>
         )}
       </SurfaceCardHeader>
-      <SurfaceCardBody className={bodyClassName}>
+      <SurfaceCardBody contentInset className={bodyClassName}>
         {children}
       </SurfaceCardBody>
     </SurfaceCardShell>

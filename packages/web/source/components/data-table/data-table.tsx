@@ -559,6 +559,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
     <SurfaceCardShell ref={rootRef} className={mergeClassNames('w-full', className)}>
       {/* 工具条始终使用 SurfaceCardHeader 的固定高度，控件只在内容区垂直居中。 */}
       <SurfaceCardHeader
+        contentInset
         className="flex-nowrap justify-between gap-2 bg-(--cf-surface-recessed) px-3"
       >
         <div className="flex min-w-0 flex-1 items-center gap-2">
@@ -636,7 +637,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
         </div>
       </SurfaceCardHeader>
 
-      <SurfaceCardBody className="overflow-hidden p-0">
+      <SurfaceCardBody contentInset className="overflow-hidden p-0">
         {/*
           与 Cloudflare 控制台一致：单元格用 12px 内边距，保证 1274 宽度下核心列不被挤出。
           横向滚动只保留卡片底部那条同步滚动条，因此隐藏表格容器的原生横向滚动条，避免出现两条。
