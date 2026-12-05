@@ -39,6 +39,14 @@ export type SigninState = {
   readonly errorMessage: string
   readonly ticket: ApplySigninResult | null
   readonly check: CheckStatusResult | null
+  /** 当前票据已发起的检查次数，用于等待态展示轮询进度 */
+  readonly pollCount: number
+  /** 最近一次检查的时间戳 */
+  readonly lastCheckedAt: number | null
+  /** 下一次检查的预定时间戳；正在检查时为 null */
+  readonly nextCheckAt: number | null
+  /** 最近一次检查请求的失败信息；成功后清空 */
+  readonly lastCheckError: string
 }
 
 const INITIAL_STATE: SigninState = {
@@ -47,6 +55,10 @@ const INITIAL_STATE: SigninState = {
   errorMessage: '',
   ticket: null,
   check: null,
+  pollCount: 0,
+  lastCheckedAt: null,
+  nextCheckAt: null,
+  lastCheckError: '',
 }
 
 const DEFAULT_CONFIG: Required<SigninServiceConfig> = {
@@ -236,6 +248,7 @@ export class SigninService extends ServiceStore<SigninState> {
    */
   private stopPolling() {
     this.isPolling = false
+    if (this.state.nextCheckAt !== null) this.commit({ nextCheckAt: null }, false)
     if (this.pollingTimer) {
       clearTimeout(this.pollingTimer)
       this.pollingTimer = null
@@ -286,13 +299,21 @@ export class SigninService extends ServiceStore<SigninState> {
           return
         }
 
+        // 每次真正发起检查时递增计数，让等待态能展示后台轮询节奏
+        this.commit({
+          pollCount: this.state.pollCount + 1,
+          lastCheckedAt: Date.now(),
+          nextCheckAt: null,
+        }, false)
+
         // 调用外部提供的检查方法
         const result = await this.apiConfig.checkStatus(this.ticket.ticket)
 
         // 检查是否有错误
         if (result.isError()) {
           console.error('Check ticket failed:', result.error)
-          // API 调用失败，继续轮询
+          // API 调用失败，继续轮询；等待态据此提示「正在自动重试」
+          this.commit({ lastCheckError: result.error.message || 'CHECK_STATUS_FAILED' }, false)
           this.scheduleNextPoll(poll)
           return
         }
@@ -300,7 +321,7 @@ export class SigninService extends ServiceStore<SigninState> {
         const check = result.value
 
         // 更新检查结果
-        this.commit({ check })
+        this.commit({ check, lastCheckError: '' })
 
         // 根据状态处理
         switch (check.status) {
@@ -375,6 +396,7 @@ export class SigninService extends ServiceStore<SigninState> {
   private scheduleNextPoll(pollFn: () => Promise<void>) {
     if (!this.isPolling) return
 
+    this.commit({ nextCheckAt: Date.now() + this.config.pollInterval }, false)
     this.pollingTimer = setTimeout(() => {
       pollFn()
     }, this.config.pollInterval)
@@ -391,7 +413,14 @@ export class SigninService extends ServiceStore<SigninState> {
       return null
     }
 
-    this.commit({ dialogStatus: 'opening', errorMessage: '' })
+    this.commit({
+      dialogStatus: 'opening',
+      errorMessage: '',
+      pollCount: 0,
+      lastCheckedAt: null,
+      nextCheckAt: null,
+      lastCheckError: '',
+    })
 
     try {
       // 调用外部提供的申请票据方法
@@ -411,7 +440,20 @@ export class SigninService extends ServiceStore<SigninState> {
         return null
       }
 
-      this.commit({ check: null, ticket, dialogStatus: 'waiting' })
+      // 登录页地址由申请票据接口下发，宿主应用不再自行拼接路径与域名
+      const signinUrl = (ticket.signinUrl ?? '').trim()
+      if (!signinUrl) {
+        this.setError('Signin ticket did not include a sign-in URL')
+        return null
+      }
+      try {
+        new URL(signinUrl)
+      } catch {
+        this.setError('Signin ticket returned an invalid sign-in URL')
+        return null
+      }
+
+      this.commit({ check: null, ticket: { ...ticket, signinUrl }, dialogStatus: 'waiting' })
 
       // 开始轮询
       this.watchTicketStatus()

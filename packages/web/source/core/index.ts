@@ -32,7 +32,10 @@ export type {
   WebSearchDefinition,
   WebSearchField,
   WebSearchInput,
+  WebSearchPatch,
   WebSearchSchema,
+  WebSearchUpdate,
+  WebSearchUpdateOptions,
 } from './search.js'
 
 export { defineGuard } from './guard.js'
@@ -86,6 +89,14 @@ export type {
   WebRouteTarget,
 } from './route.js'
 
+export type {
+  WebErrorAction,
+  WebErrorContext,
+  WebErrorDecision,
+  WebErrorPolicy,
+  WebErrorSource,
+} from './errors.js'
+
 export { defineWeb, defineWebShell, startWebApp } from './app.js'
 export type {
   StartWebAppOptions,
@@ -116,7 +127,26 @@ export { useServiceState } from './use-service-state.js'
 export type { WebToast, WebToastOptions } from './toast.js'
 export { useTheme } from './theme.js'
 export type { WebResolvedTheme, WebTheme, WebThemeConfig, WebThemeState } from './theme.js'
-export { defineI18n, useI18n } from './i18n.js'
+export {
+  DEFAULT_WEB_COLOR_THEME,
+  WEB_COLOR_THEMES,
+  WEB_COLOR_THEME_ATTRIBUTE,
+  WebColorThemeProvider,
+  useColorTheme,
+} from './color-theme.js'
+export type {
+  WebColorTheme,
+  WebColorThemeConfig,
+  WebColorThemeOption,
+  WebColorThemeState,
+} from './color-theme.js'
+export { defineI18n, useI18n, useOptionalI18n } from './i18n.js'
+export { useTranslate } from './use-translate.js'
+export type {
+  Translate,
+  TranslateMessages,
+  TranslateParams,
+} from './use-translate.js'
 export type {
   WebI18nConfig,
   WebI18nKeys,

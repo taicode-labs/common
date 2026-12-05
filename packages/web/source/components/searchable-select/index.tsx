@@ -1,6 +1,5 @@
 import type React from 'react'
-import { useState } from 'react'
-import { Check } from 'lucide-react'
+import { useMemo, useState } from 'react'
 
 import {
   Command,
@@ -16,8 +15,11 @@ import {
   PopoverTrigger,
 } from '../../ui/popover.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
+import { createFuzzySearch } from '../../utils/fuzzy/index.js'
 
 export interface SearchableSelectProps<T = string> {
+  /** 输入框 id，用于关联表单 Label */
+  id?: string
   /** 当前选中值 */
   value: T
   /** 可选项列表 */
@@ -60,6 +62,7 @@ export function SearchableSelect<T = string>(props: SearchableSelectProps<T>) {
   const {
     value,
     options,
+    id,
     loading = false,
     onChange,
     displayValue,
@@ -72,9 +75,11 @@ export function SearchableSelect<T = string>(props: SearchableSelectProps<T>) {
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState(false)
 
-  const matched = options.filter((item) =>
-    displayValue(item).toLowerCase().includes(query.toLowerCase()),
+  const search = useMemo(
+    () => createFuzzySearch(options.map(item => ({ item, text: displayValue(item) }))),
+    [options, displayValue],
   )
+  const matched = query.trim() === '' ? options : search(query)
 
   const handleSelect = (item: T) => {
     onChange(item)
@@ -89,6 +94,7 @@ export function SearchableSelect<T = string>(props: SearchableSelectProps<T>) {
       <PopoverTrigger asChild>
         <div className={mergeClassNames('relative', className)}>
           <Input
+            id={id}
             value={display}
             onChange={(event: React.ChangeEvent<HTMLInputElement>) => {
               setQuery(event.target.value)
@@ -117,16 +123,11 @@ export function SearchableSelect<T = string>(props: SearchableSelectProps<T>) {
                   const isSelected = displayValue(value) === label
                   return (
                     <CommandItem
-                      key={index}
+                      key={`${displayValue(item)}-${index}`}
                       value={label}
+                      data-checked={isSelected}
                       onSelect={() => handleSelect(item)}
                     >
-                      <Check
-                        className={mergeClassNames(
-                          'mr-2 h-4 w-4',
-                          isSelected ? 'opacity-100' : 'opacity-0',
-                        )}
-                      />
                       {label}
                     </CommandItem>
                   )

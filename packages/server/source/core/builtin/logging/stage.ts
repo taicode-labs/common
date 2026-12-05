@@ -6,7 +6,7 @@ import type { LoggerLike } from '../../design/unit/types.js'
  * `config` / `shutdown` 不是装配步：它们是装配之后的运行期 / 关闭阶段，各自在自己的调用点打日志。
  * 测试复位的清理记在 `seeds` 阶段（`[seed] cleaned`），store 不再有独立的 `clean` 阶段。
  */
-export type BootStage = 'env' | 'stores' | 'core' | 'configs' | 'clients' | 'services' | 'plugins' | 'routes' | 'ready' | 'seeds' | 'lifecycle' | 'listen'
+export type BootStage = 'env' | 'stores' | 'core' | 'configs' | 'clients' | 'services' | 'plugins' | 'routes' | 'ready' | 'seeds' | 'tasks' | 'lifecycle' | 'listen'
 
 /** 失败时由构造点标注的「出错单元」（`store:database` / `config:settings` / `plugin:auth` …） */
 interface FailureUnitCarrier {

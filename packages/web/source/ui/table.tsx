@@ -2,13 +2,21 @@ import * as React from "react"
 
 import { mergeClassNames } from "../utils/merge-class-names/index.js"
 
-function Table(params: React.ComponentProps<"table">) {
-  const { className, ...props } = params
+interface TableProps extends React.ComponentProps<"table"> {
+  /** 横向滚动容器的样式，用于统一滚动条与粘性列背景 */
+  containerClassName?: string
+}
+
+function Table(params: TableProps) {
+  const { className, containerClassName, ...props } = params
   return (
-    <div data-slot="table-container" className="relative w-full overflow-x-auto">
+    <div
+      data-slot="table-container"
+      className={mergeClassNames("relative w-full overflow-x-auto", containerClassName)}
+    >
       <table
         data-slot="table"
-        className={mergeClassNames("w-full caption-bottom text-[13px]", className)}
+        className={mergeClassNames("w-full caption-bottom text-ui-sm", className)}
         {...props}
       />
     </div>
@@ -20,7 +28,7 @@ function TableHeader(params: React.ComponentProps<"thead">) {
   return (
     <thead
       data-slot="table-header"
-      className={mergeClassNames("[&_tr]:border-b", className)}
+      className={mergeClassNames("[&_tr]:border-0 [&_tr:hover]:bg-transparent", className)}
       {...props}
     />
   )
@@ -53,7 +61,7 @@ function TableRow(params: React.ComponentProps<"tr">) {
   return (
     <tr
       data-slot="table-row"
-      className={mergeClassNames("hover:bg-muted/40 data-[state=selected]:bg-muted border-b transition-colors", className)}
+      className={mergeClassNames("hover:bg-(--cf-surface-recessed) data-[state=selected]:bg-muted border-0 transition-colors", className)}
       {...props}
     />
   )
@@ -64,7 +72,7 @@ function TableHead(params: React.ComponentProps<"th">) {
   return (
     <th
       data-slot="table-head"
-      className={mergeClassNames("text-muted-foreground h-9 px-2 text-left align-middle text-[11px] font-medium tracking-wide whitespace-nowrap [&:has([role=checkbox])]:pr-0", className)}
+      className={mergeClassNames("text-muted-foreground sticky top-0 z-10 h-11 bg-background px-4 py-2 text-left align-middle text-ui-sm leading-[15px] font-medium whitespace-nowrap [&:has([role=checkbox])]:pr-0", className)}
       {...props}
     />
   )
@@ -75,7 +83,7 @@ function TableCell(params: React.ComponentProps<"td">) {
   return (
     <td
       data-slot="table-cell"
-      className={mergeClassNames("px-2 py-2.5 align-middle text-[13px] whitespace-nowrap [&:has([role=checkbox])]:pr-0", className)}
+      className={mergeClassNames("h-11 px-4 py-2 align-middle text-ui-sm leading-[18px] whitespace-nowrap [&:has([role=checkbox])]:pr-0", className)}
       {...props}
     />
   )

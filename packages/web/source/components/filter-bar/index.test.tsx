@@ -1,7 +1,8 @@
 import '@testing-library/jest-dom/vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { WebI18nProvider } from '../../core/i18n.js'
 import { FilterBar } from './index.js'
 
 import type { FilterFieldDef } from './index.js'
@@ -16,6 +17,10 @@ function fieldOf(overrides: Partial<FilterFieldDef> & Pick<FilterFieldDef, 'key'
 }
 
 describe('FilterBar', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
   it('只渲染常驻、默认激活、已激活与正在编辑的条件', () => {
     render(
       <FilterBar
@@ -33,6 +38,23 @@ describe('FilterBar', () => {
     expect(screen.getByText('待填写')).toBeInTheDocument()
     expect(screen.getByText('模型')).toBeInTheDocument()
     expect(screen.queryByText('状态')).not.toBeInTheDocument()
+  })
+
+  it('英文应用使用组件内置英文文案', () => {
+    render(
+      <WebI18nProvider config={{ defaultLocale: 'en-US' }}>
+        <FilterBar
+          fields={[
+            fieldOf({ key: 'keyword', label: 'Keyword', defaultActive: true }),
+            fieldOf({ key: 'status', label: 'Status' }),
+          ]}
+        />
+      </WebI18nProvider>,
+    )
+
+    expect(screen.getByText('Not provided')).toBeInTheDocument()
+    expect(screen.getByText('Add condition')).toBeInTheDocument()
+    expect(screen.getByLabelText('Remove "Keyword" condition')).toBeInTheDocument()
   })
 
   it('常驻字段没有移除按钮，其余条件可以移除并回调', () => {
@@ -76,5 +98,103 @@ describe('FilterBar', () => {
     )
 
     expect(screen.getByText('全部任务')).toBeInTheDocument()
+  })
+
+  it('单行装不下的条件进入「更多」，仍可编辑和移除', async () => {
+    const widths: Record<string, number> = {
+      range: 160,
+      model: 180,
+      status: 140,
+    }
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function getRect(this: HTMLElement) {
+      let width = 0
+      if (this.dataset.filterViewport !== undefined) width = 500
+      if (this.dataset.filterMeasureKind === 'chip') width = widths[this.dataset.filterMeasureKey ?? ''] ?? 0
+      if (this.dataset.filterMeasureKind === 'add') width = 104
+      if (this.dataset.filterMeasureKind === 'more') width = 80
+      return {
+        x: 0,
+        y: 0,
+        top: 0,
+        right: width,
+        bottom: 32,
+        left: 0,
+        width,
+        height: 32,
+        toJSON: () => ({}),
+      }
+    })
+
+    const onRemove = vi.fn()
+    const { container } = render(
+      <FilterBar
+        fields={[
+          fieldOf({ key: 'range', label: '时间范围', pinned: true, summary: '近 7 天' }),
+          fieldOf({ key: 'model', label: '模型', active: true, summary: 'gpt' }),
+          fieldOf({ key: 'status', label: '状态', active: true, summary: '失败', onRemove }),
+          fieldOf({ key: 'category', label: '分类' }),
+        ]}
+      />
+    )
+
+    await waitFor(() => {
+      expect(container.querySelector('[data-filter-chip-key="range"]')).not.toBeNull()
+      expect(container.querySelector('[data-filter-chip-key="model"]')).toBeNull()
+      expect(container.querySelector('[data-filter-chip-key="status"]')).toBeNull()
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: '更多条件，2 项未展开' }))
+    const modelOverflowItem = document.querySelector<HTMLElement>('[data-filter-overflow-key="model"]')
+    expect(modelOverflowItem).not.toBeNull()
+    fireEvent.click(modelOverflowItem!)
+
+    await waitFor(() => {
+      expect(container.querySelector('[data-filter-chip-key="model"]')).not.toBeNull()
+      expect(container.querySelector('[data-filter-chip-key="model"] button')).toHaveAttribute('aria-expanded', 'true')
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: /更多条件/ }))
+    fireEvent.click(await screen.findByLabelText('移除「状态」条件'))
+    expect(onRemove).toHaveBeenCalledTimes(1)
+  })
+
+  it('极窄宽度下优先保留「更多」入口', async () => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function getRect(this: HTMLElement) {
+      let width = 0
+      if (this.dataset.filterViewport !== undefined) width = 190
+      if (this.dataset.filterMeasureKind === 'chip') width = 160
+      if (this.dataset.filterMeasureKind === 'add') width = 104
+      if (this.dataset.filterMeasureKind === 'more') width = 80
+      return {
+        x: 0,
+        y: 0,
+        top: 0,
+        right: width,
+        bottom: 32,
+        left: 0,
+        width,
+        height: 32,
+        toJSON: () => ({}),
+      }
+    })
+
+    const { container } = render(
+      <FilterBar
+        fields={[
+          fieldOf({ key: 'range', label: '时间范围', pinned: true, summary: '近 7 天' }),
+          fieldOf({ key: 'model', label: '模型', active: true, summary: 'gpt' }),
+          fieldOf({ key: 'category', label: '分类' }),
+        ]}
+      />
+    )
+
+    await waitFor(() => {
+      expect(container.querySelector('[data-filter-chip-key="range"]')).toBeNull()
+      expect(screen.getByRole('button', { name: '更多条件，2 项未展开' })).toBeInTheDocument()
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: '更多条件，2 项未展开' }))
+    expect(document.querySelector('[data-filter-overflow-key="range"]')).not.toBeNull()
+    expect(document.querySelector('[data-filter-overflow-key="model"]')).not.toBeNull()
   })
 })

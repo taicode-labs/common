@@ -4,7 +4,7 @@
 判断，再去改组件；不要靠在业务页面里堆 `text-xs`、`border` 去补。
 
 风格来源是 shadcn 的默认展示页：**字号克制、表面克制、信息密度高**。整体只有两种
-表达方式——发丝描边和淡灰底——没有阴影、没有渐层、没有彩色标题。
+表达方式——发丝描边、淡灰底和极轻环境阴影——没有渐层、没有彩色标题。
 
 ## 一、三层表面
 
@@ -13,7 +13,7 @@
 | 层 | 用途 | 实现 |
 | --- | --- | --- |
 | 画布 | 页面底 | `bg-background`（纯白/近黑），内容区不加装饰 |
-| 卡片 | 需要被单独识别、可点击的模块 | `<Card>`，`border-border bg-card border rounded-xl` |
+| 卡片 | 需要被单独识别、可点击的模块 | `SurfaceCardShell / Header / Body`，12px 外圆角、1px 边框、极轻环境阴影 |
 | 灰面 | 读数、摘要、只读分组 | `<StatGroup>` 或 `bg-muted/50`，无描边 |
 
 判断顺序只有一个问题：**这块内容是否是一个需要被点击/独立打开的模块？**
@@ -25,29 +25,38 @@
 
 - 表单里的字段分组用 `Card variant="plain"`，靠间距分组，不靠第二层边框。
 - 并列的信息块（如配置项概览）用 `Card variant="muted"`。
-- 数据表格用 `ListTable`（一层容器 + 表头条 + 分隔线），不要在表格外面再套 `Card`。
+- 数据表格、图表、甘特图都基于 `SurfaceCardShell / Header / Body`；工具条使用同一 44px 头部，不要在表格外面再套一层卡片。
+- 甘特条使用中性表面 + 1px 描边，语义色只放在小圆点和必要文字上；不得用整条语义底色或左侧粗色带表达状态。
+- 甘特图只保留时间轴表头与内容面；数量、范围等统计放到滚动区外的 `footer`，复用
+  `DataTableSummary` 的底部状态栏，不再额外增加一层卡片标题。
 - 指标一律进 `StatGroup`，**不要给每个数字单独包一张卡片**。这是曾经最严重的层级
   膨胀来源。
 
-## 二、字号只有五档
+## 二、字号只有一套 token
 
-| 用途 | 类名 | 说明 |
+业务代码只用 `text-ui-*`，不要写 `text-[13px]` 这类魔法值。token 定义在
+`packages/web/styles.css` 的 `--type-ui-*`：
+
+| token | 字号 / 行高 | 用途 |
 | --- | --- | --- |
-| 微小标签 | `text-[10px]` / `text-[11px]` | 表头、单位、口径提示；只用于辅助信息 |
-| 正文/正文控件 | `text-[13px]` | 表格单元格、输入框、卡片标题、按钮小号 |
-| 常规强调 | `text-sm`（14px） | `CardTitle`（默认尺寸）、关键读数标签 |
-| 页面标题 | `text-lg` / `text-xl` | `DashboardContent` 的 `h1`，全页只出现一次 |
-| 数字 | 见下 | 一律 `font-mono tabular-nums` |
+| `text-ui-2xs` | 11px / 16px | 表头、单位、口径提示；只用于辅助信息 |
+| `text-ui-xs` | 12px / 16px | `xs` 尺寸按钮、密集标签 |
+| `text-ui-sm` | 13px / 20px | **正文默认**：表格单元格、输入框、按钮、卡片标题 |
+| `text-ui-md` | 14px / 20px | 需要强调的正文、弹窗标题 |
+| `text-ui-lg` | 15px / 20px | 页面内区块标题 |
+| `text-ui-xl` | 24px / 32px | 页面主标题，全页只出现一次 |
+| `text-ui-display-sm` | 30px / 1.2 | 大号读数、展示页 |
+| `text-ui-display-md` | 36px / 1.1 | 仅营销 / 展示页 |
 
 约定：
 
-- `text-base`（16px）只出现在营销/展示页，业务界面不使用。
+- 业务界面不使用 `text-base`（16px）；它只出现在营销/展示页。
 - 表头不是标题：`TableHead` 是 11px、`text-muted-foreground`、`tracking-wide`。
   用颜色和字号退后，而不是靠加粗抢注意力。
 - 层级靠**字重 + 颜色**拉开，不靠字号跳级：`font-medium` + `text-foreground` 是
   「主」，`font-normal` + `text-muted-foreground` 是「次」。
-- 大数字（金额、总量）用 `text-2xl font-semibold tracking-tight`，单位用同行的
-  `text-[13px] text-muted-foreground` 承接。
+- 大数字（金额、总量）用 `text-ui-xl font-semibold tracking-tight`，单位用同行的
+  `text-ui-sm text-muted-foreground` 承接。
 
 ## 三、数字与读数
 
@@ -61,36 +70,74 @@
 </StatGroup>
 ```
 
-- 三段结构固定：11px 灰标签 → `font-mono text-lg` 读数 → 11px 灰口径。
+- 三段结构固定：11px 灰标签（`text-ui-2xs`）→ `font-mono text-ui-lg` 读数 →
+  11px 灰口径。
 - `hint` 承载口径（样本量、时间窗口）。缺数据时写「样本不足」，不要写 0。
 - 需要提醒的读数（未配置凭证、超阈值）用 `tone="warning"`，不要新造颜色。
 - 可点击的读数用 `onClick`，悬停只有 `bg-background/60`，不加按钮描边。
 
 ## 四、控件
 
+高度来自 `--control-*`，业务不要写 `h-8`、`h-9` 之类：
+
+| token | 高度 | 使用场景 |
+| --- | --- | --- |
+| `--control-xs` | 24px | 表格行内、标签旁的图标按钮 |
+| `--control-sm` | 30px | 卡片头部、次级操作 |
+| `--control-md` | **32px** | **默认**：按钮、输入框、`FilterBar`、日期选择器 |
+| `--control-lg` | 40px | 表单底部主操作、强调型输入 |
+| `--control-search` | 40px | 命令面板、全局搜索 |
+
+`Button` 的 `size` 与高度对应：`xs` 24px（12px 字）、`sm` 30px、`default` 32px
+（13px 字）、`lg` 40px。**默认按钮就是 32px / 13px**，业务不需要再压尺寸。
+
 - **输入框是灰底填充**：`border-input/60 bg-muted/50`，悬停加深，聚焦转白并显示
   `ring`。这是与「描边输入框」最大的差别，也是让表单看起来更轻的关键。
 - 按钮只有三种语气：`default`（主操作，实心）、`outline`（次操作）、`ghost`
   （行内/图标）。不要用彩色按钮表达状态，状态交给 `Badge`。
-- 尺寸：行内操作用 `size="sm"` / `xs`；表单底部主操作可占满宽度。
+- `FilterBar` 的控件一律 `control-md`，工具条整体高度与 44px 卡片头对齐。
+- 横向 `TabsList` 外高固定为 `control-md`，内部 trigger 用 `control-sm`；它和按钮、
+  输入框共用同一条页面工具带时不得把行高撑高，避免切页时内容整体上下抖动。
 - `Badge` 是胶囊（`rounded-4xl`）、11px，永远只承载一个状态词。
+- 同一列里语义相同的标签只能有一种视觉：要么都是 `Badge`，要么都是 `StatusText`。
 - `Label` 13px，放在控件上方，间距 `space-y-1.5`；不要用占位符代替标签。
 
-## 五、无阴影、发丝描边
+## 五、单层表面、发丝描边
 
-- 全站不使用 `shadow-*`（弹层除外，弹层靠 `bg-black/10` 遮罩 + 圆角区分层级）。
-- 描边一律 `border-border`（`oklch(0.922 0 0)` 级别的浅灰），1px。
+- `.surface-card` 是唯一外壳：`background: var(--cf-surface)`、1px
+  `var(--cf-line-overlay)` 真边框、`--radius-ui-lg`（12px）圆角、
+  `0 1px 2px rgb(0 0 0 / 5%)` 环境阴影（暗色下加深到 35%）。
+- `SurfaceCardHeader` 固定 44px 高、背景 `--cf-surface-elevated`、`px-4`。
+- `SurfaceCardBody` 使用 `contentInset` 时：上边框、`-mt-2` 叠压、顶部
+  `rounded-t-(--radius-ui-lg)`、`px-4 pb-4 pt-2`，并带 1px 级 micro 阴影，形成
+  「内容面嵌进标题条」的接缝。
+- 业务页面不自行使用 `shadow-*`。边框由外壳直接绘制，避免 inset 内阴影被 Header/Body
+  背景覆盖而出现断线；也不得使用 `clip-path` 或叠层伪造圆角。
 - 分隔线用 `border-b` / `border-t`，只画在真正的分界处，不要给每行都画框。
-- 圆角：容器 `rounded-xl`，控件 `rounded-md`，胶囊 `rounded-4xl`。同一层级只用一种。
+- 圆角：容器 `--radius-ui-lg`（12px），控件 `--radius-ui-md`（8px），画布级容器
+  `rounded-xl`，胶囊 `--radius-pill`。同一层级只用一种。
 
-## 六、色板
+## 六、主题与色板
 
-浅色主题是**纯灰阶**，彩色只用于语义：
+主题切换是 common 的内置能力，业务不要再自己写一套。两个维度彼此独立：
 
-- 结构化读数、标签、按钮：灰（`foreground` / `muted-foreground` / `muted`）。
+**明暗主题**：`WebThemeProvider` 由内核自动挂载，应用只消费 `useTheme()`。取值
+`light | dark | system`，`system` 跟随系统偏好；结果写到 `<html class="dark">` 与
+`color-scheme`。存储键默认 `web-theme`，切换组件用 `ThemeSwitcher`。
+
+**产品色板**：`WebColorThemeProvider` 同样由内核挂载，应用只消费 `useColorTheme()`。
+内置两套——`neutral`（**默认**，近黑操作色 + 石墨强调）与 `cloudflare`（蓝色操作色 +
+橙色品牌强调），清单见 `WEB_COLOR_THEMES`。生效方式是
+`<html data-palette="neutral|cloudflare">`，颜色仍由 `styles.css` 的 `--cf-*` token
+决定，不要在组件里写死品牌色。切换组件用 `ColorThemeSwitcher`，存储键默认
+`web-color-theme`。
+
+**图表与语义色**：
+
+- 图表分类色固定为 `--chart-cat-1..6`，**不跟随产品色板，也不跟随明暗主题**；
+  两套色板下保持同一组可辨识颜色。
 - 语义色只在需要判断时出现：`success`（绿）、`warning`（橙）、`destructive`（红）。
 - 一屏内的彩色元素不超过两类；多了就等于没有重点。
-- 图表柱体用 `bg-muted-foreground/25`，悬停加深，不用主题色。
 
 ## 七、间距节奏
 
@@ -107,12 +154,72 @@
 
 ## 九、验收方式
 
-`packages/console` 里的 `/manage/design` 页面（设计基线）是用真实组件拼出来的参照
-页，覆盖控件、读数、表单、图表、表格、列表、金额、进度、对话九种组合。
+改公共组件后至少做三件事：
 
-改公共组件后：
+1. 跑 `packages/web` 的类型检查与单测（`pnpm --filter @taicode/common-web typecheck`
+   与 `test`）；涉及表面的改动看 `components/surface-card/index.test.tsx`；
+2. 在两个控制台各抽查一页：account 的权限历史 / 组织详情、notice 的公告列表 /
+   投放排期，确认三层表面、44px 标题条和工具条没有塌；
+3. 在浅色 + 深色、`neutral` + `cloudflare` 两种色板下各看一眼图表与按钮，确认
+   图表颜色不随色板漂移。
 
-1. 先看 `/manage/design`，确认三层表面、五档字号没有被破坏；
-2. 再抽查 `/manage/providers/:id`（灰面读数）、`/manage/models`（表格 + 读数标签）、
-   `/manage/model-requests/:id`（详情分块）；
-3. 最后跑 `pnpm typecheck`（web 包）与 `pnpm build:ts`（console）。
+## 十、common 统一规范（B1–B24）
+
+以下规则由 common 统一实现，业务页面直接引用对应组件，不再各自写一套。
+
+| # | 规范 | 归属组件 / 工具 |
+| --- | --- | --- |
+| B1 | 按钮按场景取尺寸：默认 `default`（32px/13px），卡片头与行内用 `sm`/`xs`（30px/24px），纯图标用 `icon-*`；不得用上下 padding 把按钮撑高 | `Button` |
+| B2 | 表格操作列只用 `icon + 文字`，不混用纯图标与纯文字 | `ListAction` |
+| B3 | 删除、启用 / 禁用、权限变更等破坏性操作必须二次输入确认 | `InputConfirm` / `ConfirmDialog` |
+| B4 | 「类型 / 分类」切换与「字段筛选」分两行，代表不同层级 | `FilterBar` + Tabs |
+| B5 | 搜索 / 筛选输入统一 3 秒防抖，由共用 Hook 保证 | `useDebouncedCallback`（`DEFAULT_DEBOUNCE_MS = 3000`） |
+| B6 | 接口错误除一行提示外，提供 `{...}` 按钮打开错误详情弹窗 | `ErrorDetails` |
+| B7 | 大数据列表默认最近 7 天、单次最多 30 天、不支持到时分秒；预设「最近 7 天 / 30 天」 | `utils/date-range`、`FilterBar` 日期编辑器 |
+| B8 | 统一骨架加载，禁止「加载中…」纯文字占位 | `LoadingSkeleton` |
+| B9 | 自身 ID 灰色可复制；引用 ID 彩色可交互；超长 ID 一律截断 | `IdCell`、`EntityReference`、`toShortId` |
+| B10 | 图表图例可点击切换；hover 显示系列名；分类色用 `--chart-cat-*`，**不跟随产品色板与明暗主题** | `ChartCard`、图表套件 |
+| B11 | 单层卡片表面：12px 外圆角、1px 真实边框、极轻环境阴影、44px 标题条。外圆角、边框、阴影与溢出裁切只能由 `SurfaceCardShell` 持有；`SurfaceCardHeader` / `SurfaceCardBody` 用 `contentInset` 生成 8px 接缝和内容面顶部圆角，不得让页面自行拼装。表格、图表、甘特图必须共用这套基础组件，不得各自拼头部、内容面或使用 `clip-path` 伪造圆角 | `SurfaceCard` / `ChartCard` / `DataTable` / `GanttChart` |
+| B12 | 复杂详情页用侧边导航，横向 Tabs 只用于简单分类切换 | 页面布局 |
+| B13 | 弹窗统一 header / body / footer 与宽度 token，禁止内容顶边 | `FormDialog` |
+| B14 | 本地搜索统一用 `fuse.js`，并为名称类字段配置更高权重 | `DataTable` 本地筛选、`SearchableSelect` |
+| B15 | 表格筛选工具条与 44px `SurfaceCardHeader` 保持同一固定高度，不因输入框或按钮撑高；控件在固定高度内按视觉重心对齐，业务页面禁止用上下 padding 或负外边距伪造居中，并保证并排卡片标题条对齐 | `DataTable`、`SurfaceCardHeader` |
+| B16 | 弹出层内的选项宽度必须服从内容区，禁止固定宽度越过 popover padding；hover / focus 背景只能在内容区内 | `FilterBar`、所有 popover/select 选项 |
+| B17 | 页面级的新建、添加、导入、导出、刷新等操作必须放在 `DashboardContent.toolbar`，与刷新等页面动作并列；详情子页可通过页面工具栏 portal 上送，禁止塞进表格头。`DataTable.toolbar` 只承载列设置、局部搜索、批量选择等表格级工具 | `DashboardContent`、`DataTable` |
+| B18 | 导航与面包屑中的每一级路由都必须按当前语言解析；存在对应 locale key 时禁止回退展示 URL slug | `DashboardBreadcrumb`、路由定义 |
+| B19 | 表格列拖拽手柄固定在表头右侧并保留占位，不能因 hover 出现/消失挤动表头内容；放置目标必须有清楚的底色，并按插入方向显示左侧或右侧指示条 | `DataTable` |
+| B20 | 页面级筛选条件必须由路由 search schema 声明，页面通过类型安全的 `search` / `updateSearch` 读写；`search` 与 `updateSearch` 一并作为 props 传入筛选组件，组件不得自行维护第二份权威筛选状态。服务端分页列表不得用仅过滤当前页的表格内搜索伪装成全量搜索 | 路由定义、`RoutePageProps`、`FilterBar`、`DataTable` |
+| B21 | 页面级筛选与页面动作共用 `DashboardContent` 顶部一行：筛选占用剩余宽度，刷新、清理、新建等动作在右侧对齐；桌面端禁止拆成两条独立工具带。移动端只在空间不足时换行，且动作组仍靠右 | `DashboardContent`、`FilterBar` |
+| B22 | 主题切换内置：明暗走 `useTheme()` / `ThemeSwitcher`，产品色板走 `useColorTheme()` / `ColorThemeSwitcher`；业务不得自建 `data-theme` / `data-palette` 机制，也不得在组件里写死品牌色 | 内核 Provider、`styles.css` token |
+| B23 | 业务仓库不得自建基础组件：缺的组件先补到 common，再回业务页面替换 | common `ui/` 与 `components/` |
+| B24 | 筛选条件保持单行；放不下的条件必须按原顺序收进末尾「更多」菜单，菜单内仍可查看摘要、编辑和移除。禁止把隐藏条件只藏在横向滚动区里，也不得让条件把页面动作或「更多」入口挤出可见区域 | `FilterBar` |
+
+## 十一、组件清单
+
+基础原语在 `source/ui/*`（shadcn 风格），业务组件在 `source/components/*`。业务页面
+只能用这些；缺什么就先补到 common，禁止在业务仓库里另起一套。
+
+| 场景 | 组件 |
+| --- | --- |
+| 表面 | `SurfaceCard`、`Card`、`Stat` / `StatGroup` |
+| 列表 | `DataTable`（含统计页脚、列设置、拖拽）、`Pagination`、`ListActions`、`ResponsiveActionButton` |
+| 筛选 | `FilterBar`、`DateRangePicker`、`SearchableSelect`、`UserSearch` |
+| 图表 | `ChartCard`、`GanttChart` |
+| 标识 | `IdCell`、`EntityReference`、`ReferenceTag`、`Badge`、`StatusText` |
+| 反馈 | `ErrorDetails`（`{...}` 错误详情）、`LoadingSkeleton`、`PageState`、`Toaster` |
+| 编辑 | `FormDialog`、`CodeBlock`、`JsonView`、`JsonValueTag`、`JsonSchemaEditor`、`PhoneNumberField` |
+| 主题 | `ThemeSwitcher`、`ColorThemeSwitcher` |
+
+## 十二、表面与页面工具条落地规则
+
+这一节是 B11、B15、B17、B21、B22 的实施说明，页面实现与本节冲突时以本节为准。
+
+1. **表面只有一个所有者。** `SurfaceCardShell` 负责外圆角、描边、环境阴影和裁切；`Header` 负责 44px 标题条与背景，`Body` 通过 `contentInset` 负责内容面顶部圆角、上分隔线、8px 接缝和内边距。不得在业务页面复制这些样式。
+2. **边框只能画一次。** `surface-card` 在外壳上绘制 1px 真实边框；Header/Body 的背景不得覆盖边框。不要用 `inset` 阴影模拟边框，也不要在业务侧再补 `ring` 或 `border`。
+3. **工具条保持固定节奏。** 卡片头固定 44px，内部控件靠 flex 对齐，不用增加头部高度、上下 padding 或负 margin 来“补视觉”。并排卡片的头部必须齐平。
+4. **页面操作在页面层。** 新建、添加、导入、导出、刷新、清理等动作进入 `DashboardContent.toolbar`；列设置、局部搜索、批量选择等才留在 `DataTable.toolbar`。
+5. **桌面一行，移动端有序换行。** 页面级筛选占剩余宽度，页面操作在桌面同一行右侧对齐；空间不足时筛选与操作分行，但操作组仍右对齐，不产生横向页面溢出。列表主操作统一用 `ResponsiveActionButton`，窄屏收为等宽图标按钮，不在业务页面重复断点类名。
+6. **筛选状态由路由拥有。** 页面导出 search schema，筛选组件同时接收 `search` 与类型安全的 `updateSearch`；不得在组件里再造一份与 URL 脱离的权威状态。
+7. **详情页侧栏复用表面组件。** 用户、组织等复杂详情页采用顶部信息卡 + 左侧粘性导航 + 右侧内容区；侧栏本身只要是独立表面，就必须使用 `SurfaceCardShell`，不在页面上另写边框和圆角。
+8. **详情动作上送由公共布局负责。** 详情子路由直接用 `DashboardToolbar`；需要留在当前内容列的局部操作使用 `DashboardToolbarRegion`，业务仓库不得再自己实现 React portal 与工具栏注册逻辑。
+9. **account 与 notice 同源落地。** account 的权限历史、组织详情和 notice 的公告、位置页面共用同一套 `SurfaceCard`、`DashboardContent` 与 route search 约束；跨仓库修复样式或工具条规则时，必须同步检查另一个控制台的实现与文案。

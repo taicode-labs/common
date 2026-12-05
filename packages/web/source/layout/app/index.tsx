@@ -55,19 +55,19 @@ export function AppNavigation(props: AppNavigationProps) {
 
   return (
     <header className={mergeClassNames(
-      'sticky top-0 z-50 transition-all duration-300',
-      variant === 'standard' ? 'border-b border-border/70 bg-background/90 backdrop-blur-xl' : 'py-3 md:py-4'
+      'sticky top-0 z-50 transition-all duration-200',
+      variant === 'standard' ? 'border-b border-border bg-background' : 'py-3 md:py-4'
     )}>
       <div className={mergeClassNames(
         'w-full px-4 sm:px-6 lg:px-8',
-        variant === 'standard' && 'mx-auto max-w-6xl'
+          variant === 'standard' && 'mx-auto max-w-(--layout-content-max)'
       )}>
         <nav
           aria-label="Global"
           className={mergeClassNames(
-            'hidden items-center justify-between gap-5 transition-all duration-300 lg:flex',
+            'hidden items-center justify-between gap-5 transition-all duration-200 lg:flex',
             variant === 'standard'
-              ? 'h-16'
+              ? 'h-(--layout-header-height)'
               : mergeClassNames(
                   'rounded-full border px-6 py-3 shadow-sm backdrop-blur',
                   isScrolled
@@ -84,7 +84,7 @@ export function AppNavigation(props: AppNavigationProps) {
         <div className={mergeClassNames(
           'flex items-center justify-between gap-4 lg:hidden',
           variant === 'standard'
-            ? 'h-14'
+            ? 'h-(--layout-header-height)'
             : 'rounded-full border border-border bg-background/80 px-4 py-3 shadow-sm backdrop-blur'
         )}>
           {mobileBrand}
@@ -129,14 +129,17 @@ export function AppContent(props: AppContentProps) {
   const { title, description, back, toolbar, children, className } = props
 
   return (
-    <div className={mergeClassNames('mx-auto w-full max-w-6xl min-w-0 px-4 py-6 sm:px-6 md:py-10 lg:px-8', className)}>
+    <div className={mergeClassNames(
+      'mx-auto w-full max-w-(--layout-content-max) min-w-0 px-(--layout-page-gutter) py-8 sm:px-(--layout-page-gutter-md) md:py-10',
+      className,
+    )}>
       {(back || title || description || toolbar) && (
-        <div className="mb-8 space-y-3 border-b pb-5">
+        <div className="mb-6 space-y-3">
           {back}
           <div className="flex min-w-0 items-start justify-between gap-3">
             <div className="min-w-0 flex-1">
-              {title && <h1 className="text-2xl font-semibold md:text-3xl">{title}</h1>}
-              {description && <p className="mt-1 text-sm text-muted-foreground md:text-base">{description}</p>}
+              {title && <h1 className="text-ui-xl font-semibold tracking-[-0.025em] md:text-3xl">{title}</h1>}
+              {description && <p className="mt-1 max-w-(--layout-copy-max) text-ui-md text-muted-foreground">{description}</p>}
             </div>
             {toolbar && <div className="flex min-h-9 shrink-0 items-center gap-2">{toolbar}</div>}
           </div>

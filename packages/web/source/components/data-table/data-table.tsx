@@ -1,0 +1,859 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import Fuse from 'fuse.js'
+import {
+  ArrowDownIcon,
+  ArrowUpDownIcon,
+  ArrowUpIcon,
+  FilterIcon,
+  GripVerticalIcon,
+  RotateCcwIcon,
+  Columns3Icon,
+  SearchIcon,
+  XIcon,
+} from 'lucide-react'
+
+import { Button } from '../../ui/button.js'
+import { Checkbox } from '../../ui/checkbox.js'
+import { Input } from '../../ui/input.js'
+import { Popover, PopoverContent, PopoverTrigger } from '../../ui/popover.js'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js'
+import { SurfaceCardBody, SurfaceCardHeader, SurfaceCardShell } from '../surface-card/index.js'
+import { mergeClassNames } from '../../utils/merge-class-names/index.js'
+import { useTranslate } from '../../core/use-translate.js'
+
+const messages = {
+  'zh-CN': {
+    columns: '列设置',
+    reset: '重置',
+    search: '搜索当前列表',
+    filter: '筛选',
+    filter_placeholder: '包含…',
+    clear_filter: '清除筛选',
+    clear_all_filters: '清除全部筛选',
+    filtered_summary: '本页筛选',
+    sort_asc: '升序排列',
+    sort_desc: '降序排列',
+    no_result: '没有符合筛选条件的数据',
+    summary_total: '共 {total} 条',
+    summary_visible: '共 {total} 条，当前显示 {visible} 条',
+  },
+  'en-US': {
+    columns: 'Columns',
+    reset: 'Reset',
+    search: 'Search this list',
+    filter: 'Filter',
+    filter_placeholder: 'Contains…',
+    clear_filter: 'Clear filter',
+    clear_all_filters: 'Clear all filters',
+    filtered_summary: 'Filtered on this page',
+    sort_asc: 'Sort ascending',
+    sort_desc: 'Sort descending',
+    no_result: 'No rows match the current filters',
+    summary_total: '{total} total',
+    summary_visible: '{total} total, showing {visible}',
+  },
+}
+
+import type { ReactNode } from 'react'
+
+export type DataTableSortOrder = 'asc' | 'desc'
+
+export interface DataTableSort {
+  readonly key: string
+  readonly order: DataTableSortOrder
+}
+
+/**
+ * 一列的定义。
+ *
+ * `sortValue` / `filterValue` 决定这一列能否排序 / 参与筛选：
+ * 没有提供对应取值函数的列仍然可以展示，但不会出现在排序与筛选中。
+ */
+export interface DataTableColumn<T> {
+  /** 列唯一键，也是持久化顺序与显隐的标识 */
+  readonly key: string
+  /**
+   * 服务端排序字段。
+   *
+   * 列 key 负责界面顺序与显隐，排序字段可能和它不同（例如「事件类型」列按 classId 排）。
+   * 缺省时直接用列 key。
+   */
+  readonly sortKey?: string
+  readonly header: ReactNode
+  readonly cell: (row: T) => ReactNode
+  /** 排序取值；返回 undefined 的行排在最后 */
+  readonly sortValue?: (row: T) => string | number | null | undefined
+  /** 筛选/搜索取值；缺省表示该列不参与筛选 */
+  readonly filterValue?: (row: T) => string | number | null | undefined
+  /** 全局搜索里的字段权重，默认 1；名称类字段可以给更高权重 */
+  readonly filterWeight?: number
+  /** 文本对齐，默认左对齐 */
+  readonly align?: 'left' | 'right'
+  /** 额外单元格 className */
+  readonly className?: string
+  readonly headerClassName?: string
+  /** 初始不展示（仍可在列设置里打开） */
+  readonly defaultHidden?: boolean
+  /** 是否允许在列设置里隐藏；操作列通常是 false */
+  readonly canHide?: boolean
+  /** 是否允许拖动排序；操作列通常是 false */
+  readonly draggable?: boolean
+  /** 窄屏横向滚动时固定在右侧；动作列默认启用 */
+  readonly pinRight?: boolean
+  /** 固定最小宽度，避免窄屏被压扁 */
+  readonly minWidth?: number
+}
+
+export interface DataTableLabels {
+  readonly columns: string
+  readonly reset: string
+  readonly search: string
+  readonly filter: string
+  readonly filterPlaceholder: string
+  readonly clearFilter: string
+  readonly clearAllFilters: string
+  /** 筛选生效时的本页结果提示；服务端分页总数不会因本页筛选而改变 */
+  readonly filteredSummary?: (visible: number, total: number) => string
+  readonly sortAsc: string
+  readonly sortDesc: string
+  readonly noResult: string
+}
+
+export interface DataTableProps<T> {
+  readonly columns: readonly DataTableColumn<T>[]
+  readonly rows: readonly T[]
+  readonly rowKey: (row: T) => string
+  /** localStorage 键；不同表必须唯一 */
+  readonly storageKey: string
+  /** 应用级命名空间前缀，例如 `account` / `notice` */
+  readonly storageKeyPrefix?: string
+  /** 文案覆盖；不传时使用组件自带语言包 */
+  readonly labels?: Partial<DataTableLabels>
+  readonly loading?: boolean
+  readonly empty?: ReactNode
+  /** 表格级工具（批量操作、局部动作等）；页面级的新建、刷新请放在 DashboardContent.toolbar */
+  readonly toolbar?: ReactNode
+  /** 表格底部的附加内容（分页等），与表格共用一个卡片 */
+  readonly footer?: ReactNode
+  /** 是否显示全局搜索框 */
+  readonly searchable?: boolean
+  /**
+   * 筛选职责：
+   * - `local`：表格自己处理搜索与列筛选（默认，适合纯前端小表）
+   * - `external`：筛选与请求由页面 FilterBar 负责，表格只保留排序、列设置与拖拽
+   */
+  readonly filterMode?: 'local' | 'external'
+  /**
+   * 受控排序。
+   *
+   * 传入 `onSortChange` 后表头点击只上报排序意图，不再对当前页数据排序——
+   * 服务端分页的列表必须由请求结果决定顺序，否则会出现“只排了本页”的错觉。
+   */
+  readonly sort?: DataTableSort | null
+  readonly onSortChange?: (sort: DataTableSort | null) => void
+  readonly skeletonRows?: number
+  readonly className?: string
+  /** 空状态已处在卡片内部时使用 compact，去掉 Empty 自带的卡片外观 */
+  readonly emptyVariant?: 'default' | 'compact'
+  /** 没有自定义 footer 时，是否自动渲染统一的条数统计 */
+  readonly showSummary?: boolean
+  /** 统计里的总数；默认取当前 rows 数量，外部已过滤时可用它保留全量总数 */
+  readonly summaryTotal?: number
+}
+
+export interface DataTableSummaryProps {
+  readonly total: number
+  /** 当前筛选后仍可见的条数；与 total 相同时只显示总数 */
+  readonly visible?: number
+  /** 右侧操作区，例如自定义按钮 */
+  readonly actions?: ReactNode
+  readonly className?: string
+}
+
+/**
+ * 数据表统一页脚统计。
+ *
+ * 列表页没有分页时直接用它，避免每个页面各写一条 `border-t + 共 N 条`。
+ */
+export function DataTableSummary(props: DataTableSummaryProps) {
+  const { total, visible, actions, className } = props
+  const t = useTranslate(messages)
+  const showVisible = visible !== undefined && visible !== total
+
+  return (
+    <div
+      className={mergeClassNames(
+        'flex min-h-10 items-center justify-between gap-3 border-t border-(--cf-line-overlay) px-4 py-2 text-ui-xs text-muted-foreground tabular-nums',
+        className,
+      )}
+    >
+      <span className="min-w-0 truncate">
+        {showVisible
+          ? t('summary_visible', { total, visible })
+          : t('summary_total', { total })}
+      </span>
+      {actions !== undefined && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
+    </div>
+  )
+}
+
+interface TablePreference {
+  order?: string[]
+  hidden?: string[]
+}
+
+/** 列顺序 / 显隐是纯界面偏好，按表持久化；坏数据直接忽略 */
+function readPreference(storageKey: string): TablePreference {
+  if (typeof window === 'undefined') return {}
+  try {
+    const raw = window.localStorage.getItem(`common-web.table.${storageKey}`)
+    if (!raw) return {}
+    const parsed: unknown = JSON.parse(raw)
+    if (typeof parsed !== 'object' || parsed === null) return {}
+    const value = parsed as TablePreference
+    return {
+      order: Array.isArray(value.order) ? value.order.filter(item => typeof item === 'string') : undefined,
+      hidden: Array.isArray(value.hidden) ? value.hidden.filter(item => typeof item === 'string') : undefined,
+    }
+  } catch {
+    return {}
+  }
+}
+
+function writePreference(storageKey: string, value: TablePreference): void {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.setItem(`common-web.table.${storageKey}`, JSON.stringify(value))
+  } catch {
+    // 隐私模式或配额满：偏好降级为本次会话内生效
+  }
+}
+
+function defaultOrder<T>(columns: readonly DataTableColumn<T>[]): string[] {
+  return columns.map(column => column.key)
+}
+
+function defaultHidden<T>(columns: readonly DataTableColumn<T>[]): string[] {
+  return columns.filter(column => column.defaultHidden).map(column => column.key)
+}
+
+/**
+ * 合并「用户保存的顺序」与「当前列定义」。
+ *
+ * 新加的列不能直接追加到末尾：用户看到的会是「操作」列后面多长出来两列。
+ * 这里按列定义里的相对位置插入，新增列会出现在它声明的前一列之后。
+ */
+function mergeColumnOrder<T>(storedKeys: readonly string[], columns: readonly DataTableColumn<T>[]): string[] {
+  const defaults = defaultOrder(columns)
+  const known = new Set(defaults)
+  const result = storedKeys.filter(key => known.has(key))
+  if (result.length === 0) return defaults
+
+  defaults.forEach((key, index) => {
+    if (result.includes(key)) return
+
+    let insertAt = 0
+    for (let prev = index - 1; prev >= 0; prev--) {
+      const prevIndex = result.indexOf(defaults[prev])
+      if (prevIndex !== -1) {
+        insertAt = prevIndex + 1
+        break
+      }
+    }
+    result.splice(insertAt, 0, key)
+  })
+
+  return result
+}
+
+export function DataTable<T>(props: DataTableProps<T>) {
+  const {
+    columns,
+    rows,
+    rowKey,
+    storageKey: storageKeyProp,
+    storageKeyPrefix,
+    labels: labelsProp,
+    loading = false,
+    empty = null,
+    toolbar,
+    footer,
+    searchable = true,
+    filterMode = 'local',
+    sort: controlledSort,
+    onSortChange,
+    skeletonRows = 6,
+    className,
+    emptyVariant = 'compact',
+    showSummary = true,
+    summaryTotal,
+  } = props
+
+  const t = useTranslate(messages)
+  const labels = useMemo<DataTableLabels>(() => ({
+    columns: labelsProp?.columns ?? t('columns'),
+    reset: labelsProp?.reset ?? t('reset'),
+    search: labelsProp?.search ?? t('search'),
+    filter: labelsProp?.filter ?? t('filter'),
+    filterPlaceholder: labelsProp?.filterPlaceholder ?? t('filter_placeholder'),
+    clearFilter: labelsProp?.clearFilter ?? t('clear_filter'),
+    clearAllFilters: labelsProp?.clearAllFilters ?? t('clear_all_filters'),
+    filteredSummary: labelsProp?.filteredSummary ?? ((visible, total) => {
+      const prefix = t('filtered_summary')
+      return `${prefix} ${visible} / ${total}`
+    }),
+    sortAsc: labelsProp?.sortAsc ?? t('sort_asc'),
+    sortDesc: labelsProp?.sortDesc ?? t('sort_desc'),
+    noResult: labelsProp?.noResult ?? t('no_result'),
+  }), [labelsProp, t])
+
+  const storageKey = storageKeyPrefix === undefined ? storageKeyProp : `${storageKeyPrefix}.${storageKeyProp}`
+
+  const initial = useRef<TablePreference>(readPreference(storageKey))
+  const [order, setOrder] = useState<string[]>(() => (
+    mergeColumnOrder(initial.current.order ?? [], columns)
+  ))
+  const [hidden, setHidden] = useState<string[]>(() => initial.current.hidden ?? defaultHidden(columns))
+  const [internalSort, setInternalSort] = useState<DataTableSort | null>(null)
+  const sort = onSortChange === undefined ? internalSort : (controlledSort ?? null)
+  const localSorting = onSortChange === undefined
+  const [search, setSearch] = useState('')
+  const [filters, setFilters] = useState<Record<string, string>>({})
+  const [draggingKey, setDraggingKey] = useState<string | null>(null)
+  const [dropTarget, setDropTarget] = useState<{
+    key: string
+    edge: 'before' | 'after'
+  } | null>(null)
+  const rootRef = useRef<HTMLElement>(null)
+  const hScrollBarRef = useRef<HTMLDivElement>(null)
+  const [pinnedShadow, setPinnedShadow] = useState(false)
+  const [hScroll, setHScroll] = useState<{ needed: boolean; contentWidth: number }>({
+    needed: false,
+    contentWidth: 0,
+  })
+
+  // 列定义增删（例如权限变化）时补齐顺序，避免新列永远不出现
+  useEffect(() => {
+    const known = new Set(columns.map(column => column.key))
+    setOrder(current => {
+      const next = mergeColumnOrder(current, columns)
+      return next.length === current.length && next.every((key, index) => key === current[index])
+        ? current
+        : next
+    })
+    setHidden(current => current.filter(key => known.has(key)))
+  }, [columns])
+
+  // 横向滚动时给右侧固定列加一道单侧阴影，提示它浮在内容之上
+  useEffect(() => {
+    const container = rootRef.current?.querySelector<HTMLElement>('[data-slot="table-container"]')
+    if (!container) return
+
+    const update = () => {
+      const maxScroll = container.scrollWidth - container.clientWidth
+      setPinnedShadow(maxScroll > 1 && container.scrollLeft < maxScroll - 1)
+      setHScroll(current => (
+        current.needed === (maxScroll > 1) && current.contentWidth === container.scrollWidth
+          ? current
+          : { needed: maxScroll > 1, contentWidth: container.scrollWidth }
+      ))
+      if (hScrollBarRef.current) {
+        hScrollBarRef.current.scrollLeft = container.scrollLeft
+      }
+    }
+
+    update()
+    container.addEventListener('scroll', update, { passive: true })
+    const observer = new ResizeObserver(update)
+    observer.observe(container)
+    if (container.firstElementChild) observer.observe(container.firstElementChild)
+    return () => {
+      container.removeEventListener('scroll', update)
+      observer.disconnect()
+    }
+  }, [columns.length, hidden.length, rows.length, loading])
+
+  // 长表格的原生横向滚动条落在表格底部，用户常常够不到；这里在视口底部放一条同步的滚动条
+  useEffect(() => {
+    const bar = hScrollBarRef.current
+    const container = rootRef.current?.querySelector<HTMLElement>('[data-slot="table-container"]')
+    if (!bar || !container) return
+
+    const sync = () => {
+      container.scrollLeft = bar.scrollLeft
+    }
+    bar.addEventListener('scroll', sync, { passive: true })
+    return () => bar.removeEventListener('scroll', sync)
+  }, [hScroll.needed, hScroll.contentWidth])
+
+  const persist = (nextOrder: string[], nextHidden: string[]) => {
+    writePreference(storageKey, { order: nextOrder, hidden: nextHidden })
+  }
+
+  const columnMap = useMemo(() => {
+    const map = new Map<string, DataTableColumn<T>>()
+    for (const column of columns) map.set(column.key, column)
+    return map
+  }, [columns])
+
+  const orderedColumns = useMemo(
+    () => order.map(key => columnMap.get(key)).filter((column): column is DataTableColumn<T> => column !== undefined),
+    [order, columnMap],
+  )
+
+  const visibleColumns = useMemo(
+    () => orderedColumns.filter(column => !hidden.includes(column.key)),
+    [orderedColumns, hidden],
+  )
+
+  const localFiltering = filterMode === 'local'
+  const activeFilters = useMemo(
+    () => (localFiltering
+      ? Object.entries(filters).filter(([, value]) => value.trim() !== '')
+      : []),
+    [filters, localFiltering],
+  )
+  const keyword = localFiltering ? search.trim().toLocaleLowerCase() : ''
+
+  const searchableColumns = useMemo(
+    () => columns.filter(column => column.filterValue),
+    [columns],
+  )
+
+  const rowFuse = useMemo(() => {
+    if (keyword === '' || searchableColumns.length === 0) return null
+    return new Fuse(rows, {
+      includeScore: true,
+      threshold: 0.45,
+      ignoreLocation: true,
+      minMatchCharLength: 1,
+      keys: searchableColumns.map(column => ({
+        name: column.key,
+        weight: column.filterWeight ?? 1,
+        getFn: (row: T) => String(column.filterValue?.(row) ?? ''),
+      })),
+    })
+  }, [keyword, rows, searchableColumns])
+
+  const columnFuses = useMemo(() => {
+    const map = new Map<string, Fuse<{ row: T; text: string }>>()
+    for (const [key] of activeFilters) {
+      const column = columnMap.get(key)
+      if (!column?.filterValue) continue
+      map.set(key, new Fuse(
+        rows.map(row => ({ row, text: String(column.filterValue?.(row) ?? '') })),
+        { keys: ['text'], includeScore: true, threshold: 0.45, ignoreLocation: true, minMatchCharLength: 1 },
+      ))
+    }
+    return map
+  }, [activeFilters, columnMap, rows])
+
+  const filteredRows = useMemo(() => {
+    let result = [...rows]
+
+    if (keyword !== '' && rowFuse) {
+      result = rowFuse.search(search.trim()).map(hit => hit.item)
+    }
+
+    for (const [key, value] of activeFilters) {
+      const needle = value.trim().toLocaleLowerCase()
+      if (needle === '') continue
+      const fuse = columnFuses.get(key)
+      if (fuse) {
+        const matched = new Set(fuse.search(value.trim()).map(hit => hit.item.row))
+        result = result.filter(row => matched.has(row))
+      }
+    }
+
+    if (sort && localSorting) {
+      const column = columnMap.get(sort.key)
+      if (column?.sortValue) {
+        const direction = sort.order === 'asc' ? 1 : -1
+        result = result.sort((left, right) => {
+          const a = column.sortValue?.(left)
+          const b = column.sortValue?.(right)
+          if (a === b) return 0
+          // 空值始终沉底，升序降序都不打断视线
+          if (a === null || a === undefined) return 1
+          if (b === null || b === undefined) return -1
+          if (typeof a === 'number' && typeof b === 'number') return (a - b) * direction
+          return String(a).localeCompare(String(b), 'zh-Hans-CN') * direction
+        })
+      }
+    }
+
+    return result
+  }, [rows, keyword, activeFilters, sort, localSorting, columnMap, rowFuse, columnFuses])
+
+  const toggleSort = (column: DataTableColumn<T>) => {
+    if (!column.sortValue) return
+    const key = column.sortKey ?? column.key
+    const next = sort?.key !== key
+      ? { key, order: 'asc' as const }
+      : sort.order === 'asc'
+        ? { key, order: 'desc' as const }
+        : null
+    if (onSortChange === undefined) {
+      setInternalSort(next)
+    } else {
+      onSortChange(next)
+    }
+  }
+
+  const toggleColumn = (key: string, visible: boolean) => {
+    setHidden(current => {
+      const next = visible ? current.filter(item => item !== key) : [...current, key]
+      persist(order, next)
+      return next
+    })
+  }
+
+  const reset = () => {
+    const nextOrder = defaultOrder(columns)
+    const nextHidden = defaultHidden(columns)
+    setOrder(nextOrder)
+    setHidden(nextHidden)
+    persist(nextOrder, nextHidden)
+  }
+
+  const moveColumn = (fromKey: string, toKey: string, edge: 'before' | 'after') => {
+    if (fromKey === toKey) return
+    setOrder(current => {
+      const next = [...current]
+      const from = next.indexOf(fromKey)
+      const targetIndex = next.indexOf(toKey)
+      if (from < 0 || targetIndex < 0) return current
+      next.splice(from, 1)
+      const withoutFromTargetIndex = next.indexOf(toKey)
+      const insertAt = edge === 'after' ? withoutFromTargetIndex + 1 : withoutFromTargetIndex
+      next.splice(insertAt, 0, fromKey)
+      persist(next, hidden)
+      return next
+    })
+  }
+
+  const setFilter = (key: string, value: string) => {
+    setFilters(current => {
+      const next = { ...current }
+      if (value.trim() === '') delete next[key]
+      else next[key] = value
+      return next
+    })
+  }
+
+  const colSpan = Math.max(visibleColumns.length, 1)
+  const pinnedShadowClass = pinnedShadow
+    ? 'shadow-[-8px_0_10px_-8px_rgba(15,23,42,0.28)]'
+    : ''
+
+  const renderSortIcon = (column: DataTableColumn<T>) => {
+    if (!column.sortValue) return null
+    if (sort?.key !== (column.sortKey ?? column.key)) {
+      return <ArrowUpDownIcon className="size-3 text-muted-foreground/50" aria-hidden="true" />
+    }
+    if (sort.order === 'asc') return <ArrowUpIcon className="size-3" aria-hidden="true" />
+    return <ArrowDownIcon className="size-3" aria-hidden="true" />
+  }
+
+  return (
+    <SurfaceCardShell ref={rootRef} className={mergeClassNames('w-full', className)}>
+      {/* 工具条始终使用 SurfaceCardHeader 的固定高度，控件只在内容区垂直居中。 */}
+      <SurfaceCardHeader
+        contentInset
+        className="flex-nowrap justify-between gap-2 bg-(--cf-surface-recessed) px-3"
+      >
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          {searchable && localFiltering && (
+            <div className="relative w-full max-w-64">
+              <SearchIcon className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+              <Input
+                value={search}
+                onChange={event => setSearch(event.target.value)}
+                placeholder={labels.search}
+                aria-label={labels.search}
+                className="h-7 bg-background pl-8 text-ui-xs"
+              />
+            </div>
+          )}
+          {activeFilters.length > 0 && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              className="text-muted-foreground"
+              onClick={() => setFilters({})}
+            >
+              <XIcon className="size-3.5" aria-hidden="true" />
+              {labels.clearAllFilters}
+            </Button>
+          )}
+          {(keyword !== '' || activeFilters.length > 0) && labels.filteredSummary && (
+            <span className="shrink-0 text-ui-2xs tabular-nums text-muted-foreground">
+              {labels.filteredSummary(filteredRows.length, rows.length)}
+            </span>
+          )}
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          {toolbar}
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button type="button" variant="outline" size="xs">
+                <Columns3Icon className="size-3.5" aria-hidden="true" />
+                {labels.columns}
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="end" className="w-56 p-2">
+              <div className="flex items-center justify-between px-1.5 pb-1.5">
+                <span className="text-ui-xs font-medium text-muted-foreground">{labels.columns}</span>
+                <Button type="button" variant="ghost" size="xs" onClick={reset}>
+                  <RotateCcwIcon className="size-3" aria-hidden="true" />
+                  {labels.reset}
+                </Button>
+              </div>
+              <div className="max-h-64 space-y-0.5 overflow-y-auto">
+                {orderedColumns.map(column => {
+                  const hideable = column.canHide !== false
+                  const checked = !hidden.includes(column.key)
+                  return (
+                    <label
+                      key={column.key}
+                      className={mergeClassNames(
+                        'flex items-center gap-2 rounded-(--radius-ui-xs) px-1.5 py-1.5 text-ui-xs',
+                        hideable ? 'cursor-pointer hover:bg-muted/60' : 'cursor-not-allowed opacity-60',
+                      )}
+                    >
+                      <Checkbox
+                        checked={checked}
+                        disabled={!hideable || (checked && visibleColumns.length <= 1)}
+                        onCheckedChange={value => toggleColumn(column.key, value === true)}
+                      />
+                      <span className="min-w-0 flex-1 truncate">{column.header}</span>
+                    </label>
+                  )
+                })}
+              </div>
+            </PopoverContent>
+          </Popover>
+        </div>
+      </SurfaceCardHeader>
+
+      <SurfaceCardBody contentInset className="overflow-hidden p-0">
+        {/*
+          与 Cloudflare 控制台一致：单元格用 12px 内边距，保证 1274 宽度下核心列不被挤出。
+          横向滚动只保留卡片底部那条同步滚动条，因此隐藏表格容器的原生横向滚动条，避免出现两条。
+        */}
+        <Table
+          className="min-w-full [&_td]:px-3 [&_th]:px-3"
+          containerClassName="[scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
+        <TableHeader>
+          <TableRow>
+            {visibleColumns.map((column) => {
+              const sortable = Boolean(column.sortValue)
+              const filterable = localFiltering && Boolean(column.filterValue)
+              const activeFilter = (filters[column.key] ?? '').trim() !== ''
+              const ariaSort = sort?.key === (column.sortKey ?? column.key)
+                ? (sort.order === 'asc' ? 'ascending' : 'descending')
+                : 'none'
+              const draggable = column.draggable !== false
+              const pinnedRight = column.pinRight ?? (
+                column.key === 'actions'
+                && column.align === 'right'
+                && column.canHide === false
+              )
+
+              return (
+                <TableHead
+                  key={column.key}
+                  aria-sort={sortable ? ariaSort : undefined}
+                  style={column.minWidth === undefined ? undefined : { minWidth: column.minWidth }}
+                  className={mergeClassNames(
+                    'group/head relative top-0 z-[2] select-none',
+                    column.align === 'right' && 'text-right',
+                    column.headerClassName,
+                    draggingKey === column.key && 'opacity-50',
+                    dropTarget?.key === column.key
+                      && draggingKey !== column.key
+                      && "bg-brand/10 ring-1 ring-inset ring-brand/30 after:absolute after:inset-y-1 after:w-0.5 after:rounded-full after:bg-brand after:content-['']",
+                    dropTarget?.key === column.key
+                      && dropTarget.edge === 'before'
+                      && 'after:left-0',
+                    dropTarget?.key === column.key
+                      && dropTarget.edge === 'after'
+                      && 'after:right-0',
+                    pinnedRight && mergeClassNames('right-0 z-[3] bg-background', pinnedShadowClass),
+                  )}
+                  draggable={draggable}
+                  onDragStart={(event) => {
+                    if (!draggable) return
+                    setDraggingKey(column.key)
+                    event.dataTransfer.effectAllowed = 'move'
+                    event.dataTransfer.setData('text/plain', column.key)
+                  }}
+                  onDragOver={(event) => {
+                    if (!draggingKey || draggingKey === column.key) return
+                    event.preventDefault()
+                    const bounds = event.currentTarget.getBoundingClientRect()
+                    setDropTarget({
+                      key: column.key,
+                      edge: event.clientX < bounds.left + bounds.width / 2 ? 'before' : 'after',
+                    })
+                  }}
+                  onDragLeave={() => setDropTarget(current => (current?.key === column.key ? null : current))}
+                  onDrop={(event) => {
+                    event.preventDefault()
+                    const from = draggingKey ?? event.dataTransfer.getData('text/plain')
+                    const edge = dropTarget?.key === column.key ? dropTarget.edge : 'before'
+                    if (from) moveColumn(from, column.key, edge)
+                    setDraggingKey(null)
+                    setDropTarget(null)
+                  }}
+                  onDragEnd={() => {
+                    setDraggingKey(null)
+                    setDropTarget(null)
+                  }}
+                >
+                  <div className={mergeClassNames('flex min-w-0 items-center gap-1', column.align === 'right' && 'justify-end')}>
+                    <div className={mergeClassNames('flex min-w-0 flex-1 items-center gap-1', column.align === 'right' && 'justify-end')}>
+                      {sortable ? (
+                        <button
+                          type="button"
+                          onClick={() => toggleSort(column)}
+                          className="flex min-w-0 items-center gap-1 rounded-(--radius-ui-xs) px-0.5 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                          title={sort?.key === (column.sortKey ?? column.key) && sort.order === 'asc' ? labels.sortDesc : labels.sortAsc}
+                        >
+                          <span className="truncate">{column.header}</span>
+                          {renderSortIcon(column)}
+                        </button>
+                      ) : (
+                        <span className="truncate">{column.header}</span>
+                      )}
+                    </div>
+                    {filterable && (
+                      <Popover>
+                        <PopoverTrigger asChild>
+                          <button
+                            type="button"
+                            aria-label={labels.filter}
+                            className={mergeClassNames(
+                              'rounded-(--radius-ui-xs) p-0.5 outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring',
+                              activeFilter ? 'text-brand' : 'text-muted-foreground/40 hover:text-muted-foreground',
+                            )}
+                          >
+                            <FilterIcon className="size-3" aria-hidden="true" />
+                          </button>
+                        </PopoverTrigger>
+                        <PopoverContent align="start" className="w-56 p-2">
+                          <div className="space-y-2">
+                            <p className="px-0.5 text-ui-2xs font-medium text-muted-foreground">{labels.filter}</p>
+                            <Input
+                              autoFocus
+                              value={filters[column.key] ?? ''}
+                              onChange={event => setFilter(column.key, event.target.value)}
+                              placeholder={labels.filterPlaceholder}
+                              aria-label={`${labels.filter}: ${String(column.header)}`}
+                              className="h-8 text-ui-xs"
+                            />
+                            {activeFilter && (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="xs"
+                                className="w-full justify-start"
+                                onClick={() => setFilter(column.key, '')}
+                              >
+                                <XIcon className="size-3.5" aria-hidden="true" />
+                                {labels.clearFilter}
+                              </Button>
+                            )}
+                          </div>
+                        </PopoverContent>
+                      </Popover>
+                    )}
+                    {draggable && (
+                      <GripVerticalIcon
+                        className="size-3 shrink-0 cursor-grab text-muted-foreground/35 opacity-0 transition-opacity group-hover/head:opacity-100"
+                        aria-hidden="true"
+                      />
+                    )}
+                  </div>
+                </TableHead>
+              )
+            })}
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {loading && rows.length === 0 ? (
+            Array.from({ length: skeletonRows }).map((_, rowIndex) => (
+              <TableRow key={`skeleton-${rowIndex}`} className="group/row bg-card">
+                {visibleColumns.map(column => (
+                  <TableCell
+                    key={column.key}
+                    className={mergeClassNames(
+                      column.className,
+                      (column.pinRight ?? (column.key === 'actions' && column.align === 'right' && column.canHide === false))
+                        && mergeClassNames(
+                          'sticky right-0 z-[1] bg-inherit',
+                          pinnedShadowClass,
+                        ),
+                    )}
+                  >
+                    <div className="h-4 w-full max-w-40 animate-pulse rounded bg-muted" />
+                  </TableCell>
+                ))}
+              </TableRow>
+            ))
+          ) : filteredRows.length === 0 ? (
+            <TableRow className="hover:bg-transparent">
+              <TableCell colSpan={colSpan} className="px-4 py-10">
+                {rows.length === 0 ? (
+                  emptyVariant === 'compact' && empty !== null
+                    ? <div className="py-2 [&>div]:min-h-0 [&>div]:rounded-none [&>div]:bg-transparent [&>div]:py-4 [&>div]:shadow-none md:[&>div]:min-h-0">{empty}</div>
+                    : empty
+                ) : (
+                  <p className="text-center text-ui-sm text-muted-foreground">{labels.noResult}</p>
+                )}
+              </TableCell>
+            </TableRow>
+          ) : (
+            filteredRows.map((row) => (
+              <TableRow key={rowKey(row)} className="group/row bg-card">
+                {visibleColumns.map(column => (
+                  <TableCell
+                    key={column.key}
+                    className={mergeClassNames(
+                      column.align === 'right' && 'text-right',
+                      column.className,
+                      (column.pinRight ?? (column.key === 'actions' && column.align === 'right' && column.canHide === false))
+                        && mergeClassNames(
+                          'sticky right-0 z-[1] bg-inherit',
+                          pinnedShadowClass,
+                        ),
+                    )}
+                  >
+                    {column.cell(row)}
+                  </TableCell>
+                ))}
+              </TableRow>
+            ))
+          )}
+        </TableBody>
+        </Table>
+        {hScroll.needed && (
+          /* 只保留一条细滚动条：不加分割线，滚动条本身就是唯一可见的线条 */
+          <div
+            ref={hScrollBarRef}
+            data-slot="table-hscroll"
+            aria-hidden="true"
+            className="sticky bottom-0 z-20 overflow-x-auto overflow-y-hidden bg-card py-0.5 [scrollbar-width:thin] [&::-webkit-scrollbar]:h-1 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-(--cf-line-strong)/70 hover:[&::-webkit-scrollbar-thumb]:bg-(--cf-line-strong)"
+          >
+            <div style={{ width: hScroll.contentWidth }} className="h-px" />
+          </div>
+        )}
+        {footer ?? (showSummary
+          ? <DataTableSummary total={summaryTotal ?? rows.length} visible={filteredRows.length} />
+          : null)}
+      </SurfaceCardBody>
+    </SurfaceCardShell>
+  )
+}

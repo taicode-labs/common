@@ -10,12 +10,13 @@ import {
   useMatch,
   useRouterState,
 } from '@tanstack/react-router'
-import { Suspense, createContext, createElement, useContext, useEffect, useMemo, useSyncExternalStore } from 'react'
+import { Suspense, createContext, createElement, useCallback, useContext, useEffect, useMemo, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 
 import { WebErrorBoundary } from './error-boundary.js'
 
 import { Toaster as StandardToaster } from '../ui/sonner.js'
+import { WebColorThemeProvider } from './color-theme.js'
 import {
   applyRouteHead,
   downloadText,
@@ -51,7 +52,7 @@ import type {
   WebRoutePlanNode,
   WebRouteSummary,
 } from './route.js'
-import type { WebSearchInput, WebSearchSchema } from './search.js'
+import type { WebSearchInput, WebSearchPatch, WebSearchSchema, WebSearchUpdateOptions } from './search.js'
 import type { AnyRoute, AnyRouter } from '@tanstack/react-router'
 import type { ComponentType, ReactElement, ReactNode } from 'react'
 
@@ -477,6 +478,7 @@ function servicesFor(
  */
 function RouteNodeView(): ReactElement {
   const compiled = useNode()
+  const { router } = useCore()
   // 引擎的泛型需要整棵注册过的路由树，这里只用到最近匹配的少量字段，直接按形状取。
   const match = useMatch({
     select: (item: { readonly params: unknown; readonly loaderData?: unknown }) => ({
@@ -487,6 +489,18 @@ function RouteNodeView(): ReactElement {
   const searchStr = useRouterState({ select: (state) => state.location.searchStr })
   // 同一 searchStr 下 props.search 保持引用稳定；解析失败照旧抛给本节点的错误边界
   const search = useMemo(() => parseSearch(compiled.search, searchStr), [compiled.search, searchStr])
+  const updateSearch = useCallback((
+    patch: WebSearchPatch<unknown> | ((current: unknown) => WebSearchPatch<unknown>),
+    options?: WebSearchUpdateOptions,
+  ) => {
+    const current = parseSearch(compiled.search, searchStr)
+    const nextPatch = typeof patch === 'function' ? patch(current) : patch
+    router.navigate(compiled.plan.fullPath, {
+      params: match.params as Readonly<Record<string, string | number | undefined>>,
+      search: { ...(current as Record<string, unknown>), ...nextPatch },
+      replace: options?.replace === true,
+    })
+  }, [compiled.plan.fullPath, compiled.search, match.params, router, searchStr])
   const Component = compiled.component
   if (Component === undefined) {
     throw new Error(`[web] 页面路由 "${compiled.plan.fullPath}" 没有绑定组件`)
@@ -497,6 +511,7 @@ function RouteNodeView(): ReactElement {
   const props = {
     params: pickParams(match.params, compiled.plan.ownParamKeys),
     search,
+    updateSearch,
     data: match.data,
     ...(hasChildren ? { children: createElement(Outlet) } : {}),
   } as WebRouteComponentProps<string, unknown, unknown>
@@ -848,7 +863,13 @@ interface HeadMetaEntry {
   readonly content: string
 }
 
-/** root → leaf 合并 `head`；整条链都没写 title 时退回叶子页面的 `title` */
+/**
+ * root → leaf 合并 `head`。
+ *
+ * 路由 `title` 是导航/外壳文案，不自动写入 `document.title`；只有显式声明的
+ * `head.title` 才接管浏览器标题。应用需要本地化标题时，由 shell 根据命中的
+ * `route.title` 自行设置。
+ */
 function resolveHead(leaf: CompiledRouteNode): WebRouteHead {
   let title: string | undefined
   let description: string | undefined
@@ -861,9 +882,6 @@ function resolveHead(leaf: CompiledRouteNode): WebRouteHead {
     for (const entry of head.meta ?? []) {
       metas.set(entry.name === undefined ? `property:${entry.property ?? ''}` : `name:${entry.name}`, entry)
     }
-  }
-  if (title === undefined && leaf.plan.kind === 'page') {
-    title = (leaf.plan.route as WebAppPageRoute).title
   }
   return {
     ...(title === undefined ? {} : { title }),
@@ -1070,22 +1088,24 @@ export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
   const element = (
     <WebCoreContext.Provider value={core}>
       <WebI18nProvider config={options.i18n} platform={platform}>
-        <WebThemeProvider platform={platform}>
-          <RootConfigContext.Provider value={{ router, shell: options.shell }}>
-            {/* 首次提交后触发 ready；SSR 没有 effect，ready 不会在服务端执行 */}
-            <FirstCommitSignal onCommit={options.onFirstCommit} />
-            {/* 整个应用（外壳、路由出口、Toaster 所在层）也在内核边界内：渲染错误由
-                内置兜底页接管，业务不需要自己包 Provider 或错误边界。 */}
-            <WebErrorBoundary
-              onError={(error) => { logger.error('应用渲染失败', error) }}
-              fallback={() => <RootErrorView />}
-            >
-              <RouterProvider router={engine as never} />
-              <DefaultToaster />
-            </WebErrorBoundary>
-            <ErrorLogDock />
-          </RootConfigContext.Provider>
-        </WebThemeProvider>
+        <WebColorThemeProvider platform={platform}>
+          <WebThemeProvider platform={platform}>
+            <RootConfigContext.Provider value={{ router, shell: options.shell }}>
+              {/* 首次提交后触发 ready；SSR 没有 effect，ready 不会在服务端执行 */}
+              <FirstCommitSignal onCommit={options.onFirstCommit} />
+              {/* 整个应用（外壳、路由出口、Toaster 所在层）也在内核边界内：渲染错误由
+                  内置兜底页接管，业务不需要自己包 Provider 或错误边界。 */}
+              <WebErrorBoundary
+                onError={(error) => { logger.error('应用渲染失败', error) }}
+                fallback={() => <RootErrorView />}
+              >
+                <RouterProvider router={engine as never} />
+                <DefaultToaster />
+              </WebErrorBoundary>
+              <ErrorLogDock />
+            </RootConfigContext.Provider>
+          </WebThemeProvider>
+        </WebColorThemeProvider>
       </WebI18nProvider>
     </WebCoreContext.Provider>
   )

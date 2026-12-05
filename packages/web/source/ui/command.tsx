@@ -9,10 +9,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "./dialog.js"
-import {
-  InputGroup,
-  InputGroupAddon,
-} from "./input-group.js"
 import { SearchIcon, CheckIcon } from "lucide-react"
 
 type CommandDialogParams = {
@@ -31,7 +27,7 @@ function Command(params: React.ComponentProps<typeof CommandPrimitive>) {
     <CommandPrimitive
       data-slot="command"
       className={mergeClassNames(
-        "bg-popover text-popover-foreground rounded-xl! p-1 flex size-full flex-col overflow-hidden",
+        "bg-popover text-popover-foreground rounded-lg! p-1 flex size-full flex-col overflow-hidden",
         className
       )}
       {...props}
@@ -56,7 +52,7 @@ function CommandDialog(params: React.ComponentProps<typeof Dialog> & CommandDial
       </DialogHeader>
       <DialogContent
         className={mergeClassNames(
-          "rounded-xl! top-1/3 translate-y-0 overflow-hidden p-0",
+          "top-1/3 translate-y-0 overflow-visible p-0",
           className
         )}
         showCloseButton={showCloseButton}
@@ -73,20 +69,16 @@ function CommandInput(params: React.ComponentProps<typeof CommandPrimitive.Input
   ...props
 } = params
   return (
-    <div data-slot="command-input-wrapper" className="p-1 pb-0">
-      <InputGroup className="bg-input/30 border-input/30 h-8! rounded-lg! shadow-none! *:data-[slot=input-group-addon]:pl-2!">
-        <CommandPrimitive.Input
-          data-slot="command-input"
-          className={mergeClassNames(
-            "w-full text-sm outline-hidden disabled:cursor-not-allowed disabled:opacity-50",
-            className
-          )}
-          {...props}
-        />
-        <InputGroupAddon>
-          <SearchIcon className="size-4 shrink-0 opacity-50" />
-        </InputGroupAddon>
-      </InputGroup>
+    <div data-slot="command-input-wrapper" className="flex h-[47px] shrink-0 items-center gap-2 border-b border-border px-4">
+      <SearchIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <CommandPrimitive.Input
+        data-slot="command-input"
+        className={mergeClassNames(
+          "h-full min-w-0 flex-1 border-0 bg-transparent text-ui-md outline-hidden placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50",
+          className
+        )}
+        {...props}
+      />
     </div>
   )
 }
@@ -160,7 +152,7 @@ function CommandItem(params: React.ComponentProps<typeof CommandPrimitive.Item>)
     <CommandPrimitive.Item
       data-slot="command-item"
       className={mergeClassNames(
-        "data-selected:bg-muted data-selected:text-foreground data-selected:**:[svg]:text-foreground relative flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-hidden select-none [&_svg:not([class*='size-'])]:size-4 [[data-slot=dialog-content]_&]:rounded-lg! group/command-item data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0",
+        "data-selected:bg-muted data-selected:text-foreground data-selected:**:[svg]:text-foreground relative flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-ui-md outline-hidden select-none [&_svg:not([class*='size-'])]:size-4 group/command-item data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0",
         className
       )}
       {...props}

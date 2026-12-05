@@ -39,9 +39,23 @@ function NavigateButton(): ReactElement {
   return <button type="button" onClick={() => { navigate({ to: '/events/:id', params: { id: '10' } }) }}>命令式</button>
 }
 
+function DetailPage({ updateSearch }: { readonly updateSearch: (patch: { readonly keyword?: string }) => void }): ReactElement {
+  return (
+    <main>
+      detail
+      <button
+        type="button"
+        onClick={() => { updateSearch({ keyword: '替换后' }) }}
+      >
+        更新筛选
+      </button>
+    </main>
+  )
+}
+
 const routes = [
   defineRoute({ path: '/', title: '首页', component: Home }),
-  defineRoute({ path: '/events/:id', title: '详情', search: schema, component: () => <main>detail</main> }),
+  defineRoute({ path: '/events/:id', title: '详情', search: schema, component: DetailPage }),
   defineRoute({ path: '/team/:name?', title: '团队', component: () => <main>team</main> }),
 ]
 
@@ -130,7 +144,7 @@ describe('Link', () => {
       hash: undefined,
       replace: false,
     })
-    expect(container.textContent).toBe('detail')
+    expect(container.textContent).toBe('detail更新筛选')
 
     await act(async () => { await mount.unmount() })
   })
@@ -177,6 +191,27 @@ describe('navigate 携带 search', () => {
       captured?.navigate('/events/:id', { params: { id: 12 }, search: { page: 2, keyword: 'x' } })
     })
     await waitFor(() => { expect(`${window.location.pathname}${window.location.search}`).toBe('/events/12?page=2&keyword=x') })
+
+    await act(async () => { await mount.unmount() })
+  })
+})
+
+describe('updateSearch', () => {
+  it('路由组件拿到的 updateSearch 合并 patch，保留其它 search 字段', async () => {
+    const { container, mount } = await mountApp()
+
+    await act(async () => {
+      captured?.navigate('/events/:id', { params: { id: 12 }, search: { page: 2, keyword: '旧值' } })
+    })
+    await waitFor(() => { expect(window.location.pathname).toBe('/events/12') })
+
+    const button = container.querySelector('button')
+    await act(async () => { click(button as Element) })
+    await waitFor(() => {
+      const search = new URLSearchParams(window.location.search)
+      expect(search.get('page')).toBe('2')
+      expect(search.get('keyword')).toBe('替换后')
+    })
 
     await act(async () => { await mount.unmount() })
   })

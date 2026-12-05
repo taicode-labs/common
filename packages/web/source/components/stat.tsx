@@ -61,8 +61,8 @@ export type StatProps = {
 
 const toneClasses = {
   default: 'text-foreground',
-  warning: 'text-amber-600 dark:text-amber-400',
-  success: 'text-emerald-600 dark:text-emerald-400',
+  warning: 'text-[var(--warning)]',
+  success: 'text-[var(--success)]',
 } as const
 
 /**
@@ -78,12 +78,12 @@ function Stat(params: StatProps) {
     <>
       <span className="flex min-w-0 items-center gap-1.5">
         {Icon !== undefined && <Icon className="size-3.5 shrink-0 text-muted-foreground" />}
-        <span className="block truncate text-[11px] leading-4 text-muted-foreground">{label}</span>
+        <span className="block truncate text-ui-2xs leading-4 text-muted-foreground">{label}</span>
       </span>
       <span className={mergeClassNames('mt-0.5 block truncate font-mono text-lg leading-6 font-medium tracking-tight tabular-nums', toneClasses[tone])}>
         {value}
       </span>
-      {hint !== undefined && <span className="mt-0.5 block truncate text-[11px] leading-4 text-muted-foreground" title={hint}>{hint}</span>}
+      {hint !== undefined && <span className="mt-0.5 block truncate text-ui-2xs leading-4 text-muted-foreground" title={hint}>{hint}</span>}
     </>
   )
 

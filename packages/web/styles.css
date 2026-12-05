@@ -5,78 +5,413 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.58 0.22 27);
-  --destructive-foreground: oklch(0.985 0 0);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.809 0.105 251.813);
-  --chart-2: oklch(0.623 0.214 259.815);
-  --chart-3: oklch(0.546 0.245 262.881);
-  --chart-4: oklch(0.488 0.243 264.376);
-  --chart-5: oklch(0.424 0.199 265.638);
-  --radius: 0.625rem;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  /* -----------------------------------------------------------------------
+     Foundations
+     Tune these first. Semantic tokens below should reference this layer.
+     ----------------------------------------------------------------------- */
+
+  /* Neutral ramp */
+  --cf-white: #ffffff;
+  --cf-neutral-25: #fcfcfc;
+  --cf-neutral-50: #fbfbfb;
+  --cf-neutral-100: #f5f5f5;
+  --cf-neutral-150: #f0f0f0;
+  --cf-neutral-200: #e7e7e7;
+  --cf-neutral-300: #d4d4d4;
+  --cf-neutral-400: #a3a3a3;
+  --cf-neutral-500: #737373;
+  --cf-neutral-600: #525252;
+  --cf-neutral-700: #404040;
+  --cf-neutral-800: #313131;
+  --cf-neutral-900: #171717;
+
+  /* Product ramps */
+  --cf-blue-100: #dbeafe;
+  --cf-blue-500: #3b82f6;
+  --cf-blue-600: #0051c3;
+  --cf-blue-700: #003b91;
+  --cf-orange-100: #feecd9;
+  --cf-orange-500: #f6821f;
+  --cf-orange-600: #e35f00;
+  --cf-green-500: #17854d;
+  --cf-green-100: #e4f2ea;
+  --cf-amber-500: #a35f00;
+  --cf-amber-100: #fbefd6;
+  --cf-red-500: #bd2426;
+  --cf-red-100: #fbe6e6;
+  --cf-violet-500: #6d28d9;
+  --cf-violet-100: #ede9fe;
+  --cf-teal-500: #0f766e;
+  --cf-teal-100: #dcf5f1;
+  --cf-pink-500: #be185d;
+  --cf-pink-100: #fce7f3;
+
+  /*
+   * Categorical data palette.
+   *
+   * Charts must stay readable when the product palette changes. These colors
+   * only identify a series and never carry success / warning / danger meaning,
+   * so they deliberately do not reference --cf-primary or --cf-brand.
+   */
+  --cf-chart-1: #2563eb;
+  --cf-chart-2: #7c3aed;
+  --cf-chart-3: #0d9488;
+  --cf-chart-4: #ea580c;
+  --cf-chart-5: #db2777;
+  --cf-chart-6: #65a30d;
+
+  /* Semantic color */
+  --cf-canvas: var(--cf-neutral-50);
+  --cf-canvas-elevated: var(--cf-neutral-25);
+  --cf-surface: var(--cf-white);
+  --cf-surface-elevated: #f8f8f8;
+  --cf-surface-recessed: #f3f3f3;
+  --cf-surface-fill: #e5e5e5;
+  --cf-surface-muted: var(--cf-neutral-100);
+  --cf-surface-hover: var(--cf-neutral-100);
+  --cf-ink: var(--cf-neutral-800);
+  --cf-ink-strong: var(--cf-neutral-900);
+  --cf-ink-muted: var(--cf-neutral-500);
+  --cf-line: var(--cf-neutral-200);
+  --cf-line-strong: var(--cf-neutral-300);
+  --cf-line-overlay: rgb(0 0 0 / 10%);
+  --cf-line-overlay-strong: rgb(0 0 0 / 15%);
+  --cf-primary: var(--cf-blue-500);
+  --cf-primary-hover: var(--cf-blue-600);
+  --cf-primary-active: var(--cf-blue-700);
+  /* Filled actions use Cloudflare's lighter, more vivid blue than links/focus. */
+  --cf-primary-fill: #619eff;
+  --cf-primary-fill-hover: #4f8fff;
+  --cf-primary-ring: #045ede;
+  --cf-primary-soft: #eaf1fc;
+  --cf-focus: var(--cf-blue-500);
+  --cf-brand: var(--cf-orange-500);
+  --cf-brand-hover: var(--cf-orange-600);
+  --cf-brand-soft: var(--cf-orange-100);
+  --cf-success: var(--cf-green-500);
+  --cf-success-soft: var(--cf-green-100);
+  --cf-warning: var(--cf-amber-500);
+  --cf-warning-soft: var(--cf-amber-100);
+  --cf-danger: var(--cf-red-500);
+  --cf-danger-soft: var(--cf-red-100);
+  --cf-info: var(--cf-blue-600);
+  --cf-info-soft: var(--cf-primary-soft);
+  --cf-violet: var(--cf-violet-500);
+  --cf-violet-soft: var(--cf-violet-100);
+  --cf-teal: var(--cf-teal-500);
+  --cf-teal-soft: var(--cf-teal-100);
+  --cf-pink: var(--cf-pink-500);
+  --cf-pink-soft: var(--cf-pink-100);
+
+  /* Type scale. Components use the `text-ui-*` utilities. */
+  --font-ui: "Inter Variable", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --type-ui-2xs: 0.6875rem;
+  --type-ui-2xs--line-height: 1rem;
+  --type-ui-xs: 0.75rem;
+  --type-ui-xs--line-height: 1rem;
+  --type-ui-sm: 0.8125rem;
+  --type-ui-sm--line-height: 1.25rem;
+  --type-ui-md: 0.875rem;
+  --type-ui-md--line-height: 1.25rem;
+  --type-ui-lg: 0.9375rem;
+  --type-ui-lg--line-height: 1.25rem;
+  --type-ui-xl: 1.5rem;
+  --type-ui-xl--line-height: 2rem;
+  --type-ui-display-sm: 1.875rem;
+  --type-ui-display-sm--line-height: 1.2;
+  --type-ui-display-md: 2.25rem;
+  --type-ui-display-md--line-height: 1.1;
+
+  /* Layout */
+  --layout-header-height: 3.625rem;
+  --layout-sidebar-width: 16.25rem;
+  --layout-sidebar-mobile-width: 18.25rem;
+  --layout-sidebar-icon-width: 3rem;
+  --layout-content-max: 75rem;
+  --layout-home-max: 62.5rem;
+  --layout-landing-max: 62.5rem;
+  --layout-summary-max: 35rem;
+  --layout-copy-max: 72ch;
+  --layout-page-gutter: 1rem;
+  --layout-page-gutter-md: 2rem;
+  --layout-page-header-y: 1rem;
+  --layout-page-nav-height: 3.625rem;
+  --layout-content-gap: 0.75rem;
+  --dialog-width-sm: 28rem;
+  --dialog-width-md: 32rem;
+  --dialog-width-lg: 36rem;
+  --dialog-width-xl: 40rem;
+  --dialog-width-2xl: 48rem;
+  --dialog-width-signin: 26.25rem;
+
+  /* Control and row geometry */
+  --control-xs: 1.5rem;
+  --control-sm: 1.875rem;
+  --control-md: 2rem;
+  --control-lg: 2.5rem;
+  --control-search: 2.5rem;
+  --row-nav: 2.125rem;
+  --row-nav-lg: 2.5rem;
+  --row-menu: 2rem;
+  --row-table-head: 2.25rem;
+  --row-list: 2.75rem;
+
+  /* Radius and elevation */
+  --radius-ui-2xs: 0.125rem;
+  --radius-ui-xs: 0.25rem;
+  --radius-ui-sm: 0.375rem;
+  --radius-ui-md: 0.5rem;
+  --radius-ui-lg: 0.75rem;
+  --radius-pill: 999px;
+  --radius: var(--radius-ui-md);
+  --shadow-control: 0 1px 2px rgb(0 0 0 / 4%);
+  --shadow-popover:
+    0 10px 15px -3px rgb(0 0 0 / 10%),
+    0 4px 6px -4px rgb(0 0 0 / 10%);
+  --shadow-overlay: 0 16px 48px rgb(0 0 0 / 18%);
+  --shadow-ring: 0 0 0 1px var(--cf-line-overlay);
+  --shadow-card: 0 0 0 1px var(--cf-line-overlay), 0 1px 2px rgb(0 0 0 / 5%);
+  --shadow-dialog: 0 0 0 1px var(--cf-line-overlay), 0 1px 3px rgb(0 0 0 / 10%), 0 1px 2px -1px rgb(0 0 0 / 10%);
+  --cf-scrim: rgb(243 243 243 / 80%);
+
+  /* Motion */
+  --motion-fast: 150ms;
+  --motion-base: 200ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+
+  /* shadcn compatibility aliases */
+  --background: var(--cf-canvas);
+  --foreground: var(--cf-ink);
+  --card: var(--cf-surface);
+  --card-foreground: var(--cf-ink);
+  --popover: var(--cf-surface);
+  --popover-foreground: var(--cf-ink-strong);
+  --primary: var(--cf-primary);
+  --primary-foreground: var(--cf-white);
+  --secondary: var(--cf-surface-muted);
+  --secondary-foreground: var(--cf-ink-strong);
+  --muted: var(--cf-surface-muted);
+  --muted-foreground: var(--cf-ink-muted);
+  --accent: var(--cf-surface-hover);
+  --accent-foreground: var(--cf-ink-strong);
+  --destructive: var(--cf-danger);
+  --destructive-foreground: var(--cf-white);
+  --border: var(--cf-line);
+  --input: var(--cf-line-strong);
+  --ring: var(--cf-focus);
+  --chart-1: var(--cf-chart-1);
+  --chart-2: var(--cf-chart-2);
+  --chart-3: var(--cf-chart-3);
+  --chart-4: var(--cf-chart-4);
+  --chart-5: var(--cf-chart-5);
+  --chart-6: var(--cf-chart-6);
+  /* 分类图表色板：只表达「第几类」，不承载成功 / 失败语义 */
+  --chart-cat-1: var(--cf-chart-1);
+  --chart-cat-2: var(--cf-chart-2);
+  --chart-cat-3: var(--cf-chart-3);
+  --chart-cat-4: var(--cf-chart-4);
+  --chart-cat-5: var(--cf-chart-5);
+  --chart-cat-6: var(--cf-chart-6);
+  --sidebar: var(--cf-canvas);
+  --sidebar-foreground: var(--cf-ink);
+  --sidebar-primary: var(--cf-primary);
+  --sidebar-primary-foreground: var(--cf-white);
+  --sidebar-accent: var(--cf-surface-hover);
+  --sidebar-accent-foreground: var(--cf-ink-strong);
+  --sidebar-border: var(--cf-line);
+  --sidebar-ring: var(--cf-focus);
+
+  /* Stable aliases used by application code */
+  --brand: var(--cf-brand);
+  --brand-foreground: var(--cf-white);
+  --surface: var(--cf-surface);
+  --surface-subtle: var(--cf-canvas-elevated);
+  --line: var(--cf-line-overlay);
+  --line-strong: var(--cf-line-overlay-strong);
+  --success: var(--cf-success);
+  --success-soft: var(--cf-success-soft);
+  --warning: var(--cf-warning);
+  --warning-soft: var(--cf-warning-soft);
+  --danger: var(--cf-danger);
+  --danger-soft: var(--cf-danger-soft);
+  --info: var(--cf-info);
+  --info-soft: var(--cf-info-soft);
+  --cf-gradient-primary: linear-gradient(180deg, #4a8bfa 0%, #2f73e8 100%);
+  --cf-gradient-brand: linear-gradient(180deg, #ff9a3d 0%, #ed6f12 100%);
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.87 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.371 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --destructive-foreground: oklch(0.145 0 0);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.809 0.105 251.813);
-  --chart-2: oklch(0.623 0.214 259.815);
-  --chart-3: oklch(0.546 0.245 262.881);
-  --chart-4: oklch(0.488 0.243 264.376);
-  --chart-5: oklch(0.424 0.199 265.638);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+  --cf-neutral-25: #1a1a1a;
+  --cf-neutral-50: #141414;
+  --cf-neutral-100: #1f1f1f;
+  --cf-neutral-150: #222222;
+  --cf-neutral-200: #2e2e2e;
+  --cf-neutral-300: #3d3d3d;
+  --cf-neutral-400: #5c5c5c;
+  --cf-neutral-500: #8a8a8a;
+  --cf-neutral-600: #a8a8a8;
+  --cf-neutral-700: #c9c9c9;
+  --cf-neutral-800: #e4e4e4;
+  --cf-neutral-900: #f5f5f5;
+
+  --cf-blue-100: #10213d;
+  --cf-blue-500: #6aa2ff;
+  --cf-blue-600: #8cb8ff;
+  --cf-blue-700: #b3d0ff;
+  --cf-orange-100: #2b190b;
+  --cf-orange-500: #ff9e52;
+  --cf-orange-600: #ffb071;
+  --cf-green-500: #51c78a;
+  --cf-green-100: #14281d;
+  --cf-amber-500: #f2b84b;
+  --cf-amber-100: #2a1f0a;
+  --cf-red-500: #ff8a8a;
+  --cf-red-100: #2b1413;
+  --cf-violet-500: #b9a2ff;
+  --cf-violet-100: #241d3b;
+  --cf-teal-500: #6fd8ca;
+  --cf-teal-100: #122e2b;
+  --cf-pink-500: #f9a8d4;
+  --cf-pink-100: #3b0f24;
+
+  /* Categorical chart colors stay vivid against dark surfaces. */
+  --cf-chart-1: #6aa2ff;
+  --cf-chart-2: #b9a2ff;
+  --cf-chart-3: #5eead4;
+  --cf-chart-4: #ffad69;
+  --cf-chart-5: #f9a8d4;
+  --cf-chart-6: #bef264;
+
+  --cf-canvas: var(--cf-neutral-50);
+  --cf-canvas-elevated: var(--cf-neutral-25);
+  --cf-surface: var(--cf-neutral-150);
+  --cf-surface-elevated: #1c1c1c;
+  --cf-surface-recessed: #101010;
+  --cf-surface-fill: #303030;
+  --cf-surface-muted: var(--cf-neutral-100);
+  --cf-surface-hover: #2a2a2a;
+  --cf-ink: var(--cf-neutral-800);
+  --cf-ink-strong: var(--cf-neutral-900);
+  --cf-ink-muted: var(--cf-neutral-600);
+  --cf-line: var(--cf-neutral-200);
+  --cf-line-strong: var(--cf-neutral-300);
+  --cf-line-overlay: rgb(255 255 255 / 10%);
+  --cf-line-overlay-strong: rgb(255 255 255 / 15%);
+  --cf-primary: var(--cf-blue-500);
+  --cf-primary-hover: var(--cf-blue-600);
+  --cf-primary-active: var(--cf-blue-700);
+  --cf-primary-fill: #6aa2ff;
+  --cf-primary-fill-hover: #7db0ff;
+  --cf-primary-ring: #8cb8ff;
+  --cf-primary-soft: #0f1c33;
+  --cf-focus: var(--cf-blue-500);
+  --cf-brand: var(--cf-orange-500);
+  --cf-brand-hover: var(--cf-orange-600);
+  --cf-brand-soft: var(--cf-orange-100);
+  --cf-success: var(--cf-green-500);
+  --cf-success-soft: var(--cf-green-100);
+  --cf-warning: var(--cf-amber-500);
+  --cf-warning-soft: var(--cf-amber-100);
+  --cf-danger: var(--cf-red-500);
+  --cf-danger-soft: var(--cf-red-100);
+  --cf-info: var(--cf-blue-600);
+  --cf-info-soft: var(--cf-primary-soft);
+  --cf-violet: var(--cf-violet-500);
+  --cf-violet-soft: var(--cf-violet-100);
+  --cf-teal: var(--cf-teal-500);
+  --cf-teal-soft: var(--cf-teal-100);
+  --cf-pink: var(--cf-pink-500);
+  --cf-pink-soft: var(--cf-pink-100);
+
+  --shadow-control: 0 1px 2px rgb(0 0 0 / 35%);
+  --shadow-popover: 0 8px 24px rgb(0 0 0 / 45%);
+  --shadow-overlay: 0 16px 48px rgb(0 0 0 / 55%);
+  --shadow-card: 0 0 0 1px var(--cf-line-overlay), 0 1px 2px rgb(0 0 0 / 35%);
+  --shadow-dialog: 0 0 0 1px var(--cf-line-overlay), 0 1px 3px rgb(0 0 0 / 45%), 0 1px 2px -1px rgb(0 0 0 / 45%);
+  --cf-scrim: rgb(0 0 0 / 65%);
+  --brand-foreground: #241205;
+  --primary-foreground: #081a33;
+  --cf-gradient-primary: linear-gradient(180deg, #6aa2ff 0%, #4f86df 100%);
+  --cf-gradient-brand: linear-gradient(180deg, #ffad69 0%, #f07a20 100%);
+}
+
+/*
+ * Product palettes.
+ *
+ * Only semantic color tokens are remapped here. Buttons, filters, charts,
+ * references, focus rings and status treatments keep consuming the same
+ * variables, so a palette switch never requires a component-level branch.
+ */
+html[data-palette="neutral"] {
+  --cf-blue-100: #e8e8e8;
+  --cf-blue-500: #1f1f1f;
+  --cf-blue-600: #000000;
+  --cf-blue-700: #333333;
+  --cf-primary-fill: #1f1f1f;
+  --cf-primary-fill-hover: #000000;
+  --cf-primary-ring: #3d3d3d;
+  --cf-primary-soft: #f0f0f0;
+  --cf-focus: #1f1f1f;
+  --cf-info: #0051c3;
+  --cf-info-soft: #eaf1fc;
+  --cf-orange-100: #eeeeee;
+  --cf-orange-500: #525252;
+  --cf-orange-600: #404040;
+  --cf-gradient-primary: linear-gradient(180deg, #333333 0%, #111111 100%);
+  --cf-gradient-brand: linear-gradient(180deg, #6b6b6b 0%, #3d3d3d 100%);
+}
+
+html.dark[data-palette="neutral"] {
+  --cf-blue-100: #2e2e2e;
+  --cf-blue-500: #e4e4e4;
+  --cf-blue-600: #f5f5f5;
+  --cf-blue-700: #ffffff;
+  --cf-primary-fill: #e4e4e4;
+  --cf-primary-fill-hover: #ffffff;
+  --cf-primary-ring: #ffffff;
+  --cf-primary-soft: #262626;
+  --cf-focus: #e4e4e4;
+  --cf-info: #8cb8ff;
+  --cf-info-soft: #10213d;
+  --cf-orange-100: #262626;
+  --cf-orange-500: #a3a3a3;
+  --cf-orange-600: #c9c9c9;
+  --primary-foreground: #111111;
+  --brand-foreground: #111111;
+  --cf-gradient-primary: linear-gradient(180deg, #f5f5f5 0%, #d4d4d4 100%);
+  --cf-gradient-brand: linear-gradient(180deg, #a3a3a3 0%, #737373 100%);
 }
 
 @theme inline {
-  --font-sans: 'Inter Variable', sans-serif;
+  --font-sans: var(--font-ui);
+  --color-brand: var(--brand);
+  --color-brand-foreground: var(--brand-foreground);
+  --color-surface: var(--surface);
+  --color-surface-subtle: var(--surface-subtle);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --text-ui-2xs: var(--type-ui-2xs);
+  --text-ui-2xs--line-height: var(--type-ui-2xs--line-height);
+  --text-ui-xs: var(--type-ui-xs);
+  --text-ui-xs--line-height: var(--type-ui-xs--line-height);
+  --text-ui-sm: var(--type-ui-sm);
+  --text-ui-sm--line-height: var(--type-ui-sm--line-height);
+  --text-ui-md: var(--type-ui-md);
+  --text-ui-md--line-height: var(--type-ui-md--line-height);
+  --text-ui-lg: var(--type-ui-lg);
+  --text-ui-lg--line-height: var(--type-ui-lg--line-height);
+  --text-ui-xl: var(--type-ui-xl);
+  --text-ui-xl--line-height: var(--type-ui-xl--line-height);
+  --text-ui-display-sm: var(--type-ui-display-sm);
+  --text-ui-display-sm--line-height: var(--type-ui-display-sm--line-height);
+  --text-ui-display-md: var(--type-ui-display-md);
+  --text-ui-display-md--line-height: var(--type-ui-display-md--line-height);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -90,6 +425,13 @@
   --color-chart-3: var(--chart-3);
   --color-chart-2: var(--chart-2);
   --color-chart-1: var(--chart-1);
+  --color-chart-6: var(--chart-6);
+  --color-chart-cat-1: var(--chart-cat-1);
+  --color-chart-cat-2: var(--chart-cat-2);
+  --color-chart-cat-3: var(--chart-cat-3);
+  --color-chart-cat-4: var(--chart-cat-4);
+  --color-chart-cat-5: var(--chart-cat-5);
+  --color-chart-cat-6: var(--chart-cat-6);
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
@@ -109,9 +451,9 @@
   --color-card: var(--card);
   --color-foreground: var(--foreground);
   --color-background: var(--background);
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
+  --radius-sm: var(--radius-ui-xs);
+  --radius-md: var(--radius-ui-sm);
+  --radius-lg: var(--radius-ui-md);
   --radius-xl: calc(var(--radius) + 4px);
   --radius-2xl: calc(var(--radius) + 8px);
   --radius-3xl: calc(var(--radius) + 12px);
@@ -126,5 +468,115 @@
   html,
   body {
     @apply font-sans bg-background text-foreground;
+  }
+
+  html {
+    color-scheme: light;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    text-rendering: optimizeLegibility;
+  }
+
+  html.dark {
+    color-scheme: dark;
+  }
+
+  body {
+    min-width: 320px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  ::selection {
+    color: var(--foreground);
+    background: color-mix(in srgb, var(--primary) 22%, transparent);
+  }
+
+  :focus-visible {
+    outline-color: var(--ring);
+  }
+
+  * {
+    scrollbar-color: color-mix(in srgb, var(--foreground) 24%, transparent) transparent;
+    scrollbar-width: thin;
+  }
+}
+
+@layer utilities {
+  /*
+   * Cloudflare surface primitives.
+   *
+   * `surface-card` is the 12px card recipe: white plane, 1px 10% black border
+   * and a 1px/2px ambient shadow. `surface-bar` is the 0.98 elevated strip
+   * used by card headers and dialog frames.
+   */
+  .surface-card {
+    background-color: var(--cf-surface);
+    background-clip: padding-box;
+    border: 1px solid var(--cf-line-overlay);
+    border-radius: var(--radius-ui-lg);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 5%);
+  }
+
+  .dark .surface-card {
+    box-shadow: 0 1px 2px rgb(0 0 0 / 35%);
+  }
+
+  .surface-bar {
+    background-color: var(--cf-surface-elevated);
+  }
+
+  /*
+   * 引用标签按业务 key 生成稳定色相；浅色 / 深色分别混入当前表面色，
+   * 保证同一 key 不因页面、排序或刷新而变色，同时避免只有 7 种语义色可用。
+   */
+  .reference-tone {
+    background-color: color-mix(in oklab, var(--reference-tone) 22%, var(--cf-surface));
+    color: var(--reference-tone);
+  }
+
+  .dark .reference-tone {
+    background-color: color-mix(in oklab, var(--reference-tone) 30%, var(--cf-surface));
+    color: color-mix(in oklab, var(--reference-tone) 50%, var(--cf-ink-strong));
+  }
+
+  /*
+   * Cloudflare 表格行高 44px：单元格 8px 上下内边距 + 28px 操作按钮。
+   * 表格里的 sm 按钮不能沿用页面工具栏的 32px，否则整行会被撑到 48px。
+   */
+  [data-slot="table-cell"] [data-slot="button"][data-size="sm"] {
+    height: 1.75rem;
+  }
+
+  /* 登录等待态：每次真实轮询触发一次扫描，而不是与后端无关的循环动画 */
+  .ui-poll-track::after {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    left: 0;
+    width: 45%;
+    border-radius: var(--radius-pill);
+    background: linear-gradient(90deg, transparent, var(--brand) 45%, transparent);
+    animation: ui-poll-sweep 1.5s var(--ease-standard) both;
+    will-change: transform;
+  }
+
+  @keyframes ui-poll-sweep {
+    from {
+      transform: translateX(-110%);
+    }
+
+    to {
+      transform: translateX(330%);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .ui-poll-track::after {
+      width: 100%;
+      background: var(--brand);
+      opacity: 0.45;
+      animation: none;
+    }
   }
 }

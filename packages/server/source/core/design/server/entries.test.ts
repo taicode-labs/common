@@ -66,6 +66,7 @@ function createDemo() {
     seeds: [
       defineStoreSeed<{ marker: string }>({
         name: 'baseline',
+        environments: ['test'],
         load: () => {},
         clean: () => {
           state.seedCleans += 1

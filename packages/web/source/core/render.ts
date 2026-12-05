@@ -30,6 +30,12 @@ export interface WebRenderResult {
   readonly head?: WebRouteHead
   /** 启动与渲染期间被错误边界接管的错误（loader 抛错、渲染错误） */
   readonly startupErrors: readonly unknown[]
+  /**
+   * 应用级错误策略决定的 HTTP 状态码（`status` 动作）；没有决定时省略，宿主按 200 处理。
+   *
+   * 跳转与提示由策略在装配 / 渲染期间执行，这里只把状态码交给宿主。
+   */
+  readonly status?: number
 }
 
 /** `react-dom/server` 的最小形状：不同构建导出的渲染器不同，这里只取用得到的 */
@@ -180,6 +186,7 @@ export async function renderWeb<Env extends object = object>(app: WebApp<Env>, o
       html,
       ...(head === undefined ? {} : { head }),
       startupErrors: Object.freeze(startupErrors),
+      ...(handle.errorStatus === undefined ? {} : { status: handle.errorStatus }),
     }
   } finally {
     await handle.dispose()

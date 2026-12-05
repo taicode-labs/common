@@ -22,8 +22,8 @@ const JsonViewLazy = lazy(() => import('../index.js').then(m => ({ default: m.Js
 export function JsonView(props: JsonViewProps) {
   return (
     <Suspense fallback={
-      <div className="flex h-48 items-center justify-center rounded-md border border-zinc-200 dark:border-zinc-800">
-        <div className="text-sm text-zinc-500 dark:text-zinc-400">
+      <div className="flex h-48 items-center justify-center rounded-(--radius-ui-sm) border border-border">
+        <div className="text-ui-sm text-muted-foreground">
           Loading JSON Editor...
         </div>
       </div>

@@ -9,7 +9,7 @@ function Label(params: React.ComponentProps<typeof LabelPrimitive.Root>) {
     <LabelPrimitive.Root
       data-slot="label"
       className={mergeClassNames(
-        'gap-2 text-[13px] leading-none font-medium group-data-[disabled=true]:opacity-50 peer-disabled:opacity-50 flex items-center select-none group-data-[disabled=true]:pointer-events-none peer-disabled:cursor-not-allowed',
+        'gap-2 text-ui-md font-medium group-data-[disabled=true]:opacity-50 peer-disabled:opacity-50 flex items-center select-none group-data-[disabled=true]:pointer-events-none peer-disabled:cursor-not-allowed',
         className,
       )}
       {...props}

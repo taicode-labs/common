@@ -15,6 +15,22 @@ import { buttonVariants } from '../../ui/button.js'
 import type { VariantProps } from 'class-variance-authority'
 
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
+import { useTranslate } from '../../core/use-translate.js'
+
+const messages = {
+  'zh-CN': {
+    confirm: '确认',
+    cancel: '取消',
+    processing: '处理中…',
+    phrase_label: '请输入 “{phrase}” 以确认',
+  },
+  'en-US': {
+    confirm: 'Confirm',
+    cancel: 'Cancel',
+    processing: 'Processing…',
+    phrase_label: 'Type "{phrase}" to confirm',
+  },
+}
 
 export interface ConfirmDialogProps {
   /** 是否打开对话框 */
@@ -53,13 +69,14 @@ export interface ConfirmDialogProps {
  * 统一的确认对话框组件
  */
 export function ConfirmDialog(params: ConfirmDialogProps) {
+  const t = useTranslate(messages)
   const {
     open,
     onOpenChange,
     title,
     description,
-    confirmText = 'Confirm',
-    cancelText = 'Cancel',
+    confirmText = t('confirm'),
+    cancelText = t('cancel'),
     variant = 'default',
     onConfirm,
     loading = false,
@@ -67,8 +84,8 @@ export function ConfirmDialog(params: ConfirmDialogProps) {
     confirmPhrase,
     confirmValue = '',
     onConfirmValueChange,
-    confirmPhraseLabel = (phrase) => `Type "${phrase}" to confirm`,
-    loadingText = 'Processing...',
+    confirmPhraseLabel = (phrase) => t('phrase_label', { phrase }),
+    loadingText = t('processing'),
   } = params
   const phraseValid = !confirmPhrase || confirmValue === confirmPhrase
   return (

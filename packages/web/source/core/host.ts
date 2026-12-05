@@ -63,8 +63,10 @@ export function applyRouteHead(head: WebRouteHead | undefined): void {
     return
   }
 
-  previousTitle ??= document.title
-  document.title = head.title ?? previousTitle
+  if (head.title !== undefined) {
+    previousTitle ??= document.title
+    document.title = head.title
+  }
   for (const element of document.querySelectorAll(`meta[${ROUTE_HEAD_ATTRIBUTE}]`)) element.remove()
 
   const entries: HeadMetaEntry[] = head.description === undefined

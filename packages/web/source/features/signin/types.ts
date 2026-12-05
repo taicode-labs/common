@@ -11,7 +11,7 @@ export type SigninStatus = 'Pending' | 'Finished' | 'Expired' | 'Cancelled'
 export interface ApplySigninResult {
   /** 票据 ID */
   ticket: string
-  /** 登录页 URL */
+  /** 登录页 URL，由申请票据接口直接下发，调用方不得自行拼接 */
   signinUrl: string
   /** 过期时间 */
   expiredTime: string | Date

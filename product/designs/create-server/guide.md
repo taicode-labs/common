@@ -356,6 +356,7 @@ export async function loadDefaultEventCategory(db: Database): Promise<void> {
 
 export const defaultEventCategorySeed = defineStoreSeed<Database>({
   name: 'event-default-category',
+  environments: ['development', 'production', 'test'],
   load: loadDefaultEventCategory,
 })
 ```
@@ -368,11 +369,11 @@ export const defaultEventCategorySeed = defineStoreSeed<Database>({
 
 不要把 seeds 再暴露成「手动重放」的第二个入口：那会让测试出现与装配期不一致的基线。
 
-- 默认清单（`databaseSeeds` / `databaseSeedLoaders`）**开发与测试共用**。默认清单里只放「应用本身需要的数据」；用例专属数据留在用例里直接写库，不要为了统一塞进 seeds。
-- 装载条件与顺序：只在 `ENV ∈ {development, test}`；顺序 = store 里 seeds 数组顺序，`deps` 可跨 seed 提优先级。
+- 默认清单里只放「应用本身需要的数据」；生产基础数据、开发演示数据、测试夹具必须拆成独立 seed 模块，分别声明 `production` / `development` / `test`，禁止在同一个模块里按 env 混装。用例专属数据留在用例里直接写库，不要为了统一塞进 seeds。
+- 装载条件与顺序：启动时只执行 `environments` 包含当前 `ENV` 的 seed；顺序 = store 里 seeds 数组顺序，`deps` 可跨 seed 提优先级。
 - **幂等是硬要求**：dev 重启与每次 `reset()` 都会重放，用 `upsert` 或「先查后建」。
 - **清理分两层写**：`seed.clean` 按 seed 执行序**逆序**调用，只回滚自己写下的标记（默认 `reset()` 走这里）；`store.clean` 按 store 声明序整体清空（`reset({ full: true })` / `reprovision()`），notice 的 `database` store 在这里调用唯一的 `cleanDatabase(db)`。硬复位会跳过已整体清空的 store 下的 seed `clean`，所以功能 seed 默认不需要自己的 `clean`。
-- **生产初始化数据不走 seed**：seed 只在可清理环境执行；生产默认数据（如默认事件分类）必须由迁移脚本保证。
+- **生产初始化数据也走 seed**：生产启动会执行声明了 `production` 的基础 seed。部署链路不再维护第二份迁移脚本；`clean` 仍只由测试入口在可清理环境调用，生产启动绝不执行清理。
 - **setup 事务、懒创建默认数据不属于 seed**（它们是业务写入），保持 service 调用。
 
 **不要用「再造一个 store」的办法注入额外 seeds**：框架的 `uses` 校验按单元身份比对，configs / services 声明的是 `databaseStore` 这个对象，另建一个带额外 seeds 的工厂产物无法满足它们（装配期报「引用的 store 不在本次定义里」）。默认清单放在 `stores/<store>/seeds/index.ts`；测试专属数据直接写库。

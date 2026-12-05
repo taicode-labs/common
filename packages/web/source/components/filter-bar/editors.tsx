@@ -1,26 +1,28 @@
 import { useEffect, useState } from 'react'
 import { Check } from 'lucide-react'
-import { zhCN } from 'react-day-picker/locale'
 
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 import { Button } from '../../ui/button.js'
 import { Calendar } from '../../ui/calendar.js'
 import { Input } from '../../ui/input.js'
+import { createFuzzySearch } from '../../utils/fuzzy/index.js'
+import { useDebouncedCallback } from '../../hooks/use-debounced-callback/index.js'
 import { Switch } from '../../ui/switch.js'
+import { DateRangePicker } from '../date-range-picker/index.js'
+import { useDayPickerLocale } from '../date-range-picker/use-day-picker-locale.js'
+import { useTranslate } from '../../core/use-translate.js'
 
 import type { ReactElement, ReactNode } from 'react'
 import type { Locale } from 'react-day-picker'
+import type { DateRangePreset, DateRangeValue } from '../date-range-picker/index.js'
+import { filterBarMessages } from './messages.js'
 
 /** 下拉筛选项；`value` 交给业务状态持有，组件只负责显示与回调 */
 export interface SelectOption<T extends string = string> {
   value: T
   label: string
-}
-
-/** 日期范围。与 react-day-picker 的 `DateRange` 结构一致，便于直接传入 Calendar */
-export interface DateRangeValue {
-  from: Date | undefined
-  to?: Date | undefined
+  /** chip 上使用的短摘要；缺省时回退到 label，适合名称长、Key 短的业务引用 */
+  summary?: string
 }
 
 export interface TextFilterEditorProps {
@@ -28,20 +30,47 @@ export interface TextFilterEditorProps {
   onChange(value: string): void
   close(): void
   placeholder?: string
+  /** 输入型条件的统一等待时间；默认 3 秒 */
+  debounceMs?: number
 }
 
-/** 文本筛选编辑器：输入即生效，回车收起浮层 */
+/**
+ * 文本筛选编辑器。
+ *
+ * 输入期间只更新本地草稿，连续停止输入 3 秒后才把条件提交给业务层；
+ * 回车、关闭浮层或卸载组件时会立即提交最后一次草稿，保证不丢条件。
+ */
 export function TextFilterEditor(props: TextFilterEditorProps): ReactElement {
-  const { value, onChange, close, placeholder = '输入关键词' } = props
+  const { value, onChange, close, placeholder, debounceMs } = props
+  const t = useTranslate(filterBarMessages)
+  const effectivePlaceholder = placeholder ?? t('input_keyword')
+  const [draft, setDraft] = useState(value)
+  const debouncedChange = useDebouncedCallback(onChange, debounceMs)
+
+  useEffect(() => {
+    setDraft(value)
+  }, [value])
+
+  const commitAndClose = (): void => {
+    debouncedChange.flush()
+    close()
+  }
+
   return (
     <Input
       autoFocus
-      value={value}
-      placeholder={placeholder}
-      aria-label={placeholder}
-      className="h-8 w-60"
-      onChange={(event) => { onChange(event.target.value) }}
-      onKeyDown={(event) => { if (event.key === 'Enter') close() }}
+      value={draft}
+      placeholder={effectivePlaceholder}
+      aria-label={effectivePlaceholder}
+      className="h-8 w-full"
+      onChange={(event) => {
+        const next = event.target.value
+        setDraft(next)
+        debouncedChange.run(next)
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') commitAndClose()
+      }}
     />
   )
 }
@@ -55,7 +84,8 @@ export interface DateFilterEditorProps {
 
 /** 单日期筛选编辑器：选中即收起 */
 export function DateFilterEditor(props: DateFilterEditorProps): ReactElement {
-  const { value, onChange, close, locale = zhCN } = props
+  const { value, onChange, close, locale: requestedLocale } = props
+  const locale = useDayPickerLocale(requestedLocale)
   return (
     <Calendar
       autoFocus
@@ -70,49 +100,46 @@ export function DateFilterEditor(props: DateFilterEditorProps): ReactElement {
   )
 }
 
-function useWideViewport(query: string): boolean {
-  const [matches, setMatches] = useState(() => (
-    typeof window === 'undefined' || typeof window.matchMedia !== 'function'
-      ? false
-      : window.matchMedia(query).matches
-  ))
-
-  useEffect(() => {
-    if (typeof window.matchMedia !== 'function') return
-    const media = window.matchMedia(query)
-    const update = (): void => { setMatches(media.matches) }
-    update()
-    media.addEventListener('change', update)
-    return () => { media.removeEventListener('change', update) }
-  }, [query])
-
-  return matches
-}
-
 export interface DateRangeFilterEditorProps {
   value: DateRangeValue | undefined
   onChange(value: DateRangeValue | undefined): void
   close(): void
   locale?: Locale
+  /** 单次可选的最大自然日跨度 */
+  maxDays?: number
+  /** 记录类查询通常不需要未来日期 */
+  disableFuture?: boolean
+  /** 覆盖默认的「最近 7 / 30 天」预设 */
+  presets?: readonly DateRangePreset[] | false
 }
 
-/** 日期范围筛选编辑器：选满起止两天后收起；窄屏只排一个月，避免被浮层挤扁 */
+/**
+ * FilterBar 对公共 DateRangePicker 的薄适配。
+ *
+ * 日期范围本身由 `components/date-range-picker` 拥有；这里只负责把确认动作
+ * 转成关闭 chip 浮层，避免业务页面为了复用日历而伪造 FilterField。
+ */
 export function DateRangeFilterEditor(props: DateRangeFilterEditorProps): ReactElement {
-  const { value, onChange, close, locale = zhCN } = props
-  const wide = useWideViewport('(min-width: 1100px)')
+  const {
+    value,
+    onChange,
+    close,
+    locale: requestedLocale,
+    maxDays,
+    disableFuture = false,
+    presets,
+  } = props
+  const locale = useDayPickerLocale(requestedLocale)
 
   return (
-    <Calendar
-      autoFocus
-      mode="range"
-      min={1}
-      numberOfMonths={wide ? 2 : 1}
+    <DateRangePicker
+      value={value}
+      onChange={onChange}
+      onClose={close}
       locale={locale}
-      selected={value}
-      onSelect={(range) => {
-        onChange(range)
-        if (range?.from !== undefined && range.to !== undefined) close()
-      }}
+      maxDays={maxDays}
+      disableFuture={disableFuture}
+      presets={presets}
     />
   )
 }
@@ -134,12 +161,13 @@ interface OptionSearchProps {
 }
 
 function OptionSearch(props: OptionSearchProps): ReactElement {
+  const t = useTranslate(filterBarMessages)
   return (
     <Input
       autoFocus
       value={props.value}
-      placeholder="搜索选项"
-      aria-label="搜索选项"
+      placeholder={t('search_options')}
+      aria-label={t('search_options')}
       className="h-8"
       onChange={(event) => { props.onChange(event.target.value) }}
     />
@@ -147,9 +175,12 @@ function OptionSearch(props: OptionSearchProps): ReactElement {
 }
 
 function matchOptions<T extends string>(options: readonly SelectOption<T>[], query: string): readonly SelectOption<T>[] {
-  const keyword = query.trim().toLowerCase()
-  if (keyword === '') return options
-  return options.filter((option) => option.label.toLowerCase().includes(keyword))
+  if (query.trim() === '') return options
+  const search = createFuzzySearch(options.flatMap(option => [
+    { item: option, text: option.label, weight: 1 },
+    { item: option, text: option.value, weight: 0.7 },
+  ]))
+  return search(query)
 }
 
 interface OptionRowProps {
@@ -165,7 +196,7 @@ function OptionRow(props: OptionRowProps): ReactElement {
       role="option"
       aria-selected={props.selected}
       className={mergeClassNames(
-        'flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm hover:bg-accent hover:text-accent-foreground',
+        'flex w-full min-w-0 items-center gap-2 rounded-(--radius-ui-sm) px-2 py-1.5 text-left text-sm outline-hidden transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground',
         props.selected && 'font-medium',
       )}
       onClick={props.onPick}
@@ -176,7 +207,7 @@ function OptionRow(props: OptionRowProps): ReactElement {
           props.selected ? 'opacity-100' : 'opacity-0',
         )}
       />
-      <span className="truncate">{props.children}</span>
+      <span className="min-w-0 flex-1 truncate">{props.children}</span>
     </button>
   )
 }
@@ -210,13 +241,14 @@ function OptionList<T extends string>(props: OptionListProps<T>): ReactElement {
 /** 单选筛选编辑器：点中选项即收起；支持可选的「全部」项与搜索 */
 export function SelectFilterEditor<T extends string>(props: SelectFilterEditorProps<T>): ReactElement {
   const { options, value, onChange, close, searchable = false, allLabel } = props
+  const t = useTranslate(filterBarMessages)
   const [query, setQuery] = useState('')
   const matched = matchOptions(options, query)
 
   return (
-    <div className="flex w-60 flex-col gap-1.5">
+    <div className="flex w-full min-w-0 flex-col gap-1.5">
       {searchable ? <OptionSearch value={query} onChange={setQuery} /> : null}
-      <div role="listbox" className="flex max-h-64 flex-col overflow-y-auto">
+      <div role="listbox" className="flex max-h-64 min-w-0 flex-col overflow-y-auto">
         {allLabel === undefined ? null : (
           <OptionRow
             selected={value === undefined}
@@ -235,7 +267,7 @@ export function SelectFilterEditor<T extends string>(props: SelectFilterEditorPr
             onChange(option.value)
             close()
           }}
-          emptyText="没有匹配项"
+          emptyText={t('no_match')}
         />
       </div>
     </div>
@@ -253,6 +285,7 @@ export interface MultiSelectFilterEditorProps<T extends string> {
 /** 多选筛选编辑器：点选不收起，可在浮层内继续挑选、搜索和清空 */
 export function MultiSelectFilterEditor<T extends string>(props: MultiSelectFilterEditorProps<T>): ReactElement {
   const { options, value, onChange, close, searchable = false } = props
+  const t = useTranslate(filterBarMessages)
   const [query, setQuery] = useState('')
   const matched = matchOptions(options, query)
 
@@ -265,18 +298,20 @@ export function MultiSelectFilterEditor<T extends string>(props: MultiSelectFilt
   }
 
   return (
-    <div className="flex w-60 flex-col gap-1.5">
+    <div className="flex w-full min-w-0 flex-col gap-1.5">
       {searchable ? <OptionSearch value={query} onChange={setQuery} /> : null}
-      <div role="listbox" aria-multiselectable="true" className="flex max-h-64 flex-col overflow-y-auto">
+      <div role="listbox" aria-multiselectable="true" className="flex max-h-64 min-w-0 flex-col overflow-y-auto">
         <OptionList
           options={matched}
           isSelected={(option) => value.includes(option.value)}
           onPick={toggle}
-          emptyText="没有匹配项"
+          emptyText={t('no_match')}
         />
       </div>
       <div className="flex items-center justify-between border-t border-border pt-1.5">
-        <span className="px-2 text-xs text-muted-foreground">已选 {value.length} 项</span>
+        <span className="px-2 text-xs text-muted-foreground">
+          {t('selected_count', { count: value.length })}
+        </span>
         <div className="flex items-center gap-1">
           <Button
             type="button"
@@ -285,9 +320,9 @@ export function MultiSelectFilterEditor<T extends string>(props: MultiSelectFilt
             disabled={value.length === 0}
             onClick={() => { onChange([]) }}
           >
-            清空
+            {t('clear')}
           </Button>
-          <Button type="button" variant="secondary" size="xs" onClick={close}>完成</Button>
+          <Button type="button" variant="secondary" size="xs" onClick={close}>{t('done')}</Button>
         </div>
       </div>
     </div>
@@ -313,6 +348,7 @@ export interface SortFilterEditorProps<T extends string> {
 /** 排序筛选编辑器：选字段即收起，方向切换留在浮层里便于反复比较 */
 export function SortFilterEditor<T extends string>(props: SortFilterEditorProps<T>): ReactElement {
   const { options, value, onChange, close, defaultDirection = 'asc' } = props
+  const t = useTranslate(filterBarMessages)
   const direction = value?.direction ?? defaultDirection
 
   const pickDirection = (next: SortDirection): void => {
@@ -322,8 +358,8 @@ export function SortFilterEditor<T extends string>(props: SortFilterEditorProps<
   }
 
   return (
-    <div className="flex w-60 flex-col gap-1.5">
-      <div role="listbox" className="flex max-h-64 flex-col overflow-y-auto">
+    <div className="flex w-full min-w-0 flex-col gap-1.5">
+      <div role="listbox" className="flex max-h-64 min-w-0 flex-col overflow-y-auto">
         <OptionList
           options={options}
           isSelected={(option) => option.value === value?.key}
@@ -331,11 +367,11 @@ export function SortFilterEditor<T extends string>(props: SortFilterEditorProps<
             onChange({ key: option.value, direction })
             close()
           }}
-          emptyText="没有可排序字段"
+          emptyText={t('no_sortable_fields')}
         />
       </div>
       <div className="flex items-center justify-between border-t border-border pt-1.5">
-        <span className="px-2 text-xs text-muted-foreground">方向</span>
+        <span className="px-2 text-xs text-muted-foreground">{t('direction')}</span>
         <div className="flex items-center gap-1">
           <Button
             type="button"
@@ -344,7 +380,7 @@ export function SortFilterEditor<T extends string>(props: SortFilterEditorProps<
             aria-pressed={direction === 'asc'}
             onClick={() => { pickDirection('asc') }}
           >
-            升序
+            {t('ascending')}
           </Button>
           <Button
             type="button"
@@ -353,7 +389,7 @@ export function SortFilterEditor<T extends string>(props: SortFilterEditorProps<
             aria-pressed={direction === 'desc'}
             onClick={() => { pickDirection('desc') }}
           >
-            降序
+            {t('descending')}
           </Button>
         </div>
       </div>

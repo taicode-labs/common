@@ -1,8 +1,11 @@
-import { useMemo, useState } from 'react'
-import { Plus, X } from 'lucide-react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { ChevronDown, ChevronRight, Ellipsis, Plus, X } from 'lucide-react'
 
 import { Popover, PopoverContent, PopoverTrigger } from '../../ui/popover.js'
+import { useTranslate } from '../../core/use-translate.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
+
+import { filterBarMessages } from './messages.js'
 
 import type { ReactElement, ReactNode } from 'react'
 
@@ -55,6 +58,8 @@ export interface FilterFieldDef {
   renderEditor(close: () => void): ReactNode
   /** 编辑浮层的宽度上限；不传则按内容自然撑开 */
   editorWidth?: number
+  /** 编辑器自行负责内边距（例如日期范围选择器） */
+  editorFlush?: boolean
 }
 
 export interface FilterBarProps {
@@ -76,36 +81,49 @@ interface FilterChipProps {
   onRemove(): void
 }
 
+const FILTER_CHIP_CLASSES = 'inline-flex h-full max-w-full shrink-0 items-center gap-1 border-l border-border/60 pl-0 pr-1 text-ui-sm first:border-l-0'
+const FILTER_CHIP_TRIGGER_CLASSES = 'inline-flex h-full min-w-0 max-w-80 items-center gap-1.5 pl-3 pr-2 hover:bg-(--cf-surface-recessed) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
+const FILTER_CHIP_ACTION_CLASSES = 'inline-flex h-full shrink-0 items-center gap-1.5 border-l border-border/60 px-3 text-ui-sm text-muted-foreground transition-colors hover:bg-(--cf-surface-recessed) hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
+const FILTER_MORE_BUTTON_CLASSES = 'inline-flex h-full shrink-0 items-center gap-1.5 border-l border-border/60 px-3 text-ui-sm text-muted-foreground transition-colors hover:bg-(--cf-surface-recessed) hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
+
 function FilterChip(props: FilterChipProps): ReactElement {
   const { field, editing, onEditingChange, onRemove } = props
+  const t = useTranslate(filterBarMessages)
 
   return (
     <div
-      className={mergeClassNames(
-        'inline-flex max-w-full items-center overflow-hidden rounded-full border border-border bg-muted/60 text-sm',
-        field.pinned === true && 'border-primary/40 bg-primary/10'
-      )}
+      className={FILTER_CHIP_CLASSES}
+      data-filter-chip-key={field.key}
     >
       <Popover open={editing} onOpenChange={onEditingChange}>
         <PopoverTrigger asChild>
           <button
             type="button"
-            className="inline-flex min-w-0 max-w-80 items-center gap-1.5 px-3 py-1.5 hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className={FILTER_CHIP_TRIGGER_CLASSES}
             aria-expanded={editing}
           >
-            <span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground">{field.label}</span>
+            <span className="shrink-0 whitespace-nowrap text-ui-sm text-muted-foreground">{field.label}</span>
             {field.summary === '' ? (
               // 空值也要有可见文字，否则 chip 上只剩字段名，像渲染坏了
-              <span className="min-w-0 truncate text-muted-foreground">{field.placeholder ?? '待填写'}</span>
+              <span className="min-w-0 truncate text-ui-sm text-muted-foreground">
+                {field.placeholder ?? t('empty_value')}
+              </span>
             ) : (
-              <span className="min-w-0 truncate font-medium">{field.summary}</span>
+              <span className="min-w-0 truncate text-ui-sm font-medium text-foreground">{field.summary}</span>
             )}
+            <ChevronDown className="size-3 shrink-0 text-muted-foreground/70" aria-hidden="true" />
           </button>
         </PopoverTrigger>
         <PopoverContent
           align="start"
-          className="w-auto min-w-56 max-w-80 p-2"
-          style={field.editorWidth === undefined ? undefined : { maxWidth: field.editorWidth }}
+          collisionPadding={12}
+          className={mergeClassNames(
+            'w-64 min-w-0 max-w-[calc(100vw-2rem)]',
+            field.editorFlush === true ? 'p-0' : 'p-2',
+          )}
+          style={field.editorWidth === undefined
+            ? undefined
+            : { width: `min(${field.editorWidth}px, calc(100vw - 2rem))` }}
         >
           {field.renderEditor(() => { onEditingChange(false) })}
         </PopoverContent>
@@ -114,8 +132,8 @@ function FilterChip(props: FilterChipProps): ReactElement {
       {field.pinned === true ? null : (
         <button
           type="button"
-          className="flex shrink-0 items-center self-stretch border-l border-border px-2 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-          aria-label={`移除「${field.label}」条件`}
+          className="flex size-6 shrink-0 items-center justify-center rounded-(--radius-ui-sm) text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          aria-label={t('remove_condition', { label: field.label })}
           onClick={onRemove}
         >
           <X className="size-3" />
@@ -125,15 +143,57 @@ function FilterChip(props: FilterChipProps): ReactElement {
   )
 }
 
+interface FilterChipMeasureProps {
+  field: FilterFieldDef
+}
+
+/**
+ * 仅用于测量 chip 的自然宽度。
+ *
+ * 内容区的剩余宽度由同一行的操作区决定，不能靠固定断点猜。这里保留一份
+ * `visibility:hidden` 的非交互副本，`ResizeObserver` 变化时重新量一次；
+ * 它不会进入焦点顺序或可访问性树。
+ */
+function FilterChipMeasure(props: FilterChipMeasureProps): ReactElement {
+  const { field } = props
+  const t = useTranslate(filterBarMessages)
+
+  return (
+    <div
+      className={FILTER_CHIP_CLASSES}
+      data-filter-measure-kind="chip"
+      data-filter-measure-key={field.key}
+    >
+      <div className={FILTER_CHIP_TRIGGER_CLASSES}>
+        <span className="shrink-0 whitespace-nowrap text-ui-sm text-muted-foreground">{field.label}</span>
+        <span
+          className={mergeClassNames(
+            'min-w-0 truncate whitespace-nowrap text-ui-sm',
+            field.summary === '' ? 'text-muted-foreground' : 'font-medium text-foreground',
+          )}
+        >
+          {field.summary === '' ? (field.placeholder ?? t('empty_value')) : field.summary}
+        </span>
+        <ChevronDown className="size-3 shrink-0 text-muted-foreground/70" aria-hidden="true" />
+      </div>
+      {field.pinned === true ? null : <span className="size-6 shrink-0" />}
+    </div>
+  )
+}
+
 /**
  * 聚合条件筛选条：条件是一串 chip，空条件不占位。
  *
- * 布局：条件 chip 可换行 + 右侧固定操作区。没有任何激活条件时压到一行。
+ * 布局：条件 chip 保持单行，末尾固定操作区。装不下的条件收进「更多」菜单，
+ * 菜单里仍可编辑和移除，不把功能藏进不可发现的横向滚动。
  */
 export function FilterBar(props: FilterBarProps): ReactElement {
-  const { fields, actions, addText = '添加条件', emptyText, className } = props
+  const { fields, actions, addText, emptyText, className } = props
+  const t = useTranslate(filterBarMessages)
+  const addLabel = addText ?? t('add_condition')
 
   const [pickerOpen, setPickerOpen] = useState(false)
+  const [moreOpen, setMoreOpen] = useState(false)
   /**
    * 正在编辑的条件。放在这一层而不是每个 chip 自己持有，是为了让
    * 「添加条件」能直接拉开新条件的编辑器。
@@ -153,6 +213,12 @@ export function FilterBar(props: FilterBarProps): ReactElement {
   const [orderKeys, setOrderKeys] = useState<string[]>(() => fields
     .filter((field) => field.pinned === true || field.defaultActive === true || field.active)
     .map((field) => field.key))
+  const [hiddenKeys, setHiddenKeys] = useState<string[]>([])
+  const [measurementEnabled, setMeasurementEnabled] = useState(true)
+  const viewportRef = useRef<HTMLDivElement>(null)
+  const measureLayerRef = useRef<HTMLDivElement>(null)
+  const measureAddRef = useRef<HTMLDivElement>(null)
+  const measureMoreRef = useRef<HTMLDivElement>(null)
 
   const activeFields = useMemo(() => {
     const visible = (field: FilterFieldDef): boolean => (
@@ -180,8 +246,94 @@ export function FilterBar(props: FilterBarProps): ReactElement {
     return fields.filter((field) => !visible(field))
   }, [fields, dismissedKeys, editingKey])
 
+  const activeFieldSignature = activeFields
+    .map((field) => [field.key, field.label, field.summary, field.placeholder ?? '', field.pinned === true ? '1' : '0'].join('\u0001'))
+    .join('\u0000')
+  const inactiveFieldSignature = inactiveFields.map((field) => field.key).join('\u0000')
+
+  useLayoutEffect(() => {
+    const update = (): void => {
+      const viewport = viewportRef.current
+      if (viewport === null) return
+
+      const availableWidth = viewport.getBoundingClientRect().width
+      if (availableWidth <= 1) {
+        setMeasurementEnabled(false)
+        setHiddenKeys([])
+        return
+      }
+
+      setMeasurementEnabled(true)
+      const measureLayer = measureLayerRef.current
+      if (measureLayer === null) return
+
+      const widths = new Map<string, number>()
+      for (const node of measureLayer.querySelectorAll<HTMLElement>('[data-filter-measure-kind="chip"]')) {
+        const key = node.dataset.filterMeasureKey
+        if (key !== undefined) widths.set(key, node.getBoundingClientRect().width)
+      }
+
+      const addWidth = inactiveFields.length === 0
+        ? 0
+        : (measureAddRef.current?.getBoundingClientRect().width ?? 0)
+      const moreWidth = measureMoreRef.current?.getBoundingClientRect().width ?? 0
+      const activeWidth = activeFields.reduce((total, field) => total + (widths.get(field.key) ?? 0), 0)
+
+      if (activeWidth + addWidth <= availableWidth + 1) {
+        setHiddenKeys([])
+        return
+      }
+
+      const visible = new Set<string>()
+      const candidates = editingKey === null
+        ? activeFields
+        : [
+          ...activeFields.filter((field) => field.key === editingKey),
+          ...activeFields.filter((field) => field.key !== editingKey),
+        ]
+      const availableForChips = Math.max(0, availableWidth - addWidth - moreWidth)
+      let usedWidth = 0
+
+      for (const field of candidates) {
+        const width = widths.get(field.key) ?? 0
+        if (usedWidth + width > availableForChips) break
+        visible.add(field.key)
+        usedWidth += width
+      }
+
+      const nextHiddenKeys = activeFields
+        .filter((field) => !visible.has(field.key))
+        .map((field) => field.key)
+      setHiddenKeys((current) => (
+        current.length === nextHiddenKeys.length
+        && current.every((key, index) => key === nextHiddenKeys[index])
+          ? current
+          : nextHiddenKeys
+      ))
+    }
+
+    update()
+    if (typeof ResizeObserver === 'undefined') return
+
+    const observer = new ResizeObserver(update)
+    if (viewportRef.current !== null) observer.observe(viewportRef.current)
+    if (measureLayerRef.current !== null) observer.observe(measureLayerRef.current)
+    return () => { observer.disconnect() }
+  }, [
+    activeFieldSignature,
+    activeFields,
+    editingKey,
+    inactiveFieldSignature,
+    inactiveFields.length,
+    measurementEnabled,
+  ])
+
+  const visibleFields = activeFields.filter((field) => !hiddenKeys.includes(field.key))
+  const hiddenFields = activeFields.filter((field) => hiddenKeys.includes(field.key))
+
   const handleAdd = (field: FilterFieldDef): void => {
     setPickerOpen(false)
+    setMoreOpen(false)
     setDismissedKeys((keys) => keys.filter((key) => key !== field.key))
     // 先删一次再追加，避免它因旧下标插在中间
     setOrderKeys((keys) => [...keys.filter((key) => key !== field.key), field.key])
@@ -216,61 +368,153 @@ export function FilterBar(props: FilterBarProps): ReactElement {
     }
   }
 
+  const handleOverflowEdit = (field: FilterFieldDef): void => {
+    setMoreOpen(false)
+    setPickerOpen(false)
+    setEditingKey(field.key)
+  }
+
   return (
     <div className={mergeClassNames('flex flex-wrap items-center gap-2', className)}>
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-        {activeFields.map((field) => (
-          <FilterChip
-            key={field.key}
-            field={field}
-            editing={editingKey === field.key}
-            onEditingChange={(editing) => { handleEditingChange(field, editing) }}
-            onRemove={() => { handleRemove(field) }}
-          />
-        ))}
-
-        {activeFields.length === 0 && emptyText !== undefined ? (
-          <span className="text-sm text-muted-foreground">{emptyText}</span>
+      <div
+        ref={viewportRef}
+        className="relative flex min-w-0 flex-1 flex-wrap items-center gap-2"
+        data-filter-viewport=""
+      >
+        {measurementEnabled ? (
+          <div
+            ref={measureLayerRef}
+            className="pointer-events-none invisible absolute left-0 top-0 flex h-(--control-md) w-max items-center"
+            aria-hidden="true"
+          >
+            {activeFields.map((field) => <FilterChipMeasure key={field.key} field={field} />)}
+            {inactiveFields.length === 0 ? null : (
+              <div ref={measureAddRef} className={FILTER_CHIP_ACTION_CLASSES} data-filter-measure-kind="add">
+                <Plus className="size-3" />
+                <span>{addLabel}</span>
+              </div>
+            )}
+            <div ref={measureMoreRef} className={FILTER_MORE_BUTTON_CLASSES} data-filter-measure-kind="more">
+              <Ellipsis className="size-3" />
+              <span>{t('more')} {activeFields.length}</span>
+            </div>
+          </div>
         ) : null}
 
-        {/* 字段全部加完就隐藏「添加条件」而不是置灰 —— 置灰会让人以为是权限问题 */}
-        {inactiveFields.length === 0 ? null : (
-          <Popover open={pickerOpen} onOpenChange={setPickerOpen}>
-            <PopoverTrigger asChild>
-              <button
-                type="button"
-                className="inline-flex items-center gap-1 rounded-full border border-dashed border-border px-3 py-1.5 text-sm text-muted-foreground hover:border-foreground/40 hover:text-foreground"
+        <div
+          className={mergeClassNames(
+            'flex h-(--control-md) min-w-0 max-w-full items-center overflow-hidden rounded-(--radius-ui-md) bg-card',
+            'shadow-[0_0_0_1px_var(--cf-line-overlay),0_1px_2px_rgb(0_0_0/0.04)]'
+          )}
+        >
+          {visibleFields.map((field) => (
+            <FilterChip
+              key={field.key}
+              field={field}
+              editing={editingKey === field.key}
+              onEditingChange={(editing) => { handleEditingChange(field, editing) }}
+              onRemove={() => { handleRemove(field) }}
+            />
+          ))}
+
+          {activeFields.length === 0 && emptyText !== undefined ? (
+            <span className="px-3 text-ui-sm text-muted-foreground">{emptyText}</span>
+          ) : null}
+
+          {/* 字段全部加完就隐藏「添加条件」而不是置灰 —— 置灰会让人以为是权限问题 */}
+          {inactiveFields.length === 0 ? null : (
+            <Popover open={pickerOpen} onOpenChange={setPickerOpen}>
+              <PopoverTrigger asChild>
+                <button
+                  type="button"
+                  className={mergeClassNames(FILTER_CHIP_ACTION_CLASSES, '[&:first-child]:border-l-0')}
+                >
+                  <Plus className="size-3" />
+                  <span>{addLabel}</span>
+                </button>
+              </PopoverTrigger>
+              <PopoverContent
+                align="start"
+                className="w-48 p-1"
+                /*
+                 * 「点菜单里的字段 → 关菜单 + 开 chip 浮层」同时发生。Radix 会在
+                 * 菜单卸载时异步把焦点还给「添加条件」按钮，chip 浮层随即收到
+                 * focusin，把自己当成被点击外部而关闭，刚加的条件就凭空消失了。
+                 * 官方解法就是在这里阻止一次焦点归还。
+                 */
+                onCloseAutoFocus={(event) => { event.preventDefault() }}
               >
-                <Plus className="size-3.5" />
-                <span>{addText}</span>
-              </button>
-            </PopoverTrigger>
-            <PopoverContent
-              align="start"
-              className="w-48 p-1"
-              /*
-               * 「点菜单里的字段 → 关菜单 + 开 chip 浮层」同时发生。Radix 会在
-               * 菜单卸载时异步把焦点还给「添加条件」按钮，chip 浮层随即收到
-               * focusin，把自己当成被点击外部而关闭，刚加的条件就凭空消失了。
-               * 官方解法就是在这里阻止一次焦点归还。
-               */
-              onCloseAutoFocus={(event) => { event.preventDefault() }}
-            >
-              <div className="flex flex-col">
-                {inactiveFields.map((field) => (
-                  <button
-                    key={field.key}
-                    type="button"
-                    className="rounded-sm px-2 py-1.5 text-left text-sm hover:bg-accent hover:text-accent-foreground"
-                    onClick={() => { handleAdd(field) }}
-                  >
-                    {field.label}
-                  </button>
-                ))}
-              </div>
-            </PopoverContent>
-          </Popover>
-        )}
+                <div className="flex flex-col">
+                  {inactiveFields.map((field) => (
+                    <button
+                      key={field.key}
+                      type="button"
+                      className="rounded-sm px-2 py-1.5 text-left text-sm hover:bg-accent hover:text-accent-foreground"
+                      onClick={() => { handleAdd(field) }}
+                    >
+                      {field.label}
+                    </button>
+                  ))}
+                </div>
+              </PopoverContent>
+            </Popover>
+          )}
+
+          {hiddenFields.length === 0 ? null : (
+            <Popover open={moreOpen} onOpenChange={setMoreOpen}>
+              <PopoverTrigger asChild>
+                <button
+                  type="button"
+                  className={FILTER_MORE_BUTTON_CLASSES}
+                  aria-label={t('more_aria', { count: hiddenFields.length })}
+                >
+                  <Ellipsis className="size-3" />
+                  <span>{t('more')}</span>
+                  <span className="text-ui-2xs text-muted-foreground/80">{hiddenFields.length}</span>
+                </button>
+              </PopoverTrigger>
+              <PopoverContent
+                align="end"
+                className="w-72 max-w-[calc(100vw-2rem)] p-1.5"
+                onCloseAutoFocus={(event) => { event.preventDefault() }}
+              >
+                <p className="px-2 pb-1 pt-0.5 text-ui-2xs font-medium text-muted-foreground">
+                  {t('hidden_conditions')}
+                </p>
+                <div className="flex flex-col gap-0.5">
+                  {hiddenFields.map((field) => (
+                    <div key={field.key} className="flex min-w-0 items-center gap-0.5">
+                      <button
+                        type="button"
+                        className="flex min-w-0 flex-1 items-center gap-2 rounded-(--radius-ui-sm) px-2 py-1.5 text-left transition-colors hover:bg-(--cf-surface-recessed) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        data-filter-overflow-key={field.key}
+                        onClick={() => { handleOverflowEdit(field) }}
+                      >
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-ui-sm font-medium text-foreground">{field.label}</span>
+                          <span className="block truncate text-ui-2xs text-muted-foreground">
+                            {field.summary === '' ? (field.placeholder ?? t('empty_value')) : field.summary}
+                          </span>
+                        </span>
+                        <ChevronRight className="size-3.5 shrink-0 text-muted-foreground/70" aria-hidden="true" />
+                      </button>
+                      {field.pinned === true ? null : (
+                        <button
+                          type="button"
+                          className="flex size-7 shrink-0 items-center justify-center rounded-(--radius-ui-sm) text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          aria-label={t('remove_condition', { label: field.label })}
+                          onClick={() => { handleRemove(field) }}
+                        >
+                          <X className="size-3" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </PopoverContent>
+            </Popover>
+          )}
+        </div>
       </div>
 
       {actions === undefined || actions === null ? null : (

@@ -4,8 +4,10 @@ import { Drawer as DrawerPrimitive } from 'vaul'
 import { mergeClassNames } from '../utils/merge-class-names/index.js'
 
 function Drawer(params: React.ComponentProps<typeof DrawerPrimitive.Root>) {
-  const { ...props } = params
-  return <DrawerPrimitive.Root data-slot="drawer" {...props} />
+  // vaul 默认把整个内容区当成拖拽手柄：用户选中抽屉里的文字时会被识别成滑动关闭。
+  // 桌面端默认只允许显式 handle 拖动；需要滑动关闭的调用方显式传 handleOnly={false}。
+  const { handleOnly = true, ...props } = params
+  return <DrawerPrimitive.Root data-slot="drawer" handleOnly={handleOnly} {...props} />
 }
 
 function DrawerTrigger(params: React.ComponentProps<typeof DrawerPrimitive.Trigger>) {
@@ -47,7 +49,10 @@ function DrawerContent(params: React.ComponentProps<typeof DrawerPrimitive.Conte
         )}
         {...props}
       >
-        <div className="bg-muted mx-auto mt-4 hidden h-1.5 w-[100px] shrink-0 rounded-full group-data-[vaul-drawer-direction=bottom]/drawer-content:block" />
+        <div
+          data-vaul-drawer-handle
+          className="bg-muted mx-auto mt-4 hidden h-1.5 w-[100px] shrink-0 cursor-grab rounded-full group-data-[vaul-drawer-direction=bottom]/drawer-content:block group-data-[vaul-drawer-direction=top]/drawer-content:block"
+        />
         {children}
       </DrawerPrimitive.Content>
     </DrawerPortal>

@@ -1,20 +1,25 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
-import { motion, AnimatePresence } from 'framer-motion'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import {
   CheckCircleIcon,
-  XCircleIcon,
+  ClockIcon,
   ExclamationTriangleIcon,
-  ClockIcon
+  ArrowTopRightOnSquareIcon,
+  ArrowPathIcon,
+  ShieldCheckIcon,
+  XCircleIcon,
 } from '@heroicons/react/24/outline'
 
 import { SigninService } from './service.js'
-import type { SigninState } from './service.js'
+import type { SigninDialogStatus, SigninState } from './service.js'
 import type { SigninApi } from './types.js'
 import { SigninContext } from './context.js'
+import { Button } from '../../ui/button.js'
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../../ui/tooltip.js'
 import { openExternal } from '../../core/host.js'
 import { useServiceState } from '../../core/use-service-state.js'
 import type { StateSource } from '../../core/service-store.js'
+import { useTranslate, type Translate } from '../../core/use-translate.js'
 
 export { useSignin } from './context.js'
 
@@ -47,6 +52,8 @@ export interface SigninDialogTexts {
   openingDescription?: string
   /** 请在新窗口中完成登录描述 */
   waitingDescription?: string
+  /** 检查接口连续失败时的描述 */
+  waitingRetryingDescription?: string
   /** 登录成功描述 */
   successDescription?: string
   /** 登录成功后此窗口将自动关闭提示 */
@@ -65,52 +72,90 @@ export interface SigninDialogTexts {
   cancelButton?: string
   /** 关闭按钮文字 */
   closeButton?: string
+  /** 已检查次数的提示，`{count}` 为次数 */
+  pollCheckedLabel?: string
+  /** 下次检查倒计时，`{seconds}` 为秒数 */
+  pollNextCheckLabel?: string
+  /** 正在发起下一次检查 */
+  pollRunningLabel?: string
 }
 
-/**
- * 默认文案
- */
-const defaultTexts: Required<SigninDialogTexts> = {
-  openingTitle: '正在打开登录页',
-  waitingTitle: '等待登录',
-  successTitle: '登录成功',
-  errorTitle: '登录失败',
-  cancelledTitle: '登录已取消',
-  expiredTitle: '登录已过期',
-  openingDescription: '正在为您打开登录窗口...',
-  waitingDescription: '请在新窗口中完成登录',
-  successDescription: '登录成功！正在跳转...',
-  waitingHint: '登录成功后此窗口将自动关闭',
-  errorDescription: '登录过程中出现错误',
-  cancelledDescription: '您已取消本次登录',
-  expiredDescription: '登录票据已过期，请重新登录',
-  reopenButton: '重新打开登录窗口',
-  retryButton: '重新登录',
-  cancelButton: '取消',
-  closeButton: '关闭'
-}
+const messages = {
+  'zh-CN': {
+    opening_title: '正在打开登录页',
+    waiting_title: '等待登录',
+    success_title: '登录成功',
+    error_title: '登录失败',
+    cancelled_title: '登录已取消',
+    expired_title: '登录已过期',
+    opening_description: '正在为您打开登录窗口...',
+    waiting_description: '请在新窗口中完成登录',
+    waiting_retrying_description: '暂时无法连接认证服务，正在自动重试…',
+    success_description: '登录成功！正在跳转...',
+    waiting_hint: '登录成功后此窗口将自动关闭',
+    error_description: '登录过程中出现错误',
+    cancelled_description: '您已取消本次登录',
+    expired_description: '登录票据已过期，请重新登录',
+    reopen_button: '重新打开登录窗口',
+    retry_button: '重新登录',
+    cancel_button: '取消',
+    close_button: '关闭',
+    poll_checked_label: '已检查 {count} 次',
+    poll_next_check_label: '下次检查 {seconds} 秒后',
+    poll_running_label: '正在检查…',
+  },
+  'en-US': {
+    opening_title: 'Opening Login Page',
+    waiting_title: 'Waiting for Login',
+    success_title: 'Signed in',
+    error_title: 'Login Failed',
+    cancelled_title: 'Login Cancelled',
+    expired_title: 'Login Expired',
+    opening_description: 'Opening the login window...',
+    waiting_description: 'Please complete login in the new window',
+    waiting_retrying_description: 'Unable to reach the authentication service. Retrying automatically…',
+    success_description: 'Signed in. Redirecting...',
+    waiting_hint: 'This window will close automatically after successful login',
+    error_description: 'An error occurred during login',
+    cancelled_description: 'You cancelled this login',
+    expired_description: 'The login ticket has expired. Please sign in again',
+    reopen_button: 'Reopen Login Window',
+    retry_button: 'Sign in again',
+    cancel_button: 'Cancel',
+    close_button: 'Close',
+    poll_checked_label: 'Checked {count} times',
+    poll_next_check_label: 'Next check in {seconds}s',
+    poll_running_label: 'Checking…',
+  },
+} as const
 
-/**
- * 简单的按钮组件
- */
-interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
-  variant?: 'primary' | 'outline'
-}
+type SigninMessageKey = keyof typeof messages['zh-CN']
+type SigninTranslate = Translate<SigninMessageKey>
 
-const Button = ({ variant = 'primary', className = '', children, ...props }: ButtonProps): React.ReactElement => {
-  const baseStyles = 'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-[var(--radius)] text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 h-10 px-4 py-2'
-  const variantStyles = variant === 'primary'
-    ? 'bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90'
-    : 'border border-[var(--input)] bg-[var(--background)] hover:bg-[var(--accent)] hover:text-[var(--accent-foreground)]'
-  
-  return (
-    <button
-      className={`${baseStyles} ${variantStyles} ${className}`}
-      {...props}
-    >
-      {children}
-    </button>
-  )
+function createDefaultTexts(t: SigninTranslate): Required<SigninDialogTexts> {
+  return {
+    openingTitle: t('opening_title'),
+    waitingTitle: t('waiting_title'),
+    successTitle: t('success_title'),
+    errorTitle: t('error_title'),
+    cancelledTitle: t('cancelled_title'),
+    expiredTitle: t('expired_title'),
+    openingDescription: t('opening_description'),
+    waitingDescription: t('waiting_description'),
+    waitingRetryingDescription: t('waiting_retrying_description'),
+    successDescription: t('success_description'),
+    waitingHint: t('waiting_hint'),
+    errorDescription: t('error_description'),
+    cancelledDescription: t('cancelled_description'),
+    expiredDescription: t('expired_description'),
+    reopenButton: t('reopen_button'),
+    retryButton: t('retry_button'),
+    cancelButton: t('cancel_button'),
+    closeButton: t('close_button'),
+    pollCheckedLabel: t('poll_checked_label'),
+    pollNextCheckLabel: t('poll_next_check_label'),
+    pollRunningLabel: t('poll_running_label'),
+  }
 }
 
 /**
@@ -137,323 +182,187 @@ export interface SigninDialogService extends StateSource<SigninState> {
  */
 export interface SigninDialogProps {
   service: SigninDialogService
-  /** 覆盖默认文案；未传的字段使用内置中文文案 */
+  /** 覆盖默认文案；未传的字段使用当前语言的内置文案 */
   texts?: Partial<SigninDialogTexts>
+}
+
+function SigninStateIcon({ status }: { status: SigninDialogStatus }): React.ReactElement {
+  const styles: Record<SigninDialogStatus, string> = {
+    idle: 'bg-muted text-muted-foreground',
+    opening: 'bg-brand-soft text-brand',
+    waiting: 'bg-brand-soft text-brand',
+    success: 'bg-success-soft text-success',
+    error: 'bg-danger-soft text-danger',
+    cancelled: 'bg-warning-soft text-warning',
+    expired: 'bg-warning-soft text-warning',
+  }
+
+  const icon = (() => {
+    switch (status) {
+      case 'opening':
+        return <ArrowPathIcon className="size-5 animate-spin" aria-hidden="true" />
+      case 'waiting':
+        return <ShieldCheckIcon className="size-5" aria-hidden="true" />
+      case 'success':
+        return <CheckCircleIcon className="size-5" aria-hidden="true" />
+      case 'error':
+        return <XCircleIcon className="size-5" aria-hidden="true" />
+      case 'expired':
+        return <ClockIcon className="size-5" aria-hidden="true" />
+      case 'cancelled':
+        return <ExclamationTriangleIcon className="size-5" aria-hidden="true" />
+      default:
+        return <ShieldCheckIcon className="size-5" aria-hidden="true" />
+    }
+  })()
+
+  return (
+    <span className={`flex size-10 shrink-0 items-center justify-center rounded-full ${styles[status]}`}>
+      {icon}
+    </span>
+  )
 }
 
 export const SigninDialog = (props: SigninDialogProps): React.ReactElement => {
   const { service } = props
+  const t = useTranslate(messages)
   const texts = useMemo<Required<SigninDialogTexts>>(
-    () => ({ ...defaultTexts, ...props.texts }),
-    [props.texts],
+    () => ({ ...createDefaultTexts(t), ...props.texts }),
+    [props.texts, t],
   )
   const state = useServiceState(service)
-  const title = texts[`${state.dialogStatus}Title` as keyof SigninDialogTexts] ?? texts.waitingTitle
+  const status = state.dialogStatus === 'idle' ? 'waiting' : state.dialogStatus
+  const title = texts[`${status}Title` as keyof SigninDialogTexts] ?? texts.waitingTitle
+  const isWaiting = status === 'opening' || status === 'waiting'
+  const [clock, setClock] = useState(() => Date.now())
 
-  // 禁止关闭弹窗，防止用户误操作
-  const preventClose = () => {
-    // 不执行任何操作，阻止关闭
-  }
+  // 倒计时需要常驻的 1s tick；只在等待态运行，避免空转
+  useEffect(() => {
+    if (status !== 'waiting') return
+    setClock(Date.now())
+    const timer = window.setInterval(() => setClock(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [status])
 
-  // 重新打开登录窗口
-  const handleReopenWindow = () => {
-    if (service.signinUrl) {
-      openSigninWindow(service.signinUrl)
+  const secondsToNextCheck = state.nextCheckAt === null
+    ? null
+    : Math.max(0, Math.ceil((state.nextCheckAt - clock) / 1000))
+  const pollSummary = [
+    state.pollCount > 0 ? texts.pollCheckedLabel.replace('{count}', String(state.pollCount)) : null,
+    secondsToNextCheck === null
+      ? texts.pollRunningLabel
+      : texts.pollNextCheckLabel.replace('{seconds}', String(secondsToNextCheck)),
+  ].filter(Boolean).join(' · ')
+
+  const description = (() => {
+    switch (status) {
+      case 'opening':
+        return texts.openingDescription
+      case 'waiting':
+        // 检查接口的返回状态直接反映在文案上：网络异常时明确告知正在重试
+        return state.lastCheckError ? texts.waitingRetryingDescription : texts.waitingDescription
+      case 'success':
+        return texts.successDescription
+      case 'error':
+        return state.errorMessage || texts.errorDescription
+      case 'cancelled':
+        return texts.cancelledDescription
+      case 'expired':
+        return texts.expiredDescription
+      default:
+        return texts.waitingDescription
     }
+  })()
+
+  const handleReopenWindow = () => {
+    if (service.signinUrl) openExternal(service.signinUrl)
   }
 
-  // 取消登录
-  const handleCancel = () => {
-    service.cancel()
-  }
-
-  // 关闭弹窗
-  const handleClose = () => {
-    service.closeDialog()
-  }
-
-  // 重新开始登录
   const handleRetry = async () => {
     const url = await service.start()
-    if (url) {
-      openSigninWindow(url)
-    }
+    if (url) openExternal(url)
   }
 
-  /**
-   * 打开登录窗口
-   */
-  const openSigninWindow = (url: string) => {
-    openExternal(url)
+  const preventClose = () => {
+    // 票据等待期间由取消或关闭按钮显式结束，避免误触遮罩中断轮询。
   }
-
-  /**
-   * Opening 状态 - 正在打开登录窗口
-   */
-  const OpeningState = () => (
-    <motion.div
-      key="opening"
-      initial={{ opacity: 0, scale: 0.9 }}
-      animate={{ opacity: 1, scale: 1 }}
-      exit={{ opacity: 0, scale: 0.9 }}
-      transition={{ duration: 0.2 }}
-      className="flex flex-col items-center gap-4"
-    >
-      <div className="relative flex items-center justify-center mb-8">
-        {/* 外圈旋转环 */}
-        <motion.div
-          className="absolute size-16 rounded-full border-4 border-transparent border-t-emerald-600 border-r-emerald-600"
-          animate={{ rotate: 360 }}
-          transition={{ duration: 1, repeat: Infinity, ease: 'linear' }}
-        />
-        {/* 内圈反向旋转环 */}
-        <motion.div
-          className="absolute size-12 rounded-full border-4 border-transparent border-b-emerald-400 border-l-emerald-400"
-          animate={{ rotate: -360 }}
-          transition={{ duration: 1.5, repeat: Infinity, ease: 'linear' }}
-        />
-        {/* 中心脉冲点 */}
-        <motion.div
-          className="size-3 rounded-full bg-emerald-600"
-          animate={{
-            scale: [1, 1.2, 1],
-            opacity: [1, 0.7, 1]
-          }}
-          transition={{ duration: 1, repeat: Infinity }}
-        />
-      </div>
-      <motion.p
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ delay: 0.1 }}
-        className="text-base font-semibold text-[var(--foreground)]"
-      >
-        {texts.openingDescription}
-      </motion.p>
-      <motion.div
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.2 }}
-        className="mt-2 flex gap-2"
-      >
-        <Button variant="primary" onClick={handleReopenWindow}>
-          {texts.reopenButton}
-        </Button>
-        <Button variant="outline" onClick={handleCancel}>
-          {texts.cancelButton}
-        </Button>
-      </motion.div>
-    </motion.div>
-  )
-
-  /**
-   * Waiting 状态 - 等待用户登录
-   */
-  const WaitingState = () => (
-    <motion.div
-      key="waiting"
-      initial={{ opacity: 0, scale: 0.9 }}
-      animate={{ opacity: 1, scale: 1 }}
-      exit={{ opacity: 0, scale: 0.9 }}
-      transition={{ duration: 0.2 }}
-      className="flex flex-col items-center gap-4"
-    >
-      <div className="relative mb-2 size-16">
-        <motion.div
-          className="size-16 rounded-full border-4 border-emerald-200 dark:border-emerald-900"
-          animate={{ scale: [1, 1.1, 1] }}
-          transition={{ duration: 2, repeat: Infinity }}
-        />
-        <motion.div
-          className="absolute inset-0 rounded-full border-4 border-emerald-400"
-          animate={{ scale: [1, 1.3, 1], opacity: [0.75, 0, 0.75] }}
-          transition={{ duration: 2, repeat: Infinity }}
-        />
-        <motion.svg
-          className="absolute left-1/2 top-1/2 size-8 -translate-x-1/2 -translate-y-1/2 text-emerald-600"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-          initial={{ scale: 0 }}
-          animate={{ scale: 1 }}
-          transition={{ delay: 0.1 }}
-        >
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-        </motion.svg>
-      </div>
-      <p className="text-base font-semibold text-[var(--foreground)]">
-        {texts.waitingDescription}
-      </p>
-      <p className="text-xs text-[var(--muted-foreground)]">
-        {texts.waitingHint}
-      </p>
-      <div className="mt-2 flex gap-2">
-        <Button variant="primary" onClick={handleReopenWindow}>
-          {texts.reopenButton}
-        </Button>
-        <Button variant="outline" onClick={handleCancel}>
-          {texts.cancelButton}
-        </Button>
-      </div>
-    </motion.div>
-  )
-
-  /**
-   * Success 状态 - 登录成功
-   */
-  const SuccessState = () => (
-    <motion.div
-      key="success"
-      initial={{ opacity: 0, scale: 0.5 }}
-      animate={{ opacity: 1, scale: 1 }}
-      exit={{ opacity: 0, scale: 0.5 }}
-      transition={{ duration: 0.3, type: 'spring' }}
-      className="flex flex-col items-center gap-4"
-    >
-      <motion.div
-        className="mb-2"
-        initial={{ scale: 0 }}
-        animate={{ scale: 1 }}
-        transition={{ delay: 0.1, type: 'spring', stiffness: 200 }}
-      >
-        <CheckCircleIcon className="size-16 text-emerald-600 dark:text-emerald-400" />
-      </motion.div>
-      <motion.p
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.2 }}
-        className="text-base font-semibold text-[var(--primary)]"
-      >
-        {texts.successDescription}
-      </motion.p>
-    </motion.div>
-  )
-
-  /**
-   * Error 状态 - 登录失败
-   */
-  const ErrorState = () => (
-    <motion.div
-      key="error"
-      initial={{ opacity: 0, scale: 0.9 }}
-      animate={{ opacity: 1, scale: 1 }}
-      exit={{ opacity: 0, scale: 0.9 }}
-      transition={{ duration: 0.2 }}
-      className="flex flex-col items-center gap-4"
-    >
-      <motion.div
-        className="mb-2"
-        initial={{ scale: 0 }}
-        animate={{ scale: 1, rotate: [0, -10, 10, -10, 0] }}
-        transition={{ scale: { delay: 0.1 }, rotate: { delay: 0.2, duration: 0.5 } }}
-      >
-        <XCircleIcon className="size-16 text-red-600 dark:text-red-400" />
-      </motion.div>
-      <p className="text-base font-semibold text-[var(--destructive)]">
-        {state.errorMessage || texts.errorDescription}
-      </p>
-      <div className="mt-2 flex gap-2">
-        <Button variant="primary" onClick={handleRetry}>
-          {texts.retryButton}
-        </Button>
-        <Button variant="outline" onClick={handleClose}>
-          {texts.closeButton}
-        </Button>
-      </div>
-    </motion.div>
-  )
-
-  /**
-   * Cancelled 状态 - 用户取消登录
-   */
-  const CancelledState = () => (
-    <motion.div
-      key="cancelled"
-      initial={{ opacity: 0, scale: 0.9 }}
-      animate={{ opacity: 1, scale: 1 }}
-      exit={{ opacity: 0, scale: 0.9 }}
-      transition={{ duration: 0.2 }}
-      className="flex flex-col items-center gap-4"
-    >
-      <motion.div
-        className="mb-2"
-        initial={{ scale: 0 }}
-        animate={{ scale: 1 }}
-        transition={{ delay: 0.1, type: 'spring' }}
-      >
-        <ExclamationTriangleIcon className="size-16 text-amber-600 dark:text-amber-400" />
-      </motion.div>
-      <p className="text-base font-semibold text-[var(--muted-foreground)]">
-        {texts.cancelledDescription}
-      </p>
-      <div className="mt-2 flex gap-2">
-        <Button variant="primary" onClick={handleRetry}>
-          {texts.retryButton}
-        </Button>
-        <Button variant="outline" onClick={handleClose}>
-          {texts.closeButton}
-        </Button>
-      </div>
-    </motion.div>
-  )
-
-  /**
-   * Expired 状态 - 票据过期
-   */
-  const ExpiredState = () => (
-    <motion.div
-      key="expired"
-      initial={{ opacity: 0, scale: 0.9 }}
-      animate={{ opacity: 1, scale: 1 }}
-      exit={{ opacity: 0, scale: 0.9 }}
-      transition={{ duration: 0.2 }}
-      className="flex flex-col items-center gap-4"
-    >
-      <motion.div
-        className="mb-2"
-        initial={{ scale: 0 }}
-        animate={{ scale: 1 }}
-        transition={{ delay: 0.1, type: 'spring' }}
-      >
-        <ClockIcon className="size-16 text-orange-600 dark:text-orange-400" />
-      </motion.div>
-      <p className="text-base font-semibold text-[var(--muted-foreground)]">
-        {texts.expiredDescription}
-      </p>
-      <div className="mt-2 flex gap-2">
-        <Button variant="primary" onClick={handleRetry}>
-          {texts.retryButton}
-        </Button>
-        <Button variant="outline" onClick={handleClose}>
-          {texts.closeButton}
-        </Button>
-      </div>
-    </motion.div>
-  )
 
   return (
     <DialogPrimitive.Root open={service.isDialogOpen} onOpenChange={(open: boolean) => !open && preventClose()}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay
-          className="fixed inset-0 z-50 bg-black/80 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0"
-        />
+        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/40 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0" />
         <DialogPrimitive.Content
-          aria-describedby={undefined}
-          className="fixed left-[50%] top-[50%] z-50 w-[calc(100%-2rem)] max-w-md translate-x-[-50%] translate-y-[-50%] rounded-[var(--radius)] border border-[var(--border)] bg-[var(--background)] p-6 text-[var(--foreground)] shadow-lg duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%] data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%]"
+          className="fixed left-1/2 top-1/2 z-50 max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-(--dialog-width-signin) -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-(--radius-ui-lg) border border-border bg-card text-foreground shadow-(--shadow-overlay) duration-(--motion-base) data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95"
         >
-          <DialogPrimitive.Title className="sr-only">
-            {title}
-          </DialogPrimitive.Title>
-          <div className="flex flex-col items-center justify-center py-8">
-            <AnimatePresence mode="wait">
-              {state.dialogStatus === 'opening' && <OpeningState />}
-              {state.dialogStatus === 'waiting' && <WaitingState />}
-              {state.dialogStatus === 'success' && <SuccessState />}
-              {state.dialogStatus === 'error' && <ErrorState />}
-              {state.dialogStatus === 'cancelled' && <CancelledState />}
-              {state.dialogStatus === 'expired' && <ExpiredState />}
-            </AnimatePresence>
+          {status === 'waiting' && (
+            <span
+              key={state.pollCount}
+              className="ui-poll-track absolute inset-x-0 top-0 h-0.5 bg-brand-soft"
+              aria-hidden="true"
+            />
+          )}
+          <div className="flex gap-4 p-5">
+            <SigninStateIcon status={status} />
+            <div className="min-w-0 flex-1 pt-0.5">
+              <DialogPrimitive.Title className="text-ui-lg font-semibold tracking-[-0.01em]">
+                {title}
+              </DialogPrimitive.Title>
+              <DialogPrimitive.Description className="mt-1.5 text-ui-sm leading-5 text-muted-foreground">
+                {description}
+              </DialogPrimitive.Description>
+              {status === 'waiting' && (
+                <div className="mt-3 flex items-center gap-2 text-ui-xs text-muted-foreground">
+                  <TooltipProvider>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <span
+                          tabIndex={0}
+                          className="relative flex size-2.5 shrink-0 cursor-default items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-brand/50"
+                          aria-label={pollSummary}
+                        >
+                          <span className="absolute inline-flex size-full animate-ping rounded-full bg-brand/35 motion-reduce:animate-none" />
+                          <span className="relative inline-flex size-1.5 rounded-full bg-brand" />
+                        </span>
+                      </TooltipTrigger>
+                      <TooltipContent side="top" align="start" sideOffset={6}>
+                        {pollSummary}
+                      </TooltipContent>
+                    </Tooltip>
+                  </TooltipProvider>
+                  <span>{texts.waitingHint}</span>
+                  <span role="status" className="sr-only">{pollSummary}</span>
+                </div>
+              )}
+            </div>
           </div>
+
+          {status !== 'success' && (
+            <div className="flex items-center justify-end gap-2 border-t border-border bg-muted/35 px-5 py-3">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={isWaiting ? () => void service.cancel() : () => void service.closeDialog()}
+              >
+                {isWaiting ? texts.cancelButton : texts.closeButton}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                onClick={isWaiting ? handleReopenWindow : () => void handleRetry()}
+                disabled={isWaiting && !service.signinUrl}
+              >
+                {isWaiting ? (
+                  <>
+                    <ArrowTopRightOnSquareIcon aria-hidden="true" />
+                    {texts.reopenButton}
+                  </>
+                ) : (
+                  texts.retryButton
+                )}
+              </Button>
+            </div>
+          )}
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
@@ -474,6 +383,7 @@ export interface SigninDialogProviderProps {
 
 export const SigninDialogProvider = (props: SigninDialogProviderProps): React.ReactElement => {
   const { children, apis: apiConfig, texts: customTexts } = props
+  const t = useTranslate(messages)
 
   // 组件内部实例：随 Provider 存在、卸载时 dispose，不注册进任何容器
   const [signinService, setSigninService] = useState(() => new SigninService(apiConfig))
@@ -492,9 +402,9 @@ export const SigninDialogProvider = (props: SigninDialogProviderProps): React.Re
 
   // 合并默认文案和自定义文案
   const texts = useMemo(() => ({
-    ...defaultTexts,
+    ...createDefaultTexts(t),
     ...customTexts
-  }), [customTexts])
+  }), [customTexts, t])
 
   const handleSignin = useCallback(async () => {
     const url = await signinService.start()
