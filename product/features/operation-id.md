@@ -358,6 +358,8 @@ updateSystemSetting
 
 这些问题仍由接口评审和项目测试保证。common 只阻断那些可以稳定、低误报、机械判断的规则。
 
+迁移过程中发现的、当前规范暂未覆盖的问题统一记录在 [`operation-id-gaps.md`](./operation-id-gaps.md)。
+
 ## 10. 迁移要求
 
 改名时同步处理：
