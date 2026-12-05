@@ -522,7 +522,7 @@ core 是**框架集成能力，禁止替换与修改**，也没有用户可覆�
 | `openapi` | **纯投影**（`buildOpenApi`）：身份块 + 路由声明 → 文档对象，不经 Fastify、**不含任何 UI 插件**、**不注册路由**。文档结构交给 `zod-openapi` 的 `createDocument`（`openapi: '3.0.3'`，`z.null()` 等 3.0 无法表达的类型由 `override` 归一），本仓只做 `Router → 入参` 的小适配。业务路由与系统路由读同一份 schema（`compileRouterSchema()`），系统路由的方法 / 路径 / 访问控制来自 `SYSTEM_ROUTE_DESCRIPTORS`（运行期注册与文档同源）；文档挂在实例的 Symbol 槽上，`/system/openapi` 与 auth 权限目录共用同一份。全局 `security: [{ bearerAuth: [] }]` 只是默认值，`NoLoginRequired` 路由逐条覆盖成 `security: []`。`servers: [{ url: '/' }]`，`info.version` 取 `app.version`（必填） | ✅ |
 | `logging` | logger 是**框架内部对象**（与 env 同一性质）：`createFastify(env, service)` 内建 pino，level 取 `LOG_LEVEL`（默认 `info`），固定 `redact` 凭证类字段；`development` / `test` 自动 `pino-pretty`，其余输出原始 NDJSON。没有 logging 单元 / config 键 / 插件 / 开关，业务不创建、不配置、不替换。`ctx.log` / `request.log` 是同一实例的派生，`LoggerLike` 只是结构类型。输出口径见 §7.5 | ✅ |
 | 文档出口 | `GET /system/openapi`（`NoLoginRequired`，原样返回、不套信封） | ✅ |
-| 系统路由 | 另外 4 条：`GET /`、`GET /health`、`POST /system/health`、`POST /system/info`（公开接口不得输出管理员 / 内部配置） | ✅ |
+| 系统路由 | 另外 4 条：`GET /`、`GET /health`、`GET /system/health`、`GET /system/info`（公开接口不得输出管理员 / 内部配置） | ✅ |
 
 **错误类型强制**（D7）：业务**必须**抛 `@taicode/common-base` 的 `UserError` / `SystemError`（`Symbol.for` 品牌，判定走 `.is()` 不用 `instanceof`）。框架**不做集中错误分类**：没有 `registerClassifyError`、没有资源分类器链、没有 `mapStatus`，`ServerDefinition` 也没有 `errors` 字段。依赖错误（Prisma 的 `P2002`、Redis 断连、下游 5xx）由**每个单元自己**翻译——这比集中分类更准确，因为只有单元知道自己的依赖语义。
 
@@ -951,7 +951,7 @@ loadEnvironment({ mode: 'test' })        // .env.dev < .env < .env.local < .env.
 5. **错误只给稳定码，框架不承载文案**：`message` 仅在错误自带时透出，否则回落兜底文案；文案归前端 / i18n。
 6. **配置自动刷新的最终口径**：原子替换 + 稳定深层 Proxy + 单飞 + 首份失败致命 / 自动重跑 fail-open / 手动刷新 rethrow；定时器 `unref()`。不含变更通知、订阅、`onConfigChange`、公共 `readConfig` 访问器。config 工厂读的库表由业务维护（框架决定「进程什么时候看到它」，业务决定「库里的值是什么」）。
 7. **文档出口收到 `/system/openapi`，删除 UI**：文档是机器可读契约，包信封就不是合法 OpenAPI；消费方是 `api-gen`，没有人在浏览器里看。路由**不隐藏自己**（文档即权限目录）。
-8. **公开接口不得输出内部配置**：`POST /system/info` 永远不返回管理员账号 / 内部列表。
+8. **公开接口不得输出内部配置**：`GET /system/info` 永远不返回管理员账号 / 内部列表。
 9. **`auth` 没有选项面**：实现由 `override: auth` 的 service 单元给出，凭证 cookie 名由 config `server.cookieNames` 决定；`client` / `cookieNames` / `skip` / `mapError` / `verify` / `registerPermissions` / `defaultLimit` / `CorsMiddlewareOptions` 一律不给——能由配置回答的不再给参数，只能是一种语义的不给开关。
 10. **权限目录只从 OpenAPI 文档提取 + 强制所有路由声明 schema**：`installRouteSchemaGuard` 在 `onRoute` 校验 `operationId` / `summary` / `description` / `tags` / `x-roles`，只按**方法**排除 HEAD / OPTIONS；`defineRouter` 自动满足，手写路由用 `routerSchema`；`routerSchema` 不补默认 `tags`。
 11. **两个入口各写各的步序**：单步函数可以共用，「跑哪几步」必须写在入口里；没有 `phase` / `mode` / 跳过集，也没有入口标记（出 spec 不装插件，副作用随能力消失）。

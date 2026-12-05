@@ -135,10 +135,10 @@ export const createTodoRoute = defineRouter({
 | GET | `/` | 根信息 |
 | GET | `/health` | 健康检查；自动 fan-out 到暴露 `health()` 的 service |
 | GET | `/system/openapi` | OpenAPI 文档（public，原样 JSON） |
-| POST | `/system/info` | 版本 + 运行时信息 |
-| POST | `/system/health` | API 版健康检查（需登录） |
+| GET | `/system/info` | 版本 + 运行时信息 |
+| GET | `/system/health` | API 版健康检查（需登录） |
 
-**`/system/*` 是框架的命名空间**：除上表五条外，应用不要再往 `/system/*` 下挂端点——框架后续新增系统路由会撞名（重复注册直接启动失败）。应用自有端点另开顶级前缀，release 的约定是 `/settings/*`（`/settings/setup`、`/settings/list`、`/settings/public`、`/settings/update`、`/settings/toggle`）；notice 迁移时保留了历史路径 `/system/config/*` 与 `/system/setup`（控制台已生成的客户端依赖它们），后续拆分时同样迁到自有前缀。同理，`POST /system/info` 已经提供 `{ version, runtime }`，应用的「公开配置」接口不要再重复暴露 `serverUrl` / 版本这类运行时字段——一份信息只有一个出口。
+**`/system/*` 是框架的命名空间**：除上表五条外，应用不要再往 `/system/*` 下挂端点——框架后续新增系统路由会撞名（重复注册直接启动失败）。应用自有端点另开顶级前缀，release 的约定是 `/settings/*`（`/settings/setup`、`/settings/list`、`/settings/public`、`/settings/update`、`/settings/toggle`）；notice 迁移时保留了历史路径 `/system/config/*` 与 `/system/setup`（控制台已生成的客户端依赖它们），后续拆分时同样迁到自有前缀。同理，`GET /system/info` 已经提供 `{ version, runtime }`，应用的「公开配置」接口不要再重复暴露 `serverUrl` / 版本这类运行时字段——一份信息只有一个出口。
 
 响应契约：`UserError` → 400、`SystemError` → 500、zod → 400 `INVALID_INPUT`、序列化 → 500、未知 → 500 `UNKNOWN_ERROR`；404 → `NOT_IMPLEMENTED`。**框架不做错误分类**——见 §8。
 
@@ -500,7 +500,7 @@ env 文件**只在工作目录查找**：每个包的 env 留在自己的包里�
 
 ## 13. 常见坑
 
-1. **路径冲突**：应用自己的 `GET /`、`GET /health`、`POST /system/info`、`POST /system/health`、`GET /system/openapi` 与内置系统路由重复 → Fastify 启动即报错。迁移时先删同名路由；内置 `/system/info` 已经返回 `{ version, runtime }`，应用不要再定义一份（release 实测：旧 `/system/info` 被内置路由遮蔽，spec 里只剩框架版本）。
+1. **路径冲突**：应用自己的 `GET /`、`GET /health`、`GET /system/info`、`GET /system/health`、`GET /system/openapi` 与内置系统路由重复 → Fastify 启动即报错。迁移时先删同名路由；内置 `/system/info` 已经返回 `{ version, runtime }`，应用不要再定义一份（release 实测：旧 `/system/info` 被内置路由遮蔽，spec 里只剩框架版本）。
 2. **config 返回 `null`**：core 直接读 `server.cookieNames`，`null` 会在启动后面的阶段炸。默认值必须在 config 单元里。
 3. **`created()` 文档写 200**：忘了 `status: 201`。
 4. **`uses` 顺序**：service 引用同层 service 时，被引用者必须声明在数组更前面。
@@ -550,7 +550,7 @@ release 的形态与 notice 不同（无后台 worker、按产品/版本/归档�
 
 | 场景 | 结论 |
 | --- | --- |
-| 旧 `GET /`、`GET /health`、`POST /system/info` | 全部由框架内置取代，应用侧删除；控制台读取内置 `/system/info` 的 `{ version, runtime }`，不再依赖自定义 `adminUsernames` |
+| 旧 `GET /`、`GET /health`、`GET /system/info` | 全部由框架内置取代，应用侧删除；控制台读取内置 `/system/info` 的 `{ version, runtime }`，不再依赖自定义 `adminUsernames` |
 | 服务需要管理员配置（storage） | `defineConfig.from({ loader })` 读 `SystemConfig`，未配置/解析失败时返回完整默认值；路由测试写 `SystemConfig` 后 `refresh()`，与生产写后生效同路径 |
 | `update` 路由返回 `null` | `response: BaseReleaseSchema.nullable()`；框架 `compileRouter` 负责把 `null` 包成信封（见坑 16） |
 | `systemSetup` 重复初始化 | `UserError('SYSTEM_ALREADY_INITIALIZED')` → 400；不再是 500 |

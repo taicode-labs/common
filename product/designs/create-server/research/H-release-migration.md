@@ -343,7 +343,7 @@ release **没有** `createApp({mode:'test'})`；取而代之是自建 lite app�
 - [ ] `tsc --noEmit` 通过（重点：`request.user`/`accessControls` 类型来源）
 - [ ] `pnpm test` 的隔离自检全部通过（现状 9 项断言）；vitest 业务用例 **199/199**
 - [ ] openapi diff 仅限：`info.version`（beta.10→beta.17）、`servers[0].url`（`/`）、400/500 枚举、`description`（若改）
-- [ ] `GET /health`、`POST /system/info`、`POST /system/setup`（未初始化库）三条链路手工回归
+- [ ] `GET /health`、`GET /system/info`、`POST /system/setup`（未初始化库）三条链路手工回归
 - [ ] **setup 引导页可用**：空库 + 无 account 配置时 `/system/setup` 不被 auth 拦截
 - [ ] **公开接口仍带用户**：配好 account 后 `POST /update/check/:k/:v` 能写入 `releaseTrack.userId`
 - [ ] CORS：console 域跨域预检 200，`Access-Control-Allow-Origin` 正确

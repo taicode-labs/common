@@ -95,8 +95,8 @@ export const SYSTEM_ROUTE_DESCRIPTORS: readonly SystemRouteDescriptor[] = [
   { method: 'GET', path: '/', accessControls: PUBLIC, schema: RootSchema },
   { method: 'GET', path: '/health', accessControls: PUBLIC, schema: HealthCheckSchema },
   { method: 'GET', path: '/system/openapi', accessControls: PUBLIC, schema: OpenApiSpecSchema },
-  { method: 'POST', path: '/system/health', accessControls: [], schema: SystemHealthCheckSchema },
-  { method: 'POST', path: '/system/info', accessControls: PUBLIC, schema: SystemInfoSchema },
+  { method: 'GET', path: '/system/health', accessControls: [], schema: SystemHealthCheckSchema },
+  { method: 'GET', path: '/system/info', accessControls: PUBLIC, schema: SystemInfoSchema },
 ]
 
 /** 按方法 + 路径取描述（注册处与文档处不各写一份） */

@@ -114,7 +114,7 @@ describe('buildOpenApi', () => {
     expect(paths['/users']!.post!['security']).toEqual([])
     expect(paths['/users/{id}/posts']!.get!['security']).toBeUndefined()
     expect(paths['/health']!.get!['security']).toEqual([])
-    expect(paths['/system/health']!.post!['security']).toBeUndefined()
+    expect(paths['/system/health']!.get!['security']).toBeUndefined()
   })
 
   it('Fastify 路径里的正则约束被剥掉', () => {
@@ -137,8 +137,8 @@ describe('buildOpenApi', () => {
     expect(paths['/']!.get!['operationId']).toBe('getRoot')
     expect(paths['/health']!.get!['operationId']).toBe('checkHealth')
     expect(paths['/system/openapi']!.get!['operationId']).toBe('getOpenApiDocument')
-    expect(paths['/system/health']!.post!['operationId']).toBe('checkSystemHealth')
-    expect(paths['/system/info']!.post!['operationId']).toBe('getSystemInfo')
+    expect(paths['/system/health']!.get!['operationId']).toBe('checkSystemHealth')
+    expect(paths['/system/info']!.get!['operationId']).toBe('getSystemInfo')
   })
 })
 

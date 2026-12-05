@@ -4,7 +4,7 @@
   "description": "",
   "type": "module",
   "private": false,
-  "packageManager": "pnpm@9.6.0",
+  "packageManager": "pnpm@12.14.0",
   "scripts": {
     "build": "turbo run build",
     "lint": "turbo run lint",

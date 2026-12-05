@@ -14,8 +14,8 @@ import type { AppIdentity, AppInstance } from '../../design/unit/types.js'
  * | GET | `/` | 服务可用性 | `string`（`identity.service`） |
  * | GET | `/health` | k8s probe（NoLoginRequired） | `{ healthy: true }` |
  * | GET | `/system/openapi` | OpenAPI 文档（NoLoginRequired，**原样返回、不套信封**） | — |
- * | POST | `/system/health` | API 版健康检查 | `{ healthy: true }` |
- * | POST | `/system/info` | 版本 + 运行时信息（NoLoginRequired，不含内部配置） | `{ version, runtime }` |
+ * | GET | `/system/health` | API 版健康检查 | `{ healthy: true }` |
+ * | GET | `/system/info` | 版本 + 运行时信息（NoLoginRequired，不含内部配置） | `{ version, runtime }` |
  *
  * 健康检查遍历 services 的**可选** `health()`，任一失败 / 非 `true` → 整体不健康，
  * 抛 `SystemError('UNKNOWN_ERROR', { operation: 'checkHealth' })`（错误码与信封稳定）。
@@ -80,9 +80,9 @@ export function registerSystemRoutes(app: AppInstance, options: SystemRoutesOpti
   const { identity, services, readConfig } = options
   const root = systemRouteDescriptor('GET', '/')
   const health = systemRouteDescriptor('GET', '/health')
-  const apiHealth = systemRouteDescriptor('POST', '/system/health')
+  const apiHealth = systemRouteDescriptor('GET', '/system/health')
   const openapi = systemRouteDescriptor('GET', '/system/openapi')
-  const info = systemRouteDescriptor('POST', '/system/info')
+  const info = systemRouteDescriptor('GET', '/system/info')
 
   app.get('/', { config: { accessControls: [...root.accessControls] }, schema: root.schema }, async () => {
     return createSuccessResponse(identity.service)
@@ -93,7 +93,7 @@ export function registerSystemRoutes(app: AppInstance, options: SystemRoutesOpti
     return createSuccessResponse({ healthy: true })
   })
 
-  app.post('/system/health', { config: { accessControls: [...apiHealth.accessControls] }, schema: apiHealth.schema }, async () => {
+  app.get('/system/health', { config: { accessControls: [...apiHealth.accessControls] }, schema: apiHealth.schema }, async () => {
     await assertHealthy(services)
     return createSuccessResponse({ healthy: true })
   })
@@ -108,7 +108,7 @@ export function registerSystemRoutes(app: AppInstance, options: SystemRoutesOpti
   })
 
   // ⚠️ 公开接口：任何从这里出去的字段都等于公开；管理员配置永远不返回
-  app.post('/system/info', { config: { accessControls: [...info.accessControls] }, schema: info.schema }, async () => {
+  app.get('/system/info', { config: { accessControls: [...info.accessControls] }, schema: info.schema }, async () => {
     const server = readConfig('server') as ServerConfigLike | null | undefined
 
     return createSuccessResponse({

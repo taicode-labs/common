@@ -22,7 +22,7 @@ afterEach(() => {
 
 const identity = { service: 'demo', title: 'Demo', version: '2.3.4' }
 
-/** 任何凭证都通过：系统路由本身不关心鉴权，这里只是让 `POST /system/health` 有身份 */
+/** 任何凭证都通过：系统路由本身不关心鉴权，这里只是让 `GET /system/health` 有身份 */
 const anyUserAuth = defineService({
   name: 'testAuth',
   override: auth,
@@ -71,12 +71,12 @@ describe('系统路由', () => {
     }
   })
 
-  it('POST /system/health 与 /health 同一判定；不健康 → 500 UNKNOWN_ERROR', async () => {
+  it('GET /system/health 与 /health 同一判定；不健康 → 500 UNKNOWN_ERROR', async () => {
     const healthy = await createTestServer(createDemo(true))
     const broken = await createTestServer(createDemo(false))
 
     try {
-      const ok = await healthy.app.inject({ method: 'POST', url: '/system/health', headers: { authorization: 'Bearer any' } })
+      const ok = await healthy.app.inject({ method: 'GET', url: '/system/health', headers: { authorization: 'Bearer any' } })
       expect(ok.statusCode).toBe(200)
       expect(ok.json()).toMatchObject({ data: { healthy: true } })
 
@@ -106,11 +106,11 @@ describe('系统路由', () => {
     }
   })
 
-  it('POST /system/info 只公开版本与运行时，cookieNames 来自配置', async () => {
+  it('GET /system/info 只公开版本与运行时，cookieNames 来自配置', async () => {
     const ts = await createTestServer(createDemo(true))
 
     try {
-      const response = await ts.app.inject({ method: 'POST', url: '/system/info' })
+      const response = await ts.app.inject({ method: 'GET', url: '/system/info' })
 
       expect(response.statusCode).toBe(200)
       const data = response.json().data as { version: Record<string, unknown>; runtime: Record<string, unknown> }

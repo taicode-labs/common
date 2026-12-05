@@ -1,6 +1,6 @@
 {
   "name": "@taicode/common-server",
-  "version": "4.0.0-beta.87",
+  "version": "4.0.0-beta.88",
   "author": "Alain",
   "license": "ISC",
   "description": "",
@@ -37,7 +37,7 @@
     "test:ci": "vitest run",
     "lint": "eslint && tsc --noEmit",
     "typecheck": "tsc --noEmit",
-    "build": "rm -rf output && tsc -p tsconfig.json",
+    "build": "node -e \"require('node:fs').rmSync('output',{recursive:true,force:true})\" && tsc -p tsconfig.json",
     "prepublishOnly": "npm run build",
     "dev": "tsc -p tsconfig.json --watch",
     "demo": "pnpm run build && node demo/main.ts",
