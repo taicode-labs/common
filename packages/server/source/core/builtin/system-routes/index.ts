@@ -18,7 +18,7 @@ import type { AppIdentity, AppInstance } from '../../design/unit/types.js'
  * | POST | `/system/info` | 版本 + 运行时信息（NoLoginRequired，不含内部配置） | `{ version, runtime }` |
  *
  * 健康检查遍历 services 的**可选** `health()`，任一失败 / 非 `true` → 整体不健康，
- * 抛 `SystemError('UNKNOWN_ERROR', { operation: 'healthCheck' })`（错误码与信封稳定）。
+ * 抛 `SystemError('UNKNOWN_ERROR', { operation: 'checkHealth' })`（错误码与信封稳定）。
  *
  * `readConfig` 必须是**请求期惰性读取**：出 spec 路径不跑 config 槽位。
  */
@@ -61,7 +61,7 @@ async function assertHealthy(services: Record<string, unknown>): Promise<void> {
   const ok = result.isError() ? false : result.value
   if (!ok) {
     throw new SystemError('UNKNOWN_ERROR', {
-      operation: 'healthCheck',
+      operation: 'checkHealth',
       cause: result.isError() ? result.error : 'Service health check failed',
     })
   }

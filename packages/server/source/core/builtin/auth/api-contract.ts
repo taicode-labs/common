@@ -1,19 +1,11 @@
 import { extractPermissionCatalog } from './permission-apis.js'
-import { validatePermissionOperationIds } from './operation-id.js'
+import { isFrameworkRoutePath, validatePermissionOperationIds } from './operation-id.js'
 
 import type { OpenApiDocument } from '../../design/unit/types.js'
 
 const HTTP_METHODS = new Set(['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace'])
 const SERVICE_NAME_PATTERN = /^[a-z][a-z0-9-]*$/
 const PATH_PARAMETER_PATTERN = /\{([^{}]+)\}/g
-const FRAMEWORK_ROUTE_PATHS = new Set([
-  '/',
-  '/health',
-  '/system/openapi',
-  '/system/health',
-  '/system/info',
-])
-
 export interface ApiContractViolation {
   readonly operation?: string
   readonly method?: string
@@ -302,7 +294,7 @@ interface ValidateActionPositionParams {
 
 function validateActionPosition(params: ValidateActionPositionParams): void {
   const { path, operation, method, violations } = params
-  if (FRAMEWORK_ROUTE_PATHS.has(path)) {
+  if (isFrameworkRoutePath(path)) {
     return
   }
 

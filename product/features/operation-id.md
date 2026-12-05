@@ -30,11 +30,11 @@
 
 - 一个 `operationId` 最多出现一个 `SelectScope`，最多出现一个 `OwnerType`。
 - 两者同时出现时，`SelectScope` 必须在 `OwnerType` 前面，例如 `listSelfUserSetting`。
-- 明确某一个用户或组织时，不加 `SelectScope`，直接使用 `OwnerType`，例如 `listUserSetting`、`getUserProfile`。
+- `User` / `Organization` 归属必须显式带 `SelectScope`。指定某一个 userId / organizationId 时使用 `Any`，由 pathParams 表达选中了哪一个主体，例如 `listAnyUserSetting`、`getAnyUserProfile`。
 - 动作家族必须位于 `SelectScope` / `OwnerType` / `Resource` 之前；供应商认证等既有流程允许 `emailSignIn` 这类表示方式，但前置词必须来自 path 的稳定命名空间。
 - `Resource` 永远使用单数；集合语义由 `list` / `query` / `search` / `map` 等动作表达。
 - `Qualifier` 只能补足同一资源的语义，例如 `Profile`、`Status`、`History`，不能重新引入另一个范围。
-- `query` 是合法动作：它表示“在当前选择范围内过滤、分页、搜索”，不表示范围词。`querySelfUserMessage`、`queryAnyUserEvent`、`queryUserContact` 都是标准写法。
+- `query` 是合法动作：它表示“在当前选择范围内过滤、分页、搜索”，不表示范围词。`querySelfUserMessage`、`queryAnyUserEvent`、`queryAnyUserContact` 都是标准写法。
 - `list` 用于固定集合或不需要过滤语义的列表；`query` 用于带过滤、分页、搜索条件的集合检索。
 - `operationId` 必须是以小写字母开头的 ASCII camelCase。
 
@@ -48,19 +48,26 @@ queryAnyUserSetting
 mapAnyUserProfile
 listSharedUserSetting
 listInheritedUserSetting
-listUserSetting
 
 listSelfOrganizationSetting
 queryAnyOrganizationSetting
 listSharedOrganizationSetting
 listInheritedOrganizationSetting
-listOrganizationSetting
+listAnyOrganizationSetting
 
 getSelfUserProfile
-getUserProfile
+getAnyUserProfile
 listSystemTemplate
 getSystemInfo
 ```
+
+### 2.1 `Self` 与 `Any` 的调用边界
+
+- `Self` 用于当前登录用户直接使用的自服务能力，例如个人资料、自己的 API Key、自己的安全绑定。`SelfUser` 不接受目标 `userId`，主体始终来自认证上下文。
+- `Any` 用于管理端、运营端或服务间的受权管理能力，例如管理员查看或修改指定用户。目标可以由 pathParams、query 或 body 选择，但授权范围仍受调用者权限约束。
+- 同一个资源可以同时提供 `Self` 和 `Any` 两套接口，它们必须是独立 path、独立 `operationId` 和独立权限键。例如 `getSelfUserProfile` 与 `getAnyUserProfile`、`createSelfUserApiKey` 与 `createAnyUserApiKey`。
+- `Any` 不是“全部资源”，也不是“跳过权限校验”；它只表示调用者可以在授权边界内选择任意匹配资源。
+- 如果 path 已经用 `:{userId}` / `{userId}` 指定目标用户，接口属于管理语义，必须使用 `AnyUser`，不得使用 `SelfUser`。
 
 ## 3. 动作语义与基础契约
 
@@ -82,26 +89,26 @@ getSystemInfo
 
 | 动作家族 | 准确语义 | 请求基础结构 | 返回 `data` 基础结构 | path action | 标准示例 |
 | --- | --- | --- | --- | --- | --- |
-| `create` | 创建一个新资源；调用方不指定资源主键，由服务端生成 | body 为创建 DTO；必要时带 owner/context pathParams | 创建后的资源，或仅创建时返回一次的凭据 DTO | `create` | `createUser`、`createSelfUserApiKey` |
+| `create` | 创建一个新资源；调用方不指定资源主键，由服务端生成 | body 为创建 DTO；必要时带 owner/context pathParams | 创建后的资源，或仅创建时返回一次的凭据 DTO | `create` | `createAnyUser`、`createSelfUserApiKey` |
 | `get` | 无副作用地读取一个明确资源或一个明确聚合快照 | pathParams/query 定位目标；不使用分页和列表过滤 | 单个资源或单个聚合对象 | `get` | `getSelfUserProfile`、`getDashboardOverview` |
-| `list` | 返回当前上下文中的固定集合；不分页、不提供业务过滤和用户排序 | 只允许 owner/context pathParams；不接受 `filter` / `paging` / `sort` | `{ total, list }`，使用 `listResultSchema` | `list` | `listSelfUserApiKey`、`listUserSetting` |
+| `list` | 返回当前上下文中的固定集合；不分页、不提供业务过滤和用户排序 | 只允许 owner/context pathParams；不接受 `filter` / `paging` / `sort` | `{ total, list }`，使用 `listResultSchema` | `list` | `listSelfUserApiKey`、`listAnyUserSetting` |
 | `query` | 在当前选择范围内按条件检索、分页或排序 | 标准分页查询使用 `queryParamsSchema`：`{ filter, paging, sort }` | `{ total, list }`，使用 `queryResultSchema` | `query` | `querySelfUserMessage`、`queryAnyUserEvent` |
 | `search` | 以关键词为中心的模糊检索；关键词是主要输入 | 使用 `fuzzQueryParamsSchema`，通常为 `{ filter: string, paging, sort? }` | `{ total, list }`，使用 `fuzzQueryResultSchema` 或等价的 `queryResultSchema` | `search` | `searchAnyUser` |
-| `map` | 按一组明确的 key/ID 逐项映射资源；纯读取，不做过滤、分页或搜索 | body 为有序 key/ID 数组；元素类型和最大长度由接口声明 | 数组与输入等长、同序、一一对应；缺失项默认返回 `null`，不使用分页信封 | `map` | `mapUserProfile`、`mapAnyUserProfile` |
+| `map` | 按一组明确的 key/ID 逐项映射资源；纯读取，不做过滤、分页或搜索 | body 为有序 key/ID 数组；元素类型和最大长度由接口声明 | 数组与输入等长、同序、一一对应；缺失项默认返回 `null`，不使用分页信封 | `map` | `mapAnyUserProfile` |
 | `update` | 修改一个已存在资源的部分字段 | pathParams 定位目标；body 为部分更新 DTO | 更新后的资源，或明确的更新结果 DTO | `update` | `updateSelfUserProfile`、`updateEmailTemplate` |
-| `upsert` | 以稳定 key 幂等创建或更新一个资源 | 稳定 key 放在 pathParams；body 为可写 DTO | 资源或操作结果 | `upsert` | `upsertSelfUserSetting`、`upsertUserLabel` |
+| `upsert` | 以稳定 key 幂等创建或更新一个资源 | 稳定 key 放在 pathParams；body 为可写 DTO | 资源或操作结果 | `upsert` | `upsertSelfUserSetting`、`upsertAnyUserLabel` |
 | `save` | 保存一个完整聚合；创建或更新由可选资源 ID 和业务规则决定 | body 为完整可写 DTO，可包含可选 `id` | 保存后的资源 | `save` | `saveTemplateLayout` |
 | `delete` | 删除一个明确目标；软删除时返回被删除资源，硬删除可返回布尔值 | pathParams 定位目标；不使用列表过滤 | 被删除资源或 `boolean` | `delete` | `deleteSelfUserApiKey`、`deleteEmailTemplate` |
-| `set` | 设置一个明确属性或状态值，而不是提交完整资源 | pathParams 定位目标；body 只包含要设置的值 | 更新后的资源或 `boolean` | `set` | `setSelfUserPassword`、`setUserPassword` |
-| `enable` / `disable` / `toggle` | 修改一个明确布尔状态；`toggle` 只用于没有显式目标值时切换状态 | pathParams 或唯一业务 key 定位目标 | 更新后的资源或 `boolean` | `enable` / `disable` / `toggle` | `enableUserApiKey`、`disableEmailProvider`、`toggleSystemConfig` |
+| `set` | 设置一个明确属性或状态值，而不是提交完整资源 | pathParams 定位目标；body 只包含要设置的值 | 更新后的资源或 `boolean` | `set` | `setSelfUserPassword`、`setAnyUserPassword` |
+| `enable` / `disable` / `toggle` | 修改一个明确布尔状态；`toggle` 只用于没有显式目标值时切换状态 | pathParams 或唯一业务 key 定位目标 | 更新后的资源或 `boolean` | `enable` / `disable` / `toggle` | `enableAnyUserApiKey`、`disableEmailProvider`、`toggleSystemConfig` |
 | `read` | 执行“标记已读”这类会改变状态、但语义上仍以读取行为为中心的操作 | pathParams 定位目标 | 读取后的资源或阅读结果 | `read` | `readSelfUserMessage`、`readAnyUserEmail` |
 | `preview` / `render` | 计算展示结果；`preview` 面向编辑/调试，`render` 面向最终消费者 | 目标 key/pathParams 加上渲染数据 DTO；不产生持久化写入 | 渲染后的标题、正文、内容或结构化展示 DTO | `preview` / `render` | `previewEmailTemplate`、`renderSelfUserMessage` |
 | `apply` | 发起一个异步或两阶段流程，例如申请验证码、绑定或票据 | body 描述申请目标和上下文 | 申请结果、挑战信息或流程 DTO | `apply` | `applySelfUserSecurityCode`、`applySelfUserEmailBinding` |
 | `verify` / `check` | 校验凭证、验证码、权限、票据或状态；`verify` 不消费一次性资源，`check` 表示只检查 | body 或 pathParams 提供待验证材料 | 判定结果、布尔值或校验上下文 DTO | `verify` / `check` | `verifySelfUserSecurityCode`、`checkCrossAuthTicket` |
-| `consume` | 校验并消耗一次性资源，例如验证码、票据或 token | pathParams 定位 owner；body 提供一次性材料 | 消耗结果或业务结果 DTO | `consume` | `consumeUserSecurityCode` |
-| `bind` / `unbind` | 建立或解除两个资源之间的关系 | pathParams/body 提供双方目标 | 关系结果 DTO 或 `boolean` | `bind` / `unbind` | `bindOrganizationRole`、`unbindUserPermissionRole` |
-| `add` / `remove` / `move` / `leave` | 对成员、树节点或组织关系执行明确的领域命令 | pathParams/body 提供目标与位置 | 更新后的关系、资源或 `boolean` | `add` / `remove` / `move` / `leave` | `addOrganizationMember`、`moveOrganization` |
-| `revoke` | 撤销授权、票据或凭据；目标在撤销后不再有效 | pathParams/body 定位要撤销的目标 | 撤销结果 DTO 或 `boolean` | `revoke` | `revokeUserPermissionRole` |
+| `consume` | 校验并消耗一次性资源，例如验证码、票据或 token | pathParams 定位 owner；body 提供一次性材料 | 消耗结果或业务结果 DTO | `consume` | `consumeAnyUserSecurityCode` |
+| `bind` / `unbind` | 建立或解除两个资源之间的关系 | pathParams/body 提供双方目标 | 关系结果 DTO 或 `boolean` | `bind` / `unbind` | `bindAnyOrganizationRole`、`unbindAnyUserPermissionRole` |
+| `add` / `remove` / `move` / `leave` | 对成员、树节点或组织关系执行明确的领域命令 | pathParams/body 提供目标与位置 | 更新后的关系、资源或 `boolean` | `add` / `remove` / `move` / `leave` | `addAnyOrganizationMember`、`moveAnyOrganization` |
+| `revoke` | 撤销授权、票据或凭据；目标在撤销后不再有效 | pathParams/body 定位要撤销的目标 | 撤销结果 DTO 或 `boolean` | `revoke` | `revokeAnyUserPermissionRole` |
 | `trigger` / `send` | 触发事件或发起发送；动作重点是产生副作用 | pathParams 定位事件分类；body 为事件/发送 DTO | 新事件、发送结果或发送记录 DTO | `trigger` / `send` | `triggerSelfUserEvent`、`sendUserMessage` |
 | `register` | 注册外部契约或目录资源，并返回注册摘要 | body 为完整注册材料 | 注册结果摘要或已注册资源 | `register` | `registerOpenApi` |
 | `clean` | 批量清理历史数据；与删除单个资源区分 | body 描述保留期或清理条件 | 清理结果摘要，例如数量 | `clean` | `cleanPermissionVerifyHistory` |
@@ -178,7 +185,7 @@ pathParams 规则：
 - 用户拥有的资源必须显式放在 `/user/...` 下，例如 `/user/message/query`、`/user/contact/get/:contactId`、`/user/event/trigger/:classKey`。不能因为调用者默认知道自己是谁，就把用户资源写成 `/message/query` 或 `/event/trigger/:classKey`。
 - 请求只有一个明确目标主体时，目标主体的 ID 放在 action 后面，例如 `/user/setting/list/:userId`、`/organization/setting/list/:organizationId`。
 - 当前认证主体或当前上下文主体不需要伪造 ID；使用不带 owner-id 的上下文路由，例如 `/user/setting/list`、`/organization/setting/list`。
-- `Any` 表示跨主体的受权访问，不使用 `/any/...` 前缀，也不在 path 中伪造目标 ID。集合检索使用 `query` action，并把实际过滤条件放在 query/body 中，由鉴权结果限制可见范围；单项访问按真实动作使用 `get` / `read` / `render` 等 action。
+- `Any` 表示跨主体的受权访问，不使用 `/any/...` 前缀。集合检索把实际过滤条件放在 query/body 中；明确操作某一个受权主体时，把真实 owner-id 放在 action 后，例如 `/user/setting/list/:userId`。
 - 共享、继承是访问关系集合，可以使用关系命名空间，例如 `/shared/<owner-type>/<resource>/<action>`、`/inherited/<owner-type>/<resource>/<action>`。
 - 目标是单个子资源时，所有 ID 按 owner → 子资源顺序放在 action 后面，例如 `/organization/event/get/:organizationId/:eventId`；集合操作不带子资源 ID。
 - pathParam 使用完整资源名，例如 `:userId`、`:organizationId`、`:eventId`，不使用 `:id`。
@@ -208,20 +215,20 @@ pathParams 规则：
 | --- | --- | --- | --- |
 | `listSelfUserSetting` | `POST` | `/user/setting/list` | 当前用户自己的设置 |
 | `querySelfUserSetting` | `POST` | `/user/setting/query` | 过滤、分页或搜索当前用户自己的设置 |
-| `listUserSetting` | `POST` | `/user/setting/list/:userId` | 指定用户的设置 |
+| `listAnyUserSetting` | `POST` | `/user/setting/list/:userId` | 指定用户的设置 |
 | `queryAnyUserSetting` | `POST` | `/user/setting/query` | 当前授权范围内任意匹配的用户设置 |
-| `mapUserProfile` | `POST` | `/user/profile/map` | 按有序 userId 数组映射用户资料 |
+| `mapAnyUserProfile` | `POST` | `/user/profile/map` | 按有序 userId 数组映射用户资料 |
 | `listSharedUserSetting` | `POST` | `/shared/user/setting/list` | 分享给当前用户的用户设置 |
 | `listInheritedUserSetting` | `POST` | `/inherited/user/setting/list` | 当前用户继承得到的用户设置 |
 | `getSelfUserProfile` | `POST` | `/user/profile/get` | 当前用户自己的资料 |
-| `getUserProfile` | `POST` | `/user/profile/get/:userId` | 指定用户的资料 |
+| `getAnyUserProfile` | `POST` | `/user/profile/get/:userId` | 指定用户的资料 |
 
 组织资源：
 
 | operationId | HTTP | API path | 语义 |
 | --- | --- | --- | --- |
 | `listSelfOrganizationSetting` | `POST` | `/organization/setting/list` | 当前上下文组织的设置 |
-| `listOrganizationSetting` | `POST` | `/organization/setting/list/:organizationId` | 指定组织的设置 |
+| `listAnyOrganizationSetting` | `POST` | `/organization/setting/list/:organizationId` | 指定组织的设置 |
 | `queryAnyOrganizationSetting` | `POST` | `/organization/setting/query` | 当前授权范围内任意匹配的组织设置 |
 | `listSharedOrganizationSetting` | `POST` | `/shared/organization/setting/list` | 分享给当前主体的组织设置 |
 | `listInheritedOrganizationSetting` | `POST` | `/inherited/organization/setting/list` | 当前主体继承得到的组织设置 |
@@ -238,8 +245,9 @@ pathParams 规则：
 
 - `operationId` 的动作家族与 path 的 action segment 保持一致，例如 `list` 对应 `/list`、`query` 对应 `/query`、`get` 对应 `/get`、`map` 对应 `/map`。
 - 动作家族必须等于 path 的最后一个静态 action segment。复合动作按其完整动作家族转换，例如 `signUp` → `sign-up`、`resetPassword` → `reset-password`；不能把它拆成 `sign`、`reset` 后只校验首词。
+- 第 4 节列出的框架内置端点属于固定基础设施契约，只豁免 action/path 推导；operationId 的格式、唯一性和 scope 规则仍然必须通过。
 - qualifier 放在 action 前面，不能把 `get-by-key`、`list-public`、`query-trend` 这类复合路径当作新的原子动作。
-- `Self` 不写 owner-id，`Any` 不写 owner-id，明确单一主体时把 `:<owner-type>Id` 放在 action 后面。
+- `Self` 不写 owner-id；`Any` 集合检索不写 owner-id，明确操作某一个受权主体时把 `:<owner-type>Id` 放在 action 后面。
 - 多个 pathParams 按 owner → 子资源顺序排列在 action 后面，例如 `/organization/event/get/:organizationId/:eventId`。
 - `Shared` / `Inherited` 可以使用关系命名空间：`/shared`、`/inherited`。
 - `OwnerType` 对应 `<owner-type>` 路径段：`user`、`organization`、`system`。
@@ -271,10 +279,10 @@ POST /system/info
 硬边界：
 
 - `Self` / `Any` / `Shared` / `Inherited` 是同级、互斥的选择范围，一个 ID 只能出现其中一个。
-- 明确某一个归属主体时不加 `SelectScope`；使用 `OwnerType` 表示资源属于指定的用户或组织，例如 `listUserSetting`、`getUserProfile`。
+- `User` / `Organization` 归属不得省略 `SelectScope`。pathParams 只负责定位具体主体，权限键仍必须表达这是 `Self`、`Any`、`Shared` 还是 `Inherited`，例如 `listAnyUserSetting`、`getAnyUserProfile`。
 - `Shared` 表示“分享给当前主体的资源”，`SharedOut` 不是独立 scope；不能写 `listSharedOutUserSetting`。
 - `Delegated` 不纳入范围模型：授权来源不应混进资源范围。未来需要表达授权关系时，在鉴权数据里表达，不扩展 `operationId` 的 scope。
-- `Target` 不存在：明确某一个主体只用 `OwnerType`，授权范围内的任意匹配集合使用 `Any`。
+- `Target` 不存在：明确某一个主体仍使用 `Any`，具体目标由 pathParams 表达；授权范围内的任意匹配集合同样使用 `Any`。
 - `All` 已废弃：它容易被误解为一次操作全部资源；授权范围内的任意匹配资源统一使用 `Any`。
 - `CurrentUser` / `SpecifyUser` / `SpecifiedUser` / `ForUser` / `Me` 已废弃。
 
@@ -284,7 +292,7 @@ POST /system/info
 
 - 资源本身是平台全局配置或全局概念，例如模板、事件分类、事件类型、公告、供应商、全局变量、系统配置；
 - 或路由命名空间已经明确归属边界，例如 `/system/...`、`/shared/...`、`/inherited/...`；
-- 或操作是框架级动作，不需要归属主体维度，例如 `getRoot`、`healthCheck`。
+- 或操作是框架级动作，不需要归属主体维度，例如 `getRoot`、`checkHealth`。
 
 不能因为“调用者大多知道”而省略。只要资源本身确实归属于用户、组织或系统，就必须写出 `OwnerType`，path 也必须显式带对应归属段。notice 的 `/message/query`、`/event/query`、`/user-contact/list` 这类写法是违规示例，正确方向分别是 `/user/message/query`、`/user/event/query`、`/user/contact/list`。
 
@@ -301,16 +309,16 @@ updateSystemSetting
 | 非法 ID | 原因 | 正确方向 |
 | --- | --- | --- |
 | `getCurrentUser` | `CurrentUser` 已废弃 | `getSelfUserProfile` |
-| `updateSpecifyUser` | `SpecifyUser` 已废弃 | `updateUser` |
-| `queryAllUserEvent` | `All` 已废弃，容易被理解为一次操作全部资源 | `queryAnyUserEvent` 或 `queryUserEvent` |
-| `listMessagesForUser` | `ForUser` 顺序模型已废弃，且资源是复数 | `listUserMessage` |
+| `updateSpecifyUser` | `SpecifyUser` 已废弃 | `updateAnyUser` |
+| `queryAllUserEvent` | `All` 已废弃，容易被理解为一次操作全部资源 | `queryAnyUserEvent` |
+| `listMessagesForUser` | `ForUser` 顺序模型已废弃，且资源是复数 | `listAnyUserMessage` |
 | `getMe` | `Me` 已废弃 | `getSelfUserProfile` |
-| `listDelegatedUserSetting` | `Delegated` 不进入 scope | 按真实资源选择 `Shared` / `Inherited`，或直接写 `OwnerType` |
+| `listDelegatedUserSetting` | `Delegated` 不进入 scope | 按真实资源选择 `Self` / `Any` / `Shared` / `Inherited` |
 | `listSelfSharedUserSetting` | 同时出现两个 `SelectScope` | 只保留一个 |
 | `listUserSelfSetting` | `OwnerType` 出现在 `SelectScope` 前 | `listSelfUserSetting` |
-| `listTargetUserSetting` | `Target` 不存在 | `listUserSetting` |
+| `listTargetUserSetting` | `Target` 不存在 | `listAnyUserSetting` |
 | `listAllMessages` | `All` 已废弃；资源名使用复数 | `listAnyUserMessage` |
-| `listUserSettings` | 资源名使用复数 | `listUserSetting` |
+| `listUserSettings` | 资源名使用复数 | `listAnyUserSetting` |
 
 ## 8. 权限目录注册链路
 
@@ -339,12 +347,14 @@ updateSystemSetting
 - 最多一个 `SelectScope`；
 - 最多一个 `OwnerType`；
 - `SelectScope` 必须位于 `OwnerType` 之前；
+- `User` / `Organization` 归属必须包含一个 `SelectScope`，不能写裸 `User` / `Organization`；
 - 禁止旧 scope 词：`CurrentUser` / `SpecifyUser` / `SpecifiedUser` / `ForUser` / `Me` / `All`；
 - 禁止 `Target`、`Delegated`、`SharedOut`；
 - 禁止已知复数资源词，例如 `Users` / `Settings` / `Messages` / `Labels` / `Events` / `Templates`。
 - 提供 path 时校验 OwnerType 与归属段：`User` 必须对应 `/user`、`/shared/user` 或 `/inherited/user`，`Organization` 必须对应 `/organization` 等，`System` 必须对应 `/system`。
-- 提供 path 时校验 `/user` 反向一致：path 已经声明 user 归属时，`operationId` 不能漏掉 `User`。
+- 提供 path 时校验 `/user`、`/organization` 反向一致：path 已经声明归属时，`operationId` 不能漏掉对应 `OwnerType`。
 - 校验最后一个静态 action 段与 `operationId` 的动作家族一致，且 pathParams 紧跟 action。
+- 仅对第 4 节列出的框架内置端点豁免 action/path 推导，其他路由全部执行同一套规则。
 - 对可机械识别的复合动作按完整动作家族校验，例如 `sign-up` 对应 `signUp`、`reset-password` 对应 `resetPassword`。
 - 阻断所有 `batch` / `batch<Action>` operationId 与 `batch-*` path action；按 key 逐项读取必须使用 `map`。
 
