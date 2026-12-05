@@ -98,6 +98,7 @@ export interface RouteContext<Uses extends RouteUses = []> {
   readonly requestId: string
   readonly user: unknown
   readonly token: string | undefined
+  readonly authContext: import('../builtin/auth/index.js').AuthVerificationContext
   setCookie(name: string, value: string, options?: AuthCookieOptions): void
   header(name: string, value: string): void
 }
@@ -333,6 +334,7 @@ function createRouteContext(request: FastifyRequest, reply: FastifyReply, views:
     requestId: request.id,
     user: request.user,
     token: typeof request.token === 'string' ? request.token : undefined,
+    authContext: request.authContext ?? {},
     setCookie(name, value, options) {
       const target = reply as unknown as {
         setAuthCookie?: (name: string, value: string, options?: AuthCookieOptions) => void

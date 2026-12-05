@@ -38,7 +38,7 @@ export const healthRoute = defineRouter({
 export const listTodosRoute = defineRouter({
   method: 'GET',
   path: '/todos',
-  operationId: 'listTodos',
+  operationId: 'listTodo',
   summary: '列出待办（limit 缺省取 config 里的 pageSize）',
   tags: ['todos'],
   access: 'public',

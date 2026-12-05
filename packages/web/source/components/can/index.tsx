@@ -7,7 +7,7 @@ export type CanProps = {
   /** 服务名，即 account 中注册的操作所属 service */
   service: string
   /** 操作名，即路由的 operationId */
-  operation: string
+  operationId: string
   /** 无权时渲染的内容，默认什么都不渲染 */
   fallback?: ReactNode
   children?: ReactNode
@@ -16,13 +16,13 @@ export type CanProps = {
 /**
  * 按 API 权限控制界面元素显隐。
  *
- * 判定 key 与后端完全一致（service + operation），不存在第二份权限事实。
+ * 判定 key 与后端完全一致（service + operationId），不存在第二份权限事实。
  * 这里只负责减少不可用操作，不承担安全职责——服务端网关仍会拦截。
  */
 export const Can = observer(function Can(props: CanProps) {
   const accessControl = useAccessControl()
 
-  if (!accessControl.can(props.service, props.operation)) {
+  if (!accessControl.can(props.service, props.operationId)) {
     return <>{props.fallback ?? null}</>
   }
 

@@ -61,14 +61,33 @@ export type {
 // 服务仓用 `defineService({ name, override: auth, … })` / `defineStore({ name, override: rateLimit, … })`
 // 接管实现，`create` 的返回类型由能力单元推出。
 export { auth } from './builtin/auth/index.js'
+export {
+  assertPermissionOpenApi,
+  formatApiContractViolations,
+  readOpenApiService,
+  readOpenApiVersion,
+  validatePermissionOpenApi,
+} from './builtin/auth/api-contract.js'
+export { extractPermissionCatalog } from './builtin/auth/permission-apis.js'
 export { rateLimit } from './builtin/rate-limit/index.js'
 export type {
+  ApiContractViolation,
+  PermissionOpenApiValidationOptions,
+} from './builtin/auth/api-contract.js'
+export type {
   AuthService,
+  AuthServiceCredential,
+  AuthVerificationContext,
   AuthVerifyMetadata,
   AuthVerifyPayload,
   AuthVerifyResult,
-  PermissionOperation,
-  RegisterPermissionOperationsPayload,
+  PermissionApi,
+  PermissionApiContent,
+  PermissionApiParameter,
+  PermissionApiRequestBody,
+  PermissionApiResponse,
+  PermissionApiVariable,
+  RegisterOpenApiPayload,
 } from './builtin/auth/index.js'
 export type { RateLimitStore } from './builtin/rate-limit/index.js'
 

@@ -7,7 +7,7 @@ import { installRouteSchemaGuard, registerSchemaCompilers, routerSchema } from '
 import type { RouterSchema } from './index.js'
 
 const meta = {
-  operationId: 'listUsers',
+  operationId: 'listUser',
   summary: '列出用户',
   description: '分页列出用户',
   tags: ['users'],

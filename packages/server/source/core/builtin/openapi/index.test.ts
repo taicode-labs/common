@@ -9,7 +9,7 @@ const identity = { service: 'demo', title: 'Demo', version: '2.3.4' }
 const listRouter = defineRouter({
   method: 'GET',
   path: '/users/:id/posts',
-  operationId: 'listUserPosts',
+  operationId: 'listUserPost',
   summary: '列出用户的文章',
   description: '按用户 id 分页列出文章',
   tags: ['users'],
@@ -58,6 +58,7 @@ describe('buildOpenApi', () => {
     expect(document).toMatchObject({
       openapi: '3.0.3',
       info: { title: 'Demo', version: '2.3.4' },
+      'x-service': 'demo',
       servers: [{ url: '/' }],
       components: { securitySchemes: { bearerAuth: { type: 'http', scheme: 'bearer' } } },
       security: [{ bearerAuth: [] }],

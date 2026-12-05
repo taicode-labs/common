@@ -5,11 +5,11 @@ import { catchIt } from '@taicode/common-base'
  * 访问控制（界面权限）原语。
  *
  * 设计前提：界面权限不另立一套 key，而是**由 API 权限派生**。
- * account 的权限原子单位就是路由的 operationId（service + operation），
+ * account 的权限原子单位就是路由的 operationId（service + operationId），
  * 各业务服务启动时会把自己的操作目录自注册到 account；
  * 因此「页面/按钮是否可见」与「接口是否放行」指向同一个 key，不存在第二份事实。
  *
- * 数据来源是 account 的 `listCurrentUserPermissionOperation` 批量接口：
+ * 数据来源是 account 的 `listSelfUserPermissionApi` 批量接口：
  * 一次拉取当前用户的全部允许项，之后所有判定都在本地查表完成。
  * 接口只返回“被允许的操作”，不返回任何身份概念，因此前端也不需要区分
  * 管理员与普通用户 —— 它只是权限模型的一个视图。
@@ -22,15 +22,15 @@ import { catchIt } from '@taicode/common-base'
  * 路由守卫、侧边栏与按钮读取。
  */
 
-/** 权限 key：判定一项操作所需的最小信息（service + operation） */
-export type AccessKey = { service: string; operation: string }
+/** 权限 key：判定一项操作所需的最小信息（service + operationId） */
+export type AccessKey = { service: string; operationId: string }
 
 /** 权限判定结果，与服务端 PermissionEffect 一致 */
 export type AccessEffect = 'Allow' | 'Deny' | 'AllowWithApiKey'
 
 export type AccessDecision = {
   service: string
-  operation: string
+  operationId: string
   effect: AccessEffect
 }
 
@@ -46,8 +46,8 @@ export type AccessControlOptions = {
 const DEFAULT_TTL_MS = 5 * 60_000
 
 /** 拼接判定键，与 account 的匹配规则一致 */
-export function createAccessKey(service: string, operation: string): string {
-  return `${service}:${operation}`
+export function createAccessKey(service: string, operationId: string): string {
+  return `${service}:${operationId}`
 }
 
 export class AccessControl {
@@ -93,9 +93,9 @@ export class AccessControl {
    * 查询单个操作的效果。
    * @returns 'Allow' | 'AllowWithApiKey' | 'Deny'；尚未加载完成时返回 null
    */
-  public effect(service: string, operation: string): AccessEffect | null {
+  public effect(service: string, operationId: string): AccessEffect | null {
     if (!this.inited) return null
-    return this.effects.get(createAccessKey(service, operation)) ?? 'Deny'
+    return this.effects.get(createAccessKey(service, operationId)) ?? 'Deny'
   }
 
   /**
@@ -103,19 +103,19 @@ export class AccessControl {
    * AllowWithApiKey 同样视为「允许」——它表示需要携带 API Key 调用，
    * 而不是不可用；需要区分时用 needsApiKey。
    */
-  public can(service: string, operation: string): boolean {
-    const effect = this.effect(service, operation)
+  public can(service: string, operationId: string): boolean {
+    const effect = this.effect(service, operationId)
     return effect === 'Allow' || effect === 'AllowWithApiKey'
   }
 
   /** 是否需要携带 API Key 才能调用（应在界面上提示而非隐藏入口） */
-  public needsApiKey(service: string, operation: string): boolean {
-    return this.effect(service, operation) === 'AllowWithApiKey'
+  public needsApiKey(service: string, operationId: string): boolean {
+    return this.effect(service, operationId) === 'AllowWithApiKey'
   }
 
   /** 是否已被明确拒绝 */
-  public isDenied(service: string, operation: string): boolean {
-    return this.effect(service, operation) === 'Deny'
+  public isDenied(service: string, operationId: string): boolean {
+    return this.effect(service, operationId) === 'Deny'
   }
 
   /**
@@ -137,7 +137,7 @@ export class AccessControl {
 
   /** 给定的一组操作中是否至少允许一个 */
   public canAny(keys: AccessKey[]): boolean {
-    return keys.some(key => this.can(key.service, key.operation))
+    return keys.some(key => this.can(key.service, key.operationId))
   }
 
   /**
@@ -190,7 +190,7 @@ export class AccessControl {
       const list = result.value
       runInAction(() => {
         this.effects.replace(list.map((item): [string, AccessEffect] => [
-          createAccessKey(item.service, item.operation),
+          createAccessKey(item.service, item.operationId),
           item.effect,
         ]))
         this.inited = true

@@ -117,6 +117,9 @@ export const createTodoRoute = defineRouter({
 - **角色 key 的命名是强制的**：平台内置 `super-admin` / `public` / `service` / `banned` / `frozen` 可直接使用；
   服务私有角色必须是 `<service>/<role>`（`<service>` 与 `app.service` 一致，如 `todo-demo/user`）。
   `defineServer` 会校验 `roles` 与全部路由的 `access.roles`，不合规的 key 在导入时就抛错。
+- **`operationId` 命名是强制的**：固定格式为 `<verb><SelectScope?><OwnerType?><ResourceSingular><Qualifier?>`；
+  `SelectScope` 只能是 `Self` / `Any` / `Shared` / `Inherited`，资源名使用单数。
+  完整规则见 `product/features/operation-id.md`；权限目录注册前会机械校验，不合规或重复直接阻断启动。
 - `installRouteSchemaGuard` 会在 `onRoute` 校验 `operationId / summary / description / tags / x-roles`，手写 Fastify 路由逃不过。
 
 ---
@@ -169,12 +172,11 @@ export const accountAuth = defineService({
   create(ctx) {
     return {
       async verify(payload) {
-        // payload: { token?, apiKey?, service, operation?, resource?, accessControls?, metadata? }
+        // payload: { token?, apiKey?, service, operationId?, resource?, accessControls?, metadata? }
         // 返回 { user?, token? }；抛 UserError / SystemError 即可，框架负责信封
       },
-      async registerPermissionOperations(payload) {
-        // payload.operations 每条含 { operation, summary, description, tags, permissions }
-        // 上报给外部权限中心时按对方契约挑选字段（account 不接受 permissions）
+      async registerOpenApi(payload) {
+        // payload: { openapi, roles }；service/version 从 openapi 的 x-service / info.version 读取
       },
     }
   },
@@ -186,7 +188,8 @@ export const accountAuth = defineService({
 - 不要自己解析 Bearer / cookie / apikey：内置插件已完成（cookie 名取 `server.cookieNames`），失败也已被规整成 `EXTERNAL_SERVICE_ERROR`。
 - `metadata` 已带 `ip / ips / url / method / referrer / requestId / userAgent`，直接转发即可。
 - 「未初始化」这类业务前置条件要放在 `verify` 里（抛 `UserError`），不要试图拦截请求。
-- 权限目录由框架从 OpenAPI 文档提取、按 operationId 去重排序后调用 `registerPermissionOperations`，失败只记日志。
+- 权限契约由框架提交完整 OpenAPI 文档，先校验 `operationId` 命名与唯一性，再调用 `registerOpenApi`。
+  本地命名不合规或重复直接阻断启动；外部权限中心注册失败只记日志，不阻断启动。
 
 ---
 

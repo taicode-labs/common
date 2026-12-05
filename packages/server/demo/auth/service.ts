@@ -1,6 +1,6 @@
-import { auth, defineService } from '../../output/index.js'
+import { auth, defineService, extractPermissionCatalog } from '../../output/index.js'
 
-import type { AuthVerifyPayload, AuthVerifyResult, RegisterPermissionOperationsPayload } from '../../output/index.js'
+import type { AuthVerifyPayload, AuthVerifyResult, RegisterOpenApiPayload } from '../../output/index.js'
 
 /**
  * demo 的 `auth` 能力接管：演示「能力单元 + override」的形状。
@@ -21,10 +21,11 @@ export const demoAuthService = defineService({
           token: payload.token ?? payload.apiKey ?? 'demo-token',
         }
       },
-      async registerPermissionOperations(payload: RegisterPermissionOperationsPayload): Promise<void> {
+      async registerOpenApi(payload: RegisterOpenApiPayload): Promise<void> {
+        const apis = extractPermissionCatalog(payload.openapi).apis
         ctx.log.info(
-          { stage: 'ready', service: payload.service, version: payload.version, operations: payload.operations.length, roles: payload.roles.length },
-          '[demo] 权限目录随启动上报（演示实现：不落库）',
+          { stage: 'ready', service: payload.openapi['x-service'], version: payload.openapi.info.version, apis: apis.length, roles: payload.roles.length },
+          '[demo] OpenAPI 权限契约随启动上报（演示实现：不落库）',
         )
       },
     }

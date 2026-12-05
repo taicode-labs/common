@@ -19,17 +19,31 @@ Fastify router + Zod schema
 
 ## operationId 设计
 
-当 `operationId` 同时用于 OpenAPI、SDK 方法名、权限标识或审计关联时，优先保证动作、范围和资源清晰。推荐结构是：
+当 `operationId` 同时用于 OpenAPI、SDK 方法名、权限标识或审计关联时，优先保证顺序稳定、可机械检查。完整规范见 [`operation-id.md`](../../../../product/features/operation-id.md)。固定结构是：
 
 ```text
-<verb><scope><resource><qualifier?>
+<ActionFamily><SelectScope?><OwnerType?><ResourceSingular><Qualifier?>
 ```
 
-范围词应使用目标项目已有的术语；用户资源通常可区分 `CurrentUser`、`SpecifyUser`、`AnyUser`。`CurrentUser` 表示当前认证主体，`SpecifyUser` 表示请求明确指定的用户，`AnyUser` 表示访问范围不局限于某个用户。无需认证的公开能力可使用 `Public`，仅允许受信任服务身份调用的能力可使用 `Internal`；命名不能代替真实的认证、网络和授权边界。`All` 只表示真正的全量读取或覆盖语义，不要用 `All` 表示分页查询。领域资源默认使用单数，集合语义由 `list`、`query`、`search` 或 `batch` 表达。
+- `SelectScope`：`Self` / `Any` / `Shared` / `Inherited`，一个 ID 最多出现一个。
+- `OwnerType`：`User` / `Organization` / `System`，一个 ID 最多出现一个；资源归属唯一或命名空间无歧义时可省略。
+- `ResourceSingular` 永远使用单数，集合语义由 `list`、`query`、`search` 或 `map` 表达。
+- 明确某一个用户或组织时不加 `SelectScope`，直接使用 `OwnerType`，例如 `listUserSetting`、`getUserProfile`。
+- `CurrentUser` / `SpecifyUser` / `SpecifiedUser` / `ForUser` / `Me` / `Target` / `All` / `Delegated` / `SharedOut` 均不再使用。
+- `Any` 表示当前授权边界内任意匹配的资源，不表示一次操作全部资源，也不表示绕过权限。
+- 命名不能代替真实的认证、网络和授权边界。
 
-动词应对应真实行为：`get` 获取单个确定资源，`list` 列出固定范围集合，`query` 表达过滤/分页/排序查询，`search` 表达关键词或模糊搜索，`create`/`update`/`upsert` 表达写入语义，`batch` 表达多个目标，`set` 表达幂等设置，`enable`/`disable` 表达明确状态动作，`check` 探测状态，`verify` 验证但不消费资源，`consume` 验证并消费一次性资源，`bind`/`unbind` 管理关系，`revoke` 撤销授权或票据，`clean` 清理符合明确保留策略的历史数据。不要用 `toggle` 表达 body 中明确传入 `enabled` 的设置接口。
+动作家族应对应真实行为，并同时约束请求与 `data` 的基础形状。标准动作包括 `create` / `get` / `list` / `query` / `search` / `map` / `update` / `upsert` / `save` / `delete` / `set` / `enable` / `disable` / `toggle` / `read` / `preview` / `render` / `apply` / `verify` / `check` / `consume` / `bind` / `unbind` / `revoke` / `add` / `remove` / `move` / `leave` / `trigger` / `send` / `register` / `clean` / `setup` / `test`，以及认证流程动作。完整语义、请求 schema 和返回 `data` 约定见 [`operation-id.md`](../../../../product/features/operation-id.md)。
 
-批量写操作不要只把资源改成复数，应使用 `batch`，例如 `batchSuspendSpecifyUser`。单复数规则服务于稳定的权限和 SDK 标识，不应机械依据响应是否为数组决定。
+- `list` 返回当前上下文中的固定集合，不提供分页、业务过滤或用户排序，返回 `data` 使用 `listResultSchema`。
+- `query` 表达分页、过滤、排序或时间范围检索，标准分页请求使用 `queryParamsSchema`，返回 `data` 使用 `queryResultSchema`。
+- `search` 以关键词为中心，请求使用 `fuzzQueryParamsSchema`，返回 `data` 使用 `queryResultSchema` 或 `fuzzQueryResultSchema`。
+- `map` 按有序 key/ID 数组逐项映射资源，返回数组必须与输入等长、同序，缺失项默认使用 `null`；不要使用 `batchGet`。
+- `get` 无副作用地读取单个资源或单个聚合快照，直接返回单项 schema。
+- `verify` 校验但不消费一次性资源；验证并消费使用 `consume`。
+- `toggle` 只用于没有在 body 中明确传入目标状态的切换；明确设置 `enabled` 时使用 `set` 或 `update`。
+
+`batch<Action>` 暂不提供。批量读取使用 `map`；批量写入先拆成明确的业务动作，不要只把资源改成复数，也不要发明通用 `batch` 动作。
 
 ## path 设计
 
@@ -39,23 +53,33 @@ path 表达资源定位、层级和参数关系；`operationId` 表达动作、�
 
 ```text
 /<resource>/<action>
-/<resource>/<resourceId>/<action>
-/<resource>/<userId>/<childResource>/<action>
+/<resource>/<action>/<resourceId>
+/<ownerResource>/<childResource>/<action>/<ownerId>/<childId>
 ```
 
+- 不要用 `/all`、`/any`、`/self` 这类伪资源段表达授权范围；`Self`、`Any` 由 operationId、action 和鉴权上下文共同表达。
+- `Shared` / `Inherited` 可以使用关系命名空间：`/shared/<owner-type>/<resource>/<action>`、`/inherited/<owner-type>/<resource>/<action>`。
+- 当前认证主体或当前上下文主体不写 owner-id；明确某一个主体时，把 owner-id 放在 action 后面，例如 `/user/setting/list/:userId`、`/organization/setting/list/:organizationId`。
+- `Any` 表示跨主体受权查询，不使用 `/any` 路径前缀，也不伪造目标 ID；使用 `query` action，实际过滤条件放在 query/body 中。
+- 单个子资源把 owner-id 和子资源 id 按 owner → 子资源顺序放在 action 后面，例如 `/organization/event/get/:organizationId/:eventId`。
+- `operationId` 的动作家族与 path 的 action segment 保持一致，例如 `listSelfUserSetting` 对应 `/user/setting/list`、`queryAnyUserSetting` 对应 `/user/setting/query`、`mapUserProfile` 对应 `/user/profile/map`、`signUp` 对应 `/sign-up`。
 - 资源和动作使用 `kebab-case`，路径段不使用 `camelCase`。
 - 动态参数使用完整资源名，例如 `:userId`、`:roleId`、`:apiKeyId`，不要使用无法判断类型的 `:id`。
-- 父子资源按归属顺序排列：`/:userId/:resource/:resourceId`。
+- action 前的资源层级保持稳定，便于 Nginx、网关和鉴权中间件按固定前缀分流；不要把 ID 插到资源段和 action 中间。
+- action 后的 pathParams 按归属顺序排列，例如 `:userId/:resourceId`。
 - 过滤、排序和分页放在 query/body，不把条件拼进 path。
 - `get` 适合单资源；`list`/`query`/`search` 适合集合；动作型 path 适合认证、验证和明确的领域动作。
 
-指定用户资源优先采用：
+指定主体或子资源时优先采用：
 
 ```text
-/user/:userId/<resource>/<action>
+/<owner-resource>/<resource>/<action>/:<owner-id>
+/<owner-resource>/<child-resource>/<action>/:<owner-id>/:<child-id>
 ```
 
-当前用户、指定用户、任意用户的 scope 应与 path 参数和鉴权逻辑一致。跨用户分页查询可使用稳定的集合查询 path，由过滤条件和权限决定范围，不要把 `All` 当作查询范围名称。
+例如 `/user/setting/list/:userId`、`/organization/event/get/:organizationId/:eventId`。
+
+`Self` / `Any` / `Shared` / `Inherited` 的范围语义必须与鉴权逻辑一致。明确主体时直接使用 `OwnerType`；`Self` 表示当前认证主体。跨用户分页查询可由过滤条件和权限决定范围。`operationId` 的作用域命名与 path 设计分开评审。
 
 需要显式命名空间时，管理聚合能力可使用 `/manage/<resource>`，公开能力可使用 `/public/<resource>`，内部能力可使用 `/internal/<resource>`。这些前缀只表达接口定位，不能替代权限检查；普通资源 CRUD 不应仅因调用者具有管理员角色就全部放入管理域。认证、验证码、权限验证、状态转换等非 CRUD 行为可以保留动作 path，但动作名称必须与真实副作用一致。
 

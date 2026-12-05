@@ -8,7 +8,7 @@ import { createTestServer } from '../../test-support/test-server.js'
 import { defineService } from '../../design/unit/define.js'
 import { auth } from './index.js'
 
-import type { AuthVerifyPayload, AuthVerifyResult, RegisterPermissionOperationsPayload } from './index.js'
+import type { AuthVerifyPayload, AuthVerifyResult, RegisterOpenApiPayload } from './index.js'
 
 const ORIGINAL_ENV = { ...process.env }
 
@@ -27,7 +27,7 @@ const identity = { service: 'demo', title: 'Demo', version: '1.0.0' }
 
 interface AuthState {
   readonly calls: AuthVerifyPayload[]
-  readonly registrations: RegisterPermissionOperationsPayload[]
+  readonly registrations: RegisterOpenApiPayload[]
 }
 
 /** 用 `override: auth` 接管能力：`create` 的返回类型由能力契约推出 */
@@ -44,7 +44,7 @@ function createAuthOverride(state: AuthState) {
         }
         return { user: { id: `user-${subject}` }, token: `rotated-${subject}` }
       },
-      async registerPermissionOperations(payload: RegisterPermissionOperationsPayload): Promise<void> {
+      async registerOpenApi(payload: RegisterOpenApiPayload): Promise<void> {
         state.registrations.push(payload)
       },
     }),
@@ -58,8 +58,8 @@ function createState(): AuthState {
 function meRoute() {
   return defineRouter({
     method: 'GET',
-    path: '/me',
-    operationId: 'getMe',
+    path: '/user/profile/get',
+    operationId: 'getSelfUserProfile',
     summary: '当前用户',
     access: 'authenticated',
     response: z.object({ user: z.unknown(), token: z.unknown() }),
@@ -70,11 +70,11 @@ function meRoute() {
 function userDetailRoute() {
   return defineRouter({
     method: 'GET',
-    path: '/users/:id',
-    operationId: 'getUser',
+    path: '/user/profile/get/:userId',
+    operationId: 'getUserProfile',
     summary: '用户详情',
     access: 'authenticated',
-    request: { params: z.object({ id: z.string() }) },
+    request: { params: z.object({ userId: z.string() }) },
     response: z.object({ ok: z.boolean() }),
     handler: () => ({ ok: true }),
   })
@@ -83,12 +83,36 @@ function userDetailRoute() {
 function publicHelloRoute() {
   return defineRouter({
     method: 'GET',
-    path: '/hello',
+    path: '/hello/get',
     operationId: 'getHello',
     summary: '公开问候',
     access: 'public',
     response: z.object({ user: z.unknown() }),
     handler: (_request, ctx) => ({ user: ctx.user ?? null }),
+  })
+}
+
+function invalidLegacyRoute() {
+  return defineRouter({
+    method: 'GET',
+    path: '/legacy-user',
+    operationId: 'getCurrentUser',
+    summary: '非法旧命名',
+    access: 'authenticated',
+    response: z.object({ ok: z.boolean() }),
+    handler: () => ({ ok: true }),
+  })
+}
+
+function duplicateOperationRoute(path: string) {
+  return defineRouter({
+    method: 'GET',
+    path,
+    operationId: 'getSelfUserProfile',
+    summary: '重复 operationId',
+    access: 'authenticated',
+    response: z.object({ ok: z.boolean() }),
+    handler: () => ({ ok: true }),
   })
 }
 
@@ -98,11 +122,11 @@ describe('auth 能力', () => {
     const ts = await createTestServer(server)
 
     try {
-      const missing = await ts.app.inject({ method: 'GET', url: '/me' })
+      const missing = await ts.app.inject({ method: 'GET', url: '/user/profile/get' })
       expect(missing.statusCode).toBe(400)
       expect(missing.json()).toMatchObject({ status: 'INVALID_TOKEN', message: '缺少访问凭证' })
 
-      const configured = await ts.app.inject({ method: 'GET', url: '/me', headers: { authorization: 'Bearer any' } })
+      const configured = await ts.app.inject({ method: 'GET', url: '/user/profile/get', headers: { authorization: 'Bearer any' } })
       expect(configured.statusCode).toBe(500)
       expect(configured.json()).toMatchObject({ status: 'AUTH_NOT_CONFIGURED' })
     } finally {
@@ -116,26 +140,26 @@ describe('auth 能力', () => {
     const ts = await createTestServer(server)
 
     try {
-      const bearer = await ts.app.inject({ method: 'GET', url: '/me', headers: { authorization: 'Bearer unit-token' } })
+      const bearer = await ts.app.inject({ method: 'GET', url: '/user/profile/get', headers: { authorization: 'Bearer unit-token' } })
       expect(bearer.statusCode).toBe(200)
       expect(bearer.json()).toMatchObject({ data: { user: { id: 'user-unit-token' }, token: 'rotated-unit-token' } })
-      expect(state.calls[0]).toMatchObject({ token: 'unit-token', apiKey: undefined, service: 'demo', operation: 'getMe' })
+      expect(state.calls[0]).toMatchObject({ token: 'unit-token', apiKey: undefined, service: 'demo', operationId: 'getSelfUserProfile' })
 
-      const apiKey = await ts.app.inject({ method: 'GET', url: '/me', headers: { authorization: 'apikey-key-1' } })
+      const apiKey = await ts.app.inject({ method: 'GET', url: '/user/profile/get', headers: { authorization: 'apikey-key-1' } })
       expect(apiKey.json()).toMatchObject({ data: { user: { id: 'user-key-1' } } })
       expect(state.calls[1]).toMatchObject({ apiKey: 'key-1', token: undefined })
 
-      const cookie = await ts.app.inject({ method: 'GET', url: '/me', cookies: { token: 'cookie-token' } })
+      const cookie = await ts.app.inject({ method: 'GET', url: '/user/profile/get', cookies: { token: 'cookie-token' } })
       expect(cookie.json()).toMatchObject({ data: { user: { id: 'user-cookie-token' } } })
       expect(state.calls[2]).toMatchObject({ token: 'cookie-token' })
 
       // 路由参数在 onRequest 就已可读；元信息带 requestId / method / url
-      const detail = await ts.app.inject({ method: 'GET', url: '/users/42', headers: { authorization: 'Bearer detail-token' } })
+      const detail = await ts.app.inject({ method: 'GET', url: '/user/profile/get/42', headers: { authorization: 'Bearer detail-token' } })
       expect(detail.statusCode).toBe(200)
       expect(state.calls[3]).toMatchObject({
-        operation: 'getUser',
-        resource: { id: '42' },
-        metadata: { method: 'GET', url: '/users/42' },
+        operationId: 'getUserProfile',
+        resource: { userId: '42' },
+        metadata: { method: 'GET', url: '/user/profile/get/42' },
       })
       expect(state.calls[3]?.metadata?.requestId).toBeTypeOf('string')
     } finally {
@@ -149,12 +173,12 @@ describe('auth 能力', () => {
     const ts = await createTestServer(server)
 
     try {
-      const anonymous = await ts.app.inject({ method: 'GET', url: '/hello' })
+      const anonymous = await ts.app.inject({ method: 'GET', url: '/hello/get' })
       expect(anonymous.statusCode).toBe(200)
       expect(anonymous.json()).toMatchObject({ data: { user: null } })
       expect(state.calls).toHaveLength(0)
 
-      const expired = await ts.app.inject({ method: 'GET', url: '/hello', headers: { authorization: 'Bearer bad' } })
+      const expired = await ts.app.inject({ method: 'GET', url: '/hello/get', headers: { authorization: 'Bearer bad' } })
       expect(expired.statusCode).toBe(200)
       expect(expired.json()).toMatchObject({ data: { user: null } })
       expect(state.calls).toHaveLength(1)
@@ -175,7 +199,7 @@ describe('auth 能力', () => {
       routes: [
         defineRouter({
           method: 'GET',
-          path: '/hello',
+          path: '/hello/get',
           operationId: 'getHello',
           summary: '需要基础角色',
           access: { roles: ['demo/basic'] },
@@ -189,16 +213,96 @@ describe('auth 能力', () => {
     try {
       expect(state.registrations).toHaveLength(1)
       const payload = state.registrations[0]!
-      expect(payload).toMatchObject({ service: 'demo', version: '1.0.0' })
+      expect(payload.openapi).toMatchObject({
+        'x-service': 'demo',
+        info: { version: '1.0.0' },
+      })
       // 角色按 key 去重，后者覆盖前者
       expect(payload.roles).toEqual([{ ...role, name: '被覆盖前的名字' }])
 
-      const operationIds = payload.operations.map((operation) => operation.operation)
+      const paths = payload.openapi.paths as Record<string, Record<string, { operationId?: string; 'x-roles'?: string[] }>>
+      const operations = Object.values(paths).flatMap(pathItem =>
+        Object.values(pathItem).filter((operation): operation is { operationId: string; 'x-roles'?: string[] } => operation?.operationId !== undefined),
+      )
+      const operationIds = operations.map((operation) => operation.operationId)
       expect(operationIds).toContain('getHello')
       expect(operationIds).toContain('healthCheck')
-      // 稳定排序：上报顺序不随 swagger 遍历顺序漂移
-      expect(operationIds).toEqual([...operationIds].sort())
-      expect(payload.operations.find((operation) => operation.operation === 'getHello')?.permissions).toEqual(['demo/basic'])
+      expect(operations.find((operation) => operation.operationId === 'getHello')?.['x-roles']).toEqual(['demo/basic'])
+    } finally {
+      await ts.app.close()
+    }
+  })
+
+  it('非法 operationId 阻断启动，且不会提交权限目录', async () => {
+    const state = createState()
+    const server = defineServer({
+      app: identity,
+      stores: [],
+      configs: [],
+      services: [createAuthOverride(state)],
+      routes: [meRoute(), invalidLegacyRoute()],
+    })
+
+    await expect(createTestServer(server)).rejects.toThrow(/OpenAPI 权限契约校验失败[\s\S]*CurrentUser/)
+    expect(state.registrations).toHaveLength(0)
+  })
+
+  it('重复 operationId 阻断启动，且不会提交权限目录', async () => {
+    const state = createState()
+    const server = defineServer({
+      app: identity,
+      stores: [],
+      configs: [],
+      services: [createAuthOverride(state)],
+      routes: [duplicateOperationRoute('/user/duplicate-a/get'), duplicateOperationRoute('/user/duplicate-b/get')],
+    })
+
+    await expect(createTestServer(server)).rejects.toThrow(/operationId 重复 2 次/)
+    expect(state.registrations).toHaveLength(0)
+  })
+
+  it('service credential 从认证结果写入路由上下文，不能由请求 body 伪造', async () => {
+    const server = defineServer({
+      app: identity,
+      stores: [],
+      configs: [],
+      services: [defineService({
+        name: 'accountAuth',
+        override: auth,
+        create: () => ({
+          async verify(): Promise<AuthVerifyResult> {
+            return {
+              user: { id: 'service-user' },
+              context: { credential: { kind: 'service', serviceName: 'demo' } },
+            }
+          },
+          async registerOpenApi(): Promise<void> {},
+        }),
+      })],
+      routes: [
+        defineRouter({
+          method: 'POST',
+          path: '/auth/context/get',
+          operationId: 'getAuthContext',
+          summary: '读取认证上下文',
+          access: 'authenticated',
+          response: z.object({ credential: z.unknown() }),
+          handler: (_request, ctx) => ({ credential: ctx.authContext.credential ?? null }),
+        }),
+      ],
+    })
+    const ts = await createTestServer(server)
+
+    try {
+      const response = await ts.app.inject({
+        method: 'POST',
+        url: '/auth/context/get',
+        headers: { authorization: 'Bearer service-token' },
+      })
+      expect(response.statusCode).toBe(200)
+      expect(response.json()).toMatchObject({
+        data: { credential: { kind: 'service', serviceName: 'demo' } },
+      })
     } finally {
       await ts.app.close()
     }

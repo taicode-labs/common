@@ -89,7 +89,7 @@
 | 测试类型 | `TestServer` |
 | 框架类型 | `AppEnv` / `AppIdentity` / `AppInstance` / `LoggerLike` / `OpenApiDocument` / `PermissionRoleDefinition` / `PermissionsConfig` |
 | 角色 / schema | `BuiltInRoleKey` / `BUILT_IN_ROLE_KEYS` / `isBuiltInRoleKey` / `RouterRoleKey` / `RouterRoles` / `RouterSchemaTypeRegistry` / `ServiceScopedRoleKey` / `isServiceScopedRoleKey` / `isRoleKeyForService` / `assertRoleKey` |
-| 内置能力类型 | `AuthService` / `AuthVerifyPayload` / `AuthVerifyResult` / `RegisterPermissionOperationsPayload` / `RateLimitStore` |
+| 内置能力类型 | `AuthService` / `AuthVerifyPayload` / `AuthVerifyResult` / `RegisterOpenApiPayload` / `RateLimitStore` |
 | 内置能力单元 | `auth`（service 单元）/ `rateLimit`（store 单元）——框架导出、自带默认实现；直接 `uses: [auth]`，换实现时 `override: auth` |
 
 约定与边界：
@@ -541,7 +541,7 @@ const accountAuth = defineService({
   uses: [account, permissionService] as const,   // account 是 name: 'account' 的 client 单元
   create: (ctx) => ({
     verify: (payload) => ctx.clients.account.verify(payload),
-    registerPermissionOperations: (payload) => ctx.services.permissionService.register(payload),
+    registerOpenApi: (payload) => ctx.services.permissionService.register(payload),
   }),
 })
 
@@ -566,13 +566,13 @@ const redisRateLimit = defineStore({
 ```ts
 export interface AuthService {
   verify(payload: AuthVerifyPayload): Promise<AuthVerifyResult>
-  registerPermissionOperations(payload: RegisterPermissionOperationsPayload): Promise<void>
+  registerOpenApi(payload: RegisterOpenApiPayload): Promise<void>
 }
 ```
 
 - 提供方**可替换**：account 只是当前主要实现；自建 IAM / OIDC 网关 / 进程内校验都可以实现同一接口。类型命名因此提供方中性（`Auth*`，不是 `Account*`）。
 - 凭证提取顺序：`Authorization: Bearer` → `Authorization: apikey-` → cookie 名列表中的第一个非空值；cookie 名请求期解析（config `server.cookieNames` → `['token']`）。
-- 权限目录：`onReady` **无条件**读 `readOpenApiDocument(app)`（与 `/system/openapi` 同一份纯投影）提取操作，按 `operation` 去重 + 升序排序后调 `registerPermissionOperations`；**失败不致命**（`log.error` 后继续启动）。出 spec 不装配内置能力，这段根本不会执行。
+- 权限契约：`onReady` **无条件**读 `readOpenApiDocument(app)`（与 `/system/openapi` 同一份纯投影）提取接口目录，先校验 `operationId` 命名规则与全局唯一性，再升序排序后调 `registerOpenApi` 提交完整 OpenAPI 与角色声明。本地规则或重复 ID 不合规直接阻断启动；外部权限中心注册失败只 `log.error`，不阻断启动。出 spec 不装配内置能力，这段根本不会执行。
 
 **`RateLimitStore` 契约**：
 
@@ -926,7 +926,7 @@ loadEnvironment({ mode: 'test' })        // .env.dev < .env < .env.local < .env.
 - **`services` 对象 → service 单元**：每个 service 一个 `defineService`；原来的 `init()` / `dispose()` 方法保留为单元的同名钩子。
 - **功能中间件 → plugin / 内置能力**：`cors` 收进 core（零输入）；`auth` / `rateLimit` 换实现时写 `override` 指向能力单元的 service / store（§5.2），**不再有 `createAuthPlugin` / `createRateLimitPlugin`**。其余 `app.use(...)` / `addHook(...)` 的注册逻辑搬进 `definePlugin({ name, setup })`，顺序由 `plugins` 数组决定。
 - **路由 → `defineRouter`**：每条路由一个 `defineRouter({ method, path, operationId, summary, access, uses?, request?, response, handler })`；`access` 取代旧的 `accessControls` 字符串数组，角色写 `roles` key。
-- **权限操作自注册收归框架（§5.2）**：删除各仓自写的权限提取与对 account SDK 的注册调用，改由框架在 `onReady` 无条件调用 `AuthService.registerPermissionOperations`。
+- **权限契约自注册收归框架（§5.2）**：删除各仓自写的权限提取与对 account SDK 的注册调用，改由框架在 `onReady` 无条件调用 `AuthService.registerOpenApi`。
 - **鉴权提供方实现改由业务注入**：各仓写一个 `override: auth` 的 service 单元实现 `AuthService`（视图键仍是 `auth`；原来 client 里的 `account` 客户端作为它的 `uses`）；`account` 自身走进程内实现。
 - **后台资源仓**：queue consumer / cron 经 service 的 `init()` / `dispose()` 承接。
 - **测试数据改走 store `seeds`**（§4.8）：把散落在 `test/prisma.ts` / `helpers/database/reset.ts` / `beforeEach` 里的清库与灌样本逻辑搬成 seed 模块，列进所属 store 的 `seeds`。文件级装配一次，用例靠唯一数据隔离。
@@ -961,6 +961,7 @@ loadEnvironment({ mode: 'test' })        // .env.dev < .env < .env.local < .env.
 19. **数据清理分两层，都叫 `clean`**：`store.clean` 整体清空它拥有的全部数据（优先，`reset()` / `reprovision()` 调用，不可与同库并行）；所属 store 没有 `clean` 时才退回 `seed.clean` 按标记精确回滚。`reset()` 没有选项，唯一职责是「回到装配后的基线」。没写 `clean` 的部分不会被清。`config` / `client` / `service` 没有 `clean`：配置靠重跑，内存态靠 `reprovision()` 重新装配。
 20. **内置能力 = 能力单元 + `override` 指向该单元 + 自动前置的 plugin**（2026-11-20，override 形态同日改为对象引用）：`auth`（service 单元）/ `rateLimit`（store 单元）由框架导出，单元的 `Value` 就是能力契约（`AuthService` / `RateLimitStore`），默认实现由单元自带；框架把它排在该层最前面，所以 `ctx.services.auth` / `ctx.stores.rateLimit` 可读、`uses: [auth]` 永远指向当前生效实现。覆盖只能通过 `override: <能力单元>` 声明目标（不是字符串），**单元名自取**，`create` 返回类型由目标单元推导，指错单元 / 指错层都是编译错误；`name` 恰好等于能力键 → 装配期重复名错误，同一能力两个覆盖 → 装配期报错。两个能力都按普通 plugin 实现并由框架放在 `plugins` 头部（auth → rateLimit → 业务插件），没有独立注册步骤；`defineServer` 的形状不变。
 21. **logger 是框架内部对象，日志分「结构 / 过程」两个面，格式按 `ENV` 自动选择**（2026-11-20）：与 env 同级，由 `createFastify(env, service)` 建好（`LOG_LEVEL` 是唯一旋钮），没有 logging 单元 / 配置键 / 插件 / 开关；业务只用 `ctx.log` / `request.log`。`development` / `test` 自动用 `pino-pretty`（同进程流，不额外配置）；其余环境输出 pino 默认 NDJSON（单行、无 pretty / transport），保留 `level` / `time` / `pid` / `hostname`，`service` / `env` 作为每条日志的 base 字段，错误只走 `err`——这套格式直接供 Loki + Grafana 面板采集，因此字段名与形状不得按环境或按仓变化，**只有渲染方式随 `ENV` 变**。装配开始打一条 `[boot] structure`（层序、`uses`、能力实现来源、插件执行序、路由与 `access`，只读声明），此后每步一条 `[boot] <stage>`（`info`，带 `elapsedMs` 与计数），单元明细留 `debug`；失败由入口记一次 `[boot] failed`（带 `stage` / `unit`）后回滚并原样抛出。
+22. **`operationId` 使用固定顺序并阻断不合规目录**：格式为 `<verb><SelectScope?><OwnerType?><ResourceSingular><Qualifier?>`；`SelectScope` 只能是 `Self` / `Any` / `Shared` / `Inherited`，`OwnerType` 只能是 `User` / `Organization` / `System`，资源名必须单数。明确某一个主体时不加 `SelectScope`，直接使用 `OwnerType`；`All` 容易被理解为一次操作全部资源，统一使用 `Any` 表示授权边界内任意匹配的资源。`Target` / `All` / `Delegated` / `SharedOut` 以及旧 `CurrentUser` / `SpecifyUser` / `SpecifiedUser` / `ForUser` / `Me` 不再使用。权限目录注册前执行 common 校验，命名不合规或重复直接阻断启动；完整规范见 `product/features/operation-id.md`。
 
 ### 10.2 已被取代的裁定（只作历史，不得照着实现）
 

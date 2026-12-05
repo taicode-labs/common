@@ -12,10 +12,10 @@ configure({
   disableErrorBoundaries: true,
 })
 
-type Item = [service: string, operation: string, effect: AccessEffect]
+type Item = [service: string, operationId: string, effect: AccessEffect]
 
 function createSnapshot(items: Item[]): AccessDecision[] {
-  return items.map(([service, operation, effect]) => ({ service, operation, effect }))
+  return items.map(([service, operationId, effect]) => ({ service, operationId, effect }))
 }
 
 function createDeferred<T>() {
@@ -29,7 +29,7 @@ function createDeferred<T>() {
 }
 
 describe('createAccessKey', () => {
-  it('用冒号拼接 service 和 operation', () => {
+  it('用冒号拼接 service 和 operationId', () => {
     expect(createAccessKey('expense', 'queryDetail')).toBe('expense:queryDetail')
   })
 })
@@ -116,11 +116,11 @@ describe('AccessControl', () => {
       await control.load()
 
       expect(control.canAny([
-        { service: 'notice', operation: 'createNotice' },
-        { service: 'notice', operation: 'queryNotice' },
+        { service: 'notice', operationId: 'createNotice' },
+        { service: 'notice', operationId: 'queryNotice' },
       ])).toBe(true)
       expect(control.canAny([
-        { service: 'notice', operation: 'createNotice' },
+        { service: 'notice', operationId: 'createNotice' },
       ])).toBe(false)
     })
   })

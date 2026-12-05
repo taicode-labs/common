@@ -2,12 +2,13 @@ import { catchIt, SystemError, UserError } from '@taicode/common-base'
 
 import { definePlugin } from '../../design/server/define.js'
 import { readOpenApiDocument } from '../openapi/index.js'
+import { assertPermissionOpenApi } from './api-contract.js'
 import { readServerIdentity } from './identity.js'
-import { extractPermissionCatalog } from './permission-operations.js'
+import { extractPermissionCatalog } from './permission-apis.js'
 import { readServerPermissions } from './permissions.js'
 import { auth } from './index.js'
 
-import type { AuthService, AuthVerifyPayload, AuthVerifyResult, PermissionOperation } from './index.js'
+import type { AuthService, AuthVerifyPayload, AuthVerifyResult, PermissionApi } from './index.js'
 import type { AppIdentity, LoggerLike, PermissionRoleDefinition } from '../../design/unit/types.js'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 
@@ -88,12 +89,13 @@ function normalizeRoleDefinitions(roles: readonly PermissionRoleDefinition[]): P
 }
 
 interface CollectedPermissionCatalog {
-  operations: PermissionOperation[]
+  document: Record<string, unknown>
+  apis: PermissionApi[]
   roles: PermissionRoleDefinition[]
 }
 
 /**
- * 收集权限目录：操作来自 OpenAPI 文档（路由声明的纯投影，去重 + 稳定排序），
+ * 收集权限目录：操作来自 OpenAPI 文档（路由声明的纯投影，规则校验 + 稳定排序），
  * 角色来自 `defineServer({ roles })`。
  */
 function collectPermissionCatalog(app: FastifyInstance, log: LoggerLike): CollectedPermissionCatalog {
@@ -102,52 +104,42 @@ function collectPermissionCatalog(app: FastifyInstance, log: LoggerLike): Collec
   const document = readOpenApiDocument(app)
   if (document === undefined) {
     log.warn({ stage: 'ready' }, '[auth] 未挂载 OpenAPI 文档来源，跳过权限目录自注册')
-    return { operations: [], roles }
+    return { document: {}, apis: [], roles }
   }
 
+  assertPermissionOpenApi(document, { expectedService: identityService(app) })
   const catalog = extractPermissionCatalog(document)
-  const seen = new Set<string>()
-  const operations: PermissionOperation[] = []
-  const duplicates: string[] = []
 
-  for (const operation of catalog.operations) {
-    if (seen.has(operation.operation)) {
-      duplicates.push(operation.operation)
-      continue
-    }
-    seen.add(operation.operation)
-    operations.push(operation)
-  }
+  const apis = [...catalog.apis]
+  apis.sort((a, b) => (a.operationId < b.operationId ? -1 : a.operationId > b.operationId ? 1 : 0))
+  return { document, apis, roles }
+}
 
-  if (duplicates.length > 0) {
-    log.warn({ stage: 'ready', operations: duplicates }, '[auth] 检测到重复 operationId，已按首次声明去重（请修正路由声明）')
-  }
-
-  operations.sort((a, b) => (a.operation < b.operation ? -1 : a.operation > b.operation ? 1 : 0))
-  return { operations, roles }
+function identityService(app: FastifyInstance): string | undefined {
+  return readServerIdentity(app)?.service
 }
 
 /** 提交权限目录（失败**不致命**：只记日志，不中断启动） */
-async function submitPermissionOperations(service: AuthService, log: LoggerLike, identity: AppIdentity, catalog: CollectedPermissionCatalog): Promise<void> {
-  const { service: serviceName, version } = identity
-  const { operations, roles } = catalog
+async function submitPermissionOpenApi(service: AuthService, log: LoggerLike, identity: AppIdentity, catalog: CollectedPermissionCatalog): Promise<void> {
+  const { version } = identity
+  const { document, apis, roles } = catalog
 
   if (!version) {
     log.warn({ stage: 'ready' }, '[auth] 身份块 version 为空：权限目录将无法按版本归组')
   }
 
-  if (operations.length === 0) {
+  if (apis.length === 0) {
     log.warn({ stage: 'ready', version }, '[auth] 未采集到任何带 operationId 的路由，跳过权限目录自注册（请检查路由 schema）')
     return
   }
 
-  const result = await catchIt(service.registerPermissionOperations({ service: serviceName, version, operations, roles }))
+  const result = await catchIt(service.registerOpenApi({ openapi: document, roles }))
   if (result.isError()) {
-    log.error({ stage: 'ready', err: result.error, version, count: operations.length, roles: roles.length }, '[auth] 权限目录自注册失败（不阻断启动）')
+    log.error({ stage: 'ready', err: result.error, version, count: apis.length, roles: roles.length }, '[auth] OpenAPI 权限注册失败（不阻断启动）')
     return
   }
 
-  log.info({ stage: 'ready', version, count: operations.length, roles: roles.length }, '[auth] 权限目录自注册完成')
+  log.info({ stage: 'ready', version, count: apis.length, roles: roles.length }, '[auth] OpenAPI 权限注册完成')
 }
 
 export interface AuthPluginOptions {
@@ -194,7 +186,7 @@ export function createAuthPlugin(options: AuthPluginOptions) {
           token,
           apiKey,
           service: identity.service,
-          operation: routeSchema?.operationId ?? request.routeOptions?.url,
+          operationId: routeSchema?.operationId ?? request.routeOptions?.url,
           resource: request.params as Record<string, unknown>,
           accessControls: request.routeOptions?.config?.accessControls,
           metadata: {
@@ -212,6 +204,7 @@ export function createAuthPlugin(options: AuthPluginOptions) {
           const result: AuthVerifyResult = await service.verify(verifyInput)
           request.user = result.user
           request.token = result.token ?? token
+          request.authContext = result.context
         } catch (error) {
           // 免登录路由：凭证坏了也只是「没有身份」，不能因为一个过期 cookie 把公开接口变成 400
           if (optionalLogin) {
@@ -223,7 +216,7 @@ export function createAuthPlugin(options: AuthPluginOptions) {
 
       // 走框架的基线任务：`app.ready()` 之后执行，`createTestServer().reset()` 会重放
       ctx.onReady(async () => {
-        await submitPermissionOperations(service, ctx.log, identity, collectPermissionCatalog(app as unknown as FastifyInstance, ctx.log))
+        await submitPermissionOpenApi(service, ctx.log, identity, collectPermissionCatalog(app as unknown as FastifyInstance, ctx.log))
       })
     },
   })
