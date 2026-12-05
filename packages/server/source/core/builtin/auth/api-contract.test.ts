@@ -263,6 +263,28 @@ describe('validatePermissionOpenApi', () => {
     expect(reasons(document).join('\n')).toContain('operationId 声明 User 归属，path 必须包含 /user 归属段')
   })
 
+  it('多个 path 参数按 path 占位符顺序校验，不依赖 OpenAPI parameters 数组顺序', () => {
+    const document = validDocument()
+    document.paths['/user/subscription/cancel/{userId}/{subscriptionId}'] = {
+      post: {
+        operationId: 'cancelAnyUserSubscription',
+        summary: '取消指定用户订阅',
+        description: '取消指定用户订阅',
+        tags: ['订阅管理'],
+        'x-roles': ['expense/finance'],
+        parameters: [
+          { name: 'subscriptionId', in: 'path', required: true, schema: { type: 'string' } },
+          { name: 'userId', in: 'path', required: true, schema: { type: 'string' } },
+        ],
+        responses: {
+          '200': { description: '成功' },
+        },
+      },
+    }
+
+    expect(reasons(document)).toEqual([])
+  })
+
   it('参数、请求体和响应结构不完整时阻断', () => {
     const document = validDocument()
     const operation = document.paths['/user/setting/list/{userId}']!.post as Record<string, unknown>

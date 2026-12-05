@@ -271,7 +271,11 @@ function validatePathShape(params: ValidatePathShapeParams): void {
   })
 
   const ownerRank = new Map([['organizationId', 0], ['userId', 1]])
-  const ranks = declaredPathParameters.map(parameter => ownerRank.get(parameter.name) ?? 2)
+  // OpenAPI 生成器可能按参数名排序 parameters，校验顺序必须以 path 占位符为准。
+  const ranks = placeholders.map(name => {
+    const parameterName = declaredPathParameters.find(parameter => parameter.name === name)?.name
+    return parameterName === undefined ? 2 : ownerRank.get(parameterName) ?? 2
+  })
   if (ranks.some((rank, index) => index > 0 && rank < ranks[index - 1]!)) {
     violations.push({
       operation,
