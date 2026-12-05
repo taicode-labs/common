@@ -71,7 +71,7 @@ function userDetailRoute() {
   return defineRouter({
     method: 'GET',
     path: '/user/profile/get/:userId',
-    operationId: 'getUserProfile',
+    operationId: 'getAnyUserProfile',
     summary: '用户详情',
     access: 'authenticated',
     request: { params: z.object({ userId: z.string() }) },
@@ -157,7 +157,7 @@ describe('auth 能力', () => {
       const detail = await ts.app.inject({ method: 'GET', url: '/user/profile/get/42', headers: { authorization: 'Bearer detail-token' } })
       expect(detail.statusCode).toBe(200)
       expect(state.calls[3]).toMatchObject({
-        operationId: 'getUserProfile',
+        operationId: 'getAnyUserProfile',
         resource: { userId: '42' },
         metadata: { method: 'GET', url: '/user/profile/get/42' },
       })
@@ -226,7 +226,7 @@ describe('auth 能力', () => {
       )
       const operationIds = operations.map((operation) => operation.operationId)
       expect(operationIds).toContain('getHello')
-      expect(operationIds).toContain('healthCheck')
+      expect(operationIds).toContain('checkHealth')
       expect(operations.find((operation) => operation.operationId === 'getHello')?.['x-roles']).toEqual(['demo/basic'])
     } finally {
       await ts.app.close()

@@ -22,7 +22,7 @@ function validDocument(): TestDocument {
     paths: {
       '/user/setting/list/{userId}': {
         post: {
-          operationId: 'listUserSetting',
+          operationId: 'listAnyUserSetting',
           summary: '列出用户设置',
           description: '按用户列出设置。',
           tags: ['用户设置'],
@@ -124,7 +124,7 @@ describe('validatePermissionOpenApi', () => {
     bare.paths = {
       '/user/get/{id}': {
         post: {
-          operationId: 'getUser',
+          operationId: 'getAnyUser',
           summary: '获取用户',
           description: '获取用户。',
           tags: ['用户'],
@@ -160,7 +160,7 @@ describe('validatePermissionOpenApi', () => {
   it('operationId 动作必须与 path action 对应', () => {
     const document = validDocument()
     const operation = document.paths['/user/setting/list/{userId}']!.post as Record<string, unknown>
-    operation.operationId = 'getUserSetting'
+    operation.operationId = 'getAnyUserSetting'
 
     expect(reasons(document).join('\n')).toContain('operationId 动作家族必须与 path action "list" 一致')
   })
@@ -172,7 +172,7 @@ describe('validatePermissionOpenApi', () => {
       '/user/profile/map': {
         post: {
           ...template,
-          operationId: 'mapUserProfile',
+          operationId: 'mapAnyUserProfile',
           parameters: [],
         },
       },
@@ -307,7 +307,7 @@ describe('validatePermissionOpenApi', () => {
     duplicate.paths['/user/setting/get/{userId}'] = {
       post: {
         ...(duplicate.paths['/user/setting/list/{userId}']!.post as Record<string, unknown>),
-        operationId: 'listUserSetting',
+        operationId: 'listAnyUserSetting',
       },
     }
     expect(reasons(duplicate).join('\n')).toContain('operationId 重复 2 次')

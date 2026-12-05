@@ -283,9 +283,9 @@ export const accountClient = defineClient({
   uses: [accountConfig] as const,
   create(ctx) {
     return {
-      async gatewayVerify(body) {
+      async verifyGateway(body) {
         const config = ctx.configs.account          // Proxy：每次读都是当前值
-        return gatewayVerify({ body, baseUrl: config.public.serviceUrl, headers: signServiceHeaders(config) })
+        return verifyGateway({ body, baseUrl: config.public.serviceUrl, headers: signServiceHeaders(config) })
       },
     }
   },
@@ -296,7 +296,7 @@ export const accountClient = defineClient({
 - **client 的 `create` 只跑一次**，所以配置必须每次调用时现读（经 Proxy），不能在 `create` 时解构。
 - 服务间签名头（`@taicode/auth-sdk` 的 `signToken`）放在 client 里统一加；token 含 `createdTime`，必须**每次调用重签**（notice 实证：放进启动期只会过期）。
 - 生成的 hey-api `Options` 类型没有声明 `headers`（运行时支持 `...options` 透传），传签名头时用一次断言收口：
-  `gatewayVerify({ body, ...requestOptions() } as Options<GatewayVerifyData>)`。
+  `verifyGateway({ body, ...requestOptions() } as Options<VerifyGatewayData>)`。
 - **不要给文件名起 `client.ts`**：生成器同目录下有 `client/` 子目录，`client.ts` 会让生成代码里的 `import './client'` 解析到你这份文件（notice 的 `clients/account/account.client.ts` 就是为此改名）。
 
 ---

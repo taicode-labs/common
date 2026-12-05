@@ -135,9 +135,9 @@ describe('buildOpenApi', () => {
     const paths = build().paths as Paths
 
     expect(paths['/']!.get!['operationId']).toBe('getRoot')
-    expect(paths['/health']!.get!['operationId']).toBe('healthCheck')
+    expect(paths['/health']!.get!['operationId']).toBe('checkHealth')
     expect(paths['/system/openapi']!.get!['operationId']).toBe('getOpenApiDocument')
-    expect(paths['/system/health']!.post!['operationId']).toBe('systemHealthCheck')
+    expect(paths['/system/health']!.post!['operationId']).toBe('checkSystemHealth')
     expect(paths['/system/info']!.post!['operationId']).toBe('getSystemInfo')
   })
 })

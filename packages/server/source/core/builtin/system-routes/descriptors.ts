@@ -24,7 +24,7 @@ export const RootSchema = routerSchema({
 })
 
 export const HealthCheckSchema = routerSchema({
-  operationId: 'healthCheck',
+  operationId: 'checkHealth',
   summary: '健康检查',
   tags: ['系统'],
   description: '检查服务及其依赖是否正常运行（无需认证，用于 k8s readiness/liveness probe）',
@@ -33,7 +33,7 @@ export const HealthCheckSchema = routerSchema({
 })
 
 export const SystemHealthCheckSchema = routerSchema({
-  operationId: 'systemHealthCheck',
+  operationId: 'checkSystemHealth',
   summary: '健康检查（API）',
   tags: ['系统'],
   description: '检查服务及其依赖是否正常运行（API 调用版）',
