@@ -7,22 +7,22 @@ import { installRouteSchemaGuard, registerSchemaCompilers, routerSchema } from '
 import type { RouterSchema } from './index.js'
 
 const meta = {
-  operationId: 'listUsers',
+  operationId: 'listUser',
   summary: '列出用户',
   description: '分页列出用户',
   tags: ['users'],
-  permissions: [],
+  roles: [],
   response: {},
 }
 
 describe('routerSchema', () => {
-  it('permissions 改名为 x-roles 并拷贝成普通数组', () => {
-    const permissions = ['demo/basic'] as const
-    const schema = routerSchema({ ...meta, permissions })
+  it('roles 改名为 x-roles 并拷贝成普通数组', () => {
+    const roles = ['demo/basic'] as const
+    const schema = routerSchema({ ...meta, roles })
 
     expect(schema['x-roles']).toEqual(['demo/basic'])
-    expect(schema['x-roles']).not.toBe(permissions)
-    expect('permissions' in schema).toBe(false)
+    expect(schema['x-roles']).not.toBe(roles)
+    expect('roles' in schema).toBe(false)
   })
 
   it('缺少 operationId 即抛错', () => {

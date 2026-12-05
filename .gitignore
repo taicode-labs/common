@@ -133,3 +133,9 @@ dist
 
 # Turborepo
 .turbo
+
+# Local Claude Code worktrees
+.claude/worktrees/
+
+# Local Codex worktrees
+.worktrees/

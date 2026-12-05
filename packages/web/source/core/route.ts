@@ -448,14 +448,14 @@ export type RoutePath<Routes extends readonly WebAppRoute[]> =
 export type RouteParamsOf<
   Routes extends readonly WebAppRoute[],
   Path extends RoutePagePath<Routes>,
-> = PageEntry<Routes, Path> extends { ownParams: infer Params } ? Params : {}
+> = PageEntry<Routes, Path> extends { ownParams: infer Params } ? Params : Record<string, never>
 
 export type RouteTargetParamsOf<
   Routes extends readonly WebAppRoute[],
   Path extends RoutePath<Routes>,
 > = Extract<RouteEntries<Routes>, { fullPath: Path }> extends { targetParams: infer Params }
   ? Params
-  : {}
+  : Record<string, never>
 
 export type RouteSearchOf<
   Routes extends readonly WebAppRoute[],
@@ -463,7 +463,7 @@ export type RouteSearchOf<
 > = PageEntry<Routes, Path> extends { search: infer Search } ? Search : DefaultSearch
 
 /** 有必填键的参数对象不能省略；全可选或没有参数时可以省略 `params` */
-type HasRequiredKey<T> = {} extends T ? never : T
+type HasRequiredKey<T> = Record<string, never> extends T ? never : T
 
 type TargetParamsField<Params> = [HasRequiredKey<Params>] extends [never]
   ? { readonly params?: Params }

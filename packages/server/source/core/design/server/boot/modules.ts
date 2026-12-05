@@ -668,7 +668,7 @@ export async function runReadyTasks(registry: UnitRegistry): Promise<void> {
 // ────────────────────────────────────────────────────────────
 
 /**
- * **硬复位**：按 store 声明序调用每个 store 的 `clean`，整体清空它拥有的全部数据。
+ * **整体清空**：按 store 声明序调用每个 store 的 `clean`，清空它拥有的全部数据。
  *
  * 与 `cleanSeeds()` 的分工见 `StoreDefinition.clean` 的注释：这里不知道 seed 写下的标记，
  * 只按「谁拥有这份数据」清空，因此 seed / 运行期 / 手工写入与 store 自己的内存态都会消失；

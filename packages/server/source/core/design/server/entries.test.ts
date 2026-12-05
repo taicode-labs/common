@@ -102,7 +102,7 @@ function createDemo() {
     override: auth,
     create: () => ({
       verify: async (payload: AuthVerifyPayload) => ({ user: { id: 'tester' }, token: payload.token }),
-      registerPermissionOperations: async () => {},
+      registerOpenApi: async () => {},
     }),
   })
 
@@ -129,7 +129,7 @@ function createDemo() {
 
   const helloRouter = defineRouter({
     method: 'GET',
-    path: '/hello',
+    path: '/hello/get',
     operationId: 'getHello',
     summary: '打招呼',
     access: { roles: ['demo/basic'] },
@@ -154,7 +154,7 @@ function createDemo() {
 
   const createWidgetRouter = defineRouter({
     method: 'POST',
-    path: '/widgets',
+    path: '/widget/create',
     operationId: 'createWidget',
     summary: '新建组件',
     access: 'public',
@@ -166,8 +166,8 @@ function createDemo() {
 
   const rawRouter = defineRouter({
     method: 'GET',
-    path: '/raw',
-    operationId: 'rawPing',
+    path: '/raw/get',
+    operationId: 'getRaw',
     summary: '原样响应',
     access: 'public',
     response: z.object({}),
@@ -180,8 +180,8 @@ function createDemo() {
 
   const boomRouter = defineRouter({
     method: 'GET',
-    path: '/boom',
-    operationId: 'boom',
+    path: '/error/get',
+    operationId: 'getError',
     summary: '用户错误',
     access: 'public',
     response: z.object({}),
@@ -229,10 +229,10 @@ describe('generateOpenApi', () => {
     const paths = document.paths as Record<string, Record<string, Record<string, unknown>>>
 
     expect(storeCreated).toBe(false)
-    expect(paths['/hello']?.get?.operationId).toBe('getHello')
-    expect(paths['/hello']?.get?.['x-roles']).toEqual(['demo/basic'])
-    expect(paths['/hello']?.get?.tags).toEqual(['hello'])
-    expect(Object.keys(paths['/hello']?.get?.responses ?? {})).toEqual(expect.arrayContaining(['200', '400', '500']))
+    expect(paths['/hello/get']?.get?.operationId).toBe('getHello')
+    expect(paths['/hello/get']?.get?.['x-roles']).toEqual(['demo/basic'])
+    expect(paths['/hello/get']?.get?.tags).toEqual(['hello'])
+    expect(Object.keys(paths['/hello/get']?.get?.responses ?? {})).toEqual(expect.arrayContaining(['200', '400', '500']))
   })
 })
 
@@ -242,7 +242,7 @@ describe('createTestServer', () => {
     const ts = await createTestServer(server)
 
     try {
-      const response = await ts.app.inject({ method: 'GET', url: '/hello', headers: { authorization: 'Bearer test-token' } })
+      const response = await ts.app.inject({ method: 'GET', url: '/hello/get', headers: { authorization: 'Bearer test-token' } })
 
       expect(response.statusCode).toBe(200)
       expect(response.json()).toEqual({
@@ -257,7 +257,7 @@ describe('createTestServer', () => {
           serviceKeys: ['user'],
         },
       })
-      expect(ts.routes.map((route) => `${route.method} ${route.path}`)).toEqual(['GET /hello', 'POST /widgets', 'GET /raw', 'GET /boom'])
+      expect(ts.routes.map((route) => `${route.method} ${route.path}`)).toEqual(['GET /hello/get', 'POST /widget/create', 'GET /raw/get', 'GET /error/get'])
       expect(ts.services.user.describe()).toBe('user@v1')
       expect(ts.stores.database.marker).toBe('db#1')
       // 不 listen：测试入口只装配，请求走 inject
@@ -301,11 +301,11 @@ describe('createTestServer', () => {
     const ts = await createTestServer(server)
 
     try {
-      const createResponse = await ts.app.inject({ method: 'POST', url: '/widgets', payload: { name: 'a' } })
+      const createResponse = await ts.app.inject({ method: 'POST', url: '/widget/create', payload: { name: 'a' } })
       expect(createResponse.statusCode).toBe(201)
       expect(createResponse.json()).toEqual({ status: 'SUCCESS', message: 'ok', data: { id: 'w-a' } })
 
-      const boomResponse = await ts.app.inject({ method: 'GET', url: '/boom' })
+      const boomResponse = await ts.app.inject({ method: 'GET', url: '/error/get' })
       expect(boomResponse.statusCode).toBe(400)
       expect(boomResponse.json()).toEqual({ status: 'BOOM', message: 'boom!', data: null })
     } finally {
@@ -318,7 +318,7 @@ describe('createTestServer', () => {
     const ts = await createTestServer(server)
 
     try {
-      const response = await ts.app.inject({ method: 'GET', url: '/raw' })
+      const response = await ts.app.inject({ method: 'GET', url: '/raw/get' })
 
       expect(response.statusCode).toBe(200)
       expect(response.body).toBe('pong')
@@ -336,7 +336,7 @@ describe('createTestServer', () => {
       state.version = 2
       await refreshConfig(ts.app)
 
-      const response = await ts.app.inject({ method: 'GET', url: '/hello', headers: { authorization: 'Bearer test-token' } })
+      const response = await ts.app.inject({ method: 'GET', url: '/hello/get', headers: { authorization: 'Bearer test-token' } })
 
       expect(response.json()).toMatchObject({ data: { greeting: 'user@v2' } })
     } finally {
@@ -539,7 +539,7 @@ describe('startServer', () => {
     const { server, state } = createDemo()
 
     const app = await startServer(server)
-    const response = await app.inject({ method: 'GET', url: '/hello', headers: { authorization: 'Bearer test-token' } })
+    const response = await app.inject({ method: 'GET', url: '/hello/get', headers: { authorization: 'Bearer test-token' } })
 
     expect(response.statusCode).toBe(200)
     expect(response.json()).toMatchObject({ data: { greeting: 'user@v1' } })

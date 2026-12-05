@@ -164,10 +164,10 @@ export type ModuleDefinition<
  * `NoInfer` 让 `Value` / `Env` 只由 `create` 推断，seed 模块不会把 store 的类型带偏。
  */
 export type StoreDefinition<Name extends string, Value, Env = object> = ModuleDefinition<'store', Name, Value, [], Env> & {
-  /** 本 store 的预置数据；只在可清理环境装载，`deps` 决定跨 seed 的执行顺序 */
+  /** 本 store 的预置数据；启动时装载，`deps` 决定跨 seed 的执行顺序 */
   readonly seeds?: readonly StoreSeedUnit<NoInfer<Value>, NoInfer<Env>>[]
   /**
-   * **整体清空本 store 拥有的全部数据**（store 层的硬复位钩子）。
+   * **整体清空本 store 拥有的全部数据**（store 层的复位钩子）。
    *
    * 它与 seed 的 `clean` 同名，但回答的不是同一个问题：
    *
@@ -175,12 +175,12 @@ export type StoreDefinition<Name extends string, Value, Env = object> = ModuleDe
    * | --- | --- | --- |
    * | 知道什么 | 自己 `load` 写下了哪些标记 | 数据存在哪（表 / collection / key 前缀 / 内存） |
    * | 清什么 | 只清本 seed 写下的行 | 本 store 拥有的**全部**数据：seed + 运行期写入 + 手工写入 + 内存态 |
-   * | 何时调用 | `reset()`（软复位）、`reprovision()` | `reset({ full: true })`、`reprovision()`（硬复位） |
+   * | 何时调用 | 所属 store **没有**本钩子时：`reset()` / `reprovision()` | 所属 store 声明了本钩子时：`reset()` / `reprovision()` |
    * | 执行顺序 | seed 执行序**逆序** | store 声明序 |
    * | 并行测试（同库多文件） | 安全：只动自己的标记 | **不安全**：会清掉别的文件正在用的数据 |
-   * | 省略时 | 该 seed 的数据在软复位后残留 | 硬复位跳过本 store，它的 seed 仍按标记回滚 |
+   * | 省略时 | 该 seed 的数据在复位后残留 | 本 store 退回 seed 的 `clean` 兜底；两边都没有就全残留 |
    *
-   * 清空后**必须保留结构**（表 / 索引 / 命名空间 / 连接）：硬复位之后实例还要继续跑。
+   * 清空后**必须保留结构**（表 / 索引 / 命名空间 / 连接）：复位之后实例还要继续跑。
    * 关连接是 `dispose` 的事，不要写在这里。实现必须可重复执行；失败直接抛，复位即失败。
    *
    * ```ts
@@ -190,12 +190,13 @@ export type StoreDefinition<Name extends string, Value, Env = object> = ModuleDe
    * // ✗ 错误：只清自己的 seed 标记 —— 那是 seed 的 clean；运行期 / 手工数据会残留
    * clean: (store) => store.todos.delete('seed-milk')
    *
-   * // ✗ 错误：顺手关连接 —— 硬复位后实例还要继续服务
+   * // ✗ 错误：顺手关连接 —— 复位后实例还要继续服务
    * clean: async (store) => { await store.client.end() }
    * ```
    *
-   * 硬复位先整体清空 store，再**跳过**属于该 store 的 seed 的 `clean`：数据已经没了，
-   * 再按标记回滚只会踩空。没声明本钩子的 store 走原路：其 seed 的 `clean` 照常逆序执行。
+   * 复位时先整体清空声明了本钩子的 store，再**跳过**属于这些 store 的 seed 的 `clean`：
+   * 数据已经没了，再按标记回滚只会踩空。没声明本钩子的 store 走原路：其 seed 的 `clean`
+   * 照常逆序执行。`reset()` 没有开关——它唯一的职责就是「回到装配后的基线」。
    */
   clean?(value: Value): void | Promise<void>
 }
@@ -265,7 +266,7 @@ export interface CompiledModuleDefinition {
   readonly create: (ctx: unknown) => unknown
   readonly init?: (value: unknown) => void | Promise<void>
   readonly dispose?: (value: unknown) => void | Promise<void>
-  /** store 专用；其它层恒为 `undefined`。整体清空本 store 的数据，硬复位时按声明序调用 */
+  /** store 专用；其它层恒为 `undefined`。整体清空本 store 的数据，复位时按声明序调用 */
   readonly clean?: (value: unknown) => void | Promise<void>
   /** store 专用；其它层恒为 `[]` */
   readonly seeds: readonly AnyStoreSeed[]

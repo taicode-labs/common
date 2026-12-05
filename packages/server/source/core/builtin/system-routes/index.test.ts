@@ -30,7 +30,7 @@ const anyUserAuth = defineService({
     async verify(): Promise<AuthVerifyResult> {
       return { user: { id: 'tester' }, token: 'test-token' }
     },
-    async registerPermissionOperations(): Promise<void> {},
+    async registerOpenApi(): Promise<void> {},
   }),
 })
 

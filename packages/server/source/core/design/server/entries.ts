@@ -54,7 +54,7 @@ function formatAddress(app: FastifyInstance): string {
  * ```
  * env → stores(create+init) → core → configs(首份 + 60s 重跑) → clients → services
  *     → plugins → routes(系统路由 + 业务路由) → app.ready()
- *     → seeds(当前环境适用的基础数据) → onReady → listen(+ signal)
+ *     → seeds(当前环境适用的基础数据) → config refresh → readyTasks → listen(+ signal)
  * ```
  *
  * 每一步都经 `runBootStage` 打一条 `[boot] <stage>`（`info`，带 `elapsedMs` 与计数）；失败时

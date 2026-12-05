@@ -19,7 +19,7 @@ import type { StoreUnit } from './define.js'
  *   name: 'baseline-todos',
  *   environments: ['development', 'production', 'test'],
  *   load(value) { value.todos.set('seed-milk', …) },
- *   clean(value) { value.todos.delete('seed-milk') },   // 软复位：精确回滚
+ *   clean(value) { value.todos.delete('seed-milk') },   // 精确回滚自己写下的标记
  * })
  *
  * // seeds/development-todos.ts —— 开发演示数据，独立模块
@@ -35,7 +35,7 @@ import type { StoreUnit } from './define.js'
  *   name: 'memory',
  *   create: () => createMemoryStore(),
  *   seeds: [baselineTodosSeed, developmentTodosSeed],
- *   clean: (store) => store.todos.clear(),              // 硬复位：整体清空
+ *   clean: (store) => store.todos.clear(),              // 整体清空它拥有的数据
  * })
  * ```
  *
@@ -72,10 +72,10 @@ export interface StoreSeedDefinition<Value, Env = object> {
   readonly environments: readonly SeedEnvironment[]
   /** 这些 seed 执行完之后再执行本 seed（写 seed 的 name，可跨 store） */
   readonly deps?: readonly string[]
-  /** 装载本 store 的预置数据；失败即整个入口失败。**必须幂等**（进程重启与生产启动都会重跑，不清库） */
+  /** 装载本 store 的预置数据；失败即整个入口失败。**必须幂等**（每次启动会重跑，不清库）；不得按环境分支混装数据 */
   load(store: Value, ctx: StoreSeedContext<Env>): void | Promise<void>
   /**
-   * **精确回滚 `load` 写下的东西**（软复位：`reset()`）。
+   * **精确回滚 `load` 写下的东西**（`reset()` / `reprovision()`）。
    *
    * 按 seed 执行序的**逆序**调用：后装载的先清理，依赖方先于被依赖方回滚；此时 store 数据还在，
    * 本 seed 可以按自己写下的标记逐条删除。只清**自己**写下的数据——用例手工写入、运行期写入、
@@ -87,12 +87,12 @@ export interface StoreSeedDefinition<Value, Env = object> {
    * | --- | --- | --- |
    * | 依据 | 自己 `load` 的标记 | store 的存储介质 |
    * | 范围 | 只清本 seed 写下的行 | 本 store 的全部数据 |
-   * | 调用 | `reset()` / `reprovision()` | `reset({ full: true })` / `reprovision()`（硬复位） |
+   * | 调用 | 所属 store 没有 `clean` 时：`reset()` / `reprovision()` | 所属 store 声明了 `clean` 时：`reset()` / `reprovision()` |
    * | 并行测试 | 安全 | 不安全（同库多文件会互相清空） |
-   * | 省略时 | 本 seed 的数据在软复位后残留 | 硬复位跳过该 store，其 seed 仍按标记回滚 |
+   * | 省略时 | 本 seed 的数据在复位后残留 | 本 store 退回 seed 的 `clean` 兜底 |
    *
-   * 硬复位时，**所属 store 声明了 `clean` 的 seed 不会执行本钩子**：store 已经整体清空，
-   * 再按标记回滚只会踩空。
+   * **所属 store 声明了 `clean` 的 seed 不会执行本钩子**：store 已经整体清空，再按标记
+   * 回滚只会踩空。所以功能 seed 通常不必写 `clean`，只有 store 没提供整体清理时才需要它。
    *
    * ```ts
    * // ✓ 正确：只删自己写下的标记

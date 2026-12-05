@@ -23,6 +23,8 @@ declare module 'fastify' {
     user?: unknown
     /** 认证后由 auth 中间件填充 */
     token?: unknown
+    /** auth 实现返回的受信认证上下文（凭证类型、服务身份等） */
+    authContext?: import('../../builtin/auth/index.js').AuthVerificationContext
   }
 
   interface FastifyContextConfig {

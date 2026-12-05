@@ -111,6 +111,7 @@ export function buildOpenApi(source: OpenApiSource): OpenApiDocument {
   const document: ZodOpenApiObject = {
     openapi: '3.0.3',
     info: { title: source.app.title, version: source.app.version },
+    'x-service': source.app.service,
     servers: [{ url: '/' }],
     components: {
       securitySchemes: {
@@ -121,7 +122,10 @@ export function buildOpenApi(source: OpenApiSource): OpenApiDocument {
     paths,
   }
 
-  return createDocument(document, { override: normalizeNull }) as unknown as OpenApiDocument
+  return {
+    ...createDocument(document, { override: normalizeNull }),
+    'x-service': source.app.service,
+  } as unknown as OpenApiDocument
 }
 
 interface OpenApiSlot {

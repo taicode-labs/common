@@ -66,14 +66,33 @@ export { serverLayers } from './design/server/boot/layers.js'
 // 服务仓用 `defineService({ name, override: auth, … })` / `defineStore({ name, override: rateLimit, … })`
 // 接管实现，`create` 的返回类型由能力单元推出。
 export { auth } from './builtin/auth/index.js'
+export {
+  assertPermissionOpenApi,
+  formatApiContractViolations,
+  readOpenApiService,
+  readOpenApiVersion,
+  validatePermissionOpenApi,
+} from './builtin/auth/api-contract.js'
+export { extractPermissionCatalog } from './builtin/auth/permission-apis.js'
 export { rateLimit } from './builtin/rate-limit/index.js'
 export type {
+  ApiContractViolation,
+  PermissionOpenApiValidationOptions,
+} from './builtin/auth/api-contract.js'
+export type {
   AuthService,
+  AuthServiceCredential,
+  AuthVerificationContext,
   AuthVerifyMetadata,
   AuthVerifyPayload,
   AuthVerifyResult,
-  PermissionOperation,
-  RegisterPermissionOperationsPayload,
+  PermissionApi,
+  PermissionApiContent,
+  PermissionApiParameter,
+  PermissionApiRequestBody,
+  PermissionApiResponse,
+  PermissionApiVariable,
+  RegisterOpenApiPayload,
 } from './builtin/auth/index.js'
 export type { RateLimitStore } from './builtin/rate-limit/index.js'
 
@@ -111,19 +130,18 @@ export { generateOpenApi, refreshConfig, startServer } from './design/server/ent
 // 这个字段），不是可选的省事工厂。
 export {
   assertRoleKey,
-  BUILT_IN_PERMISSION_KEYS,
-  isBuiltInPermissionKey,
+  BUILT_IN_ROLE_KEYS,
+  isBuiltInRoleKey,
   isRoleKeyForService,
   isServiceScopedRoleKey,
   routerSchema,
 } from './builtin/schema/index.js'
-// `routerSchema` 的签名里就写着 `RouterPermission` / `RouterPermissionItem`，它们因此是
-// 公开类型契约的一部分。`ServiceScopedRoleKey` 供应用声明 `RouterSchemaTypeRegistry` 时复用。
+// `routerSchema` 的签名里就写着 `RouterRoles` / `RouterRoleKey`，它们因此是公开类型契约的
+// 一部分。`ServiceScopedRoleKey` 供应用声明 `RouterSchemaTypeRegistry` 时复用。
 export type {
-  BuiltInPermissionKey,
-  RouterPermission,
-  RouterPermissionItem,
+  BuiltInRoleKey,
   RouterRoleKey,
+  RouterRoles,
   RouterSchemaTypeRegistry,
   ServiceScopedRoleKey,
 } from './builtin/schema/index.js'
@@ -156,4 +174,4 @@ export type { ConfigEnv, EnvironmentMode, LoadEnvironmentOptions } from './desig
 // `createTestServer` 装配被测服务。
 export { silentLogger } from './test-support/logger.js'
 export { createTestServer } from './test-support/test-server.js'
-export type { ResetOptions, TestServer } from './test-support/test-server.js'
+export type { TestServer } from './test-support/test-server.js'

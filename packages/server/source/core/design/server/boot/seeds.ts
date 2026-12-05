@@ -4,7 +4,7 @@ import { getStoreSeedDefinition, resolveSeedOrder } from '../../unit/store-seed.
 import type { UnitRegistry } from './modules.js'
 
 /**
- * 装载当前环境适用的 store 预置数据（`app.ready()` 之后、`onReady` 之前）。
+ * 装载当前环境适用的 store 预置数据（`app.ready()` 之后、`readyTasks` 之前）。
  *
  * 顺序由 `resolveSeedOrder` 给出：store 声明序 → seeds 数组序，`deps` 优先；随后只保留
  * 声明了当前 `env.ENV` 的模块。生产启动也会执行声明了 `production` 的基础数据。
@@ -36,7 +36,7 @@ export async function runSeeds(registry: UnitRegistry): Promise<number> {
 
 export interface CleanSeedsOptions {
   /**
-   * 已经被整体清空的 store（硬复位的 `cleanStores()` 返回值）。
+   * 已经被整体清空的 store（`cleanStores()` 的返回值）。
    *
    * 属于这些 store 的 seed 不再执行 `clean`：数据已经没了，按标记回滚只会踩空；
    * 它们会在随后的 `runSeeds()` 里重新装载。
@@ -45,14 +45,15 @@ export interface CleanSeedsOptions {
 }
 
 /**
- * 清理预置数据（软复位：`reset()` / `reset({ full: true })` / `reprovision()` 调用）。
+ * 清理预置数据（`reset()` / `reprovision()` 调用，排在 `cleanStores()` 之后）。
  *
  * 按 seed 执行序的**逆序**逐个调用 `clean`：后装载的先清理，依赖方先于被依赖方回滚。
- * 此时数据还在，seed 可以按自己写下的标记精确回滚——这正是它比 store 的 `clean` 更适合
- * 并行测试的原因：它只碰自己写下的数据。
+ * 此时数据还在，seed 可以按自己写下的标记精确回滚——这正是它适合并行测试的原因：
+ * 它只碰自己写下的数据。
  *
- * 软复位漏写 `clean` 的 seed 会留下残留；硬复位则先整体清空声明了 `clean` 的 store，
- * 并通过 `skipStores` 跳过这些 store 的 seed。两种情形都不做补偿。
+ * 它是**兜底**：声明了 `clean` 的 store 已经被 `cleanStores()` 整体清空，并通过
+ * `skipStores` 跳过这里；只有清不了整体的 store 才靠 seed 逐个回滚。漏写 `clean` 的
+ * seed 会留下残留，不做补偿。
  */
 export async function cleanSeeds(registry: UnitRegistry, options: CleanSeedsOptions = {}): Promise<void> {
   const order = resolveSeedOrder(registry.definition)

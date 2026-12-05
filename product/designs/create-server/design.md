@@ -34,7 +34,7 @@
 | # | 原则 | 落地 |
 |---|---|---|
 | **D1** | 声明一个服务，不组装一个服务器 | 入口只有一份定义；框架没做完的部分由框架补齐，不存在「你写 `false` 跳过某一步」的状态 |
-| **D2** | 四层单元 + 一套生命周期 | `store` / `config` / `client` / `service` 都是 `define*({ name, uses?, create, init?, dispose? })`；store 额外有 `seeds`（预置数据）与 `clean`（整体清理），`config` / `client` / `service` 没有 `clean`；`seed.clean` 精确回滚自己的标记（软复位），`store.clean` 整体清空它拥有的数据（硬复位）；`create` 只构造，`init` 做「构造之后必须做一次」的事（建连、预热、启动 consumer） |
+| **D2** | 四层单元 + 一套生命周期 | `store` / `config` / `client` / `service` 都是 `define*({ name, uses?, create, init?, dispose? })`；store 额外有 `seeds`（预置数据）与 `clean`（整体清理），`config` / `client` / `service` 没有 `clean`；`reset()` 优先用 `store.clean` 整体清空，没有它的 store 退回 `seed.clean` 精确回滚；`create` 只构造，`init` 做「构造之后必须做一次」的事（建连、预热、启动 consumer） |
 | **D3** | 依赖用 `uses` 声明，声明序即依赖序 | 不用 `dependsOn`、不做拓扑排序。`uses` 是**单元引用数组**，同层只能引用**前面**声明的单元；可见性在编译期与运行期**双重**约束（§4.2） |
 | **D4** | env 管「怎么连」，config 单元管「怎么跑」 | 连接信息（Postgres / Redis / 端口）只走 env，由 store 单元的 `ctx.env` 读取；业务运行配置是独立的 config 单元，从配置源（`SystemConfig` 表等）加载并可刷新 |
 | **D5** | 命名不用缩写 | 标识符全拼（`requestId` / `database` / `configuration` / `stores`）；HTTP header 用 kebab-case 全拼（`x-request-id`）。仅第三方既定名（`pino` / `jsonc`）例外 |
@@ -88,13 +88,13 @@
 | 路由类型 | `Router` / `RouterDefinition` / `RouterAccess` / `RouteContext` / `RouteRequest` / `RequestSchemas` / `HttpMethod` / `Created` / `HandlerReturn` / `RawResponse` |
 | 测试类型 | `TestServer` |
 | 框架类型 | `AppEnv` / `AppIdentity` / `AppInstance` / `LoggerLike` / `OpenApiDocument` / `PermissionRoleDefinition` / `PermissionsConfig` |
-| 权限 / schema | `BuiltInPermissionKey` / `RouterPermission` / `RouterPermissionItem` / `RouterSchemaTypeRegistry` |
-| 内置能力类型 | `AuthService` / `AuthVerifyPayload` / `AuthVerifyResult` / `RegisterPermissionOperationsPayload` / `RateLimitStore` |
+| 角色 / schema | `BuiltInRoleKey` / `BUILT_IN_ROLE_KEYS` / `isBuiltInRoleKey` / `RouterRoleKey` / `RouterRoles` / `RouterSchemaTypeRegistry` / `ServiceScopedRoleKey` / `isServiceScopedRoleKey` / `isRoleKeyForService` / `assertRoleKey` |
+| 内置能力类型 | `AuthService` / `AuthVerifyPayload` / `AuthVerifyResult` / `RegisterOpenApiPayload` / `RateLimitStore` |
 | 内置能力单元 | `auth`（service 单元）/ `rateLimit`（store 单元）——框架导出、自带默认实现；直接 `uses: [auth]`，换实现时 `override: auth` |
 
 约定与边界：
 
-- **`RouterSchemaTypeRegistry` 是唯一「没人 import 但必须导出」的名字**：业务仓用 `declare module '@taicode/common-server'` 做接口扩展，声明合并要求它出现在根 `.d.ts` 里。
+- **`RouterSchemaTypeRegistry` 是唯一「没人 import 但必须导出」的名字**：业务仓用 `declare module '@taicode/common-server'` 做接口扩展（`interface RouterSchemaTypeRegistry { roles: 本服务的角色 key 联合 }`），声明合并要求它出现在根 `.d.ts` 里。合并槽位叫 `roles`，与路由 `access.roles`、`defineServer({ roles })`、`routerSchema({ roles })` 同一个词。
 - **错误类型不在本包导出**：`UserError` / `SystemError` 复用 `@taicode/common-base`（§5.1）。
 - **框架内部形状不导出**：`ConfigAccess` / `ConfigRefreshChannel` / `CompiledModuleDefinition` / `CompiledStoreSeedDefinition` / `createModuleContext` / `runSeeds` / `cleanSeeds` 都留在内部。`RouteInfo` 同样不从包根导出，只作为 `TestServer.routes` 的元素类型出现。
 - **`LoggerLike` 只是结构类型**：logger 由框架内部创建（§7.5），没有创建函数、没有配置面；业务只用 `ctx.log` / `request.log`，需要标注类型时才用 `LoggerLike`。
@@ -262,18 +262,20 @@ export interface ModuleUnit<Kind, Name extends string, Value, Env = object> {
 |---|---|---|---|
 | `create` | 该层装配时 | 该层**声明序**；**整层 create 跑完才跑 init** | 抛错即装配失败，已构造单元被释放 |
 | `init` | `create` 之后（同层全部 create 完成后） | 声明序 | 同上 |
-| store `clean` | `reset({ full: true })` / `reprovision()` | store **声明序**；整体清空它拥有的数据 | 冒泡，让用例看见 |
-| seed `clean` | `reset()` / `reset({ full: true })` / `reprovision()` | 按 seed 执行序**逆序**；硬复位时跳过所属 store 已声明 `clean` 的 seed | 冒泡，让用例看见 |
+| store `clean` | `reset()` / `reprovision()` | store **声明序**；整体清空它拥有的数据 | 冒泡，让用例看见 |
+| seed `clean` | `reset()` / `reprovision()`（所属 store 没声明 `clean` 时） | 按 seed 执行序**逆序**；所属 store 已声明 `clean` 的 seed 被跳过 | 冒泡，让用例看见 |
 | `dispose` | `app.close()` / 装配失败回滚 | services → clients → configs → stores，各按**逆序** | 单元内 `log.error` 后吞掉，不阻断其它单元 |
 
 **为什么整层 create 先跑完再 init**：`create` 是纯构造，`init` 是有副作用的启动。先把整层构造完，任何构造失败都发生在**任何初始化副作用之前**（回滚只需要释放已构造的值）；`init` 再按声明序执行，被依赖的单元（声明在前）一定先完成初始化。
 
 **为什么清理分两层**：一个 store 的数据有多个来源（预置数据、服务运行期写入、用例手工写入），两种问题必须分开回答：
 
-- **「这份 seed 写了什么？」** 只有 seed 知道。`seed.clean` 按自己写下的标记精确回滚，因此可以只动自己的数据、适合同库并行测试；这是默认的 `reset()`（软复位）。
-- **「这个 store 的数据存在哪、怎么全清？」** 只有 store 知道。`store.clean` 按存储介质整体清空，连运行期与手工写入一起清掉；它只用于硬复位（`reset({ full: true })` / `reprovision()`），要求没有在途请求，且不能与同库并行测试文件同时使用。
+- **「这个 store 的数据存在哪、怎么全清？」** 只有 store 知道。`store.clean` 按存储介质整体清空，连运行期与手工写入一起清掉。**有它就用它**——这是复位的第一道。
+- **「这份 seed 写了什么？」** 只有 seed 知道。`seed.clean` 按自己写下的标记精确回滚，只能动自己的数据。它只在 store **没有** `clean` 时兜底。
 
-两层都叫 `clean`，但范围不同：硬复位先按 store 声明序整体清空，再**跳过**这些 store 下 seed 的 `clean`（数据已经没了）。只有 store 承接 `clean`；`config` 靠重跑、`client` / `service` 的内存态靠 `reprovision()` 重新装配。
+`reset()` 没有开关，它唯一的职责是「回到装配后的基线」，所以先用能整体清空的 store，再让清不了整体的靠 seed 回滚；两层都叫 `clean`，但范围不同。只有 store 承接 `clean` 钩子；`config` 靠重跑、`client` / `service` 的内存态靠 `reprovision()` 重新装配。
+
+代价是：声明了 `store.clean` 的 store 会被整体清空，**同库多文件不能并行**（会互相清空），复位期间也不应有在途请求。
 
 ### 4.2 `uses` 与可见性 ✅
 
@@ -320,7 +322,7 @@ const database = defineStore({
 
 - **唯一能读 `env` 的单元**（与 config 一起）。连接串（`DATABASE_URL` / `REDIS_URL`）在这里读取，**不经过 config**——否则「配置需要数据库、数据库需要配置」就成环。
 - **框架不持有任何资源**：Prisma / Redis / 缓存客户端都归各仓；框架只负责构造顺序、生命周期与视图传递。
-- **`clean` 分两层**：`seed.clean` 精确回滚自己写下的数据（`reset()`，软复位）；store 的 `clean` 整体清空它拥有的全部数据（`reset({ full: true })` / `reprovision()`，硬复位）。两者都只在可清理环境、由测试入口调用，生产路径不调用（§4.8 / §7.3）。
+- **`clean` 分两层**：store 的 `clean` 在 `reset()` / `reprovision()` 里**优先**整体清空它拥有的全部数据；没有 `store.clean` 的 store 才退回它的 `seed.clean` 精确回滚。两者都只在可清理环境、由测试入口调用，生产路径不调用（§4.8 / §7.3）。
 - **`dispose` 在最后执行**：service 关闭时若还要落库，连接仍然在（§7.2）。
 - **store 之间不能依赖**：跨 store 的协调放到 service 层。
 - **框架自带的参考 store**：`redisStore`（`@taicode/common-server/redis`）是 Redis 连接的唯一持有者——`env.REDIS_URL` 只在这里读，`init` 里发起建连（不阻塞启动，连不上时自动重连），`createCache()` 复用同一条连接；没有 `REDIS_URL` 时客户端为 `null`，缓存降级为纯进程内 L1。
@@ -449,6 +451,7 @@ export function definePlugin<Name extends string, Uses extends RouteUses = []>(d
 预置数据**定义在 store 自己的配置上**：它写的就是这个 store 的数据。生产、开发、测试都可以有初始化数据；每个 seed 必须显式声明自己适用的 `environments`，启动时只执行与当前 `env.ENV` 匹配的模块。
 
 ```ts
+// 生产基线：所有环境启动时装载
 export const baselineTodosSeed = defineStoreSeed<MemoryStore>({
   name: 'baseline-todos',
   environments: ['development', 'production', 'test'],
@@ -456,7 +459,7 @@ export const baselineTodosSeed = defineStoreSeed<MemoryStore>({
     value.todos.set('seed-milk', { … })
   },
   clean(value) {
-    // 软复位：按 seed 自己写下的标记精确回滚，不碰别人的数据
+    // 所属 store 没声明 clean 时的兜底：按自己写下的标记精确回滚，不碰别人的数据
     value.todos.delete('seed-milk')
   },
 })
@@ -477,7 +480,7 @@ export const memoryStore = defineStore({
   name: 'memory',
   create: () => createMemoryStore(),
   seeds: [baselineTodosSeed, developmentTodosSeed],
-  clean: (store) => store.todos.clear(),   // 硬复位：整体清空（结构与连接保留）
+  clean: (store) => store.todos.clear(),   // 复位时优先走这里：整体清空（结构与连接保留）
 })
 ```
 
@@ -486,18 +489,19 @@ export const memoryStore = defineStore({
 - **`load` 的范围**：只拿**自己的 store 值**与 `{ env, log }`；不拿其它单元，也不给 `app`（用 HTTP 造数据会让基线不确定）。
 - **装载时机**：`app.ready()` 之后、`onReady` 之前；`startServer` / `createTestServer` 都按当前 `ENV` 过滤 seed，`generateOpenApi` 不装载。
 - **失败与幂等**：任一 `load` 抛错即整个入口失败，不做半滚；`load` 必须幂等（每次进程启动与生产发布都会重跑，且不先清空）。
+- **禁止混装**：一个 seed 模块只能承载一类数据（生产基线 / 开发演示 / 测试夹具），不能在 `load` 里按 `env.ENV` 分支。
 - **两个 `clean` 的分工**：
 
   | | `seed.clean` | `store.clean` |
   | --- | --- | --- |
   | 依据 | 本 seed 自己写下的标记 | store 的存储介质（表 / collection / key 前缀 / 内存） |
   | 范围 | 只清本 seed 写下的数据 | 本 store 的全部数据（seed + 运行期 + 手工写入 + 内存态） |
-  | 调用 | `reset()`（软复位）、`reprovision()` | `reset({ full: true })`、`reprovision()`（硬复位） |
+  | 调用 | `reset()` / `reprovision()`，且所属 store **没有** `clean` | `reset()` / `reprovision()`，所属 store **声明了** `clean` |
   | 顺序 | seed 执行序**逆序** | store **声明序** |
   | 并行测试 | 安全（只动自己的标记） | **不安全**（同库多文件会互相清空） |
-  | 省略时 | 该 seed 的数据在软复位后残留 | 硬复位跳过该 store，其 seed 仍按标记回滚 |
+  | 省略时 | 该 seed 的数据在复位后残留 | 该 store 退回它的 seed `clean` 兜底；两边都没有就全残留 |
 
-- **硬复位的跳过规则**：`cleanStores()` 先按声明序整体清空，返回已清空的 store 集合；`cleanSeeds()` 跳过这些 store 的 seed——数据已经没了，再按标记回滚只会踩空。没声明 `store.clean` 的 store 走软复位原路。
+- **跳过规则**：`cleanStores()` 先按声明序整体清空，返回已清空的 store 集合；`cleanSeeds()` 跳过这些 store 的 seed——数据已经没了，再按标记回滚只会踩空。没声明 `store.clean` 的 store 才走 seed 回滚。
 - **写配置源的 seed**：装载后入口会**刷新一次 config**，保证同一次装配内读到新值；`reset()` 无论有没有 seed 都刷新一次（整条路径只刷一次）。
 
 ---
@@ -510,7 +514,7 @@ core 是**框架集成能力，禁止替换与修改**，也没有用户可覆�
 
 | core 项 | 现状行为 | 状态 |
 |---|---|---|
-| `schema` | `fastify-type-provider-zod` 的 validator / serializer compiler；**装配期强制每条非 HEAD/OPTIONS 路由声明 `operationId` / `summary` / `description` / `tags` / `x-roles`**，缺一项即注册处抛错 `[schema] 路由 … 缺少 schema.…`。`defineRouter` 自动满足（`compileRouter` 生成完整 schema）；绕过工厂直接注册的路由用 `routerSchema(...)`（它只把 `permissions` 改名成 `x-roles`） | ✅ |
+| `schema` | `fastify-type-provider-zod` 的 validator / serializer compiler；**装配期强制每条非 HEAD/OPTIONS 路由声明 `operationId` / `summary` / `description` / `tags` / `x-roles`**，缺一项即注册处抛错 `[schema] 路由 … 缺少 schema.…`。`defineRouter` 自动满足（`compileRouter` 生成完整 schema）；绕过工厂直接注册的路由用 `routerSchema(...)`（它只把 `roles` 改名成 `x-roles`） | ✅ |
 | `response` | 成功信封 `{ status: 'SUCCESS', message: 'ok', data }`；错误 `{ status: <码>, message, data: null }`；404 → `NOT_IMPLEMENTED`（`warn`）；错误分支固定：`UserError.is()`→400 / `SystemError.is()`→500 / zod→400 `INVALID_INPUT` / 序列化→500 `RESPONSE_SERIALIZATION_ERROR` / 未知→500 `UNKNOWN_ERROR`（message `系统错误`）。`created()` → 201；`raw()` 经 `preSerialization` 标记跳过信封。**信封的 zod schema 也只在本模块构造一次**（`responseEnvelopeSchema`），业务路由（`compileRouterSchema`）与系统路由描述共用 | ✅ |
 | `requestId` | 入站 `x-request-id` 存在且非空 → `trim` 后复用，否则 `randomUUID`；**统一回吐响应 header**，进日志，**不进响应体** | ✅ |
 | `cookie` | `@fastify/cookie`；domain 从 `server.domain` **请求期现读**（经 `readConfig` 闭包）；`sameSite: 'lax'`，`secure` 由 `ENV === 'production'` 决定 | ✅ |
@@ -540,7 +544,7 @@ const accountAuth = defineService({
   uses: [account, permissionService] as const,   // account 是 name: 'account' 的 client 单元
   create: (ctx) => ({
     verify: (payload) => ctx.clients.account.verify(payload),
-    registerPermissionOperations: (payload) => ctx.services.permissionService.register(payload),
+    registerOpenApi: (payload) => ctx.services.permissionService.register(payload),
   }),
 })
 
@@ -565,13 +569,13 @@ const redisRateLimit = defineStore({
 ```ts
 export interface AuthService {
   verify(payload: AuthVerifyPayload): Promise<AuthVerifyResult>
-  registerPermissionOperations(payload: RegisterPermissionOperationsPayload): Promise<void>
+  registerOpenApi(payload: RegisterOpenApiPayload): Promise<void>
 }
 ```
 
 - 提供方**可替换**：account 只是当前主要实现；自建 IAM / OIDC 网关 / 进程内校验都可以实现同一接口。类型命名因此提供方中性（`Auth*`，不是 `Account*`）。
 - 凭证提取顺序：`Authorization: Bearer` → `Authorization: apikey-` → cookie 名列表中的第一个非空值；cookie 名请求期解析（config `server.cookieNames` → `['token']`）。
-- 权限目录：`onReady` **无条件**读 `readOpenApiDocument(app)`（与 `/system/openapi` 同一份纯投影）提取操作，按 `operation` 去重 + 升序排序后调 `registerPermissionOperations`；**失败不致命**（`log.error` 后继续启动）。出 spec 不装配内置能力，这段根本不会执行。
+- 权限契约：`onReady` **无条件**读 `readOpenApiDocument(app)`（与 `/system/openapi` 同一份纯投影）提取接口目录，先校验 `operationId` 命名规则与全局唯一性，再升序排序后调 `registerOpenApi` 提交完整 OpenAPI 与角色声明。本地规则或重复 ID 不合规直接阻断启动；外部权限中心注册失败只 `log.error`，不阻断启动。出 spec 不装配内置能力，这段根本不会执行。
 
 **`RateLimitStore` 契约**：
 
@@ -752,31 +756,29 @@ stopRefresh()            // 清掉 config 自动重跑定时器
 
 ### 7.3 复位（测试）✅
 
-`reset(options?)` 有两种口径，默认是**软复位**：
+`reset()` **没有选项**，唯一职责是「回到装配后的基线」：
 
 ```text
 assertCleanableEnvironment(env.ENV)
-→ cleanSeeds()          // 软复位：seed 逆声明序，各自按标记回滚（store 数据还在）
-   ── 或 ──
-→ cleanStores()         // 硬复位：store 声明序，整体清空声明了 clean 的 store
-→ cleanSeeds({ skipStores })  // 跳过已整体清空的 store 下的 seed
-→ runReadyTasks()       // 基线任务必须幂等
-→ runSeeds()            // 预置数据是基线的一部分
-→ configRefresh.refresh()  // 无论有没有 seed 都刷一次；整条路径只刷新一次
+→ cleanStores()               // store 声明序，整体清空声明了 clean 的 store
+→ cleanSeeds({ skipStores })  // 跳过已整体清空的 store 下的 seed，其余按标记回滚
+→ runReadyTasks()             // 基线任务必须幂等
+→ runSeeds()                  // 预置数据是基线的一部分
+→ configRefresh.refresh()     // 无论有没有 seed 都刷一次；整条路径只刷新一次
 ```
 
-| | `reset()`（软） | `reset({ full: true })`（硬） |
-| --- | --- | --- |
-| 清理依据 | seed 自己写下的标记 | store 拥有的全部数据 |
-| 运行期 / 手工写入 | **保留** | **清空** |
-| 并行测试（同库多文件） | 安全 | **不安全**：会清掉别的文件正在用的数据 |
-| 在途请求 | 可以并存 | 必须没有 |
-| 依赖实现 | `seed.clean` | `store.clean` |
+清理依据由 store 自己的能力决定，调用方不需要、也不应该选：
 
+| store | 怎么清 | 运行期 / 手工写入 |
+| --- | --- | --- |
+| 声明了 `clean` | 整体清空它拥有的全部数据 | **清空** |
+| 没有 `clean` | 它的 seed 按标记精确回滚（没写 `clean` 的 seed 残留） | **保留** |
+
+- **同库多文件必须串行**（`fileParallelism: false`）：整体清空会删掉别的文件正在用的数据；复位期间也不应有在途请求。
 - **每步都是真实 IO**，所以**不是 `beforeEach` 的默认动作**：推荐文件级装配一次（`beforeAll`），用例靠唯一数据隔离；只有断言基线 / 全局数据的用例才 `reset()`。
-- **没写 `clean` 就不会被清**：软复位漏写 `seed.clean` → 该 seed 的数据残留；硬复位漏写 `store.clean` → 该 store 的全部数据残留（其 seed 仍按标记回滚、重新装载）。
+- **没写 `clean` 就不会被清**：store 漏写 `clean` → 它走 seed 兜底，手工数据残留；seed 也没写 `clean` → 这份数据完全残留。这是该单元自己缺 `clean`，不是 `reset()` 的行为问题。
 - **不重跑 `init()`**：限流桶、进程内缓存这类内存态拨不回去——要清它们用 `reprovision()`。
-- `reprovision()`：`cleanStores()` → `cleanSeeds({ skipStores })` → `app.close()` → 用**同一份 env 快照**重新装配，返回**新对象**（旧 `app` / 视图全部失效）。它总是硬复位。
+- `reprovision()`：`cleanStores()` → `cleanSeeds({ skipStores })` → `app.close()` → 用**同一份 env 快照**重新装配，返回**新对象**（旧 `app` / 视图全部失效）。
 - 清理必须**在 close 之前**：连接一断就清不了——这条顺序决定了它只能是「一个入口里的一个步骤」。
 
 ### 7.4 测试入口 `createTestServer` ✅
@@ -928,7 +930,7 @@ loadEnvironment({ mode: 'test' })        // .env.dev < .env < .env.local < .env.
 - **`services` 对象 → service 单元**：每个 service 一个 `defineService`；原来的 `init()` / `dispose()` 方法保留为单元的同名钩子。
 - **功能中间件 → plugin / 内置能力**：`cors` 收进 core（零输入）；`auth` / `rateLimit` 换实现时写 `override` 指向能力单元的 service / store（§5.2），**不再有 `createAuthPlugin` / `createRateLimitPlugin`**。其余 `app.use(...)` / `addHook(...)` 的注册逻辑搬进 `definePlugin({ name, setup })`，顺序由 `plugins` 数组决定。
 - **路由 → `defineRouter`**：每条路由一个 `defineRouter({ method, path, operationId, summary, access, uses?, request?, response, handler })`；`access` 取代旧的 `accessControls` 字符串数组，角色写 `roles` key。
-- **权限操作自注册收归框架（§5.2）**：删除各仓自写的权限提取与对 account SDK 的注册调用，改由框架在 `onReady` 无条件调用 `AuthService.registerPermissionOperations`。
+- **权限契约自注册收归框架（§5.2）**：删除各仓自写的权限提取与对 account SDK 的注册调用，改由框架在 `onReady` 无条件调用 `AuthService.registerOpenApi`。
 - **鉴权提供方实现改由业务注入**：各仓写一个 `override: auth` 的 service 单元实现 `AuthService`（视图键仍是 `auth`；原来 client 里的 `account` 客户端作为它的 `uses`）；`account` 自身走进程内实现。
 - **后台资源仓**：queue consumer / cron 经 service 的 `init()` / `dispose()` 承接。
 - **测试数据改走 store `seeds`**（§4.8）：把散落在 `test/prisma.ts` / `helpers/database/reset.ts` / `beforeEach` 里的清库与灌样本逻辑搬成 seed 模块，列进所属 store 的 `seeds`。文件级装配一次，用例靠唯一数据隔离。
@@ -960,9 +962,10 @@ loadEnvironment({ mode: 'test' })        // .env.dev < .env < .env.local < .env.
 16. **装配期五条不变量**（`validateDefinition`）：每层名唯一（能力单元占用了能力键）/ `uses` 层合法 / 同层向前 / 插件名唯一且不能引用 store 且引用必须在本次定义内 / seed 图（唯一、存在、无环）。
 17. **插件是功能中间件的唯一归属**：`setup(app, ctx)` 拿到 `app` 做注册；`onReady` 是启动后副作用的唯一位置；`uses` 不能含 store；出 spec 不执行插件。
 18. **`generateOpenApi` 不构造任何单元**：不跑 stores / configs / clients / services / plugins / seeds，不加载 `.env`；路由注册期不得读取视图（规则 C）。
-19. **数据清理分两层，都叫 `clean`**：`seed.clean` 精确回滚自己写下的标记（软复位 `reset()`，可并行）；`store.clean` 整体清空它拥有的全部数据（硬复位 `reset({ full: true })` / `reprovision()`，不可与同库并行）。硬复位先按 store 声明序清空，再跳过这些 store 下 seed 的 `clean`；没写 `clean` 的部分不会被清。`config` / `client` / `service` 没有 `clean`：配置靠重跑，内存态靠 `reprovision()` 重新装配。
+19. **数据清理分两层，都叫 `clean`**：`store.clean` 整体清空它拥有的全部数据（优先，`reset()` / `reprovision()` 调用，不可与同库并行）；所属 store 没有 `clean` 时才退回 `seed.clean` 按标记精确回滚。`reset()` 没有选项，唯一职责是「回到装配后的基线」。没写 `clean` 的部分不会被清。`config` / `client` / `service` 没有 `clean`：配置靠重跑，内存态靠 `reprovision()` 重新装配。
 20. **内置能力 = 能力单元 + `override` 指向该单元 + 自动前置的 plugin**（2026-11-20，override 形态同日改为对象引用）：`auth`（service 单元）/ `rateLimit`（store 单元）由框架导出，单元的 `Value` 就是能力契约（`AuthService` / `RateLimitStore`），默认实现由单元自带；框架把它排在该层最前面，所以 `ctx.services.auth` / `ctx.stores.rateLimit` 可读、`uses: [auth]` 永远指向当前生效实现。覆盖只能通过 `override: <能力单元>` 声明目标（不是字符串），**单元名自取**，`create` 返回类型由目标单元推导，指错单元 / 指错层都是编译错误；`name` 恰好等于能力键 → 装配期重复名错误，同一能力两个覆盖 → 装配期报错。两个能力都按普通 plugin 实现并由框架放在 `plugins` 头部（auth → rateLimit → 业务插件），没有独立注册步骤；`defineServer` 的形状不变。
 21. **logger 是框架内部对象，日志分「结构 / 过程」两个面，格式按 `ENV` 自动选择**（2026-11-20）：与 env 同级，由 `createFastify(env, service)` 建好（`LOG_LEVEL` 是唯一旋钮），没有 logging 单元 / 配置键 / 插件 / 开关；业务只用 `ctx.log` / `request.log`。`development` / `test` 自动用 `pino-pretty`（同进程流，不额外配置）；其余环境输出 pino 默认 NDJSON（单行、无 pretty / transport），保留 `level` / `time` / `pid` / `hostname`，`service` / `env` 作为每条日志的 base 字段，错误只走 `err`——这套格式直接供 Loki + Grafana 面板采集，因此字段名与形状不得按环境或按仓变化，**只有渲染方式随 `ENV` 变**。装配开始打一条 `[boot] structure`（层序、`uses`、能力实现来源、插件执行序、路由与 `access`，只读声明），此后每步一条 `[boot] <stage>`（`info`，带 `elapsedMs` 与计数），单元明细留 `debug`；失败由入口记一次 `[boot] failed`（带 `stage` / `unit`）后回滚并原样抛出。
+22. **`operationId` 使用固定顺序并阻断不合规目录**：格式为 `<verb><SelectScope?><OwnerType?><ResourceSingular><Qualifier?>`；`SelectScope` 只能是 `Self` / `Any` / `Shared` / `Inherited`，`OwnerType` 只能是 `User` / `Organization` / `System`，资源名必须单数。明确某一个主体时不加 `SelectScope`，直接使用 `OwnerType`；`All` 容易被理解为一次操作全部资源，统一使用 `Any` 表示授权边界内任意匹配的资源。`Target` / `All` / `Delegated` / `SharedOut` 以及旧 `CurrentUser` / `SpecifyUser` / `SpecifiedUser` / `ForUser` / `Me` 不再使用。权限目录注册前执行 common 校验，命名不合规或重复直接阻断启动；完整规范见 `product/features/operation-id.md`。
 
 ### 10.2 已被取代的裁定（只作历史，不得照着实现）
 

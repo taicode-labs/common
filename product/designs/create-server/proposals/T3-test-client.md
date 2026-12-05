@@ -183,7 +183,7 @@ export async function buildApp<...>(
 
 做的事与 `startServer` / `createTestServer` **逐行相同**：stores（create + init）→ core → configs →
 clients → services → plugins → routes → `onClose` → `ready()` → readyTasks →
-`runSeeds`（T4：仅 `development` / `test` 下装载，其它环境跳过）。不做的事只有三件：
+`runSeeds`（T4：所有环境启动时装载）。不做的事只有三件：
 **不加载 env、不 `listen`、不装信号处理器**。
 
 ### 2.2 与既有入口的关系
@@ -276,8 +276,11 @@ await built.app.close()
 `demo/vitest.config.ts` 删掉 `TEST_DATABASE_URL` 注入。demo 的测试就是「无数据库应用」的
 回归用例：删掉之后 `createTestServer(server)` 仍必须装配成功。
 
-`TestServer` 的就绪日志目前无条件打印 `maskDatabaseUrl(env.DATABASE_URL)`；空串会打印
-`<无法解析的连接串>`。改为只有非空时才带 `database` 字段。
+`TestServer` 的就绪日志曾经无条件打印 `maskDatabaseUrl(env.DATABASE_URL)`；空串会打印
+`<无法解析的连接串>`。
+
+> **口径（现行）**：脱敏打印也不保留——连接串任何形态（含掩码）都不进日志，`maskDatabaseUrl`
+> 已删除；就绪日志只带 `schema` 名与 bool。见 `design.md`「导出原则」。
 
 ---
 

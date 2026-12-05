@@ -37,7 +37,7 @@ function createAuthOverride() {
       async verify(payload: AuthOverridePayload) {
         return { user: { id: `user-${payload.token ?? payload.apiKey}` } }
       },
-      async registerPermissionOperations(): Promise<void> {},
+      async registerOpenApi(): Promise<void> {},
     }),
   })
 }
@@ -63,7 +63,7 @@ describe('能力的 uses 视图', () => {
 
     const probeRoute = defineRouter({
       method: 'GET',
-      path: '/probe',
+      path: '/probe/get',
       operationId: 'getProbe',
       summary: '能力视图探针',
       access: 'public',
@@ -82,7 +82,7 @@ describe('能力的 uses 视图', () => {
     const ts = await createTestServer(server)
 
     try {
-      const response = await ts.app.inject({ method: 'GET', url: '/probe' })
+      const response = await ts.app.inject({ method: 'GET', url: '/probe/get' })
 
       expect(response.statusCode).toBe(200)
       expect(response.json()).toMatchObject({ data: { user: { id: 'user-via-uses' }, count: 7 } })

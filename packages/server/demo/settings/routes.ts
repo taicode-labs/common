@@ -8,7 +8,7 @@ import { settings } from './config.ts'
 export const settingsRoute = defineRouter({
   method: 'GET',
   path: '/settings',
-  operationId: 'getSettings',
+  operationId: 'getSetting',
   summary: '当前配置（每次重跑 revision +1）',
   tags: ['system'],
   access: 'public',

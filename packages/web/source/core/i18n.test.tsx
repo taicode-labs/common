@@ -138,6 +138,7 @@ describe('defineI18n 类型推断', () => {
       defaultLocale: 'zh-CN',
       locales: { en: async () => english },
     })
+    expect(i18n).toBeDefined()
     type Keys = WebI18nKeys<typeof i18n>
 
     const valid: Keys = 'greet'

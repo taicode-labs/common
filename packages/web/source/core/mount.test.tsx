@@ -461,6 +461,7 @@ describe('mountWebApp', () => {
   it('组件读取未装配的 service 时展示路由错误视图', async () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
     const settings = defineWebModule('service', { name: 'settings', create: () => ({ title: 'missing' }) })
+    expect(settings).toBeDefined()
     type MissingApp = WebApp<object, [], [typeof settings]>
 
     function About(): ReactElement {

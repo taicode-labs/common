@@ -376,17 +376,6 @@ function rootToSchema(root: SchemaRoot): Record<string, unknown> {
   }
 }
 
-function updateNode(nodes: readonly SchemaNode[], id: string, updater: (node: SchemaNode) => SchemaNode): SchemaNode[] {
-  return nodes.map((node) => {
-    if (node.id === id) return updater(node)
-    return {
-      ...node,
-      children: updateNode(node.children, id, updater),
-      itemChildren: updateNode(node.itemChildren, id, updater),
-    }
-  })
-}
-
 function removeNode(nodes: readonly SchemaNode[], id: string): SchemaNode[] {
   return nodes.filter(node => node.id !== id).map(node => ({
     ...node,

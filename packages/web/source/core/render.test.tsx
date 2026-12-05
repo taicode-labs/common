@@ -12,6 +12,7 @@ import { ServiceStore } from './service-store.js'
 import { useServiceState } from './use-service-state.js'
 
 import type { WebRouteComponentProps } from './route.js'
+import type { ReactElement } from 'react'
 
 /** React 会在相邻文本节点之间插入 `<!-- -->`，断言前先去掉 */
 function textOf(html: string): string {
@@ -159,6 +160,10 @@ describe('renderWeb', () => {
     }
     const counter = new Counter()
     const counterModule = defineWebModule('service', { name: 'counter', create: () => counter })
+    function CounterPage(): ReactElement {
+      const state = useServiceState(counter)
+      return <main>count:{state.count}</main>
+    }
 
     const app = defineWeb(browserPlatform, {
       services: [counterModule],
@@ -166,10 +171,7 @@ describe('renderWeb', () => {
         defineRoute({
           path: '/',
           title: '计数',
-          component: () => {
-            const state = useServiceState(counter)
-            return <main>count:{state.count}</main>
-          },
+          component: CounterPage,
         }),
       ],
     })

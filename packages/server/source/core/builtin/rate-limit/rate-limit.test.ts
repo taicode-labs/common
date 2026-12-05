@@ -25,7 +25,7 @@ const identity = { service: 'demo', title: 'Demo', version: '1.0.0' }
 function limitedRoute() {
   return defineRouter({
     method: 'GET',
-    path: '/limited',
+    path: '/limited/get',
     operationId: 'getLimited',
     summary: '限流接口',
     access: 'public',
@@ -41,10 +41,10 @@ describe('rateLimit 能力', () => {
     const ts = await createTestServer(server)
 
     try {
-      expect((await ts.app.inject({ method: 'GET', url: '/limited' })).statusCode).toBe(200)
-      expect((await ts.app.inject({ method: 'GET', url: '/limited' })).statusCode).toBe(200)
+      expect((await ts.app.inject({ method: 'GET', url: '/limited/get' })).statusCode).toBe(200)
+      expect((await ts.app.inject({ method: 'GET', url: '/limited/get' })).statusCode).toBe(200)
 
-      const over = await ts.app.inject({ method: 'GET', url: '/limited' })
+      const over = await ts.app.inject({ method: 'GET', url: '/limited/get' })
       expect(over.statusCode).toBe(400)
       expect(over.json()).toMatchObject({ status: 'TOO_MANY_REQUESTS', message: '请求过于频繁' })
     } finally {
@@ -68,8 +68,8 @@ describe('rateLimit 能力', () => {
     const ts = await createTestServer(server)
 
     try {
-      await ts.app.inject({ method: 'GET', url: '/limited' })
-      await ts.app.inject({ method: 'GET', url: '/limited' })
+      await ts.app.inject({ method: 'GET', url: '/limited/get' })
+      await ts.app.inject({ method: 'GET', url: '/limited/get' })
 
       expect(hits).toHaveLength(2)
       expect(hits[0]).toMatch(/^demo:ip:/)
