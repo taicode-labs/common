@@ -2,7 +2,8 @@
 
 一个基于 TypeScript 的现代化工具库集合，采用 Monorepo 架构管理，为不同运行环境提供开箱即用的工具函数和组件。
 
-> **📣 3.x 版本已发布！** 移除了所有 Catalyst 依赖，统一使用 shadcn UI。共享包边界见 [Common 产品设计](./product/README.md)。
+> **📣 4.x 正在 beta**：三个包统一为 `4.0.0-beta.88`，发布在 npm 的 `beta` dist-tag 上；`latest` 仍然是稳定版 `3.8.0`。
+> 安装 4.x 请显式写版本或 `@beta`（见[安装](#安装)）。4.0 是不兼容大版本，迁移看[从 3.x 迁移到 4.x](#-从-3x-迁移到-4x)。
 
 ## 🎯 项目定位
 
@@ -12,191 +13,315 @@
 - 🖥️ **Node.js 应用** - 服务端应用开发
 - 📦 **通用场景** - 任何 JavaScript/TypeScript 项目
 
-**3.x 定位变化**：
-- ✅ **专注业务逻辑共享** - 不再是 UI 组件库
-- ✅ **基于 shadcn UI** - UI 组件由各项目使用 shadcn
-- ✅ **轻量高效** - 减少依赖，优化包体积
+**4.x 定位**：
+
+- ✅ **共享业务逻辑与内核** - 业务项目不复制实现，只做适配
+- ✅ **声明式装配** - web 与 server 各有一套同构的 `define*` 单元内核（server 的单元是 store / config / client / service，web 是 store / client / service，再各自加路由），装配顺序、依赖校验、释放顺序都由框架负责
+- ✅ **视觉与交互规范由 common 拥有** - `ui` 是 shadcn 原语，`components` / `features` / `layout` 基于它组合
+- 🧪 **beta 阶段** - 4.x 尚未成为 `latest`，API 仍可能调整，生产项目请继续使用 3.8.0
 
 ## 📦 包结构
 
-本仓库采用 **Monorepo** 架构，使用 **npm workspaces** 管理，包含以下子包：
+本仓库采用 **Monorepo** 架构，使用 **pnpm workspaces + Turborepo** 管理，包含以下子包：
 
 | 包名 | 描述 | 适用环境 | 主要功能 | 版本 |
 |------|------|----------|----------|------|
-| [@taicode/common-base](./packages/base) | 基础工具库 | 浏览器 / Node.js | 防抖/节流、缓存、错误处理、日志、事件等 | 1.x |
-| [@taicode/common-web](./packages/web) | Web 专用工具库 | 浏览器 | React 业务组件、Hooks、Web API 封装 | 3.x |
-| [@taicode/common-server](./packages/server) | 服务端工具库 | Node.js | Redis 队列、Schema 验证、Fastify 集成 | 1.x |
+| [@taicode/common-base](./packages/base) | 基础工具库 | 浏览器 / Node.js | 防抖/节流、缓存、错误处理、日志、事件、模块图内核等 | `4.0.0-beta.88`（`beta`） |
+| [@taicode/common-web](./packages/web) | Web 专用工具库 | 浏览器 | 模块内核、shadcn 原语、业务组件、Hooks、Web API 封装 | `4.0.0-beta.88`（`beta`） |
+| [@taicode/common-server](./packages/server) | 服务端框架 | Node.js | 单元装配、路由与 OpenAPI、Redis 队列、Schema 约定 | `4.0.0-beta.88`（`beta`） |
+
+三个包**统一版本号**，一次 GitHub Release 一起发布。npm 上的稳定版 `latest` 目前是 `3.8.0`。
+
+工作区里还有两个不发布的目录：
+
+- `packages/skills` - 内部知识资产包（`private`），只参与构建检查，不发布到 NPM
+- `packages/demo` - 消费 `@taicode/common-web` 的 Vite 演示应用
 
 ### 包详细说明
 
 #### @taicode/common-base
 
-不依赖任何运行环境的通用工具库，包含：
+不依赖 React / Fastify 的通用工具库，按模块目录组织（每个模块都是独立子路径导出）：
 
-- **性能优化**: debounce, throttle
-- **缓存管理**: LRUCache, TTLCache, RingCache
-- **错误处理**: catchIt, CustomError
-- **日志工具**: logger
-- **事件系统**: EventEmitter
-- **流程控制**: FlowQueue, PollingQueue, BatchingBuffer
-- **工具函数**: color, number, object, string 等辅助函数
+| 模块 | 内容 |
+|------|------|
+| `disposer` | 资源释放管理（`Disposer`） |
+| `event-emitter` | 事件发射器（`EventEmitter`） |
+| `logger` | 日志工具（`Logger` / `logger`） |
+| `error` | 错误类型（`UserError` / `SystemError`，支持 `.define()` 绑定错误码） |
+| `service` | 服务基类（`Service`） |
+| `debounce` / `throttle` | TC39 Stage 3 方法装饰器，普通函数用 `debounceFn` / `throttleFn` |
+| `lru-cache` / `ttl-cache` / `ring-cache` | 缓存实现（`LruCache` / `TtlCache` / `RingCache`） |
+| `batching-buffer` | 批处理缓冲区（`BatchingBuffer`） |
+| `flow-queue` | 流程队列（`FlowQueue`） |
+| `catch` | 错误捕获（`catchIt`，返回 `{ value, error, isError() }`） |
+| `module` | 模块图内核：分层策略 + 依赖解析 + 生命周期顺序（`defineLayerPolicy` / `planModules` / `runModules`），web 与 server 内核共用同一份口径 |
+| `color` / `number` / `object` / `string` | 辅助函数 |
 
 #### @taicode/common-web
 
-基于 React 的 Web 应用开发工具，按能力域分层（与 `@taicode/common-server` 的目录风格一致）：
+基于 React 的 Web 应用工具，按能力域分层（与 `@taicode/common-server` 的目录风格一致）：
 
 | 目录 | 内容 |
 |------|------|
-| `core` | 模块内核：`defineClient` / `defineService` / `defineWeb` / `defineWebShell`、路由与挂载 |
+| `core` | 模块内核：`defineWeb` / `defineWebShell` / `defineStore` / `defineClient` / `defineService` / `defineRoute` / `defineGuard` / `defineSearch`，路由与挂载 |
 | `ui` | 无业务语义的 shadcn UI 原语（button、dialog、table……） |
 | `components` | 通用业务组件（筛选条、分页、列表操作、状态页……） |
 | `features` | 完整业务流程（登录、确认弹窗、输入确认） |
 | `services` | 注册进模块图的状态服务（access-control、cached-fetch） |
 | `hooks` | 浏览器 / React 能力 Hook（use-loading、use-mobile、use-offline） |
 | `utils` | 纯工具 / 通用封装（cache-api、side-cache、avatar……） |
-| `layout` | 应用外壳 |
+| `layout` | 应用外壳（app、dashboard） |
 
-每个能力的入口都在 `package.json` 里显式列出，没有通配符：`@taicode/common-web/core`、`@taicode/common-web/ui`、`@taicode/common-web/components/filter-bar`、`@taicode/common-web/features/signin`……
+每个能力的入口都在 `package.json` 的 `exports` 里**逐条显式列出**，没有通配符，也没有根导出：`@taicode/common-web/core`、`@taicode/common-web/ui`、`@taicode/common-web/components/filter-bar`、`@taicode/common-web/features/signin`、`@taicode/common-web/styles.css`……
 
-**UI 组件推荐**：业务 UI 直接从 `ui` 原语组合。共享库的包职责见 [Common 产品设计](./product/features/package-boundaries.md)。
+**UI 组件推荐**：业务 UI 优先用 `ui` 原语组合；共享库的包职责见 [Common 包边界](./product/features/package-boundaries.md)。
 
 #### @taicode/common-server
 
-Node.js 服务端开发工具，包含：
+Node.js 服务端框架，核心是「声明有哪些单元 + 路由」，再由入口消费同一份定义：
 
-- **消息队列**: RedisQueue
-- **数据验证**: Schema 验证工具
-- **框架集成**: Fastify 相关工具
+| 能力 | 入口 |
+|------|------|
+| 服务声明 | `defineServer` / `definePlugin` |
+| 单元定义 | `defineStore` / `defineConfig`（含 `defineConfig.from`）/ `defineClient` / `defineService` |
+| 路由 | `defineRouter`（配 `created` / `raw`） |
+| 进程入口 | `startServer`、`generateOpenApi`、`refreshConfig` |
+| 测试 | `createTestServer`、`silentLogger` |
+| 接口形状约定 | `@taicode/common-server/schema`（纯 zod 工厂：分页 / 排序 / 列表 / 区间 / 统计 / 模糊查询、`responseSchema`） |
+| Redis | `@taicode/common-server/redis`（`redisStore`、`RedisCache`、`createRedisClient`）、`@taicode/common-server/redis-queue`（`RedisQueueProvider` / `RedisQueueConsumer` / `RedisQueueBatchConsumer` 及对应 `defineRedisQueue*`） |
+
+完整写法见 [`defineServer` 应用开发与迁移指南](./product/designs/create-server/guide.md)。
 
 ## 🚀 快速开始
 
 ### 安装
 
-根据项目需求选择安装对应的包：
+4.x 只在 `beta` dist-tag 上，`npm install @taicode/common-web` 装到的仍是 3.8.0。要装 4.x：
 
 ```bash
-# 基础工具库（适用于所有项目）
-npm install @taicode/common-base
+# 跟着 beta 走（三包统一版本）
+pnpm add @taicode/common-base@beta @taicode/common-server@beta @taicode/common-web@beta
 
-# Web 工具库（React 项目）- 3.x 版本
-npm install @taicode/common-web@3.x
-
-# 服务端工具库（Node.js 项目）
-npm install @taicode/common-server
+# 或锁定确切版本
+npm install @taicode/common-web@4.0.0-beta.88
 ```
+
+`@taicode/common-base` 是 web / server 的 peer 依赖，用 web 或 server 时要一起装。
+`@taicode/common-server` 要求 Node.js >= 20。
 
 ### 使用示例
 
 #### 基础工具库 (@taicode/common-base)
 
 ```typescript
-// 防抖和节流
-import { debounce, throttle } from '@taicode/common-base'
+import { catchIt, debounceFn, logger, LruCache } from '@taicode/common-base'
 
-const debouncedFn = debounce((value: string) => {
-  console.log('搜索:', value)
-}, 300)
-
-// LRU 缓存
-import { LRUCache } from '@taicode/common-base'
-
-const cache = new LRUCache<string, number>(100)
-cache.set('key', 42)
-
-// 错误捕获
-import { catchIt } from '@taicode/common-base'
-
-const [result, error] = await catchIt(fetch('/api/data'))
-if (error) {
-  console.error('请求失败:', error)
+// 错误捕获：返回 { value, error, isError() }，不是元组
+const result = await catchIt(() => fetch('/api/data'))
+if (result.isError()) {
+  logger.error('请求失败', result.error)
+} else {
+  console.log('数据:', result.value)
 }
 
-// 日志工具
-import { logger } from '@taicode/common-base'
+// 缓存（键是 string，泛型是值的类型）
+const cache = new LruCache<number>(100)
+cache.set('key', 42)
+console.log(cache.get('key'))
+
+// 防抖：debounce / throttle 是 TC39 方法装饰器，普通函数用 debounceFn / throttleFn
+const onSearch = debounceFn((keyword: string) => {
+  console.log('搜索:', keyword)
+}, 300)
 
 logger.info('应用启动')
-logger.error('发生错误', { details: 'error info' })
 ```
 
-#### Web 工具库 (@taicode/common-web) - 3.x
+#### Web 工具库 (@taicode/common-web) - 4.x
+
+4.x 的 Web 应用由「模块内核 + 路由树」组成：client / service 是模块，页面是路由声明里的组件。
 
 ```typescript
-// Toast 通知
-import { Toaster } from '@taicode/common-web/components/toaster'
+// todos.service.ts —— 业务状态放在 service 里，组件只订阅
+import { defineService, ServiceStore } from '@taicode/common-web/core'
 
-Toaster.success('操作成功！')
-Toaster.error('发生错误！')
+export interface Todo {
+  readonly id: string
+  readonly title: string
+}
 
-// 加载按钮
-import { LoadingButton } from '@taicode/common-web/components/loading-button'
+export class TodosService extends ServiceStore<readonly Todo[]> {
+  private items: readonly Todo[] = []
 
-<LoadingButton loading={isLoading} onClick={handleClick}>
-  提交
-</LoadingButton>
+  protected build(): readonly Todo[] {
+    return this.items
+  }
 
-// 模块内核
-import { defineClient, defineService, defineWeb } from '@taicode/common-web/core'
+  add(title: string): void {
+    this.items = [...this.items, { id: crypto.randomUUID(), title }]
+    this.emit()
+  }
+}
 
-// UI 原语
-import { Button, Dialog } from '@taicode/common-web/ui'
+export const todos = defineService({ name: 'todos', create: () => new TodosService() })
 ```
 
-**UI 组件**：推荐使用 [shadcn/ui](https://ui.shadcn.com/)
+```tsx
+// page.tsx —— 组件通过 useCore 取 service，通过 useServiceState 订阅
+import { useCore, useServiceState } from '@taicode/common-web/core'
 
-```bash
-# 安装 shadcn CLI
-npx shadcn@latest init
+import type { App } from './app.js'
 
-# 添加组件
-npx shadcn@latest add button
-npx shadcn@latest add input
-npx shadcn@latest add table
+export function TodoPage() {
+  const { services, toaster } = useCore<App>()
+  const items = useServiceState(services.todos)
+
+  return (
+    <button onClick={() => { services.todos.add('新待办'); toaster.success('已添加') }}>
+      共 {items.length} 条
+    </button>
+  )
+}
 ```
+
+```typescript
+// app.ts —— 槽位与路由表就是组合根
+import { browserPlatform, defineRoute, defineWeb } from '@taicode/common-web/core'
+
+import { TodoPage } from './page.js'
+import { todos } from './todos.service.js'
+
+export const app = defineWeb(browserPlatform, {
+  services: [todos],
+  routes: [defineRoute({ path: '/', title: '待办', component: TodoPage })],
+})
+
+export type App = typeof app
+```
+
+```tsx
+// main.tsx —— 挂载到宿主容器
+import { mountWebApp } from '@taicode/common-web/core'
+
+import { app } from './app.js'
+
+const container = document.getElementById('root')
+if (container === null) throw new Error('缺少 #root 容器')
+
+void mountWebApp(app, { container, env: {} })
+```
+
+几点约定：
+
+- `defineWeb(platform, definition)` 第一个参数是宿主平台：浏览器传 `browserPlatform`，SSR / 测试传 `createMemoryPlatform()`
+- 路由组件不是模块，不进模块图：本节点数据由 props 注入（`params` / `search` / `data`），完整 core 用 `useCore()`
+- 地址策略固定为 history，宿主需要提供 SPA fallback
+- Toaster 由内核在根上挂一次，业务调 `useCore().toaster`（或模块 `create` 里的 `ctx.toaster`），不要自己在 shell 里再渲染
+- 样式需要引入 `@taicode/common-web/styles.css`（Tailwind v4，`@source` 指向 `packages/web/source`）；可直接照 `packages/demo/source/styles.css` 抄
+- 示例沿用仓库内部的导入风格（相对导入带 `.js` 后缀）；你的宿主用 bundler 解析时写不写后缀都可以
 
 #### 服务端工具库 (@taicode/common-server)
 
 ```typescript
-// Schema 验证
-import { createSchema } from '@taicode/common-server'
+// server.ts —— 只做声明：不连接、不 listen、不读库
+import { z } from 'zod'
+import { created, defineRouter, defineServer, defineService } from '@taicode/common-server'
 
-const userSchema = createSchema({
-  name: { type: 'string', minLength: 1 },
-  age: { type: 'number', minimum: 0 }
+const todo = defineService({
+  name: 'todo',
+  create: () => {
+    const items: string[] = []
+    return {
+      list: () => items,
+      add: (title: string) => { items.push(title); return title },
+    }
+  },
 })
 
-// Redis 队列
-import { RedisQueue } from '@taicode/common-server'
+const listTodoRoute = defineRouter({
+  method: 'GET',
+  path: '/todos',
+  operationId: 'listTodo',
+  summary: '列出待办',
+  tags: ['todo'],
+  access: 'public',
+  uses: [todo] as const,
+  response: z.array(z.string()),
+  handler: (_request, ctx) => ctx.services.todo.list(),
+})
 
-const queue = new RedisQueue(redisClient)
-await queue.enqueue('task-queue', { data: 'value' })
+const createTodoRoute = defineRouter({
+  method: 'POST',
+  path: '/todos',
+  operationId: 'createTodo',
+  summary: '创建待办',
+  tags: ['todo'],
+  access: 'public',
+  uses: [todo] as const,
+  request: { body: z.object({ title: z.string().min(1) }) },
+  response: z.string(),
+  status: 201,                                        // 返回 created(...) 时必须写，否则文档写 200
+  handler: async (request, ctx) => created(ctx.services.todo.add(request.body.title)),
+})
+
+export const server = defineServer({
+  app: { service: 'todo-demo', title: 'Todo Demo', version: '0.1.0' },
+  stores: [],
+  configs: [],
+  services: [todo],
+  routes: [listTodoRoute, createTodoRoute],
+})
 ```
 
-## 🔄 从 2.x 迁移到 3.x
+```typescript
+// index.ts —— 进程入口只有一行 startServer
+import { startServer } from '@taicode/common-server'
 
-**主要变化**：
-1. ❌ 移除所有 Catalyst 组件
-2. ✅ 使用 shadcn UI 替代
-3. ✅ 保留业务逻辑组件
+import { server } from './server.js'
 
-**迁移步骤**：
+await startServer(server)
+```
+
+```typescript
+// build/openapi-gen.ts —— 构建期出文档：不建 Fastify、不读 env、不构造任何单元
+import { generateOpenApi } from '@taicode/common-server'
+
+import { server } from '../server.js'
+
+const document = await generateOpenApi(server)
+```
+
+- `response` 是**数据本身**的 schema，信封（`{ status, message, data }`）由框架统一套
+- 内置系统路由（`GET /`、`/health`、`/system/openapi`、`/system/info`、`/system/health`）由框架注册，应用不要再定义同名路由
+- `access` 必填：`'public'` / `'authenticated'` / `{ roles: [...] }` / `{ securityCode: true }` / `{ ignorePermission: true }`
+
+## 🔄 从 3.x 迁移到 4.x
+
+4.0 是**不兼容大版本**，web 与 server 都换了装配方式：
+
+- **server**：从「Fastify 插件 / 自建 app.ts」改为 `defineServer` 声明单元 + `defineRouter` 声明路由，内置 auth / CORS / cookie / 信封 / OpenAPI
+- **web**：从扁平路由与 Provider 改为模块内核（`defineWeb` / `defineStore` / `defineClient` / `defineService`）+ 路由 v2（`defineRoute` / `defineGuard` / `defineSearch`），顶层导出按能力域拆分、`exports` 逐条显式化
+
+迁移正文只维护在一处，这里不复述，直接看指南：
+
+| 场景 | 指南 |
+|------|------|
+| 服务端迁移（顺序、能力接管、常见坑） | [`product/designs/create-server/guide.md`](./product/designs/create-server/guide.md)（§12 迁移顺序、§13 常见坑） |
+| Web 内核与迁移步骤 | [`packages/web/docs/module-kernel.md`](./packages/web/docs/module-kernel.md) §10（迁移方案）；§9 是 4.x 公共 API 变更清单 |
+
+安装 beta：
+
 ```bash
-# 1. 升级到 3.x
-npm install @taicode/common-web@3.x
-
-# 2. 初始化 shadcn（如未安装）
-npx shadcn@latest init
-
-# 3. 根据迁移指南替换组件
+pnpm add @taicode/common-web@4.0.0-beta.88 @taicode/common-server@4.0.0-beta.88
 ```
-
-**产品与包边界文档**：[product/](./product/)
 
 ## 🛠️ 开发
 
 ### 环境要求
 
-- Node.js >= 18
-- npm >= 8
+- Node.js >= 20（`@taicode/common-server` 的 `engines`；base / web 为 >= 16）
+- pnpm 12.x（见根 `package.json` 的 `packageManager`）
 
 ### 克隆仓库
 
@@ -207,62 +332,49 @@ cd common
 
 ### 安装依赖
 
-本项目使用 npm workspaces 管理依赖，在根目录安装即可：
+在根目录安装即可（pnpm workspace）：
 
 ```bash
-npm install --legacy-peer-deps
+pnpm install
 ```
 
-### 开发流程
+### 常用命令
 
-#### 1. 开发模式
-
-在对应的包目录启动开发模式（实时编译）：
+根目录用 Turborepo 统一驱动：
 
 ```bash
-# 开发 common-base
-cd packages/base
-npm run dev
+pnpm build      # 构建全部包
+pnpm lint       # ESLint（base / server 的 lint 含 tsc --noEmit）
+pnpm typecheck  # 类型检查
+pnpm test       # 跑全部单测（turbo run test:ci）
+```
 
-# 开发 common-web
+单包操作：
+
+```bash
+cd packages/base
+pnpm dev        # 实时编译（tsc --watch）
+pnpm build      # 构建到 output/
+pnpm test       # base：vitest run
+pnpm typecheck
+
+# 或从根目录按包过滤
+pnpm --filter @taicode/common-web build
+```
+
+- 构建产物输出到各包的 `output/` 目录
+- CI 的单测作业带 `redis:7-alpine` 服务容器（server 的队列测试要用，见 `.github/workflows/dev-check.yml`）
+- web 的 `pnpm test` 是 vitest 监听模式，一次跑完用 `pnpm test:run` 或根目录的 `pnpm test`
+
+### 发布（本地）
+
+日常不需要手动 `npm publish`：版本由 GitHub Release 触发 CI 发布（见[版本管理](#-版本管理)）。
+要本地验证打包产物：
+
+```bash
 cd packages/web
-npm run dev
-
-# 开发 common-server
-cd packages/server
-npm run dev
-```
-
-#### 2. 构建
-
-构建指定包：
-
-```bash
-cd packages/base
-npm run build
-```
-
-构建产物输出到各包的 `output/` 目录。
-
-#### 3. 测试
-
-运行单元测试：
-
-```bash
-cd packages/base
-npm test
-
-# 或运行测试监听模式
-npm run test:watch
-```
-
-#### 4. 发布
-
-各包独立发布到 npm：
-
-```bash
-cd packages/base
-npm publish
+pnpm build
+pnpm pack:local   # 产物写到仓库根的 .local-packages/
 ```
 
 ### 目录结构
@@ -270,50 +382,61 @@ npm publish
 ```text
 common/
 ├── packages/
-│   ├── base/           # 基础工具库
-│   │   ├── source/     # 源代码
-│   │   ├── output/     # 构建产物
+│   ├── base/                 # 基础工具库
+│   │   ├── source/           # 源代码
+│   │   ├── output/           # 构建产物
 │   │   └── package.json
-│   ├── web/            # Web 工具库 (3.x)
-│   │   ├── source/
+│   ├── web/                  # Web 工具库
+│   │   ├── source/           # core / ui / components / features / services / hooks / utils / layout
+│   │   ├── docs/             # 内核设计与迁移文档（module-kernel.md 等）
+│   │   ├── styles.css        # 对外样式入口
 │   │   ├── output/
 │   │   └── package.json
-│   └── server/         # 服务端工具库
-│       ├── source/
-│       ├── output/
-│       └── package.json
-├── playground/         # 示例和测试项目
-├── docs/               # 文档
-│   ├── MIGRATION-3.x.md   # 3.x 迁移指南
-│   └── FAQ.md             # 常见问题
-├── product/            # 产品管理文档
-│   ├── designs/        # 设计文档
-│   ├── reports/        # 分析报告
-│   └── tasks.md        # 任务管理
-├── package.json        # 根 package.json
+│   ├── server/               # 服务端框架
+│   │   ├── source/           # core / http/schema / redis
+│   │   ├── demo/             # 可运行的最小服务端样例
+│   │   ├── output/
+│   │   └── package.json
+│   ├── demo/                 # Vite 演示应用（消费 common-web）
+│   └── skills/               # 内部知识资产（不发布）
+├── product/                  # 产品与设计文档
+│   ├── designs/              # 设计文档（create-server/ 等）
+│   ├── features/             # 能力规格（包边界、operationId……）
+│   ├── plans/ research/ roadmaps/
+│   └── README.md
+├── scripts/
+│   └── release.sh            # 校验版本一致性并创建 GitHub Release
+├── .github/workflows/        # CI（dev-check.yml / npm-publish.yml）
+├── turbo.json
+├── pnpm-workspace.yaml
+├── package.json              # 根 package.json（私有，不发布）
 └── README.md
 ```
 
 ### 技术栈
 
-- **语言**: TypeScript 5.x
+- **语言**: TypeScript 5.x（严格模式）
 - **构建工具**: tsc (TypeScript Compiler)
 - **测试框架**: Vitest
-- **包管理**: npm workspaces
-- **代码风格**: 使用 TypeScript 严格模式
+- **包管理**: pnpm workspaces + Turborepo
+- **Web 路由引擎**: TanStack Router（`~` 锁定 minor，由内核封装）
+- **Schema**: zod（server 的 `defineRouter` / `schema` 出口）
 
-## 🎮 Playground
+## 🎮 Demo
 
-本仓库包含一个 Playground 项目，用于本地测试和演示各个包的功能：
+本仓库有两个可运行的样例，用来本地验证各包的能力：
 
 ```bash
-cd playground
-npm run dev
+# Web：Vite 演示应用（含 mock /api/todos 接口）
+cd packages/demo
+pnpm dev
+
+# 服务端：启动 → 打一圈请求 → 刷新配置 → 出 OpenAPI → 关停
+cd packages/server
+pnpm run demo        # 先 build，再用 node 直接跑 demo/main.ts
 ```
 
-访问 <http://localhost:3000> 查看演示效果。
-
-Playground 是一个基于 Vite 的 SSR 项目，展示了如何在实际项目中使用这些工具库。
+`packages/demo` 展示了完整用法：`defineWeb` 组合根、`defineService` + `ServiceStore`、路由 v2（可选参数 / search / loader / 嵌套布局）、shell、i18n、HMR 原地重装配。`packages/server/demo` 展示了 `defineServer` + `defineRouter` + 能力接管（`override: auth`）+ 配置热更新 + `generateOpenApi`。
 
 ## 📝 版本管理
 
@@ -321,51 +444,54 @@ Playground 是一个基于 Vite 的 SSR 项目，展示了如何在实际项目�
 
 ### 当前版本
 
-| 包 | 版本 | 状态 |
+| 包 | `beta` dist-tag | `latest` dist-tag |
 |---|------|------|
-| common-base | 3.x | 稳定 |
-| common-web | 3.x | 稳定 |
-| common-server | 3.x | 稳定 |
+| common-base | `4.0.0-beta.88` | `3.8.0` |
+| common-web | `4.0.0-beta.88` | `3.8.0` |
+| common-server | `4.0.0-beta.88` | `3.8.0` |
 
 ### 发布流程
 
-#### 方法 1: 使用自动化脚本（推荐）
+发布由 GitHub Release 触发，**不要手动 `npm publish`**：
 
-项目提供了自动化发布脚本，简化发布流程：
-
-```bash
-# 一次发布三个包
-./scripts/release.sh 3.2.0
-```
-
-脚本会自动：
-
-1. 检查三个包版本号一致
-2. 检查当前提交已推送到 `main`
-3. 创建 `vX.Y.Z` GitHub Release
-4. 触发 GitHub Actions，通过 OIDC 发布三个包到 NPM
-
-#### 方法 2: 手动发布
+1. 改 `packages/{base,server,web}/package.json` 三处 `version`（必须一致）
+2. 提交到 `main` 并推送
+3. 创建 GitHub Release：
 
 ```bash
-# 使用统一版本创建 GitHub Release
-gh release create v3.2.0 --target main --title "Common 3.2.0" --generate-notes
+# 预发布（4.x beta）：只占 npm 的 beta dist-tag
+gh release create v4.0.0-beta.88 --prerelease --target main --title "Common 4.0.0-beta.88" --generate-notes
+
+# 稳定版：占 latest
+gh release create v4.1.0 --target main --title "Common 4.1.0" --generate-notes
 ```
+
+4. `.github/workflows/npm-publish.yml` 被 `release: published` 触发：校验 tag 与三个包的 `package.json` 版本一致 → 构建 → 按包发布
+5. dist-tag 由版本号推导：带预发布后缀（`4.0.0-beta.88`）→ `--tag beta`；不带后缀 → `latest`
+
+第 3 步可以用仓库脚本代劳，它要求当前分支是 `main`、工作区干净、HEAD 与 `origin/main` 一致，并校验三个包版本、tag 不存在，预发布版本还会自动加 `--prerelease`：
+
+```bash
+./scripts/release.sh 4.0.0-beta.88
+```
+
+**`latest` 只由稳定版 release 推动**：beta 发布不会改动 `latest`，所以下游 `npm install @taicode/common-web` 继续拿到 3.8.0，直到发布一个不带预发布后缀的版本。
 
 ### 版本号规范
 
 遵循 [语义化版本](https://semver.org/lang/zh-CN/) 规范：
 
-- **MAJOR**: 不兼容的 API 修改（如 3.x 移除 Catalyst）
+- **MAJOR**: 不兼容的 API 修改（4.0 换了 server 装配方式与 web 路由 / 模块内核）
 - **MINOR**: 向下兼容的功能性新增
 - **PATCH**: 向下兼容的问题修正
+- **预发布**: `X.Y.Z-beta.N`，发到 `beta` dist-tag
 
 ### GitHub Actions 自动化
 
 本项目使用 GitHub Actions 实现 CI/CD：
 
-- **Lint & Test**: 自动运行代码检查和测试（每次 push 和 PR）
-- **自动发布**: 发布 `vX.Y.Z` GitHub Release 后自动发布三个 NPM 包
+- **Lint & Test**（`dev-check.yml`）：每次 push / PR 跑 ESLint、类型检查、单测（带 Redis 服务容器）、构建检查
+- **自动发布**（`npm-publish.yml`）：发布 GitHub Release 后校验版本一致性并发布三个 NPM 包
 
 详细说明请参考 [GitHub Actions 工作流文档](./.github/workflows/README.md)。
 
@@ -374,15 +500,23 @@ gh release create v3.2.0 --target main --title "Common 3.2.0" --generate-notes
 ### 主要文档
 
 - [Common 产品设计](./product/README.md) - 共享库边界与演进路径
-- [包边界](./product/features/package-boundaries.md) - base、server、web 和 skills 的职责
+- [Common 包边界](./product/features/package-boundaries.md) - base、server、web 和 skills 的职责
+- [operationId 规范](./product/features/operation-id.md) - 路由命名与权限目录校验
 
-### API 文档
+### 分职责的指南
 
-详细 API 文档和使用说明请查看各个子包的文档：
+| 主题 | 文档 |
+|------|------|
+| 服务端应用开发与迁移 | [`product/designs/create-server/guide.md`](./product/designs/create-server/guide.md) |
+| 服务端设计规范（为什么这样设计） | [`product/designs/create-server/design.md`](./product/designs/create-server/design.md) |
+| Web 模块内核、路由 v2、迁移方案 | [`packages/web/docs/module-kernel.md`](./packages/web/docs/module-kernel.md) |
+| Web 设计语言 | [`product/features/web-design-language.md`](./product/features/web-design-language.md) |
+| Web 设计 token | [`packages/web/docs/design-tokens.md`](./packages/web/docs/design-tokens.md) |
 
-- [common-base 文档](./packages/base/README.md) - 查看所有基础工具的详细用法
-- [common-web 文档](./packages/web/README.md) - Web 组件和 Hooks
-- [common-server 文档](./packages/server/README.md) - 服务端工具
+### 子包文档
+
+- [common-base 文档](./packages/base/README.md) - 基础工具的安装与使用
+- common-web / common-server 目前没有独立 README，最新用法以 `core` / `defineServer` 的源码注释与上面两份指南为准
 
 ### 主要模块说明
 
@@ -390,47 +524,56 @@ gh release create v3.2.0 --target main --title "Common 3.2.0" --generate-notes
 
 | 模块 | 说明 |
 |------|------|
-| `batching-buffer` | 批处理缓冲区 |
-| `catch` | 错误捕获工具 |
+| `batching-buffer` | 批处理缓冲区（`BatchingBuffer`） |
+| `catch` | 错误捕获工具（`catchIt`，返回 `{ value, error, isError() }`） |
 | `color` | 颜色处理工具 |
-| `debounce` | 防抖函数 |
-| `throttle` | 节流函数 |
-| `disposer` | 资源释放管理 |
-| `error` | 自定义错误类 |
-| `event-emitter` | 事件发射器 |
-| `flow-queue` | 流程队列 |
-| `logger` | 日志工具 |
-| `lru-cache` | LRU 缓存 |
-| `ttl-cache` | TTL 缓存 |
-| `ring-cache` | 环形缓存 |
-| `polling-queue` | 轮询队列 |
-| `service` | 服务基类 |
+| `debounce` | 防抖（装饰器 `debounce`，普通函数 `debounceFn`） |
+| `throttle` | 节流（装饰器 `throttle`，普通函数 `throttleFn`） |
+| `disposer` | 资源释放管理（`Disposer`） |
+| `error` | 错误类型（`UserError` / `SystemError`，支持 `.define()` / `.is()`） |
+| `event-emitter` | 事件发射器（`EventEmitter`） |
+| `flow-queue` | 流程队列（`FlowQueue`） |
+| `logger` | 日志工具（`Logger` / `logger`） |
+| `lru-cache` | LRU 缓存（`LruCache`） |
+| `ttl-cache` | TTL 缓存（`TtlCache`） |
+| `ring-cache` | 环形缓存（`RingCache`） |
+| `module` | 模块图内核（`defineLayerPolicy` / `planModules` / `runModules`） |
+| `service` | 服务基类（`Service`） |
 | `number/object/string` | 辅助工具函数 |
 
 #### common-web 主要模块
 
 | 子路径 | 说明 |
 |------|------|
-| `core` | 模块内核与路由（`defineClient` / `defineService` / `defineWeb` / `useServiceState`） |
+| `core` | 模块内核与路由 v2（`defineWeb` / `defineWebShell` / `defineStore` / `defineClient` / `defineService` / `defineRoute` / `defineGuard` / `defineSearch`、`useCore` / `useServiceState` / `useNavigate` / `Link`） |
+| `styles.css` | 对外样式入口（Tailwind v4） |
 | `ui` | shadcn UI 原语 |
 | `components/loading-button` | 带加载状态的按钮 |
-| `components/toaster` | Toast 通知（基于 sonner） |
+| `components/toaster` | 捕获异步错误并提示的容器组件（提示本身用 `core` 的 `toaster`） |
 | `components/filter-bar` | 聚合条件筛选条 |
 | `components/page-state` / `components/pagination` / `components/list-actions` | 列表页常用块 |
+| `components/data-table` / `components/form-dialog` / `components/json-view` | 通用表格、表单弹窗、JSON 查看 |
 | `features/signin` | 登录流程（含 `SigninDialogService` 组件契约） |
 | `features/confirm-dialog` / `features/input-confirm` | 确认交互 |
 | `services/access-control` / `services/cached-fetch` | 可订阅状态服务 |
 | `hooks/use-loading` / `hooks/use-mobile` / `hooks/use-offline` | 常用 Hook |
 | `utils/cache-api` / `utils/side-cache` | 浏览器缓存封装 |
+| `layout/app` / `layout/dashboard` | 应用外壳 |
 
-已移除：`useObserver` / MobX、`ServiceProvider` / `useService`（改用 `defineService` + `subscribe` / `snapshot`）、Catalyst 组件（改用 `ui` 原语）。
+已移除：`ServiceProvider` / `useService` / `useLocalService`、`useObserver` 与 MobX 依赖（改用 `defineService` + `useServiceState`）、Catalyst 组件（改用 `ui` 原语）。
 
 #### common-server 主要模块
 
-| 模块 | 说明 |
+| 子路径 / 导出 | 说明 |
 |------|------|
-| `redis-queue` | Redis 队列实现 |
-| `schema` | 数据验证 Schema |
+| `defineServer` / `definePlugin` | 服务定义：单元槽位 + 路由 + 插件 |
+| `defineStore` / `defineConfig` / `defineClient` / `defineService` | 四层单元（`defineConfig.from` 只声明值从哪来） |
+| `defineRouter` / `created` / `raw` | 路由声明与响应构造 |
+| `startServer` / `refreshConfig` / `generateOpenApi` | 进程入口、配置手动刷新、构建期出文档 |
+| `createTestServer` / `silentLogger` | 测试装配 |
+| `@taicode/common-server/schema` | zod 形状约定（分页 / 排序 / 列表 / 区间 / 统计 / 模糊查询、`responseSchema`） |
+| `@taicode/common-server/redis` | `redisStore`、`RedisCache`、`createRedisClient` |
+| `@taicode/common-server/redis-queue` | `RedisQueueProvider` / `RedisQueueConsumer` / `RedisQueueBatchConsumer`、`defineRedisQueue*` |
 
 ## 🤝 贡献
 
@@ -448,10 +591,10 @@ gh release create v3.2.0 --target main --title "Common 3.2.0" --generate-notes
 
 在提交代码前，请确保：
 
-- ✅ 代码通过 TypeScript 类型检查
-- ✅ 所有单元测试通过
+- ✅ 代码通过 TypeScript 类型检查（`pnpm typecheck`）
+- ✅ 所有单元测试通过（`pnpm test`）
 - ✅ 已添加相应的单元测试（如果适用）
-- ✅ 遵循项目的代码风格
+- ✅ 遵循项目的代码风格（`pnpm lint`）
 - ✅ 更新了相关文档
 
 ### Commit 消息规范
@@ -481,30 +624,23 @@ gh release create v3.2.0 --target main --title "Common 3.2.0" --generate-notes
 ```bash
 feat(base): 添加 TTL 缓存功能
 fix(web): 修复 Toast 组件样式问题
-docs(web): 更新 3.x 迁移指南
-refactor(web): 移除 Catalyst 依赖，迁移到 shadcn UI
+docs(web): 更新模块内核迁移指南
+refactor(web): 移除 MobX 依赖，改为 useServiceState
+feat(server): defineRouter 支持 rateLimit 规则
 test(base): 为 debounce 添加单元测试
 ```
 
-## 📊 3.x 迁移状态
+## 📊 历史：3.x 迁移（已完成）
 
-### 项目迁移情况
+3.x 移除了全部 Catalyst 组件、改用 shadcn UI，三个业务项目已全量迁移完成：
 
-| 项目 | 状态 | 完成时间 | 备注 |
-|------|------|----------|------|
-| **Release** | ✅ 完成 | 2026-02-09 | 零 Catalyst 引用 |
-| **Account** | ✅ 完成 | 2026-02-07 | 零 Catalyst 引用 |
-| **Expense** | ✅ 完成 | 2026-02-10 | 71 处 → 0 处 |
+| 项目 | 状态 | 完成时间 |
+|------|------|----------|
+| Release | ✅ 完成 | 2026-02-09 |
+| Account | ✅ 完成 | 2026-02-07 |
+| Expense | ✅ 完成 | 2026-02-10 |
 
-**总结**：🎉 所有 Taicode 项目已完成 3.x 迁移！
-
-### 技术成果
-
-- ✅ 移除 27 个 Catalyst 组件
-- ✅ 迁移到 shadcn UI（基于 Radix UI）
-- ✅ 移除 @headlessui/react 依赖
-- ✅ 包体积优化（平均减少 40-50%）
-- ✅ 视觉风格统一（所有项目）
+技术结果：移除 27 个 Catalyst 组件、改用 shadcn UI（基于 Radix UI）、视觉风格统一。4.x 在此基础上把 web 换成模块内核与路由 v2。
 
 ## 📄 许可证
 
@@ -512,5 +648,5 @@ MIT
 
 ---
 
-**更新时间**: 2026-02-10  
-**当前版本**: common-web 3.x | common-base 1.x | common-server 1.x
+**更新时间**: 2026-12-06  
+**当前版本**: common-base / common-web / common-server `4.0.0-beta.88`（`beta`）｜稳定版 `3.8.0`（`latest`）
