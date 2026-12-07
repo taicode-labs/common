@@ -8,9 +8,9 @@
 
 - 先读取现有路由树、布局和页面邻近实现，再新增页面或 route guard。
 - 页面放在 `pages`，应用壳、导航和认证放在 `base`，跨页面状态放在明确的 service。
-- 用户态和管理态必须使用两棵路由树：`/manage/*` 只放管理页面并使用 `DashboardLayout`；
-  `/` 下的页面属于用户侧，登录后的工作台优先使用 `UserWorkspaceLayout`，公开站点使用
-  `AppUserLayout`。不得用角色判断把两种页面混在同一命名空间。
+- 用户态和管理态必须使用两棵路由树：`/manage/*` 只放管理页面并使用 `ManageLayout`；
+  `/` 下的用户页面使用 `WorkspaceLayout`，公开站点与认证入口使用应用自带的轻量壳。
+  不得用角色判断把两种页面混在同一命名空间。
 - 浏览器路径只表达稳定的页面和功能分类。业务实体主键、运行 ID、版本、筛选、分页和视图
   模式进入 typed route search，禁止新增 `/users/:id`、`/manage/projects/:projectId`
   这类把未知值放在直达路径上的路由；详情功能使用静态子路径加具名 query，例如
@@ -73,8 +73,8 @@ if (result.isError()) {
 - 使用语义化 token，不要硬编码颜色来代表状态，例如 success、warning、danger 必须来自项目设计系统 token。
 - 图标按钮必须提供 `aria-label` 或可见文本；表单错误要关联字段，弹窗要接管焦点和关闭后恢复焦点。
 - 表格、表单和操作区必须保证窄屏和键盘操作可用；移动端优先时要重新设计操作列。
-- 复杂页面优先遵循项目已有 layout（`UserWorkspaceLayout` / `AppUserLayout` /
-  `DashboardLayout` / `LandingLayout` / `SignLayout`），避免重复堆叠顶层结构。用户
+- 复杂页面优先遵循项目已有 layout（`WorkspaceLayout` / `ManageLayout` /
+  `LandingLayout` / `SignLayout`），避免重复堆叠顶层结构。用户
   工作台的独立模块用 `SurfaceCard` 组织；外壳和页面分区不得再画第二层卡片边框。
 
 #### `catchIt`、Service 与 Toaster 的边界

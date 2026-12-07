@@ -6,7 +6,7 @@ import { defineWeb } from '../../core/app.js'
 import { mountWebApp } from '../../core/mount.js'
 import { browserPlatform } from '../../core/platform.js'
 import { defineRoute } from '../../core/route.js'
-import { UserWorkspaceLayout, UserWorkspacePageActions } from './index.js'
+import { WorkspaceLayout, WorkspacePageActions } from './index.js'
 
 beforeAll(() => {
   for (const [name, value] of [
@@ -32,10 +32,10 @@ const navigationItems = [
   { title: '项目', url: '/projects' },
 ]
 
-describe('UserWorkspaceLayout', () => {
+describe('WorkspaceLayout', () => {
   it('组合横向产品导航、工作区、全局动作、路由面包屑和内容画布', () => {
     const { container } = render(
-      <UserWorkspaceLayout
+      <WorkspaceLayout
         brand={<span>蓄能</span>}
         workspace={<button type="button">个人空间</button>}
         navigationItems={navigationItems}
@@ -45,21 +45,21 @@ describe('UserWorkspaceLayout', () => {
         activePath="/activity"
       >
         <section aria-label="活动内容">内容</section>
-      </UserWorkspaceLayout>,
+      </WorkspaceLayout>,
     )
 
     expect(screen.getByRole('button', { name: '个人空间' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '搜索' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '连接代理' })).toBeInTheDocument()
-    expect(screen.getByRole('navigation', { name: '用户中心导航' })).toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: '工作区导航' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '活动' })).toHaveAttribute('aria-current', 'page')
     expect(container.querySelector('[data-slot="sidebar-inset"]')).not.toBeInTheDocument()
     expect(container.querySelector('header')).toHaveClass('sticky')
-    expect(container.querySelector('[data-slot="user-workspace-content"]'))
+    expect(container.querySelector('[data-slot="workspace-content"]'))
       .toHaveClass('rounded-(--radius-ui-lg)')
-    expect(container.querySelector('[data-slot="user-workspace-content"]'))
+    expect(container.querySelector('[data-slot="workspace-content"]'))
       .toHaveClass('bg-background')
-    expect(container.querySelector('[data-slot="user-workspace-content"] > div'))
+    expect(container.querySelector('[data-slot="workspace-content"] > div'))
       .toHaveClass('pt-4')
     expect(screen.getByRole('region', { name: '活动内容' })).toBeInTheDocument()
   })
@@ -74,13 +74,13 @@ describe('UserWorkspaceLayout', () => {
           path: '/activity',
           title: '活动',
           component: () => (
-            <UserWorkspaceLayout
+            <WorkspaceLayout
               brand={<span>蓄能</span>}
               navigationItems={navigationItems}
               breadcrumbTranslateTitle={title => title === '活动' ? 'Activity' : title}
             >
               <section aria-label="活动内容">内容</section>
-            </UserWorkspaceLayout>
+            </WorkspaceLayout>
           ),
         }),
       ],
@@ -94,14 +94,14 @@ describe('UserWorkspaceLayout', () => {
 
   it('分区入口可用独立激活前缀保持高亮', () => {
     render(
-      <UserWorkspaceLayout
+      <WorkspaceLayout
         brand={<span>蓄能</span>}
         navigationItems={navigationItems}
         activePath="/account/preferences"
         breadcrumb={false}
       >
         <section>内容</section>
-      </UserWorkspaceLayout>,
+      </WorkspaceLayout>,
     )
 
     expect(screen.getByRole('link', { name: '账号' })).toHaveAttribute('aria-current', 'page')
@@ -110,37 +110,37 @@ describe('UserWorkspaceLayout', () => {
 
   it('把页面级操作渲染到面包屑同一行的右侧', () => {
     const { container } = render(
-      <UserWorkspaceLayout
+      <WorkspaceLayout
         brand={<span>蓄能</span>}
         navigationItems={navigationItems}
         breadcrumb={<span>API Key</span>}
         activePath="/account/api-keys"
       >
-        <UserWorkspacePageActions>
+        <WorkspacePageActions>
           <button type="button">创建 API Key</button>
-        </UserWorkspacePageActions>
+        </WorkspacePageActions>
         <section>内容</section>
-      </UserWorkspaceLayout>,
+      </WorkspaceLayout>,
     )
 
     const breadcrumbRow = screen.getByText('API Key').parentElement?.parentElement
     expect(breadcrumbRow).toContainElement(screen.getByRole('button', { name: '创建 API Key' }))
     expect(breadcrumbRow).toHaveClass('h-8')
     expect(breadcrumbRow).not.toHaveClass('min-h-7')
-    expect(container.querySelector('[data-slot="user-workspace-content"] button'))
+    expect(container.querySelector('[data-slot="workspace-content"] button'))
       .toHaveTextContent('创建 API Key')
   })
 
   it('没有页面操作时面包屑行仍保持固定高度', () => {
     render(
-      <UserWorkspaceLayout
+      <WorkspaceLayout
         brand={<span>蓄能</span>}
         navigationItems={navigationItems}
         breadcrumb={<span>API Key</span>}
         activePath="/account/api-keys"
       >
         <section>内容</section>
-      </UserWorkspaceLayout>,
+      </WorkspaceLayout>,
     )
 
     const breadcrumbRow = screen.getByText('API Key').parentElement?.parentElement

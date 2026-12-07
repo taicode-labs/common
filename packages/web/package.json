@@ -1,6 +1,6 @@
 {
   "name": "@taicode/common-web",
-  "version": "4.0.0-beta.107",
+  "version": "4.0.0-beta.108",
   "author": "Alain",
   "license": "ISC",
   "description": "",
@@ -282,21 +282,13 @@
       "types": "./output/layout/index.d.ts",
       "default": "./output/layout/index.js"
     },
-    "./layout/app": {
-      "types": "./output/layout/app/index.d.ts",
-      "default": "./output/layout/app/index.js"
+    "./layout/manage": {
+      "types": "./output/layout/manage/index.d.ts",
+      "default": "./output/layout/manage/index.js"
     },
-    "./layout/app-user": {
-      "types": "./output/layout/app-user/index.d.ts",
-      "default": "./output/layout/app-user/index.js"
-    },
-    "./layout/dashboard": {
-      "types": "./output/layout/dashboard/index.d.ts",
-      "default": "./output/layout/dashboard/index.js"
-    },
-    "./layout/user-workspace": {
-      "types": "./output/layout/user-workspace/index.d.ts",
-      "default": "./output/layout/user-workspace/index.js"
+    "./layout/workspace": {
+      "types": "./output/layout/workspace/index.d.ts",
+      "default": "./output/layout/workspace/index.js"
     }
   },
   "files": [

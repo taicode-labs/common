@@ -13,7 +13,7 @@ import { BreadcrumbProvider } from '../../features/breadcrumb/index.js'
 import { SidebarInset, SidebarProvider } from '../../ui/sidebar.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 
-export interface DashboardShellProps {
+export interface ManageShellProps {
   sidebar: ReactNode
   header?: ReactNode
   children: ReactNode
@@ -23,10 +23,10 @@ export interface DashboardShellProps {
 }
 
 /**
- * DashboardShell — 带 SidebarProvider 的完整 Dashboard 布局壳
+ * ManageShell — 带 SidebarProvider 的完整管理台布局壳
  * 包含响应式侧边栏 + 内容区，开箱即用
  */
-export function DashboardShell(props: DashboardShellProps) {
+export function ManageShell(props: ManageShellProps) {
   const { sidebar, header, children, sidebarWidth, headerHeight, className } = props
 
   const style = {
@@ -51,7 +51,7 @@ export function DashboardShell(props: DashboardShellProps) {
   )
 }
 
-export interface DashboardLayoutProps {
+export interface ManageLayoutProps {
   /** 侧栏节点，通常 <DashboardSidebar .../> */
   sidebar: ReactNode
   /** 顶栏节点，通常 <DashboardSiteHeader .../> */
@@ -74,13 +74,13 @@ export interface DashboardLayoutProps {
 }
 
 /**
- * Dashboard 布局组合件。
+ * 管理台布局组合件。
  *
  * 管理台的「侧栏 + 顶栏 + 内容区」在五个仓里结构一致，只有侧栏/顶栏各自不同，
  * 所以这里只做固定组合，业务节点全部由调用方以 `sidebar` / `header` 传入：
  *
  * ```
- * BreadcrumbProvider → (commandPalette) → DashboardShell → children
+ * BreadcrumbProvider → (commandPalette) → ManageShell → children
  * ```
  *
  * `BreadcrumbProvider` 内置是刻意的：`DashboardBreadcrumb` 与
@@ -89,7 +89,7 @@ export interface DashboardLayoutProps {
  *
  * 本组件不读 service、不读路由、不发请求。
  */
-export function DashboardLayout(props: DashboardLayoutProps): ReactNode {
+export function ManageLayout(props: ManageLayoutProps): ReactNode {
   const {
     sidebar,
     header,
@@ -101,7 +101,7 @@ export function DashboardLayout(props: DashboardLayoutProps): ReactNode {
   } = props
 
   const shell = (
-    <DashboardShell
+    <ManageShell
       sidebar={sidebar}
       header={header}
       sidebarWidth={sidebarWidth}
@@ -109,7 +109,7 @@ export function DashboardLayout(props: DashboardLayoutProps): ReactNode {
       className={className}
     >
       {children}
-    </DashboardShell>
+    </ManageShell>
   )
 
   const Content = commandPalette
@@ -121,7 +121,7 @@ export function DashboardLayout(props: DashboardLayoutProps): ReactNode {
   )
 }
 
-export interface DashboardContentProps {
+export interface ManageContentProps {
   title: ReactNode
   description?: ReactNode
   toolbar?: ReactNode
@@ -146,28 +146,28 @@ export interface DashboardContentProps {
   antiAutoFill?: boolean
 }
 
-interface DashboardToolbarContextValue {
+interface ManageToolbarContextValue {
   target: HTMLElement | null
   register: () => () => void
 }
 
-const DashboardToolbarTargetContext = createContext<DashboardToolbarContextValue>({
+const ManageToolbarTargetContext = createContext<ManageToolbarContextValue>({
   target: null,
   register: () => () => {},
 })
 
-export interface DashboardToolbarProps {
+export interface ManageToolbarProps {
   children: ReactNode
 }
 
 /**
- * 把详情子页面的操作上送到最近的 Dashboard toolbar。
+ * 把详情子页面的操作上送到最近的 Manage toolbar。
  *
  * 这使子路由可以在自己的组件树里声明新建、刷新等操作，同时仍遵守
- * “页面动作放在 DashboardContent.toolbar”的布局规则。
+ * “页面动作放在 ManageContent.toolbar”的布局规则。
  */
-export function DashboardToolbar(props: DashboardToolbarProps) {
-  const { target, register } = useContext(DashboardToolbarTargetContext)
+export function ManageToolbar(props: ManageToolbarProps) {
+  const { target, register } = useContext(ManageToolbarTargetContext)
 
   useEffect(() => register(), [register])
 
@@ -175,17 +175,17 @@ export function DashboardToolbar(props: DashboardToolbarProps) {
   return createPortal(<>{props.children}</>, target)
 }
 
-export interface DashboardToolbarRegionProps {
+export interface ManageToolbarRegionProps {
   children: ReactNode
 }
 
 /**
  * 详情内容区的局部 toolbar 落点。
  *
- * 父级 DashboardContent 的 toolbar 属于整页；子路由通过这里把自己的动作
+ * 父级 ManageContent 的 toolbar 属于整页；子路由通过这里把自己的动作
  * 留在当前内容列右上角，避免与详情页自己的头部动作混在一起。
  */
-export function DashboardToolbarRegion(props: DashboardToolbarRegionProps) {
+export function ManageToolbarRegion(props: ManageToolbarRegionProps) {
   const [target, setTarget] = useState<HTMLDivElement | null>(null)
   const register = useCallback(() => () => {}, [])
   const context = useMemo(
@@ -194,17 +194,17 @@ export function DashboardToolbarRegion(props: DashboardToolbarRegionProps) {
   )
 
   return (
-    <DashboardToolbarTargetContext.Provider value={context}>
+    <ManageToolbarTargetContext.Provider value={context}>
       <div
         ref={setTarget}
         className="flex shrink-0 justify-end gap-2 [&:not(:empty)]:mb-2"
       />
       {props.children}
-    </DashboardToolbarTargetContext.Provider>
+    </ManageToolbarTargetContext.Provider>
   )
 }
 
-export function DashboardMain(props: ComponentProps<'div'>) {
+export function ManageMain(props: ComponentProps<'div'>) {
   const { className, ...rest } = props
 
   return (
@@ -218,7 +218,7 @@ export function DashboardMain(props: ComponentProps<'div'>) {
   )
 }
 
-export function DashboardContent(props: DashboardContentProps) {
+export function ManageContent(props: ManageContentProps) {
   const {
     title,
     toolbar,
@@ -241,7 +241,7 @@ export function DashboardContent(props: DashboardContentProps) {
   const hasToolbar = toolbar !== undefined || toolbarRegistrations > 0
 
   return (
-    <DashboardToolbarTargetContext.Provider value={toolbarContext}>
+    <ManageToolbarTargetContext.Provider value={toolbarContext}>
       <div className="flex min-w-0 flex-1 flex-col pb-6">
         {/*
          * 页面身份已经由顶栏面包屑表达，这里不再重复一个同名的特大标题。
@@ -271,7 +271,7 @@ export function DashboardContent(props: DashboardContentProps) {
             </div>
           )}
         </div>
-        <DashboardMain className="space-y-(--layout-content-gap) pt-(--layout-content-gap)">{children}</DashboardMain>
+        <ManageMain className="space-y-(--layout-content-gap) pt-(--layout-content-gap)">{children}</ManageMain>
         {antiAutoFill && (
           <>
             <input type="text" name="fake-username" autoComplete="off" tabIndex={-1} style={{ position: 'absolute', top: -1000, left: -1000 }} />
@@ -279,6 +279,6 @@ export function DashboardContent(props: DashboardContentProps) {
           </>
         )}
       </div>
-    </DashboardToolbarTargetContext.Provider>
+    </ManageToolbarTargetContext.Provider>
   )
 }

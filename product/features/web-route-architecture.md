@@ -10,21 +10,21 @@
 
 | 范围 | 路径 | 页面壳 | 说明 |
 | --- | --- | --- | --- |
-| 用户态 | `/` 及其子路径 | `UserWorkspaceLayout` 或 `AppUserLayout` | 登录后的工作台、活动、项目、个人资源 |
-| 管理态 | `/manage` 及其子路径 | `DashboardLayout` | 组织、成员、权限、配置、审计等管理能力 |
+| 用户态 | `/` 及其子路径 | `WorkspaceLayout` | 登录后的用户工作区、活动、项目、个人资源 |
+| 管理态 | `/manage` 及其子路径 | `ManageLayout` | 组织、成员、权限、配置、审计等管理能力 |
 
 规则：
 
 - `/manage/*` 是保留前缀，只放管理端页面；用户侧页面不得挂在它下面。
 - 管理页面不得散落在 `/users`、`/settings` 等用户命名空间中，也不得只靠前端权限把
   两个页面的身份混在一起。
-- 未登录页面可以使用 `AppUserLayout` 的公开导航形态；登录后的用户工作台使用
-  `UserWorkspaceLayout`。不能把公开站点的浮层导航直接拉伸成工作台。
-- 每个路由只对应一个壳。不要在一个页面里再嵌一层 `DashboardLayout` 或
-  `UserWorkspaceLayout`。
-- `UserWorkspaceLayout` 的用户中心一级导航放在全宽横向导航带；账号设置等页面自己的
+- 未登录的公开站点与认证入口不套用业务布局，使用应用自带的轻量页面壳或登录布局；
+  不能把公开站点的浮层导航直接拉伸成用户工作区。
+- 每个路由只对应一个壳。不要在一个页面里再嵌一层 `ManageLayout` 或
+  `WorkspaceLayout`。
+- `WorkspaceLayout` 的用户中心一级导航放在全宽横向导航带；账号设置等页面自己的
   二级导航留在内容画布内，不能升级成应用级侧栏，也不能复制成第二套路由树。
-- 面包屑由 `UserWorkspaceLayout` 统一渲染，默认读取当前路由链；页面只在实体名来自
+- 面包屑由 `WorkspaceLayout` 统一渲染，默认读取当前路由链；页面只在实体名来自
   接口数据等无法由路由静态推导的场景使用 `BreadcrumbOverride`。
 
 ### 用户中心的信息架构
@@ -62,7 +62,7 @@
 defineRoute({
   path: '/',
   title: '蓄能',
-  component: UserWorkspaceRoute, // 渲染 UserWorkspaceLayout，并把 children 放进内容区
+  component: WorkspaceRoute, // 渲染 WorkspaceLayout，并把 children 放进内容区
   children: [
     defineRoute({ path: 'activity', title: '活动', component: ActivityPage }),
     defineRoute({ path: 'projects', title: '项目', component: ProjectsPage }),
@@ -72,7 +72,7 @@ defineRoute({
 defineRoute({
   path: '/manage',
   title: '管理',
-  component: DashboardRoute, // 渲染 DashboardLayout
+  component: ManageRoute, // 渲染 ManageLayout
   meta: { requiresAuth: true },
   children: [
     defineRoute({ path: 'users', title: '用户', component: UsersPage }),
