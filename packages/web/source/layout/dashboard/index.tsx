@@ -1,5 +1,7 @@
 import {
+  cloneElement,
   createContext,
+  isValidElement,
   useCallback,
   useContext,
   useEffect,
@@ -9,6 +11,7 @@ import {
 import { createPortal } from 'react-dom'
 import type { CSSProperties, ComponentProps, ReactNode } from 'react'
 
+import { BreadcrumbProvider } from '../../features/breadcrumb/index.js'
 import { SidebarInset, SidebarProvider } from '../../ui/sidebar.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 
@@ -47,6 +50,74 @@ export function DashboardShell(props: DashboardShellProps) {
         </div>
       </SidebarInset>
     </SidebarProvider>
+  )
+}
+
+export interface DashboardLayoutProps {
+  /** 侧栏节点，通常 <DashboardSidebar .../> */
+  sidebar: ReactNode
+  /** 顶栏节点，通常 <DashboardSiteHeader .../> */
+  header: ReactNode
+  children: ReactNode
+  sidebarWidth?: number
+  headerHeight?: number
+  /**
+   * 命令面板 provider 包装（account / notice 的形态）。
+   *
+   * 传进来的是**不带 children** 的 provider 元素，common 会把下面这层
+   * `<DashboardShell>` 塞进它的 `children`：`CommandPaletteProvider` 自己
+   * 渲染 `{children}` 加一个弹层，所以壳必须在它内部才拿得到命令上下文。
+   * 不传就完全不包，也没有额外的 provider 开销。
+   */
+  commandPalette?: ReactNode
+  className?: string
+}
+
+/**
+ * Dashboard 布局组合件。
+ *
+ * 管理台的「侧栏 + 顶栏 + 内容区」在五个仓里结构一致，只有侧栏/顶栏各自不同，
+ * 所以这里只做固定组合，业务节点全部由调用方以 `sidebar` / `header` 传入：
+ *
+ * ```
+ * BreadcrumbProvider → (commandPalette) → DashboardShell → children
+ * ```
+ *
+ * `BreadcrumbProvider` 内置是刻意的：`DashboardBreadcrumb` 与
+ * `useBreadcrumbContext` 都要求外层有这个 provider，各仓不该各自再包一层，
+ * 否则两套 context 会让面包屑静默失效。
+ *
+ * 本组件不读 service、不读路由、不发请求。
+ */
+export function DashboardLayout(props: DashboardLayoutProps): ReactNode {
+  const {
+    sidebar,
+    header,
+    children,
+    sidebarWidth,
+    headerHeight,
+    commandPalette,
+    className,
+  } = props
+
+  const shell = (
+    <DashboardShell
+      sidebar={sidebar}
+      header={header}
+      sidebarWidth={sidebarWidth}
+      headerHeight={headerHeight}
+      className={className}
+    >
+      {children}
+    </DashboardShell>
+  )
+
+  return (
+    <BreadcrumbProvider>
+      {isValidElement<{ children?: ReactNode }>(commandPalette)
+        ? cloneElement(commandPalette, undefined, shell)
+        : shell}
+    </BreadcrumbProvider>
   )
 }
 
