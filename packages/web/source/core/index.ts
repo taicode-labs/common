@@ -25,6 +25,22 @@ export type {
 export { webLayers } from './layers.js'
 export type { WebLayer } from './layers.js'
 
+export type {
+  WebAuthEffect,
+  WebAuthMode,
+  WebAuthPermission,
+  WebAuthPermissionKey,
+  WebAuthRequirement,
+  WebAuthService,
+  WebAuthState,
+  WebSigninCheck,
+  WebSigninDialogStatus,
+  WebSigninService,
+  WebSigninState,
+  WebSigninStatus,
+  WebSigninTicket,
+} from './auth.js'
+
 export { defineSearch, searchField } from './search.js'
 export type {
   SearchOf,
@@ -45,6 +61,7 @@ export type {
   WebGuardDefinition,
   WebGuardFunction,
   WebGuardResult,
+  WebPermissionMode,
   WebRequestContext,
   WebRouteMeta,
 } from './guard.js'
@@ -105,7 +122,10 @@ export type {
 export { defineWeb, defineWebShell, startWebApp } from './app.js'
 export type {
   StartWebAppOptions,
+  WebAppAuthOptions,
+  WebAuthDeniedHandler,
   WebApp,
+  WebAppAuthService,
   WebAppClients,
   WebAppDefinition,
   WebAppEnv,
@@ -201,6 +221,7 @@ export type {
 
 export { useCore, useOptionalCore, usePlatform, useRouteMatch, useRoutePath } from './router.js'
 export type {
+  WebAuthRuntime,
   WebCore,
   WebHrefOptions,
   WebNavigateOptions,

@@ -1,5 +1,6 @@
 import type { WebModule, WebViewOf } from './define.js'
 import type { WebRouteMatch } from './route.js'
+import type { WebAuthMode, WebAuthService } from './auth.js'
 
 /**
  * 守卫（设计文档 5.4）：在 `defineWeb` 注册一次，每次导航按顺序执行。
@@ -13,9 +14,16 @@ import type { WebRouteMatch } from './route.js'
  * 业务可以在自己的类型里扩展这个接口（`declare module '@taicode/common-web/core'`），
  * 守卫与页面读的是同一份合并结果。
  */
+export type WebPermissionMode = WebAuthMode
+
 export interface WebRouteMeta {
   readonly requiresAuth?: boolean
+  /** 单个权限键，格式为 `service:operationId` */
   readonly permission?: string
+  /** 多个权限键；与 `permission` 同时存在时由具体守卫决定优先级 */
+  readonly permissions?: readonly string[]
+  /** 多项权限的组合方式，默认由具体守卫决定 */
+  readonly permissionMode?: WebPermissionMode
 }
 
 export type WebGuardResult =
@@ -45,6 +53,8 @@ export interface WebGuardContext<Uses extends readonly WebModule[] = []> {
   readonly search: unknown
   readonly hash: string
   readonly services: WebViewOf<Uses, 'service'>
+  /** 应用级 auth service；由 `defineWeb({ auth })` 注入 */
+  readonly auth?: WebAuthService
   /** 仅 SSR 时存在；鉴权读 cookie，不读 localStorage */
   readonly request?: WebRequestContext
   readonly signal: AbortSignal
@@ -55,7 +65,7 @@ export type WebGuardFunction<Uses extends readonly WebModule[] = []> =
 
 export interface WebGuardDefinition<Uses extends readonly WebModule[] = []> {
   readonly uses: Uses
-  /** SSR 时是否执行；默认 run。skip 只用于依赖浏览器的非访问控制逻辑 */
+  /** SSR 时是否执行；默认 run。skip 只用于依赖浏览器的非鉴权逻辑 */
   readonly server?: 'run' | 'skip'
   readonly run: WebGuardFunction<Uses>
 }

@@ -3,7 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { applyDocumentLang } from './host.js'
 import { browserPlatform } from './platform.js'
 
-import type { WebApp, WebAppI18nKeys } from './app.js'
+import type { AnyWebApp, WebAppI18nKeys } from './app.js'
 import type { Platform } from './platform.js'
 import type { ReactElement, ReactNode } from 'react'
 
@@ -186,7 +186,7 @@ export function WebI18nProvider<Key extends string = string>(
  * 传入应用类型（`useI18n<DemoApp>()`）时，`t` 的 key 由英文语言包推断；
  * 不传时为 string，key 不做检查。
  */
-export function useI18n<App extends WebApp = WebApp>(): WebI18nState<WebAppI18nKeys<App>> {
+export function useI18n<App extends AnyWebApp = AnyWebApp>(): WebI18nState<WebAppI18nKeys<App>> {
   const state = useContext(I18nContext)
   if (state === null) {
     throw new Error('[web] useI18n 只能在 web 应用内使用')
@@ -200,6 +200,6 @@ export function useI18n<App extends WebApp = WebApp>(): WebI18nState<WebAppI18nK
  * 公共组件在应用内应使用应用语言包，但在单元测试、设计页或独立预览里可能没有
  * Provider；此时返回 `null`，组件回退到内置中文文案，而不是直接抛错。
  */
-export function useOptionalI18n<App extends WebApp = WebApp>(): WebI18nState<WebAppI18nKeys<App>> | null {
+export function useOptionalI18n<App extends AnyWebApp = AnyWebApp>(): WebI18nState<WebAppI18nKeys<App>> | null {
   return useContext(I18nContext) as WebI18nState<WebAppI18nKeys<App>> | null
 }

@@ -176,7 +176,7 @@ function DashboardSidebarNavigationGroup(params: DashboardSidebarNavigationGroup
  * 五个 console 应用原本各写一套，差异只在「激活判定」「权限过滤」「分组是否可折叠」
  * 三处，全部收敛成 props：
  * - 激活判定内置（locale 前缀 + 末尾斜杠归一 + 父项前缀匹配），也可用 `activePath` 覆盖；
- * - 权限过滤只留一个 `can` 钩子，common 不认识 access-control；
+ * - 权限过滤只留一个 `can` 钩子，导航组件不绑定具体 auth service；
  * - 折叠状态写 localStorage，默认 key 与 observai 现有的一致。
  *
  * 必须渲染在 `SidebarProvider` 内（`SidebarMenuButton` 依赖侧栏上下文）。

@@ -3,10 +3,35 @@ import { debounce } from '@taicode/common-base'
 import { ServiceStore } from '../../core/service-store.js'
 import { localStorageStore } from '../../core/store.js'
 
+import type { CatchResult } from '@taicode/common-base'
+import type {
+  WebSigninCheck,
+  WebSigninDialogStatus,
+  WebSigninService,
+  WebSigninState,
+  WebSigninStatus,
+  WebSigninTicket,
+} from '../../core/auth.js'
 import type { KeyValueStore } from '../../core/store.js'
-import type { SigninApi, ApplySigninResult, CheckStatusResult, SigninStatus } from './types.js'
 
-export type SigninDialogStatus = 'idle' | 'opening' | 'waiting' | 'success' | 'error' | 'cancelled' | 'expired'
+export type SigninStatus = WebSigninStatus
+export type SigninDialogStatus = WebSigninDialogStatus
+export type ApplySigninResult = WebSigninTicket
+export type CheckStatusResult = WebSigninCheck
+export type SigninState = WebSigninState
+
+export interface SigninApiError {
+  readonly message: string
+  readonly code?: string
+  readonly cause?: unknown
+}
+
+export interface SigninApi {
+  onCancel?: () => Promise<void> | void
+  onSuccess?: (token: string) => Promise<void> | void
+  applySignin: () => Promise<CatchResult<ApplySigninResult, SigninApiError>>
+  checkStatus: (ticket: string) => Promise<CatchResult<CheckStatusResult, SigninApiError>>
+}
 
 /**
  * 登录服务配置
@@ -32,25 +57,11 @@ interface PersistedState {
   timestamp: number
 }
 
-/** 供 `useServiceState` 订阅的只读状态 */
-export type SigninState = {
-  readonly inited: boolean
-  readonly dialogStatus: SigninDialogStatus
-  readonly errorMessage: string
-  readonly ticket: ApplySigninResult | null
-  readonly check: CheckStatusResult | null
-  /** 当前票据已发起的检查次数，用于等待态展示轮询进度 */
-  readonly pollCount: number
-  /** 最近一次检查的时间戳 */
-  readonly lastCheckedAt: number | null
-  /** 下一次检查的预定时间戳；正在检查时为 null */
-  readonly nextCheckAt: number | null
-  /** 最近一次检查请求的失败信息；成功后清空 */
-  readonly lastCheckError: string
-}
+/** 登录流程配置：票据 API + 轮询与展示参数 */
+export interface AuthSigninOptions extends SigninApi, SigninServiceConfig {}
 
 const INITIAL_STATE: SigninState = {
-  inited: false,
+  ready: false,
   dialogStatus: 'idle',
   errorMessage: '',
   ticket: null,
@@ -76,7 +87,7 @@ const STORAGE_KEY = '__signin_service_state__'
  * 继承 `ServiceStore`：订阅与快照缓存由基类负责；状态变化显式 `commit`（内部 `emit`），
  * 不再依赖状态库的 reaction 自动保存。
  */
-export class SigninService extends ServiceStore<SigninState> {
+export class SigninService extends ServiceStore<SigninState> implements WebSigninService {
 
   private state: SigninState = INITIAL_STATE
 
@@ -96,8 +107,8 @@ export class SigninService extends ServiceStore<SigninState> {
     return this.state
   }
 
-  public get inited(): boolean {
-    return this.state.inited
+  public get ready(): boolean {
+    return this.state.ready
   }
 
   public get check(): CheckStatusResult | null {
@@ -407,6 +418,8 @@ export class SigninService extends ServiceStore<SigninState> {
    */
   @debounce(100)
   async start(): Promise<string | null> {
+    await this.init()
+
     // 防止重复启动
     if (this.dialogStatus !== 'idle') {
       console.warn('Login already in progress')
@@ -499,16 +512,13 @@ export class SigninService extends ServiceStore<SigninState> {
   /**
    * 初始化服务：恢复持久化状态后开始对外可用
    */
-  @debounce(100)
-  public async init(): Promise<boolean> {
+  public async init(): Promise<void> {
+    if (this.state.ready) return
+
     // 恢复持久化状态（恢复过程中不重复写回）
     this.restoreState()
 
-    if (!this.state.inited) {
-      this.commit({ inited: true }, false)
-    }
-
-    return true
+    this.commit({ ready: true }, false)
   }
 
   /**
@@ -517,13 +527,18 @@ export class SigninService extends ServiceStore<SigninState> {
   private cleanup() {
     this.stopPolling()
     this.clearPersistedState()
-    this.commit({ ...INITIAL_STATE, inited: this.state.inited }, false)
+    this.commit({ ...INITIAL_STATE, ready: this.state.ready }, false)
+  }
+
+  /** 清空票据与弹窗状态，但保留服务可用性 */
+  public reset(): void {
+    this.cleanup()
   }
 
   /**
    * 销毁服务：先同步清理（清持久化状态 / 停轮询 / 复位状态），再释放订阅
    */
-  public dispose() {
+  public override dispose(): void {
     this.cleanup()
     super.dispose()
   }

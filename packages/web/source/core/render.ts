@@ -1,6 +1,6 @@
 import { routerRuntimeOf, startWebApp } from './app.js'
 
-import type { WebApp } from './app.js'
+import type { AnyWebApp } from './app.js'
 import type { WebRequestContext } from './guard.js'
 import type { WebRouteHead } from './route.js'
 import type { ReactNode } from 'react'
@@ -143,7 +143,7 @@ function headerOf(headers: Readonly<Record<string, string | undefined>> | undefi
  * 首屏 loader 的数据已经在 HTML 里；客户端 hydration 复用同一份路由树，但 `service`
  * 里的运行期状态需要在客户端重新建立（dehydrated 快照属后续能力）。
  */
-export async function renderWeb<Env extends object = object>(app: WebApp<Env>, options: RenderWebOptions<Env>): Promise<WebRenderResult> {
+export async function renderWeb<Env extends object = object>(app: AnyWebApp<Env>, options: RenderWebOptions<Env>): Promise<WebRenderResult> {
   if (app == null || app.definition == null) {
     throw new Error('[web] renderWeb 需要 defineWeb 的产物')
   }

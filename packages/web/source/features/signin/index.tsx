@@ -10,27 +10,39 @@ import {
   XCircleIcon,
 } from '@heroicons/react/24/outline'
 
-import { SigninService } from './service.js'
-import type { SigninDialogStatus, SigninState } from './service.js'
-import type { SigninApi } from './types.js'
-import { SigninContext } from './context.js'
+import { useAuth } from '../../services/auth/context.js'
 import { Button } from '../../ui/button.js'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../../ui/tooltip.js'
 import { openExternal } from '../../core/host.js'
 import { useServiceState } from '../../core/use-service-state.js'
-import type { StateSource } from '../../core/service-store.js'
 import { useTranslate, type Translate } from '../../core/use-translate.js'
 
-export { useSignin } from './context.js'
+import type {
+  WebAuthService,
+  WebSigninDialogStatus,
+  WebSigninService,
+} from '../../core/auth.js'
 
-// 导出类型定义
-export type {
-  SigninApi,
-  SigninStatus,
-  SigninApiError,
-  ApplySigninResult,
-  CheckStatusResult,
-} from './types.js'
+function requireSignin(auth: WebAuthService): WebSigninService {
+  if (auth.signin === undefined || auth.signin === null) {
+    throw new Error('登录组件需要 auth service 配置 signin 能力')
+  }
+  return auth.signin
+}
+
+function useSigninService(): WebSigninService {
+  return requireSignin(useAuth())
+}
+
+/** 发起登录：由当前 auth service 打开票据登录页 */
+export function useSignin(): { signin: () => Promise<void> } {
+  const signinService = useSigninService()
+  const signin = useCallback(async () => {
+    const url = await signinService.start()
+    if (url !== null) openExternal(url)
+  }, [signinService])
+  return useMemo(() => ({ signin }), [signin])
+}
 
 /**
  * 登录弹窗文案配置
@@ -159,35 +171,15 @@ function createDefaultTexts(t: SigninTranslate): Required<SigninDialogTexts> {
 }
 
 /**
- * 登录弹窗需要的服务契约。
- *
- * 组件只依赖这个接口；业务可以用自己的实现（适配已有认证系统），
- * 不必使用内置的 `SigninService`，直接结构满足即可。
- */
-export interface SigninDialogService extends StateSource<SigninState> {
-  /** 弹窗是否打开（`dialogStatus !== 'idle'`） */
-  readonly isDialogOpen: boolean
-  /** 当前登录页地址；没有票据时为 null */
-  readonly signinUrl: string | null
-  /** 发起登录，返回需要打开的登录页地址；失败返回 null */
-  start(): Promise<string | null>
-  /** 关闭弹窗（保留票据状态） */
-  closeDialog(): Promise<void>
-  /** 取消登录流程并清空票据 */
-  cancel(): Promise<void>
-}
-
-/**
  * 登录状态弹窗组件
  */
 export interface SigninDialogProps {
-  service: SigninDialogService
   /** 覆盖默认文案；未传的字段使用当前语言的内置文案 */
   texts?: Partial<SigninDialogTexts>
 }
 
-function SigninStateIcon({ status }: { status: SigninDialogStatus }): React.ReactElement {
-  const styles: Record<SigninDialogStatus, string> = {
+function SigninStateIcon({ status }: { status: WebSigninDialogStatus }): React.ReactElement {
+  const styles: Record<WebSigninDialogStatus, string> = {
     idle: 'bg-muted text-muted-foreground',
     opening: 'bg-brand-soft text-brand',
     waiting: 'bg-brand-soft text-brand',
@@ -224,7 +216,7 @@ function SigninStateIcon({ status }: { status: SigninDialogStatus }): React.Reac
 }
 
 export const SigninDialog = (props: SigninDialogProps): React.ReactElement => {
-  const { service } = props
+  const service = useSigninService()
   const t = useTranslate(messages)
   const texts = useMemo<Required<SigninDialogTexts>>(
     () => ({ ...createDefaultTexts(t), ...props.texts }),
@@ -235,6 +227,12 @@ export const SigninDialog = (props: SigninDialogProps): React.ReactElement => {
   const title = texts[`${status}Title` as keyof SigninDialogTexts] ?? texts.waitingTitle
   const isWaiting = status === 'opening' || status === 'waiting'
   const [clock, setClock] = useState(() => Date.now())
+
+  useEffect(() => {
+    void service.init().catch((error: unknown) => {
+      console.error('Failed to initialize signin state:', error)
+    })
+  }, [service])
 
   // 倒计时需要常驻的 1s tick；只在等待态运行，避免空转
   useEffect(() => {
@@ -370,57 +368,19 @@ export const SigninDialog = (props: SigninDialogProps): React.ReactElement => {
 }
 
 /**
- * 登录弹窗 Provider
- * 提供登录方法给子组件使用
+ * 兼容布局用包装：弹窗与 `useSignin()` 都直接读取应用级 auth service。
  */
 export interface SigninDialogProviderProps {
   children: React.ReactNode
-  /** API 配置，用于适配不同的认证系统 */
-  apis: SigninApi
   /** 文案配置，用于 i18n */
-  texts?: SigninDialogTexts
+  texts?: Partial<SigninDialogTexts>
 }
 
 export const SigninDialogProvider = (props: SigninDialogProviderProps): React.ReactElement => {
-  const { children, apis: apiConfig, texts: customTexts } = props
-  const t = useTranslate(messages)
-
-  // 组件内部实例：随 Provider 存在、卸载时 dispose，不注册进任何容器
-  const [signinService, setSigninService] = useState(() => new SigninService(apiConfig))
-
-  useEffect(() => {
-    // StrictMode 会 mount → cleanup → mount 重放 effect。清理时实例已经 dispose，
-    // 如果重放继续用它，整棵子树订阅的就是死 store（弹窗永远不再更新）；这里换一个新实例，
-    // 下一次 effect 再在它上面 init。真实卸载时 effect 不会重放，实例按原计划释放。
-    if (signinService.isDisposed()) {
-      setSigninService(new SigninService(apiConfig))
-      return
-    }
-    void signinService.init()
-    return () => { signinService.dispose() }
-  }, [signinService])
-
-  // 合并默认文案和自定义文案
-  const texts = useMemo(() => ({
-    ...createDefaultTexts(t),
-    ...customTexts
-  }), [customTexts, t])
-
-  const handleSignin = useCallback(async () => {
-    const url = await signinService.start()
-    if (url) {
-      openExternal(url)
-    }
-  }, [signinService])
-
-  const contextValue = useMemo(() => ({
-    signin: handleSignin
-  }), [handleSignin])
-
   return (
-    <SigninContext.Provider value={contextValue}>
-      {children}
-      <SigninDialog service={signinService} texts={texts} />
-    </SigninContext.Provider>
+    <>
+      {props.children}
+      <SigninDialog texts={props.texts} />
+    </>
   )
 }

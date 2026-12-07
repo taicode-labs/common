@@ -31,6 +31,7 @@ import { WebThemeProvider, useTheme } from './theme.js'
 import { toaster } from './toast.js'
 import { buildHref, parseQuery, serializeQuery } from './url.js'
 
+import type { WebAuthService } from './auth.js'
 import type { WebViewOf } from './define.js'
 import type { WebGuardTask, WebRequestContext } from './guard.js'
 import type { WebI18nConfig } from './i18n.js'
@@ -38,7 +39,7 @@ import type { WebLogEntry } from './logger.js'
 import type { Platform } from './platform.js'
 import type { WebToast } from './toast.js'
 import type { WebRouterMode } from './url.js'
-import type { WebApp, WebAppEnv, WebAppServices } from './app.js'
+import type { AnyWebApp, WebAppAuthService, WebAppEnv, WebAppServices } from './app.js'
 import type {
   WebAppGroupRoute,
   WebAppPageRoute,
@@ -132,10 +133,12 @@ export type WebShell = ComponentType<WebShellProps>
  * 都从应用定义推导。`services` 的键来自 `defineWeb` 的 `services` 槽位；模块层只开放
  * service，client 不暴露给页面。
  */
-export interface WebCore<App extends WebApp = WebApp> {
+export interface WebCore<App extends AnyWebApp = AnyWebApp> {
   readonly env: WebAppEnv<App>
   readonly router: WebRouter
   readonly services: WebViewOf<WebAppServices<App>, 'service'>
+  /** `defineWeb({ auth })` 注入的应用级 auth service；保留业务扩展方法 */
+  readonly auth?: WebAppAuthService<App>
   /**
    * 统一 toast：与 service / client 模块在 `create` 里拿到的 `toaster` 是同一实例。
    *
@@ -158,6 +161,7 @@ interface RuntimeCore {
   readonly env: object
   readonly router: WebRouter
   readonly services: Readonly<Record<string, unknown>>
+  readonly auth?: WebAuthService
   readonly toaster: WebToast
   readonly platform: Platform
 }
@@ -172,7 +176,7 @@ const WebCoreContext = createContext<RuntimeCore | null>(null)
  * const todos = core.services.todos
  * ```
  */
-export function useCore<App extends WebApp = WebApp>(): WebCore<App> {
+export function useCore<App extends AnyWebApp = AnyWebApp>(): WebCore<App> {
   const core = useContext(WebCoreContext)
   if (core === null) {
     throw new Error('[web] useCore 只能在 web 应用内使用')
@@ -186,7 +190,7 @@ export function useCore<App extends WebApp = WebApp>(): WebCore<App> {
  *
  * 仅供内部组装件做「有路由就接管、没有就退回普通 `<a>`」的降级，业务代码仍应使用 `useCore()`。
  */
-export function useOptionalCore<App extends WebApp = WebApp>(): WebCore<App> | null {
+export function useOptionalCore<App extends AnyWebApp = AnyWebApp>(): WebCore<App> | null {
   return useContext(WebCoreContext) as WebCore<App> | null
 }
 
@@ -241,6 +245,8 @@ export interface WebRouterOptions {
   readonly shell?: WebShell
   /** 应用级守卫；已归一化（函数形态统一成 `{ uses, run }`） */
   readonly guards?: readonly WebGuardTask[]
+  /** 应用级 auth service 与启动策略，由 `defineWeb({ auth })` 注入 */
+  readonly auth?: WebAuthRuntime
   /** 语言包声明；不传时 `t(key, fallback)` 直接返回兜底文案 */
   readonly i18n?: WebI18nConfig
   /** 宿主平台；省略时使用浏览器默认实现 */
@@ -260,6 +266,11 @@ export interface WebRouterOptions {
    * 依赖在 effect 里触发：SSR 不执行 effect，`ready` 因而只属于浏览器侧。
    */
   readonly onFirstCommit?: () => void
+}
+
+export interface WebAuthRuntime {
+  readonly service: WebAuthService
+  readonly preload?: boolean
 }
 
 /**
@@ -762,11 +773,12 @@ type GuardRunner = (
  * 边界（与页面渲染错误同一套兜底）。
  *
  * SSR 时 `request` 可见；声明 `server: 'skip'` 的守卫不执行（它们只用于依赖浏览器的
- * 非访问控制逻辑，客户端 hydration 后会补跑）。
+ * 非鉴权逻辑，客户端 hydration 后会补跑）。
  */
 function createGuardRunner(
   guards: readonly WebGuardTask[],
   services: Readonly<Record<string, unknown>>,
+  auth: WebAuthService | undefined,
   isServer: boolean,
   request: WebRequestContext | undefined,
 ): GuardRunner {
@@ -774,7 +786,7 @@ function createGuardRunner(
   let inFlight: { readonly compiled: CompiledRouteNode; readonly location: string; readonly task: Promise<void> } | undefined
 
   // 去重键不含锚点：hash 单独变化不重新执行守卫（5.4）。引擎会为锚点变化重走 beforeLoad，
-  // 但访问控制只看路径与 query，重复跑一遍没有意义。
+  // 但鉴权只看路径与 query，重复跑一遍没有意义。
   const locationOf = (context: GuardBeforeLoadContext): string =>
     `${context.location.pathname}${context.location.searchStr}`
 
@@ -822,6 +834,7 @@ function createGuardRunner(
           search,
           hash: context.location.hash,
           services: servicesFor(guard, services),
+          ...(auth === undefined ? {} : { auth }),
           ...(request === undefined ? {} : { request }),
           signal,
         } as never)
@@ -1012,7 +1025,7 @@ export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
   const isServer = options.url !== undefined
   const guardRunner = options.guards === undefined || options.guards.length === 0
     ? undefined
-    : createGuardRunner(options.guards, options.services, isServer, options.request)
+    : createGuardRunner(options.guards, options.services, options.auth?.service, isServer, options.request)
   const platform = options.platform ?? browserPlatform
 
   const rootRoute = createRootRoute({
@@ -1057,7 +1070,17 @@ export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
   // 加载；先自己加载完再交给 React，挂载时才能直接复用原来的页面实例（而不是先卸载空树）。
   let started: Promise<void> | undefined
   const start = (): Promise<void> => {
-    started ??= engine.load({ sync: true })
+    started ??= Promise.resolve()
+      .then(async () => {
+        if (options.auth === undefined || options.auth.preload === false) return
+        try {
+          await options.auth.service.load()
+        } catch (error) {
+          // 全局预加载失败不能阻断路由匹配；权限守卫仍会在需要时重试并接管拒绝流程。
+          collectStartupError(error)
+        }
+      })
+      .then(() => engine.load({ sync: true }))
       // beforeLoad（守卫）抛错会 reject；页面照常由错误边界渲染，错误留给宿主观察
       .catch((error: unknown) => { collectStartupError(error) })
       .then(() => {
@@ -1100,7 +1123,14 @@ export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
     },
   }
 
-  const core: RuntimeCore = { env: options.env, router, services: options.services, toaster, platform }
+  const core: RuntimeCore = {
+    env: options.env,
+    router,
+    services: options.services,
+    ...(options.auth === undefined ? {} : { auth: options.auth.service }),
+    toaster,
+    platform,
+  }
   // 标准应用的公共细节由内核挂一次，应用不参与配置：主题与语言在最外层（页面、外壳、
   // 错误页、Toaster 都能用），Toaster 挂在路由树旁边并跟随主题。
   const element = (
