@@ -1,7 +1,5 @@
 import {
-  cloneElement,
   createContext,
-  isValidElement,
   useCallback,
   useContext,
   useEffect,
@@ -9,7 +7,7 @@ import {
   useState,
 } from 'react'
 import { createPortal } from 'react-dom'
-import type { CSSProperties, ComponentProps, ReactNode } from 'react'
+import type { CSSProperties, ComponentProps, ComponentType, ReactNode } from 'react'
 
 import { BreadcrumbProvider } from '../../features/breadcrumb/index.js'
 import { SidebarInset, SidebarProvider } from '../../ui/sidebar.js'
@@ -62,14 +60,16 @@ export interface DashboardLayoutProps {
   sidebarWidth?: number
   headerHeight?: number
   /**
-   * 命令面板 provider 包装（account / notice 的形态）。
+   * 命令面板 provider **组件**（不是元素）。
    *
-   * 传进来的是**不带 children** 的 provider 元素，common 会把下面这层
-   * `<DashboardShell>` 塞进它的 `children`：`CommandPaletteProvider` 自己
-   * 渲染 `{children}` 加一个弹层，所以壳必须在它内部才拿得到命令上下文。
-   * 不传就完全不包，也没有额外的 provider 开销。
+   * common 会用它包住整个 Shell：`<CommandPalette>{shell}</CommandPalette>`。
+   * 因为 provider 自己渲染 `{children}` 加一个弹层，壳必须在它内部才拿得到
+   * 命令上下文。不传就完全不包，也没有额外的 provider 开销。
+   *
+   * @example
+   * commandPalette={CommandPaletteProvider}
    */
-  commandPalette?: ReactNode
+  commandPalette?: ComponentType<{ children: ReactNode }>
   className?: string
 }
 
@@ -112,11 +112,11 @@ export function DashboardLayout(props: DashboardLayoutProps): ReactNode {
     </DashboardShell>
   )
 
+  const Content = commandPalette
+
   return (
     <BreadcrumbProvider>
-      {isValidElement<{ children?: ReactNode }>(commandPalette)
-        ? cloneElement(commandPalette, undefined, shell)
-        : shell}
+      {Content ? <Content>{shell}</Content> : shell}
     </BreadcrumbProvider>
   )
 }

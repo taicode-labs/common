@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import type { ReactNode } from 'react'
+import type { ComponentType, ReactNode } from 'react'
 
 import { useBreadcrumbContext } from '../../features/breadcrumb/index.js'
 import { DashboardLayout } from './index.js'
@@ -24,12 +24,12 @@ interface FakeCommandPaletteProps {
   children?: ReactNode
 }
 
-/** 假的命令面板 provider：把自己收到的 children 原样渲染，方便断言语义 */
+/** 假的命令面板 provider 组件：把自己收到的 children 原样渲染，方便断言语义 */
 function FakeCommandPalette(props: FakeCommandPaletteProps) {
-  return <div data-testid="command-palette">{props.children}</div>
+  return <div data-testid="cmd">{props.children}</div>
 }
 
-function renderLayout(commandPalette?: ReactNode) {
+function renderLayout(commandPalette?: ComponentType<{ children: ReactNode }>) {
   return render(
     <DashboardLayout
       sidebar={<div data-testid="sidebar">侧栏</div>}
@@ -65,13 +65,13 @@ describe('DashboardLayout', () => {
   it('不传 commandPalette 时不包 provider', () => {
     renderLayout()
 
-    expect(screen.queryByTestId('command-palette')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('cmd')).not.toBeInTheDocument()
   })
 
-  it('传了 commandPalette 时把 shell 塞进它的 children', () => {
-    renderLayout(<FakeCommandPalette />)
+  it('传了 commandPalette 组件时把 shell 塞进它的 children', () => {
+    renderLayout(FakeCommandPalette)
 
-    const palette = screen.getByTestId('command-palette')
+    const palette = screen.getByTestId('cmd')
     // 壳侧栏/顶栏/内容都在 provider 内部，否则页面拿不到命令上下文
     expect(palette).toContainElement(screen.getByTestId('sidebar'))
     expect(palette).toContainElement(screen.getByTestId('header'))
