@@ -13,9 +13,16 @@ import type { WebRouteMatch } from './route.js'
  * 业务可以在自己的类型里扩展这个接口（`declare module '@taicode/common-web/core'`），
  * 守卫与页面读的是同一份合并结果。
  */
+export type WebPermissionMode = 'all' | 'any'
+
 export interface WebRouteMeta {
   readonly requiresAuth?: boolean
+  /** 单个权限键，格式为 `service:operationId` */
   readonly permission?: string
+  /** 多个权限键；与 `permission` 同时存在时由具体守卫决定优先级 */
+  readonly permissions?: readonly string[]
+  /** 多项权限的组合方式，默认由具体守卫决定 */
+  readonly permissionMode?: WebPermissionMode
 }
 
 export type WebGuardResult =

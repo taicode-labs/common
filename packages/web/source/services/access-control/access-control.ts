@@ -1,6 +1,7 @@
 import { catchIt } from '@taicode/common-base'
 
 import { ServiceStore } from '../../core/service-store.js'
+import type { WebPermissionMode } from '../../core/guard.js'
 
 /**
  * 访问控制（界面权限）原语。
@@ -27,7 +28,16 @@ import { ServiceStore } from '../../core/service-store.js'
  */
 
 /** 权限 key：判定一项操作所需的最小信息（service + operationId） */
-export type AccessKey = { service: string; operationId: string }
+export type AccessKey = { readonly service: string; readonly operationId: string }
+
+/**
+ * 组件与守卫可接受的权限声明。
+ *
+ * 字符串必须已经是 `service:operationId` 形式的稳定键；结构化 key 便于业务按字段组装。
+ */
+export type AccessRequirement = string | AccessKey | readonly (string | AccessKey)[]
+
+export type AccessMode = WebPermissionMode
 
 /** 权限判定结果，与服务端 PermissionEffect 一致 */
 export type AccessEffect = 'Allow' | 'Deny' | 'AllowWithApiKey'
@@ -62,6 +72,19 @@ const DEFAULT_TTL_MS = 5 * 60_000
 /** 拼接判定键，与 account 的匹配规则一致 */
 export function createAccessKey(service: string, operationId: string): string {
   return `${service}:${operationId}`
+}
+
+export function accessRequirementKey(requirement: string | AccessKey): string {
+  return typeof requirement === 'string'
+    ? requirement
+    : createAccessKey(requirement.service, requirement.operationId)
+}
+
+export function normalizeAccessRequirements(requirement: AccessRequirement): readonly string[] {
+  const requirements = typeof requirement === 'string' || !Array.isArray(requirement)
+    ? [requirement as string | AccessKey]
+    : requirement
+  return requirements.map(accessRequirementKey)
 }
 
 export class AccessControl extends ServiceStore<AccessState> {
@@ -127,6 +150,30 @@ export class AccessControl extends ServiceStore<AccessState> {
     return effect === 'Allow' || effect === 'AllowWithApiKey'
   }
 
+  /** 按完整键（`service:operationId`）判断是否允许 */
+  public canKey(key: string): boolean {
+    if (!this.inited) return false
+    const effect = this.effects.get(key)
+    return effect === 'Allow' || effect === 'AllowWithApiKey'
+  }
+
+  /**
+   * 判断一项或多项权限。
+   *
+   * - 默认 `all`，要求每个权限都允许；
+   * - `any` 时命中任意一项即可；
+   * - 快照未完成加载时一律返回 false。
+   */
+  public allows(requirement: AccessRequirement, mode: AccessMode = 'all'): boolean {
+    if (!this.inited) return false
+
+    const keys = normalizeAccessRequirements(requirement)
+    if (keys.length === 0) return mode === 'all'
+    return mode === 'any'
+      ? keys.some(key => this.canKey(key))
+      : keys.every(key => this.canKey(key))
+  }
+
   /** 是否需要携带 API Key 才能调用（应在界面上提示而非隐藏入口） */
   public needsApiKey(service: string, operationId: string): boolean {
     return this.effect(service, operationId) === 'AllowWithApiKey'
@@ -155,8 +202,13 @@ export class AccessControl extends ServiceStore<AccessState> {
   }
 
   /** 给定的一组操作中是否至少允许一个 */
-  public canAny(keys: AccessKey[]): boolean {
-    return keys.some(key => this.can(key.service, key.operationId))
+  public canAny(keys: readonly AccessKey[]): boolean {
+    return this.allows(keys, 'any')
+  }
+
+  /** 给定的一组操作是否全部允许 */
+  public canAll(keys: readonly AccessKey[]): boolean {
+    return this.allows(keys, 'all')
   }
 
   /**

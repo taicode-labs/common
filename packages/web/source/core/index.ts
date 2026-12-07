@@ -45,6 +45,7 @@ export type {
   WebGuardDefinition,
   WebGuardFunction,
   WebGuardResult,
+  WebPermissionMode,
   WebRequestContext,
   WebRouteMeta,
 } from './guard.js'

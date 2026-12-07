@@ -67,8 +67,14 @@ describe('defineGuard', () => {
 
   it('meta 可以被业务扩展', () => {
     const meta: WebRouteMeta = { requiresAuth: true, permission: 'record:read' }
+    const multiple: WebRouteMeta = {
+      permissions: ['record:read', 'record:write'],
+      permissionMode: 'any',
+    }
     expectType<boolean | undefined>(meta.requiresAuth)
     expectType<string | undefined>(meta.permission)
+    expectType<readonly string[] | undefined>(multiple.permissions)
+    expectType<'all' | 'any' | undefined>(multiple.permissionMode)
   })
 })
 

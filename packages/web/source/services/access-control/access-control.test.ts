@@ -39,6 +39,7 @@ describe('AccessControl', () => {
       expect(control.size).toBe(0)
       expect(control.effect('expense', 'queryDetail')).toBeNull()
       expect(control.can('expense', 'queryDetail')).toBe(false)
+      expect(control.allows('expense:queryDetail')).toBe(false)
       expect(control.canAnyInService('expense')).toBe(false)
     })
   })
@@ -113,6 +114,39 @@ describe('AccessControl', () => {
       expect(control.canAny([
         { service: 'notice', operationId: 'createNotice' },
       ])).toBe(false)
+    })
+
+    it('allows 统一处理单个键、结构化 key、all / any 组合', async () => {
+      const control = new AccessControl({
+        loader: async () => createSnapshot([
+          ['notice', 'queryNotice', 'Allow'],
+          ['expense', 'queryDetail', 'AllowWithApiKey'],
+        ]),
+      })
+
+      await control.load()
+
+      expect(control.allows('notice:queryNotice')).toBe(true)
+      expect(control.allows({ service: 'expense', operationId: 'queryDetail' })).toBe(true)
+      expect(control.allows([
+        'notice:queryNotice',
+        { service: 'expense', operationId: 'queryDetail' },
+      ])).toBe(true)
+      expect(control.allows([
+        'notice:queryNotice',
+        'notice:createNotice',
+      ])).toBe(false)
+      expect(control.allows([
+        'notice:createNotice',
+        'expense:queryDetail',
+      ], 'any')).toBe(true)
+      expect(control.canAll([
+        { service: 'notice', operationId: 'queryNotice' },
+        { service: 'expense', operationId: 'queryDetail' },
+      ])).toBe(true)
+      expect(control.allows([], 'all')).toBe(true)
+      expect(control.allows([], 'any')).toBe(false)
+      expect(control.canAny([])).toBe(false)
     })
   })
 

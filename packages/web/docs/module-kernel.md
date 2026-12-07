@@ -726,8 +726,12 @@ search / data，也不依赖 React Context（5.13.5）。
 export interface WebRouteMeta {
   /** 需要登录；由鉴权守卫读取 */
   readonly requiresAuth?: boolean
-  /** 需要的权限点；由权限守卫读取 */
+  /** 单个权限键，格式为 `service:operationId` */
   readonly permission?: string
+  /** 多个权限键 */
+  readonly permissions?: readonly string[]
+  /** 多项权限的组合方式 */
+  readonly permissionMode?: 'all' | 'any'
 }
 
 // 业务可以在自己的模块里扩展 meta 字段：
@@ -811,17 +815,15 @@ const requireAuth = defineGuard({
   },
 })
 
-const requirePermission = defineGuard({
-  uses: [permission],
-  run: async ({ meta, services }) => {
-    if (meta.permission === undefined) return
-    if (!(await services.permission.check(meta.permission))) return { to: '/forbidden' }
-  },
+// accessControl 由 defineService 装配；loader 负责调用 account 的批量权限接口
+const requirePermission = createAccessControlGuard({
+  control: accessControl,
+  onDenied: () => ({ to: '/forbidden' }),
 })
 
 export const app = defineWeb(browserPlatform, {
   guards: [validateLocale, requireAuth, requirePermission],
-  services: [i18n, account, permission],
+  services: [i18n, account, accessControl],
   routes: [
     defineRoute({
       path: '/:locale?',
@@ -838,7 +840,7 @@ export const app = defineWeb(browserPlatform, {
               path: 'global-variables',
               title: '全局变量',
               component: globalVariablesPage,
-              meta: { permission: 'global-variable:read' },
+              meta: { permissions: ['global-variable:read'] },
             }),
           ],
         }),
@@ -847,6 +849,46 @@ export const app = defineWeb(browserPlatform, {
   ],
 })
 ```
+
+`AccessControl` 是权限快照的全局状态源：`load()` 命中 TTL 缓存并合并并发请求，
+`refresh()` 强制更新，`reset()` 在登录用户切换或退出时清空快照。
+`createAccessControlGuard()` 默认调用 `load()`；需要每次导航都刷新时可传
+`strategy: 'refresh'`。路由只声明权限键，具体的拒绝跳转由业务通过 `onDenied` 决定；
+`permissions: []` 视为没有声明权限要求。
+
+组件侧使用同一实例：
+
+```tsx
+import {
+  PermissionGuard,
+  usePermission,
+  usePermissions,
+} from '@taicode/common-web/services/access-control'
+
+function PublishButton() {
+  const { allowed, loaded } = usePermission('notice:sendNotice')
+  return <button disabled={!loaded || !allowed}>发布</button>
+}
+
+function AdminEntry() {
+  const { allows } = usePermissions()
+  return allows(['account:queryAnyUser', 'account:listSystemConfig'], 'any')
+    ? <a href="/manage">管理后台</a>
+    : null
+}
+
+<PermissionGuard
+  permission={['account:listAnyUserApiKey', 'account:listAnyUserSecret']}
+  mode="all"
+  fallback={<span>无权限</span>}
+>
+  <CredentialsPanel />
+</PermissionGuard>
+```
+
+`PermissionGuard` 在快照加载期间默认不渲染 children，避免受保护 UI 闪现；
+无权时只渲染 `fallback`。这些组件与路由守卫读取同一个 `AccessControl`，
+不存在第二套缓存或权限事实。
 
 SSR 时 `request` 存在：会话从 cookie 恢复，登录回跳用 `request.url` 生成；客户端
 `request` 为 `undefined`，回跳目标用 `currentHref()`。同一份守卫代码两边都能跑。
