@@ -38,6 +38,14 @@
       "types": "./output/components/data-table/index.d.ts",
       "default": "./output/components/data-table/index.js"
     },
+    "./components/dashboard-breadcrumb": {
+      "types": "./output/components/dashboard-breadcrumb/index.d.ts",
+      "default": "./output/components/dashboard-breadcrumb/index.js"
+    },
+    "./components/dashboard-site-header": {
+      "types": "./output/components/dashboard-site-header/index.d.ts",
+      "default": "./output/components/dashboard-site-header/index.js"
+    },
     "./components/date-range-picker": {
       "types": "./output/components/date-range-picker/index.d.ts",
       "default": "./output/components/date-range-picker/index.js"
