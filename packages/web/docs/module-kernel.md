@@ -783,11 +783,45 @@ export interface WebAuthState<User = unknown> {
   readonly version: number
 }
 
+export interface WebSigninTicket {
+  readonly ticket: string
+  readonly signinUrl: string
+  readonly expiredTime: string | Date
+}
+
+export interface WebSigninCheck {
+  readonly status: 'Pending' | 'Finished' | 'Expired' | 'Cancelled'
+  readonly token?: string
+}
+
+export interface WebSigninState {
+  readonly ready: boolean
+  readonly dialogStatus: 'idle' | 'opening' | 'waiting' | 'success' | 'error' | 'cancelled' | 'expired'
+  readonly ticket: WebSigninTicket | null
+  readonly check: WebSigninCheck | null
+  readonly errorMessage: string
+  readonly pollCount: number
+  readonly lastCheckedAt: number | null
+  readonly nextCheckAt: number | null
+  readonly lastCheckError: string
+}
+
+export interface WebSigninService extends StateSource<WebSigninState> {
+  readonly ready: boolean
+  readonly signinUrl: string | null
+  readonly isDialogOpen: boolean
+  init(): Promise<void>
+  start(): Promise<string | null>
+  closeDialog(): Promise<void>
+  cancel(): Promise<void>
+}
+
 export interface WebAuthService<User = unknown> extends StateSource<WebAuthState<User>> {
   readonly ready: boolean
   readonly loading: boolean
   readonly user: User | null
   readonly authenticated: boolean
+  readonly signin?: WebSigninService | null
   load(force?: boolean): Promise<void>
   refresh(): Promise<void>
   reset(): void
@@ -844,6 +878,26 @@ const auth = defineService({
         permissions: permissions.data?.data?.apis ?? [],
       }
     },
+    signin: {
+      // 业务适配器把 account 的响应折成 auth 需要的票据结构
+      applySignin: () => catchIt(async () => {
+        const response = await applyCrossAuth({ client: clients.account })
+        if (response.data === undefined) throw new Error('申请登录票据失败')
+        return response.data.data
+      }),
+      checkStatus: ticket => catchIt(async () => {
+        const response = await checkCrossAuth({
+          client: clients.account,
+          path: { ticketId: ticket },
+        })
+        if (response.data === undefined) throw new Error('查询登录票据失败')
+        const { status, token } = response.data.data
+        return {
+          status: status === 'Applied' ? 'Pending' : status,
+          token,
+        }
+      }),
+    },
   }),
 })
 
@@ -891,6 +945,10 @@ export const app = defineWeb(browserPlatform, {
 
 Web 端沿用服务端的边界：登录、当前用户和权限不拆成几个 store，也不在路由或组件里
 各存一份；它们统一由 auth service 提供，形成应用内唯一事实来源。
+
+`features/signin` 的 `SigninDialog` 与 `useSignin()` 直接读取 `auth.signin`：
+票据申请、轮询、页面刷新恢复与弹窗状态都由 auth 域负责，登录成功后 auth service
+强制刷新用户和权限快照。公共登录组件不再接收独立的 API 配置或创建第二套 service。
 
 common 的 `AuthService<User>` 是可选实现，业务也可以直接实现 `WebAuthService`。
 具体应用可以继承 `AuthService<User>` 增加 `signIn`、`signOut`、LDAP、OAuth 等方法；
@@ -2101,8 +2159,9 @@ export function TodoList(props: { service: TodoListService }) {
   由业务决定。
 - 实例从 props 进入（路由节点 props、页面或上层组件传入），组件不查找容器；确需树级
   注入时业务可以自己包 Provider，但组件仍只认契约。
-- 契约与组件一起导出（当前 `features/signin` 导出 `SigninDialogService` /
-  `SigninDialog`），业务从公共包导入类型即可提供自己的实现。
+- 应用级能力走 `defineWeb` 的槽位，不要求每层业务再传一份实例。例如
+  `features/signin` 的 `SigninDialog` / `useSignin()` 直接读取应用级
+  `auth.signin`，不再单独定义 `SigninDialogService`。
 
 ### 6.6 service 命名
 
@@ -2639,7 +2698,7 @@ export const app = defineWeb(createMemoryPlatform(), {
   `ctx.fetch`（= `platform.fetch`）。
   其余浏览器行为（路由 head、主题 class、文档语言、系统外观、全局错误、错误日志下载、
   登录新窗口）由内核的 `host.ts` 直接操作浏览器，没有 DOM 时全部是空操作；
-  `features/signin` 的状态持久化默认走 `localStorageStore`（`SigninServiceConfig.store` 可覆盖）。
+  `auth.signin` 的状态持久化默认走 `localStorageStore`（`AuthSigninOptions.store` 可覆盖）。
 - `createMemoryPlatform({ local, session, cookie, fetch, logger })`：内存存储、内存 cookie
   jar、console 日志；`fetch` 默认转发运行环境的全局 `fetch`，SSR、单元测试与没有对应
   能力的宿主直接使用。
@@ -2741,12 +2800,12 @@ export const app = defineWeb(browserPlatform, { stores: [drafts], clients: [http
   `WebAppStores` / `WebAppClients` / `WebAppServices` 是应用声明的推导输入。
 - `renderWeb`（SSR / SSG 首屏）：`{ html, head?, startupErrors }`，每次调用独立装配并在返回前释放模块。
 - 运行期依赖 `@tanstack/react-router`（引擎，固定 minor），不依赖 Start。
-- `defineWeb(platform, { stores, clients, services, routes, shell, guards, i18n })`、`mountWebApp({ container, env })`、
+- `defineWeb(platform, { stores, clients, services, routes, shell, guards, i18n, auth })`、`mountWebApp({ container, env })`、
   `handle.startupErrors`、`handle.ready` / `handle.readyErrors`。
 - service 订阅统一用 `useServiceState`（`useSyncExternalStore`）；可选基类 `ServiceStore`
   （`StateSource`）提供 subscribe / snapshot / dispose，模块释放后内核自动释放它。
-- `features/signin` 导出 `SigninDialog` / `SigninDialogProps` 与 `SigninDialogService`
-  契约；业务可实现该接口替换内置 `SigninService`。
+- `features/signin` 导出 `SigninDialog` / `SigninDialogProps` / `SigninDialogProvider` 与
+  `useSignin()`；它们直接消费应用级 `auth.signin`，票据状态与 auth 快照共用一份事实。
 - 可选入口 `@taicode/common-web/http`。
 - 标准应用能力从 `core` 导出：`useTheme`（`WebTheme` / `WebResolvedTheme` / `WebThemeConfig` /
   `WebThemeState`）、`defineI18n` / `useI18n`（`WebI18nConfig` / `WebI18nState` /
@@ -2800,12 +2859,12 @@ export const app = defineWeb(browserPlatform, { stores: [drafts], clients: [http
 - 主题 / i18n 的 Provider 改由内核挂载：shell 里原有的 `ThemeProvider` / `I18nextProvider`
   删除，改用 `useTheme` / `useI18n`（8.5）。
 - 浏览器能力统一收敛在内核：`theme` / `i18n` 的持久化、路由 head、错误日志下载、登录
-  新窗口与 `SigninService` 的持久化都不再散落在业务里；平台只对外暴露 `storage` /
+  新窗口与 `auth.signin` 的持久化都不再散落在业务里；平台只对外暴露 `storage` /
   `fetch` / `logger` 三样原语。
   `ThemeSwitcher` 改为消费 `useTheme()`（存储键固定为 `web-theme`，不再单独读写 `theme`）。
 - 移除 `ServiceProvider` / `useService` / `useLocalService` / `useObserver` 及子路径
   `services/service`、`hooks/use-observer`；`mobx` / `mobx-react-lite` 不再是依赖。
-  `AuthService`、`SigninService`、`CachedFetchService` 改为普通类实现
+  `AuthService`（票据实现由 `auth.signin` 内部持有）、`CachedFetchService` 改为普通类实现
   `subscribe` / `snapshot`；`CacheApi`、`SideCache` 退化为普通工具类（不注册进模块图）。
 
 没有移除：`mountWebApp`、`startWebApp`、`useServiceState` 继续可用；旧扁平路由按第 10

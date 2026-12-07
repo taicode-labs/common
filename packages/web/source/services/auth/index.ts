@@ -16,6 +16,11 @@ export type {
   AuthState,
 } from './auth.js'
 
+export type {
+  AuthSigninOptions,
+  SigninApiError,
+} from './signin.js'
+
 export { createAuthGuard } from './guard.js'
 export type { AuthGuardOptions } from './guard.js'
 

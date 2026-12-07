@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { SigninService } from './service.js'
-import type { SigninApi, ApplySigninResult, CheckStatusResult } from './types.js'
+import { SigninService } from './signin.js'
+import type { SigninApi, ApplySigninResult, CheckStatusResult } from './signin.js'
 
 // Mock localStorage
 const localStorageMock = (() => {

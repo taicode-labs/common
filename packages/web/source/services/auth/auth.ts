@@ -1,6 +1,9 @@
 import { catchIt } from '@taicode/common-base'
 
 import { ServiceStore } from '../../core/service-store.js'
+import { SigninService } from './signin.js'
+
+import type { AuthSigninOptions } from './signin.js'
 import type {
   WebAuthEffect,
   WebAuthMode,
@@ -9,6 +12,7 @@ import type {
   WebAuthRequirement,
   WebAuthService,
   WebAuthState,
+  WebSigninService,
 } from '../../core/auth.js'
 
 /**
@@ -38,6 +42,8 @@ export type AuthOptions<User = unknown> = {
   readonly loader: AuthSnapshotLoader<User>
   /** 快照有效期，默认 5 分钟 */
   readonly ttlMs?: number
+  /** 可选登录流程；成功后 auth 会强制刷新用户与权限快照 */
+  readonly signin?: AuthSigninOptions
 }
 
 const DEFAULT_TTL_MS = 5 * 60_000
@@ -77,6 +83,8 @@ export class AuthService<User = unknown> extends ServiceStore<AuthState<User>> i
 
   private readonly ttlMs: number
 
+  private readonly signinService: SigninService | null
+
   private expiresAt = 0
 
   private inFlight: Promise<void> | null = null
@@ -93,6 +101,17 @@ export class AuthService<User = unknown> extends ServiceStore<AuthState<User>> i
     super()
     this.loader = options.loader
     this.ttlMs = options.ttlMs ?? DEFAULT_TTL_MS
+    this.signinService = options.signin === undefined
+      ? null
+      : new SigninService({
+          applySignin: options.signin.applySignin,
+          checkStatus: options.signin.checkStatus,
+          ...(options.signin.onCancel === undefined ? {} : { onCancel: options.signin.onCancel }),
+          onSuccess: async (token) => {
+            await options.signin?.onSuccess?.(token)
+            await this.refresh()
+          },
+        }, options.signin)
   }
 
   protected build(): AuthState<User> {
@@ -113,6 +132,10 @@ export class AuthService<User = unknown> extends ServiceStore<AuthState<User>> i
 
   public get authenticated(): boolean {
     return this.state.authenticated
+  }
+
+  public get signin(): WebSigninService | null {
+    return this.signinService
   }
 
   public get size(): number {
@@ -190,6 +213,9 @@ export class AuthService<User = unknown> extends ServiceStore<AuthState<User>> i
    * 命中有效期内的缓存或已有在途请求时直接复用，因此可以在守卫里放心调用。
    */
   public async load(force: boolean = false): Promise<void> {
+    if (this.signinService !== null && !this.signinService.ready) {
+      await this.signinService.init()
+    }
     if (!force && this.ready && this.expiresAt > Date.now()) return
     if (this.inFlight !== null) {
       await this.inFlight
@@ -215,7 +241,13 @@ export class AuthService<User = unknown> extends ServiceStore<AuthState<User>> i
     this.inFlight = null
     this.effects = new Map()
     this.expiresAt = 0
+    this.signinService?.reset()
     this.commit(initialAuthState(this.state.version + 1))
+  }
+
+  public override dispose(): void {
+    this.signinService?.dispose()
+    super.dispose()
   }
 
   private commit(state: AuthState<User>): void {

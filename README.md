@@ -553,7 +553,7 @@ gh release create v4.1.0 --target main --title "Common 4.1.0" --generate-notes
 | `components/filter-bar` | 聚合条件筛选条 |
 | `components/page-state` / `components/pagination` / `components/list-actions` | 列表页常用块 |
 | `components/data-table` / `components/form-dialog` / `components/json-view` | 通用表格、表单弹窗、JSON 查看 |
-| `features/signin` | 登录流程（含 `SigninDialogService` 组件契约） |
+| `features/signin` | 基于应用级 `auth.signin` 的票据登录弹窗与 `useSignin()` |
 | `features/confirm-dialog` / `features/input-confirm` | 确认交互 |
 | `services/auth` / `services/cached-fetch` | 登录态、用户与权限快照 / 可订阅状态服务 |
 | `hooks/use-loading` / `hooks/use-mobile` / `hooks/use-offline` | 常用 Hook |

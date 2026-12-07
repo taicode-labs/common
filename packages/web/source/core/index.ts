@@ -33,6 +33,12 @@ export type {
   WebAuthRequirement,
   WebAuthService,
   WebAuthState,
+  WebSigninCheck,
+  WebSigninDialogStatus,
+  WebSigninService,
+  WebSigninState,
+  WebSigninStatus,
+  WebSigninTicket,
 } from './auth.js'
 
 export { defineSearch, searchField } from './search.js'
