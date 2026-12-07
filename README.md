@@ -558,7 +558,7 @@ gh release create v4.1.0 --target main --title "Common 4.1.0" --generate-notes
 | `services/access-control` / `services/cached-fetch` | 可订阅状态服务 |
 | `hooks/use-loading` / `hooks/use-mobile` / `hooks/use-offline` | 常用 Hook |
 | `utils/cache-api` / `utils/side-cache` | 浏览器缓存封装 |
-| `layout/app` / `layout/dashboard` | 应用外壳 |
+| `layout/workspace` / `layout/manage` | 用户工作区 / 管理端外壳 |
 
 已移除：`ServiceProvider` / `useService` / `useLocalService`、`useObserver` 与 MobX 依赖（改用 `defineService` + `useServiceState`）、Catalyst 组件（改用 `ui` 原语）。
 

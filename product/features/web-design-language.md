@@ -262,5 +262,5 @@
 5. **桌面一行，移动端有序换行。** 页面级筛选占剩余宽度，页面操作在桌面同一行右侧对齐；空间不足时筛选与操作分行，但操作组仍右对齐，不产生横向页面溢出。列表主操作统一用 `ResponsiveActionButton`，窄屏收为等宽图标按钮，不在业务页面重复断点类名。
 6. **筛选状态由路由拥有。** 页面导出 search schema，筛选组件同时接收 `search` 与类型安全的 `updateSearch`；不得在组件里再造一份与 URL 脱离的权威状态。
 7. **详情页侧栏复用表面组件。** 用户、组织等复杂详情页采用顶部信息卡 + 左侧粘性导航 + 右侧内容区；侧栏本身只要是独立表面，就必须使用 `SurfaceCardShell`，不在页面上另写边框和圆角。
-8. **详情动作上送由公共布局负责。** 详情子路由直接用 `DashboardToolbar`；需要留在当前内容列的局部操作使用 `DashboardToolbarRegion`，业务仓库不得再自己实现 React portal 与工具栏注册逻辑。
+8. **详情动作上送由公共布局负责。** 详情子路由直接用 `ManageToolbar`；需要留在当前内容列的局部操作使用 `ManageToolbarRegion`，业务仓库不得再自己实现 React portal 与工具栏注册逻辑。
 9. **account 与 notice 同源落地。** account 的权限历史、组织详情和 notice 的公告、位置页面共用同一套 `SurfaceCard`、`ManageContent` 与 route search 约束；跨仓库修复样式或工具条规则时，必须同步检查另一个控制台的实现与文案。
