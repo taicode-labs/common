@@ -42,6 +42,10 @@
       "types": "./output/components/dashboard-breadcrumb/index.d.ts",
       "default": "./output/components/dashboard-breadcrumb/index.js"
     },
+    "./components/dashboard-sidebar": {
+      "types": "./output/components/dashboard-sidebar/index.d.ts",
+      "default": "./output/components/dashboard-sidebar/index.js"
+    },
     "./components/dashboard-site-header": {
       "types": "./output/components/dashboard-site-header/index.d.ts",
       "default": "./output/components/dashboard-site-header/index.js"
