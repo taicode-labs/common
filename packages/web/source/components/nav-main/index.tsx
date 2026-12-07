@@ -6,6 +6,7 @@ import { Collapsible } from 'radix-ui'
 
 import { useTranslate } from '../../core/use-translate.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
+import { isActivePath, normalizeActivePath } from './is-active-path.js'
 import {
   SidebarGroup,
   SidebarGroupContent,
@@ -71,38 +72,9 @@ export interface NavMainProps {
 /** 折叠状态默认落在 observai 已在用的 key 上，避免用户偏好丢失 */
 const DEFAULT_COLLAPSED_STORAGE_KEY = 'console.sidebar.collapsed-groups'
 
-/** 五个 console 应用共用的 locale 前缀；两个语言之外的路径原样保留 */
-const LOCALE_PREFIX = /^\/(?:zh-CN|en-US)(?=\/|$)/
-
 const messages = {
   'zh-CN': { collapsed_hint: '分组已收起，点击标题展开' },
   'en-US': { collapsed_hint: 'Groups collapsed — click a title to expand' },
-}
-
-/**
- * 把路径归一成「去掉 locale 前缀、去掉末尾斜杠」的形态。
- *
- * 各仓原本各自在组件里写 `pathname.replace(/^\/(zh-CN|en-US)/, '')`，再各自处理
- * 末尾斜杠；归一集中在这里，调用方传 `activePath` 时也应该先过一遍。
- */
-function normalizePath(path: string): string {
-  const withoutLocale = path.replace(LOCALE_PREFIX, '')
-  const withLeadingSlash = withoutLocale.startsWith('/') ? withoutLocale : `/${withoutLocale}`
-  if (withLeadingSlash === '/') return '/'
-  return withLeadingSlash.replace(/\/+$/, '') || '/'
-}
-
-/**
- * 条目是否高亮。
- *
- * `/` 只精确匹配（否则它是所有路径的父项，侧栏会一直亮着）；
- * 其余按路径段做前缀匹配，所以 `/manage/products` 下 `/manage` 仍然高亮，
- * 而 `/management` 不会被 `/manage` 误伤。`exact` 可以关掉前缀匹配。
- */
-function isItemActive(item: NavItem, activePath: string): boolean {
-  const target = normalizePath(item.url)
-  if (target === '/' || item.exact === true) return activePath === target
-  return activePath === target || activePath.startsWith(`${target}/`)
 }
 
 function resolveGroupKey(group: NavGroup, index: number): string {
@@ -167,7 +139,7 @@ function NavMainGroup(params: NavMainGroupProps) {
     <SidebarGroupContent>
       <SidebarMenu>
         {items.map(item => {
-          const isActive = isItemActive(item, activePath)
+          const isActive = isActivePath(item.url, activePath, item.exact === true)
           const Icon = item.icon
 
           return (
@@ -258,7 +230,7 @@ export function NavMain(props: NavMainProps) {
       .filter(entry => entry.items.length > 0)
   }, [can, resolvedGroups])
 
-  const activePath = normalizePath(
+  const activePath = normalizeActivePath(
     activePathProp ?? (typeof window === 'undefined' ? '/' : window.location.pathname),
   )
 

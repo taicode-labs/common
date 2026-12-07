@@ -18,8 +18,15 @@ function makeLinkRecorder() {
 
   const Link = forwardRef<HTMLAnchorElement, AppUserLayoutLinkProps>(function Link(props, ref) {
     tos.push(props.to)
+    // aria-current 也要转发，否则高亮态落不到真实节点上
     return (
-      <a ref={ref} data-testid="custom-link" href={props.to} className={props.className}>
+      <a
+        ref={ref}
+        data-testid="custom-link"
+        href={props.to}
+        className={props.className}
+        aria-current={props['aria-current']}
+      >
         {props.children}
       </a>
     )
@@ -32,6 +39,14 @@ function headerOf(container: HTMLElement): HTMLElement {
   const header = container.querySelector('header')
   if (header === null) throw new Error('顶栏未渲染')
   return header
+}
+
+/** 带 `aria-current="page"` 的链接目标，顺序即渲染顺序 */
+function activeHrefs(): string[] {
+  return screen
+    .queryAllByRole('link')
+    .filter(link => link.getAttribute('aria-current') === 'page')
+    .map(link => link.getAttribute('href') ?? '')
 }
 
 describe('AppUserLayout', () => {
@@ -131,5 +146,77 @@ describe('AppUserLayout', () => {
     )
 
     expect(screen.getByText('© ACME')).toBeInTheDocument()
+  })
+})
+
+describe('AppUserLayout 顶栏高亮', () => {
+  // 根路径 + 父项 + 子项 + 只是前缀相同的兄弟
+  const nestedItems: readonly NavItem[] = [
+    { title: '首页', url: '/' },
+    { title: '管理', url: '/manage' },
+    { title: '产品', url: '/manage/products' },
+    { title: '管理后台', url: '/management' },
+  ]
+
+  it('activePath 在子路径时父项与自身都高亮', () => {
+    render(
+      <AppUserLayout brand={<span>ACME</span>} navItems={nestedItems} activePath="/manage/products">
+        内容
+      </AppUserLayout>,
+    )
+
+    // 与 NavMain 同一口径：父路径保持高亮，`/` 与 `/management` 不跟着亮
+    expect(activeHrefs()).toEqual(['/manage', '/manage/products'])
+    // 命中项带上与侧栏高亮同一组 token 的样式
+    expect(screen.getByRole('link', { name: '管理' })).toHaveClass('bg-sidebar-accent')
+    expect(screen.getByRole('link', { name: '首页' })).not.toHaveClass('bg-sidebar-accent')
+  })
+
+  it("activePath='/' 时只有根路径高亮", () => {
+    render(
+      <AppUserLayout brand={<span>ACME</span>} navItems={nestedItems} activePath="/">
+        内容
+      </AppUserLayout>,
+    )
+
+    expect(activeHrefs()).toEqual(['/'])
+  })
+
+  it('不传 activePath 时没有任何高亮', () => {
+    const { container } = render(
+      <AppUserLayout brand={<span>ACME</span>} navItems={nestedItems}>
+        内容
+      </AppUserLayout>,
+    )
+
+    expect(activeHrefs()).toEqual([])
+    expect(container.querySelectorAll('[aria-current]')).toHaveLength(0)
+  })
+
+  it('末尾斜杠与 locale 前缀都归一后再判定', () => {
+    render(
+      <AppUserLayout brand={<span>ACME</span>} navItems={nestedItems} activePath="/zh-CN/manage/products/">
+        内容
+      </AppUserLayout>,
+    )
+
+    expect(activeHrefs()).toEqual(['/manage', '/manage/products'])
+  })
+
+  it('linkComponent 也拿到 aria-current', () => {
+    const { Link } = makeLinkRecorder()
+
+    render(
+      <AppUserLayout
+        brand={<span>ACME</span>}
+        navItems={nestedItems}
+        activePath="/manage/products"
+        linkComponent={Link}
+      >
+        内容
+      </AppUserLayout>,
+    )
+
+    expect(activeHrefs()).toEqual(['/manage', '/manage/products'])
   })
 })

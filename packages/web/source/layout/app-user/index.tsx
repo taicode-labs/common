@@ -1,6 +1,7 @@
 import { forwardRef } from 'react'
 import type { ComponentType, ReactNode } from 'react'
 
+import { isActivePath, normalizeActivePath } from '../../components/nav-main/is-active-path.js'
 import type { NavItem } from '../../components/nav-main/index.js'
 import { useTranslate } from '../../core/use-translate.js'
 import { Button } from '../../ui/button.js'
@@ -12,6 +13,7 @@ export interface AppUserLayoutLinkProps {
   to: string
   children: ReactNode
   className?: string
+  'aria-current'?: 'page' | undefined
 }
 
 export interface AppUserLayoutProps {
@@ -23,6 +25,13 @@ export interface AppUserLayoutProps {
   brandHref?: string
   /** 导航项；为空时不渲染导航 */
   navItems?: readonly NavItem[]
+  /**
+   * 规范化后的当前路径（不含 locale 前缀）；用于顶栏导航高亮。
+   *
+   * 不传就不加任何高亮，也不会回退到 `window.location`——服务端渲染与测试里
+   * 那份全局状态不可靠，当前路径由调用方（路由层）给。
+   */
+  activePath?: string
   /** 右侧动作：语言/主题切换、登录按钮等 */
   actions?: ReactNode
   /** 用户菜单；null/undefined 且给了 onSignIn 时渲染登录按钮 */
@@ -55,6 +64,16 @@ const NAV_LINK_CLASS =
   'relative flex h-full items-center gap-2 px-3 text-ui-md font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring'
 
 /**
+ * 命中当前路径时的样式。
+ *
+ * 与侧栏 `NavMain` 的 `data-active:` 完全同一组 token（`sidebar-accent`），
+ * 顶栏没有侧栏那层原语，所以按条件拼进 `className`；补一条 hover 颜色，
+ * 免得悬停时 `hover:text-foreground` 把高亮文字压回普通色。
+ */
+const NAV_LINK_ACTIVE_CLASS =
+  'bg-sidebar-accent text-sidebar-accent-foreground hover:text-sidebar-accent-foreground'
+
+/**
  * 内容区最大宽度。
  *
  * `full`（默认）不加任何宽度限制，保持各仓现有的满宽页面；其余取值都配
@@ -75,9 +94,10 @@ const CONTENT_MAX_WIDTH_CLASS: Record<
 /** 默认链接：普通 `<a href>`，不把任何路由库带进 common */
 const DefaultLink = forwardRef<HTMLAnchorElement, AppUserLayoutLinkProps>(
   function DefaultLink(props, ref) {
-    const { to, children, className } = props
+    const { to, children, ...rest } = props
+    // 其余属性（className / aria-current）原样透传，高亮态才落得到真实节点上
     return (
-      <a ref={ref} href={to} className={className}>
+      <a {...rest} ref={ref} href={to}>
         {children}
       </a>
     )
@@ -94,6 +114,8 @@ const DefaultLink = forwardRef<HTMLAnchorElement, AppUserLayoutLinkProps>(
  * - `variant='minimal'` 走 `floating`（首页浮层，滚动收缩）；`'standard'` 走常规顶栏；
  * - 品牌由 `brandHref`（默认 `/`）经 `linkComponent` 渲染；
  * - `navItems` 直接渲染成水平链接列表，不复用侧栏的 `NavMain`；
+ * - 高亮判定复用 `NavMain` 的 `isActivePath`（根路径只精确匹配、父路径在子路径下保持
+ *   高亮、忽略末尾斜杠与 locale 前缀），`activePath` 不传则整片不高亮；
  * - `userNav` 优先于 `onSignIn` 登录按钮。
  *
  * 本组件不读 service、不读路由、不发请求，登录态由调用方以节点形式传入。
@@ -105,6 +127,7 @@ export function AppUserLayout(props: AppUserLayoutProps): ReactNode {
     brandMobile,
     brandHref = '/',
     navItems,
+    activePath: activePathProp,
     actions,
     userNav,
     onSignIn,
@@ -118,6 +141,8 @@ export function AppUserLayout(props: AppUserLayoutProps): ReactNode {
   const t = useTranslate(messages)
   const Link = linkComponent
   const items = navItems ?? []
+  // 不传就整片不高亮：绝不回退到 window.location（SSR / 测试里不可靠）
+  const activePath = activePathProp === undefined ? undefined : normalizeActivePath(activePathProp)
 
   const brandLink = (content: ReactNode) => (
     <Link to={brandHref} className={BRAND_LINK_CLASS}>
@@ -129,9 +154,16 @@ export function AppUserLayout(props: AppUserLayoutProps): ReactNode {
     <div className="flex h-full items-center gap-1">
       {items.map((item) => {
         const Icon = item.icon
+        const active =
+          activePath !== undefined && isActivePath(item.url, activePath, item.exact === true)
 
         return (
-          <Link key={item.url} to={item.url} className={NAV_LINK_CLASS}>
+          <Link
+            key={item.url}
+            to={item.url}
+            className={mergeClassNames(NAV_LINK_CLASS, active && NAV_LINK_ACTIVE_CLASS)}
+            aria-current={active ? 'page' : undefined}
+          >
             {Icon !== undefined && <Icon className="size-4" aria-hidden="true" />}
             <span>{item.title}</span>
           </Link>
