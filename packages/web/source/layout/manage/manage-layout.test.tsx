@@ -29,7 +29,11 @@ function FakeCommandPalette(props: FakeCommandPaletteProps) {
   return <div data-testid="cmd">{props.children}</div>
 }
 
-type CommandPaletteComponent = ComponentType<FakeCommandPaletteProps>
+interface CommandPaletteComponentProps {
+  children: ReactNode
+}
+
+type CommandPaletteComponent = ComponentType<CommandPaletteComponentProps>
 
 function renderLayout(commandPalette?: CommandPaletteComponent) {
   return render(
