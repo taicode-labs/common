@@ -1,4 +1,4 @@
-import { normalizePath } from '../../core/url.js'
+import { normalizePath } from '../../core/design/router/url.js'
 
 /** 五个 console 应用共用的 locale 前缀；两个语言之外的路径原样保留 */
 const LOCALE_PREFIX = /^\/(?:zh-CN|en-US)(?=\/|$)/

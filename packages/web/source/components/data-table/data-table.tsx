@@ -19,7 +19,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '../../ui/popover.js'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js'
 import { SurfaceCardBody, SurfaceCardHeader, SurfaceCardShell } from '../surface-card/index.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
-import { useTranslate } from '../../core/use-translate.js'
+import { useTranslate } from '../../core/builtin/i18n/use-translate.js'
 import { useIsMobile } from '../../hooks/use-mobile/index.js'
 
 const messages = {

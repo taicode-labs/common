@@ -1,6 +1,6 @@
 import { useCallback, useEffect } from 'react'
 
-import { useServiceState } from '../../core/use-service-state.js'
+import { useServiceState } from '../../core/builtin/state/use-service-state.js'
 import { useAuth } from './context.js'
 
 import type {

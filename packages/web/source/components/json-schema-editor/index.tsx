@@ -15,7 +15,7 @@ import { Button } from '../../ui/button.js'
 import { Input } from '../../ui/input.js'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select.js'
 import { Textarea } from '../../ui/textarea.js'
-import { useTranslate, type Translate } from '../../core/use-translate.js'
+import { useTranslate, type Translate } from '../../core/builtin/i18n/use-translate.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 
 type JsonSchemaIssue = {

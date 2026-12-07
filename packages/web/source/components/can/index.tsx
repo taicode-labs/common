@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 
-import { useServiceState } from '../../core/use-service-state.js'
+import { useServiceState } from '../../core/builtin/state/use-service-state.js'
 import { useAuth } from '../../services/auth/index.js'
 
 export type CanProps = {

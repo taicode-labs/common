@@ -1,6 +1,6 @@
 import { useId, type ReactNode } from 'react'
 
-import { useTranslate } from '../../core/use-translate.js'
+import { useTranslate } from '../../core/builtin/i18n/use-translate.js'
 
 const messages = {
   'zh-CN': { submit: '提交', cancel: '取消' },

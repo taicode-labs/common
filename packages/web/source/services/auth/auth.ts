@@ -1,6 +1,6 @@
 import { catchIt } from '@taicode/common-base'
 
-import { ServiceStore } from '../../core/service-store.js'
+import { ServiceStore } from '../../core/builtin/state/index.js'
 import { SigninService } from './signin.js'
 
 import type { AuthSigninOptions } from './signin.js'
@@ -13,7 +13,7 @@ import type {
   WebAuthService,
   WebAuthState,
   WebSigninService,
-} from '../../core/auth.js'
+} from '../../core/builtin/auth/index.js'
 
 /**
  * auth service 的通用状态实现。

@@ -2,7 +2,7 @@ import { Fragment } from 'react'
 import type { ReactNode } from 'react'
 import { LogOutIcon } from 'lucide-react'
 
-import { useTranslate } from '../../core/use-translate.js'
+import { useTranslate } from '../../core/builtin/i18n/use-translate.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 import { DefaultNavigationLink } from '../navigation-link/index.js'
 import type { NavigationLinkComponent } from '../navigation-link/index.js'

@@ -1,4 +1,4 @@
-import { useTranslate } from '../../core/use-translate.js'
+import { useTranslate } from '../../core/builtin/i18n/use-translate.js'
 import { Input } from '../../ui/input.js'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select.js'
 

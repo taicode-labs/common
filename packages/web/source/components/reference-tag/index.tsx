@@ -2,7 +2,7 @@ import * as React from 'react'
 import { CheckIcon, ChevronDownIcon, CopyIcon } from 'lucide-react'
 
 import { Popover, PopoverContent, PopoverTrigger } from '../../ui/popover.js'
-import { useTranslate } from '../../core/use-translate.js'
+import { useTranslate } from '../../core/builtin/i18n/use-translate.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 
 const copyMessages = {

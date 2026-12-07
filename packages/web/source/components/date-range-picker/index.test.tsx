@@ -2,7 +2,7 @@ import '@testing-library/jest-dom/vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
-import { WebI18nProvider } from '../../core/i18n.js'
+import { WebI18nProvider } from '../../core/builtin/i18n/index.js'
 import { DateRangePicker } from './date-range-picker.js'
 import { DateRangePresetSelect } from './date-range-preset-select.js'
 

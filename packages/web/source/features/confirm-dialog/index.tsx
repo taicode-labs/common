@@ -15,7 +15,7 @@ import { buttonVariants } from '../../ui/button.js'
 import type { VariantProps } from 'class-variance-authority'
 
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
-import { useTranslate } from '../../core/use-translate.js'
+import { useTranslate } from '../../core/builtin/i18n/use-translate.js'
 
 const messages = {
   'zh-CN': {

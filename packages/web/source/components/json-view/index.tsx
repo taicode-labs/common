@@ -20,7 +20,7 @@ import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import { tags } from '@lezer/highlight'
 
 import { Button } from '../../ui/button.js'
-import { useTranslate } from '../../core/use-translate.js'
+import { useTranslate } from '../../core/builtin/i18n/use-translate.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 
 const messages = {

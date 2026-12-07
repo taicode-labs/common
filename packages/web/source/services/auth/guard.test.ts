@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { defineService } from '../../core/define.js'
+import { defineService } from '../../core/design/unit/define.js'
 import { AuthService } from './auth.js'
 import { createAuthGuard } from './guard.js'
 
-import type { WebAuthService } from '../../core/auth.js'
-import type { WebServiceModule } from '../../core/define.js'
-import type { WebGuardContext, WebRouteMeta } from '../../core/guard.js'
+import type { WebAuthService } from '../../core/builtin/auth/index.js'
+import type { WebServiceModule } from '../../core/design/unit/define.js'
+import type { WebGuardContext, WebRouteMeta } from '../../core/design/router/guard.js'
 
 interface TestUser {
   readonly id: string

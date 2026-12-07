@@ -10,7 +10,7 @@ import { useDebouncedCallback } from '../../hooks/use-debounced-callback/index.j
 import { Switch } from '../../ui/switch.js'
 import { DateRangePicker } from '../date-range-picker/index.js'
 import { useDayPickerLocale } from '../date-range-picker/use-day-picker-locale.js'
-import { useTranslate } from '../../core/use-translate.js'
+import { useTranslate } from '../../core/builtin/i18n/use-translate.js'
 
 import type { ReactElement, ReactNode } from 'react'
 import type { Locale } from 'react-day-picker'

@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 
-import { useOptionalI18n } from '../../core/i18n.js'
-import { useTranslate } from '../../core/use-translate.js'
+import { useOptionalI18n } from '../../core/builtin/i18n/index.js'
+import { useTranslate } from '../../core/builtin/i18n/use-translate.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 import { SurfaceCardBody, SurfaceCardHeader, SurfaceCardShell } from '../surface-card/index.js'
 

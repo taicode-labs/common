@@ -1,7 +1,7 @@
 import { CheckIcon, LanguagesIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 
-import { useTranslate } from '../../core/use-translate.js'
+import { useTranslate } from '../../core/builtin/i18n/use-translate.js'
 import { Button } from '../../ui/button.js'
 import {
   DropdownMenu,

@@ -1,8 +1,8 @@
 import { Moon, Sun } from 'lucide-react'
 
-import { useTheme } from '../core/theme.js'
+import { useTheme } from '../core/builtin/theme/index.js'
 import { Button } from './button.js'
-import { useTranslate } from '../core/use-translate.js'
+import { useTranslate } from '../core/builtin/i18n/use-translate.js'
 
 const messages = {
   'zh-CN': { to_light: '切换到浅色模式', to_dark: '切换到深色模式' },

@@ -1,19 +1,19 @@
 import { act, fireEvent, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { defineWeb, defineWebShell } from '../../core/app.js'
-import { defineService } from '../../core/define.js'
-import { mountWebApp } from '../../core/mount.js'
-import { browserPlatform } from '../../core/platform.js'
-import { defineRoute } from '../../core/route.js'
-import { useCore } from '../../core/router.js'
+import { defineWeb, defineWebShell } from '../../core/design/app/define.js'
+import { defineService } from '../../core/design/unit/define.js'
+import { mountWebApp } from '../../core/design/app/mount.js'
+import { browserPlatform } from '../../core/builtin/platform/index.js'
+import { defineRoute } from '../../core/design/router/route.js'
+import { useCore } from '../../core/design/router/runtime/context.js'
 import { AuthService } from './auth.js'
 import { useAuth } from './context.js'
 import { PermissionGuard } from './permission-guard.js'
 import { usePermission } from './use-permission.js'
 
 import type { ReactElement } from 'react'
-import type { WebAuthService, WebAuthState } from '../../core/auth.js'
+import type { WebAuthService, WebAuthState } from '../../core/builtin/auth/index.js'
 
 beforeEach(() => { window.history.replaceState({}, '', '/') })
 afterEach(() => { window.history.replaceState({}, '', '/') })

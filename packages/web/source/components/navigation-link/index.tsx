@@ -1,7 +1,7 @@
 import { forwardRef } from 'react'
 import type { AnchorHTMLAttributes, ComponentType, MouseEvent, ReactNode } from 'react'
 
-import { useOptionalCore } from '../../core/router.js'
+import { useOptionalCore } from '../../core/design/router/runtime/context.js'
 
 /**
  * 所有导航类公共组件共用的链接契约。

@@ -9,7 +9,7 @@ import {
 } from 'react'
 import type { ReactNode } from 'react'
 
-import type { WebSearchInput } from '../../core/search.js'
+import type { WebSearchInput } from '../../core/design/router/search.js'
 
 /**
  * 一条面包屑。

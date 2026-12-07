@@ -1,12 +1,12 @@
-import { defineGuard } from '../../core/guard.js'
+import { defineGuard } from '../../core/design/router/guard.js'
 
 import type {
   WebGuardContext,
   WebGuardDefinition,
   WebGuardResult,
-} from '../../core/guard.js'
-import type { WebServiceModule } from '../../core/define.js'
-import type { WebAuthService } from '../../core/auth.js'
+} from '../../core/design/router/guard.js'
+import type { WebServiceModule } from '../../core/design/unit/define.js'
+import type { WebAuthService } from '../../core/builtin/auth/index.js'
 
 export interface AuthGuardOptions<Service extends WebServiceModule<string, WebAuthService>> {
   /** 应用装配的 auth service；路由守卫与 React context 必须共享同一实例 */

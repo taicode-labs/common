@@ -1,9 +1,9 @@
 import { createContext, useContext } from 'react'
 import type { ReactNode } from 'react'
 
-import { useOptionalCore } from '../../core/router.js'
-import type { WebAuthService } from '../../core/auth.js'
-import type { AnyWebApp, WebAppAuthService } from '../../core/app.js'
+import { useOptionalCore } from '../../core/design/router/runtime/context.js'
+import type { WebAuthService } from '../../core/builtin/auth/index.js'
+import type { AnyWebApp, WebAppAuthService } from '../../core/design/app/define.js'
 
 const AuthContext = createContext<WebAuthService | null>(null)
 

@@ -4,10 +4,10 @@ import {
   DEFAULT_WEB_COLOR_THEME,
   WEB_COLOR_THEMES,
   useColorTheme,
-} from '../core/color-theme.js'
+} from '../core/builtin/theme/color-theme.js'
 import { Button } from './button.js'
 import { Popover, PopoverContent, PopoverTrigger } from './popover.js'
-import { useTranslate } from '../core/use-translate.js'
+import { useTranslate } from '../core/builtin/i18n/use-translate.js'
 
 const messages = {
   'zh-CN': {

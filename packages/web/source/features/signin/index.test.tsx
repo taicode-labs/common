@@ -4,14 +4,14 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { AuthService } from '../../services/auth/auth.js'
 import { AuthProvider } from '../../services/auth/context.js'
-import { openExternal } from '../../core/host.js'
+import { openExternal } from '../../core/builtin/platform/host.js'
 import { SigninDialog, useSignin } from './index.js'
 
-import type { WebSigninCheck, WebSigninTicket } from '../../core/auth.js'
+import type { WebSigninCheck, WebSigninTicket } from '../../core/builtin/auth/index.js'
 import type { SigninApi, SigninApiError } from '../../services/auth/signin.js'
 
-vi.mock('../../core/host.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../core/host.js')>()
+vi.mock('../../core/builtin/platform/host.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../core/builtin/platform/host.js')>()
   return { ...actual, openExternal: vi.fn() }
 })
 
