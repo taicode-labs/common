@@ -175,13 +175,13 @@ function UserWorkspaceLayoutView(props: UserWorkspaceLayoutViewProps): ReactNode
             >
               <div className="mx-auto flex w-full max-w-(--layout-content-max) min-w-0 flex-1 flex-col px-(--layout-page-gutter) pt-4 pb-10 sm:px-(--layout-page-gutter-md)">
                 {breadcrumb !== false && (
-                  <div className="mb-5 flex min-h-7 min-w-0 items-center gap-3">
+                  <div className="mb-5 flex h-8 min-w-0 items-center gap-3">
                     <div className="min-w-0 flex-1">
                       {breadcrumb ?? <DashboardBreadcrumb translateTitle={breadcrumbTranslateTitle} />}
                     </div>
                     <div
                       ref={setPageActionsTarget}
-                      className="flex shrink-0 items-center justify-end gap-2 pt-1"
+                      className="flex h-full shrink-0 items-center justify-end gap-2"
                     />
                   </div>
                 )}

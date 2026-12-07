@@ -125,7 +125,26 @@ describe('UserWorkspaceLayout', () => {
 
     const breadcrumbRow = screen.getByText('API Key').parentElement?.parentElement
     expect(breadcrumbRow).toContainElement(screen.getByRole('button', { name: '创建 API Key' }))
+    expect(breadcrumbRow).toHaveClass('h-8')
+    expect(breadcrumbRow).not.toHaveClass('min-h-7')
     expect(container.querySelector('[data-slot="user-workspace-content"] button'))
       .toHaveTextContent('创建 API Key')
+  })
+
+  it('没有页面操作时面包屑行仍保持固定高度', () => {
+    render(
+      <UserWorkspaceLayout
+        brand={<span>蓄能</span>}
+        navigationItems={navigationItems}
+        breadcrumb={<span>API Key</span>}
+        activePath="/account/api-keys"
+      >
+        <section>内容</section>
+      </UserWorkspaceLayout>,
+    )
+
+    const breadcrumbRow = screen.getByText('API Key').parentElement?.parentElement
+    expect(breadcrumbRow).toHaveClass('h-8')
+    expect(breadcrumbRow).not.toHaveClass('min-h-7')
   })
 })
