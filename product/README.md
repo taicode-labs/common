@@ -19,6 +19,7 @@ Common 是跨项目共享的 TypeScript 工具库集合，不承载具体业务�
 - [Web 设计语言](./features/web-design-language.md)
 - [Web 路由架构](./features/web-route-architecture.md)
 - [operationId 规范](./features/operation-id.md)
+- [埋点与遥测设计（草案）](./designs/telemetry/design.md)
 - [调研](./research/README.md)
 - [路线图](./roadmaps/README.md)
 - [执行计划](./plans/README.md)
