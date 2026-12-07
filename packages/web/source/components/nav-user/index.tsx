@@ -37,6 +37,13 @@ export interface NavUserProps {
   onSignOut: () => void
   /** 紧凑形态（account/notice 的侧栏底部） */
   compact?: boolean
+  /**
+   * 接管链接渲染（各仓的 locale 前缀链接）。
+   *
+   * 必须 **转发 ref 并把收到的其余属性原样透传**：下拉菜单项通过 Slot 把
+   * `role="menuitem"`、`tabIndex`、高亮事件与 ref 一起交给子元素，丢掉 ref 会让
+   * Radix 的 roving focus 拿不到节点，键盘上下移动直接抛错。
+   */
   linkComponent?: ComponentType<NavUserLinkProps>
   /** 头像/首字母回退文案，例如 'U' 或 'CN' */
   fallbackText?: string

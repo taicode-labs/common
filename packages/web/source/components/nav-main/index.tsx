@@ -57,6 +57,13 @@ export interface NavMainProps {
   /** 可折叠分组（observai 变体） */
   collapsible?: boolean
   collapsedStorageKey?: string
+  /**
+   * 接管链接渲染（各仓的 locale 前缀链接）。
+   *
+   * 必须 **转发 ref 并把收到的其余属性原样透传**：侧栏原语通过 Slot 把
+   * `className`（高亮样式）、`data-*`、`aria-*`、事件处理器与 ref 一起交给子元素，
+   * 丢掉 ref 会让 tooltip 与键盘焦点拿不到真实节点。
+   */
   linkComponent?: ComponentType<NavLinkProps>
   className?: string
 }
