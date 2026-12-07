@@ -94,6 +94,10 @@
       "types": "./output/components/json-schema-editor/index.d.ts",
       "default": "./output/components/json-schema-editor/index.js"
     },
+    "./components/language-switcher": {
+      "types": "./output/components/language-switcher/index.d.ts",
+      "default": "./output/components/language-switcher/index.js"
+    },
     "./components/list-actions": {
       "types": "./output/components/list-actions/index.d.ts",
       "default": "./output/components/list-actions/index.js"
@@ -105,6 +109,10 @@
     "./components/loading-button": {
       "types": "./output/components/loading-button/index.d.ts",
       "default": "./output/components/loading-button/index.js"
+    },
+    "./components/offline-indicator": {
+      "types": "./output/components/offline-indicator/index.d.ts",
+      "default": "./output/components/offline-indicator/index.js"
     },
     "./components/pagination": {
       "types": "./output/components/pagination/index.d.ts",
