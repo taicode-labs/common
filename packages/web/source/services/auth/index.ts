@@ -1,7 +1,34 @@
-/**
- * auth service 的权限快照实现与消费接口。
- *
- * 应用可以复用 `AuthService` 承载接口能力，也可以让自己的 auth service 实现
- * `WebAuthService` 契约后交给 `defineWeb({ auth })`。
- */
-export * from '../access-control/index.js'
+export {
+  AuthService,
+  authRequirementKey,
+  createAuthKey,
+  normalizeAuthRequirements,
+} from './auth.js'
+export type {
+  AuthEffect,
+  AuthKey,
+  AuthMode,
+  AuthOptions,
+  AuthPermission,
+  AuthRequirement,
+  AuthSnapshot,
+  AuthSnapshotLoader,
+  AuthState,
+} from './auth.js'
+
+export { createAuthGuard } from './guard.js'
+export type { AuthGuardOptions } from './guard.js'
+
+export { AuthProvider, useAuth } from './context.js'
+export type { AuthProviderProps } from './context.js'
+
+export { usePermission, usePermissions } from './use-permission.js'
+export type {
+  PermissionChecker,
+  PermissionResult,
+  UsePermissionOptions,
+  UsePermissionsOptions,
+} from './use-permission.js'
+
+export { PermissionGuard } from './permission-guard.js'
+export type { PermissionGuardProps } from './permission-guard.js'

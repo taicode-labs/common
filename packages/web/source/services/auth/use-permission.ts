@@ -6,7 +6,7 @@ import { useAuth } from './context.js'
 import type {
   AuthMode,
   AuthRequirement,
-} from './access-control.js'
+} from './auth.js'
 
 export interface UsePermissionsOptions {
   /** 首次挂载时主动补一次全局快照加载，默认开启 */
@@ -41,7 +41,7 @@ export function usePermissions(options: UsePermissionsOptions = {}): PermissionC
   const refresh = useCallback(() => auth.refresh(), [auth])
 
   return {
-    loaded: auth.inited,
+    loaded: auth.ready,
     loading: auth.loading,
     allows,
     refresh,

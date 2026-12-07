@@ -31,7 +31,7 @@ import { WebThemeProvider, useTheme } from './theme.js'
 import { toaster } from './toast.js'
 import { buildHref, parseQuery, serializeQuery } from './url.js'
 
-import type { WebAuthService } from './access-control.js'
+import type { WebAuthService } from './auth.js'
 import type { WebViewOf } from './define.js'
 import type { WebGuardTask, WebRequestContext } from './guard.js'
 import type { WebI18nConfig } from './i18n.js'
@@ -39,7 +39,7 @@ import type { WebLogEntry } from './logger.js'
 import type { Platform } from './platform.js'
 import type { WebToast } from './toast.js'
 import type { WebRouterMode } from './url.js'
-import type { WebApp, WebAppEnv, WebAppServices } from './app.js'
+import type { AnyWebApp, WebAppAuthService, WebAppEnv, WebAppServices } from './app.js'
 import type {
   WebAppGroupRoute,
   WebAppPageRoute,
@@ -133,12 +133,12 @@ export type WebShell = ComponentType<WebShellProps>
  * 都从应用定义推导。`services` 的键来自 `defineWeb` 的 `services` 槽位；模块层只开放
  * service，client 不暴露给页面。
  */
-export interface WebCore<App extends WebApp = WebApp> {
+export interface WebCore<App extends AnyWebApp = AnyWebApp> {
   readonly env: WebAppEnv<App>
   readonly router: WebRouter
   readonly services: WebViewOf<WebAppServices<App>, 'service'>
-  /** `defineWeb({ auth })` 注入的应用级 auth service */
-  readonly auth?: WebAuthService
+  /** `defineWeb({ auth })` 注入的应用级 auth service；保留业务扩展方法 */
+  readonly auth?: WebAppAuthService<App>
   /**
    * 统一 toast：与 service / client 模块在 `create` 里拿到的 `toaster` 是同一实例。
    *
@@ -176,7 +176,7 @@ const WebCoreContext = createContext<RuntimeCore | null>(null)
  * const todos = core.services.todos
  * ```
  */
-export function useCore<App extends WebApp = WebApp>(): WebCore<App> {
+export function useCore<App extends AnyWebApp = AnyWebApp>(): WebCore<App> {
   const core = useContext(WebCoreContext)
   if (core === null) {
     throw new Error('[web] useCore 只能在 web 应用内使用')
@@ -190,7 +190,7 @@ export function useCore<App extends WebApp = WebApp>(): WebCore<App> {
  *
  * 仅供内部组装件做「有路由就接管、没有就退回普通 `<a>`」的降级，业务代码仍应使用 `useCore()`。
  */
-export function useOptionalCore<App extends WebApp = WebApp>(): WebCore<App> | null {
+export function useOptionalCore<App extends AnyWebApp = AnyWebApp>(): WebCore<App> | null {
   return useContext(WebCoreContext) as WebCore<App> | null
 }
 
@@ -773,7 +773,7 @@ type GuardRunner = (
  * 边界（与页面渲染错误同一套兜底）。
  *
  * SSR 时 `request` 可见；声明 `server: 'skip'` 的守卫不执行（它们只用于依赖浏览器的
- * 非访问控制逻辑，客户端 hydration 后会补跑）。
+ * 非鉴权逻辑，客户端 hydration 后会补跑）。
  */
 function createGuardRunner(
   guards: readonly WebGuardTask[],
@@ -786,7 +786,7 @@ function createGuardRunner(
   let inFlight: { readonly compiled: CompiledRouteNode; readonly location: string; readonly task: Promise<void> } | undefined
 
   // 去重键不含锚点：hash 单独变化不重新执行守卫（5.4）。引擎会为锚点变化重走 beforeLoad，
-  // 但访问控制只看路径与 query，重复跑一遍没有意义。
+  // 但鉴权只看路径与 query，重复跑一遍没有意义。
   const locationOf = (context: GuardBeforeLoadContext): string =>
     `${context.location.pathname}${context.location.searchStr}`
 

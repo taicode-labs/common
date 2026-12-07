@@ -691,7 +691,7 @@ React 按「位置 + 组件类型」复用实例；元素树只由声明链决�
 - 守卫与 loader 完成前导航不提交，URL 保持不变；等待期间引擎在命中位置渲染
   `pendingComponent`（叶子的 `loading` ?? 内核内置 loading），外层组件保持挂载。
 - 不会出现「外层视图先渲染、页面后判权」的中间态；中间节点只应渲染 chrome 与自己的
-  loader 数据，不要读取子页面数据，访问控制一律放在守卫里。
+  loader 数据，不要读取子页面数据，鉴权一律放在守卫里。
 
 其它约定：
 
@@ -774,16 +774,20 @@ export interface WebRequestContext {
   readonly signal: AbortSignal
 }
 
-export interface WebAuthState {
-  readonly inited: boolean
+export interface WebAuthState<User = unknown> {
+  readonly ready: boolean
   readonly loading: boolean
+  readonly user: User | null
+  readonly authenticated: boolean
   readonly size: number
   readonly version: number
 }
 
-export interface WebAuthService extends StateSource<WebAuthState> {
-  readonly inited: boolean
+export interface WebAuthService<User = unknown> extends StateSource<WebAuthState<User>> {
+  readonly ready: boolean
   readonly loading: boolean
+  readonly user: User | null
+  readonly authenticated: boolean
   load(force?: boolean): Promise<void>
   refresh(): Promise<void>
   reset(): void
@@ -799,7 +803,7 @@ export type WebGuardFunction<Uses extends readonly WebModule[] = []> =
 
 export interface WebGuardDefinition<Uses extends readonly WebModule[] = []> {
   readonly uses: Uses
-  /** SSR 时是否执行；默认 run。skip 只用于依赖浏览器的非访问控制逻辑 */
+  /** SSR 时是否执行；默认 run。skip 只用于依赖浏览器的非鉴权逻辑 */
   readonly server?: 'run' | 'skip'
   readonly run: WebGuardFunction<Uses>
 }
@@ -825,39 +829,33 @@ const validateLocale = defineGuard({
   },
 })
 
-const requireAuth = defineGuard({
-  uses: [account],
-  run: async ({ meta, services, signal }) => {
-    if (meta.requiresAuth !== true) return
-    await services.account.init()
-    if (signal.aborted) return
-    if (services.account.current === null) {
-      return { to: '/login', search: { redirect: currentHref() } }
-    }
-  },
-})
-
-// auth service 是接口能力的唯一入口；这里复用 common 的快照实现
+// auth service 统一负责登录态、当前用户与接口权限
 const auth = defineService({
   name: 'auth',
   uses: [accountClient],
   create: ({ clients }) => new AuthService({
     loader: async () => {
-      // getSelfUserPermissionApi 是 account SDK 生成的函数，client 必须显式传入
-      const result = await getSelfUserPermissionApi({
-        client: clients.account,
-      })
-      return result.data?.data?.apis ?? []
+      const [profile, permissions] = await Promise.all([
+        getSelfUserProfile({ client: clients.account }),
+        getSelfUserPermissionApi({ client: clients.account }),
+      ])
+      return {
+        user: profile.data?.data ?? null,
+        permissions: permissions.data?.data?.apis ?? [],
+      }
     },
   }),
 })
 
 export const app = defineWeb(browserPlatform, {
-  guards: [validateLocale, requireAuth],
-  services: [i18n, account, auth],
-  // auth 是应用的接口能力 service；loader 负责调用 account 的批量权限接口
+  guards: [validateLocale],
+  services: [i18n, auth],
   auth: {
     service: auth,
+    onUnauthenticated: () => ({
+      to: '/sign-in',
+      search: { redirect: currentHref() },
+    }),
     onDenied: () => ({ to: '/forbidden' }),
   },
   routes: [
@@ -886,25 +884,41 @@ export const app = defineWeb(browserPlatform, {
 })
 ```
 
-`defineWeb({ auth })` 接收一个实现 `WebAuthService` 契约的 auth service，并把它的接口
-能力提升为应用级上下文：内核启动时先执行 `load()`，命中实例再通过 `useCore().auth`
-注入 shell、页面与全部后代组件。缓存、并发合并、`refresh()` 和切换用户时的 `reset()`
-都由同一个 auth service 负责，不需要再包 Provider。auth service 不要求继承 common
-的 `AuthService`；业务只要实现 `WebAuthService` 的 `StateSource`、加载与判定方法即可。
+`defineWeb({ auth })` 接收一个实现 `WebAuthService` 契约的 auth service，把登录态、
+当前用户和接口权限一起提升为应用级上下文。内核启动时执行 `load()`，随后通过
+`useCore<typeof app>().auth` 或 `useAuth<typeof app>()` 注入 shell、页面与全部后代组件。
+缓存、并发合并、`refresh()` 和切换用户时的 `reset()` 都由同一个 auth service 负责。
 
-业务守卫按声明顺序先执行，内核随后自动读取路由 meta 上的权限；拒绝跳转由
-`onDenied` 决定，`permissions: []` 视为没有声明权限要求。默认复用启动时的快照，
-需要后续每次权限判定都强制更新时可配置 `strategy: 'refresh'`；首次判定仍复用启动
-预加载的快照，避免同一次启动重复请求。
+Web 端沿用服务端的边界：登录、当前用户和权限不拆成几个 store，也不在路由或组件里
+各存一份；它们统一由 auth service 提供，形成应用内唯一事实来源。
+
+common 的 `AuthService<User>` 是可选实现，业务也可以直接实现 `WebAuthService`。
+具体应用可以继承 `AuthService<User>` 增加 `signIn`、`signOut`、LDAP、OAuth 等方法；
+`useAuth<typeof app>()` 会保留这些业务扩展方法，不会退化成通用契约。
+
+业务守卫按声明顺序先执行，内核随后自动处理路由 meta：
+
+- `requiresAuth: true` 读取 `auth.authenticated`，匿名时交给 `onUnauthenticated`
+- `permission` / `permissions` 读取同一份权限快照，无权时交给 `onDenied`
+- `permissions: []` 视为没有声明权限要求
+
+默认复用启动时的快照。需要后续每次判定都强制更新时可配置 `strategy: 'refresh'`；
+首次判定仍复用启动预加载的快照，避免同一次启动重复请求。
 
 组件侧直接使用 core 里的同一实例：
 
 ```tsx
 import {
   PermissionGuard,
+  useAuth,
   usePermission,
   usePermissions,
 } from '@taicode/common-web/services/auth'
+
+function SignOutButton() {
+  const auth = useAuth<typeof app>()
+  return <button type="button" onClick={() => void auth.signOut()}>退出</button>
+}
 
 function PublishButton() {
   const { allowed, loaded } = usePermission('notice:sendNotice')
@@ -953,7 +967,7 @@ SSR 时 `request` 存在：会话从 cookie 恢复，登录回跳用 `request.ur
 - 守卫在页面 chunk 加载**之前**执行，未通过时不会下载页面代码。
 - 守卫通过后才提交导航，地址栏此时才变化；重定向直接替换为目标地址。
 - `server: 'skip'` 的守卫在 SSR 时跳过、客户端 hydration 后补跑。这类守卫不得承担
-  访问控制，也不得决定页面是否渲染；鉴权守卫必须能读 `request` 并在服务端执行。
+  鉴权，也不得决定页面是否渲染；鉴权守卫必须能读 `request` 并在服务端执行。
 - `meta` 从根到叶合并，同名键就近覆盖；子路由可以用 `requiresAuth: false` 在受保护
   分组里开白名单。
 - 守卫结果由业务自己缓存；内核不缓存。缓存键至少包含用户与会话版本。
@@ -2791,7 +2805,7 @@ export const app = defineWeb(browserPlatform, { stores: [drafts], clients: [http
   `ThemeSwitcher` 改为消费 `useTheme()`（存储键固定为 `web-theme`，不再单独读写 `theme`）。
 - 移除 `ServiceProvider` / `useService` / `useLocalService` / `useObserver` 及子路径
   `services/service`、`hooks/use-observer`；`mobx` / `mobx-react-lite` 不再是依赖。
-  `AuthService`（原 `AccessControl`）、`SigninService`、`CachedFetchService` 改为普通类实现
+  `AuthService`、`SigninService`、`CachedFetchService` 改为普通类实现
   `subscribe` / `snapshot`；`CacheApi`、`SideCache` 退化为普通工具类（不注册进模块图）。
 
 没有移除：`mountWebApp`、`startWebApp`、`useServiceState` 继续可用；旧扁平路由按第 10
@@ -2804,8 +2818,16 @@ export const app = defineWeb(browserPlatform, { stores: [drafts], clients: [http
 ```tsx
 export const app = defineWeb(browserPlatform, {
   clients: [http],
-  services: [account, globalVariable, eventClass, emailProvider, template],
-  guards: [validateLocale, requireAuth, requirePermission],
+  services: [auth, account, globalVariable, eventClass, emailProvider, template],
+  auth: {
+    service: auth,
+    onUnauthenticated: () => ({
+      to: '/sign-in',
+      search: { redirect: currentHref() },
+    }),
+    onDenied: () => ({ to: '/forbidden' }),
+  },
+  guards: [validateLocale],
   shell,
   i18n,
   routes: [localeRoute],
@@ -2814,7 +2836,7 @@ export const app = defineWeb(browserPlatform, {
 
 - 组合根集中声明 store / client / service / guard / route 树 / shell。
 - locale 是顶层分组；登录、管理、404 都挂在它下面。
-- 鉴权与权限策略集中在 `guards`；路由树只写 `meta`。
+- 登录态、用户与权限统一由 auth service 提供；路由树只写 `meta`。
 - 页面从节点 props / `useCore().services` 取 service，状态订阅用 `useServiceState`；
   页面里的 MobX `observer` / `useObserver` 逐步替换为 `useServiceState`；common-web 不再
   依赖 MobX，也不引入新的状态库。
@@ -2840,8 +2862,8 @@ notice 当前直接写 TanStack 文件路由；迁移后只写内核 DSL，DSL �
 | `useRouterState` | `useRouteMatch` / `router.subscribe` |
 | `createFileRoute` | 节点 `component`；路由树集中声明，后续可再拆分 |
 
-`guards.ts` 里的 `ROUTE_POLICIES` 改成「路由写 `meta` + 一个全局权限守卫」；
-缓存逻辑保留在守卫内部：
+`guards.ts` 里的 `ROUTE_POLICIES` 改成「路由写 `meta` + 应用级 auth service」；
+快照缓存、刷新与判定都收口在 auth service 内部：
 
 ```tsx
 // 路由侧：只声明策略
@@ -2853,17 +2875,16 @@ defineRoute({
   meta: { requiresAuth: true, permission: 'global-variable:read' },
 })
 
-// 守卫侧：注册一次，按 meta 执行
-const requirePermission = defineGuard({
-  uses: [permission],
-  run: async ({ meta, services }) => {
-    if (meta.permission === undefined) return
-    const allowed = await services.permission.check(meta.permission)
-    if (!allowed) return { to: '/forbidden' }
+// 应用侧：配置一次，内核按 meta 自动执行
+defineWeb(browserPlatform, {
+  auth: {
+    service: auth,
+    onUnauthenticated: () => ({ to: '/sign-in' }),
+    onDenied: () => ({ to: '/forbidden' }),
   },
+  guards: [validateLocale],
+  ...
 })
-
-defineWeb(browserPlatform, { guards: [validateLocale, requireAuth, requirePermission], ... })
 ```
 
 ### 10.3 守卫与 locale
@@ -2877,9 +2898,9 @@ defineWeb(browserPlatform, { guards: [validateLocale, requireAuth, requirePermis
   交给 `defineWeb` 的 `i18n` 槽位，页面不再直接依赖 i18next 的 Provider。
 - 登录重定向保留 `redirect` query，登录成功后回到原地址；守卫里用 `currentHref()`
   生成，避免只带路径丢掉 query / hash。
-- 权限由 `meta.permission` 驱动，权限守卫只在 `defineWeb` 注册一次；新增路由只需在
-  路由树上写 `meta`，不会漏掉鉴权。
-- 守卫缓存放模块级 Map / service，键包含用户与会话版本；登出时清空。
+- 权限由 `meta.permission` 驱动，应用级 auth service 只在 `defineWeb({ auth })` 配置
+  一次；新增路由只需在路由树上写 `meta`，不会漏掉鉴权。
+- 快照缓存放 auth service，键包含用户与会话版本；登出时调用 `reset()`。
 
 ### 10.4 迁移步骤与回滚
 

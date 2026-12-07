@@ -68,7 +68,7 @@
 | `ui` | 无业务语义的 shadcn UI 原语（button、dialog、table……） |
 | `components` | 通用业务组件（筛选条、分页、列表操作、状态页……） |
 | `features` | 完整业务流程（登录、确认弹窗、输入确认） |
-| `services` | 注册进模块图的状态服务（access-control、cached-fetch） |
+| `services` | 注册进模块图的状态服务（auth、cached-fetch） |
 | `hooks` | 浏览器 / React 能力 Hook（use-loading、use-mobile、use-offline） |
 | `utils` | 纯工具 / 通用封装（cache-api、side-cache、avatar……） |
 | `layout` | 应用外壳（app、dashboard） |
@@ -555,7 +555,7 @@ gh release create v4.1.0 --target main --title "Common 4.1.0" --generate-notes
 | `components/data-table` / `components/form-dialog` / `components/json-view` | 通用表格、表单弹窗、JSON 查看 |
 | `features/signin` | 登录流程（含 `SigninDialogService` 组件契约） |
 | `features/confirm-dialog` / `features/input-confirm` | 确认交互 |
-| `services/access-control` / `services/cached-fetch` | 可订阅状态服务 |
+| `services/auth` / `services/cached-fetch` | 登录态、用户与权限快照 / 可订阅状态服务 |
 | `hooks/use-loading` / `hooks/use-mobile` / `hooks/use-offline` | 常用 Hook |
 | `utils/cache-api` / `utils/side-cache` | 浏览器缓存封装 |
 | `layout/workspace` / `layout/manage` | 用户工作区 / 管理端外壳 |

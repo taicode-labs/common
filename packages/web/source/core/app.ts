@@ -11,7 +11,7 @@ import { planRoutes } from './route.js'
 import { ServiceStore } from './service-store.js'
 import { toaster } from './toast.js'
 
-import type { WebAuthService } from './access-control.js'
+import type { WebAuthService } from './auth.js'
 import type {
   WebClientModule,
   WebModule,
@@ -41,6 +41,7 @@ declare const WEB_APP_STORES: unique symbol
 declare const WEB_APP_CLIENTS: unique symbol
 declare const WEB_APP_SERVICES: unique symbol
 declare const WEB_APP_I18N: unique symbol
+declare const WEB_APP_AUTH: unique symbol
 
 /** shell 工厂拿到的 service 视图：只包含它在 `uses` 里声明过的模块 */
 export interface WebShellContext<Uses extends readonly WebServiceModule[] = readonly WebServiceModule[]> {
@@ -75,8 +76,11 @@ export type WebAuthDeniedHandler = (
  * 并在业务守卫之后自动执行路由 meta 上的权限检查。业务不需要再包 Provider 或手工挂
  * 权限守卫。
  */
-export interface WebAppAuthOptions {
-  readonly service: WebServiceModule<string, WebAuthService>
+export interface WebAppAuthOptions<Service extends WebServiceModule<string, WebAuthService> = WebServiceModule<string, WebAuthService>> {
+  readonly service: Service
+  /** 需要登录但当前为匿名时，由业务决定去登录页还是其它页面 */
+  readonly onUnauthenticated: WebAuthDeniedHandler
+  /** 已登录但没有声明的接口权限时，由业务决定去向 */
   readonly onDenied: WebAuthDeniedHandler
   /** 默认复用缓存；需要后续每次权限判定都刷新时改为 `refresh` */
   readonly strategy?: 'cache' | 'refresh'
@@ -132,6 +136,7 @@ export interface WebAppDefinition<
   Services extends readonly WebServiceModule[] = readonly WebServiceModule[],
   I18n extends WebI18nConfig = WebI18nConfig,
   Stores extends readonly WebStoreModule[] = readonly WebStoreModule[],
+  AuthOptions extends WebAppAuthOptions | undefined = undefined,
 > {
   /**
    * 持久化与本地缓存模块：页面需要的存储能力先落成 store，再由 service 组合。
@@ -158,7 +163,7 @@ export interface WebAppDefinition<
    */
   readonly guards?: readonly WebGuard[]
   /** 全局 auth service；配置后由内核统一预加载、路由守卫与 React context 注入 */
-  readonly auth?: WebAppAuthOptions
+  readonly auth?: AuthOptions
   /**
    * 语言包声明：默认语言与按需加载的语言脚本。
    *
@@ -207,6 +212,7 @@ export interface WebApp<
   Services extends readonly WebServiceModule[] = readonly WebServiceModule[],
   I18n extends WebI18nConfig = WebI18nConfig,
   Stores extends readonly WebStoreModule[] = readonly WebStoreModule[],
+  AuthOptions extends WebAppAuthOptions | undefined = undefined,
 > {
   /**
    * 宿主平台：存储、请求与日志出口。
@@ -215,31 +221,57 @@ export interface WebApp<
    * `Platform` 即可；内核与模块层都不会直接读浏览器全局。
    */
   readonly platform: Platform
-  readonly definition: WebAppDefinition<Clients, Services, I18n, Stores>
+  readonly definition: WebAppDefinition<Clients, Services, I18n, Stores, AuthOptions>
   readonly [WEB_APP_ENV]: Env
   readonly [WEB_APP_STORES]: Stores
   readonly [WEB_APP_CLIENTS]: Clients
   readonly [WEB_APP_SERVICES]: Services
   readonly [WEB_APP_I18N]: I18n
+  readonly [WEB_APP_AUTH]: AuthOptions
 }
 
+/** 内核内部使用的宽化定义：接受任意 auth 配置，不丢失具体应用类型 */
+export type AnyWebAppDefinition = WebAppDefinition<
+  readonly WebClientModule[],
+  readonly WebServiceModule[],
+  WebI18nConfig,
+  readonly WebStoreModule[],
+  WebAppAuthOptions | undefined
+>
+
+/** 内核消费者接收的任意应用；具体应用仍用 `WebApp<...>` 保留类型 */
+export type AnyWebApp<Env extends object = object> = WebApp<
+  Env,
+  readonly WebClientModule[],
+  readonly WebServiceModule[],
+  WebI18nConfig,
+  readonly WebStoreModule[],
+  WebAppAuthOptions | undefined
+>
+
 /** `typeof app` 的应用级 env */
-export type WebAppEnv<App extends WebApp> = App[typeof WEB_APP_ENV]
+export type WebAppEnv<App extends AnyWebApp> = App[typeof WEB_APP_ENV]
 
 /** `typeof app` 登记的 store 模块 */
-export type WebAppStores<App extends WebApp> = App[typeof WEB_APP_STORES]
+export type WebAppStores<App extends AnyWebApp> = App[typeof WEB_APP_STORES]
 
 /** `typeof app` 登记的 client 模块 */
-export type WebAppClients<App extends WebApp> = App[typeof WEB_APP_CLIENTS]
+export type WebAppClients<App extends AnyWebApp> = App[typeof WEB_APP_CLIENTS]
 
 /** `typeof app` 登记的 service 模块；页面通过 `core.services` 消费的就是这一组 */
-export type WebAppServices<App extends WebApp> = App[typeof WEB_APP_SERVICES]
+export type WebAppServices<App extends AnyWebApp> = App[typeof WEB_APP_SERVICES]
 
 /** `typeof app` 的 i18n 配置（带英文语言包推出的 key 联合） */
-export type WebAppI18n<App extends WebApp> = App[typeof WEB_APP_I18N]
+export type WebAppI18n<App extends AnyWebApp> = App[typeof WEB_APP_I18N]
+
+/** `typeof app` 配置的 auth service 实例类型 */
+export type WebAppAuthService<App extends AnyWebApp> =
+  App[typeof WEB_APP_AUTH] extends WebAppAuthOptions<infer Service>
+    ? Service extends WebServiceModule<string, infer Value> ? Value : never
+    : never
 
 /** `typeof app` 可用的词条 key；`useI18n<App>()` 用它约束 `t` */
-export type WebAppI18nKeys<App extends WebApp> = WebI18nKeys<WebAppI18n<App>>
+export type WebAppI18nKeys<App extends AnyWebApp> = WebI18nKeys<WebAppI18n<App>>
 
 function assertGuards(guards: readonly WebGuard[] | undefined): void {
   if (guards === undefined) return
@@ -263,6 +295,9 @@ function assertAuth(options: WebAppAuthOptions | undefined, services: readonly W
   if (typeof options.onDenied !== 'function') {
     throw new Error('[web] auth.onDenied 必须是函数')
   }
+  if (typeof options.onUnauthenticated !== 'function') {
+    throw new Error('[web] auth.onUnauthenticated 必须是函数')
+  }
   if (options.strategy !== undefined && options.strategy !== 'cache' && options.strategy !== 'refresh') {
     throw new Error(`[web] auth.strategy 只能是 'cache' / 'refresh'，收到 "${String(options.strategy)}"`)
   }
@@ -277,9 +312,10 @@ function createConfiguredAuthGuard(options: WebAppAuthOptions): WebGuard {
   let checked = false
 
   return async (context) => {
-    const requirement = context.meta.permissions ?? context.meta.permission
-    if (requirement === undefined) return
-    if (Array.isArray(requirement) && requirement.length === 0) return
+    const declared = context.meta.permissions ?? context.meta.permission
+    const requirement = Array.isArray(declared) && declared.length === 0 ? undefined : declared
+    const requiresAuth = context.meta.requiresAuth === true
+    if (!requiresAuth && requirement === undefined) return
 
     const auth = context.auth
     if (auth === undefined) {
@@ -295,7 +331,10 @@ function createConfiguredAuthGuard(options: WebAppAuthOptions): WebGuard {
     checked = true
 
     if (context.signal.aborted) return
-    if (!auth.allows(requirement, context.meta.permissionMode)) {
+    if (requiresAuth && !auth.authenticated) {
+      return options.onUnauthenticated(context)
+    }
+    if (requirement !== undefined && !auth.allows(requirement, context.meta.permissionMode)) {
       return options.onDenied(context)
     }
   }
@@ -353,7 +392,8 @@ export function defineWeb<
   Services extends readonly WebServiceModule[] = [],
   I18n extends WebI18nConfig = WebI18nConfig,
   Stores extends readonly WebStoreModule[] = [],
->(platform: Platform, definition: WebAppDefinition<Clients, Services, I18n, Stores>): WebApp<DefinitionEnv<Stores, Clients, Services>, Clients, Services, I18n, Stores> {
+  AuthOptions extends WebAppAuthOptions | undefined = undefined,
+>(platform: Platform, definition: WebAppDefinition<Clients, Services, I18n, Stores, AuthOptions>): WebApp<DefinitionEnv<Stores, Clients, Services>, Clients, Services, I18n, Stores, AuthOptions> {
   if (platform == null) {
     throw new Error('[web] defineWeb 需要宿主平台：浏览器传 browserPlatform，SSR / 测试传 createMemoryPlatform()')
   }
@@ -370,10 +410,10 @@ export function defineWeb<
     throw new Error('[web] defineWeb 的 onError 必须是函数')
   }
 
-  return { platform, definition } as WebApp<DefinitionEnv<Stores, Clients, Services>, Clients, Services, I18n, Stores>
+  return { platform, definition } as WebApp<DefinitionEnv<Stores, Clients, Services>, Clients, Services, I18n, Stores, AuthOptions>
 }
 
-function entriesOf(definition: WebAppDefinition): readonly WebModule[] {
+function entriesOf(definition: AnyWebAppDefinition): readonly WebModule[] {
   return [
     ...(definition.stores ?? []),
     ...(definition.clients ?? []),
@@ -386,7 +426,7 @@ function entriesOf(definition: WebAppDefinition): readonly WebModule[] {
  *
  * 如果只靠 `uses` 悄悄进图，槽位视图与实际实例就会产生第二套真相。
  */
-function assertCompositionRoots(definition: WebAppDefinition, modules: readonly WebModule[]): void {
+function assertCompositionRoots(definition: AnyWebAppDefinition, modules: readonly WebModule[]): void {
   const stores = new Set<WebModule>(definition.stores ?? [])
   const clients = new Set<WebModule>(definition.clients ?? [])
   const services = new Set<WebModule>(definition.services ?? [])
@@ -445,7 +485,7 @@ function routerUsesOf(plan: readonly WebRoutePlanNode[], services: readonly WebS
 }
 
 interface RootModuleOptions {
-  readonly definition: WebAppDefinition
+  readonly definition: AnyWebAppDefinition
   readonly plan: readonly WebRoutePlanNode[]
   readonly env: object
   readonly platform: Platform
@@ -705,7 +745,7 @@ function prepareContext(
  * 路由组件不是模块：它们随路由树渲染，通过 props 与 `useCore()` 拿数据，不参与这里的
  * 构造与释放。
  */
-export async function startWebApp<Env extends object = object>(app: WebApp<Env>, options: StartWebAppOptions<Env>): Promise<WebAppHandle> {
+export async function startWebApp<Env extends object = object>(app: AnyWebApp<Env>, options: StartWebAppOptions<Env>): Promise<WebAppHandle> {
   if (app == null || app.definition == null) {
     throw new Error('[web] startWebApp 需要 defineWeb 的产物')
   }

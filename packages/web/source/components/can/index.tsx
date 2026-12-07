@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 
 import { useServiceState } from '../../core/use-service-state.js'
-import { useAuth } from '../../services/access-control/index.js'
+import { useAuth } from '../../services/auth/index.js'
 
 export type CanProps = {
   /** 服务名，即 account 中注册的操作所属 service */

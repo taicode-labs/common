@@ -1,6 +1,6 @@
 import type { WebModule, WebViewOf } from './define.js'
 import type { WebRouteMatch } from './route.js'
-import type { WebAuthMode, WebAuthService } from './access-control.js'
+import type { WebAuthMode, WebAuthService } from './auth.js'
 
 /**
  * 守卫（设计文档 5.4）：在 `defineWeb` 注册一次，每次导航按顺序执行。
@@ -65,7 +65,7 @@ export type WebGuardFunction<Uses extends readonly WebModule[] = []> =
 
 export interface WebGuardDefinition<Uses extends readonly WebModule[] = []> {
   readonly uses: Uses
-  /** SSR 时是否执行；默认 run。skip 只用于依赖浏览器的非访问控制逻辑 */
+  /** SSR 时是否执行；默认 run。skip 只用于依赖浏览器的非鉴权逻辑 */
   readonly server?: 'run' | 'skip'
   readonly run: WebGuardFunction<Uses>
 }

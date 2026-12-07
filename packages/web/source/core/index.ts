@@ -26,12 +26,14 @@ export { webLayers } from './layers.js'
 export type { WebLayer } from './layers.js'
 
 export type {
-  WebAuthKey,
+  WebAuthEffect,
   WebAuthMode,
+  WebAuthPermission,
+  WebAuthPermissionKey,
   WebAuthRequirement,
   WebAuthService,
   WebAuthState,
-} from './access-control.js'
+} from './auth.js'
 
 export { defineSearch, searchField } from './search.js'
 export type {
@@ -117,6 +119,7 @@ export type {
   WebAppAuthOptions,
   WebAuthDeniedHandler,
   WebApp,
+  WebAppAuthService,
   WebAppClients,
   WebAppDefinition,
   WebAppEnv,

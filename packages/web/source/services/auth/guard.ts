@@ -6,13 +6,15 @@ import type {
   WebGuardResult,
 } from '../../core/guard.js'
 import type { WebServiceModule } from '../../core/define.js'
-import type { WebAuthService } from '../../core/access-control.js'
+import type { WebAuthService } from '../../core/auth.js'
 
 export interface AuthGuardOptions<Service extends WebServiceModule<string, WebAuthService>> {
   /** 应用装配的 auth service；路由守卫与 React context 必须共享同一实例 */
   readonly service: Service
   /** 默认复用缓存；需要强制刷新时改为 `refresh` */
   readonly strategy?: 'cache' | 'refresh'
+  /** 需要登录但当前为匿名时由业务决定去向 */
+  readonly onUnauthenticated: (context: WebGuardContext<[Service]>) => WebGuardResult | Promise<WebGuardResult>
   /** 无权时由业务决定跳转目标，避免 common 绑定具体站点路由 */
   readonly onDenied: (context: WebGuardContext<[Service]>) => WebGuardResult | Promise<WebGuardResult>
 }
@@ -27,14 +29,15 @@ export interface AuthGuardOptions<Service extends WebServiceModule<string, WebAu
 export function createAuthGuard<Service extends WebServiceModule<string, WebAuthService>>(
   options: AuthGuardOptions<Service>,
 ): WebGuardDefinition<[Service]> {
-  const { service, onDenied, strategy = 'cache' } = options
+  const { service, onUnauthenticated, onDenied, strategy = 'cache' } = options
 
   return defineGuard({
     uses: [service],
     run: async (context) => {
-      const requirement = context.meta.permissions ?? context.meta.permission
-      if (requirement === undefined) return
-      if (Array.isArray(requirement) && requirement.length === 0) return
+      const declared = context.meta.permissions ?? context.meta.permission
+      const requirement = Array.isArray(declared) && declared.length === 0 ? undefined : declared
+      const requiresAuth = context.meta.requiresAuth === true
+      if (!requiresAuth && requirement === undefined) return
 
       const auth = (context.services as Readonly<Record<string, WebAuthService>>)[service.name]
       if (strategy === 'refresh') {
@@ -44,25 +47,12 @@ export function createAuthGuard<Service extends WebServiceModule<string, WebAuth
       }
 
       if (context.signal.aborted) return
-      if (!auth.allows(requirement, context.meta.permissionMode)) {
+      if (requiresAuth && !auth.authenticated) {
+        return onUnauthenticated(context)
+      }
+      if (requirement !== undefined && !auth.allows(requirement, context.meta.permissionMode)) {
         return onDenied(context)
       }
     },
-  })
-}
-
-export type AccessControlGuardOptions<Service extends WebServiceModule<string, WebAuthService>> = Omit<AuthGuardOptions<Service>, 'service'> & {
-  /** @deprecated 使用 `service` */
-  control: Service
-}
-
-/** @deprecated 使用 `createAuthGuard` */
-export function createAccessControlGuard<Service extends WebServiceModule<string, WebAuthService>>(
-  options: AccessControlGuardOptions<Service>,
-): WebGuardDefinition<[Service]> {
-  return createAuthGuard({
-    service: options.control,
-    onDenied: options.onDenied,
-    ...(options.strategy === undefined ? {} : { strategy: options.strategy }),
   })
 }
