@@ -142,6 +142,10 @@
       "types": "./output/components/user-search/index.d.ts",
       "default": "./output/components/user-search/index.js"
     },
+    "./features/breadcrumb": {
+      "types": "./output/features/breadcrumb/index.d.ts",
+      "default": "./output/features/breadcrumb/index.js"
+    },
     "./features/confirm-dialog": {
       "types": "./output/features/confirm-dialog/index.d.ts",
       "default": "./output/features/confirm-dialog/index.js"
