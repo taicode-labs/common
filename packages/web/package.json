@@ -110,6 +110,10 @@
       "types": "./output/components/loading-button/index.d.ts",
       "default": "./output/components/loading-button/index.js"
     },
+    "./components/nav-main": {
+      "types": "./output/components/nav-main/index.d.ts",
+      "default": "./output/components/nav-main/index.js"
+    },
     "./components/offline-indicator": {
       "types": "./output/components/offline-indicator/index.d.ts",
       "default": "./output/components/offline-indicator/index.js"
