@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react'
 
-import { useServiceState } from '../../core/use-service-state.js'
-import { useAuth } from '../../services/auth/index.js'
+import { usePermission } from '../../core/builtin/auth/use-permission.js'
 
 export type CanProps = {
   /** 服务名，即 account 中注册的操作所属 service */
@@ -20,12 +19,9 @@ export type CanProps = {
  * 这里只负责减少不可用操作，不承担安全职责——服务端网关仍会拦截。
  */
 export function Can(props: CanProps) {
-  const auth = useAuth()
+  const permission = usePermission({ service: props.service, operationId: props.operationId })
 
-  // 订阅加载结果：快照就绪后此组件重新渲染
-  useServiceState(auth)
-
-  if (!auth.can(props.service, props.operationId)) {
+  if (!permission.loaded || !permission.allowed) {
     return <>{props.fallback ?? null}</>
   }
 

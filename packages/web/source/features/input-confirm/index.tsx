@@ -12,7 +12,7 @@ import {
   DialogTitle,
 } from '../../ui/dialog.js'
 import { Input } from '../../ui/input.js'
-import { useTranslate } from '../../core/use-translate.js'
+import { useTranslate } from '../../core/builtin/i18n/use-translate.js'
 
 const messages = {
   'zh-CN': {

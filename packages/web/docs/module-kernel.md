@@ -821,15 +821,33 @@ export interface WebAuthService<User = unknown> extends StateSource<WebAuthState
   readonly loading: boolean
   readonly user: User | null
   readonly authenticated: boolean
+  /** 票据登录流程由 auth service 持有；不使用票据登录时可以为空 */
   readonly signin?: WebSigninService | null
+  /** 加载登录态与权限快照；默认复用 TTL 缓存与在途请求 */
   load(force?: boolean): Promise<void>
+  /** 强制刷新登录态与权限快照 */
   refresh(): Promise<void>
+  /** 清空用户与权限，登录用户切换或退出时调用 */
   reset(): void
+  /** 按 service + operationId 判断单项权限 */
   can(service: string, operationId: string): boolean
+  /** 按 all / any 判断一项或多项权限 */
   allows(
     requirement: string | { service: string; operationId: string } | readonly (string | { service: string; operationId: string })[],
     mode?: 'all' | 'any',
   ): boolean
+  /**
+   * 统一处理登录态与权限要求。
+   * 路由守卫、菜单和组件都消费这个接口，不各自解释 authenticated / allows。
+   */
+  authorize(
+    request: {
+      readonly requiresAuth?: boolean
+      readonly requirement?: string | { service: string; operationId: string } | readonly (string | { service: string; operationId: string })[]
+      readonly mode?: 'all' | 'any'
+    },
+    options?: { readonly refresh?: boolean },
+  ): Promise<'allowed' | 'unauthenticated' | 'denied'>
 }
 
 export type WebGuardFunction<Uses extends readonly WebModule[] = []> =
@@ -944,7 +962,9 @@ export const app = defineWeb(browserPlatform, {
 缓存、并发合并、`refresh()` 和切换用户时的 `reset()` 都由同一个 auth service 负责。
 
 Web 端沿用服务端的边界：登录、当前用户和权限不拆成几个 store，也不在路由或组件里
-各存一份；它们统一由 auth service 提供，形成应用内唯一事实来源。
+各存一份；它们统一由 auth service 提供，形成应用内唯一事实来源。路由守卫、侧栏菜单
+和 `Can` / `PermissionGuard` 都调用同一个 `auth.authorize()` 或权限 hook，不直接拼接
+`authenticated` 与 `allows`。
 
 `features/signin` 的 `SigninDialog` 与 `useSignin()` 直接读取 `auth.signin`：
 票据申请、轮询、页面刷新恢复与弹窗状态都由 auth 域负责，登录成功后 auth service
@@ -956,8 +976,9 @@ common 的 `AuthService<User>` 是可选实现，业务也可以直接实现 `We
 
 业务守卫按声明顺序先执行，内核随后自动处理路由 meta：
 
-- `requiresAuth: true` 读取 `auth.authenticated`，匿名时交给 `onUnauthenticated`
-- `permission` / `permissions` 读取同一份权限快照，无权时交给 `onDenied`
+- 登录态与权限统一交给 `auth.authorize()`，守卫只负责映射导航结果
+- `requiresAuth: true` 返回 `unauthenticated` 时交给 `onUnauthenticated`
+- `permission` / `permissions` 返回 `denied` 时交给 `onDenied`
 - `permissions: []` 视为没有声明权限要求
 
 默认复用启动时的快照。需要后续每次判定都强制更新时可配置 `strategy: 'refresh'`；
@@ -971,7 +992,7 @@ import {
   useAuth,
   usePermission,
   usePermissions,
-} from '@taicode/common-web/services/auth'
+} from '@taicode/common-web/core'
 
 function SignOutButton() {
   const auth = useAuth<typeof app>()

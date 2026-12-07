@@ -2,7 +2,7 @@ import '@testing-library/jest-dom/vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { WebI18nProvider } from '../../core/i18n.js'
+import { WebI18nProvider } from '../../core/builtin/i18n/index.js'
 import { FilterBar } from './index.js'
 
 import type { FilterFieldDef } from './index.js'

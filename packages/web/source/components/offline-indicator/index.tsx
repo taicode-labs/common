@@ -1,6 +1,6 @@
 import { WifiOffIcon } from 'lucide-react'
 
-import { useTranslate } from '../../core/use-translate.js'
+import { useTranslate } from '../../core/builtin/i18n/use-translate.js'
 import { useOffline } from '../../hooks/use-offline/index.js'
 
 const messages = {

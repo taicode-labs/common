@@ -1,0 +1,118 @@
+import { defineGuard } from '../router/guard.js'
+
+import type { WebAuthService } from '../../builtin/auth/index.js'
+import type {
+  WebGuard,
+  WebGuardContext,
+  WebGuardDefinition,
+  WebGuardResult,
+} from '../router/guard.js'
+import type { WebServiceModule } from '../unit/define.js'
+
+export type WebAuthDeniedHandler = (
+  context: WebGuardContext,
+) => WebGuardResult | Promise<WebGuardResult>
+
+/**
+ * 应用级 auth service 配置。
+ *
+ * 内核会把这个 service 并入路由依赖、启动时预加载、注入 `useCore().auth`，
+ * 并在业务守卫之后自动执行路由 meta 上的权限检查。业务不需要再包 Provider 或手工挂
+ * 权限守卫。
+ */
+export interface WebAppAuthOptions<Service extends WebServiceModule<string, WebAuthService> = WebServiceModule<string, WebAuthService>> {
+  readonly service: Service
+  /** 需要登录但当前为匿名时，由业务决定去登录页还是其它页面 */
+  readonly onUnauthenticated: WebAuthDeniedHandler
+  /** 已登录但没有声明的接口权限时，由业务决定去向 */
+  readonly onDenied: WebAuthDeniedHandler
+  /** 默认复用缓存；需要后续每次权限判定都刷新时改为 `refresh` */
+  readonly strategy?: 'cache' | 'refresh'
+  /** 是否在应用启动时预加载全局快照，默认开启 */
+  readonly preload?: boolean
+}
+
+export type AuthGuardOptions<Service extends WebServiceModule<string, WebAuthService>> =
+  WebAppAuthOptions<Service>
+
+export function assertAuth(options: WebAppAuthOptions | undefined, services: readonly WebServiceModule[] | undefined): void {
+  if (options === undefined) return
+  if (options === null || typeof options !== 'object') {
+    throw new Error('[web] defineWeb 的 auth 必须是对象')
+  }
+  if (options.service?.layer !== 'service') {
+    throw new Error('[web] auth.service 必须是 service 模块')
+  }
+  if (!(services ?? []).includes(options.service)) {
+    throw new Error(`[web] auth.service "${options.service.name}" 必须登记在 services 槽位`)
+  }
+  if (typeof options.onDenied !== 'function') {
+    throw new Error('[web] auth.onDenied 必须是函数')
+  }
+  if (typeof options.onUnauthenticated !== 'function') {
+    throw new Error('[web] auth.onUnauthenticated 必须是函数')
+  }
+  if (options.strategy !== undefined && options.strategy !== 'cache' && options.strategy !== 'refresh') {
+    throw new Error(`[web] auth.strategy 只能是 'cache' / 'refresh'，收到 "${String(options.strategy)}"`)
+  }
+  if (options.preload !== undefined && typeof options.preload !== 'boolean') {
+    throw new Error('[web] auth.preload 必须是布尔值')
+  }
+}
+
+/**
+ * 创建显式的 auth 路由守卫。
+ *
+ * 登录态与权限判定都由 auth service 的 `authorize()` 完成，守卫只负责把
+ * `unauthenticated` / `denied` 映射成业务指定的导航结果。显式守卫不假设应用启动时
+ * 已经预加载，因此 `refresh` 策略从首次判定起就强制刷新；自动追加的守卫则复用预加载快照。
+ */
+export function createAuthGuard<Service extends WebServiceModule<string, WebAuthService>>(
+  options: AuthGuardOptions<Service>,
+): WebGuardDefinition<[Service]> {
+  return createAuthGuardWithPolicy(options, true)
+}
+
+function createAuthGuardWithPolicy<Service extends WebServiceModule<string, WebAuthService>>(
+  options: AuthGuardOptions<Service>,
+  refreshFirst: boolean,
+): WebGuardDefinition<[Service]> {
+  const strategy = options.strategy ?? 'cache'
+  let checked = false
+
+  return defineGuard({
+    uses: [options.service] as const,
+    run: async (context) => {
+      const declared = context.meta.permissions ?? context.meta.permission
+      const requirement = Array.isArray(declared) && declared.length === 0 ? undefined : declared
+      const requiresAuth = context.meta.requiresAuth === true
+      if (!requiresAuth && requirement === undefined) return
+
+      const auth = context.auth
+        ?? (context.services as Readonly<Record<string, WebAuthService>>)[options.service.name]
+      if (auth === undefined) {
+        throw new Error('[web] 权限守卫缺少 auth service：检查 defineWeb({ auth })')
+      }
+
+      // 启动预加载已经拿到新快照；首次判定直接复用它，后续导航才按 refresh 强制更新。
+      const decision = await auth.authorize({
+        requiresAuth,
+        ...(requirement === undefined ? {} : { requirement }),
+        ...(context.meta.permissionMode === undefined ? {} : { mode: context.meta.permissionMode }),
+      }, {
+        refresh: strategy === 'refresh' && (refreshFirst || checked),
+      })
+      checked = true
+
+      if (context.signal.aborted) return
+      if (decision === 'unauthenticated') return options.onUnauthenticated(context)
+      if (decision === 'denied') return options.onDenied(context)
+    },
+  })
+}
+
+/** 内核自动追加的权限守卫；业务守卫先执行，鉴权完成后才读取权限快照 */
+export function createConfiguredAuthGuard(options: WebAppAuthOptions): WebGuard {
+  // 应用启动已经预加载过一次，首次路由判定直接复用，后续导航才刷新。
+  return createAuthGuardWithPolicy(options, false)
+}

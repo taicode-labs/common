@@ -1,6 +1,6 @@
 import { enUS, zhCN } from 'react-day-picker/locale'
 
-import { useOptionalI18n } from '../../core/i18n.js'
+import { useOptionalI18n } from '../../core/builtin/i18n/index.js'
 
 import type { Locale } from 'react-day-picker'
 

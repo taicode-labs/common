@@ -9,8 +9,8 @@ import {
 } from '../../components/dashboard-sidebar-navigation/is-active-path.js'
 import { RouterNavigationLink } from '../../components/navigation-link/index.js'
 import type { NavigationLinkComponent } from '../../components/navigation-link/index.js'
-import { useRoutePath } from '../../core/router.js'
-import { useTranslate } from '../../core/use-translate.js'
+import { useRoutePath } from '../../core/design/router/runtime/context.js'
+import { useTranslate } from '../../core/builtin/i18n/use-translate.js'
 import { BreadcrumbProvider } from '../../features/breadcrumb/index.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 

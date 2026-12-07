@@ -2,7 +2,7 @@ import { Children, Fragment, isValidElement } from 'react'
 import type { ComponentProps, PropsWithChildren, ReactElement, ReactNode } from 'react'
 import { EllipsisIcon, RefreshCwIcon, XIcon, SearchIcon } from 'lucide-react'
 
-import { useTranslate } from '../../core/use-translate.js'
+import { useTranslate } from '../../core/builtin/i18n/use-translate.js'
 import { useIsMobile } from '../../hooks/use-mobile/index.js'
 import { Button, buttonVariants } from '../../ui/button.js'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../../ui/dropdown-menu.js'

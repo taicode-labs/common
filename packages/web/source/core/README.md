@@ -1,0 +1,64 @@
+# Web Core
+
+`core` 与 `server/source/core` 采用同一套划分：
+
+- `design/`：框架声明、组合规则与启动装配，不提供具体业务能力。
+- `builtin/`：common 开箱提供的能力实现，例如 auth、i18n、theme、platform、state。
+- `index.ts`：唯一公开出口，逐项列出 `@taicode/common-web/core` 的契约。
+
+```text
+core/
+  design/
+    app/
+      define.ts        应用与 shell 声明
+      auth.ts          应用级 auth 配置与权限守卫
+      boot/
+        graph.ts       模块闭包、组合根与 ctx 准备
+        root.ts        内置 router / app 根模块
+        assemble.ts    create / init / ready / dispose 调度
+      mount.tsx        浏览器挂载入口
+      render.ts        SSR / SSG 入口
+    unit/
+      define.ts        store / client / service 单元定义
+      layers.ts        分层策略
+    router/
+      route.ts         路由树声明与规划
+      search.ts        查询参数 schema
+      guard.ts         应用级守卫
+      url.ts           URL 纯函数
+      define.ts        router / core / shell 契约
+      runtime/
+        context.tsx    React core context 与 hooks
+        compile.tsx    路由树编译、loader 与守卫执行
+        router.tsx     TanStack 引擎装配与文档同步
+        navigation.tsx Link / useNavigate
+        error-boundary.tsx
+  builtin/
+    auth/ errors/ i18n/ logger/ platform/ state/ theme/ toast/
+  index.ts
+```
+
+测试与对应模块同目录。业务只从 `@taicode/common-web/core` 导入，不直接依赖内部文件。
+
+## Auth 域
+
+`builtin/auth` 是登录态、当前用户、票据登录流程和接口权限的唯一实现：
+
+- `AuthService` 同时持有用户/权限快照与可选 `SigninService`，统一处理缓存、并发加载、
+  刷新、登出重置和登录成功后的快照更新。
+- `defineWeb({ auth })` 把同一个实例预加载后注入 core context；
+  `useAuth()`、`usePermissions()`、`PermissionGuard`、路由守卫、侧栏菜单和 `Can`
+  都消费这个实例。
+- `auth.authorize()` 统一返回 `allowed` / `unauthenticated` / `denied`，业务守卫只把
+  结果映射成路由跳转，不再自行组合登录态和权限判断。
+
+```ts
+import {
+  AuthService,
+  PermissionGuard,
+  useAuth,
+  usePermission,
+} from '@taicode/common-web/core'
+```
+
+`@taicode/common-web/services/auth` 仅作为已有业务的兼容出口，新代码统一从 core 导入。

@@ -4,8 +4,9 @@ import { ChevronRightIcon } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { Collapsible } from 'radix-ui'
 
-import { useTranslate } from '../../core/use-translate.js'
-import { useRoutePath } from '../../core/router.js'
+import { useOptionalPermissions } from '../../core/builtin/auth/use-permission.js'
+import { useTranslate } from '../../core/builtin/i18n/use-translate.js'
+import { useRoutePath } from '../../core/design/router/runtime/context.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 import { DefaultNavigationLink } from '../navigation-link/index.js'
 import type { NavigationLinkComponent } from '../navigation-link/index.js'
@@ -24,13 +25,13 @@ import {
  * 侧栏导航条目。
  *
  * `url` 是不含 locale 前缀的站内路径，由 `linkComponent` 负责补前缀；
- * `operation` 只是透传给 `can` 的凭据，本模块不解释它。
+ * `operation` 是 `service:operationId` 权限键，未传 `can` 时交给应用级 auth service。
  */
 export interface NavigationItem {
   title: string
   url: string
   icon?: LucideIcon
-  /** 权限位；`can` 负责解释，common 不实现鉴权 */
+  /** 权限键；未传 `can` 时由应用级 auth service 判定 */
   operation?: string
   badge?: ReactNode
   /** 精确匹配（详情页高亮父项时用） */
@@ -49,7 +50,7 @@ export interface DashboardSidebarNavigationProps {
   items?: readonly NavigationItem[]
   /** 规范化后的当前路径（不含 locale 前缀）；不传时读取路由内核的当前路径 */
   activePath?: string
-  /** 权限过滤；默认不过滤 */
+  /** 权限过滤逃生口；不传时读取应用级 auth service 判定 `operation` */
   can?: (operation: string | undefined) => boolean
   /** 可折叠分组（observai 变体） */
   collapsible?: boolean
@@ -176,7 +177,7 @@ function DashboardSidebarNavigationGroup(params: DashboardSidebarNavigationGroup
  * 五个 console 应用原本各写一套，差异只在「激活判定」「权限过滤」「分组是否可折叠」
  * 三处，全部收敛成 props：
  * - 激活判定内置（locale 前缀 + 末尾斜杠归一 + 父项前缀匹配），也可用 `activePath` 覆盖；
- * - 权限过滤只留一个 `can` 钩子，导航组件不绑定具体 auth service；
+ * - 权限过滤默认读取应用级 auth service，`can` 仅作为自定义场景的逃生口；
  * - 折叠状态写 localStorage，默认 key 与 observai 现有的一致。
  *
  * 必须渲染在 `SidebarProvider` 内（`SidebarMenuButton` 依赖侧栏上下文）。
@@ -204,15 +205,22 @@ function DashboardSidebarNavigationView(props: DashboardSidebarNavigationViewPro
     return []
   }, [groups, items])
 
+  const hasOperations = resolvedGroups.some(group => group.items.some(item => item.operation !== undefined))
+  const permissions = useOptionalPermissions({ autoLoad: hasOperations })
+
   const visibleGroups = useMemo(() => {
+    const filter = can ?? (permissions.available
+      ? (operation: string | undefined) => operation === undefined || permissions.allows(operation)
+      : undefined)
+
     return resolvedGroups
       .map((group, index) => ({
         group,
         groupKey: resolveGroupKey(group, index),
-        items: can === undefined ? group.items : group.items.filter(item => can(item.operation)),
+        items: filter === undefined ? group.items : group.items.filter(item => filter(item.operation)),
       }))
       .filter(entry => entry.items.length > 0)
-  }, [can, resolvedGroups])
+  }, [can, permissions, resolvedGroups])
 
   const activePath = normalizeActivePath(activePathProp)
 

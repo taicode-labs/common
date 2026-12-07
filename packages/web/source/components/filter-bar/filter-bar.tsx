@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, ChevronLeft, ChevronRight, Ellipsis, Plus, SlidersHorizontal, X } from 'lucide-react'
 
 import { Popover, PopoverContent, PopoverTrigger } from '../../ui/popover.js'
-import { useTranslate } from '../../core/use-translate.js'
+import { useTranslate } from '../../core/builtin/i18n/use-translate.js'
 import { useIsMobile } from '../../hooks/use-mobile/index.js'
 import { Button } from '../../ui/button.js'
 import {

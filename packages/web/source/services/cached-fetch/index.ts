@@ -1,4 +1,4 @@
-import { ServiceStore } from '../../core/service-store.js'
+import { ServiceStore } from '../../core/builtin/state/index.js'
 
 interface CachedResult<T> {
   data: T

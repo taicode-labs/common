@@ -2,7 +2,7 @@ import React, { useEffect, useRef } from 'react'
 import { toast, Toaster as SonnerToaster } from 'sonner'
 import { SystemError, UserError } from '@taicode/common-base'
 import { ErrorDetails } from '../error-details/index.js'
-import { useTranslate } from '../../core/use-translate.js'
+import { useTranslate } from '../../core/builtin/i18n/use-translate.js'
 
 const defaultMessages = {
   'zh-CN': { default_error: '操作失败' },

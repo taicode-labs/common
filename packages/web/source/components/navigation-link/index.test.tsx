@@ -2,13 +2,13 @@ import '@testing-library/jest-dom/vitest'
 import { act, render, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
-import { defineWeb, defineWebShell } from '../../core/app.js'
-import { mountWebApp } from '../../core/mount.js'
-import { browserPlatform } from '../../core/platform.js'
-import { defineRoute } from '../../core/route.js'
+import { defineWeb, defineWebShell } from '../../core/design/app/define.js'
+import { mountWebApp } from '../../core/design/app/mount.js'
+import { browserPlatform } from '../../core/builtin/platform/index.js'
+import { defineRoute } from '../../core/design/router/route.js'
 import { DefaultNavigationLink, RouterNavigationLink } from './index.js'
 
-import type { WebShellProps } from '../../core/router.js'
+import type { WebShellProps } from '../../core/design/router/define.js'
 import type { ReactElement } from 'react'
 
 interface PageProps {

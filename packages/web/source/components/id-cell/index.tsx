@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react'
 import { CheckIcon, CopyIcon } from 'lucide-react'
 
-import { useTranslate } from '../../core/use-translate.js'
+import { useTranslate } from '../../core/builtin/i18n/use-translate.js'
 import { ReferenceTag, type ReferenceTagDetail } from '../reference-tag/index.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 import { toShortId } from '../../utils/short-id/index.js'

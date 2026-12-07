@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { SearchIcon } from 'lucide-react'
 
-import { useTranslate } from '../../core/use-translate.js'
+import { useTranslate } from '../../core/builtin/i18n/use-translate.js'
 import { ErrorDetails } from '../error-details/index.js'
 import { Input } from '../../ui/input.js'
 import { useDebouncedCallback, DEFAULT_DEBOUNCE_MS } from '../../hooks/use-debounced-callback/index.js'

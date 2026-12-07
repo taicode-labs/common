@@ -10,18 +10,18 @@ import {
   XCircleIcon,
 } from '@heroicons/react/24/outline'
 
-import { useAuth } from '../../services/auth/context.js'
+import { useAuth } from '../../core/builtin/auth/context.js'
 import { Button } from '../../ui/button.js'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../../ui/tooltip.js'
-import { openExternal } from '../../core/host.js'
-import { useServiceState } from '../../core/use-service-state.js'
-import { useTranslate, type Translate } from '../../core/use-translate.js'
+import { openExternal } from '../../core/builtin/platform/host.js'
+import { useServiceState } from '../../core/builtin/state/use-service-state.js'
+import { useTranslate, type Translate } from '../../core/builtin/i18n/use-translate.js'
 
 import type {
   WebAuthService,
   WebSigninDialogStatus,
   WebSigninService,
-} from '../../core/auth.js'
+} from '../../core/builtin/auth/index.js'
 
 function requireSignin(auth: WebAuthService): WebSigninService {
   if (auth.signin === undefined || auth.signin === null) {

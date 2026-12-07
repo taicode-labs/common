@@ -1,4 +1,4 @@
-// web 模块：分层策略 + 模块定义 + 装配器 + React 挂载入口。
+// web core：`design/` 放声明与装配，`builtin/` 放开箱能力；本文件是唯一公开出口。
 //
 // 只解决「谁先构造、谁拿得到谁、谁负责释放、渲染到哪」。路由组件不是模块：本节点数据由
 // props 注入，完整 core（env / router / services）由 `useCore()` 提供，因此不需要为每个页面
@@ -7,7 +7,7 @@
 //
 // 公开面只保留业务要写的东西：client / service 模块、路由树、外壳与挂载入口；内置
 // router / 根应用以及 react:router、react:app 两层的模块类型都是实现细节。
-export { defineClient, defineService, defineStore } from './define.js'
+export { defineClient, defineService, defineStore } from './design/unit/define.js'
 export type {
   ClientContextFor,
   ServiceContextFor,
@@ -20,12 +20,13 @@ export type {
   WebServiceModule,
   WebStoreModule,
   WebViewOf,
-} from './define.js'
+} from './design/unit/define.js'
 
-export { webLayers } from './layers.js'
-export type { WebLayer } from './layers.js'
+export { webLayers } from './design/unit/layers.js'
+export type { WebLayer } from './design/unit/layers.js'
 
 export type {
+  ApplySigninResult,
   WebAuthEffect,
   WebAuthMode,
   WebAuthPermission,
@@ -39,9 +40,50 @@ export type {
   WebSigninState,
   WebSigninStatus,
   WebSigninTicket,
-} from './auth.js'
+} from './builtin/auth/index.js'
+export {
+  AuthService,
+  SigninService,
+  PermissionGuard,
+  authRequirementKey,
+  createAuthKey,
+  normalizeAuthRequirements,
+  useAuth,
+  useOptionalAuth,
+  useOptionalPermissions,
+  usePermission,
+  usePermissions,
+} from './builtin/auth/index.js'
+export type {
+  AuthEffect,
+  AuthKey,
+  AuthMode,
+  AuthOptions,
+  AuthPermission,
+  AuthRequirement,
+  AuthSnapshot,
+  AuthSnapshotLoader,
+  AuthSigninOptions,
+  AuthState,
+  CheckStatusResult,
+  OptionalPermissionChecker,
+  PermissionChecker,
+  PermissionGuardProps,
+  PermissionResult,
+  SigninApi,
+  SigninApiError,
+  SigninDialogStatus,
+  SigninServiceConfig,
+  SigninState,
+  SigninStatus,
+  UsePermissionOptions,
+  UsePermissionsOptions,
+  WebAuthAuthorizeOptions,
+  WebAuthCheck,
+  WebAuthDecision,
+} from './builtin/auth/index.js'
 
-export { defineSearch, searchField } from './search.js'
+export { defineSearch, searchField } from './design/router/search.js'
 export type {
   SearchOf,
   SearchValueOf,
@@ -52,9 +94,9 @@ export type {
   WebSearchSchema,
   WebSearchUpdate,
   WebSearchUpdateOptions,
-} from './search.js'
+} from './design/router/search.js'
 
-export { defineGuard } from './guard.js'
+export { defineGuard } from './design/router/guard.js'
 export type {
   WebGuard,
   WebGuardContext,
@@ -64,9 +106,9 @@ export type {
   WebPermissionMode,
   WebRequestContext,
   WebRouteMeta,
-} from './guard.js'
+} from './design/router/guard.js'
 
-export { defineRoute, planRoutes } from './route.js'
+export { defineRoute, planRoutes } from './design/router/route.js'
 export type {
   DefaultSearch,
   RouteDataOf,
@@ -109,7 +151,7 @@ export type {
   WebRouteSummary,
   WebRouteTarget,
   WebRouteTrailEntry,
-} from './route.js'
+} from './design/router/route.js'
 
 export type {
   WebErrorAction,
@@ -117,71 +159,74 @@ export type {
   WebErrorDecision,
   WebErrorPolicy,
   WebErrorSource,
-} from './errors.js'
+} from './builtin/errors/index.js'
 
-export { defineWeb, defineWebShell, startWebApp } from './app.js'
+export { defineWeb, defineWebShell } from './design/app/define.js'
+export { createAuthGuard } from './design/app/auth.js'
 export type {
-  StartWebAppOptions,
+  AuthGuardOptions,
   WebAppAuthOptions,
   WebAuthDeniedHandler,
+} from './design/app/auth.js'
+export { startWebApp } from './design/app/boot/assemble.js'
+export type {
   WebApp,
   WebAppAuthService,
   WebAppClients,
   WebAppDefinition,
   WebAppEnv,
-  WebAppHandle,
   WebAppI18n,
   WebAppI18nKeys,
   WebAppServices,
   WebAppStores,
-  WebModuleGetter,
   WebShellContext,
   WebShellDefinition,
   WebShellFactory,
-} from './app.js'
+} from './design/app/define.js'
+export type { StartWebAppOptions, WebAppHandle, WebModuleGetter } from './design/app/boot/assemble.js'
 
-export { mountWebApp } from './mount.js'
-export type { MountWebAppOptions, WebAppMount } from './mount.js'
+export { mountWebApp } from './design/app/mount.js'
+export type { MountWebAppOptions, WebAppMount } from './design/app/mount.js'
 
-export { renderWeb } from './render.js'
-export type { RenderWebOptions, WebRenderResult } from './render.js'
+export { renderWeb } from './design/app/render.js'
+export type { RenderWebOptions, WebRenderResult } from './design/app/render.js'
 
-export { ServiceStore } from './service-store.js'
-export type { StateSource } from './service-store.js'
-export { useServiceState } from './use-service-state.js'
-export type { WebToast, WebToastOptions } from './toast.js'
-export { useTheme } from './theme.js'
-export type { WebResolvedTheme, WebTheme, WebThemeConfig, WebThemeState } from './theme.js'
+export { ServiceStore } from './builtin/state/index.js'
+export type { StateSource } from './builtin/state/index.js'
+export { useServiceState } from './builtin/state/use-service-state.js'
+export type { WebToast, WebToastOptions } from './builtin/toast/index.js'
+export { useTheme } from './builtin/theme/index.js'
+export type { WebResolvedTheme, WebTheme, WebThemeConfig, WebThemeState } from './builtin/theme/index.js'
 export {
   DEFAULT_WEB_COLOR_THEME,
   WEB_COLOR_THEMES,
   WEB_COLOR_THEME_ATTRIBUTE,
   WebColorThemeProvider,
   useColorTheme,
-} from './color-theme.js'
+} from './builtin/theme/color-theme.js'
 export type {
   WebColorTheme,
   WebColorThemeConfig,
   WebColorThemeOption,
   WebColorThemeState,
-} from './color-theme.js'
-export { defineI18n, useI18n, useOptionalI18n } from './i18n.js'
-export { useTranslate } from './use-translate.js'
+} from './builtin/theme/color-theme.js'
+export { defineI18n, useI18n, useOptionalI18n } from './builtin/i18n/index.js'
+export { useTranslate } from './builtin/i18n/use-translate.js'
 export type {
   Translate,
   TranslateMessages,
   TranslateParams,
-} from './use-translate.js'
+} from './builtin/i18n/use-translate.js'
 export type {
   WebI18nConfig,
   WebI18nKeys,
   WebI18nState,
   WebLocaleLoader,
   WebLocaleMessages,
-} from './i18n.js'
+} from './builtin/i18n/index.js'
 
-export { WebLogger, errorLogFilename, logger } from './logger.js'
-export type { WebLogEntry, WebLoggerOptions } from './logger.js'
+export { WebLogger, errorLogFilename, logger } from './builtin/logger/index.js'
+export type { WebLogEntry, WebLoggerOptions } from './builtin/logger/index.js'
 
 export {
   CookieStore,
@@ -192,14 +237,14 @@ export {
   createSessionStorageStore,
   localStorageStore,
   sessionStorageStore,
-} from './store.js'
+} from './builtin/platform/store.js'
 export type {
   CookieStoreOptions,
   CookieStoreSetOptions,
   KeyValueStore,
   KeyValueStoreOptions,
   KeyValueStoreSetOptions,
-} from './store.js'
+} from './builtin/platform/store.js'
 
 export {
   createConsoleLogSink,
@@ -208,7 +253,7 @@ export {
   createBrowserCookieClient,
   createBrowserPlatform,
   browserPlatform,
-} from './platform.js'
+} from './builtin/platform/index.js'
 export type {
   CookieClient,
   CookieOptions,
@@ -217,9 +262,9 @@ export type {
   MemoryPlatformOptions,
   Platform,
   PlatformStorage,
-} from './platform.js'
+} from './builtin/platform/index.js'
 
-export { useCore, useOptionalCore, usePlatform, useRouteMatch, useRoutePath } from './router.js'
+export { useCore, useOptionalCore, usePlatform, useRouteMatch, useRoutePath } from './design/router/runtime/context.js'
 export type {
   WebAuthRuntime,
   WebCore,
@@ -228,7 +273,7 @@ export type {
   WebRouteMatchView,
   WebRouter,
   WebShellProps,
-} from './router.js'
+} from './design/router/define.js'
 
-export { Link, useNavigate } from './navigation.js'
-export type { WebLinkProps, WebNavigate } from './navigation.js'
+export { Link, useNavigate } from './design/router/runtime/navigation.js'
+export type { WebLinkProps, WebNavigate } from './design/router/runtime/navigation.js'

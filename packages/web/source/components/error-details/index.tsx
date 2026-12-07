@@ -11,7 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '../../ui/dialog.js'
-import { useTranslate } from '../../core/use-translate.js'
+import { useTranslate } from '../../core/builtin/i18n/use-translate.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 import { JsonView } from '../json-view/index.js'
 

@@ -2,10 +2,10 @@ import '@testing-library/jest-dom/vitest'
 import { act, render, screen } from '@testing-library/react'
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 
-import { defineWeb } from '../../core/app.js'
-import { mountWebApp } from '../../core/mount.js'
-import { browserPlatform } from '../../core/platform.js'
-import { defineRoute } from '../../core/route.js'
+import { defineWeb } from '../../core/design/app/define.js'
+import { mountWebApp } from '../../core/design/app/mount.js'
+import { browserPlatform } from '../../core/builtin/platform/index.js'
+import { defineRoute } from '../../core/design/router/route.js'
 import { WorkspaceLayout, WorkspacePageActions } from './index.js'
 
 beforeAll(() => {
