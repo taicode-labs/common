@@ -31,6 +31,7 @@ import { WebThemeProvider, useTheme } from './theme.js'
 import { toaster } from './toast.js'
 import { buildHref, parseQuery, serializeQuery } from './url.js'
 
+import type { WebAccessControl } from './access-control.js'
 import type { WebViewOf } from './define.js'
 import type { WebGuardTask, WebRequestContext } from './guard.js'
 import type { WebI18nConfig } from './i18n.js'
@@ -136,6 +137,8 @@ export interface WebCore<App extends WebApp = WebApp> {
   readonly env: WebAppEnv<App>
   readonly router: WebRouter
   readonly services: WebViewOf<WebAppServices<App>, 'service'>
+  /** `defineWeb({ accessControl })` 注入的应用级权限快照 */
+  readonly accessControl?: WebAccessControl
   /**
    * 统一 toast：与 service / client 模块在 `create` 里拿到的 `toaster` 是同一实例。
    *
@@ -158,6 +161,7 @@ interface RuntimeCore {
   readonly env: object
   readonly router: WebRouter
   readonly services: Readonly<Record<string, unknown>>
+  readonly accessControl?: WebAccessControl
   readonly toaster: WebToast
   readonly platform: Platform
 }
@@ -241,6 +245,8 @@ export interface WebRouterOptions {
   readonly shell?: WebShell
   /** 应用级守卫；已归一化（函数形态统一成 `{ uses, run }`） */
   readonly guards?: readonly WebGuardTask[]
+  /** 应用级权限快照与启动策略，由 `defineWeb({ accessControl })` 注入 */
+  readonly accessControl?: WebAccessControlRuntime
   /** 语言包声明；不传时 `t(key, fallback)` 直接返回兜底文案 */
   readonly i18n?: WebI18nConfig
   /** 宿主平台；省略时使用浏览器默认实现 */
@@ -260,6 +266,11 @@ export interface WebRouterOptions {
    * 依赖在 effect 里触发：SSR 不执行 effect，`ready` 因而只属于浏览器侧。
    */
   readonly onFirstCommit?: () => void
+}
+
+export interface WebAccessControlRuntime {
+  readonly controller: WebAccessControl
+  readonly preload?: boolean
 }
 
 /**
@@ -767,6 +778,7 @@ type GuardRunner = (
 function createGuardRunner(
   guards: readonly WebGuardTask[],
   services: Readonly<Record<string, unknown>>,
+  accessControl: WebAccessControl | undefined,
   isServer: boolean,
   request: WebRequestContext | undefined,
 ): GuardRunner {
@@ -822,6 +834,7 @@ function createGuardRunner(
           search,
           hash: context.location.hash,
           services: servicesFor(guard, services),
+          ...(accessControl === undefined ? {} : { accessControl }),
           ...(request === undefined ? {} : { request }),
           signal,
         } as never)
@@ -1012,7 +1025,7 @@ export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
   const isServer = options.url !== undefined
   const guardRunner = options.guards === undefined || options.guards.length === 0
     ? undefined
-    : createGuardRunner(options.guards, options.services, isServer, options.request)
+    : createGuardRunner(options.guards, options.services, options.accessControl?.controller, isServer, options.request)
   const platform = options.platform ?? browserPlatform
 
   const rootRoute = createRootRoute({
@@ -1057,7 +1070,17 @@ export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
   // 加载；先自己加载完再交给 React，挂载时才能直接复用原来的页面实例（而不是先卸载空树）。
   let started: Promise<void> | undefined
   const start = (): Promise<void> => {
-    started ??= engine.load({ sync: true })
+    started ??= Promise.resolve()
+      .then(async () => {
+        if (options.accessControl === undefined || options.accessControl.preload === false) return
+        try {
+          await options.accessControl.controller.load()
+        } catch (error) {
+          // 全局预加载失败不能阻断路由匹配；权限守卫仍会在需要时重试并接管拒绝流程。
+          collectStartupError(error)
+        }
+      })
+      .then(() => engine.load({ sync: true }))
       // beforeLoad（守卫）抛错会 reject；页面照常由错误边界渲染，错误留给宿主观察
       .catch((error: unknown) => { collectStartupError(error) })
       .then(() => {
@@ -1100,7 +1123,14 @@ export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
     },
   }
 
-  const core: RuntimeCore = { env: options.env, router, services: options.services, toaster, platform }
+  const core: RuntimeCore = {
+    env: options.env,
+    router,
+    services: options.services,
+    ...(options.accessControl === undefined ? {} : { accessControl: options.accessControl.controller }),
+    toaster,
+    platform,
+  }
   // 标准应用的公共细节由内核挂一次，应用不参与配置：主题与语言在最外层（页面、外壳、
   // 错误页、Toaster 都能用），Toaster 挂在路由树旁边并跟随主题。
   const element = (

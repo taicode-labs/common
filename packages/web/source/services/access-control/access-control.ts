@@ -1,7 +1,13 @@
 import { catchIt } from '@taicode/common-base'
 
 import { ServiceStore } from '../../core/service-store.js'
-import type { WebPermissionMode } from '../../core/guard.js'
+import type {
+  WebAccessControl,
+  WebAccessKey,
+  WebAccessMode,
+  WebAccessRequirement,
+  WebAccessState,
+} from '../../core/access-control.js'
 
 /**
  * 访问控制（界面权限）原语。
@@ -28,16 +34,16 @@ import type { WebPermissionMode } from '../../core/guard.js'
  */
 
 /** 权限 key：判定一项操作所需的最小信息（service + operationId） */
-export type AccessKey = { readonly service: string; readonly operationId: string }
+export type AccessKey = WebAccessKey
 
 /**
  * 组件与守卫可接受的权限声明。
  *
  * 字符串必须已经是 `service:operationId` 形式的稳定键；结构化 key 便于业务按字段组装。
  */
-export type AccessRequirement = string | AccessKey | readonly (string | AccessKey)[]
+export type AccessRequirement = WebAccessRequirement
 
-export type AccessMode = WebPermissionMode
+export type AccessMode = WebAccessMode
 
 /** 权限判定结果，与服务端 PermissionEffect 一致 */
 export type AccessEffect = 'Allow' | 'Deny' | 'AllowWithApiKey'
@@ -58,12 +64,7 @@ export type AccessControlOptions = {
 }
 
 /** 供 `useServiceState` 订阅的只读状态；`version` 在允许项变化时自增 */
-export type AccessState = {
-  readonly inited: boolean
-  readonly loading: boolean
-  readonly size: number
-  readonly version: number
-}
+export type AccessState = WebAccessState
 
 const INITIAL_STATE: AccessState = { inited: false, loading: false, size: 0, version: 0 }
 
@@ -87,7 +88,7 @@ export function normalizeAccessRequirements(requirement: AccessRequirement): rea
   return requirements.map(accessRequirementKey)
 }
 
-export class AccessControl extends ServiceStore<AccessState> {
+export class AccessControl extends ServiceStore<AccessState> implements WebAccessControl {
 
   private readonly loader: AccessSnapshotLoader
 

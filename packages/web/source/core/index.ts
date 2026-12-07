@@ -25,6 +25,14 @@ export type {
 export { webLayers } from './layers.js'
 export type { WebLayer } from './layers.js'
 
+export type {
+  WebAccessControl,
+  WebAccessKey,
+  WebAccessMode,
+  WebAccessRequirement,
+  WebAccessState,
+} from './access-control.js'
+
 export { defineSearch, searchField } from './search.js'
 export type {
   SearchOf,
@@ -106,6 +114,8 @@ export type {
 export { defineWeb, defineWebShell, startWebApp } from './app.js'
 export type {
   StartWebAppOptions,
+  WebAccessDeniedHandler,
+  WebAppAccessControlOptions,
   WebApp,
   WebAppClients,
   WebAppDefinition,
@@ -202,6 +212,7 @@ export type {
 
 export { useCore, useOptionalCore, usePlatform, useRouteMatch, useRoutePath } from './router.js'
 export type {
+  WebAccessControlRuntime,
   WebCore,
   WebHrefOptions,
   WebNavigateOptions,

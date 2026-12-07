@@ -18,11 +18,11 @@ export interface AccessControlGuardOptions<Control extends WebServiceModule<stri
 }
 
 /**
- * 创建基于路由 meta 的权限守卫。
+ * 创建显式的权限守卫。
  *
- * 路由可声明 `meta.permission`（单键）或 `meta.permissions`（多键），键格式为
- * `service:operationId`。守卫会先等待全局快照加载，再按 `meta.permissionMode`
- * 做 `all` / `any` 判定；快照缺失或加载失败时默认拒绝。
+ * 标准应用应优先使用 `defineWeb({ accessControl })`：内核会自动预加载快照、注入
+ * `useCore().accessControl` 并追加同一个守卫。这个工厂只用于不能使用应用级配置、
+ * 需要自行控制守卫顺序的逃生场景。
  */
 export function createAccessControlGuard<Control extends WebServiceModule<string, AccessControl>>(
   options: AccessControlGuardOptions<Control>,

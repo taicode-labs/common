@@ -815,15 +815,14 @@ const requireAuth = defineGuard({
   },
 })
 
-// accessControl 由 defineService 装配；loader 负责调用 account 的批量权限接口
-const requirePermission = createAccessControlGuard({
-  control: accessControl,
-  onDenied: () => ({ to: '/forbidden' }),
-})
-
 export const app = defineWeb(browserPlatform, {
-  guards: [validateLocale, requireAuth, requirePermission],
+  guards: [validateLocale, requireAuth],
   services: [i18n, account, accessControl],
+  // accessControl 由 defineService 装配；loader 负责调用 account 的批量权限接口
+  accessControl: {
+    control: accessControl,
+    onDenied: () => ({ to: '/forbidden' }),
+  },
   routes: [
     defineRoute({
       path: '/:locale?',
@@ -850,13 +849,17 @@ export const app = defineWeb(browserPlatform, {
 })
 ```
 
-`AccessControl` 是权限快照的全局状态源：`load()` 命中 TTL 缓存并合并并发请求，
-`refresh()` 强制更新，`reset()` 在登录用户切换或退出时清空快照。
-`createAccessControlGuard()` 默认调用 `load()`；需要每次导航都刷新时可传
-`strategy: 'refresh'`。路由只声明权限键，具体的拒绝跳转由业务通过 `onDenied` 决定；
-`permissions: []` 视为没有声明权限要求。
+`defineWeb({ accessControl })` 把权限快照提升为应用级上下文：内核启动时先执行
+`load()`，命中的实例再通过 `useCore().accessControl` 注入 shell、页面与全部后代组件。
+缓存、并发合并、`refresh()` 和切换用户时的 `reset()` 都由同一个 `AccessControl`
+实例负责，不需要再包 Provider。
 
-组件侧使用同一实例：
+业务守卫按声明顺序先执行，内核随后自动读取路由 meta 上的权限；拒绝跳转由
+`onDenied` 决定，`permissions: []` 视为没有声明权限要求。默认复用启动时的快照，
+需要后续每次权限判定都强制更新时可配置 `strategy: 'refresh'`；首次判定仍复用启动
+预加载的快照，避免同一次启动重复请求。
+
+组件侧直接使用 core 里的同一实例：
 
 ```tsx
 import {
