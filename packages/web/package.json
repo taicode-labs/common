@@ -114,6 +114,10 @@
       "types": "./output/components/nav-main/index.d.ts",
       "default": "./output/components/nav-main/index.js"
     },
+    "./components/nav-user": {
+      "types": "./output/components/nav-user/index.d.ts",
+      "default": "./output/components/nav-user/index.js"
+    },
     "./components/offline-indicator": {
       "types": "./output/components/offline-indicator/index.d.ts",
       "default": "./output/components/offline-indicator/index.js"
