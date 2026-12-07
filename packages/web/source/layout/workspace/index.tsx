@@ -14,7 +14,7 @@ import { useTranslate } from '../../core/use-translate.js'
 import { BreadcrumbProvider } from '../../features/breadcrumb/index.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 
-export interface UserWorkspaceNavigationItem {
+export interface WorkspaceNavigationItem {
   /** 横向一级导航展示文案 */
   readonly title: string
   /** 不含 locale 前缀的站内路径 */
@@ -27,14 +27,14 @@ export interface UserWorkspaceNavigationItem {
   readonly exact?: boolean
 }
 
-export interface UserWorkspaceLayoutProps {
+export interface WorkspaceLayoutProps {
   /** 产品品牌；通常只放 logo 或紧凑的英文品牌字 */
   readonly brand: ReactNode
   readonly brandHref?: string
   /** 品牌后的工作区、团队或当前账号入口 */
   readonly workspace?: ReactNode
   /** 横向一级导航；顺序就是页面信息架构顺序 */
-  readonly navigationItems: readonly UserWorkspaceNavigationItem[]
+  readonly navigationItems: readonly WorkspaceNavigationItem[]
   /** 一级导航的无障碍名称 */
   readonly navigationLabel?: string
   /** 产品导航行右侧的全局动作，例如帮助或管理端入口 */
@@ -57,9 +57,9 @@ export interface UserWorkspaceLayoutProps {
   readonly contentClassName?: string
 }
 
-const UserWorkspacePageActionsContext = createContext<HTMLElement | null>(null)
+const WorkspacePageActionsContext = createContext<HTMLElement | null>(null)
 
-export interface UserWorkspacePageActionsProps {
+export interface WorkspacePageActionsProps {
   readonly children: ReactNode
 }
 
@@ -69,25 +69,25 @@ export interface UserWorkspacePageActionsProps {
  * 新建、刷新等动作属于页面而不属于某张表，业务页面通过这个落点声明，
  * 不需要在卡片表头里复制页面动作。
  */
-export function UserWorkspacePageActions(props: UserWorkspacePageActionsProps): ReactNode {
-  const target = useContext(UserWorkspacePageActionsContext)
+export function WorkspacePageActions(props: WorkspacePageActionsProps): ReactNode {
+  const target = useContext(WorkspacePageActionsContext)
   if (target === null) return null
   return createPortal(<>{props.children}</>, target)
 }
 
 const messages = {
-  'zh-CN': { navigation_label: '用户中心导航' },
-  'en-US': { navigation_label: 'User center navigation' },
+  'zh-CN': { navigation_label: '工作区导航' },
+  'en-US': { navigation_label: 'Workspace navigation' },
 }
 
 const BRAND_LINK_CLASS =
   'flex min-w-0 items-center rounded-(--radius-ui-sm) text-foreground outline-none transition-opacity duration-(--motion-fast) hover:opacity-75 focus-visible:ring-2 focus-visible:ring-ring'
 
-interface UserWorkspaceLayoutViewProps extends UserWorkspaceLayoutProps {
+interface WorkspaceLayoutViewProps extends WorkspaceLayoutProps {
   readonly resolvedActivePath: string | undefined
 }
 
-function UserWorkspaceLayoutView(props: UserWorkspaceLayoutViewProps): ReactNode {
+function WorkspaceLayoutView(props: WorkspaceLayoutViewProps): ReactNode {
   const [pageActionsTarget, setPageActionsTarget] = useState<HTMLDivElement | null>(null)
   const {
     brand,
@@ -113,7 +113,7 @@ function UserWorkspaceLayoutView(props: UserWorkspaceLayoutViewProps): ReactNode
 
   return (
     <BreadcrumbProvider>
-      <UserWorkspacePageActionsContext.Provider value={pageActionsTarget}>
+      <WorkspacePageActionsContext.Provider value={pageActionsTarget}>
         <div className={mergeClassNames('flex min-h-dvh min-w-0 flex-col bg-(--cf-surface-recessed)', className)}>
           <header className="sticky top-0 z-30 bg-(--cf-surface-recessed)/95 backdrop-blur">
             <div className="flex h-14 items-center gap-3 px-4 sm:px-6">
@@ -170,7 +170,7 @@ function UserWorkspaceLayoutView(props: UserWorkspaceLayoutViewProps): ReactNode
 
           <main className="@container/main flex min-h-0 min-w-0 flex-1 flex-col px-2 pb-2 sm:px-3 sm:pb-3">
             <div
-              data-slot="user-workspace-content"
+              data-slot="workspace-content"
               className="flex min-h-0 w-full flex-1 flex-col overflow-hidden rounded-(--radius-ui-lg) border border-(--cf-line) bg-background shadow-[0_1px_2px_rgb(0_0_0/0.04)]"
             >
               <div className="mx-auto flex w-full max-w-(--layout-content-max) min-w-0 flex-1 flex-col px-(--layout-page-gutter) pt-4 pb-10 sm:px-(--layout-page-gutter-md)">
@@ -192,13 +192,13 @@ function UserWorkspaceLayoutView(props: UserWorkspaceLayoutViewProps): ReactNode
             </div>
           </main>
         </div>
-      </UserWorkspacePageActionsContext.Provider>
+      </WorkspacePageActionsContext.Provider>
     </BreadcrumbProvider>
   )
 }
 
 /**
- * 登录后的用户工作台壳。
+ * 登录后的工作区壳。
  *
  * 参考 OpenCode Activity：顶部应用栏负责品牌和全局动作，第二条横向带只放用户中心
  * 一级导航。应用栏与导航落在略深的 chrome 底色上；内容区左右和底部留小边距，
@@ -210,13 +210,13 @@ function UserWorkspaceLayoutView(props: UserWorkspaceLayoutViewProps): ReactNode
  * `BreadcrumbOverride`。壳持有的内容卡是唯一页面级表面，页面只在其内部用
  * `SurfaceCard` 组织活动、项目、用量等独立模块，不能再包一层页面外框。
  */
-export function UserWorkspaceLayout(props: UserWorkspaceLayoutProps): ReactNode {
+export function WorkspaceLayout(props: WorkspaceLayoutProps): ReactNode {
   if (props.activePath !== undefined) {
-    return <UserWorkspaceLayoutView {...props} resolvedActivePath={props.activePath} />
+    return <WorkspaceLayoutView {...props} resolvedActivePath={props.activePath} />
   }
-  return <RouteAwareUserWorkspaceLayout {...props} />
+  return <RouteAwareWorkspaceLayout {...props} />
 }
 
-function RouteAwareUserWorkspaceLayout(props: UserWorkspaceLayoutProps): ReactNode {
-  return <UserWorkspaceLayoutView {...props} resolvedActivePath={useRoutePath()} />
+function RouteAwareWorkspaceLayout(props: WorkspaceLayoutProps): ReactNode {
+  return <WorkspaceLayoutView {...props} resolvedActivePath={useRoutePath()} />
 }

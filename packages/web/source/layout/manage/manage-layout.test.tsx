@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import type { ComponentType, ReactNode } from 'react'
 
 import { useBreadcrumbContext } from '../../features/breadcrumb/index.js'
-import { DashboardLayout } from './index.js'
+import { ManageLayout } from './index.js'
 
 /** 探针：`useBreadcrumbContext` 在 provider 外会直接抛错，能渲染出来就说明 provider 在 */
 function BreadcrumbProbe() {
@@ -29,19 +29,21 @@ function FakeCommandPalette(props: FakeCommandPaletteProps) {
   return <div data-testid="cmd">{props.children}</div>
 }
 
-function renderLayout(commandPalette?: ComponentType<{ children: ReactNode }>) {
+type CommandPaletteComponent = ComponentType<FakeCommandPaletteProps>
+
+function renderLayout(commandPalette?: CommandPaletteComponent) {
   return render(
-    <DashboardLayout
+    <ManageLayout
       sidebar={<div data-testid="sidebar">侧栏</div>}
       header={<div data-testid="header">顶栏</div>}
       commandPalette={commandPalette}
     >
       <p>页面内容</p>
-    </DashboardLayout>,
+    </ManageLayout>,
   )
 }
 
-describe('DashboardLayout', () => {
+describe('ManageLayout', () => {
   it('渲染 sidebar / header / children', () => {
     renderLayout()
 
@@ -52,9 +54,9 @@ describe('DashboardLayout', () => {
 
   it('内部提供 BreadcrumbProvider', () => {
     render(
-      <DashboardLayout sidebar={<div>侧栏</div>} header={<div>顶栏</div>}>
+      <ManageLayout sidebar={<div>侧栏</div>} header={<div>顶栏</div>}>
         <BreadcrumbProbe />
-      </DashboardLayout>,
+      </ManageLayout>,
     )
 
     // 探针能渲染即证明 context 存在（hook 在 provider 外会抛错）
@@ -78,16 +80,16 @@ describe('DashboardLayout', () => {
     expect(palette).toContainElement(screen.getByText('页面内容'))
   })
 
-  it('sidebarWidth / headerHeight 经 DashboardShell 落到 CSS 变量上', () => {
+  it('sidebarWidth / headerHeight 经 ManageShell 落到 CSS 变量上', () => {
     const { container } = render(
-      <DashboardLayout
+      <ManageLayout
         sidebar={<div>侧栏</div>}
         header={<div>顶栏</div>}
         sidebarWidth={18}
         headerHeight={14}
       >
         <p>页面内容</p>
-      </DashboardLayout>,
+      </ManageLayout>,
     )
 
     const shell = container.firstElementChild as HTMLElement

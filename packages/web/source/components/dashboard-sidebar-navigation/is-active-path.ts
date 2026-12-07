@@ -20,7 +20,7 @@ export function normalizeActivePath(path: string): string {
  * 其余按路径段做前缀匹配，所以 `/manage/products` 下 `/manage` 仍然高亮，
  * 而 `/management` 不会被 `/manage` 误伤。`exact` 可以关掉前缀匹配。
  *
- * 侧栏 `DashboardSidebarNavigation` 与顶栏 `AppUserLayout` 共用这一份判定，
+ * 侧栏 `DashboardSidebarNavigation` 与顶栏 `WorkspaceLayout` 共用这一份判定，
  * 两处口径不会漂移。
  */
 export function isActivePath(target: string, activePath: string, exact = false): boolean {

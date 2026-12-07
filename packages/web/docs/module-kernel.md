@@ -1128,8 +1128,8 @@ Web 信息架构约束：
 - 每个页面的 search 只由该页面自己声明和消费。面包屑从详情返回祖先时默认继承当前
   query；目标页面的 schema 会过滤无关字段。路由 `breadcrumb` 可返回
   `{ label, search }` 显式控制动态文案和返回条件。
-- 用户态挂在 `/`，管理态挂在 `/manage/*`。用户工作台使用 `UserWorkspaceLayout`，
-  管理端使用 `DashboardLayout`；页面不能在自身再嵌套一层壳。
+- 用户态挂在 `/`，管理态挂在 `/manage/*`。用户工作区使用 `WorkspaceLayout`，
+  管理端使用 `ManageLayout`；页面不能在自身再嵌套一层壳。
 
 ### 5.8 Hooks 与类型
 

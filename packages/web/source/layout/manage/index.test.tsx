@@ -2,17 +2,17 @@ import '@testing-library/jest-dom/vitest'
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 
-import { DashboardContent, DashboardToolbar, DashboardToolbarRegion } from './index.js'
+import { ManageContent, ManageToolbar, ManageToolbarRegion } from './index.js'
 
-describe('DashboardContent toolbar portal', () => {
+describe('ManageContent toolbar portal', () => {
   it('把子页面的操作上送到页面 toolbar', async () => {
     render(
-      <DashboardContent title="用户管理">
-        <DashboardToolbar>
+      <ManageContent title="用户管理">
+        <ManageToolbar>
           <button type="button">新建用户</button>
-        </DashboardToolbar>
+        </ManageToolbar>
         <p>用户列表</p>
-      </DashboardContent>
+      </ManageContent>
     )
 
     expect(await screen.findByRole('button', { name: '新建用户' })).toBeInTheDocument()
@@ -21,14 +21,14 @@ describe('DashboardContent toolbar portal', () => {
 
   it('局部 toolbar 区域接管其子树的页面操作', async () => {
     render(
-      <DashboardContent title="用户详情">
-        <DashboardToolbarRegion>
-          <DashboardToolbar>
+      <ManageContent title="用户详情">
+        <ManageToolbarRegion>
+          <ManageToolbar>
             <button type="button">刷新详情</button>
-          </DashboardToolbar>
+          </ManageToolbar>
           <p>详情内容</p>
-        </DashboardToolbarRegion>
-      </DashboardContent>
+        </ManageToolbarRegion>
+      </ManageContent>
     )
 
     const action = await screen.findByRole('button', { name: '刷新详情' })
