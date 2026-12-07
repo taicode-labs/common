@@ -222,6 +222,10 @@
       "types": "./output/services/access-control/index.d.ts",
       "default": "./output/services/access-control/index.js"
     },
+    "./services/auth": {
+      "types": "./output/services/auth/index.d.ts",
+      "default": "./output/services/auth/index.js"
+    },
     "./services/cached-fetch": {
       "types": "./output/services/cached-fetch/index.d.ts",
       "default": "./output/services/cached-fetch/index.js"

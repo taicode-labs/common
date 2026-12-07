@@ -1,10 +1,22 @@
 export {
+  AuthService,
   AccessControl,
+  authRequirementKey,
   accessRequirementKey,
+  createAuthKey,
   createAccessKey,
+  normalizeAuthRequirements,
   normalizeAccessRequirements,
 } from './access-control.js'
 export type {
+  AuthDecision,
+  AuthEffect,
+  AuthKey,
+  AuthMode,
+  AuthOptions,
+  AuthRequirement,
+  AuthSnapshotLoader,
+  AuthState,
   AccessMode,
   AccessControlOptions,
   AccessDecision,
@@ -15,11 +27,11 @@ export type {
   AccessState,
 } from './access-control.js'
 
-export { createAccessControlGuard } from './guard.js'
-export type { AccessControlGuardOptions } from './guard.js'
+export { createAuthGuard, createAccessControlGuard } from './guard.js'
+export type { AuthGuardOptions, AccessControlGuardOptions } from './guard.js'
 
-export { AccessControlProvider, useAccessControl } from './context.js'
-export type { AccessControlProviderProps } from './context.js'
+export { AuthProvider, useAuth, AccessControlProvider, useAccessControl } from './context.js'
+export type { AuthProviderProps, AccessControlProviderProps } from './context.js'
 
 export { usePermission, usePermissions } from './use-permission.js'
 export type {

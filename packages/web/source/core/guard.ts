@@ -1,6 +1,6 @@
 import type { WebModule, WebViewOf } from './define.js'
 import type { WebRouteMatch } from './route.js'
-import type { WebAccessControl, WebAccessMode } from './access-control.js'
+import type { WebAuthMode, WebAuthService } from './access-control.js'
 
 /**
  * 守卫（设计文档 5.4）：在 `defineWeb` 注册一次，每次导航按顺序执行。
@@ -14,7 +14,7 @@ import type { WebAccessControl, WebAccessMode } from './access-control.js'
  * 业务可以在自己的类型里扩展这个接口（`declare module '@taicode/common-web/core'`），
  * 守卫与页面读的是同一份合并结果。
  */
-export type WebPermissionMode = WebAccessMode
+export type WebPermissionMode = WebAuthMode
 
 export interface WebRouteMeta {
   readonly requiresAuth?: boolean
@@ -53,8 +53,8 @@ export interface WebGuardContext<Uses extends readonly WebModule[] = []> {
   readonly search: unknown
   readonly hash: string
   readonly services: WebViewOf<Uses, 'service'>
-  /** 应用级权限快照；由 `defineWeb({ accessControl })` 注入 */
-  readonly accessControl?: WebAccessControl
+  /** 应用级 auth service；由 `defineWeb({ auth })` 注入 */
+  readonly auth?: WebAuthService
   /** 仅 SSR 时存在；鉴权读 cookie，不读 localStorage */
   readonly request?: WebRequestContext
   readonly signal: AbortSignal

@@ -31,7 +31,7 @@ import { WebThemeProvider, useTheme } from './theme.js'
 import { toaster } from './toast.js'
 import { buildHref, parseQuery, serializeQuery } from './url.js'
 
-import type { WebAccessControl } from './access-control.js'
+import type { WebAuthService } from './access-control.js'
 import type { WebViewOf } from './define.js'
 import type { WebGuardTask, WebRequestContext } from './guard.js'
 import type { WebI18nConfig } from './i18n.js'
@@ -137,8 +137,8 @@ export interface WebCore<App extends WebApp = WebApp> {
   readonly env: WebAppEnv<App>
   readonly router: WebRouter
   readonly services: WebViewOf<WebAppServices<App>, 'service'>
-  /** `defineWeb({ accessControl })` 注入的应用级权限快照 */
-  readonly accessControl?: WebAccessControl
+  /** `defineWeb({ auth })` 注入的应用级 auth service */
+  readonly auth?: WebAuthService
   /**
    * 统一 toast：与 service / client 模块在 `create` 里拿到的 `toaster` 是同一实例。
    *
@@ -161,7 +161,7 @@ interface RuntimeCore {
   readonly env: object
   readonly router: WebRouter
   readonly services: Readonly<Record<string, unknown>>
-  readonly accessControl?: WebAccessControl
+  readonly auth?: WebAuthService
   readonly toaster: WebToast
   readonly platform: Platform
 }
@@ -245,8 +245,8 @@ export interface WebRouterOptions {
   readonly shell?: WebShell
   /** 应用级守卫；已归一化（函数形态统一成 `{ uses, run }`） */
   readonly guards?: readonly WebGuardTask[]
-  /** 应用级权限快照与启动策略，由 `defineWeb({ accessControl })` 注入 */
-  readonly accessControl?: WebAccessControlRuntime
+  /** 应用级 auth service 与启动策略，由 `defineWeb({ auth })` 注入 */
+  readonly auth?: WebAuthRuntime
   /** 语言包声明；不传时 `t(key, fallback)` 直接返回兜底文案 */
   readonly i18n?: WebI18nConfig
   /** 宿主平台；省略时使用浏览器默认实现 */
@@ -268,8 +268,8 @@ export interface WebRouterOptions {
   readonly onFirstCommit?: () => void
 }
 
-export interface WebAccessControlRuntime {
-  readonly controller: WebAccessControl
+export interface WebAuthRuntime {
+  readonly service: WebAuthService
   readonly preload?: boolean
 }
 
@@ -778,7 +778,7 @@ type GuardRunner = (
 function createGuardRunner(
   guards: readonly WebGuardTask[],
   services: Readonly<Record<string, unknown>>,
-  accessControl: WebAccessControl | undefined,
+  auth: WebAuthService | undefined,
   isServer: boolean,
   request: WebRequestContext | undefined,
 ): GuardRunner {
@@ -834,7 +834,7 @@ function createGuardRunner(
           search,
           hash: context.location.hash,
           services: servicesFor(guard, services),
-          ...(accessControl === undefined ? {} : { accessControl }),
+          ...(auth === undefined ? {} : { auth }),
           ...(request === undefined ? {} : { request }),
           signal,
         } as never)
@@ -1025,7 +1025,7 @@ export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
   const isServer = options.url !== undefined
   const guardRunner = options.guards === undefined || options.guards.length === 0
     ? undefined
-    : createGuardRunner(options.guards, options.services, options.accessControl?.controller, isServer, options.request)
+    : createGuardRunner(options.guards, options.services, options.auth?.service, isServer, options.request)
   const platform = options.platform ?? browserPlatform
 
   const rootRoute = createRootRoute({
@@ -1072,9 +1072,9 @@ export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
   const start = (): Promise<void> => {
     started ??= Promise.resolve()
       .then(async () => {
-        if (options.accessControl === undefined || options.accessControl.preload === false) return
+        if (options.auth === undefined || options.auth.preload === false) return
         try {
-          await options.accessControl.controller.load()
+          await options.auth.service.load()
         } catch (error) {
           // 全局预加载失败不能阻断路由匹配；权限守卫仍会在需要时重试并接管拒绝流程。
           collectStartupError(error)
@@ -1127,7 +1127,7 @@ export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
     env: options.env,
     router,
     services: options.services,
-    ...(options.accessControl === undefined ? {} : { accessControl: options.accessControl.controller }),
+    ...(options.auth === undefined ? {} : { auth: options.auth.service }),
     toaster,
     platform,
   }

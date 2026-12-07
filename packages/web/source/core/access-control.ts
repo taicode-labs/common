@@ -1,28 +1,28 @@
 import type { StateSource } from './service-store.js'
 
 /**
- * 权限上下文的最小内核契约。
+ * auth service 的最小内核契约。
  *
- * 具体加载器与权限快照实现由 `services/access-control` 提供；core 只依赖这组能力，
- * 因此路由守卫、React context、菜单等消费方共享同一个实例，又不会把业务状态机耦合进内核。
+ * auth service 负责提供当前用户的接口能力（权限快照）；core 只依赖这组能力，因此路由
+ * 守卫、React context、菜单与组件共享同一个实例，又不会把具体鉴权实现耦合进内核。
  */
-export interface WebAccessKey {
+export interface WebAuthKey {
   readonly service: string
   readonly operationId: string
 }
 
-export type WebAccessRequirement = string | WebAccessKey | readonly (string | WebAccessKey)[]
+export type WebAuthRequirement = string | WebAuthKey | readonly (string | WebAuthKey)[]
 
-export type WebAccessMode = 'all' | 'any'
+export type WebAuthMode = 'all' | 'any'
 
-export interface WebAccessState {
+export interface WebAuthState {
   readonly inited: boolean
   readonly loading: boolean
   readonly size: number
   readonly version: number
 }
 
-export interface WebAccessControl extends StateSource<WebAccessState> {
+export interface WebAuthService extends StateSource<WebAuthState> {
   /** 是否已完成过一次成功加载 */
   readonly inited: boolean
   /** 是否正在加载 */
@@ -36,5 +36,5 @@ export interface WebAccessControl extends StateSource<WebAccessState> {
   /** 按完整键判断单项权限 */
   can(service: string, operationId: string): boolean
   /** 判断一项或多项权限 */
-  allows(requirement: WebAccessRequirement, mode?: WebAccessMode): boolean
+  allows(requirement: WebAuthRequirement, mode?: WebAuthMode): boolean
 }

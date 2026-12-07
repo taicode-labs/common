@@ -2,43 +2,56 @@ import { createContext, useContext } from 'react'
 import type { ReactNode } from 'react'
 
 import { useOptionalCore } from '../../core/router.js'
-import type { WebAccessControl } from '../../core/access-control.js'
+import type { WebAuthService } from '../../core/access-control.js'
 
-const AccessControlContext = createContext<WebAccessControl | null>(null)
+const AuthContext = createContext<WebAuthService | null>(null)
 
-export type AccessControlProviderProps = {
-  /** 应用自己持有并配置好的实例；守卫与组件必须拿到同一个对象 */
-  control: WebAccessControl
+export type AuthProviderProps = {
+  /** 应用自己持有并配置好的 auth service；守卫与组件必须拿到同一个对象 */
+  service: WebAuthService
   children?: ReactNode
 }
 
 /**
- * 把访问控制实例注入 React 树。
- * 实例由应用创建（其中包含 loader 配置），common-web 不注册任何全局单例。
+ * 把 auth service 注入 React 树。
+ * 标准应用由 `defineWeb({ auth })` 注入；这个 Provider 只用于独立预览和组件测试。
  */
-export function AccessControlProvider(props: AccessControlProviderProps) {
+export function AuthProvider(props: AuthProviderProps) {
   return (
-    <AccessControlContext.Provider value={props.control}>
+    <AuthContext.Provider value={props.service}>
       {props.children}
-    </AccessControlContext.Provider>
+    </AuthContext.Provider>
   )
 }
 
 /**
- * 读取当前应用的访问控制实例。
+ * 读取当前应用的 auth service。
  *
- * 标准应用由 `defineWeb({ accessControl })` 注入 core，无需再包 Provider；独立预览或
- * 组件单测仍可用 `AccessControlProvider` 覆盖。需要随加载结果重渲染时用
- * `useServiceState(control)` 订阅。
+ * 标准应用由 `defineWeb({ auth })` 注入 core，无需再包 Provider；独立预览或组件单测
+ * 仍可用 `AuthProvider` 覆盖。需要随加载结果重渲染时用 `useServiceState(auth)` 订阅。
  */
-export function useAccessControl(): WebAccessControl {
-  const provided = useContext(AccessControlContext)
+export function useAuth(): WebAuthService {
+  const provided = useContext(AuthContext)
   const core = useOptionalCore()
-  const control = provided ?? core?.accessControl
+  const auth = provided ?? core?.auth
 
-  if (control === undefined) {
-    throw new Error('useAccessControl 需要 defineWeb({ accessControl }) 或 AccessControlProvider')
+  if (auth === undefined) {
+    throw new Error('useAuth 需要 defineWeb({ auth }) 或 AuthProvider')
   }
 
-  return control
+  return auth
 }
+
+export type AccessControlProviderProps = {
+  /** @deprecated 使用 `AuthProvider` 的 `service` */
+  control: WebAuthService
+  children?: ReactNode
+}
+
+/** @deprecated 使用 `AuthProvider` */
+export function AccessControlProvider(props: AccessControlProviderProps) {
+  return <AuthProvider service={props.control}>{props.children}</AuthProvider>
+}
+
+/** @deprecated 使用 `useAuth` */
+export const useAccessControl = useAuth

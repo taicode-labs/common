@@ -2,15 +2,15 @@ import { catchIt } from '@taicode/common-base'
 
 import { ServiceStore } from '../../core/service-store.js'
 import type {
-  WebAccessControl,
-  WebAccessKey,
-  WebAccessMode,
-  WebAccessRequirement,
-  WebAccessState,
+  WebAuthKey,
+  WebAuthMode,
+  WebAuthRequirement,
+  WebAuthService,
+  WebAuthState,
 } from '../../core/access-control.js'
 
 /**
- * 访问控制（界面权限）原语。
+ * auth service 的权限快照实现。
  *
  * 设计前提：界面权限不另立一套 key，而是**由 API 权限派生**。
  * account 的权限原子单位就是路由的 operationId（service + operationId），
@@ -25,72 +25,105 @@ import type {
  * 安全边界不在这里 —— 前端判定只决定「显示什么」，
  * 真正的拦截始终由服务端网关（plugins/auth.ts -> gateway/verify）负责。
  *
- * 本模块只提供状态机与判定逻辑，不注册任何全局状态；
- * 实例由调用方（业务应用）创建并持有，因此同一实例可以同时被
- * 路由守卫、侧边栏与按钮读取。
+ * 本模块只提供 auth service 中的状态机与接口能力判定，不注册任何全局状态；
+ * 实例由调用方（业务应用）创建并持有，因此同一实例可以同时被路由守卫、
+ * 侧边栏与按钮读取。
  *
  * 继承 `ServiceStore`：组件用 `useServiceState(control)` 订阅，加载完成后重新渲染；
  * 判定方法本身是同步查表。
  */
 
 /** 权限 key：判定一项操作所需的最小信息（service + operationId） */
-export type AccessKey = WebAccessKey
+export type AuthKey = WebAuthKey
+
+/** @deprecated 使用 `AuthKey` */
+export type AccessKey = AuthKey
 
 /**
  * 组件与守卫可接受的权限声明。
  *
  * 字符串必须已经是 `service:operationId` 形式的稳定键；结构化 key 便于业务按字段组装。
  */
-export type AccessRequirement = WebAccessRequirement
+export type AuthRequirement = WebAuthRequirement
 
-export type AccessMode = WebAccessMode
+/** @deprecated 使用 `AuthRequirement` */
+export type AccessRequirement = AuthRequirement
+
+export type AuthMode = WebAuthMode
+
+/** @deprecated 使用 `AuthMode` */
+export type AccessMode = AuthMode
 
 /** 权限判定结果，与服务端 PermissionEffect 一致 */
-export type AccessEffect = 'Allow' | 'Deny' | 'AllowWithApiKey'
+export type AuthEffect = 'Allow' | 'Deny' | 'AllowWithApiKey'
 
-export type AccessDecision = {
+/** @deprecated 使用 `AuthEffect` */
+export type AccessEffect = AuthEffect
+
+export type AuthDecision = {
   service: string
   operationId: string
-  effect: AccessEffect
+  effect: AuthEffect
 }
 
-/** 由业务应用提供，负责用各自的 API 客户端调用 account 拉取允许的操作清单 */
-export type AccessSnapshotLoader = () => Promise<AccessDecision[]>
+/** @deprecated 使用 `AuthDecision` */
+export type AccessDecision = AuthDecision
 
-export type AccessControlOptions = {
-  loader: AccessSnapshotLoader
+/** 由业务应用提供，负责用各自的 API 客户端调用 account 拉取允许的操作清单 */
+export type AuthSnapshotLoader = () => Promise<AuthDecision[]>
+
+/** @deprecated 使用 `AuthSnapshotLoader` */
+export type AccessSnapshotLoader = AuthSnapshotLoader
+
+export type AuthOptions = {
+  loader: AuthSnapshotLoader
   /** 快照有效期，默认 5 分钟 */
   ttlMs?: number
 }
 
-/** 供 `useServiceState` 订阅的只读状态；`version` 在允许项变化时自增 */
-export type AccessState = WebAccessState
+/** @deprecated 使用 `AuthOptions` */
+export type AccessControlOptions = AuthOptions
 
-const INITIAL_STATE: AccessState = { inited: false, loading: false, size: 0, version: 0 }
+/** 供 `useServiceState` 订阅的只读状态；`version` 在允许项变化时自增 */
+export type AuthState = WebAuthState
+
+/** @deprecated 使用 `AuthState` */
+export type AccessState = AuthState
+
+const INITIAL_STATE: AuthState = { inited: false, loading: false, size: 0, version: 0 }
 
 const DEFAULT_TTL_MS = 5 * 60_000
 
 /** 拼接判定键，与 account 的匹配规则一致 */
-export function createAccessKey(service: string, operationId: string): string {
+export function createAuthKey(service: string, operationId: string): string {
   return `${service}:${operationId}`
 }
 
-export function accessRequirementKey(requirement: string | AccessKey): string {
+/** @deprecated 使用 `createAuthKey` */
+export const createAccessKey = createAuthKey
+
+export function authRequirementKey(requirement: string | AuthKey): string {
   return typeof requirement === 'string'
     ? requirement
-    : createAccessKey(requirement.service, requirement.operationId)
+    : createAuthKey(requirement.service, requirement.operationId)
 }
 
-export function normalizeAccessRequirements(requirement: AccessRequirement): readonly string[] {
+/** @deprecated 使用 `authRequirementKey` */
+export const accessRequirementKey = authRequirementKey
+
+export function normalizeAuthRequirements(requirement: AuthRequirement): readonly string[] {
   const requirements = typeof requirement === 'string' || !Array.isArray(requirement)
-    ? [requirement as string | AccessKey]
+    ? [requirement as string | AuthKey]
     : requirement
-  return requirements.map(accessRequirementKey)
+  return requirements.map(authRequirementKey)
 }
 
-export class AccessControl extends ServiceStore<AccessState> implements WebAccessControl {
+/** @deprecated 使用 `normalizeAuthRequirements` */
+export const normalizeAccessRequirements = normalizeAuthRequirements
 
-  private readonly loader: AccessSnapshotLoader
+export class AuthService extends ServiceStore<AuthState> implements WebAuthService {
+
+  private readonly loader: AuthSnapshotLoader
 
   private readonly ttlMs: number
 
@@ -102,18 +135,18 @@ export class AccessControl extends ServiceStore<AccessState> implements WebAcces
   private generation = 0
 
   /** 允许项索引；替换整个 Map 表示一次快照更新 */
-  private effects = new Map<string, AccessEffect>()
+  private effects = new Map<string, AuthEffect>()
 
-  private state: AccessState = INITIAL_STATE
+  private state: AuthState = INITIAL_STATE
 
-  constructor(options: AccessControlOptions) {
+  constructor(options: AuthOptions) {
     super()
     this.loader = options.loader
     this.ttlMs = options.ttlMs ?? DEFAULT_TTL_MS
   }
 
   /** 状态全部收在 `state` 上；订阅与快照缓存由基类负责 */
-  protected build(): AccessState {
+  protected build(): AuthState {
     return this.state
   }
 
@@ -136,9 +169,9 @@ export class AccessControl extends ServiceStore<AccessState> implements WebAcces
    * 查询单个操作的效果。
    * @returns 'Allow' | 'AllowWithApiKey' | 'Deny'；尚未加载完成时返回 null
    */
-  public effect(service: string, operationId: string): AccessEffect | null {
+  public effect(service: string, operationId: string): AuthEffect | null {
     if (!this.inited) return null
-    return this.effects.get(createAccessKey(service, operationId)) ?? 'Deny'
+    return this.effects.get(createAuthKey(service, operationId)) ?? 'Deny'
   }
 
   /**
@@ -165,10 +198,10 @@ export class AccessControl extends ServiceStore<AccessState> implements WebAcces
    * - `any` 时命中任意一项即可；
    * - 快照未完成加载时一律返回 false。
    */
-  public allows(requirement: AccessRequirement, mode: AccessMode = 'all'): boolean {
+  public allows(requirement: AuthRequirement, mode: AuthMode = 'all'): boolean {
     if (!this.inited) return false
 
-    const keys = normalizeAccessRequirements(requirement)
+    const keys = normalizeAuthRequirements(requirement)
     if (keys.length === 0) return mode === 'all'
     return mode === 'any'
       ? keys.some(key => this.canKey(key))
@@ -203,12 +236,12 @@ export class AccessControl extends ServiceStore<AccessState> implements WebAcces
   }
 
   /** 给定的一组操作中是否至少允许一个 */
-  public canAny(keys: readonly AccessKey[]): boolean {
+  public canAny(keys: readonly AuthKey[]): boolean {
     return this.allows(keys, 'any')
   }
 
   /** 给定的一组操作是否全部允许 */
-  public canAll(keys: readonly AccessKey[]): boolean {
+  public canAll(keys: readonly AuthKey[]): boolean {
     return this.allows(keys, 'all')
   }
 
@@ -248,7 +281,7 @@ export class AccessControl extends ServiceStore<AccessState> implements WebAcces
     this.commit({ ...INITIAL_STATE, version: this.state.version + 1 })
   }
 
-  private commit(patch: Partial<AccessState>): void {
+  private commit(patch: Partial<AuthState>): void {
     this.state = { ...this.state, ...patch }
     this.emit()
   }
@@ -263,8 +296,8 @@ export class AccessControl extends ServiceStore<AccessState> implements WebAcces
 
     // 加载失败不覆盖已有结果：宁可沿用旧快照，也不要让界面整片消失
     if (!result.isError()) {
-      this.effects = new Map(result.value.map((item): [string, AccessEffect] => [
-        createAccessKey(item.service, item.operationId),
+      this.effects = new Map(result.value.map((item): [string, AuthEffect] => [
+        createAuthKey(item.service, item.operationId),
         item.effect,
       ]))
       this.expiresAt = Date.now() + this.ttlMs
@@ -280,3 +313,6 @@ export class AccessControl extends ServiceStore<AccessState> implements WebAcces
     this.commit({ loading: false })
   }
 }
+
+/** @deprecated 使用 `AuthService` */
+export { AuthService as AccessControl }

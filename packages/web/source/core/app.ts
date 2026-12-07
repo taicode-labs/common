@@ -11,7 +11,7 @@ import { planRoutes } from './route.js'
 import { ServiceStore } from './service-store.js'
 import { toaster } from './toast.js'
 
-import type { WebAccessControl } from './access-control.js'
+import type { WebAuthService } from './access-control.js'
 import type {
   WebClientModule,
   WebModule,
@@ -64,20 +64,20 @@ export interface WebShellFactory<Uses extends readonly WebServiceModule[] = read
   create(context: WebShellContext<Uses>): WebShell
 }
 
-export type WebAccessDeniedHandler = (
+export type WebAuthDeniedHandler = (
   context: WebGuardContext,
 ) => WebGuardResult | Promise<WebGuardResult>
 
 /**
- * 应用级权限上下文配置。
+ * 应用级 auth service 配置。
  *
- * 内核会把这个 service 并入路由依赖、启动时预加载、注入 `useCore().accessControl`，
+ * 内核会把这个 service 并入路由依赖、启动时预加载、注入 `useCore().auth`，
  * 并在业务守卫之后自动执行路由 meta 上的权限检查。业务不需要再包 Provider 或手工挂
  * 权限守卫。
  */
-export interface WebAppAccessControlOptions {
-  readonly control: WebServiceModule<string, WebAccessControl>
-  readonly onDenied: WebAccessDeniedHandler
+export interface WebAppAuthOptions {
+  readonly service: WebServiceModule<string, WebAuthService>
+  readonly onDenied: WebAuthDeniedHandler
   /** 默认复用缓存；需要后续每次权限判定都刷新时改为 `refresh` */
   readonly strategy?: 'cache' | 'refresh'
   /** 是否在应用启动时预加载全局快照，默认开启 */
@@ -157,8 +157,8 @@ export interface WebAppDefinition<
    * 登记在 `services` 槽位。
    */
   readonly guards?: readonly WebGuard[]
-  /** 全局权限快照；配置后由内核统一预加载、路由守卫与 React context 注入 */
-  readonly accessControl?: WebAppAccessControlOptions
+  /** 全局 auth service；配置后由内核统一预加载、路由守卫与 React context 注入 */
+  readonly auth?: WebAppAuthOptions
   /**
    * 语言包声明：默认语言与按需加载的语言脚本。
    *
@@ -249,27 +249,30 @@ function assertGuards(guards: readonly WebGuard[] | undefined): void {
   for (const guard of guards) resolveGuard(guard)
 }
 
-function assertAccessControl(options: WebAppAccessControlOptions | undefined): void {
+function assertAuth(options: WebAppAuthOptions | undefined, services: readonly WebServiceModule[] | undefined): void {
   if (options === undefined) return
   if (options === null || typeof options !== 'object') {
-    throw new Error('[web] defineWeb 的 accessControl 必须是对象')
+    throw new Error('[web] defineWeb 的 auth 必须是对象')
   }
-  if (options.control?.layer !== 'service') {
-    throw new Error('[web] accessControl.control 必须是 service 模块')
+  if (options.service?.layer !== 'service') {
+    throw new Error('[web] auth.service 必须是 service 模块')
+  }
+  if (!(services ?? []).includes(options.service)) {
+    throw new Error(`[web] auth.service "${options.service.name}" 必须登记在 services 槽位`)
   }
   if (typeof options.onDenied !== 'function') {
-    throw new Error('[web] accessControl.onDenied 必须是函数')
+    throw new Error('[web] auth.onDenied 必须是函数')
   }
   if (options.strategy !== undefined && options.strategy !== 'cache' && options.strategy !== 'refresh') {
-    throw new Error(`[web] accessControl.strategy 只能是 'cache' / 'refresh'，收到 "${String(options.strategy)}"`)
+    throw new Error(`[web] auth.strategy 只能是 'cache' / 'refresh'，收到 "${String(options.strategy)}"`)
   }
   if (options.preload !== undefined && typeof options.preload !== 'boolean') {
-    throw new Error('[web] accessControl.preload 必须是布尔值')
+    throw new Error('[web] auth.preload 必须是布尔值')
   }
 }
 
 /** 内核自动追加的权限守卫；业务守卫先执行，鉴权完成后才读取权限快照 */
-function createConfiguredAccessGuard(options: WebAppAccessControlOptions): WebGuard {
+function createConfiguredAuthGuard(options: WebAppAuthOptions): WebGuard {
   const strategy = options.strategy ?? 'cache'
   let checked = false
 
@@ -278,21 +281,21 @@ function createConfiguredAccessGuard(options: WebAppAccessControlOptions): WebGu
     if (requirement === undefined) return
     if (Array.isArray(requirement) && requirement.length === 0) return
 
-    const control = context.accessControl
-    if (control === undefined) {
-      throw new Error('[web] 权限守卫缺少 accessControl 上下文：检查 defineWeb({ accessControl })')
+    const auth = context.auth
+    if (auth === undefined) {
+      throw new Error('[web] 权限守卫缺少 auth service：检查 defineWeb({ auth })')
     }
 
     // 启动预加载已经拿到新快照；首次判定直接复用它，后续导航才按 refresh 强制更新。
     if (strategy === 'refresh' && checked) {
-      await control.refresh()
+      await auth.refresh()
     } else {
-      await control.load()
+      await auth.load()
     }
     checked = true
 
     if (context.signal.aborted) return
-    if (!control.allows(requirement, context.meta.permissionMode)) {
+    if (!auth.allows(requirement, context.meta.permissionMode)) {
       return options.onDenied(context)
     }
   }
@@ -361,7 +364,7 @@ export function defineWeb<
   assertSlot('clients', 'client', definition.clients)
   assertSlot('services', 'service', definition.services)
   assertGuards(definition.guards)
-  assertAccessControl(definition.accessControl)
+  assertAuth(definition.auth, definition.services)
   routePlanOf(definition.routes)
   if (definition.onError !== undefined && typeof definition.onError !== 'function') {
     throw new Error('[web] defineWeb 的 onError 必须是函数')
@@ -418,9 +421,9 @@ interface RuntimeState {
 }
 
 /** router 的依赖：全部已登记的 service + loader / 守卫里声明过的 service */
-function routerUsesOf(plan: readonly WebRoutePlanNode[], services: readonly WebServiceModule[], guards: readonly WebGuardTask[], accessControl: WebServiceModule<string, WebAccessControl> | undefined): readonly WebServiceModule[] {
+function routerUsesOf(plan: readonly WebRoutePlanNode[], services: readonly WebServiceModule[], guards: readonly WebGuardTask[], auth: WebServiceModule<string, WebAuthService> | undefined): readonly WebServiceModule[] {
   const uses = new Set<WebServiceModule>(services)
-  if (accessControl !== undefined) uses.add(accessControl)
+  if (auth !== undefined) uses.add(auth)
   const walk = (nodes: readonly WebRoutePlanNode[]): void => {
     for (const node of nodes) {
       const loader = node.route.loader
@@ -467,12 +470,12 @@ function createRootModule(options: RootModuleOptions): WebRootModule<'app', Reac
   const { definition, plan, env, platform, reuseShell, shellState, runtimeState, url, request, startupErrors, reportError, onFirstCommit } = options
   if (plan.length === 0) return undefined
 
-  const accessControl = definition.accessControl
-  const configuredGuards = accessControl === undefined
+  const auth = definition.auth
+  const configuredGuards = auth === undefined
     ? definition.guards ?? []
-    : [...(definition.guards ?? []), createConfiguredAccessGuard(accessControl)]
+    : [...(definition.guards ?? []), createConfiguredAuthGuard(auth)]
   const guards = Object.freeze(configuredGuards.map((guard) => resolveGuard(guard)))
-  const routerUses = routerUsesOf(plan, definition.services ?? [], guards, accessControl?.control)
+  const routerUses = routerUsesOf(plan, definition.services ?? [], guards, auth?.service)
 
   const routerModule = defineWebModule<'react:router', 'router', WebRouterFactory, typeof routerUses>('react:router', {
     name: 'router',
@@ -484,12 +487,12 @@ function createRootModule(options: RootModuleOptions): WebRootModule<'app', Reac
       platform,
       shell,
       guards,
-      ...(accessControl === undefined
+      ...(auth === undefined
         ? {}
         : {
-            accessControl: {
-              controller: services[accessControl.control.name] as WebAccessControl,
-              preload: accessControl.preload,
+            auth: {
+              service: services[auth.service.name] as WebAuthService,
+              preload: auth.preload,
             },
           }),
       ...(definition.i18n === undefined ? {} : { i18n: definition.i18n }),

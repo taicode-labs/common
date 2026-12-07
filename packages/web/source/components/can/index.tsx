@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 
 import { useServiceState } from '../../core/use-service-state.js'
-import { useAccessControl } from '../../services/access-control/index.js'
+import { useAuth } from '../../services/access-control/index.js'
 
 export type CanProps = {
   /** 服务名，即 account 中注册的操作所属 service */
@@ -20,12 +20,12 @@ export type CanProps = {
  * 这里只负责减少不可用操作，不承担安全职责——服务端网关仍会拦截。
  */
 export function Can(props: CanProps) {
-  const accessControl = useAccessControl()
+  const auth = useAuth()
 
   // 订阅加载结果：快照就绪后此组件重新渲染
-  useServiceState(accessControl)
+  useServiceState(auth)
 
-  if (!accessControl.can(props.service, props.operationId)) {
+  if (!auth.can(props.service, props.operationId)) {
     return <>{props.fallback ?? null}</>
   }
 

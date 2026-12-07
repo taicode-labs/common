@@ -760,6 +760,8 @@ export interface WebGuardContext<Uses extends readonly WebModule[] = []> {
   readonly search: unknown
   readonly hash: string
   readonly services: WebViewOf<Uses, 'service'>
+  /** 应用级 auth service；由 `defineWeb({ auth })` 注入 */
+  readonly auth?: WebAuthService
   /** 仅 SSR 时存在；鉴权读 cookie，不读 localStorage */
   readonly request?: WebRequestContext
   readonly signal: AbortSignal
@@ -770,6 +772,26 @@ export interface WebRequestContext {
   readonly headers: Readonly<Record<string, string | undefined>>
   readonly cookies: Readonly<Record<string, string | undefined>>
   readonly signal: AbortSignal
+}
+
+export interface WebAuthState {
+  readonly inited: boolean
+  readonly loading: boolean
+  readonly size: number
+  readonly version: number
+}
+
+export interface WebAuthService extends StateSource<WebAuthState> {
+  readonly inited: boolean
+  readonly loading: boolean
+  load(force?: boolean): Promise<void>
+  refresh(): Promise<void>
+  reset(): void
+  can(service: string, operationId: string): boolean
+  allows(
+    requirement: string | { service: string; operationId: string } | readonly (string | { service: string; operationId: string })[],
+    mode?: 'all' | 'any',
+  ): boolean
 }
 
 export type WebGuardFunction<Uses extends readonly WebModule[] = []> =
@@ -815,12 +837,27 @@ const requireAuth = defineGuard({
   },
 })
 
+// auth service 是接口能力的唯一入口；这里复用 common 的快照实现
+const auth = defineService({
+  name: 'auth',
+  uses: [accountClient],
+  create: ({ clients }) => new AuthService({
+    loader: async () => {
+      // getSelfUserPermissionApi 是 account SDK 生成的函数，client 必须显式传入
+      const result = await getSelfUserPermissionApi({
+        client: clients.account,
+      })
+      return result.data?.data?.apis ?? []
+    },
+  }),
+})
+
 export const app = defineWeb(browserPlatform, {
   guards: [validateLocale, requireAuth],
-  services: [i18n, account, accessControl],
-  // accessControl 由 defineService 装配；loader 负责调用 account 的批量权限接口
-  accessControl: {
-    control: accessControl,
+  services: [i18n, account, auth],
+  // auth 是应用的接口能力 service；loader 负责调用 account 的批量权限接口
+  auth: {
+    service: auth,
     onDenied: () => ({ to: '/forbidden' }),
   },
   routes: [
@@ -849,10 +886,11 @@ export const app = defineWeb(browserPlatform, {
 })
 ```
 
-`defineWeb({ accessControl })` 把权限快照提升为应用级上下文：内核启动时先执行
-`load()`，命中的实例再通过 `useCore().accessControl` 注入 shell、页面与全部后代组件。
-缓存、并发合并、`refresh()` 和切换用户时的 `reset()` 都由同一个 `AccessControl`
-实例负责，不需要再包 Provider。
+`defineWeb({ auth })` 接收一个实现 `WebAuthService` 契约的 auth service，并把它的接口
+能力提升为应用级上下文：内核启动时先执行 `load()`，命中实例再通过 `useCore().auth`
+注入 shell、页面与全部后代组件。缓存、并发合并、`refresh()` 和切换用户时的 `reset()`
+都由同一个 auth service 负责，不需要再包 Provider。auth service 不要求继承 common
+的 `AuthService`；业务只要实现 `WebAuthService` 的 `StateSource`、加载与判定方法即可。
 
 业务守卫按声明顺序先执行，内核随后自动读取路由 meta 上的权限；拒绝跳转由
 `onDenied` 决定，`permissions: []` 视为没有声明权限要求。默认复用启动时的快照，
@@ -866,7 +904,7 @@ import {
   PermissionGuard,
   usePermission,
   usePermissions,
-} from '@taicode/common-web/services/access-control'
+} from '@taicode/common-web/services/auth'
 
 function PublishButton() {
   const { allowed, loaded } = usePermission('notice:sendNotice')
@@ -890,7 +928,7 @@ function AdminEntry() {
 ```
 
 `PermissionGuard` 在快照加载期间默认不渲染 children，避免受保护 UI 闪现；
-无权时只渲染 `fallback`。这些组件与路由守卫读取同一个 `AccessControl`，
+无权时只渲染 `fallback`。这些组件与路由守卫读取同一个 auth service，
 不存在第二套缓存或权限事实。
 
 SSR 时 `request` 存在：会话从 cookie 恢复，登录回跳用 `request.url` 生成；客户端
@@ -2753,7 +2791,7 @@ export const app = defineWeb(browserPlatform, { stores: [drafts], clients: [http
   `ThemeSwitcher` 改为消费 `useTheme()`（存储键固定为 `web-theme`，不再单独读写 `theme`）。
 - 移除 `ServiceProvider` / `useService` / `useLocalService` / `useObserver` 及子路径
   `services/service`、`hooks/use-observer`；`mobx` / `mobx-react-lite` 不再是依赖。
-  `AccessControl`、`SigninService`、`CachedFetchService` 改为普通类实现
+  `AuthService`（原 `AccessControl`）、`SigninService`、`CachedFetchService` 改为普通类实现
   `subscribe` / `snapshot`；`CacheApi`、`SideCache` 退化为普通工具类（不注册进模块图）。
 
 没有移除：`mountWebApp`、`startWebApp`、`useServiceState` 继续可用；旧扁平路由按第 10
