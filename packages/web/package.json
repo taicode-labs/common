@@ -166,6 +166,10 @@
       "types": "./output/components/toaster/index.d.ts",
       "default": "./output/components/toaster/index.js"
     },
+    "./components/user-nav": {
+      "types": "./output/components/user-nav/index.d.ts",
+      "default": "./output/components/user-nav/index.js"
+    },
     "./components/user-search": {
       "types": "./output/components/user-search/index.d.ts",
       "default": "./output/components/user-search/index.js"
