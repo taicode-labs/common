@@ -26,6 +26,7 @@ export { webLayers } from './design/unit/layers.js'
 export type { WebLayer } from './design/unit/layers.js'
 
 export type {
+  ApplySigninResult,
   WebAuthEffect,
   WebAuthMode,
   WebAuthPermission,
@@ -39,6 +40,47 @@ export type {
   WebSigninState,
   WebSigninStatus,
   WebSigninTicket,
+} from './builtin/auth/index.js'
+export {
+  AuthService,
+  SigninService,
+  PermissionGuard,
+  authRequirementKey,
+  createAuthKey,
+  normalizeAuthRequirements,
+  useAuth,
+  useOptionalAuth,
+  useOptionalPermissions,
+  usePermission,
+  usePermissions,
+} from './builtin/auth/index.js'
+export type {
+  AuthEffect,
+  AuthKey,
+  AuthMode,
+  AuthOptions,
+  AuthPermission,
+  AuthRequirement,
+  AuthSnapshot,
+  AuthSnapshotLoader,
+  AuthSigninOptions,
+  AuthState,
+  CheckStatusResult,
+  OptionalPermissionChecker,
+  PermissionChecker,
+  PermissionGuardProps,
+  PermissionResult,
+  SigninApi,
+  SigninApiError,
+  SigninDialogStatus,
+  SigninServiceConfig,
+  SigninState,
+  SigninStatus,
+  UsePermissionOptions,
+  UsePermissionsOptions,
+  WebAuthAuthorizeOptions,
+  WebAuthCheck,
+  WebAuthDecision,
 } from './builtin/auth/index.js'
 
 export { defineSearch, searchField } from './design/router/search.js'
@@ -120,7 +162,12 @@ export type {
 } from './builtin/errors/index.js'
 
 export { defineWeb, defineWebShell } from './design/app/define.js'
-export type { WebAppAuthOptions, WebAuthDeniedHandler } from './design/app/auth.js'
+export { createAuthGuard } from './design/app/auth.js'
+export type {
+  AuthGuardOptions,
+  WebAppAuthOptions,
+  WebAuthDeniedHandler,
+} from './design/app/auth.js'
 export { startWebApp } from './design/app/boot/assemble.js'
 export type {
   WebApp,

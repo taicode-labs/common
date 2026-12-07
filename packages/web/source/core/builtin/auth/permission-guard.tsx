@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 
 import { usePermission } from './use-permission.js'
 
-import type { AuthMode, AuthRequirement } from './auth.js'
+import type { AuthMode, AuthRequirement } from './service.js'
 
 export interface PermissionGuardProps {
   readonly permission: AuthRequirement

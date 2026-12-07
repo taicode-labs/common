@@ -1,39 +1,13 @@
-export {
-  AuthService,
-  authRequirementKey,
-  createAuthKey,
-  normalizeAuthRequirements,
-} from './auth.js'
+/**
+ * 兼容入口：auth service、登录流程、权限 hooks 与组件都实现在 core/builtin/auth。
+ *
+ * 新代码可以直接从 `@taicode/common-web/core` 导入；保留本入口是为了不让已有业务
+ * 因目录重组和 auth 域收口同时改两遍 import。
+ */
+export * from '../../core/builtin/auth/index.js'
+export { createAuthGuard } from '../../core/design/app/auth.js'
 export type {
-  AuthEffect,
-  AuthKey,
-  AuthMode,
-  AuthOptions,
-  AuthPermission,
-  AuthRequirement,
-  AuthSnapshot,
-  AuthSnapshotLoader,
-  AuthState,
-} from './auth.js'
-
-export type {
-  AuthSigninOptions,
-  SigninApiError,
-} from './signin.js'
-
-export { createAuthGuard } from './guard.js'
-export type { AuthGuardOptions } from './guard.js'
-
-export { AuthProvider, useAuth } from './context.js'
-export type { AuthProviderProps } from './context.js'
-
-export { usePermission, usePermissions } from './use-permission.js'
-export type {
-  PermissionChecker,
-  PermissionResult,
-  UsePermissionOptions,
-  UsePermissionsOptions,
-} from './use-permission.js'
-
-export { PermissionGuard } from './permission-guard.js'
-export type { PermissionGuardProps } from './permission-guard.js'
+  AuthGuardOptions,
+  WebAppAuthOptions,
+  WebAuthDeniedHandler,
+} from '../../core/design/app/auth.js'

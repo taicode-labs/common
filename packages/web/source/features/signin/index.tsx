@@ -10,7 +10,7 @@ import {
   XCircleIcon,
 } from '@heroicons/react/24/outline'
 
-import { useAuth } from '../../services/auth/context.js'
+import { useAuth } from '../../core/builtin/auth/context.js'
 import { Button } from '../../ui/button.js'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../../ui/tooltip.js'
 import { openExternal } from '../../core/builtin/platform/host.js'

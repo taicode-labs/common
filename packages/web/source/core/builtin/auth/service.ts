@@ -1,10 +1,13 @@
 import { catchIt } from '@taicode/common-base'
 
-import { ServiceStore } from '../../core/builtin/state/index.js'
+import { ServiceStore } from '../state/index.js'
 import { SigninService } from './signin.js'
 
 import type { AuthSigninOptions } from './signin.js'
 import type {
+  WebAuthAuthorizeOptions,
+  WebAuthCheck,
+  WebAuthDecision,
   WebAuthEffect,
   WebAuthMode,
   WebAuthPermission,
@@ -13,7 +16,7 @@ import type {
   WebAuthService,
   WebAuthState,
   WebSigninService,
-} from '../../core/builtin/auth/index.js'
+} from './index.js'
 
 /**
  * auth service 的通用状态实现。
@@ -174,6 +177,26 @@ export class AuthService<User = unknown> extends ServiceStore<AuthState<User>> i
     return mode === 'any'
       ? keys.some(key => this.canKey(key))
       : keys.every(key => this.canKey(key))
+  }
+
+  /**
+   * 把“是否需要登录、是否具备权限”的判断统一收在 auth service 内。
+   * 路由守卫只负责把结果映射成重定向，菜单和组件也只消费 service 的判定。
+   */
+  public async authorize(request: WebAuthCheck, options: WebAuthAuthorizeOptions = {}): Promise<WebAuthDecision> {
+    const declared = request.requirement
+    const requirement = Array.isArray(declared) && declared.length === 0 ? undefined : declared
+    if (request.requiresAuth !== true && requirement === undefined) return 'allowed'
+
+    if (options.refresh === true) {
+      await this.refresh()
+    } else {
+      await this.load()
+    }
+
+    if (request.requiresAuth === true && !this.authenticated) return 'unauthenticated'
+    if (requirement !== undefined && !this.allows(requirement, request.mode)) return 'denied'
+    return 'allowed'
   }
 
   public needsApiKey(service: string, operationId: string): boolean {

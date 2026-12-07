@@ -17,7 +17,7 @@
 
 ```tsx
 import { catchIt } from '@taicode/common-base'
-import { AuthService } from '@taicode/common-web/services/auth'
+import { AuthService } from '@taicode/common-web/core'
 
 const auth = defineService({
   name: 'auth',

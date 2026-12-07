@@ -2,13 +2,22 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { catchIt } from '@taicode/common-base'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { AuthService } from '../../services/auth/auth.js'
-import { AuthProvider } from '../../services/auth/context.js'
+import { AuthService } from '../../core/builtin/auth/service.js'
 import { openExternal } from '../../core/builtin/platform/host.js'
+import { browserPlatform } from '../../core/builtin/platform/index.js'
+import { toaster } from '../../core/builtin/toast/index.js'
+import { WebCoreContext } from '../../core/design/router/runtime/context.js'
 import { SigninDialog, useSignin } from './index.js'
 
-import type { WebSigninCheck, WebSigninTicket } from '../../core/builtin/auth/index.js'
-import type { SigninApi, SigninApiError } from '../../services/auth/signin.js'
+import type { ReactNode } from 'react'
+import type {
+  SigninApi,
+  SigninApiError,
+  WebAuthService,
+  WebSigninCheck,
+  WebSigninTicket,
+} from '../../core/builtin/auth/index.js'
+import type { RuntimeCore } from '../../core/design/router/runtime/context.js'
 
 vi.mock('../../core/builtin/platform/host.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../core/builtin/platform/host.js')>()
@@ -17,6 +26,23 @@ vi.mock('../../core/builtin/platform/host.js', async (importOriginal) => {
 
 const signinUrl = 'https://account.example.com/sign-in'
 const openExternalMock = vi.mocked(openExternal)
+
+interface AuthTestProviderProps {
+  readonly auth: WebAuthService
+  readonly children: ReactNode
+}
+
+function AuthTestProvider(props: AuthTestProviderProps) {
+  const core: RuntimeCore = {
+    env: {},
+    router: null as never,
+    services: {},
+    auth: props.auth,
+    toaster,
+    platform: browserPlatform,
+  }
+  return <WebCoreContext.Provider value={core}>{props.children}</WebCoreContext.Provider>
+}
 
 beforeAll(() => {
   if (typeof ResizeObserver === 'undefined') {
@@ -93,9 +119,9 @@ describe('SigninDialog', () => {
     }))
 
     render(
-      <AuthProvider service={auth}>
+      <AuthTestProvider auth={auth}>
         <SigninDialog />
-      </AuthProvider>,
+      </AuthTestProvider>,
     )
 
     await waitFor(() => { expect(auth.signin?.isDialogOpen).toBe(true) })
@@ -112,10 +138,10 @@ describe('SigninDialog', () => {
     }
 
     render(
-      <AuthProvider service={auth}>
+      <AuthTestProvider auth={auth}>
         <LoginButton />
         <SigninDialog />
-      </AuthProvider>,
+      </AuthTestProvider>,
     )
 
     await act(async () => { await auth.load() })

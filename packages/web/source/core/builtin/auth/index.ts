@@ -101,4 +101,68 @@ export interface WebAuthService<User = unknown> extends StateSource<WebAuthState
   can(service: string, operationId: string): boolean
   /** 判断一项或多项权限 */
   allows(requirement: WebAuthRequirement, mode?: WebAuthMode): boolean
+  /**
+   * 统一处理登录态与权限要求。
+   *
+   * 路由守卫、菜单和组件都通过同一个 auth service 得到决定，避免各自解释
+   * `authenticated` / `allows` 的先后顺序与加载策略。
+   */
+  authorize(request: WebAuthCheck, options?: WebAuthAuthorizeOptions): Promise<WebAuthDecision>
 }
+
+/** 一次登录态 / 权限检查；省略两项表示公开资源，不需要加载快照 */
+export interface WebAuthCheck {
+  readonly requiresAuth?: boolean
+  readonly requirement?: WebAuthRequirement
+  readonly mode?: WebAuthMode
+}
+
+export interface WebAuthAuthorizeOptions {
+  /** 忽略缓存强制刷新权限快照 */
+  readonly refresh?: boolean
+}
+
+export type WebAuthDecision = 'allowed' | 'unauthenticated' | 'denied'
+
+export {
+  AuthService,
+  authRequirementKey,
+  createAuthKey,
+  normalizeAuthRequirements,
+} from './service.js'
+export type {
+  AuthEffect,
+  AuthKey,
+  AuthMode,
+  AuthOptions,
+  AuthPermission,
+  AuthRequirement,
+  AuthSnapshot,
+  AuthSnapshotLoader,
+  AuthState,
+} from './service.js'
+
+export { SigninService } from './signin.js'
+export type {
+  ApplySigninResult,
+  AuthSigninOptions,
+  CheckStatusResult,
+  SigninApi,
+  SigninApiError,
+  SigninDialogStatus,
+  SigninServiceConfig,
+  SigninState,
+  SigninStatus,
+} from './signin.js'
+
+export { useAuth, useOptionalAuth } from './context.js'
+export { useOptionalPermissions, usePermission, usePermissions } from './use-permission.js'
+export type {
+  OptionalPermissionChecker,
+  PermissionChecker,
+  PermissionResult,
+  UsePermissionOptions,
+  UsePermissionsOptions,
+} from './use-permission.js'
+export { PermissionGuard } from './permission-guard.js'
+export type { PermissionGuardProps } from './permission-guard.js'

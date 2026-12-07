@@ -1,7 +1,7 @@
 import { debounce } from '@taicode/common-base'
 
-import { ServiceStore } from '../../core/builtin/state/index.js'
-import { localStorageStore } from '../../core/builtin/platform/store.js'
+import { localStorageStore } from '../platform/store.js'
+import { ServiceStore } from '../state/index.js'
 
 import type { CatchResult } from '@taicode/common-base'
 import type {
@@ -11,8 +11,8 @@ import type {
   WebSigninState,
   WebSigninStatus,
   WebSigninTicket,
-} from '../../core/builtin/auth/index.js'
-import type { KeyValueStore } from '../../core/builtin/platform/store.js'
+} from './index.js'
+import type { KeyValueStore } from '../platform/store.js'
 
 export type SigninStatus = WebSigninStatus
 export type SigninDialogStatus = WebSigninDialogStatus

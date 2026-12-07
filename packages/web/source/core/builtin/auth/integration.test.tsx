@@ -1,19 +1,19 @@
 import { act, fireEvent, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { defineWeb, defineWebShell } from '../../core/design/app/define.js'
-import { defineService } from '../../core/design/unit/define.js'
-import { mountWebApp } from '../../core/design/app/mount.js'
-import { browserPlatform } from '../../core/builtin/platform/index.js'
-import { defineRoute } from '../../core/design/router/route.js'
-import { useCore } from '../../core/design/router/runtime/context.js'
-import { AuthService } from './auth.js'
+import { defineWeb, defineWebShell } from '../../design/app/define.js'
+import { mountWebApp } from '../../design/app/mount.js'
+import { defineRoute } from '../../design/router/route.js'
+import { useCore } from '../../design/router/runtime/context.js'
+import { defineService } from '../../design/unit/define.js'
+import { browserPlatform } from '../platform/index.js'
+import { AuthService } from './service.js'
 import { useAuth } from './context.js'
 import { PermissionGuard } from './permission-guard.js'
 import { usePermission } from './use-permission.js'
 
 import type { ReactElement } from 'react'
-import type { WebAuthService, WebAuthState } from '../../core/builtin/auth/index.js'
+import type { WebAuthService, WebAuthState } from './index.js'
 
 beforeEach(() => { window.history.replaceState({}, '', '/') })
 afterEach(() => { window.history.replaceState({}, '', '/') })
@@ -54,6 +54,7 @@ describe('应用级 auth service', () => {
       reset: vi.fn(),
       can: () => true,
       allows: () => true,
+      authorize: async () => 'allowed',
     } satisfies WebAuthService
     const auth = defineService({ name: 'auth', create: () => service })
 

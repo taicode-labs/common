@@ -1,13 +1,19 @@
 import '@testing-library/jest-dom/vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { forwardRef } from 'react'
 import type { ReactNode } from 'react'
 
+import { AuthService } from '../../core/builtin/auth/service.js'
+import { browserPlatform } from '../../core/builtin/platform/index.js'
+import { toaster } from '../../core/builtin/toast/index.js'
+import { WebCoreContext } from '../../core/design/router/runtime/context.js'
 import { SidebarProvider } from '../../ui/sidebar.js'
 import { DashboardSidebarNavigation } from './index.js'
 import type { NavigationGroup, NavigationItem } from './index.js'
 import type { NavigationLinkProps } from '../navigation-link/index.js'
+import type { RuntimeCore } from '../../core/design/router/runtime/context.js'
+import type { WebAuthService } from '../../core/builtin/auth/index.js'
 
 const items: readonly NavigationItem[] = [
   { title: '概览', url: '/' },
@@ -21,8 +27,21 @@ const groups: readonly NavigationGroup[] = [
 ]
 
 /** 侧栏原语依赖侧栏上下文，测试里补一层 provider */
-function renderNavigation(node: ReactNode) {
-  return render(<SidebarProvider>{node}</SidebarProvider>)
+function renderNavigation(node: ReactNode, auth?: WebAuthService) {
+  const core: RuntimeCore | null = auth === undefined
+    ? null
+    : {
+        env: {},
+        router: null as never,
+        services: {},
+        auth,
+        toaster,
+        platform: browserPlatform,
+      }
+  const content = core === null
+    ? node
+    : <WebCoreContext.Provider value={core}>{node}</WebCoreContext.Provider>
+  return render(<SidebarProvider>{content}</SidebarProvider>)
 }
 
 function activeLinks(): string[] {
@@ -112,6 +131,30 @@ describe('DashboardSidebarNavigation', () => {
     renderNavigation(<DashboardSidebarNavigation items={withOperation} activePath="/" />)
 
     expect(screen.getByRole('link', { name: '产品' })).toBeInTheDocument()
+  })
+
+  it('配置 auth 后未传 can 时按 operation 自动过滤菜单', async () => {
+    const auth = new AuthService({
+      loader: async () => ({
+        user: { id: 'user-1' },
+        permissions: [
+          { service: 'product', operationId: 'read', effect: 'Allow' as const },
+        ],
+      }),
+    })
+    const withOperation: readonly NavigationItem[] = [
+      { title: '概览', url: '/' },
+      { title: '产品', url: '/manage/products', operation: 'product:read' },
+      { title: '订单', url: '/manage/orders', operation: 'order:read' },
+    ]
+
+    renderNavigation(<DashboardSidebarNavigation items={withOperation} activePath="/" />, auth)
+
+    await waitFor(() => {
+      expect(screen.getByRole('link', { name: '产品' })).toBeInTheDocument()
+    })
+    expect(screen.getByRole('link', { name: '概览' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '订单' })).not.toBeInTheDocument()
   })
 
   it('linkComponent 接管渲染并拿到 to', () => {

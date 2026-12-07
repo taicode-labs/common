@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 
-import { AuthService, createAuthKey } from './auth.js'
-import type { AuthEffect, AuthSnapshot } from './auth.js'
+import { AuthService, createAuthKey } from './service.js'
+import type { AuthEffect, AuthSnapshot } from './service.js'
 
 type Item = [service: string, operationId: string, effect: AuthEffect]
 
@@ -168,6 +168,52 @@ describe('AuthService', () => {
       expect(auth.allows([], 'all')).toBe(true)
       expect(auth.allows([], 'any')).toBe(false)
       expect(auth.canAny([])).toBe(false)
+    })
+  })
+
+  describe('authorize', () => {
+    it('公开请求直接放行，不加载快照', async () => {
+      const loader = vi.fn(async () => createSnapshot([]))
+      const auth = new AuthService({ loader })
+
+      await expect(auth.authorize({})).resolves.toBe('allowed')
+      await expect(auth.authorize({ requiresAuth: false, requirement: [] })).resolves.toBe('allowed')
+      expect(loader).not.toHaveBeenCalled()
+    })
+
+    it('匿名请求返回 unauthenticated', async () => {
+      const auth = new AuthService({
+        loader: async () => createSnapshot([], null),
+      })
+
+      await expect(auth.authorize({ requiresAuth: true })).resolves.toBe('unauthenticated')
+    })
+
+    it('已登录但缺少权限时返回 denied', async () => {
+      const auth = new AuthService({
+        loader: async () => createSnapshot([
+          ['notice', 'queryNotice', 'Allow'],
+        ]),
+      })
+
+      await expect(auth.authorize({
+        requiresAuth: true,
+        requirement: 'notice:createNotice',
+      })).resolves.toBe('denied')
+      await expect(auth.authorize({
+        requiresAuth: true,
+        requirement: 'notice:queryNotice',
+      })).resolves.toBe('allowed')
+    })
+
+    it('refresh 选项由 service 统一执行快照刷新', async () => {
+      const loader = vi.fn(async () => createSnapshot([['notice', 'read', 'Allow']]))
+      const auth = new AuthService({ loader })
+
+      await auth.authorize({ requirement: 'notice:read' })
+      await auth.authorize({ requirement: 'notice:read' }, { refresh: true })
+
+      expect(loader).toHaveBeenCalledTimes(2)
     })
   })
 

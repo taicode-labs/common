@@ -39,3 +39,26 @@ core/
 ```
 
 测试与对应模块同目录。业务只从 `@taicode/common-web/core` 导入，不直接依赖内部文件。
+
+## Auth 域
+
+`builtin/auth` 是登录态、当前用户、票据登录流程和接口权限的唯一实现：
+
+- `AuthService` 同时持有用户/权限快照与可选 `SigninService`，统一处理缓存、并发加载、
+  刷新、登出重置和登录成功后的快照更新。
+- `defineWeb({ auth })` 把同一个实例预加载后注入 core context；
+  `useAuth()`、`usePermissions()`、`PermissionGuard`、路由守卫、侧栏菜单和 `Can`
+  都消费这个实例。
+- `auth.authorize()` 统一返回 `allowed` / `unauthenticated` / `denied`，业务守卫只把
+  结果映射成路由跳转，不再自行组合登录态和权限判断。
+
+```ts
+import {
+  AuthService,
+  PermissionGuard,
+  useAuth,
+  usePermission,
+} from '@taicode/common-web/core'
+```
+
+`@taicode/common-web/services/auth` 仅作为已有业务的兼容出口，新代码统一从 core 导入。
