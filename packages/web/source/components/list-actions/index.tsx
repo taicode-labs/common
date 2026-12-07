@@ -1,7 +1,11 @@
-import type { ComponentProps, PropsWithChildren, ReactNode } from 'react'
-import { RefreshCwIcon, XIcon, SearchIcon } from 'lucide-react'
+import { Children, Fragment, isValidElement } from 'react'
+import type { ComponentProps, PropsWithChildren, ReactElement, ReactNode } from 'react'
+import { EllipsisIcon, RefreshCwIcon, XIcon, SearchIcon } from 'lucide-react'
 
-import { Button } from '../../ui/button.js'
+import { useTranslate } from '../../core/use-translate.js'
+import { useIsMobile } from '../../hooks/use-mobile/index.js'
+import { Button, buttonVariants } from '../../ui/button.js'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../../ui/dropdown-menu.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 
 export interface ListActionProps {
@@ -13,6 +17,15 @@ export interface ListActionProps {
   tone?: 'default' | 'danger'
   disabled?: boolean
   className?: string
+}
+
+const messages = {
+  'zh-CN': {
+    more_actions: '更多操作',
+  },
+  'en-US': {
+    more_actions: 'More actions',
+  },
 }
 
 /**
@@ -46,9 +59,112 @@ export function ListAction(props: ListActionProps) {
   )
 }
 
+function collectListActions(children: ReactNode): Array<ReactElement<ListActionProps>> {
+  const actions: Array<ReactElement<ListActionProps>> = []
+
+  Children.forEach(children, (child) => {
+    if (!isValidElement(child)) return
+    if (child.type === Fragment) {
+      const fragmentProps = child.props as { children?: ReactNode }
+      actions.push(...collectListActions(fragmentProps.children))
+      return
+    }
+    if (child.type === ListAction) {
+      actions.push(child as ReactElement<ListActionProps>)
+    }
+  })
+
+  return actions
+}
+
+function MobileListAction(props: ListActionProps) {
+  const { icon, label, onClick, tone = 'default', disabled } = props
+
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon-sm"
+      className={mergeClassNames(
+        'text-muted-foreground hover:bg-foreground/10 hover:text-foreground',
+        tone === 'danger' && 'text-destructive hover:bg-destructive/15 hover:text-destructive',
+      )}
+      onClick={onClick}
+      disabled={disabled}
+      aria-label={label}
+      title={label}
+    >
+      <span className="[&>svg]:size-3.5" aria-hidden="true">{icon}</span>
+    </Button>
+  )
+}
+
+/**
+ * 表格行操作。
+ *
+ * 桌面端保持“图标 + 文字”的单行按钮；移动端受列宽限制，单个操作收成图标按钮，
+ * 两个及以上操作自动收进菜单。业务页面继续声明 `ListAction`，不需要自己判断断点。
+ */
 export function ListActions(props: PropsWithChildren) {
-  // 操作列必须保持单行：换行会把 44px 的行撑高，也会让「启用/编辑/删除」看起来不齐
-  return <div className="flex items-center justify-end gap-0.5 whitespace-nowrap">{props.children}</div>
+  const isMobile = useIsMobile()
+  const t = useTranslate(messages)
+  const actions = collectListActions(props.children)
+
+  if (!isMobile) {
+    // 操作列必须保持单行：换行会把 44px 的行撑高，也会让「启用/编辑/删除」看起来不齐
+    return <div className="flex items-center justify-end gap-0.5 whitespace-nowrap">{props.children}</div>
+  }
+
+  if (actions.length === 0) {
+    return <div className="flex items-center justify-end gap-0.5 whitespace-nowrap">{props.children}</div>
+  }
+
+  if (actions.length <= 1) {
+    const onlyAction = actions[0]
+    if (onlyAction === undefined) return null
+
+    return (
+      <div className="flex items-center justify-end whitespace-nowrap">
+        <MobileListAction {...onlyAction.props} />
+      </div>
+    )
+  }
+
+  return (
+    <div className="flex items-center justify-end whitespace-nowrap">
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            className={mergeClassNames(
+              buttonVariants({ variant: 'ghost', size: 'icon-sm' }),
+              'text-muted-foreground hover:bg-foreground/10 hover:text-foreground',
+            )}
+            aria-label={t('more_actions')}
+            title={t('more_actions')}
+          >
+            <EllipsisIcon className="size-4" />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-40">
+          {actions.map((action, index) => {
+            const { icon, label, onClick, tone = 'default', disabled } = action.props
+            return (
+              <DropdownMenuItem
+                key={action.key ?? `${label}-${index}`}
+                variant={tone === 'danger' ? 'destructive' : 'default'}
+                disabled={disabled}
+                onSelect={onClick}
+              >
+                <span className="[&>svg]:size-3.5" aria-hidden="true">{icon}</span>
+                <span>{label}</span>
+              </DropdownMenuItem>
+            )
+          })}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+  )
 }
 
 export interface ResponsiveActionButtonProps extends Omit<ComponentProps<typeof Button>, 'children' | 'size'> {

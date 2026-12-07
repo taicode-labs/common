@@ -1,6 +1,6 @@
 import type { WebModule, WebViewOf } from './define.js'
 import type { WebRequestContext, WebRouteMeta } from './guard.js'
-import type { WebSearchSchema, WebSearchUpdate } from './search.js'
+import type { WebSearchInput, WebSearchSchema, WebSearchUpdate } from './search.js'
 import type { ComponentType, ExoticComponent, ReactNode } from 'react'
 
 /**
@@ -68,6 +68,42 @@ export interface WebRouteHead {
   }>
 }
 
+export interface WebRouteBreadcrumbContext {
+  /** 当前 URL 的完整参数，包含祖先节点声明的参数 */
+  readonly params: Readonly<Record<string, string | undefined>>
+  /** 叶子节点解析后的 search */
+  readonly search: unknown
+  /** 当前地址，不含 basepath、查询串与锚点 */
+  readonly path: string
+}
+
+/**
+ * 路由面包屑的动态结果。
+ *
+ * `search` 用于把当前实体上下文带到祖先链接；返回值不声明时，渲染层会沿用当前 URL 的
+ * raw query。这样 `/manage/users/detail?userId=...` 回到 `/manage/users` 时不会丢掉用户，
+ * 同时目标路由的 schema 仍会过滤掉与它无关的 query 字段。
+ */
+export interface WebRouteBreadcrumbItem {
+  readonly label: string
+  readonly search?: WebSearchInput
+}
+
+export type WebRouteBreadcrumbResult = string | false | WebRouteBreadcrumbItem
+
+/**
+ * 路由在面包屑里的展示方式。
+ *
+ * - 不声明：使用路由 `title`
+ * - 字符串：覆盖展示文案，可以是翻译 key
+ * - `false`：跳过该节点
+ * - 函数：根据当前参数或 search 动态生成文案或 `{ label, search }`，返回 `false` 时跳过
+ */
+export type WebRouteBreadcrumb =
+  | string
+  | false
+  | ((context: WebRouteBreadcrumbContext) => WebRouteBreadcrumbResult)
+
 export interface WebRouteLoaderContext<
   Uses extends readonly WebModule[] = readonly WebModule[],
   Params extends object = Record<string, string | undefined>,
@@ -113,6 +149,8 @@ export interface WebRouteBase<
   readonly path: Path
   /** 路由配置：应用级守卫读取它决定行为；root → leaf 合并，同名键就近覆盖 */
   readonly meta?: WebRouteMeta
+  /** 面包屑展示策略；默认使用 title */
+  readonly breadcrumb?: WebRouteBreadcrumb
   /** 文档 head：root → leaf 合并；客户端由内核同步，SSR 由宿主拼进 HTML */
   readonly head?: WebRouteHead
   /** 路由级取数：只服务本节点，结果不向子级继承 */
@@ -179,6 +217,7 @@ export interface WebAppTreePageRoute {
   readonly component: unknown
   readonly children: readonly WebAppRoute[]
   readonly meta?: WebRouteMeta
+  readonly breadcrumb?: WebRouteBreadcrumb
   readonly head?: WebRouteHead
   readonly loader?: unknown
   readonly search?: WebSearchSchema<unknown>
@@ -193,6 +232,7 @@ export interface WebAppTreeGroupRoute {
   readonly component?: never
   readonly children: readonly WebAppRoute[]
   readonly meta?: WebRouteMeta
+  readonly breadcrumb?: WebRouteBreadcrumb
   readonly head?: WebRouteHead
   readonly loader?: unknown
   readonly search?: WebSearchSchema<unknown>
@@ -207,6 +247,7 @@ export interface WebAppTreeRedirectRoute {
   readonly component?: never
   readonly children?: never
   readonly meta?: WebRouteMeta
+  readonly breadcrumb?: WebRouteBreadcrumb
   readonly head?: WebRouteHead
   readonly loader?: never
   readonly search?: never
@@ -228,6 +269,7 @@ interface WebPageRouteBaseInput<
   /** 带 children 即布局：组件额外收到 children，自己决定包在哪 */
   readonly children?: Children
   readonly meta?: WebRouteMeta
+  readonly breadcrumb?: WebRouteBreadcrumb
   readonly head?: WebRouteHead
   readonly loader?: WebRouteLoader<Uses, Data, RouteParams<Path>, Search>
   readonly search?: WebSearchSchema<Search>
@@ -273,6 +315,7 @@ export interface WebGroupRouteInput<
   readonly component?: never
   readonly children: Children
   readonly meta?: WebRouteMeta
+  readonly breadcrumb?: WebRouteBreadcrumb
   readonly head?: WebRouteHead
   readonly loader?: WebRouteLoader<Uses, Data, RouteParams<Path>, Search>
   readonly search?: WebSearchSchema<Search>
@@ -285,6 +328,7 @@ export interface WebRedirectRouteInput<Path extends string = string> {
   readonly title: string
   readonly redirect: string | ((match: WebRouteRedirectMatch) => string)
   readonly meta?: WebRouteMeta
+  readonly breadcrumb?: WebRouteBreadcrumb
   readonly head?: WebRouteHead
   readonly error?: WebRouteErrorComponent
   readonly notFound?: WebRouteNotFoundComponent
@@ -299,6 +343,8 @@ export interface WebRoutePageMatch {
   /** 链上 meta 合并结果，同名键就近覆盖 */
   readonly meta: Readonly<WebRouteMeta>
   readonly params: Readonly<Record<string, string | undefined>>
+  /** 原始 query；不经过叶子 schema */
+  readonly rawSearch: WebSearchInput
   readonly search: unknown
   /** 锚点，已解码且不含 `#`；没有时是 '' */
   readonly hash: string
@@ -311,6 +357,8 @@ export interface WebRouteRedirectMatch {
   readonly leaf: WebAppTreeRedirectRoute
   readonly meta: Readonly<WebRouteMeta>
   readonly params: Readonly<Record<string, string | undefined>>
+  /** 原始 query；重定向节点不声明 search 时仍可读取 */
+  readonly rawSearch: WebSearchInput
   /** 由链上最近的 search 声明解析；redirect 节点自身不能声明 search */
   readonly search: unknown
   readonly hash: string
@@ -372,7 +420,7 @@ type WideEntry =
       fullPath: string
       ownParams: Record<string, string | undefined>
       targetParams: Record<string, string | undefined>
-      search: DefaultSearch
+      search: WebSearchInput
       data: unknown
       route: WebAppTreePageRoute
     }
@@ -381,7 +429,7 @@ type WideEntry =
       fullPath: string
       ownParams: Record<string, string | undefined>
       targetParams: Record<string, string | undefined>
-      search: DefaultSearch
+      search: WebSearchInput
       data: undefined
       route: WebAppTreeGroupRoute
     }
@@ -390,7 +438,7 @@ type WideEntry =
       fullPath: string
       ownParams: Record<string, string | undefined>
       targetParams: Record<string, string | undefined>
-      search: DefaultSearch
+      search: WebSearchInput
       data: undefined
       route: WebAppTreeRedirectRoute
     }
@@ -509,6 +557,7 @@ export type WebRouteMatchOf<Routes extends readonly WebAppRoute[]> =
           readonly path: string
           readonly pattern: Path
           readonly params: Params
+          readonly rawSearch: WebSearchInput
           readonly search: Search
           readonly data: Data
           readonly route: Route
@@ -530,6 +579,7 @@ export type RouteNodeSearchOf<Route> =
 interface AnyRouteInput {
   readonly path: string
   readonly title?: string
+  readonly breadcrumb?: WebRouteBreadcrumb
   readonly component?: unknown
   readonly redirect?: string | ((match: WebRouteRedirectMatch) => string)
   readonly children?: readonly WebAppRoute[]
@@ -602,6 +652,17 @@ function assertMeta(path: string, definition: AnyRouteInput): void {
   }
 }
 
+function assertBreadcrumb(path: string, definition: AnyRouteInput): void {
+  const value = definition.breadcrumb
+  if (value === undefined || value === false || typeof value === 'function') return
+  if (typeof value !== 'string') {
+    throw new Error(`[web] 路由 "${path}" 的 breadcrumb 必须是字符串、false 或函数`)
+  }
+  if (value === '') {
+    throw new Error(`[web] 路由 "${path}" 的 breadcrumb 不能为空字符串`)
+  }
+}
+
 function assertLoader(path: string, definition: AnyRouteInput): void {
   const value = definition.loader
   if (value === undefined) return
@@ -630,6 +691,10 @@ function assertChildren(path: string, children: readonly WebAppRoute[], indexAll
   if (indexCount > 1) {
     throw new Error(`[web] 路由 "${path}" 有多个 index 子路由（path: '' 或 '/'）；index 最多一条`)
   }
+}
+
+function isIndexPath(path: string): boolean {
+  return path === '' || path === '/'
 }
 
 /**
@@ -683,6 +748,7 @@ export function defineRoute(definition: AnyRouteInput): never {
     assertOptionalTitle(path, definition)
     assertSearch(path, definition)
     assertMeta(path, definition)
+    assertBreadcrumb(path, definition)
     assertLoader(path, definition)
 
     const hasComponent = definition.component !== undefined
@@ -692,7 +758,7 @@ export function defineRoute(definition: AnyRouteInput): never {
     } else if (definition.title !== undefined && definition.title === '') {
       throw new Error(`[web] 路由 "${path}" 的 title 不能为空字符串`)
     }
-    assertChildren(path, definition.children, !hasComponent)
+    assertChildren(path, definition.children, !isIndexPath(path))
 
     const route = Object.freeze({
       ...definition,
@@ -714,6 +780,7 @@ export function defineRoute(definition: AnyRouteInput): never {
       throw new Error(`[web] 路由 "${path}" 的 redirect 目标不能为空`)
     }
     assertMeta(path, definition)
+    assertBreadcrumb(path, definition)
 
     const route = Object.freeze({ ...definition }) as unknown as WebAppRedirectRoute
     declaredRoutes.add(route)
@@ -727,6 +794,7 @@ export function defineRoute(definition: AnyRouteInput): never {
   assertComponent(path, definition)
   assertSearch(path, definition)
   assertMeta(path, definition)
+  assertBreadcrumb(path, definition)
   assertLoader(path, definition)
 
   const route = Object.freeze({ ...definition, children: Object.freeze([]) }) as unknown as WebAppPageRoute
@@ -743,6 +811,8 @@ export interface WebRoutePlanNode {
   readonly route: WebAppRoute
   /** 根 → 本节点 */
   readonly fullPath: string
+  /** 根 → 本节点，供面包屑等外壳能力直接消费 */
+  readonly trail: readonly WebRouteTrailEntry[]
   /** 相对父节点的路径；'/' 表示 index */
   readonly relative: string
   /** 只来自本节点 path 的参数名（不含祖先） */
@@ -752,6 +822,15 @@ export interface WebRoutePlanNode {
   /** 链上 meta 合并结果，同名键就近覆盖 */
   readonly meta: Readonly<WebRouteMeta>
   readonly children: readonly WebRoutePlanNode[]
+}
+
+export interface WebRouteTrailEntry {
+  /** 根 → 本节点的完整路径模式，可用于 router.href */
+  readonly path: string
+  readonly title?: string
+  readonly kind: WebRoutePlanNode['kind']
+  readonly breadcrumb?: WebRouteBreadcrumb
+  readonly route: WebAppRoute
 }
 
 function routeKindOf(route: WebAppRoute): WebRoutePlanNode['kind'] {
@@ -799,12 +878,7 @@ export function planRoutes(routes: readonly WebAppRoute[]): readonly WebRoutePla
   /** 按 fullPath 统一登记：页面、分组、重定向互相冲突都要在装配期报错 */
   const byPath = new Map<string, { readonly route: WebAppRoute; readonly kind: WebRoutePlanNode['kind'] }>()
 
-  const walk = (
-    list: readonly WebAppRoute[],
-    parentPath: string,
-    parentChain: readonly WebAppRoute[],
-    parentMeta: Readonly<WebRouteMeta>,
-  ): readonly WebRoutePlanNode[] => {
+  const walk = (list: readonly WebAppRoute[], parentPath: string, parentChain: readonly WebAppRoute[], parentMeta: Readonly<WebRouteMeta>, parentTrail: readonly WebRouteTrailEntry[]): readonly WebRoutePlanNode[] => {
     const nodes: WebRoutePlanNode[] = []
     for (const route of list) {
       if (!isDeclaredRoute(route)) {
@@ -820,8 +894,10 @@ export function planRoutes(routes: readonly WebAppRoute[]): readonly WebRoutePla
       const existing = byPath.get(fullPath)
       if (existing !== undefined && existing.route !== route) {
         // 分组与它自己的 index 页面共享路径是正常结构（分组只负责装配 children）
-        const indexUnderGroup = existing.kind === 'group' && kind === 'page' && relative === '/'
-        if (!indexUnderGroup) {
+        const indexUnderGroup = parentPath !== '' && existing.kind === 'group' && kind === 'page' && relative === '/'
+        // 布局页与自己的 index 页面共享路径同样是正常结构（布局负责外壳，index 负责内容）
+        const indexUnderLayout = parentPath !== '' && existing.kind === 'page' && kind === 'page' && relative === '/'
+        if (!indexUnderGroup && !indexUnderLayout) {
           if (existing.kind === 'page' && kind === 'page') {
             throw new Error(`[web] 页面路径 "${fullPath}" 重复：一条路径只能由一个页面节点承载`)
           }
@@ -839,12 +915,21 @@ export function planRoutes(routes: readonly WebAppRoute[]): readonly WebRoutePla
 
       const chain = Object.freeze([...parentChain, route])
       const meta = mergedMeta(parentMeta, route.meta)
-      const children = walk(ownChildren, fullPath, chain, meta)
+      const trailEntry: WebRouteTrailEntry = Object.freeze({
+        path: fullPath,
+        ...(('title' in route && route.title !== undefined) ? { title: route.title } : {}),
+        kind,
+        ...(route.breadcrumb === undefined ? {} : { breadcrumb: route.breadcrumb }),
+        route,
+      })
+      const trail = Object.freeze([...parentTrail, trailEntry])
+      const children = walk(ownChildren, fullPath, chain, meta, trail)
 
       nodes.push(Object.freeze({
         kind,
         route,
         fullPath,
+        trail,
         relative,
         ownParamKeys: paramKeysOf(route.path),
         chain,
@@ -855,5 +940,5 @@ export function planRoutes(routes: readonly WebAppRoute[]): readonly WebRoutePla
     return Object.freeze(nodes)
   }
 
-  return walk(routes, '', Object.freeze([]), Object.freeze({}))
+  return walk(routes, '', Object.freeze([]), Object.freeze({}), Object.freeze([]))
 }

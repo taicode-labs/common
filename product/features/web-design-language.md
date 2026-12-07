@@ -32,6 +32,35 @@
 - 指标一律进 `StatGroup`，**不要给每个数字单独包一张卡片**。这是曾经最严重的层级
   膨胀来源。
 
+### 管理壳与用户工作台
+
+管理态统一使用 `DashboardLayout`：侧栏、顶栏、面包屑和 `DashboardContent` 服务于
+高密度列表、筛选与运营动作。用户态不能把管理侧栏换个标题继续复用，也不能把公开站点
+的浮层顶栏直接拉成登录后工作台。
+
+登录后的用户工作台使用 `UserWorkspaceLayout`。它参考 OpenCode Activity 的结构：
+第一条全宽应用栏负责品牌和全局动作；第二条全宽横向带只放用户中心一级导航。应用栏和
+一级导航共用略深的 chrome 底色（`--cf-surface-recessed`），内容区左右和底部留小边距，
+顶部直接接住导航带，不在导航带与内容卡之间留白，形成一整张 12px 圆角、1px 描边
+的内容卡（`--cf-canvas`），圆角复用 `SurfaceCard` 的 `--radius-ui-lg`；卡片内部再按
+`--layout-content-max` 居中，并保留 16px 顶部内边距，避免面包屑和页面动作贴住卡片
+上边缘；这层内边距不能重新变成导航带与内容卡之间的外缝。用户态不提供应用级侧栏，账号设置等页面需要在
+自己的内容区里放二级导航。这张内容卡由壳持有，是唯一的页面级表面；页面在它内部把
+活动、项目、用量等独立模块放进 `SurfaceCard`。因此视觉层级始终是：
+
+```text
+工作台 chrome（应用栏 + 一级导航，--cf-surface-recessed）
+└── 内容卡（--cf-canvas，12px 圆角 + 1px 描边，顶部贴合导航带）
+    └── SurfaceCard（独立模块）
+        └── 灰面 / 纯文字行（模块内的只读分组）
+```
+
+浮动内容卡是壳自己持有的唯一页面级表面，业务页面不得再包一层圆角外框去“加强
+层次”，也不得把整页内容塞进一张额外的 `SurfaceCard`。`SurfaceCard` 只用于内容卡内部
+有明确边界的独立模块，不能在模块卡片里再嵌同权重的卡片。不要为了“像工作台”给内容区
+叠加浮动面板和渐变背景。响应式下产品导航保持横向滚动或折叠，不能退化成应用级侧栏；
+内容区保持单列，模块内部再按内容密度重排。
+
 ## 二、字号只有一套 token
 
 业务代码只用 `text-ui-*`，不要写 `text-[13px]` 这类魔法值。token 定义在
@@ -83,7 +112,8 @@
 | token | 高度 | 使用场景 |
 | --- | --- | --- |
 | `--control-xs` | 24px | 表格行内、标签旁的图标按钮 |
-| `--control-sm` | 30px | 卡片头部、次级操作 |
+| `--control-sm` | 30px | 次级操作 |
+| `--control-card-head` | 26px | 44px 卡片标题条内的按钮、输入框、下拉与 combobox |
 | `--control-md` | **32px** | **默认**：按钮、输入框、`FilterBar`、日期选择器 |
 | `--control-lg` | 40px | 表单底部主操作、强调型输入 |
 | `--control-search` | 40px | 命令面板、全局搜索 |
@@ -107,7 +137,9 @@
 - `.surface-card` 是唯一外壳：`background: var(--cf-surface)`、1px
   `var(--cf-line-overlay)` 真边框、`--radius-ui-lg`（12px）圆角、
   `0 1px 2px rgb(0 0 0 / 5%)` 环境阴影（暗色下加深到 35%）。
-- `SurfaceCardHeader` 固定 44px 高、背景 `--cf-surface-elevated`、`px-4`。
+- `SurfaceCardHeader` 固定 44px 高、背景 `--cf-surface-elevated`、`px-4`。它同时是
+  基础控件的尺寸槽位：Button、Input、SelectTrigger、combobox 放进标题条后自动收敛
+  到 `--control-card-head`（26px），页面不再逐个传 `size` 或 `h-7`。
 - `SurfaceCardBody` 使用 `contentInset` 时：上边框、`-mt-2` 叠压、顶部
   `rounded-t-(--radius-ui-lg)`、`px-4 pb-4 pt-2`，并带 1px 级 micro 阴影，形成
   「内容面嵌进标题条」的接缝。
@@ -163,14 +195,14 @@
 3. 在浅色 + 深色、`neutral` + `cloudflare` 两种色板下各看一眼图表与按钮，确认
    图表颜色不随色板漂移。
 
-## 十、common 统一规范（B1–B24）
+## 十、common 统一规范（B1–B30）
 
 以下规则由 common 统一实现，业务页面直接引用对应组件，不再各自写一套。
 
 | # | 规范 | 归属组件 / 工具 |
 | --- | --- | --- |
-| B1 | 按钮按场景取尺寸：默认 `default`（32px/13px），卡片头与行内用 `sm`/`xs`（30px/24px），纯图标用 `icon-*`；不得用上下 padding 把按钮撑高 | `Button` |
-| B2 | 表格操作列只用 `icon + 文字`，不混用纯图标与纯文字 | `ListAction` |
+| B1 | 按钮按场景取尺寸：默认 `default`（32px/13px）；表格操作行使用 `sm` 并收敛到 28px；卡片头控件由槽位统一收敛到 26px；纯图标用 `icon-*`。不得用上下 padding 把按钮撑高 | `Button`、`SurfaceCardHeader`、`DataTable` |
+| B2 | 表格操作列在桌面端使用 `icon + 文字`，不混用纯图标与纯文字；移动端由 `ListActions` 自动收敛：单个操作显示可访问的图标按钮，两个及以上操作进入「更多操作」菜单，危险项保留 destructive 语义。`DataTable` 同时忽略操作列的桌面 `minWidth`，把 sticky 操作列收成菜单自身宽度，表头文案只保留给辅助技术。业务页面不得逐页手写移动端断点或列宽覆盖 | `ListAction`、`ListActions`、`DataTable` |
 | B3 | 删除、启用 / 禁用、权限变更等破坏性操作必须二次输入确认 | `InputConfirm` / `ConfirmDialog` |
 | B4 | 「类型 / 分类」切换与「字段筛选」分两行，代表不同层级 | `FilterBar` + Tabs |
 | B5 | 搜索 / 筛选输入统一 3 秒防抖，由共用 Hook 保证 | `useDebouncedCallback`（`DEFAULT_DEBOUNCE_MS = 3000`） |
@@ -183,16 +215,22 @@
 | B12 | 复杂详情页用侧边导航，横向 Tabs 只用于简单分类切换 | 页面布局 |
 | B13 | 弹窗统一 header / body / footer 与宽度 token，禁止内容顶边 | `FormDialog` |
 | B14 | 本地搜索统一用 `fuse.js`，并为名称类字段配置更高权重 | `DataTable` 本地筛选、`SearchableSelect` |
-| B15 | 表格筛选工具条与 44px `SurfaceCardHeader` 保持同一固定高度，不因输入框或按钮撑高；控件在固定高度内按视觉重心对齐，业务页面禁止用上下 padding 或负外边距伪造居中，并保证并排卡片标题条对齐 | `DataTable`、`SurfaceCardHeader` |
+| B15 | 表格筛选工具条与 44px `SurfaceCardHeader` 保持同一固定高度，不因输入框或按钮撑高；标题条里的 Button、Input、SelectTrigger、combobox 由槽位统一收敛到 26px，业务页面禁止用上下 padding、负外边距或逐个 `size` / `h-7` 伪造居中与尺寸，并保证并排卡片标题条对齐 | `DataTable`、`SurfaceCardHeader`、`--control-card-head` |
 | B16 | 弹出层内的选项宽度必须服从内容区，禁止固定宽度越过 popover padding；hover / focus 背景只能在内容区内 | `FilterBar`、所有 popover/select 选项 |
-| B17 | 页面级的新建、添加、导入、导出、刷新等操作必须放在 `DashboardContent.toolbar`，与刷新等页面动作并列；详情子页可通过页面工具栏 portal 上送，禁止塞进表格头。`DataTable.toolbar` 只承载列设置、局部搜索、批量选择等表格级工具 | `DashboardContent`、`DataTable` |
+| B17 | 页面级的新建、添加、导入、导出、刷新等操作必须放在页面工具行，禁止塞进表格头：管理端使用 `DashboardContent.toolbar`，用户工作台使用 `UserWorkspacePageActions` 渲染到面包屑同行右侧。`DataTable.toolbar` 只承载列设置、局部搜索、批量选择等表格级工具 | `DashboardContent`、`UserWorkspacePageActions`、`DataTable` |
 | B18 | 导航与面包屑中的每一级路由都必须按当前语言解析；存在对应 locale key 时禁止回退展示 URL slug | `DashboardBreadcrumb`、路由定义 |
 | B19 | 表格列拖拽手柄固定在表头右侧并保留占位，不能因 hover 出现/消失挤动表头内容；放置目标必须有清楚的底色，并按插入方向显示左侧或右侧指示条 | `DataTable` |
 | B20 | 页面级筛选条件必须由路由 search schema 声明，页面通过类型安全的 `search` / `updateSearch` 读写；`search` 与 `updateSearch` 一并作为 props 传入筛选组件，组件不得自行维护第二份权威筛选状态。服务端分页列表不得用仅过滤当前页的表格内搜索伪装成全量搜索 | 路由定义、`RoutePageProps`、`FilterBar`、`DataTable` |
 | B21 | 页面级筛选与页面动作共用 `DashboardContent` 顶部一行：筛选占用剩余宽度，刷新、清理、新建等动作在右侧对齐；桌面端禁止拆成两条独立工具带。移动端只在空间不足时换行，且动作组仍靠右 | `DashboardContent`、`FilterBar` |
 | B22 | 主题切换内置：明暗走 `useTheme()` / `ThemeSwitcher`，产品色板走 `useColorTheme()` / `ColorThemeSwitcher`；业务不得自建 `data-theme` / `data-palette` 机制，也不得在组件里写死品牌色 | 内核 Provider、`styles.css` token |
 | B23 | 业务仓库不得自建基础组件：缺的组件先补到 common，再回业务页面替换 | common `ui/` 与 `components/` |
-| B24 | 筛选条件保持单行；放不下的条件必须按原顺序收进末尾「更多」菜单，菜单内仍可查看摘要、编辑和移除。禁止把隐藏条件只藏在横向滚动区里，也不得让条件把页面动作或「更多」入口挤出可见区域 | `FilterBar` |
+| B24 | 桌面端筛选条件保持单行；放不下的条件必须按原顺序收进末尾「更多」菜单，菜单内仍可查看摘要、编辑和移除。移动端统一收成一个带已启用数量的「筛选项」入口，打开弹窗后集中完成条件选择、编辑、单项清除和清除全部，点「完成」关闭并保留当前 route search。禁止把隐藏条件只藏在横向滚动区里，也不得让条件把页面动作挤出可见区域。用于测量 chip 宽度的隐藏副本必须裁切在 1px 测量盒内，不得参与文档滚动宽度，窄屏不得产生页面横向溢出 | `FilterBar` |
+| B25 | 用户态与管理态使用不同页面壳：管理端 `/manage/*` 用 `DashboardLayout`，登录后的用户工作台用 `UserWorkspaceLayout`，公开站点用 `AppUserLayout`；页面不得重复嵌套顶层布局 | `UserWorkspaceLayout`、`DashboardLayout`、`AppUserLayout` |
+| B26 | 用户工作台外壳在内容区左右和底部留小边距，顶部直接贴合导航带，并自带一张 12px 圆角内容卡；导航带与内容卡之间不得再留外层空白。业务页面不得再包整页圆角外框。活动、项目、用量等独立模块使用 `SurfaceCard`，但模块内部不得再嵌套同权重卡片 | `UserWorkspaceLayout`、`SurfaceCard` |
+| B27 | 公共组件命名必须写明所在表面与职责。用户菜单区分顶栏 / 侧栏形态，导航链接统一使用 `NavigationLink` 契约；禁止继续新增 `NavMain`、`NavUser`、`UserNav` 这类脱离壳层和角色的简称 | `DashboardSidebarNavigation`、`DashboardHeaderUserMenu`、`DashboardSidebarUserMenu`、`NavigationLink` |
+| B28 | 一张卡片只有一个 head：搜索、筛选等随内容变化的控件放进 `SurfaceCard.toolbar`，不得在内容面顶部另拼一条带分隔线的伪 head。当前路由标题由壳的面包屑统一承载，卡片标题只描述模块，禁止重复当前页面标题；只有一段内容且不需要模块标题时，`SurfaceCard` 不渲染空标题条。`DataTable` 自身就是完整表面，禁止再套一层 `SurfaceCard`；局部搜索与列设置等右对齐。标题条里的 Button、Input、SelectTrigger、combobox 及 icon 按钮由 `surface-card-header` 槽位自动收敛到 26px 和 14px 图标，页面不逐个手调 `size`、`h-7` 或字号 | `SurfaceCard`、`DataTable`、`styles.css` 槽位样式、`--control-card-head` |
+| B29 | 登录后工作台的导航链接必须走路由：壳默认使用 `RouterNavigationLink`（有路由内核时 SPA 接管），按语言前缀等业务约定需要时由应用注入自己的链接组件；不得让产品导航退化成整页刷新的普通 `<a>` | `RouterNavigationLink`、`UserWorkspaceLayout` |
+| B30 | 用户中心一级导航只承载稳定大类（如账号、组织），同一业务域内的概览、安全、偏好、API Key、API Secret、邀请收敛为二级菜单。二级菜单放在内容卡内部，不增加新的一级 tab，也不恢复应用级侧栏 | `UserWorkspaceLayout`、`AccountSectionNavigation` |
 
 ## 十一、组件清单
 
@@ -201,6 +239,9 @@
 
 | 场景 | 组件 |
 | --- | --- |
+| 页面壳 | `UserWorkspaceLayout`（登录后用户工作台）、`AppUserLayout`（公开站点）、`DashboardLayout`（管理端） |
+| 页面动作 | `UserWorkspacePageActions`（用户工作台页面级动作）、`DashboardContent.toolbar`（管理端页面级动作） |
+| 导航 | `DashboardSidebarNavigation`（侧栏主导航）、`DashboardHeaderUserMenu`（顶栏用户菜单）、`DashboardSidebarUserMenu`（侧栏底部用户菜单）、`NavigationLink`（自定义链接契约） |
 | 表面 | `SurfaceCard`、`Card`、`Stat` / `StatGroup` |
 | 列表 | `DataTable`（含统计页脚、列设置、拖拽）、`Pagination`、`ListActions`、`ResponsiveActionButton` |
 | 筛选 | `FilterBar`、`DateRangePicker`、`SearchableSelect`、`UserSearch` |
@@ -217,7 +258,7 @@
 1. **表面只有一个所有者。** `SurfaceCardShell` 负责外圆角、描边、环境阴影和裁切；`Header` 负责 44px 标题条与背景，`Body` 通过 `contentInset` 负责内容面顶部圆角、上分隔线、8px 接缝和内边距。不得在业务页面复制这些样式。
 2. **边框只能画一次。** `surface-card` 在外壳上绘制 1px 真实边框；Header/Body 的背景不得覆盖边框。不要用 `inset` 阴影模拟边框，也不要在业务侧再补 `ring` 或 `border`。
 3. **工具条保持固定节奏。** 卡片头固定 44px，内部控件靠 flex 对齐，不用增加头部高度、上下 padding 或负 margin 来“补视觉”。并排卡片的头部必须齐平。
-4. **页面操作在页面层。** 新建、添加、导入、导出、刷新、清理等动作进入 `DashboardContent.toolbar`；列设置、局部搜索、批量选择等才留在 `DataTable.toolbar`。
+4. **页面操作在页面层。** 新建、添加、导入、导出、刷新、清理等动作，管理端进入 `DashboardContent.toolbar`，用户工作台通过 `UserWorkspacePageActions` 进入面包屑同行右侧；列设置、局部搜索、批量选择等才留在 `DataTable.toolbar`。
 5. **桌面一行，移动端有序换行。** 页面级筛选占剩余宽度，页面操作在桌面同一行右侧对齐；空间不足时筛选与操作分行，但操作组仍右对齐，不产生横向页面溢出。列表主操作统一用 `ResponsiveActionButton`，窄屏收为等宽图标按钮，不在业务页面重复断点类名。
 6. **筛选状态由路由拥有。** 页面导出 search schema，筛选组件同时接收 `search` 与类型安全的 `updateSearch`；不得在组件里再造一份与 URL 脱离的权威状态。
 7. **详情页侧栏复用表面组件。** 用户、组织等复杂详情页采用顶部信息卡 + 左侧粘性导航 + 右侧内容区；侧栏本身只要是独立表面，就必须使用 `SurfaceCardShell`，不在页面上另写边框和圆角。

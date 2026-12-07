@@ -7,8 +7,9 @@ import {
   useState,
 } from 'react'
 import { createPortal } from 'react-dom'
-import type { CSSProperties, ComponentProps, ReactNode } from 'react'
+import type { CSSProperties, ComponentProps, ComponentType, ReactNode } from 'react'
 
+import { BreadcrumbProvider } from '../../features/breadcrumb/index.js'
 import { SidebarInset, SidebarProvider } from '../../ui/sidebar.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 
@@ -47,6 +48,76 @@ export function DashboardShell(props: DashboardShellProps) {
         </div>
       </SidebarInset>
     </SidebarProvider>
+  )
+}
+
+export interface DashboardLayoutProps {
+  /** 侧栏节点，通常 <DashboardSidebar .../> */
+  sidebar: ReactNode
+  /** 顶栏节点，通常 <DashboardSiteHeader .../> */
+  header: ReactNode
+  children: ReactNode
+  sidebarWidth?: number
+  headerHeight?: number
+  /**
+   * 命令面板 provider **组件**（不是元素）。
+   *
+   * common 会用它包住整个 Shell：`<CommandPalette>{shell}</CommandPalette>`。
+   * 因为 provider 自己渲染 `{children}` 加一个弹层，壳必须在它内部才拿得到
+   * 命令上下文。不传就完全不包，也没有额外的 provider 开销。
+   *
+   * @example
+   * commandPalette={CommandPaletteProvider}
+   */
+  commandPalette?: ComponentType<{ children: ReactNode }>
+  className?: string
+}
+
+/**
+ * Dashboard 布局组合件。
+ *
+ * 管理台的「侧栏 + 顶栏 + 内容区」在五个仓里结构一致，只有侧栏/顶栏各自不同，
+ * 所以这里只做固定组合，业务节点全部由调用方以 `sidebar` / `header` 传入：
+ *
+ * ```
+ * BreadcrumbProvider → (commandPalette) → DashboardShell → children
+ * ```
+ *
+ * `BreadcrumbProvider` 内置是刻意的：`DashboardBreadcrumb` 与
+ * `useBreadcrumbContext` 都要求外层有这个 provider，各仓不该各自再包一层，
+ * 否则两套 context 会让面包屑静默失效。
+ *
+ * 本组件不读 service、不读路由、不发请求。
+ */
+export function DashboardLayout(props: DashboardLayoutProps): ReactNode {
+  const {
+    sidebar,
+    header,
+    children,
+    sidebarWidth,
+    headerHeight,
+    commandPalette,
+    className,
+  } = props
+
+  const shell = (
+    <DashboardShell
+      sidebar={sidebar}
+      header={header}
+      sidebarWidth={sidebarWidth}
+      headerHeight={headerHeight}
+      className={className}
+    >
+      {children}
+    </DashboardShell>
+  )
+
+  const Content = commandPalette
+
+  return (
+    <BreadcrumbProvider>
+      {Content ? <Content>{shell}</Content> : shell}
+    </BreadcrumbProvider>
   )
 }
 

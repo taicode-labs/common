@@ -387,11 +387,28 @@ export function defineRoute<const Path extends string>(
 
 ```ts
 export const routes = [
-  defineRoute({ path: '/', title: '首页', component: Home }),
+  defineRoute({
+    path: '/',
+    title: '蓄能',
+    component: UserWorkspaceRoute,
+    children: [
+      defineRoute({ path: 'activity', title: '活动', component: ActivityPage }),
+      defineRoute({ path: 'projects', title: '项目', component: ProjectsPage }),
+    ],
+  }),
   defineRoute({
     path: '/manage',
-    component: ManageLayout,
-    children: [defineRoute({ path: '', title: '概览', component: Overview })],
+    title: '管理',
+    component: DashboardRoute,
+    children: [
+      defineRoute({ path: 'users', title: '用户', component: UsersPage }),
+      defineRoute({
+        path: 'users/detail',
+        title: '用户详情',
+        search: userDetailSearch,
+        component: UserDetailPage,
+      }),
+    ],
   }),
 ]
 
@@ -403,9 +420,9 @@ const app = defineWeb(browserPlatform, { routes })
 
 类型推导的边界：
 
-- 节点自己的 `Params` 由自己的 `path` 字面量推导：`RouteParams<'/manage/users/:id'>`
-  得到 `{ id: string }`。节点只消费这份自己的参数；祖先参数不合并，需要时由父级组件
-  通过 React Context 提供（5.3 / 5.13.4）。
+- 节点自己的 `Params` 由自己的 `path` 字面量推导。例如 locale 包装节点
+  `RouteParams<'/:locale?'>` 得到 `{ locale?: string }`。节点只消费这份自己的参数；
+  祖先参数不合并，需要时由父级组件通过 React Context 提供（5.3 / 5.13.4）。
 - `Search` 由本节点 `search` 的泛型推导；没有声明时默认是
   `Record<string, string | string[]>`（`DefaultSearch`），不继承父级。
 - `Data` 由本节点 `loader` 的返回类型推导；没有声明时是 `undefined`，不沿用祖先结果。
@@ -426,6 +443,10 @@ const app = defineWeb(browserPlatform, { routes })
 
 - 顶层 `path` 必须以 `/` 开头；子路由一般写相对路径，也可以写以父路径开头的完整路径
   （`/manage` 下的 `/manage/users`）；不在父路径之下的绝对子路径在装配期报错。
+- 用户态在 `/` 下，管理态在 `/manage/*` 下；两棵路由树使用不同页面壳。业务实体 ID
+  不进入 path，详情和动态上下文使用静态子路径 + typed search，例如
+  `/manage/users/detail?userId=42`。path 参数只用于 locale、公开稳定 slug 等全局
+  URL 结构。完整规则见 `product/features/web-route-architecture.md`。
 - 顶层 `path: '/'` 是合法的根节点；有 `component` 时它就是站点首页。
 - 带 `component` 的节点不接受空路径子路由：它自己的组件就是该路径的页面，子路由只在
   更深一层匹配。唯一的例外是**没有 `component` 的分组**可以用 `path: ''` 声明它自己这条
@@ -470,6 +491,9 @@ const manageRoute = defineRoute({
 - 可选参数段：`:locale?`，可在任意位置；同一路径模式里最多一个
 - 通配段：`*`，只允许出现在最后一段，匹配剩余所有段
 
+参数段是引擎能力，不等于默认的 Web 信息架构。新业务只允许把 locale、公开稳定 slug
+等全局 URL 结构写进 path；实体主键与运行上下文进入 typed search（5.6）。
+
 匹配规则：
 
 1. 路径按 `/` 切段并逐段解码（`decodeURIComponent`），忽略末尾 `/`；由引擎执行，
@@ -494,7 +518,7 @@ export interface WebRoutePageMatch {
   readonly kind: 'page'
   /** 规范化后的实际 URL path；通配段的具体值也在这里 */
   readonly path: string
-  /** 命中的路由模式（fullPath），如 '/manage/users/:id'；类型判别用它 */
+  /** 命中的路由模式（fullPath），如 '/manage/users/detail'；类型判别用它 */
   readonly pattern: string
   readonly chain: readonly WebAppRoute[]  // 根 → 叶
   readonly leaf: WebAppPageRoute
@@ -502,6 +526,8 @@ export interface WebRoutePageMatch {
   readonly meta: Readonly<WebRouteMeta>
   /** 完整 URL 参数，供守卫 / shell 读取；视图组件 / loader 只拿本节点自己的（5.13） */
   readonly params: Readonly<Record<string, string | undefined>>
+  /** 原始 query；不经过叶子 schema，供面包屑等应用级消费者保留跨页上下文 */
+  readonly rawSearch: WebSearchInput
   /** 当前叶子自己声明的 search；不合并父级 */
   readonly search: unknown
   /** 当前叶子自己的 loader 结果；没有声明时为 undefined */
@@ -521,6 +547,8 @@ export interface WebRouteRedirectMatch {
   readonly meta: Readonly<WebRouteMeta>
   /** 完整 URL 参数，供重定向函数 / 守卫读取 */
   readonly params: Readonly<Record<string, string | undefined>>
+  /** 原始 query；不经过链上 search schema */
+  readonly rawSearch: WebSearchInput
   /** 原始 query；重定向节点不声明 search，也不继承父级 schema */
   readonly search: Readonly<Record<string, string | string[]>>
   readonly hash: string
@@ -647,7 +675,7 @@ React 按「位置 + 组件类型」复用实例；元素树只由声明链决�
 | --- | --- | --- | --- |
 | 同一节点内切换子路由 | 保留 | 保留 | 重新挂载 |
 | 切到另一个节点（只共享公共祖先） | 保留（公共祖先） | 重新挂载 | 重新挂载 |
-| 同一叶子不同参数（`/users/1` → `/users/2`） | 保留 | 保留 | 保留（hooks 更新） |
+| 同一叶子不同实体 query（`?userId=1` → `?userId=2`） | 保留 | 保留 | 保留（hooks 更新） |
 | 只改 query | 保留 | 保留 | 保留（hooks 更新） |
 | 只改锚点 | 保留 | 保留 | 保留 |
 | 修改叶子文件（HMR） | 保留 | 保留 | 重新挂载 |
@@ -995,7 +1023,7 @@ function RecordsPage({ search }: WebRouteComponentProps<'/manage/records', { pag
 const navigate = useNavigate<typeof routes>()
 
 navigate({ to: '/manage/events', search: { page: 2 } })
-navigate({ to: '/manage/events/:id', params: { id: event.id }, replace: true })
+navigate({ to: '/manage/events/detail', search: { eventId: event.id }, replace: true })
 ```
 
 `preserveSearch` / `preserveParams` / `preserveHash` / `scroll` 仍是契约目标，尚未进入
@@ -1078,7 +1106,8 @@ export interface WebNavigateOptions extends WebHrefOptions {
 
 - `router.href(path, options)` 生成不带 `#` 的地址；不触发导航，
   可用于复制链接、预渲染。
-- `router.navigate(path, options)` 命令式导航；`path` 是路由表的路径模式（`/events/:id`），
+- `router.navigate(path, options)` 命令式导航；`path` 是路由表的路径模式（如
+  `/manage/events/detail`），
   `params` 填充占位；`search` 交给目标节点的 schema 序列化，默认值不写进 URL。
 - `router.back()` / `router.forward()` 走浏览器历史。
 - `<Link to params search hash replace>`：渲染真实 `<a href>`，href 由 `router.href` 生成；
@@ -1088,6 +1117,19 @@ export interface WebNavigateOptions extends WebHrefOptions {
   `search` 从路由树推导（5.13.6）。
 - 尚未实现：`preserveSearch` / `preserveParams` / `preserveHash` / `scroll` /
   `focusOnNavigate`；`to` 里的 `?query` / `#hash` 请改用结构化 `search` / `hash`。
+
+Web 信息架构约束：
+
+- 静态 path 负责告诉人和搜索引擎“这是什么页面 / 功能”；实体 ID、版本、run ID 和
+  筛选条件进入 target route 的 search schema。浏览器 URL 不照搬服务端接口的
+  `/:resourceId` 协议坐标。
+- canonical 形式是 `/manage/users/detail?userId=42` 这类“静态功能路径 + 完整语义
+  query”，不是 `/manage/users/42`，也不是同一功能同时保留两种路径。
+- 每个页面的 search 只由该页面自己声明和消费。面包屑从详情返回祖先时默认继承当前
+  query；目标页面的 schema 会过滤无关字段。路由 `breadcrumb` 可返回
+  `{ label, search }` 显式控制动态文案和返回条件。
+- 用户态挂在 `/`，管理态挂在 `/manage/*`。用户工作台使用 `UserWorkspaceLayout`，
+  管理端使用 `DashboardLayout`；页面不能在自身再嵌套一层壳。
 
 ### 5.8 Hooks 与类型
 
@@ -1110,7 +1152,7 @@ export interface WebRouter {
 | --- | --- | --- |
 | `useCore<typeof app>()` | `WebCore<App>` | `env` / `router` / `services` / `toaster`；不订阅 location |
 | `useRoutePath()` | `string` | 当前 pathname，不含 query / 锚点；随导航更新 |
-| `useRouteMatch()` | `WebRouteMatchOf<Routes> \| undefined` | 当前匹配；含 `chain` / `params` / `search` / `meta` / `hash`，类型化联合见 5.13.6 |
+| `useRouteMatch()` | `WebRouteMatchOf<Routes> \| undefined` | 当前匹配；含 `chain` / `params` / `rawSearch` / `search` / `meta` / `hash`，类型化联合见 5.13.6 |
 | `useRouteMatch().params` | `Record<string, string \| undefined>` | 应用级完整 URL 参数；shell / guard 用 |
 
 程序化导航优先用 `useNavigate<typeof routes>()`，组件里的链接用 `<Link>`；需要原始
@@ -1133,13 +1175,13 @@ export interface WebRouter {
 
 ```tsx
 export function UserPage({ params, search, data }: WebRouteComponentProps<
-  '/manage/users/:id',
-  { page: number },
+  '/manage/users/detail',
+  { userId: string; page: number },
   { user: User }
 >): ReactElement {
-  const { id } = params                 // { id: string }，不含 locale
+  const { userId } = search              // search.userId 由 defineSearch 声明
   const settings = useCore<typeof app>().services.settings
-  return <UserDetail id={id} page={search.page} user={data.user} settings={settings} />
+  return <UserDetail id={userId} page={search.page} user={data.user} settings={settings} />
 }
 ```
 
@@ -1519,8 +1561,8 @@ export type RouteNodeSearchOf<Route> =
   `undefined`；重定向函数拿到的是原始 query。
 - `RouteEntries` 对元组做 distributive 展开，递归深度等于路由树深度；路由数量不影响
   单条链的推导成本。类型测试里放一棵 30+ 节点的树守住编译时间。
-- `RoutePath` 是路径模式联合（如 `'/manage/users/:id'`），不是具体 URL；具体值由
-  `params` 补齐（5.13.6）。
+- `RoutePath` 是路径模式联合（如 `'/manage/users/detail'`），不是具体 URL；实体身份由
+  typed search 补齐，path 参数只用于 locale 等全局结构（5.13.6）。
 
 #### 5.13.3 路由树保留字面量与元组
 
@@ -1581,11 +1623,11 @@ export interface WebPageRouteInput<Path, Children, Search, Data, Uses> {
 ```tsx
 // pages/records/page.tsx
 export function RecordsPage({ params, search, data }: WebRouteComponentProps<
-  '/manage/records/:id',
-  { page: number },
+  '/manage/records/detail',
+  { recordId: string; page: number },
   { record: Record }
 >): ReactElement {
-  return <RecordDetail id={params.id} page={search.page} record={data.record} />
+  return <RecordDetail id={search.recordId} page={search.page} record={data.record} />
 }
 ```
 
@@ -1593,10 +1635,10 @@ export function RecordsPage({ params, search, data }: WebRouteComponentProps<
 
 ```tsx
 defineRoute({
-  path: '/manage/records/:id',
+  path: '/manage/records/detail',
   title: '记录',
   search: recordsSearch,
-  loader: ({ params, search }) => loadRecord(params.id, search.page),
+  loader: ({ search }) => loadRecord(search.recordId, search.page),
   component: RecordsPage,
 })
 ```
@@ -1637,12 +1679,12 @@ export function useCore<App extends WebApp = WebApp>(): WebCore<App>
 export const app = defineWeb(browserPlatform, { clients: [http], services: [recordsService], routes })
 
 export function RecordsPage({ params, search }: WebRouteComponentProps<
-  '/manage/records/:id',
-  { page: number }
+  '/manage/records/detail',
+  { recordId: string; page: number }
 >): ReactElement {
   const core = useCore<typeof app>()
   const records = core.services.recordsService
-  return <RecordsList items={records.items} id={params.id} page={search.page} />
+  return <RecordsList items={records.items} id={search.recordId} page={search.page} />
 }
 ```
 
@@ -1674,7 +1716,7 @@ export type WebRouteLoader<
 ```
 
 - 页面 / 分组输入里的 `loader` 上下文用本节点的 `RouteParams<Path>` 与 `Search`，所以
-  `params.id`、`search.page` 在声明处就有类型。
+  locale 等 path 参数和 `search.recordId` / `search.page` 在声明处都有类型。
 - 输出节点保留 `Data`；`RouteDataOf<Routes, Path>` 只取该节点自己的 loader 结果。没有
   loader 就是 `undefined`，**不继承父级**。
 - `RouteEntries` 不向下传 `Data`；组件的 `data` prop 只看本节点。
@@ -1710,14 +1752,14 @@ export type WebRouteTarget<Routes extends readonly WebAppRoute[]> =
 用法：
 
 ```tsx
-const routes = [defineRoute({ path: '/events/:id', title: '详情', search: eventsSearch, component: EventsDetail })]
+const routes = [defineRoute({ path: '/events/detail', title: '详情', search: eventsSearch, component: EventsDetail })]
 
 function EventsPage(): ReactElement {
   const navigate = useNavigate<typeof routes>()
   return (
     <>
-      <Link<typeof routes> to="/events/:id" params={{ id: '1' }} search={{ page: 2 }}>查看</Link>
-      <button onClick={() => { navigate({ to: '/events/:id', params: { id: '2' } }) }}>下一个</button>
+      <Link<typeof routes> to="/events/detail" search={{ eventId: '1', page: 2 }}>查看</Link>
+      <button onClick={() => { navigate({ to: '/events/detail', search: { eventId: '2' } }) }}>下一个</button>
     </>
   )
 }

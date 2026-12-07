@@ -47,7 +47,10 @@ export function Empty(props: EmptyProps) {
   const { icon, title, description, action } = props
 
   return (
-    <div className="flex min-h-60 flex-col items-center justify-center rounded-lg bg-card py-10 shadow-(--shadow-card) md:min-h-72">
+    <div
+      data-slot="empty"
+      className="flex min-h-60 flex-col items-center justify-center rounded-lg bg-card py-10 shadow-(--shadow-card) md:min-h-72"
+    >
       {icon && (
         <div className="mb-3 flex size-10 items-center justify-center rounded-full bg-(--cf-surface-elevated) md:mb-4 md:size-11">
           <div className="size-5 text-muted-foreground md:size-6">{icon}</div>

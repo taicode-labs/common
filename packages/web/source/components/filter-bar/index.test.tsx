@@ -7,6 +7,15 @@ import { FilterBar } from './index.js'
 
 import type { FilterFieldDef } from './index.js'
 
+const originalInnerWidth = window.innerWidth
+
+function setViewportWidth(width: number): void {
+  Object.defineProperty(window, 'innerWidth', {
+    configurable: true,
+    value: width,
+  })
+}
+
 function fieldOf(overrides: Partial<FilterFieldDef> & Pick<FilterFieldDef, 'key' | 'label'>): FilterFieldDef {
   return {
     active: false,
@@ -18,6 +27,7 @@ function fieldOf(overrides: Partial<FilterFieldDef> & Pick<FilterFieldDef, 'key'
 
 describe('FilterBar', () => {
   afterEach(() => {
+    setViewportWidth(originalInnerWidth)
     vi.restoreAllMocks()
   })
 
@@ -55,6 +65,41 @@ describe('FilterBar', () => {
     expect(screen.getByText('Not provided')).toBeInTheDocument()
     expect(screen.getByText('Add condition')).toBeInTheDocument()
     expect(screen.getByLabelText('Remove "Keyword" condition')).toBeInTheDocument()
+  })
+
+  it('宽度测量层被裁切在 1px 盒内，不参与页面滚动宽度', async () => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function getRect(this: HTMLElement) {
+      const width = this.dataset.filterViewport !== undefined
+        ? 500
+        : this.dataset.filterMeasureKind === 'chip'
+          ? 120
+          : 0
+      return {
+        x: 0,
+        y: 0,
+        top: 0,
+        right: width,
+        bottom: 32,
+        left: 0,
+        width,
+        height: 32,
+        toJSON: () => ({}),
+      }
+    })
+
+    const { container } = render(
+      <FilterBar
+        fields={[fieldOf({ key: 'keyword', label: '关键词', defaultActive: true })]}
+      />,
+    )
+
+    const measureLayer = await waitFor(() => {
+      const layer = container.querySelector('[data-filter-measure-layer]')
+      expect(layer).not.toBeNull()
+      return layer
+    })
+    expect(measureLayer).toHaveClass('w-px', 'overflow-hidden')
+    expect(measureLayer?.querySelector('[data-filter-measure-kind="chip"]')).toHaveClass('max-w-none')
   })
 
   it('常驻字段没有移除按钮，其余条件可以移除并回调', () => {
@@ -196,5 +241,45 @@ describe('FilterBar', () => {
     fireEvent.click(screen.getByRole('button', { name: '更多条件，2 项未展开' }))
     expect(document.querySelector('[data-filter-overflow-key="range"]')).not.toBeNull()
     expect(document.querySelector('[data-filter-overflow-key="model"]')).not.toBeNull()
+  })
+
+  it('移动端收成筛选项入口，在弹窗中编辑、添加和清除条件', () => {
+    setViewportWidth(390)
+    const onAdd = vi.fn()
+    const onRemove = vi.fn()
+    render(
+      <FilterBar
+        fields={[
+          fieldOf({
+            key: 'status',
+            label: '状态',
+            active: true,
+            summary: '失败',
+            onRemove,
+            renderEditor: close => <button type="button" onClick={close}>完成编辑</button>,
+          }),
+          fieldOf({
+            key: 'keyword',
+            label: '关键词',
+            onAdd,
+            renderEditor: close => <button type="button" onClick={close}>填写关键词</button>,
+          }),
+        ]}
+      />,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: /筛选项/ }))
+
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(screen.getByText('状态')).toBeInTheDocument()
+    expect(screen.getByText('失败')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /关键词/ }))
+    expect(onAdd).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('button', { name: '填写关键词' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '填写关键词' }))
+    fireEvent.click(screen.getByRole('button', { name: '清除全部' }))
+    expect(onRemove).toHaveBeenCalledTimes(1)
   })
 })

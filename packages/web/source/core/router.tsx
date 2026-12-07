@@ -29,7 +29,7 @@ import { errorLogFilename, logger } from './logger.js'
 import { browserPlatform } from './platform.js'
 import { WebThemeProvider, useTheme } from './theme.js'
 import { toaster } from './toast.js'
-import { buildHref, serializeQuery } from './url.js'
+import { buildHref, parseQuery, serializeQuery } from './url.js'
 
 import type { WebViewOf } from './define.js'
 import type { WebGuardTask, WebRequestContext } from './guard.js'
@@ -51,6 +51,7 @@ import type {
   WebRoutePageMatch,
   WebRoutePlanNode,
   WebRouteSummary,
+  WebRouteTrailEntry,
 } from './route.js'
 import type { WebSearchInput, WebSearchPatch, WebSearchSchema, WebSearchUpdateOptions } from './search.js'
 import type { AnyRoute, AnyRouter } from '@tanstack/react-router'
@@ -102,9 +103,13 @@ export interface WebRouter {
 export interface WebRouteMatchView {
   readonly path: string
   readonly chain: readonly WebAppRoute[]
+  /** 根 → 叶子的完整路径与展示元数据，面包屑可直接消费 */
+  readonly trail: readonly WebRouteTrailEntry[]
   readonly meta: Readonly<Record<string, unknown>>
   /** 完整 URL 参数；节点自己只消费 `ownParamKeys` 的部分 */
   readonly params: Readonly<Record<string, string | undefined>>
+  /** 原始 query；不经过叶子 schema，供面包屑等应用级消费者保留跨页上下文 */
+  readonly rawSearch: WebSearchInput
   /** 叶子节点声明的 search 的解析结果；解析失败时为 undefined */
   readonly search: unknown
   /** 叶子 search 解析失败时的错误；解析成功时不存在 */
@@ -174,6 +179,15 @@ export function useCore<App extends WebApp = WebApp>(): WebCore<App> {
   }
   // Context 无法按消费者泛型实例化；env 与 services 在装配时已唯一确定，这里的转型是安全的。
   return core as unknown as WebCore<App>
+}
+
+/**
+ * 读取 core，但在应用外（独立预览、组件单测）返回 null。
+ *
+ * 仅供内部组装件做「有路由就接管、没有就退回普通 `<a>`」的降级，业务代码仍应使用 `useCore()`。
+ */
+export function useOptionalCore<App extends WebApp = WebApp>(): WebCore<App> | null {
+  return useContext(WebCoreContext) as WebCore<App> | null
 }
 
 /** 直接读取宿主平台：`useCore().platform` 的快捷方式 */
@@ -672,6 +686,7 @@ function compileNode(
           leaf: redirect,
           meta: node.meta,
           params: pickParams(context.params, node.ownParamKeys),
+          rawSearch: parseQuery(context.location.searchStr),
           search: parseSearch(nearestSearchSchema(node.chain), context.location.searchStr),
           hash: context.location.hash,
         })
@@ -790,6 +805,7 @@ function createGuardRunner(
         leaf: node.route as WebAppTreePageRoute,
         meta: node.meta,
         params,
+        rawSearch: parseQuery(context.location.searchStr),
         search,
         hash: context.location.hash,
       }
@@ -925,8 +941,10 @@ function readMatch(engine: AnyRouter): WebRouteMatchView | undefined {
   return {
     path: engine.state.location.pathname,
     chain: compiled.plan.chain,
+    trail: compiled.plan.trail,
     meta: compiled.plan.meta as Readonly<Record<string, unknown>>,
     params: allParams(params),
+    rawSearch: parseQuery(engine.state.location.searchStr),
     search,
     ...(searchError === undefined ? {} : { searchError }),
     hash: engine.state.location.hash,
