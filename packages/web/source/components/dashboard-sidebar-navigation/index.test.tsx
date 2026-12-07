@@ -5,22 +5,23 @@ import { forwardRef } from 'react'
 import type { ReactNode } from 'react'
 
 import { SidebarProvider } from '../../ui/sidebar.js'
-import { NavMain } from './index.js'
-import type { NavGroup, NavItem, NavLinkProps } from './index.js'
+import { DashboardSidebarNavigation } from './index.js'
+import type { NavigationGroup, NavigationItem } from './index.js'
+import type { NavigationLinkProps } from '../navigation-link/index.js'
 
-const items: readonly NavItem[] = [
+const items: readonly NavigationItem[] = [
   { title: '概览', url: '/' },
   { title: '产品', url: '/manage/products' },
   { title: '订单', url: '/manage/orders' },
 ]
 
-const groups: readonly NavGroup[] = [
+const groups: readonly NavigationGroup[] = [
   { key: 'manage', title: '管理', items: [{ title: '产品', url: '/manage/products' }] },
   { key: 'settings', title: '设置', items: [{ title: '成员', url: '/settings/members' }] },
 ]
 
 /** 侧栏原语依赖侧栏上下文，测试里补一层 provider */
-function renderNav(node: ReactNode) {
+function renderNavigation(node: ReactNode) {
   return render(<SidebarProvider>{node}</SidebarProvider>)
 }
 
@@ -39,16 +40,16 @@ afterEach(() => {
   window.localStorage.clear()
 })
 
-describe('NavMain', () => {
+describe('DashboardSidebarNavigation', () => {
   it('平铺 items 按条数渲染', () => {
-    renderNav(<NavMain items={items} activePath="/" />)
+    renderNavigation(<DashboardSidebarNavigation items={items} activePath="/" />)
 
     expect(screen.getAllByRole('link')).toHaveLength(items.length)
     expect(screen.getByRole('link', { name: '产品' })).toHaveAttribute('href', '/manage/products')
   })
 
   it('groups 渲染分组标题', () => {
-    renderNav(<NavMain groups={groups} activePath="/" />)
+    renderNavigation(<DashboardSidebarNavigation groups={groups} activePath="/" />)
 
     expect(screen.getByText('管理')).toBeInTheDocument()
     expect(screen.getByText('设置')).toBeInTheDocument()
@@ -56,40 +57,40 @@ describe('NavMain', () => {
   })
 
   it('父项在子路径下保持高亮，`/` 只精确匹配', () => {
-    renderNav(<NavMain items={items} activePath="/manage/products" />)
+    renderNavigation(<DashboardSidebarNavigation items={items} activePath="/manage/products" />)
 
     // 父路径与当前路径都高亮，`/` 不跟着亮
     expect(activeLinks()).toEqual(['/manage/products'])
   })
 
   it('子路径下父项与自身同时高亮', () => {
-    const nested: readonly NavItem[] = [
+    const nested: readonly NavigationItem[] = [
       { title: '管理', url: '/manage' },
       { title: '产品', url: '/manage/products' },
       { title: '管理后台', url: '/management' },
     ]
 
-    renderNav(<NavMain items={nested} activePath="/manage/products" />)
+    renderNavigation(<DashboardSidebarNavigation items={nested} activePath="/manage/products" />)
 
     // `/manage` 是 `/manage/products` 的父项；`/management` 只是前缀相同，不算父项
     expect(activeLinks()).toEqual(['/manage', '/manage/products'])
   })
 
   it('末尾斜杠与 locale 前缀都归一', () => {
-    renderNav(<NavMain items={items} activePath="/zh-CN/manage/orders/" />)
+    renderNavigation(<DashboardSidebarNavigation items={items} activePath="/zh-CN/manage/orders/" />)
 
     expect(activeLinks()).toEqual(['/manage/orders'])
   })
 
   it('can 返回 false 的条目被过滤，包括没有 operation 的条目', () => {
-    const withOperation: readonly NavItem[] = [
+    const withOperation: readonly NavigationItem[] = [
       { title: '概览', url: '/' },
       { title: '产品', url: '/manage/products', operation: 'product.read' },
       { title: '订单', url: '/manage/orders', operation: 'order.read' },
     ]
     const can = vi.fn((operation: string | undefined) => operation !== 'order.read')
 
-    renderNav(<NavMain items={withOperation} activePath="/" can={can} />)
+    renderNavigation(<DashboardSidebarNavigation items={withOperation} activePath="/" can={can} />)
 
     expect(screen.queryByRole('link', { name: '订单' })).not.toBeInTheDocument()
     expect(screen.getAllByRole('link')).toHaveLength(2)
@@ -98,17 +99,17 @@ describe('NavMain', () => {
   })
 
   it('can 全部返回 false 时不渲染空壳', () => {
-    renderNav(<NavMain items={items} activePath="/" can={() => false} />)
+    renderNavigation(<DashboardSidebarNavigation items={items} activePath="/" can={() => false} />)
 
     expect(screen.queryAllByRole('link')).toHaveLength(0)
   })
 
   it('不传 can 时全部显示', () => {
-    const withOperation: readonly NavItem[] = [
+    const withOperation: readonly NavigationItem[] = [
       { title: '产品', url: '/manage/products', operation: 'product.read' },
     ]
 
-    renderNav(<NavMain items={withOperation} activePath="/" />)
+    renderNavigation(<DashboardSidebarNavigation items={withOperation} activePath="/" />)
 
     expect(screen.getByRole('link', { name: '产品' })).toBeInTheDocument()
   })
@@ -116,7 +117,7 @@ describe('NavMain', () => {
   it('linkComponent 接管渲染并拿到 to', () => {
     const received: string[] = []
     // 侧栏原语会把 className / data-* / ref 一并交给子元素，桩要原样转发
-    const Link = forwardRef<HTMLAnchorElement, NavLinkProps>(function Link(props, ref) {
+    const Link = forwardRef<HTMLAnchorElement, NavigationLinkProps>(function Link(props, ref) {
       received.push(props.to)
       return (
         <a {...props} ref={ref} data-testid="custom-link" href={props.to}>
@@ -125,7 +126,7 @@ describe('NavMain', () => {
       )
     })
 
-    renderNav(<NavMain items={items} activePath="/manage/products" linkComponent={Link} />)
+    renderNavigation(<DashboardSidebarNavigation items={items} activePath="/manage/products" linkComponent={Link} />)
 
     expect(screen.getAllByTestId('custom-link')).toHaveLength(items.length)
     expect(new Set(received)).toEqual(new Set(items.map(item => item.url)))
@@ -136,7 +137,7 @@ describe('NavMain', () => {
   })
 
   it('collapsible：点击分组标题收起子项并写入 localStorage', () => {
-    renderNav(<NavMain groups={groups} activePath="/" collapsible />)
+    renderNavigation(<DashboardSidebarNavigation groups={groups} activePath="/" collapsible />)
 
     // 默认全展开
     expect(screen.getAllByRole('link')).toHaveLength(2)
@@ -155,8 +156,8 @@ describe('NavMain', () => {
   it('collapsible：自定义 storage key 且读回上次的收起状态', () => {
     window.localStorage.setItem('custom.collapsed', JSON.stringify(['settings']))
 
-    renderNav(
-      <NavMain groups={groups} activePath="/" collapsible collapsedStorageKey="custom.collapsed" />,
+    renderNavigation(
+      <DashboardSidebarNavigation groups={groups} activePath="/" collapsible collapsedStorageKey="custom.collapsed" />,
     )
 
     expect(screen.queryByRole('link', { name: '成员' })).not.toBeInTheDocument()

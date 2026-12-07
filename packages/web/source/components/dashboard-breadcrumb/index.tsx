@@ -1,26 +1,17 @@
-import { Fragment, forwardRef } from 'react'
-import type { ComponentType, ReactNode } from 'react'
+import { Fragment } from 'react'
 import { ChevronDownIcon, ChevronRightIcon, InfoIcon } from 'lucide-react'
 
+import { Link } from '../../core/navigation.js'
+import { useOptionalI18n } from '../../core/i18n.js'
+import { useRouteMatch } from '../../core/router.js'
+import type { WebRouteMatchView } from '../../core/router.js'
+import type { WebRouteTrailEntry } from '../../core/route.js'
+import type { WebSearchInput } from '../../core/search.js'
 import { useTranslate } from '../../core/use-translate.js'
 import { Popover, PopoverContent, PopoverTrigger } from '../../ui/popover.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 import { useBreadcrumbContext } from '../../features/breadcrumb/index.js'
 import type { BreadcrumbItem } from '../../features/breadcrumb/index.js'
-
-/** 默认链接组件收到的属性；自定义 `linkComponent` 需要转发 ref 与其余属性 */
-export interface DashboardBreadcrumbLinkProps {
-  /** 目标路径（不含 locale 前缀），由调用方的链接组件自行加前缀 */
-  to: string
-  children: ReactNode
-  className?: string
-  /**
-   * 该条的查询参数，例如从详情页返回列表时保留筛选条件。
-   *
-   * 不是所有链接组件都认这个属性：用不到时请在解构里丢掉，别整体透传给 `<a>`。
-   */
-  search?: Record<string, unknown>
-}
 
 export interface DashboardBreadcrumbLabels {
   /** 整条面包屑的 `aria-label`；不传时用组件自带文案 */
@@ -28,20 +19,13 @@ export interface DashboardBreadcrumbLabels {
 }
 
 export interface DashboardBreadcrumbProps {
-  /** 规范化后的当前路径（不含 locale 前缀），例如 '/manage/users/detail' */
-  path: string
-  /** 首页项，例如 `{ label: '首页', to: '/' }` */
-  home: BreadcrumbItem
-  /**
-   * 把路径段翻译成标题；返回 `undefined` 时用原始段名。
-   *
-   * `index` 是该段在路径里的下标（从 0 开始，不含首页）。
-   */
-  resolveSection?: (section: string, index: number) => string | undefined
-  /** 页面内通过 `<Breadcrumb items={...} />` 设置的项优先于自动推导 */
   labels?: DashboardBreadcrumbLabels
-  /** 接管链接渲染（各仓的 locale 前缀链接）；默认渲染 `<a href>` */
-  linkComponent?: ComponentType<DashboardBreadcrumbLinkProps>
+  /**
+   * 把路由 title 翻译成展示文案。
+   *
+   * 不传时先尝试内核 i18n，再把 title 本身作为兜底。
+   */
+  translateTitle?: (title: string) => string
   className?: string
 }
 
@@ -50,76 +34,85 @@ const messages = {
   'en-US': { label: 'Breadcrumb', page_info: 'View page info' },
 }
 
-function hrefWithSearch(to: string, search: Record<string, unknown> | undefined): string {
-  if (search === undefined) return to
+interface ResolvedRouteBreadcrumb {
+  readonly label: string
+  readonly search?: WebSearchInput
+}
 
-  const params = new URLSearchParams()
-  for (const [key, value] of Object.entries(search)) {
-    // 空值等于「没带这个条件」，拼进 URL 只会让返回列表时多出无意义的参数
-    if (value === undefined || value === null || value === '') continue
-    params.append(key, String(value))
+function asSearchInput(value: unknown): WebSearchInput | undefined {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined
+  return value as WebSearchInput
+}
+
+function resolveRouteBreadcrumb(entry: WebRouteTrailEntry, match: WebRouteMatchView): ResolvedRouteBreadcrumb | false | undefined {
+  const source = entry.breadcrumb ?? entry.title
+  if (source === undefined || source === false) return source
+  if (typeof source === 'function') {
+    const result = source({
+      params: match.params,
+      search: match.search,
+      path: match.path,
+    })
+    if (result === false) return false
+    if (typeof result === 'string') return { label: result }
+    if (result.label === '') return undefined
+    return result
   }
-
-  const query = params.toString()
-  if (query === '') return to
-  return `${to}${to.includes('?') ? '&' : '?'}${query}`
+  return { label: source }
 }
 
 /**
- * 默认链接：普通 `<a href>`，不把任何路由库带进 common。
+ * 由路由 `trail` 推导面包屑。
  *
- * `forwardRef` 与属性透传是必需的：定位与焦点逻辑可能把 ref 交给它，
- * 调用方自己传 `linkComponent` 时同样要转发 ref。
+ * 同一路径上的分组与 index 页面会重复声明标题，这里保留最后一项，让当前页仍能获得
+ * `aria-current="page"`。locale 根节点通常没有 title，会自然跳过。祖先链接默认沿用
+ * 当前 URL 的 raw query，目标路由的 schema 会过滤掉与它无关的字段；路由回调也可以返回
+ * 显式 search。
  */
-const DefaultBreadcrumbLink = forwardRef<HTMLAnchorElement, DashboardBreadcrumbLinkProps>(
-  function DefaultBreadcrumbLink(props, ref) {
-    const { to, children, className, search } = props
-    return (
-      <a ref={ref} href={hrefWithSearch(to, search)} className={className}>
-        {children}
-      </a>
-    )
-  },
-)
+function deriveItems(match: WebRouteMatchView | undefined, translateTitle: (title: string) => string): BreadcrumbItem[] {
+  if (match === undefined) return []
+  const inheritedSearch = asSearchInput(match.rawSearch)
 
-/**
- * 由路径推导面包屑：首页 + 每一段。
- *
- * 推导结果里的最后一项就是当前页，渲染层会把它变成不可点击的 `aria-current="page"`。
- */
-function deriveItems(path: string, home: BreadcrumbItem, resolveSection: DashboardBreadcrumbProps['resolveSection']): BreadcrumbItem[] {
-  const segments = path.split('/').filter(segment => segment !== '')
-  if (segments.length === 0) return [home]
+  const resolved = match.trail.flatMap<BreadcrumbItem>((entry) => {
+    const result = resolveRouteBreadcrumb(entry, match)
+    if (result === undefined || result === false) return []
+    return [{
+      label: translateTitle(result.label),
+      to: entry.path,
+      search: result.search ?? inheritedSearch,
+    }]
+  })
 
-  const items: BreadcrumbItem[] = [home]
-  for (const [index, segment] of segments.entries()) {
-    items.push({
-      label: resolveSection?.(segment, index) ?? segment,
-      to: `/${segments.slice(0, index + 1).join('/')}`,
-    })
+  const deduped: BreadcrumbItem[] = []
+  for (const item of resolved) {
+    const previous = deduped[deduped.length - 1]
+    if (previous !== undefined && previous.to === item.to) {
+      deduped[deduped.length - 1] = item
+    } else {
+      deduped.push(item)
+    }
   }
-
-  return items
+  return deduped
 }
 
 /**
  * 顶栏面包屑。
  *
- * 两种数据来源，优先级从高到低：
- * 1. 页面里用 `<Breadcrumb items={...} />` 声明的项（可带 `menu`、`search`、详情页说明）；
- * 2. 没声明时按 `path` 自动推导（首页 + 每段，段名交给 `resolveSection` 翻译）。
- *
- * 只渲染，不读路由也不读 i18n 词条表：路径、首页项、段名翻译都由调用方注入。
- * 必须渲染在 `BreadcrumbProvider` 内（`useBreadcrumbContext` 在外层会直接报错）。
+ * 默认数据完全来自当前路由链：路径、locale、动态参数、标题和隐藏规则都由
+ * `defineRoute` 的声明决定。业务页面只在本页需要实体名称、环境菜单或说明时，才用
+ * `<BreadcrumbOverride>` 覆盖。
  */
 export function DashboardBreadcrumb(props: DashboardBreadcrumbProps) {
-  const { path, home, resolveSection, labels, linkComponent = DefaultBreadcrumbLink, className } = props
+  const { labels, translateTitle, className } = props
   const t = useTranslate(messages)
-  const { items: contextItems, description } = useBreadcrumbContext()
+  const i18n = useOptionalI18n()
+  const match = useRouteMatch()
+  const { items: overrideItems, description } = useBreadcrumbContext()
 
-  const items = contextItems.length > 0 ? contextItems : deriveItems(path, home, resolveSection)
+  const translate = translateTitle ?? ((title: string) => i18n?.t(title, title) ?? title)
+  const routeItems = deriveItems(match, translate)
+  const items = overrideItems.length > 0 ? overrideItems : routeItems
   const hasPageInfo = description !== undefined && description !== null
-  const Link = linkComponent
 
   return (
     <nav
@@ -130,7 +123,7 @@ export function DashboardBreadcrumb(props: DashboardBreadcrumbProps) {
         {items.map((item, index) => {
           const isLast = index === items.length - 1
           return (
-            <Fragment key={`${item.label}-${String(index)}`}>
+            <Fragment key={`${item.to ?? item.label}-${String(index)}`}>
               {index > 0 && <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />}
               <li
                 className={mergeClassNames(
@@ -145,6 +138,7 @@ export function DashboardBreadcrumb(props: DashboardBreadcrumbProps) {
                       <button
                         type="button"
                         aria-label={t('page_info')}
+                        aria-current="page"
                         className="-mx-1 flex h-7 min-w-0 items-center gap-1.5 rounded-(--radius-ui-sm) px-1 text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         <span className="truncate">{item.label}</span>
@@ -172,6 +166,7 @@ export function DashboardBreadcrumb(props: DashboardBreadcrumbProps) {
                       <button
                         type="button"
                         aria-label={item.menuLabel ?? item.label}
+                        aria-current={isLast ? 'page' : undefined}
                         className="-mx-1 flex h-7 min-w-0 items-center gap-1 rounded-(--radius-ui-sm) px-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         <span className="truncate">{item.label}</span>
@@ -185,7 +180,8 @@ export function DashboardBreadcrumb(props: DashboardBreadcrumbProps) {
                 ) : item.to !== undefined && !isLast ? (
                   <Link
                     to={item.to}
-                    {...(item.search === undefined ? {} : { search: item.search })}
+                    params={match?.params}
+                    search={item.search}
                     className="truncate rounded-sm transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     {item.label}

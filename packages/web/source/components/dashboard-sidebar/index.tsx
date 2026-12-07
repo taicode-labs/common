@@ -1,17 +1,10 @@
-import { forwardRef } from 'react'
-import type { ComponentType, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 
+import { DefaultNavigationLink } from '../navigation-link/index.js'
+import type { NavigationLinkComponent } from '../navigation-link/index.js'
 import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader } from '../../ui/sidebar.js'
-import { NavMain } from '../nav-main/index.js'
-import type { NavGroup } from '../nav-main/index.js'
-
-/** 默认链接收到的属性；自定义 `linkComponent` 需要把其余属性一并转发 */
-export interface DashboardSidebarLinkProps {
-  /** 目标路径（不含 locale 前缀），由调用方的链接组件自行加前缀 */
-  to: string
-  children: ReactNode
-  className?: string
-}
+import { DashboardSidebarNavigation } from '../dashboard-sidebar-navigation/index.js'
+import type { NavigationGroup } from '../dashboard-sidebar-navigation/index.js'
 
 export interface DashboardSidebarProps {
   /** 品牌区（logo + 名称）；移动端另传 mobileBrand */
@@ -25,8 +18,8 @@ export interface DashboardSidebarProps {
   brandMobile?: ReactNode
   /** 品牌点击目标，默认 '/' */
   brandHref?: string
-  groups: readonly NavGroup[]
-  /** 侧栏底部（通常是 NavUser 或「返回首页」入口） */
+  groups: readonly NavigationGroup[]
+  /** 侧栏底部（通常是 DashboardSidebarUserMenu 或「返回首页」入口） */
   footer?: ReactNode
   /**
    * 搜索入口。
@@ -36,10 +29,12 @@ export interface DashboardSidebarProps {
    * `SidebarSeparator`，形状差太多，common 不替调用方决定。
    */
   search?: ReactNode
-  /** 传给 NavMain 的权限过滤 */
+  /** 传给侧栏导航的权限过滤 */
   can?: (operation: string | undefined) => boolean
+  /** 显式指定当前路径；不传时侧栏导航从路由内核读取 */
+  activePath?: string
   /**
-   * 分组是否可折叠（observai 的 nav 形态），透传给 NavMain。
+   * 分组是否可折叠（observai 的 nav 形态），透传给侧栏导航。
    *
    * 注意这**不是**侧栏自身的折叠方式：侧栏固定 `collapsible="offcanvas"`，
    * 与五个 console 现有的行为保持一致。
@@ -47,39 +42,17 @@ export interface DashboardSidebarProps {
   collapsible?: boolean
   collapsedStorageKey?: string
   /**
-   * 接管链接渲染（各仓的 locale 前缀链接），同时用于品牌链接与 NavMain。
+   * 接管链接渲染（各仓的 locale 前缀链接），同时用于品牌链接与侧栏导航。
    *
-   * 必须 **转发 ref 并把收到的其余属性原样透传**：NavMain 把这份组件交给
+   * 必须 **转发 ref 并把收到的其余属性原样透传**：侧栏导航把这份组件交给
    * `SidebarMenuButton` 的 Slot，`className`、`data-*`、`aria-*`、事件处理器与 ref
    * 都会一并传进来，丢掉 ref 会让 tooltip 与键盘焦点拿不到真实节点。
    */
-  linkComponent?: ComponentType<DashboardSidebarLinkProps>
+  linkComponent?: NavigationLinkComponent
   /** 'sidebar' 贴边（account/notice）；'inset' 圆角内嵌（expense/release/observai） */
   variant?: 'sidebar' | 'inset'
   className?: string
 }
-
-/** 默认链接额外接住 NavMain 通过 Slot 透传的 `aria-current` */
-interface SidebarLinkSlotProps extends DashboardSidebarLinkProps {
-  'aria-current'?: 'page' | undefined
-}
-
-/**
- * 默认链接：普通 `<a href>`，不把任何路由库带进 common。
- *
- * `forwardRef` 与属性透传都是必需的：它同时作为 NavMain 的链接组件被 Slot 使用，
- * 丢掉 ref 或属性会让高亮与键盘焦点失效。调用方自己传 `linkComponent` 时同理。
- */
-const DefaultSidebarLink = forwardRef<HTMLAnchorElement, SidebarLinkSlotProps>(
-  function DefaultSidebarLink(props, ref) {
-    const { to, children, ...rest } = props
-    return (
-      <a {...rest} ref={ref} href={to}>
-        {children}
-      </a>
-    )
-  },
-)
 
 /** 品牌区行高与 account/notice 现有实现一致 */
 const BRAND_LINK_CLASS =
@@ -91,7 +64,7 @@ const BRAND_LINK_CLASS =
  * 五个 console 应用的侧栏结构相同、差异集中在「品牌区」「搜索入口」「底部入口」
  * 三处，所以这里只留骨架 + 三个插槽，组件自身不读用户、不发请求、不碰路由。
  *
- * 必须渲染在 `SidebarProvider` 内（`NavMain` → `SidebarMenuButton` 依赖侧栏上下文）。
+ * 必须渲染在 `SidebarProvider` 内（侧栏导航 → `SidebarMenuButton` 依赖侧栏上下文）。
  */
 export function DashboardSidebar(props: DashboardSidebarProps) {
   const {
@@ -102,9 +75,10 @@ export function DashboardSidebar(props: DashboardSidebarProps) {
     footer,
     search,
     can,
+    activePath,
     collapsible = false,
     collapsedStorageKey,
-    linkComponent = DefaultSidebarLink,
+    linkComponent = DefaultNavigationLink,
     variant = 'sidebar',
     className,
   } = props
@@ -134,8 +108,9 @@ export function DashboardSidebar(props: DashboardSidebarProps) {
       </SidebarHeader>
       {search}
       <SidebarContent>
-        <NavMain
+        <DashboardSidebarNavigation
           groups={groups}
+          activePath={activePath}
           can={can}
           collapsible={collapsible}
           collapsedStorageKey={collapsedStorageKey}

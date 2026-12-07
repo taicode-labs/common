@@ -1,11 +1,14 @@
-import { forwardRef, useEffect, useMemo, useState } from 'react'
-import type { ComponentType, ReactNode } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import type { ReactNode } from 'react'
 import { ChevronRightIcon } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { Collapsible } from 'radix-ui'
 
 import { useTranslate } from '../../core/use-translate.js'
+import { useRoutePath } from '../../core/router.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
+import { DefaultNavigationLink } from '../navigation-link/index.js'
+import type { NavigationLinkComponent } from '../navigation-link/index.js'
 import { isActivePath, normalizeActivePath } from './is-active-path.js'
 import {
   SidebarGroup,
@@ -23,7 +26,7 @@ import {
  * `url` 是不含 locale 前缀的站内路径，由 `linkComponent` 负责补前缀；
  * `operation` 只是透传给 `can` 的凭据，本模块不解释它。
  */
-export interface NavItem {
+export interface NavigationItem {
   title: string
   url: string
   icon?: LucideIcon
@@ -34,24 +37,17 @@ export interface NavItem {
   exact?: boolean
 }
 
-export interface NavGroup {
+export interface NavigationGroup {
   key?: string
   title?: string
-  items: readonly NavItem[]
+  items: readonly NavigationItem[]
 }
 
-export interface NavLinkProps {
-  to: string
-  children: ReactNode
-  className?: string
-  'aria-current'?: 'page' | undefined
-}
-
-export interface NavMainProps {
+export interface DashboardSidebarNavigationProps {
   /** 二选一：分组或平铺 */
-  groups?: readonly NavGroup[]
-  items?: readonly NavItem[]
-  /** 规范化后的当前路径（不含 locale 前缀）；不传则用 window.location.pathname 兜底 */
+  groups?: readonly NavigationGroup[]
+  items?: readonly NavigationItem[]
+  /** 规范化后的当前路径（不含 locale 前缀）；不传时读取路由内核的当前路径 */
   activePath?: string
   /** 权限过滤；默认不过滤 */
   can?: (operation: string | undefined) => boolean
@@ -65,7 +61,7 @@ export interface NavMainProps {
    * `className`（高亮样式）、`data-*`、`aria-*`、事件处理器与 ref 一起交给子元素，
    * 丢掉 ref 会让 tooltip 与键盘焦点拿不到真实节点。
    */
-  linkComponent?: ComponentType<NavLinkProps>
+  linkComponent?: NavigationLinkComponent
   className?: string
 }
 
@@ -77,27 +73,11 @@ const messages = {
   'en-US': { collapsed_hint: 'Groups collapsed — click a title to expand' },
 }
 
-function resolveGroupKey(group: NavGroup, index: number): string {
+function resolveGroupKey(group: NavigationGroup, index: number): string {
   if (group.key !== undefined) return group.key
   if (group.title !== undefined) return group.title
   return group.items.map(item => item.title).join('-') || String(index)
 }
-
-/**
- * 默认链接：普通 `<a href>`，不把任何路由库带进 common。
- *
- * `forwardRef` 与属性透传都是必需的：侧栏原语把 `className`（高亮/悬停样式）、
- * `data-active`、`aria-current` 以及 ref 一并交给子元素，丢掉 ref 就会让
- * tooltip 与键盘焦点拿不到真实节点。调用方自己传 `linkComponent` 时同理。
- */
-const DefaultNavLink = forwardRef<HTMLAnchorElement, NavLinkProps>(function DefaultNavLink(props, ref) {
-  const { to, children, ...rest } = props
-  return (
-    <a {...rest} ref={ref} href={to}>
-      {children}
-    </a>
-  )
-})
 
 function readCollapsed(key: string): readonly string[] {
   try {
@@ -120,18 +100,18 @@ function writeCollapsed(key: string, collapsed: readonly string[]): void {
   }
 }
 
-interface NavMainGroupProps {
-  group: NavGroup
+interface DashboardSidebarNavigationGroupProps {
+  group: NavigationGroup
   groupKey: string
-  items: readonly NavItem[]
+  items: readonly NavigationItem[]
   activePath: string
-  linkComponent: ComponentType<NavLinkProps>
+  linkComponent: NavigationLinkComponent
   collapsible: boolean
   open: boolean
   onOpenChange: (groupKey: string, next: boolean) => void
 }
 
-function NavMainGroup(params: NavMainGroupProps) {
+function DashboardSidebarNavigationGroup(params: DashboardSidebarNavigationGroupProps) {
   const { group, groupKey, items, activePath, linkComponent, collapsible, open, onOpenChange } = params
   const Link = linkComponent
 
@@ -201,7 +181,11 @@ function NavMainGroup(params: NavMainGroupProps) {
  *
  * 必须渲染在 `SidebarProvider` 内（`SidebarMenuButton` 依赖侧栏上下文）。
  */
-export function NavMain(props: NavMainProps) {
+interface DashboardSidebarNavigationViewProps extends DashboardSidebarNavigationProps {
+  readonly activePath: string
+}
+
+function DashboardSidebarNavigationView(props: DashboardSidebarNavigationViewProps) {
   const {
     groups,
     items,
@@ -209,12 +193,12 @@ export function NavMain(props: NavMainProps) {
     can,
     collapsible = false,
     collapsedStorageKey = DEFAULT_COLLAPSED_STORAGE_KEY,
-    linkComponent = DefaultNavLink,
+    linkComponent = DefaultNavigationLink,
     className,
   } = props
   const t = useTranslate(messages)
 
-  const resolvedGroups = useMemo<readonly NavGroup[]>(() => {
+  const resolvedGroups = useMemo<readonly NavigationGroup[]>(() => {
     if (groups !== undefined && groups.length > 0) return groups
     if (items !== undefined && items.length > 0) return [{ items }]
     return []
@@ -230,9 +214,7 @@ export function NavMain(props: NavMainProps) {
       .filter(entry => entry.items.length > 0)
   }, [can, resolvedGroups])
 
-  const activePath = normalizeActivePath(
-    activePathProp ?? (typeof window === 'undefined' ? '/' : window.location.pathname),
-  )
+  const activePath = normalizeActivePath(activePathProp)
 
   const [collapsed, setCollapsed] = useState<readonly string[]>(() => readCollapsed(collapsedStorageKey))
 
@@ -253,7 +235,7 @@ export function NavMain(props: NavMainProps) {
     <SidebarGroup className={className}>
       <SidebarGroupContent className="flex flex-col">
         {visibleGroups.map(entry => (
-          <NavMainGroup
+          <DashboardSidebarNavigationGroup
             key={entry.groupKey}
             group={entry.group}
             groupKey={entry.groupKey}
@@ -271,4 +253,16 @@ export function NavMain(props: NavMainProps) {
       </SidebarGroupContent>
     </SidebarGroup>
   )
+}
+
+/** 默认从内核读取当前路径；显式传入 `activePath` 时用于独立预览或测试 */
+export function DashboardSidebarNavigation(props: DashboardSidebarNavigationProps) {
+  if (props.activePath !== undefined) {
+    return <DashboardSidebarNavigationView {...props} activePath={props.activePath} />
+  }
+  return <RouteAwareDashboardSidebarNavigation {...props} />
+}
+
+function RouteAwareDashboardSidebarNavigation(props: DashboardSidebarNavigationProps) {
+  return <DashboardSidebarNavigationView {...props} activePath={useRoutePath()} />
 }

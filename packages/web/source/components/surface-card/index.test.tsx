@@ -47,6 +47,20 @@ describe('SurfaceCard', () => {
     expect(screen.getByText('内容')).toHaveClass('px-4', 'py-4')
   })
 
+  it('没有标题需求时不渲染空的 SurfaceCardHeader', () => {
+    const { container } = render(
+      <SurfaceCard>
+        <p>内容</p>
+      </SurfaceCard>,
+    )
+
+    const body = screen.getByText('内容').parentElement
+    expect(container.querySelector('[data-slot="surface-card-header"]')).not.toBeInTheDocument()
+    expect(body).toHaveAttribute('data-slot', 'surface-card-body')
+    expect(body).not.toHaveClass('-mt-2', 'rounded-t-(--radius-ui-lg)')
+    expect(body).toHaveClass('px-4', 'py-4')
+  })
+
   it('独立内容卡使用公共内边距，不在业务侧重复间距类', () => {
     const { container } = render(
       <>

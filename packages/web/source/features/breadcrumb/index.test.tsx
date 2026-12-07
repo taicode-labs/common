@@ -4,7 +4,7 @@ import { useEffect } from 'react'
 import type { ReactNode } from 'react'
 import { describe, expect, it } from 'vitest'
 
-import { Breadcrumb, BreadcrumbProvider, useBreadcrumbContext } from './index.js'
+import { BreadcrumbOverride, BreadcrumbProvider, useBreadcrumbContext } from './index.js'
 
 interface ProbeProps {
   label: string
@@ -26,7 +26,7 @@ function Probe(props: ProbeProps) {
   )
 }
 
-/** 直接改写 items 的写入方，模拟「布局层」等非 Breadcrumb 的消费者 */
+/** 直接改写 items 的写入方，模拟「布局层」等非 BreadcrumbOverride 的消费者 */
 function LayoutWriter() {
   const { setItems } = useBreadcrumbContext()
 
@@ -74,11 +74,11 @@ describe('BreadcrumbProvider / useBreadcrumbContext', () => {
   })
 })
 
-describe('Breadcrumb 挂载 / 卸载', () => {
+describe('BreadcrumbOverride 挂载 / 卸载', () => {
   it('挂载时写入 items 与 description，卸载后复原', () => {
     const { rerender } = render(
       <Dashboard
-        declared={<Breadcrumb items={[{ label: '用户管理' }, { label: '张三' }]} description="该用户的详情" />}
+        declared={<BreadcrumbOverride items={[{ label: '用户管理' }, { label: '张三' }]} description="该用户的详情" />}
       />,
     )
 
@@ -92,10 +92,10 @@ describe('Breadcrumb 挂载 / 卸载', () => {
   })
 
   it('连续切换不同声明时不残留上一条', () => {
-    const { rerender } = render(<Dashboard declared={<Breadcrumb items={[{ label: '通知' }]} />} />)
+    const { rerender } = render(<Dashboard declared={<BreadcrumbOverride items={[{ label: '通知' }]} />} />)
     expect(itemsText()).toBe('通知')
 
-    rerender(<Dashboard declared={<Breadcrumb items={[{ label: '发布' }, { label: 'v1.2.0' }]} />} />)
+    rerender(<Dashboard declared={<BreadcrumbOverride items={[{ label: '发布' }, { label: 'v1.2.0' }]} />} />)
     expect(itemsText()).toBe('发布/v1.2.0')
 
     rerender(<Dashboard />)
@@ -106,8 +106,8 @@ describe('Breadcrumb 挂载 / 卸载', () => {
     const tree = (withInner: boolean) => (
       <BreadcrumbProvider>
         <Probe label="main" />
-        <Breadcrumb items={[{ label: '外层' }]} />
-        {withInner ? <Breadcrumb items={[{ label: '内层' }]} /> : null}
+        <BreadcrumbOverride items={[{ label: '外层' }]} />
+        {withInner ? <BreadcrumbOverride items={[{ label: '内层' }]} /> : null}
       </BreadcrumbProvider>
     )
 
@@ -125,7 +125,7 @@ describe('Breadcrumb 挂载 / 卸载', () => {
     const tree = (withDeclared: boolean, withWriter: boolean) => (
       <BreadcrumbProvider>
         <Probe label="main" />
-        {withDeclared ? <Breadcrumb items={[{ label: '页面声明' }]} /> : null}
+        {withDeclared ? <BreadcrumbOverride items={[{ label: '页面声明' }]} /> : null}
         {withWriter ? <LayoutWriter /> : null}
       </BreadcrumbProvider>
     )
@@ -142,10 +142,10 @@ describe('Breadcrumb 挂载 / 卸载', () => {
   })
 
   it('items 内容不变但引用变化时不重挂（内联数组的常见形态）', () => {
-    const { rerender } = render(<Dashboard declared={<Breadcrumb items={[{ label: '同名页' }]} />} />)
+    const { rerender } = render(<Dashboard declared={<BreadcrumbOverride items={[{ label: '同名页' }]} />} />)
     expect(itemsText()).toBe('同名页')
 
-    rerender(<Dashboard declared={<Breadcrumb items={[{ label: '同名页' }]} />} />)
+    rerender(<Dashboard declared={<BreadcrumbOverride items={[{ label: '同名页' }]} />} />)
     expect(itemsText()).toBe('同名页')
   })
 })

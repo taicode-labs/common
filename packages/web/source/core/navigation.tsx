@@ -1,9 +1,9 @@
-import { useCallback } from 'react'
+import { forwardRef, useCallback } from 'react'
 
 import { useCore } from './router.js'
 
 import type { WebAppRoute, WebRouteTarget } from './route.js'
-import type { AnchorHTMLAttributes, MouseEvent, ReactElement } from 'react'
+import type { AnchorHTMLAttributes, ForwardedRef, MouseEvent, ReactElement, RefAttributes } from 'react'
 
 /**
  * 导航目标的运行时形状：泛型在类型层把 `to` / `params` / `search` 绑到路由声明上，
@@ -52,11 +52,12 @@ export type WebLinkProps<Routes extends readonly WebAppRoute[]> =
  * 修饰键、中键、`target` 非 `_self` 时不拦截，保留浏览器的新标签页 / 下载等默认行为。
  *
  * ```tsx
- * <Link to="/manage/events/:id" params={{ id: event.id }}>查看</Link>
+ * <Link to="/manage/events/detail" search={{ eventId: event.id }}>查看</Link>
  * ```
  */
-export function Link<Routes extends readonly WebAppRoute[] = readonly WebAppRoute[]>(
+function LinkView<Routes extends readonly WebAppRoute[] = readonly WebAppRoute[]>(
   props: WebLinkProps<Routes>,
+  ref: ForwardedRef<HTMLAnchorElement>,
 ): ReactElement {
   const {
     to,
@@ -83,5 +84,9 @@ export function Link<Routes extends readonly WebAppRoute[] = readonly WebAppRout
     router.navigate(to, { params, search, hash, replace: replace === true })
   }
 
-  return <a {...rest} href={href} target={target} onClick={handleClick}>{children}</a>
+  return <a {...rest} ref={ref} href={href} target={target} onClick={handleClick}>{children}</a>
 }
+
+export const Link = forwardRef(LinkView) as <Routes extends readonly WebAppRoute[] = readonly WebAppRoute[]>(
+  props: WebLinkProps<Routes> & RefAttributes<HTMLAnchorElement>,
+) => ReactElement

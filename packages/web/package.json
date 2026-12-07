@@ -1,6 +1,6 @@
 {
   "name": "@taicode/common-web",
-  "version": "4.0.0-beta.88",
+  "version": "4.0.0-beta.106",
   "author": "Alain",
   "license": "ISC",
   "description": "",
@@ -45,6 +45,18 @@
     "./components/dashboard-sidebar": {
       "types": "./output/components/dashboard-sidebar/index.d.ts",
       "default": "./output/components/dashboard-sidebar/index.js"
+    },
+    "./components/dashboard-header-user-menu": {
+      "types": "./output/components/dashboard-header-user-menu/index.d.ts",
+      "default": "./output/components/dashboard-header-user-menu/index.js"
+    },
+    "./components/dashboard-sidebar-navigation": {
+      "types": "./output/components/dashboard-sidebar-navigation/index.d.ts",
+      "default": "./output/components/dashboard-sidebar-navigation/index.js"
+    },
+    "./components/dashboard-sidebar-user-menu": {
+      "types": "./output/components/dashboard-sidebar-user-menu/index.d.ts",
+      "default": "./output/components/dashboard-sidebar-user-menu/index.js"
     },
     "./components/dashboard-site-header": {
       "types": "./output/components/dashboard-site-header/index.d.ts",
@@ -122,13 +134,9 @@
       "types": "./output/components/loading-button/index.d.ts",
       "default": "./output/components/loading-button/index.js"
     },
-    "./components/nav-main": {
-      "types": "./output/components/nav-main/index.d.ts",
-      "default": "./output/components/nav-main/index.js"
-    },
-    "./components/nav-user": {
-      "types": "./output/components/nav-user/index.d.ts",
-      "default": "./output/components/nav-user/index.js"
+    "./components/navigation-link": {
+      "types": "./output/components/navigation-link/index.d.ts",
+      "default": "./output/components/navigation-link/index.js"
     },
     "./components/offline-indicator": {
       "types": "./output/components/offline-indicator/index.d.ts",
@@ -165,10 +173,6 @@
     "./components/toaster": {
       "types": "./output/components/toaster/index.d.ts",
       "default": "./output/components/toaster/index.js"
-    },
-    "./components/user-nav": {
-      "types": "./output/components/user-nav/index.d.ts",
-      "default": "./output/components/user-nav/index.js"
     },
     "./components/user-search": {
       "types": "./output/components/user-search/index.d.ts",
@@ -289,6 +293,10 @@
     "./layout/dashboard": {
       "types": "./output/layout/dashboard/index.d.ts",
       "default": "./output/layout/dashboard/index.js"
+    },
+    "./layout/user-workspace": {
+      "types": "./output/layout/user-workspace/index.d.ts",
+      "default": "./output/layout/user-workspace/index.js"
     }
   },
   "files": [

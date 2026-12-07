@@ -70,6 +70,10 @@ export type {
   WebPageRouteInput,
   WebRedirectRouteInput,
   WebRouteBase,
+  WebRouteBreadcrumb,
+  WebRouteBreadcrumbContext,
+  WebRouteBreadcrumbItem,
+  WebRouteBreadcrumbResult,
   WebRouteComponent,
   WebRouteComponentProps,
   WebRouteComponentRef,
@@ -87,6 +91,7 @@ export type {
   WebRouteRedirectMatch,
   WebRouteSummary,
   WebRouteTarget,
+  WebRouteTrailEntry,
 } from './route.js'
 
 export type {
@@ -194,7 +199,7 @@ export type {
   PlatformStorage,
 } from './platform.js'
 
-export { useCore, usePlatform, useRouteMatch, useRoutePath } from './router.js'
+export { useCore, useOptionalCore, usePlatform, useRouteMatch, useRoutePath } from './router.js'
 export type {
   WebCore,
   WebHrefOptions,

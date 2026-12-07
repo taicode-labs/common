@@ -1,22 +1,31 @@
 import '@testing-library/jest-dom/vitest'
-import { render, screen } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { act, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { forwardRef } from 'react'
 
-import type { NavItem } from '../../components/nav-main/index.js'
+import { defineWeb } from '../../core/app.js'
+import { mountWebApp } from '../../core/mount.js'
+import { browserPlatform } from '../../core/platform.js'
+import { defineRoute } from '../../core/route.js'
+import type { NavigationItem } from '../../components/dashboard-sidebar-navigation/index.js'
+import type { NavigationLinkProps } from '../../components/navigation-link/index.js'
 import { AppUserLayout } from './index.js'
-import type { AppUserLayoutLinkProps } from './index.js'
 
-const navItems: readonly NavItem[] = [
+const navItems: readonly NavigationItem[] = [
   { title: '概览', url: '/overview' },
   { title: '订单', url: '/orders' },
 ]
+
+afterEach(() => {
+  window.history.replaceState({}, '', '/')
+  document.body.replaceChildren()
+})
 
 /** 记录渲染过的目标路径，用来断言 linkComponent 接管了所有链接 */
 function makeLinkRecorder() {
   const tos: string[] = []
 
-  const Link = forwardRef<HTMLAnchorElement, AppUserLayoutLinkProps>(function Link(props, ref) {
+  const Link = forwardRef<HTMLAnchorElement, NavigationLinkProps>(function Link(props, ref) {
     tos.push(props.to)
     // aria-current 也要转发，否则高亮态落不到真实节点上
     return (
@@ -52,7 +61,7 @@ function activeHrefs(): string[] {
 describe('AppUserLayout', () => {
   it("variant='minimal' 与 'standard' 产出不同顶栏形态", () => {
     const minimal = render(
-      <AppUserLayout brand={<span>ACME</span>} navItems={navItems}>内容</AppUserLayout>,
+      <AppUserLayout brand={<span>ACME</span>} navItems={navItems} activePath="/">内容</AppUserLayout>,
     )
     // floating：外层是浮层（py-3），内层导航条是圆角胶囊
     expect(headerOf(minimal.container)).toHaveClass('py-3')
@@ -60,7 +69,7 @@ describe('AppUserLayout', () => {
     minimal.unmount()
 
     const standard = render(
-      <AppUserLayout brand={<span>ACME</span>} variant="standard" navItems={navItems}>内容</AppUserLayout>,
+      <AppUserLayout brand={<span>ACME</span>} variant="standard" navItems={navItems} activePath="/">内容</AppUserLayout>,
     )
     // standard：整条顶栏带下边框，导航条不再是胶囊
     expect(headerOf(standard.container)).toHaveClass('border-b')
@@ -73,6 +82,7 @@ describe('AppUserLayout', () => {
     render(
       <AppUserLayout
         brand={<span>ACME</span>}
+        activePath="/"
         onSignIn={onSignIn}
         userNav={<span data-testid="user-menu">张三</span>}
       >
@@ -89,7 +99,7 @@ describe('AppUserLayout', () => {
     const onSignIn = vi.fn()
 
     render(
-      <AppUserLayout brand={<span>ACME</span>} onSignIn={onSignIn}>
+      <AppUserLayout brand={<span>ACME</span>} activePath="/" onSignIn={onSignIn}>
         内容
       </AppUserLayout>,
     )
@@ -104,14 +114,14 @@ describe('AppUserLayout', () => {
     const { Link, tos } = makeLinkRecorder()
 
     render(
-      <AppUserLayout brand={<span>ACME</span>} navItems={navItems} linkComponent={Link}>
+      <AppUserLayout brand={<span>ACME</span>} navItems={navItems} activePath="/" linkComponent={Link}>
         内容
       </AppUserLayout>,
     )
 
     // 品牌链接先渲染，默认 '/'
     expect(tos[0]).toBe('/')
-    // 顶栏导航走同一份 linkComponent，而不是侧栏的 NavMain
+    // 顶栏导航走同一份 linkComponent，而不是侧栏的 DashboardSidebarNavigation
     expect(tos).toContain('/overview')
     expect(tos).toContain('/orders')
     expect(screen.getByRole('link', { name: '订单' })).toHaveAttribute('href', '/orders')
@@ -119,7 +129,7 @@ describe('AppUserLayout', () => {
 
   it('navItems 为空时不渲染导航', () => {
     const { container } = render(
-      <AppUserLayout brand={<span>ACME</span>}>内容</AppUserLayout>,
+      <AppUserLayout brand={<span>ACME</span>} activePath="/">内容</AppUserLayout>,
     )
 
     expect(screen.queryByRole('link', { name: '概览' })).not.toBeInTheDocument()
@@ -129,18 +139,18 @@ describe('AppUserLayout', () => {
 
   it("contentMaxWidth='6xl' 产出 max-w-6xl；默认 full 不加限制", () => {
     const limited = render(
-      <AppUserLayout brand={<span>ACME</span>} contentMaxWidth="6xl">内容</AppUserLayout>,
+      <AppUserLayout brand={<span>ACME</span>} activePath="/" contentMaxWidth="6xl">内容</AppUserLayout>,
     )
     expect(limited.container.querySelector('main')).toHaveClass('max-w-6xl')
     limited.unmount()
 
-    const full = render(<AppUserLayout brand={<span>ACME</span>}>内容</AppUserLayout>)
+    const full = render(<AppUserLayout brand={<span>ACME</span>} activePath="/">内容</AppUserLayout>)
     expect(full.container.querySelector('main')?.className).not.toMatch(/max-w-/)
   })
 
   it('footer 透传给 AppLayout', () => {
     render(
-      <AppUserLayout brand={<span>ACME</span>} footer={<p>© ACME</p>}>
+      <AppUserLayout brand={<span>ACME</span>} activePath="/" footer={<p>© ACME</p>}>
         内容
       </AppUserLayout>,
     )
@@ -151,7 +161,7 @@ describe('AppUserLayout', () => {
 
 describe('AppUserLayout 顶栏高亮', () => {
   // 根路径 + 父项 + 子项 + 只是前缀相同的兄弟
-  const nestedItems: readonly NavItem[] = [
+  const nestedItems: readonly NavigationItem[] = [
     { title: '首页', url: '/' },
     { title: '管理', url: '/manage' },
     { title: '产品', url: '/manage/products' },
@@ -165,7 +175,7 @@ describe('AppUserLayout 顶栏高亮', () => {
       </AppUserLayout>,
     )
 
-    // 与 NavMain 同一口径：父路径保持高亮，`/` 与 `/management` 不跟着亮
+    // 与 DashboardSidebarNavigation 同一口径：父路径保持高亮，`/` 与 `/management` 不跟着亮
     expect(activeHrefs()).toEqual(['/manage', '/manage/products'])
     // 命中项带上与侧栏高亮同一组 token 的样式
     expect(screen.getByRole('link', { name: '管理' })).toHaveClass('bg-sidebar-accent')
@@ -182,15 +192,24 @@ describe('AppUserLayout 顶栏高亮', () => {
     expect(activeHrefs()).toEqual(['/'])
   })
 
-  it('不传 activePath 时没有任何高亮', () => {
-    const { container } = render(
-      <AppUserLayout brand={<span>ACME</span>} navItems={nestedItems}>
-        内容
-      </AppUserLayout>,
-    )
+  it('不传 activePath 时从路由内核读取当前路径', async () => {
+    window.history.replaceState({}, '', '/manage/products')
+    const container = document.createElement('div')
+    document.body.append(container)
+    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
+      routes: [defineRoute({
+        path: '/manage/products',
+        title: '产品',
+        component: () => (
+          <AppUserLayout brand={<span>ACME</span>} navItems={nestedItems}>
+            内容
+          </AppUserLayout>
+        ),
+      })],
+    }), { container, env: {} }))
 
-    expect(activeHrefs()).toEqual([])
-    expect(container.querySelectorAll('[aria-current]')).toHaveLength(0)
+    expect(activeHrefs()).toEqual(['/manage', '/manage/products'])
+    await act(async () => { await mount.unmount() })
   })
 
   it('末尾斜杠与 locale 前缀都归一后再判定', () => {

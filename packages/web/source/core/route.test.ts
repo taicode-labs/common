@@ -119,10 +119,11 @@ describe('defineRoute 校验', () => {
       .toThrow('必须是 React 组件或 React.lazy 的结果')
   })
 
-  it('有 component 的节点不能再声明 index 子路由', () => {
+  it('只有 index 路径不能再声明 index 子路由，布局页可以承载 index', () => {
     const index = defineRoute({ path: '', title: '概览', component: Page })
-    expect(() => defineRoute({ path: '/manage', title: '管理', component: Page, children: [index] }))
+    expect(() => defineRoute({ path: '', title: '管理', component: Page, children: [index] }))
       .toThrow('子路由不能再声明')
+    expect(() => defineRoute({ path: '/manage', title: '管理', component: Page, children: [index] })).not.toThrow()
   })
 
   it('children 必须是 defineRoute 的产物', () => {
@@ -148,6 +149,13 @@ describe('defineRoute 校验', () => {
       .toThrow('search 必须是 WebSearchSchema')
     expect(() => defineRoute({ path: '/x', title: 'X', component: Page, meta: [] } as never))
       .toThrow('meta 必须是对象')
+  })
+
+  it('breadcrumb 只接受字符串、false 或函数', () => {
+    expect(() => defineRoute({ path: '/x', title: 'X', component: Page, breadcrumb: '' }))
+      .toThrow('breadcrumb 不能为空字符串')
+    expect(() => defineRoute({ path: '/x', title: 'X', component: Page, breadcrumb: {} } as never))
+      .toThrow('breadcrumb 必须是字符串、false 或函数')
   })
 })
 
@@ -184,6 +192,9 @@ describe('planRoutes', () => {
     expect(detail?.ownParamKeys).toEqual(['id'])
     expect(detail?.meta).toEqual({ requiresAuth: false, permission: 'users:list' })
     expect(detail?.chain.map((route) => route.title)).toEqual(['管理', '用户', '详情'])
+    expect(detail?.trail.map((entry) => entry.path))
+      .toEqual(['/manage', '/manage/users', '/manage/users/:id'])
+    expect(detail?.trail.map((entry) => entry.title)).toEqual(['管理', '用户', '详情'])
   })
 
   it('index 子路由落回父路径，相对路径是 /', () => {
@@ -194,6 +205,20 @@ describe('planRoutes', () => {
 
     const [node] = planRoutes([group])
     expect(node?.children[0]?.fullPath).toBe('/manage')
+    expect(node?.children[0]?.relative).toBe('/')
+  })
+
+  it('布局页可以承载自己的 index 页面', () => {
+    const layout = defineRoute({
+      path: '/:locale?',
+      title: '外壳',
+      component: Page,
+      children: [defineRoute({ path: '', title: '首页', component: Page })],
+    })
+
+    const [node] = planRoutes([layout])
+    expect(node?.kind).toBe('page')
+    expect(node?.children[0]?.fullPath).toBe('/:locale?')
     expect(node?.children[0]?.relative).toBe('/')
   })
 

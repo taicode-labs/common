@@ -1,17 +1,15 @@
 import '@testing-library/jest-dom/vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
-import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import type { ReactNode } from 'react'
 
-import { Breadcrumb, BreadcrumbProvider } from '../../features/breadcrumb/index.js'
-import type { BreadcrumbItem } from '../../features/breadcrumb/index.js'
+import { defineWeb } from '../../core/app.js'
+import { mountWebApp } from '../../core/mount.js'
+import { browserPlatform } from '../../core/platform.js'
+import { defineRoute } from '../../core/route.js'
+import { defineSearch, searchField } from '../../core/search.js'
+import { BreadcrumbOverride, BreadcrumbProvider } from '../../features/breadcrumb/index.js'
 import { DashboardBreadcrumb } from './index.js'
-import type { DashboardBreadcrumbLinkProps } from './index.js'
-
-const home: BreadcrumbItem = { label: '首页', to: '/' }
-
-const sections: Record<string, string> = { manage: '管理', users: '用户', detail: '详情' }
-const resolveSection = (section: string) => sections[section]
 
 beforeAll(() => {
   // Radix 的弹层在 jsdom 下需要这几个 Pointer Events API，jsdom 没有实现
@@ -27,159 +25,187 @@ beforeAll(() => {
   }
 })
 
-function renderBreadcrumb(node: ReactNode) {
-  return render(<BreadcrumbProvider>{node}</BreadcrumbProvider>)
+afterEach(() => {
+  window.history.replaceState({}, '', '/')
+  document.body.replaceChildren()
+})
+
+function translated(title: string): string {
+  return ({
+    'routes.users': '用户',
+    'routes.user_detail': '用户详情',
+    'routes.override': '覆盖页',
+  } as Record<string, string>)[title] ?? title
+}
+
+interface BreadcrumbHostProps {
+  readonly children?: ReactNode
+}
+
+function BreadcrumbHost(props: BreadcrumbHostProps) {
+  return (
+    <BreadcrumbProvider>
+      <DashboardBreadcrumb translateTitle={translated} />
+      {props.children}
+    </BreadcrumbProvider>
+  )
+}
+
+function DetailPage() {
+  return <BreadcrumbHost><main>detail</main></BreadcrumbHost>
+}
+
+function ListPage() {
+  return <BreadcrumbHost><main>list</main></BreadcrumbHost>
+}
+
+function OverridePage() {
+  return (
+    <BreadcrumbProvider>
+      <BreadcrumbOverride
+        items={[
+          { label: '自定义首页', to: '/custom' },
+          { label: '自定义当前页' },
+        ]}
+        description="覆盖页说明"
+      />
+      <DashboardBreadcrumb />
+    </BreadcrumbProvider>
+  )
+}
+
+function MenuPage() {
+  return (
+    <BreadcrumbProvider>
+      <BreadcrumbOverride
+        items={[
+          {
+            label: '生产环境',
+            menuLabel: '切换环境',
+            menu: <button type="button">测试环境</button>,
+          },
+          { label: '当前页' },
+        ]}
+      />
+      <DashboardBreadcrumb />
+    </BreadcrumbProvider>
+  )
+}
+
+const routes = [
+  defineRoute({
+    path: '/:locale?',
+    children: [
+      defineRoute({
+        path: 'manage',
+        title: '管理',
+        breadcrumb: false,
+        children: [
+          defineRoute({
+            path: 'users',
+            title: 'routes.users',
+            search: defineSearch({
+              userId: searchField.string({ optional: true }),
+              tab: searchField.enum(['profile', 'activity'], { default: 'profile' }),
+            }),
+            children: [
+              defineRoute({
+                path: '',
+                title: 'routes.users',
+                search: defineSearch({
+                  userId: searchField.string({ optional: true }),
+                  tab: searchField.enum(['profile', 'activity'], { default: 'profile' }),
+                }),
+                component: ListPage,
+              }),
+              defineRoute({
+                path: 'detail',
+                title: 'routes.user_detail',
+                search: defineSearch({
+                  userId: searchField.string({ optional: true }),
+                }),
+                breadcrumb: ({ search }) => ({
+                  label: `用户 ${(search as { userId?: string }).userId ?? ''}`,
+                }),
+                component: DetailPage,
+              }),
+            ],
+          }),
+        ],
+      }),
+      defineRoute({ path: 'override', title: 'routes.override', component: OverridePage }),
+      defineRoute({ path: 'menu', title: '环境', component: MenuPage }),
+    ],
+  }),
+]
+
+async function mountAt(path: string) {
+  window.history.replaceState({}, '', path)
+  const container = document.createElement('div')
+  document.body.append(container)
+  const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
+    routes,
+  }), { container, env: {} }))
+  return { container, mount }
 }
 
 describe('DashboardBreadcrumb', () => {
-  it('没有 context items 时按 path 推导，最后一项是当前页且不可点击', () => {
-    renderBreadcrumb(
-      <DashboardBreadcrumb path="/manage/users" home={home} resolveSection={resolveSection} />,
-    )
+  it('从路由 trail 自动生成标题、locale 链接、动态末项，并把实体 query 带到祖先', async () => {
+    const { mount } = await mountAt('/zh-CN/manage/users/detail?userId=42&tab=activity')
 
     const nav = screen.getByRole('navigation', { name: '面包屑' })
-    const listItems = nav.querySelectorAll('li')
-    expect(listItems).toHaveLength(3)
-    expect(listItems[0]).toHaveTextContent('首页')
-    expect(listItems[1]).toHaveTextContent('管理')
-    expect(listItems[2]).toHaveTextContent('用户')
+    expect(nav.querySelectorAll('li')).toHaveLength(2)
+    expect(screen.getByRole('link', { name: '用户' }))
+      .toHaveAttribute('href', '/zh-CN/manage/users?userId=42&tab=activity')
+    expect(screen.getByText('用户 42')).toHaveAttribute('aria-current', 'page')
+    expect(screen.queryByText('管理')).toBeNull()
 
-    // 中间项可点击
-    const middleLink = screen.getByRole('link', { name: '管理' })
-    expect(middleLink).toHaveAttribute('href', '/manage')
-
-    // 最后一项：当前页标记，且不是链接
-    const current = screen.getByText('用户')
-    expect(current).toHaveAttribute('aria-current', 'page')
-    expect(current.closest('a')).toBeNull()
-    expect(screen.queryByRole('link', { name: '用户' })).toBeNull()
+    await act(async () => { await mount.unmount() })
   })
 
-  it('resolveSection 返回 undefined 时回退到原始段名', () => {
-    renderBreadcrumb(<DashboardBreadcrumb path="/unknown/segment" home={home} />)
-
-    expect(screen.getByText('unknown')).toBeInTheDocument()
-    expect(screen.getByText('segment')).toHaveAttribute('aria-current', 'page')
-  })
-
-  it('path 就是首页时只渲染首页一项', () => {
-    renderBreadcrumb(<DashboardBreadcrumb path="/" home={home} />)
+  it('分组与 index 页面共用路径时只保留最后一项', async () => {
+    const { mount } = await mountAt('/manage/users')
 
     const nav = screen.getByRole('navigation', { name: '面包屑' })
     expect(nav.querySelectorAll('li')).toHaveLength(1)
-    // 唯一一项也是当前页，不渲染成链接
-    expect(screen.queryByRole('link')).toBeNull()
-    expect(screen.getByText('首页')).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByText('用户')).toHaveAttribute('aria-current', 'page')
+
+    await act(async () => { await mount.unmount() })
   })
 
-  it('context 里有页面声明的 items 时优先使用 context', () => {
-    renderBreadcrumb(
-      <>
-        <Breadcrumb
-          items={[
-            { label: '自定义首页', to: '/custom' },
-            { label: '自定义当前页' },
-          ]}
-        />
-        <DashboardBreadcrumb path="/manage/users" home={home} resolveSection={resolveSection} />
-      </>,
-    )
+  it('BreadcrumbOverride 优先于自动路由项，并保留页面说明入口', async () => {
+    const { mount } = await mountAt('/override')
 
-    expect(screen.getByRole('link', { name: '自定义首页' })).toHaveAttribute('href', '/custom')
-    expect(screen.getByText('自定义当前页')).toHaveAttribute('aria-current', 'page')
-    // 自动推导的结果完全让位
-    expect(screen.queryByText('管理')).toBeNull()
-    expect(screen.queryByText('用户')).toBeNull()
+    await waitFor(() => {
+      expect(screen.getByRole('link', { name: '自定义首页' })).toBeInTheDocument()
+    })
+    expect(screen.getByText('自定义当前页').closest('button')).toHaveAttribute('aria-current', 'page')
+    expect(screen.queryByText('覆盖页')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: '查看当前页面说明' }))
+    expect(screen.getByText('覆盖页说明')).toBeInTheDocument()
+
+    await act(async () => { await mount.unmount() })
   })
 
-  it('menu 项渲染成触发器，点击后弹出菜单内容', () => {
-    renderBreadcrumb(
-      <>
-        <Breadcrumb
-          items={[
-            {
-              label: '生产环境',
-              menuLabel: '切换环境',
-              menu: <button type="button">测试环境</button>,
-            },
-            { label: '当前页' },
-          ]}
-        />
-        <DashboardBreadcrumb path="/" home={home} />
-      </>,
-    )
+  it('覆盖项支持菜单触发器', async () => {
+    const { mount } = await mountAt('/menu')
 
-    // 菜单项不是链接，而是带下拉箭头的按钮
-    const trigger = screen.getByRole('button', { name: '切换环境' })
-    expect(trigger).toHaveTextContent('生产环境')
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: '切换环境' })).toBeInTheDocument()
+    })
     expect(screen.queryByRole('button', { name: '测试环境' })).toBeNull()
 
-    fireEvent.click(trigger)
-
+    fireEvent.click(screen.getByRole('button', { name: '切换环境' }))
     expect(screen.getByRole('button', { name: '测试环境' })).toBeInTheDocument()
+
+    await act(async () => { await mount.unmount() })
   })
 
-  it('context 里带 description 时最后一项变成页面说明触发器', () => {
-    renderBreadcrumb(
-      <>
-        <Breadcrumb items={[{ label: '用户管理' }]} description="在这里管理所有用户。" />
-        <DashboardBreadcrumb path="/" home={home} />
-      </>,
-    )
+  it('默认使用内置无障碍名称', async () => {
+    const { mount } = await mountAt('/manage/users')
 
-    const trigger = screen.getByRole('button', { name: '查看当前页面说明' })
-    expect(screen.queryByText('在这里管理所有用户。')).toBeNull()
-
-    fireEvent.click(trigger)
-
-    expect(screen.getByText('在这里管理所有用户。')).toBeInTheDocument()
-  })
-
-  it('linkComponent 被调用并收到 to', () => {
-    const linkComponent = vi.fn((props: DashboardBreadcrumbLinkProps) => (
-      <a data-custom="1" href={props.to} className={props.className}>{props.children}</a>
-    ))
-
-    renderBreadcrumb(
-      <>
-        <Breadcrumb
-          items={[
-            { label: '用户列表', to: '/manage/users' },
-            { label: '详情页' },
-          ]}
-        />
-        <DashboardBreadcrumb path="/" home={home} linkComponent={linkComponent} />
-      </>,
-    )
-
-    expect(linkComponent).toHaveBeenCalledTimes(1)
-    expect(linkComponent.mock.calls[0]?.[0]).toMatchObject({ to: '/manage/users', children: '用户列表' })
-
-    const link = screen.getByRole('link', { name: '用户列表' })
-    expect(link).toHaveAttribute('data-custom', '1')
-    expect(link).toHaveAttribute('href', '/manage/users')
-  })
-
-  it('默认链接把 search 拼进 href', () => {
-    renderBreadcrumb(
-      <>
-        <Breadcrumb
-          items={[
-            { label: '用户列表', to: '/manage/users', search: { page: 2, status: 'active', empty: '' } },
-            { label: '详情页' },
-          ]}
-        />
-        <DashboardBreadcrumb path="/" home={home} />
-      </>,
-    )
-
-    expect(screen.getByRole('link', { name: '用户列表' }))
-      .toHaveAttribute('href', '/manage/users?page=2&status=active')
-  })
-
-  it('labels.ariaLabel 覆盖默认无障碍名称', () => {
-    renderBreadcrumb(<DashboardBreadcrumb path="/" home={home} labels={{ ariaLabel: '当前位置' }} />)
-
-    expect(screen.getByRole('navigation', { name: '当前位置' })).toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: '面包屑' })).toBeInTheDocument()
+    await act(async () => { await mount.unmount() })
   })
 })

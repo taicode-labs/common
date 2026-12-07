@@ -8,8 +8,24 @@
 
 - 先读取现有路由树、布局和页面邻近实现，再新增页面或 route guard。
 - 页面放在 `pages`，应用壳、导航和认证放在 `base`，跨页面状态放在明确的 service。
+- 用户态和管理态必须使用两棵路由树：`/manage/*` 只放管理页面并使用 `DashboardLayout`；
+  `/` 下的页面属于用户侧，登录后的工作台优先使用 `UserWorkspaceLayout`，公开站点使用
+  `AppUserLayout`。不得用角色判断把两种页面混在同一命名空间。
+- 浏览器路径只表达稳定的页面和功能分类。业务实体主键、运行 ID、版本、筛选、分页和视图
+  模式进入 typed route search，禁止新增 `/users/:id`、`/manage/projects/:projectId`
+  这类把未知值放在直达路径上的路由；详情功能使用静态子路径加具名 query，例如
+  `/manage/users/detail?userId=...`。
+- path 参数仅保留 locale、公开稳定 slug 等全局 URL 结构。参数名必须写全语义，禁止
+  `id`、`uid` 之类的泛化缩写。`defineRoute` 的 `search: defineSearch({...})` 是该页
+  query 的唯一契约，链接使用 `<Link search>` / `useNavigate({ search })`，不手拼查询串。
+- 面包屑由路由 `title` / `breadcrumb` 自动生成。动态实体文案在 `breadcrumb` 回调里从
+  typed search 派生；普通页面不得再手写一套页面级面包屑。只有名称来自接口、需要环境
+  菜单或页面说明时才使用 `BreadcrumbOverride`。
 - 页面展示权限与后端权限不是两套独立事实；优先从后端返回的权限能力生成 UI 可见性，路由守卫和按钮级检查保持同一权限契约。
 - 需要隐藏的页面不能只靠前端隐藏，后端必须继续执行授权校验。
+
+完整的 URL、路由树和验收规则见
+[`product/features/web-route-architecture.md`](../../../../product/features/web-route-architecture.md)。
 
 ## API 集成
 
@@ -57,7 +73,9 @@ if (result.isError()) {
 - 使用语义化 token，不要硬编码颜色来代表状态，例如 success、warning、danger 必须来自项目设计系统 token。
 - 图标按钮必须提供 `aria-label` 或可见文本；表单错误要关联字段，弹窗要接管焦点和关闭后恢复焦点。
 - 表格、表单和操作区必须保证窄屏和键盘操作可用；移动端优先时要重新设计操作列。
-- 复杂页面优先遵循项目已有 layout（DashboardLayout / LandingLayout / SignLayout），避免重复堆叠顶层结构。
+- 复杂页面优先遵循项目已有 layout（`UserWorkspaceLayout` / `AppUserLayout` /
+  `DashboardLayout` / `LandingLayout` / `SignLayout`），避免重复堆叠顶层结构。用户
+  工作台的独立模块用 `SurfaceCard` 组织；外壳和页面分区不得再画第二层卡片边框。
 
 #### `catchIt`、Service 与 Toaster 的边界
 

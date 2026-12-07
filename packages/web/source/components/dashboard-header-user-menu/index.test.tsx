@@ -4,8 +4,9 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { forwardRef } from 'react'
 import type { MouseEvent as ReactMouseEvent } from 'react'
 
-import { UserNav } from './index.js'
-import type { UserNavItem, UserNavLinkProps } from './index.js'
+import { DashboardHeaderUserMenu } from './index.js'
+import type { DashboardHeaderUserMenuItem } from './index.js'
+import type { NavigationLinkProps } from '../navigation-link/index.js'
 
 beforeAll(() => {
   // Radix 的菜单在 jsdom 下需要这几个 Pointer Events API，jsdom 没有实现
@@ -28,12 +29,12 @@ function openMenu() {
   fireEvent.keyDown(screen.getByRole('button'), { key: 'Enter' })
 }
 
-describe('UserNav', () => {
+describe('DashboardHeaderUserMenu', () => {
   it('点击菜单项调 onSelect', () => {
     const onSelect = vi.fn()
-    const items: readonly UserNavItem[] = [{ label: '账户中心', onSelect }]
+    const items: readonly DashboardHeaderUserMenuItem[] = [{ label: '账户中心', onSelect }]
 
-    render(<UserNav user={user} items={items} onSignOut={() => {}} />)
+    render(<DashboardHeaderUserMenu user={user} items={items} onSignOut={() => {}} />)
     openMenu()
     fireEvent.click(screen.getByRole('menuitem', { name: '账户中心' }))
 
@@ -41,10 +42,10 @@ describe('UserNav', () => {
   })
 
   it('groups 优先于 items', () => {
-    const items: readonly UserNavItem[] = [{ label: '平铺项', onSelect: () => {} }]
+    const items: readonly DashboardHeaderUserMenuItem[] = [{ label: '平铺项', onSelect: () => {} }]
 
     render(
-      <UserNav
+      <DashboardHeaderUserMenu
         user={user}
         items={items}
         groups={[{ label: '管理', items: [{ label: '管理控制台' }] }]}
@@ -61,7 +62,7 @@ describe('UserNav', () => {
   it('点击登出调 onSignOut', () => {
     const onSignOut = vi.fn()
 
-    render(<UserNav user={user} onSignOut={onSignOut} signOutLabel="退出登录" />)
+    render(<DashboardHeaderUserMenu user={user} onSignOut={onSignOut} signOutLabel="退出登录" />)
     openMenu()
     fireEvent.click(screen.getByRole('menuitem', { name: '退出登录' }))
 
@@ -69,25 +70,25 @@ describe('UserNav', () => {
   })
 
   it('不传 signOutLabel 时用内置文案', () => {
-    render(<UserNav user={user} onSignOut={() => {}} />)
+    render(<DashboardHeaderUserMenu user={user} onSignOut={() => {}} />)
     openMenu()
 
     expect(screen.getByRole('menuitem', { name: '退出登录' })).toBeInTheDocument()
   })
 
   it('avatar 为空显示首字母', () => {
-    const { unmount } = render(<UserNav user={{ username: 'zhangsan' }} onSignOut={() => {}} />)
+    const { unmount } = render(<DashboardHeaderUserMenu user={{ username: 'zhangsan' }} onSignOut={() => {}} />)
 
     // 没有 nickname 时用 username，首字母大写
     expect(screen.getByRole('button')).toHaveTextContent('Z')
     unmount()
 
-    render(<UserNav user={{ nickname: '张三', username: 'zhangsan' }} onSignOut={() => {}} />)
+    render(<DashboardHeaderUserMenu user={{ nickname: '张三', username: 'zhangsan' }} onSignOut={() => {}} />)
     expect(screen.getByRole('button')).toHaveTextContent('张')
   })
 
   it('顶栏形态只显示 nickname/username，不显示 email', () => {
-    render(<UserNav user={user} onSignOut={() => {}} />)
+    render(<DashboardHeaderUserMenu user={user} onSignOut={() => {}} />)
     openMenu()
 
     expect(screen.getByText('张三')).toBeInTheDocument()
@@ -99,7 +100,7 @@ describe('UserNav', () => {
     const onSelect = vi.fn()
     const tos: string[] = []
     // Slot 会把 role/tabIndex 等透传给链接组件，桩必须原样转发，否则菜单项失去键盘焦点
-    const Link = forwardRef<HTMLAnchorElement, UserNavLinkProps>(function Link(props, ref) {
+    const Link = forwardRef<HTMLAnchorElement, NavigationLinkProps>(function Link(props, ref) {
       tos.push(props.to)
       return (
         <a
@@ -119,7 +120,7 @@ describe('UserNav', () => {
     })
 
     render(
-      <UserNav
+      <DashboardHeaderUserMenu
         user={user}
         items={[{ label: '账户中心', href: '/user', onSelect }]}
         onSignOut={() => {}}

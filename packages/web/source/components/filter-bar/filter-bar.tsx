@@ -1,8 +1,19 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ChevronDown, ChevronRight, Ellipsis, Plus, X } from 'lucide-react'
+import { ChevronDown, ChevronLeft, ChevronRight, Ellipsis, Plus, SlidersHorizontal, X } from 'lucide-react'
 
 import { Popover, PopoverContent, PopoverTrigger } from '../../ui/popover.js'
 import { useTranslate } from '../../core/use-translate.js'
+import { useIsMobile } from '../../hooks/use-mobile/index.js'
+import { Button } from '../../ui/button.js'
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '../../ui/dialog.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 
 import { filterBarMessages } from './messages.js'
@@ -160,7 +171,7 @@ function FilterChipMeasure(props: FilterChipMeasureProps): ReactElement {
 
   return (
     <div
-      className={FILTER_CHIP_CLASSES}
+      className={mergeClassNames(FILTER_CHIP_CLASSES, 'max-w-none')}
       data-filter-measure-kind="chip"
       data-filter-measure-key={field.key}
     >
@@ -190,10 +201,13 @@ function FilterChipMeasure(props: FilterChipMeasureProps): ReactElement {
 export function FilterBar(props: FilterBarProps): ReactElement {
   const { fields, actions, addText, emptyText, className } = props
   const t = useTranslate(filterBarMessages)
+  const isMobile = useIsMobile()
   const addLabel = addText ?? t('add_condition')
 
   const [pickerOpen, setPickerOpen] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
+  const [mobileOpen, setMobileOpen] = useState(false)
+  const [mobileEditingKey, setMobileEditingKey] = useState<string | null>(null)
   /**
    * 正在编辑的条件。放在这一层而不是每个 chip 自己持有，是为了让
    * 「添加条件」能直接拉开新条件的编辑器。
@@ -374,6 +388,170 @@ export function FilterBar(props: FilterBarProps): ReactElement {
     setEditingKey(field.key)
   }
 
+  const mobileEditingField = fields.find((field) => field.key === mobileEditingKey) ?? null
+  const activeFieldKeys = new Set(activeFields.map((field) => field.key))
+  const removableActiveFields = activeFields.filter((field) => field.pinned !== true)
+
+  const openMobileField = (field: FilterFieldDef): void => {
+    if (!activeFieldKeys.has(field.key)) {
+      handleAdd(field)
+    } else {
+      setEditingKey(field.key)
+    }
+    setMobileEditingKey(field.key)
+  }
+
+  const clearAllMobileFilters = (): void => {
+    for (const field of removableActiveFields) handleRemove(field)
+    setMobileEditingKey(null)
+  }
+
+  if (isMobile) {
+    return (
+      <div className={mergeClassNames('flex min-w-0 items-center gap-2', className)}>
+        <Dialog
+          open={mobileOpen}
+          onOpenChange={(open) => {
+            setMobileOpen(open)
+            if (!open) {
+              setMobileEditingKey(null)
+              setEditingKey(null)
+            }
+          }}
+        >
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="min-w-0 flex-1 justify-start gap-2"
+            onClick={() => { setMobileOpen(true) }}
+          >
+            <SlidersHorizontal className="size-3.5 shrink-0" aria-hidden="true" />
+            <span className="truncate">{t('filters')}</span>
+            {activeFields.length === 0 ? null : (
+              <span className="ml-auto inline-flex min-w-5 shrink-0 items-center justify-center rounded-full bg-foreground px-1.5 text-ui-2xs font-medium leading-4 text-background">
+                {activeFields.length}
+              </span>
+            )}
+          </Button>
+          <DialogContent className="sm:max-w-lg">
+            <DialogHeader>
+              <DialogTitle>{t('filters')}</DialogTitle>
+              <DialogDescription>
+                {t('filter_panel_description')}
+              </DialogDescription>
+            </DialogHeader>
+            <DialogBody className="space-y-3">
+              {mobileEditingField === null ? (
+                <div className="overflow-hidden rounded-(--radius-ui-md) border border-(--cf-line)">
+                  {fields.map((field, index) => {
+                    const active = activeFieldKeys.has(field.key)
+                    return (
+                      <div
+                        key={field.key}
+                        className={mergeClassNames(
+                          'flex min-w-0 items-stretch gap-1',
+                          index > 0 && 'border-t border-(--cf-line)',
+                        )}
+                      >
+                        <button
+                          type="button"
+                          className="flex min-w-0 flex-1 items-center gap-3 px-3 py-3 text-left transition-colors hover:bg-(--cf-surface-recessed) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                          onClick={() => { openMobileField(field) }}
+                        >
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-ui-sm font-medium text-foreground">{field.label}</span>
+                            <span className={mergeClassNames(
+                              'mt-0.5 block truncate text-ui-xs',
+                              active ? 'text-muted-foreground' : 'text-muted-foreground/70',
+                            )}>
+                              {field.summary === ''
+                                ? (field.placeholder ?? t('empty_value'))
+                                : field.summary}
+                            </span>
+                          </span>
+                          <ChevronRight className="size-4 shrink-0 text-muted-foreground/70" aria-hidden="true" />
+                        </button>
+                        {active && field.pinned !== true ? (
+                          <button
+                            type="button"
+                            className="my-2 flex size-8 shrink-0 items-center justify-center rounded-(--radius-ui-sm) text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            aria-label={t('remove_condition', { label: field.label })}
+                            onClick={() => { handleRemove(field) }}
+                          >
+                            <X className="size-3.5" />
+                          </button>
+                        ) : null}
+                      </div>
+                    )
+                  })}
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={t('back')}
+                      title={t('back')}
+                      onClick={() => { setMobileEditingKey(null) }}
+                    >
+                      <ChevronLeft className="size-4" />
+                    </Button>
+                    <span className="min-w-0 truncate text-ui-sm font-medium text-foreground">
+                      {t('edit_filter', { label: mobileEditingField.label })}
+                    </span>
+                    {mobileEditingField.pinned !== true && activeFieldKeys.has(mobileEditingField.key) ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="xs"
+                        className="ml-auto text-muted-foreground"
+                        onClick={() => {
+                          handleRemove(mobileEditingField)
+                          setMobileEditingKey(null)
+                        }}
+                      >
+                        {t('clear')}
+                      </Button>
+                    ) : null}
+                  </div>
+                  <div className={mergeClassNames(
+                    'min-w-0',
+                    mobileEditingField.editorFlush === true ? '' : 'rounded-(--radius-ui-md) border border-(--cf-line) p-2',
+                  )}>
+                    {mobileEditingField.renderEditor(() => {
+                      setMobileEditingKey(null)
+                      setEditingKey(null)
+                    })}
+                  </div>
+                </div>
+              )}
+            </DialogBody>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={removableActiveFields.length === 0}
+                onClick={clearAllMobileFilters}
+              >
+                {t('clear_all')}
+              </Button>
+              <Button type="button" onClick={() => { setMobileOpen(false) }}>
+                {t('done')}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        {actions === undefined || actions === null ? null : (
+          <div className="flex shrink-0 items-center gap-1">{actions}</div>
+        )}
+      </div>
+    )
+  }
+
   return (
     <div className={mergeClassNames('flex flex-wrap items-center gap-2', className)}>
       <div
@@ -384,7 +562,8 @@ export function FilterBar(props: FilterBarProps): ReactElement {
         {measurementEnabled ? (
           <div
             ref={measureLayerRef}
-            className="pointer-events-none invisible absolute left-0 top-0 flex h-(--control-md) w-max items-center"
+            className="pointer-events-none invisible absolute left-0 top-0 flex h-(--control-md) w-px items-center overflow-hidden"
+            data-filter-measure-layer=""
             aria-hidden="true"
           >
             {activeFields.map((field) => <FilterChipMeasure key={field.key} field={field} />)}

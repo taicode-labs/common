@@ -1,20 +1,17 @@
-import { forwardRef } from 'react'
-import type { ComponentType, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 
-import { isActivePath, normalizeActivePath } from '../../components/nav-main/is-active-path.js'
-import type { NavItem } from '../../components/nav-main/index.js'
+import {
+  isActivePath,
+  normalizeActivePath,
+} from '../../components/dashboard-sidebar-navigation/is-active-path.js'
+import type { NavigationItem } from '../../components/dashboard-sidebar-navigation/index.js'
+import { DefaultNavigationLink } from '../../components/navigation-link/index.js'
+import type { NavigationLinkComponent } from '../../components/navigation-link/index.js'
+import { useRoutePath } from '../../core/router.js'
 import { useTranslate } from '../../core/use-translate.js'
 import { Button } from '../../ui/button.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 import { AppLayout, AppNavigation } from '../app/index.js'
-
-/** 链接组件收到的属性；与 `DashboardSidebar` / `NavMain` 的约定一致 */
-export interface AppUserLayoutLinkProps {
-  to: string
-  children: ReactNode
-  className?: string
-  'aria-current'?: 'page' | undefined
-}
 
 export interface AppUserLayoutProps {
   /** 'minimal' 首页浮层导航（account/expense）；'standard' 常规顶栏（release） */
@@ -24,12 +21,11 @@ export interface AppUserLayoutProps {
   brandMobile?: ReactNode
   brandHref?: string
   /** 导航项；为空时不渲染导航 */
-  navItems?: readonly NavItem[]
+  navItems?: readonly NavigationItem[]
   /**
    * 规范化后的当前路径（不含 locale 前缀）；用于顶栏导航高亮。
    *
-   * 不传就不加任何高亮，也不会回退到 `window.location`——服务端渲染与测试里
-   * 那份全局状态不可靠，当前路径由调用方（路由层）给。
+   * 不传时从路由内核读取；显式传入用于独立预览或测试。
    */
   activePath?: string
   /** 右侧动作：语言/主题切换、登录按钮等 */
@@ -41,7 +37,7 @@ export interface AppUserLayoutProps {
   footer?: ReactNode
   contentMaxWidth?: '2xl' | '4xl' | '6xl' | '7xl' | 'full'
   contentClassName?: string
-  linkComponent?: ComponentType<AppUserLayoutLinkProps>
+  linkComponent?: NavigationLinkComponent
   children: ReactNode
 }
 
@@ -57,7 +53,7 @@ const BRAND_LINK_CLASS =
 /**
  * 顶栏水平导航项。
  *
- * 与侧栏的 `NavMain` 不同：这里没有分组、没有折叠、没有 tooltip、没有侧栏上下文，
+ * 与侧栏的 `DashboardSidebarNavigation` 不同：这里没有分组、没有折叠、没有 tooltip、没有侧栏上下文，
  * 只排一行链接，所以不复用侧栏组件。
  */
 const NAV_LINK_CLASS =
@@ -66,7 +62,7 @@ const NAV_LINK_CLASS =
 /**
  * 命中当前路径时的样式。
  *
- * 与侧栏 `NavMain` 的 `data-active:` 完全同一组 token（`sidebar-accent`），
+ * 与侧栏 `DashboardSidebarNavigation` 的 `data-active:` 完全同一组 token（`sidebar-accent`），
  * 顶栏没有侧栏那层原语，所以按条件拼进 `className`；补一条 hover 颜色，
  * 免得悬停时 `hover:text-foreground` 把高亮文字压回普通色。
  */
@@ -91,21 +87,8 @@ const CONTENT_MAX_WIDTH_CLASS: Record<
   full: undefined,
 }
 
-/** 默认链接：普通 `<a href>`，不把任何路由库带进 common */
-const DefaultLink = forwardRef<HTMLAnchorElement, AppUserLayoutLinkProps>(
-  function DefaultLink(props, ref) {
-    const { to, children, ...rest } = props
-    // 其余属性（className / aria-current）原样透传，高亮态才落得到真实节点上
-    return (
-      <a {...rest} ref={ref} href={to}>
-        {children}
-      </a>
-    )
-  },
-)
-
 /**
- * 用户侧（非管理台）顶栏布局。
+ * 公开站点（非登录工作台）顶栏布局。
  *
  * 五个仓的这套壳结构相同，差异只在「导航项」「右侧动作」「是否登录」三处，
  * 所以这里用 `layout/app` 的 `AppLayout` + `AppNavigation` 组一个通用壳，
@@ -113,14 +96,18 @@ const DefaultLink = forwardRef<HTMLAnchorElement, AppUserLayoutLinkProps>(
  *
  * - `variant='minimal'` 走 `floating`（首页浮层，滚动收缩）；`'standard'` 走常规顶栏；
  * - 品牌由 `brandHref`（默认 `/`）经 `linkComponent` 渲染；
- * - `navItems` 直接渲染成水平链接列表，不复用侧栏的 `NavMain`；
- * - 高亮判定复用 `NavMain` 的 `isActivePath`（根路径只精确匹配、父路径在子路径下保持
- *   高亮、忽略末尾斜杠与 locale 前缀），`activePath` 不传则整片不高亮；
+ * - `navItems` 直接渲染成水平链接列表，不复用侧栏导航；
+ * - 高亮判定复用 `isActivePath`（根路径只精确匹配、父路径在子路径下保持高亮、
+ *   忽略末尾斜杠与 locale 前缀），`activePath` 不传时从路由内核读取；
  * - `userNav` 优先于 `onSignIn` 登录按钮。
  *
- * 本组件不读 service、不读路由、不发请求，登录态由调用方以节点形式传入。
+ * 本组件不读 service、不发请求，登录态由调用方以节点形式传入。
  */
-export function AppUserLayout(props: AppUserLayoutProps): ReactNode {
+interface AppUserLayoutViewProps extends AppUserLayoutProps {
+  readonly activePath: string | undefined
+}
+
+function AppUserLayoutView(props: AppUserLayoutViewProps): ReactNode {
   const {
     variant = 'minimal',
     brand,
@@ -135,13 +122,12 @@ export function AppUserLayout(props: AppUserLayoutProps): ReactNode {
     footer,
     contentMaxWidth = 'full',
     contentClassName,
-    linkComponent = DefaultLink,
+    linkComponent = DefaultNavigationLink,
     children,
   } = props
   const t = useTranslate(messages)
   const Link = linkComponent
   const items = navItems ?? []
-  // 不传就整片不高亮：绝不回退到 window.location（SSR / 测试里不可靠）
   const activePath = activePathProp === undefined ? undefined : normalizeActivePath(activePathProp)
 
   const brandLink = (content: ReactNode) => (
@@ -211,4 +197,16 @@ export function AppUserLayout(props: AppUserLayoutProps): ReactNode {
       {children}
     </AppLayout>
   )
+}
+
+/** 显式 `activePath` 用于独立预览或测试；默认跟随内核当前路由 */
+export function AppUserLayout(props: AppUserLayoutProps): ReactNode {
+  if (props.activePath !== undefined) {
+    return <AppUserLayoutView {...props} activePath={props.activePath} />
+  }
+  return <RouteAwareAppUserLayout {...props} />
+}
+
+function RouteAwareAppUserLayout(props: AppUserLayoutProps): ReactNode {
+  return <AppUserLayoutView {...props} activePath={useRoutePath()} />
 }

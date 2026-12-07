@@ -20,6 +20,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
 import { SurfaceCardBody, SurfaceCardHeader, SurfaceCardShell } from '../surface-card/index.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 import { useTranslate } from '../../core/use-translate.js'
+import { useIsMobile } from '../../hooks/use-mobile/index.js'
 
 const messages = {
   'zh-CN': {
@@ -104,6 +105,18 @@ export interface DataTableColumn<T> {
   readonly minWidth?: number
 }
 
+const MOBILE_ACTION_COLUMN_MIN_WIDTH = 48
+
+function isImplicitActionsColumn<T>(column: DataTableColumn<T>): boolean {
+  return column.key === 'actions'
+    && column.align === 'right'
+    && column.canHide === false
+}
+
+function isPinnedRightColumn<T>(column: DataTableColumn<T>): boolean {
+  return column.pinRight ?? isImplicitActionsColumn(column)
+}
+
 export interface DataTableLabels {
   readonly columns: string
   readonly reset: string
@@ -120,6 +133,13 @@ export interface DataTableLabels {
 }
 
 export interface DataTableProps<T> {
+  /**
+   * 卡片标题；表格自身就是一块表面，需要标题时直接传进来，
+   * 不要在外面再套一层 `SurfaceCard` 造成两层 head。
+   */
+  readonly title?: ReactNode
+  /** 口径说明，跟在标题后面，不单独占一行 */
+  readonly description?: ReactNode
   readonly columns: readonly DataTableColumn<T>[]
   readonly rows: readonly T[]
   readonly rowKey: (row: T) => string
@@ -131,7 +151,11 @@ export interface DataTableProps<T> {
   readonly labels?: Partial<DataTableLabels>
   readonly loading?: boolean
   readonly empty?: ReactNode
-  /** 表格级工具（批量操作、局部动作等）；页面级的新建、刷新请放在 DashboardContent.toolbar */
+  /**
+   * 表格级工具（批量操作、局部动作等）。
+   *
+   * 页面级的新建、刷新放到壳层的页面工具行，不要塞进表格标题条。
+   */
   readonly toolbar?: ReactNode
   /** 表格底部的附加内容（分页等），与表格共用一个卡片 */
   readonly footer?: ReactNode
@@ -268,6 +292,8 @@ function mergeColumnOrder<T>(storedKeys: readonly string[], columns: readonly Da
 
 export function DataTable<T>(props: DataTableProps<T>) {
   const {
+    title,
+    description,
     columns,
     rows,
     rowKey,
@@ -290,6 +316,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
   } = props
 
   const t = useTranslate(messages)
+  const isMobile = useIsMobile()
   const labels = useMemo<DataTableLabels>(() => ({
     columns: labelsProp?.columns ?? t('columns'),
     reset: labelsProp?.reset ?? t('reset'),
@@ -541,7 +568,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
     })
   }
 
-  const colSpan = Math.max(visibleColumns.length, 1)
+  const isEmpty = filteredRows.length === 0 && !(loading && rows.length === 0)
   const pinnedShadowClass = pinnedShadow
     ? 'shadow-[-8px_0_10px_-8px_rgba(15,23,42,0.28)]'
     : ''
@@ -563,23 +590,20 @@ export function DataTable<T>(props: DataTableProps<T>) {
         className="flex-nowrap justify-between gap-2 bg-(--cf-surface-recessed) px-3"
       >
         <div className="flex min-w-0 flex-1 items-center gap-2">
-          {searchable && localFiltering && (
-            <div className="relative w-full max-w-64">
-              <SearchIcon className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-              <Input
-                value={search}
-                onChange={event => setSearch(event.target.value)}
-                placeholder={labels.search}
-                aria-label={labels.search}
-                className="h-7 bg-background pl-8 text-ui-xs"
-              />
+          {(title !== undefined || description !== undefined) && (
+            <div className="flex min-w-0 items-center gap-2">
+              {title !== undefined && (
+                <h2 className="shrink-0 text-ui-sm font-medium text-muted-foreground">{title}</h2>
+              )}
+              {description !== undefined && (
+                <p className="hidden min-w-0 truncate text-ui-2xs text-muted-foreground md:block">{description}</p>
+              )}
             </div>
           )}
           {activeFilters.length > 0 && (
             <Button
               type="button"
               variant="ghost"
-              size="xs"
               className="text-muted-foreground"
               onClick={() => setFilters({})}
             >
@@ -593,11 +617,23 @@ export function DataTable<T>(props: DataTableProps<T>) {
             </span>
           )}
         </div>
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="ml-auto flex min-w-0 items-center justify-end gap-1">
+          {searchable && localFiltering && (
+            <div className="relative w-64 min-w-32 max-w-[45vw]">
+              <SearchIcon className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+              <Input
+                value={search}
+                onChange={event => setSearch(event.target.value)}
+                placeholder={labels.search}
+                aria-label={labels.search}
+                className="bg-background pl-8"
+              />
+            </div>
+          )}
           {toolbar}
           <Popover>
             <PopoverTrigger asChild>
-              <Button type="button" variant="outline" size="xs">
+              <Button type="button" variant="outline">
                 <Columns3Icon className="size-3.5" aria-hidden="true" />
                 {labels.columns}
               </Button>
@@ -656,19 +692,21 @@ export function DataTable<T>(props: DataTableProps<T>) {
                 ? (sort.order === 'asc' ? 'ascending' : 'descending')
                 : 'none'
               const draggable = column.draggable !== false
-              const pinnedRight = column.pinRight ?? (
-                column.key === 'actions'
-                && column.align === 'right'
-                && column.canHide === false
-              )
+              const compactMobileActions = isMobile && isImplicitActionsColumn(column)
+              const pinnedRight = isPinnedRightColumn(column)
+              const minWidth = compactMobileActions
+                ? MOBILE_ACTION_COLUMN_MIN_WIDTH
+                : column.minWidth
 
               return (
                 <TableHead
                   key={column.key}
                   aria-sort={sortable ? ariaSort : undefined}
-                  style={column.minWidth === undefined ? undefined : { minWidth: column.minWidth }}
+                  style={minWidth === undefined || filteredRows.length === 0
+                    ? undefined
+                    : { minWidth }}
                   className={mergeClassNames(
-                    'group/head relative top-0 z-[2] select-none',
+                    'group/head sticky top-0 z-[2] select-none',
                     column.align === 'right' && 'text-right',
                     column.headerClassName,
                     draggingKey === column.key && 'opacity-50',
@@ -726,7 +764,9 @@ export function DataTable<T>(props: DataTableProps<T>) {
                           {renderSortIcon(column)}
                         </button>
                       ) : (
-                        <span className="truncate">{column.header}</span>
+                        <span className={mergeClassNames('truncate', compactMobileActions && 'sr-only')}>
+                          {column.header}
+                        </span>
                       )}
                     </div>
                     {filterable && (
@@ -782,63 +822,64 @@ export function DataTable<T>(props: DataTableProps<T>) {
             })}
           </TableRow>
         </TableHeader>
-        <TableBody>
-          {loading && rows.length === 0 ? (
-            Array.from({ length: skeletonRows }).map((_, rowIndex) => (
-              <TableRow key={`skeleton-${rowIndex}`} className="group/row bg-card">
-                {visibleColumns.map(column => (
-                  <TableCell
-                    key={column.key}
-                    className={mergeClassNames(
-                      column.className,
-                      (column.pinRight ?? (column.key === 'actions' && column.align === 'right' && column.canHide === false))
-                        && mergeClassNames(
-                          'sticky right-0 z-[1] bg-inherit',
-                          pinnedShadowClass,
-                        ),
-                    )}
-                  >
-                    <div className="h-4 w-full max-w-40 animate-pulse rounded bg-muted" />
-                  </TableCell>
-                ))}
-              </TableRow>
-            ))
-          ) : filteredRows.length === 0 ? (
-            <TableRow className="hover:bg-transparent">
-              <TableCell colSpan={colSpan} className="px-4 py-10">
-                {rows.length === 0 ? (
-                  emptyVariant === 'compact' && empty !== null
-                    ? <div className="py-2 [&>div]:min-h-0 [&>div]:rounded-none [&>div]:bg-transparent [&>div]:py-4 [&>div]:shadow-none md:[&>div]:min-h-0">{empty}</div>
-                    : empty
-                ) : (
-                  <p className="text-center text-ui-sm text-muted-foreground">{labels.noResult}</p>
-                )}
-              </TableCell>
-            </TableRow>
-          ) : (
-            filteredRows.map((row) => (
-              <TableRow key={rowKey(row)} className="group/row bg-card">
-                {visibleColumns.map(column => (
-                  <TableCell
-                    key={column.key}
-                    className={mergeClassNames(
-                      column.align === 'right' && 'text-right',
-                      column.className,
-                      (column.pinRight ?? (column.key === 'actions' && column.align === 'right' && column.canHide === false))
-                        && mergeClassNames(
-                          'sticky right-0 z-[1] bg-inherit',
-                          pinnedShadowClass,
-                        ),
-                    )}
-                  >
-                    {column.cell(row)}
-                  </TableCell>
-                ))}
-              </TableRow>
-            ))
-          )}
-        </TableBody>
+        {!isEmpty && (
+          <TableBody>
+            {loading && rows.length === 0 ? (
+              Array.from({ length: skeletonRows }).map((_, rowIndex) => (
+                <TableRow key={`skeleton-${rowIndex}`} className="group/row bg-card">
+                  {visibleColumns.map(column => (
+                    <TableCell
+                      key={column.key}
+                      className={mergeClassNames(
+                        column.className,
+                        isPinnedRightColumn(column)
+                          && mergeClassNames(
+                            'sticky right-0 z-[1] bg-inherit',
+                            pinnedShadowClass,
+                          ),
+                      )}
+                    >
+                      <div className="h-4 w-full max-w-40 animate-pulse rounded bg-muted" />
+                    </TableCell>
+                  ))}
+                </TableRow>
+              ))
+            ) : (
+              filteredRows.map((row) => (
+                <TableRow key={rowKey(row)} className="group/row bg-card">
+                  {visibleColumns.map(column => (
+                    <TableCell
+                      key={column.key}
+                      className={mergeClassNames(
+                        column.align === 'right' && 'text-right',
+                        column.className,
+                        isPinnedRightColumn(column)
+                          && mergeClassNames(
+                            'sticky right-0 z-[1] bg-inherit',
+                            pinnedShadowClass,
+                          ),
+                      )}
+                    >
+                      {column.cell(row)}
+                    </TableCell>
+                  ))}
+                </TableRow>
+              ))
+            )}
+          </TableBody>
+        )}
         </Table>
+        {isEmpty && (
+          <div data-slot="table-empty" className="flex min-h-60 items-center justify-center px-4 py-10">
+            {rows.length === 0 ? (
+              emptyVariant === 'compact' && empty !== null
+                ? <div className="w-full [&>div]:min-h-0">{empty}</div>
+                : empty
+            ) : (
+              <p className="text-center text-ui-sm text-muted-foreground">{labels.noResult}</p>
+            )}
+          </div>
+        )}
         {hScroll.needed && (
           /* 只保留一条细滚动条：不加分割线，滚动条本身就是唯一可见的线条 */
           <div

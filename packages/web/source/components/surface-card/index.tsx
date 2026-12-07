@@ -49,6 +49,7 @@ export function SurfaceCardHeader(props: SurfaceCardHeaderProps) {
 
   return (
     <header
+      data-slot="surface-card-header"
       className={mergeClassNames(
         'flex h-11 shrink-0 items-center justify-between gap-3 bg-(--cf-surface-elevated) px-4',
         contentInset ? 'pb-2' : 'py-0',
@@ -69,6 +70,7 @@ export function SurfaceCardBody(props: SurfaceCardBodyProps) {
 
   return (
     <div
+      data-slot="surface-card-body"
       className={mergeClassNames(
         'min-h-0 flex-1 border-t border-(--cf-line) bg-card',
         contentInset
@@ -86,7 +88,11 @@ export interface SurfaceCardProps extends Omit<ComponentProps<'section'>, 'title
   readonly title?: ReactNode
   /** 口径说明，跟在标题后面，不单独占一行 */
   readonly description?: ReactNode
-  /** 右上角操作区：嵌入标题条，统一使用小号按钮 */
+  /**
+   * 卡片工具条：搜索、筛选等随内容一起变化的控件，放在标题条里，不另起一条伪 head。
+   */
+  readonly toolbar?: ReactNode
+  /** 右上角操作区：嵌入标题条；按钮尺寸由 `surface-card-header` 槽位统一收紧 */
   readonly actions?: ReactNode
   readonly children: ReactNode
   readonly bodyClassName?: string
@@ -102,11 +108,13 @@ export interface SurfaceCardProps extends Omit<ComponentProps<'section'>, 'title
  *
  * 浅灰标题条 + 白色内容面、12px 外圆角、1px 真实边框、极轻阴影；卡片内部不再套第二层卡片。
  * `SectionCard`、`ChartCard` 都基于它，避免各页面自己拼 `h2 + border-b`。
+ * 只承载一段内容、不需要分区标题时可以不传标题条相关属性，此时内容面直接从卡片顶部开始。
  */
 export const SurfaceCard = forwardRef<HTMLElement, SurfaceCardProps>(function SurfaceCard(props, ref) {
   const {
     title,
     description,
+    toolbar,
     actions,
     children,
     className,
@@ -121,24 +129,34 @@ export const SurfaceCard = forwardRef<HTMLElement, SurfaceCardProps>(function Su
     return <SurfaceCardShell ref={ref} className={className} padding={padding} {...rest}>{children}</SurfaceCardShell>
   }
 
+  const hasHeader = title !== undefined
+    || description !== undefined
+    || toolbar !== undefined
+    || actions !== undefined
+
   return (
     <SurfaceCardShell ref={ref} className={className} {...rest}>
-      <SurfaceCardHeader contentInset className={headerClassName}>
-        <div className="flex min-w-0 items-center gap-2">
-          {title !== undefined && (
-            <h2 className="shrink-0 text-ui-sm font-medium text-muted-foreground">{title}</h2>
-          )}
-          {description !== undefined && (
-            <p className="min-w-0 truncate text-ui-2xs text-muted-foreground">{description}</p>
-          )}
-        </div>
-        {actions !== undefined && (
-          <div className="flex shrink-0 items-center gap-2">
-            {actions}
+      {hasHeader && (
+        <SurfaceCardHeader contentInset className={headerClassName}>
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            {title !== undefined && (
+              <h2 className="min-w-0 truncate text-ui-sm font-medium text-muted-foreground">{title}</h2>
+            )}
+            {description !== undefined && (
+              <p className="hidden min-w-0 truncate text-ui-2xs text-muted-foreground sm:block">{description}</p>
+            )}
           </div>
-        )}
-      </SurfaceCardHeader>
-      <SurfaceCardBody contentInset className={bodyClassName}>
+          {toolbar !== undefined && (
+            <div className="flex min-w-0 max-w-[60%] shrink-0 items-center">{toolbar}</div>
+          )}
+          {actions !== undefined && (
+            <div className="flex shrink-0 items-center gap-2">
+              {actions}
+            </div>
+          )}
+        </SurfaceCardHeader>
+      )}
+      <SurfaceCardBody contentInset={hasHeader} className={bodyClassName}>
         {children}
       </SurfaceCardBody>
     </SurfaceCardShell>

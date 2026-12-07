@@ -149,6 +149,7 @@
   --control-sm: 1.875rem;
   --control-md: 2rem;
   --control-lg: 2.5rem;
+  --control-card-head: 1.625rem;
   --control-search: 2.5rem;
   --row-nav: 2.125rem;
   --row-nav-lg: 2.5rem;
@@ -546,6 +547,77 @@ html.dark[data-palette="neutral"] {
    */
   [data-slot="table-cell"] [data-slot="button"][data-size="sm"] {
     height: 1.75rem;
+  }
+
+  /*
+   * 卡片标题条是基础控件的尺寸槽位。
+   *
+   * Button / Input / SelectTrigger / combobox 放进 header 后自动收敛到 26px，
+   * 页面不需要再逐个传 size、h-7 或 text-ui-xs。icon-* 按钮同步变成正方形，
+   * 图标收敛到 14px；显式声明的图标尺寸仍可通过更高优先级的类覆盖。
+   */
+  [data-slot="surface-card-header"] {
+    --surface-card-control-height: var(--control-card-head);
+  }
+
+  [data-slot="surface-card-header"] :is(
+    button,
+    [data-slot="button"],
+    [data-slot="input"],
+    [data-slot="select-trigger"],
+    select,
+    [role="combobox"]
+  ) {
+    height: var(--surface-card-control-height);
+    min-height: var(--surface-card-control-height);
+  }
+
+  [data-slot="surface-card-header"] :is(
+    [data-slot="button"],
+    [data-slot="select-trigger"]
+  )[data-size] {
+    height: var(--surface-card-control-height);
+    min-height: var(--surface-card-control-height);
+  }
+
+  [data-slot="surface-card-header"] :is(button, [data-slot="button"]) {
+    gap: 0.25rem;
+    padding-inline: 0.625rem;
+    border-radius: var(--radius-ui-sm);
+    font-size: var(--type-ui-xs);
+    line-height: 1;
+  }
+
+  [data-slot="surface-card-header"] :is(
+    button[data-size^="icon"],
+    [data-slot="button"][data-size^="icon"]
+  ) {
+    width: var(--surface-card-control-height);
+    padding-inline: 0;
+  }
+
+  [data-slot="surface-card-header"] :is(button, [data-slot="button"]) svg {
+    width: 0.875rem;
+    height: 0.875rem;
+  }
+
+  [data-slot="surface-card-header"] :is(
+    [data-slot="input"],
+    [data-slot="select-trigger"],
+    select,
+    [role="combobox"]
+  ) {
+    font-size: var(--type-ui-xs);
+  }
+
+  /*
+   * Empty 独立使用时是一张页面状态卡；放进 SurfaceCard 内容面后它就是这块面的
+   * 空态内容，不再保留第二层圆角、底色和阴影。
+   */
+  [data-slot="surface-card-body"] [data-slot="empty"] {
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
   }
 
   /* 登录等待态：每次真实轮询触发一次扫描，而不是与后端无关的循环动画 */

@@ -1,9 +1,10 @@
-import { forwardRef } from 'react'
-import type { ComponentType, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { ChevronsUpDownIcon, LogOutIcon } from 'lucide-react'
 
 import { useTranslate } from '../../core/use-translate.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
+import { DefaultNavigationLink } from '../navigation-link/index.js'
+import type { NavigationLinkComponent } from '../navigation-link/index.js'
 import { Avatar, AvatarFallback, AvatarImage } from '../../ui/avatar.js'
 import {
   DropdownMenu,
@@ -17,22 +18,16 @@ import {
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from '../../ui/sidebar.js'
 
 /** 用户菜单里的一条入口；有 `href` 走链接，否则走 `onSelect` */
-export interface NavUserMenuItem {
+export interface DashboardSidebarUserMenuItem {
   label: string
   href?: string
   icon?: ReactNode
   onSelect?: () => void
 }
 
-export interface NavUserLinkProps {
-  to: string
-  children: ReactNode
-  className?: string
-}
-
-export interface NavUserProps {
+export interface DashboardSidebarUserMenuProps {
   user: { name: string; email?: string; avatar?: string }
-  items?: readonly NavUserMenuItem[]
+  items?: readonly DashboardSidebarUserMenuItem[]
   /** 登出动作完全由调用方决定：调接口、跳转还是走路由，common 不预设 */
   onSignOut: () => void
   /** 紧凑形态（account/notice 的侧栏底部） */
@@ -44,7 +39,7 @@ export interface NavUserProps {
    * `role="menuitem"`、`tabIndex`、高亮事件与 ref 一起交给子元素，丢掉 ref 会让
    * Radix 的 roving focus 拿不到节点，键盘上下移动直接抛错。
    */
-  linkComponent?: ComponentType<NavUserLinkProps>
+  linkComponent?: NavigationLinkComponent
   /** 头像/首字母回退文案，例如 'U' 或 'CN' */
   fallbackText?: string
   signOutLabel?: string
@@ -57,24 +52,6 @@ const messages = {
 }
 
 /**
- * 默认链接：普通 `<a href>`，不把任何路由库带进 common。
- *
- * `forwardRef` 与属性透传都是必需的：下拉菜单项靠 Slot 把 `role="menuitem"`、
- * `tabIndex`、高亮事件和 ref 交给子元素，丢掉 ref 会让 roving focus 拿不到节点，
- * 键盘上下移动直接抛错。调用方自己传 `linkComponent` 时同样要转发 ref。
- */
-const DefaultNavUserLink = forwardRef<HTMLAnchorElement, NavUserLinkProps>(
-  function DefaultNavUserLink(props, ref) {
-    const { to, children, ...rest } = props
-    return (
-      <a {...rest} ref={ref} href={to}>
-        {children}
-      </a>
-    )
-  },
-)
-
-/**
  * 侧栏底部 / 头部的用户菜单。
  *
  * 四仓的差异只有「登出方式」「跳转目标」「尺寸」，分别由 `onSignOut`、
@@ -82,13 +59,13 @@ const DefaultNavUserLink = forwardRef<HTMLAnchorElement, NavUserLinkProps>(
  *
  * 必须渲染在 `SidebarProvider` 内（`SidebarMenuButton` 依赖侧栏上下文）。
  */
-export function NavUser(props: NavUserProps) {
+export function DashboardSidebarUserMenu(props: DashboardSidebarUserMenuProps) {
   const {
     user,
     items,
     onSignOut,
     compact = false,
-    linkComponent = DefaultNavUserLink,
+    linkComponent = DefaultNavigationLink,
     fallbackText,
     signOutLabel,
     className,

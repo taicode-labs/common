@@ -1,9 +1,11 @@
-import { Fragment, forwardRef } from 'react'
-import type { ComponentType, ReactNode } from 'react'
+import { Fragment } from 'react'
+import type { ReactNode } from 'react'
 import { LogOutIcon } from 'lucide-react'
 
 import { useTranslate } from '../../core/use-translate.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
+import { DefaultNavigationLink } from '../navigation-link/index.js'
+import type { NavigationLinkComponent } from '../navigation-link/index.js'
 import { Avatar, AvatarFallback, AvatarImage } from '../../ui/avatar.js'
 import { Button } from '../../ui/button.js'
 import {
@@ -17,7 +19,7 @@ import {
 } from '../../ui/dropdown-menu.js'
 
 /** 用户菜单里的一条入口；有 `href` 走链接，否则走 `onSelect` */
-export interface UserNavItem {
+export interface DashboardHeaderUserMenuItem {
   label: string
   href?: string
   icon?: ReactNode
@@ -25,19 +27,12 @@ export interface UserNavItem {
 }
 
 /** 分组菜单（account / expense 的「管理」分组形态） */
-export interface UserNavGroup {
+export interface DashboardHeaderUserMenuGroup {
   label?: string
-  items: readonly UserNavItem[]
+  items: readonly DashboardHeaderUserMenuItem[]
 }
 
-/** 默认链接收到的属性；自定义 `linkComponent` 需要把其余属性一并转发 */
-export interface UserNavLinkProps {
-  to: string
-  children: ReactNode
-  className?: string
-}
-
-export interface UserNavProps {
+export interface DashboardHeaderUserMenuProps {
   /** `nickname` 优先显示；没有就退回 `username` */
   user: { nickname?: string; username: string; avatar?: string }
   /**
@@ -45,9 +40,9 @@ export interface UserNavProps {
    *
    * 与 `groups` 二选一；两个都传时**以 `groups` 为准**，`items` 被忽略。
    */
-  items?: readonly UserNavItem[]
+  items?: readonly DashboardHeaderUserMenuItem[]
   /** 分组菜单，每组可带一个小标题 */
-  groups?: readonly UserNavGroup[]
+  groups?: readonly DashboardHeaderUserMenuGroup[]
   /** 登出动作完全由调用方决定：调接口、跳转还是走路由，common 不预设 */
   onSignOut: () => void
   signOutLabel?: string
@@ -58,7 +53,7 @@ export interface UserNavProps {
    * `role="menuitem"`、`tabIndex`、高亮事件与 ref 一起交给子元素，丢掉 ref 会让
    * Radix 的 roving focus 拿不到节点，键盘上下移动直接抛错。
    */
-  linkComponent?: ComponentType<UserNavLinkProps>
+  linkComponent?: NavigationLinkComponent
   className?: string
 }
 
@@ -67,26 +62,8 @@ const messages = {
   'en-US': { sign_out: 'Sign out' },
 }
 
-/**
- * 默认链接：普通 `<a href>`，不把任何路由库带进 common。
- *
- * `forwardRef` 与属性透传都是必需的：下拉菜单项靠 Slot 把 `role="menuitem"`、
- * `tabIndex`、高亮事件和 ref 交给子元素，丢掉 ref 会让 roving focus 拿不到节点，
- * 键盘上下移动直接抛错。调用方自己传 `linkComponent` 时同样要转发 ref。
- */
-const DefaultUserNavLink = forwardRef<HTMLAnchorElement, UserNavLinkProps>(
-  function DefaultUserNavLink(props, ref) {
-    const { to, children, ...rest } = props
-    return (
-      <a {...rest} ref={ref} href={to}>
-        {children}
-      </a>
-    )
-  },
-)
-
 /** 显示名：`nickname` 为空串也算没有，退回 `username` */
-function displayName(user: UserNavProps['user']): string {
+function displayName(user: DashboardHeaderUserMenuProps['user']): string {
   const nickname = user.nickname ?? ''
   return nickname === '' ? user.username : nickname
 }
@@ -106,7 +83,7 @@ function initialOf(name: string): string {
 /**
  * 顶栏用户菜单。
  *
- * 与侧栏的 `NavUser` 是两个形态，别混用：
+ * 与侧栏的 `DashboardSidebarUserMenu` 是两个形态，别混用：
  * - 这里是顶栏按钮 + 下拉，**不显示 email**，只显示 nickname/username；
  * - 不依赖 `SidebarProvider`，可以直接放进 `DashboardSiteHeader` 的 `actions`。
  *
@@ -114,14 +91,14 @@ function initialOf(name: string): string {
  * `onSignOut`、`items[].href` 表达；组件本身不调接口、不碰路由、不判权限
  * （「管理」分组要不要出现由调用方决定，组内为空就别传）。
  */
-export function UserNav(props: UserNavProps) {
+export function DashboardHeaderUserMenu(props: DashboardHeaderUserMenuProps) {
   const {
     user,
     items,
     groups,
     onSignOut,
     signOutLabel,
-    linkComponent = DefaultUserNavLink,
+    linkComponent = DefaultNavigationLink,
     className,
   } = props
   const t = useTranslate(messages)
@@ -131,14 +108,14 @@ export function UserNav(props: UserNavProps) {
   const initial = initialOf(name)
 
   // groups 优先；只传 items 时包成一个无标题分组，渲染路径只有一条
-  const resolvedGroups: readonly UserNavGroup[] =
+  const resolvedGroups: readonly DashboardHeaderUserMenuGroup[] =
     groups !== undefined && groups.length > 0
       ? groups
       : items !== undefined && items.length > 0
         ? [{ items }]
         : []
 
-  const renderItem = (item: UserNavItem, key: string) => {
+  const renderItem = (item: DashboardHeaderUserMenuItem, key: string) => {
     if (item.href === undefined) {
       return (
         <DropdownMenuItem key={key} onClick={item.onSelect}>

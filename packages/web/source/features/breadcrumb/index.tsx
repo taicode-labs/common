@@ -9,11 +9,13 @@ import {
 } from 'react'
 import type { ReactNode } from 'react'
 
+import type { WebSearchInput } from '../../core/search.js'
+
 /**
  * 一条面包屑。
  *
  * 语义与五个 console 应用里各自的实现保持一致：
- * - `to` / `search` 交给渲染层（`components/dashboard-breadcrumb`）构造链接；
+ * - `to` / `search` 交给渲染层（`components/dashboard-breadcrumb`）与内核 `Link` 构造链接；
  * - `menu` 让该项变成「标签 + 下拉箭头」的触发器，用于切换环境、版本、视图；
  * - `menuLabel` 是菜单触发器的无障碍名称。
  *
@@ -21,10 +23,10 @@ import type { ReactNode } from 'react'
  */
 export interface BreadcrumbItem {
   label: string
-  /** 链接目标；由调用方的链接组件解释（不含 locale 前缀） */
+  /** 链接目标；交给内核 `Link` 补 locale 前缀并填充动态参数 */
   to?: string
   /** 链接的查询参数，例如返回列表时保留筛选条件 */
-  search?: Record<string, unknown>
+  search?: WebSearchInput
   /** 可选的弹出菜单内容；传入后该项渲染为菜单触发器而不是普通链接 */
   menu?: ReactNode
   /** 菜单触发器的无障碍名称 */
@@ -77,7 +79,7 @@ export function useBreadcrumbContext(): BreadcrumbContextValue {
   return context
 }
 
-export interface BreadcrumbProps {
+export interface BreadcrumbOverrideProps {
   items: BreadcrumbItem[]
   description?: ReactNode
   children?: ReactNode
@@ -92,11 +94,11 @@ export interface BreadcrumbProps {
  *   而不是把外层声明的面包屑一起清空；没有任何上层声明时即还原成空数组 / `undefined`；
  * - 期间若父级或别的组件重新写了值，卸载不做任何事，绝不误清别人的值。
  */
-export function Breadcrumb(props: BreadcrumbProps) {
+export function BreadcrumbOverride(props: BreadcrumbOverrideProps) {
   const { description, setItems, setDescription } = useBreadcrumbContext()
 
   const signature = props.items
-    .map(item => `${item.label}|${item.to ?? ''}|${JSON.stringify(item.search ?? {})}|${item.menu ? 'menu' : ''}`)
+    .map(item => `${item.label}|${item.to ?? ''}|${JSON.stringify(item.search ?? {})}|${item.menu ? 'menu' : ''}|${item.menuLabel ?? ''}`)
     .join('>')
 
   // 卸载时用它判断「当前值是否仍是我们写进去的那份」
