@@ -282,6 +282,10 @@
       "types": "./output/layout/app/index.d.ts",
       "default": "./output/layout/app/index.js"
     },
+    "./layout/app-user": {
+      "types": "./output/layout/app-user/index.d.ts",
+      "default": "./output/layout/app-user/index.js"
+    },
     "./layout/dashboard": {
       "types": "./output/layout/dashboard/index.d.ts",
       "default": "./output/layout/dashboard/index.js"
