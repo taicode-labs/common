@@ -13,6 +13,8 @@ export interface RuntimeCore {
   readonly router: WebRouter
   readonly services: Readonly<Record<string, unknown>>
   readonly auth?: WebAuthService
+  /** 命中未登录受保护页时是否自动拉起登录弹窗；默认 true */
+  readonly authAutoSignin?: boolean
   readonly toaster: WebToast
   readonly platform: Platform
 }
