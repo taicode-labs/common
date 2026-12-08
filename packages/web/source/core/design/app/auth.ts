@@ -32,6 +32,12 @@ export interface WebAppAuthOptions<Service extends WebServiceModule<string, WebA
    * 已登录但没有声明权限时的去向。省略时由内核渲染内置「无权限」页（同样保留外壳）。
    */
   readonly onDenied?: WebAuthDeniedHandler
+  /**
+   * 命中受保护页面但当前未登录、且配置了 `auth.signin` 时，是否自动拉起登录流程
+   * （打开内置登录弹窗）。默认开启；只有走内置「需要登录」页时生效，配置了
+   * `onUnauthenticated` 的业务跳转不受影响。
+   */
+  readonly autoSignin?: boolean
   /** 默认复用缓存；需要后续每次权限判定都刷新时改为 `refresh` */
   readonly strategy?: 'cache' | 'refresh'
   /** 是否在应用启动时预加载全局快照，默认开启 */
@@ -57,6 +63,9 @@ export function assertAuth(options: WebAppAuthOptions | undefined, services: rea
   }
   if (options.onUnauthenticated !== undefined && typeof options.onUnauthenticated !== 'function') {
     throw new Error('[web] auth.onUnauthenticated 必须是函数')
+  }
+  if (options.autoSignin !== undefined && typeof options.autoSignin !== 'boolean') {
+    throw new Error('[web] auth.autoSignin 必须是布尔值')
   }
   if (options.strategy !== undefined && options.strategy !== 'cache' && options.strategy !== 'refresh') {
     throw new Error(`[web] auth.strategy 只能是 'cache' / 'refresh'，收到 "${String(options.strategy)}"`)

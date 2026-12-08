@@ -369,6 +369,21 @@ export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
     notify()
     syncDocumentHead(engine)
   })
+  // 登录成功后自动重试被「未登录」拦下的路由：守卫在拒绝时不写 passed 缓存，
+  // invalidate 会重新执行 beforeLoad/loader，用户直接落到原本要访问的页面。
+  if (options.auth !== undefined) {
+    let authenticated = options.auth.service.authenticated
+    options.auth.service.subscribe(() => {
+      const next = options.auth!.service.authenticated
+      if (!authenticated && next) {
+        const denied = engine.state.matches.some(
+          (match) => isWebAccessDeniedError((match as { readonly error?: unknown }).error),
+        )
+        if (denied) void engine.invalidate()
+      }
+      authenticated = next
+    })
+  }
   const startupErrors: unknown[] = []
   const collectStartupError = (error: unknown): void => {
     // 权限拒绝是正常的访问结果，由内置页呈现，不当成启动失败上报
@@ -438,7 +453,9 @@ export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
     env: options.env,
     router,
     services: options.services,
-    ...(options.auth === undefined ? {} : { auth: options.auth.service }),
+    ...(options.auth === undefined
+      ? {}
+      : { auth: options.auth.service, authAutoSignin: options.auth.autoSignin ?? true }),
     toaster,
     platform,
   }

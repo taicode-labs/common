@@ -1,6 +1,8 @@
 import { act, fireEvent, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { catchIt } from '@taicode/common-base'
+
 import { defineWeb, defineWebShell } from '../../design/app/define.js'
 import { mountWebApp } from '../../design/app/mount.js'
 import { defineRoute } from '../../design/router/route.js'
@@ -13,7 +15,8 @@ import { PermissionGuard } from './permission-guard.js'
 import { usePermissions } from './use-permission.js'
 
 import type { ReactElement, ReactNode } from 'react'
-import type { WebAuthService, WebAuthState } from './index.js'
+import type { SigninApiError } from './signin.js'
+import type { WebAuthService, WebAuthState, WebSigninCheck, WebSigninTicket } from './index.js'
 
 beforeEach(() => { window.history.replaceState({}, '', '/') })
 afterEach(() => { window.history.replaceState({}, '', '/') })
@@ -521,6 +524,122 @@ describe('应用级 auth service', () => {
     await waitFor(() => { expect(container.textContent).toContain('需要登录') })
     expect(container.textContent).not.toContain('protected-page')
 
+    await act(async () => { await mount.unmount() })
+  })
+
+  it('内置「需要登录」页自动拉起票据登录并打开登录页', async () => {
+    const signinUrl = 'https://account.taicode.dev/sign-in/ticket-auto'
+    const applySignin = vi.fn(() => catchIt<WebSigninTicket, SigninApiError>(Promise.resolve({
+      ticket: 'ticket-auto',
+      signinUrl,
+      expiredTime: new Date(Date.now() + 60_000).toISOString(),
+    })))
+    const checkStatus = vi.fn(() => catchIt<WebSigninCheck, SigninApiError>(Promise.resolve({ status: 'Pending' })))
+    const loader = vi.fn(async () => ({ user: null, permissions: [] }))
+    const service = new AuthService({ loader, signin: { applySignin, checkStatus, pollInterval: 60_000 } })
+    const auth = defineService({ name: 'auth', create: () => service })
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+
+    window.history.replaceState({}, '', '/protected')
+    const container = document.createElement('div')
+    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
+      services: [auth],
+      auth: { service: auth },
+      routes: [defineRoute({
+        path: '/protected',
+        title: '受保护页面',
+        access: 'authenticated',
+        component: () => <main>protected-page</main>,
+      })],
+    }), { container, env: {} }))
+
+    await waitFor(() => { expect(container.textContent).toContain('需要登录') })
+    await waitFor(() => { expect(open).toHaveBeenCalledWith(signinUrl, '_blank') })
+    expect(applySignin).toHaveBeenCalledTimes(1)
+    expect(container.textContent).toContain('立即登录')
+
+    open.mockRestore()
+    await act(async () => { await mount.unmount() })
+  })
+
+  it('autoSignin: false 时内置「需要登录」页不自动发起登录', async () => {
+    const applySignin = vi.fn(() => catchIt<WebSigninTicket, SigninApiError>(Promise.resolve({
+      ticket: 'ticket-manual',
+      signinUrl: 'https://account.taicode.dev/sign-in/ticket-manual',
+      expiredTime: new Date(Date.now() + 60_000).toISOString(),
+    })))
+    const checkStatus = vi.fn(() => catchIt<WebSigninCheck, SigninApiError>(Promise.resolve({ status: 'Pending' })))
+    const loader = vi.fn(async () => ({ user: null, permissions: [] }))
+    const service = new AuthService({ loader, signin: { applySignin, checkStatus, pollInterval: 60_000 } })
+    const auth = defineService({ name: 'auth', create: () => service })
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+
+    window.history.replaceState({}, '', '/protected')
+    const container = document.createElement('div')
+    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
+      services: [auth],
+      auth: { service: auth, autoSignin: false },
+      routes: [defineRoute({
+        path: '/protected',
+        title: '受保护页面',
+        access: 'authenticated',
+        component: () => <main>protected-page</main>,
+      })],
+    }), { container, env: {} }))
+
+    await waitFor(() => { expect(container.textContent).toContain('需要登录') })
+    expect(container.textContent).toContain('立即登录')
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 150)) })
+    expect(applySignin).not.toHaveBeenCalled()
+    expect(open).not.toHaveBeenCalled()
+
+    open.mockRestore()
+    await act(async () => { await mount.unmount() })
+  })
+
+  it('登录成功后自动重试被未登录拦下的路由', async () => {
+    const signinUrl = 'https://account.taicode.dev/sign-in/ticket-retry'
+    let user: { readonly id: string } | null = null
+    let checks = 0
+    const loader = vi.fn(async () => ({ user, permissions: [] }))
+    const applySignin = vi.fn(() => catchIt<WebSigninTicket, SigninApiError>(Promise.resolve({
+      ticket: 'ticket-retry',
+      signinUrl,
+      expiredTime: new Date(Date.now() + 60_000).toISOString(),
+    })))
+    const checkStatus = vi.fn(() => {
+      checks += 1
+      if (checks === 1) return catchIt<WebSigninCheck, SigninApiError>(Promise.resolve({ status: 'Pending' }))
+      user = { id: 'user-1' }
+      return catchIt<WebSigninCheck, SigninApiError>(Promise.resolve({ status: 'Finished', token: 'token-retry' }))
+    })
+    const service = new AuthService({
+      loader,
+      signin: { applySignin, checkStatus, pollInterval: 5, successDisplayDuration: 1 },
+    })
+    const auth = defineService({ name: 'auth', create: () => service })
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+
+    window.history.replaceState({}, '', '/protected')
+    const container = document.createElement('div')
+    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
+      services: [auth],
+      auth: { service: auth },
+      routes: [defineRoute({
+        path: '/protected',
+        title: '受保护页面',
+        access: 'authenticated',
+        component: () => <main>protected-page</main>,
+      })],
+    }), { container, env: {} }))
+
+    await waitFor(() => { expect(container.textContent).toContain('protected-page') })
+    expect(container.textContent).not.toContain('需要登录')
+    expect(open).toHaveBeenCalledWith(signinUrl, '_blank')
+    expect(applySignin).toHaveBeenCalledTimes(1)
+    expect(loader).toHaveBeenCalledTimes(2)
+
+    open.mockRestore()
     await act(async () => { await mount.unmount() })
   })
 })

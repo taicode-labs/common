@@ -148,6 +148,8 @@ export interface WebRouterOptions {
 export interface WebAuthRuntime {
   readonly service: WebAuthService
   readonly preload?: boolean
+  /** 命中内置「需要登录」页时是否自动拉起登录弹窗；默认开启 */
+  readonly autoSignin?: boolean
 }
 
 /** 装配器的 router 模块值：外壳要到 app 模块 create 时才知道，所以延后一步 */

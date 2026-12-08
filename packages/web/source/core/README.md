@@ -54,6 +54,9 @@ core/
 - `auth.authorize(access)` 统一返回 `allowed` / `unauthenticated` / `denied`。配置了
   `onUnauthenticated` / `onDenied` 就按业务去向跳转；省略时由内核在命中位置渲染内置
   的「需要登录」/「无权限」页（保留外壳、不执行被拦截页面的 loader）。
+- 内置「需要登录」页在配置了 `auth.signin` 时自动拉起票据登录（`auth.autoSignin`
+  默认开启，可关闭），登录成功后自动重试被拦截的路由；用户取消后不会反复弹出，
+  可点页面上的「立即登录」重试。
 - `PermissionGuard` 负责页面内的权限边界：默认隐藏，`mode="disable"` 改为禁用子元素；
   侧栏菜单按条目的 `access` 自动隐藏。路由、菜单、组件共用同一个 auth service。
 

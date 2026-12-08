@@ -108,6 +108,7 @@ export function createRootModule(options: RootModuleOptions): WebRootModule<'app
             auth: {
               service: services[auth.service.name] as WebAuthService,
               preload: auth.preload,
+              autoSignin: auth.autoSignin,
             },
           }),
       ...(definition.i18n === undefined ? {} : { i18n: definition.i18n }),
