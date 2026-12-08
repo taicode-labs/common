@@ -1,4 +1,4 @@
-import type { WebAuthService } from '../../builtin/auth/index.js'
+import type { WebAccess, WebAuthService } from '../../builtin/auth/index.js'
 import type { WebI18nConfig } from '../../builtin/i18n/index.js'
 import type { Platform } from '../../builtin/platform/index.js'
 import type { WebToast } from '../../builtin/toast/index.js'
@@ -64,6 +64,8 @@ export interface WebRouteMatchView {
   /** 根 → 叶子的完整路径与展示元数据，面包屑可直接消费 */
   readonly trail: readonly WebRouteTrailEntry[]
   readonly meta: Readonly<Record<string, unknown>>
+  /** 链上合并后的权限表达式；未声明时为 undefined */
+  readonly access?: WebAccess
   /** 完整 URL 参数；节点自己只消费 `ownParamKeys` 的部分 */
   readonly params: Readonly<Record<string, string | undefined>>
   /** 原始 query；不经过叶子 schema，供面包屑等应用级消费者保留跨页上下文 */

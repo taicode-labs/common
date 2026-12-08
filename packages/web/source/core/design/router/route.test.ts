@@ -160,19 +160,19 @@ describe('defineRoute 校验', () => {
 })
 
 describe('planRoutes', () => {
-  it('算 fullPath、相对路径、参数名、meta 与链', () => {
+  it('算 fullPath、相对路径、参数名、access 与链', () => {
     const routes = [
       defineRoute({
         path: '/manage',
         title: '管理',
-        meta: { requiresAuth: true },
+        access: 'authenticated',
         children: [
           defineRoute({
             path: 'users',
             title: '用户',
-            meta: { permission: 'users:list' },
+            access: 'users:list',
             children: [
-              defineRoute({ path: ':id', title: '详情', component: Page, meta: { requiresAuth: false } }),
+              defineRoute({ path: ':id', title: '详情', component: Page }),
             ],
           }),
         ],
@@ -190,7 +190,7 @@ describe('planRoutes', () => {
     expect(detail?.fullPath).toBe('/manage/users/:id')
     expect(detail?.relative).toBe('/:id')
     expect(detail?.ownParamKeys).toEqual(['id'])
-    expect(detail?.meta).toEqual({ requiresAuth: false, permission: 'users:list' })
+    expect(detail?.access).toEqual(['authenticated', 'users:list'])
     expect(detail?.chain.map((route) => route.title)).toEqual(['管理', '用户', '详情'])
     expect(detail?.trail.map((entry) => entry.path))
       .toEqual(['/manage', '/manage/users', '/manage/users/:id'])

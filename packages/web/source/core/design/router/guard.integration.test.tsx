@@ -31,6 +31,7 @@ describe('defineWeb guards', () => {
     const seen: Array<{
       path: string
       meta: Record<string, unknown>
+      access: unknown
       params: Record<string, unknown>
       search: unknown
       hash: string
@@ -38,8 +39,8 @@ describe('defineWeb guards', () => {
     }> = []
     const record = defineGuard({
       uses: [session],
-      run: ({ path, meta, params, search, hash, services }) => {
-        seen.push({ path, meta: { ...meta }, params: { ...params }, search, hash, user: services.session.user })
+      run: ({ path, meta, access, params, search, hash, services }) => {
+        seen.push({ path, meta: { ...meta }, access, params: { ...params }, search, hash, user: services.session.user })
       },
     })
 
@@ -51,12 +52,12 @@ describe('defineWeb guards', () => {
       routes: [defineRoute({
         path: '/projects/:projectId',
         title: '项目',
-        meta: { requiresAuth: true },
+        access: 'authenticated',
         component: layoutOf('projects'),
         children: [defineRoute({
           path: 'reports/:id',
           title: '报表',
-          meta: { permission: 'report:read' },
+          access: 'report:read',
           component: pageOf('report'),
         })],
       })],
@@ -67,7 +68,8 @@ describe('defineWeb guards', () => {
     // 父节点也是页面节点，但守卫只在命中的叶子上跑一次
     expect(seen).toEqual([{
       path: '/projects/demo/reports/7',
-      meta: { requiresAuth: true, permission: 'report:read' },
+      meta: {},
+      access: ['authenticated', 'report:read'],
       params: { projectId: 'demo', id: '7' },
       search: {},
       hash: 'top',
@@ -81,9 +83,9 @@ describe('defineWeb guards', () => {
     const order: string[] = []
     const first = defineGuard({ run: ({ path }) => { order.push(`first:${path}`) } })
     const gate = defineGuard({
-      run: ({ path, meta }) => {
+      run: ({ path, access }) => {
         order.push(`gate:${path}`)
-        if (meta.requiresAuth === true) return '/login'
+        if (access === 'authenticated') return '/login'
       },
     })
     const last = defineGuard({ run: ({ path }) => { order.push(`last:${path}`) } })
@@ -96,7 +98,7 @@ describe('defineWeb guards', () => {
         defineRoute({
           path: '/private',
           title: '私有',
-          meta: { requiresAuth: true },
+          access: 'authenticated',
           component: pageOf('private'),
           loader: () => {
             order.push('loader:/private')
@@ -123,7 +125,7 @@ describe('defineWeb guards', () => {
 
   it('返回 { to, search } 时带上查询串重定向', async () => {
     const gate = defineGuard({
-      run: ({ meta }) => (meta.requiresAuth === true
+      run: ({ access }) => (access === 'authenticated'
         ? { to: '/login', search: { redirect: '/private' } }
         : undefined),
     })
@@ -133,7 +135,7 @@ describe('defineWeb guards', () => {
     const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
       guards: [gate],
       routes: [
-        defineRoute({ path: '/private', title: '私有', meta: { requiresAuth: true }, component: pageOf('private') }),
+        defineRoute({ path: '/private', title: '私有', access: 'authenticated', component: pageOf('private') }),
         defineRoute({ path: '/login', title: '登录', component: pageOf('login') }),
       ],
     }), { container, env: {} }))

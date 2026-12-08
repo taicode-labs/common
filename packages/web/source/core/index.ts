@@ -28,12 +28,11 @@ export type { WebLayer } from './design/unit/layers.js'
 export type {
   ApplySigninResult,
   WebAuthEffect,
-  WebAuthMode,
   WebAuthPermission,
-  WebAuthPermissionKey,
-  WebAuthRequirement,
   WebAuthService,
   WebAuthState,
+  WebAccess,
+  WebOperationKey,
   WebSigninCheck,
   WebSigninDialogStatus,
   WebSigninService,
@@ -45,41 +44,27 @@ export {
   AuthService,
   SigninService,
   PermissionGuard,
-  authRequirementKey,
-  createAuthKey,
-  normalizeAuthRequirements,
   useAuth,
   useOptionalAuth,
   useOptionalPermissions,
-  usePermission,
   usePermissions,
 } from './builtin/auth/index.js'
 export type {
-  AuthEffect,
-  AuthKey,
-  AuthMode,
   AuthOptions,
-  AuthPermission,
-  AuthRequirement,
   AuthSnapshot,
   AuthSnapshotLoader,
   AuthSigninOptions,
-  AuthState,
   CheckStatusResult,
-  OptionalPermissionChecker,
-  PermissionChecker,
+  OptionalPermissions,
+  Permissions,
   PermissionGuardProps,
-  PermissionResult,
   SigninApi,
   SigninApiError,
   SigninDialogStatus,
   SigninServiceConfig,
   SigninState,
   SigninStatus,
-  UsePermissionOptions,
   UsePermissionsOptions,
-  WebAuthAuthorizeOptions,
-  WebAuthCheck,
   WebAuthDecision,
 } from './builtin/auth/index.js'
 
@@ -103,7 +88,6 @@ export type {
   WebGuardDefinition,
   WebGuardFunction,
   WebGuardResult,
-  WebPermissionMode,
   WebRequestContext,
   WebRouteMeta,
 } from './design/router/guard.js'
@@ -191,7 +175,7 @@ export type { MountWebAppOptions, WebAppMount } from './design/app/mount.js'
 export { renderWeb } from './design/app/render.js'
 export type { RenderWebOptions, WebRenderResult } from './design/app/render.js'
 
-export { ServiceStore } from './builtin/state/index.js'
+export { StatefulService } from './builtin/state/index.js'
 export type { StateSource } from './builtin/state/index.js'
 export { useServiceState } from './builtin/state/use-service-state.js'
 export type { WebToast, WebToastOptions } from './builtin/toast/index.js'

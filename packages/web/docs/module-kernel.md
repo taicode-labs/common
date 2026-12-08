@@ -2,7 +2,7 @@
 
 状态：P0 已落地（五层内核：store / client / service / router / app、统一路由树、节点 props、
 `useCore`、应用级守卫、`head` 同步、
-`handle.startupErrors`、`ServiceStore` 自动释放、按依赖逐个推进的模块调度）；标准应用能力
+`handle.startupErrors`、`StatefulService` 自动释放、按依赖逐个推进的模块调度）；标准应用能力
 （错误边界与 Suspense、`toaster`、主题、i18n、日志与错误日志下载）已落地并作为 `core`
 API 导出（8.5）。
 SSR / SSG 的首屏渲染已落地：`renderWeb(app, { url, env, headers?, signal? })` 装配一次、
@@ -469,7 +469,7 @@ const manageRoute = defineRoute({
   path: '/manage',
   title: '管理',
   component: DashboardView,   // 渲染 /manage 的内容，并把子路由作为 children
-  meta: { requiresAuth: true },
+  access: 'authenticated',
   children: [
     defineRoute({
       path: 'global-variables',
@@ -594,7 +594,7 @@ defineRoute({
       path: 'manage',
       title: '管理',
       component: dashboardView,
-      meta: { requiresAuth: true },
+      access: 'authenticated',
       children: [
         defineRoute({ path: 'global-variables', title: '全局变量', component: globalVariablesPage }),
         defineRoute({ path: 'records', title: '记录', component: recordsPage }),
@@ -607,7 +607,7 @@ defineRoute({
 访问 `/zh-CN/manage/global-variables` 时：
 
 1. 匹配得到 `chain = [locale 节点, manage 节点, global-variables 叶子]`；
-   应用级 `params = { locale: 'zh-CN' }`，`meta = { requiresAuth: true }`。
+   应用级 `params = { locale: 'zh-CN' }`，`access = 'authenticated'`。
    每个节点自己的 params 只含自己的段：locale 是 `{ locale }`，manage 是 `{}`，
    global-variables 是 `{}`。
 2. 守卫与 loader 在匹配阶段完成（`beforeLoad` / `loader`），不产生渲染节点；
@@ -724,20 +724,19 @@ search / data，也不依赖 React Context（5.13.5）。
 
 ```ts
 export interface WebRouteMeta {
-  /** 需要登录；由鉴权守卫读取 */
-  readonly requiresAuth?: boolean
-  /** 单个权限键，格式为 `service:operationId` */
-  readonly permission?: string
-  /** 多个权限键 */
-  readonly permissions?: readonly string[]
-  /** 多项权限的组合方式 */
-  readonly permissionMode?: 'all' | 'any'
+  /** 业务自定义策略数据；root → leaf 合并，同名键就近覆盖 */
 }
 
 // 业务可以在自己的模块里扩展 meta 字段：
 // declare module '@taicode/common-web/core' {
 //   interface WebRouteMeta { readonly feature?: string }
 // }
+
+// 权限不是 meta：路由用一等字段 access 声明
+// access: 'authenticated'
+// access: 'notice:sendNotice'
+// access: ['authenticated', 'notice:sendNotice']   // AND
+// access: { anyOf: ['notice:read', 'notice:write'] } // OR
 
 export type WebGuardResult =
   | void
@@ -756,6 +755,8 @@ export interface WebGuardContext<Uses extends readonly WebModule[] = []> {
   readonly match: WebRouteMatch
   /** 链上 meta 合并结果，root → leaf 同名键就近覆盖 */
   readonly meta: Readonly<WebRouteMeta>
+  /** 链上 access 合并结果，父子按 AND 叠加 */
+  readonly access?: WebAccess
   readonly params: Readonly<Record<string, string | undefined>>
   readonly search: unknown
   readonly hash: string
@@ -832,23 +833,21 @@ export interface WebAuthService<User = unknown> extends StateSource<WebAuthState
   /** 按 service + operationId 判断单项权限 */
   can(service: string, operationId: string): boolean
   /** 按 all / any 判断一项或多项权限 */
-  allows(
-    requirement: string | { service: string; operationId: string } | readonly (string | { service: string; operationId: string })[],
-    mode?: 'all' | 'any',
-  ): boolean
+  /** 同步判断权限表达式；快照未就绪时只有 'public' 为真 */
+  allows(access: WebAccess): boolean
   /**
-   * 统一处理登录态与权限要求。
+   * 统一处理登录态与权限：按需加载快照后返回决定。
    * 路由守卫、菜单和组件都消费这个接口，不各自解释 authenticated / allows。
    */
-  authorize(
-    request: {
-      readonly requiresAuth?: boolean
-      readonly requirement?: string | { service: string; operationId: string } | readonly (string | { service: string; operationId: string })[]
-      readonly mode?: 'all' | 'any'
-    },
-    options?: { readonly refresh?: boolean },
-  ): Promise<'allowed' | 'unauthenticated' | 'denied'>
+  authorize(access: WebAccess): Promise<'allowed' | 'unauthenticated' | 'denied'>
 }
+
+export type WebAccess =
+  | 'public'
+  | 'authenticated'
+  | `${string}:${string}`
+  | readonly WebAccess[]                     // AND
+  | { readonly anyOf: readonly WebAccess[] } // OR
 
 export type WebGuardFunction<Uses extends readonly WebModule[] = []> =
   (context: WebGuardContext<Uses>) => WebGuardResult | Promise<WebGuardResult>
@@ -940,13 +939,13 @@ export const app = defineWeb(browserPlatform, {
           path: 'manage',
           title: '管理',
           component: dashboardView,
-          meta: { requiresAuth: true },
+          access: 'authenticated',
           children: [
             defineRoute({
               path: 'global-variables',
               title: '全局变量',
               component: globalVariablesPage,
-              meta: { permissions: ['global-variable:read'] },
+              access: 'global-variable:read',
             }),
           ],
         }),
@@ -963,7 +962,7 @@ export const app = defineWeb(browserPlatform, {
 
 Web 端沿用服务端的边界：登录、当前用户和权限不拆成几个 store，也不在路由或组件里
 各存一份；它们统一由 auth service 提供，形成应用内唯一事实来源。路由守卫、侧栏菜单
-和 `Can` / `PermissionGuard` 都调用同一个 `auth.authorize()` 或权限 hook，不直接拼接
+和 `PermissionGuard` 都调用同一个 `auth.authorize()` 或权限 hook，不直接拼接
 `authenticated` 与 `allows`。
 
 `features/signin` 的 `SigninDialog` 与 `useSignin()` 直接读取 `auth.signin`：
@@ -974,12 +973,16 @@ common 的 `AuthService<User>` 是可选实现，业务也可以直接实现 `We
 具体应用可以继承 `AuthService<User>` 增加 `signIn`、`signOut`、LDAP、OAuth 等方法；
 `useAuth<typeof app>()` 会保留这些业务扩展方法，不会退化成通用契约。
 
-业务守卫按声明顺序先执行，内核随后自动处理路由 meta：
+业务守卫按声明顺序先执行，内核随后自动处理路由 `access`：
 
 - 登录态与权限统一交给 `auth.authorize()`，守卫只负责映射导航结果
-- `requiresAuth: true` 返回 `unauthenticated` 时交给 `onUnauthenticated`
-- `permission` / `permissions` 返回 `denied` 时交给 `onDenied`
-- `permissions: []` 视为没有声明权限要求
+- `'authenticated'` 返回 `unauthenticated` 时：配置了 `onUnauthenticated` 就用它跳转，
+  省略时在命中位置渲染内核内置「需要登录」页
+- 权限键或组合表达式返回 `denied` 时：配置了 `onDenied` 就用它跳转，省略时渲染内置
+  「无权限」页
+- 内置页在布局出口内渲染，外壳与侧栏保留；被拦截页面的 loader 不会执行
+- 未声明 `access` 或 `access: 'public'` 视为不要求登录与权限
+- 路由链上的 `access` 按 AND 叠加：父级声明对全部子路由生效，没有关闭父级权限的逃生口
 
 默认复用启动时的快照。需要后续每次判定都强制更新时可配置 `strategy: 'refresh'`；
 首次判定仍复用启动预加载的快照，避免同一次启动重复请求。
@@ -990,7 +993,6 @@ common 的 `AuthService<User>` 是可选实现，业务也可以直接实现 `We
 import {
   PermissionGuard,
   useAuth,
-  usePermission,
   usePermissions,
 } from '@taicode/common-web/core'
 
@@ -1000,29 +1002,33 @@ function SignOutButton() {
 }
 
 function PublishButton() {
-  const { allowed, loaded } = usePermission('notice:sendNotice')
-  return <button disabled={!loaded || !allowed}>发布</button>
+  const { allows, loaded } = usePermissions()
+  return <button disabled={!loaded || !allows('notice:sendNotice')}>发布</button>
 }
 
 function AdminEntry() {
   const { allows } = usePermissions()
-  return allows(['account:queryAnyUser', 'account:listSystemConfig'], 'any')
+  return allows({ anyOf: ['account:queryAnyUser', 'account:listSystemConfig'] })
     ? <a href="/manage">管理后台</a>
     : null
 }
 
 <PermissionGuard
-  permission={['account:listAnyUserApiKey', 'account:listAnyUserSecret']}
-  mode="all"
+  access={['account:listAnyUserApiKey', 'account:listAnyUserSecret']}
   fallback={<span>无权限</span>}
 >
   <CredentialsPanel />
 </PermissionGuard>
+
+// mode="disable"：保留按钮但置灰禁用，适合「看得到但点不了」的操作
+<PermissionGuard access="notice:sendNotice" mode="disable">
+  <Button>发布</Button>
+</PermissionGuard>
 ```
 
 `PermissionGuard` 在快照加载期间默认不渲染 children，避免受保护 UI 闪现；
-无权时只渲染 `fallback`。这些组件与路由守卫读取同一个 auth service，
-不存在第二套缓存或权限事实。
+无权时默认隐藏（`mode="hide"`，可渲染 `fallback`），`mode="disable"` 时给单一子元素
+注入 `disabled`；路由、菜单、组件都读取同一个 auth service，不存在第二套缓存或权限事实。
 
 SSR 时 `request` 存在：会话从 cookie 恢复，登录回跳用 `request.url` 生成；客户端
 `request` 为 `undefined`，回跳目标用 `currentHref()`。同一份守卫代码两边都能跑。
@@ -1047,8 +1053,8 @@ SSR 时 `request` 存在：会话从 cookie 恢复，登录回跳用 `request.ur
 - 守卫通过后才提交导航，地址栏此时才变化；重定向直接替换为目标地址。
 - `server: 'skip'` 的守卫在 SSR 时跳过、客户端 hydration 后补跑。这类守卫不得承担
   鉴权，也不得决定页面是否渲染；鉴权守卫必须能读 `request` 并在服务端执行。
-- `meta` 从根到叶合并，同名键就近覆盖；子路由可以用 `requiresAuth: false` 在受保护
-  分组里开白名单。
+- `meta` 从根到叶合并，同名键就近覆盖；权限用独立的 `access` 字段，链上按 AND
+  叠加，子路由不能关闭父级声明的权限。
 - 守卫结果由业务自己缓存；内核不缓存。缓存键至少包含用户与会话版本。
 - 重定向链最多 10 跳，超过视为配置错误并进入 error 槽。
 - `defineGuard` 的 `uses` 由装配器并入路由层的依赖闭包；同一 service 只构造一次。
@@ -2041,7 +2047,7 @@ interface StateSource<State> {
 }
 ```
 
-- 通常直接继承 `ServiceStore`（6.2）：订阅、快照缓存与状态源关联都由基类实现；自己写
+- 通常直接继承 `StatefulService`（6.2）：订阅、快照缓存与状态源关联都由基类实现；自己写
   最小实现也可以，组件契约只认这两个成员。
 - 两个成员必须是**稳定引用**（类字段箭头函数，或在 `create` 里 bind），否则每次渲染都会
   退订重订。
@@ -2056,12 +2062,12 @@ interface StateSource<State> {
 
 ### 6.2 定义 service
 
-应用级 service 用 `defineService` 声明，类继承 `ServiceStore`：
+应用级 service 用 `defineService` 声明，类继承 `StatefulService`：
 
 ```ts
 export type TodosState = { readonly items: readonly Todo[] }
 
-export class TodosService extends ServiceStore<TodosState> {
+export class TodosService extends StatefulService<TodosState> {
   private items: readonly Todo[] = []
 
   protected build(): TodosState {
@@ -2170,7 +2176,7 @@ export function TodoList(props: { service: TodoListService }) {
 ```
 
 - 状态放在 `snapshot()` 返回的 `State` 里，不直接挂在 service 上；需要跟随状态重渲染才
-  让契约 `extends StateSource<State>`（实现类通常继承 `ServiceStore`），纯命令型契约可以
+  让契约 `extends StateSource<State>`（实现类通常继承 `StatefulService`），纯命令型契约可以
   只声明方法。
 - 业务对象按结构类型满足契约，`implements` 可选；契约不能引用业务领域模型，用泛型或
   最小字段表达。
@@ -2823,7 +2829,7 @@ export const app = defineWeb(browserPlatform, { stores: [drafts], clients: [http
 - 运行期依赖 `@tanstack/react-router`（引擎，固定 minor），不依赖 Start。
 - `defineWeb(platform, { stores, clients, services, routes, shell, guards, i18n, auth })`、`mountWebApp({ container, env })`、
   `handle.startupErrors`、`handle.ready` / `handle.readyErrors`。
-- service 订阅统一用 `useServiceState`（`useSyncExternalStore`）；可选基类 `ServiceStore`
+- service 订阅统一用 `useServiceState`（`useSyncExternalStore`）；可选基类 `StatefulService`
   （`StateSource`）提供 subscribe / snapshot / dispose，模块释放后内核自动释放它。
 - `features/signin` 导出 `SigninDialog` / `SigninDialogProps` / `SigninDialogProvider` 与
   `useSignin()`；它们直接消费应用级 `auth.signin`，票据状态与 auth 快照共用一份事实。
@@ -2916,7 +2922,7 @@ export const app = defineWeb(browserPlatform, {
 
 - 组合根集中声明 store / client / service / guard / route 树 / shell。
 - locale 是顶层分组；登录、管理、404 都挂在它下面。
-- 登录态、用户与权限统一由 auth service 提供；路由树只写 `meta`。
+- 登录态、用户与权限统一由 auth service 提供；路由树只写 `access`。
 - 页面从节点 props / `useCore().services` 取 service，状态订阅用 `useServiceState`；
   页面里的 MobX `observer` / `useObserver` 逐步替换为 `useServiceState`；common-web 不再
   依赖 MobX，也不引入新的状态库。
@@ -2929,10 +2935,10 @@ notice 当前直接写 TanStack 文件路由；迁移后只写内核 DSL，DSL �
 | --- | --- |
 | `rootRoute` | 应用根（`defineWeb` 的 shell + 内置视图） |
 | `'/{-$locale}'` | `defineRoute({ path: '/:locale?', children })`；locale 由全局 `validateLocale` 守卫处理 |
-| `/manage` + `Outlet` | `defineRoute({ path: 'manage', title, component: dashboardView, meta: { requiresAuth: true }, children })`；组件把 `children` 放在原 `Outlet` 的位置 |
+| `/manage` + `Outlet` | `defineRoute({ path: 'manage', title, component: dashboardView, access: 'authenticated', children })`；组件把 `children` 放在原 `Outlet` 的位置 |
 | `indexRoute` | `defineRoute({ path: '', title, component })`，只挂在没有 `component` 的分组下 |
 | `validateSearch` | `search: defineSearch({ ... })`（或自定义 `parse` / `serialize`） |
-| `beforeLoad` | 应用级 `guards` 读取 `meta`，由内核编译进 `beforeLoad` |
+| `beforeLoad` | 应用级 `guards` 读取 `access` / `meta`，由内核编译进 `beforeLoad` |
 | `redirect` | 守卫返回值 |
 | `notFoundComponent` | 节点 `notFound`，没有则用内核内置 404 |
 | `defaultPendingComponent` | 叶子 `loading`，没有则用内核内置加载态 |
@@ -2942,7 +2948,7 @@ notice 当前直接写 TanStack 文件路由；迁移后只写内核 DSL，DSL �
 | `useRouterState` | `useRouteMatch` / `router.subscribe` |
 | `createFileRoute` | 节点 `component`；路由树集中声明，后续可再拆分 |
 
-`guards.ts` 里的 `ROUTE_POLICIES` 改成「路由写 `meta` + 应用级 auth service」；
+`guards.ts` 里的 `ROUTE_POLICIES` 改成「路由写 `access` + 应用级 auth service」；
 快照缓存、刷新与判定都收口在 auth service 内部：
 
 ```tsx
@@ -2952,10 +2958,10 @@ defineRoute({
   title: '全局变量',
   component: globalVariablesPage,
   search: globalVariableSearch,
-  meta: { requiresAuth: true, permission: 'global-variable:read' },
+  access: ['authenticated', 'global-variable:read'],
 })
 
-// 应用侧：配置一次，内核按 meta 自动执行
+// 应用侧：配置一次，内核按 access 自动执行
 defineWeb(browserPlatform, {
   auth: {
     service: auth,
@@ -2978,8 +2984,8 @@ defineWeb(browserPlatform, {
   交给 `defineWeb` 的 `i18n` 槽位，页面不再直接依赖 i18next 的 Provider。
 - 登录重定向保留 `redirect` query，登录成功后回到原地址；守卫里用 `currentHref()`
   生成，避免只带路径丢掉 query / hash。
-- 权限由 `meta.permission` 驱动，应用级 auth service 只在 `defineWeb({ auth })` 配置
-  一次；新增路由只需在路由树上写 `meta`，不会漏掉鉴权。
+- 权限由路由 `access` 驱动，应用级 auth service 只在 `defineWeb({ auth })` 配置
+  一次；新增路由只需在路由树上写 `access`，不会漏掉鉴权。
 - 快照缓存放 auth service，键包含用户与会话版本；登出时调用 `reset()`。
 
 ### 10.4 迁移步骤与回滚

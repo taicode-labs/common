@@ -11,6 +11,8 @@ import { WebErrorBoundary } from './error-boundary.js'
 import { logger } from '../../../builtin/logger/index.js'
 import { useCore } from './context.js'
 import { parseQuery } from '../url.js'
+import { isWebAccessDeniedError } from './access-error.js'
+import { RouteAccessView } from './access-view.js'
 
 import type { WebAuthService } from '../../../builtin/auth/index.js'
 import type { WebGuardTask, WebRequestContext } from '../guard.js'
@@ -207,6 +209,10 @@ function GroupOutletView(): ReactElement {
 /** 页面渲染错误：渲染编译期算出的有效组件（本节点 ?? 链上最近） */
 export function RouteErrorView(props: { readonly error: unknown; readonly reset?: () => void }): ReactElement {
   const compiled = useNode()
+  // 守卫拒绝（未登录 / 无权限）：渲染内核内置说明页，不落到业务的渲染错误组件
+  if (isWebAccessDeniedError(props.error)) {
+    return <RouteAccessView kind={props.error.kind} />
+  }
   const Component = compiled.error
   if (Component !== undefined) {
     return createElement(Component, { error: props.error, reset: props.reset ?? (() => {}) })
@@ -254,10 +260,13 @@ function compileNode(
   // 错误边界按「叶子 → 链上最近 → 根兜底」回退：先算本节点的有效组件，没有就不挂
   // errorComponent，让引擎把错误交给链上最近的声明者。
   const error = nearestOnChain(node.chain, (item) => item.error)
+  // 声明了 access 的节点需要在本级接住守卫抛出的「拒绝」错误，才能把内置页渲染在
+  // 布局出口里；否则会被冒泡到根级、连外壳一起替换掉。
+  const needsAccessBoundary = node.access !== undefined
   const options: Record<string, unknown> = {
     getParentRoute: () => parent,
     path: enginePathOf(node.relative),
-    ...(error === undefined ? {} : { errorComponent: RouteErrorView }),
+    ...(error === undefined && !needsAccessBoundary ? {} : { errorComponent: RouteErrorView }),
   }
 
   if (node.kind === 'page') {
@@ -316,6 +325,7 @@ function compileNode(
           chain: node.chain,
           leaf: redirect,
           meta: node.meta,
+          ...(node.access === undefined ? {} : { access: node.access }),
           params: pickParams(context.params, node.ownParamKeys),
           rawSearch: parseQuery(context.location.searchStr),
           search: parseSearch(nearestSearchSchema(node.chain), context.location.searchStr),
@@ -436,6 +446,7 @@ export function createGuardRunner(
         chain: node.chain,
         leaf: node.route as WebAppTreePageRoute,
         meta: node.meta,
+        ...(node.access === undefined ? {} : { access: node.access }),
         params,
         rawSearch: parseQuery(context.location.searchStr),
         search,
@@ -450,6 +461,7 @@ export function createGuardRunner(
           path: context.location.pathname,
           match,
           meta: node.meta,
+          ...(node.access === undefined ? {} : { access: node.access }),
           params,
           search,
           hash: context.location.hash,

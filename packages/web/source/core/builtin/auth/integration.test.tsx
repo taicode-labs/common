@@ -10,9 +10,9 @@ import { browserPlatform } from '../platform/index.js'
 import { AuthService } from './service.js'
 import { useAuth } from './context.js'
 import { PermissionGuard } from './permission-guard.js'
-import { usePermission } from './use-permission.js'
+import { usePermissions } from './use-permission.js'
 
-import type { ReactElement } from 'react'
+import type { ReactElement, ReactNode } from 'react'
 import type { WebAuthService, WebAuthState } from './index.js'
 
 beforeEach(() => { window.history.replaceState({}, '', '/') })
@@ -39,8 +39,6 @@ describe('应用级 auth service', () => {
       loading: false,
       user,
       authenticated: true,
-      size: 1,
-      version: 1,
     }
     const service = {
       ready: true,
@@ -52,15 +50,14 @@ describe('应用级 auth service', () => {
       load,
       refresh: vi.fn(async () => {}),
       reset: vi.fn(),
-      can: () => true,
       allows: () => true,
       authorize: async () => 'allowed',
     } satisfies WebAuthService
     const auth = defineService({ name: 'auth', create: () => service })
 
     function Page(): ReactElement {
-      const { allowed } = usePermission('notice:read')
-      return <main>{String(allowed)}</main>
+      const permissions = usePermissions()
+      return <main>{String(permissions.allows('notice:read'))}</main>
     }
 
     const container = document.createElement('div')
@@ -169,11 +166,11 @@ describe('应用级 auth service', () => {
     const { auth, loader } = createAuth()
 
     function Page(): ReactElement {
-      const result = usePermission('notice:read')
+      const permissions = usePermissions()
       return (
         <main>
-          <span>{result.loaded ? String(result.allowed) : 'loading'}</span>
-          <PermissionGuard permission="notice:write" fallback={<span>denied</span>}>
+          <span>{permissions.loaded ? String(permissions.allows('notice:read')) : 'loading'}</span>
+          <PermissionGuard access="notice:write" fallback={<span>denied</span>}>
             <span>write</span>
           </PermissionGuard>
         </main>
@@ -199,7 +196,7 @@ describe('应用级 auth service', () => {
     await act(async () => { await mount.unmount() })
   })
 
-  it('路由 meta 自动执行权限守卫，拒绝后进入业务指定页面', async () => {
+  it('路由 access 自动执行权限守卫，拒绝后进入业务指定页面', async () => {
     const { auth, loader } = createAuth()
     const forbidden = (): ReactElement => <main>forbidden-page</main>
     const protectedPage = (): ReactElement => <main>protected-page</main>
@@ -218,7 +215,7 @@ describe('应用级 auth service', () => {
           path: '/protected',
           title: '受保护页面',
           component: protectedPage,
-          meta: { permission: 'notice:write' },
+          access: 'notice:write',
         }),
         defineRoute({ path: '/forbidden', title: '无权访问', component: forbidden }),
       ],
@@ -231,7 +228,7 @@ describe('应用级 auth service', () => {
     await act(async () => { await mount.unmount() })
   })
 
-  it('requiresAuth 由同一 auth service 判定，匿名用户进入登录页', async () => {
+  it('access: authenticated 由同一 auth service 判定，匿名用户进入登录页', async () => {
     const loader = vi.fn(async () => ({ user: null, permissions: [] }))
     const service = new AuthService({ loader })
     const auth = defineService({ name: 'auth', create: () => service })
@@ -250,7 +247,7 @@ describe('应用级 auth service', () => {
           path: '/protected',
           title: '受保护页面',
           component: () => <main>protected-page</main>,
-          meta: { requiresAuth: true },
+          access: 'authenticated',
         }),
         defineRoute({ path: '/sign-in', title: '登录', component: () => <main>sign-in-page</main> }),
       ],
@@ -263,7 +260,7 @@ describe('应用级 auth service', () => {
     await act(async () => { await mount.unmount() })
   })
 
-  it('requiresAuth 放行 auth service 已登录用户', async () => {
+  it('access: authenticated 放行 auth service 已登录用户', async () => {
     const { auth } = createAuth()
 
     window.history.replaceState({}, '', '/protected')
@@ -280,7 +277,7 @@ describe('应用级 auth service', () => {
           path: '/protected',
           title: '受保护页面',
           component: () => <main>protected-page</main>,
-          meta: { requiresAuth: true },
+          access: 'authenticated',
         }),
         defineRoute({ path: '/sign-in', title: '登录', component: () => <main>sign-in-page</main> }),
       ],
@@ -359,7 +356,7 @@ describe('应用级 auth service', () => {
         defineRoute({
           path: '/protected',
           title: '受保护页面',
-          meta: { permission: 'notice:read' },
+          access: 'notice:read',
           component: () => {
             seen.push(`page:${String(service.ready)}`)
             return <main>protected-page</main>
@@ -407,7 +404,7 @@ describe('应用级 auth service', () => {
         defineRoute({
           path: '/protected',
           title: '受保护页面',
-          meta: { permission: 'notice:read' },
+          access: 'notice:read',
           component: Protected,
         }),
       ],
@@ -450,7 +447,7 @@ describe('应用级 auth service', () => {
         defineRoute({
           path: '/protected',
           title: '受保护页面',
-          meta: { permission: 'notice:read' },
+          access: 'notice:read',
           component: () => <main>protected-page</main>,
         }),
       ],
@@ -458,6 +455,71 @@ describe('应用级 auth service', () => {
 
     await waitFor(() => { expect(container.textContent).toContain('protected-page') })
     expect(loader).toHaveBeenCalledTimes(1)
+
+    await act(async () => { await mount.unmount() })
+  })
+
+  it('未配置 onDenied 时在被拦截页面内渲染内置无权限页，保留外壳且不执行 loader', async () => {
+    const { auth } = createAuth()
+    const events: string[] = []
+
+    interface LayoutProps {
+      readonly children?: ReactNode
+    }
+    function Layout(props: LayoutProps): ReactElement {
+      return <section>layout-shell{props.children}</section>
+    }
+
+    window.history.replaceState({}, '', '/app/secret')
+    const container = document.createElement('div')
+    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
+      services: [auth],
+      auth: { service: auth },
+      routes: [defineRoute({
+        path: '/app',
+        title: '应用',
+        component: Layout,
+        children: [defineRoute({
+          path: 'secret',
+          title: '机密',
+          access: 'notice:write',
+          component: () => <main>secret-page</main>,
+          loader: () => { events.push('loader'); return null },
+        })],
+      })],
+    }), { container, env: {} }))
+
+    await waitFor(() => { expect(container.textContent).toContain('无权限访问') })
+    // 布局外壳仍在，只有被拦截的页面被换成内置说明页
+    expect(container.textContent).toContain('layout-shell')
+    expect(container.textContent).not.toContain('secret-page')
+    expect(events).toEqual([])
+    // 权限拒绝是正常结果，不应计入启动错误
+    expect(mount.handle.startupErrors).toHaveLength(0)
+
+    await act(async () => { await mount.unmount() })
+  })
+
+  it('未配置 onUnauthenticated 时渲染内置需要登录页', async () => {
+    const loader = vi.fn(async () => ({ user: null, permissions: [] }))
+    const service = new AuthService({ loader })
+    const auth = defineService({ name: 'auth', create: () => service })
+
+    window.history.replaceState({}, '', '/protected')
+    const container = document.createElement('div')
+    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
+      services: [auth],
+      auth: { service: auth },
+      routes: [defineRoute({
+        path: '/protected',
+        title: '受保护页面',
+        access: 'authenticated',
+        component: () => <main>protected-page</main>,
+      })],
+    }), { container, env: {} }))
+
+    await waitFor(() => { expect(container.textContent).toContain('需要登录') })
+    expect(container.textContent).not.toContain('protected-page')
 
     await act(async () => { await mount.unmount() })
   })

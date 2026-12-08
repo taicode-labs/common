@@ -21,18 +21,20 @@ import {
   SidebarMenuItem,
 } from '../../ui/sidebar.js'
 
+import type { WebAccess } from '../../core/builtin/auth/index.js'
+
 /**
  * 侧栏导航条目。
  *
  * `url` 是不含 locale 前缀的站内路径，由 `linkComponent` 负责补前缀；
- * `operation` 是 `service:operationId` 权限键，未传 `can` 时交给应用级 auth service。
+ * `access` 是统一的权限表达式，交给应用级 auth service 判定。
  */
 export interface NavigationItem {
   title: string
   url: string
   icon?: LucideIcon
-  /** 权限键；未传 `can` 时由应用级 auth service 判定 */
-  operation?: string
+  /** 权限表达式；由应用级 auth service 判定，未声明时始终显示 */
+  access?: WebAccess
   badge?: ReactNode
   /** 精确匹配（详情页高亮父项时用） */
   exact?: boolean
@@ -50,8 +52,6 @@ export interface ManageSidebarNavigationProps {
   items?: readonly NavigationItem[]
   /** 规范化后的当前路径（不含 locale 前缀）；不传时读取路由内核的当前路径 */
   activePath?: string
-  /** 权限过滤逃生口；不传时读取应用级 auth service 判定 `operation` */
-  can?: (operation: string | undefined) => boolean
   /** 可折叠分组（observai 变体） */
   collapsible?: boolean
   collapsedStorageKey?: string
@@ -177,7 +177,7 @@ function ManageSidebarNavigationGroup(params: ManageSidebarNavigationGroupProps)
  * 五个 console 应用原本各写一套，差异只在「激活判定」「权限过滤」「分组是否可折叠」
  * 三处，全部收敛成 props：
  * - 激活判定内置（locale 前缀 + 末尾斜杠归一 + 父项前缀匹配），也可用 `activePath` 覆盖；
- * - 权限过滤默认读取应用级 auth service，`can` 仅作为自定义场景的逃生口；
+ * - 权限过滤读取应用级 auth service，按条目的 `access` 表达式判定；
  * - 折叠状态写 localStorage，默认 key 与 observai 现有的一致。
  *
  * 必须渲染在 `SidebarProvider` 内（`SidebarMenuButton` 依赖侧栏上下文）。
@@ -191,7 +191,6 @@ function ManageSidebarNavigationView(props: ManageSidebarNavigationViewProps) {
     groups,
     items,
     activePath: activePathProp,
-    can,
     collapsible = false,
     collapsedStorageKey = DEFAULT_COLLAPSED_STORAGE_KEY,
     linkComponent = DefaultNavigationLink,
@@ -205,22 +204,22 @@ function ManageSidebarNavigationView(props: ManageSidebarNavigationViewProps) {
     return []
   }, [groups, items])
 
-  const hasOperations = resolvedGroups.some(group => group.items.some(item => item.operation !== undefined))
-  const permissions = useOptionalPermissions({ autoLoad: hasOperations })
+  const hasAccess = resolvedGroups.some(group => group.items.some(item => item.access !== undefined))
+  const permissions = useOptionalPermissions({ autoLoad: hasAccess })
 
   const visibleGroups = useMemo(() => {
-    const filter = can ?? (permissions.available
-      ? (operation: string | undefined) => operation === undefined || permissions.allows(operation)
-      : undefined)
+    const filter = permissions.available
+      ? (access: WebAccess | undefined) => access === undefined || permissions.allows(access)
+      : undefined
 
     return resolvedGroups
       .map((group, index) => ({
         group,
         groupKey: resolveGroupKey(group, index),
-        items: filter === undefined ? group.items : group.items.filter(item => filter(item.operation)),
+        items: filter === undefined ? group.items : group.items.filter(item => filter(item.access)),
       }))
       .filter(entry => entry.items.length > 0)
-  }, [can, permissions, resolvedGroups])
+  }, [permissions, resolvedGroups])
 
   const activePath = normalizeActivePath(activePathProp)
 

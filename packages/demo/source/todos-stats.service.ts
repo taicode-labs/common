@@ -1,4 +1,4 @@
-import { ServiceStore, defineService } from '@taicode/common-web/core'
+import { StatefulService, defineService } from '@taicode/common-web/core'
 
 import { todos } from './todos.service.js'
 
@@ -31,7 +31,7 @@ function computeStats(items: readonly Todo[]): TodosStats {
  * 「两个 service 之间怎么同步」的答案就是 `follow`：来源只订阅一次，`dispose` 统一解绑；
  * 页面照常 `useServiceState(stats)`，不需要知道它是派生的。
  */
-export class TodosStatsService extends ServiceStore<TodosStats> {
+export class TodosStatsService extends StatefulService<TodosStats> {
   /** 实验台观测：实例创建时刻；它不依赖 labReady，却被 labReady 的 init 拖后 */
   readonly createdAt = Date.now()
 

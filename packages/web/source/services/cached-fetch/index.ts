@@ -1,4 +1,4 @@
-import { ServiceStore } from '../../core/builtin/state/index.js'
+import { StatefulService } from '../../core/builtin/state/index.js'
 
 interface CachedResult<T> {
   data: T
@@ -18,7 +18,7 @@ export type CachedFetchState<TData> = {
  * 子类通过实现 `fetch` 方法定义数据获取逻辑，基类负责：
  * - 基于 cache key 的 TTL 缓存
  * - 相同 key 的并发请求去重
- * - 可订阅的状态（继承 `ServiceStore`），不依赖状态库
+ * - 可订阅的状态（继承 `StatefulService`），不依赖状态库
  *
  * @typeParam TData - 缓存的数据类型
  * @typeParam TParams - 查询参数类型（用于生成 cache key）
@@ -36,7 +36,7 @@ export type CachedFetchState<TData> = {
 export abstract class CachedFetchService<
   TData,
   TParams = void,
-> extends ServiceStore<CachedFetchState<TData>> {
+> extends StatefulService<CachedFetchState<TData>> {
   protected cacheTTLMs = 5_000
 
   private state: CachedFetchState<TData> = { inited: false, loading: false, data: undefined }

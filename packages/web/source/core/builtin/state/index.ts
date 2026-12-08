@@ -1,8 +1,8 @@
 /**
  * 可订阅状态的最小契约：`subscribe` / `snapshot` 两个成员即可。
  *
- * 组件契约与 `ServiceStore.follow()` 都只认这两个成员，因此：
- * - 继承 `ServiceStore` 的 service 天然满足；
+ * 组件契约与 `StatefulService.follow()` 都只认这两个成员，因此：
+ * - 继承 `StatefulService` 的 service 天然满足；
  * - `CacheApi` 这类自己维护状态的工具类可以直接交给 `useServiceState` 订阅；
  * - 业务仓自己实现的对象也不需要 import 任何基类。
  */
@@ -18,7 +18,7 @@ export interface StateSource<State> {
  * （如 `CacheApi`）并进来时，在构造函数里 `this.follow(source)`。
  *
  * ```ts
- * export class TodosService extends ServiceStore<TodosState> {
+ * export class TodosService extends StatefulService<TodosState> {
  *   private items: readonly Todo[] = []
  *
  *   protected build(): TodosState {
@@ -36,7 +36,7 @@ export interface StateSource<State> {
  * `useSyncExternalStore` 要求状态未变时 `snapshot()` 返回同一引用；派生快照因此在
  * 两次变更之间保持同一引用，不会每次渲染都新建对象。
  */
-export abstract class ServiceStore<State> implements StateSource<State> {
+export abstract class StatefulService<State> implements StateSource<State> {
 
   private readonly listeners = new Set<() => void>()
 
@@ -106,7 +106,7 @@ export abstract class ServiceStore<State> implements StateSource<State> {
   /**
    * 解绑全部关联的状态源并清空订阅者；重复调用无副作用。
    *
-   * 装配期：service 值继承 `ServiceStore` 时，装配器在模块自己的 `dispose` 之后自动调用，
+   * 装配期：service 值继承 `StatefulService` 时，装配器在模块自己的 `dispose` 之后自动调用，
    * 应用不需要在 `defineService` 里再写一次。组件内部自己持有的实例仍由组件的清理函数负责。
    * 基类不持有计时器或请求，这里只负责订阅关系。
    */

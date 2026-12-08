@@ -3,7 +3,7 @@ import { planModules } from '@taicode/common-base/module'
 import { runErrorPolicy } from '../../../builtin/errors/index.js'
 import { subscribeGlobalErrors } from '../../../builtin/platform/host.js'
 import { logger } from '../../../builtin/logger/index.js'
-import { ServiceStore } from '../../../builtin/state/index.js'
+import { StatefulService } from '../../../builtin/state/index.js'
 import { getWebModuleDefinition } from '../../unit/define.js'
 import { webLayers } from '../../unit/layers.js'
 import { routePlanOf } from '../define.js'
@@ -385,7 +385,7 @@ async function runStage<Value>(module: WebModule, stage: 'create' | 'init' | 're
 /**
  * 按逆拓扑序释放已构造的模块；失败全部收集后一次性抛出，不打断其余释放。
  *
- * `ServiceStore` 的订阅关系由内核统一收尾：先跑模块自己的 `dispose`，再释放 store。
+ * `StatefulService` 的订阅关系由内核统一收尾：先跑模块自己的 `dispose`，再释放 store。
  * 应用只写业务清理，不需要记住调用基类的 `dispose()`。
  */
 async function disposeBuilt(order: readonly WebModule[], values: ReadonlyMap<WebModule, unknown>): Promise<void> {
@@ -404,7 +404,7 @@ async function disposeBuilt(order: readonly WebModule[], values: ReadonlyMap<Web
         failures.push(wrapped)
       }
     }
-    if (value instanceof ServiceStore) {
+    if (value instanceof StatefulService) {
       try {
         value.dispose()
       } catch (error) {

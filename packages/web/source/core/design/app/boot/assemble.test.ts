@@ -7,7 +7,7 @@ import { defineClient, defineService, defineStore, defineWebModule, getWebModule
 import { webLayers } from '../../unit/layers.js'
 import { createMemoryPlatform, browserPlatform } from '../../../builtin/platform/index.js'
 import { defineRoute } from '../../router/route.js'
-import { ServiceStore } from '../../../builtin/state/index.js'
+import { StatefulService } from '../../../builtin/state/index.js'
 
 import type { WebModule } from '../../unit/define.js'
 import type { WebAppRoute } from '../../router/route.js'
@@ -471,8 +471,8 @@ describe('startWebApp', () => {
     ])
   })
 
-  it('service 值继承 ServiceStore 时，模块 dispose 之后内核自动释放 store', async () => {
-    class Counter extends ServiceStore<number> {
+  it('service 值继承 StatefulService 时，模块 dispose 之后内核自动释放 store', async () => {
+    class Counter extends StatefulService<number> {
       protected build(): number { return 0 }
     }
     let store: Counter | undefined
