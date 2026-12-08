@@ -189,6 +189,9 @@ export class AuthService<User = unknown> extends StatefulService<WebAuthState<Us
   private commit(state: WebAuthState<User>): void {
     this.state = state
     this.emit()
+    // 页面刷新会先恢复持久化的等待态；只要会话已有效，就统一收起弹窗，
+    // 避免登录成功后再次闪出「等待登录」。
+    if (state.authenticated) this.dismissSignin()
   }
 
   private async fetch(generation: number): Promise<void> {
@@ -217,5 +220,11 @@ export class AuthService<User = unknown> extends StatefulService<WebAuthState<Us
     }
 
     this.commit({ ...this.state, loading: false })
+  }
+
+  private dismissSignin(): void {
+    if (this.signinService?.isDialogOpen === true) {
+      void this.signinService.closeDialog()
+    }
   }
 }

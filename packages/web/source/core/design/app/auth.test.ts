@@ -1,11 +1,14 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import { AuthService } from '../../builtin/auth/service.js'
+import { createMemoryStore } from '../../builtin/platform/store.js'
 import { createAuthGuard } from './auth.js'
 import { defineService } from '../unit/define.js'
 import { WebAccessDeniedError } from '../router/runtime/access-error.js'
 
 import type { WebAccess, WebAuthService } from '../../builtin/auth/index.js'
+import type { CatchResult } from '@taicode/common-base'
+import type { SigninApiError } from '../../builtin/auth/signin.js'
 import type { WebServiceModule } from '../unit/define.js'
 import type { WebGuardContext } from '../router/guard.js'
 
@@ -14,6 +17,10 @@ interface TestUser {
 }
 
 const USER: TestUser = { id: 'user-1' }
+
+function ok<T>(value: T): CatchResult<T, SigninApiError> {
+  return { value, isError: () => false } as CatchResult<T, SigninApiError>
+}
 
 function createContext<Service extends WebServiceModule<string, WebAuthService>>(
   authModule: Service,
@@ -167,5 +174,50 @@ describe('createAuthGuard', () => {
 
     await expect(guard.run(createContext(authModule, auth, 'authenticated')))
       .rejects.toMatchObject({ kind: 'unauthenticated' })
+  })
+})
+
+describe('AuthService 登录弹窗', () => {
+  it('已登录时关闭刷新后恢复的等待弹窗并清理持久化状态', async () => {
+    const store = createMemoryStore({
+      '__signin_service_state__': JSON.stringify({
+        ticket: {
+          ticket: 'ticket-1',
+          signinUrl: 'https://example.com/signin',
+          expiredTime: new Date(Date.now() + 60_000).toISOString(),
+        },
+        dialogStatus: 'waiting',
+        errorMessage: '',
+        timestamp: Date.now(),
+      }),
+    })
+    const checkStatus = vi.fn(async () => ok({ status: 'Pending' as const }))
+    const auth = new AuthService<TestUser>({
+      loader: async () => ({ user: USER, permissions: [] }),
+      signin: {
+        store,
+        pollInterval: 10,
+        applySignin: async () => ok({
+          ticket: 'ticket-2',
+          signinUrl: 'https://example.com/signin',
+          expiredTime: new Date(Date.now() + 60_000).toISOString(),
+        }),
+        checkStatus,
+      },
+    })
+
+    await auth.load()
+
+    expect(auth.authenticated).toBe(true)
+    await new Promise(resolve => setTimeout(resolve, 150))
+    expect(auth.signin?.isDialogOpen).toBe(false)
+    expect(store.get('__signin_service_state__')).toBeNull()
+
+    // 已登录后票据轮询必须真正停止，而不是仅隐藏弹窗：结算后再观察一个周期，调用次数不再增长。
+    const settledCount = checkStatus.mock.calls.length
+    await new Promise(resolve => setTimeout(resolve, 100))
+    expect(checkStatus.mock.calls.length).toBe(settledCount)
+
+    auth.dispose()
   })
 })
