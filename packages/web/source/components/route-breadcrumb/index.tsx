@@ -13,13 +13,13 @@ import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 import { useBreadcrumbContext } from '../../features/breadcrumb/index.js'
 import type { BreadcrumbItem } from '../../features/breadcrumb/index.js'
 
-export interface DashboardBreadcrumbLabels {
+export interface RouteBreadcrumbLabels {
   /** 整条面包屑的 `aria-label`；不传时用组件自带文案 */
   ariaLabel?: string
 }
 
-export interface DashboardBreadcrumbProps {
-  labels?: DashboardBreadcrumbLabels
+export interface RouteBreadcrumbProps {
+  labels?: RouteBreadcrumbLabels
   /**
    * 把路由 title 翻译成展示文案。
    *
@@ -102,7 +102,7 @@ function deriveItems(match: WebRouteMatchView | undefined, translateTitle: (titl
  * `defineRoute` 的声明决定。业务页面只在本页需要实体名称、环境菜单或说明时，才用
  * `<BreadcrumbOverride>` 覆盖。
  */
-export function DashboardBreadcrumb(props: DashboardBreadcrumbProps) {
+export function RouteBreadcrumb(props: RouteBreadcrumbProps) {
   const { labels, translateTitle, className } = props
   const t = useTranslate(messages)
   const i18n = useOptionalI18n()

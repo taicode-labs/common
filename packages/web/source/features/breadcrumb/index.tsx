@@ -15,7 +15,7 @@ import type { WebSearchInput } from '../../core/design/router/search.js'
  * 一条面包屑。
  *
  * 语义与五个 console 应用里各自的实现保持一致：
- * - `to` / `search` 交给渲染层（`components/dashboard-breadcrumb`）与内核 `Link` 构造链接；
+ * - `to` / `search` 交给渲染层（`components/route-breadcrumb`）与内核 `Link` 构造链接；
  * - `menu` 让该项变成「标签 + 下拉箭头」的触发器，用于切换环境、版本、视图；
  * - `menuLabel` 是菜单触发器的无障碍名称。
  *

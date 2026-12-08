@@ -44,7 +44,7 @@ export interface NavigationGroup {
   items: readonly NavigationItem[]
 }
 
-export interface DashboardSidebarNavigationProps {
+export interface ManageSidebarNavigationProps {
   /** 二选一：分组或平铺 */
   groups?: readonly NavigationGroup[]
   items?: readonly NavigationItem[]
@@ -101,7 +101,7 @@ function writeCollapsed(key: string, collapsed: readonly string[]): void {
   }
 }
 
-interface DashboardSidebarNavigationGroupProps {
+interface ManageSidebarNavigationGroupProps {
   group: NavigationGroup
   groupKey: string
   items: readonly NavigationItem[]
@@ -112,7 +112,7 @@ interface DashboardSidebarNavigationGroupProps {
   onOpenChange: (groupKey: string, next: boolean) => void
 }
 
-function DashboardSidebarNavigationGroup(params: DashboardSidebarNavigationGroupProps) {
+function ManageSidebarNavigationGroup(params: ManageSidebarNavigationGroupProps) {
   const { group, groupKey, items, activePath, linkComponent, collapsible, open, onOpenChange } = params
   const Link = linkComponent
 
@@ -182,11 +182,11 @@ function DashboardSidebarNavigationGroup(params: DashboardSidebarNavigationGroup
  *
  * 必须渲染在 `SidebarProvider` 内（`SidebarMenuButton` 依赖侧栏上下文）。
  */
-interface DashboardSidebarNavigationViewProps extends DashboardSidebarNavigationProps {
+interface ManageSidebarNavigationViewProps extends ManageSidebarNavigationProps {
   readonly activePath: string
 }
 
-function DashboardSidebarNavigationView(props: DashboardSidebarNavigationViewProps) {
+function ManageSidebarNavigationView(props: ManageSidebarNavigationViewProps) {
   const {
     groups,
     items,
@@ -243,7 +243,7 @@ function DashboardSidebarNavigationView(props: DashboardSidebarNavigationViewPro
     <SidebarGroup className={className}>
       <SidebarGroupContent className="flex flex-col">
         {visibleGroups.map(entry => (
-          <DashboardSidebarNavigationGroup
+          <ManageSidebarNavigationGroup
             key={entry.groupKey}
             group={entry.group}
             groupKey={entry.groupKey}
@@ -264,13 +264,13 @@ function DashboardSidebarNavigationView(props: DashboardSidebarNavigationViewPro
 }
 
 /** 默认从内核读取当前路径；显式传入 `activePath` 时用于独立预览或测试 */
-export function DashboardSidebarNavigation(props: DashboardSidebarNavigationProps) {
+export function ManageSidebarNavigation(props: ManageSidebarNavigationProps) {
   if (props.activePath !== undefined) {
-    return <DashboardSidebarNavigationView {...props} activePath={props.activePath} />
+    return <ManageSidebarNavigationView {...props} activePath={props.activePath} />
   }
-  return <RouteAwareDashboardSidebarNavigation {...props} />
+  return <RouteAwareManageSidebarNavigation {...props} />
 }
 
-function RouteAwareDashboardSidebarNavigation(props: DashboardSidebarNavigationProps) {
-  return <DashboardSidebarNavigationView {...props} activePath={useRoutePath()} />
+function RouteAwareManageSidebarNavigation(props: ManageSidebarNavigationProps) {
+  return <ManageSidebarNavigationView {...props} activePath={useRoutePath()} />
 }

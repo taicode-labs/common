@@ -52,9 +52,9 @@ export function ManageShell(props: ManageShellProps) {
 }
 
 export interface ManageLayoutProps {
-  /** 侧栏节点，通常 <DashboardSidebar .../> */
+  /** 侧栏节点，通常 <ManageSidebar .../> */
   sidebar: ReactNode
-  /** 顶栏节点，通常 <DashboardSiteHeader .../> */
+  /** 顶栏节点，通常 <ManageHeader .../> */
   header: ReactNode
   children: ReactNode
   sidebarWidth?: number
@@ -83,7 +83,7 @@ export interface ManageLayoutProps {
  * BreadcrumbProvider → (commandPalette) → ManageShell → children
  * ```
  *
- * `BreadcrumbProvider` 内置是刻意的：`DashboardBreadcrumb` 与
+ * `BreadcrumbProvider` 内置是刻意的：`RouteBreadcrumb` 与
  * `useBreadcrumbContext` 都要求外层有这个 provider，各仓不该各自再包一层，
  * 否则两套 context 会让面包屑静默失效。
  *

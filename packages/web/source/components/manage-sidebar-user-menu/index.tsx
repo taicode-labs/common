@@ -18,16 +18,16 @@ import {
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from '../../ui/sidebar.js'
 
 /** 用户菜单里的一条入口；有 `href` 走链接，否则走 `onSelect` */
-export interface DashboardSidebarUserMenuItem {
+export interface ManageSidebarUserMenuItem {
   label: string
   href?: string
   icon?: ReactNode
   onSelect?: () => void
 }
 
-export interface DashboardSidebarUserMenuProps {
+export interface ManageSidebarUserMenuProps {
   user: { name: string; email?: string; avatar?: string }
-  items?: readonly DashboardSidebarUserMenuItem[]
+  items?: readonly ManageSidebarUserMenuItem[]
   /** 登出动作完全由调用方决定：调接口、跳转还是走路由，common 不预设 */
   onSignOut: () => void
   /** 紧凑形态（account/notice 的侧栏底部） */
@@ -59,7 +59,7 @@ const messages = {
  *
  * 必须渲染在 `SidebarProvider` 内（`SidebarMenuButton` 依赖侧栏上下文）。
  */
-export function DashboardSidebarUserMenu(props: DashboardSidebarUserMenuProps) {
+export function ManageSidebarUserMenu(props: ManageSidebarUserMenuProps) {
   const {
     user,
     items,

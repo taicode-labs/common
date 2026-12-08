@@ -9,7 +9,7 @@ import { browserPlatform } from '../../core/builtin/platform/index.js'
 import { defineRoute } from '../../core/design/router/route.js'
 import { defineSearch, searchField } from '../../core/design/router/search.js'
 import { BreadcrumbOverride, BreadcrumbProvider } from '../../features/breadcrumb/index.js'
-import { DashboardBreadcrumb } from './index.js'
+import { RouteBreadcrumb } from './index.js'
 
 beforeAll(() => {
   // Radix 的弹层在 jsdom 下需要这几个 Pointer Events API，jsdom 没有实现
@@ -45,7 +45,7 @@ interface BreadcrumbHostProps {
 function BreadcrumbHost(props: BreadcrumbHostProps) {
   return (
     <BreadcrumbProvider>
-      <DashboardBreadcrumb translateTitle={translated} />
+      <RouteBreadcrumb translateTitle={translated} />
       {props.children}
     </BreadcrumbProvider>
   )
@@ -69,7 +69,7 @@ function OverridePage() {
         ]}
         description="覆盖页说明"
       />
-      <DashboardBreadcrumb />
+      <RouteBreadcrumb />
     </BreadcrumbProvider>
   )
 }
@@ -87,7 +87,7 @@ function MenuPage() {
           { label: '当前页' },
         ]}
       />
-      <DashboardBreadcrumb />
+      <RouteBreadcrumb />
     </BreadcrumbProvider>
   )
 }
@@ -149,7 +149,7 @@ async function mountAt(path: string) {
   return { container, mount }
 }
 
-describe('DashboardBreadcrumb', () => {
+describe('RouteBreadcrumb', () => {
   it('从路由 trail 自动生成标题、locale 链接、动态末项，并把实体 query 带到祖先', async () => {
     const { mount } = await mountAt('/zh-CN/manage/users/detail?userId=42&tab=activity')
 

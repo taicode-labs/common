@@ -61,6 +61,13 @@
 叠加浮动面板和渐变背景。响应式下产品导航保持横向滚动或折叠，不能退化成应用级侧栏；
 内容区保持单列，模块内部再按内容密度重排。
 
+布局收敛为 `Workspace*` 与 `Manage*` 后，组件命名同步遵守这条边界：只服务管理端的
+sidebar、header 与导航片段使用 `ManageSidebar`、`ManageHeader`、
+`ManageSidebarNavigation`、`ManageSidebarUserMenu`；两套壳都会用到的顶栏用户菜单与
+路由面包屑按表面命名，分别是 `HeaderUserMenu` 与 `RouteBreadcrumb`。不再保留
+`DashboardSidebar`、`DashboardSiteHeader`、`DashboardBreadcrumb` 这类既不属于某套
+布局、又看不出渲染表面的旧名字，也不为旧名字提供兼容导出。
+
 ## 二、字号只有一套 token
 
 业务代码只用 `text-ui-*`，不要写 `text-[13px]` 这类魔法值。token 定义在
@@ -218,7 +225,7 @@
 | B15 | 表格筛选工具条与 44px `SurfaceCardHeader` 保持同一固定高度，不因输入框或按钮撑高；标题条里的 Button、Input、SelectTrigger、combobox 由槽位统一收敛到 26px，业务页面禁止用上下 padding、负外边距或逐个 `size` / `h-7` 伪造居中与尺寸，并保证并排卡片标题条对齐 | `DataTable`、`SurfaceCardHeader`、`--control-card-head` |
 | B16 | 弹出层内的选项宽度必须服从内容区，禁止固定宽度越过 popover padding；hover / focus 背景只能在内容区内 | `FilterBar`、所有 popover/select 选项 |
 | B17 | 页面级的新建、添加、导入、导出、刷新等操作必须放在页面工具行，禁止塞进表格头：管理端使用 `ManageContent.toolbar`，用户工作台使用 `WorkspacePageActions` 渲染到面包屑同行右侧。`DataTable.toolbar` 只承载列设置、局部搜索、批量选择等表格级工具 | `ManageContent`、`WorkspacePageActions`、`DataTable` |
-| B18 | 导航与面包屑中的每一级路由都必须按当前语言解析；存在对应 locale key 时禁止回退展示 URL slug | `DashboardBreadcrumb`、路由定义 |
+| B18 | 导航与面包屑中的每一级路由都必须按当前语言解析；存在对应 locale key 时禁止回退展示 URL slug | `RouteBreadcrumb`、路由定义 |
 | B19 | 表格列拖拽手柄固定在表头右侧并保留占位，不能因 hover 出现/消失挤动表头内容；放置目标必须有清楚的底色，并按插入方向显示左侧或右侧指示条 | `DataTable` |
 | B20 | 页面级筛选条件必须由路由 search schema 声明，页面通过类型安全的 `search` / `updateSearch` 读写；`search` 与 `updateSearch` 一并作为 props 传入筛选组件，组件不得自行维护第二份权威筛选状态。服务端分页列表不得用仅过滤当前页的表格内搜索伪装成全量搜索 | 路由定义、`RoutePageProps`、`FilterBar`、`DataTable` |
 | B21 | 页面级筛选与页面动作共用 `ManageContent` 顶部一行：筛选占用剩余宽度，刷新、清理、新建等动作在右侧对齐；桌面端禁止拆成两条独立工具带。移动端只在空间不足时换行，且动作组仍靠右 | `ManageContent`、`FilterBar` |
@@ -227,7 +234,7 @@
 | B24 | 桌面端筛选条件保持单行；放不下的条件必须按原顺序收进末尾「更多」菜单，菜单内仍可查看摘要、编辑和移除。移动端统一收成一个带已启用数量的「筛选项」入口，打开弹窗后集中完成条件选择、编辑、单项清除和清除全部，点「完成」关闭并保留当前 route search。禁止把隐藏条件只藏在横向滚动区里，也不得让条件把页面动作挤出可见区域。用于测量 chip 宽度的隐藏副本必须裁切在 1px 测量盒内，不得参与文档滚动宽度，窄屏不得产生页面横向溢出 | `FilterBar` |
 | B25 | 用户态与管理态只使用两套业务布局：管理端 `/manage/*` 用 `ManageLayout`，登录后的用户工作区用 `WorkspaceLayout`；公开站点与认证入口使用应用自带的轻量壳。页面不得重复嵌套顶层布局 | `WorkspaceLayout`、`ManageLayout` |
 | B26 | 用户工作台外壳在内容区左右和底部留小边距，顶部直接贴合导航带，并自带一张 12px 圆角内容卡；导航带与内容卡之间不得再留外层空白。业务页面不得再包整页圆角外框。活动、项目、用量等独立模块使用 `SurfaceCard`，但模块内部不得再嵌套同权重卡片 | `WorkspaceLayout`、`SurfaceCard` |
-| B27 | 公共组件命名必须写明所在表面与职责。用户菜单区分顶栏 / 侧栏形态，导航链接统一使用 `NavigationLink` 契约；禁止继续新增 `NavMain`、`NavUser`、`UserNav` 这类脱离壳层和角色的简称 | `DashboardSidebarNavigation`、`DashboardHeaderUserMenu`、`DashboardSidebarUserMenu`、`NavigationLink` |
+| B27 | 公共组件命名必须写明所在表面与职责。布局专属组件统一使用 `Manage*` / `Workspace*` 前缀；顶栏、侧栏、面包屑等跨布局组件按所在表面命名，不再使用脱离壳层归属的 `Dashboard*`。用户菜单区分顶栏 / 侧栏形态，导航链接统一使用 `NavigationLink` 契约；禁止继续新增 `NavMain`、`NavUser`、`UserNav` 这类脱离壳层和角色的简称 | `ManageSidebarNavigation`、`HeaderUserMenu`、`ManageSidebarUserMenu`、`RouteBreadcrumb`、`NavigationLink` |
 | B28 | 一张卡片只有一个 head：搜索、筛选等随内容变化的控件放进 `SurfaceCard.toolbar`，不得在内容面顶部另拼一条带分隔线的伪 head。当前路由标题由壳的面包屑统一承载，卡片标题只描述模块，禁止重复当前页面标题；只有一段内容且不需要模块标题时，`SurfaceCard` 不渲染空标题条。`DataTable` 自身就是完整表面，禁止再套一层 `SurfaceCard`；局部搜索与列设置等右对齐。标题条里的 Button、Input、SelectTrigger、combobox 及 icon 按钮由 `surface-card-header` 槽位自动收敛到 26px 和 14px 图标，页面不逐个手调 `size`、`h-7` 或字号 | `SurfaceCard`、`DataTable`、`styles.css` 槽位样式、`--control-card-head` |
 | B29 | 登录后工作台的导航链接必须走路由：壳默认使用 `RouterNavigationLink`（有路由内核时 SPA 接管），按语言前缀等业务约定需要时由应用注入自己的链接组件；不得让产品导航退化成整页刷新的普通 `<a>` | `RouterNavigationLink`、`WorkspaceLayout` |
 | B30 | 用户中心一级导航只承载稳定大类（如账号、组织），同一业务域内的概览、安全、偏好、API Key、API Secret、邀请收敛为二级菜单。二级菜单放在内容卡内部，不增加新的一级 tab，也不恢复应用级侧栏 | `WorkspaceLayout`、`AccountSectionNavigation` |
@@ -241,7 +248,7 @@
 | --- | --- |
 | 页面壳 | `WorkspaceLayout`（登录后用户工作区）、`ManageLayout`（管理端） |
 | 页面动作 | `WorkspacePageActions`（用户工作台页面级动作）、`ManageContent.toolbar`（管理端页面级动作） |
-| 导航 | `DashboardSidebarNavigation`（侧栏主导航）、`DashboardHeaderUserMenu`（顶栏用户菜单）、`DashboardSidebarUserMenu`（侧栏底部用户菜单）、`NavigationLink`（自定义链接契约） |
+| 导航 | `ManageSidebar`（管理端侧栏）、`ManageHeader`（管理端顶栏）、`ManageSidebarNavigation`（侧栏主导航）、`HeaderUserMenu`（顶栏用户菜单）、`ManageSidebarUserMenu`（侧栏底部用户菜单）、`RouteBreadcrumb`（路由面包屑）、`NavigationLink`（自定义链接契约） |
 | 表面 | `SurfaceCard`、`Card`、`Stat` / `StatGroup` |
 | 列表 | `DataTable`（含统计页脚、列设置、拖拽）、`Pagination`、`ListActions`、`ResponsiveActionButton` |
 | 筛选 | `FilterBar`、`DateRangePicker`、`SearchableSelect`、`UserSearch` |

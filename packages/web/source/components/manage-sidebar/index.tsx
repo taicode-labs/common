@@ -3,10 +3,10 @@ import type { ReactNode } from 'react'
 import { DefaultNavigationLink } from '../navigation-link/index.js'
 import type { NavigationLinkComponent } from '../navigation-link/index.js'
 import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader } from '../../ui/sidebar.js'
-import { DashboardSidebarNavigation } from '../dashboard-sidebar-navigation/index.js'
-import type { NavigationGroup } from '../dashboard-sidebar-navigation/index.js'
+import { ManageSidebarNavigation } from '../manage-sidebar-navigation/index.js'
+import type { NavigationGroup } from '../manage-sidebar-navigation/index.js'
 
-export interface DashboardSidebarProps {
+export interface ManageSidebarProps {
   /** 品牌区（logo + 名称）；移动端另传 mobileBrand */
   brand: ReactNode
   /**
@@ -19,7 +19,7 @@ export interface DashboardSidebarProps {
   /** 品牌点击目标，默认 '/' */
   brandHref?: string
   groups: readonly NavigationGroup[]
-  /** 侧栏底部（通常是 DashboardSidebarUserMenu 或「返回首页」入口） */
+  /** 侧栏底部（通常是 ManageSidebarUserMenu 或「返回首页」入口） */
   footer?: ReactNode
   /**
    * 搜索入口。
@@ -66,7 +66,7 @@ const BRAND_LINK_CLASS =
  *
  * 必须渲染在 `SidebarProvider` 内（侧栏导航 → `SidebarMenuButton` 依赖侧栏上下文）。
  */
-export function DashboardSidebar(props: DashboardSidebarProps) {
+export function ManageSidebar(props: ManageSidebarProps) {
   const {
     brand,
     brandMobile,
@@ -108,7 +108,7 @@ export function DashboardSidebar(props: DashboardSidebarProps) {
       </SidebarHeader>
       {search}
       <SidebarContent>
-        <DashboardSidebarNavigation
+        <ManageSidebarNavigation
           groups={groups}
           activePath={activePath}
           can={can}

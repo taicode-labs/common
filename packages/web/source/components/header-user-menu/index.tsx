@@ -19,7 +19,7 @@ import {
 } from '../../ui/dropdown-menu.js'
 
 /** 用户菜单里的一条入口；有 `href` 走链接，否则走 `onSelect` */
-export interface DashboardHeaderUserMenuItem {
+export interface HeaderUserMenuItem {
   label: string
   href?: string
   icon?: ReactNode
@@ -27,12 +27,12 @@ export interface DashboardHeaderUserMenuItem {
 }
 
 /** 分组菜单（account / expense 的「管理」分组形态） */
-export interface DashboardHeaderUserMenuGroup {
+export interface HeaderUserMenuGroup {
   label?: string
-  items: readonly DashboardHeaderUserMenuItem[]
+  items: readonly HeaderUserMenuItem[]
 }
 
-export interface DashboardHeaderUserMenuProps {
+export interface HeaderUserMenuProps {
   /** `nickname` 优先显示；没有就退回 `username` */
   user: { nickname?: string; username: string; avatar?: string }
   /**
@@ -40,9 +40,9 @@ export interface DashboardHeaderUserMenuProps {
    *
    * 与 `groups` 二选一；两个都传时**以 `groups` 为准**，`items` 被忽略。
    */
-  items?: readonly DashboardHeaderUserMenuItem[]
+  items?: readonly HeaderUserMenuItem[]
   /** 分组菜单，每组可带一个小标题 */
-  groups?: readonly DashboardHeaderUserMenuGroup[]
+  groups?: readonly HeaderUserMenuGroup[]
   /** 登出动作完全由调用方决定：调接口、跳转还是走路由，common 不预设 */
   onSignOut: () => void
   signOutLabel?: string
@@ -63,7 +63,7 @@ const messages = {
 }
 
 /** 显示名：`nickname` 为空串也算没有，退回 `username` */
-function displayName(user: DashboardHeaderUserMenuProps['user']): string {
+function displayName(user: HeaderUserMenuProps['user']): string {
   const nickname = user.nickname ?? ''
   return nickname === '' ? user.username : nickname
 }
@@ -83,15 +83,15 @@ function initialOf(name: string): string {
 /**
  * 顶栏用户菜单。
  *
- * 与侧栏的 `DashboardSidebarUserMenu` 是两个形态，别混用：
+ * 与侧栏的 `ManageSidebarUserMenu` 是两个形态，别混用：
  * - 这里是顶栏按钮 + 下拉，**不显示 email**，只显示 nickname/username；
- * - 不依赖 `SidebarProvider`，可以直接放进 `DashboardSiteHeader` 的 `actions`。
+ * - 不依赖 `SidebarProvider`，可以直接放进 `ManageHeader` 的 `actions`。
  *
  * 四个仓的差异只有「菜单项」「登出方式」「跳转目标」，分别由 `items` / `groups`、
  * `onSignOut`、`items[].href` 表达；组件本身不调接口、不碰路由、不判权限
  * （「管理」分组要不要出现由调用方决定，组内为空就别传）。
  */
-export function DashboardHeaderUserMenu(props: DashboardHeaderUserMenuProps) {
+export function HeaderUserMenu(props: HeaderUserMenuProps) {
   const {
     user,
     items,
@@ -108,14 +108,14 @@ export function DashboardHeaderUserMenu(props: DashboardHeaderUserMenuProps) {
   const initial = initialOf(name)
 
   // groups 优先；只传 items 时包成一个无标题分组，渲染路径只有一条
-  const resolvedGroups: readonly DashboardHeaderUserMenuGroup[] =
+  const resolvedGroups: readonly HeaderUserMenuGroup[] =
     groups !== undefined && groups.length > 0
       ? groups
       : items !== undefined && items.length > 0
         ? [{ items }]
         : []
 
-  const renderItem = (item: DashboardHeaderUserMenuItem, key: string) => {
+  const renderItem = (item: HeaderUserMenuItem, key: string) => {
     if (item.href === undefined) {
       return (
         <DropdownMenuItem key={key} onClick={item.onSelect}>

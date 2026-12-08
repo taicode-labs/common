@@ -5,8 +5,8 @@ import { forwardRef } from 'react'
 import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react'
 
 import { SidebarProvider } from '../../ui/sidebar.js'
-import { DashboardSidebarUserMenu } from './index.js'
-import type { DashboardSidebarUserMenuItem } from './index.js'
+import { ManageSidebarUserMenu } from './index.js'
+import type { ManageSidebarUserMenuItem } from './index.js'
 import type { NavigationLinkProps } from '../navigation-link/index.js'
 
 const user = { name: '张三', email: 'zhangsan@example.com' }
@@ -38,24 +38,24 @@ function triggerButton(): HTMLElement {
   return screen.getAllByRole('button')[0] as HTMLElement
 }
 
-describe('DashboardSidebarUserMenu', () => {
+describe('ManageSidebarUserMenu', () => {
   it('默认形态显示姓名与邮箱，compact 只显示姓名', () => {
-    const { unmount } = renderSidebarUserMenu(<DashboardSidebarUserMenu user={user} onSignOut={() => {}} />)
+    const { unmount } = renderSidebarUserMenu(<ManageSidebarUserMenu user={user} onSignOut={() => {}} />)
 
     expect(triggerButton()).toHaveTextContent('张三')
     expect(triggerButton()).toHaveTextContent('zhangsan@example.com')
     unmount()
 
-    renderSidebarUserMenu(<DashboardSidebarUserMenu user={user} onSignOut={() => {}} compact />)
+    renderSidebarUserMenu(<ManageSidebarUserMenu user={user} onSignOut={() => {}} compact />)
     expect(triggerButton()).toHaveTextContent('张三')
     expect(triggerButton()).not.toHaveTextContent('zhangsan@example.com')
   })
 
   it('点击菜单项调 onSelect', () => {
     const onSelect = vi.fn()
-    const items: readonly DashboardSidebarUserMenuItem[] = [{ label: '账户中心', onSelect }]
+    const items: readonly ManageSidebarUserMenuItem[] = [{ label: '账户中心', onSelect }]
 
-    renderSidebarUserMenu(<DashboardSidebarUserMenu user={user} items={items} onSignOut={() => {}} />)
+    renderSidebarUserMenu(<ManageSidebarUserMenu user={user} items={items} onSignOut={() => {}} />)
     openMenu(triggerButton())
     fireEvent.click(screen.getByRole('menuitem', { name: '账户中心' }))
 
@@ -84,10 +84,10 @@ describe('DashboardSidebarUserMenu', () => {
         </a>
       )
     })
-    const items: readonly DashboardSidebarUserMenuItem[] = [{ label: '账户中心', href: '/user', onSelect }]
+    const items: readonly ManageSidebarUserMenuItem[] = [{ label: '账户中心', href: '/user', onSelect }]
 
     renderSidebarUserMenu(
-      <DashboardSidebarUserMenu user={user} items={items} onSignOut={() => {}} linkComponent={Link} />,
+      <ManageSidebarUserMenu user={user} items={items} onSignOut={() => {}} linkComponent={Link} />,
     )
     openMenu(triggerButton())
 
@@ -100,9 +100,9 @@ describe('DashboardSidebarUserMenu', () => {
   })
 
   it('没有 linkComponent 时 href 走普通 a 标签', () => {
-    const items: readonly DashboardSidebarUserMenuItem[] = [{ label: '账户中心', href: '/user' }]
+    const items: readonly ManageSidebarUserMenuItem[] = [{ label: '账户中心', href: '/user' }]
 
-    renderSidebarUserMenu(<DashboardSidebarUserMenu user={user} items={items} onSignOut={() => {}} />)
+    renderSidebarUserMenu(<ManageSidebarUserMenu user={user} items={items} onSignOut={() => {}} />)
     openMenu(triggerButton())
 
     // 默认链接透传了 Slot 给的 menuitem 语义
@@ -112,7 +112,7 @@ describe('DashboardSidebarUserMenu', () => {
   it('点击登出调 onSignOut', () => {
     const onSignOut = vi.fn()
 
-    renderSidebarUserMenu(<DashboardSidebarUserMenu user={user} onSignOut={onSignOut} signOutLabel="退出登录" />)
+    renderSidebarUserMenu(<ManageSidebarUserMenu user={user} onSignOut={onSignOut} signOutLabel="退出登录" />)
     openMenu(triggerButton())
     fireEvent.click(screen.getByRole('menuitem', { name: '退出登录' }))
 
@@ -120,14 +120,14 @@ describe('DashboardSidebarUserMenu', () => {
   })
 
   it('不传 signOutLabel 时用内置文案', () => {
-    renderSidebarUserMenu(<DashboardSidebarUserMenu user={user} onSignOut={() => {}} />)
+    renderSidebarUserMenu(<ManageSidebarUserMenu user={user} onSignOut={() => {}} />)
     openMenu(triggerButton())
 
     expect(screen.getByRole('menuitem', { name: '退出登录' })).toBeInTheDocument()
   })
 
   it('avatar 为空时显示 fallbackText', () => {
-    renderSidebarUserMenu(<DashboardSidebarUserMenu user={{ name: '张三' }} onSignOut={() => {}} fallbackText="CN" />)
+    renderSidebarUserMenu(<ManageSidebarUserMenu user={{ name: '张三' }} onSignOut={() => {}} fallbackText="CN" />)
 
     expect(triggerButton()).toHaveTextContent('CN')
 
@@ -137,7 +137,7 @@ describe('DashboardSidebarUserMenu', () => {
   })
 
   it('avatar 为空且没传 fallbackText 时退回姓名首字母', () => {
-    renderSidebarUserMenu(<DashboardSidebarUserMenu user={user} onSignOut={() => {}} />)
+    renderSidebarUserMenu(<ManageSidebarUserMenu user={user} onSignOut={() => {}} />)
 
     expect(triggerButton()).toHaveTextContent('张')
   })

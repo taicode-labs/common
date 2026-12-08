@@ -192,7 +192,7 @@ query 传给祖先链接，目标页面的 schema 会自动过滤掉无关字段
 
 - 页面通过 `title` 和 `breadcrumb` 声明自己的层级身份；普通页面不手写面包屑组件。
 - 字符串面包屑用于静态标题；需要实体名时在路由 `breadcrumb` 回调里读取 typed search。
-- 回调可以返回 `{ label, search }`。不返回 `search` 时，`DashboardBreadcrumb` 自动沿用
+- 回调可以返回 `{ label, search }`。不返回 `search` 时，`RouteBreadcrumb` 自动沿用
   当前 URL 的 query，确保从详情返回列表不会丢失 `userId` / `projectId`。
 - 只有实体名称来自接口数据、需要环境菜单或页面说明时，页面才使用
   `BreadcrumbOverride`。不要为普通层级复制整套路由面包屑。

@@ -2,11 +2,11 @@ import { createContext, useContext, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { LucideIcon } from 'lucide-react'
 
-import { DashboardBreadcrumb } from '../../components/dashboard-breadcrumb/index.js'
+import { RouteBreadcrumb } from '../../components/route-breadcrumb/index.js'
 import {
   isActivePath,
   normalizeActivePath,
-} from '../../components/dashboard-sidebar-navigation/is-active-path.js'
+} from '../../components/manage-sidebar-navigation/is-active-path.js'
 import { RouterNavigationLink } from '../../components/navigation-link/index.js'
 import type { NavigationLinkComponent } from '../../components/navigation-link/index.js'
 import { useRoutePath } from '../../core/design/router/runtime/context.js'
@@ -41,7 +41,7 @@ export interface WorkspaceLayoutProps {
   readonly navigationActions?: ReactNode
   /** 应用栏右侧动作：语言、主题、用户菜单等 */
   readonly headerActions?: ReactNode
-  /** 内容画布顶部的面包屑；不传时使用路由驱动的 DashboardBreadcrumb */
+  /** 内容画布顶部的面包屑；不传时使用路由驱动的 RouteBreadcrumb */
   readonly breadcrumb?: ReactNode
   /** 把路由标题 key 翻译成展示文案；应用自定义 i18n 时由壳层注入 */
   readonly breadcrumbTranslateTitle?: (title: string) => string
@@ -177,7 +177,7 @@ function WorkspaceLayoutView(props: WorkspaceLayoutViewProps): ReactNode {
                 {breadcrumb !== false && (
                   <div className="mb-5 flex h-8 min-w-0 items-center gap-3">
                     <div className="min-w-0 flex-1">
-                      {breadcrumb ?? <DashboardBreadcrumb translateTitle={breadcrumbTranslateTitle} />}
+                      {breadcrumb ?? <RouteBreadcrumb translateTitle={breadcrumbTranslateTitle} />}
                     </div>
                     <div
                       ref={setPageActionsTarget}

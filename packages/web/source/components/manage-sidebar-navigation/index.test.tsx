@@ -9,7 +9,7 @@ import { browserPlatform } from '../../core/builtin/platform/index.js'
 import { toaster } from '../../core/builtin/toast/index.js'
 import { WebCoreContext } from '../../core/design/router/runtime/context.js'
 import { SidebarProvider } from '../../ui/sidebar.js'
-import { DashboardSidebarNavigation } from './index.js'
+import { ManageSidebarNavigation } from './index.js'
 import type { NavigationGroup, NavigationItem } from './index.js'
 import type { NavigationLinkProps } from '../navigation-link/index.js'
 import type { RuntimeCore } from '../../core/design/router/runtime/context.js'
@@ -59,16 +59,16 @@ afterEach(() => {
   window.localStorage.clear()
 })
 
-describe('DashboardSidebarNavigation', () => {
+describe('ManageSidebarNavigation', () => {
   it('平铺 items 按条数渲染', () => {
-    renderNavigation(<DashboardSidebarNavigation items={items} activePath="/" />)
+    renderNavigation(<ManageSidebarNavigation items={items} activePath="/" />)
 
     expect(screen.getAllByRole('link')).toHaveLength(items.length)
     expect(screen.getByRole('link', { name: '产品' })).toHaveAttribute('href', '/manage/products')
   })
 
   it('groups 渲染分组标题', () => {
-    renderNavigation(<DashboardSidebarNavigation groups={groups} activePath="/" />)
+    renderNavigation(<ManageSidebarNavigation groups={groups} activePath="/" />)
 
     expect(screen.getByText('管理')).toBeInTheDocument()
     expect(screen.getByText('设置')).toBeInTheDocument()
@@ -76,7 +76,7 @@ describe('DashboardSidebarNavigation', () => {
   })
 
   it('父项在子路径下保持高亮，`/` 只精确匹配', () => {
-    renderNavigation(<DashboardSidebarNavigation items={items} activePath="/manage/products" />)
+    renderNavigation(<ManageSidebarNavigation items={items} activePath="/manage/products" />)
 
     // 父路径与当前路径都高亮，`/` 不跟着亮
     expect(activeLinks()).toEqual(['/manage/products'])
@@ -89,14 +89,14 @@ describe('DashboardSidebarNavigation', () => {
       { title: '管理后台', url: '/management' },
     ]
 
-    renderNavigation(<DashboardSidebarNavigation items={nested} activePath="/manage/products" />)
+    renderNavigation(<ManageSidebarNavigation items={nested} activePath="/manage/products" />)
 
     // `/manage` 是 `/manage/products` 的父项；`/management` 只是前缀相同，不算父项
     expect(activeLinks()).toEqual(['/manage', '/manage/products'])
   })
 
   it('末尾斜杠与 locale 前缀都归一', () => {
-    renderNavigation(<DashboardSidebarNavigation items={items} activePath="/zh-CN/manage/orders/" />)
+    renderNavigation(<ManageSidebarNavigation items={items} activePath="/zh-CN/manage/orders/" />)
 
     expect(activeLinks()).toEqual(['/manage/orders'])
   })
@@ -109,7 +109,7 @@ describe('DashboardSidebarNavigation', () => {
     ]
     const can = vi.fn((operation: string | undefined) => operation !== 'order.read')
 
-    renderNavigation(<DashboardSidebarNavigation items={withOperation} activePath="/" can={can} />)
+    renderNavigation(<ManageSidebarNavigation items={withOperation} activePath="/" can={can} />)
 
     expect(screen.queryByRole('link', { name: '订单' })).not.toBeInTheDocument()
     expect(screen.getAllByRole('link')).toHaveLength(2)
@@ -118,7 +118,7 @@ describe('DashboardSidebarNavigation', () => {
   })
 
   it('can 全部返回 false 时不渲染空壳', () => {
-    renderNavigation(<DashboardSidebarNavigation items={items} activePath="/" can={() => false} />)
+    renderNavigation(<ManageSidebarNavigation items={items} activePath="/" can={() => false} />)
 
     expect(screen.queryAllByRole('link')).toHaveLength(0)
   })
@@ -128,7 +128,7 @@ describe('DashboardSidebarNavigation', () => {
       { title: '产品', url: '/manage/products', operation: 'product.read' },
     ]
 
-    renderNavigation(<DashboardSidebarNavigation items={withOperation} activePath="/" />)
+    renderNavigation(<ManageSidebarNavigation items={withOperation} activePath="/" />)
 
     expect(screen.getByRole('link', { name: '产品' })).toBeInTheDocument()
   })
@@ -148,7 +148,7 @@ describe('DashboardSidebarNavigation', () => {
       { title: '订单', url: '/manage/orders', operation: 'order:read' },
     ]
 
-    renderNavigation(<DashboardSidebarNavigation items={withOperation} activePath="/" />, auth)
+    renderNavigation(<ManageSidebarNavigation items={withOperation} activePath="/" />, auth)
 
     await waitFor(() => {
       expect(screen.getByRole('link', { name: '产品' })).toBeInTheDocument()
@@ -169,7 +169,7 @@ describe('DashboardSidebarNavigation', () => {
       )
     })
 
-    renderNavigation(<DashboardSidebarNavigation items={items} activePath="/manage/products" linkComponent={Link} />)
+    renderNavigation(<ManageSidebarNavigation items={items} activePath="/manage/products" linkComponent={Link} />)
 
     expect(screen.getAllByTestId('custom-link')).toHaveLength(items.length)
     expect(new Set(received)).toEqual(new Set(items.map(item => item.url)))
@@ -180,7 +180,7 @@ describe('DashboardSidebarNavigation', () => {
   })
 
   it('collapsible：点击分组标题收起子项并写入 localStorage', () => {
-    renderNavigation(<DashboardSidebarNavigation groups={groups} activePath="/" collapsible />)
+    renderNavigation(<ManageSidebarNavigation groups={groups} activePath="/" collapsible />)
 
     // 默认全展开
     expect(screen.getAllByRole('link')).toHaveLength(2)
@@ -200,7 +200,7 @@ describe('DashboardSidebarNavigation', () => {
     window.localStorage.setItem('custom.collapsed', JSON.stringify(['settings']))
 
     renderNavigation(
-      <DashboardSidebarNavigation groups={groups} activePath="/" collapsible collapsedStorageKey="custom.collapsed" />,
+      <ManageSidebarNavigation groups={groups} activePath="/" collapsible collapsedStorageKey="custom.collapsed" />,
     )
 
     expect(screen.queryByRole('link', { name: '成员' })).not.toBeInTheDocument()

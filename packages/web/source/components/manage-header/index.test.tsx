@@ -3,7 +3,7 @@ import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 
 import { SidebarProvider } from '../../ui/sidebar.js'
-import { DashboardSiteHeader } from './index.js'
+import { ManageHeader } from './index.js'
 
 const breadcrumb = <span>面包屑</span>
 
@@ -18,38 +18,38 @@ function headerElement() {
   return header
 }
 
-describe('DashboardSiteHeader', () => {
+describe('ManageHeader', () => {
   it("height='layout' 与 'h-12' 产出不同高度", () => {
     const { unmount } = renderHeader(
-      <DashboardSiteHeader breadcrumb={breadcrumb} height="layout" />,
+      <ManageHeader breadcrumb={breadcrumb} height="layout" />,
     )
     expect(headerElement()).toHaveClass('h-(--layout-header-height)')
     expect(headerElement()).not.toHaveClass('h-12')
     unmount()
 
-    renderHeader(<DashboardSiteHeader breadcrumb={breadcrumb} height="h-12" />)
+    renderHeader(<ManageHeader breadcrumb={breadcrumb} height="h-12" />)
     expect(headerElement()).toHaveClass('h-12')
     expect(headerElement()).not.toHaveClass('h-(--layout-header-height)')
   })
 
   it("height 默认是 'layout'", () => {
-    renderHeader(<DashboardSiteHeader breadcrumb={breadcrumb} />)
+    renderHeader(<ManageHeader breadcrumb={breadcrumb} />)
 
     expect(headerElement()).toHaveClass('h-(--layout-header-height)')
   })
 
   it('sticky 开关切换吸顶 class', () => {
-    const { unmount } = renderHeader(<DashboardSiteHeader breadcrumb={breadcrumb} />)
+    const { unmount } = renderHeader(<ManageHeader breadcrumb={breadcrumb} />)
     expect(headerElement()).toHaveClass('sticky', 'top-0', 'z-10')
     unmount()
 
-    renderHeader(<DashboardSiteHeader breadcrumb={breadcrumb} sticky={false} />)
+    renderHeader(<ManageHeader breadcrumb={breadcrumb} sticky={false} />)
     expect(headerElement()).not.toHaveClass('sticky')
     expect(headerElement()).not.toHaveClass('top-0')
   })
 
   it('leading 默认渲染 SidebarTrigger', () => {
-    renderHeader(<DashboardSiteHeader breadcrumb={breadcrumb} />)
+    renderHeader(<ManageHeader breadcrumb={breadcrumb} />)
 
     const trigger = headerElement().querySelector('[data-slot="sidebar-trigger"]')
     expect(trigger).not.toBeNull()
@@ -57,7 +57,7 @@ describe('DashboardSiteHeader', () => {
 
   it('传入 leading 时渲染传入内容，不再渲染 SidebarTrigger', () => {
     render(
-      <DashboardSiteHeader breadcrumb={breadcrumb} leading={<span>自定义前导</span>} />,
+      <ManageHeader breadcrumb={breadcrumb} leading={<span>自定义前导</span>} />,
     )
 
     expect(screen.getByText('自定义前导')).toBeInTheDocument()
@@ -66,7 +66,7 @@ describe('DashboardSiteHeader', () => {
 
   it('渲染 breadcrumb 与 actions', () => {
     renderHeader(
-      <DashboardSiteHeader
+      <ManageHeader
         breadcrumb={breadcrumb}
         actions={<button type="button">搜索</button>}
       />,
@@ -77,7 +77,7 @@ describe('DashboardSiteHeader', () => {
   })
 
   it('className 追加到 header 上，可以覆盖内边距', () => {
-    renderHeader(<DashboardSiteHeader breadcrumb={breadcrumb} className="md:px-6" />)
+    renderHeader(<ManageHeader breadcrumb={breadcrumb} className="md:px-6" />)
 
     expect(headerElement()).toHaveClass('px-4', 'md:px-6')
   })

@@ -5,8 +5,8 @@ import { forwardRef } from 'react'
 import type { ReactNode } from 'react'
 
 import { SidebarProvider } from '../../ui/sidebar.js'
-import { DashboardSidebar } from './index.js'
-import type { NavigationGroup } from '../dashboard-sidebar-navigation/index.js'
+import { ManageSidebar } from './index.js'
+import type { NavigationGroup } from '../manage-sidebar-navigation/index.js'
 import type { NavigationLinkProps } from '../navigation-link/index.js'
 
 const groups: readonly NavigationGroup[] = [
@@ -48,9 +48,9 @@ afterEach(() => {
   window.localStorage.clear()
 })
 
-describe('DashboardSidebar', () => {
+describe('ManageSidebar', () => {
   it('渲染品牌与每个 group 的 items 条数', () => {
-    renderSidebar(<DashboardSidebar brand={<span>ACME</span>} groups={groups} activePath="/" />)
+    renderSidebar(<ManageSidebar brand={<span>ACME</span>} groups={groups} activePath="/" />)
 
     expect(screen.getByText('ACME')).toBeInTheDocument()
     expect(screen.getByText('管理')).toBeInTheDocument()
@@ -60,10 +60,10 @@ describe('DashboardSidebar', () => {
     expect(screen.getByRole('link', { name: '产品' })).toHaveAttribute('href', '/manage/products')
   })
 
-  it('can 透传给 DashboardSidebarNavigation，被拒的条目连同空分组一起消失', () => {
+  it('can 透传给 ManageSidebarNavigation，被拒的条目连同空分组一起消失', () => {
     const can = vi.fn((operation: string | undefined) => operation !== 'settings.read')
 
-    renderSidebar(<DashboardSidebar brand={<span>ACME</span>} groups={groups} activePath="/" can={can} />)
+    renderSidebar(<ManageSidebar brand={<span>ACME</span>} groups={groups} activePath="/" can={can} />)
 
     expect(can).toHaveBeenCalledWith('settings.read')
     expect(menuItems()).toHaveLength(2)
@@ -74,7 +74,7 @@ describe('DashboardSidebar', () => {
 
   it("variant='inset' 与 'sidebar' 产出不同 class", () => {
     const { unmount } = renderSidebar(
-      <DashboardSidebar brand={<span>ACME</span>} groups={groups} activePath="/" variant="inset" />,
+      <ManageSidebar brand={<span>ACME</span>} groups={groups} activePath="/" variant="inset" />,
     )
     const insetVariant = document
       .querySelector('[data-slot="sidebar"][data-variant]')
@@ -84,7 +84,7 @@ describe('DashboardSidebar', () => {
     expect(sidebarContainer()).toHaveClass('p-2')
     unmount()
 
-    renderSidebar(<DashboardSidebar brand={<span>ACME</span>} groups={groups} activePath="/" />)
+    renderSidebar(<ManageSidebar brand={<span>ACME</span>} groups={groups} activePath="/" />)
     const plainVariant = document
       .querySelector('[data-slot="sidebar"][data-variant]')
       ?.getAttribute('data-variant')
@@ -96,7 +96,7 @@ describe('DashboardSidebar', () => {
 
   it('brandHref 经 linkComponent 渲染', () => {
     const tos: string[] = []
-    // 品牌链接没有 Slot，但同一份 linkComponent 也交给 DashboardSidebarNavigation，桩照旧转发 ref 与属性
+    // 品牌链接没有 Slot，但同一份 linkComponent 也交给 ManageSidebarNavigation，桩照旧转发 ref 与属性
     const Link = forwardRef<HTMLAnchorElement, NavigationLinkProps>(function Link(props, ref) {
       tos.push(props.to)
       return (
@@ -107,7 +107,7 @@ describe('DashboardSidebar', () => {
     })
 
     renderSidebar(
-      <DashboardSidebar
+      <ManageSidebar
         brand={<span>ACME</span>}
         brandHref="/manage/overview"
         groups={groups} activePath="/"
@@ -117,7 +117,7 @@ describe('DashboardSidebar', () => {
 
     // 品牌链接先渲染
     expect(tos[0]).toBe('/manage/overview')
-    // DashboardSidebarNavigation 的条目也走同一份 linkComponent
+    // ManageSidebarNavigation 的条目也走同一份 linkComponent
     expect(tos).toContain('/manage/products')
     expect(screen.getAllByTestId('custom-link')[0]).toHaveAttribute('href', '/manage/overview')
   })
@@ -129,14 +129,14 @@ describe('DashboardSidebar', () => {
       return <a {...props} ref={ref} href={props.to}>{props.children}</a>
     })
 
-    renderSidebar(<DashboardSidebar brand={<span>ACME</span>} groups={groups} activePath="/" linkComponent={Link} />)
+    renderSidebar(<ManageSidebar brand={<span>ACME</span>} groups={groups} activePath="/" linkComponent={Link} />)
 
     expect(tos[0]).toBe('/')
   })
 
   it('渲染 footer 与 search 节点', () => {
     renderSidebar(
-      <DashboardSidebar
+      <ManageSidebar
         brand={<span>ACME</span>}
         groups={groups} activePath="/"
         search={<div data-testid="sidebar-search">搜索</div>}
@@ -149,14 +149,14 @@ describe('DashboardSidebar', () => {
   })
 
   it('不传 footer/search 时不渲染空壳', () => {
-    renderSidebar(<DashboardSidebar brand={<span>ACME</span>} groups={groups} activePath="/" />)
+    renderSidebar(<ManageSidebar brand={<span>ACME</span>} groups={groups} activePath="/" />)
 
     expect(document.querySelector('[data-slot="sidebar-footer"]')).toBeNull()
   })
 
   it('brandMobile 只在移动端断点显示，桌面品牌反之', () => {
     renderSidebar(
-      <DashboardSidebar
+      <ManageSidebar
         brand={<span>ACME 财务</span>}
         brandMobile={<span>AC</span>}
         groups={groups} activePath="/"
