@@ -363,7 +363,7 @@ service，Review 时需要反复确认层。
   service 拿不到 `routers`），写错层在编译期就挡住。
 - **HMR 身份复用**：改叶子 / service 文件时实例按模块身份沿用，`previous` handle 转交
   所有权；试点里改一个 service 不需要整页刷新。
-- **`ServiceStore` 契约**：`subscribe` / `snapshot` / `follow` / 自动 `dispose` 这套
+- **`StatefulService` 契约**：`subscribe` / `snapshot` / `follow` / 自动 `dispose` 这套
   最小契约足够表达 notice 的所有 service，组件侧只有 `useServiceState` 一个入口。
 - **类型化路由与守卫骨架**：`defineRoute` 的 path / search / loader 泛型、`meta` 到
   守卫的链路、`renderWeb` 的 SSR 首屏，都是「写完即生效」的，试点没有为它们写适配层。

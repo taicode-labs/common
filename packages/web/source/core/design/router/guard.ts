@@ -1,6 +1,6 @@
 import type { WebModule, WebViewOf } from '../unit/define.js'
 import type { WebRouteMatch } from './route.js'
-import type { WebAuthMode, WebAuthService } from '../../builtin/auth/index.js'
+import type { WebAccess, WebAuthService } from '../../builtin/auth/index.js'
 
 /**
  * 守卫（设计文档 5.4）：在 `defineWeb` 注册一次，每次导航按顺序执行。
@@ -12,19 +12,10 @@ import type { WebAuthMode, WebAuthService } from '../../builtin/auth/index.js'
  * 路由节点上的声明式策略数据。
  *
  * 业务可以在自己的类型里扩展这个接口（`declare module '@taicode/common-web/core'`），
- * 守卫与页面读的是同一份合并结果。
+ * 守卫与页面读的是同一份合并结果。权限是路由的一等字段 `access`，不放在这里。
  */
-export type WebPermissionMode = WebAuthMode
-
-export interface WebRouteMeta {
-  readonly requiresAuth?: boolean
-  /** 单个权限键，格式为 `service:operationId` */
-  readonly permission?: string
-  /** 多个权限键；与 `permission` 同时存在时由具体守卫决定优先级 */
-  readonly permissions?: readonly string[]
-  /** 多项权限的组合方式，默认由具体守卫决定 */
-  readonly permissionMode?: WebPermissionMode
-}
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type
+export interface WebRouteMeta {}
 
 export type WebGuardResult =
   | void
@@ -46,9 +37,11 @@ export interface WebRequestContext {
 export interface WebGuardContext<Uses extends readonly WebModule[] = []> {
   /** 规范化后的 pathname */
   readonly path: string
-  /** 完整匹配：chain / leaf / params / search / hash / meta */
+  /** 完整匹配：chain / leaf / params / search / hash / meta / access */
   readonly match: WebRouteMatch
   readonly meta: Readonly<WebRouteMeta>
+  /** 链上合并后的权限表达式；未声明时为 undefined */
+  readonly access?: WebAccess
   readonly params: Readonly<Record<string, string | undefined>>
   readonly search: unknown
   readonly hash: string
@@ -135,8 +128,8 @@ export function resolveGuard(guard: WebGuard): WebGuardTask {
  * ```ts
  * const requireAuth = defineGuard({
  *   uses: [account],
- *   run: ({ meta, services, signal }) => {
- *     if (meta.requiresAuth !== true) return
+ *   run: ({ access, services, signal }) => {
+ *     if (access !== 'authenticated') return
  *     if (services.account.current === null) return { to: '/login' }
  *   },
  * })

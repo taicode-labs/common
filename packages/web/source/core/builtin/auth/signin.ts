@@ -1,7 +1,7 @@
 import { debounce } from '@taicode/common-base'
 
 import { localStorageStore } from '../platform/store.js'
-import { ServiceStore } from '../state/index.js'
+import { StatefulService } from '../state/index.js'
 
 import type { CatchResult } from '@taicode/common-base'
 import type {
@@ -84,10 +84,10 @@ const STORAGE_KEY = '__signin_service_state__'
 /**
  * 登录服务：票据申请、状态轮询、弹窗状态与持久化。
  *
- * 继承 `ServiceStore`：订阅与快照缓存由基类负责；状态变化显式 `commit`（内部 `emit`），
+ * 继承 `StatefulService`：订阅与快照缓存由基类负责；状态变化显式 `commit`（内部 `emit`），
  * 不再依赖状态库的 reaction 自动保存。
  */
-export class SigninService extends ServiceStore<SigninState> implements WebSigninService {
+export class SigninService extends StatefulService<SigninState> implements WebSigninService {
 
   private state: SigninState = INITIAL_STATE
 

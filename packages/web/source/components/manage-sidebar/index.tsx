@@ -29,8 +29,6 @@ export interface ManageSidebarProps {
    * `SidebarSeparator`，形状差太多，common 不替调用方决定。
    */
   search?: ReactNode
-  /** 传给侧栏导航的权限过滤 */
-  can?: (operation: string | undefined) => boolean
   /** 显式指定当前路径；不传时侧栏导航从路由内核读取 */
   activePath?: string
   /**
@@ -74,7 +72,6 @@ export function ManageSidebar(props: ManageSidebarProps) {
     groups,
     footer,
     search,
-    can,
     activePath,
     collapsible = false,
     collapsedStorageKey,
@@ -111,7 +108,6 @@ export function ManageSidebar(props: ManageSidebarProps) {
         <ManageSidebarNavigation
           groups={groups}
           activePath={activePath}
-          can={can}
           collapsible={collapsible}
           collapsedStorageKey={collapsedStorageKey}
           linkComponent={linkComponent}

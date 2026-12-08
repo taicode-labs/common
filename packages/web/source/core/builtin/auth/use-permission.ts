@@ -2,24 +2,21 @@ import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react'
 
 import { useOptionalAuth } from './context.js'
 
-import type {
-  AuthMode,
-  AuthRequirement,
-} from './service.js'
+import type { WebAccess } from './index.js'
 
 export interface UsePermissionsOptions {
   /** 首次挂载时主动补一次全局快照加载，默认开启 */
   readonly autoLoad?: boolean
 }
 
-export interface PermissionChecker {
+export interface Permissions {
   readonly loaded: boolean
   readonly loading: boolean
-  readonly allows: (requirement: AuthRequirement, mode?: AuthMode) => boolean
+  readonly allows: (access: WebAccess) => boolean
   readonly refresh: () => Promise<void>
 }
 
-export interface OptionalPermissionChecker extends PermissionChecker {
+export interface OptionalPermissions extends Permissions {
   /** 当前应用是否配置了 auth service */
   readonly available: boolean
 }
@@ -30,7 +27,7 @@ export interface OptionalPermissionChecker extends PermissionChecker {
  * 菜单等公共组件可能运行在没有 auth 的独立预览里；没有 auth 时保持可用并返回
  * `available: false`，标准页面仍应使用 `usePermissions()`。
  */
-export function useOptionalPermissions(options: UsePermissionsOptions = {}): OptionalPermissionChecker {
+export function useOptionalPermissions(options: UsePermissionsOptions = {}): OptionalPermissions {
   const auth = useOptionalAuth()
   const subscribe = useCallback(
     (listener: () => void) => auth?.subscribe(listener) ?? (() => {}),
@@ -46,9 +43,7 @@ export function useOptionalPermissions(options: UsePermissionsOptions = {}): Opt
   }, [auth, autoLoad])
 
   const allows = useCallback(
-    (requirement: AuthRequirement, mode: AuthMode = 'all') => (
-      auth?.allows(requirement, mode) ?? false
-    ),
+    (access: WebAccess) => auth?.allows(access) ?? false,
     [auth],
   )
 
@@ -71,32 +66,10 @@ export function useOptionalPermissions(options: UsePermissionsOptions = {}): Opt
 }
 
 /** 订阅全局权限快照，并返回同步判定函数 */
-export function usePermissions(options: UsePermissionsOptions = {}): PermissionChecker {
+export function usePermissions(options: UsePermissionsOptions = {}): Permissions {
   const permissions = useOptionalPermissions(options)
   if (!permissions.available) {
     throw new Error('usePermissions 需要 defineWeb({ auth }) 注入应用级 auth service')
   }
   return permissions
-}
-
-export interface UsePermissionOptions extends UsePermissionsOptions {
-  readonly mode?: AuthMode
-}
-
-export interface PermissionResult {
-  readonly allowed: boolean
-  readonly loaded: boolean
-  readonly loading: boolean
-  readonly refresh: () => Promise<void>
-}
-
-/** 检查一项或一组接口权限；快照未加载完成时 `allowed` 为 false */
-export function usePermission(requirement: AuthRequirement, options: UsePermissionOptions = {}): PermissionResult {
-  const permissions = usePermissions({ autoLoad: options.autoLoad })
-  return {
-    allowed: permissions.allows(requirement, options.mode),
-    loaded: permissions.loaded,
-    loading: permissions.loading,
-    refresh: permissions.refresh,
-  }
 }

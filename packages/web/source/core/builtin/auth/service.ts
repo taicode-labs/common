@@ -1,18 +1,14 @@
 import { catchIt } from '@taicode/common-base'
 
-import { ServiceStore } from '../state/index.js'
+import { StatefulService } from '../state/index.js'
 import { SigninService } from './signin.js'
 
 import type { AuthSigninOptions } from './signin.js'
 import type {
-  WebAuthAuthorizeOptions,
-  WebAuthCheck,
+  WebAccess,
   WebAuthDecision,
   WebAuthEffect,
-  WebAuthMode,
   WebAuthPermission,
-  WebAuthPermissionKey,
-  WebAuthRequirement,
   WebAuthService,
   WebAuthState,
   WebSigninService,
@@ -27,16 +23,10 @@ import type {
  *
  * 前端权限只决定界面显示，真正的接口拦截仍由服务端 auth 完成。
  */
-export type AuthKey = WebAuthPermissionKey
-export type AuthRequirement = WebAuthRequirement
-export type AuthMode = WebAuthMode
-export type AuthEffect = WebAuthEffect
-export type AuthPermission = WebAuthPermission
-export type AuthState<User = unknown> = WebAuthState<User>
 
 export interface AuthSnapshot<User = unknown> {
   readonly user: User | null
-  readonly permissions: readonly AuthPermission[]
+  readonly permissions: readonly WebAuthPermission[]
 }
 
 export type AuthSnapshotLoader<User = unknown> = () => Promise<AuthSnapshot<User>>
@@ -51,14 +41,12 @@ export type AuthOptions<User = unknown> = {
 
 const DEFAULT_TTL_MS = 5 * 60_000
 
-function initialAuthState<User>(version = 0): AuthState<User> {
+function initialAuthState<User>(): WebAuthState<User> {
   return {
     ready: false,
     loading: false,
     user: null,
     authenticated: false,
-    size: 0,
-    version,
   }
 }
 
@@ -67,20 +55,7 @@ export function createAuthKey(service: string, operationId: string): string {
   return `${service}:${operationId}`
 }
 
-export function authRequirementKey(requirement: string | AuthKey): string {
-  return typeof requirement === 'string'
-    ? requirement
-    : createAuthKey(requirement.service, requirement.operationId)
-}
-
-export function normalizeAuthRequirements(requirement: AuthRequirement): readonly string[] {
-  const requirements = typeof requirement === 'string' || !Array.isArray(requirement)
-    ? [requirement as string | AuthKey]
-    : requirement
-  return requirements.map(authRequirementKey)
-}
-
-export class AuthService<User = unknown> extends ServiceStore<AuthState<User>> implements WebAuthService<User> {
+export class AuthService<User = unknown> extends StatefulService<WebAuthState<User>> implements WebAuthService<User> {
 
   private readonly loader: AuthSnapshotLoader<User>
 
@@ -96,9 +71,9 @@ export class AuthService<User = unknown> extends ServiceStore<AuthState<User>> i
   private generation = 0
 
   /** 允许项索引；替换整个 Map 表示一次权限快照更新 */
-  private effects = new Map<string, AuthEffect>()
+  private effects = new Map<string, WebAuthEffect>()
 
-  private state: AuthState<User> = initialAuthState()
+  private state: WebAuthState<User> = initialAuthState()
 
   constructor(options: AuthOptions<User>) {
     super()
@@ -117,7 +92,7 @@ export class AuthService<User = unknown> extends ServiceStore<AuthState<User>> i
         }, options.signin)
   }
 
-  protected build(): AuthState<User> {
+  protected build(): WebAuthState<User> {
     return this.state
   }
 
@@ -141,94 +116,32 @@ export class AuthService<User = unknown> extends ServiceStore<AuthState<User>> i
     return this.signinService
   }
 
-  public get size(): number {
-    return this.state.size
-  }
-
   /**
-   * 查询单个操作的权限效果。
-   * @returns 'Allow' | 'AllowWithApiKey' | 'Deny'；尚未加载完成时返回 null
+   * 同步判断权限表达式。
+   *
+   * 只有 `Allow` 视为可用：`AllowWithApiKey` 表示需要 API Key 调用，不参与界面交互权限。
    */
-  public effect(service: string, operationId: string): AuthEffect | null {
-    if (!this.ready) return null
-    return this.effects.get(createAuthKey(service, operationId)) ?? 'Deny'
-  }
-
-  /**
-   * 是否允许该操作。
-   * AllowWithApiKey 同样视为允许，它表示需要携带 API Key 调用。
-   */
-  public can(service: string, operationId: string): boolean {
-    const effect = this.effect(service, operationId)
-    return effect === 'Allow' || effect === 'AllowWithApiKey'
-  }
-
-  public canKey(key: string): boolean {
+  public allows(access: WebAccess): boolean {
+    if (access === 'public') return true
     if (!this.ready) return false
-    const effect = this.effects.get(key)
-    return effect === 'Allow' || effect === 'AllowWithApiKey'
-  }
-
-  public allows(requirement: AuthRequirement, mode: AuthMode = 'all'): boolean {
-    if (!this.ready) return false
-
-    const keys = normalizeAuthRequirements(requirement)
-    if (keys.length === 0) return mode === 'all'
-    return mode === 'any'
-      ? keys.some(key => this.canKey(key))
-      : keys.every(key => this.canKey(key))
+    if (access === 'authenticated') return this.authenticated
+    if (typeof access === 'string') return this.effects.get(access) === 'Allow'
+    if (Array.isArray(access)) return access.every(item => this.allows(item))
+    if ('anyOf' in access) return access.anyOf.some(item => this.allows(item))
+    return false
   }
 
   /**
    * 把“是否需要登录、是否具备权限”的判断统一收在 auth service 内。
    * 路由守卫只负责把结果映射成重定向，菜单和组件也只消费 service 的判定。
    */
-  public async authorize(request: WebAuthCheck, options: WebAuthAuthorizeOptions = {}): Promise<WebAuthDecision> {
-    const declared = request.requirement
-    const requirement = Array.isArray(declared) && declared.length === 0 ? undefined : declared
-    if (request.requiresAuth !== true && requirement === undefined) return 'allowed'
+  public async authorize(access: WebAccess): Promise<WebAuthDecision> {
+    if (access === 'public') return 'allowed'
 
-    if (options.refresh === true) {
-      await this.refresh()
-    } else {
-      await this.load()
-    }
+    await this.load()
 
-    if (request.requiresAuth === true && !this.authenticated) return 'unauthenticated'
-    if (requirement !== undefined && !this.allows(requirement, request.mode)) return 'denied'
-    return 'allowed'
-  }
-
-  public needsApiKey(service: string, operationId: string): boolean {
-    return this.effect(service, operationId) === 'AllowWithApiKey'
-  }
-
-  public isDenied(service: string, operationId: string): boolean {
-    return this.effect(service, operationId) === 'Deny'
-  }
-
-  /**
-   * 该服务下是否存在任意一个被允许的操作。
-   * 用于「管理控制台」这类聚合入口，避免出现能进后台但什么都干不了的入口。
-   */
-  public canAnyInService(service: string): boolean {
-    if (!this.ready) return false
-
-    const prefix = `${service}:`
-    for (const [key, effect] of this.effects) {
-      if (key.startsWith(prefix) && (effect === 'Allow' || effect === 'AllowWithApiKey')) {
-        return true
-      }
-    }
-    return false
-  }
-
-  public canAny(keys: readonly AuthKey[]): boolean {
-    return this.allows(keys, 'any')
-  }
-
-  public canAll(keys: readonly AuthKey[]): boolean {
-    return this.allows(keys, 'all')
+    if (!this.authenticated) return 'unauthenticated'
+    return this.allows(access) ? 'allowed' : 'denied'
   }
 
   /**
@@ -265,7 +178,7 @@ export class AuthService<User = unknown> extends ServiceStore<AuthState<User>> i
     this.effects = new Map()
     this.expiresAt = 0
     this.signinService?.reset()
-    this.commit(initialAuthState(this.state.version + 1))
+    this.commit(initialAuthState())
   }
 
   public override dispose(): void {
@@ -273,7 +186,7 @@ export class AuthService<User = unknown> extends ServiceStore<AuthState<User>> i
     super.dispose()
   }
 
-  private commit(state: AuthState<User>): void {
+  private commit(state: WebAuthState<User>): void {
     this.state = state
     this.emit()
   }
@@ -289,7 +202,7 @@ export class AuthService<User = unknown> extends ServiceStore<AuthState<User>> i
     // 加载失败不覆盖已有结果：宁可沿用旧快照，也不要让界面整片消失。
     if (!result.isError()) {
       const { user, permissions } = result.value
-      this.effects = new Map(permissions.map((item): [string, AuthEffect] => [
+      this.effects = new Map(permissions.map((item): [string, WebAuthEffect] => [
         createAuthKey(item.service, item.operationId),
         item.effect,
       ]))
@@ -299,8 +212,6 @@ export class AuthService<User = unknown> extends ServiceStore<AuthState<User>> i
         loading: false,
         user,
         authenticated: user !== null,
-        size: this.effects.size,
-        version: this.state.version + 1,
       })
       return
     }

@@ -4,9 +4,9 @@ import { AuthService } from '../../builtin/auth/service.js'
 import { createAuthGuard } from './auth.js'
 import { defineService } from '../unit/define.js'
 
-import type { WebAuthService } from '../../builtin/auth/index.js'
+import type { WebAccess, WebAuthService } from '../../builtin/auth/index.js'
 import type { WebServiceModule } from '../unit/define.js'
-import type { WebGuardContext, WebRouteMeta } from '../router/guard.js'
+import type { WebGuardContext } from '../router/guard.js'
 
 interface TestUser {
   readonly id: string
@@ -14,11 +14,16 @@ interface TestUser {
 
 const USER: TestUser = { id: 'user-1' }
 
-function createContext<Service extends WebServiceModule<string, WebAuthService>>(authModule: Service, auth: WebAuthService, meta: WebRouteMeta): WebGuardContext<[Service]> {
+function createContext<Service extends WebServiceModule<string, WebAuthService>>(
+  authModule: Service,
+  auth: WebAuthService,
+  access?: WebAccess,
+): WebGuardContext<[Service]> {
   return {
     path: '/reports',
     match: {} as never,
-    meta,
+    meta: {},
+    ...(access === undefined ? {} : { access }),
     params: {},
     search: {},
     hash: '',
@@ -34,7 +39,7 @@ function createAuth(user: TestUser | null, permissions: Array<{ service: string;
 }
 
 describe('createAuthGuard', () => {
-  it('没有登录或权限声明时不加载 auth service', async () => {
+  it('没有 access 声明或 public 时不加载 auth service', async () => {
     const auth = createAuth(USER)
     const load = vi.spyOn(auth, 'load')
     const authModule = defineService({ name: 'auth', create: () => auth })
@@ -44,13 +49,13 @@ describe('createAuthGuard', () => {
       onDenied: () => '/forbidden',
     })
 
-    await guard.run(createContext(authModule, auth, {}))
-    await guard.run(createContext(authModule, auth, { permissions: [] }))
+    await guard.run(createContext(authModule, auth))
+    await guard.run(createContext(authModule, auth, 'public'))
 
     expect(load).not.toHaveBeenCalled()
   })
 
-  it('requiresAuth 对匿名用户执行未登录处理', async () => {
+  it('authenticated 对匿名用户执行未登录处理', async () => {
     const auth = createAuth(null)
     const authModule = defineService({ name: 'auth', create: () => auth })
     const guard = createAuthGuard({
@@ -59,10 +64,10 @@ describe('createAuthGuard', () => {
       onDenied: () => '/forbidden',
     })
 
-    await expect(guard.run(createContext(authModule, auth, { requiresAuth: true }))).resolves.toBe('/sign-in')
+    await expect(guard.run(createContext(authModule, auth, 'authenticated'))).resolves.toBe('/sign-in')
   })
 
-  it('requiresAuth 放行已登录用户', async () => {
+  it('authenticated 放行已登录用户', async () => {
     const auth = createAuth(USER)
     const authModule = defineService({ name: 'auth', create: () => auth })
     const guard = createAuthGuard({
@@ -71,10 +76,10 @@ describe('createAuthGuard', () => {
       onDenied: () => '/forbidden',
     })
 
-    await expect(guard.run(createContext(authModule, auth, { requiresAuth: true }))).resolves.toBeUndefined()
+    await expect(guard.run(createContext(authModule, auth, 'authenticated'))).resolves.toBeUndefined()
   })
 
-  it('按单个 permission 放行或拒绝', async () => {
+  it('按单个权限键放行或拒绝', async () => {
     const auth = createAuth(USER, [
       { service: 'report', operationId: 'read', effect: 'Allow' },
     ])
@@ -85,18 +90,14 @@ describe('createAuthGuard', () => {
       onDenied: () => ({ to: '/forbidden', replace: true }),
     })
 
-    const allowed = await guard.run(createContext(authModule, auth, {
-      permission: 'report:read',
-    }))
-    const denied = await guard.run(createContext(authModule, auth, {
-      permission: 'report:write',
-    }))
+    const allowed = await guard.run(createContext(authModule, auth, 'report:read'))
+    const denied = await guard.run(createContext(authModule, auth, 'report:write'))
 
     expect(allowed).toBeUndefined()
     expect(denied).toEqual({ to: '/forbidden', replace: true })
   })
 
-  it('多权限按 permissionMode 组合', async () => {
+  it('数组按 AND、anyOf 按 OR 组合', async () => {
     const auth = createAuth(USER, [
       { service: 'account', operationId: 'queryAnyUser', effect: 'Allow' },
     ])
@@ -109,16 +110,10 @@ describe('createAuthGuard', () => {
     const requirements = [
       'account:queryAnyUser',
       'account:listAnyUserLabel',
-    ]
+    ] as const
 
-    const all = await guard.run(createContext(authModule, auth, {
-      permissions: requirements,
-      permissionMode: 'all',
-    }))
-    const any = await guard.run(createContext(authModule, auth, {
-      permissions: requirements,
-      permissionMode: 'any',
-    }))
+    const all = await guard.run(createContext(authModule, auth, requirements))
+    const any = await guard.run(createContext(authModule, auth, { anyOf: requirements }))
 
     expect(all).toBe('/forbidden')
     expect(any).toBeUndefined()
@@ -142,7 +137,7 @@ describe('createAuthGuard', () => {
       onUnauthenticated: () => '/sign-in',
       onDenied: () => '/forbidden',
     })
-    const context = createContext(authModule, auth, { permission: 'report:read' })
+    const context = createContext(authModule, auth, 'report:read')
 
     await cached.run(context)
     await cached.run(context)

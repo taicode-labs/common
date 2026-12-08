@@ -144,14 +144,14 @@ logger.info('应用启动')
 
 ```typescript
 // todos.service.ts —— 业务状态放在 service 里，组件只订阅
-import { defineService, ServiceStore } from '@taicode/common-web/core'
+import { defineService, StatefulService } from '@taicode/common-web/core'
 
 export interface Todo {
   readonly id: string
   readonly title: string
 }
 
-export class TodosService extends ServiceStore<readonly Todo[]> {
+export class TodosService extends StatefulService<readonly Todo[]> {
   private items: readonly Todo[] = []
 
   protected build(): readonly Todo[] {
@@ -436,7 +436,7 @@ cd packages/server
 pnpm run demo        # 先 build，再用 node 直接跑 demo/main.ts
 ```
 
-`packages/demo` 展示了完整用法：`defineWeb` 组合根、`defineService` + `ServiceStore`、路由 v2（可选参数 / search / loader / 嵌套布局）、shell、i18n、HMR 原地重装配。`packages/server/demo` 展示了 `defineServer` + `defineRouter` + 能力接管（`override: auth`）+ 配置热更新 + `generateOpenApi`。
+`packages/demo` 展示了完整用法：`defineWeb` 组合根、`defineService` + `StatefulService`、路由 v2（可选参数 / search / loader / 嵌套布局）、shell、i18n、HMR 原地重装配。`packages/server/demo` 展示了 `defineServer` + `defineRouter` + 能力接管（`override: auth`）+ 配置热更新 + `generateOpenApi`。
 
 ## 📝 版本管理
 

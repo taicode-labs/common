@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { forwardRef } from 'react'
 import type { ReactNode } from 'react'
 
@@ -101,39 +101,19 @@ describe('ManageSidebarNavigation', () => {
     expect(activeLinks()).toEqual(['/manage/orders'])
   })
 
-  it('can 返回 false 的条目被过滤，包括没有 operation 的条目', () => {
-    const withOperation: readonly NavigationItem[] = [
+  it('没有 auth 时忽略 access，全部显示', () => {
+    const withAccess: readonly NavigationItem[] = [
       { title: '概览', url: '/' },
-      { title: '产品', url: '/manage/products', operation: 'product.read' },
-      { title: '订单', url: '/manage/orders', operation: 'order.read' },
-    ]
-    const can = vi.fn((operation: string | undefined) => operation !== 'order.read')
-
-    renderNavigation(<ManageSidebarNavigation items={withOperation} activePath="/" can={can} />)
-
-    expect(screen.queryByRole('link', { name: '订单' })).not.toBeInTheDocument()
-    expect(screen.getAllByRole('link')).toHaveLength(2)
-    // 没有 operation 的条目也要过一遍 can，undefined 交给调用方解释
-    expect(can).toHaveBeenCalledWith(undefined)
-  })
-
-  it('can 全部返回 false 时不渲染空壳', () => {
-    renderNavigation(<ManageSidebarNavigation items={items} activePath="/" can={() => false} />)
-
-    expect(screen.queryAllByRole('link')).toHaveLength(0)
-  })
-
-  it('不传 can 时全部显示', () => {
-    const withOperation: readonly NavigationItem[] = [
-      { title: '产品', url: '/manage/products', operation: 'product.read' },
+      { title: '产品', url: '/manage/products', access: 'product:read' },
+      { title: '订单', url: '/manage/orders', access: 'order:read' },
     ]
 
-    renderNavigation(<ManageSidebarNavigation items={withOperation} activePath="/" />)
+    renderNavigation(<ManageSidebarNavigation items={withAccess} activePath="/" />)
 
-    expect(screen.getByRole('link', { name: '产品' })).toBeInTheDocument()
+    expect(screen.getAllByRole('link')).toHaveLength(3)
   })
 
-  it('配置 auth 后未传 can 时按 operation 自动过滤菜单', async () => {
+  it('配置 auth 后按 access 自动过滤菜单', async () => {
     const auth = new AuthService({
       loader: async () => ({
         user: { id: 'user-1' },
@@ -142,13 +122,13 @@ describe('ManageSidebarNavigation', () => {
         ],
       }),
     })
-    const withOperation: readonly NavigationItem[] = [
+    const withAccess: readonly NavigationItem[] = [
       { title: '概览', url: '/' },
-      { title: '产品', url: '/manage/products', operation: 'product:read' },
-      { title: '订单', url: '/manage/orders', operation: 'order:read' },
+      { title: '产品', url: '/manage/products', access: 'product:read' },
+      { title: '订单', url: '/manage/orders', access: 'order:read' },
     ]
 
-    renderNavigation(<ManageSidebarNavigation items={withOperation} activePath="/" />, auth)
+    renderNavigation(<ManageSidebarNavigation items={withAccess} activePath="/" />, auth)
 
     await waitFor(() => {
       expect(screen.getByRole('link', { name: '产品' })).toBeInTheDocument()

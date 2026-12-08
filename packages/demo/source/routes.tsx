@@ -67,7 +67,6 @@ export const routes = [
       defineRoute({
         path: ':scope',
         title: '内核实验台',
-        meta: { requiresAuth: true },
         head: { title: '内核实验台', description: '故意复杂的内核实验场景' },
         loader: labProbeLoader,
         error: LabBoundary,

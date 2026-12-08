@@ -161,6 +161,6 @@ describe('SigninDialog', () => {
 
     await waitFor(() => { expect(auth.authenticated).toBe(true) })
     expect(loader).toHaveBeenCalledTimes(2)
-    expect(auth.can('notice', 'read')).toBe(true)
+    expect(auth.allows('notice:read')).toBe(true)
   })
 })

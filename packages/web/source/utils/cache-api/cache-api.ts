@@ -1,6 +1,6 @@
 import { catchIt } from '@taicode/common-base'
 
-import { ServiceStore } from '../../core/builtin/state/index.js'
+import { StatefulService } from '../../core/builtin/state/index.js'
 import { SideCache } from '../side-cache/index.js'
 
 type ApiFunc<P extends unknown[], R = unknown> = (...args: P) => Promise<R>
@@ -16,10 +16,10 @@ export type CacheApiState<R> = {
  * 把「一个异步接口 + 缓存」包成可订阅的状态工具，不是 service 模块：
  * 它没有 name / uses，不参与模块图，只由页面或 service 自己创建持有。
  *
- * 继承 `ServiceStore`：需要响应式更新时交给 `useServiceState`，也可以被 service 用
+ * 继承 `StatefulService`：需要响应式更新时交给 `useServiceState`，也可以被 service 用
  * `follow()` 并进更大的状态里，不依赖状态库。
  */
-export class CacheApi<P extends unknown[], R> extends ServiceStore<CacheApiState<R>> {
+export class CacheApi<P extends unknown[], R> extends StatefulService<CacheApiState<R>> {
 
   private readonly cache = new SideCache<R>()
 

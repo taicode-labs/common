@@ -42,7 +42,7 @@ describe('PermissionGuard', () => {
     })
     render(
       <AuthTestProvider auth={auth}>
-        <PermissionGuard permission="notice:read" loadingFallback={<span>loading</span>}>
+        <PermissionGuard access="notice:read" loadingFallback={<span>loading</span>}>
           <span>allowed</span>
         </PermissionGuard>
       </AuthTestProvider>,
@@ -58,7 +58,7 @@ describe('PermissionGuard', () => {
 
     render(
       <AuthTestProvider auth={auth}>
-        <PermissionGuard permission="notice:write" fallback={<span>denied</span>}>
+        <PermissionGuard access="notice:write" fallback={<span>denied</span>}>
           <span>hidden</span>
         </PermissionGuard>
       </AuthTestProvider>,
@@ -68,7 +68,7 @@ describe('PermissionGuard', () => {
     expect(screen.queryByText('hidden')).toBeNull()
   })
 
-  it('支持 any 组合', async () => {
+  it('支持 anyOf 组合', async () => {
     const auth = new AuthService({
       loader: async () => ({
         user: USER,
@@ -80,10 +80,7 @@ describe('PermissionGuard', () => {
 
     render(
       <AuthTestProvider auth={auth}>
-        <PermissionGuard
-          permission={['notice:write', 'notice:read']}
-          mode="any"
-        >
+        <PermissionGuard access={{ anyOf: ['notice:write', 'notice:read'] }}>
           <span>mixed</span>
         </PermissionGuard>
       </AuthTestProvider>,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { ServiceStore } from './index.js'
+import { StatefulService } from './index.js'
 
 function createSource(initial: number) {
   let value = initial
@@ -20,7 +20,7 @@ function createSource(initial: number) {
   }
 }
 
-class Counter extends ServiceStore<{ readonly count: number; readonly doubled: number }> {
+class Counter extends StatefulService<{ readonly count: number; readonly doubled: number }> {
   builds = 0
   count = 0
 
@@ -35,7 +35,7 @@ class Counter extends ServiceStore<{ readonly count: number; readonly doubled: n
   }
 }
 
-class Wrapper extends ServiceStore<{ readonly remote: number; readonly local: number }> {
+class Wrapper extends StatefulService<{ readonly remote: number; readonly local: number }> {
   readonly source = createSource(1)
   local = 0
 
@@ -58,7 +58,7 @@ class Wrapper extends ServiceStore<{ readonly remote: number; readonly local: nu
   }
 }
 
-describe('ServiceStore', () => {
+describe('StatefulService', () => {
   it('快照在两次 emit 之间保持同一引用，emit 之后重建', () => {
     const counter = new Counter()
     const first = counter.snapshot()

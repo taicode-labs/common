@@ -8,7 +8,7 @@ import { browserPlatform } from '../../builtin/platform/index.js'
 import { renderWeb } from './render.js'
 import { defineRoute } from '../router/route.js'
 import { defineSearch, searchField } from '../router/search.js'
-import { ServiceStore } from '../../builtin/state/index.js'
+import { StatefulService } from '../../builtin/state/index.js'
 import { useServiceState } from '../../builtin/state/use-service-state.js'
 
 import type { WebRouteComponentProps } from '../router/route.js'
@@ -153,7 +153,7 @@ describe('renderWeb', () => {
   })
 
   it('useServiceState 在服务端可直接读取快照', async () => {
-    class Counter extends ServiceStore<{ readonly count: number }> {
+    class Counter extends StatefulService<{ readonly count: number }> {
       protected build(): { readonly count: number } {
         return { count: 1 }
       }

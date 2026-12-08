@@ -208,7 +208,7 @@ describe('core 运行时视图', () => {
         <main>
           <span>path:{path}</span>
           <span>id:{String(match?.params.id)}</span>
-          <span>permission:{String(match?.meta.permission)}</span>
+          <span>access:{String(match?.access)}</span>
           <button onClick={() => { core.router.navigate('/items/2') }}>next</button>
         </main>
       )
@@ -217,12 +217,12 @@ describe('core 运行时视图', () => {
     window.history.replaceState({}, '', '/items/1')
     const container = document.createElement('div')
     const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
-      routes: [defineRoute({ path: '/items/:id', title: '详情', meta: { permission: 'item:read' }, component: Detail })],
+      routes: [defineRoute({ path: '/items/:id', title: '详情', access: 'item:read', component: Detail })],
     }), { container, env: {} }))
 
     await waitFor(() => { expect(container.textContent).toContain('path:/items/1') })
     expect(container.textContent).toContain('id:1')
-    expect(container.textContent).toContain('permission:item:read')
+    expect(container.textContent).toContain('access:item:read')
 
     fireEvent.click(container.querySelector('button') as HTMLButtonElement)
     await waitFor(() => { expect(container.textContent).toContain('path:/items/2') })

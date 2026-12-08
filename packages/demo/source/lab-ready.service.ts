@@ -1,4 +1,4 @@
-import { ServiceStore, defineService } from '@taicode/common-web/core'
+import { StatefulService, defineService } from '@taicode/common-web/core'
 
 export interface LabReadyState {
   readonly ready: boolean
@@ -15,7 +15,7 @@ export interface LabReadyState {
  *
  * 它用来测一件事——「loader 一定在 service init 之后执行」到底成不成立。
  */
-export class LabReadyService extends ServiceStore<LabReadyState> {
+export class LabReadyService extends StatefulService<LabReadyState> {
   private state: LabReadyState = { ready: false, bootedAt: 0, settledAt: undefined, warmedAt: undefined }
 
   protected build(): LabReadyState {

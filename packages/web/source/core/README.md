@@ -47,9 +47,11 @@ core/
 - `AuthService` 同时持有用户/权限快照与可选 `SigninService`，统一处理缓存、并发加载、
   刷新、登出重置和登录成功后的快照更新。
 - `defineWeb({ auth })` 把同一个实例预加载后注入 core context；
-  `useAuth()`、`usePermissions()`、`PermissionGuard`、路由守卫、侧栏菜单和 `Can`
+  `useAuth()`、`usePermissions()`、`PermissionGuard`、路由守卫和侧栏菜单
   都消费这个实例。
-- `auth.authorize()` 统一返回 `allowed` / `unauthenticated` / `denied`，业务守卫只把
+- 权限表达式统一为 `WebAccess`：`'public'`、`'authenticated'`、`service:operationId`、
+  数组（AND）或 `{ anyOf }`（OR）。路由用一等字段 `access` 声明，链上按 AND 叠加。
+- `auth.authorize(access)` 统一返回 `allowed` / `unauthenticated` / `denied`，业务守卫只把
   结果映射成路由跳转，不再自行组合登录态和权限判断。
 
 ```ts
@@ -57,7 +59,7 @@ import {
   AuthService,
   PermissionGuard,
   useAuth,
-  usePermission,
+  usePermissions,
 } from '@taicode/common-web/core'
 ```
 

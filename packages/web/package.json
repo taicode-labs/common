@@ -22,10 +22,6 @@
       "types": "./output/components/index.d.ts",
       "default": "./output/components/index.js"
     },
-    "./components/can": {
-      "types": "./output/components/can/index.d.ts",
-      "default": "./output/components/can/index.js"
-    },
     "./components/command-palette": {
       "types": "./output/components/command-palette/index.d.ts",
       "default": "./output/components/command-palette/index.js"

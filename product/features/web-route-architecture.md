@@ -73,7 +73,7 @@ defineRoute({
   path: '/manage',
   title: '管理',
   component: ManageRoute, // 渲染 ManageLayout
-  meta: { requiresAuth: true },
+  access: 'authenticated',
   children: [
     defineRoute({ path: 'users', title: '用户', component: UsersPage }),
     defineRoute({ path: 'settings/roles', title: '角色', component: RolesPage }),

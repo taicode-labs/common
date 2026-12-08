@@ -1,13 +1,19 @@
 import '@testing-library/jest-dom/vitest'
-import { render, screen } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { forwardRef } from 'react'
 import type { ReactNode } from 'react'
 
+import { AuthService } from '../../core/builtin/auth/service.js'
+import { browserPlatform } from '../../core/builtin/platform/index.js'
+import { toaster } from '../../core/builtin/toast/index.js'
+import { WebCoreContext } from '../../core/design/router/runtime/context.js'
 import { SidebarProvider } from '../../ui/sidebar.js'
 import { ManageSidebar } from './index.js'
 import type { NavigationGroup } from '../manage-sidebar-navigation/index.js'
 import type { NavigationLinkProps } from '../navigation-link/index.js'
+import type { RuntimeCore } from '../../core/design/router/runtime/context.js'
+import type { WebAuthService } from '../../core/builtin/auth/index.js'
 
 const groups: readonly NavigationGroup[] = [
   {
@@ -21,13 +27,26 @@ const groups: readonly NavigationGroup[] = [
   {
     key: 'system',
     title: '系统',
-    items: [{ title: '设置', url: '/settings', operation: 'settings.read' }],
+    items: [{ title: '设置', url: '/settings', access: 'settings:read' }],
   },
 ]
 
 /** 侧栏原语依赖侧栏上下文，测试里补一层 provider */
-function renderSidebar(node: ReactNode) {
-  return render(<SidebarProvider>{node}</SidebarProvider>)
+function renderSidebar(node: ReactNode, auth?: WebAuthService) {
+  const core: RuntimeCore | null = auth === undefined
+    ? null
+    : {
+        env: {},
+        router: null as never,
+        services: {},
+        auth,
+        toaster,
+        platform: browserPlatform,
+      }
+  const content = core === null
+    ? node
+    : <WebCoreContext.Provider value={core}>{node}</WebCoreContext.Provider>
+  return render(<SidebarProvider>{content}</SidebarProvider>)
 }
 
 function menuItems(): Element[] {
@@ -60,14 +79,20 @@ describe('ManageSidebar', () => {
     expect(screen.getByRole('link', { name: '产品' })).toHaveAttribute('href', '/manage/products')
   })
 
-  it('can 透传给 ManageSidebarNavigation，被拒的条目连同空分组一起消失', () => {
-    const can = vi.fn((operation: string | undefined) => operation !== 'settings.read')
+  it('配置 auth 后被拒的条目连同空分组一起消失', async () => {
+    const auth = new AuthService({
+      loader: async () => ({
+        user: { id: 'user-1' },
+        permissions: [],
+      }),
+    })
 
-    renderSidebar(<ManageSidebar brand={<span>ACME</span>} groups={groups} activePath="/" can={can} />)
+    renderSidebar(<ManageSidebar brand={<span>ACME</span>} groups={groups} activePath="/" />, auth)
 
-    expect(can).toHaveBeenCalledWith('settings.read')
+    await waitFor(() => {
+      expect(screen.queryByRole('link', { name: '设置' })).not.toBeInTheDocument()
+    })
     expect(menuItems()).toHaveLength(2)
-    expect(screen.queryByRole('link', { name: '设置' })).not.toBeInTheDocument()
     // 该分组被过滤空后，标题也不该留下
     expect(screen.queryByText('系统')).not.toBeInTheDocument()
   })

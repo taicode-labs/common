@@ -37,7 +37,7 @@
 | A4 | `head` 只有类型，没有任何运行时实现 | 中 | 违反 5.9 / 5.12 映射表 | 已修复 |
 | A5 | `guard.ts` 与路由 `meta` 没接线：不导出、不执行 | 中 | 违反 5.4 | 已修复 |
 | A6 | 初始匹配的 loader 失败被吞掉，宿主拿不到任何信号 | 低中 | 与 6.3 的失败语义不一致 | 已修复 |
-| A7 | `ServiceStore` 不会自动 `dispose`，`follow` 订阅在 HMR 下会挂到旧实例上 | 低 | 注释与实现不一致 | 已修复 |
+| A7 | `StatefulService` 不会自动 `dispose`，`follow` 订阅在 HMR 下会挂到旧实例上 | 低 | 注释与实现不一致 | 已修复 |
 | A8 | 节点级 `notFound` 基本不可达，「最深分组」语义未实现 | 低 | 违反 5.9 | 已修复 |
 
 已确认按设计工作的部分挂在最后一节。
@@ -200,7 +200,7 @@ loader 执行于          21:28:10.008
 
 **建议**：把首次加载的失败收集到 handle（`readyErrors` 或 `onError` 选项），至少让宿主能上报。
 
-## A7 `ServiceStore` 不自动 dispose
+## A7 `StatefulService` 不自动 dispose
 
 `service-store.ts:101-106` 的注释写「模块图的 service 在 `defineService` 的 dispose 里调用」，
 读者会以为这是自动的；实际 `defineService` 只透传用户显式写的 `dispose`
@@ -210,7 +210,7 @@ loader 执行于          21:28:10.008
   订阅还挂在沿用的来源上；
 - 页面级 service 忘记在 effect 清理里 `dispose()` 时同理。
 
-**建议**：`defineService` 对 `ServiceStore` 实例自动串接 `dispose`（显式传入的优先），
+**建议**：`defineService` 对 `StatefulService` 实例自动串接 `dispose`（显式传入的优先），
 或者把注释改成「必须显式写 `dispose: (service) => service.dispose()`」，并在 demo 里示范。
 
 ## A8 节点级 `notFound` 不可达

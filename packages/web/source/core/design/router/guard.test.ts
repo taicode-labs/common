@@ -6,6 +6,7 @@ import { defineGuard } from './guard.js'
 import { browserPlatform } from '../../builtin/platform/index.js'
 import { defineRoute } from './route.js'
 
+import type { WebAccess } from '../../builtin/auth/index.js'
 import type { WebRouteMeta } from './guard.js'
 
 function expectType<T>(value: T): void { void value }
@@ -65,16 +66,13 @@ describe('defineGuard', () => {
       .toThrow("server 只能是 'run' / 'skip'")
   })
 
-  it('meta 可以被业务扩展', () => {
-    const meta: WebRouteMeta = { requiresAuth: true, permission: 'record:read' }
-    const multiple: WebRouteMeta = {
-      permissions: ['record:read', 'record:write'],
-      permissionMode: 'any',
-    }
-    expectType<boolean | undefined>(meta.requiresAuth)
-    expectType<string | undefined>(meta.permission)
-    expectType<readonly string[] | undefined>(multiple.permissions)
-    expectType<'all' | 'any' | undefined>(multiple.permissionMode)
+  it('权限是路由一等字段 access，meta 不再承载权限', () => {
+    const meta: WebRouteMeta = {}
+    expect(meta).toEqual({})
+
+    const route = defineRoute({ path: '/records', title: '记录', component: () => null, access: 'record:read' })
+    expectType<WebAccess | undefined>(route.access)
+    expect(route.access).toBe('record:read')
   })
 })
 

@@ -17,7 +17,7 @@ export type WebAuthDeniedHandler = (
  * 应用级 auth service 配置。
  *
  * 内核会把这个 service 并入路由依赖、启动时预加载、注入 `useCore().auth`，
- * 并在业务守卫之后自动执行路由 meta 上的权限检查。业务不需要再包 Provider 或手工挂
+ * 并在业务守卫之后自动执行路由 `access` 检查。业务不需要再包 Provider 或手工挂
  * 权限守卫。
  */
 export interface WebAppAuthOptions<Service extends WebServiceModule<string, WebAuthService> = WebServiceModule<string, WebAuthService>> {
@@ -83,10 +83,8 @@ function createAuthGuardWithPolicy<Service extends WebServiceModule<string, WebA
   return defineGuard({
     uses: [options.service] as const,
     run: async (context) => {
-      const declared = context.meta.permissions ?? context.meta.permission
-      const requirement = Array.isArray(declared) && declared.length === 0 ? undefined : declared
-      const requiresAuth = context.meta.requiresAuth === true
-      if (!requiresAuth && requirement === undefined) return
+      const access = context.access
+      if (access === undefined || access === 'public') return
 
       const auth = context.auth
         ?? (context.services as Readonly<Record<string, WebAuthService>>)[options.service.name]
@@ -95,13 +93,10 @@ function createAuthGuardWithPolicy<Service extends WebServiceModule<string, WebA
       }
 
       // 启动预加载已经拿到新快照；首次判定直接复用它，后续导航才按 refresh 强制更新。
-      const decision = await auth.authorize({
-        requiresAuth,
-        ...(requirement === undefined ? {} : { requirement }),
-        ...(context.meta.permissionMode === undefined ? {} : { mode: context.meta.permissionMode }),
-      }, {
-        refresh: strategy === 'refresh' && (refreshFirst || checked),
-      })
+      if (strategy === 'refresh' && (refreshFirst || checked)) {
+        await auth.refresh()
+      }
+      const decision = await auth.authorize(access)
       checked = true
 
       if (context.signal.aborted) return

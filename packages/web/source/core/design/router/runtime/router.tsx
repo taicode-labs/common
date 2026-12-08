@@ -255,6 +255,7 @@ function readMatch(engine: AnyRouter): import('../define.js').WebRouteMatchView 
     chain: compiled.plan.chain,
     trail: compiled.plan.trail,
     meta: compiled.plan.meta as Readonly<Record<string, unknown>>,
+    ...(compiled.plan.access === undefined ? {} : { access: compiled.plan.access }),
     params: allParams(params),
     rawSearch: parseQuery(engine.state.location.searchStr),
     search,

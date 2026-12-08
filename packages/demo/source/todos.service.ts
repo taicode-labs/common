@@ -1,4 +1,4 @@
-import { defineService, ServiceStore } from '@taicode/common-web/core'
+import { defineService, StatefulService } from '@taicode/common-web/core'
 
 import { http } from './http.client.js'
 
@@ -19,7 +19,7 @@ export interface Todo {
  * 业务状态与读写都收在 service 里；组件只通过 subscribe / snapshot 订阅，
  * 不经过任何容器查找。
  */
-export class TodosService extends ServiceStore<readonly Todo[]> {
+export class TodosService extends StatefulService<readonly Todo[]> {
   private items: readonly Todo[] = []
   /** 供「关于」页展示：client 是 service 的依赖，页面看不到 client */
   readonly apiBaseUrl: string
