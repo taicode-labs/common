@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { AuthService } from '../../builtin/auth/service.js'
 import { createAuthGuard } from './auth.js'
 import { defineService } from '../unit/define.js'
+import { WebAccessDeniedError } from '../router/runtime/access-error.js'
 
 import type { WebAccess, WebAuthService } from '../../builtin/auth/index.js'
 import type { WebServiceModule } from '../unit/define.js'
@@ -145,5 +146,26 @@ describe('createAuthGuard', () => {
 
     await refreshed.run(context)
     expect(loader).toHaveBeenCalledTimes(2)
+  })
+
+  it('省略去向时抛出内置拒绝错误，交由路由渲染内置页', async () => {
+    const auth = createAuth(USER, [
+      { service: 'report', operationId: 'read', effect: 'Allow' },
+    ])
+    const authModule = defineService({ name: 'auth', create: () => auth })
+    const guard = createAuthGuard({ service: authModule })
+
+    const denied = guard.run(createContext(authModule, auth, 'report:write'))
+    await expect(denied).rejects.toBeInstanceOf(WebAccessDeniedError)
+    await expect(denied).rejects.toMatchObject({ kind: 'denied' })
+  })
+
+  it('省略未登录去向时抛出 unauthenticated 拒绝错误', async () => {
+    const auth = createAuth(null)
+    const authModule = defineService({ name: 'auth', create: () => auth })
+    const guard = createAuthGuard({ service: authModule })
+
+    await expect(guard.run(createContext(authModule, auth, 'authenticated')))
+      .rejects.toMatchObject({ kind: 'unauthenticated' })
   })
 })

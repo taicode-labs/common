@@ -12,7 +12,7 @@ import { useAuth } from './context.js'
 import { PermissionGuard } from './permission-guard.js'
 import { usePermissions } from './use-permission.js'
 
-import type { ReactElement } from 'react'
+import type { ReactElement, ReactNode } from 'react'
 import type { WebAuthService, WebAuthState } from './index.js'
 
 beforeEach(() => { window.history.replaceState({}, '', '/') })
@@ -455,6 +455,71 @@ describe('应用级 auth service', () => {
 
     await waitFor(() => { expect(container.textContent).toContain('protected-page') })
     expect(loader).toHaveBeenCalledTimes(1)
+
+    await act(async () => { await mount.unmount() })
+  })
+
+  it('未配置 onDenied 时在被拦截页面内渲染内置无权限页，保留外壳且不执行 loader', async () => {
+    const { auth } = createAuth()
+    const events: string[] = []
+
+    interface LayoutProps {
+      readonly children?: ReactNode
+    }
+    function Layout(props: LayoutProps): ReactElement {
+      return <section>layout-shell{props.children}</section>
+    }
+
+    window.history.replaceState({}, '', '/app/secret')
+    const container = document.createElement('div')
+    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
+      services: [auth],
+      auth: { service: auth },
+      routes: [defineRoute({
+        path: '/app',
+        title: '应用',
+        component: Layout,
+        children: [defineRoute({
+          path: 'secret',
+          title: '机密',
+          access: 'notice:write',
+          component: () => <main>secret-page</main>,
+          loader: () => { events.push('loader'); return null },
+        })],
+      })],
+    }), { container, env: {} }))
+
+    await waitFor(() => { expect(container.textContent).toContain('无权限访问') })
+    // 布局外壳仍在，只有被拦截的页面被换成内置说明页
+    expect(container.textContent).toContain('layout-shell')
+    expect(container.textContent).not.toContain('secret-page')
+    expect(events).toEqual([])
+    // 权限拒绝是正常结果，不应计入启动错误
+    expect(mount.handle.startupErrors).toHaveLength(0)
+
+    await act(async () => { await mount.unmount() })
+  })
+
+  it('未配置 onUnauthenticated 时渲染内置需要登录页', async () => {
+    const loader = vi.fn(async () => ({ user: null, permissions: [] }))
+    const service = new AuthService({ loader })
+    const auth = defineService({ name: 'auth', create: () => service })
+
+    window.history.replaceState({}, '', '/protected')
+    const container = document.createElement('div')
+    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
+      services: [auth],
+      auth: { service: auth },
+      routes: [defineRoute({
+        path: '/protected',
+        title: '受保护页面',
+        access: 'authenticated',
+        component: () => <main>protected-page</main>,
+      })],
+    }), { container, env: {} }))
+
+    await waitFor(() => { expect(container.textContent).toContain('需要登录') })
+    expect(container.textContent).not.toContain('protected-page')
 
     await act(async () => { await mount.unmount() })
   })

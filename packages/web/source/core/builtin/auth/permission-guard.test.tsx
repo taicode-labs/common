@@ -88,4 +88,46 @@ describe('PermissionGuard', () => {
 
     await waitFor(() => { expect(screen.getByText('mixed')).toBeTruthy() })
   })
+
+  it('mode=disable 时保留按钮但注入 disabled', async () => {
+    const auth = new AuthService({ loader: async () => ({ user: USER, permissions: [] }) })
+
+    render(
+      <AuthTestProvider auth={auth}>
+        <PermissionGuard access="notice:write" mode="disable">
+          <button type="button">save</button>
+        </PermissionGuard>
+      </AuthTestProvider>,
+    )
+
+    await waitFor(() => {
+      const button = screen.getByText('save').closest('button') as HTMLButtonElement
+      expect(button.disabled).toBe(true)
+      expect(button.getAttribute('aria-disabled')).toBe('true')
+    })
+  })
+
+  it('mode=disable 且有权限时按钮保持可用', async () => {
+    const auth = new AuthService({
+      loader: async () => ({
+        user: USER,
+        permissions: [
+          { service: 'notice', operationId: 'write', effect: 'Allow' },
+        ],
+      }),
+    })
+
+    render(
+      <AuthTestProvider auth={auth}>
+        <PermissionGuard access="notice:write" mode="disable">
+          <button type="button">save</button>
+        </PermissionGuard>
+      </AuthTestProvider>,
+    )
+
+    await waitFor(() => {
+      const button = screen.getByText('save').closest('button') as HTMLButtonElement
+      expect(button.disabled).toBe(false)
+    })
+  })
 })

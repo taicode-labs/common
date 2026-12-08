@@ -27,6 +27,8 @@ import { toaster } from '../../../builtin/toast/index.js'
 import { buildHref, parseQuery, serializeQuery } from '../url.js'
 import { WebCoreContext } from './context.js'
 import { WebErrorBoundary } from './error-boundary.js'
+import { isWebAccessDeniedError } from './access-error.js'
+import { RouteAccessView } from './access-view.js'
 import {
   compileList,
   createGuardRunner,
@@ -159,7 +161,14 @@ function RootNotFoundView(): ReactElement {
 }
 
 /** 应用级兜底：整条链都没有声明 `error` 时由根路由接管 */
-function RootErrorView(): ReactElement {
+interface RootErrorViewProps {
+  readonly error?: unknown
+}
+
+function RootErrorView(props: RootErrorViewProps = {}): ReactElement {
+  if (isWebAccessDeniedError(props.error)) {
+    return <RouteAccessView kind={props.error.kind} />
+  }
   return <div className="p-6 text-sm text-muted-foreground">页面渲染失败</div>
 }
 
@@ -362,6 +371,8 @@ export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
   })
   const startupErrors: unknown[] = []
   const collectStartupError = (error: unknown): void => {
+    // 权限拒绝是正常的访问结果，由内置页呈现，不当成启动失败上报
+    if (isWebAccessDeniedError(error)) return
     if (startupErrors.includes(error)) return
     startupErrors.push(error)
     logger.error(`路由启动失败：${engine.state.location.pathname}`, error)
@@ -445,7 +456,7 @@ export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
                   内置兜底页接管，业务不需要自己包 Provider 或错误边界。 */}
               <WebErrorBoundary
                 onError={(error) => { logger.error('应用渲染失败', error) }}
-                fallback={() => <RootErrorView />}
+                fallback={(error) => <RootErrorView error={error} />}
               >
                 <RouterProvider router={engine as never} />
                 <DefaultToaster />

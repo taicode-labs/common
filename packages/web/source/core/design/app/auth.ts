@@ -1,4 +1,5 @@
 import { defineGuard } from '../router/guard.js'
+import { WebAccessDeniedError } from '../router/runtime/access-error.js'
 
 import type { WebAuthService } from '../../builtin/auth/index.js'
 import type {
@@ -22,10 +23,15 @@ export type WebAuthDeniedHandler = (
  */
 export interface WebAppAuthOptions<Service extends WebServiceModule<string, WebAuthService> = WebServiceModule<string, WebAuthService>> {
   readonly service: Service
-  /** 需要登录但当前为匿名时，由业务决定去登录页还是其它页面 */
-  readonly onUnauthenticated: WebAuthDeniedHandler
-  /** 已登录但没有声明的接口权限时，由业务决定去向 */
-  readonly onDenied: WebAuthDeniedHandler
+  /**
+   * 需要登录但当前为匿名时的去向。省略时由内核在命中位置渲染内置「需要登录」页，
+   * 不执行被拦截页面的 loader，也不替换外壳。
+   */
+  readonly onUnauthenticated?: WebAuthDeniedHandler
+  /**
+   * 已登录但没有声明权限时的去向。省略时由内核渲染内置「无权限」页（同样保留外壳）。
+   */
+  readonly onDenied?: WebAuthDeniedHandler
   /** 默认复用缓存；需要后续每次权限判定都刷新时改为 `refresh` */
   readonly strategy?: 'cache' | 'refresh'
   /** 是否在应用启动时预加载全局快照，默认开启 */
@@ -46,10 +52,10 @@ export function assertAuth(options: WebAppAuthOptions | undefined, services: rea
   if (!(services ?? []).includes(options.service)) {
     throw new Error(`[web] auth.service "${options.service.name}" 必须登记在 services 槽位`)
   }
-  if (typeof options.onDenied !== 'function') {
+  if (options.onDenied !== undefined && typeof options.onDenied !== 'function') {
     throw new Error('[web] auth.onDenied 必须是函数')
   }
-  if (typeof options.onUnauthenticated !== 'function') {
+  if (options.onUnauthenticated !== undefined && typeof options.onUnauthenticated !== 'function') {
     throw new Error('[web] auth.onUnauthenticated 必须是函数')
   }
   if (options.strategy !== undefined && options.strategy !== 'cache' && options.strategy !== 'refresh') {
@@ -100,8 +106,14 @@ function createAuthGuardWithPolicy<Service extends WebServiceModule<string, WebA
       checked = true
 
       if (context.signal.aborted) return
-      if (decision === 'unauthenticated') return options.onUnauthenticated(context)
-      if (decision === 'denied') return options.onDenied(context)
+      if (decision === 'unauthenticated') {
+        if (options.onUnauthenticated !== undefined) return options.onUnauthenticated(context)
+        throw new WebAccessDeniedError('unauthenticated', access)
+      }
+      if (decision === 'denied') {
+        if (options.onDenied !== undefined) return options.onDenied(context)
+        throw new WebAccessDeniedError('denied', access)
+      }
     },
   })
 }

@@ -976,8 +976,11 @@ common 的 `AuthService<User>` 是可选实现，业务也可以直接实现 `We
 业务守卫按声明顺序先执行，内核随后自动处理路由 `access`：
 
 - 登录态与权限统一交给 `auth.authorize()`，守卫只负责映射导航结果
-- `'authenticated'` 返回 `unauthenticated` 时交给 `onUnauthenticated`
-- 权限键或组合表达式返回 `denied` 时交给 `onDenied`
+- `'authenticated'` 返回 `unauthenticated` 时：配置了 `onUnauthenticated` 就用它跳转，
+  省略时在命中位置渲染内核内置「需要登录」页
+- 权限键或组合表达式返回 `denied` 时：配置了 `onDenied` 就用它跳转，省略时渲染内置
+  「无权限」页
+- 内置页在布局出口内渲染，外壳与侧栏保留；被拦截页面的 loader 不会执行
 - 未声明 `access` 或 `access: 'public'` 视为不要求登录与权限
 - 路由链上的 `access` 按 AND 叠加：父级声明对全部子路由生效，没有关闭父级权限的逃生口
 
@@ -1016,11 +1019,16 @@ function AdminEntry() {
 >
   <CredentialsPanel />
 </PermissionGuard>
+
+// mode="disable"：保留按钮但置灰禁用，适合「看得到但点不了」的操作
+<PermissionGuard access="notice:sendNotice" mode="disable">
+  <Button>发布</Button>
+</PermissionGuard>
 ```
 
 `PermissionGuard` 在快照加载期间默认不渲染 children，避免受保护 UI 闪现；
-无权时只渲染 `fallback`。这些组件与路由守卫读取同一个 auth service，
-不存在第二套缓存或权限事实。
+无权时默认隐藏（`mode="hide"`，可渲染 `fallback`），`mode="disable"` 时给单一子元素
+注入 `disabled`；路由、菜单、组件都读取同一个 auth service，不存在第二套缓存或权限事实。
 
 SSR 时 `request` 存在：会话从 cookie 恢复，登录回跳用 `request.url` 生成；客户端
 `request` 为 `undefined`，回跳目标用 `currentHref()`。同一份守卫代码两边都能跑。
