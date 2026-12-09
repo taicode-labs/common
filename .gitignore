@@ -139,3 +139,6 @@ dist
 
 # Local Codex worktrees
 .worktrees/
+
+# Local Playwright CLI artifacts
+.playwright-cli/
