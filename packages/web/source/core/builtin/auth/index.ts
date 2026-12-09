@@ -12,6 +12,15 @@ import type { StateSource } from '../state/index.js'
 export type WebOperationKey = `${string}:${string}`
 
 /**
+ * 一个可授权的操作。操作身份**必须**同时包含 `service` 与 `operationId`：
+ * 不同服务可能定义同名 operationId，只传 operationId 无法定位具体接口。
+ */
+export interface WebOperation {
+  readonly service: string
+  readonly operationId: string
+}
+
+/**
  * 统一的界面权限表达式。
  *
  * - `'public'`：公开资源，不需要登录；
@@ -32,9 +41,7 @@ export type WebAccess =
 /** 与服务端 PermissionEffect 一致 */
 export type WebAuthEffect = 'Allow' | 'Deny' | 'AllowWithApiKey'
 
-export interface WebAuthPermission {
-  readonly service: string
-  readonly operationId: string
+export interface WebAuthPermission extends WebOperation {
   readonly effect: WebAuthEffect
 }
 
@@ -112,6 +119,8 @@ export interface WebAuthService<User = unknown> extends StateSource<WebAuthState
   reset(): void
   /** 同步判断权限表达式；快照未就绪时只有 `'public'` 为真 */
   allows(access: WebAccess): boolean
+  /** 是否拥有任意一个规范化操作键（`service:operationId`） */
+  allowsAny(operations: readonly WebOperationKey[]): boolean
   /**
    * 统一处理登录态与权限：先按需加载快照，再返回决定。
    *
@@ -123,7 +132,7 @@ export interface WebAuthService<User = unknown> extends StateSource<WebAuthState
 
 export type WebAuthDecision = 'allowed' | 'unauthenticated' | 'denied'
 
-export { AuthService } from './service.js'
+export { AuthService, createAuthKey } from './service.js'
 export type {
   AuthOptions,
   AuthSnapshot,

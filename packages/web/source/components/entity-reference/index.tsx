@@ -56,6 +56,8 @@ export interface EntityReferenceProps<T> {
   readonly description?: (profile: T | null) => ReactNode
   /** 详情字段；缺省只展示原始 ID */
   readonly fields?: (profile: T | null) => readonly ReferenceTagDetailField[]
+  /** 详情底部左侧动作（例如「管理用户」跳转） */
+  readonly leadingActions?: ReactNode
   readonly onOpenChange?: (open: boolean) => void
   readonly className?: string
 }
@@ -64,7 +66,7 @@ export interface EntityReferenceProps<T> {
  * 实体引用：默认展示可读名称，点击后加载并展示档案，原始 ID 始终可复制。
  */
 export function EntityReference<T>(props: EntityReferenceProps<T>) {
-  const { id, label, toneKey, load, title, description, fields, onOpenChange, className } = props
+  const { id, label, toneKey, load, title, description, fields, leadingActions, onOpenChange, className } = props
   const t = useTranslate(messages)
   const [profile, setProfile] = useState<T | null | undefined>(undefined)
   const [loading, setLoading] = useState(false)
@@ -96,6 +98,7 @@ export function EntityReference<T>(props: EntityReferenceProps<T>) {
         fields: detailFields,
         copyValue: id,
         copyLabel: t('copy'),
+        leadingActions,
       }}
     >
       {label ?? toShortId(id)}
