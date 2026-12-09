@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import Fuse from 'fuse.js'
 import {
   ArrowDownIcon,
@@ -352,12 +352,25 @@ export function DataTable<T>(props: DataTableProps<T>) {
     edge: 'before' | 'after'
   } | null>(null)
   const rootRef = useRef<HTMLElement>(null)
-  const hScrollBarRef = useRef<HTMLDivElement>(null)
   const [pinnedShadow, setPinnedShadow] = useState(false)
-  const [hScroll, setHScroll] = useState<{ needed: boolean; contentWidth: number }>({
+  const [hScroll, setHScroll] = useState<{
+    needed: boolean
+    contentWidth: number
+    viewportWidth: number
+    scrollLeft: number
+  }>({
     needed: false,
     contentWidth: 0,
+    viewportWidth: 0,
+    scrollLeft: 0,
   })
+  const hScrollDragRef = useRef<{
+    pointerId: number
+    startX: number
+    startScrollLeft: number
+    trackWidth: number
+    thumbWidth: number
+  } | null>(null)
 
   // 列定义增删（例如权限变化）时补齐顺序，避免新列永远不出现
   useEffect(() => {
@@ -380,13 +393,18 @@ export function DataTable<T>(props: DataTableProps<T>) {
       const maxScroll = container.scrollWidth - container.clientWidth
       setPinnedShadow(maxScroll > 1 && container.scrollLeft < maxScroll - 1)
       setHScroll(current => (
-        current.needed === (maxScroll > 1) && current.contentWidth === container.scrollWidth
+        current.needed === (maxScroll > 1)
+        && current.contentWidth === container.scrollWidth
+        && current.viewportWidth === container.clientWidth
+        && current.scrollLeft === (maxScroll > 1 ? container.scrollLeft : 0)
           ? current
-          : { needed: maxScroll > 1, contentWidth: container.scrollWidth }
+          : {
+              needed: maxScroll > 1,
+              contentWidth: container.scrollWidth,
+              viewportWidth: container.clientWidth,
+              scrollLeft: maxScroll > 1 ? container.scrollLeft : 0,
+            }
       ))
-      if (hScrollBarRef.current) {
-        hScrollBarRef.current.scrollLeft = container.scrollLeft
-      }
     }
 
     update()
@@ -400,18 +418,81 @@ export function DataTable<T>(props: DataTableProps<T>) {
     }
   }, [columns.length, hidden.length, rows.length, loading])
 
-  // 长表格的原生横向滚动条落在表格底部，用户常常够不到；这里在视口底部放一条同步的滚动条
-  useEffect(() => {
-    const bar = hScrollBarRef.current
-    const container = rootRef.current?.querySelector<HTMLElement>('[data-slot="table-container"]')
-    if (!bar || !container) return
+  const getTableContainer = () => (
+    rootRef.current?.querySelector<HTMLElement>('[data-slot="table-container"]')
+  )
 
-    const sync = () => {
-      container.scrollLeft = bar.scrollLeft
+  /**
+   * 自定义 overlay 横向滚动条。
+   *
+   * 原生滚动条在 macOS/Chromium 上最小厚度是 11px，即使声明 4px 也会被撑成一条
+   * 空白轨道，正好卡在表格和汇总栏之间。这里改成零高度容器里的 4px 滑块：
+   * 不占布局、不出现白色轨道，同时保留拖动、点击跳转与滚动同步。
+   */
+  const handleHScrollPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const container = getTableContainer()
+    if (!container) return
+
+    const trackRect = event.currentTarget.getBoundingClientRect()
+    const maxScroll = container.scrollWidth - container.clientWidth
+    if (maxScroll <= 0 || trackRect.width <= 0) return
+
+    const thumbWidth = Math.max(24, (container.clientWidth / container.scrollWidth) * trackRect.width)
+    const thumbRange = Math.max(1, trackRect.width - thumbWidth)
+    const isThumb = event.target instanceof Element
+      && event.target.closest('[data-slot="table-hscroll-thumb"]') !== null
+
+    if (!isThumb) {
+      const targetLeft = Math.min(
+        thumbRange,
+        Math.max(0, event.clientX - trackRect.left - thumbWidth / 2),
+      )
+      container.scrollLeft = (targetLeft / thumbRange) * maxScroll
     }
-    bar.addEventListener('scroll', sync, { passive: true })
-    return () => bar.removeEventListener('scroll', sync)
-  }, [hScroll.needed, hScroll.contentWidth])
+
+    event.currentTarget.setPointerCapture(event.pointerId)
+    hScrollDragRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startScrollLeft: container.scrollLeft,
+      trackWidth: trackRect.width,
+      thumbWidth,
+    }
+    event.preventDefault()
+  }
+
+  const handleHScrollPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = hScrollDragRef.current
+    if (!drag || drag.pointerId !== event.pointerId) return
+    const container = getTableContainer()
+    if (!container) return
+
+    const maxScroll = container.scrollWidth - container.clientWidth
+    const thumbRange = drag.trackWidth - drag.thumbWidth
+    if (maxScroll <= 0 || thumbRange <= 0) return
+
+    const offset = ((event.clientX - drag.startX) / thumbRange) * maxScroll
+    container.scrollLeft = Math.min(maxScroll, Math.max(0, drag.startScrollLeft + offset))
+  }
+
+  const endHScrollDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (hScrollDragRef.current?.pointerId !== event.pointerId) return
+    hScrollDragRef.current = null
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId)
+    }
+  }
+
+  const hScrollThumb = (() => {
+    const trackWidth = Math.max(0, hScroll.viewportWidth - 16)
+    const maxScroll = hScroll.contentWidth - hScroll.viewportWidth
+    if (!hScroll.needed || trackWidth <= 0 || maxScroll <= 0) {
+      return { width: 0, left: 0 }
+    }
+    const width = Math.min(trackWidth, Math.max(24, (hScroll.viewportWidth / hScroll.contentWidth) * trackWidth))
+    const left = (hScroll.scrollLeft / maxScroll) * Math.max(0, trackWidth - width)
+    return { width, left }
+  })()
 
   const persist = (nextOrder: string[], nextHidden: string[]) => {
     writePreference(storageKey, { order: nextOrder, hidden: nextHidden })
@@ -881,14 +962,29 @@ export function DataTable<T>(props: DataTableProps<T>) {
           </div>
         )}
         {hScroll.needed && (
-          /* 只保留一条细滚动条：不加分割线，滚动条本身就是唯一可见的线条 */
-          <div
-            ref={hScrollBarRef}
-            data-slot="table-hscroll"
-            aria-hidden="true"
-            className="sticky bottom-0 z-20 overflow-x-auto overflow-y-hidden bg-card py-0.5 [scrollbar-width:thin] [&::-webkit-scrollbar]:h-1 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-(--cf-line-strong)/70 hover:[&::-webkit-scrollbar-thumb]:bg-(--cf-line-strong)"
-          >
-            <div style={{ width: hScroll.contentWidth }} className="h-px" />
+          /*
+           * 横向滚动条做零高度 overlay：不占布局，也不会因为原生滚动条最小厚度
+           * 撑出一条白色轨道。滑块覆盖在表格最后一行底部 4px 上。
+           */
+          <div className="relative z-20 h-0">
+            <div
+              data-slot="table-hscroll"
+              aria-hidden="true"
+              className="absolute inset-x-2 bottom-0 h-1 cursor-pointer touch-none"
+              onPointerDown={handleHScrollPointerDown}
+              onPointerMove={handleHScrollPointerMove}
+              onPointerUp={endHScrollDrag}
+              onPointerCancel={endHScrollDrag}
+            >
+              <div
+                data-slot="table-hscroll-thumb"
+                className="absolute top-0 h-1 rounded-full bg-(--cf-line-strong)/70 transition-colors hover:bg-(--cf-line-strong)"
+                style={{
+                  width: hScrollThumb.width,
+                  transform: `translateX(${hScrollThumb.left}px)`,
+                }}
+              />
+            </div>
           </div>
         )}
         {footer ?? (showSummary
