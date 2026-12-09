@@ -32,6 +32,7 @@ export type {
   WebAuthService,
   WebAuthState,
   WebAccess,
+  WebOperation,
   WebOperationKey,
   WebSigninCheck,
   WebSigninDialogStatus,
@@ -42,6 +43,7 @@ export type {
 } from './builtin/auth/index.js'
 export {
   AuthService,
+  createAuthKey,
   SigninService,
   PermissionGuard,
   useAuth,

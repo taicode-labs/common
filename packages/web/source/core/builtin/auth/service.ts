@@ -11,6 +11,7 @@ import type {
   WebAuthPermission,
   WebAuthService,
   WebAuthState,
+  WebOperationKey,
   WebSigninService,
 } from './index.js'
 
@@ -51,7 +52,7 @@ function initialAuthState<User>(): WebAuthState<User> {
 }
 
 /** 拼接权限键，与 account 的匹配规则一致 */
-export function createAuthKey(service: string, operationId: string): string {
+export function createAuthKey(service: string, operationId: string): WebOperationKey {
   return `${service}:${operationId}`
 }
 
@@ -129,6 +130,11 @@ export class AuthService<User = unknown> extends StatefulService<WebAuthState<Us
     if (Array.isArray(access)) return access.every(item => this.allows(item))
     if ('anyOf' in access) return access.anyOf.some(item => this.allows(item))
     return false
+  }
+
+  /** 任意一个 `service:operationId` 命中 `Allow` 即为真；空集合返回 false。 */
+  public allowsAny(operations: readonly WebOperationKey[]): boolean {
+    return operations.some((operation) => this.effects.get(operation) === 'Allow')
   }
 
   /**

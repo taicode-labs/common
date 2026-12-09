@@ -35,6 +35,8 @@ export interface ReferenceTagDetail {
   readonly copyValue?: string
   /** 复制按钮文案 */
   readonly copyLabel?: string
+  /** 追加到操作区左侧的动作（例如「管理用户」跳转） */
+  readonly leadingActions?: React.ReactNode
   /** 附加操作（例如「查看详情」跳转） */
   readonly actions?: React.ReactNode
 }
@@ -197,10 +199,13 @@ export function ReferenceTag(props: ReferenceTagProps) {
             {detail.content}
           </div>
         )}
-        {(detail.copyValue || detail.actions) && (
-          <div className="flex items-center justify-end gap-1.5">
-            {detail.copyValue && <ReferenceCopyButton value={detail.copyValue} label={detail.copyLabel} />}
-            {detail.actions}
+        {(detail.copyValue || detail.actions || detail.leadingActions) && (
+          <div className="flex items-center justify-between gap-1.5">
+            <div className="flex min-w-0 items-center gap-1.5">{detail.leadingActions}</div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {detail.copyValue && <ReferenceCopyButton value={detail.copyValue} label={detail.copyLabel} />}
+              {detail.actions}
+            </div>
           </div>
         )}
       </PopoverContent>

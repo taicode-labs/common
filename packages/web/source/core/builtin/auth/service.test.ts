@@ -101,6 +101,22 @@ describe('AuthService', () => {
       expect(auth.allows('notice:sendNotice')).toBe(false)
     })
 
+    it('allowsAny 按 service + operationId 精确匹配', async () => {
+      const auth = new AuthService({
+        loader: async () => createSnapshot([
+          ['account', 'queryAnyUser', 'Allow'],
+          ['notice', 'queryOverview', 'Deny'],
+        ]),
+      })
+
+      await auth.load()
+
+      expect(auth.allowsAny(['account:queryAnyUser'])).toBe(true)
+      expect(auth.allowsAny(['notice:queryAnyUser'])).toBe(false)
+      expect(auth.allowsAny(['notice:queryOverview'])).toBe(false)
+      expect(auth.allowsAny([])).toBe(false)
+    })
+
     it('数组表达式按 AND 组合，anyOf 按 OR 组合', async () => {
       const auth = new AuthService({
         loader: async () => createSnapshot([

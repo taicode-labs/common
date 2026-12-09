@@ -54,6 +54,7 @@ describe('应用级 auth service', () => {
       refresh: vi.fn(async () => {}),
       reset: vi.fn(),
       allows: () => true,
+      allowsAny: () => true,
       authorize: async () => 'allowed',
     } satisfies WebAuthService
     const auth = defineService({ name: 'auth', create: () => service })
