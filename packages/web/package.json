@@ -186,6 +186,10 @@
       "types": "./output/features/input-confirm/index.d.ts",
       "default": "./output/features/input-confirm/index.js"
     },
+    "./features/setup": {
+      "types": "./output/features/setup/index.d.ts",
+      "default": "./output/features/setup/index.js"
+    },
     "./features/signin": {
       "types": "./output/features/signin/index.d.ts",
       "default": "./output/features/signin/index.js"
