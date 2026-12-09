@@ -33,3 +33,6 @@ export * from './debounce/index.js'
 export * from './throttle/index.js'
 
 export * from './flow-queue/index.js'
+
+// === 系统初始化 / 配置检查契约 ===
+export * from './setup/index.js'
