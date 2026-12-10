@@ -3,6 +3,7 @@ export type {
   DataTableColumn,
   DataTableLabels,
   DataTableProps,
+  DataTableSelection,
   DataTableSort,
   DataTableSortOrder,
   DataTableSummaryProps,

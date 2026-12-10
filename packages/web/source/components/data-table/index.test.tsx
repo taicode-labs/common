@@ -1,5 +1,6 @@
 import '@testing-library/jest-dom/vitest'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
+import { useState } from 'react'
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 
 import { DataTable, type DataTableColumn } from './data-table.js'
@@ -83,5 +84,86 @@ describe('DataTable responsive action column', () => {
     const actionsHeader = screen.getByRole('columnheader', { name: 'Actions' })
     expect(actionsHeader).toHaveStyle({ minWidth: '280px' })
     expect(screen.getByText('Actions')).not.toHaveClass('sr-only')
+  })
+})
+
+interface SelectionRow {
+  readonly id: string
+  readonly name: string
+}
+
+const selectionRows: readonly SelectionRow[] = [
+  { id: 'alpha', name: 'alpha' },
+  { id: 'beta', name: 'beta' },
+  { id: 'gamma', name: 'gamma' },
+]
+
+const selectionColumns: readonly DataTableColumn<SelectionRow>[] = [
+  {
+    key: 'name',
+    header: 'Name',
+    cell: row => row.name,
+    filterValue: row => row.name,
+  },
+]
+
+interface SelectionHarnessProps {
+  readonly isRowSelectable?: (row: SelectionRow) => boolean
+  readonly disabled?: boolean
+}
+
+function SelectionHarness(props: SelectionHarnessProps) {
+  const [selectedKeys, setSelectedKeys] = useState<ReadonlySet<string>>(() => new Set())
+  return (
+    <DataTable
+      columns={selectionColumns}
+      rows={selectionRows}
+      rowKey={row => row.id}
+      storageKey="test.selection"
+      selection={{
+        selectedKeys,
+        onSelectedKeysChange: setSelectedKeys,
+        selectRowLabel: row => `选择 ${row.name}`,
+        isRowSelectable: props.isRowSelectable,
+        disabled: props.disabled,
+      }}
+    />
+  )
+}
+
+describe('DataTable selection', () => {
+  it('表头全选只作用于当前可见行，筛选外的行保持未选', () => {
+    render(<SelectionHarness />)
+
+    fireEvent.change(screen.getByPlaceholderText('搜索当前列表'), { target: { value: 'alpha' } })
+    fireEvent.click(screen.getByRole('checkbox', { name: '全选' }))
+
+    expect(screen.getByRole('checkbox', { name: '选择 alpha' })).toBeChecked()
+
+    fireEvent.change(screen.getByPlaceholderText('搜索当前列表'), { target: { value: '' } })
+
+    expect(screen.getByRole('checkbox', { name: '选择 alpha' })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: '选择 beta' })).not.toBeChecked()
+    expect(screen.getByRole('checkbox', { name: '选择 gamma' })).not.toBeChecked()
+  })
+
+  it('部分选中时表头全选显示混合状态', () => {
+    render(<SelectionHarness />)
+
+    fireEvent.click(screen.getByRole('checkbox', { name: '选择 alpha' }))
+
+    expect(screen.getByRole('checkbox', { name: '全选' })).toHaveAttribute('aria-checked', 'mixed')
+  })
+
+  it('不可选行不参与全选且保持禁用', () => {
+    render(<SelectionHarness isRowSelectable={row => row.id !== 'beta'} />)
+
+    fireEvent.click(screen.getByRole('checkbox', { name: '全选' }))
+
+    expect(screen.getByRole('checkbox', { name: '选择 alpha' })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: '选择 gamma' })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: '选择 beta' })).toBeDisabled()
+    expect(screen.getByRole('checkbox', { name: '选择 beta' })).not.toBeChecked()
+    expect(screen.getByRole('checkbox', { name: '全选' })).toBeChecked()
   })
 })

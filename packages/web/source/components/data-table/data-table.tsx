@@ -37,6 +37,8 @@ const messages = {
     no_result: '没有符合筛选条件的数据',
     summary_total: '共 {total} 条',
     summary_visible: '共 {total} 条，当前显示 {visible} 条',
+    select_all: '全选',
+    select_row: '选择此行',
   },
   'en-US': {
     columns: 'Columns',
@@ -52,6 +54,8 @@ const messages = {
     no_result: 'No rows match the current filters',
     summary_total: '{total} total',
     summary_visible: '{total} total, showing {visible}',
+    select_all: 'Select all',
+    select_row: 'Select row',
   },
 }
 
@@ -62,6 +66,25 @@ export type DataTableSortOrder = 'asc' | 'desc'
 export interface DataTableSort {
   readonly key: string
   readonly order: DataTableSortOrder
+}
+
+/**
+ * 表格行选择。
+ *
+ * 只管理选中状态；批量操作仍由业务放在工具栏，通过 `selectedKeys` 读取选中行。
+ * 选择键与 `rowKey` 保持一致，表头全选只作用于当前可见（含筛选）的可选行。
+ */
+export interface DataTableSelection<T> {
+  readonly selectedKeys: ReadonlySet<string>
+  readonly onSelectedKeysChange: (keys: ReadonlySet<string>) => void
+  /** 表头全选的无障碍名称，默认「全选」 */
+  readonly selectAllLabel?: string
+  /** 行复选框的无障碍名称，默认「选择此行」 */
+  readonly selectRowLabel?: (row: T) => string
+  /** 整体禁用选择（例如只读模式） */
+  readonly disabled?: boolean
+  /** 单行是否可选；返回 false 的行不渲染可选状态，也不参与全选 */
+  readonly isRowSelectable?: (row: T) => boolean
 }
 
 /**
@@ -183,6 +206,8 @@ export interface DataTableProps<T> {
   readonly showSummary?: boolean
   /** 统计里的总数；默认取当前 rows 数量，外部已过滤时可用它保留全量总数 */
   readonly summaryTotal?: number
+  /** 行选择；传入后表格内置首列复选框，选择状态由业务受控 */
+  readonly selection?: DataTableSelection<T>
 }
 
 export interface DataTableSummaryProps {
@@ -313,6 +338,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
     emptyVariant = 'compact',
     showSummary = true,
     summaryTotal,
+    selection,
   } = props
 
   const t = useTranslate(messages)
@@ -593,6 +619,43 @@ export function DataTable<T>(props: DataTableProps<T>) {
     return result
   }, [rows, keyword, activeFilters, sort, localSorting, columnMap, rowFuse, columnFuses])
 
+  const isRowSelectable = selection?.isRowSelectable
+  const selectedKeys = selection?.selectedKeys
+  const selectableRows = useMemo(
+    () => (selection === undefined
+      ? []
+      : filteredRows.filter(row => isRowSelectable?.(row) ?? true)),
+    [selection, filteredRows, isRowSelectable],
+  )
+  const selectedVisibleCount = useMemo(
+    () => selectableRows.reduce(
+      (count, row) => (selectedKeys?.has(rowKey(row)) === true ? count + 1 : count),
+      0,
+    ),
+    [rowKey, selectableRows, selectedKeys],
+  )
+  const allSelected = selectableRows.length > 0 && selectedVisibleCount === selectableRows.length
+  const someSelected = selectedVisibleCount > 0 && !allSelected
+
+  const toggleAllSelected = (checked: boolean) => {
+    if (selection === undefined) return
+    const next = new Set(selection.selectedKeys)
+    for (const row of selectableRows) {
+      const key = rowKey(row)
+      if (checked) next.add(key)
+      else next.delete(key)
+    }
+    selection.onSelectedKeysChange(next)
+  }
+
+  const toggleRowSelected = (key: string, checked: boolean) => {
+    if (selection === undefined) return
+    const next = new Set(selection.selectedKeys)
+    if (checked) next.add(key)
+    else next.delete(key)
+    selection.onSelectedKeysChange(next)
+  }
+
   const toggleSort = (column: DataTableColumn<T>) => {
     if (!column.sortValue) return
     const key = column.sortKey ?? column.key
@@ -765,6 +828,18 @@ export function DataTable<T>(props: DataTableProps<T>) {
         >
         <TableHeader>
           <TableRow>
+            {selection !== undefined && (
+              <TableHead className="w-10">
+                <span className="flex items-center">
+                  <Checkbox
+                    checked={allSelected ? true : someSelected ? 'indeterminate' : false}
+                    disabled={selection.disabled === true || selectableRows.length === 0}
+                    onCheckedChange={checked => toggleAllSelected(checked === true)}
+                    aria-label={selection.selectAllLabel ?? t('select_all')}
+                  />
+                </span>
+              </TableHead>
+            )}
             {visibleColumns.map((column) => {
               const sortable = Boolean(column.sortValue)
               const filterable = localFiltering && Boolean(column.filterValue)
@@ -908,6 +983,11 @@ export function DataTable<T>(props: DataTableProps<T>) {
             {loading && rows.length === 0 ? (
               Array.from({ length: skeletonRows }).map((_, rowIndex) => (
                 <TableRow key={`skeleton-${rowIndex}`} className="group/row bg-card">
+                  {selection !== undefined && (
+                    <TableCell className="w-10">
+                      <div className="size-4 animate-pulse rounded bg-muted" />
+                    </TableCell>
+                  )}
                   {visibleColumns.map(column => (
                     <TableCell
                       key={column.key}
@@ -928,6 +1008,20 @@ export function DataTable<T>(props: DataTableProps<T>) {
             ) : (
               filteredRows.map((row) => (
                 <TableRow key={rowKey(row)} className="group/row bg-card">
+                  {selection !== undefined && (
+                    <TableCell className="w-10">
+                      <span className="flex items-center">
+                        <Checkbox
+                          checked={selection.selectedKeys.has(rowKey(row))}
+                          disabled={selection.disabled === true
+                            || (selection.isRowSelectable !== undefined && !selection.isRowSelectable(row))}
+                          onCheckedChange={checked => toggleRowSelected(rowKey(row), checked === true)}
+                          onClick={event => event.stopPropagation()}
+                          aria-label={selection.selectRowLabel?.(row) ?? t('select_row')}
+                        />
+                      </span>
+                    </TableCell>
+                  )}
                   {visibleColumns.map(column => (
                     <TableCell
                       key={column.key}
