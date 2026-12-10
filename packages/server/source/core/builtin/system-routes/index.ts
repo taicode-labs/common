@@ -1,5 +1,6 @@
 import { catchIt, SystemError } from '@taicode/common-base'
 
+import { AUTH_COOKIE_NAME } from '../auth/index.js'
 import { readOpenApiDocument } from '../openapi/index.js'
 import { createSuccessResponse } from '../response/index.js'
 import { systemRouteDescriptor } from './descriptors.js'
@@ -30,11 +31,6 @@ interface HealthCheckable {
 interface ServerConfigLike {
   url?: string
   serverUrl?: string
-  cookieNames?: string[]
-}
-
-function readStringArray(value: unknown): string[] | undefined {
-  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : undefined
 }
 
 /** 遍历 services 的可选 `health()`：任一失败 / 非 `true` → false */
@@ -123,7 +119,8 @@ export function registerSystemRoutes(app: AppInstance, options: SystemRoutesOpti
       },
       runtime: {
         serverUrl: server?.url ?? server?.serverUrl ?? null,
-        cookieNames: readStringArray(server?.cookieNames) ?? [],
+        // 固定名，不可配置：其它服务/历史版本的同名 Cookie 不能影响本服务读写
+        cookieNames: [AUTH_COOKIE_NAME],
       },
     })
   })

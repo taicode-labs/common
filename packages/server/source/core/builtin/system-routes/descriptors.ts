@@ -63,7 +63,7 @@ export const SystemInfoSchema = routerSchema({
       runtime: z
         .object({
           serverUrl: z.string().nullable().describe('服务公网地址'),
-          cookieNames: z.array(z.string()).describe('Cookie 名称列表（取自已加载配置的 `server.cookieNames`）'),
+          cookieNames: z.array(z.string()).describe('认证 Cookie 名称（固定值，不可配置）'),
         })
         .describe('运行时配置'),
     }),

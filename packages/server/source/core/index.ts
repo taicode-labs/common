@@ -65,7 +65,7 @@ export { serverLayers } from './design/server/boot/layers.js'
 // `auth` / `rateLimit` 是框架声明的固定视图键：契约由这里导出，默认实现随能力单元提供。
 // 服务仓用 `defineService({ name, override: auth, … })` / `defineStore({ name, override: rateLimit, … })`
 // 接管实现，`create` 的返回类型由能力单元推出。
-export { auth } from './builtin/auth/index.js'
+export { AUTH_COOKIE_NAME, auth } from './builtin/auth/index.js'
 export {
   assertPermissionOpenApi,
   formatApiContractViolations,

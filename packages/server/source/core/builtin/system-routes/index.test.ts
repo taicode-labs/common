@@ -36,7 +36,7 @@ const anyUserAuth = defineService({
 
 const serverConfig = defineConfig({
   name: 'server',
-  create: () => ({ url: 'https://api.demo.test', cookieNames: ['token', 'sid'] }),
+  create: () => ({ url: 'https://api.demo.test', cookieNames: ['legacy-config-name'] }),
 })
 
 function createDemo(health: boolean) {
@@ -106,7 +106,7 @@ describe('系统路由', () => {
     }
   })
 
-  it('GET /system/info 只公开版本与运行时，cookieNames 来自配置', async () => {
+  it('GET /system/info 只公开版本与运行时，cookieNames 是固定值', async () => {
     const ts = await createTestServer(createDemo(true))
 
     try {
@@ -115,7 +115,7 @@ describe('系统路由', () => {
       expect(response.statusCode).toBe(200)
       const data = response.json().data as { version: Record<string, unknown>; runtime: Record<string, unknown> }
       expect(data.version).toMatchObject({ app: '2.3.4', name: 'demo', title: 'Demo', node: process.version, platform: process.platform })
-      expect(data.runtime).toEqual({ serverUrl: 'https://api.demo.test', cookieNames: ['token', 'sid'] })
+      expect(data.runtime).toEqual({ serverUrl: 'https://api.demo.test', cookieNames: ['taicode_auth'] })
     } finally {
       await ts.app.close()
     }

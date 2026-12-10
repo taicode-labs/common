@@ -42,6 +42,9 @@ function createAuthOverride(state: AuthState) {
         if (subject === 'bad') {
           throw new UserError('INVALID_TOKEN', undefined, '凭证无效')
         }
+        if (subject === 'denied') {
+          throw new UserError('AUTH_FAILED', undefined, '权限不足')
+        }
         return { user: { id: `user-${subject}` }, token: `rotated-${subject}` }
       },
       async registerOpenApi(payload: RegisterOpenApiPayload): Promise<void> {
@@ -149,7 +152,7 @@ describe('auth 能力', () => {
       expect(apiKey.json()).toMatchObject({ data: { user: { id: 'user-key-1' } } })
       expect(state.calls[1]).toMatchObject({ apiKey: 'key-1', token: undefined })
 
-      const cookie = await ts.app.inject({ method: 'GET', url: '/user/profile/get', cookies: { token: 'cookie-token' } })
+      const cookie = await ts.app.inject({ method: 'GET', url: '/user/profile/get', cookies: { taicode_auth: 'cookie-token' } })
       expect(cookie.json()).toMatchObject({ data: { user: { id: 'user-cookie-token' } } })
       expect(state.calls[2]).toMatchObject({ token: 'cookie-token' })
 
@@ -162,6 +165,48 @@ describe('auth 能力', () => {
         metadata: { method: 'GET', url: '/user/profile/get/42' },
       })
       expect(state.calls[3]?.metadata?.requestId).toBeTypeOf('string')
+    } finally {
+      await ts.app.close()
+    }
+  })
+
+  it('同名 Cookie 有多份时：跳过无效凭证，继续尝试后面的有效值', async () => {
+    const state = createState()
+    const server = defineServer({ app: identity, stores: [], configs: [], services: [createAuthOverride(state)], routes: [meRoute()] })
+    const ts = await createTestServer(server)
+
+    try {
+      // 浏览器会同时带上 host-only / 父域等重名 Cookie；旧实现只取第一个 `bad`
+      const response = await ts.app.inject({
+        method: 'GET',
+        url: '/user/profile/get',
+        headers: { cookie: 'taicode_auth=bad; taicode_auth=good' },
+      })
+
+      expect(response.statusCode).toBe(200)
+      expect(response.json()).toMatchObject({ data: { user: { id: 'user-good' }, token: 'rotated-good' } })
+      expect(state.calls.map((call) => call.token)).toEqual(['bad', 'good'])
+    } finally {
+      await ts.app.close()
+    }
+  })
+
+  it('同名 Cookie 有多份时：权限拒绝不会被后面的 Cookie 掩盖', async () => {
+    const state = createState()
+    const server = defineServer({ app: identity, stores: [], configs: [], services: [createAuthOverride(state)], routes: [meRoute()] })
+    const ts = await createTestServer(server)
+
+    try {
+      const response = await ts.app.inject({
+        method: 'GET',
+        url: '/user/profile/get',
+        headers: { cookie: 'taicode_auth=denied; taicode_auth=good' },
+      })
+
+      expect(response.statusCode).toBe(400)
+      expect(response.json()).toMatchObject({ status: 'AUTH_FAILED', message: '权限不足' })
+      // 第一个凭证已经通过认证、只是没有权限：不能再拿第二个身份重试
+      expect(state.calls.map((call) => call.token)).toEqual(['denied'])
     } finally {
       await ts.app.close()
     }
@@ -182,6 +227,46 @@ describe('auth 能力', () => {
       expect(expired.statusCode).toBe(200)
       expect(expired.json()).toMatchObject({ data: { user: null } })
       expect(state.calls).toHaveLength(1)
+    } finally {
+      await ts.app.close()
+    }
+  })
+
+  it('公开路由是「可选登录」：同名 Cookie 里有有效值时仍识别身份', async () => {
+    const state = createState()
+    const server = defineServer({ app: identity, stores: [], configs: [], services: [createAuthOverride(state)], routes: [publicHelloRoute()] })
+    const ts = await createTestServer(server)
+
+    try {
+      const response = await ts.app.inject({
+        method: 'GET',
+        url: '/hello/get',
+        headers: { cookie: 'taicode_auth=bad; taicode_auth=good' },
+      })
+
+      expect(response.statusCode).toBe(200)
+      expect(response.json()).toMatchObject({ data: { user: { id: 'user-good' } } })
+      expect(state.calls.map((call) => call.token)).toEqual(['bad', 'good'])
+    } finally {
+      await ts.app.close()
+    }
+  })
+
+  it('只认固定的 taicode_auth：其它名字（如 token）不参与鉴权', async () => {
+    const state = createState()
+    const server = defineServer({ app: identity, stores: [], configs: [], services: [createAuthOverride(state)], routes: [meRoute()] })
+    const ts = await createTestServer(server)
+
+    try {
+      const response = await ts.app.inject({
+        method: 'GET',
+        url: '/user/profile/get',
+        headers: { cookie: 'token=legacy-polluted; taicode_auth=real' },
+      })
+
+      expect(response.statusCode).toBe(200)
+      expect(response.json()).toMatchObject({ data: { user: { id: 'user-real' } } })
+      expect(state.calls.map((call) => call.token)).toEqual(['real'])
     } finally {
       await ts.app.close()
     }
