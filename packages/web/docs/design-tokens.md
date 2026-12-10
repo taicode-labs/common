@@ -1,6 +1,6 @@
 # Cloudflare Dashboard Design Tokens
 
-Last updated: 2026-12-01
+Last updated: 2026-12-10
 
 The runtime source of truth is [`styles.css`](../styles.css). The token layer is
 intentionally split into two levels:
@@ -9,8 +9,9 @@ intentionally split into two levels:
 2. **Semantics / compatibility aliases** — stable names consumed by components
    and existing application code. Prefer these in new UI.
 
-`design/tokens.css` remains a standalone visual reference. It is not imported by
-the runtime package.
+`design/tokens.css` remains a standalone visual reference. It mirrors the
+runtime public tokens, is not imported by the runtime package, and must be kept
+in sync when public token names or product palettes change.
 
 ## Quick tuning map
 
@@ -232,10 +233,10 @@ npm run typecheck
 pnpm pack:local
 
 cd ../../../notice
-cp ../common/.local-packages/taicode-common-web-4.0.0-beta.25.tgz \
-  vendor/taicode-common-web-4.0.0-beta.25.tgz
+cp ../common/.local-packages/taicode-common-web-4.0.0-beta.113.tgz \
+  vendor/taicode-common-web-4.0.0-beta.113.tgz
 pnpm --dir packages/console add --save-exact --force \
-  "@taicode/common-web@file:../../vendor/taicode-common-web-4.0.0-beta.25.tgz"
+  "@taicode/common-web@file:../../vendor/taicode-common-web-4.0.0-beta.113.tgz"
 pnpm --dir packages/console build
 ```
 
@@ -245,7 +246,7 @@ Tailwind utilities. A successful CSS output should contain the generated
 
 ### Same-version replacement
 
-`pnpm add` will not overwrite an already-installed `4.0.0-beta.25` folder, even
+`pnpm add` will not overwrite an already-installed package folder, even
 with `--force`. Replace the directory explicitly and clear Vite’s prebundled
 dependency cache, otherwise the browser keeps executing the previous component
 classes:
@@ -254,7 +255,7 @@ classes:
 cd notice
 mv node_modules/@taicode/common-web /tmp/common-web-$(date +%s)
 mkdir -p node_modules/@taicode/common-web
-tar -xzf vendor/taicode-common-web-4.0.0-beta.25.tgz \
+tar -xzf vendor/taicode-common-web-4.0.0-beta.113.tgz \
   -C node_modules/@taicode/common-web --strip-components=1
 mv packages/console/node_modules/.vite /tmp/console-vite-$(date +%s)
 ```
@@ -276,23 +277,32 @@ These values were read from the live signed-in dashboard with
 | Head background | `#FBFBFB` |
 | Row background | `#FFFFFF` |
 | Row rules | none |
-| Table card | white, `8px` radius, `1px rgb(0 0 0 / 10%)` ring, `0 1px 2px rgb(0 0 0 / 5%)` |
+| Table card (reference) | white, `8px` radius, `1px rgb(0 0 0 / 10%)` ring, `0 1px 2px rgb(0 0 0 / 5%)` |
 
 The 44px row depends on `28px` action buttons inside `8px` vertical padding.
 Shared table styles therefore clamp `data-size="sm"` buttons inside table cells
 to `1.75rem`.
 
+The component recipe now differs from the measured Cloudflare reference: the
+current table card uses `--radius-ui-lg` (`12px`) and a `44px`
+`SurfaceCardHeader`. Local search, column settings, and bulk actions share that
+one header; sortable and filterable column affordances live in `thead`. Page
+conditions belong in `FilterBar`, not in the table header.
+
 ### Card
 
 | Property | Value |
 | --- | --- |
-| Surface | white |
-| Radius | `8px` |
-| Ring | `1px rgb(0 0 0 / 10%)` |
+| Surface | `--cf-surface` |
+| Radius | `12px` (`--radius-ui-lg`) |
+| Ring | `1px var(--cf-line-overlay)` |
 | Shadow | `0 1px 2px rgb(0 0 0 / 5%)` |
-| Header height | `53px` (`16px` padding + `21px` line) |
-| Header background | `#F8F8F8` |
-| Header title | `14px / 21px`, `500`, `#737373` |
+| Header height | `44px` (`h-11`) |
+| Header padding | `0 16px 8px` (`px-4 pb-2`) |
+| Header controls | `26px` (`--control-card-head`) |
+| Content inset | `pt-2 pb-4`, pulled up by `-mt-2`, `rounded-t-(--radius-ui-lg)` |
+| Header background | `--cf-surface-elevated` |
+| Header title | `--type-ui-sm`, `500`, `--cf-ink-muted` |
 
 ### Buttons and controls
 

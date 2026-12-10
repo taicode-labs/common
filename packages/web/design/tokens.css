@@ -1,369 +1,388 @@
 /* ==========================================================================
-   Cloudflare 风格设计 Token（按真实 dash.cloudflare.com 2026 校准）
-   独立评估稿 —— 可直接映射到 packages/web/styles.css 的 shadcn 变量。
-   取值来源：实时抓取 Dashboard 的 computed styles（oklch → HEX）。
+   Taicode Web Design Reference — runtime snapshot
 
-   关键结论：现代 Cloudflare Dashboard 是「中性灰 + 彩色交互」体系，
-   主色（--cf-blue-*，可被 data-palette 替换）承载主操作与链接；
-   品牌色（--cf-brand-*，可被 data-brand 替换）仅供 Logo、图表与强调，两者正交可组合。
+   Runtime source of truth: ../styles.css
+   This file mirrors the public design vocabulary used by @taicode/common-web
+   so the standalone catalogue has no build step. Keep names aligned with the
+   runtime: --cf-* foundations, semantic layers, product palettes, and shadcn
+   compatibility aliases.
    ========================================================================== */
 
-:root,
-[data-theme="light"] {
-  /* -- 字族（抓取：Inter Variable）------------------------------------- */
-  --font-sans: "Inter", "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+:root {
+  color-scheme: light;
+
+  /* Type */
+  --font-ui: "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --type-ui-2xs: 0.6875rem;
+  --type-ui-2xs--line-height: 1rem;
+  --type-ui-xs: 0.75rem;
+  --type-ui-xs--line-height: 1rem;
+  --type-ui-sm: 0.8125rem;
+  --type-ui-sm--line-height: 1.25rem;
+  --type-ui-md: 0.875rem;
+  --type-ui-md--line-height: 1.25rem;
+  --type-ui-lg: 0.9375rem;
+  --type-ui-lg--line-height: 1.25rem;
+  --type-ui-xl: 1.5rem;
+  --type-ui-xl--line-height: 2rem;
+  --type-ui-display-sm: 1.875rem;
+  --type-ui-display-sm--line-height: 1.2;
+  --type-ui-display-md: 2.25rem;
+  --type-ui-display-md--line-height: 1.1;
 
-  /* -- 交互主色 Primary · 蓝（links #0051C3，button fill ~#3B82F6）----- */
-  --cf-blue-50:  #EAF1FC;
-  --cf-blue-100: #D3E1FA;
-  --cf-blue-300: #7FAEF6;
-  --cf-blue-500: #3B82F6; /* 主按钮填充 primary */
-  --cf-blue-600: #0051C3; /* hover / 链接 link    */
-  --cf-blue-700: #003B91; /* active              */
+  /* Neutral ramp */
+  --cf-white: #ffffff;
+  --cf-neutral-25: #fcfcfc;
+  --cf-neutral-50: #fbfbfb;
+  --cf-neutral-100: #f5f5f5;
+  --cf-neutral-150: #f0f0f0;
+  --cf-neutral-200: #e7e7e7;
+  --cf-neutral-300: #d4d4d4;
+  --cf-neutral-400: #a3a3a3;
+  --cf-neutral-500: #737373;
+  --cf-neutral-600: #525252;
+  --cf-neutral-700: #404040;
+  --cf-neutral-800: #313131;
+  --cf-neutral-900: #171717;
 
-  /* -- 品牌色 Brand（Logo + 图表 chart + 强调；色相由 data-brand 决定）-- */
-  --cf-brand-50:  #FEF4EA;
-  --cf-brand-100: #FBE2C8;
-  --cf-brand-300: #F9A84E;
-  --cf-brand-500: #F6821F; /* 品牌橙（默认） */
-  --cf-brand-600: #E35F00;
-  --cf-brand-700: #C24E00;
+  /* Product ramps */
+  --cf-blue-100: #dbeafe;
+  --cf-blue-500: #3b82f6;
+  --cf-blue-600: #0051c3;
+  --cf-blue-700: #003b91;
+  --cf-orange-100: #feecd9;
+  --cf-orange-500: #f6821f;
+  --cf-orange-600: #e35f00;
+  --cf-green-500: #17854d;
+  --cf-green-100: #e4f2ea;
+  --cf-amber-500: #a35f00;
+  --cf-amber-100: #fbefd6;
+  --cf-red-500: #bd2426;
+  --cf-red-100: #fbe6e6;
+  --cf-violet-500: #6d28d9;
+  --cf-violet-100: #ede9fe;
+  --cf-teal-500: #0f766e;
+  --cf-teal-100: #dcf5f1;
+  --cf-pink-500: #be185d;
+  --cf-pink-100: #fce7f3;
 
-  /* -- 中性灰 Neutral（抓取：bg #FBFBFB，text #313131，纯中性）-------- */
-  --cf-gray-50:  #FBFBFB; /* 页面背景 */
-  --cf-gray-100: #F5F5F5; /* hover / 表头 */
-  --cf-gray-200: #E7E7E7; /* 边框 */
-  --cf-gray-300: #D4D4D4;
-  --cf-gray-400: #A3A3A3;
-  --cf-gray-500: #737373; /* 次级文字 */
-  --cf-gray-600: #525252;
-  --cf-gray-700: #404040;
-  --cf-gray-800: #313131; /* 正文 */
-  --cf-gray-900: #171717; /* 标题 */
+  /* Fixed categorical data palette. Product palette must not recolor these. */
+  --cf-chart-1: #2563eb;
+  --cf-chart-2: #7c3aed;
+  --cf-chart-3: #0d9488;
+  --cf-chart-4: #ea580c;
+  --cf-chart-5: #db2777;
+  --cf-chart-6: #65a30d;
 
-  /* -- 语义 Semantic ---------------------------------------------------- */
-  --cf-success: #17854D;
-  --cf-success-soft: #E4F2EA;
-  --cf-warning: #C77700;
-  --cf-warning-soft: #FBEFD6;
-  --cf-danger:  #BD2426;
-  --cf-danger-soft: #FBE6E6;
-  --cf-info:    #0051C3;
-  --cf-info-soft: #EAF1FC;
+  /* Semantic color */
+  --cf-canvas: var(--cf-neutral-50);
+  --cf-canvas-elevated: var(--cf-neutral-25);
+  --cf-surface: var(--cf-white);
+  --cf-surface-elevated: #f8f8f8;
+  --cf-surface-recessed: #f3f3f3;
+  --cf-surface-fill: #e5e5e5;
+  --cf-surface-muted: var(--cf-neutral-100);
+  --cf-surface-hover: var(--cf-neutral-100);
+  --cf-ink: var(--cf-neutral-800);
+  --cf-ink-strong: var(--cf-neutral-900);
+  --cf-ink-muted: var(--cf-neutral-500);
+  --cf-line: var(--cf-neutral-200);
+  --cf-line-strong: var(--cf-neutral-300);
+  --cf-line-overlay: rgb(0 0 0 / 10%);
+  --cf-line-overlay-strong: rgb(0 0 0 / 15%);
+  --cf-primary: var(--cf-blue-500);
+  --cf-primary-hover: var(--cf-blue-600);
+  --cf-primary-active: var(--cf-blue-700);
+  --cf-primary-fill: #619eff;
+  --cf-primary-fill-hover: #4f8fff;
+  --cf-primary-ring: #045ede;
+  --cf-primary-soft: #eaf1fc;
+  --cf-focus: var(--cf-blue-500);
+  --cf-brand: var(--cf-orange-500);
+  --cf-brand-hover: var(--cf-orange-600);
+  --cf-brand-soft: var(--cf-orange-100);
+  --cf-success: var(--cf-green-500);
+  --cf-success-soft: var(--cf-green-100);
+  --cf-warning: var(--cf-amber-500);
+  --cf-warning-soft: var(--cf-amber-100);
+  --cf-danger: var(--cf-red-500);
+  --cf-danger-soft: var(--cf-red-100);
+  --cf-info: var(--cf-blue-600);
+  --cf-info-soft: var(--cf-primary-soft);
+  --cf-violet: var(--cf-violet-500);
+  --cf-violet-soft: var(--cf-violet-100);
+  --cf-teal: var(--cf-teal-500);
+  --cf-teal-soft: var(--cf-teal-100);
+  --cf-pink: var(--cf-pink-500);
+  --cf-pink-soft: var(--cf-pink-100);
 
-  /* -- 图表 Chart（对应状态码图例 2xx/3xx/4xx/5xx/other）------------- */
-  --cf-chart-1: #3B82F6; /* 蓝 3xx */
-  --cf-chart-2: #17854D; /* 绿 2xx */
-  --cf-chart-3: var(--cf-brand-500); /* 4xx，跟随品牌色 */
-  --cf-chart-4: #BD2426; /* 红 5xx */
-  --cf-chart-5: #A3A3A3; /* 灰 other */
+  /* Layout */
+  --layout-header-height: 3.625rem;
+  --layout-sidebar-width: 16.25rem;
+  --layout-sidebar-mobile-width: 18.25rem;
+  --layout-sidebar-icon-width: 3rem;
+  --layout-content-max: 75rem;
+  --layout-home-max: 62.5rem;
+  --layout-landing-max: 62.5rem;
+  --layout-summary-max: 35rem;
+  --layout-copy-max: 72ch;
+  --layout-page-gutter: 1rem;
+  --layout-page-gutter-md: 2rem;
+  --layout-page-header-y: 1rem;
+  --layout-page-nav-height: 3.625rem;
+  --layout-content-gap: 0.75rem;
+  --dialog-width-sm: 28rem;
+  --dialog-width-md: 32rem;
+  --dialog-width-lg: 36rem;
+  --dialog-width-xl: 40rem;
+  --dialog-width-2xl: 48rem;
+  --dialog-width-signin: 26.25rem;
 
-  /* -- 表面层级 Surface（抓取：kumo-surface / kumo-elevated）----------- */
-  --cf-surface:     #FFFFFF;            /* kumo-base 卡片/面板         */
-  --cf-surface-2:   #FCFCFC;            /* oklch(99% 0 0) 画布/流程图  */
-  --cf-elevated:    #FAFAFA;            /* oklch(.98 0 0) 卡片头灰条   */
-  --cf-overlay:     #FBFBFB;            /* 卡片头 hover                 */
-  --cf-fill:        #F6F6F6;            /* oklch(.965) 分段控件轨道     */
-  --cf-hairline:    #EBEBEB;            /* 画布/流程图描边               */
-  --cf-line-1:      rgba(0, 0, 0, .10); /* oklch(.145 0 0/.1) ring      */
-  --cf-line-2:      rgba(0, 0, 0, .15); /* 节点外框 ring                */
-  --cf-wire:        #D4D4D4;            /* 流程图连线                   */
+  /* Control and row geometry */
+  --control-xs: 1.5rem;
+  --control-sm: 1.875rem;
+  --control-md: 2rem;
+  --control-lg: 2.5rem;
+  --control-card-head: 1.625rem;
+  --control-search: 2.5rem;
+  --row-nav: 2.125rem;
+  --row-nav-lg: 2.5rem;
+  --row-menu: 2rem;
+  --row-table-head: 2.25rem;
+  --row-list: 2.75rem;
 
-  /* -- 点阵画布 Dot grid（还原 dashboard 点阵背景）-------------------- */
-  --cf-dot:      rgba(0, 0, 0, .08);
-  --cf-dot-size: 12px;
+  /* Radius and elevation */
+  --radius-ui-2xs: 0.125rem;
+  --radius-ui-xs: 0.25rem;
+  --radius-ui-sm: 0.375rem;
+  --radius-ui-md: 0.5rem;
+  --radius-ui-lg: 0.75rem;
+  --radius-pill: 999px;
+  --radius: var(--radius-ui-md);
+  --shadow-control: 0 1px 2px rgb(0 0 0 / 4%);
+  --shadow-popover: 0 10px 15px -3px rgb(0 0 0 / 10%), 0 4px 6px -4px rgb(0 0 0 / 10%);
+  --shadow-overlay: 0 16px 48px rgb(0 0 0 / 18%);
+  --shadow-ring: 0 0 0 1px var(--cf-line-overlay);
+  --shadow-card: 0 0 0 1px var(--cf-line-overlay), 0 1px 2px rgb(0 0 0 / 5%);
+  --shadow-dialog: 0 0 0 1px var(--cf-line-overlay), 0 1px 3px rgb(0 0 0 / 10%), 0 1px 2px -1px rgb(0 0 0 / 10%);
+  --cf-scrim: rgb(243 243 243 / 80%);
 
-  /* -- 主按钮渐变（抓取 kumo-button-emphasis-gradient）---------------- */
-  --cf-blue-grad-from: oklch(0.6406 0.1975 260); /* 渐变顶 */
-  --cf-blue-grad-to:   oklch(0.5772 0.2324 260); /* 渐变底 */
-  --cf-blue-ring:      oklch(0.5195 0.2092 260); /* 1px 描边 */
-  --cf-gradient-primary: linear-gradient(180deg, var(--cf-blue-grad-from), var(--cf-blue-grad-to));
+  /* Motion */
+  --motion-fast: 150ms;
+  --motion-base: 200ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
 
-  /* -- 由主色/品牌色派生的半透明层（换 palette 自动跟随，无需逐套定义）- */
-  --cf-primary-glow: color-mix(in srgb, var(--cf-blue-500) 7%, transparent);
-  --cf-accent-glow:  color-mix(in srgb, var(--cf-brand-500) 7%, transparent);
-  --cf-ring-soft:    color-mix(in srgb, var(--cf-blue-500) 22%, transparent);
-  --cf-ghost-hover:  color-mix(in srgb, var(--cf-blue-500) 14%, transparent);
-  --cf-accent-tint:  color-mix(in srgb, var(--cf-brand-500) 14%, transparent);
-
-  /* -- 语义化界面 token（shadcn 对齐）---------------------------------- */
-  --color-background:        var(--cf-gray-50);
-  --color-surface:           #FFFFFF;
-  --color-foreground:        var(--cf-gray-800);
-  --color-heading:           var(--cf-gray-900);
-  --color-muted-foreground:  var(--cf-gray-500);
-  --color-border:            var(--cf-gray-200);
-  --color-border-strong:     var(--cf-gray-300);
-  --color-surface-2:         var(--cf-surface-2);
-  --color-elevated:          var(--cf-elevated);
-  --color-hairline:          var(--cf-hairline);
-  --color-primary:           var(--cf-blue-500);
-  --color-primary-hover:     var(--cf-blue-600);
-  --color-primary-foreground:#FFFFFF;
-  --color-ring:              var(--cf-blue-600);
-  --color-sidebar:           #FFFFFF;
-  --color-topbar:            #FFFFFF;
-  --color-row-hover:         var(--cf-gray-100);
-  --color-active-bg:         var(--cf-gray-100); /* tab / 侧栏 活动态灰底 */
-
-  /* -- 圆角 Radius（抓取：卡片/按钮 8px，tab/徽标 6px）---------------- */
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 8px;
-
-  /* -- 阴影 Elevation（抓取：卡片 1px ring + 极淡投影）---------------- */
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, .05);
-  --shadow-md: 0 2px 8px rgba(0, 0, 0, .08);
-  --shadow-lg: 0 8px 24px rgba(0, 0, 0, .12);
+  /* shadcn compatibility aliases */
+  --background: var(--cf-canvas);
+  --foreground: var(--cf-ink);
+  --card: var(--cf-surface);
+  --card-foreground: var(--cf-ink);
+  --popover: var(--cf-surface);
+  --popover-foreground: var(--cf-ink-strong);
+  --primary: var(--cf-primary);
+  --primary-foreground: var(--cf-white);
+  --secondary: var(--cf-surface-muted);
+  --secondary-foreground: var(--cf-ink-strong);
+  --muted: var(--cf-surface-muted);
+  --muted-foreground: var(--cf-ink-muted);
+  --accent: var(--cf-surface-hover);
+  --accent-foreground: var(--cf-ink-strong);
+  --destructive: var(--cf-danger);
+  --destructive-foreground: var(--cf-white);
+  --border: var(--cf-line);
+  --input: var(--cf-line-strong);
+  --ring: var(--cf-focus);
+  --chart-1: var(--cf-chart-1);
+  --chart-2: var(--cf-chart-2);
+  --chart-3: var(--cf-chart-3);
+  --chart-4: var(--cf-chart-4);
+  --chart-5: var(--cf-chart-5);
+  --chart-6: var(--cf-chart-6);
+  --chart-cat-1: var(--cf-chart-1);
+  --chart-cat-2: var(--cf-chart-2);
+  --chart-cat-3: var(--cf-chart-3);
+  --chart-cat-4: var(--cf-chart-4);
+  --chart-cat-5: var(--cf-chart-5);
+  --chart-cat-6: var(--cf-chart-6);
+  --sidebar: var(--cf-canvas);
+  --sidebar-foreground: var(--cf-ink);
+  --sidebar-primary: var(--cf-primary);
+  --sidebar-primary-foreground: var(--cf-white);
+  --sidebar-accent: var(--cf-surface-hover);
+  --sidebar-accent-foreground: var(--cf-ink-strong);
+  --sidebar-border: var(--cf-line);
+  --sidebar-ring: var(--cf-focus);
+  --brand: var(--cf-brand);
+  --brand-foreground: var(--cf-white);
+  --surface: var(--cf-surface);
+  --surface-subtle: var(--cf-canvas-elevated);
+  --line: var(--cf-line-overlay);
+  --line-strong: var(--cf-line-overlay-strong);
+  --success: var(--cf-success);
+  --success-soft: var(--cf-success-soft);
+  --warning: var(--cf-warning);
+  --warning-soft: var(--cf-warning-soft);
+  --danger: var(--cf-danger);
+  --danger-soft: var(--cf-danger-soft);
+  --info: var(--cf-info);
+  --info-soft: var(--cf-info-soft);
+  --cf-gradient-primary: linear-gradient(180deg, #4a8bfa 0%, #2f73e8 100%);
+  --cf-gradient-brand: linear-gradient(180deg, #ff9a3d 0%, #ed6f12 100%);
 }
 
-/* ==========================================================================
-   暗色主题 Dark
-   ========================================================================== */
+.dark,
 [data-theme="dark"] {
-  --cf-blue-500: #4C8DFF;
-  --cf-blue-600: #6AA2FF;
-  --cf-blue-700: #8CB8FF;
+  color-scheme: dark;
+  --cf-neutral-25: #1a1a1a;
+  --cf-neutral-50: #141414;
+  --cf-neutral-100: #1f1f1f;
+  --cf-neutral-150: #222222;
+  --cf-neutral-200: #2e2e2e;
+  --cf-neutral-300: #3d3d3d;
+  --cf-neutral-400: #5c5c5c;
+  --cf-neutral-500: #8a8a8a;
+  --cf-neutral-600: #a8a8a8;
+  --cf-neutral-700: #c9c9c9;
+  --cf-neutral-800: #e4e4e4;
+  --cf-neutral-900: #f5f5f5;
 
-  --cf-brand-500: #FF8C33;
-  --cf-brand-600: #FF9E52;
-  --cf-brand-700: #FFB071;
+  --cf-blue-100: #10213d;
+  --cf-blue-500: #6aa2ff;
+  --cf-blue-600: #8cb8ff;
+  --cf-blue-700: #b3d0ff;
+  --cf-orange-100: #2b190b;
+  --cf-orange-500: #ff9e52;
+  --cf-orange-600: #ffb071;
+  --cf-green-500: #51c78a;
+  --cf-green-100: #14281d;
+  --cf-amber-500: #f2b84b;
+  --cf-amber-100: #2a1f0a;
+  --cf-red-500: #ff8a8a;
+  --cf-red-100: #2b1413;
+  --cf-violet-500: #b9a2ff;
+  --cf-violet-100: #241d3b;
+  --cf-teal-500: #6fd8ca;
+  --cf-teal-100: #122e2b;
+  --cf-pink-500: #f9a8d4;
+  --cf-pink-100: #3b0f24;
 
-  --cf-gray-50:  #171717;
-  --cf-gray-100: #1F1F1F;
-  --cf-gray-200: #2E2E2E; /* 边框 */
-  --cf-gray-300: #3D3D3D;
-  --cf-gray-400: #5C5C5C;
-  --cf-gray-500: #8A8A8A;
-  --cf-gray-600: #A8A8A8;
-  --cf-gray-700: #C9C9C9;
-  --cf-gray-800: #E4E4E4; /* 正文 */
-  --cf-gray-900: #F5F5F5; /* 标题 */
+  --cf-chart-1: #6aa2ff;
+  --cf-chart-2: #b9a2ff;
+  --cf-chart-3: #5eead4;
+  --cf-chart-4: #ffad69;
+  --cf-chart-5: #f9a8d4;
+  --cf-chart-6: #bef264;
 
-  --cf-success-soft: #14281D;
-  --cf-warning-soft: #2A1F0A;
-  --cf-danger-soft:  #2B1413;
-  --cf-info-soft:    #0F1C33;
+  --cf-canvas: var(--cf-neutral-50);
+  --cf-canvas-elevated: var(--cf-neutral-25);
+  --cf-surface: var(--cf-neutral-150);
+  --cf-surface-elevated: #1c1c1c;
+  --cf-surface-recessed: #101010;
+  --cf-surface-fill: #303030;
+  --cf-surface-muted: var(--cf-neutral-100);
+  --cf-surface-hover: #2a2a2a;
+  --cf-ink: var(--cf-neutral-800);
+  --cf-ink-strong: var(--cf-neutral-900);
+  --cf-ink-muted: var(--cf-neutral-600);
+  --cf-line: var(--cf-neutral-200);
+  --cf-line-strong: var(--cf-neutral-300);
+  --cf-line-overlay: rgb(255 255 255 / 10%);
+  --cf-line-overlay-strong: rgb(255 255 255 / 15%);
+  --cf-primary: var(--cf-blue-500);
+  --cf-primary-hover: var(--cf-blue-600);
+  --cf-primary-active: var(--cf-blue-700);
+  --cf-primary-fill: #6aa2ff;
+  --cf-primary-fill-hover: #7db0ff;
+  --cf-primary-ring: #8cb8ff;
+  --cf-primary-soft: #0f1c33;
+  --cf-focus: var(--cf-blue-500);
+  --cf-brand: var(--cf-orange-500);
+  --cf-brand-hover: var(--cf-orange-600);
+  --cf-brand-soft: var(--cf-orange-100);
+  --cf-success: var(--cf-green-500);
+  --cf-success-soft: var(--cf-green-100);
+  --cf-warning: var(--cf-amber-500);
+  --cf-warning-soft: var(--cf-amber-100);
+  --cf-danger: var(--cf-red-500);
+  --cf-danger-soft: var(--cf-red-100);
+  --cf-info: var(--cf-blue-600);
+  --cf-info-soft: var(--cf-primary-soft);
+  --cf-violet: var(--cf-violet-500);
+  --cf-violet-soft: var(--cf-violet-100);
+  --cf-teal: var(--cf-teal-500);
+  --cf-teal-soft: var(--cf-teal-100);
+  --cf-pink: var(--cf-pink-500);
+  --cf-pink-soft: var(--cf-pink-100);
 
-  /* 表面层级 / 描边 / 点阵 —— 暗色重映射
-     层级镜像浅色：页面 #141414 < 容器 elevated/fill < 纸面 surface #222222。
-     差距取 8 级左右，与浅色（#FBFBFB / #F6F6F6 / #FFFFFF）感知相当。 */
-  --cf-surface:   #222222;
-  --cf-surface-2: #1A1A1A;
-  --cf-elevated:  #1E1E1E;
-  --cf-overlay:   #2A2A2A;
-  --cf-fill:      #1C1C1C;
-  --cf-hairline:  #2E2E2E;
-  --cf-line-1:    rgba(255, 255, 255, .10);
-  --cf-line-2:    rgba(255, 255, 255, .15);
-  --cf-wire:      #3D3D3D;
-  --cf-dot:       rgba(255, 255, 255, .10);
-
-  /* 主按钮渐变 —— 暗色提亮一档 */
-  --cf-blue-grad-from: oklch(0.6600 0.1900 260);
-  --cf-blue-grad-to:   oklch(0.5800 0.2200 260);
-  --cf-blue-ring:      oklch(0.4500 0.1900 260);
-
-  --color-background:        #141414;
-  --color-surface:           #222222;
-  --color-foreground:        var(--cf-gray-800);
-  --color-heading:           var(--cf-gray-900);
-  --color-muted-foreground:  var(--cf-gray-500);
-  --color-border:            var(--cf-gray-200);
-  --color-border-strong:     var(--cf-gray-300);
-  --color-surface-2:         var(--cf-surface-2);
-  --color-elevated:          var(--cf-elevated);
-  --color-hairline:          var(--cf-hairline);
-  --color-primary-foreground:#FFFFFF;
-  --color-sidebar:           #1C1C1C;
-  --color-topbar:            #1C1C1C;
-  --color-row-hover:         #2A2A2A;
-  --color-active-bg:         #2E2E2E;
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, .4);
-  --shadow-md: 0 2px 8px rgba(0, 0, 0, .5);
-  --shadow-lg: 0 8px 24px rgba(0, 0, 0, .6);
-}
-
-/* ==========================================================================
-   配色方案 Palette
-   --------------------------------------------------------------------------
-   中性灰、语义色、表面层级完全固定，palette 只替换「主色 + 品牌色 + 渐变」
-   与由主色决定的 chart-1。切换方式：<html data-palette="indigo">。
-   默认（azure）即上面的基础值，以下按需覆盖。
-   ========================================================================== */
-
-/* -- 2. Indigo 靛紫 + 琥珀 ------------------------------------------- */
-[data-palette="indigo"] {
-  --cf-blue-50:  #EEF2FF;
-  --cf-blue-100: #E0E7FF;
-  --cf-blue-300: #A5B4FC;
-  --cf-blue-500: #4F46E5;
-  --cf-blue-600: #4338CA;
-  --cf-blue-700: #3730A3;
-  --cf-blue-grad-from: oklch(0.5850 0.2100 277);
-  --cf-blue-grad-to:   oklch(0.5150 0.2400 277);
-  --cf-blue-ring:      oklch(0.4550 0.2100 277);
-  --cf-chart-1: #4F46E5;
-}
-[data-theme="dark"][data-palette="indigo"] {
-  --cf-blue-500: #818CF8;
-  --cf-blue-600: #A5B4FC;
-  --cf-blue-700: #C7D2FE;
-  --cf-blue-grad-from: oklch(0.6200 0.1900 277);
-  --cf-blue-grad-to:   oklch(0.5400 0.2150 277);
-  --cf-blue-ring:      oklch(0.4800 0.1900 277);
-  --cf-chart-1: #818CF8;
-}
-
-/* -- 3. Teal 青碧 + 橙 ----------------------------------------------- */
-[data-palette="teal"] {
-  --cf-blue-50:  #ECFDF7;
-  --cf-blue-100: #CCFBEF;
-  --cf-blue-300: #5EEAD4;
-  --cf-blue-500: #0D9488;
-  --cf-blue-600: #0F766E;
-  --cf-blue-700: #115E59;
-  --cf-blue-grad-from: oklch(0.6250 0.1150 187);
-  --cf-blue-grad-to:   oklch(0.5450 0.1350 187);
-  --cf-blue-ring:      oklch(0.4750 0.1150 187);
-  --cf-chart-1: #0D9488;
-}
-[data-theme="dark"][data-palette="teal"] {
-  --cf-blue-500: #2DD4BF;
-  --cf-blue-600: #5EEAD4;
-  --cf-blue-700: #99F6E4;
-  --cf-blue-grad-from: oklch(0.6400 0.1050 187);
-  --cf-blue-grad-to:   oklch(0.5600 0.1250 187);
-  --cf-blue-ring:      oklch(0.4900 0.1050 187);
-  --cf-chart-1: #2DD4BF;
+  --shadow-control: 0 1px 2px rgb(0 0 0 / 35%);
+  --shadow-popover: 0 8px 24px rgb(0 0 0 / 45%);
+  --shadow-overlay: 0 16px 48px rgb(0 0 0 / 55%);
+  --shadow-card: 0 0 0 1px var(--cf-line-overlay), 0 1px 2px rgb(0 0 0 / 35%);
+  --shadow-dialog: 0 0 0 1px var(--cf-line-overlay), 0 1px 3px rgb(0 0 0 / 45%), 0 1px 2px -1px rgb(0 0 0 / 45%);
+  --cf-scrim: rgb(0 0 0 / 65%);
+  --brand-foreground: #241205;
+  --primary-foreground: #081a33;
+  --cf-gradient-primary: linear-gradient(180deg, #6aa2ff 0%, #4f86df 100%);
+  --cf-gradient-brand: linear-gradient(180deg, #ffad69 0%, #f07a20 100%);
 }
 
-/* -- 4. Violet 紫罗兰 + 橙 ------------------------------------------- */
-[data-palette="violet"] {
-  --cf-blue-50:  #F5F3FF;
-  --cf-blue-100: #EDE9FE;
-  --cf-blue-300: #C4B5FD;
-  --cf-blue-500: #7C3AED;
-  --cf-blue-600: #6D28D9;
-  --cf-blue-700: #5B21B6;
-  --cf-blue-grad-from: oklch(0.5750 0.2150 300);
-  --cf-blue-grad-to:   oklch(0.5050 0.2450 300);
-  --cf-blue-ring:      oklch(0.4450 0.2100 300);
-  --cf-chart-1: #7C3AED;
-}
-[data-theme="dark"][data-palette="violet"] {
-  --cf-blue-500: #A78BFA;
-  --cf-blue-600: #C4B5FD;
-  --cf-blue-700: #DDD6FE;
-  --cf-blue-grad-from: oklch(0.6300 0.1950 300);
-  --cf-blue-grad-to:   oklch(0.5500 0.2200 300);
-  --cf-blue-ring:      oklch(0.4850 0.1950 300);
-  --cf-chart-1: #A78BFA;
-}
-
-/* -- 5. Graphite 石墨（近黑主色，克制冷峻）--------------------------- */
-[data-palette="graphite"] {
-  --cf-blue-50:  #F4F5F7;
-  --cf-blue-100: #E9EBEF;
-  --cf-blue-300: #B7BDC8;
-  --cf-blue-500: #2B3140;
-  --cf-blue-600: #1D2230;
-  --cf-blue-700: #12161F;
-  --cf-blue-grad-from: oklch(0.3400 0.0250 262);
-  --cf-blue-grad-to:   oklch(0.2600 0.0250 262);
-  --cf-blue-ring:      oklch(0.2000 0.0200 262);
-  --cf-chart-1: #2B3140;
-}
-[data-theme="dark"][data-palette="graphite"] {
-  --cf-blue-500: #9AA3B5;
-  --cf-blue-600: #B6BDCB;
-  --cf-blue-700: #D2D7E0;
-  --cf-blue-grad-from: oklch(0.4000 0.0250 262);
-  --cf-blue-grad-to:   oklch(0.3300 0.0250 262);
-  --cf-blue-ring:      oklch(0.2700 0.0200 262);
-  --cf-chart-1: #9AA3B5;
+/*
+ * Product palettes. Only semantic action/brand tokens are remapped.
+ * The runtime default is "neutral"; "cloudflare" is the alternate palette.
+ */
+html[data-palette="neutral"] {
+  --cf-blue-100: #e8e8e8;
+  --cf-blue-500: #1f1f1f;
+  --cf-blue-600: #000000;
+  --cf-blue-700: #333333;
+  --cf-primary-fill: #1f1f1f;
+  --cf-primary-fill-hover: #000000;
+  --cf-primary-ring: #3d3d3d;
+  --cf-primary-soft: #f0f0f0;
+  --cf-focus: #1f1f1f;
+  --cf-info: #0051c3;
+  --cf-info-soft: #eaf1fc;
+  --cf-orange-100: #eeeeee;
+  --cf-orange-500: #525252;
+  --cf-orange-600: #404040;
+  --primary-foreground: #ffffff;
+  --brand-foreground: #ffffff;
+  --cf-gradient-primary: linear-gradient(180deg, #333333 0%, #111111 100%);
+  --cf-gradient-brand: linear-gradient(180deg, #6b6b6b 0%, #3d3d3d 100%);
 }
 
-/* ==========================================================================
-   品牌色 Brand
-   --------------------------------------------------------------------------
-   与 palette 正交的第二个维度：只替换「品牌/强调色」ramp（Logo、徽标、
-   图表 4xx、页面顶部光晕、间距示意）。切换方式：<html data-brand="rose">。
-   默认（orange）即 --cf-brand-* 的基础值，以下按需覆盖。
-   ========================================================================== */
-
-/* -- Amber 琥珀 ------------------------------------------------------- */
-[data-brand="amber"] {
-  --cf-brand-50:  #FFFBEB;
-  --cf-brand-100: #FEF3C7;
-  --cf-brand-300: #FCD34D;
-  --cf-brand-500: #F59E0B;
-  --cf-brand-600: #D97706;
-  --cf-brand-700: #B45309;
-}
-[data-theme="dark"][data-brand="amber"] {
-  --cf-brand-500: #FBBF24;
-  --cf-brand-600: #FCD34D;
-  --cf-brand-700: #FDE68A;
-}
-
-/* -- Emerald 翡翠 ----------------------------------------------------- */
-[data-brand="emerald"] {
-  --cf-brand-50:  #ECFDF5;
-  --cf-brand-100: #D1FAE5;
-  --cf-brand-300: #6EE7B7;
-  --cf-brand-500: #10B981;
-  --cf-brand-600: #059666;
-  --cf-brand-700: #047857;
-}
-[data-theme="dark"][data-brand="emerald"] {
-  --cf-brand-500: #34D399;
-  --cf-brand-600: #6EE7B7;
-  --cf-brand-700: #A7F3D0;
+html.dark[data-palette="neutral"],
+html[data-theme="dark"][data-palette="neutral"] {
+  --cf-blue-100: #2e2e2e;
+  --cf-blue-500: #e4e4e4;
+  --cf-blue-600: #f5f5f5;
+  --cf-blue-700: #ffffff;
+  --cf-primary-fill: #e4e4e4;
+  --cf-primary-fill-hover: #ffffff;
+  --cf-primary-ring: #ffffff;
+  --cf-primary-soft: #262626;
+  --cf-focus: #e4e4e4;
+  --cf-info: #8cb8ff;
+  --cf-info-soft: #10213d;
+  --cf-orange-100: #262626;
+  --cf-orange-500: #a3a3a3;
+  --cf-orange-600: #c9c9c9;
+  --primary-foreground: #111111;
+  --brand-foreground: #111111;
+  --cf-gradient-primary: linear-gradient(180deg, #f5f5f5 0%, #d4d4d4 100%);
+  --cf-gradient-brand: linear-gradient(180deg, #a3a3a3 0%, #737373 100%);
 }
 
-/* -- Rose 胭脂 -------------------------------------------------------- */
-[data-brand="rose"] {
-  --cf-brand-50:  #FFF1F2;
-  --cf-brand-100: #FFE4E6;
-  --cf-brand-300: #FDA4AF;
-  --cf-brand-500: #F43F5E;
-  --cf-brand-600: #E11D48;
-  --cf-brand-700: #BE123C;
-}
-[data-theme="dark"][data-brand="rose"] {
-  --cf-brand-500: #FB7185;
-  --cf-brand-600: #FDA4AF;
-  --cf-brand-700: #FECDD3;
+html[data-palette="cloudflare"] {
+  --cf-primary-fill: #619eff;
+  --cf-primary-fill-hover: #4f8fff;
+  --cf-primary-ring: #045ede;
 }
 
-/* -- Lilac 丁香 ------------------------------------------------------- */
-[data-brand="lilac"] {
-  --cf-brand-50:  #FAF5FF;
-  --cf-brand-100: #F3E8FF;
-  --cf-brand-300: #D8B4FE;
-  --cf-brand-500: #A855F7;
-  --cf-brand-600: #9333EA;
-  --cf-brand-700: #7E22CE;
-}
-[data-theme="dark"][data-brand="lilac"] {
-  --cf-brand-500: #C084FC;
-  --cf-brand-600: #D8B4FE;
-  --cf-brand-700: #E9D5FF;
-}
-
-/* -- Cyan 青蓝 -------------------------------------------------------- */
-[data-brand="cyan"] {
-  --cf-brand-50:  #ECFEFF;
-  --cf-brand-100: #CFFAFE;
-  --cf-brand-300: #67E8F9;
-  --cf-brand-500: #06B6D4;
-  --cf-brand-600: #0891B2;
-  --cf-brand-700: #0E7490;
-}
-[data-theme="dark"][data-brand="cyan"] {
-  --cf-brand-500: #22D3EE;
-  --cf-brand-600: #67E8F9;
-  --cf-brand-700: #A5F3FC;
+html.dark[data-palette="cloudflare"],
+html[data-theme="dark"][data-palette="cloudflare"] {
+  --cf-primary-fill: #6aa2ff;
+  --cf-primary-fill-hover: #7db0ff;
+  --cf-primary-ring: #8cb8ff;
 }

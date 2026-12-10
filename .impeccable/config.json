@@ -1,0 +1,35 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "tiny-text",
+        "value": "*",
+        "files": [
+          "packages/web/design/index.html"
+        ],
+        "createdAt": "2026-12-10T04:59:36.631Z",
+        "reason": "Agent: ui-2xs is a runtime metadata token and 11px in styles.css; this directory intentionally demonstrates that token"
+      },
+      {
+        "rule": "nested-cards",
+        "value": "*",
+        "files": [
+          "packages/web/design/index.html"
+        ],
+        "createdAt": "2026-12-10T05:00:44.061Z",
+        "reason": "Agent: controls showcase uses a bordered specimen frame; inputs are controls inside the demo, not nested content cards"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "packages/web/design/index.html"
+        ],
+        "createdAt": "2026-12-10T05:27:21.554Z",
+        "reason": "Agent: runtime SurfaceCardHeader intentionally uses h-11 with px-4 pb-2 and contentInset -mt-2; it has an 8px lower inset and a deliberate content-plane joint rather than no inset"
+      }
+    ]
+  }
+}
