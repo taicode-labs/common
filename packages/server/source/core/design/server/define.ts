@@ -76,8 +76,8 @@ export interface ServerLifecyclePhase {
  * 插件上下文：**只给 `uses` 里的视图 + `onReady`**。
  *
  * - `configs` / `clients` / `services` 按 `uses` 收窄（键就是声明的单元名）；
- * - `config` 是同一份视图的别名：内置中间件（cors / auth）按「整份配置」读取 `cors` /
- *   `server` 这些约定键，它们不知道自己被拆成了几个 config 单元；
+ * - `config` 是同一份视图的别名：内置中间件（auth 等）按「整份配置」读取 `server`
+ *   这类约定键，它们不知道自己被拆成了几个 config 单元；
  * - `onReady` 登记基线任务（`ready()` 之后跑一次，`reset()` 会重放，必须幂等）。
  *
  * ❗没有 `env`、没有 `stores`：插件是运行期层，只能穿过 config / clients / services。

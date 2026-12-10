@@ -10,7 +10,6 @@ import { createRequestIdOptions, registerRequestId } from '../../builtin/request
 import { registerResponse } from '../../builtin/response/index.js'
 import { installRouteSchemaGuard, registerSchemaCompilers } from '../../builtin/schema/index.js'
 
-import type { CorsConfig } from '../../builtin/cors/index.js'
 import type { AnyRouter } from '../router.js'
 import type { ConfigEnv } from '../env/index.js'
 import type { AppIdentity, LoggerLike, PermissionRoleDefinition } from '../unit/types.js'
@@ -58,10 +57,7 @@ export async function registerCore(app: FastifyInstance, options: CoreRegistrati
   // 文档是路由声明的纯投影：挂在实例上供 `/system/openapi` 与 auth 权限目录共用
   attachOpenApiSource(app, { app: options.identity, routes: options.routes })
   registerCookie(app, { env: options.env, readConfig: options.readConfig })
-  await registerCors(app, {
-    log: app.log as unknown as LoggerLike,
-    readCorsConfig: () => options.readConfig('cors') as CorsConfig | undefined,
-  })
+  await registerCors(app, { log: app.log as unknown as LoggerLike })
   registerResponse(app)
   registerRequestId(app)
 }
