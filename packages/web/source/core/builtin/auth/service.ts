@@ -38,13 +38,6 @@ export type AuthOptions<User = unknown> = {
   readonly ttlMs?: number
   /** 可选登录流程；成功后 auth 会强制刷新用户与权限快照 */
   readonly signin?: AuthSigninOptions
-  /**
-   * 本应用所属的权限「服务」名，用于驱动 `hasManagePermission`。
-   *
-   * 当前用户在该服务下至少有一个 `Allow` 的独立 `Any` 操作时，视为具备管理能力。
-   * 不配置时 `hasManagePermission` 恒为 false，适合没有管理后台的应用。
-   */
-  readonly manageService?: string
 }
 
 const DEFAULT_TTL_MS = 5 * 60_000
@@ -77,8 +70,6 @@ export class AuthService<User = unknown> extends StatefulService<WebAuthState<Us
 
   private readonly signinService: SigninService | null
 
-  private readonly manageService: string | undefined
-
   private expiresAt = 0
 
   private inFlight: Promise<void> | null = null
@@ -89,7 +80,7 @@ export class AuthService<User = unknown> extends StatefulService<WebAuthState<Us
   /** 允许项索引；替换整个 Map 表示一次权限快照更新 */
   private effects = new Map<string, WebAuthEffect>()
 
-  /** 当前权限快照；用于按服务做 `Any` 操作等聚合判定 */
+  /** 当前权限快照；用于聚合 `Any` 操作等判定 */
   private permissions: readonly WebAuthPermission[] = []
 
   private state: WebAuthState<User> = initialAuthState()
@@ -98,7 +89,6 @@ export class AuthService<User = unknown> extends StatefulService<WebAuthState<Us
     super()
     this.loader = options.loader
     this.ttlMs = options.ttlMs ?? DEFAULT_TTL_MS
-    this.manageService = options.manageService
     this.signinService = options.signin === undefined
       ? null
       : new SigninService({
@@ -133,10 +123,9 @@ export class AuthService<User = unknown> extends StatefulService<WebAuthState<Us
   }
 
   public get hasManagePermission(): boolean {
-    if (!this.authenticated || this.manageService === undefined) return false
+    // 默认判定：只要拥有任意一个操作他人数据的 `Any` 权限即可管理；业务可覆盖补充非 `Any` 入口。
     return this.permissions.some(item => (
-      item.service === this.manageService
-      && item.effect === 'Allow'
+      item.effect === 'Allow'
       && ANY_DATA_OPERATION_SEGMENT.test(item.operationId)
     ))
   }

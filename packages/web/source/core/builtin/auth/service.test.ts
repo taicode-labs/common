@@ -35,26 +35,19 @@ describe('createAuthKey', () => {
 })
 
 describe('hasManagePermission', () => {
-  async function prepare(items: Item[], manageService: string): Promise<AuthService<TestUser>> {
-    const auth = new AuthService<TestUser>({
-      loader: async () => createSnapshot(items),
-      manageService,
-    })
+  async function prepare(items: Item[], user: TestUser | null = { id: 'user-1' }): Promise<AuthService<TestUser>> {
+    const auth = new AuthService<TestUser>({ loader: async () => createSnapshot(items, user) })
     await auth.load()
     return auth
   }
 
-  it('只匹配指定服务下含独立 Any 段的 Allow 操作', async () => {
-    const items: Item[] = [
+  it('默认只要有任意服务的独立 Any Allow 操作即为 true', async () => {
+    const auth = await prepare([
       ['account', 'queryAnyUser', 'Allow'],
-      ['notice', 'queryAnyUserEvent', 'Allow'],
-      ['expense', 'queryAnyUserInvoice', 'Allow'],
-    ]
+      ['notice', 'querySelfUser', 'Allow'],
+    ])
 
-    expect((await prepare(items, 'account')).hasManagePermission).toBe(true)
-    expect((await prepare(items, 'notice')).hasManagePermission).toBe(true)
-    expect((await prepare(items, 'expense')).hasManagePermission).toBe(true)
-    expect((await prepare(items, 'release')).hasManagePermission).toBe(false)
+    expect(auth.hasManagePermission).toBe(true)
   })
 
   it('不把普通单词、Self 操作、Deny 或 API Key 操作当作管理权限', async () => {
@@ -63,17 +56,22 @@ describe('hasManagePermission', () => {
       ['expense', 'querySelfUser', 'Allow'],
       ['expense', 'queryAnyUser', 'Deny'],
       ['expense', 'updateAnyUser', 'AllowWithApiKey'],
-    ], 'expense')
+    ])
 
     expect(auth.hasManagePermission).toBe(false)
   })
 
-  it('未配置 manageService 时恒为 false', async () => {
-    const noService = new AuthService<TestUser>({
-      loader: async () => createSnapshot([['notice', 'queryAnyUserEvent', 'Allow']]),
-    })
-    await noService.load()
-    expect(noService.hasManagePermission).toBe(false)
+  it('未登录时不暴露管理入口', async () => {
+    const auth = await prepare([], null)
+    expect(auth.hasManagePermission).toBe(false)
+  })
+
+  it('reset 后清空', async () => {
+    const auth = await prepare([['notice', 'queryAnyUserEvent', 'Allow']])
+    expect(auth.hasManagePermission).toBe(true)
+
+    auth.reset()
+    expect(auth.hasManagePermission).toBe(false)
   })
 })
 
@@ -158,19 +156,6 @@ describe('AuthService', () => {
       expect(auth.allowsAny(['notice:queryAnyUser'])).toBe(false)
       expect(auth.allowsAny(['notice:queryOverview'])).toBe(false)
       expect(auth.allowsAny([])).toBe(false)
-    })
-
-    it('hasManagePermission 从当前快照聚合，reset 后清空', async () => {
-      const auth = new AuthService<TestUser>({
-        loader: async () => createSnapshot([['notice', 'queryAnyUserEvent', 'Allow']]),
-        manageService: 'notice',
-      })
-
-      await auth.load()
-      expect(auth.hasManagePermission).toBe(true)
-
-      auth.reset()
-      expect(auth.hasManagePermission).toBe(false)
     })
 
     it('数组表达式按 AND 组合，anyOf 按 OR 组合', async () => {
