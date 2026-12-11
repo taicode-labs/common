@@ -56,6 +56,26 @@ export function createAuthKey(service: string, operationId: string): WebOperatio
   return `${service}:${operationId}`
 }
 
+/**
+ * `operationId` 中独立的 `Any` 段，表示该操作可作用于任意用户/组织数据。
+ * `queryAnything`、`querySelfUser` 这类普通单词或 `Self` 操作不命中。
+ */
+const ANY_DATA_OPERATION_SEGMENT = /(?:^|[a-z0-9])Any(?:[A-Z]|$)/
+
+/**
+ * 是否拥有指定服务下任意一个“操作他人数据”的 `Allow` 权限。
+ *
+ * 管理入口只关心“是否存在可操作他人数据的接口”，不依赖某个易漂移的白名单
+ * operationId。系统配置等不涉及他人数据的入口由业务按具体操作另行兜底。
+ */
+export function hasAnyPermission(permissions: readonly WebAuthPermission[], service: string): boolean {
+  return permissions.some(item => (
+    item.service === service
+    && item.effect === 'Allow'
+    && ANY_DATA_OPERATION_SEGMENT.test(item.operationId)
+  ))
+}
+
 export class AuthService<User = unknown> extends StatefulService<WebAuthState<User>> implements WebAuthService<User> {
 
   private readonly loader: AuthSnapshotLoader<User>
@@ -73,6 +93,9 @@ export class AuthService<User = unknown> extends StatefulService<WebAuthState<Us
 
   /** 允许项索引；替换整个 Map 表示一次权限快照更新 */
   private effects = new Map<string, WebAuthEffect>()
+
+  /** 当前权限快照；用于按服务做 `Any` 操作等聚合判定 */
+  private permissions: readonly WebAuthPermission[] = []
 
   private state: WebAuthState<User> = initialAuthState()
 
@@ -137,6 +160,11 @@ export class AuthService<User = unknown> extends StatefulService<WebAuthState<Us
     return operations.some((operation) => this.effects.get(operation) === 'Allow')
   }
 
+  /** 指定服务下是否存在任意一个 `Allow` 的“操作他人数据”权限 */
+  public hasAnyPermission(service: string): boolean {
+    return hasAnyPermission(this.permissions, service)
+  }
+
   /**
    * 把“是否需要登录、是否具备权限”的判断统一收在 auth service 内。
    * 路由守卫只负责把结果映射成重定向，菜单和组件也只消费 service 的判定。
@@ -182,6 +210,7 @@ export class AuthService<User = unknown> extends StatefulService<WebAuthState<Us
     this.generation++
     this.inFlight = null
     this.effects = new Map()
+    this.permissions = []
     this.expiresAt = 0
     this.signinService?.reset()
     this.commit(initialAuthState())
@@ -211,6 +240,7 @@ export class AuthService<User = unknown> extends StatefulService<WebAuthState<Us
     // 加载失败不覆盖已有结果：宁可沿用旧快照，也不要让界面整片消失。
     if (!result.isError()) {
       const { user, permissions } = result.value
+      this.permissions = permissions
       this.effects = new Map(permissions.map((item): [string, WebAuthEffect] => [
         createAuthKey(item.service, item.operationId),
         item.effect,

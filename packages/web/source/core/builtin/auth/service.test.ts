@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 
-import { AuthService, createAuthKey } from './service.js'
+import { AuthService, createAuthKey, hasAnyPermission } from './service.js'
 
 import type { WebAuthEffect } from './index.js'
 import type { AuthSnapshot } from './service.js'
@@ -31,6 +31,32 @@ function createDeferred<T>() {
 describe('createAuthKey', () => {
   it('用冒号拼接 service 和 operationId', () => {
     expect(createAuthKey('expense', 'queryDetail')).toBe('expense:queryDetail')
+  })
+})
+
+describe('hasAnyPermission', () => {
+  it('只匹配指定服务下含独立 Any 段的 Allow 操作', () => {
+    const permissions = [
+      { service: 'account', operationId: 'queryAnyUser', effect: 'Allow' },
+      { service: 'notice', operationId: 'queryAnyUserEvent', effect: 'Allow' },
+      { service: 'expense', operationId: 'queryAnyUserInvoice', effect: 'Allow' },
+    ] as const
+
+    expect(hasAnyPermission(permissions, 'account')).toBe(true)
+    expect(hasAnyPermission(permissions, 'notice')).toBe(true)
+    expect(hasAnyPermission(permissions, 'expense')).toBe(true)
+    expect(hasAnyPermission(permissions, 'release')).toBe(false)
+  })
+
+  it('不把普通单词、Self 操作、Deny 或 API Key 操作当作管理权限', () => {
+    const permissions = [
+      { service: 'expense', operationId: 'queryAnything', effect: 'Allow' },
+      { service: 'expense', operationId: 'querySelfUser', effect: 'Allow' },
+      { service: 'expense', operationId: 'queryAnyUser', effect: 'Deny' },
+      { service: 'expense', operationId: 'updateAnyUser', effect: 'AllowWithApiKey' },
+    ] as const
+
+    expect(hasAnyPermission(permissions, 'expense')).toBe(false)
   })
 })
 
@@ -115,6 +141,20 @@ describe('AuthService', () => {
       expect(auth.allowsAny(['notice:queryAnyUser'])).toBe(false)
       expect(auth.allowsAny(['notice:queryOverview'])).toBe(false)
       expect(auth.allowsAny([])).toBe(false)
+    })
+
+    it('hasAnyPermission 从当前快照聚合管理操作', async () => {
+      const auth = new AuthService({
+        loader: async () => createSnapshot([['notice', 'queryAnyUserEvent', 'Allow']]),
+      })
+
+      await auth.load()
+
+      expect(auth.hasAnyPermission('notice')).toBe(true)
+      expect(auth.hasAnyPermission('account')).toBe(false)
+
+      auth.reset()
+      expect(auth.hasAnyPermission('notice')).toBe(false)
     })
 
     it('数组表达式按 AND 组合，anyOf 按 OR 组合', async () => {

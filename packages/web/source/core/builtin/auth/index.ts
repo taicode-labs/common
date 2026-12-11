@@ -132,7 +132,7 @@ export interface WebAuthService<User = unknown> extends StateSource<WebAuthState
 
 export type WebAuthDecision = 'allowed' | 'unauthenticated' | 'denied'
 
-export { AuthService, createAuthKey } from './service.js'
+export { AuthService, createAuthKey, hasAnyPermission } from './service.js'
 export type {
   AuthOptions,
   AuthSnapshot,
