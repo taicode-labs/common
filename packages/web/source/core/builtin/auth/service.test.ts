@@ -28,37 +28,33 @@ function createDeferred<T>() {
   return { promise, resolve, reject }
 }
 
-/** 暴露 protected 判定原语，用于验证“操作他人数据”的匹配规则 */
-class ManageTestAuth extends AuthService<TestUser> {
-  hasDataOperation(service: string): boolean {
-    return this.hasAnyDataOperation(service)
-  }
-}
-
 describe('createAuthKey', () => {
   it('用冒号拼接 service 和 operationId', () => {
     expect(createAuthKey('expense', 'queryDetail')).toBe('expense:queryDetail')
   })
 })
 
-describe('hasAnyDataOperation', () => {
-  async function prepare(items: Item[]): Promise<ManageTestAuth> {
-    const auth = new ManageTestAuth({ loader: async () => createSnapshot(items) })
+describe('hasManagePermission', () => {
+  async function prepare(items: Item[], manageService: string): Promise<AuthService<TestUser>> {
+    const auth = new AuthService<TestUser>({
+      loader: async () => createSnapshot(items),
+      manageService,
+    })
     await auth.load()
     return auth
   }
 
   it('只匹配指定服务下含独立 Any 段的 Allow 操作', async () => {
-    const auth = await prepare([
+    const items: Item[] = [
       ['account', 'queryAnyUser', 'Allow'],
       ['notice', 'queryAnyUserEvent', 'Allow'],
       ['expense', 'queryAnyUserInvoice', 'Allow'],
-    ])
+    ]
 
-    expect(auth.hasDataOperation('account')).toBe(true)
-    expect(auth.hasDataOperation('notice')).toBe(true)
-    expect(auth.hasDataOperation('expense')).toBe(true)
-    expect(auth.hasDataOperation('release')).toBe(false)
+    expect((await prepare(items, 'account')).hasManagePermission).toBe(true)
+    expect((await prepare(items, 'notice')).hasManagePermission).toBe(true)
+    expect((await prepare(items, 'expense')).hasManagePermission).toBe(true)
+    expect((await prepare(items, 'release')).hasManagePermission).toBe(false)
   })
 
   it('不把普通单词、Self 操作、Deny 或 API Key 操作当作管理权限', async () => {
@@ -67,9 +63,17 @@ describe('hasAnyDataOperation', () => {
       ['expense', 'querySelfUser', 'Allow'],
       ['expense', 'queryAnyUser', 'Deny'],
       ['expense', 'updateAnyUser', 'AllowWithApiKey'],
-    ])
+    ], 'expense')
 
-    expect(auth.hasDataOperation('expense')).toBe(false)
+    expect(auth.hasManagePermission).toBe(false)
+  })
+
+  it('未配置 manageService 时恒为 false', async () => {
+    const noService = new AuthService<TestUser>({
+      loader: async () => createSnapshot([['notice', 'queryAnyUserEvent', 'Allow']]),
+    })
+    await noService.load()
+    expect(noService.hasManagePermission).toBe(false)
   })
 })
 
@@ -156,18 +160,17 @@ describe('AuthService', () => {
       expect(auth.allowsAny([])).toBe(false)
     })
 
-    it('hasAnyDataOperation 从当前快照聚合，reset 后清空', async () => {
-      const auth = new ManageTestAuth({
+    it('hasManagePermission 从当前快照聚合，reset 后清空', async () => {
+      const auth = new AuthService<TestUser>({
         loader: async () => createSnapshot([['notice', 'queryAnyUserEvent', 'Allow']]),
+        manageService: 'notice',
       })
 
       await auth.load()
-
-      expect(auth.hasDataOperation('notice')).toBe(true)
-      expect(auth.hasDataOperation('account')).toBe(false)
+      expect(auth.hasManagePermission).toBe(true)
 
       auth.reset()
-      expect(auth.hasDataOperation('notice')).toBe(false)
+      expect(auth.hasManagePermission).toBe(false)
     })
 
     it('数组表达式按 AND 组合，anyOf 按 OR 组合', async () => {
