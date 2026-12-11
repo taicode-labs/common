@@ -1,12 +1,22 @@
 import '@testing-library/jest-dom/vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
-import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { forwardRef } from 'react'
 import type { MouseEvent as ReactMouseEvent } from 'react'
 
 import { HeaderUserMenu } from './index.js'
 import type { HeaderUserMenuItem } from './index.js'
 import type { NavigationLinkProps } from '../navigation-link/index.js'
+
+const manageEntryState = vi.hoisted(() => ({ visible: false }))
+
+vi.mock('../user-menu-manage-entry/index.js', async importOriginal => {
+  const actual = await importOriginal<typeof import('../user-menu-manage-entry/index.js')>()
+  return {
+    ...actual,
+    useManageEntryVisible: () => manageEntryState.visible,
+  }
+})
 
 beforeAll(() => {
   // Radix 的菜单在 jsdom 下需要这几个 Pointer Events API，jsdom 没有实现
@@ -20,6 +30,10 @@ beforeAll(() => {
       Object.defineProperty(Element.prototype, name, { configurable: true, writable: true, value })
     }
   }
+})
+
+beforeEach(() => {
+  manageEntryState.visible = false
 })
 
 const user = { nickname: '张三', username: 'zhangsan' }
@@ -70,6 +84,8 @@ describe('HeaderUserMenu', () => {
   })
 
   it('管理后台入口始终排在普通菜单项之后、登出之前', () => {
+    manageEntryState.visible = true
+
     render(
       <HeaderUserMenu
         user={user}
@@ -77,7 +93,6 @@ describe('HeaderUserMenu', () => {
           { label: '账户中心', onSelect: () => {} },
           { label: '偏好设置', onSelect: () => {} },
         ]}
-        adminConsole={{ href: '/manage/overview' }}
         onSignOut={() => {}}
       />,
     )
@@ -91,19 +106,18 @@ describe('HeaderUserMenu', () => {
     ])
   })
 
-  it('管理后台入口支持自定义文案、图标和外部地址', () => {
+  it('管理后台入口固定跳转 /manage', () => {
+    manageEntryState.visible = true
+
     render(
       <HeaderUserMenu
         user={user}
-        adminConsole={{ href: 'https://admin.example.com', label: '控制台', target: '_blank' }}
         onSignOut={() => {}}
       />,
     )
     openMenu()
 
-    const link = screen.getByRole('menuitem', { name: '控制台' })
-    expect(link).toHaveAttribute('href', 'https://admin.example.com')
-    expect(link).toHaveAttribute('target', '_blank')
+    expect(screen.getByRole('menuitem', { name: '管理后台' })).toHaveAttribute('href', '/manage')
   })
 
   it('不传 signOutLabel 时用内置文案', () => {

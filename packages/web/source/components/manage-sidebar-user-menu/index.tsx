@@ -5,8 +5,10 @@ import { useTranslate } from '../../core/builtin/i18n/use-translate.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 import { DefaultNavigationLink } from '../navigation-link/index.js'
 import type { NavigationLinkComponent } from '../navigation-link/index.js'
-import { UserMenuAdminConsoleItem } from '../user-menu-admin-console/index.js'
-import type { UserMenuAdminConsole } from '../user-menu-admin-console/index.js'
+import {
+  UserMenuManageEntry,
+  useManageEntryVisible,
+} from '../user-menu-manage-entry/index.js'
 import { Avatar, AvatarFallback, AvatarImage } from '../../ui/avatar.js'
 import {
   DropdownMenu,
@@ -30,8 +32,6 @@ export interface ManageSidebarUserMenuItem {
 export interface ManageSidebarUserMenuProps {
   user: { name: string; email?: string; avatar?: string }
   items?: readonly ManageSidebarUserMenuItem[]
-  /** 管理后台入口；调用方按权限决定是否传入，始终排在普通菜单项之后 */
-  adminConsole?: UserMenuAdminConsole
   /** 登出动作完全由调用方决定：调接口、跳转还是走路由，common 不预设 */
   onSignOut: () => void
   /** 紧凑形态（account/notice 的侧栏底部） */
@@ -51,8 +51,8 @@ export interface ManageSidebarUserMenuProps {
 }
 
 const messages = {
-  'zh-CN': { admin_console: '管理后台', sign_out: '退出登录' },
-  'en-US': { admin_console: 'Admin Console', sign_out: 'Sign out' },
+  'zh-CN': { manage_entry: '管理后台', sign_out: '退出登录' },
+  'en-US': { manage_entry: 'Admin Console', sign_out: 'Sign out' },
 }
 
 /**
@@ -67,7 +67,6 @@ export function ManageSidebarUserMenu(props: ManageSidebarUserMenuProps) {
   const {
     user,
     items,
-    adminConsole,
     onSignOut,
     compact = false,
     linkComponent = DefaultNavigationLink,
@@ -77,6 +76,7 @@ export function ManageSidebarUserMenu(props: ManageSidebarUserMenuProps) {
   } = props
   const t = useTranslate(messages)
   const Link = linkComponent
+  const showManageEntry = useManageEntryVisible()
 
   // 头像是调用方算好的 URL；这里只负责在没有图时给出可见的兜底字符
   const initial = fallbackText ?? (user.name.charAt(0).toUpperCase() || 'U')
@@ -152,7 +152,7 @@ export function ManageSidebarUserMenu(props: ManageSidebarUserMenuProps) {
                 </div>
               </div>
             </DropdownMenuLabel>
-            {((items !== undefined && items.length > 0) || adminConsole !== undefined) && (
+            {((items !== undefined && items.length > 0) || showManageEntry) && (
               <>
                 <DropdownMenuSeparator />
                 <DropdownMenuGroup>
@@ -171,10 +171,9 @@ export function ManageSidebarUserMenu(props: ManageSidebarUserMenuProps) {
                       </DropdownMenuItem>
                     )
                   ))}
-                  {adminConsole !== undefined && (
-                    <UserMenuAdminConsoleItem
-                      item={adminConsole}
-                      defaultLabel={t('admin_console')}
+                  {showManageEntry && (
+                    <UserMenuManageEntry
+                      defaultLabel={t('manage_entry')}
                       linkComponent={Link}
                     />
                   )}

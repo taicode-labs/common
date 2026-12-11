@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
-import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { forwardRef } from 'react'
 import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react'
 
@@ -8,6 +8,16 @@ import { SidebarProvider } from '../../ui/sidebar.js'
 import { ManageSidebarUserMenu } from './index.js'
 import type { ManageSidebarUserMenuItem } from './index.js'
 import type { NavigationLinkProps } from '../navigation-link/index.js'
+
+const manageEntryState = vi.hoisted(() => ({ visible: false }))
+
+vi.mock('../user-menu-manage-entry/index.js', async importOriginal => {
+  const actual = await importOriginal<typeof import('../user-menu-manage-entry/index.js')>()
+  return {
+    ...actual,
+    useManageEntryVisible: () => manageEntryState.visible,
+  }
+})
 
 const user = { name: '张三', email: 'zhangsan@example.com' }
 
@@ -23,6 +33,10 @@ beforeAll(() => {
       Object.defineProperty(Element.prototype, name, { configurable: true, writable: true, value })
     }
   }
+})
+
+beforeEach(() => {
+  manageEntryState.visible = false
 })
 
 function renderSidebarUserMenu(node: ReactNode) {
@@ -120,6 +134,8 @@ describe('ManageSidebarUserMenu', () => {
   })
 
   it('管理后台入口始终排在普通菜单项之后、登出之前', () => {
+    manageEntryState.visible = true
+
     const items: readonly ManageSidebarUserMenuItem[] = [
       { label: '消息中心', onSelect: () => {} },
       { label: '账户中心', onSelect: () => {} },
@@ -129,7 +145,6 @@ describe('ManageSidebarUserMenu', () => {
       <ManageSidebarUserMenu
         user={user}
         items={items}
-        adminConsole={{ href: '/manage/overview' }}
         onSignOut={() => {}}
       />,
     )
@@ -144,18 +159,18 @@ describe('ManageSidebarUserMenu', () => {
   })
 
   it('只有管理后台入口时也渲染菜单分组', () => {
+    manageEntryState.visible = true
+
     renderSidebarUserMenu(
       <ManageSidebarUserMenu
         user={user}
-        adminConsole={{ href: '/manage/overview', target: '_blank' }}
         onSignOut={() => {}}
       />,
     )
     openMenu(triggerButton())
 
     const link = screen.getByRole('menuitem', { name: '管理后台' })
-    expect(link).toHaveAttribute('href', '/manage/overview')
-    expect(link).toHaveAttribute('target', '_blank')
+    expect(link).toHaveAttribute('href', '/manage')
   })
 
   it('不传 signOutLabel 时用内置文案', () => {

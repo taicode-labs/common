@@ -109,6 +109,12 @@ export interface WebAuthService<User = unknown> extends StateSource<WebAuthState
   readonly loading: boolean
   readonly user: User | null
   readonly authenticated: boolean
+  /**
+   * 当前用户是否应看到该应用的管理后台入口。
+   *
+   * 由各应用 auth service 根据自身权限模型决定；public 组件只消费这个结果。
+   */
+  readonly hasManagePermission?: boolean
   /** 配置登录流程时由 auth service 持有；没有票据登录的认证方式可以为空 */
   readonly signin?: WebSigninService | null
   /** 加载登录态与权限快照；默认复用 TTL 缓存和并发请求 */

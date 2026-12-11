@@ -136,6 +136,10 @@ export class AuthService<User = unknown> extends StatefulService<WebAuthState<Us
     return this.state.authenticated
   }
 
+  public get hasManagePermission(): boolean {
+    return false
+  }
+
   public get signin(): WebSigninService | null {
     return this.signinService
   }

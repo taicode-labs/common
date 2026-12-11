@@ -6,8 +6,10 @@ import { useTranslate } from '../../core/builtin/i18n/use-translate.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 import { DefaultNavigationLink } from '../navigation-link/index.js'
 import type { NavigationLinkComponent } from '../navigation-link/index.js'
-import { UserMenuAdminConsoleItem } from '../user-menu-admin-console/index.js'
-import type { UserMenuAdminConsole } from '../user-menu-admin-console/index.js'
+import {
+  UserMenuManageEntry,
+  useManageEntryVisible,
+} from '../user-menu-manage-entry/index.js'
 import { Avatar, AvatarFallback, AvatarImage } from '../../ui/avatar.js'
 import { Button } from '../../ui/button.js'
 import {
@@ -45,8 +47,6 @@ export interface HeaderUserMenuProps {
   items?: readonly HeaderUserMenuItem[]
   /** 分组菜单，每组可带一个小标题 */
   groups?: readonly HeaderUserMenuGroup[]
-  /** 管理后台入口；调用方按权限决定是否传入，始终排在普通菜单项之后 */
-  adminConsole?: UserMenuAdminConsole
   /** 登出动作完全由调用方决定：调接口、跳转还是走路由，common 不预设 */
   onSignOut: () => void
   signOutLabel?: string
@@ -62,8 +62,8 @@ export interface HeaderUserMenuProps {
 }
 
 const messages = {
-  'zh-CN': { admin_console: '管理后台', sign_out: '退出登录' },
-  'en-US': { admin_console: 'Admin Console', sign_out: 'Sign out' },
+  'zh-CN': { manage_entry: '管理后台', sign_out: '退出登录' },
+  'en-US': { manage_entry: 'Admin Console', sign_out: 'Sign out' },
 }
 
 /** 显示名：`nickname` 为空串也算没有，退回 `username` */
@@ -100,7 +100,6 @@ export function HeaderUserMenu(props: HeaderUserMenuProps) {
     user,
     items,
     groups,
-    adminConsole,
     onSignOut,
     signOutLabel,
     linkComponent = DefaultNavigationLink,
@@ -108,6 +107,7 @@ export function HeaderUserMenu(props: HeaderUserMenuProps) {
   } = props
   const t = useTranslate(messages)
   const Link = linkComponent
+  const showManageEntry = useManageEntryVisible()
 
   const name = displayName(user)
   const initial = initialOf(name)
@@ -184,11 +184,10 @@ export function HeaderUserMenu(props: HeaderUserMenuProps) {
             </DropdownMenuGroup>
           </Fragment>
         ))}
-        {adminConsole !== undefined && (
+        {showManageEntry && (
           <DropdownMenuGroup>
-            <UserMenuAdminConsoleItem
-              item={adminConsole}
-              defaultLabel={t('admin_console')}
+            <UserMenuManageEntry
+              defaultLabel={t('manage_entry')}
               linkComponent={Link}
             />
           </DropdownMenuGroup>
