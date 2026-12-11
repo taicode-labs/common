@@ -62,20 +62,6 @@ export function createAuthKey(service: string, operationId: string): WebOperatio
  */
 const ANY_DATA_OPERATION_SEGMENT = /(?:^|[a-z0-9])Any(?:[A-Z]|$)/
 
-/**
- * 是否拥有指定服务下任意一个“操作他人数据”的 `Allow` 权限。
- *
- * 管理入口只关心“是否存在可操作他人数据的接口”，不依赖某个易漂移的白名单
- * operationId。系统配置等不涉及他人数据的入口由业务按具体操作另行兜底。
- */
-export function hasAnyPermission(permissions: readonly WebAuthPermission[], service: string): boolean {
-  return permissions.some(item => (
-    item.service === service
-    && item.effect === 'Allow'
-    && ANY_DATA_OPERATION_SEGMENT.test(item.operationId)
-  ))
-}
-
 export class AuthService<User = unknown> extends StatefulService<WebAuthState<User>> implements WebAuthService<User> {
 
   private readonly loader: AuthSnapshotLoader<User>
@@ -164,9 +150,19 @@ export class AuthService<User = unknown> extends StatefulService<WebAuthState<Us
     return operations.some((operation) => this.effects.get(operation) === 'Allow')
   }
 
-  /** 指定服务下是否存在任意一个 `Allow` 的“操作他人数据”权限 */
-  public hasAnyPermission(service: string): boolean {
-    return hasAnyPermission(this.permissions, service)
+  /**
+   * 子类实现 `hasManagePermission` 时复用的判定原语：指定服务下是否存在任意一个
+   * `Allow` 的“操作他人数据”权限。
+   *
+   * 管理入口只关心“是否存在可操作他人数据的接口”，不依赖易漂移的白名单
+   * operationId；系统配置等不涉及他人数据的入口由业务按具体操作另行兜底。
+   */
+  protected hasAnyDataOperation(service: string): boolean {
+    return this.permissions.some(item => (
+      item.service === service
+      && item.effect === 'Allow'
+      && ANY_DATA_OPERATION_SEGMENT.test(item.operationId)
+    ))
   }
 
   /**

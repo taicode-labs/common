@@ -44,7 +44,6 @@ export type {
 export {
   AuthService,
   createAuthKey,
-  hasAnyPermission,
   SigninService,
   PermissionGuard,
   useAuth,
