@@ -119,6 +119,45 @@ describe('ManageSidebarUserMenu', () => {
     expect(onSignOut).toHaveBeenCalledTimes(1)
   })
 
+  it('管理后台入口始终排在普通菜单项之后、登出之前', () => {
+    const items: readonly ManageSidebarUserMenuItem[] = [
+      { label: '消息中心', onSelect: () => {} },
+      { label: '账户中心', onSelect: () => {} },
+    ]
+
+    renderSidebarUserMenu(
+      <ManageSidebarUserMenu
+        user={user}
+        items={items}
+        adminConsole={{ href: '/manage/overview' }}
+        onSignOut={() => {}}
+      />,
+    )
+    openMenu(triggerButton())
+
+    expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual([
+      '消息中心',
+      '账户中心',
+      '管理后台',
+      '退出登录',
+    ])
+  })
+
+  it('只有管理后台入口时也渲染菜单分组', () => {
+    renderSidebarUserMenu(
+      <ManageSidebarUserMenu
+        user={user}
+        adminConsole={{ href: '/manage/overview', target: '_blank' }}
+        onSignOut={() => {}}
+      />,
+    )
+    openMenu(triggerButton())
+
+    const link = screen.getByRole('menuitem', { name: '管理后台' })
+    expect(link).toHaveAttribute('href', '/manage/overview')
+    expect(link).toHaveAttribute('target', '_blank')
+  })
+
   it('不传 signOutLabel 时用内置文案', () => {
     renderSidebarUserMenu(<ManageSidebarUserMenu user={user} onSignOut={() => {}} />)
     openMenu(triggerButton())

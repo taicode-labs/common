@@ -69,6 +69,43 @@ describe('HeaderUserMenu', () => {
     expect(onSignOut).toHaveBeenCalledTimes(1)
   })
 
+  it('管理后台入口始终排在普通菜单项之后、登出之前', () => {
+    render(
+      <HeaderUserMenu
+        user={user}
+        items={[
+          { label: '账户中心', onSelect: () => {} },
+          { label: '偏好设置', onSelect: () => {} },
+        ]}
+        adminConsole={{ href: '/manage/overview' }}
+        onSignOut={() => {}}
+      />,
+    )
+    openMenu()
+
+    expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual([
+      '账户中心',
+      '偏好设置',
+      '管理后台',
+      '退出登录',
+    ])
+  })
+
+  it('管理后台入口支持自定义文案、图标和外部地址', () => {
+    render(
+      <HeaderUserMenu
+        user={user}
+        adminConsole={{ href: 'https://admin.example.com', label: '控制台', target: '_blank' }}
+        onSignOut={() => {}}
+      />,
+    )
+    openMenu()
+
+    const link = screen.getByRole('menuitem', { name: '控制台' })
+    expect(link).toHaveAttribute('href', 'https://admin.example.com')
+    expect(link).toHaveAttribute('target', '_blank')
+  })
+
   it('不传 signOutLabel 时用内置文案', () => {
     render(<HeaderUserMenu user={user} onSignOut={() => {}} />)
     openMenu()

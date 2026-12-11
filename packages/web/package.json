@@ -1,6 +1,6 @@
 {
   "name": "@taicode/common-web",
-  "version": "4.0.0-beta.116",
+  "version": "4.0.0-beta.121",
   "author": "Alain",
   "license": "ISC",
   "description": "",
@@ -53,6 +53,10 @@
     "./components/manage-sidebar-user-menu": {
       "types": "./output/components/manage-sidebar-user-menu/index.d.ts",
       "default": "./output/components/manage-sidebar-user-menu/index.js"
+    },
+    "./components/user-menu-admin-console": {
+      "types": "./output/components/user-menu-admin-console/index.d.ts",
+      "default": "./output/components/user-menu-admin-console/index.js"
     },
     "./components/manage-header": {
       "types": "./output/components/manage-header/index.d.ts",
