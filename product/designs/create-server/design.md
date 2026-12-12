@@ -1,11 +1,10 @@
 # 服务框架设计：定义 / 启动 / 出文档，三件事分开
 
-> 本文是**当前有效设计**，对应 `packages/server/source/core/` 的**单元模型**（`4.0.0-beta` 系列）。未定案的提案在 `proposals/`（索引见 `proposals/README.md`），本文只引用、不复述。
+> 本文是**当前有效设计**，对应 `packages/server/source/core/` 的**单元模型**（`4.0.0-beta` 系列）。本文是唯一现行规格；已采用的方案直接写成本文，历史方案与未采用的候选由 git 保存，不在此处以活规格形式保留。
 >
 > **落地标记**（全文有效）：
 > **✅ 已实现** —— 代码里就是这个行为，可以用测试验证；
 > **🚧 目标** —— 已定案、尚未实现（旧实现见历史提交）；
-> **📋 提案** —— 只是候选，未定案，不得当成规格实现。
 >
 > **语义基准**：`defineServer` 产出一份**纯定义**（`stores / configs / clients / services` 四层单元 + `plugins` + `routes`）；`startServer` / `generateOpenApi` / `createTestServer` 三个入口消费同一份定义。单元的依赖用 `uses` 显式声明，**声明序即依赖序**。
 >
@@ -117,7 +116,6 @@
 | 分层（runtime） | `.env.dev` < `.env` < `.env.local`；**进程 / 容器注入最高**（`loadEnvironment` 收集文件后，末尾恢复外部注入快照） |
 | 分层（test） | 在上面三层之上再叠 `.env.test` < `.env.test.local`（`mode: 'test'`，或 runtime 下 `ENV=test`）；仅 `mode: 'test'` 且 `ENV` 全空时兜底 `test`；**外部注入仍最高** |
 | 文件位置 | 只在 `process.cwd()` 查找。每个包的 env 留在自己的包内：workspace runner（`turbo` / `pnpm -C packages/xxx`）在包目录执行任务，所以从仓库根发起命令时各包读到的仍是自己的 env，不会互相覆盖 |
-| 📋 提案（T5 §1.1） | `mode: 'test'` 改为「进程注入铺底 → `.env*` 逐层覆盖」，只有 `ENV` 仍以进程注入为准。**未实现**；实现前上表是唯一行为 |
 | 解析器 | `dotenv`（多行值 / 引号转义 / `export` 前缀语义与现状一致） |
 | 固定读取约定 | `ENV` / `API_PORT` / `LOG_LEVEL` / `DATABASE_URL` / `REDIS_URL?`（`ConfigEnv` **无索引签名**，拼错即编译错误） |
 | 端口 | 只读 `API_PORT`，**绝不回退 `PORT`**（`PORT` 属 nginx）；`0` 合法（内核分配，测试与多实例调试靠它） |
@@ -446,7 +444,7 @@ export function definePlugin<Name extends string, Uses extends RouteUses = []>(d
 - **出 spec 不执行插件**：`generateOpenApi` 不装配 plugins，因此有外部副作用的插件（如权限自注册）**根本不会被构造**——副作用随能力一起消失，不需要「入口标记」。
 - **插件里注册的路由同样受 schema 守卫**：不能用 `defineRouter` 时，必须用 `routerSchema({...})` 手写完整 schema（`operationId` / `summary` / `description` / `tags` / `x-roles`）。
 
-### 4.8 store `seeds`：预置数据 ✅（详见 T4）
+### 4.8 store `seeds`：预置数据 ✅
 
 预置数据**定义在 store 自己的配置上**：它写的就是这个 store 的数据。生产、开发、测试都可以有初始化数据；每个 seed 必须显式声明自己适用的 `environments`，启动时只执行与当前 `env.ENV` 匹配的模块。
 
@@ -695,7 +693,7 @@ export interface TestServer<Env, Stores, Configs, Clients, Services> {
 ```
 
 - 这里的 `stores` / `configs` / `clients` / `services` 是**装配产物本身**（不是 `uses` 裁剪后的 ctx）——测试需要看到全部。内置能力恒在：`services.auth` / `stores.rateLimit` 一定可读，覆盖单元的 `name` 不出现在这里（类型与运行期一致，§5.2）。
-- `registry` 闭在 `createTestServer` 内部，不暴露；`routes` 是唯一的装配元信息来源（T3 的类型化客户端将基于它，📋）。
+- `registry` 闭在 `createTestServer` 内部，不暴露；`routes` 是唯一的装配元信息来源，未来可基于它派生类型化测试客户端（见 §7 的未来目标，当前不提供）。
 
 ---
 
@@ -806,7 +804,9 @@ loadEnvironment({ mode: 'test' })        // .env.dev < .env < .env.local < .env.
 - **两道闸门**：测试入口环境闸门（只允许可清理环境）+ schema 闸门（`DATABASE_URL` 的 schema 必须以 `_test` 结尾；连接串为空同样拒绝）。这两道闸门约束测试与清理，不约束生产 seed。
 - **不改写 `process.env`**：env 快照只属于本次装配；`entries.test.ts` 有回归用例。
 - **无 override 参数**：测试要替换依赖时**改组合，不改装配**（换一份 `defineServer` 传入 stub 单元）。一旦允许覆盖，测试就绕过了生产接线，绿得没有证明力。
-- **测试支撑的出口**：装配层 `createTestServer`；单元层 `createTestStore` / `createTestService`（📋 T5，未实现）；工具进程与直连工厂的测试直接调 `loadEnvironment({ mode: 'test' })`（**单独的闸门 / 派生函数不导出**，也没有包装函数）。运行期工具进程仍用 `loadRuntimeEnvironment()`。
+- **测试支撑的出口**：装配层 `createTestServer`；工具进程与直连工厂的测试直接调 `loadEnvironment({ mode: 'test' })`（**单独的闸门 / 派生函数不导出**，也没有包装函数）。运行期工具进程仍用 `loadRuntimeEnvironment()`。
+
+**未来目标（未定案，不得当作规格）**：单元层测试入口 `createTestStore` / `createTestService`，以及基于 `routes` 元信息的类型化测试客户端 `TestServer.api`。两者当前都不存在，实现前以本节现有行为为准。
 
 ### 7.5 启动日志：结构与过程 ✅
 
@@ -979,16 +979,16 @@ loadEnvironment({ mode: 'test' })        // .env.dev < .env < .env.local < .env.
 | 旧 11 / 24 / 25 | `createAuthMiddleware` / `createCorsMiddleware` / `createRateLimitMiddleware` | `cors` 归 core；`auth` / `rateLimit` 改为内置能力 + `override` 指向能力单元（§5.2），中间件与插件形态都不再保留 |
 | 旧 16 | 装配期依赖守卫 + 专用错误码 | 由 `validateDefinition` 的五条不变量取代 |
 | 旧口径的「单元生命周期 `cleanup()`」 | 把用例复位挂到单元上 | 复位 = `seed.clean()`（软）/ `store.clean()`（硬）+ 重放 seed（§7.3） |
-| T2 | `permissions: { roles, grants }` 对象 | 顶层 `roles` + 角色 key 数组（§5.3） |
+| 旧 `permissions` 形状 | `permissions: { roles, grants }` 对象 | 顶层 `roles` + 角色 key 数组（§5.3） |
 
 ---
 
 ## 11. 文档维护约定
 
-> 面向 `design.md` 本身与 `proposals/*` 的维护规则，防止「已否决方案」以活规格形式残留、误导落地。
+> 面向 `design.md` 本身的维护规则，防止「已否决方案」以活规格形式残留、误导落地。
 
-1. **提案被否决 → 删除文件，不留存根**。被否决的 `proposals/*` 不得保留任何可照着实现的规格（类型定义、字段表、代码块、步骤清单、报错文案）；仍然有效的结论折进本文对应章节，历史由 git 保存。
+1. **本文是唯一活规格**。方案一旦被否决或取代，直接删除对应内容（类型定义、字段表、代码块、步骤清单、报错文案都不留）；仍然有效的结论改写成现行口径，历史由 git 保存，不在仓库里保留历史提案目录或存根。
 2. **已删除概念不得以活规格出现**。凡属已裁定删除者（槽位模型 `resources` / `middlewares` / `routers`、`defineResource` / `ResourceUnit` / `ResourcesView` / `ClientsView` / `Live<T>` / `ServicesShape` / `MiddlewareUnit` / `MiddlewareEntry` / `ServerConfig<R, C, CL, S, E>` / 分阶段 `ResourcesContext` / `MiddlewareContext` / `RouterContext` / `ServiceContext<R, C, CL>` / `TestServer.config` / `TestServer.resources` / `ctx.disposer` / `registerClassifyError` / 关闭八步 / `createTestServiceContext` / `ServerModule` / `ModuleAssembly` / `CoreOptions` / `DEFAULT_VERSION` / `messages` / `mapStatus` / `configure(app)` / `defaultMiddlewares` / 公共 `readConfig` / `configRefresh` 旋钮 / `dependsOn` / `cleanup()` / `createProviderAuthMiddleware` / `AccountClient` / `createPrismaDatabaseModule` / `auth` 的 `verify` / `skip` / `mapError` / `registerPermissions` / 自建路由注册表 / `routerSchema` 默认 `tags` / `@taicode/common-server/app` 子路径 / `bootServer` / `phase` / `attachServerEntry` / 旧 `permissions: { roles, grants }` 形状，等），只能以「已删除 / 已否决 / 不得声明」的**陈述**出现，**不得**出现在代码块、类型签名或表格的规格列中。
 3. **结论变更要改口径，不要双份并存**。若某结论被推翻，**直接改结论本身**并注明现行做法，不得让同一文件里旧结论与新注记并存、自相矛盾。§10.2 是唯一的「被取代」清单，只写一句话结论与指向。
-4. **落地状态必须标**。新增或改写章节时按 ✅ / 🚧 / 📋 标注；🚧 的能力不得写成现在时，📋 的内容不得作为验收依据。
+4. **落地状态必须标**。新增或改写章节时按 ✅ / 🚧 标注；🚧 的能力不得写成现在时。未定案的方向只在对应章节用一句话「未来目标」带过，不得写成规格或验收依据。
 5. **`design.md` 的修改单独提交并推送**（不区分分支；改完即 push，其它机器要能读到）。
