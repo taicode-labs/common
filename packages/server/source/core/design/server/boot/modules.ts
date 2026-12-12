@@ -8,7 +8,7 @@ import { compileRouter } from '../../router.js'
 import { getPluginDefinition } from '../define.js'
 import { resolveSeedOrder } from '../../unit/store-seed.js'
 import { getModuleDefinition } from '../../unit/define.js'
-import { createConfigAccess, createConfigRefreshChannel, provideConfig, readConfigKey, registerConfigRefresh, scheduleConfigRefresh } from '../../config/index.js'
+import { createConfigAccess, createConfigRefreshChannel, provideConfig, registerConfigRefresh, scheduleConfigRefresh } from '../../config/index.js'
 import { serverLayers } from './layers.js'
 
 import type { ConfigAccess, ConfigRefreshChannel } from '../../config/index.js'
@@ -17,7 +17,6 @@ import type { CapabilityUnit, ModuleKind, ModuleUnit } from '../../unit/define.j
 import type { AnyRouter, CompiledViews, HttpMethod, RouterAccess } from '../../router.js'
 import type { AppInstance, AppEnv, LoggerLike } from '../../unit/types.js'
 import type { AnyPlugin, PluginContext, ServerDefinition, ServerLifecyclePhase } from '../define.js'
-import type { AuthServerConfig } from '../../../builtin/auth/plugin.js'
 import type { RateLimitStore } from '../../../builtin/rate-limit/index.js'
 
 import type { FastifyInstance } from 'fastify'
@@ -215,9 +214,7 @@ function normalizePlugins(definition: ModuleSlots, configAccess: ConfigAccess<Re
   // store 由框架直接注入（插件不能 `uses` store，设计 §4.2 唯一破例）
   const builtin: readonly PluginSlot[] = [
     {
-      plugin: createAuthPlugin({
-        readServerConfig: () => readConfigKey(configAccess.view, 'server') as AuthServerConfig | undefined,
-      }),
+      plugin: createAuthPlugin(),
       source: 'builtin',
     },
     {

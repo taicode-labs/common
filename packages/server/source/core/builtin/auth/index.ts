@@ -7,6 +7,15 @@ import type { OpenApiDocument, PermissionRoleDefinition } from '../../design/uni
 import type { CapabilityUnit } from '../../design/unit/define.js'
 
 /**
+ * 承载登录凭证的 Cookie 名。
+ *
+ * **固定值，不可配置**：`token` 这类通用名会被同一个父域下其它服务的同名 Cookie
+ * 污染（浏览器按 Path / 创建时间排序发送，服务端取到哪份不可控）。统一用带产品
+ * 前缀的名字，读写都只认它。
+ */
+export const AUTH_COOKIE_NAME = 'taicode_auth'
+
+/**
  * `auth` 能力（设计 §5.2）——框架声明**契约**与**默认实现**，服务仓可用
  * `override: auth` 接管。
  *
