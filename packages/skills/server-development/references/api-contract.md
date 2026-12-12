@@ -19,7 +19,7 @@ Fastify router + Zod schema
 
 ## operationId 设计
 
-当 `operationId` 同时用于 OpenAPI、SDK 方法名、权限标识或审计关联时，优先保证顺序稳定、可机械检查。完整规范见 [`operation-id.md`](../../../../product/features/operation-id.md)。固定结构是：
+当 `operationId` 同时用于 OpenAPI、SDK 方法名、权限标识或审计关联时，优先保证顺序稳定、可机械检查。完整规范见 [`operation-id.md`](../../../../product/specs/operation-id.md)。固定结构是：
 
 ```text
 <ActionFamily><SelectScope?><OwnerType?><ResourceSingular><Qualifier?>
@@ -33,7 +33,7 @@ Fastify router + Zod schema
 - `Any` 表示当前授权边界内任意匹配的资源，不表示一次操作全部资源，也不表示绕过权限。
 - 命名不能代替真实的认证、网络和授权边界。
 
-动作家族应对应真实行为，并同时约束请求与 `data` 的基础形状。标准动作包括 `create` / `get` / `list` / `query` / `search` / `map` / `update` / `upsert` / `save` / `delete` / `set` / `enable` / `disable` / `toggle` / `read` / `preview` / `render` / `apply` / `verify` / `check` / `consume` / `bind` / `unbind` / `revoke` / `add` / `remove` / `move` / `leave` / `trigger` / `send` / `register` / `clean` / `setup` / `test`，以及认证流程动作。完整语义、请求 schema 和返回 `data` 约定见 [`operation-id.md`](../../../../product/features/operation-id.md)。
+动作家族应对应真实行为，并同时约束请求与 `data` 的基础形状。标准动作包括 `create` / `get` / `list` / `query` / `search` / `map` / `update` / `upsert` / `save` / `delete` / `set` / `enable` / `disable` / `toggle` / `read` / `preview` / `render` / `apply` / `verify` / `check` / `consume` / `bind` / `unbind` / `revoke` / `add` / `remove` / `move` / `leave` / `trigger` / `send` / `register` / `clean` / `setup` / `test`，以及认证流程动作。完整语义、请求 schema 和返回 `data` 约定见 [`operation-id.md`](../../../../product/specs/operation-id.md)。
 
 - `list` 返回当前上下文中的固定集合，不提供分页、业务过滤或用户排序，返回 `data` 使用 `listResultSchema`。
 - `query` 表达分页、过滤、排序或时间范围检索，标准分页请求使用 `queryParamsSchema`，返回 `data` 使用 `queryResultSchema`。

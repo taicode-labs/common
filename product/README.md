@@ -1,29 +1,42 @@
-# Common 产品设计
+# Common 产品文档
 
-本目录记录 `@taicode/common-*` 共享库的产品边界、包职责和演进路径。
+本目录记录 `@taicode/common-*` 的现行规范与任务指南。工程实现以 `packages/*` 为事实来源；文档与源码冲突时以源码为准，并同步修正文档。
+
+## 目录约定
 
 ```text
 product/
-├── README.md
-├── designs/
-│   └── create-server/
-├── features/
-└── guides/
+├── README.md      # 唯一导航入口
+├── specs/         # 现行规范：契约、边界、设计理由（是什么 / 为什么）
+└── guides/        # 操作指南：开发、迁移、升级步骤（怎么做）
 ```
 
-Common 是跨项目共享的 TypeScript 工具库集合，不承载具体业务服务的数据和流程。各包的 API、运行环境和发布边界应保持清晰，工程实现以 `packages/*` 为事实来源。
+- `specs/` 只放当前有效、可验收的规范。被否决或被取代的内容直接删除，历史由 git 保存。
+- `guides/` 放面向任务的步骤和检查清单，不复制规范正文，只链接到对应章节。
+- 不保留 `designs/`、`features/`、`proposals/`、`notes/` 这类按文档新旧或来源划分的目录；文档只按“规范 / 指南”分类。
 
-## 文档索引
+## 现行规范
 
-- [Common 3.x 升级到 4.x](./guides/upgrade-v3-to-v4.md)
-- [包边界](./features/package-boundaries.md)
-- [Web 设计语言](./features/web-design-language.md)
-- [Web 路由架构](./features/web-route-architecture.md)
-- [operationId 规范](./features/operation-id.md)
-
-| 包 | 定位 |
+| 文档 | 内容 |
 | --- | --- |
-| `packages/base` | 与运行环境无关的基础工具 |
-| `packages/server` | Node.js、Fastify、Redis 等服务端工具 |
-| `packages/web` | React、浏览器 API 和 Web 业务工具 |
-| `packages/skills` | 开发与部署知识，不作为运行时依赖 |
+| [`specs/package-boundaries.md`](./specs/package-boundaries.md) | base、server、web、skills 各包的职责与不负责的内容 |
+| [`specs/server-framework.md`](./specs/server-framework.md) | `defineServer` 单元模型、装配、生命周期与决策记录 |
+| [`specs/operation-id.md`](./specs/operation-id.md) | operationId 格式、动作家族、校验范围与未决问题 |
+| [`specs/web-module-kernel.md`](./specs/web-module-kernel.md) | Web 模块内核、路由 v2、4.x 公共 API 变更 |
+| [`specs/web-route-architecture.md`](./specs/web-route-architecture.md) | 用户态与管理态路由树、URL 语义 |
+| [`specs/web-design-language.md`](./specs/web-design-language.md) | Web 表面、排版、间距与组件视觉契约 |
+| [`specs/web-design-tokens.md`](./specs/web-design-tokens.md) | 设计 token 分层、主题切换与调参入口 |
+
+## 开发与升级指南
+
+| 文档 | 内容 |
+| --- | --- |
+| [`guides/upgrade-v3-to-v4.md`](./guides/upgrade-v3-to-v4.md) | 3.x 到 4.x 的架构变化、迁移顺序、API 对照与验收 |
+| [`guides/server-development.md`](./guides/server-development.md) | `defineServer` 应用开发、常见坑与仓迁移实录 |
+
+## 维护规则
+
+1. **规范只保留现行口径**。新增能力先改 `specs/`，再改实现；指南只描述操作步骤。
+2. **删除而不是归档**。被否决的方案直接删掉，由 git 保存历史，不在仓库里留提案、草稿或迁移记录。
+3. **状态必须标**。规范里的 ✅ / 🚧 表示落地状态；未定案的方向最多用一句“未来目标”带过，不得写成规格或验收依据。
+4. **链接必须可达**。移动或重命名文档时同步更新仓库内所有引用，提交前跑一次链接检查。

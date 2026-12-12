@@ -446,7 +446,7 @@ const app = defineWeb(browserPlatform, { routes })
 - 用户态在 `/` 下，管理态在 `/manage/*` 下；两棵路由树使用不同页面壳。业务实体 ID
   不进入 path，详情和动态上下文使用静态子路径 + typed search，例如
   `/manage/users/detail?userId=42`。path 参数只用于 locale、公开稳定 slug 等全局
-  URL 结构。完整规则见 `product/features/web-route-architecture.md`。
+  URL 结构。完整规则见 `product/specs/web-route-architecture.md`。
 - 顶层 `path: '/'` 是合法的根节点；有 `component` 时它就是站点首页。
 - 带 `component` 的节点不接受空路径子路由：它自己的组件就是该路径的页面，子路由只在
   更深一层匹配。唯一的例外是**没有 `component` 的分组**可以用 `path: ''` 声明它自己这条

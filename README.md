@@ -76,7 +76,7 @@
 
 每个能力的入口都在 `package.json` 的 `exports` 里**逐条显式列出**，没有通配符，也没有根导出：`@taicode/common-web/core`、`@taicode/common-web/ui`、`@taicode/common-web/components/filter-bar`、`@taicode/common-web/features/signin`、`@taicode/common-web/styles.css`……
 
-**UI 组件推荐**：业务 UI 优先用 `ui` 原语组合；共享库的包职责见 [Common 包边界](./product/features/package-boundaries.md)。
+**UI 组件推荐**：业务 UI 优先用 `ui` 原语组合；共享库的包职责见 [Common 包边界](./product/specs/package-boundaries.md)。
 
 #### @taicode/common-server
 
@@ -92,7 +92,7 @@ Node.js 服务端框架，核心是「声明有哪些单元 + 路由」，再由
 | 接口形状约定 | `@taicode/common-server/schema`（纯 zod 工厂：分页 / 排序 / 列表 / 区间 / 统计 / 模糊查询、`responseSchema`、setup check / manifest schema） |
 | Redis | `@taicode/common-server/redis`（`redisStore`、`RedisCache`、`createRedisClient`）、`@taicode/common-server/redis-queue`（`RedisQueueProvider` / `RedisQueueConsumer` / `RedisQueueBatchConsumer` 及对应 `defineRedisQueue*`） |
 
-完整写法见 [`defineServer` 应用开发与迁移指南](./product/designs/create-server/guide.md)。
+完整写法见 [`defineServer` 应用开发与迁移指南](./product/guides/server-development.md)。
 
 ## 🚀 快速开始
 
@@ -309,8 +309,8 @@ const document = await generateOpenApi(server)
 | 场景 | 指南 |
 |------|------|
 | **3.x 升级 4.x（先读）** | [`product/guides/upgrade-v3-to-v4.md`](./product/guides/upgrade-v3-to-v4.md) |
-| 服务端迁移（顺序、能力接管、常见坑） | [`product/designs/create-server/guide.md`](./product/designs/create-server/guide.md)（§12 迁移顺序、§13 常见坑） |
-| Web 内核与迁移步骤 | [`packages/web/docs/module-kernel.md`](./packages/web/docs/module-kernel.md) §10（迁移方案）；§9 是 4.x 公共 API 变更清单 |
+| 服务端迁移（顺序、能力接管、常见坑） | [`product/guides/server-development.md`](./product/guides/server-development.md)（§12 迁移顺序、§13 常见坑） |
+| Web 内核与迁移步骤 | [`product/specs/web-module-kernel.md`](./product/specs/web-module-kernel.md) §10（迁移方案）；§9 是 4.x 公共 API 变更清单 |
 
 安装 beta（发布版本以 npm 的 `beta` dist-tag 为准）：
 
@@ -390,7 +390,6 @@ common/
 │   │   └── package.json
 │   ├── web/                  # Web 工具库
 │   │   ├── source/           # core / ui / components / features / services / hooks / utils / layout
-│   │   ├── docs/             # 内核设计与迁移文档（module-kernel.md 等）
 │   │   ├── styles.css        # 对外样式入口
 │   │   ├── output/
 │   │   └── package.json
@@ -402,8 +401,8 @@ common/
 │   ├── demo/                 # Vite 演示应用（消费 common-web）
 │   └── skills/               # 内部知识资产（不发布）
 ├── product/                  # 产品与设计文档
-│   ├── designs/              # 设计文档（create-server/ 等）
-│   ├── features/             # 能力规格（包边界、operationId……）
+│   ├── specs/                # 现行规范（server / web / 包边界 / operationId）
+│   ├── guides/               # 开发与升级指南
 │   └── README.md
 ├── scripts/
 │   └── release.sh            # 校验版本一致性并创建 GitHub Release
@@ -501,19 +500,26 @@ gh release create v4.1.0 --target main --title "Common 4.1.0" --generate-notes
 ### 主要文档
 
 - [Common 3.x 升级到 4.x](./product/guides/upgrade-v3-to-v4.md) - 架构换代的设计思路、完整迁移步骤、API 对照与验收清单
-- [Common 产品设计](./product/README.md) - 共享库边界与演进路径
-- [Common 包边界](./product/features/package-boundaries.md) - base、server、web 和 skills 的职责
-- [operationId 规范](./product/features/operation-id.md) - 路由命名与权限目录校验
+- [Common 产品设计](./product/README.md) - 文档导航、共享库边界与演进路径
 
-### 分职责的指南
+### 现行规范
 
 | 主题 | 文档 |
 |------|------|
-| 服务端应用开发与迁移 | [`product/designs/create-server/guide.md`](./product/designs/create-server/guide.md) |
-| 服务端设计规范（为什么这样设计） | [`product/designs/create-server/design.md`](./product/designs/create-server/design.md) |
-| Web 模块内核、路由 v2、迁移方案 | [`packages/web/docs/module-kernel.md`](./packages/web/docs/module-kernel.md) |
-| Web 设计语言 | [`product/features/web-design-language.md`](./product/features/web-design-language.md) |
-| Web 设计 token | [`packages/web/docs/design-tokens.md`](./packages/web/docs/design-tokens.md) |
+| 包边界 | [`product/specs/package-boundaries.md`](./product/specs/package-boundaries.md) |
+| Server 框架设计 | [`product/specs/server-framework.md`](./product/specs/server-framework.md) |
+| operationId 规范 | [`product/specs/operation-id.md`](./product/specs/operation-id.md) |
+| Web 模块内核 | [`product/specs/web-module-kernel.md`](./product/specs/web-module-kernel.md) |
+| Web 路由架构 | [`product/specs/web-route-architecture.md`](./product/specs/web-route-architecture.md) |
+| Web 设计语言 | [`product/specs/web-design-language.md`](./product/specs/web-design-language.md) |
+| Web 设计 Token | [`product/specs/web-design-tokens.md`](./product/specs/web-design-tokens.md) |
+
+### 开发与升级指南
+
+| 主题 | 文档 |
+|------|------|
+| 3.x 升级 4.x | [`product/guides/upgrade-v3-to-v4.md`](./product/guides/upgrade-v3-to-v4.md) |
+| Server 应用开发与迁移 | [`product/guides/server-development.md`](./product/guides/server-development.md) |
 
 ### 子包文档
 

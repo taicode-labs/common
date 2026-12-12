@@ -389,8 +389,6 @@ updateSystemSetting
 
 这些问题仍由接口评审和项目测试保证。common 只阻断那些可以稳定、低误报、机械判断的规则。
 
-迁移过程中发现的、当前规范暂未覆盖的问题统一记录在 [`operation-id-gaps.md`](./operation-id-gaps.md)。
-
 ## 10. 迁移要求
 
 改名时同步处理：
@@ -417,3 +415,14 @@ updateSystemSetting
 - `map` 与普通 `query/list` 明确区分，输出必须与输入等长、同序；`batch<Action>` 暂不提供。
 - 权限目录注册前会执行 common 校验；非法目录启动失败。
 - 生成 SDK、权限绑定、前端调用和测试已随重命名同步更新。
+
+## 12. 未决问题（待确认，不构成规范）
+
+以下问题在 account / notice 迁移中出现，目前还没有稳定结论；确认后再写入正式条款。
+
+- **聚合快照 schema**：`getXxxOverview` 等聚合对象是否统一为 `{ summary, trends, list }`，数组字段是否必须带 `total`，是否允许直接返回数组。
+- **统计与时间序列**：`range` / `statistic` 语义、相对 `days` 与绝对时间窗口的选择、时区、步长、空桶补齐和排序规则尚未统一；分页列表附带趋势时是否拆成独立接口也未定。
+- **health / stats 返回形态**：统一为 `{ list }`、`{ total, list }` 还是专用聚合对象；部分失败是否仍使用成功响应信封；空结果如何表示。
+- **请求/返回基础 schema 校验**：`validatePermissionOpenApi` 目前只校验 operationId / path / scope，尚未机械校验 `list` / `query` / `search` / `get` / `map` 的基础结构。
+- **`queryParamsSchema` 可选 sort 的类型**：运行时可选，但 TypeScript 推断仍要求显式传 `sort: undefined`；是修工厂类型还是统一调用方输入类型待定。
+- **前端查询状态**：筛选、排序、分页是否进入 URL，日期格式和默认首屏请求尚未形成共同规范。

@@ -7,7 +7,7 @@ import type { WebNavigateOptions, WebRouter } from '../../design/router/define.j
 import type { ReactNode } from 'react'
 
 /**
- * 错误来源（design `module-kernel.md` 8.5「应用级错误策略」）：
+ * 错误来源（design `product/specs/web-module-kernel.md` 8.5「应用级错误策略」）：
  *
  * - `startup`：模块 `create` / `init` 失败（C9.1），此时路由可能还没建立；
  * - `ready`：首屏后的 `ready` 失败，按降级处理，不砸应用；

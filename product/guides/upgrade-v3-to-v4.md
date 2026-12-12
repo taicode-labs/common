@@ -261,7 +261,7 @@ server 迁移完成后通常可以删除业务仓里仅为旧装配服务的：
 
 ## 4. Server 迁移
 
-详细写法见 [`defineServer 应用开发指南`](../designs/create-server/guide.md)，设计规范见 [`create-server 设计`](../designs/create-server/design.md)。本节给出完整迁移路径和关键判断。
+详细写法见 [`defineServer 应用开发指南`](./server-development.md)，设计规范见 [`Server 框架设计`](../specs/server-framework.md)。本节给出完整迁移路径和关键判断。
 
 ### 4.1 心智模型
 
@@ -626,7 +626,7 @@ const document = await generateOpenApi(server)
 
 ## 5. Web 迁移
 
-详细契约和设计理由见 [`Web Module Kernel`](../../packages/web/docs/module-kernel.md)。本节给出从 3.x Provider 模式到 4.x 模块内核的完整路径。
+详细契约和设计理由见 [`Web Module Kernel`](../specs/web-module-kernel.md)。本节给出从 3.x Provider 模式到 4.x 模块内核的完整路径。
 
 ### 5.1 心智模型
 
@@ -1150,11 +1150,11 @@ pnpm test
 
 ## 10. 相关文档
 
-- [Server 应用开发与迁移手册](../designs/create-server/guide.md)
-- [Server 设计规范](../designs/create-server/design.md)
-- [Web Module Kernel 设计与 notice 迁移记录](../../packages/web/docs/module-kernel.md)
-- [Web 路由架构](../features/web-route-architecture.md)
-- [包边界](../features/package-boundaries.md)
-- [operationId 规范](../features/operation-id.md)
-- [Web 设计语言](../features/web-design-language.md)
+- [Server 应用开发与迁移手册](./server-development.md)
+- [Server 设计规范](../specs/server-framework.md)
+- [Web Module Kernel 设计与 notice 迁移记录](../specs/web-module-kernel.md)
+- [Web 路由架构](../specs/web-route-architecture.md)
+- [包边界](../specs/package-boundaries.md)
+- [operationId 规范](../specs/operation-id.md)
+- [Web 设计语言](../specs/web-design-language.md)
 

@@ -25,7 +25,7 @@
 - 需要隐藏的页面不能只靠前端隐藏，后端必须继续执行授权校验。
 
 完整的 URL、路由树和验收规则见
-[`product/features/web-route-architecture.md`](../../../../product/features/web-route-architecture.md)。
+[`product/specs/web-route-architecture.md`](../../../../product/specs/web-route-architecture.md)。
 
 ## API 集成
 

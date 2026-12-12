@@ -965,7 +965,7 @@ loadEnvironment({ mode: 'test' })        // .env.dev < .env < .env.local < .env.
 19. **数据清理分两层，都叫 `clean`**：`store.clean` 整体清空它拥有的全部数据（优先，`reset()` / `reprovision()` 调用，不可与同库并行）；所属 store 没有 `clean` 时才退回 `seed.clean` 按标记精确回滚。`reset()` 没有选项，唯一职责是「回到装配后的基线」。没写 `clean` 的部分不会被清。`config` / `client` / `service` 没有 `clean`：配置靠重跑，内存态靠 `reprovision()` 重新装配。
 20. **内置能力 = 能力单元 + `override` 指向该单元 + 自动前置的 plugin**（2026-11-20，override 形态同日改为对象引用）：`auth`（service 单元）/ `rateLimit`（store 单元）由框架导出，单元的 `Value` 就是能力契约（`AuthService` / `RateLimitStore`），默认实现由单元自带；框架把它排在该层最前面，所以 `ctx.services.auth` / `ctx.stores.rateLimit` 可读、`uses: [auth]` 永远指向当前生效实现。覆盖只能通过 `override: <能力单元>` 声明目标（不是字符串），**单元名自取**，`create` 返回类型由目标单元推导，指错单元 / 指错层都是编译错误；`name` 恰好等于能力键 → 装配期重复名错误，同一能力两个覆盖 → 装配期报错。两个能力都按普通 plugin 实现并由框架放在 `plugins` 头部（auth → rateLimit → 业务插件），没有独立注册步骤；`defineServer` 的形状不变。
 21. **logger 是框架内部对象，日志分「结构 / 过程」两个面，格式按 `ENV` 自动选择**（2026-11-20）：与 env 同级，由 `createFastify(env, service)` 建好（`LOG_LEVEL` 是唯一旋钮），没有 logging 单元 / 配置键 / 插件 / 开关；业务只用 `ctx.log` / `request.log`。`development` / `test` 自动用 `pino-pretty`（同进程流，不额外配置）；其余环境输出 pino 默认 NDJSON（单行、无 pretty / transport），保留 `level` / `time` / `pid` / `hostname`，`service` / `env` 作为每条日志的 base 字段，错误只走 `err`——这套格式直接供 Loki + Grafana 面板采集，因此字段名与形状不得按环境或按仓变化，**只有渲染方式随 `ENV` 变**。装配开始打一条 `[boot] structure`（层序、`uses`、能力实现来源、插件执行序、路由与 `access`，只读声明），此后每步一条 `[boot] <stage>`（`info`，带 `elapsedMs` 与计数），单元明细留 `debug`；失败由入口记一次 `[boot] failed`（带 `stage` / `unit`）后回滚并原样抛出。
-22. **`operationId` 使用固定顺序并阻断不合规目录**：格式为 `<verb><SelectScope?><OwnerType?><ResourceSingular><Qualifier?>`；`SelectScope` 只能是 `Self` / `Any` / `Shared` / `Inherited`，`OwnerType` 只能是 `User` / `Organization` / `System`，资源名必须单数。`User` / `Organization` 归属必须显式带 `SelectScope`；指定某一个主体使用 `Any`，具体目标由 pathParams 表达。`All` 容易被理解为一次操作全部资源，统一使用 `Any` 表示授权边界内任意匹配的资源。`Target` / `All` / `Delegated` / `SharedOut` 以及旧 `CurrentUser` / `SpecifyUser` / `SpecifiedUser` / `ForUser` / `Me` 不再使用。权限目录注册前执行 common 校验，命名不合规或重复直接阻断启动；完整规范见 `product/features/operation-id.md`。
+22. **`operationId` 使用固定顺序并阻断不合规目录**：格式为 `<verb><SelectScope?><OwnerType?><ResourceSingular><Qualifier?>`；`SelectScope` 只能是 `Self` / `Any` / `Shared` / `Inherited`，`OwnerType` 只能是 `User` / `Organization` / `System`，资源名必须单数。`User` / `Organization` 归属必须显式带 `SelectScope`；指定某一个主体使用 `Any`，具体目标由 pathParams 表达。`All` 容易被理解为一次操作全部资源，统一使用 `Any` 表示授权边界内任意匹配的资源。`Target` / `All` / `Delegated` / `SharedOut` 以及旧 `CurrentUser` / `SpecifyUser` / `SpecifiedUser` / `ForUser` / `Me` 不再使用。权限目录注册前执行 common 校验，命名不合规或重复直接阻断启动；完整规范见 `product/specs/operation-id.md`。
 
 ### 10.2 已被取代的裁定（只作历史，不得照着实现）
 
@@ -985,10 +985,10 @@ loadEnvironment({ mode: 'test' })        // .env.dev < .env < .env.local < .env.
 
 ## 11. 文档维护约定
 
-> 面向 `design.md` 本身的维护规则，防止「已否决方案」以活规格形式残留、误导落地。
+> 面向本文本身的维护规则，防止「已否决方案」以活规格形式残留、误导落地。
 
 1. **本文是唯一活规格**。方案一旦被否决或取代，直接删除对应内容（类型定义、字段表、代码块、步骤清单、报错文案都不留）；仍然有效的结论改写成现行口径，历史由 git 保存，不在仓库里保留历史提案目录或存根。
 2. **已删除概念不得以活规格出现**。凡属已裁定删除者（槽位模型 `resources` / `middlewares` / `routers`、`defineResource` / `ResourceUnit` / `ResourcesView` / `ClientsView` / `Live<T>` / `ServicesShape` / `MiddlewareUnit` / `MiddlewareEntry` / `ServerConfig<R, C, CL, S, E>` / 分阶段 `ResourcesContext` / `MiddlewareContext` / `RouterContext` / `ServiceContext<R, C, CL>` / `TestServer.config` / `TestServer.resources` / `ctx.disposer` / `registerClassifyError` / 关闭八步 / `createTestServiceContext` / `ServerModule` / `ModuleAssembly` / `CoreOptions` / `DEFAULT_VERSION` / `messages` / `mapStatus` / `configure(app)` / `defaultMiddlewares` / 公共 `readConfig` / `configRefresh` 旋钮 / `dependsOn` / `cleanup()` / `createProviderAuthMiddleware` / `AccountClient` / `createPrismaDatabaseModule` / `auth` 的 `verify` / `skip` / `mapError` / `registerPermissions` / 自建路由注册表 / `routerSchema` 默认 `tags` / `@taicode/common-server/app` 子路径 / `bootServer` / `phase` / `attachServerEntry` / 旧 `permissions: { roles, grants }` 形状，等），只能以「已删除 / 已否决 / 不得声明」的**陈述**出现，**不得**出现在代码块、类型签名或表格的规格列中。
 3. **结论变更要改口径，不要双份并存**。若某结论被推翻，**直接改结论本身**并注明现行做法，不得让同一文件里旧结论与新注记并存、自相矛盾。§10.2 是唯一的「被取代」清单，只写一句话结论与指向。
 4. **落地状态必须标**。新增或改写章节时按 ✅ / 🚧 标注；🚧 的能力不得写成现在时。未定案的方向只在对应章节用一句话「未来目标」带过，不得写成规格或验收依据。
-5. **`design.md` 的修改单独提交并推送**（不区分分支；改完即 push，其它机器要能读到）。
+5. **本文的修改单独提交并推送**（不区分分支；改完即 push，其它机器要能读到）。

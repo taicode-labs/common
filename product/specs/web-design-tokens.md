@@ -1,16 +1,13 @@
-# Cloudflare Dashboard Design Tokens
+# common-web 设计 Token
 
 Last updated: 2026-12-01
 
-The runtime source of truth is [`styles.css`](../styles.css). The token layer is
+The runtime source of truth is [`styles.css`](../../packages/web/styles.css). The token layer is
 intentionally split into two levels:
 
 1. **Foundations** — raw values and reusable scales. Tune these for broad changes.
 2. **Semantics / compatibility aliases** — stable names consumed by components
    and existing application code. Prefer these in new UI.
-
-`design/tokens.css` remains a standalone visual reference. It is not imported by
-the runtime package.
 
 ## Quick tuning map
 

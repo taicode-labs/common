@@ -1,8 +1,8 @@
 # defineServer 应用开发与迁移指南
 
-> 状态：**随 notice-service 迁移同步维护中**。每一节都来自已落地的代码；新增/修改约定时请同步改本文与 `design.md`。
+> 状态：**随 notice-service 迁移同步维护中**。每一节都来自已落地的代码；新增/修改约定时请同步改本文与 [`server-framework.md`](../specs/server-framework.md)。
 >
-> 与 `design.md` 的关系：`design.md` 是**规范**（为什么这样设计、边界在哪），本文是**操作手册**（怎么写、怎么迁、坑在哪）。两者冲突时以 `design.md` 为准，并回来修正本文。
+> 与 [`server-framework.md`](../specs/server-framework.md) 的关系：规范文档回答为什么这样设计、边界在哪，本文是操作手册，回答怎么写、怎么迁、坑在哪。两者冲突时以规范为准，并回来修正本文。
 
 ## 0. 适用对象
 
@@ -119,7 +119,7 @@ export const createTodoRoute = defineRouter({
   `defineServer` 会校验 `roles` 与全部路由的 `access.roles`，不合规的 key 在导入时就抛错。
 - **`operationId` 命名是强制的**：固定格式为 `<verb><SelectScope?><OwnerType?><ResourceSingular><Qualifier?>`；
   `SelectScope` 只能是 `Self` / `Any` / `Shared` / `Inherited`，资源名使用单数。
-  完整规则见 `product/features/operation-id.md`；权限目录注册前会机械校验，不合规或重复直接阻断启动。
+  完整规则见 `product/specs/operation-id.md`；权限目录注册前会机械校验，不合规或重复直接阻断启动。
 - `installRouteSchemaGuard` 会在 `onRoute` 校验 `operationId / summary / description / tags / x-roles`，手写 Fastify 路由逃不过。
 
 ---

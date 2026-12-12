@@ -18,7 +18,7 @@
 - 产品 API 默认使用 `POST`，读取、创建、更新、删除和领域动作都通过 path 和 `operationId` 表达真实行为。
 - `GET` 只用于健康检查、OAuth callback、浏览器直接访问的公开入口；禁止把普通 CRUD 用 GET 包装。
 - 路径命名优先使用 `/<resource>/<action>` 和 `/<resource>/<resourceId>/<action>`，资源名使用 `kebab-case`，动态参数使用具体名称，例如 `:userId`、`:roleId` 而不是泛化的 `:id`。
-- `operationId` 固定结构为 `<verb><SelectScope?><OwnerType?><ResourceSingular><Qualifier?>`，例如 `listSelfUserSetting`、`getUserProfile`、`batchSuspendUser`；完整规则见 [`operation-id.md`](../../../../product/features/operation-id.md)。
+- `operationId` 固定结构为 `<verb><SelectScope?><OwnerType?><ResourceSingular><Qualifier?>`，例如 `listSelfUserSetting`、`getUserProfile`、`batchSuspendUser`；完整规则见 [`operation-id.md`](../../../../product/specs/operation-id.md)。
 - 列表查询和过滤条件必须落在 query 或 body 中，不能把分页/过滤条件硬编码进 path。
 
 #### Schema 与错误
