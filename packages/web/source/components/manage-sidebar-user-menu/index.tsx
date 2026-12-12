@@ -2,7 +2,6 @@ import type { ReactNode } from 'react'
 import { ChevronsUpDownIcon, LogOutIcon } from 'lucide-react'
 
 import { useTranslate } from '../../core/builtin/i18n/use-translate.js'
-import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 import { DefaultNavigationLink } from '../navigation-link/index.js'
 import type { NavigationLinkComponent } from '../navigation-link/index.js'
 import {
@@ -34,8 +33,6 @@ export interface ManageSidebarUserMenuProps {
   items?: readonly ManageSidebarUserMenuItem[]
   /** 登出动作完全由调用方决定：调接口、跳转还是走路由，common 不预设 */
   onSignOut: () => void
-  /** 紧凑形态（account/notice 的侧栏底部） */
-  compact?: boolean
   /**
    * 接管链接渲染（各仓的 locale 前缀链接）。
    *
@@ -47,7 +44,6 @@ export interface ManageSidebarUserMenuProps {
   /** 头像/首字母回退文案，例如 'U' 或 'CN' */
   fallbackText?: string
   signOutLabel?: string
-  className?: string
 }
 
 const messages = {
@@ -56,10 +52,11 @@ const messages = {
 }
 
 /**
- * 侧栏底部 / 头部的用户菜单。
+ * 管理侧栏品牌区右侧的用户菜单。
  *
- * 四仓的差异只有「登出方式」「跳转目标」「尺寸」，分别由 `onSignOut`、
- * `items[].href` 与 `compact` 表达；组件本身不调接口、不碰路由。
+ * 差异只有「登出方式」与「跳转目标」，分别由 `onSignOut`、`items[].href`
+ * 表达；尺寸和位置由管理侧栏固定，不向业务暴露外观参数。组件本身不调接口、
+ * 不碰路由。
  *
  * 必须渲染在 `SidebarProvider` 内（`SidebarMenuButton` 依赖侧栏上下文）。
  */
@@ -68,11 +65,9 @@ export function ManageSidebarUserMenu(props: ManageSidebarUserMenuProps) {
     user,
     items,
     onSignOut,
-    compact = false,
     linkComponent = DefaultNavigationLink,
     fallbackText,
     signOutLabel,
-    className,
   } = props
   const t = useTranslate(messages)
   const Link = linkComponent
@@ -88,44 +83,19 @@ export function ManageSidebarUserMenu(props: ManageSidebarUserMenuProps) {
           <SidebarMenuButton
             asChild
             size="lg"
-            className={mergeClassNames(
-              'data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground',
-              compact
-                ? 'h-(--control-sm) w-auto max-w-[9.5rem] gap-1.5 rounded-(--radius-ui-md) px-1.5'
-                : 'h-(--control-lg) rounded-(--radius-ui-md) px-2',
-              className,
-            )}
+            className="h-(--control-sm) w-auto max-w-[9.5rem] gap-1.5 rounded-(--radius-ui-md) px-1.5 data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
           >
             <DropdownMenuTrigger>
-              <Avatar className={compact ? 'size-6 rounded-(--radius-ui-xs)' : 'size-7 rounded-(--radius-ui-sm)'}>
+              <Avatar className="size-6 rounded-(--radius-ui-xs)">
                 {user.avatar !== undefined && user.avatar !== '' && (
                   <AvatarImage src={user.avatar} alt={user.name} />
                 )}
-                <AvatarFallback
-                  className={mergeClassNames(
-                    'bg-brand text-ui-2xs font-semibold text-brand-foreground',
-                    compact ? 'rounded-(--radius-ui-xs)' : 'rounded-(--radius-ui-sm)',
-                  )}
-                >
+                <AvatarFallback className="bg-brand text-ui-2xs font-semibold text-brand-foreground rounded-(--radius-ui-xs)">
                   {initial}
                 </AvatarFallback>
               </Avatar>
-              {compact ? (
-                <>
-                  <span className="min-w-0 truncate text-ui-sm font-medium">{user.name}</span>
-                  <ChevronsUpDownIcon className="size-3 shrink-0 text-muted-foreground" />
-                </>
-              ) : (
-                <>
-                  <div className="grid flex-1 text-left leading-tight">
-                    <span className="truncate text-ui-sm font-medium">{user.name}</span>
-                    {user.email !== undefined && (
-                      <span className="truncate text-ui-2xs text-muted-foreground">{user.email}</span>
-                    )}
-                  </div>
-                  <ChevronsUpDownIcon className="ml-auto size-3.5 text-muted-foreground" />
-                </>
-              )}
+              <span className="min-w-0 truncate text-ui-sm font-medium">{user.name}</span>
+              <ChevronsUpDownIcon className="size-3 shrink-0 text-muted-foreground" />
             </DropdownMenuTrigger>
           </SidebarMenuButton>
           <DropdownMenuContent

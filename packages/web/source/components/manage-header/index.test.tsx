@@ -7,7 +7,7 @@ import { ManageHeader } from './index.js'
 
 const breadcrumb = <span>面包屑</span>
 
-/** `height` 默认档 + 默认前导（`SidebarTrigger`）需要侧栏上下文 */
+/** 默认前导（`SidebarTrigger`）需要侧栏上下文 */
 function renderHeader(node: React.ReactElement) {
   return render(<SidebarProvider>{node}</SidebarProvider>)
 }
@@ -19,33 +19,11 @@ function headerElement() {
 }
 
 describe('ManageHeader', () => {
-  it("height='layout' 与 'h-12' 产出不同高度", () => {
-    const { unmount } = renderHeader(
-      <ManageHeader breadcrumb={breadcrumb} height="layout" />,
-    )
-    expect(headerElement()).toHaveClass('h-(--layout-header-height)')
-    expect(headerElement()).not.toHaveClass('h-12')
-    unmount()
-
-    renderHeader(<ManageHeader breadcrumb={breadcrumb} height="h-12" />)
-    expect(headerElement()).toHaveClass('h-12')
-    expect(headerElement()).not.toHaveClass('h-(--layout-header-height)')
-  })
-
-  it("height 默认是 'layout'", () => {
+  it('固定使用统一高度并吸顶', () => {
     renderHeader(<ManageHeader breadcrumb={breadcrumb} />)
 
     expect(headerElement()).toHaveClass('h-(--layout-header-height)')
-  })
-
-  it('sticky 开关切换吸顶 class', () => {
-    const { unmount } = renderHeader(<ManageHeader breadcrumb={breadcrumb} />)
     expect(headerElement()).toHaveClass('sticky', 'top-0', 'z-10')
-    unmount()
-
-    renderHeader(<ManageHeader breadcrumb={breadcrumb} sticky={false} />)
-    expect(headerElement()).not.toHaveClass('sticky')
-    expect(headerElement()).not.toHaveClass('top-0')
   })
 
   it('leading 默认渲染 SidebarTrigger', () => {
@@ -76,9 +54,4 @@ describe('ManageHeader', () => {
     expect(screen.getByRole('button', { name: '搜索' })).toBeInTheDocument()
   })
 
-  it('className 追加到 header 上，可以覆盖内边距', () => {
-    renderHeader(<ManageHeader breadcrumb={breadcrumb} className="md:px-6" />)
-
-    expect(headerElement()).toHaveClass('px-4', 'md:px-6')
-  })
 })

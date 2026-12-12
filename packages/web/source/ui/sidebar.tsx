@@ -40,7 +40,6 @@ type SidebarMenuSubButtonParams = {
 
 type SidebarParams = {
   side?: 'left' | 'right'
-  variant?: 'sidebar' | 'floating' | 'inset'
   collapsible?: 'offcanvas' | 'icon' | 'none'
 }
 
@@ -149,7 +148,7 @@ function SidebarProvider(params: React.ComponentProps<'div'> & SidebarProviderPa
               ...style,
             } as React.CSSProperties
           }
-          className={mergeClassNames('group/sidebar-wrapper bg-sidebar has-data-[variant=inset]:bg-sidebar flex min-h-svh w-full', className)}
+          className={mergeClassNames('group/sidebar-wrapper bg-sidebar flex min-h-svh w-full', className)}
           {...props}
         >
           {children}
@@ -160,7 +159,7 @@ function SidebarProvider(params: React.ComponentProps<'div'> & SidebarProviderPa
 }
 
 function Sidebar(params: React.ComponentProps<'div'> & SidebarParams) {
-  const { side = 'left', variant = 'sidebar', collapsible = 'offcanvas', className, children, dir, ...props } = params
+  const { side = 'left', collapsible = 'offcanvas', className, children, dir, ...props } = params
   const { isMobile, state, openMobile, setOpenMobile } = useSidebar()
 
   if (collapsible === 'none') {
@@ -206,7 +205,6 @@ function Sidebar(params: React.ComponentProps<'div'> & SidebarParams) {
       className="group peer text-sidebar-foreground hidden md:block"
       data-state={state}
       data-collapsible={state === 'collapsed' ? collapsible : ''}
-      data-variant={variant}
       data-side={side}
       data-slot="sidebar"
     >
@@ -217,9 +215,7 @@ function Sidebar(params: React.ComponentProps<'div'> & SidebarParams) {
           'transition-[width] duration-(--motion-base) ease-(--ease-standard) relative w-(--sidebar-width) bg-transparent',
           'group-data-[collapsible=offcanvas]:w-0',
           'group-data-[side=right]:rotate-180',
-          variant === 'floating' || variant === 'inset'
-            ? 'group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4)))]'
-            : 'group-data-[collapsible=icon]:w-(--sidebar-width-icon)',
+          'group-data-[collapsible=icon]:w-(--sidebar-width-icon)',
         )}
       />
       <div
@@ -227,10 +223,7 @@ function Sidebar(params: React.ComponentProps<'div'> & SidebarParams) {
         data-side={side}
         className={mergeClassNames(
           'fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) transition-[left,right,width] duration-(--motion-base) ease-(--ease-standard) data-[side=left]:left-0 data-[side=left]:group-data-[collapsible=offcanvas]:left-[calc(var(--sidebar-width)*-1)] data-[side=right]:right-0 data-[side=right]:group-data-[collapsible=offcanvas]:right-[calc(var(--sidebar-width)*-1)] md:flex',
-          // Adjust the padding for floating and inset variants.
-          variant === 'floating' || variant === 'inset'
-            ? 'p-2 group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4))+2px)]'
-            : 'group-data-[collapsible=icon]:w-(--sidebar-width-icon) group-data-[side=left]:border-r group-data-[side=right]:border-l',
+          'group-data-[collapsible=icon]:w-(--sidebar-width-icon) group-data-[side=left]:border-r group-data-[side=right]:border-l',
           className,
         )}
         {...props}
@@ -238,7 +231,7 @@ function Sidebar(params: React.ComponentProps<'div'> & SidebarParams) {
         <div
           data-sidebar="sidebar"
           data-slot="sidebar-inner"
-          className="bg-sidebar group-data-[variant=floating]:ring-sidebar-border group-data-[variant=floating]:rounded-(--radius-ui-md) group-data-[variant=floating]:shadow-(--shadow-control) group-data-[variant=floating]:ring-1 flex size-full flex-col"
+          className="bg-sidebar flex size-full flex-col"
         >
           {children}
         </div>
@@ -301,10 +294,7 @@ function SidebarInset(params: React.ComponentProps<'main'>) {
   return (
     <main
       data-slot="sidebar-inset"
-      className={mergeClassNames(
-        'bg-background md:peer-data-[variant=inset]:m-2 md:peer-data-[variant=inset]:ml-0 md:peer-data-[variant=inset]:rounded-(--radius-ui-md) md:peer-data-[variant=inset]:shadow-(--shadow-control) md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ml-2 relative flex min-h-svh w-full flex-1 flex-col',
-        className,
-      )}
+      className={mergeClassNames('bg-background relative flex min-h-svh w-full flex-1 flex-col', className)}
       {...props}
     />
   )

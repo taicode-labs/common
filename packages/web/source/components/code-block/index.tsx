@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, type ComponentProps } from 'react'
 
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 import { splitTokensByLine, tokenizeCode } from './highlight.js'
@@ -23,6 +23,27 @@ export interface CodeBlockProps {
   readonly language?: CodeLanguage
   readonly showLineNumbers?: boolean
   readonly className?: string
+}
+
+export type CodeSurfaceProps = ComponentProps<'pre'>
+
+/**
+ * 代码 / 正文的只读表面。
+ *
+ * 与 `CodeBlock` 共用同一套灰面、圆角、等宽字体和换行规则；需要在文本里叠加
+ * 搜索高亮等自定义节点时用它包住内容，避免业务页面自己重画一层 `<pre>`。
+ */
+export function CodeSurface(props: CodeSurfaceProps) {
+  const { className, ...rest } = props
+  return (
+    <pre
+      className={mergeClassNames(
+        'overflow-auto rounded-(--radius-ui-md) bg-(--cf-surface-recessed) px-3 py-2.5 font-mono text-ui-xs leading-5 whitespace-pre-wrap break-all text-muted-foreground',
+        className,
+      )}
+      {...rest}
+    />
+  )
 }
 
 /**

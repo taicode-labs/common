@@ -53,14 +53,8 @@ function triggerButton(): HTMLElement {
 }
 
 describe('ManageSidebarUserMenu', () => {
-  it('默认形态显示姓名与邮箱，compact 只显示姓名', () => {
-    const { unmount } = renderSidebarUserMenu(<ManageSidebarUserMenu user={user} onSignOut={() => {}} />)
-
-    expect(triggerButton()).toHaveTextContent('张三')
-    expect(triggerButton()).toHaveTextContent('zhangsan@example.com')
-    unmount()
-
-    renderSidebarUserMenu(<ManageSidebarUserMenu user={user} onSignOut={() => {}} compact />)
+  it('固定使用紧凑形态，只显示姓名', () => {
+    renderSidebarUserMenu(<ManageSidebarUserMenu user={user} onSignOut={() => {}} />)
     expect(triggerButton()).toHaveTextContent('张三')
     expect(triggerButton()).not.toHaveTextContent('zhangsan@example.com')
   })

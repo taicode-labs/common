@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { forwardRef } from 'react'
 import type { ReactNode } from 'react'
@@ -97,24 +97,9 @@ describe('ManageSidebar', () => {
     expect(screen.queryByText('系统')).not.toBeInTheDocument()
   })
 
-  it("variant='inset' 与 'sidebar' 产出不同 class", () => {
-    const { unmount } = renderSidebar(
-      <ManageSidebar brand={<span>ACME</span>} groups={groups} activePath="/" variant="inset" />,
-    )
-    const insetVariant = document
-      .querySelector('[data-slot="sidebar"][data-variant]')
-      ?.getAttribute('data-variant')
-    expect(insetVariant).toBe('inset')
-    // inset 走圆角内嵌：容器自身带 p-2 内边距
-    expect(sidebarContainer()).toHaveClass('p-2')
-    unmount()
-
+  it('固定渲染贴边侧栏，不再暴露外观变体', () => {
     renderSidebar(<ManageSidebar brand={<span>ACME</span>} groups={groups} activePath="/" />)
-    const plainVariant = document
-      .querySelector('[data-slot="sidebar"][data-variant]')
-      ?.getAttribute('data-variant')
-    expect(plainVariant).toBe('sidebar')
-    // 贴边形态没有 p-2，改由 border-r 收边
+    expect(document.querySelector('[data-slot="sidebar"][data-variant]')).toBeNull()
     expect(sidebarContainer()).not.toHaveClass('p-2')
     expect(sidebarContainer()).toHaveClass('group-data-[side=left]:border-r')
   })
@@ -171,6 +156,28 @@ describe('ManageSidebar', () => {
 
     expect(screen.getByTestId('sidebar-search')).toBeInTheDocument()
     expect(screen.getByTestId('sidebar-footer')).toBeInTheDocument()
+  })
+
+  it('用户菜单固定在品牌区右侧，不进入 footer', () => {
+    renderSidebar(
+      <ManageSidebar
+        brand={<span>ACME</span>}
+        groups={groups}
+        activePath="/"
+        userMenu={{
+          user: { name: 'Demo Admin', email: 'demo@example.com' },
+          onSignOut: () => {},
+        }}
+        footer={<div data-testid="sidebar-footer">版本 1.0</div>}
+      />,
+    )
+
+    const header = document.querySelector('[data-sidebar="header"]')
+    const footer = document.querySelector('[data-sidebar="footer"]')
+    if (header === null || footer === null) throw new Error('sidebar header/footer 未渲染')
+
+    expect(within(header as HTMLElement).getByRole('button', { name: /Demo Admin/ })).toBeInTheDocument()
+    expect(footer).not.toHaveTextContent('Demo Admin')
   })
 
   it('不传 footer/search 时不渲染空壳', () => {

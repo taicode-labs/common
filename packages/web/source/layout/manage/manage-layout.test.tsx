@@ -74,20 +74,18 @@ describe('ManageLayout', () => {
     expect(screen.getByText('页面内容')).toBeInTheDocument()
   })
 
-  it('sidebarWidth / headerHeight 经 ManageShell 落到 CSS 变量上', () => {
+  it('尺寸由 common 固定，业务不能覆盖侧栏宽度或顶栏高度', () => {
     const { container } = render(
       <ManageLayout
         sidebar={<div>侧栏</div>}
         header={<div>顶栏</div>}
-        sidebarWidth={18}
-        headerHeight={14}
       >
         <p>页面内容</p>
       </ManageLayout>,
     )
 
     const shell = container.firstElementChild as HTMLElement
-    expect(shell.style.getPropertyValue('--sidebar-width')).toBe('calc(var(--spacing) * 18)')
-    expect(shell.style.getPropertyValue('--header-height')).toBe('calc(var(--spacing) * 14)')
+    expect(shell.style.getPropertyValue('--sidebar-width')).toBe('var(--layout-sidebar-width)')
+    expect(shell.style.getPropertyValue('--header-height')).toBe('')
   })
 })

@@ -1,6 +1,6 @@
 {
   "name": "@taicode/common-web",
-  "version": "4.0.0-beta.125",
+  "version": "4.0.0-beta.129",
   "author": "Alain",
   "license": "ISC",
   "description": "",
@@ -122,6 +122,10 @@
       "types": "./output/components/list-actions/index.d.ts",
       "default": "./output/components/list-actions/index.js"
     },
+    "./components/load-more": {
+      "types": "./output/components/load-more/index.d.ts",
+      "default": "./output/components/load-more/index.js"
+    },
     "./components/loading-skeleton": {
       "types": "./output/components/loading-skeleton/index.d.ts",
       "default": "./output/components/loading-skeleton/index.js"
@@ -157,6 +161,10 @@
     "./components/searchable-select": {
       "types": "./output/components/searchable-select/index.d.ts",
       "default": "./output/components/searchable-select/index.js"
+    },
+    "./components/searchable-multi-select": {
+      "types": "./output/components/searchable-multi-select/index.d.ts",
+      "default": "./output/components/searchable-multi-select/index.js"
     },
     "./components/stat": {
       "types": "./output/components/stat.d.ts",

@@ -136,6 +136,20 @@ const routes = [
       }),
       defineRoute({ path: 'override', title: 'routes.override', component: OverridePage }),
       defineRoute({ path: 'menu', title: '环境', component: MenuPage }),
+      defineRoute({
+        path: 'scoped',
+        title: '分组',
+        children: [
+          defineRoute({
+            path: 'page',
+            title: '页面',
+            search: defineSearch({
+              filter: searchField.string({ optional: true }),
+            }),
+            component: ListPage,
+          }),
+        ],
+      }),
     ],
   }),
 ]
@@ -170,6 +184,16 @@ describe('RouteBreadcrumb', () => {
     const nav = screen.getByRole('navigation', { name: '面包屑' })
     expect(nav.querySelectorAll('li')).toHaveLength(1)
     expect(screen.getByText('用户')).toHaveAttribute('aria-current', 'page')
+
+    await act(async () => { await mount.unmount() })
+  })
+
+  it('没有 search schema 的祖先不继承子页面 query', async () => {
+    const { mount } = await mountAt('/scoped/page?filter=1')
+
+    expect(screen.getByRole('link', { name: '分组' }))
+      .toHaveAttribute('href', '/scoped')
+    expect(screen.getByText('页面')).toHaveAttribute('aria-current', 'page')
 
     await act(async () => { await mount.unmount() })
   })

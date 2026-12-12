@@ -5,6 +5,13 @@ import type { NavigationLinkComponent } from '../navigation-link/index.js'
 import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader } from '../../ui/sidebar.js'
 import { ManageSidebarNavigation } from '../manage-sidebar-navigation/index.js'
 import type { NavigationGroup } from '../manage-sidebar-navigation/index.js'
+import { ManageSidebarUserMenu } from '../manage-sidebar-user-menu/index.js'
+import type { ManageSidebarUserMenuProps } from '../manage-sidebar-user-menu/index.js'
+
+export type ManageSidebarUserMenuConfig = Omit<
+  ManageSidebarUserMenuProps,
+  'linkComponent'
+>
 
 export interface ManageSidebarProps {
   /** 品牌区（logo + 名称）；移动端另传 mobileBrand */
@@ -19,14 +26,15 @@ export interface ManageSidebarProps {
   /** 品牌点击目标，默认 '/' */
   brandHref?: string
   groups: readonly NavigationGroup[]
-  /** 侧栏底部（通常是 ManageSidebarUserMenu 或「返回首页」入口） */
+  /** 用户菜单数据；位置与外观由 ManageSidebar 固定，调用方不能调整 */
+  userMenu?: ManageSidebarUserMenuConfig
+  /** 侧栏底部标准入口（如「返回首页」或移动端外观设置） */
   footer?: ReactNode
   /**
    * 搜索入口。
    *
-   * 节点原样插在 header 与内容区之间，**内边距与分隔线由调用方给**：
-   * account/notice 是 `px-3 pb-2` 包一个假按钮，observai 还要额外一条
-   * `SidebarSeparator`，形状差太多，common 不替调用方决定。
+   * 调用方只提供搜索按钮本身；外边距由 common 固定，业务侧不能自行调整，
+   * 以免侧栏内容区的起始位置在各仓之间漂移。
    */
   search?: ReactNode
   /** 显式指定当前路径；不传时侧栏导航从路由内核读取 */
@@ -47,9 +55,6 @@ export interface ManageSidebarProps {
    * 都会一并传进来，丢掉 ref 会让 tooltip 与键盘焦点拿不到真实节点。
    */
   linkComponent?: NavigationLinkComponent
-  /** 'sidebar' 贴边（account/notice）；'inset' 圆角内嵌（expense/release/observai） */
-  variant?: 'sidebar' | 'inset'
-  className?: string
 }
 
 /** 品牌区行高与 account/notice 现有实现一致 */
@@ -59,8 +64,8 @@ const BRAND_LINK_CLASS =
 /**
  * Dashboard 侧栏外壳。
  *
- * 五个 console 应用的侧栏结构相同、差异集中在「品牌区」「搜索入口」「底部入口」
- * 三处，所以这里只留骨架 + 三个插槽，组件自身不读用户、不发请求、不碰路由。
+ * 五个 console 应用的侧栏结构相同。用户菜单固定在品牌区右侧，搜索入口与底部
+ * 标准入口由业务提供内容；组件自身不读用户、不发请求、不碰路由。
  *
  * 必须渲染在 `SidebarProvider` 内（侧栏导航 → `SidebarMenuButton` 依赖侧栏上下文）。
  */
@@ -70,25 +75,18 @@ export function ManageSidebar(props: ManageSidebarProps) {
     brandMobile,
     brandHref = '/',
     groups,
+    userMenu,
     footer,
     search,
     activePath,
     collapsible = false,
     collapsedStorageKey,
     linkComponent = DefaultNavigationLink,
-    variant = 'sidebar',
-    className,
   } = props
   const BrandLink = linkComponent
 
   return (
-    <Sidebar
-      // 只有 inset 走圆角内嵌外观；其余一律贴边。
-      // 两个变体都固定 offcanvas：五个仓原本都是 offcanvas，没有 icon 折叠形态。
-      variant={variant === 'inset' ? 'inset' : 'sidebar'}
-      collapsible="offcanvas"
-      className={className}
-    >
+    <Sidebar collapsible="offcanvas">
       <SidebarHeader className="gap-2 px-3 pt-2.5 pb-2">
         <div className="flex h-(--control-sm) items-center gap-2">
           <BrandLink to={brandHref} className={BRAND_LINK_CLASS}>
@@ -101,9 +99,14 @@ export function ManageSidebar(props: ManageSidebarProps) {
               </>
             )}
           </BrandLink>
+          {userMenu !== undefined && (
+            <div className="ml-auto min-w-0">
+              <ManageSidebarUserMenu {...userMenu} linkComponent={linkComponent} />
+            </div>
+          )}
         </div>
       </SidebarHeader>
-      {search}
+      {search !== undefined && <div className="px-3 pb-2">{search}</div>}
       <SidebarContent>
         <ManageSidebarNavigation
           groups={groups}

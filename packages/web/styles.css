@@ -143,6 +143,7 @@
   --dialog-width-xl: 40rem;
   --dialog-width-2xl: 48rem;
   --dialog-width-signin: 26.25rem;
+  --sheet-width-wide: 72rem;
 
   /* Control and row geometry */
   --control-xs: 1.5rem;

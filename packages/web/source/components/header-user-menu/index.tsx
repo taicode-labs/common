@@ -3,7 +3,6 @@ import type { ReactNode } from 'react'
 import { LogOutIcon } from 'lucide-react'
 
 import { useTranslate } from '../../core/builtin/i18n/use-translate.js'
-import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 import { DefaultNavigationLink } from '../navigation-link/index.js'
 import type { NavigationLinkComponent } from '../navigation-link/index.js'
 import {
@@ -58,7 +57,6 @@ export interface HeaderUserMenuProps {
    * Radix 的 roving focus 拿不到节点，键盘上下移动直接抛错。
    */
   linkComponent?: NavigationLinkComponent
-  className?: string
 }
 
 const messages = {
@@ -103,7 +101,6 @@ export function HeaderUserMenu(props: HeaderUserMenuProps) {
     onSignOut,
     signOutLabel,
     linkComponent = DefaultNavigationLink,
-    className,
   } = props
   const t = useTranslate(messages)
   const Link = linkComponent
@@ -146,7 +143,7 @@ export function HeaderUserMenu(props: HeaderUserMenuProps) {
         <Button
           variant="ghost"
           size="icon-sm"
-          className={mergeClassNames('relative rounded-full p-0', className)}
+          className="relative rounded-full p-0"
           aria-label={name}
         >
           <Avatar className="size-(--control-sm)">

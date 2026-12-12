@@ -7,7 +7,7 @@ import {
   useState,
 } from 'react'
 import { createPortal } from 'react-dom'
-import type { CSSProperties, ComponentProps, ReactNode } from 'react'
+import type { ComponentProps, ReactNode } from 'react'
 
 import { CommandPaletteProvider } from '../../components/command-palette/provider.js'
 import { BreadcrumbProvider } from '../../features/breadcrumb/provider.js'
@@ -19,9 +19,6 @@ export interface ManageShellProps {
   sidebar: ReactNode
   header?: ReactNode
   children: ReactNode
-  sidebarWidth?: number
-  headerHeight?: number
-  className?: string
 }
 
 /**
@@ -29,21 +26,12 @@ export interface ManageShellProps {
  * 包含响应式侧边栏 + 内容区，开箱即用
  */
 export function ManageShell(props: ManageShellProps) {
-  const { sidebar, header, children, sidebarWidth, headerHeight, className } = props
-
-  const style = {
-    '--sidebar-width': sidebarWidth === undefined
-      ? 'var(--layout-sidebar-width)'
-      : `calc(var(--spacing) * ${sidebarWidth})`,
-    '--header-height': headerHeight === undefined
-      ? 'var(--layout-header-height)'
-      : `calc(var(--spacing) * ${headerHeight})`,
-  } as CSSProperties
+  const { sidebar, header, children } = props
 
   return (
-    <SidebarProvider style={style}>
+    <SidebarProvider>
       {sidebar}
-      <SidebarInset className={mergeClassNames('min-w-0 bg-background', className)}>
+      <SidebarInset className="min-w-0 bg-background">
         {header}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <div className="@container/main flex min-w-0 flex-1 flex-col">{children}</div>
@@ -59,11 +47,8 @@ export interface ManageLayoutProps {
   /** 顶栏节点，通常 <ManageHeader .../> */
   header: ReactNode
   children: ReactNode
-  sidebarWidth?: number
-  headerHeight?: number
   /** 应用级命令与文案；省略时不挂命令面板 */
   commandPalette?: ManageCommandPaletteOptions
-  className?: string
 }
 
 export interface ManageCommandPaletteOptions {
@@ -96,19 +81,13 @@ export function ManageLayout(props: ManageLayoutProps): ReactNode {
     sidebar,
     header,
     children,
-    sidebarWidth,
-    headerHeight,
     commandPalette,
-    className,
   } = props
 
   const shell = (
     <ManageShell
       sidebar={sidebar}
       header={header}
-      sidebarWidth={sidebarWidth}
-      headerHeight={headerHeight}
-      className={className}
     >
       {children}
     </ManageShell>
@@ -131,13 +110,6 @@ export interface ManageContentProps {
    * 共用内容区顶部的一行，而不是单独占据一条带底边线的导航带。
    */
   navigation?: ReactNode
-  /**
-   * 二级导航的层级位置。
-   *
-   * - `inline`（默认）：与筛选、页面动作共用一行，适合筛选就是页面主操作的小型页；
-   * - `above`：单独占一行并带下边框，适合「分区 tab 与筛选属于不同层级」的页面。
-   */
-  navigationPosition?: 'inline' | 'above'
   children: ReactNode
   /**
    * 渲染隐藏的假输入框，防止浏览器自动填充
@@ -224,7 +196,6 @@ export function ManageContent(props: ManageContentProps) {
     toolbar,
     filters,
     navigation,
-    navigationPosition = 'inline',
     children,
     antiAutoFill = false,
   } = props
@@ -249,15 +220,10 @@ export function ManageContent(props: ManageContentProps) {
          */}
         <h1 className="sr-only">{title}</h1>
         <div className="flex w-full flex-col gap-2 px-(--layout-page-gutter) pt-2.5 sm:px-(--layout-page-gutter-md)">
-          {navigation !== undefined && navigationPosition === 'above' && (
-            <div className="flex min-w-0 items-center overflow-x-auto overflow-y-hidden border-b border-(--cf-line-overlay) pb-2">
-              {navigation}
-            </div>
-          )}
           {(navigation !== undefined || filters !== undefined || hasToolbar) && (
             <div className="flex min-w-0 flex-col gap-y-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-3 lg:flex-nowrap">
               {filters && <div className="min-w-0 flex-1">{filters}</div>}
-              {navigation !== undefined && navigationPosition === 'inline' && (
+              {navigation !== undefined && (
                 <div className="flex min-w-0 shrink-0 items-center overflow-x-auto overflow-y-hidden">
                   {navigation}
                 </div>

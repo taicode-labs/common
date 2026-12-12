@@ -65,9 +65,9 @@ function resolveRouteBreadcrumb(entry: WebRouteTrailEntry, match: WebRouteMatchV
  * 由路由 `trail` 推导面包屑。
  *
  * 同一路径上的分组与 index 页面会重复声明标题，这里保留最后一项，让当前页仍能获得
- * `aria-current="page"`。locale 根节点通常没有 title，会自然跳过。祖先链接默认沿用
- * 当前 URL 的 raw query，目标路由的 schema 会过滤掉与它无关的字段；路由回调也可以返回
- * 显式 search。
+ * `aria-current="page"`。locale 根节点通常没有 title，会自然跳过。只有自身声明了
+ * search schema 的祖先才继承当前 query，避免分组或入口页拿到子页面的筛选参数；
+ * 路由回调也可以返回显式 search。
  */
 function deriveItems(match: WebRouteMatchView | undefined, translateTitle: (title: string) => string): BreadcrumbItem[] {
   if (match === undefined) return []
@@ -76,10 +76,11 @@ function deriveItems(match: WebRouteMatchView | undefined, translateTitle: (titl
   const resolved = match.trail.flatMap<BreadcrumbItem>((entry) => {
     const result = resolveRouteBreadcrumb(entry, match)
     if (result === undefined || result === false) return []
+    const canInheritSearch = 'search' in entry.route && entry.route.search !== undefined
     return [{
       label: translateTitle(result.label),
       to: entry.path,
-      search: result.search ?? inheritedSearch,
+      search: result.search ?? (canInheritSearch ? inheritedSearch : undefined),
     }]
   })
 

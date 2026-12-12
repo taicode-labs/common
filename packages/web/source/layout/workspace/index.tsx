@@ -53,8 +53,6 @@ export interface WorkspaceLayoutProps {
   readonly activePath?: string
   readonly linkComponent?: NavigationLinkComponent
   readonly children: ReactNode
-  readonly className?: string
-  readonly contentClassName?: string
 }
 
 const WorkspacePageActionsContext = createContext<HTMLElement | null>(null)
@@ -102,8 +100,6 @@ function WorkspaceLayoutView(props: WorkspaceLayoutViewProps): ReactNode {
     resolvedActivePath,
     linkComponent = RouterNavigationLink,
     children,
-    className,
-    contentClassName,
   } = props
   const t = useTranslate(messages)
   const Link = linkComponent
@@ -114,7 +110,7 @@ function WorkspaceLayoutView(props: WorkspaceLayoutViewProps): ReactNode {
   return (
     <BreadcrumbProvider>
       <WorkspacePageActionsContext.Provider value={pageActionsTarget}>
-        <div className={mergeClassNames('flex min-h-dvh min-w-0 flex-col bg-(--cf-surface-recessed)', className)}>
+        <div className="flex min-h-dvh min-w-0 flex-col bg-(--cf-surface-recessed)">
           <header className="sticky top-0 z-30 bg-(--cf-surface-recessed)/95 backdrop-blur">
             <div className="flex h-14 items-center gap-3 px-4 sm:px-6">
               <Link to={brandHref} className={BRAND_LINK_CLASS}>
@@ -185,7 +181,7 @@ function WorkspaceLayoutView(props: WorkspaceLayoutViewProps): ReactNode {
                     />
                   </div>
                 )}
-                <div className={mergeClassNames('flex min-w-0 flex-1 flex-col gap-(--layout-content-gap)', contentClassName)}>
+                <div className="flex min-w-0 flex-1 flex-col gap-(--layout-content-gap)">
                   {children}
                 </div>
               </div>

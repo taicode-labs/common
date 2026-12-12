@@ -8,11 +8,27 @@ import Fuse from 'fuse.js'
 export interface FuzzyCandidate<T> {
   readonly item: T
   readonly text: string
+  /**
+   * 单独参与确定性排序的字段（如显示名、slug、描述）。
+   *
+   * 只给一个拼好的 `text` 时，「GPT-4o」和「gpt-4o-mini」都会命中包含关系，
+   * 无法区分哪个是精确命中。把字段拆开可以稳定地把完全匹配放在最前面。
+   */
+  readonly fields?: readonly string[]
   readonly weight?: number
 }
 
 function normalize(value: string): string {
   return value.trim().toLocaleLowerCase().replace(/\s+/g, '')
+}
+
+/** 单字段命中等级：完全相同 0，前缀 0.04，包含 0.12；未命中返回 undefined */
+function fieldScore(field: string, keyword: string): number | undefined {
+  const normalized = normalize(field)
+  if (normalized === keyword) return 0
+  if (normalized.startsWith(keyword)) return 0.04
+  if (normalized.includes(keyword)) return 0.12
+  return undefined
 }
 
 /**
@@ -36,16 +52,14 @@ export function createFuzzySearch<T>(candidates: readonly FuzzyCandidate<T>[]) {
 
     const scored = new Map<T, number>()
     for (const result of fuse.search(query.trim())) {
-      const text = normalize(result.item.text)
-      const base = result.score ?? 1
-      const exact = text === keyword
-        ? 0
-        : text.startsWith(keyword)
-          ? Math.min(base, 0.05)
-          : text.includes(keyword)
-            ? Math.min(base, 0.15)
-            : base
-      const rank = exact / Math.max(result.item.weight ?? 1, 0.01)
+      let best: number | undefined
+      for (const field of result.item.fields ?? []) {
+        const score = fieldScore(field, keyword)
+        if (score !== undefined && (best === undefined || score < best)) best = score
+      }
+      const fallback = fieldScore(result.item.text, keyword)
+      if (fallback !== undefined && (best === undefined || fallback < best)) best = fallback
+      const rank = (best ?? result.score ?? 1) / Math.max(result.item.weight ?? 1, 0.01)
       const previous = scored.get(result.item.item)
       if (previous === undefined || rank < previous) scored.set(result.item.item, rank)
     }
