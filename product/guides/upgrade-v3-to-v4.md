@@ -232,11 +232,13 @@ pnpm add @taicode/common-web@beta @taicode/common-server@beta @taicode/common-ba
 
 ### 3.2 清理不再需要的依赖
 
-web 迁移完成后通常可以删除：
+4.x 把装配和 UI 实现收进 common，应用只保留自己直接 import 的包。迁移完成后应删除：
 
-- `mobx`
-- `mobx-react-lite`
-- `@needle-di/core`
+- 旧状态层：`mobx`、`mobx-react-lite`、`@needle-di/core`；
+- common-web 的内部实现依赖：`radix-ui` 及各个 `@radix-ui/*`、`class-variance-authority`、`clsx`、`tailwind-merge`、`sonner`、`cmdk`、`vaul`、`react-day-picker`、`embla-carousel-react`、`input-otp`、`react-resizable-panels`、`@tanstack/react-table`、`@base-ui/react`、`next-themes`、`shadcn`、`web-vitals`；
+- 共享包内部工具的孤立类型包，例如 `@types/jsoneditor`。
+
+应用源码确实直接 import 的包（`recharts`、`lucide-react`、`react-hook-form`、`zod`、`dayjs` 等）仍要保留。`tailwindcss`、`vite-plugin-svgr` 这类只参与构建的包放到 `devDependencies`。
 
 server 迁移完成后通常可以删除业务仓里仅为旧装配服务的：
 
@@ -246,6 +248,7 @@ server 迁移完成后通常可以删除业务仓里仅为旧装配服务的：
 - 旧的模块组装类型和兼容文件。
 
 删除依赖前先完成 import 清点，避免把业务自己仍在使用的包误删。
+完整规则、归属表和验收标准见[应用依赖治理](./app-dependencies.md)。
 
 ### 3.3 建立迁移基线
 

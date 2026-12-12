@@ -14,6 +14,17 @@
 - **业务只做适配，不复制实现。** 当一个业务组件和另一个产品重复时，把实现下沉到
   common，业务侧保留一个薄适配（映射 props / 提供领域 loader）。
 
+## 依赖归属
+
+**依赖跟着 import 走。** 应用只声明自己源码、构建配置直接使用的包，以及
+`react` / `react-dom` / `fastify` 这类必须由宿主提供的 peer。`common-web` /
+`common-server` 的内部实现依赖（Radix、`clsx`、`tailwind-merge`、`sonner`、
+`cmdk` 等）由共享包自己声明，业务应用不重复安装；应用确实直接 import 某个包时，
+再在应用里单独声明。
+
+完整判定规则、归属表和迁移步骤见
+[应用依赖治理](../guides/app-dependencies.md)。
+
 ## Base
 
 `@taicode/common-base` 提供缓存、错误处理、日志、事件和流程控制等跨运行环境工具，

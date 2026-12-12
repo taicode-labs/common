@@ -33,6 +33,7 @@ product/
 | --- | --- |
 | [`guides/upgrade-v3-to-v4.md`](./guides/upgrade-v3-to-v4.md) | 3.x 到 4.x 的架构变化、迁移顺序、API 对照与验收 |
 | [`guides/server-development.md`](./guides/server-development.md) | `defineServer` 应用开发、常见坑与仓迁移实录 |
+| [`guides/app-dependencies.md`](./guides/app-dependencies.md) | 应用侧依赖归属：哪些必须自装、哪些由 common 承担 |
 
 ## 维护规则
 
