@@ -149,6 +149,8 @@ path、`operationId`、SDK 方法名、权限标识和响应结构变更时，�
 
 优先使用能保持稳定顺序的 cursor 分页处理可变化数据集。page/size 适合结果规模受控且允许页间漂移的场景。无论哪种方式，都要测试空集合、最后一页、重复记录、删除记录和边界 size。
 
+当数据量庞大到精确 `count` 本身不可接受时，使用 `cursorQueryParamsSchema` + `cursorQueryResultSchema`：请求为 `{ filter, paging: { size, cursor? }, sort? }`，返回为 `{ list, next }`。`next` 本身就是下一批游标，`next: null` 表示到底；不额外返回 `hasMore` 之类的重复字段。服务端必须以稳定排序和唯一 tie-breaker 生成游标，分页切片统一走 `queryCursorPage`（内部 `LIMIT size + 1` 探测，业务不要自己多取或多算），前端固定使用“加载更多”，不得显示页码或总数。
+
 ## 写操作、幂等和并发
 
 - 创建资源应说明重复请求是返回已有资源、返回冲突，还是创建多个资源；高风险操作使用幂等键并定义键的有效期和作用域。

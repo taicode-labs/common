@@ -64,7 +64,12 @@ export function queryParamsSchema<F extends ZodType, E extends ZodEnum>(f: F, e?
 
 /**
  * 查询结果 Schema
- * 用于定义分页查询的返回结果结构
+ * 用于定义分页查询的返回结果结构。
+ *
+ * `total` 必须是精确总数：数据量大到 `count` 不可接受的集合不要用这个工厂，
+ * 改用 `cursorQueryParamsSchema` + `cursorQueryResultSchema`（不返回 `total`）。
+ * 不要用 `-1`、`null` 之类的哨兵值表达「总数未知」——那会让调用方无法区分
+ * 「真的没有数据」和「没数」。
  * @param t - 数据项的类型
  * @returns 包含总数和数据列表的 Schema
  */
@@ -72,6 +77,50 @@ export function queryResultSchema<T extends ZodType>(t: T) {
   return z.object({
     total: z.number().describe('数据总数'),
     list: z.array(t).describe('数据列表')
+  })
+}
+
+/**
+ * 游标分页参数 Schema
+ *
+ * 用于数据量庞大、无法承受 `count` 的集合。调用方不传 `cursor` 表示加载第一批，
+ * 之后原样回传上一批结果里的 `next`。
+ */
+export function cursorPagingSchema() {
+  return z.object({
+    size: z.number().min(1).max(100).describe('每次加载的数据量，1-100 条'),
+    cursor: z.string().min(1).optional().describe('上一批返回的 next；首次加载省略')
+  })
+}
+
+/**
+ * 游标查询请求体 Schema
+ *
+ * 返回契约为 `cursorQueryResultSchema`；请求里没有页码，返回里没有 `total`。
+ * 由服务端用稳定排序（含唯一 tie-breaker）保证批次之间不重不漏。
+ */
+export function cursorQueryParamsSchema<F extends ZodType, E extends ZodEnum>(f: F, e?: E) {
+  // 排序决定游标语义，一律允许省略：服务端必须自带稳定的默认排序（含唯一 tie-breaker）。
+  const sort = e ? sortSchema(e).optional() : z.undefined().optional()
+
+  return z.object({
+    filter: f.describe('过滤条件'),
+    paging: cursorPagingSchema().describe('游标分页参数'),
+    sort: sort.describe('排序条件；省略时由服务端固定稳定排序')
+  })
+}
+
+/**
+ * 游标查询结果 Schema
+ *
+ * 不提供 `total`：需要精确总数的集合必须继续使用 `queryResultSchema`。
+ * `next` 就是下一批游标：为 `null` 表示已经到底，调用方不得再请求下一批。
+ * 只保留这一个字段，避免 `hasMore` + `cursor` 两个来源出现不一致。
+ */
+export function cursorQueryResultSchema<T extends ZodType>(t: T) {
+  return z.object({
+    list: z.array(t).describe('本批数据列表'),
+    next: z.string().nullable().describe('下一批的游标；null 表示已经到底')
   })
 }
 

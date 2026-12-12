@@ -87,6 +87,34 @@ describe('DataTable responsive action column', () => {
   })
 })
 
+describe('DataTable header drag handle', () => {
+  const numericColumns: readonly DataTableColumn<Row>[] = [
+    {
+      key: 'latency',
+      header: '延时',
+      align: 'right',
+      sortValue: row => row.name,
+      cell: row => row.name,
+    },
+  ]
+
+  it('拖拽手柄脱离文档流，右对齐表头不再被占位挤压', () => {
+    const { container } = render(
+      <DataTable
+        columns={numericColumns}
+        rows={rows}
+        rowKey={row => row.id}
+        storageKey="test.drag-handle.align-right"
+      />,
+    )
+
+    const handle = container.querySelector('.lucide-grip-vertical')
+    expect(handle).not.toBeNull()
+    expect(handle).toHaveClass('absolute', 'pointer-events-none', 'left-0.5')
+    expect(handle).not.toHaveClass('shrink-0')
+  })
+})
+
 interface SelectionRow {
   readonly id: string
   readonly name: string

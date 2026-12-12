@@ -1053,7 +1053,10 @@ export function DataTable<T>(props: DataTableProps<T>) {
                     )}
                     {draggable && (
                       <GripVerticalIcon
-                        className="size-3 shrink-0 cursor-grab text-muted-foreground/35 opacity-0 transition-opacity group-hover/head:opacity-100"
+                        className={mergeClassNames(
+                          'pointer-events-none absolute top-1/2 size-3 -translate-y-1/2 cursor-grab text-muted-foreground/35 opacity-0 transition-opacity group-hover/head:opacity-100',
+                          column.align === 'right' ? 'left-0.5' : 'right-0.5',
+                        )}
                         aria-hidden="true"
                       />
                     )}

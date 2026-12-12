@@ -28,7 +28,7 @@ export interface LoadMoreLabels {
 export interface LoadMoreProps {
   /** 已经累计加载的条数，不是总数 */
   readonly loaded: number
-  /** 服务端返回的 `nextCursor !== null` */
+  /** 服务端返回的 `next !== null` */
   readonly hasMore: boolean
   readonly loading?: boolean
   readonly onLoadMore: () => void

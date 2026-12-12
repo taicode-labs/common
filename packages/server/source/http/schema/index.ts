@@ -13,6 +13,9 @@
 // 业务侧永远只需要整条 `responseSchema`——放出来只会让人写出「只有 200 一个键」的半截响应。
 
 export {
+  cursorPagingSchema,
+  cursorQueryParamsSchema,
+  cursorQueryResultSchema,
   fuzzQueryParamsSchema,
   fuzzQueryResultSchema,
   listParamsSchema,
@@ -26,6 +29,17 @@ export {
   statisticQueryParamsSchema,
   statisticQueryResultSchema,
 } from './query.js'
+
+export {
+  decodeCursor,
+  decodeCursorId,
+  decodeCursorPayload,
+  encodeCursor,
+  InvalidCursorError,
+  queryCursorPage,
+  toCursorPage,
+} from './cursor.js'
+export type { CursorPayload } from './cursor.js'
 
 export { responseSchema } from './response.js'
 

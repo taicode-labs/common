@@ -147,6 +147,7 @@ previewEmailTemplateWithContent -> /email/template/preview
 | --- | --- | --- | --- |
 | `list` | 无业务请求体；固定集合不需要 `listParamsSchema` | `listResultSchema(item)` | 小型固定集合、字典、当前用户的完整资源集合 |
 | `query` | `queryParamsSchema(filter, sort?, options?)` | `queryResultSchema(item)` | 常规分页、过滤、排序 |
+| `query` + `cursor` paging | `cursorQueryParamsSchema(filter, sort?, options?)` | `cursorQueryResultSchema(item)` | 数据量庞大、无法承受 `count` 的集合；Web 使用加载更多 |
 | `search` | `fuzzQueryParamsSchema(keyword, sort?)` | `fuzzQueryResultSchema(item)` 或 `queryResultSchema(item)` | 关键词模糊检索 |
 | `query` + `range` qualifier | `rangeQueryParamsSchema(filter, sort?)` | `rangeQueryResultSchema(item)` | 时间范围序列；动作仍是 `query` |
 | `query` + `statistic` qualifier | `statisticQueryParamsSchema(filter)` | `statisticQueryResultSchema(item)` | 按分钟/小时/天等粒度聚合；动作仍是 `query` |
@@ -157,6 +158,14 @@ previewEmailTemplateWithContent -> /email/template/preview
 
 - `list` 的集合由上下文固定，调用方不能改变筛选、分页和排序；
 - `query` 的集合由调用方通过 `filter`、`paging`、`sort` 选择，即使某次请求恰好没有实际过滤条件，也不能把标准 query 接口改名为 list。
+
+`queryResultSchema` 与 `cursorQueryResultSchema` 的区别是分页协议本身：
+
+- `queryResultSchema` 返回 `{ total, list }`，要求服务端能承担精确 `count`；
+- `cursorQueryResultSchema` 返回 `{ list, next }`，不提供 `total`；首次请求省略 `cursor`，之后原样回传上一批的 `next`，`next: null` 表示已到底；
+- 只有数据量庞大、`count` 本身成为主要成本时才使用游标信封。禁止返回 `total: -1`、`total: null` 或其他哨兵值伪装“分页结果”；
+- 游标接口必须使用稳定排序并提供唯一 tie-breaker（例如 `createdTime desc, id desc`）；游标是不透明字符串，客户端不得解析；
+- 游标接口的 Web 呈现固定为“加载更多”，不得渲染页码、总页数或“共 N 条”。
 
 时间范围和统计查询是 `query` 的变体，不是新动词。不要发明 `trend`、`stats`、`overview`、`range` 作为第一个动作词；把它们放在资源或 qualifier 上。
 
@@ -174,6 +183,7 @@ previewEmailTemplateWithContent -> /email/template/preview
 ### 3.4 禁止和歧义用法
 
 - 禁止用 `list` 承载分页、业务过滤或关键词搜索；改名为 `query` 或 `search`。
+- 禁止在不可计数的集合上伪造 `total`；改用 `cursorQueryParamsSchema` / `cursorQueryResultSchema`。
 - 禁止用 `query` 表示权限校验、健康检查或“检查是否存在”；使用 `verify` / `check` / `get`。
 - 禁止用 `get` 执行会改变状态的读取；会写已读时间的操作使用 `read`。
 - 禁止用 `update` 表示“设置某个明确值”；使用 `set`。

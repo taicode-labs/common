@@ -239,7 +239,7 @@ sidebar、header 与导航片段使用 `ManageSidebar`、`ManageHeader`、
 | B18 | 导航与面包屑中的每一级路由都必须按当前语言解析；存在对应 locale key 时禁止回退展示 URL slug | `RouteBreadcrumb`、路由定义 |
 | B19 | 表格列拖拽手柄固定在表头右侧并保留占位，不能因 hover 出现/消失挤动表头内容；放置目标必须有清楚的底色，并按插入方向显示左侧或右侧指示条 | `DataTable` |
 | B20 | 页面级筛选条件必须由路由 search schema 声明，页面通过类型安全的 `search` / `updateSearch` 读写；`search` 与 `updateSearch` 一并作为 props 传入筛选组件，组件不得自行维护第二份权威筛选状态。服务端分页列表不得用仅过滤当前页的表格内搜索伪装成全量搜索 | 路由定义、`RoutePageProps`、`FilterBar`、`DataTable` |
-| B20.1 | 服务端返回 `{ list, nextCursor }` 的游标列表固定使用“加载更多”：页脚只显示已加载条数、加载状态和结束状态，禁止渲染页码、总页数或伪造总数；筛选、排序变化时必须清空已加载数据并从首批重新开始 | `DataTable.footer`、`LoadMore`、路由 search |
+| B20.1 | 服务端返回 `{ list, next }` 的游标列表固定使用“加载更多”：页脚只显示已加载条数、加载状态和结束状态，禁止渲染页码、总页数或伪造总数；筛选、排序变化时必须清空已加载数据并从首批重新开始 | `DataTable.footer`、`LoadMore`、路由 search |
 | B21 | 页面级筛选与页面动作共用 `ManageContent` 顶部一行：筛选占用剩余宽度，刷新、清理、新建等动作在右侧对齐；桌面端禁止拆成两条独立工具带。移动端只在空间不足时换行，且动作组仍靠右 | `ManageContent`、`FilterBar` |
 | B22 | 主题切换内置：明暗走 `useTheme()` / `ThemeSwitcher`，产品色板走 `useColorTheme()` / `ColorThemeSwitcher`；业务不得自建 `data-theme` / `data-palette` 机制，也不得在组件里写死品牌色 | 内核 Provider、`styles.css` token |
 | B23 | 业务仓库不得自建基础组件：缺的组件先补到 common，再回业务页面替换 | common `ui/` 与 `components/` |
