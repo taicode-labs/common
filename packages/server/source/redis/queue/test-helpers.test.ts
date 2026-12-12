@@ -299,20 +299,14 @@ describe.skipIf(REDIS_URL === '')('Redis Queue Test Helpers', () => {
       await consumer.connect()
 
       // 添加 1000 个任务
-      const startAdd = Date.now()
       const data = Array.from({ length: 1000 }, (_, i) => ({ index: i }))
       const taskIds = (await provider.enqueue(data)) as unknown as string[]
-      const addTime = Date.now() - startAdd
 
       // 立即派发所有任务
-      const startDispatch = Date.now()
       await dispatchQueueTask(consumer, taskIds)
-      const dispatchTime = Date.now() - startDispatch
 
       // 验证处理完成
       expect(processedCount).toBe(1000)
-
-      console.log(`Performance test: Add ${addTime}ms, Dispatch ${dispatchTime}ms`)
 
       provider.disconnect()
       await consumer.disconnect()
@@ -770,18 +764,12 @@ describe.skipIf(REDIS_URL === '')('Redis Queue Test Helpers', () => {
       await provider.connect()
       await consumer.connect()
 
-      const startAdd = Date.now()
       const data = Array.from({ length: 1000 }, (_, i) => ({ index: i }))
       const taskIds = (await provider.enqueue(data)) as unknown as string[]
-      const addTime = Date.now() - startAdd
 
-      const startDispatch = Date.now()
       await dispatchQueueTask(consumer, taskIds)
-      const dispatchTime = Date.now() - startDispatch
 
       expect(processedCount).toBe(1000)
-
-      console.log(`Performance test: Add ${addTime}ms, Dispatch ${dispatchTime}ms`)
 
       await clearQueue(consumer)
       provider.disconnect()

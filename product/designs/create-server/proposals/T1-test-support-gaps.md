@@ -1,6 +1,6 @@
 # 测试支撑能力缺口（T1，已落地）
 
-> 前置：`design.md` §7（测试支撑）、`research/H-release-migration.md`（历史证据）。
+> 前置：`design.md` §7（测试支撑）。
 > 来源：2026-11-04 四仓测试脚手架审计（`account/product/server-test-hygiene-audit.md`）。
 > 状态：**已裁定并已实现**——`createTestServer` / `reprovision()` / `reset()` 已落地，现行契约以 `design.md` §7 为准；本文保留逐条裁定理由与尚未落地的部分（§7 交付项）。
 > **2026-11-04 复核后修订（三处方向性修正）**：① 撤销 `syncTestSchemaStructure`（结构归 npm script，§2.3）；② 撤销 `resetTestData()`（重置只留 `reprovision()` 一条路，§4）；③ `signIn()`/`signOut()` 直接打**真实登录/登出路由 + 真实账号密码**，不设 `defineTestAuth` 适配层（§6.3）。

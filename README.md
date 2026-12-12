@@ -27,8 +27,8 @@
 | 包名 | 描述 | 适用环境 | 主要功能 | 版本 |
 |------|------|----------|----------|------|
 | [@taicode/common-base](./packages/base) | 基础工具库 | 浏览器 / Node.js | 防抖/节流、缓存、错误处理、日志、事件、模块图内核、setup 契约等 | `4.0.0-beta.113` |
-| [@taicode/common-web](./packages/web) | Web 专用工具库 | 浏览器 | 模块内核、shadcn 原语、业务组件、Hooks、Web API 封装 | `4.0.0-beta.125` |
-| [@taicode/common-server](./packages/server) | 服务端框架 | Node.js | 单元装配、路由与 OpenAPI、Redis 队列、Schema 约定 | `4.0.0-beta.113` |
+| [@taicode/common-web](./packages/web) | Web 专用工具库 | 浏览器 | 模块内核、shadcn 原语、业务组件、Hooks、Web API 封装 | `4.0.0-beta.129` |
+| [@taicode/common-server](./packages/server) | 服务端框架 | Node.js | 单元装配、路由与 OpenAPI、Redis 队列、Schema 约定 | `4.0.0-beta.129` |
 
 开发态各包版本以各自的 `package.json` 为准，可能不一致；创建 GitHub Release 前必须把三个公开包对齐到同一版本，并由一个 Release 一起发布。npm 上的稳定版 `latest` 目前是 `3.8.0`。
 
@@ -105,7 +105,7 @@ Node.js 服务端框架，核心是「声明有哪些单元 + 路由」，再由
 pnpm add @taicode/common-base@beta @taicode/common-server@beta @taicode/common-web@beta
 
 # 或锁定仓库当前 web 版本（base / server 以各自 package.json 为准）
-npm install @taicode/common-web@4.0.0-beta.125
+npm install @taicode/common-web@4.0.0-beta.129
 ```
 
 `@taicode/common-base` 是 web / server 的 peer 依赖，用 web 或 server 时要一起装。
@@ -304,10 +304,11 @@ const document = await generateOpenApi(server)
 - **server**：从「Fastify 插件 / 自建 app.ts」改为 `defineServer` 声明单元 + `defineRouter` 声明路由，内置 auth / CORS / cookie / 信封 / OpenAPI
 - **web**：从扁平路由与 Provider 改为模块内核（`defineWeb` / `defineStore` / `defineClient` / `defineService`）+ 路由 v2（`defineRoute` / `defineGuard` / `defineSearch`），顶层导出按能力域拆分、`exports` 逐条显式化
 
-迁移正文只维护在一处，这里不复述，直接看指南：
+完整的设计思想、迁移顺序、逐项 API 对照和验收清单见正式升级指南；服务端与 Web 内核文档作为技术附录：
 
 | 场景 | 指南 |
 |------|------|
+| **3.x 升级 4.x（先读）** | [`product/guides/upgrade-v3-to-v4.md`](./product/guides/upgrade-v3-to-v4.md) |
 | 服务端迁移（顺序、能力接管、常见坑） | [`product/designs/create-server/guide.md`](./product/designs/create-server/guide.md)（§12 迁移顺序、§13 常见坑） |
 | Web 内核与迁移步骤 | [`packages/web/docs/module-kernel.md`](./packages/web/docs/module-kernel.md) §10（迁移方案）；§9 是 4.x 公共 API 变更清单 |
 
@@ -403,7 +404,6 @@ common/
 ├── product/                  # 产品与设计文档
 │   ├── designs/              # 设计文档（create-server/ 等）
 │   ├── features/             # 能力规格（包边界、operationId……）
-│   ├── plans/ research/ roadmaps/
 │   └── README.md
 ├── scripts/
 │   └── release.sh            # 校验版本一致性并创建 GitHub Release
@@ -448,8 +448,8 @@ pnpm run demo        # 先 build，再用 node 直接跑 demo/main.ts
 | 包 | 仓库当前版本 | 稳定版 `latest` |
 |---|------|------|
 | common-base | `4.0.0-beta.113` | `3.8.0` |
-| common-web | `4.0.0-beta.125` | `3.8.0` |
-| common-server | `4.0.0-beta.113` | `3.8.0` |
+| common-web | `4.0.0-beta.129` | `3.8.0` |
+| common-server | `4.0.0-beta.129` | `3.8.0` |
 
 ### 发布流程
 
@@ -500,6 +500,7 @@ gh release create v4.1.0 --target main --title "Common 4.1.0" --generate-notes
 
 ### 主要文档
 
+- [Common 3.x 升级到 4.x](./product/guides/upgrade-v3-to-v4.md) - 架构换代的设计思路、完整迁移步骤、API 对照与验收清单
 - [Common 产品设计](./product/README.md) - 共享库边界与演进路径
 - [Common 包边界](./product/features/package-boundaries.md) - base、server、web 和 skills 的职责
 - [operationId 规范](./product/features/operation-id.md) - 路由命名与权限目录校验
@@ -517,66 +518,7 @@ gh release create v4.1.0 --target main --title "Common 4.1.0" --generate-notes
 ### 子包文档
 
 - [common-base 文档](./packages/base/README.md) - 基础工具的安装与使用
-- common-web / common-server 目前没有独立 README，最新用法以 `core` / `defineServer` 的源码注释与上面两份指南为准
-
-### 主要模块说明
-
-#### common-base 主要模块
-
-| 模块 | 说明 |
-|------|------|
-| `batching-buffer` | 批处理缓冲区（`BatchingBuffer`） |
-| `catch` | 错误捕获工具（`catchIt`，返回 `{ value, error, isError() }`） |
-| `color` | 颜色处理工具 |
-| `debounce` | 防抖（装饰器 `debounce`，普通函数 `debounceFn`） |
-| `throttle` | 节流（装饰器 `throttle`，普通函数 `throttleFn`） |
-| `disposer` | 资源释放管理（`Disposer`） |
-| `error` | 错误类型（`UserError` / `SystemError`，支持 `.define()` / `.is()`） |
-| `event-emitter` | 事件发射器（`EventEmitter`） |
-| `flow-queue` | 流程队列（`FlowQueue`） |
-| `logger` | 日志工具（`Logger` / `logger`） |
-| `lru-cache` | LRU 缓存（`LruCache`） |
-| `ttl-cache` | TTL 缓存（`TtlCache`） |
-| `ring-cache` | 环形缓存（`RingCache`） |
-| `module` | 模块图内核（`defineLayerPolicy` / `planModules` / `runModules`） |
-| `setup` | setup 契约与纯函数（manifest、检查结果、issue 路径、默认值、本地校验、规范化指纹） |
-| `service` | 服务基类（`Service`） |
-| `number/object/string` | 辅助工具函数 |
-
-#### common-web 主要模块
-
-| 子路径 | 说明 |
-|------|------|
-| `core` | 模块内核与路由 v2（`defineWeb` / `defineWebShell` / `defineStore` / `defineClient` / `defineService` / `defineRoute` / `defineGuard` / `defineSearch`、`useCore` / `useServiceState` / `useNavigate` / `Link`） |
-| `styles.css` | 对外样式入口（Tailwind v4） |
-| `ui` | shadcn UI 原语 |
-| `components/loading-button` | 带加载状态的按钮 |
-| `components/filter-bar` | 聚合条件筛选条 |
-| `components/page-state` / `components/pagination` / `components/list-actions` | 列表页常用块 |
-| `components/data-table` / `components/form-dialog` / `components/json-view` | 通用表格、表单弹窗、JSON 查看 |
-| `components/header-user-menu` / `components/manage-sidebar-user-menu` | 两种用户菜单；管理后台入口由 `auth.hasManagePermission` 驱动并内置在菜单内部 |
-| `features/signin` | 基于应用级 `auth.signin` 的 `useSignin()`；登录弹窗由根运行时自动挂载，业务不再手动组装 |
-| `features/setup` | 由 manifest 驱动的初始化 / 配置页、`SetupTemplate` 骨架与 `useSetupCheck` 状态机 |
-| `features/confirm-dialog` / `features/input-confirm` | 确认交互；输入确认 Provider 由根运行时自动挂载 |
-| `core` auth / `services/cached-fetch` | 登录态、用户、权限快照与管理入口判定 / 可订阅状态服务 |
-| `hooks/use-loading` / `hooks/use-mobile` / `hooks/use-offline` | 常用 Hook |
-| `utils/cache-api` / `utils/side-cache` | 浏览器缓存封装 |
-| `layout/workspace` / `layout/manage` | 用户工作区 / 管理端外壳 |
-
-已移除：`ServiceProvider` / `useService` / `useLocalService`、`useObserver` 与 MobX 依赖（改用 `defineService` + `useServiceState`）、Catalyst 组件（改用 `ui` 原语）。
-
-#### common-server 主要模块
-
-| 子路径 / 导出 | 说明 |
-|------|------|
-| `defineServer` / `definePlugin` | 服务定义：单元槽位 + 路由 + 插件 |
-| `defineStore` / `defineConfig` / `defineClient` / `defineService` | 四层单元（`defineConfig.from` 只声明值从哪来） |
-| `defineRouter` / `created` / `raw` | 路由声明与响应构造 |
-| `startServer` / `refreshConfig` / `generateOpenApi` | 进程入口、配置手动刷新、构建期出文档 |
-| `createTestServer` / `silentLogger` | 测试装配 |
-| `@taicode/common-server/schema` | zod 形状约定（分页 / 排序 / 列表 / 区间 / 统计 / 模糊查询、`responseSchema`、setup check / manifest schema） |
-| `@taicode/common-server/redis` | `redisStore`、`RedisCache`、`createRedisClient` |
-| `@taicode/common-server/redis-queue` | `RedisQueueProvider` / `RedisQueueConsumer` / `RedisQueueBatchConsumer`、`defineRedisQueue*` |
+- common-web / common-server 目前没有独立 README，最新用法以 `core` / `defineServer` 的源码注释与上述正式指南、技术文档为准
 
 ## 🤝 贡献
 
@@ -633,23 +575,11 @@ feat(server): defineRouter 支持 rateLimit 规则
 test(base): 为 debounce 添加单元测试
 ```
 
-## 📊 历史：3.x 迁移（已完成）
-
-3.x 移除了全部 Catalyst 组件、改用 shadcn UI，三个业务项目已全量迁移完成：
-
-| 项目 | 状态 | 完成时间 |
-|------|------|----------|
-| Release | ✅ 完成 | 2026-02-09 |
-| Account | ✅ 完成 | 2026-02-07 |
-| Expense | ✅ 完成 | 2026-02-10 |
-
-技术结果：移除 27 个 Catalyst 组件、改用 shadcn UI（基于 Radix UI）、视觉风格统一。4.x 在此基础上把 web 换成模块内核与路由 v2。
-
 ## 📄 许可证
 
-MIT
+ISC
 
 ---
 
-**更新时间**: 2026-12-11
-**当前版本**: common-base `4.0.0-beta.113`｜common-web `4.0.0-beta.125`｜common-server `4.0.0-beta.113`｜稳定版 `3.8.0`（`latest`）
+**更新时间**: 2026-12-12
+**当前版本**: common-base `4.0.0-beta.113`｜common-web `4.0.0-beta.129`｜common-server `4.0.0-beta.129`｜稳定版 `3.8.0`（`latest`）

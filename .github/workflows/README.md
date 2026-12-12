@@ -51,8 +51,8 @@
 使用 `./scripts/release.sh` 脚本自动创建 Release 并触发发布：
 
 ```bash
-# 一次发布三个包的 v3.2.0
-./scripts/release.sh 3.2.0
+# 一次发布三个包的同一个版本（预发布用 beta 后缀）
+./scripts/release.sh 4.0.0-beta.N
 ```
 
 或者手动在 GitHub 上创建 Release：
@@ -88,29 +88,30 @@
 
 ### 自动发布流程
 
-1. **统一更新三个公开包的版本号**
+1. **统一更新三个公开包的版本号**（下例以 `4.0.0-beta.N` 为例）
 
    ```bash
-   pnpm version 3.2.0 --no-git-tag-version --filter @taicode/common-base
-   pnpm version 3.2.0 --no-git-tag-version --filter @taicode/common-web
-   pnpm version 3.2.0 --no-git-tag-version --filter @taicode/common-server
+   pnpm version 4.0.0-beta.N --no-git-tag-version --filter @taicode/common-base
+   pnpm version 4.0.0-beta.N --no-git-tag-version --filter @taicode/common-web
+   pnpm version 4.0.0-beta.N --no-git-tag-version --filter @taicode/common-server
    ```
 
 2. **提交更改**
 
    ```bash
    git add packages/*/package.json
-   git commit -m "chore(release): v3.2.0"
+   git commit -m "chore(release): 4.0.0-beta.N"
    git push origin main
    ```
 
 3. **创建 GitHub Release**
 
    ```bash
-   ./scripts/release.sh 3.2.0
+   ./scripts/release.sh 4.0.0-beta.N
    ```
 
-GitHub Actions 在 Release 发布后通过 OIDC 发布三个包。
+GitHub Actions 在 Release 发布后通过 OIDC 发布三个包。带预发布后缀的版本会发到
+对应的 dist-tag（例如 `4.0.0-beta.N` → `beta`），不会改动 `latest`。
 
 ## 注意事项
 

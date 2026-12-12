@@ -10,11 +10,10 @@ SSR / SSG 的首屏渲染已落地：`renderWeb(app, { url, env, headers?, signa
 尚未实现。`ready` 生命周期阶段已落地（首次 React 提交后执行、不阻塞首屏，失败进
 `handle.readyErrors`）；类型化导航已落地，`WebApp` 透传 `Routes` 仍待做（5.13.9）。
 
-关联分支：`feat/web-module-kernel`（本仓库）、`feat/kernel-pilot`（notice 试点）。
-notice 试点中发现的契约缺口（client 注入、异步查询、错误策略、SSR 脱水等）单独记录在
-`notice-feedback.md`（C1–C9），本文不重复。
+实现状态以 `packages/web/source/core/` 与对应测试为准；本文描述契约与设计理由。
+notice 试点中确认的 client 注入、异步查询、错误策略等结论已并入第 1 节决策表。
 
-最后更新：2026-11-27。
+最后更新：2026-12-12。
 
 > 阅读顺序：先看第 1 节决策摘要和第 3 节能力清单，确认方向；实现按第 12 节阶段推进；
 > 第 13 节是需要拍板的开放项。
@@ -46,8 +45,7 @@ notice 试点中发现的契约缺口（client 注入、异步查询、错误策
 | 21 | 异步查询 | 不新增内核层：`services/cached-fetch` 提供 `CachedFetchService` 基类，service 按需继承 | TTL、并发合并与迟到请求保护可复用，内核契约仍只有 `subscribe` / `snapshot` |
 | 22 | store 可选 | 单点持久化直接用 `platform.storage`；需要共享、前缀 / TTL / 命名规范时才封装 store | 不为一次读写强加一个模块 |
 
-> 18–22 是 2026-11-28 按 notice 试点反馈确认的方向（`notice-feedback.md` C1 / C3 / C4 /
-> C6 / C7 / C9）。其中 18 / 19 / 20 已实现（client 的 `ctx.fetch` 输入、service 读 `env`
+> 18–22 是按 notice 试点反馈确认的方向。其中 18 / 19 / 20 已实现（client 的 `ctx.fetch` 输入、service 读 `env`
 > 与 `DefinitionEnv` 合并、`defineWeb` 的 `onError` 应用级错误策略）；21 由
 > `services/cached-fetch` 落地；22 是使用约定，无需额外实现。落地以代码为准。
 
@@ -2408,7 +2406,7 @@ const page = `<!doctype html><html><head>
 
 - 客户端注水：宿主拿到 HTML 后仍在客户端 `mountWebApp` 重新装配；loader 数据与 service
   快照还没有脱水通道，首屏数据会在客户端再取一次。已定：支持 SSR 不等于必须现在接入
-  注水，本项不作为当前阶段目标（`notice-feedback.md` C5），需求出现时再定义 `dehydrated`
+  注水，本项不作为当前阶段目标，需求出现时再定义 `dehydrated`
   契约；现有骨架与接口保留。
 - 重定向与状态码：守卫 / loader 的服务端重定向按普通渲染处理；`{ status, headers }`
   的返回、302 / 308 由后续版本补齐。

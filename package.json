@@ -1,9 +1,9 @@
 {
   "name": "@taicode/common",
-  "version": "3.2.0",
-  "description": "",
+  "version": "0.0.0",
+  "description": "Taicode common base, web, and server packages",
   "type": "module",
-  "private": false,
+  "private": true,
   "packageManager": "pnpm@12.14.0",
   "scripts": {
     "build": "turbo run build",
@@ -25,6 +25,6 @@
     "packages/base",
     "packages/server",
     "packages/skills",
-    "playground"
+    "packages/demo"
   ]
 }

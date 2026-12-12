@@ -1,6 +1,6 @@
 # 服务框架设计：定义 / 启动 / 出文档，三件事分开
 
-> 本文是**当前有效设计**，对应 `packages/server/source/core/` 的**单元模型**（`4.0.0-beta` 系列）。证据与调研在旁证目录，本文只引用、不复述：`research/{A..H}.md`、`proposals/`（索引见 `proposals/README.md`）。
+> 本文是**当前有效设计**，对应 `packages/server/source/core/` 的**单元模型**（`4.0.0-beta` 系列）。未定案的提案在 `proposals/`（索引见 `proposals/README.md`），本文只引用、不复述。
 >
 > **落地标记**（全文有效）：
 > **✅ 已实现** —— 代码里就是这个行为，可以用测试验证；
@@ -985,9 +985,9 @@ loadEnvironment({ mode: 'test' })        // .env.dev < .env < .env.local < .env.
 
 ## 11. 文档维护约定
 
-> 面向 `design.md` 本身与旁证目录（`proposals/*` / `research/*`）的维护规则，防止「已否决方案」以活规格形式残留、误导落地。
+> 面向 `design.md` 本身与 `proposals/*` 的维护规则，防止「已否决方案」以活规格形式残留、误导落地。
 
-1. **提案被否决 → 正文删规格，不留横幅糊弄**。被否决的 `proposals/*` / `research/*`：正文**不得保留任何可照着实现的规格**（类型定义、字段表、代码块、步骤清单、报错文案）。只保留三类内容：① 否决理由；② 仍然有效的现状事实对比；③ 不依赖被删概念的结论。历史由 git 保存，文档不是历史存档。已被取代的提案在头部加状态并登记进 `proposals/README.md`。
+1. **提案被否决 → 删除文件，不留存根**。被否决的 `proposals/*` 不得保留任何可照着实现的规格（类型定义、字段表、代码块、步骤清单、报错文案）；仍然有效的结论折进本文对应章节，历史由 git 保存。
 2. **已删除概念不得以活规格出现**。凡属已裁定删除者（槽位模型 `resources` / `middlewares` / `routers`、`defineResource` / `ResourceUnit` / `ResourcesView` / `ClientsView` / `Live<T>` / `ServicesShape` / `MiddlewareUnit` / `MiddlewareEntry` / `ServerConfig<R, C, CL, S, E>` / 分阶段 `ResourcesContext` / `MiddlewareContext` / `RouterContext` / `ServiceContext<R, C, CL>` / `TestServer.config` / `TestServer.resources` / `ctx.disposer` / `registerClassifyError` / 关闭八步 / `createTestServiceContext` / `ServerModule` / `ModuleAssembly` / `CoreOptions` / `DEFAULT_VERSION` / `messages` / `mapStatus` / `configure(app)` / `defaultMiddlewares` / 公共 `readConfig` / `configRefresh` 旋钮 / `dependsOn` / `cleanup()` / `createProviderAuthMiddleware` / `AccountClient` / `createPrismaDatabaseModule` / `auth` 的 `verify` / `skip` / `mapError` / `registerPermissions` / 自建路由注册表 / `routerSchema` 默认 `tags` / `@taicode/common-server/app` 子路径 / `bootServer` / `phase` / `attachServerEntry` / 旧 `permissions: { roles, grants }` 形状，等），只能以「已删除 / 已否决 / 不得声明」的**陈述**出现，**不得**出现在代码块、类型签名或表格的规格列中。
 3. **结论变更要改口径，不要双份并存**。若某结论被推翻，**直接改结论本身**并注明现行做法，不得让同一文件里旧结论与新注记并存、自相矛盾。§10.2 是唯一的「被取代」清单，只写一句话结论与指向。
 4. **落地状态必须标**。新增或改写章节时按 ✅ / 🚧 / 📋 标注；🚧 的能力不得写成现在时，📋 的内容不得作为验收依据。
