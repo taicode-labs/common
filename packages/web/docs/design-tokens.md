@@ -145,13 +145,27 @@ palette or dark mode does not require changes in each consumer.
 global quick search. The consumer owns the command list; the provider owns the
 dialog, search, keyboard navigation, focus handling, and registration lifecycle.
 
-Register app-level navigation once:
+Configure app-level navigation through `ManageLayout`:
 
 ```tsx
-<CommandPaletteProvider commands={navigationCommands}>
+<ManageLayout
+  sidebar={<AppSidebar />}
+  header={<AppHeader />}
+  commandPalette={{
+    commands: navigationCommands,
+    title: 'Command search',
+    description: 'Search pages or run page actions',
+    placeholder: 'Search pages and actions...',
+    emptyText: 'No matching pages or actions',
+    hint: 'Arrow keys to select, Enter to open, Esc to close',
+  }}
+>
   {children}
-</CommandPaletteProvider>
+</ManageLayout>
 ```
+
+`CommandPaletteProvider` is an internal implementation detail. Do not import or
+assemble it in business layouts.
 
 Register or update page-local actions from any descendant:
 
@@ -228,14 +242,15 @@ After changing tokens, verify both the stylesheet and the consuming app:
 
 ```bash
 cd common/packages/web
+VERSION="$(node -p "require('./package.json').version")"
+TGZ="taicode-common-web-${VERSION}.tgz"
 npm run typecheck
 pnpm pack:local
 
 cd ../../../notice
-cp ../common/.local-packages/taicode-common-web-4.0.0-beta.25.tgz \
-  vendor/taicode-common-web-4.0.0-beta.25.tgz
+cp "../common/.local-packages/${TGZ}" "vendor/${TGZ}"
 pnpm --dir packages/console add --save-exact --force \
-  "@taicode/common-web@file:../../vendor/taicode-common-web-4.0.0-beta.25.tgz"
+  "@taicode/common-web@file:../../vendor/${TGZ}"
 pnpm --dir packages/console build
 ```
 
@@ -245,16 +260,18 @@ Tailwind utilities. A successful CSS output should contain the generated
 
 ### Same-version replacement
 
-`pnpm add` will not overwrite an already-installed `4.0.0-beta.25` folder, even
-with `--force`. Replace the directory explicitly and clear Vite’s prebundled
-dependency cache, otherwise the browser keeps executing the previous component
-classes:
+`pnpm add` may not overwrite an already-installed same-version folder, even with
+`--force`. Read the actual version from `package.json`, replace the directory
+explicitly, and clear Vite’s prebundled dependency cache; otherwise the browser
+keeps executing the previous component classes:
 
 ```bash
 cd notice
+VERSION="$(node -p "require('../common/packages/web/package.json').version")"
+TGZ="taicode-common-web-${VERSION}.tgz"
 mv node_modules/@taicode/common-web /tmp/common-web-$(date +%s)
 mkdir -p node_modules/@taicode/common-web
-tar -xzf vendor/taicode-common-web-4.0.0-beta.25.tgz \
+tar -xzf "vendor/${TGZ}" \
   -C node_modules/@taicode/common-web --strip-components=1
 mv packages/console/node_modules/.vite /tmp/console-vite-$(date +%s)
 ```

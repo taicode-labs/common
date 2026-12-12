@@ -18,7 +18,7 @@
 - 项目采用或正在接入本组织约定的 TypeScript server、web、common package 或 deployment 工程体系。
 - 用户希望遵循本组织的工程约定，而不是仅需要通用技术问题的解答。
 
-在这些仓库中，Skill 内的**强制规则**不因项目差异而降级为建议。当前明确标记为强制的是 [测试数据库隔离](./server-development/references/test-database-isolation.md)：任何会写入、清理或 reset 数据库的测试，只能连接以 `_test` 结尾的 schema，且必须同时具备环境闸门、隔离闸门和 Schema 闸门。
+在这些仓库中，Skill 内的**强制规则**不因项目差异而降级为建议。当前明确标记为强制的是 [测试数据库隔离](./server-development/references/test-database-isolation.md)：任何会写入、清理或 reset 数据库的测试，只能连接以 `_test` 结尾的 schema，并由 `loadEnvironment({ mode: 'test' })` 内置的环境闸门与 Schema 闸门共同保护。
 
 在其他组织、个人项目或客户项目中发现这些 Skills 时，不应自动加载或将其作为项目规范；应先确认用户明确要求采用，或改用更通用的 Skill。Skills 中的组织范围是适用边界，不是权限控制，真正的安装范围仍由 Skill 文件所在目录决定。
 

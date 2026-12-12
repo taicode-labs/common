@@ -194,30 +194,25 @@ notice 里同一套「异步资源 + 加载态」被手写了五套变体：
 
 **建议**
 
-在内核（或 `common-web/services`）提供 `QueryStore` / `defineQuery`：
+在 `@taicode/common-web/services/cached-fetch` 提供可继承的查询基类：
 
 ```ts
-const providers = defineQuery({
-  name: 'email-providers',
-  uses: [noticeClient],
-  key: (search: EmailProviderSearch) => search,
-  fetch: (ctx, search, signal) => ctx.clients.notice...,
-  staleTime: 30_000,
-})
+class EmailProviderService extends CachedFetchService<
+  EmailProvider[],
+  EmailProviderSearch
+> {
+  protected fetch(search: EmailProviderSearch) {
+    return this.client.listEmailProviders(search)
+  }
+}
 ```
 
-至少要覆盖：`ensure()` / `refresh()`、inFlight 合并、`staleTime`、
-`{ data, loading, error, updatedAt }` 快照、`AbortSignal` 取消、`dispose` 释放。
-列表类再叠一层分页 / 筛选（页码、`size`、`total`、切换时保留上一页数据），这是 notice
-里重复度最高的部分。
+基类覆盖 `query()` 触发、TTL 缓存、同 key 在途去重、迟到请求保护，以及
+`{ data, loading, inited }` 快照。列表分页 / 筛选模型仍由业务 service 自己维护，内核只承诺
+`subscribe` / `snapshot`（6.1）。
 
-现成状态库（TanStack Query 等）可以接，但内核只认 `subscribe` / `snapshot`（6.1），
-需要一层适配；如果不做适配，至少把这套状态机作为可选 API 提供，别让每个应用自建。
-
-**决定（2026-11-28）**：采纳「抽成工具给 service 复用」，不作为内核模块层能力。异步资源
-状态机落在 `@taicode/common-web/services`（或 `utils`）的 `QueryStore` / `defineQuery`，
-service 在自己的 `create` 里组合它；内核仍只承诺 `subscribe` / `snapshot`。分页 / 筛选在
-同一工具上再叠一层，优先覆盖试点里重复度最高的列表场景。
+**决定（2026-11-28，后续已落地）**：采纳「抽成工具给 service 复用」，不作为内核模块层
+能力。最终实现是 `CachedFetchService`，没有引入 `QueryStore` / `defineQuery`。
 
 ## C5 SSR 有骨架，没有数据
 

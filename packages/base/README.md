@@ -36,13 +36,36 @@ import { Disposer } from '@taicode/common-base/disposer'
 import { catchIt } from '@taicode/common-base/catch'
 
 // 捕获 Promise 错误
-const [result, error] = await catchIt(fetch('/api/data'))
-if (error) {
-  console.error('请求失败:', error)
+const result = await catchIt(() => fetch('/api/data'))
+if (result.isError()) {
+  console.error('请求失败:', result.error)
 } else {
-  console.log('数据:', result)
+  console.log('数据:', result.value)
 }
 ```
+
+`catchIt` 返回 `{ value, error, isError() }`，不是 `[value, error]` 元组；同步函数与
+Promise 都可以直接传入。
+
+### setup 契约
+
+`setup` 模块为初始化 / 配置页提供跨端共用的类型和纯函数：
+
+```typescript
+import {
+  buildSetupDefaultValues,
+  canonicalizeSetupValues,
+  hasBlockingIssues,
+  validateSetupManifest,
+} from '@taicode/common-base/setup'
+```
+
+- `SetupManifest` 描述标题、分区、字段、默认值与后端下发的文案 key。
+- `SetupCheckRequest` / `SetupCheckResult` / `SetupIssue` 定义检查和问题定位形状。
+- `buildSetupDefaultValues`、`validateSetupManifest` 负责页面初始值和本地校验。
+- `canonicalizeSetupValues` 生成稳定指纹，用于“检查后又改过字段”的失效判断。
+- Web 端的 `@taicode/common-web/features/setup` 和 server 端的
+  `@taicode/common-server/schema` 共用这些类型，并通过 `satisfies` 在编译期锁定契约。
 
 ### 其他工具
 

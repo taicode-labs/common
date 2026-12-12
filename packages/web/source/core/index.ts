@@ -44,7 +44,6 @@ export type {
 export {
   AuthService,
   createAuthKey,
-  SigninService,
   PermissionGuard,
   useAuth,
   useOptionalAuth,
@@ -60,12 +59,7 @@ export type {
   OptionalPermissions,
   Permissions,
   PermissionGuardProps,
-  SigninApi,
   SigninApiError,
-  SigninDialogStatus,
-  SigninServiceConfig,
-  SigninState,
-  SigninStatus,
   UsePermissionsOptions,
   WebAuthDecision,
 } from './builtin/auth/index.js'
@@ -187,7 +181,6 @@ export {
   DEFAULT_WEB_COLOR_THEME,
   WEB_COLOR_THEMES,
   WEB_COLOR_THEME_ATTRIBUTE,
-  WebColorThemeProvider,
   useColorTheme,
 } from './builtin/theme/color-theme.js'
 export type {

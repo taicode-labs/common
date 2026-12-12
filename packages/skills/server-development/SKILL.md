@@ -25,17 +25,16 @@ argument-hint: 'Describe the project, workspace, feature, or code slice to imple
 
 **任何会写入、清理或 reset 数据库的测试，只能连接以 `_test` 结尾的 schema。** 这是跨项目强制项，不是可选项，也不是"每个项目自己决定"的事项。
 
-三道闸门必须同时存在，缺一不可：
+两道闸门必须同时存在，缺一不可。两者都内置在 `loadEnvironment({ mode: 'test' })` 中：
 
 - **环境闸门**：测试入口确认当前环境可被清理，否则立即以非零状态退出。
-- **隔离闸门**：启动时实际比较应用与测试连接串的 host、port、database、schema；相同即拒绝。
 - **Schema 闸门**：测试全局初始化拒绝非 `_test` 结尾的 schema。
 
-同时注意：**应用运行时 schema 绝不能以 `_test` 结尾**。否则派生的测试 schema 会与应用 schema 相同，隔离闸门会正确拒绝启动测试——此时应修正配置，而不是放宽守卫。
+两条命名不变式还必须同时成立：测试 schema 必须以 `_test` 结尾，应用运行时 schema 绝不能以 `_test` 结尾。这样测试目标与应用目标在结构上不可能相同，不需要在运行期比较两份连接串。
 
 完整规则、检查清单和常见违规形态见 [`test-database-isolation.md`](./references/test-database-isolation.md)。新增或修改测试引导时必须逐条对照该清单。
 
-后端包还必须提供可被证伪的自检 `pnpm run check:test-isolation`（串联进 `test`，并在 CI 的 lint 与 test 作业显式执行）；自检需同时做结构断言和"真实结算配置、验证拒绝行为"的断言。**判据是移除守卫后自检会红，不是文档写了规则。**
+测试入口不要再包一层自建闸门或第二套 env 加载逻辑：`createTestServer`、`scripts/test.js` 与直连工厂的单测都调用同一个 `loadEnvironment({ mode: 'test' })`。闸门本身有行为单测覆盖；判据是移除守卫后测试会红，不是文档写了规则。
 
 ## Monorepo 工作流与协作约定
 

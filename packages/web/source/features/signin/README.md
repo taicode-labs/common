@@ -6,9 +6,11 @@
 ## 设计
 
 - `AuthService.signin` 持有票据流程：申请登录地址、轮询结果、弹窗状态与页面刷新恢复。
-- `SigninDialog` 直接读取 `useAuth()`，渲染 `auth.signin` 的状态。
+- 根运行时在 `auth.signin` 存在时自动挂载唯一的登录弹窗，业务外壳和页面不再渲染 `SigninDialog`。
+- 登录弹窗直接读取 `useAuth()`，渲染 `auth.signin` 的状态；弹窗实现不是公开 API。
 - `useSignin()` 直接调用 `auth.signin.start()`，不依赖额外的 Provider 或 API 配置。
 - 登录成功后，`AuthService` 强制刷新用户与权限快照，路由、菜单和按钮立即读取同一份新状态。
+- 会话已认证时会自动关闭登录弹窗，包括页面刷新后恢复出的「等待登录」状态，避免成功登录后再次闪出弹窗。
 - 前端只负责交互与界面显隐，最终接口拦截仍由服务端 auth 完成。
 
 ## 接入
@@ -61,36 +63,17 @@ export const app = defineWeb(browserPlatform, {
     service: auth,
     onUnauthenticated: () => '/sign-in',
     onDenied: () => '/forbidden',
+    // 默认 true；只有走内置「需要登录」页时才自动拉起票据登录
+    autoSignin: true,
   },
   shell,
   routes,
 })
 ```
 
-在外壳或登录页渲染一次弹窗：
-
-```tsx
-import { SigninDialog } from '@taicode/common-web/features/signin'
-
-export function Shell(props: WebShellProps) {
-  return (
-    <>
-      {props.children}
-      <SigninDialog />
-    </>
-  )
-}
-```
-
-需要兼容现有布局包装时也可以使用：
-
-```tsx
-<SigninDialogProvider texts={customTexts}>
-  <App />
-</SigninDialogProvider>
-```
-
-`SigninDialogProvider` 不再接收票据 API；它只负责同时渲染 children 与弹窗。
+登录弹窗由 common 根运行时统一挂载：配置了 `auth.signin` 就自动创建，业务外壳、登录页和
+`defineWeb` 调用处都不需要再渲染 `SigninDialog` 或包一层 Provider。这样页面刷新后的票据
+恢复、自动登录页和手动 `useSignin()` 始终共用同一个弹窗实例。
 
 ## 触发登录
 
@@ -104,6 +87,28 @@ export function LoginButton() {
 ```
 
 `signin()` 申请票据并打开服务端下发的 `signinUrl`。调用方不能自行拼接登录地址。
+
+## 自动登录页
+
+配置了票据登录后，内置「需要登录」页默认会自动拉起登录流程：
+
+- `auth.autoSignin` 默认开启，可显式设为 `false`。
+- 只有内核内置的「需要登录」页会触发；配置了 `onUnauthenticated` 的业务跳转不受影响。
+- 如果已有未过期的 `signinUrl`，直接重新打开该地址；否则先调用 `start()` 申请票据。
+- 每个被拦截的路由实例只自动触发一次。用户取消或关闭弹窗后不会反复弹出，仍可点页面上的
+  「立即登录」手动重试。
+- 登录成功后 auth 快照刷新，内核会自动重试原目标路由，不需要业务再写回跳逻辑。
+
+```tsx
+export const app = defineWeb(browserPlatform, {
+  services: [auth],
+  auth: {
+    service: auth,
+    autoSignin: false,
+  },
+  routes,
+})
+```
 
 ## 状态
 
@@ -152,6 +157,6 @@ interface AuthSigninOptions {
 
 ## 文案与样式
 
-`SigninDialogTexts` 可覆盖标题、描述、按钮和轮询提示，未传字段使用当前语言的内置
-文案。组件使用项目现有的 shadcn CSS 变量（`--card`、`--border`、`--brand`、
-`--success`、`--danger` 等），不需要单独引入样式文件。
+登录弹窗使用内核 i18n 的当前语言和内置文案，不再向业务暴露文案覆盖接口。组件使用项目
+现有的 shadcn CSS 变量（`--card`、`--border`、`--brand`、`--success`、`--danger` 等），
+不需要单独引入样式文件。

@@ -238,6 +238,9 @@ sidebar、header 与导航片段使用 `ManageSidebar`、`ManageHeader`、
 | B28 | 一张卡片只有一个 head：搜索、筛选等随内容变化的控件放进 `SurfaceCard.toolbar`，不得在内容面顶部另拼一条带分隔线的伪 head。当前路由标题由壳的面包屑统一承载，卡片标题只描述模块，禁止重复当前页面标题；只有一段内容且不需要模块标题时，`SurfaceCard` 不渲染空标题条。`DataTable` 自身就是完整表面，禁止再套一层 `SurfaceCard`；局部搜索与列设置等右对齐。标题条里的 Button、Input、SelectTrigger、combobox 及 icon 按钮由 `surface-card-header` 槽位自动收敛到 26px 和 14px 图标，页面不逐个手调 `size`、`h-7` 或字号 | `SurfaceCard`、`DataTable`、`styles.css` 槽位样式、`--control-card-head` |
 | B29 | 登录后工作台的导航链接必须走路由：壳默认使用 `RouterNavigationLink`（有路由内核时 SPA 接管），按语言前缀等业务约定需要时由应用注入自己的链接组件；不得让产品导航退化成整页刷新的普通 `<a>` | `RouterNavigationLink`、`WorkspaceLayout` |
 | B30 | 用户中心一级导航只承载稳定大类（如账号、组织），同一业务域内的概览、安全、偏好、API Key、API Secret、邀请收敛为二级菜单。二级菜单放在内容卡内部，不增加新的一级 tab，也不恢复应用级侧栏 | `WorkspaceLayout`、`AccountSectionNavigation` |
+| B31 | 管理后台入口由 auth 的 `hasManagePermission` 统一判定，`HeaderUserMenu` / `ManageSidebarUserMenu` 内部组装入口，固定文案与 `/manage` 跳转，排在普通菜单项之后、退出登录之前；入口组件不对外导出，也不得为入口单独配置 icon、label、href，业务菜单不手写 anyOf 权限列表 | `hasManagePermission`、`HeaderUserMenu`、`ManageSidebarUserMenu` |
+| B32 | 表格多选由 `DataTable.selection` 内置首列复选框，选择状态由业务受控；表头全选只作用于当前筛选后的可选行，支持 indeterminate 与 `isRowSelectable`，批量操作放 `DataTable.toolbar`。窄屏横向滚动使用零高度 overlay 滑块，不占布局、不出现原生白色轨道 | `DataTable`、`DataTableSelection` |
+| B33 | 引用详情需要跳转等前置动作时使用 `EntityReference.leadingActions`，固定在详情弹层底部左侧；不要复制一层引用标签或在表格单元格里另塞操作按钮 | `EntityReference`、`ReferenceTag` |
 
 ## 十一、组件清单
 
@@ -248,13 +251,13 @@ sidebar、header 与导航片段使用 `ManageSidebar`、`ManageHeader`、
 | --- | --- |
 | 页面壳 | `WorkspaceLayout`（登录后用户工作区）、`ManageLayout`（管理端） |
 | 页面动作 | `WorkspacePageActions`（用户工作台页面级动作）、`ManageContent.toolbar`（管理端页面级动作） |
-| 导航 | `ManageSidebar`（管理端侧栏）、`ManageHeader`（管理端顶栏）、`ManageSidebarNavigation`（侧栏主导航）、`HeaderUserMenu`（顶栏用户菜单）、`ManageSidebarUserMenu`（侧栏底部用户菜单）、`RouteBreadcrumb`（路由面包屑）、`NavigationLink`（自定义链接契约） |
+| 导航 | `ManageSidebar`（管理端侧栏）、`ManageHeader`（管理端顶栏）、`ManageSidebarNavigation`（侧栏主导航）、`HeaderUserMenu`（顶栏用户菜单，内部含管理入口）、`ManageSidebarUserMenu`（侧栏底部用户菜单，内部含管理入口）、`RouteBreadcrumb`（路由面包屑）、`NavigationLink`（自定义链接契约） |
 | 表面 | `SurfaceCard`、`Card`、`Stat` / `StatGroup` |
-| 列表 | `DataTable`（含统计页脚、列设置、拖拽）、`Pagination`、`ListActions`、`ResponsiveActionButton` |
+| 列表 | `DataTable`（含统计页脚、列设置、拖拽、内置多选与 overlay 横向滚动条）、`DataTableSelection`、`Pagination`、`ListActions`、`ResponsiveActionButton` |
 | 筛选 | `FilterBar`、`DateRangePicker`、`SearchableSelect`、`UserSearch` |
 | 图表 | `ChartCard`、`GanttChart` |
-| 标识 | `IdCell`、`EntityReference`、`ReferenceTag`、`Badge`、`StatusText` |
-| 反馈 | `ErrorDetails`（`{...}` 错误详情）、`LoadingSkeleton`、`PageState`、`Toaster` |
+| 标识 | `IdCell`、`EntityReference`（含 `leadingActions`）、`ReferenceTag`、`Badge`、`StatusText` |
+| 反馈 | `ErrorDetails`（`{...}` 错误详情）、`LoadingSkeleton`、`PageState`、内核内置 toast（`useCore().toaster`） |
 | 编辑 | `FormDialog`、`CodeBlock`、`JsonView`、`JsonValueTag`、`JsonSchemaEditor`、`PhoneNumberField` |
 | 主题 | `ThemeSwitcher`、`ColorThemeSwitcher` |
 

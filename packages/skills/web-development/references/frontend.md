@@ -40,6 +40,9 @@
 - 使用语义化颜色和项目 token，不用硬编码颜色复制状态含义；同一状态在 badge、提示和图表中保持一致语义。
 - 图标按钮提供可访问名称，只有图标不足以表达动作时增加可见文本；表单错误关联字段，弹窗管理初始焦点和关闭后的焦点恢复。
 - 表格和操作区必须在窄屏下可用。行内操作按钮避免触发行点击，危险操作与普通操作分隔并明确影响范围。
+- 表格多选使用 `DataTable.selection` / `DataTableSelection`，由业务持有 `selectedKeys`；
+  表头全选只作用于当前筛选后的可选行，批量动作放 `DataTable.toolbar`，不要在页面里手写
+  首列复选框或选择逻辑。
 - 复用应用壳、页面容器和导航布局，子页面不重复嵌套顶层 layout。复杂 JSX 优先拆成语义化子组件或 render helper，禁止嵌套三元表达式掩盖状态分支；不以固定行数作为唯一拆分标准。
 
 ### 实战编码约束
@@ -124,6 +127,9 @@ route input -> query/cache state -> view model -> UI state -> user action -> mut
 - 无权限页面应有明确的拒绝状态；按钮隐藏只用于减少不可用操作，不能承担安全职责。
 - 资源级权限需要在加载完成后再次判断，不能只用用户角色在应用启动时计算一次。
 - 权限、租户或用户切换后清理旧缓存，避免短暂显示前一个范围的数据。
+- 管理后台入口使用 auth 的 `hasManagePermission`，由
+  `HeaderUserMenu` / `ManageSidebarUserMenu` 内部组装；不要手写 anyOf 白名单或自定义
+  icon / label / href。
 
 ## 认证状态与路由守卫
 
@@ -139,6 +145,9 @@ route input -> query/cache state -> view model -> UI state -> user action -> mut
 - 提交按钮在请求期间必须防重复提交，并在失败后保留可修正输入；危险操作需要确认和清晰的影响范围。
 - 乐观更新只用于可回滚且冲突可识别的状态；资金、权限、删除和不可逆动作默认等待服务端确认。
 - 长列表使用稳定 key、明确分页/虚拟化边界和可访问的加载反馈；不要在渲染中隐式触发无限请求。
+- 初始化 / 配置页优先使用 `features/setup`：标准页面传 `SetupManifest` 给 `SetupPage`；
+  需要特殊交互时组合 `SetupTemplate` 与 `useSetupCheck`。检查通过后改字段会回到 `stale`，
+  提交闸门同时依赖本地校验、服务端 `canSubmit` 和规范化指纹。
 
 ## UI 反馈边界
 

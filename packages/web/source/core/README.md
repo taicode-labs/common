@@ -59,6 +59,11 @@ core/
   可点页面上的「立即登录」重试。
 - `PermissionGuard` 负责页面内的权限边界：默认隐藏，`mode="disable"` 改为禁用子元素；
   侧栏菜单按条目的 `access` 自动隐藏。路由、菜单、组件共用同一个 auth service。
+- `hasManagePermission` 是「是否展示管理后台入口」的唯一能力：`AuthService` 默认按权限
+  快照判定（存在任意一个 `Allow` 且 `operationId` 含独立 `Any` 段的操作即为真，不区分
+  service、不需要配置），业务只在需要补充非 `Any` 入口时覆盖。`HeaderUserMenu` 与
+  `ManageSidebarUserMenu` 内部组装管理入口与 `useManageEntryVisible`，命中后
+  在退出登录之前渲染固定文案与 `/manage` 跳转；入口不接受 icon / label / href 等配置。
 
 ```ts
 import {
@@ -68,5 +73,3 @@ import {
   usePermissions,
 } from '@taicode/common-web/core'
 ```
-
-`@taicode/common-web/services/auth` 仅作为已有业务的兼容出口，新代码统一从 core 导入。

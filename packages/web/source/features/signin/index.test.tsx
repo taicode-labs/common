@@ -7,7 +7,7 @@ import { openExternal } from '../../core/builtin/platform/host.js'
 import { browserPlatform } from '../../core/builtin/platform/index.js'
 import { toaster } from '../../core/builtin/toast/index.js'
 import { WebCoreContext } from '../../core/design/router/runtime/context.js'
-import { SigninDialog, useSignin } from './index.js'
+import { SigninDialog, useSignin } from './dialog.js'
 
 import type { ReactNode } from 'react'
 import type {

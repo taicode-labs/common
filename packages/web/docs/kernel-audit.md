@@ -160,8 +160,8 @@ loader 执行于          21:28:10.008
 
 - 已做：`app.ts` 的调度改成按依赖边逐节点推进，慢 `init` 不再拖住无关分支和首屏
   （`core/module.test.ts` 有对应用例）。
-- 未做：`ready` 阶段仍未实现，`module-kernel.md` 6.3 已改为「尚未实现」并列出可替代做法，
-  5.13.9 把它移到 P1；网络预热暂时放在首屏后的组件 effect 或页面 `loader` 里。
+- 已做：`ready` 阶段已接入 `WebAppHandle.ready` / `readyErrors`，在首次提交后按依赖顺序
+  执行且不阻塞首屏；网络预热仍可按场景放在 `ready`、页面 `loader` 或组件 effect 中。
 
 ## A4 `head` 只有类型
 

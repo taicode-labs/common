@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 
 import { DataTable, type DataTableColumn } from './data-table.js'
@@ -165,5 +165,37 @@ describe('DataTable selection', () => {
     expect(screen.getByRole('checkbox', { name: '选择 beta' })).toBeDisabled()
     expect(screen.getByRole('checkbox', { name: '选择 beta' })).not.toBeChecked()
     expect(screen.getByRole('checkbox', { name: '全选' })).toBeChecked()
+  })
+})
+
+describe('DataTable custom rows', () => {
+  it('允许业务接管行容器，并在同一表格内追加受控行', () => {
+    function CustomRow(props: {
+      readonly row: Row
+      readonly renderCell: (column: DataTableColumn<Row>) => ReactNode
+      readonly selectionCell: ReactNode
+      readonly className: string
+    }) {
+      return (
+        <tr className={props.className} data-testid={`row-${props.row.id}`}>
+          {props.selectionCell}
+          {columns.map(props.renderCell)}
+        </tr>
+      )
+    }
+
+    render(
+      <DataTable
+        columns={columns}
+        rows={rows}
+        rowKey={row => row.id}
+        storageKey="test.custom-rows"
+        rowComponent={CustomRow}
+        extraRows={<tr data-testid="controlled-row"><td colSpan={2}>Inline editor</td></tr>}
+      />,
+    )
+
+    expect(screen.getByTestId('row-user-1')).toBeInTheDocument()
+    expect(screen.getByTestId('controlled-row')).toBeInTheDocument()
   })
 })

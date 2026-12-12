@@ -333,5 +333,4 @@ const mutation = useMutation(saveData)
 
 ## 相关链接
 
-- [Playground 演示](../../../playground/pages/loading-button/LoadingButtonDemo.tsx)
 - [源代码](./index.tsx)

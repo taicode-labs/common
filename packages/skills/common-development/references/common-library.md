@@ -10,21 +10,22 @@
 import { catchIt, logger, TtlCache } from '@taicode/common-base'
 import { UserError, SystemError } from '@taicode/common-base/error'
 import { Service } from '@taicode/common-base/service'
+import { canonicalizeSetupValues, type SetupManifest } from '@taicode/common-base/setup'
 ```
 
-能力包括错误处理、日志、Service、缓存、Disposer、EventEmitter、BatchingBuffer、FlowQueue、字符串/对象/数字工具以及 debounce/throttle。不要重新实现这些已有能力。
+能力包括错误处理、日志、Service、缓存、Disposer、EventEmitter、BatchingBuffer、FlowQueue、字符串/对象/数字工具、debounce/throttle，以及 setup 的 manifest / 检查结果 / 问题路径 / 规范化指纹契约。不要重新实现这些已有能力。
 
 ## common-server
 
-根入口包含 `schema`、`redis-queue`、`rate-limiter`、`context`：
+根入口包含 `core` 与 `schema`；Redis 与队列走明确子路径：
 
 ```ts
 import { routerSchema, queryParamsSchema } from '@taicode/common-server'
-import { createContext } from '@taicode/common-server/context'
 import { RedisQueueProvider } from '@taicode/common-server/redis-queue'
+import { setupCheckResultSchema, setupManifestSchema } from '@taicode/common-server/schema'
 ```
 
-后端 Schema、RequestContext、限流和队列应先检查 common-server 是否已有匹配抽象。使用 peer dependency 要求的 Fastify、Redis、Zod 版本，不在业务包中制造重复封装。
+后端装配、路由、Schema、setup 检查和队列应先检查 common-server 是否已有匹配抽象。`schema` 是纯 zod 工厂，不参与装配；setup 的请求 / 响应与 manifest schema 通过 `satisfies z.ZodType<...>` 与 `@taicode/common-base/setup` 的纯类型锁定。使用 peer dependency 要求的 Fastify、Redis、Zod 版本，不在业务包中制造重复封装。
 
 ## common-web
 
@@ -32,13 +33,17 @@ import { RedisQueueProvider } from '@taicode/common-server/redis-queue'
 
 ```ts
 import { LoadingButton } from '@taicode/common-web/components/loading-button'
-import { Signin } from '@taicode/common-web/features/signin'
+import type { DataTableSelection } from '@taicode/common-web/components/data-table'
+import { useSignin } from '@taicode/common-web/features/signin'
+import { SetupPage, SetupTemplate, useSetupCheck } from '@taicode/common-web/features/setup'
 import { useIsMobile } from '@taicode/common-web/hooks/use-mobile'
-import { defineService, useServiceState } from '@taicode/common-web/core'
+import { AuthService, defineService, useServiceState } from '@taicode/common-web/core'
 import '@taicode/common-web/styles.css'
 ```
 
-当前能力按 `core`、`ui`、`components`、`features`、`services`、`hooks`、`utils`、`layout` 分类：`ui` 是无业务语义的 shadcn 原语，`components` 才有业务语义，`services` 只放注册进模块图的服务（缓存、头像这类封装在 `utils`）。UI 组件优先遵循目标项目已有方案，不把 common-web 当成所有页面组件的倾倒目录。
+当前能力按 `core`、`ui`、`components`、`features`、`services`、`hooks`、`utils`、`layout` 分类：`ui` 是无业务语义的 shadcn 原语，`components` 才有业务语义，`services` 只放可复用的有状态查询基类（`cached-fetch`；头像这类纯封装在 `utils`）。auth、权限与 toast 能力统一从 `core` 导入或通过 `useCore()` 获取。`DataTable.selection` 使用内置 `DataTableSelection`，标准初始化 / 配置页使用 `features/setup`。UI 组件优先遵循目标项目已有方案，不把 common-web 当成所有页面组件的倾倒目录。
+
+管理后台入口与登录态一样收口在 `core` 的 auth service：`hasManagePermission` 是唯一判定（默认按权限快照里的独立 `Any` 操作推断，无需配置），`components` 里的 `HeaderUserMenu` / `ManageSidebarUserMenu` 内部组装固定入口（`/manage`，无入口级配置），业务不再自定义入口或用权限白名单拼菜单。登录弹窗和输入确认 Provider 同样由 common 根运行时自动挂载，业务只调用 `useSignin()` / `useInputConfirm()`。
 
 ## 抽象晋升门槛
 

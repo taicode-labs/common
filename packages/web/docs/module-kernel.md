@@ -43,13 +43,13 @@ notice 试点中发现的契约缺口（client 注入、异步查询、错误策
 | 18 | client 注入 | client 模块是唯一 import 生成 SDK 的地方，对外只导出绑定好本次实例的函数；`create` 上下文补 `fetch`（`ctx.platform.fetch`），全局配置随装配创建并在可选 `dispose` 里撤销 | 模块级单例 SDK 不支持重复装配；请求出口必须能随宿主替换 |
 | 19 | service 读 env | `env` 加进 service 的 `inputs`，`defineService` 声明 `Env` 并参与 `WebAppEnv` 合并 | env 是注入配置而非宿主能力，三层读法应一致 |
 | 20 | 错误策略 | client 只抛结构化错误；应用级策略拿到 router / services / request，统一决定提示、跳转与错误页 | 展示决策不该写在 transport；跨页面规则集中一处 |
-| 21 | 异步查询 | 不新增内核层：`services` 提供 `QueryStore` / `defineQuery` 工具，由 service 在 `create` 里组合 | 状态机可复用，内核契约仍只有 `subscribe` / `snapshot` |
+| 21 | 异步查询 | 不新增内核层：`services/cached-fetch` 提供 `CachedFetchService` 基类，service 按需继承 | TTL、并发合并与迟到请求保护可复用，内核契约仍只有 `subscribe` / `snapshot` |
 | 22 | store 可选 | 单点持久化直接用 `platform.storage`；需要共享、前缀 / TTL / 命名规范时才封装 store | 不为一次读写强加一个模块 |
 
 > 18–22 是 2026-11-28 按 notice 试点反馈确认的方向（`notice-feedback.md` C1 / C3 / C4 /
 > C6 / C7 / C9）。其中 18 / 19 / 20 已实现（client 的 `ctx.fetch` 输入、service 读 `env`
-> 与 `DefinitionEnv` 合并、`defineWeb` 的 `onError` 应用级错误策略）；21 尚未实现；22 是
-> 使用约定，无需额外实现。落地以代码为准。
+> 与 `DefinitionEnv` 合并、`defineWeb` 的 `onError` 应用级错误策略）；21 由
+> `services/cached-fetch` 落地；22 是使用约定，无需额外实现。落地以代码为准。
 
 ## 2. 目标与边界
 
@@ -58,14 +58,16 @@ notice 试点中发现的契约缺口（client 注入、异步查询、错误策
 - **内核负责**：模块依赖图、实例注入、生命周期、释放、HMR 原地更新、路由 DSL 与
   URL 语义。
 - **引擎负责**：路由匹配与排名、history、`Link`、search 管道、loader 编排。当前实现是
-  `@tanstack/react-router`（5.12），内核只暴露自己的类型与契约。
+  `@tanstack/react-router`（`~1.170.x`，以 `packages/web/package.json` 的锁定为准），
+  内核只暴露自己的类型与契约。
 - **内核负责标准应用的公共能力**：错误边界与 Suspense、`toaster`、主题、i18n、日志
   由内核统一挂载并提供 API（8.5），应用只写配置、调 hook，不各自再接一套 Provider。
-- **内核不负责**：HTTP 约定、状态库。前者走可选入口 `@taicode/common-web/http`，后者由
-  service 内部自行选择，内核只认 `subscribe` / `snapshot`。
-- **异步查询是工具，不是内核层**：列表、分页、TTL 缓存与竞态合并由
-  `@taicode/common-web/services` 的 `QueryStore` / `defineQuery` 提供，service 在 `create`
-  里组合（6.2）。
+- **内核不负责**：HTTP 约定、状态库。前者由业务 client 模块用生成 SDK 或
+  `ctx.fetch` 组装，当前不提供内置 `@taicode/common-web/http` 入口；后者由 service
+  内部自行选择，内核只认 `subscribe` / `snapshot`。
+- **异步查询是工具，不是内核层**：TTL 缓存、同 key 在途去重与迟到请求保护由
+  `@taicode/common-web/services` 的 `CachedFetchService` 提供；业务 service 继承它并实现
+  `fetch()`，列表分页等模型仍由业务自己声明（6.2）。
 - **服务取值靠 props，不靠容器**：页面组件从节点 props 或 `useCore().services` 取
   service 实例，状态订阅走 `useServiceState`；没有 Provider、注册表或全局查找。
 - **组件契约在组件侧**：公共业务组件只声明自己需要的 service 接口，业务实现后经 props
@@ -99,7 +101,7 @@ notice 试点中发现的契约缺口（client 注入、异步查询、错误策
 | 内置 Suspense（配 `React.lazy`）、内核内部错误边界 | 8.5 | 2 |
 | 统一 `toaster`（组件走 `useCore().toaster`，模块走 ctx） | 8.5 | 2 |
 | 应用级错误策略（异步错误的统一呈现与跳转，经内核 router） | 8.5 | 2.5 |
-| 异步查询工具（TTL / 并发合并 / 列表分页，供 service 组合） | 6.2 / `services` | 2.5 |
+| 异步查询基类（TTL / 同 key 在途去重 / 迟到请求保护，供 service 继承） | 6.2 / `services/cached-fetch` | 已完成 |
 | 主题（light / dark / system）与 `useTheme` | 8.5 | 2 |
 | i18n（JSON 语言包、按需加载、类型化 `t`）与 `useI18n` | 8.5 | 2 |
 | 公共 `logger`（transport 扩展）与错误日志下载入口 | 8.5 | 2 |
@@ -111,7 +113,7 @@ notice 试点中发现的契约缺口（client 注入、异步查询、错误策
 | 1 | 只有扁平 hash 路由，缺参数/search/嵌套/守卫/重定向/locale | 路由 v2：路由树 + 参数 + search + 守卫 + history 地址 |
 | 2 | 页面拿不到路由参数/search | 路由组件按节点声明接收 `params` / `search` / `data` props，任意后代用 `useCore()` 取 core；另有 `useRoutePath` / `useRouteMatch` |
 | 3 | 没有路由级鉴权 | 应用级 `guards` + 节点 `meta`，集中声明策略 |
-| 4 | client 层无拦截器/错误归一化 | 可选入口 `@taicode/common-web/http` |
+| 4 | client 层无拦截器/错误归一化 | 由业务 client 模块封装，框架提供 `ctx.fetch`；不提供内置 http 入口 |
 | 5 | service 与 React 没有统一订阅契约 | service 实现 `subscribe` / `snapshot`，组件用 `useServiceState`（`useSyncExternalStore`）；不引入 Provider / 注册表 |
 | 6 | 页面私有状态没有归属约定 | 明确**不做**页面级 service（6.4）：业务一律做成全局 service，页面只消费全局 service + 自己的 React UI 状态；不提供 `useLocalService` |
 | 7 | Provider/i18n/theme 无法共享 | 内核自动挂载主题 / i18n Provider，并导出 `useTheme` / `useI18n`（8.5）；其余全局实例做成 service/client；shell 上下文补 `env`；root 出口兜底 |
@@ -780,8 +782,6 @@ export interface WebAuthState<User = unknown> {
   readonly loading: boolean
   readonly user: User | null
   readonly authenticated: boolean
-  readonly size: number
-  readonly version: number
 }
 
 export interface WebSigninTicket {
@@ -822,6 +822,8 @@ export interface WebAuthService<User = unknown> extends StateSource<WebAuthState
   readonly loading: boolean
   readonly user: User | null
   readonly authenticated: boolean
+  /** 当前用户是否应看到管理后台入口；共享用户菜单只消费这个结果 */
+  readonly hasManagePermission?: boolean
   /** 票据登录流程由 auth service 持有；不使用票据登录时可以为空 */
   readonly signin?: WebSigninService | null
   /** 加载登录态与权限快照；默认复用 TTL 缓存与在途请求 */
@@ -830,11 +832,10 @@ export interface WebAuthService<User = unknown> extends StateSource<WebAuthState
   refresh(): Promise<void>
   /** 清空用户与权限，登录用户切换或退出时调用 */
   reset(): void
-  /** 按 service + operationId 判断单项权限 */
-  can(service: string, operationId: string): boolean
-  /** 按 all / any 判断一项或多项权限 */
   /** 同步判断权限表达式；快照未就绪时只有 'public' 为真 */
   allows(access: WebAccess): boolean
+  /** 是否拥有任意一个规范化操作键（`service:operationId`） */
+  allowsAny(operations: readonly WebOperationKey[]): boolean
   /**
    * 统一处理登录态与权限：按需加载快照后返回决定。
    * 路由守卫、菜单和组件都消费这个接口，不各自解释 authenticated / allows。
@@ -845,9 +846,12 @@ export interface WebAuthService<User = unknown> extends StateSource<WebAuthState
 export type WebAccess =
   | 'public'
   | 'authenticated'
-  | `${string}:${string}`
+  | WebOperationKey
   | readonly WebAccess[]                     // AND
   | { readonly anyOf: readonly WebAccess[] } // OR
+
+/** 权限键必须同时包含 service 与 operationId */
+export type WebOperationKey = `${string}:${string}`
 
 export type WebGuardFunction<Uses extends readonly WebModule[] = []> =
   (context: WebGuardContext<Uses>) => WebGuardResult | Promise<WebGuardResult>
@@ -965,9 +969,22 @@ Web 端沿用服务端的边界：登录、当前用户和权限不拆成几个 
 和 `PermissionGuard` 都调用同一个 `auth.authorize()` 或权限 hook，不直接拼接
 `authenticated` 与 `allows`。
 
-`features/signin` 的 `SigninDialog` 与 `useSignin()` 直接读取 `auth.signin`：
-票据申请、轮询、页面刷新恢复与弹窗状态都由 auth 域负责，登录成功后 auth service
-强制刷新用户和权限快照。公共登录组件不再接收独立的 API 配置或创建第二套 service。
+`features/signin` 只公开 `useSignin()`。根运行时在 `auth.signin` 存在时自动挂载唯一的
+`SigninDialog`；票据申请、轮询、页面刷新恢复与弹窗状态都由 auth 域负责，登录成功后
+auth service 强制刷新用户和权限快照。业务外壳不得再渲染登录弹窗或包一层 Provider。
+
+管理后台入口同样收口在 auth service：`hasManagePermission` 是唯一判定，`AuthService`
+默认实现为「权限快照中存在任意一个 `Allow` 且 `operationId` 含独立 `Any` 段的操作」，
+不按 service 过滤、不需要配置；业务只在需要补充非 `Any` 入口（例如权限目录、系统配置）
+时覆盖。`HeaderUserMenu` 与 `ManageSidebarUserMenu` 已内置 `UserMenuManageEntry` /
+`useManageEntryVisible`，命中后在退出登录之前渲染固定文案与 `/manage` 跳转。入口实现
+只存在于 common 内部，不导出单独的 `UserMenuManageEntry` 子路径，也不接收 icon / label /
+href 或业务菜单配置。
+
+权限键统一是 `service:operationId`（`WebOperationKey`），不能只凭 `operationId` 判断：
+不同服务可能定义同名操作。`hasManagePermission` 只用于“是否显示管理入口”的推断；
+接口、路由和按钮的精确授权仍使用 `allows()` / `authorize()` / `PermissionGuard` 与明确
+的操作键。
 
 common 的 `AuthService<User>` 是可选实现，业务也可以直接实现 `WebAuthService`。
 具体应用可以继承 `AuthService<User>` 增加 `signIn`、`signOut`、LDAP、OAuth 等方法；
@@ -1009,10 +1026,9 @@ function PublishButton() {
 }
 
 function AdminEntry() {
-  const { allows } = usePermissions()
-  return allows({ anyOf: ['account:queryAnyUser', 'account:listSystemConfig'] })
-    ? <a href="/manage">管理后台</a>
-    : null
+  // 管理入口由 auth 统一判定；用户菜单组件已内置，这里演示裸用法
+  const auth = useAuth<typeof app>()
+  return auth.hasManagePermission ? <a href="/manage">管理后台</a> : null
 }
 
 <PermissionGuard
@@ -2099,8 +2115,10 @@ export const todos = defineService({
 - 首次数据加载放在首屏后的组件 `useEffect`、路由 `loader` 或模块 `ready`，不阻塞启动。
 - service 可以读 `env`（与 store / client 相同，见 8.5 的层表）：配置只在 `create` 里读
   一次，之后用注入值，不在动作里反复读宿主配置。
-- 列表、分页、TTL 缓存与并发合并用 `QueryStore` / `defineQuery` 在 `create` 里组合，
-  不用每个 service 重写一套状态机；内核仍只承诺 `subscribe` / `snapshot`（6.1）。
+- 带 TTL 的数据查询可继承 `CachedFetchService<TData, TParams>`：实现 `fetch(params)`，
+  用 `query(params)` 触发；基类负责缓存、同 key 在途去重、只允许当前可见请求写回状态，
+  以及 `loading` / `data` / `inited` 快照。列表分页等业务模型仍由 service 自己维护；
+  内核仍只承诺 `subscribe` / `snapshot`（6.1）。
 
 ### 6.3 生命周期与失败语义
 
@@ -2189,8 +2207,8 @@ export function TodoList(props: { service: TodoListService }) {
 - 实例从 props 进入（路由节点 props、页面或上层组件传入），组件不查找容器；确需树级
   注入时业务可以自己包 Provider，但组件仍只认契约。
 - 应用级能力走 `defineWeb` 的槽位，不要求每层业务再传一份实例。例如
-  `features/signin` 的 `SigninDialog` / `useSignin()` 直接读取应用级
-  `auth.signin`，不再单独定义 `SigninDialogService`。
+  `useSignin()` 直接读取应用级 `auth.signin`；唯一的登录弹窗由根运行时自动挂载，
+  业务不再定义 `SigninDialogService` 或手动组装 Provider。
 
 ### 6.6 service 命名
 
@@ -2202,7 +2220,9 @@ export function TodoList(props: { service: TodoListService }) {
 
 ## 7. Client 层（可选）
 
-内核不规定 client 形态。新增可选入口 `@taicode/common-web/http`：
+内核不规定 client 形态，当前也不发布内置 `@taicode/common-web/http`。业务应在 client
+模块里用平台提供的 `ctx.fetch` 构造生成 SDK 或自己的请求封装；错误归一化与拦截器属于
+这个 client 模块。下面只是目标形态示例，不是已经发布的公共入口：
 
 ```ts
 const http = defineHttpClient({
@@ -2241,8 +2261,8 @@ notice 试点确认后，client 层不只是「一个值 + 装配顺序」，而
 - **配置随装配走**：baseUrl、拦截器、凭据都在 `create` 里按本次装配设置；需要撤销的注册
   用可选 `dispose` 清掉。不允许 `configured` 这类模块级 once 标志——同一份定义允许重复
   装配（`renderWeb` 每个请求一次，测试换 env 重跑）。
-- 内核仍不规定 client 的形态：`@taicode/common-web/http` 只是其中一种实现，生成的 SDK
-  也可以；两者都遵守上面三条。
+- 内核仍不规定 client 的形态：生成的 SDK、业务自己的 fetch 封装都可以，但都必须遵守
+  上面三条；当前没有可导入的 `@taicode/common-web/http` 公共入口。
 - 展示副作用（重定向、toast）不在这里：client 只抛结构化错误，用户看到什么由应用级错误
   策略决定（8.5）。
 
@@ -2791,7 +2811,8 @@ export const app = defineWeb(browserPlatform, { stores: [drafts], clients: [http
 
 主题与 i18n 的初始值来自 `platform.storage.local` 与系统外观（`matchMedia`，没有 DOM 时
 按浅色）；SSR 用 `createMemoryPlatform()` 时只能用 `defaultTheme` / `defaultLocale`，
-注水后按本地偏好切换。SSR 本身仍未实现（8.4）。
+注水后按本地偏好切换。SSR / SSG 首屏由 `renderWeb` 提供（8.4），返回应用 HTML、文档
+head、启动错误与可选 HTTP 状态码，不负责序列化 service 数据。
 
 ## 9. 公共 API 变更
 
@@ -2810,6 +2831,17 @@ export const app = defineWeb(browserPlatform, { stores: [drafts], clients: [http
   `./hooks/*`、`./services/*`、`./utils/*`、`./layout/*` 通配符；未列出的子路径不是公开
   API。原 `@taicode/common-web/loading-button` 这类写法改为
   `@taicode/common-web/components/loading-button`。
+
+权限与管理入口（已落地）：
+
+- `hasManagePermission` 成为 `WebAuthService` 的一等能力，`AuthService` 默认实现为「权限
+  快照中存在任意一个 `Allow` 且 `operationId` 含独立 `Any` 段的操作」，不按 service 过滤、
+  无需配置；业务仅在需要补充非 `Any` 入口时覆盖。
+- 删除 `hasAnyPermission` / `hasAnyOperation` / `hasAnyDataOperation` / `manageService`：
+  管理入口判定只剩 `hasManagePermission` 一个出口，不再暴露或各自实现扫描逻辑。
+- 管理入口不再公开为独立组件：`useManageEntryVisible()` 订阅 auth，内部
+  `UserMenuManageEntry` 固定文案、`ShieldCheckIcon` 与 `/manage`；`HeaderUserMenu`、
+  `ManageSidebarUserMenu` 内置渲染（普通菜单项之后、退出登录之前），不做入口级配置。
 
 新增（向后兼容）：
 
@@ -2833,9 +2865,12 @@ export const app = defineWeb(browserPlatform, { stores: [drafts], clients: [http
   `handle.startupErrors`、`handle.ready` / `handle.readyErrors`。
 - service 订阅统一用 `useServiceState`（`useSyncExternalStore`）；可选基类 `StatefulService`
   （`StateSource`）提供 subscribe / snapshot / dispose，模块释放后内核自动释放它。
-- `features/signin` 导出 `SigninDialog` / `SigninDialogProps` / `SigninDialogProvider` 与
-  `useSignin()`；它们直接消费应用级 `auth.signin`，票据状态与 auth 快照共用一份事实。
-- 可选入口 `@taicode/common-web/http`。
+- `features/signin` 只导出 `useSignin()`；登录弹窗由根运行时在 `auth.signin` 存在时自动
+  挂载，业务外壳不渲染弹窗、不包 Provider。票据状态与 auth 快照共用一份事实。
+- `features/setup` 导出 `SetupTemplate` / `SetupPage` / `useSetupCheck`；标准配置页由
+  服务端 `SetupManifest` 驱动，业务页也可只用模板与检查状态机自行组装字段。
+- `components/data-table` 导出 `DataTableSelection`：传入 `selection` 后内置首列复选框，
+  选择状态由业务受控，批量操作仍放在 `DataTable.toolbar`。
 - 标准应用能力从 `core` 导出：`useTheme`（`WebTheme` / `WebResolvedTheme` / `WebThemeConfig` /
   `WebThemeState`）、`defineI18n` / `useI18n`（`WebI18nConfig` / `WebI18nState` /
   `WebLocaleMessages` / `WebLocaleLoader` / `WebI18nKeys`）、`toaster` 的类型 `WebToast` /
@@ -2857,6 +2892,9 @@ export const app = defineWeb(browserPlatform, { stores: [drafts], clients: [http
   `platform.fetch`；主题与 i18n 改用 `storage.local`，业务 client 改用内核注入的
   `ctx.fetch`（= `platform.fetch`）。内置的 `LocalStore` / `SessionStore` / `CookieStore`
   直接包这三种原语。
+- `DataTable` 的横向滚动条改为零高度 overlay 滑块：不占布局、不出现原生白轨道，支持拖动、
+  点击跳转与容器滚动同步；表头全选只作用于当前筛选后的可选行，支持 indeterminate 与
+  `isRowSelectable`。
 - 平台收敛为 `storage` / `fetch` / `logger` 三样原语：原 `document` / `media` / `events` /
   `download` / `open` / `environment` 移出契约，改为内核内部的浏览器实现（`host.ts`），
   没有 DOM 时为空操作；新增 `platform.logger` 作为业务与内核的统一日志出口。

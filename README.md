@@ -2,7 +2,7 @@
 
 一个基于 TypeScript 的现代化工具库集合，采用 Monorepo 架构管理，为不同运行环境提供开箱即用的工具函数和组件。
 
-> **📣 4.x 正在 beta**：三个包统一为 `4.0.0-beta.88`，发布在 npm 的 `beta` dist-tag 上；`latest` 仍然是稳定版 `3.8.0`。
+> **📣 4.x 正在 beta**：4.x 发布在 npm 的 `beta` dist-tag 上；`latest` 仍然是稳定版 `3.8.0`。
 > 安装 4.x 请显式写版本或 `@beta`（见[安装](#安装)）。4.0 是不兼容大版本，迁移看[从 3.x 迁移到 4.x](#-从-3x-迁移到-4x)。
 
 ## 🎯 项目定位
@@ -26,11 +26,11 @@
 
 | 包名 | 描述 | 适用环境 | 主要功能 | 版本 |
 |------|------|----------|----------|------|
-| [@taicode/common-base](./packages/base) | 基础工具库 | 浏览器 / Node.js | 防抖/节流、缓存、错误处理、日志、事件、模块图内核等 | `4.0.0-beta.88`（`beta`） |
-| [@taicode/common-web](./packages/web) | Web 专用工具库 | 浏览器 | 模块内核、shadcn 原语、业务组件、Hooks、Web API 封装 | `4.0.0-beta.88`（`beta`） |
-| [@taicode/common-server](./packages/server) | 服务端框架 | Node.js | 单元装配、路由与 OpenAPI、Redis 队列、Schema 约定 | `4.0.0-beta.88`（`beta`） |
+| [@taicode/common-base](./packages/base) | 基础工具库 | 浏览器 / Node.js | 防抖/节流、缓存、错误处理、日志、事件、模块图内核、setup 契约等 | `4.0.0-beta.113` |
+| [@taicode/common-web](./packages/web) | Web 专用工具库 | 浏览器 | 模块内核、shadcn 原语、业务组件、Hooks、Web API 封装 | `4.0.0-beta.125` |
+| [@taicode/common-server](./packages/server) | 服务端框架 | Node.js | 单元装配、路由与 OpenAPI、Redis 队列、Schema 约定 | `4.0.0-beta.113` |
 
-三个包**统一版本号**，一次 GitHub Release 一起发布。npm 上的稳定版 `latest` 目前是 `3.8.0`。
+开发态各包版本以各自的 `package.json` 为准，可能不一致；创建 GitHub Release 前必须把三个公开包对齐到同一版本，并由一个 Release 一起发布。npm 上的稳定版 `latest` 目前是 `3.8.0`。
 
 工作区里还有两个不发布的目录：
 
@@ -56,6 +56,7 @@
 | `flow-queue` | 流程队列（`FlowQueue`） |
 | `catch` | 错误捕获（`catchIt`，返回 `{ value, error, isError() }`） |
 | `module` | 模块图内核：分层策略 + 依赖解析 + 生命周期顺序（`defineLayerPolicy` / `planModules` / `runModules`），web 与 server 内核共用同一份口径 |
+| `setup` | setup / 配置检查的跨端契约：manifest、检查结果、问题路径与规范化指纹纯函数，web 与 server 共用 |
 | `color` / `number` / `object` / `string` | 辅助函数 |
 
 #### @taicode/common-web
@@ -67,11 +68,11 @@
 | `core` | 模块内核：`defineWeb` / `defineWebShell` / `defineStore` / `defineClient` / `defineService` / `defineRoute` / `defineGuard` / `defineSearch`，路由与挂载 |
 | `ui` | 无业务语义的 shadcn UI 原语（button、dialog、table……） |
 | `components` | 通用业务组件（筛选条、分页、列表操作、状态页……） |
-| `features` | 完整业务流程（登录、确认弹窗、输入确认） |
-| `services` | 注册进模块图的状态服务（auth、cached-fetch） |
+| `features` | 完整业务流程（登录、初始化 / 配置、确认弹窗、输入确认） |
+| `services` | 可复用的有状态查询基类（`cached-fetch`）；auth 与权限能力统一从 `core` 导入 |
 | `hooks` | 浏览器 / React 能力 Hook（use-loading、use-mobile、use-offline） |
 | `utils` | 纯工具 / 通用封装（cache-api、side-cache、avatar……） |
-| `layout` | 应用外壳（app、dashboard） |
+| `layout` | 登录后工作台与管理端外壳（workspace、manage） |
 
 每个能力的入口都在 `package.json` 的 `exports` 里**逐条显式列出**，没有通配符，也没有根导出：`@taicode/common-web/core`、`@taicode/common-web/ui`、`@taicode/common-web/components/filter-bar`、`@taicode/common-web/features/signin`、`@taicode/common-web/styles.css`……
 
@@ -88,7 +89,7 @@ Node.js 服务端框架，核心是「声明有哪些单元 + 路由」，再由
 | 路由 | `defineRouter`（配 `created` / `raw`） |
 | 进程入口 | `startServer`、`generateOpenApi`、`refreshConfig` |
 | 测试 | `createTestServer`、`silentLogger` |
-| 接口形状约定 | `@taicode/common-server/schema`（纯 zod 工厂：分页 / 排序 / 列表 / 区间 / 统计 / 模糊查询、`responseSchema`） |
+| 接口形状约定 | `@taicode/common-server/schema`（纯 zod 工厂：分页 / 排序 / 列表 / 区间 / 统计 / 模糊查询、`responseSchema`、setup check / manifest schema） |
 | Redis | `@taicode/common-server/redis`（`redisStore`、`RedisCache`、`createRedisClient`）、`@taicode/common-server/redis-queue`（`RedisQueueProvider` / `RedisQueueConsumer` / `RedisQueueBatchConsumer` 及对应 `defineRedisQueue*`） |
 
 完整写法见 [`defineServer` 应用开发与迁移指南](./product/designs/create-server/guide.md)。
@@ -100,11 +101,11 @@ Node.js 服务端框架，核心是「声明有哪些单元 + 路由」，再由
 4.x 只在 `beta` dist-tag 上，`npm install @taicode/common-web` 装到的仍是 3.8.0。要装 4.x：
 
 ```bash
-# 跟着 beta 走（三包统一版本）
+# 跟着 beta dist-tag 走
 pnpm add @taicode/common-base@beta @taicode/common-server@beta @taicode/common-web@beta
 
-# 或锁定确切版本
-npm install @taicode/common-web@4.0.0-beta.88
+# 或锁定仓库当前 web 版本（base / server 以各自 package.json 为准）
+npm install @taicode/common-web@4.0.0-beta.125
 ```
 
 `@taicode/common-base` 是 web / server 的 peer 依赖，用 web 或 server 时要一起装。
@@ -310,10 +311,10 @@ const document = await generateOpenApi(server)
 | 服务端迁移（顺序、能力接管、常见坑） | [`product/designs/create-server/guide.md`](./product/designs/create-server/guide.md)（§12 迁移顺序、§13 常见坑） |
 | Web 内核与迁移步骤 | [`packages/web/docs/module-kernel.md`](./packages/web/docs/module-kernel.md) §10（迁移方案）；§9 是 4.x 公共 API 变更清单 |
 
-安装 beta：
+安装 beta（发布版本以 npm 的 `beta` dist-tag 为准）：
 
 ```bash
-pnpm add @taicode/common-web@4.0.0-beta.88 @taicode/common-server@4.0.0-beta.88
+pnpm add @taicode/common-web@beta @taicode/common-server@beta @taicode/common-base@beta
 ```
 
 ## 🛠️ 开发
@@ -440,39 +441,39 @@ pnpm run demo        # 先 build，再用 node 直接跑 demo/main.ts
 
 ## 📝 版本管理
 
-本项目三个子包使用统一版本号，通过一个 GitHub Release 一起发布。
+三个公开包通过一个 GitHub Release 一起发布，因此 Release 前必须对齐版本号；日常开发中的各包版本分别以 `packages/{base,web,server}/package.json` 为准。
 
 ### 当前版本
 
-| 包 | `beta` dist-tag | `latest` dist-tag |
+| 包 | 仓库当前版本 | 稳定版 `latest` |
 |---|------|------|
-| common-base | `4.0.0-beta.88` | `3.8.0` |
-| common-web | `4.0.0-beta.88` | `3.8.0` |
-| common-server | `4.0.0-beta.88` | `3.8.0` |
+| common-base | `4.0.0-beta.113` | `3.8.0` |
+| common-web | `4.0.0-beta.125` | `3.8.0` |
+| common-server | `4.0.0-beta.113` | `3.8.0` |
 
 ### 发布流程
 
 发布由 GitHub Release 触发，**不要手动 `npm publish`**：
 
-1. 改 `packages/{base,server,web}/package.json` 三处 `version`（必须一致）
+1. 把 `packages/{base,server,web}/package.json` 三处 `version` 对齐（Release 必须一致）
 2. 提交到 `main` 并推送
 3. 创建 GitHub Release：
 
 ```bash
 # 预发布（4.x beta）：只占 npm 的 beta dist-tag
-gh release create v4.0.0-beta.88 --prerelease --target main --title "Common 4.0.0-beta.88" --generate-notes
+gh release create v4.0.0-beta.N --prerelease --target main --title "Common 4.0.0-beta.N" --generate-notes
 
 # 稳定版：占 latest
 gh release create v4.1.0 --target main --title "Common 4.1.0" --generate-notes
 ```
 
 4. `.github/workflows/npm-publish.yml` 被 `release: published` 触发：校验 tag 与三个包的 `package.json` 版本一致 → 构建 → 按包发布
-5. dist-tag 由版本号推导：带预发布后缀（`4.0.0-beta.88`）→ `--tag beta`；不带后缀 → `latest`
+5. dist-tag 由版本号推导：带预发布后缀（例如 `4.0.0-beta.N`）→ `--tag beta`；不带后缀 → `latest`
 
 第 3 步可以用仓库脚本代劳，它要求当前分支是 `main`、工作区干净、HEAD 与 `origin/main` 一致，并校验三个包版本、tag 不存在，预发布版本还会自动加 `--prerelease`：
 
 ```bash
-./scripts/release.sh 4.0.0-beta.88
+./scripts/release.sh 4.0.0-beta.N
 ```
 
 **`latest` 只由稳定版 release 推动**：beta 发布不会改动 `latest`，所以下游 `npm install @taicode/common-web` 继续拿到 3.8.0，直到发布一个不带预发布后缀的版本。
@@ -538,6 +539,7 @@ gh release create v4.1.0 --target main --title "Common 4.1.0" --generate-notes
 | `ttl-cache` | TTL 缓存（`TtlCache`） |
 | `ring-cache` | 环形缓存（`RingCache`） |
 | `module` | 模块图内核（`defineLayerPolicy` / `planModules` / `runModules`） |
+| `setup` | setup 契约与纯函数（manifest、检查结果、issue 路径、默认值、本地校验、规范化指纹） |
 | `service` | 服务基类（`Service`） |
 | `number/object/string` | 辅助工具函数 |
 
@@ -549,13 +551,14 @@ gh release create v4.1.0 --target main --title "Common 4.1.0" --generate-notes
 | `styles.css` | 对外样式入口（Tailwind v4） |
 | `ui` | shadcn UI 原语 |
 | `components/loading-button` | 带加载状态的按钮 |
-| `components/toaster` | 捕获异步错误并提示的容器组件（提示本身用 `core` 的 `toaster`） |
 | `components/filter-bar` | 聚合条件筛选条 |
 | `components/page-state` / `components/pagination` / `components/list-actions` | 列表页常用块 |
 | `components/data-table` / `components/form-dialog` / `components/json-view` | 通用表格、表单弹窗、JSON 查看 |
-| `features/signin` | 基于应用级 `auth.signin` 的票据登录弹窗与 `useSignin()` |
-| `features/confirm-dialog` / `features/input-confirm` | 确认交互 |
-| `services/auth` / `services/cached-fetch` | 登录态、用户与权限快照 / 可订阅状态服务 |
+| `components/header-user-menu` / `components/manage-sidebar-user-menu` | 两种用户菜单；管理后台入口由 `auth.hasManagePermission` 驱动并内置在菜单内部 |
+| `features/signin` | 基于应用级 `auth.signin` 的 `useSignin()`；登录弹窗由根运行时自动挂载，业务不再手动组装 |
+| `features/setup` | 由 manifest 驱动的初始化 / 配置页、`SetupTemplate` 骨架与 `useSetupCheck` 状态机 |
+| `features/confirm-dialog` / `features/input-confirm` | 确认交互；输入确认 Provider 由根运行时自动挂载 |
+| `core` auth / `services/cached-fetch` | 登录态、用户、权限快照与管理入口判定 / 可订阅状态服务 |
 | `hooks/use-loading` / `hooks/use-mobile` / `hooks/use-offline` | 常用 Hook |
 | `utils/cache-api` / `utils/side-cache` | 浏览器缓存封装 |
 | `layout/workspace` / `layout/manage` | 用户工作区 / 管理端外壳 |
@@ -571,7 +574,7 @@ gh release create v4.1.0 --target main --title "Common 4.1.0" --generate-notes
 | `defineRouter` / `created` / `raw` | 路由声明与响应构造 |
 | `startServer` / `refreshConfig` / `generateOpenApi` | 进程入口、配置手动刷新、构建期出文档 |
 | `createTestServer` / `silentLogger` | 测试装配 |
-| `@taicode/common-server/schema` | zod 形状约定（分页 / 排序 / 列表 / 区间 / 统计 / 模糊查询、`responseSchema`） |
+| `@taicode/common-server/schema` | zod 形状约定（分页 / 排序 / 列表 / 区间 / 统计 / 模糊查询、`responseSchema`、setup check / manifest schema） |
 | `@taicode/common-server/redis` | `redisStore`、`RedisCache`、`createRedisClient` |
 | `@taicode/common-server/redis-queue` | `RedisQueueProvider` / `RedisQueueConsumer` / `RedisQueueBatchConsumer`、`defineRedisQueue*` |
 
@@ -648,5 +651,5 @@ MIT
 
 ---
 
-**更新时间**: 2026-12-06  
-**当前版本**: common-base / common-web / common-server `4.0.0-beta.88`（`beta`）｜稳定版 `3.8.0`（`latest`）
+**更新时间**: 2026-12-11
+**当前版本**: common-base `4.0.0-beta.113`｜common-web `4.0.0-beta.125`｜common-server `4.0.0-beta.113`｜稳定版 `3.8.0`（`latest`）

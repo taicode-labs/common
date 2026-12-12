@@ -8,7 +8,8 @@ import { mountWebApp } from '../../core/design/app/mount.js'
 import { browserPlatform } from '../../core/builtin/platform/index.js'
 import { defineRoute } from '../../core/design/router/route.js'
 import { defineSearch, searchField } from '../../core/design/router/search.js'
-import { BreadcrumbOverride, BreadcrumbProvider } from '../../features/breadcrumb/index.js'
+import { BreadcrumbOverride } from '../../features/breadcrumb/index.js'
+import { BreadcrumbProvider } from '../../features/breadcrumb/provider.js'
 import { RouteBreadcrumb } from './index.js'
 
 beforeAll(() => {

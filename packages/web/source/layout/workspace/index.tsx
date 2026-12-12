@@ -11,7 +11,7 @@ import { RouterNavigationLink } from '../../components/navigation-link/index.js'
 import type { NavigationLinkComponent } from '../../components/navigation-link/index.js'
 import { useRoutePath } from '../../core/design/router/runtime/context.js'
 import { useTranslate } from '../../core/builtin/i18n/use-translate.js'
-import { BreadcrumbProvider } from '../../features/breadcrumb/index.js'
+import { BreadcrumbProvider } from '../../features/breadcrumb/provider.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 
 export interface WorkspaceNavigationItem {

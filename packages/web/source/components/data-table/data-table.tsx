@@ -59,7 +59,7 @@ const messages = {
   },
 }
 
-import type { ReactNode } from 'react'
+import type { ComponentType, ReactNode } from 'react'
 
 export type DataTableSortOrder = 'asc' | 'desc'
 
@@ -208,6 +208,27 @@ export interface DataTableProps<T> {
   readonly summaryTotal?: number
   /** 行选择；传入后表格内置首列复选框，选择状态由业务受控 */
   readonly selection?: DataTableSelection<T>
+  /**
+   * 自定义行组件。
+   *
+   * 适用于需要把行本身接入交互系统的场景（例如 dnd-kit 的排序队列）。
+   * 组件仍使用 DataTable 生成的单元格、固定列样式与选择列，只接管 `<TableRow>` 的外层行为。
+   */
+  readonly rowComponent?: ComponentType<DataTableRowRenderProps<T>>
+  /** 数据行之后追加的受控行，例如就地新增表单；仍位于同一个表格表面内。 */
+  readonly extraRows?: ReactNode
+}
+
+export interface DataTableRowRenderProps<T> {
+  readonly row: T
+  readonly index: number
+  readonly rowKey: string
+  readonly columns: readonly DataTableColumn<T>[]
+  /** 已按列对齐、固定列与 className 处理过的单元格。 */
+  readonly renderCell: (column: DataTableColumn<T>) => ReactNode
+  /** 已处理选择状态的单元格；没有选择配置时为 null。 */
+  readonly selectionCell: ReactNode
+  readonly className: string
 }
 
 export interface DataTableSummaryProps {
@@ -339,6 +360,8 @@ export function DataTable<T>(props: DataTableProps<T>) {
     showSummary = true,
     summaryTotal,
     selection,
+    rowComponent: RowComponent,
+    extraRows,
   } = props
 
   const t = useTranslate(messages)
@@ -712,7 +735,9 @@ export function DataTable<T>(props: DataTableProps<T>) {
     })
   }
 
-  const isEmpty = filteredRows.length === 0 && !(loading && rows.length === 0)
+  const isEmpty = filteredRows.length === 0
+    && extraRows === undefined
+    && !(loading && rows.length === 0)
   const pinnedShadowClass = pinnedShadow
     ? 'shadow-[-8px_0_10px_-8px_rgba(15,23,42,0.28)]'
     : ''
@@ -724,6 +749,66 @@ export function DataTable<T>(props: DataTableProps<T>) {
     }
     if (sort.order === 'asc') return <ArrowUpIcon className="size-3" aria-hidden="true" />
     return <ArrowDownIcon className="size-3" aria-hidden="true" />
+  }
+
+  const renderCell = (row: T, column: DataTableColumn<T>): ReactNode => (
+    <TableCell
+      key={column.key}
+      className={mergeClassNames(
+        column.align === 'right' && 'text-right',
+        column.className,
+        isPinnedRightColumn(column)
+          && mergeClassNames(
+            'sticky right-0 z-[1] bg-inherit',
+            pinnedShadowClass,
+          ),
+      )}
+    >
+      {column.cell(row)}
+    </TableCell>
+  )
+
+  const renderSelectionCell = (row: T): ReactNode => (
+    selection === undefined
+      ? null
+      : (
+          <TableCell className="w-10">
+            <span className="flex items-center">
+              <Checkbox
+                checked={selection.selectedKeys.has(rowKey(row))}
+                disabled={selection.disabled === true
+                  || (selection.isRowSelectable !== undefined && !selection.isRowSelectable(row))}
+                onCheckedChange={checked => toggleRowSelected(rowKey(row), checked === true)}
+                onClick={event => event.stopPropagation()}
+                aria-label={selection.selectRowLabel?.(row) ?? t('select_row')}
+              />
+            </span>
+          </TableCell>
+        )
+  )
+
+  const renderRow = (row: T, index: number): ReactNode => {
+    if (RowComponent !== undefined) {
+      return (
+        <RowComponent
+          key={rowKey(row)}
+          row={row}
+          index={index}
+          rowKey={rowKey(row)}
+          columns={visibleColumns}
+          renderCell={column => renderCell(row, column)}
+          selectionCell={renderSelectionCell(row)}
+          className="group/row bg-card"
+        />
+      )
+    }
+
+    return (
+      <TableRow key={rowKey(row)} className="group/row bg-card">
+        {renderSelectionCell(row)}
+        {visibleColumns.map(column => renderCell(row, column))}
+      </TableRow>
+    )
   }
 
   return (
@@ -1006,41 +1091,9 @@ export function DataTable<T>(props: DataTableProps<T>) {
                 </TableRow>
               ))
             ) : (
-              filteredRows.map((row) => (
-                <TableRow key={rowKey(row)} className="group/row bg-card">
-                  {selection !== undefined && (
-                    <TableCell className="w-10">
-                      <span className="flex items-center">
-                        <Checkbox
-                          checked={selection.selectedKeys.has(rowKey(row))}
-                          disabled={selection.disabled === true
-                            || (selection.isRowSelectable !== undefined && !selection.isRowSelectable(row))}
-                          onCheckedChange={checked => toggleRowSelected(rowKey(row), checked === true)}
-                          onClick={event => event.stopPropagation()}
-                          aria-label={selection.selectRowLabel?.(row) ?? t('select_row')}
-                        />
-                      </span>
-                    </TableCell>
-                  )}
-                  {visibleColumns.map(column => (
-                    <TableCell
-                      key={column.key}
-                      className={mergeClassNames(
-                        column.align === 'right' && 'text-right',
-                        column.className,
-                        isPinnedRightColumn(column)
-                          && mergeClassNames(
-                            'sticky right-0 z-[1] bg-inherit',
-                            pinnedShadowClass,
-                          ),
-                      )}
-                    >
-                      {column.cell(row)}
-                    </TableCell>
-                  ))}
-                </TableRow>
-              ))
+              filteredRows.map(renderRow)
             )}
+            {extraRows}
           </TableBody>
         )}
         </Table>

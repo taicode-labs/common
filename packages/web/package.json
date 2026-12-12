@@ -54,10 +54,6 @@
       "types": "./output/components/manage-sidebar-user-menu/index.d.ts",
       "default": "./output/components/manage-sidebar-user-menu/index.js"
     },
-    "./components/user-menu-manage-entry": {
-      "types": "./output/components/user-menu-manage-entry/index.d.ts",
-      "default": "./output/components/user-menu-manage-entry/index.js"
-    },
     "./components/manage-header": {
       "types": "./output/components/manage-header/index.d.ts",
       "default": "./output/components/manage-header/index.js"
@@ -170,10 +166,6 @@
       "types": "./output/components/surface-card/index.d.ts",
       "default": "./output/components/surface-card/index.js"
     },
-    "./components/toaster": {
-      "types": "./output/components/toaster/index.d.ts",
-      "default": "./output/components/toaster/index.js"
-    },
     "./components/user-search": {
       "types": "./output/components/user-search/index.d.ts",
       "default": "./output/components/user-search/index.js"
@@ -221,10 +213,6 @@
     "./services": {
       "types": "./output/services/index.d.ts",
       "default": "./output/services/index.js"
-    },
-    "./services/auth": {
-      "types": "./output/services/auth/index.d.ts",
-      "default": "./output/services/auth/index.js"
     },
     "./services/cached-fetch": {
       "types": "./output/services/cached-fetch/index.d.ts",

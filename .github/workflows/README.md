@@ -114,8 +114,8 @@ GitHub Actions 在 Release 发布后通过 OIDC 发布三个包。
 
 ## 注意事项
 
-1. **版本一致性**：tag 版本必须与三个公开包的 `package.json` 版本完全一致，否则发布会失败
-2. **统一发布**：三个公开包使用同一版本号，通过一个 Release 一起发布（`packages/skills` 不参与）
+1. **版本一致性**：tag 版本必须与三个公开包的 `package.json` 版本完全一致，否则发布会失败。日常开发态各包版本可能不同，Release 前必须对齐
+2. **统一发布**：三个公开包在同一个 Release 中使用同一版本号一起发布（`packages/skills` 不参与）
 3. **私有仓库**：NPM 不支持为私有 GitHub 仓库发布 provenance，因此 workflow 不传 `--provenance`
 4. **测试覆盖**：确保在发布前所有测试都通过
 

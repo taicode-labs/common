@@ -13,13 +13,13 @@
 
 ## 数据库安全
 
-Server 测试可能写入或清理数据库。**测试数据库隔离是强制规则**，完整要求、三道闸门、检查清单和常见违规形态见 [`test-database-isolation.md`](./test-database-isolation.md)；以下是执行时最常触发的要点。
+Server 测试可能写入或清理数据库。**测试数据库隔离是强制规则**，完整要求、两道闸门、检查清单和常见违规形态见 [`test-database-isolation.md`](./test-database-isolation.md)；以下是执行时最常触发的要点。
 
-运行测试前确认测试数据库与应用数据库隔离，并遵循目标项目 Vitest 配置的环境闸门。不要因另一个项目使用某个测试连接变量就假设当前项目也使用同名变量。
+运行测试前确认测试数据库与应用数据库隔离。测试入口统一调用 `loadEnvironment({ mode: 'test' })`，由它在同步、迁移或清理之前执行环境闸门与 Schema 闸门；不要再写第二套 env 加载或闸门包装。
 
-测试启动必须同时拒绝生产环境和与应用数据库指向同一数据库/schema 的测试配置；仅检查环境变量名称或 `NODE_ENV` 不足以证明隔离。比较地址时覆盖 host、port、database、schema 四个维度并隐藏密码，在错误中说明哪个安全条件未满足。测试全局初始化还必须拒绝非 `_test` 结尾的 schema。
+测试启动必须拒绝非可清理环境（`ENV` 只能是 `development` / `test`），并且拒绝空连接串或 schema 不以 `_test` 结尾的测试配置；仅检查 `NODE_ENV`、CI 标志或变量名都不构成证明。错误文本只说明失败的闸门与 schema，不回显含密码的连接串。
 
-注意：应用运行时 schema 不得以 `_test` 结尾。若派生出的测试 schema 与应用 schema 相同，应修正应用的 schema 命名，而不是移除守卫。
+注意：应用运行时 schema 不得以 `_test` 结尾。应用与测试的 schema 命名不变式同时成立时，两个目标结构上不可能相同；应修正配置，而不是移除守卫。
 
 reset、truncate、批量清理和 destructive seed 只能作用于已通过上述闸门的测试或开发数据库。
 
@@ -77,7 +77,7 @@ Prisma schema 变更后显式执行项目定义的 Prisma generate/migrate 流�
 - route 测试覆盖认证上下文、HTTP status、响应 schema 和敏感字段不泄漏。
 - 集成测试覆盖真实数据库约束、迁移后的读写和关键索引查询；外部服务使用稳定的测试替身。
 - 生成链路测试确认 operationId 唯一、client 方法可编译、旧调用迁移完成。
-- 测试数据必须隔离，清理策略必须在失败时仍可执行；禁止把本地或生产连接串作为测试默认值。只有已通过 [`test-database-isolation.md`](./test-database-isolation.md) 三道闸门的测试库才能被清理。
+- 测试数据必须隔离，清理策略必须在失败时仍可执行；禁止把本地或生产连接串作为测试默认值。只有已通过 [`test-database-isolation.md`](./test-database-isolation.md) 两道闸门的测试库才能被清理。
 
 ## 测试 App 工厂
 

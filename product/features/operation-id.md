@@ -69,6 +69,17 @@ getSystemInfo
 - `Any` 不是“全部资源”，也不是“跳过权限校验”；它只表示调用者可以在授权边界内选择任意匹配资源。
 - 如果 path 已经用 `:{userId}` / `{userId}` 指定目标用户，接口属于管理语义，必须使用 `AnyUser`，不得使用 `SelfUser`。
 
+### 2.2 前端权限键
+
+Web 端的权限键固定为 `service:operationId`，例如 `account:queryAnyUser`。`operationId`
+只在所属 service 内唯一，不同服务可能有同名操作，因此前端不能只写 `queryAnyUser` 判断。
+`WebAuthPermission` 快照必须同时保留 `service` 与 `operationId`；`allows()`、
+`authorize()`、`PermissionGuard` 和菜单 `access` 都使用完整的 `WebOperationKey`。
+
+`auth.hasManagePermission` 只回答“是否展示管理后台入口”，默认按权限快照里任意一个
+`effect === 'Allow'` 且 `operationId` 含独立 `Any` 段的操作推断；它不替代具体接口或按钮
+的精确权限检查，也不表示用户拥有管理端全部操作。
+
 ## 3. 动作语义与基础契约
 
 动作词不是 scope，也不负责表达“谁有权访问”。它只回答“这次调用要做什么”，并同时约定请求参数和 `data` 的基础形状。`Self` / `Any` / `Shared` / `Inherited` 只改变资源选择范围，不能改变动作语义。

@@ -24,6 +24,8 @@ import { WebI18nProvider, useI18n } from '../../../builtin/i18n/index.js'
 import { errorLogFilename, logger } from '../../../builtin/logger/index.js'
 import { browserPlatform } from '../../../builtin/platform/index.js'
 import { toaster } from '../../../builtin/toast/index.js'
+import { InputConfirmProvider } from '../../../../features/input-confirm/provider.js'
+import { SigninDialog } from '../../../../features/signin/dialog.js'
 import { buildHref, parseQuery, serializeQuery } from '../url.js'
 import { WebCoreContext } from './context.js'
 import { WebErrorBoundary } from './error-boundary.js'
@@ -459,8 +461,10 @@ export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
     toaster,
     platform,
   }
+  const hasSignin = core.auth?.signin !== undefined && core.auth.signin !== null
   // 标准应用的公共细节由内核挂一次，应用不参与配置：主题与语言在最外层（页面、外壳、
-  // 错误页、Toaster 都能用），Toaster 挂在路由树旁边并跟随主题。
+  // 错误页、Toaster 都能用），Toaster 挂在路由树旁边并跟随主题。输入确认与票据登录
+  // 也是应用级交互，由根视图挂载；业务只调用 hook，不再重复包 Provider 或渲染弹窗。
   const element = (
     <WebCoreContext.Provider value={core}>
       <WebI18nProvider config={options.i18n} platform={platform}>
@@ -475,8 +479,11 @@ export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
                 onError={(error) => { logger.error('应用渲染失败', error) }}
                 fallback={(error) => <RootErrorView error={error} />}
               >
-                <RouterProvider router={engine as never} />
-                <DefaultToaster />
+                <InputConfirmProvider>
+                  <RouterProvider router={engine as never} />
+                  <DefaultToaster />
+                  {hasSignin && <SigninDialog />}
+                </InputConfirmProvider>
               </WebErrorBoundary>
               <ErrorLogDock />
             </RootConfigContext.Provider>

@@ -1,8 +1,8 @@
 import '@testing-library/jest-dom/vitest'
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import type { ComponentType, ReactNode } from 'react'
 
+import { useCommandPalette } from '../../components/command-palette/index.js'
 import { useBreadcrumbContext } from '../../features/breadcrumb/index.js'
 import { ManageLayout } from './index.js'
 
@@ -20,29 +20,20 @@ function BreadcrumbProbe() {
   )
 }
 
-interface FakeCommandPaletteProps {
-  children?: ReactNode
+function CommandPaletteProbe() {
+  const { isOpen } = useCommandPalette()
+  return <div data-testid="cmd-probe">{isOpen ? 'open' : 'closed'}</div>
 }
 
-/** 假的命令面板 provider 组件：把自己收到的 children 原样渲染，方便断言语义 */
-function FakeCommandPalette(props: FakeCommandPaletteProps) {
-  return <div data-testid="cmd">{props.children}</div>
-}
-
-interface CommandPaletteComponentProps {
-  children: ReactNode
-}
-
-type CommandPaletteComponent = ComponentType<CommandPaletteComponentProps>
-
-function renderLayout(commandPalette?: CommandPaletteComponent) {
+function renderLayout(withCommandPalette = false) {
   return render(
     <ManageLayout
       sidebar={<div data-testid="sidebar">侧栏</div>}
       header={<div data-testid="header">顶栏</div>}
-      commandPalette={commandPalette}
+      commandPalette={withCommandPalette ? { commands: [] } : undefined}
     >
       <p>页面内容</p>
+      {withCommandPalette && <CommandPaletteProbe />}
     </ManageLayout>,
   )
 }
@@ -71,17 +62,16 @@ describe('ManageLayout', () => {
   it('不传 commandPalette 时不包 provider', () => {
     renderLayout()
 
-    expect(screen.queryByTestId('cmd')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('cmd-probe')).not.toBeInTheDocument()
   })
 
-  it('传了 commandPalette 组件时把 shell 塞进它的 children', () => {
-    renderLayout(FakeCommandPalette)
+  it('传了 commandPalette 配置时自动挂载命令上下文', () => {
+    renderLayout(true)
 
-    const palette = screen.getByTestId('cmd')
-    // 壳侧栏/顶栏/内容都在 provider 内部，否则页面拿不到命令上下文
-    expect(palette).toContainElement(screen.getByTestId('sidebar'))
-    expect(palette).toContainElement(screen.getByTestId('header'))
-    expect(palette).toContainElement(screen.getByText('页面内容'))
+    expect(screen.getByTestId('cmd-probe')).toHaveTextContent('closed')
+    expect(screen.getByTestId('sidebar')).toBeInTheDocument()
+    expect(screen.getByTestId('header')).toBeInTheDocument()
+    expect(screen.getByText('页面内容')).toBeInTheDocument()
   })
 
   it('sidebarWidth / headerHeight 经 ManageShell 落到 CSS 变量上', () => {

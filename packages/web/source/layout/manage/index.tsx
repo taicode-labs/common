@@ -7,11 +7,13 @@ import {
   useState,
 } from 'react'
 import { createPortal } from 'react-dom'
-import type { CSSProperties, ComponentProps, ComponentType, ReactNode } from 'react'
+import type { CSSProperties, ComponentProps, ReactNode } from 'react'
 
-import { BreadcrumbProvider } from '../../features/breadcrumb/index.js'
+import { CommandPaletteProvider } from '../../components/command-palette/provider.js'
+import { BreadcrumbProvider } from '../../features/breadcrumb/provider.js'
 import { SidebarInset, SidebarProvider } from '../../ui/sidebar.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
+import type { CommandPaletteAction } from '../../components/command-palette/types.js'
 
 export interface ManageShellProps {
   sidebar: ReactNode
@@ -59,18 +61,18 @@ export interface ManageLayoutProps {
   children: ReactNode
   sidebarWidth?: number
   headerHeight?: number
-  /**
-   * 命令面板 provider **组件**（不是元素）。
-   *
-   * common 会用它包住整个 Shell：`<CommandPalette>{shell}</CommandPalette>`。
-   * 因为 provider 自己渲染 `{children}` 加一个弹层，壳必须在它内部才拿得到
-   * 命令上下文。不传就完全不包，也没有额外的 provider 开销。
-   *
-   * @example
-   * commandPalette={CommandPaletteProvider}
-   */
-  commandPalette?: ComponentType<{ children: ReactNode }>
+  /** 应用级命令与文案；省略时不挂命令面板 */
+  commandPalette?: ManageCommandPaletteOptions
   className?: string
+}
+
+export interface ManageCommandPaletteOptions {
+  readonly commands: readonly CommandPaletteAction[]
+  readonly title?: string
+  readonly description?: string
+  readonly placeholder?: string
+  readonly emptyText?: string
+  readonly hint?: string
 }
 
 /**
@@ -112,13 +114,11 @@ export function ManageLayout(props: ManageLayoutProps): ReactNode {
     </ManageShell>
   )
 
-  const Content = commandPalette
+  const content = commandPalette === undefined
+    ? shell
+    : <CommandPaletteProvider {...commandPalette}>{shell}</CommandPaletteProvider>
 
-  return (
-    <BreadcrumbProvider>
-      {Content ? <Content>{shell}</Content> : shell}
-    </BreadcrumbProvider>
-  )
+  return <BreadcrumbProvider>{content}</BreadcrumbProvider>
 }
 
 export interface ManageContentProps {

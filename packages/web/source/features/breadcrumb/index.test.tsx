@@ -4,7 +4,8 @@ import { useEffect } from 'react'
 import type { ReactNode } from 'react'
 import { describe, expect, it } from 'vitest'
 
-import { BreadcrumbOverride, BreadcrumbProvider, useBreadcrumbContext } from './index.js'
+import { BreadcrumbOverride, useBreadcrumbContext } from './index.js'
+import { BreadcrumbProvider } from './provider.js'
 
 interface ProbeProps {
   label: string

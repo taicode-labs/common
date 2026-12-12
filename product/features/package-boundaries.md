@@ -34,9 +34,9 @@
 | 目录 | 职责 | 例子 |
 | --- | --- | --- |
 | `ui/` | 无业务语义的原语 | `Button`、`Drawer`、`ThemeSwitcher`、`ColorThemeSwitcher` |
-| `components/` | 带通用业务语义、但不绑定领域模型 | `DataTable`、`FilterBar`、`Pagination`、`IdCell`、`EntityReference`、`UserSearch`、`SurfaceCard`、`PhoneNumberField` |
-| `features/` | 完整业务流程 | `ConfirmDialog`、`InputConfirm`、`Signin` |
-| `layout/` | 应用外壳 | `dashboard`、`app` |
+| `components/` | 带通用业务语义、但不绑定领域模型 | `DataTable`（含 `DataTableSelection`）、`FilterBar`、`Pagination`、`IdCell`、`EntityReference`、`UserSearch`、`SurfaceCard`、`HeaderUserMenu` / `ManageSidebarUserMenu` |
+| `features/` | 完整业务流程；内置 Provider / Dialog 由根运行时或布局组装 | `ConfirmDialog`、`useInputConfirm`、`useSignin`、`SetupPage` / `SetupTemplate` / `useSetupCheck` |
+| `layout/` | 应用外壳 | `workspace`、`manage` |
 | `utils/` | 纯函数 | `datetime`、`date-range`、`short-id` |
 
 ## Skills

@@ -367,20 +367,3 @@ export const SigninDialog = (props: SigninDialogProps): React.ReactElement => {
   )
 }
 
-/**
- * 兼容布局用包装：弹窗与 `useSignin()` 都直接读取应用级 auth service。
- */
-export interface SigninDialogProviderProps {
-  children: React.ReactNode
-  /** 文案配置，用于 i18n */
-  texts?: Partial<SigninDialogTexts>
-}
-
-export const SigninDialogProvider = (props: SigninDialogProviderProps): React.ReactElement => {
-  return (
-    <>
-      {props.children}
-      <SigninDialog texts={props.texts} />
-    </>
-  )
-}
