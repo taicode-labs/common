@@ -63,6 +63,19 @@ describe('defineRoute 形状', () => {
     expect(toLogin.redirect).toBe('/login')
     expect(typeof toLocale.redirect).toBe('function')
   })
+
+  it('title 函数可以读取本节点 params / search / loader data', () => {
+    const schema = defineSearch({ page: searchField.number({ default: 1 }) })
+    const route = defineRoute({
+      path: '/records/:recordId',
+      title: ({ params, search, data }) => `${data.label}-${params.recordId}-${search.page}`,
+      search: schema,
+      loader: ({ params }) => ({ label: params.recordId }),
+      component: Page,
+    })
+
+    expect(typeof route.title).toBe('function')
+  })
 })
 
 describe('defineRoute 组件 props 推导', () => {
@@ -151,12 +164,6 @@ describe('defineRoute 校验', () => {
       .toThrow('meta 必须是对象')
   })
 
-  it('breadcrumb 只接受字符串、false 或函数', () => {
-    expect(() => defineRoute({ path: '/x', title: 'X', component: Page, breadcrumb: '' }))
-      .toThrow('breadcrumb 不能为空字符串')
-    expect(() => defineRoute({ path: '/x', title: 'X', component: Page, breadcrumb: {} } as never))
-      .toThrow('breadcrumb 必须是字符串、false 或函数')
-  })
 })
 
 describe('planRoutes', () => {

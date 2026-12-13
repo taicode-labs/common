@@ -8,8 +8,7 @@ import { mountWebApp } from '../../core/design/app/mount.js'
 import { browserPlatform } from '../../core/builtin/platform/index.js'
 import { defineRoute } from '../../core/design/router/route.js'
 import { defineSearch, searchField } from '../../core/design/router/search.js'
-import { BreadcrumbOverride } from '../../features/breadcrumb/index.js'
-import { BreadcrumbProvider } from '../../features/breadcrumb/provider.js'
+import { useCore } from '../../core/design/router/runtime/context.js'
 import { RouteBreadcrumb } from './index.js'
 
 beforeAll(() => {
@@ -34,8 +33,8 @@ afterEach(() => {
 function translated(title: string): string {
   return ({
     'routes.users': '用户',
+    'routes.users_index': '用户列表',
     'routes.user_detail': '用户详情',
-    'routes.override': '覆盖页',
   } as Record<string, string>)[title] ?? title
 }
 
@@ -45,52 +44,51 @@ interface BreadcrumbHostProps {
 
 function BreadcrumbHost(props: BreadcrumbHostProps) {
   return (
-    <BreadcrumbProvider>
+    <>
       <RouteBreadcrumb translateTitle={translated} />
       {props.children}
-    </BreadcrumbProvider>
+    </>
   )
 }
 
 function DetailPage() {
-  return <BreadcrumbHost><main>detail</main></BreadcrumbHost>
+  const router = useCore().router
+  return (
+    <BreadcrumbHost>
+      <main>
+        detail
+        <button
+          type="button"
+          onClick={() => {
+            router.navigate('/manage/users/detail', { search: { userId: '43' } })
+          }}
+        >
+          切换用户
+        </button>
+      </main>
+    </BreadcrumbHost>
+  )
 }
 
 function ListPage() {
   return <BreadcrumbHost><main>list</main></BreadcrumbHost>
 }
 
-function OverridePage() {
+function DescriptionPage() {
   return (
-    <BreadcrumbProvider>
-      <BreadcrumbOverride
-        items={[
-          { label: '自定义首页', to: '/custom' },
-          { label: '自定义当前页' },
-        ]}
-        description="覆盖页说明"
-      />
+    <>
       <RouteBreadcrumb />
-    </BreadcrumbProvider>
+      <main>说明页</main>
+    </>
   )
 }
 
-function MenuPage() {
-  return (
-    <BreadcrumbProvider>
-      <BreadcrumbOverride
-        items={[
-          {
-            label: '生产环境',
-            menuLabel: '切换环境',
-            menu: <button type="button">测试环境</button>,
-          },
-          { label: '当前页' },
-        ]}
-      />
-      <RouteBreadcrumb />
-    </BreadcrumbProvider>
-  )
+function EntityLayout(props: BreadcrumbHostProps) {
+  return <>{props.children}</>
+}
+
+function EntitySummaryPage() {
+  return <BreadcrumbHost><main>摘要</main></BreadcrumbHost>
 }
 
 const routes = [
@@ -100,7 +98,6 @@ const routes = [
       defineRoute({
         path: 'manage',
         title: '管理',
-        breadcrumb: false,
         children: [
           defineRoute({
             path: 'users',
@@ -112,7 +109,7 @@ const routes = [
             children: [
               defineRoute({
                 path: '',
-                title: 'routes.users',
+                title: 'routes.users_index',
                 search: defineSearch({
                   userId: searchField.string({ optional: true }),
                   tab: searchField.enum(['profile', 'activity'], { default: 'profile' }),
@@ -121,21 +118,23 @@ const routes = [
               }),
               defineRoute({
                 path: 'detail',
-                title: 'routes.user_detail',
+                title: ({ data }) => data?.name ?? 'routes.user_detail',
                 search: defineSearch({
                   userId: searchField.string({ optional: true }),
                 }),
-                breadcrumb: ({ search }) => ({
-                  label: `用户 ${(search as { userId?: string }).userId ?? ''}`,
-                }),
+                loader: ({ search }) => ({ name: `用户 ${search.userId ?? ''}` }),
                 component: DetailPage,
               }),
             ],
           }),
         ],
       }),
-      defineRoute({ path: 'override', title: 'routes.override', component: OverridePage }),
-      defineRoute({ path: 'menu', title: '环境', component: MenuPage }),
+      defineRoute({
+        path: 'description',
+        title: '说明页',
+        head: { description: '说明页的页面信息' },
+        component: DescriptionPage,
+      }),
       defineRoute({
         path: 'scoped',
         title: '分组',
@@ -147,6 +146,28 @@ const routes = [
               filter: searchField.string({ optional: true }),
             }),
             component: ListPage,
+          }),
+        ],
+      }),
+      defineRoute({
+        path: 'entities',
+        title: '实体',
+        children: [
+          defineRoute({
+            path: 'detail',
+            title: ({ data }) => data?.name ?? '实体详情',
+            search: defineSearch({
+              entityId: searchField.string({ optional: true }),
+            }),
+            loader: ({ search }) => ({ name: `实体 ${search.entityId ?? ''}` }),
+            component: EntityLayout,
+            children: [
+              defineRoute({
+                path: 'summary',
+                title: '摘要',
+                component: EntitySummaryPage,
+              }),
+            ],
           }),
         ],
       }),
@@ -165,25 +186,60 @@ async function mountAt(path: string) {
 }
 
 describe('RouteBreadcrumb', () => {
-  it('从路由 trail 自动生成标题、locale 链接、动态末项，并把实体 query 带到祖先', async () => {
+  it('严格按声明路由树生成层级，动态末项读取 loader 数据', async () => {
     const { mount } = await mountAt('/zh-CN/manage/users/detail?userId=42&tab=activity')
 
     const nav = screen.getByRole('navigation', { name: '面包屑' })
-    expect(nav.querySelectorAll('li')).toHaveLength(2)
+    expect(nav.querySelectorAll('li')).toHaveLength(3)
+    expect(screen.getByRole('link', { name: '管理' }))
+      .toHaveAttribute('href', '/zh-CN/manage')
     expect(screen.getByRole('link', { name: '用户' }))
       .toHaveAttribute('href', '/zh-CN/manage/users?userId=42&tab=activity')
-    expect(screen.getByText('用户 42')).toHaveAttribute('aria-current', 'page')
-    expect(screen.queryByText('管理')).toBeNull()
+    const dynamicTitle = screen.getByText('用户 42')
+    expect(dynamicTitle).toHaveAttribute('aria-current', 'page')
+    expect(dynamicTitle).toHaveClass('font-mono')
+    expect(dynamicTitle.closest('li')).toHaveAttribute('data-route-breadcrumb-dynamic', 'true')
+    expect(screen.getByRole('link', { name: '用户' }).closest('li'))
+      .not.toHaveAttribute('data-route-breadcrumb-dynamic')
 
     await act(async () => { await mount.unmount() })
   })
 
-  it('分组与 index 页面共用路径时只保留最后一项', async () => {
+  it('分组与 index 页面共用路径时按声明树逐项出现', async () => {
     const { mount } = await mountAt('/manage/users')
 
     const nav = screen.getByRole('navigation', { name: '面包屑' })
-    expect(nav.querySelectorAll('li')).toHaveLength(1)
-    expect(screen.getByText('用户')).toHaveAttribute('aria-current', 'page')
+    expect(nav.querySelectorAll('li')).toHaveLength(3)
+    expect(screen.getByRole('link', { name: '管理' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '用户' })).toBeInTheDocument()
+    expect(screen.getByText('用户列表')).toHaveAttribute('aria-current', 'page')
+
+    await act(async () => { await mount.unmount() })
+  })
+
+  it('点击祖先面包屑回到对应层级', async () => {
+    const { mount } = await mountAt('/zh-CN/manage/users/detail?userId=42')
+
+    fireEvent.click(screen.getByRole('link', { name: '用户' }))
+    await waitFor(() => {
+      expect(window.location.pathname).toBe('/zh-CN/manage/users')
+    })
+    expect(screen.getByRole('main')).toHaveTextContent('list')
+
+    await act(async () => { await mount.unmount() })
+  })
+
+  it('同一路径的 search 变化会重新执行 loader 并刷新动态标题', async () => {
+    const { mount } = await mountAt('/zh-CN/manage/users/detail?userId=42')
+
+    expect(screen.getByText('用户 42')).toHaveAttribute('aria-current', 'page')
+    fireEvent.click(screen.getByRole('button', { name: '切换用户' }))
+
+    await waitFor(() => {
+      expect(window.location.search).toBe('?userId=43')
+      expect(screen.getByText('用户 43')).toHaveAttribute('aria-current', 'page')
+    })
+    expect(screen.queryByText('用户 42')).toBeNull()
 
     await act(async () => { await mount.unmount() })
   })
@@ -198,31 +254,22 @@ describe('RouteBreadcrumb', () => {
     await act(async () => { await mount.unmount() })
   })
 
-  it('BreadcrumbOverride 优先于自动路由项，并保留页面说明入口', async () => {
-    const { mount } = await mountAt('/override')
+  it('动态实体祖先只标识当前记录，不渲染会重定向的链接', async () => {
+    const { mount } = await mountAt('/entities/detail/summary?entityId=9')
 
-    await waitFor(() => {
-      expect(screen.getByRole('link', { name: '自定义首页' })).toBeInTheDocument()
-    })
-    expect(screen.getByText('自定义当前页').closest('button')).toHaveAttribute('aria-current', 'page')
-    expect(screen.queryByText('覆盖页')).toBeNull()
-
-    fireEvent.click(screen.getByRole('button', { name: '查看当前页面说明' }))
-    expect(screen.getByText('覆盖页说明')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '实体' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '实体 9' })).toBeNull()
+    expect(screen.getByText('实体 9').tagName).toBe('SPAN')
 
     await act(async () => { await mount.unmount() })
   })
 
-  it('覆盖项支持菜单触发器', async () => {
-    const { mount } = await mountAt('/menu')
+  it('页面说明来自当前路由的 head.description', async () => {
+    const { mount } = await mountAt('/description')
 
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: '切换环境' })).toBeInTheDocument()
-    })
-    expect(screen.queryByRole('button', { name: '测试环境' })).toBeNull()
-
-    fireEvent.click(screen.getByRole('button', { name: '切换环境' }))
-    expect(screen.getByRole('button', { name: '测试环境' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '查看当前页面说明' })).toHaveAttribute('aria-current', 'page')
+    fireEvent.click(screen.getByRole('button', { name: '查看当前页面说明' }))
+    expect(screen.getByText('说明页的页面信息')).toBeInTheDocument()
 
     await act(async () => { await mount.unmount() })
   })

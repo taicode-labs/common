@@ -27,8 +27,9 @@
   `WorkspaceLayout`。
 - `WorkspaceLayout` 的用户中心一级导航放在全宽横向导航带；账号设置等页面自己的
   二级导航留在内容画布内，不能升级成应用级侧栏，也不能复制成第二套路由树。
-- 面包屑由 `WorkspaceLayout` 统一渲染，默认读取当前路由链；页面只在实体名来自
-  接口数据等无法由路由静态推导的场景使用 `BreadcrumbOverride`。
+- 面包屑由 `WorkspaceLayout` / `ManageLayout` 统一渲染，严格按声明的路由 tree 逐级
+  展开。页面只通过节点的 `title` 声明层级身份；实体名来自接口数据时，用 `title`
+  函数读取该节点 `loader` 的 `data`，不存在额外的覆盖层。
 
 ### 用户中心的信息架构
 
@@ -165,8 +166,8 @@ defineRoute({
   必须继续存在，否则目标页面无法加载实体，刷新和直达链接也会失效。
 - 不使用 `to={`${base}/${item.path}?userId=${search.userId}`}` 这类手拼 URL；
   由路由链接序列化 search，由目标路由 schema 决定保留哪些字段。
-- 面包屑返回链接遵循同一原则：祖先页面需要的筛选与来源字段放在 `search` 中，
-  不把实体 ID 或筛选状态塞回 path。
+- 面包屑的每一级链接使用该节点自己声明的 `search` 解析结果，不手拼 query；没有声明
+  对应字段的祖先不会被动接收子页面参数。
 - 新增详情子页面时，验收必须覆盖：从其他 tab 切过去、刷新当前 tab、直接打开
   当前 tab 三种路径，三种情况下实体和筛选都不得丢失。
 
@@ -179,26 +180,42 @@ const userDetailSearch = defineSearch({
 
 defineRoute({
   path: '/manage/users/detail',
-  title: '用户详情',
   search: userDetailSearch,
-  breadcrumb: ({ search }) => ({
-    label: (search as SearchOf<typeof userDetailSearch>).userId,
-  }),
+  loader: {
+    uses: [user],
+    load: ({ search, services }) => services.user.loadUser(search.userId),
+  },
+  // 运行时 data 是本节点 loader 的返回值
+  title: ({ data }) => data?.nickname ?? data?.username ?? '用户详情',
   component: UserDetailPage,
 })
 ```
 
-列表页若需要承接返回链接，可声明自己的可选实体字段或筛选 schema。面包屑链默认把当前
-query 传给祖先链接，目标页面的 schema 会自动过滤掉无关字段。
+节点声明了 `search` 且挂了 `loader` 时，内核会把该 schema 解析后的结果作为 loader 依赖：
+同一路径上 `userId` 等输入变化会重新执行 loader，无关字段变化不会重复取数。loader
+应直接返回本次加载的数据；不要先写共享 service 状态、再在 loader 里回读该状态，否则
+快速导航时容易把上一页的数据带进当前面包屑。共享 service 仍可保留最后一次结果供页面
+订阅，但状态提交必须保证后发请求优先。
 
-## 三、面包屑由路由负责
+列表页若需要承接返回链接，可声明自己的可选实体字段或筛选 schema；面包屑只会把该
+列表页 schema 认识的字段带回去。
 
-- 页面通过 `title` 和 `breadcrumb` 声明自己的层级身份；普通页面不手写面包屑组件。
-- 字符串面包屑用于静态标题；需要实体名时在路由 `breadcrumb` 回调里读取 typed search。
-- 回调可以返回 `{ label, search }`。不返回 `search` 时，`RouteBreadcrumb` 自动沿用
-  当前 URL 的 query，确保从详情返回列表不会丢失 `userId` / `projectId`。
-- 只有实体名称来自接口数据、需要环境菜单或页面说明时，页面才使用
-  `BreadcrumbOverride`。不要为普通层级复制整套路由面包屑。
+## 三、面包屑严格等于路由 tree
+
+- 面包屑完全由声明的路由 tree 推导：每个声明了 `title` 的节点都按 tree 顺序出现，
+  包括同一路径上的分组、布局与 index 页面；没有 `title` 的节点（例如 locale 根）
+  自然跳过。
+- `title` 字符串用于静态标题；需要实体名时用 `title: ({ data }) => ...` 读取本节点
+  `loader` 的结果。不要另建面包屑回调、覆盖上下文或虚拟层级。
+- 字符串 `title` 表示固定层级名称；函数 `title` 的运行期结果按动态变量渲染成轻量
+  token，让实体名与固定路由名称在视觉上可区分。这个标记只由节点声明形态决定。
+- 静态层级渲染为可点击的路由链接，目标就是该节点的 `path`；当前页保留
+  `aria-current="page"`。动态实体 token 只表达“当前是哪条记录”，不指向一个会再次
+  重定向的布局地址，因此不作为链接渲染。
+- 页面说明来自路由 `head.description`，由面包屑把当前页标题渲染成说明入口；不要在
+  页面里为面包屑单独设置描述。
+- 面包屑不读菜单、不做 kind 过滤、不按路径去重。层级不一致时，先修正路由 tree 的
+  声明，而不是在外壳里打补丁。
 
 ## 四、页面与搜索验收
 
@@ -207,7 +224,7 @@ query 传给祖先链接，目标页面的 schema 会自动过滤掉无关字段
 1. 用户页面在 `/` 下，管理页面在 `/manage` 下，并使用对应壳。
 2. 路径中没有业务实体主键；详情页有稳定的静态路径，实体 ID 在 typed search 中。
 3. query 字段是完整语义名，schema 在 route 声明，未知字段会被目标 schema 丢弃。
-4. title、head、breadcrumb、详情页二级导航和列表返回链接在 query 变化时仍然正确。
+4. title、head（含 description）、详情页二级导航和列表返回链接在 query 变化时仍然正确。
 5. 页面可被直接打开、刷新、分享、前进后退恢复，并能在导航与命令面板中被检索。
 6. 如果兼容旧 URL，只做一次明确的重定向；不要在路由树里长期保留两套等价地址。
    重定向组件必须绑定“仍在源地址”这一条件：目标地址生效后，旧组件可能以新路径

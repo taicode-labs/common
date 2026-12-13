@@ -1,6 +1,6 @@
 {
   "name": "@taicode/common-web",
-  "version": "4.0.0-beta.136",
+  "version": "4.0.0-beta.138",
   "author": "Alain",
   "license": "ISC",
   "description": "",
@@ -177,10 +177,6 @@
     "./components/user-search": {
       "types": "./output/components/user-search/index.d.ts",
       "default": "./output/components/user-search/index.js"
-    },
-    "./features/breadcrumb": {
-      "types": "./output/features/breadcrumb/index.d.ts",
-      "default": "./output/features/breadcrumb/index.js"
     },
     "./features/confirm-dialog": {
       "types": "./output/features/confirm-dialog/index.d.ts",

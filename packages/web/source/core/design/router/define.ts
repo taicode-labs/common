@@ -8,9 +8,9 @@ import type { WebViewOf } from '../unit/define.js'
 import type {
   WebAppRoute,
   WebRouteHead,
+  WebRouteMatchTrailEntry,
   WebRoutePlanNode,
   WebRouteSummary,
-  WebRouteTrailEntry,
 } from './route.js'
 import type { WebSearchInput } from './search.js'
 import type { ComponentType, ReactElement, ReactNode } from 'react'
@@ -62,7 +62,9 @@ export interface WebRouteMatchView {
   readonly path: string
   readonly chain: readonly WebAppRoute[]
   /** 根 → 叶子的完整路径与展示元数据，面包屑可直接消费 */
-  readonly trail: readonly WebRouteTrailEntry[]
+  readonly trail: readonly WebRouteMatchTrailEntry[]
+  /** root → leaf 合并后的文档 head；页面说明从这里读取 */
+  readonly head?: WebRouteHead
   readonly meta: Readonly<Record<string, unknown>>
   /** 链上合并后的权限表达式；未声明时为 undefined */
   readonly access?: WebAccess

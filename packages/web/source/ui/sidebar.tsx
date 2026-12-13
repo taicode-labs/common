@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { cva, type VariantProps } from 'class-variance-authority'
 import { Slot } from 'radix-ui'
 
@@ -63,6 +63,7 @@ type SidebarContextProps = {
   openMobile: boolean
   setOpenMobile: (open: boolean) => void
   isMobile: boolean
+  sidebarId: string
   toggleSidebar: () => void
 }
 
@@ -80,6 +81,7 @@ function useSidebar() {
 function SidebarProvider(params: React.ComponentProps<'div'> & SidebarProviderParams) {
   const { defaultOpen = true, open: openProp, onOpenChange: setOpenProp, className, style, children, ...props } = params
   const isMobile = useIsMobile()
+  const sidebarId = useId()
   const [openMobile, setOpenMobile] = useState(false)
 
   // This is the internal state of the sidebar.
@@ -93,10 +95,9 @@ function SidebarProvider(params: React.ComponentProps<'div'> & SidebarProviderPa
         setOpenProp(openState)
       } else {
         _setOpen(openState)
+        // 受控时状态由外部持有（不进 cookie）；非受控时保留原有的 cookie 记忆。
+        document.cookie = `${SIDEBAR_COOKIE_NAME}=${openState}; path=/; max-age=${SIDEBAR_COOKIE_MAX_AGE}`
       }
-
-      // This sets the cookie to keep the sidebar state.
-      document.cookie = `${SIDEBAR_COOKIE_NAME}=${openState}; path=/; max-age=${SIDEBAR_COOKIE_MAX_AGE}`
     },
     [setOpenProp, open],
   )
@@ -131,9 +132,10 @@ function SidebarProvider(params: React.ComponentProps<'div'> & SidebarProviderPa
       isMobile,
       openMobile,
       setOpenMobile,
+      sidebarId,
       toggleSidebar,
     }),
-    [state, open, setOpen, isMobile, openMobile, setOpenMobile, toggleSidebar],
+    [state, open, setOpen, isMobile, openMobile, setOpenMobile, sidebarId, toggleSidebar],
   )
 
   return (
@@ -159,8 +161,29 @@ function SidebarProvider(params: React.ComponentProps<'div'> & SidebarProviderPa
 }
 
 function Sidebar(params: React.ComponentProps<'div'> & SidebarParams) {
-  const { side = 'left', collapsible = 'offcanvas', className, children, dir, ...props } = params
-  const { isMobile, state, openMobile, setOpenMobile } = useSidebar()
+  const {
+    side = 'left',
+    collapsible = 'offcanvas',
+    className,
+    children,
+    dir,
+    style,
+    ...props
+  } = params
+  const { isMobile, state, openMobile, setOpenMobile, sidebarId } = useSidebar()
+  const sidebarRef = useRef<HTMLDivElement>(null)
+  const offcanvasCollapsed = collapsible === 'offcanvas' && state === 'collapsed'
+  const translateX = offcanvasCollapsed
+    ? (side === 'right' ? 'translateX(100%)' : 'translateX(-100%)')
+    : 'translateX(0)'
+
+  useEffect(() => {
+    if (sidebarRef.current === null) return
+    const element = sidebarRef.current as HTMLDivElement & { inert: boolean }
+    // 只有完全移出视口的 offcanvas 收起态需要隔离焦点；
+    // icon 收起态仍在视口内，保留内部 rail/菜单按钮可交互。
+    element.inert = offcanvasCollapsed
+  }, [offcanvasCollapsed])
 
   if (collapsible === 'none') {
     return (
@@ -178,6 +201,7 @@ function Sidebar(params: React.ComponentProps<'div'> & SidebarParams) {
     return (
       <Sheet open={openMobile} onOpenChange={setOpenMobile} {...props}>
         <SheetContent
+          id={sidebarId}
           dir={dir}
           data-sidebar="sidebar"
           data-slot="sidebar"
@@ -202,6 +226,9 @@ function Sidebar(params: React.ComponentProps<'div'> & SidebarParams) {
 
   return (
     <div
+      id={sidebarId}
+      ref={sidebarRef}
+      aria-hidden={offcanvasCollapsed || undefined}
       className="group peer text-sidebar-foreground hidden md:block"
       data-state={state}
       data-collapsible={state === 'collapsed' ? collapsible : ''}
@@ -212,7 +239,7 @@ function Sidebar(params: React.ComponentProps<'div'> & SidebarParams) {
       <div
         data-slot="sidebar-gap"
         className={mergeClassNames(
-          'transition-[width] duration-(--motion-base) ease-(--ease-standard) relative w-(--sidebar-width) bg-transparent',
+          'relative w-(--sidebar-width) bg-transparent transition-[width] duration-(--motion-base) ease-(--ease-standard) motion-reduce:transition-none',
           'group-data-[collapsible=offcanvas]:w-0',
           'group-data-[side=right]:rotate-180',
           'group-data-[collapsible=icon]:w-(--sidebar-width-icon)',
@@ -221,9 +248,11 @@ function Sidebar(params: React.ComponentProps<'div'> & SidebarParams) {
       <div
         data-slot="sidebar-container"
         data-side={side}
+        style={{ ...style, transform: translateX }}
         className={mergeClassNames(
-          'fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) transition-[left,right,width] duration-(--motion-base) ease-(--ease-standard) data-[side=left]:left-0 data-[side=left]:group-data-[collapsible=offcanvas]:left-[calc(var(--sidebar-width)*-1)] data-[side=right]:right-0 data-[side=right]:group-data-[collapsible=offcanvas]:right-[calc(var(--sidebar-width)*-1)] md:flex',
+          'fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) will-change-transform transition-[width,transform,border-color] duration-(--motion-base) ease-(--ease-standard) motion-reduce:transition-none data-[side=left]:left-0 data-[side=right]:right-0 md:flex',
           'group-data-[collapsible=icon]:w-(--sidebar-width-icon) group-data-[side=left]:border-r group-data-[side=right]:border-l',
+          'group-data-[collapsible=offcanvas]:pointer-events-none group-data-[collapsible=offcanvas]:border-transparent',
           className,
         )}
         {...props}
@@ -242,14 +271,21 @@ function Sidebar(params: React.ComponentProps<'div'> & SidebarParams) {
 
 function SidebarTrigger(params: React.ComponentProps<typeof Button>) {
   const { className, onClick, ...props } = params
-  const { toggleSidebar } = useSidebar()
+  const { isMobile, open, openMobile, sidebarId, toggleSidebar } = useSidebar()
+  const expanded = isMobile ? openMobile : open
 
   return (
     <Button
       data-sidebar="trigger"
       data-slot="sidebar-trigger"
+      data-state={expanded ? 'expanded' : 'collapsed'}
+      type="button"
       variant="ghost"
       size="icon-sm"
+      aria-controls={sidebarId}
+      aria-expanded={expanded}
+      aria-keyshortcuts="Control+B Meta+B"
+      title={expanded ? 'Collapse sidebar' : 'Expand sidebar'}
       className={mergeClassNames(className)}
       onClick={(event) => {
         onClick?.(event)
@@ -258,25 +294,30 @@ function SidebarTrigger(params: React.ComponentProps<typeof Button>) {
       {...props}
     >
       <PanelLeftIcon />
-      <span className="sr-only">Toggle Sidebar</span>
+      <span className="sr-only">{expanded ? 'Collapse sidebar' : 'Expand sidebar'}</span>
     </Button>
   )
 }
 
 function SidebarRail(params: React.ComponentProps<'button'>) {
   const { className, ...props } = params
-  const { toggleSidebar } = useSidebar()
+  const { isMobile, open, openMobile, sidebarId, toggleSidebar } = useSidebar()
+  const expanded = isMobile ? openMobile : open
 
   return (
     <button
+      type="button"
       data-sidebar="rail"
       data-slot="sidebar-rail"
-      aria-label="Toggle Sidebar"
+      data-state={expanded ? 'expanded' : 'collapsed'}
+      aria-controls={sidebarId}
+      aria-expanded={expanded}
+      aria-label={expanded ? 'Collapse sidebar' : 'Expand sidebar'}
       tabIndex={-1}
       onClick={toggleSidebar}
-      title="Toggle Sidebar"
+      title={expanded ? 'Collapse sidebar' : 'Expand sidebar'}
       className={mergeClassNames(
-        'hover:after:bg-sidebar-border absolute inset-y-0 z-20 hidden w-4 transition-all ease-linear group-data-[side=left]:-right-4 group-data-[side=right]:left-0 after:absolute after:inset-y-0 after:start-1/2 after:w-[2px] sm:flex ltr:-translate-x-1/2 rtl:-translate-x-1/2',
+        'hover:after:bg-sidebar-border absolute inset-y-0 z-20 hidden w-4 transition-all duration-(--motion-fast) ease-(--ease-standard) motion-reduce:transition-none group-data-[side=left]:-right-4 group-data-[side=right]:left-0 after:absolute after:inset-y-0 after:start-1/2 after:w-[2px] sm:flex ltr:-translate-x-1/2 rtl:-translate-x-1/2',
         'in-data-[side=left]:cursor-w-resize in-data-[side=right]:cursor-e-resize',
         '[[data-side=left][data-state=collapsed]_&]:cursor-e-resize [[data-side=right][data-state=collapsed]_&]:cursor-w-resize',
         'hover:group-data-[collapsible=offcanvas]:bg-sidebar group-data-[collapsible=offcanvas]:translate-x-0 group-data-[collapsible=offcanvas]:after:left-full',
@@ -310,14 +351,30 @@ function SidebarInput(params: React.ComponentProps<typeof Input>) {
 function SidebarHeader(params: React.ComponentProps<'div'>) {
   const { className, ...props } = params
   return (
-    <div data-slot="sidebar-header" data-sidebar="header" className={mergeClassNames('gap-2 px-3 py-3 flex flex-col', className)} {...props} />
+    <div
+      data-slot="sidebar-header"
+      data-sidebar="header"
+      className={mergeClassNames(
+        'gap-2 px-3 py-3 flex flex-col transition-opacity duration-(--motion-fast) ease-(--ease-standard) group-data-[collapsible=offcanvas]:opacity-0 motion-reduce:transition-none',
+        className,
+      )}
+      {...props}
+    />
   )
 }
 
 function SidebarFooter(params: React.ComponentProps<'div'>) {
   const { className, ...props } = params
   return (
-    <div data-slot="sidebar-footer" data-sidebar="footer" className={mergeClassNames('gap-2 p-3 flex flex-col', className)} {...props} />
+    <div
+      data-slot="sidebar-footer"
+      data-sidebar="footer"
+      className={mergeClassNames(
+        'gap-2 p-3 flex flex-col transition-opacity duration-(--motion-fast) ease-(--ease-standard) group-data-[collapsible=offcanvas]:opacity-0 motion-reduce:transition-none',
+        className,
+      )}
+      {...props}
+    />
   )
 }
 
@@ -334,7 +391,10 @@ function SidebarContent(params: React.ComponentProps<'div'>) {
     <div
       data-slot="sidebar-content"
       data-sidebar="content"
-      className={mergeClassNames('no-scrollbar gap-1 flex min-h-0 flex-1 flex-col overflow-auto px-2 group-data-[collapsible=icon]:overflow-hidden', className)}
+      className={mergeClassNames(
+        'no-scrollbar gap-1 flex min-h-0 flex-1 flex-col overflow-auto px-2 transition-opacity duration-(--motion-fast) ease-(--ease-standard) group-data-[collapsible=icon]:overflow-hidden group-data-[collapsible=offcanvas]:opacity-0 motion-reduce:transition-none',
+        className,
+      )}
       {...props}
     />
   )
@@ -358,7 +418,7 @@ function SidebarGroupLabel(params: React.ComponentProps<'div'> & SidebarGroupLab
       className={mergeClassNames(
         // Cloudflare section label: 13px/15.29, 500, #737373,
         // margin-top 16px / margin-bottom 8px, 12px horizontal padding.
-        'text-muted-foreground ring-sidebar-ring mt-4 mb-1.5 flex h-auto shrink-0 items-center rounded-(--radius-ui-sm) px-3 text-ui-sm leading-[15.29px] font-medium tracking-[-0.01em] transition-[margin,opacity] duration-(--motion-base) ease-(--ease-standard) group-data-[collapsible=icon]:-mt-8 group-data-[collapsible=icon]:opacity-0 focus-visible:ring-2 [&>svg]:size-4 outline-hidden [&>svg]:shrink-0',
+        'text-muted-foreground ring-sidebar-ring mt-4 mb-1.5 flex h-auto shrink-0 items-center rounded-(--radius-ui-sm) px-3 text-ui-sm leading-[15.29px] font-medium tracking-[-0.01em] transition-[margin,opacity] duration-(--motion-base) ease-(--ease-standard) motion-reduce:transition-none group-data-[collapsible=icon]:-mt-8 group-data-[collapsible=icon]:opacity-0 focus-visible:ring-2 [&>svg]:size-4 outline-hidden [&>svg]:shrink-0',
         className,
       )}
       {...props}

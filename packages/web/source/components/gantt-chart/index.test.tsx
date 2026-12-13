@@ -119,4 +119,41 @@ describe('GanttChart', () => {
     expect(bar?.style.width).toBe('400px')
     expect(bar?.style.left).toBe('0px')
   })
+
+  it('固定列表头与内容行等高拉伸，横向滚动时保持吸附', () => {
+    const { container } = render(
+      <GanttChart groups={makeGroups()} range={range} labelWidth={180} now={new Date(2026, 11, 3)} />,
+    )
+
+    const header = container.querySelector('[data-slot="surface-card-header"]')
+    // 表头基础样式带 items-center，必须覆盖成 items-stretch，左侧固定块才会与日期表头等高
+    expect(header?.className).toContain('items-stretch')
+
+    const headerLabel = header?.querySelector<HTMLElement>('[role="columnheader"]')
+    expect(headerLabel?.className).toContain('sticky')
+    expect(headerLabel?.className).toContain('left-0')
+    expect(headerLabel?.style.width).toBe('180px')
+
+    const rowHeaders = container.querySelectorAll<HTMLElement>('[role="rowheader"]')
+    expect(rowHeaders.length).toBeGreaterThan(0)
+    for (const rowHeader of Array.from(rowHeaders)) {
+      expect(rowHeader.className).toContain('sticky')
+      expect(rowHeader.className).toContain('left-0')
+      expect(rowHeader.style.width).toBe('180px')
+    }
+  })
+
+  it('条形文案吸附到固定列右侧，横向滚动时保持可见', () => {
+    const { container } = render(
+      <GanttChart groups={makeGroups()} range={range} labelWidth={200} now={new Date(2026, 11, 3)} />,
+    )
+
+    const bar = container.querySelector<HTMLButtonElement>('button[title="双十二活动"]')
+    expect(bar).not.toBeNull()
+    // 不裁剪溢出，标签才能随横向滚动吸附
+    expect(bar?.className).toContain('overflow-visible')
+    const label = bar?.querySelector<HTMLElement>('.sticky')
+    expect(label).not.toBeNull()
+    expect(label?.style.left).toBe('200px')
+  })
 })

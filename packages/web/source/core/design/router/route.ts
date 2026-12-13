@@ -69,41 +69,42 @@ export interface WebRouteHead {
   }>
 }
 
-export interface WebRouteBreadcrumbContext {
-  /** 当前 URL 的完整参数，包含祖先节点声明的参数 */
-  readonly params: Readonly<Record<string, string | undefined>>
-  /** 叶子节点解析后的 search */
-  readonly search: unknown
-  /** 当前地址，不含 basepath、查询串与锚点 */
+/**
+ * 动态路由标题的输入。
+ *
+ * 标题属于路由声明本身，不另建面包屑文案。`params/search` 是本节点自己声明的输入，
+ * `data` 是本节点 loader 的结果，`path` 是当前命中的完整地址（不含 query / hash），
+ * `meta` 是根到本节点合并后的路由配置。
+ */
+export interface WebRouteTitleContext<
+  Params extends object = Record<string, string | undefined>,
+  Search = unknown,
+  Data = unknown,
+> {
+  readonly params: Readonly<Params>
+  readonly search: Search
+  readonly data: Data
   readonly path: string
+  readonly meta: Readonly<WebRouteMeta>
 }
 
-/**
- * 路由面包屑的动态结果。
- *
- * `search` 用于把当前实体上下文带到祖先链接；返回值不声明时，渲染层会沿用当前 URL 的
- * raw query。这样 `/manage/users/detail?userId=...` 回到 `/manage/users` 时不会丢掉用户，
- * 同时目标路由的 schema 仍会过滤掉与它无关的 query 字段。
- */
-export interface WebRouteBreadcrumbItem {
-  readonly label: string
-  readonly search?: WebSearchInput
-}
-
-export type WebRouteBreadcrumbResult = string | false | WebRouteBreadcrumbItem
+export type WebRouteTitle<
+  Params extends object = Record<string, string | undefined>,
+  Search = unknown,
+  Data = unknown,
+> = string | ((context: WebRouteTitleContext<Params, Search, Data>) => string)
 
 /**
- * 路由在面包屑里的展示方式。
+ * 声明期 `title` 回调里 `data` 的类型。
  *
- * - 不声明：使用路由 `title`
- * - 字符串：覆盖展示文案，可以是翻译 key
- * - `false`：跳过该节点
- * - 函数：根据当前参数或 search 动态生成文案或 `{ label, search }`，返回 `false` 时跳过
+ * 路由树会在运行期擦除 loader 泛型，TS 也无法稳定地把同一对象字面量里先写的
+ * `title` 和后写的 `loader` 返回值关联起来，因此这里按运行期契约放宽为 `any`。
  */
-export type WebRouteBreadcrumb =
-  | string
-  | false
-  | ((context: WebRouteBreadcrumbContext) => WebRouteBreadcrumbResult)
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type WebRouteTitleData = any
+
+/** 树与运行期保存的类型擦除形态；具体节点仍保留 title 回调的精确输入 */
+export type WebRouteErasedTitle = string | ((context: never) => string)
 
 export interface WebRouteLoaderContext<
   Uses extends readonly WebModule[] = readonly WebModule[],
@@ -152,8 +153,6 @@ export interface WebRouteBase<
   readonly access?: WebAccess
   /** 路由配置：应用级守卫读取它决定行为；root → leaf 合并，同名键就近覆盖 */
   readonly meta?: WebRouteMeta
-  /** 面包屑展示策略；默认使用 title */
-  readonly breadcrumb?: WebRouteBreadcrumb
   /** 文档 head：root → leaf 合并；客户端由内核同步，SSR 由宿主拼进 HTML */
   readonly head?: WebRouteHead
   /** 路由级取数：只服务本节点，结果不向子级继承 */
@@ -169,7 +168,9 @@ export interface WebAppPageRoute<
   Data = undefined,
   Uses extends readonly WebModule[] = readonly WebModule[],
 > extends WebRouteBase<Path, Search, Data, Uses> {
-  readonly title: string
+  readonly title?:
+    | string
+    | ((context: WebRouteTitleContext<RouteParams<Path>, Search, WebRouteTitleData>) => string)
   /**
    * 该路径的组件：本节点的 params / search / data 通过 props 注入；
    * 有 children 时同时收到路由出口，自己决定包在哪。
@@ -190,7 +191,9 @@ export interface WebAppGroupRoute<
   Data = undefined,
   Uses extends readonly WebModule[] = readonly WebModule[],
 > extends WebRouteBase<Path, Search, Data, Uses> {
-  readonly title?: string
+  readonly title?:
+    | string
+    | ((context: WebRouteTitleContext<RouteParams<Path>, Search, WebRouteTitleData>) => string)
   readonly component?: never
   readonly children: Children
   /** 没有组件时通常只给守卫读；子路由不继承 */
@@ -215,13 +218,12 @@ export interface WebAppRedirectRoute<Path extends string = string> extends WebRo
  */
 export interface WebAppTreePageRoute {
   readonly path: string
-  readonly title: string
+  readonly title?: WebRouteErasedTitle
   /** 擦除后的组件引用；编译期按节点声明的 props 渲染，不再保留具体泛型 */
   readonly component: unknown
   readonly children: readonly WebAppRoute[]
   readonly access?: WebAccess
   readonly meta?: WebRouteMeta
-  readonly breadcrumb?: WebRouteBreadcrumb
   readonly head?: WebRouteHead
   readonly loader?: unknown
   readonly search?: WebSearchSchema<unknown>
@@ -232,12 +234,11 @@ export interface WebAppTreePageRoute {
 
 export interface WebAppTreeGroupRoute {
   readonly path: string
-  readonly title?: string
+  readonly title?: WebRouteErasedTitle
   readonly component?: never
   readonly children: readonly WebAppRoute[]
   readonly access?: WebAccess
   readonly meta?: WebRouteMeta
-  readonly breadcrumb?: WebRouteBreadcrumb
   readonly head?: WebRouteHead
   readonly loader?: unknown
   readonly search?: WebSearchSchema<unknown>
@@ -253,7 +254,6 @@ export interface WebAppTreeRedirectRoute {
   readonly children?: never
   readonly access?: WebAccess
   readonly meta?: WebRouteMeta
-  readonly breadcrumb?: WebRouteBreadcrumb
   readonly head?: WebRouteHead
   readonly loader?: never
   readonly search?: never
@@ -271,13 +271,19 @@ interface WebPageRouteBaseInput<
   Uses extends readonly WebModule[],
 > {
   readonly path: Path
-  readonly title: string
+  /**
+   * 面包屑与文档标题都用它；函数形态可在运行期读取本节点的 loader `data`。
+   *
+   * `data` 的类型放宽为 `any`：路由树在运行期会擦除 loader 泛型，且 TS 对同一对象
+   * 字面量里 `title` / `loader` 的先后顺序很敏感。需要精确类型时，可给回调参数显式
+   * 标注 `WebRouteTitleContext`。
+   */
+  readonly title?: WebRouteTitle<RouteParams<Path>, Search, WebRouteTitleData>
   /** 带 children 即布局：组件额外收到 children，自己决定包在哪 */
   readonly children?: Children
   /** 权限表达式；路由链上的 access 按 AND 叠加 */
   readonly access?: WebAccess
   readonly meta?: WebRouteMeta
-  readonly breadcrumb?: WebRouteBreadcrumb
   readonly head?: WebRouteHead
   readonly loader?: WebRouteLoader<Uses, Data, RouteParams<Path>, Search>
   readonly search?: WebSearchSchema<Search>
@@ -319,12 +325,11 @@ export interface WebGroupRouteInput<
   Uses extends readonly WebModule[] = readonly WebModule[],
 > {
   readonly path: Path
-  readonly title?: string
+  readonly title?: WebRouteTitle<RouteParams<Path>, Search, WebRouteTitleData>
   readonly component?: never
   readonly children: Children
   readonly access?: WebAccess
   readonly meta?: WebRouteMeta
-  readonly breadcrumb?: WebRouteBreadcrumb
   readonly head?: WebRouteHead
   readonly loader?: WebRouteLoader<Uses, Data, RouteParams<Path>, Search>
   readonly search?: WebSearchSchema<Search>
@@ -338,7 +343,6 @@ export interface WebRedirectRouteInput<Path extends string = string> {
   readonly redirect: string | ((match: WebRouteRedirectMatch) => string)
   readonly access?: WebAccess
   readonly meta?: WebRouteMeta
-  readonly breadcrumb?: WebRouteBreadcrumb
   readonly head?: WebRouteHead
   readonly error?: WebRouteErrorComponent
   readonly notFound?: WebRouteNotFoundComponent
@@ -588,11 +592,34 @@ export type RouteNodeSearchOf<Route> =
 /* defineRoute                                                                 */
 /* -------------------------------------------------------------------------- */
 
+type WebPageRouteDefinition<
+  Path extends string,
+  Children extends readonly WebAppRoute[],
+  Search,
+  Data,
+  Uses extends readonly WebModule[],
+> = WebPageRouteInput<Path, Children, Search, Data, Uses>
+
+type WebExoticPageRouteDefinition<
+  Path extends string,
+  Children extends readonly WebAppRoute[],
+  Search,
+  Data,
+  Uses extends readonly WebModule[],
+> = WebExoticPageRouteInput<Path, Children, Search, Data, Uses>
+
+type WebGroupRouteDefinition<
+  Path extends string,
+  Children extends readonly WebAppRoute[],
+  Search,
+  Data,
+  Uses extends readonly WebModule[],
+> = WebGroupRouteInput<Path, Children, Search, Data, Uses>
+
 /** 运行时统一按「字段都可能缺」的形状检查，分支判断完再断言成对应节点类型 */
 interface AnyRouteInput {
   readonly path: string
-  readonly title?: string
-  readonly breadcrumb?: WebRouteBreadcrumb
+  readonly title?: WebRouteErasedTitle
   readonly component?: unknown
   readonly redirect?: string | ((match: WebRouteRedirectMatch) => string)
   readonly children?: readonly WebAppRoute[]
@@ -630,14 +657,25 @@ function assertPath(definition: AnyRouteInput): void {
 }
 
 function assertTitle(path: string, definition: AnyRouteInput): void {
-  if (typeof definition.title !== 'string' || definition.title === '') {
+  if (
+    definition.title === undefined
+    || (typeof definition.title === 'string' && definition.title === '')
+    || (typeof definition.title !== 'string' && typeof definition.title !== 'function')
+  ) {
     throw new Error(`[web] 路由 "${path}" 缺少 title`)
   }
 }
 
 function assertOptionalTitle(path: string, definition: AnyRouteInput): void {
-  if (definition.title !== undefined && typeof definition.title !== 'string') {
-    throw new Error(`[web] 路由 "${path}" 的 title 必须是字符串`)
+  if (
+    definition.title !== undefined
+    && typeof definition.title !== 'string'
+    && typeof definition.title !== 'function'
+  ) {
+    throw new Error(`[web] 路由 "${path}" 的 title 必须是字符串或函数`)
+  }
+  if (definition.title === '') {
+    throw new Error(`[web] 路由 "${path}" 的 title 不能为空字符串`)
   }
 }
 
@@ -673,17 +711,6 @@ function assertAccess(path: string, definition: AnyRouteInput): void {
   if (Array.isArray(value)) return
   if (value !== null && typeof value === 'object' && Array.isArray((value as { anyOf?: unknown }).anyOf)) return
   throw new Error(`[web] 路由 "${path}" 的 access 必须是权限键、权限数组或 { anyOf }`)
-}
-
-function assertBreadcrumb(path: string, definition: AnyRouteInput): void {
-  const value = definition.breadcrumb
-  if (value === undefined || value === false || typeof value === 'function') return
-  if (typeof value !== 'string') {
-    throw new Error(`[web] 路由 "${path}" 的 breadcrumb 必须是字符串、false 或函数`)
-  }
-  if (value === '') {
-    throw new Error(`[web] 路由 "${path}" 的 breadcrumb 不能为空字符串`)
-  }
 }
 
 function assertLoader(path: string, definition: AnyRouteInput): void {
@@ -733,7 +760,7 @@ export function defineRoute<
   Search = DefaultSearch,
   Data = undefined,
   Uses extends readonly WebModule[] = [],
->(definition: WebPageRouteInput<Path, Children, Search, Data, Uses>): WebAppPageRoute<Path, Children, Search, Data, Uses>
+>(definition: WebPageRouteDefinition<Path, Children, Search, Data, Uses>): WebAppPageRoute<Path, Children, Search, Data, Uses>
 
 export function defineRoute<
   const Path extends string,
@@ -741,7 +768,7 @@ export function defineRoute<
   Search = DefaultSearch,
   Data = undefined,
   Uses extends readonly WebModule[] = [],
->(definition: WebExoticPageRouteInput<Path, Children, Search, Data, Uses>): WebAppPageRoute<Path, Children, Search, Data, Uses>
+>(definition: WebExoticPageRouteDefinition<Path, Children, Search, Data, Uses>): WebAppPageRoute<Path, Children, Search, Data, Uses>
 
 export function defineRoute<
   const Path extends string,
@@ -749,7 +776,7 @@ export function defineRoute<
   Search = DefaultSearch,
   Data = undefined,
   Uses extends readonly WebModule[] = [],
->(definition: WebGroupRouteInput<Path, Children, Search, Data, Uses>): WebAppGroupRoute<Path, Children, Search, Data, Uses>
+>(definition: WebGroupRouteDefinition<Path, Children, Search, Data, Uses>): WebAppGroupRoute<Path, Children, Search, Data, Uses>
 
 export function defineRoute<const Path extends string>(definition: WebRedirectRouteInput<Path>): WebAppRedirectRoute<Path>
 
@@ -772,15 +799,11 @@ export function defineRoute(definition: AnyRouteInput): never {
     assertSearch(path, definition)
     assertMeta(path, definition)
     assertAccess(path, definition)
-    assertBreadcrumb(path, definition)
     assertLoader(path, definition)
 
     const hasComponent = definition.component !== undefined
     if (hasComponent) {
-      assertTitle(path, definition)
       assertComponent(path, definition)
-    } else if (definition.title !== undefined && definition.title === '') {
-      throw new Error(`[web] 路由 "${path}" 的 title 不能为空字符串`)
     }
     assertChildren(path, definition.children, !isIndexPath(path))
 
@@ -805,7 +828,6 @@ export function defineRoute(definition: AnyRouteInput): never {
     }
     assertMeta(path, definition)
     assertAccess(path, definition)
-    assertBreadcrumb(path, definition)
 
     const route = Object.freeze({ ...definition }) as unknown as WebAppRedirectRoute
     declaredRoutes.add(route)
@@ -820,7 +842,6 @@ export function defineRoute(definition: AnyRouteInput): never {
   assertSearch(path, definition)
   assertMeta(path, definition)
   assertAccess(path, definition)
-  assertBreadcrumb(path, definition)
   assertLoader(path, definition)
 
   const route = Object.freeze({ ...definition, children: Object.freeze([]) }) as unknown as WebAppPageRoute
@@ -855,10 +876,16 @@ export interface WebRoutePlanNode {
 export interface WebRouteTrailEntry {
   /** 根 → 本节点的完整路径模式，可用于 router.href */
   readonly path: string
-  readonly title?: string
+  readonly title?: WebRouteErasedTitle
   readonly kind: WebRoutePlanNode['kind']
-  readonly breadcrumb?: WebRouteBreadcrumb
   readonly route: WebAppRoute
+}
+
+/** 当前命中时每一级路由节点自己的运行期输入；面包屑按声明树逐级消费 */
+export interface WebRouteMatchTrailEntry extends WebRouteTrailEntry {
+  readonly search: unknown
+  readonly data: unknown
+  readonly meta: Readonly<WebRouteMeta>
 }
 
 function routeKindOf(route: WebAppRoute): WebRoutePlanNode['kind'] {
@@ -955,7 +982,6 @@ export function planRoutes(routes: readonly WebAppRoute[]): readonly WebRoutePla
         path: fullPath,
         ...(('title' in route && route.title !== undefined) ? { title: route.title } : {}),
         kind,
-        ...(route.breadcrumb === undefined ? {} : { breadcrumb: route.breadcrumb }),
         route,
       })
       const trail = Object.freeze([...parentTrail, trailEntry])

@@ -10,8 +10,7 @@ import { createPortal } from 'react-dom'
 import type { ComponentProps, ReactNode } from 'react'
 
 import { CommandPaletteProvider } from '../../components/command-palette/provider.js'
-import { BreadcrumbProvider } from '../../features/breadcrumb/provider.js'
-import { SidebarInset, SidebarProvider } from '../../ui/sidebar.js'
+import { SidebarInset, SidebarProvider, useSidebar } from '../../ui/sidebar.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 import type { CommandPaletteAction } from '../../components/command-palette/types.js'
 
@@ -21,16 +20,37 @@ export interface ManageShellProps {
   children: ReactNode
 }
 
+function ManageSidebarEdgeTrigger() {
+  const { isMobile, open, sidebarId, toggleSidebar } = useSidebar()
+
+  if (isMobile || open) return null
+
+  return (
+    <button
+      type="button"
+      data-slot="manage-sidebar-edge-trigger"
+      aria-controls={sidebarId}
+      aria-expanded="false"
+      aria-label="Expand sidebar"
+      title="Expand sidebar"
+      className="fixed inset-y-0 left-0 z-20 hidden w-3 cursor-e-resize border-0 bg-transparent p-0 outline-none after:pointer-events-none after:absolute after:inset-y-0 after:left-0 after:w-px after:bg-transparent after:transition-[background-color] after:duration-(--motion-fast) after:ease-(--ease-standard) hover:after:bg-sidebar-border focus-visible:after:bg-ring motion-reduce:after:transition-none md:block"
+      onClick={toggleSidebar}
+    />
+  )
+}
+
 /**
  * ManageShell — 带 SidebarProvider 的完整管理台布局壳
  * 包含响应式侧边栏 + 内容区，开箱即用
  */
 export function ManageShell(props: ManageShellProps) {
   const { sidebar, header, children } = props
+  const [sidebarOpen, setSidebarOpen] = useState(true)
 
   return (
-    <SidebarProvider>
+    <SidebarProvider open={sidebarOpen} onOpenChange={setSidebarOpen}>
       {sidebar}
+      <ManageSidebarEdgeTrigger />
       <SidebarInset className="min-w-0 bg-background">
         {header}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -67,12 +87,8 @@ export interface ManageCommandPaletteOptions {
  * 所以这里只做固定组合，业务节点全部由调用方以 `sidebar` / `header` 传入：
  *
  * ```
- * BreadcrumbProvider → (commandPalette) → ManageShell → children
+ * (commandPalette) → ManageShell → children
  * ```
- *
- * `BreadcrumbProvider` 内置是刻意的：`RouteBreadcrumb` 与
- * `useBreadcrumbContext` 都要求外层有这个 provider，各仓不该各自再包一层，
- * 否则两套 context 会让面包屑静默失效。
  *
  * 本组件不读 service、不读路由、不发请求。
  */
@@ -85,10 +101,7 @@ export function ManageLayout(props: ManageLayoutProps): ReactNode {
   } = props
 
   const shell = (
-    <ManageShell
-      sidebar={sidebar}
-      header={header}
-    >
+    <ManageShell sidebar={sidebar} header={header}>
       {children}
     </ManageShell>
   )
@@ -97,7 +110,7 @@ export function ManageLayout(props: ManageLayoutProps): ReactNode {
     ? shell
     : <CommandPaletteProvider {...commandPalette}>{shell}</CommandPaletteProvider>
 
-  return <BreadcrumbProvider>{content}</BreadcrumbProvider>
+  return content
 }
 
 export interface ManageContentProps {

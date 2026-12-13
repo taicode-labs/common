@@ -106,7 +106,11 @@ export function ManageSidebar(props: ManageSidebarProps) {
           )}
         </div>
       </SidebarHeader>
-      {search !== undefined && <div className="px-3 pb-2">{search}</div>}
+      {search !== undefined && (
+        <div className="px-3 pb-2 transition-opacity duration-(--motion-fast) ease-(--ease-standard) group-data-[collapsible=offcanvas]:opacity-0 motion-reduce:transition-none">
+          {search}
+        </div>
+      )}
       <SidebarContent>
         <ManageSidebarNavigation
           groups={groups}

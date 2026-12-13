@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { forwardRef } from 'react'
 import type { ReactNode } from 'react'
@@ -102,6 +102,23 @@ describe('ManageSidebar', () => {
     expect(document.querySelector('[data-slot="sidebar"][data-variant]')).toBeNull()
     expect(sidebarContainer()).not.toHaveClass('p-2')
     expect(sidebarContainer()).toHaveClass('group-data-[side=left]:border-r')
+  })
+
+  it('侧栏收起时隐藏交互内容并可从键盘恢复', () => {
+    renderSidebar(<ManageSidebar brand={<span>ACME</span>} groups={groups} activePath="/" />)
+
+    const sidebar = document.querySelector('[data-slot="sidebar"]')
+    if (sidebar === null) throw new Error('侧栏未渲染')
+
+    expect(sidebar).toHaveAttribute('data-state', 'expanded')
+
+    fireEvent.keyDown(window, { key: 'b', ctrlKey: true })
+    expect(sidebar).toHaveAttribute('data-state', 'collapsed')
+    expect(sidebar).toHaveAttribute('aria-hidden', 'true')
+
+    fireEvent.keyDown(window, { key: 'b', ctrlKey: true })
+    expect(sidebar).toHaveAttribute('data-state', 'expanded')
+    expect(sidebar).not.toHaveAttribute('aria-hidden')
   })
 
   it('brandHref 经 linkComponent 渲染', () => {

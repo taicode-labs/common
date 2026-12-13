@@ -18,9 +18,10 @@
 - path 参数仅保留 locale、公开稳定 slug 等全局 URL 结构。参数名必须写全语义，禁止
   `id`、`uid` 之类的泛化缩写。`defineRoute` 的 `search: defineSearch({...})` 是该页
   query 的唯一契约，链接使用 `<Link search>` / `useNavigate({ search })`，不手拼查询串。
-- 面包屑由路由 `title` / `breadcrumb` 自动生成。动态实体文案在 `breadcrumb` 回调里从
-  typed search 派生；普通页面不得再手写一套页面级面包屑。只有名称来自接口、需要环境
-  菜单或页面说明时才使用 `BreadcrumbOverride`。
+- 面包屑严格按声明的路由 tree 自动生成：每个声明了 `title` 的节点都按层级出现，
+  外壳不按 kind 过滤、不按路径去重。动态实体文案用 `title: ({ data }) => ...` 读取
+  本节点 loader 的结果；页面说明放在 `head.description`。不存在
+  `BreadcrumbOverride` / `BreadcrumbProvider`，普通页面也不得再手写页面级面包屑。
 - 页面展示权限与后端权限不是两套独立事实；优先从后端返回的权限能力生成 UI 可见性，路由守卫和按钮级检查保持同一权限契约。
 - 需要隐藏的页面不能只靠前端隐藏，后端必须继续执行授权校验。
 

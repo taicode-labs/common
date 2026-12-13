@@ -1,17 +1,15 @@
 import { Fragment } from 'react'
-import { ChevronDownIcon, ChevronRightIcon, InfoIcon } from 'lucide-react'
+import { ChevronRightIcon, InfoIcon } from 'lucide-react'
 
 import { Link } from '../../core/design/router/runtime/navigation.js'
 import { useOptionalI18n } from '../../core/builtin/i18n/index.js'
 import { useRouteMatch } from '../../core/design/router/runtime/context.js'
 import type { WebRouteMatchView } from '../../core/design/router/define.js'
-import type { WebRouteTrailEntry } from '../../core/design/router/route.js'
+import type { WebRouteMatchTrailEntry, WebRouteTitleContext } from '../../core/design/router/route.js'
 import type { WebSearchInput } from '../../core/design/router/search.js'
 import { useTranslate } from '../../core/builtin/i18n/use-translate.js'
 import { Popover, PopoverContent, PopoverTrigger } from '../../ui/popover.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
-import { useBreadcrumbContext } from '../../features/breadcrumb/index.js'
-import type { BreadcrumbItem } from '../../features/breadcrumb/index.js'
 
 export interface RouteBreadcrumbLabels {
   /** 整条面包屑的 `aria-label`；不传时用组件自带文案 */
@@ -34,86 +32,71 @@ const messages = {
   'en-US': { label: 'Breadcrumb', page_info: 'View page info' },
 }
 
-interface ResolvedRouteBreadcrumb {
+interface BreadcrumbItem {
   readonly label: string
+  readonly to: string
   readonly search?: WebSearchInput
+  readonly dynamic: boolean
 }
 
-function asSearchInput(value: unknown): WebSearchInput | undefined {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined
-  return value as WebSearchInput
-}
+const dynamicValueClassName = 'rounded-(--radius-ui-sm) bg-(--cf-surface-fill) px-1.5 py-0.5 font-mono text-foreground'
 
-function resolveRouteBreadcrumb(entry: WebRouteTrailEntry, match: WebRouteMatchView): ResolvedRouteBreadcrumb | false | undefined {
-  const source = entry.breadcrumb ?? entry.title
-  if (source === undefined || source === false) return source
+function resolveRouteTitle(entry: WebRouteMatchTrailEntry, match: WebRouteMatchView, translateTitle: (title: string) => string): string | undefined {
+  const source = entry.title
+  if (source === undefined) return undefined
   if (typeof source === 'function') {
-    const result = source({
+    const resolveTitle = source as (context: WebRouteTitleContext) => string
+    const title = resolveTitle({
       params: match.params,
-      search: match.search,
+      search: entry.search,
+      data: entry.data,
       path: match.path,
+      meta: entry.meta,
     })
-    if (result === false) return false
-    if (typeof result === 'string') return { label: result }
-    if (result.label === '') return undefined
-    return result
+    return title === '' ? undefined : translateTitle(title)
   }
-  return { label: source }
+  return translateTitle(source)
 }
 
 /**
  * 由路由 `trail` 推导面包屑。
  *
- * 同一路径上的分组与 index 页面会重复声明标题，这里保留最后一项，让当前页仍能获得
- * `aria-current="page"`。locale 根节点通常没有 title，会自然跳过。只有自身声明了
- * search schema 的祖先才继承当前 query，避免分组或入口页拿到子页面的筛选参数；
- * 路由回调也可以返回显式 search。
+ * 严格按声明的路由 tree 逐级展开：每个声明了 `title` 的节点都会出现，同一路径上的
+ * 分组、布局与 index 页面不会被合并或跳过。没有 `title` 的节点（例如 locale 根）自然
+ * 不生成层级。链接的 query 取该节点自己的 search 解析结果，避免把子页面参数带到祖先。
  */
 function deriveItems(match: WebRouteMatchView | undefined, translateTitle: (title: string) => string): BreadcrumbItem[] {
   if (match === undefined) return []
-  const inheritedSearch = asSearchInput(match.rawSearch)
 
-  const resolved = match.trail.flatMap<BreadcrumbItem>((entry) => {
-    const result = resolveRouteBreadcrumb(entry, match)
-    if (result === undefined || result === false) return []
+  return match.trail.flatMap<BreadcrumbItem>((entry) => {
+    const label = resolveRouteTitle(entry, match, translateTitle)
+    if (label === undefined) return []
     const canInheritSearch = 'search' in entry.route && entry.route.search !== undefined
     return [{
-      label: translateTitle(result.label),
+      label,
       to: entry.path,
-      search: result.search ?? (canInheritSearch ? inheritedSearch : undefined),
+      search: canInheritSearch ? (entry.search as WebSearchInput) : undefined,
+      dynamic: typeof entry.title === 'function',
     }]
   })
-
-  const deduped: BreadcrumbItem[] = []
-  for (const item of resolved) {
-    const previous = deduped[deduped.length - 1]
-    if (previous !== undefined && previous.to === item.to) {
-      deduped[deduped.length - 1] = item
-    } else {
-      deduped.push(item)
-    }
-  }
-  return deduped
 }
 
 /**
  * 顶栏面包屑。
  *
- * 默认数据完全来自当前路由链：路径、locale、动态参数、标题和隐藏规则都由
- * `defineRoute` 的声明决定。业务页面只在本页需要实体名称、环境菜单或说明时，才用
- * `<BreadcrumbOverride>` 覆盖。
+ * 数据完全来自当前路由树：每一级是否出现只看该节点是否声明了 `title`，动态实体名
+ * 由节点的 `title` 函数读取自己的 loader 数据生成。
  */
 export function RouteBreadcrumb(props: RouteBreadcrumbProps) {
   const { labels, translateTitle, className } = props
   const t = useTranslate(messages)
   const i18n = useOptionalI18n()
   const match = useRouteMatch()
-  const { items: overrideItems, description } = useBreadcrumbContext()
 
   const translate = translateTitle ?? ((title: string) => i18n?.t(title, title) ?? title)
-  const routeItems = deriveItems(match, translate)
-  const items = overrideItems.length > 0 ? overrideItems : routeItems
-  const hasPageInfo = description !== undefined && description !== null
+  const items = deriveItems(match, translate)
+  const description = match?.head?.description
+  const hasPageInfo = description !== undefined
 
   return (
     <nav
@@ -127,6 +110,7 @@ export function RouteBreadcrumb(props: RouteBreadcrumbProps) {
             <Fragment key={`${item.to ?? item.label}-${String(index)}`}>
               {index > 0 && <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />}
               <li
+                data-route-breadcrumb-dynamic={item.dynamic ? 'true' : undefined}
                 className={mergeClassNames(
                   'flex min-w-0 items-center',
                   isLast ? 'font-medium text-foreground' : 'text-muted-foreground',
@@ -142,7 +126,9 @@ export function RouteBreadcrumb(props: RouteBreadcrumbProps) {
                         aria-current="page"
                         className="-mx-1 flex h-7 min-w-0 items-center gap-1.5 rounded-(--radius-ui-sm) px-1 text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
-                        <span className="truncate">{item.label}</span>
+                        <span className={mergeClassNames('truncate', item.dynamic && dynamicValueClassName)}>
+                          {item.label}
+                        </span>
                         <InfoIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
                       </button>
                     </PopoverTrigger>
@@ -160,35 +146,23 @@ export function RouteBreadcrumb(props: RouteBreadcrumbProps) {
                       </div>
                     </PopoverContent>
                   </Popover>
-                ) : item.menu !== undefined ? (
-                  // 环境 / 版本切换：标签 + 下拉箭头，点开是调用方给的菜单内容
-                  <Popover>
-                    <PopoverTrigger asChild>
-                      <button
-                        type="button"
-                        aria-label={item.menuLabel ?? item.label}
-                        aria-current={isLast ? 'page' : undefined}
-                        className="-mx-1 flex h-7 min-w-0 items-center gap-1 rounded-(--radius-ui-sm) px-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      >
-                        <span className="truncate">{item.label}</span>
-                        <ChevronDownIcon className="size-3.5 shrink-0" aria-hidden="true" />
-                      </button>
-                    </PopoverTrigger>
-                    <PopoverContent align="start" className="w-auto p-2">
-                      {item.menu}
-                    </PopoverContent>
-                  </Popover>
-                ) : item.to !== undefined && !isLast ? (
+                ) : !isLast && !item.dynamic ? (
                   <Link
                     to={item.to}
                     params={match?.params}
-                    search={item.search}
-                    className="truncate rounded-sm transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    search={item.search as unknown as Record<string, string | string[]> | undefined}
+                    className={mergeClassNames(
+                      'truncate rounded-sm transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                      item.dynamic && dynamicValueClassName,
+                    )}
                   >
                     {item.label}
                   </Link>
                 ) : (
-                  <span className="truncate" aria-current={isLast ? 'page' : undefined}>
+                  <span
+                    className={mergeClassNames('truncate', item.dynamic && dynamicValueClassName)}
+                    aria-current={isLast ? 'page' : undefined}
+                  >
                     {item.label}
                   </span>
                 )}

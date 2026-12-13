@@ -99,6 +99,18 @@ export function parseSearch(schema: WebSearchSchema<unknown> | undefined, search
   return schema.parse(new URLSearchParams(searchStr))
 }
 
+function searchParamsOf(search: Readonly<Record<string, unknown>>): URLSearchParams {
+  const params = new URLSearchParams()
+  for (const [key, value] of Object.entries(search)) {
+    const values = Array.isArray(value) ? value : [value]
+    for (const item of values) {
+      if (item === undefined || item === null) continue
+      params.append(key, String(item))
+    }
+  }
+  return params
+}
+
 function nearestSearchSchema(chain: readonly { readonly search?: WebSearchSchema<unknown> }[]): WebSearchSchema<unknown> | undefined {
   for (let index = chain.length - 1; index >= 0; index -= 1) {
     const schema = chain[index]?.search
@@ -281,7 +293,7 @@ function compileNode(
     options.component = RouteNodeView
     options.notFoundComponent = RouteNotFoundView
     if (page.loader !== undefined) {
-      options.loader = createLoader(node, page.loader, services, request)
+      applyLoader(options, node, page.loader, services, request)
     }
     if (guardRunner !== undefined) {
       options.beforeLoad = (context: GuardBeforeLoadContext) => guardRunner(node, compiled, context)
@@ -300,7 +312,7 @@ function compileNode(
     options.component = GroupOutletView
     options.notFoundComponent = RouteNotFoundView
     if (group.loader !== undefined) {
-      options.loader = createLoader(node, group.loader, services, request)
+      applyLoader(options, node, group.loader, services, request)
     }
     const route_ = createRoute(options as never) as unknown as AnyRoute
     const children = compileList(node.children, services, route_, guardRunner, request)
@@ -339,6 +351,29 @@ function compileNode(
 
 function ownSearchOf(node: WebRoutePlanNode): WebSearchSchema<unknown> | undefined {
   return (node.route as { readonly search?: WebSearchSchema<unknown> }).search
+}
+
+/**
+ * 把 loader 绑定到节点自己的 search。
+ *
+ * TanStack 只用 `loaderDeps` 的哈希判断同路径匹配是否复用了上一份 loaderData。
+ * 路由自己的 search schema 才是 loader 实际消费的输入，因此这里按该 schema 归一化
+ * 后的结果作为依赖：query 真正影响当前节点时重新执行 loader，无关字段变化不触发。
+ */
+function applyLoader(
+  options: Record<string, unknown>,
+  node: WebRoutePlanNode,
+  source: NonNullable<WebAppPageRoute['loader']>,
+  services: Readonly<Record<string, unknown>>,
+  request: WebRequestContext | undefined,
+): void {
+  options.loader = createLoader(node, source, services, request)
+  const schema = ownSearchOf(node)
+  if (schema === undefined) return
+  options.loaderDeps = ({ search }: { readonly search: unknown }) => {
+    if (search === null || typeof search !== 'object' || Array.isArray(search)) return {}
+    return parseSearch(schema, searchParamsOf(search as Readonly<Record<string, unknown>>).toString())
+  }
 }
 
 function createLoader(

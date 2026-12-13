@@ -109,10 +109,6 @@ export type {
   WebPageRouteInput,
   WebRedirectRouteInput,
   WebRouteBase,
-  WebRouteBreadcrumb,
-  WebRouteBreadcrumbContext,
-  WebRouteBreadcrumbItem,
-  WebRouteBreadcrumbResult,
   WebRouteComponent,
   WebRouteComponentProps,
   WebRouteComponentRef,
@@ -123,6 +119,7 @@ export type {
   WebRouteLoaderContext,
   WebRouteLoaderDefinition,
   WebRouteMatch,
+  WebRouteMatchTrailEntry,
   WebRouteMatchOf,
   WebRouteNotFoundComponent,
   WebRoutePageMatch,
@@ -130,6 +127,8 @@ export type {
   WebRouteRedirectMatch,
   WebRouteSummary,
   WebRouteTarget,
+  WebRouteTitle,
+  WebRouteTitleContext,
   WebRouteTrailEntry,
 } from './design/router/route.js'
 

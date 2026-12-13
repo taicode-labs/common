@@ -130,7 +130,8 @@ function buildMonthSegments(days: readonly DayColumn[]): MonthSegment[] {
  * 通用甘特图 / 时间轴排期组件。
  *
  * 只负责时间轴、分组、条形定位与交互，不绑定任何业务模型：
- * - 左侧标题列与顶部时间轴在滚动时吸顶 / 吸附；
+ * - 左侧标题列在横向滚动时吸附，顶部时间轴在纵向滚动时吸顶，两者等高对齐；
+ * - 条形内文案在横向滚动时吸附到固定列右侧，长排期也能始终读到价格 / 状态；
  * - 支持月份 + 日期两层表头、周末底色、今天标记；
  * - 语义色只用于状态圆点，条形保持中性表面以突出排期内容；
  * - 跨范围的任务会被裁剪到时间轴边界。
@@ -246,7 +247,7 @@ export function GanttChart(props: GanttChartProps) {
           {/* 表头 */}
           <SurfaceCardHeader
             contentInset
-            className="sticky top-0 z-20 h-auto justify-start gap-0 px-0 pb-2 shadow-[0_1px_3px_rgb(0_0_0/0.06)]"
+            className="sticky top-0 z-20 h-auto items-stretch justify-start gap-0 px-0 pb-2 shadow-[0_1px_3px_rgb(0_0_0/0.06)]"
             role="row"
           >
             <div
@@ -320,7 +321,7 @@ export function GanttChart(props: GanttChartProps) {
             月份与日期属于甘特图表头，内容面从表头下方开始。
             保留 SurfaceCardBody 的圆角、上边框与阴影，但不向表头内嵌。
           */}
-          <SurfaceCardBody contentInset className="mt-0 overflow-hidden px-0 pb-0">
+          <SurfaceCardBody contentInset className="mt-0 px-0 pb-0">
             {visibleGroups.map(group => (
               <div key={group.id} role="rowgroup">
                 {/* 分组标题行 */}
@@ -413,7 +414,7 @@ export function GanttChart(props: GanttChartProps) {
                         {rangeVisible && (
                           <button
                             type="button"
-                            className="@container absolute top-1/2 z-[2] flex h-7 -translate-y-1/2 items-center gap-1.5 overflow-hidden rounded-(--radius-ui-sm) border border-(--cf-line) bg-(--cf-surface) px-2 text-left text-ui-2xs text-foreground shadow-[0_1px_2px_rgb(0_0_0/0.04)] transition-[background-color,border-color,box-shadow,transform] hover:bg-(--cf-surface-hover) hover:shadow-[0_2px_6px_rgb(0_0_0/0.08)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-default"
+                            className="@container absolute top-1/2 z-[2] flex h-7 -translate-y-1/2 items-center overflow-visible rounded-(--radius-ui-sm) border border-(--cf-line) bg-(--cf-surface) text-left text-ui-2xs text-foreground shadow-[0_1px_2px_rgb(0_0_0/0.04)] transition-[background-color,border-color,box-shadow,transform] hover:bg-(--cf-surface-hover) hover:shadow-[0_2px_6px_rgb(0_0_0/0.08)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-default"
                             style={{
                               left,
                               width,
@@ -422,19 +423,25 @@ export function GanttChart(props: GanttChartProps) {
                             disabled={item.disabled || !onItemClick}
                             title={item.tooltip ?? (typeof item.title === 'string' ? item.title : undefined)}
                           >
+                            {/* 标签吸附在左侧固定列右侧，横向滚动时文案保持可见 */}
                             <span
-                              className="size-1.5 shrink-0 rounded-full"
-                              style={{ backgroundColor: toneColor }}
-                              aria-hidden="true"
-                            />
-                            <span className="min-w-0 flex-1 truncate font-medium">
-                              {item.barLabel ?? item.title}
-                            </span>
-                            {item.meta !== undefined && (
-                              <span className="hidden shrink-0 rounded-full bg-(--cf-surface-recessed) px-1.5 py-0.5 text-[10px] font-medium leading-none text-muted-foreground @[10rem]:inline">
-                                {item.meta}
+                              className="sticky flex h-full min-w-0 max-w-full items-center gap-1.5 px-2"
+                              style={{ left: labelWidth }}
+                            >
+                              <span
+                                className="size-1.5 shrink-0 rounded-full"
+                                style={{ backgroundColor: toneColor }}
+                                aria-hidden="true"
+                              />
+                              <span className="min-w-0 flex-1 truncate font-medium">
+                                {item.barLabel ?? item.title}
                               </span>
-                            )}
+                              {item.meta !== undefined && (
+                                <span className="hidden shrink-0 rounded-full bg-(--cf-surface-recessed) px-1.5 py-0.5 text-[10px] font-medium leading-none text-muted-foreground @[10rem]:inline">
+                                  {item.meta}
+                                </span>
+                              )}
+                            </span>
                           </button>
                         )}
                       </div>

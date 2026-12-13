@@ -52,6 +52,7 @@ import type {
 } from './compile.js'
 import type {
   WebAppPageRoute,
+  WebRouteMatchTrailEntry,
   WebRouteHead,
   WebRoutePlanNode,
   WebRouteSummary,
@@ -183,7 +184,8 @@ function collectSummaries(plan: readonly WebRoutePlanNode[]): WebRouteSummary[] 
   const walk = (nodes: readonly WebRoutePlanNode[]): void => {
     for (const node of nodes) {
       if (node.kind === 'page' && !node.fullPath.includes(':')) {
-        summaries.push({ path: node.fullPath, title: (node.route as WebAppPageRoute).title })
+        const title = (node.route as WebAppPageRoute).title
+        if (typeof title === 'string') summaries.push({ path: node.fullPath, title })
       }
       walk(node.children)
     }
@@ -261,10 +263,43 @@ function readMatch(engine: AnyRouter): import('../define.js').WebRouteMatchView 
   } catch (error) {
     searchError = error
   }
+  const runtimeByRoute = new Map<unknown, {
+    readonly data: unknown
+    readonly search: unknown
+    readonly meta: Readonly<Record<string, unknown>>
+  }>()
+  for (const match of matches) {
+    const node = (match.staticData as RouteStaticData | undefined)?.node
+    if (node === undefined) continue
+    let nodeSearch: unknown
+    try {
+      nodeSearch = parseSearch(
+        (node.plan.route as { readonly search?: WebSearchSchema<unknown> }).search,
+        engine.state.location.searchStr,
+      )
+    } catch {
+      nodeSearch = undefined
+    }
+    runtimeByRoute.set(node.plan.route, {
+      data: (match as { readonly loaderData?: unknown }).loaderData,
+      search: nodeSearch,
+      meta: node.plan.meta,
+    })
+  }
+  const trail: readonly WebRouteMatchTrailEntry[] = compiled.plan.trail.map((entry) => {
+    const runtime = runtimeByRoute.get(entry.route)
+    return {
+      ...entry,
+      search: runtime?.search ?? {},
+      data: runtime?.data,
+      meta: runtime?.meta ?? {},
+    }
+  })
   return {
     path: engine.state.location.pathname,
     chain: compiled.plan.chain,
-    trail: compiled.plan.trail,
+    trail,
+    head: resolveHead(compiled),
     meta: compiled.plan.meta as Readonly<Record<string, unknown>>,
     ...(compiled.plan.access === undefined ? {} : { access: compiled.plan.access }),
     params: allParams(params),

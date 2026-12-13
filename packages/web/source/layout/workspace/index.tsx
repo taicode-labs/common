@@ -11,7 +11,6 @@ import { RouterNavigationLink } from '../../components/navigation-link/index.js'
 import type { NavigationLinkComponent } from '../../components/navigation-link/index.js'
 import { useRoutePath } from '../../core/design/router/runtime/context.js'
 import { useTranslate } from '../../core/builtin/i18n/use-translate.js'
-import { BreadcrumbProvider } from '../../features/breadcrumb/provider.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 
 export interface WorkspaceNavigationItem {
@@ -108,8 +107,7 @@ function WorkspaceLayoutView(props: WorkspaceLayoutViewProps): ReactNode {
     : normalizeActivePath(resolvedActivePath)
 
   return (
-    <BreadcrumbProvider>
-      <WorkspacePageActionsContext.Provider value={pageActionsTarget}>
+    <WorkspacePageActionsContext.Provider value={pageActionsTarget}>
         <div className="flex min-h-dvh min-w-0 flex-col bg-(--cf-surface-recessed)">
           <header className="sticky top-0 z-30 bg-(--cf-surface-recessed)/95 backdrop-blur">
             <div className="flex h-14 items-center gap-3 px-4 sm:px-6">
@@ -188,8 +186,7 @@ function WorkspaceLayoutView(props: WorkspaceLayoutViewProps): ReactNode {
             </div>
           </main>
         </div>
-      </WorkspacePageActionsContext.Provider>
-    </BreadcrumbProvider>
+    </WorkspacePageActionsContext.Provider>
   )
 }
 
@@ -202,8 +199,8 @@ function WorkspaceLayoutView(props: WorkspaceLayoutViewProps): ReactNode {
  * 卡片内部仍按 `--layout-content-max` 居中，是唯一滚动区。这里不提供应用级侧栏；
  * 账号设置等页面若需要二级导航，应放在页面自己的内容布局里。
  *
- * 路由面包屑由壳统一接入，业务页面只在实体名等无法由路由推导的场景使用
- * `BreadcrumbOverride`。壳持有的内容卡是唯一页面级表面，页面只在其内部用
+ * 路由面包屑由壳统一接入，动态实体名由路由 title 读取 loader 数据生成。
+ * 壳持有的内容卡是唯一页面级表面，页面只在其内部用
  * `SurfaceCard` 组织活动、项目、用量等独立模块，不能再包一层页面外框。
  */
 export function WorkspaceLayout(props: WorkspaceLayoutProps): ReactNode {

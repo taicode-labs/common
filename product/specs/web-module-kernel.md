@@ -1323,9 +1323,9 @@ Web 信息架构约束：
   `/:resourceId` 协议坐标。
 - canonical 形式是 `/manage/users/detail?userId=42` 这类“静态功能路径 + 完整语义
   query”，不是 `/manage/users/42`，也不是同一功能同时保留两种路径。
-- 每个页面的 search 只由该页面自己声明和消费。面包屑从详情返回祖先时默认继承当前
-  query；目标页面的 schema 会过滤无关字段。路由 `breadcrumb` 可返回
-  `{ label, search }` 显式控制动态文案和返回条件。
+- 每个页面的 search 只由该页面自己声明和消费。面包屑严格按声明的路由 tree 逐级
+  展开，每一级链接只带该节点自己 schema 认识的字段；动态标题由 `title` 函数读取
+  本节点 loader 的 `data`，页面说明来自 `head.description`。
 - 用户态挂在 `/`，管理态挂在 `/manage/*`。用户工作区使用 `WorkspaceLayout`，
   管理端使用 `ManageLayout`；页面不能在自身再嵌套一层壳。
 

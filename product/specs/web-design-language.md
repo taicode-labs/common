@@ -70,6 +70,16 @@ sidebar、header 与导航片段使用 `ManageSidebar`、`ManageHeader`、
 
 管理端侧栏只有一种贴边形态。`Sidebar` 与 `ManageSidebar` 都不接受外观变体参数，
 公共层也不保留 `inset` / `floating` 的条件样式；业务仓不能通过传参恢复圆角内嵌侧栏。
+侧栏的收起状态由 `ManageLayout` / `ManageShell` 内部持有，默认展开并支持收起。业务仓
+不传展开状态，也不直接设置 `SidebarProvider`；该状态只在当前布局生命周期内有效，不写入 cookie。
+
+收起动画遵循统一的动态规范：侧栏位移与内容区留白宽度使用 `--motion-base`（200ms）
+同步变化，侧栏内部内容使用 `--motion-fast`（150ms）淡出，避免“先透明再滑动”的错位。
+收起完成后侧栏 `inert` 且 `aria-hidden`，内部链接不可聚焦、不可点击；`SidebarTrigger`
+同步更新 `aria-expanded` 与无障碍名称（`Collapse sidebar` / `Expand sidebar`）。收起态
+保留左缘边缘热区用于展开，触屏 / 移动端不显示该热区，继续使用抽屉。所有动画在
+`prefers-reduced-motion` 下关闭。
+
 用户菜单同样只有一种位置：`ManageSidebar` 根据 `userMenu` 数据把它固定在品牌区右侧，
 不接受调用方把菜单放进 footer、调整尺寸或覆盖样式。业务只提供用户、菜单项和登出动作。
 
