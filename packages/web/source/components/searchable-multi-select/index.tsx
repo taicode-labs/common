@@ -1,6 +1,6 @@
 import type { KeyboardEvent, ReactNode } from 'react'
-import { useCallback, useId, useMemo, useState } from 'react'
-import { PlusIcon, XIcon } from 'lucide-react'
+import { useCallback, useId, useMemo, useRef, useState } from 'react'
+import { ChevronsUpDownIcon, PlusIcon, XIcon } from 'lucide-react'
 
 import {
   Command,
@@ -10,14 +10,12 @@ import {
   CommandList,
 } from '../../ui/command.js'
 import { Input } from '../../ui/input.js'
-import { Badge } from '../../ui/badge.js'
 import { Button } from '../../ui/button.js'
 import {
   Popover,
+  PopoverAnchor,
   PopoverContent,
-  PopoverTrigger,
 } from '../../ui/popover.js'
-import { Tooltip, TooltipContent, TooltipTrigger } from '../../ui/tooltip.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 import { createFuzzySearch } from '../../utils/fuzzy/index.js'
 
@@ -43,8 +41,26 @@ export interface SearchableMultiSelectProps {
   createLabel?: (query: string) => string
   /** 创建新项；成功后组件自动选中 */
   onCreate?: (name: string) => Promise<void> | void
-  /** 候选项与 chip 的补充说明，走统一的 tooltip */
-  itemDescription?: (item: string) => string | undefined
+  /** 候选项和已选 token 的显示文本，默认使用候选值本身 */
+  itemLabel?: (item: string) => string
+  /** 候选项的补充说明，显示在名称下方 */
+  itemDescription?: (item: string) => ReactNode
+  /** 额外参与模糊匹配的文本，如版本号、描述 */
+  searchText?: (item: string) => string
+  /** 传入后在候选项顶部显示“清空”入口 */
+  clearLabel?: string
+  /** 浮层底部的已选数量文案 */
+  summaryText?: (count: number) => ReactNode
+  /** 传入后显示完成按钮 */
+  doneText?: string
+  /** 已选 token 移除按钮的无障碍文案 */
+  removeLabel?: (item: string) => string
+  /** 展开选项按钮的无障碍文案 */
+  expandLabel?: string
+  /** 收起选项按钮的无障碍文案 */
+  collapseLabel?: string
+  /** 匹配项超过渲染上限时的提示 */
+  overflowText?: (count: number) => string
   /** 最多渲染多少条匹配项 */
   maxVisibleOptions?: number
   className?: string
@@ -54,9 +70,10 @@ export interface SearchableMultiSelectProps {
  * 可搜索多选器
  *
  * 输入框既承担搜索也承担新增：用户发现字典里没有想要的词时，可以在原地输入并回车
- * 创建，不需要跳去另一个页面再回来。已选项以 chip 形式排在输入框下方，可单独移除。
+ * 创建，不需要跳去另一个页面再回来。已选项作为 token 直接排在输入框内，
+ * 可单独移除，也可以在空输入时用退格键删除最后一项。
  *
- * 业务只负责提供字典、说明和创建接口，Popover / Command / chip 的表面与交互都由这里统一。
+ * 业务只负责提供字典、说明和创建接口，Popover / Command / token 的表面与交互都由这里统一。
  */
 export function SearchableMultiSelect(props: SearchableMultiSelectProps) {
   const {
@@ -71,18 +88,36 @@ export function SearchableMultiSelect(props: SearchableMultiSelectProps) {
     disabled = false,
     createLabel,
     onCreate,
+    itemLabel = item => item,
     itemDescription,
+    searchText,
+    clearLabel,
+    summaryText,
+    doneText,
+    removeLabel = item => `移除 ${item}`,
+    expandLabel = '展开选项',
+    collapseLabel = '收起选项',
+    overflowText = count => `还有 ${count} 项，请继续输入`,
     maxVisibleOptions = 50,
     className,
   } = props
 
   const listId = useId()
+  const inputRef = useRef<HTMLInputElement>(null)
   const [open, setOpen] = useState(false)
   const [draft, setDraft] = useState('')
 
   const search = useMemo(
-    () => createFuzzySearch(options.map(name => ({ item: name, text: name }))),
-    [options],
+    () => createFuzzySearch(options.map(item => ({
+      item,
+      text: searchText === undefined
+        ? `${itemLabel(item)} ${item}`
+        : `${itemLabel(item)} ${item} ${searchText(item)}`,
+      fields: searchText === undefined
+        ? [itemLabel(item), item]
+        : [itemLabel(item), item, searchText(item)],
+    }))),
+    [itemLabel, options, searchText],
   )
   const matched = useMemo(
     () => draft.trim() === '' ? [...options] : search(draft),
@@ -92,70 +127,147 @@ export function SearchableMultiSelect(props: SearchableMultiSelectProps) {
   const hiddenCount = matched.length - visible.length
   const atLimit = value.length >= max
 
-  const add = useCallback((name: string) => {
-    const trimmed = name.trim()
-    if (trimmed === '' || value.includes(trimmed) || value.length >= max) return
-    onChange([...value, trimmed])
+  const add = useCallback((item: string) => {
+    if (item === '' || value.includes(item) || value.length >= max) return
+    onChange([...value, item])
     setDraft('')
   }, [max, onChange, value])
 
+  const toggle = useCallback((item: string) => {
+    if (value.includes(item)) {
+      onChange(value.filter(current => current !== item))
+      return
+    }
+    add(item)
+  }, [add, onChange, value])
+
   const createAndAdd = useCallback(async (name: string) => {
     const trimmed = name.trim()
-    if (trimmed === '' || onCreate === undefined) return
+    if (trimmed === '' || onCreate === undefined || value.length >= max) return
     await onCreate(trimmed)
     add(trimmed)
-  }, [add, onCreate])
+  }, [add, max, onCreate, value.length])
 
   const onKeyDown = useCallback((event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.nativeEvent.isComposing || event.key !== 'Enter') return
+    if (event.nativeEvent.isComposing) return
+    if (event.key === 'Escape') {
+      setOpen(false)
+      return
+    }
+    if (event.key === 'Backspace' && draft === '' && value.length > 0) {
+      event.preventDefault()
+      onChange(value.slice(0, -1))
+      return
+    }
+    if (event.key !== 'Enter') return
     const trimmed = draft.trim()
     if (trimmed === '') return
     event.preventDefault()
-    if (options.includes(trimmed)) {
-      add(trimmed)
+    const exact = options.find(item => (
+      item.toLowerCase() === trimmed.toLowerCase()
+      || itemLabel(item).toLowerCase() === trimmed.toLowerCase()
+    ))
+    if (exact !== undefined) {
+      toggle(exact)
       return
     }
     if (matched.length === 1) {
-      add(matched[0])
+      toggle(matched[0])
       return
     }
-    if (onCreate !== undefined) void createAndAdd(trimmed)
-  }, [add, createAndAdd, draft, matched, onCreate, options])
+    if (onCreate !== undefined && value.length < max) void createAndAdd(trimmed)
+  }, [createAndAdd, draft, itemLabel, matched, max, onChange, onCreate, options, toggle, value])
 
   const canCreate = draft.trim() !== ''
     && onCreate !== undefined
     && !options.includes(draft.trim())
     && !value.includes(draft.trim())
+    && value.length < max
+
+  const handleOpenChange = (next: boolean) => {
+    setOpen(next)
+    if (!next) setDraft('')
+  }
 
   return (
-    <div className={mergeClassNames('space-y-1.5', className)}>
-      <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger asChild>
-          <div className="relative">
-            <PlusIcon
-              aria-hidden
-              className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground"
-            />
+    <div className={mergeClassNames('min-w-0', className)}>
+      <Popover open={open} onOpenChange={handleOpenChange}>
+        <PopoverAnchor asChild>
+          <div
+            data-slot="searchable-multi-select-field"
+            className={mergeClassNames(
+              'flex min-h-(--control-md) w-full min-w-0 flex-wrap items-center gap-1 rounded-(--radius-ui-md) bg-card px-1.5 py-1 shadow-[0_0_0_1px_var(--cf-line-overlay)] transition-[color,box-shadow,background-color] duration-(--motion-fast) focus-within:shadow-[0_0_0_1px_var(--cf-primary-ring)] focus-within:ring-2 focus-within:ring-ring/25 hover:shadow-[0_0_0_1px_var(--cf-line-overlay-strong)]',
+              disabled ? 'cursor-not-allowed opacity-50' : 'cursor-text',
+            )}
+            onClick={() => {
+              if (disabled) return
+              inputRef.current?.focus()
+              if (!open) setOpen(true)
+            }}
+          >
+            {value.map(item => (
+              <span
+                key={item}
+                className="inline-flex h-6 max-w-48 items-center gap-1 rounded-(--radius-ui-sm) bg-muted pr-0.5 pl-2 text-ui-xs font-medium text-foreground"
+              >
+                <span className="truncate">{itemLabel(item)}</span>
+                <button
+                  type="button"
+                  disabled={disabled}
+                  aria-label={removeLabel(itemLabel(item))}
+                  className="inline-flex size-5 shrink-0 items-center justify-center rounded-(--radius-ui-sm) text-muted-foreground/70 transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:pointer-events-none"
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    toggle(item)
+                    inputRef.current?.focus()
+                  }}
+                >
+                  <XIcon className="size-3" aria-hidden />
+                </button>
+              </span>
+            ))}
             <Input
+              ref={inputRef}
               id={id}
               role="combobox"
+              aria-autocomplete="list"
               aria-expanded={open}
               aria-controls={open ? listId : undefined}
               value={draft}
-              disabled={disabled || atLimit}
-              onChange={event => {
+              disabled={disabled}
+              onChange={(event) => {
                 setDraft(event.target.value)
                 if (!open) setOpen(true)
               }}
               onFocus={() => setOpen(true)}
+              onPointerDown={(event) => {
+                if (open || disabled) return
+                event.preventDefault()
+                inputRef.current?.focus()
+                setOpen(true)
+              }}
               onKeyDown={onKeyDown}
               placeholder={atLimit ? limitText(max) : placeholder}
-              className="pl-8"
+              className="h-6 min-w-20 flex-1 border-0 bg-transparent px-1 text-ui-sm shadow-none focus-visible:ring-0"
             />
+            <button
+              type="button"
+              tabIndex={-1}
+              disabled={disabled}
+              aria-label={open ? collapseLabel : expandLabel}
+              className="inline-flex size-6 shrink-0 items-center justify-center rounded-(--radius-ui-sm) text-muted-foreground/60 transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none"
+              onClick={(event) => {
+                event.stopPropagation()
+                handleOpenChange(!open)
+                if (!open) inputRef.current?.focus()
+              }}
+            >
+              <ChevronsUpDownIcon className="size-3.5" aria-hidden />
+            </button>
           </div>
-        </PopoverTrigger>
+        </PopoverAnchor>
         <PopoverContent
-          className="w-[var(--radix-popover-trigger-width)] min-w-64 p-0"
+          className="w-(--radix-popover-anchor-width) min-w-64 p-0"
           align="start"
           onOpenAutoFocus={event => event.preventDefault()}
         >
@@ -163,35 +275,39 @@ export function SearchableMultiSelect(props: SearchableMultiSelectProps) {
             <CommandList id={listId}>
               <CommandEmpty>{emptyText}</CommandEmpty>
               <CommandGroup>
-                {visible.map(name => {
-                  const checked = value.includes(name)
-                  const description = itemDescription?.(name)
+                {clearLabel !== undefined && (
+                  <CommandItem
+                    value="__clear__"
+                    data-checked={value.length === 0}
+                    onSelect={() => onChange([])}
+                  >
+                    <span className="truncate">{clearLabel}</span>
+                  </CommandItem>
+                )}
+                {visible.map(item => {
+                  const checked = value.includes(item)
+                  const description = itemDescription?.(item)
                   return (
                     <CommandItem
-                      key={name}
-                      value={name}
+                      key={item}
+                      value={item}
                       data-checked={checked}
-                      onSelect={() => add(name)}
+                      onSelect={() => toggle(item)}
                     >
-                      <span className="truncate">{name}</span>
-                      {description !== undefined && (
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <span className="ml-auto shrink-0 text-ui-2xs text-muted-foreground underline decoration-dotted">
-                              ?
-                            </span>
-                          </TooltipTrigger>
-                          <TooltipContent className="max-w-64 text-pretty whitespace-normal leading-relaxed">
+                      <span className="flex min-w-0 flex-col">
+                        <span className="truncate">{itemLabel(item)}</span>
+                        {description !== undefined && description !== null && (
+                          <span className="truncate text-ui-2xs text-muted-foreground">
                             {description}
-                          </TooltipContent>
-                        </Tooltip>
-                      )}
+                          </span>
+                        )}
+                      </span>
                     </CommandItem>
                   )
                 })}
                 {hiddenCount > 0 && (
                   <div className="px-2 py-1.5 text-ui-2xs text-muted-foreground">
-                    {`还有 ${hiddenCount} 项，请继续输入`}
+                    {overflowText(hiddenCount)}
                   </div>
                 )}
               </CommandGroup>
@@ -205,41 +321,25 @@ export function SearchableMultiSelect(props: SearchableMultiSelectProps) {
               )}
             </CommandList>
           </Command>
-        </PopoverContent>
-      </Popover>
-
-      {value.length > 0 && (
-        <div className="flex flex-wrap gap-1">
-          {value.map(name => {
-            const description = itemDescription?.(name)
-            const chip = (
-              <Badge key={name} variant="secondary" className="gap-1 pr-1 text-ui-xs font-normal">
-                {name}
+          {(summaryText !== undefined || doneText !== undefined) && (
+            <div className="flex items-center justify-between border-t p-2">
+              <span className="text-ui-2xs text-muted-foreground">
+                {summaryText?.(value.length)}
+              </span>
+              {doneText !== undefined && (
                 <Button
                   type="button"
                   variant="ghost"
-                  size="icon-xs"
-                  disabled={disabled}
-                  aria-label={`移除 ${name}`}
-                  className="text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
-                  onClick={() => onChange(value.filter(item => item !== name))}
+                  size="xs"
+                  onClick={() => handleOpenChange(false)}
                 >
-                  <XIcon className="size-3" />
+                  {doneText}
                 </Button>
-              </Badge>
-            )
-            if (description === undefined) return chip
-            return (
-              <Tooltip key={name}>
-                <TooltipTrigger asChild>{chip}</TooltipTrigger>
-                <TooltipContent className="max-w-64 text-pretty whitespace-normal leading-relaxed">
-                  {description}
-                </TooltipContent>
-              </Tooltip>
-            )
-          })}
-        </div>
-      )}
+              )}
+            </div>
+          )}
+        </PopoverContent>
+      </Popover>
     </div>
   )
 }

@@ -46,9 +46,13 @@
 | --- | --- | --- |
 | `ui/` | 无业务语义的原语 | `Button`、`Drawer`、`ThemeSwitcher`、`ColorThemeSwitcher` |
 | `components/` | 带通用业务语义、但不绑定领域模型 | `DataTable`（含 `DataTableSelection`）、`FilterBar`、`Pagination`、`IdCell`、`EntityReference`、`UserSearch`、`SurfaceCard`、`HeaderUserMenu` / `ManageSidebarUserMenu` |
-| `features/` | 完整业务流程；内置 Provider / Dialog 由根运行时或布局组装 | `ConfirmDialog`、`useInputConfirm`、`useSignin`、`SetupTemplate` / `useSetupCheck`、`SetupBootstrapLayout` / `SetupBootstrapForm` / `BootstrapSetupPage` |
+| `features/` | 完整业务流程；内置 Provider / Dialog 由根运行时或布局组装 | `ConfirmDialog`、`useInputConfirm`、`useSignin`、`SetupTemplate` / `useSetupCheck`、`SetupBootstrapLayout` / `SetupBootstrapForm` / `BootstrapSetupPage`、`SystemConfigContent` / `SystemConfigCard` / `useSystemConfigCatalog` / `useConfigEditor` |
 | `layout/` | 应用外壳 | `workspace`、`manage` |
 | `utils/` | 纯函数 | `datetime`、`date-range`、`short-id` |
+
+系统配置页的公共层只统一目录加载、卡片、编辑弹窗与草稿状态；配置键、字段、
+默认值、校验和提交载荷仍由业务持有。用法见
+[`features/system-config/README.md`](../../packages/web/source/features/system-config/README.md)。
 
 ## Skills
 

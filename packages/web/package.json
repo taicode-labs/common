@@ -1,6 +1,6 @@
 {
   "name": "@taicode/common-web",
-  "version": "4.0.0-beta.135",
+  "version": "4.0.0-beta.136",
   "author": "Alain",
   "license": "ISC",
   "description": "",
@@ -202,6 +202,10 @@
       "types": "./output/features/signin/index.d.ts",
       "default": "./output/features/signin/index.js"
     },
+    "./features/system-config": {
+      "types": "./output/features/system-config/index.d.ts",
+      "default": "./output/features/system-config/index.js"
+    },
     "./hooks": {
       "types": "./output/hooks/index.d.ts",
       "default": "./output/hooks/index.js"
@@ -307,7 +311,7 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "prepublishOnly": "npm run build",
-    "build": "node -e \"require('node:fs').rmSync('output',{recursive:true,force:true})\" && tsc -p tsconfig.json",
+    "build": "node -e \"require('node:fs').rmSync('output',{recursive:true,force:true})\" && tsc -p tsconfig.build.json",
     "dev": "tsc -p tsconfig.json --watch",
     "pack:local": "pnpm build && mkdir -p ../../.local-packages && pnpm pack --pack-destination ../../.local-packages"
   },

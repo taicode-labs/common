@@ -2,10 +2,11 @@ import * as React from 'react'
 
 import { mergeClassNames } from '../utils/merge-class-names/index.js'
 
-function Input(params: React.ComponentProps<'input'>) {
+const Input = React.forwardRef<HTMLInputElement, React.ComponentProps<'input'>>(function InputComponent(params, ref) {
   const { className, type, ...props } = params
   return (
     <input
+      ref={ref}
       type={type}
       data-slot="input"
       className={mergeClassNames(
@@ -15,6 +16,8 @@ function Input(params: React.ComponentProps<'input'>) {
       {...props}
     />
   )
-}
+})
+
+Input.displayName = 'Input'
 
 export { Input }

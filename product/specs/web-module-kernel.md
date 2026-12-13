@@ -2868,6 +2868,11 @@ head、启动错误与可选 HTTP 状态码，不负责序列化 service 数据�
 - `features/setup` 只导出 `SetupTemplate` / `useSetupCheck` 等组合原语，不提供整页
   `SetupPage`。字段、布局与提交载荷由业务页面用静态 JSX 持有并组合检查状态机，common
   只统一页面结构与检查行为，不再由服务端下发字段 schema。
+- `features/system-config` 按「页面骨架 + 卡片 + 状态 hooks」导出
+  `SystemConfigContent` / `SystemConfigCard` / `SystemConfigEditorDialog` /
+  `ConfigField` / `useSystemConfigCatalog` / `useConfigEditor`。它只统一目录加载、
+  卡片外观、编辑弹窗、草稿与保存状态；配置键、字段、默认值、校验规则和提交载荷仍由
+  业务页面持有，不从服务端 schema 动态生成表单。
 - `features/setup-bootstrap` 按中等粒度导出 `SetupBootstrapLayout` / `SetupBootstrapForm` /
   `SetupBootstrapTextField` / `SetupBootstrapPasswordField`，以及标准管理员 preset
   `BootstrapSetupPage`。壳和表单行为统一，字段由业务通过 render prop 组合；需要初始化
