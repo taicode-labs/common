@@ -53,17 +53,14 @@ Promise 都可以直接传入。
 
 ```typescript
 import {
-  buildSetupDefaultValues,
   canonicalizeSetupValues,
   hasBlockingIssues,
-  validateSetupManifest,
 } from '@taicode/common-base/setup'
 ```
 
-- `SetupManifest` 描述标题、分区、字段、默认值与后端下发的文案 key。
 - `SetupCheckRequest` / `SetupCheckResult` / `SetupIssue` 定义检查和问题定位形状。
-- `buildSetupDefaultValues`、`validateSetupManifest` 负责页面初始值和本地校验。
 - `canonicalizeSetupValues` 生成稳定指纹，用于“检查后又改过字段”的失效判断。
+- 初始化表单由业务页面用静态 JSX 持有，common 不再下发字段 schema。
 - Web 端的 `@taicode/common-web/features/setup` 和 server 端的
   `@taicode/common-server/schema` 共用这些类型，并通过 `satisfies` 在编译期锁定契约。
 

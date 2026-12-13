@@ -145,9 +145,9 @@ route input -> query/cache state -> view model -> UI state -> user action -> mut
 - 提交按钮在请求期间必须防重复提交，并在失败后保留可修正输入；危险操作需要确认和清晰的影响范围。
 - 乐观更新只用于可回滚且冲突可识别的状态；资金、权限、删除和不可逆动作默认等待服务端确认。
 - 长列表使用稳定 key、明确分页/虚拟化边界和可访问的加载反馈；不要在渲染中隐式触发无限请求。
-- 初始化 / 配置页优先使用 `features/setup`：标准页面传 `SetupManifest` 给 `SetupPage`；
-  需要特殊交互时组合 `SetupTemplate` 与 `useSetupCheck`。检查通过后改字段会回到 `stale`，
-  提交闸门同时依赖本地校验、服务端 `canSubmit` 和规范化指纹。
+- 初始化 / 配置页使用 `features/setup` 的 `SetupTemplate`、`SetupField` 与 `useSetupCheck`，按
+  业务自己的静态 JSX 渲染字段；common 不提供整页页面组件，也不由服务端下发字段 schema。
+  检查通过后改字段会回到 `stale`，提交闸门依赖服务端 `canSubmit` 和规范化指纹。
 
 ## UI 反馈边界
 

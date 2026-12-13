@@ -123,7 +123,7 @@ Web 端的权限键固定为 `service:operationId`，例如 `account:queryAnyUse
 | `trigger` / `send` | 触发事件或发起发送；动作重点是产生副作用 | pathParams 定位事件分类；body 为事件/发送 DTO | 新事件、发送结果或发送记录 DTO | `trigger` / `send` | `triggerSelfUserEvent`、`sendUserMessage` |
 | `register` | 注册外部契约或目录资源，并返回注册摘要 | body 为完整注册材料 | 注册结果摘要或已注册资源 | `register` | `registerOpenApi` |
 | `clean` | 批量清理历史数据；与删除单个资源区分 | body 描述保留期或清理条件 | 清理结果摘要，例如数量 | `clean` | `cleanPermissionVerifyHistory` |
-| `setup` | 初始化系统级数据或首次运行状态 | body 为初始化配置 | 初始化结果 DTO | `setup` | `setupSystem` |
+| `setup` | 初始化系统级数据或首次运行状态 | body 为最小可启动初始化配置 | 初始化结果 DTO | `setup` | `setupSystem` |
 | `test` | 显式测试入口；必须清楚标注为测试用途 | body 为测试输入 | 测试结果 DTO 或 `boolean` | `test` | `testSystemNotice` |
 | `signUp` / `signIn` / `signOut` / `resetPassword` | 认证流程动作；发起、验证和完成阶段属于同一个动作家族 | body 为认证 DTO；验证阶段可增加验证码/token | 认证会话、挑战信息或 `boolean` | `sign-up` / `sign-in` / `sign-out` / `reset-password` | `signUp`、`emailSignInVerify` |
 

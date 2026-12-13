@@ -1,6 +1,6 @@
 {
   "name": "@taicode/common-web",
-  "version": "4.0.0-beta.131",
+  "version": "4.0.0-beta.135",
   "author": "Alain",
   "license": "ISC",
   "description": "",
@@ -193,6 +193,10 @@
     "./features/setup": {
       "types": "./output/features/setup/index.d.ts",
       "default": "./output/features/setup/index.js"
+    },
+    "./features/setup-bootstrap": {
+      "types": "./output/features/setup-bootstrap/index.d.ts",
+      "default": "./output/features/setup-bootstrap/index.js"
     },
     "./features/signin": {
       "types": "./output/features/signin/index.d.ts",

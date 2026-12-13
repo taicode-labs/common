@@ -50,12 +50,6 @@ export {
   setupCheckRequestSchema,
   setupCheckResultSchema,
   setupCheckSummarySchema,
-  setupFieldKindSchema,
-  setupFieldOptionSchema,
-  setupFieldRuleSchema,
-  setupFieldSchema,
   setupIssueSchema,
   setupIssueSeveritySchema,
-  setupManifestSchema,
-  setupSectionSchema,
 } from './setup.js'

@@ -4,12 +4,7 @@ import type {
   SetupCheckRequest,
   SetupCheckResult,
   SetupCheckSummary,
-  SetupField,
-  SetupFieldOption,
-  SetupFieldRule,
   SetupIssue,
-  SetupManifest,
-  SetupSection,
 } from '@taicode/common-base'
 
 /**
@@ -50,65 +45,6 @@ export const setupCheckRequestSchema = z.object({
   keys: z.array(z.string().min(1)).optional().describe('update 场景要检查的配置键子集'),
   useStoredSecrets: z.boolean().optional().describe('密钥未改动时使用库中旧值参与检查'),
 }).strict() satisfies z.ZodType<SetupCheckRequest>
-
-// ─── 表单清单（由服务端声明，前端 SetupPage 通用渲染） ───
-
-export const setupFieldKindSchema = z.enum(['text', 'url', 'password', 'number', 'textarea', 'switch', 'select'])
-
-export const setupFieldRuleSchema = z.object({
-  required: z.boolean().optional(),
-  minLength: z.number().int().nonnegative().optional(),
-  maxLength: z.number().int().nonnegative().optional(),
-  pattern: z.string().optional().describe('正则源码'),
-  min: z.number().optional(),
-  max: z.number().optional(),
-  sameAs: z.array(z.string().min(1)).optional().describe('必须与另一路径的值相同'),
-  url: z.boolean().optional().describe('必须是 http(s) 绝对地址'),
-}) satisfies z.ZodType<SetupFieldRule>
-
-export const setupFieldOptionSchema = z.object({
-  value: z.string(),
-  label: z.string(),
-  labelKey: z.string().optional(),
-}) satisfies z.ZodType<SetupFieldOption>
-
-export const setupFieldSchema = z.object({
-  path: z.array(z.string().min(1)).min(1).describe('提交载荷中的字段路径'),
-  kind: setupFieldKindSchema,
-  label: z.string(),
-  labelKey: z.string().optional(),
-  description: z.string().optional(),
-  descriptionKey: z.string().optional(),
-  placeholder: z.string().optional(),
-  placeholderKey: z.string().optional(),
-  rule: setupFieldRuleSchema.optional(),
-  options: z.array(setupFieldOptionSchema).optional(),
-  defaultValue: z.unknown().optional(),
-}) satisfies z.ZodType<SetupField>
-
-export const setupSectionSchema = z.object({
-  key: z.string().min(1).describe('与 issue.path[0] 对应'),
-  title: z.string(),
-  titleKey: z.string().optional(),
-  description: z.string().optional(),
-  descriptionKey: z.string().optional(),
-  fields: z.array(setupFieldSchema),
-}) satisfies z.ZodType<SetupSection>
-
-export const setupManifestSchema = z.object({
-  version: z.number().int().nonnegative(),
-  title: z.string(),
-  titleKey: z.string().optional(),
-  description: z.string().optional(),
-  descriptionKey: z.string().optional(),
-  badge: z.string().optional(),
-  badgeKey: z.string().optional(),
-  submitLabel: z.string().optional(),
-  submitLabelKey: z.string().optional(),
-  sections: z.array(setupSectionSchema),
-  values: z.record(z.string(), z.unknown()).optional(),
-  successRedirect: z.string().optional(),
-}) satisfies z.ZodType<SetupManifest>
 
 /** 由 issues 推导闸门，避免各服务各写一遍 */
 export function resolveCanSubmit(issues: readonly SetupIssue[]): boolean {

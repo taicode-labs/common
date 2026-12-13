@@ -86,8 +86,6 @@ export function canonicalizeSetupValues(value: unknown): string {
   return JSON.stringify(canonicalize(value))
 }
 
-export * from './manifest.js'
-
 function canonicalize(value: unknown): unknown {
   if (Array.isArray(value)) {
     return value.map(item => canonicalize(item))

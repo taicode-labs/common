@@ -1,8 +1,8 @@
 export { SetupTemplate } from './template.js'
 export type { SetupSectionDescriptor, SetupTemplateProps, SetupTemplateTexts } from './template.js'
 
-export { SetupPage } from './setup-page.js'
-export type { SetupPageProps } from './setup-page.js'
+export { SetupField } from './field.js'
+export type { SetupFieldProps } from './field.js'
 
 export { useSetupCheck } from './use-setup-check.js'
 export type { SetupCheckStatus, UseSetupCheckOptions, UseSetupCheckResult } from './use-setup-check.js'

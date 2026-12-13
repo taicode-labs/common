@@ -1,0 +1,8 @@
+@import "tailwindcss";
+@import "@taicode/common-web/styles.css";
+
+@source "../../web/source";
+
+body {
+  margin: 0;
+}

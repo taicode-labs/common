@@ -2865,8 +2865,17 @@ head、启动错误与可选 HTTP 状态码，不负责序列化 service 数据�
   （`StateSource`）提供 subscribe / snapshot / dispose，模块释放后内核自动释放它。
 - `features/signin` 只导出 `useSignin()`；登录弹窗由根运行时在 `auth.signin` 存在时自动
   挂载，业务外壳不渲染弹窗、不包 Provider。票据状态与 auth 快照共用一份事实。
-- `features/setup` 导出 `SetupTemplate` / `SetupPage` / `useSetupCheck`；标准配置页由
-  服务端 `SetupManifest` 驱动，业务页也可只用模板与检查状态机自行组装字段。
+- `features/setup` 只导出 `SetupTemplate` / `useSetupCheck` 等组合原语，不提供整页
+  `SetupPage`。字段、布局与提交载荷由业务页面用静态 JSX 持有并组合检查状态机，common
+  只统一页面结构与检查行为，不再由服务端下发字段 schema。
+- `features/setup-bootstrap` 按中等粒度导出 `SetupBootstrapLayout` / `SetupBootstrapForm` /
+  `SetupBootstrapTextField` / `SetupBootstrapPasswordField`，以及标准管理员 preset
+  `BootstrapSetupPage`。壳和表单行为统一，字段由业务通过 render prop 组合；需要初始化
+  管理员以外的配置时不必被整页 preset 限制。
+- `/setup` 只收集没有它就无法启动或进入可操作状态的最小配置。SMTP、对象存储、OAuth、
+  LDAP、品牌和高级策略等可选能力默认关闭，初始化后在管理端按需开启并校验；
+  `/setup` 不是全量系统配置向导。非 account 服务连接账号服务的地址与服务间凭据是登录
+  鉴权的硬前置，属于允许的最小启动项，不能和可选集成混为一谈。
 - `components/data-table` 导出 `DataTableSelection`：传入 `selection` 后内置首列复选框，
   选择状态由业务受控，批量操作仍放在 `DataTable.toolbar`。
 - 标准应用能力从 `core` 导出：`useTheme`（`WebTheme` / `WebResolvedTheme` / `WebThemeConfig` /
