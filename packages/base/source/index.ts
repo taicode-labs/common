@@ -26,6 +26,11 @@ export * from './string/index.js'
 export * from './color/index.js'
 export * from './object/index.js'
 export * from './number/index.js'
+export * from './date-range/index.js'
+export * from './datetime/index.js'
+export * from './delay/index.js'
+export * from './format/index.js'
+export * from './short-id/index.js'
 export * from './catch/index.js'
 
 // === 函数增强 ===

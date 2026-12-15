@@ -5,7 +5,7 @@ import { useTranslate } from '../../core/builtin/i18n/use-translate.js'
 import { Button } from '../../ui/button.js'
 import { Calendar } from '../../ui/calendar.js'
 import { Input } from '../../ui/input.js'
-import { clampDateRange, endOfDay, lastNaturalDays, startOfDay } from '../../utils/date-range/index.js'
+import { clampDateRange, endOfDay, lastNaturalDays, startOfDay } from '@taicode/common-base/date-range'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 
 import {

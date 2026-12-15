@@ -7,7 +7,7 @@ import { ErrorDetails } from '../error-details/index.js'
 import { Input } from '../../ui/input.js'
 import { useDebouncedCallback, DEFAULT_DEBOUNCE_MS } from '../../hooks/use-debounced-callback/index.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
-import { toShortId } from '../../utils/short-id/index.js'
+import { toShortId } from '@taicode/common-base/short-id'
 
 const messages = {
   'zh-CN': {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { getErrorMessage } from './index.js'
+import { getErrorMessage } from './message.js'
 
 describe('getErrorMessage', () => {
   it('prefers an Error message', () => {

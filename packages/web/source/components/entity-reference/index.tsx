@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 
 import { useTranslate } from '../../core/builtin/i18n/use-translate.js'
 import { ReferenceTag, type ReferenceTagDetailField } from '../reference-tag/index.js'
-import { toShortId } from '../../utils/short-id/index.js'
+import { toShortId } from '@taicode/common-base/short-id'
 
 const messages = {
   'zh-CN': { loading: '加载中…', copy: '复制' },
