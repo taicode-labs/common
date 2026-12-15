@@ -6,7 +6,7 @@ import { SurfaceCard } from '../../components/surface-card/index.js'
 import { useTranslate } from '../../core/builtin/i18n/use-translate.js'
 import { Button } from '../../ui/button.js'
 import { Switch } from '../../ui/switch.js'
-import { formatDateTime } from '../../utils/datetime/index.js'
+import { formatDateTime } from '@taicode/common-base/datetime'
 import { systemConfigMessages } from './messages.js'
 import type { ConfigTexts } from './types.js'
 

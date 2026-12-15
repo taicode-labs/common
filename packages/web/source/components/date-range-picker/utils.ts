@@ -1,4 +1,4 @@
-import { endOfDay, startOfDay } from '../../utils/date-range/index.js'
+import { endOfDay, startOfDay } from '@taicode/common-base/date-range'
 
 import type { Locale } from 'react-day-picker'
 

@@ -1,6 +1,6 @@
 {
   "name": "@taicode/common-web",
-  "version": "4.0.0-beta.139",
+  "version": "4.0.0-beta.143",
   "author": "Alain",
   "license": "ISC",
   "description": "",
@@ -242,18 +242,6 @@
       "types": "./output/utils/cache-api/index.d.ts",
       "default": "./output/utils/cache-api/index.js"
     },
-    "./utils/delay": {
-      "types": "./output/utils/delay/index.d.ts",
-      "default": "./output/utils/delay/index.js"
-    },
-    "./utils/date-range": {
-      "types": "./output/utils/date-range/index.d.ts",
-      "default": "./output/utils/date-range/index.js"
-    },
-    "./utils/datetime": {
-      "types": "./output/utils/datetime/index.d.ts",
-      "default": "./output/utils/datetime/index.js"
-    },
     "./utils/form": {
       "types": "./output/utils/form/index.d.ts",
       "default": "./output/utils/form/index.js"
@@ -277,10 +265,6 @@
     "./utils/side-cache": {
       "types": "./output/utils/side-cache/index.d.ts",
       "default": "./output/utils/side-cache/index.js"
-    },
-    "./utils/short-id": {
-      "types": "./output/utils/short-id/index.d.ts",
-      "default": "./output/utils/short-id/index.js"
     },
     "./layout": {
       "types": "./output/layout/index.d.ts",

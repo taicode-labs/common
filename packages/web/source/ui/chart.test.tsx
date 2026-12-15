@@ -1,10 +1,12 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, renderHook, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
 import {
+  ChartEmpty,
   ChartLegendContent,
   ChartProvider,
   ChartTooltipContent,
+  useChartSeriesVisibility,
   type ChartConfig,
 } from './chart.js'
 
@@ -29,6 +31,27 @@ const config: ChartConfig = {
 }
 
 describe('chart primitives', () => {
+  it('provides a shared empty state for chart cards', () => {
+    render(<ChartEmpty label="暂无样本" />)
+    expect(screen.getByText('暂无样本')).toHaveClass('h-[248px]')
+  })
+
+  it('tracks hidden series without removing them from the legend', () => {
+    const { result } = renderHook(() => useChartSeriesVisibility(['latencyMs']))
+
+    expect(result.current.isVisible('latencyMs')).toBe(false)
+    expect(result.current.isVisible('gatewayLatencyMs')).toBe(true)
+
+    act(() => { result.current.toggle('gatewayLatencyMs') })
+    expect(result.current.hiddenKeys).toEqual(new Set(['latencyMs', 'gatewayLatencyMs']))
+
+    act(() => { result.current.show('latencyMs') })
+    expect(result.current.isVisible('latencyMs')).toBe(true)
+
+    act(() => { result.current.reset() })
+    expect(result.current.hiddenKeys.size).toBe(0)
+  })
+
   it('keeps the interactive legend callback narrowed to series keys', () => {
     const onToggle = vi.fn<(key: string) => void>()
 
