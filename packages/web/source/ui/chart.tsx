@@ -9,6 +9,8 @@ type ChartContainerParams = {
   children: React.ComponentProps<typeof RechartsPrimitive.ResponsiveContainer>['children']
 }
 
+type ChartContainerProps = Omit<React.ComponentProps<'div'>, keyof ChartContainerParams> & ChartContainerParams
+
 /** Recharts 传给 tooltip/legend 的载荷项（仅声明本组件实际读取的字段） */
 type ChartPayloadItem = {
   dataKey?: string | number
@@ -25,7 +27,15 @@ type ChartLegendContentParams = {
   payload?: ChartPayloadItem[]
   verticalAlign?: 'top' | 'bottom'
   nameKey?: string
+  /** 显式声明全部图例项；用于让已隐藏系列仍保留在图例中并可重新开启 */
+  series?: readonly ChartLegendSeries[]
+  /** 与 series 配合使用的隐藏项集合 */
+  hiddenKeys?: ReadonlySet<string>
+  /** 提供后图例切换为可交互按钮 */
+  onToggle?: (key: string) => void
 }
+
+type ChartLegendContentProps = Omit<React.ComponentProps<'div'>, keyof ChartLegendContentParams> & ChartLegendContentParams
 
 type ChartTooltipContentParams = {
   active?: boolean
@@ -45,23 +55,45 @@ type ChartTooltipContentParams = {
   labelKey?: string
 }
 
+type ChartTooltipContentProps = Omit<React.ComponentProps<'div'>, keyof ChartTooltipContentParams> & ChartTooltipContentParams
+
 type ChartStyleParams = { id: string; config: ChartConfig }
 
 // Format: { THEME_NAME: CSS_SELECTOR }
 const THEMES = { light: '', dark: '.dark' } as const
 
-export type ChartConfig = {
-  [k in string]: {
-    label?: React.ReactNode
-    icon?: React.ComponentType
-  } & (
-    | { color?: string; theme?: never }
-    | { color?: never; theme: Record<keyof typeof THEMES, string> }
-  )
+export type ChartValue = number | string
+
+export type ChartConfigItem = {
+  label?: React.ReactNode
+  icon?: React.ComponentType
+  /** 在默认 tooltip 中追加单位，例如 ms、req/s、% */
+  unit?: string
+  /** 数值固定小数位；不声明时保留原始精度 */
+  fractionDigits?: number
+  /** 覆盖 tooltip 数值展示；label 仍由公共 tooltip 统一渲染 */
+  valueFormatter?: (value: ChartValue) => React.ReactNode
+} & (
+  | { color?: string; theme?: never }
+  | { color?: never; theme: Record<keyof typeof THEMES, string> }
+)
+
+export type ChartConfig = Record<string, ChartConfigItem>
+
+export type ChartLegendSeries = {
+  key: string
+  label?: React.ReactNode
+  color?: string
+  icon?: React.ComponentType
 }
 
 type ChartContextProps = {
   config: ChartConfig
+}
+
+type ChartProviderParams = {
+  config: ChartConfig
+  children: React.ReactNode
 }
 
 const ChartContext = React.createContext<ChartContextProps | null>(null)
@@ -76,13 +108,18 @@ function useChart() {
   return context
 }
 
-function ChartContainer(params: React.ComponentProps<'div'> & ChartContainerParams) {
+function ChartProvider(params: ChartProviderParams) {
+  const { config, children } = params
+  return <ChartContext.Provider value={{ config }}>{children}</ChartContext.Provider>
+}
+
+function ChartContainer(params: ChartContainerProps) {
   const { id, className, children, config, ...props } = params
   const uniqueId = useId()
   const chartId = `chart-${id || uniqueId.replace(/:/g, '')}`
 
   return (
-    <ChartContext.Provider value={{ config }}>
+    <ChartProvider config={config}>
       <div
         data-slot="chart"
         data-chart={chartId}
@@ -95,7 +132,7 @@ function ChartContainer(params: React.ComponentProps<'div'> & ChartContainerPara
         <ChartStyle id={chartId} config={config} />
         <RechartsPrimitive.ResponsiveContainer>{children}</RechartsPrimitive.ResponsiveContainer>
       </div>
-    </ChartContext.Provider>
+    </ChartProvider>
   )
 }
 
@@ -130,7 +167,28 @@ ${colorConfig
 
 const ChartTooltip = RechartsPrimitive.Tooltip
 
-function ChartTooltipContent(params: ChartTooltipContentParams & React.ComponentProps<'div'>) {
+function formatChartValue(value: ChartValue, itemConfig: ChartConfigItem | undefined): React.ReactNode {
+  if (itemConfig?.valueFormatter) {
+    return itemConfig.valueFormatter(value)
+  }
+
+  const formatted = typeof value === 'number'
+    ? value.toLocaleString(undefined, itemConfig?.fractionDigits === undefined
+      ? undefined
+      : {
+          minimumFractionDigits: itemConfig.fractionDigits,
+          maximumFractionDigits: itemConfig.fractionDigits,
+        })
+    : value
+
+  if (!itemConfig?.unit) {
+    return formatted
+  }
+
+  return `${formatted}${itemConfig.unit === '%' ? '' : ' '}${itemConfig.unit}`
+}
+
+function ChartTooltipContent(params: ChartTooltipContentProps) {
   const {
     active,
     payload,
@@ -176,7 +234,7 @@ function ChartTooltipContent(params: ChartTooltipContentParams & React.Component
   const nestLabel = payload.length === 1 && indicator !== 'dot'
 
   return (
-    <div className={mergeClassNames('border-border/50 bg-background gap-1.5 rounded-(--radius-ui-md) border px-2.5 py-1.5 text-ui-xs shadow-(--shadow-overlay) grid min-w-[8rem] items-start', className)}>
+    <div className={mergeClassNames('border-border/50 bg-background gap-1.5 rounded-(--radius-ui-md) border px-2.5 py-1.5 text-ui-xs shadow-(--shadow-overlay) grid min-w-[11rem] items-start', className)}>
       {!nestLabel ? tooltipLabel : null}
       <div className="grid gap-1.5">
         {payload
@@ -221,13 +279,15 @@ function ChartTooltipContent(params: ChartTooltipContentParams & React.Component
                         />
                       )
                     )}
-                    <div className={mergeClassNames('flex flex-1 justify-between leading-none', nestLabel ? 'items-end' : 'items-center')}>
-                      <div className="grid gap-1.5">
+                    <div className={mergeClassNames('flex flex-1 justify-between gap-4 leading-none', nestLabel ? 'items-end' : 'items-center')}>
+                      <div className="grid min-w-0 gap-1.5">
                         {nestLabel ? tooltipLabel : null}
-                        <span className="text-muted-foreground">{itemConfig?.label || item.name}</span>
+                        <span className="text-muted-foreground whitespace-nowrap">{itemConfig?.label || item.name}</span>
                       </div>
-                      {item.value && (
-                        <span className="text-foreground font-mono font-medium tabular-nums">{item.value.toLocaleString()}</span>
+                      {item.value !== undefined && item.value !== null && (
+                        <span className="text-foreground font-mono font-medium whitespace-nowrap tabular-nums">
+                          {formatChartValue(item.value, itemConfig)}
+                        </span>
                       )}
                     </div>
                   </>
@@ -242,38 +302,94 @@ function ChartTooltipContent(params: ChartTooltipContentParams & React.Component
 
 const ChartLegend = RechartsPrimitive.Legend
 
-function ChartLegendContent(params: ChartLegendContentParams & React.ComponentProps<'div'>) {
-  const { className, hideIcon = false, payload, verticalAlign = 'bottom', nameKey } = params
+function ChartLegendContent(params: ChartLegendContentProps) {
+  const {
+    className,
+    hideIcon = false,
+    payload,
+    verticalAlign = 'bottom',
+    nameKey,
+    series,
+    hiddenKeys,
+    onToggle,
+  } = params
   const { config } = useChart()
 
-  if (!payload?.length) {
+  if (!payload?.length && !series?.length) {
     return null
   }
 
-  return (
-    <div className={mergeClassNames('flex items-center justify-center gap-4', verticalAlign === 'top' ? 'pb-3' : 'pt-3', className)}>
-      {payload
-        .filter((item) => item.type !== 'none')
-        .map((item) => {
-          const key = `${nameKey || item.dataKey || 'value'}`
-          const itemConfig = getPayloadConfigFromPayload(config, item, key)
+  const items: readonly ChartLegendSeries[] = series ?? (payload ?? [])
+    .filter((item) => item.type !== 'none')
+    .map((item) => ({
+      key: `${nameKey || item.dataKey || 'value'}`,
+      label: undefined,
+      color: item.color,
+    }))
 
+  return (
+    <div
+      role={onToggle ? 'group' : undefined}
+      aria-label={onToggle ? '切换图表数据系列' : undefined}
+      className={mergeClassNames(
+        'flex flex-wrap items-center gap-x-4 gap-y-1 text-ui-2xs text-muted-foreground',
+        !onToggle && 'justify-center',
+        verticalAlign === 'top' ? 'pb-2' : 'pt-3',
+        className,
+      )}
+    >
+      {items.map((item) => {
+        const key = item.key
+        const itemConfig = getPayloadConfigFromPayload(config, item, key)
+        const label = item.label ?? itemConfig?.label ?? key
+        const color = item.color ?? itemConfig?.color
+        const Icon = item.icon ?? itemConfig?.icon
+        const visible = !hiddenKeys?.has(key)
+        const content = (
+          <>
+            {Icon && !hideIcon ? (
+              <Icon />
+            ) : (
+              <span
+                aria-hidden="true"
+                className="size-1.5 shrink-0 rounded-full"
+                style={{
+                  backgroundColor: visible ? color : 'var(--cf-line-strong)',
+                }}
+              />
+            )}
+            <span className={visible ? undefined : 'line-through decoration-1'}>{label}</span>
+          </>
+        )
+
+        if (onToggle) {
           return (
-            <div key={item.value} className={mergeClassNames('[&>svg]:text-muted-foreground flex items-center gap-1.5 [&>svg]:h-3 [&>svg]:w-3')}>
-              {itemConfig?.icon && !hideIcon ? (
-                <itemConfig.icon />
-              ) : (
-                <div
-                  className="h-2 w-2 shrink-0 rounded-(--radius-ui-2xs)"
-                  style={{
-                    backgroundColor: item.color,
-                  }}
-                />
+            <button
+              key={key}
+              type="button"
+              aria-pressed={visible}
+              aria-label={`${visible ? '隐藏' : '显示'}${String(label)}`}
+              title={`${visible ? '隐藏' : '显示'}${String(label)}`}
+              onClick={() => onToggle(key)}
+              className={mergeClassNames(
+                '[&>svg]:h-3 [&>svg]:w-3 inline-flex cursor-pointer items-center gap-1.5 rounded-(--radius-ui-2xs) py-0.5 outline-none transition-opacity duration-(--motion-fast) hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40',
+                visible ? 'opacity-100' : 'opacity-40',
               )}
-              {itemConfig?.label}
-            </div>
+            >
+              {content}
+            </button>
           )
-        })}
+        }
+
+        return (
+          <div
+            key={key}
+            className="[&>svg]:h-3 [&>svg]:w-3 [&>svg]:text-muted-foreground flex items-center gap-1.5"
+          >
+            {content}
+          </div>
+        )
+      })}
     </div>
   )
 }
@@ -297,4 +413,12 @@ function getPayloadConfigFromPayload(config: ChartConfig, payload: unknown, key:
   return configLabelKey in config ? config[configLabelKey] : config[key as keyof typeof config]
 }
 
-export { ChartContainer, ChartTooltip, ChartTooltipContent, ChartLegend, ChartLegendContent, ChartStyle }
+export {
+  ChartContainer,
+  ChartProvider,
+  ChartTooltip,
+  ChartTooltipContent,
+  ChartLegend,
+  ChartLegendContent,
+  ChartStyle,
+}
