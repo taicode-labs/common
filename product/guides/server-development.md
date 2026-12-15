@@ -83,7 +83,7 @@ await startServer(server)
 ```ts
 export const createTodoRoute = defineRouter({
   method: 'POST',
-  path: '/todo',
+  path: '/todo/create',
   operationId: 'createTodo',
   summary: '创建待办',
   tags: ['todo'],
@@ -117,9 +117,11 @@ export const createTodoRoute = defineRouter({
 - **角色 key 的命名是强制的**：平台内置 `super-admin` / `public` / `service` / `banned` / `frozen` 可直接使用；
   服务私有角色必须是 `<service>/<role>`（`<service>` 与 `app.service` 一致，如 `todo-demo/user`）。
   `defineServer` 会校验 `roles` 与全部路由的 `access.roles`，不合规的 key 在导入时就抛错。
-- **`operationId` 命名是强制的**：固定格式为 `<verb><SelectScope?><OwnerType?><ResourceSingular><Qualifier?>`；
+- **`operationId` 命名是强制的**：固定格式为 `<ActionFamily><SelectScope?><OwnerType?><ResourceSingular><Qualifier?>`；
   `SelectScope` 只能是 `Self` / `Any` / `Shared` / `Inherited`，资源名使用单数。
-  完整规则见 `product/specs/operation-id.md`；权限目录注册前会机械校验，不合规或重复直接阻断启动。
+  完整规则见 [`operation-id.md`](../specs/operation-id.md)；权限目录注册前会机械校验，不合规或重复直接阻断启动。
+- **标准动作是推荐词表，不是封闭白名单**：标准动作语义准确时优先使用；`import`、`refresh`、`run`、`cancel` 等更准确的领域动作可以保留，但动作词必须与 path 最后一个静态段一致。不要为了套用标准词而把业务命令改成语义更宽的名字。
+- **path 的最后一个静态段必须是 action**：`createTodo` 写 `/todo/create`，不写 `/todo`；参数只能连续跟在 action 后面。集合响应和领域动作的完整边界见 [`api-contract.md`](../specs/api-contract.md)。
 - `installRouteSchemaGuard` 会在 `onRoute` 校验 `operationId / summary / description / tags / x-roles`，手写 Fastify 路由逃不过。
 
 ---
@@ -138,7 +140,7 @@ export const createTodoRoute = defineRouter({
 | GET | `/system/info` | 版本 + 运行时信息 |
 | GET | `/system/health` | API 版健康检查（需登录） |
 
-**`/system/*` 是框架的命名空间**：除上表五条外，应用不要再往 `/system/*` 下挂端点——框架后续新增系统路由会撞名（重复注册直接启动失败）。应用自有端点另开顶级前缀，release 的约定是 `/settings/*`（`/settings/setup`、`/settings/list`、`/settings/public`、`/settings/update`、`/settings/toggle`）；notice 迁移时保留了历史路径 `/system/config/*` 与 `/system/setup`（控制台已生成的客户端依赖它们），后续拆分时同样迁到自有前缀。同理，`GET /system/info` 已经提供 `{ version, runtime }`，应用的「公开配置」接口不要再重复暴露 `serverUrl` / 版本这类运行时字段——一份信息只有一个出口。
+**`/system/*` 是框架的命名空间**：除上表五条外，应用不要再往 `/system/*` 下挂端点——框架后续新增系统路由会撞名（重复注册直接启动失败）。应用自有端点另开顶级前缀，并继续遵守 action-last 路由，例如 release 的 `/settings/setup`、`/settings/config/list`、`/settings/public/list`、`/settings/config/update`、`/settings/config/toggle`。notice 为兼容旧客户端保留的历史路径属于迁移债，不应复制到新接口。同理，`GET /system/info` 已经提供 `{ version, runtime }`，应用的「公开配置」接口不要再重复暴露 `serverUrl` / 版本这类运行时字段——一份信息只有一个出口。
 
 响应契约：`UserError` → 400、`SystemError` → 500、zod → 400 `INVALID_INPUT`、序列化 → 500、未知 → 500 `UNKNOWN_ERROR`；404 → `NOT_IMPLEMENTED`。**框架不做错误分类**——见 §8。
 
@@ -305,12 +307,15 @@ export const accountClient = defineClient({
 
 框架只认已经翻译好的 `UserError` / `SystemError`；没翻译的异常一律 `UNKNOWN_ERROR`，等于该模块漏了这一步。
 
+- 每个服务在 `source/errors.ts` 用 `UserError.define` / `SystemError.define` 建立稳定错误目录。错误码使用全大写稳定标识，上下文只放定位与排障所需字段；不要在各层临时拼字符串错误码。
+- service、store、client 的对外边界禁止裸抛普通 `Error`。底层库、网络、文件系统异常必须先翻译；遗漏翻译会丢失业务语义并退化成 `UNKNOWN_ERROR`。
 - 数据库：在 store 里统一翻译最省事——notice 的 `database` store 用 Prisma `$extends({ query: { $allOperations } })` 把五类 Prisma 错误包成 `SystemError('DATABASE_ERROR')`。
   扩展后的客户端**不能**赋值给 `PrismaClient`（扩展类型缺 `$on` 等成员），所以不要写 `as unknown as PrismaClient` 抹平类型：
   把 store 的句柄类型定义成 `Database = ReturnType<typeof createDatabaseClient>`，service 工厂一律收 `Database`；测试里的 `testApp.db` 就是同一个工厂的产物。
   这样单测覆盖到的就是生产那条错误翻译链路，工厂签名也不再依赖 Prisma 的具体实现。
 - 下游 HTTP / SDK：在 client 里翻译成 `EXTERNAL_SERVICE_ERROR`，带 `service` / `operation` / `statusCode`。
 - 业务规则（找不到、无权、已存在）：在 service 里抛 `UserError`，码写进 `errors.ts`。
+- 框架按错误类型映射状态码（`UserError` → 400、`SystemError` → 500），不会按每个业务错误码维护一份状态码表。
 
 **日志**：单元里只用 `ctx.log`（`LoggerLike`），不要再 import `@taicode/common-base` 的全局 logger。签名是 `(obj, msg)`：
 `log.warn({ emailId: email.id }, '发送失败')`。后台任务、长驻循环都在 `create(ctx)` 里把 `ctx.log` 注入工厂，单测传一份静默实现即可。
@@ -457,7 +462,7 @@ export type TestInject = (options: InjectOptions) => Promise<LightMyRequestRespo
 - `reset()` 回到的是**基线**（默认 seeds），不是空库：断言数量时把基线算进去。
 - **不要给 service 单测另造取库函数**（`createTestDb` / `resetTestDatabase` 这类「测试专用口子」）：它们只会在生产装配之外漂移。拿 `testApp.db` 写用例数据、拿 `testApp.testServer.services.*` 断言业务，`routes: []` 就是唯一差别。**清表实现只有一份**（`stores/<store>/seeds/clean.ts`，由 store 的 `clean` 调用）。
 - 共享基线数据放 `stores/<store>/seeds/<feature>/`；只服务单个用例的 insert 留在用例里（用例特有数据不是 fixture，不要为了「统一」而抽出去）。
-- **测试里改配置走生产路径**：服务依赖的配置（如 release 的 storage）在路由测试里写成 `SystemConfig` 记录，再调 `testApp.refresh()`——和 `POST /settings/update` 之后的行为完全一致。不要在 harness 里再加一个「测试配置入口」，也不要给 config 单元塞 mock。
+- **测试里改配置走生产路径**：服务依赖的配置（如 release 的 storage）在路由测试里写成 `SystemConfig` 记录，再调 `testApp.refresh()`——和 `POST /settings/config/update` 之后的行为完全一致。不要在 harness 里再加一个「测试配置入口」，也不要给 config 单元塞 mock。
 - `source/test/` 只放**装配 harness**（`app.ts`）。env 分层、测试库结算、建表这些进程级准备属于工具进程，交给 `scripts/`，不要写 `globalSetup`：
 
 ```js
@@ -479,6 +484,44 @@ env 文件**只在工作目录查找**：每个包的 env 留在自己的包里�
 - env 只走框架出口：运行期工具（`prisma.config.ts`、`scripts/dev|start.js`）用 `loadRuntimeEnvironment()`，测试入口（`scripts/test.js`，随后由 `createTestServer` 再结算一次）用 `loadEnvironment({ mode: 'test' })`——两道闸门就在函数内部，不要另写包装。脚本里**不要写 `process.env.ENV`、也不要出现 `.env.*` 文件名**；更不要引入 `TEST_DATABASE_URL` 这类第二变量。
 - 建表用 `prisma db push` 且**只连测试 schema**（测试库不跑 migration 历史）；vitest 继承同一个 `DATABASE_URL`，测试里装配出来的 store 连的就是这个库。
 - 调子进程用 `process.execPath` + 解析到的 CLI 入口（`resolveBin('vitest', 'vitest.mjs')`），不要 `spawnSync('pnpm', ...)`：Windows 下是 `.cmd`，且 `vitest/vitest.mjs` 被 `exports` 封住时要从 `package.json` 目录推路径。
+
+### 11.1 接口契约验收
+
+路由测试验证行为，契约测试验证“接口声明本身没有漂移”。项目应保留 `source/test/api-contract.test.ts`，直接读取 `generateOpenApi(server)` 的结果：
+
+```ts
+import { generateOpenApi } from '@taicode/common-server'
+import { validatePermissionOpenApi } from '@taicode/common-server/core'
+
+let spec
+beforeAll(async () => {
+  spec = await generateOpenApi(server)
+})
+
+it('满足 common OpenAPI 契约', () => {
+  expect(validatePermissionOpenApi(spec)).toEqual([])
+})
+```
+
+构建脚本必须再调用一次阻断式校验，确保坏契约无法产出 OpenAPI：
+
+```ts
+import { assertPermissionOpenApi } from '@taicode/common-server/core'
+
+const spec = await generateOpenApi(server)
+assertPermissionOpenApi(spec)
+await writeOpenApi(spec)
+```
+
+除 common 已机械校验的结构、`operationId`、path 参数和 action 对应外，项目还应审计：
+
+- 除框架五个固定 GET 端点外，仅使用 `POST`；
+- `list` 没有业务请求体、筛选 query 和额外同级返回字段；分页 `query` 严格为 `{ total, list }`，游标查询严格为 `{ list, next }`；
+- `query` 与 `range` / `statistic` 变体使用对应 schema 工厂，没有临时夹带其他聚合块；
+- `delete` 不使用业务请求体，返回 `boolean` 或项目明确声明的结果 DTO；
+- 领域动作的请求、响应和错误码使用稳定 schema，且没有与标准动作混用同义词。
+
+完整规则和测试边界见 [`api-contract.md`](../specs/api-contract.md)。契约测试失败时修改声明，不要用白名单绕过。
 
 ---
 
@@ -539,6 +582,8 @@ env 文件**只在工作目录查找**：每个包的 env 留在自己的包里�
 - [ ] `prisma.config.ts` 改用 `loadRuntimeEnvironment()`；`scripts/dev.js` / `test.js` / `start.js` 分走 env、测试库结算与 `prisma db push`（不再有 globalSetup）
 - [ ] `source/test/` 只剩装配 harness；**不存在**测试专用的取库 / 清库函数
 - [ ] 路由测试与 service 单测都走 `createTestApp`（单测传 `routes: []`），从装配后的实例取 service
+- [ ] `build/openapi-gen.ts` 在写文件前调用 `assertPermissionOpenApi`
+- [ ] 存在读取 `generateOpenApi(server)` 的项目级 `api-contract.test.ts`
 - [ ] `generateOpenApi` 产出 `packages/console/build/openapi.json`
 - [x] `http-callback/processor` 及其 send-record 服务、单测已删除（历史上从未接线，无任何消费方；表结构暂留，未做迁移）
 

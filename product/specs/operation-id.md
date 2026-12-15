@@ -98,6 +98,8 @@ Web 端的权限键固定为 `service:operationId`，例如 `account:queryAnyUse
 
 ### 3.1 标准动作
 
+下表是推荐的公共动作词表，不是封闭白名单。标准动作的语义能够准确描述接口时优先使用；领域动作能更准确地表达业务命令时，按 §3.1.1 扩展，不要为了让名称“看起来标准”而硬映射到含义更宽的标准动作。
+
 | 动作家族 | 准确语义 | 请求基础结构 | 返回 `data` 基础结构 | path action | 标准示例 |
 | --- | --- | --- | --- | --- | --- |
 | `create` | 创建一个新资源；调用方不指定资源主键，由服务端生成 | body 为创建 DTO；必要时带 owner/context pathParams | 创建后的资源，或仅创建时返回一次的凭据 DTO | `create` | `createAnyUser`、`createSelfUserApiKey` |
@@ -129,6 +131,18 @@ Web 端的权限键固定为 `service:operationId`，例如 `account:queryAnyUse
 
 `batch<Action>` 暂不提供，不允许使用 `batchGet`、`batchUpsert`、`batchSuspend` 这类动作，也不允许使用 `batch-get`、`batch-upsert` 这类 path action。按 key 逐项读取统一使用 `map`；批量写入先拆成明确的业务动作，并在后续规范确认后再设计。
 
+### 3.1.1 领域动作扩展
+
+标准动作表无法准确表达一个稳定、明确的业务命令时，可以使用领域动作。领域动作不受标准动作表白名单限制，但必须满足以下规则：
+
+- 动作词位于 `operationId` 的动作位，并转成 kebab-case 后放在 path 的最后一个静态 action 段，例如 `importCassette -> /cassette/import`、`refreshDataset -> /dataset/refresh`、`runTestTask -> /test/task/run/:taskId`、`cancelTestRun -> /test/run/cancel/:runId`。
+- 动作必须语义准确、稳定、可审计，不能使用 `do`、`manage`、`operation`、`process` 等无法说明具体行为的泛词。
+- 同一业务概念只保留一个动作词，不能同时用 `import` / `ingest`、`remove` / `discard` 等同义词造成 API 和权限目录漂移。
+- 标准动作的语义完全匹配时优先使用标准动作；领域动作与标准动作只是语义相近但不等价时，保留领域动作，不要为了套词表把 `import` 改成语义更宽的 `create`，或把 `cancel` 改成 `delete`。
+- 自定义动作不改变请求、返回和错误的基本契约。例如集合读取仍必须满足 `list` / `query` 的结果结构，状态变更仍必须使用统一响应信封和稳定错误类型。
+
+`assertPermissionOpenApi` 会核对 OpenAPI 中动作词与 path 最后一个静态 action 段是否一致；动作语义是否足够准确仍由接口评审和项目级契约测试保证。
+
 `stats`、`health`、`trend`、`overview`、`schema`、`with-content`、`by-key` 是 qualifier，不是动作。动作仍取 `get` / `query` / `list` / `preview`，例如：
 
 ```text
@@ -157,12 +171,15 @@ previewEmailTemplateWithContent -> /email/template/preview
 `listResultSchema` 和 `queryResultSchema` 当前都是 `{ total, list }`。它们的区别不在返回信封，而在契约：
 
 - `list` 的集合由上下文固定，调用方不能改变筛选、分页和排序；
-- `query` 的集合由调用方通过 `filter`、`paging`、`sort` 选择，即使某次请求恰好没有实际过滤条件，也不能把标准 query 接口改名为 list。
+- `query` 的集合由调用方通过 `filter`、`paging`、`sort` 选择，即使某次请求恰好没有实际过滤条件，也不能把标准 query 接口改名为 list；
+- 标准 `list` / 分页 `query` 的 `data` 只能包含 `total` 和 `list`，不得通过 `.extend()` 或其他方式夹带 `stats`、`trend`、`config` 等额外同级字段；
+- 页面同时需要列表和统计摘要时，拆成独立接口，例如 `listCassette` + `getCassetteStats`、`queryTestRun` + `getTestRunStats`，不要为了一次请求方便而破坏集合接口的稳定形状；
+- `range` / `statistic` 变体使用对应的专用结果工厂；同理，不要在这些结果旁边临时追加不相关聚合块。
 
 `queryResultSchema` 与 `cursorQueryResultSchema` 的区别是分页协议本身：
 
 - `queryResultSchema` 返回 `{ total, list }`，要求服务端能承担精确 `count`；
-- `cursorQueryResultSchema` 返回 `{ list, next }`，不提供 `total`；首次请求省略 `cursor`，之后原样回传上一批的 `next`，`next: null` 表示已到底；
+- `cursorQueryResultSchema` 的 `data` 严格为 `{ list, next }`，不提供 `total`，也不得夹带 `hasMore`、`cursor`、统计或趋势；首次请求省略 `cursor`，之后原样回传上一批的 `next`，`next: null` 表示已到底；
 - 只有数据量庞大、`count` 本身成为主要成本时才使用游标信封。禁止返回 `total: -1`、`total: null` 或其他哨兵值伪装“分页结果”；
 - 游标接口必须使用稳定排序并提供唯一 tie-breaker（例如 `createdTime desc, id desc`）；游标是不透明字符串，客户端不得解析；
 - 游标接口的 Web 呈现固定为“加载更多”，不得渲染页码、总页数或“共 N 条”。
@@ -193,7 +210,7 @@ previewEmailTemplateWithContent -> /email/template/preview
 - 禁止把 `Self` / `Any` / `Shared` / `Inherited` 当作动作语义的一部分来决定接口返回列表还是单项。
 - 不要为了语法通顺重排动作、scope、owner 和资源；统一顺序优先于英文句子自然度。
 
-common 当前只机械校验能稳定判定的命名和 path 关系，不根据 OpenAPI 结构反推动作语义。请求/返回是否使用了正确的基础 schema，仍由接口评审、项目测试和生成客户端检查保证。
+common 当前只机械校验能稳定判定的命名和 path 关系，不根据 OpenAPI 结构反推动作语义。请求/返回是否使用了正确的基础 schema，仍由接口评审和项目级契约测试保证；实施方法见 [`api-contract.md`](./api-contract.md)。
 
 ## 4. operationId 与 API path 对照示例
 
@@ -378,6 +395,7 @@ updateSystemSetting
 - 仅对第 4 节列出的框架内置端点豁免 action/path 推导，其他路由全部执行同一套规则。
 - 对可机械识别的复合动作按完整动作家族校验，例如 `sign-up` 对应 `signUp`、`reset-password` 对应 `resetPassword`。
 - 阻断所有 `batch` / `batch<Action>` operationId 与 `batch-*` path action；按 key 逐项读取必须使用 `map`。
+- 对标准动作和领域动作都校验 action 与 path 最后一个静态段一致；领域动作只豁免“必须出现在标准动作表”这一要求，不豁免 path、参数和 OpenAPI 结构规则。
 
 不在本阶段自动判断：
 
@@ -412,8 +430,11 @@ updateSystemSetting
 - 用户、组织、系统资源都能按同一格式找到对应示例。
 - 每个标准集合接口都能在动作表中找到对应的请求工厂和返回 `data` 工厂。
 - `list` 不包含分页/业务过滤；`query` 使用分页查询基础封装；`get` 返回单个对象。
+- `list` / 分页 `query` 的 `data` 严格为 `{ total, list }`，游标 `query` 严格为 `{ list, next }`，没有通过 `.extend()` 夹带统计、趋势或配置。
 - `map` 与普通 `query/list` 明确区分，输出必须与输入等长、同序；`batch<Action>` 暂不提供。
+- 合理的领域动作保留为稳定领域词，没有为了通过词表而被硬改成语义更宽的标准动作。
 - 权限目录注册前会执行 common 校验；非法目录启动失败。
+- OpenAPI 构建链路调用 `assertPermissionOpenApi`，项目级契约测试对结构语义进行机械审计。
 - 生成 SDK、权限绑定、前端调用和测试已随重命名同步更新。
 
 ## 12. 未决问题（待确认，不构成规范）
@@ -421,8 +442,8 @@ updateSystemSetting
 以下问题在 account / notice 迁移中出现，目前还没有稳定结论；确认后再写入正式条款。
 
 - **聚合快照 schema**：`getXxxOverview` 等聚合对象是否统一为 `{ summary, trends, list }`，数组字段是否必须带 `total`，是否允许直接返回数组。
-- **统计与时间序列**：`range` / `statistic` 语义、相对 `days` 与绝对时间窗口的选择、时区、步长、空桶补齐和排序规则尚未统一；分页列表附带趋势时是否拆成独立接口也未定。
+- **统计与时间序列**：`range` / `statistic` 语义、相对 `days` 与绝对时间窗口的选择、时区、步长、空桶补齐和排序规则尚未统一。分页集合与趋势、统计、配置状态已确定拆成独立接口，不再向集合结果追加聚合块。
 - **health / stats 返回形态**：统一为 `{ list }`、`{ total, list }` 还是专用聚合对象；部分失败是否仍使用成功响应信封；空结果如何表示。
-- **请求/返回基础 schema 校验**：`validatePermissionOpenApi` 目前只校验 operationId / path / scope，尚未机械校验 `list` / `query` / `search` / `get` / `map` 的基础结构。
+- **动作语义与业务 schema 校验**：`assertPermissionOpenApi` 已校验 OpenAPI 结构、`operationId`、path 参数和 action / path 对应，但仍不能仅凭动作名稳定判断 `list` / `query` / `search` / `get` / `map` 的业务语义。项目需按 [`api-contract.md`](./api-contract.md#6-项目级契约测试) 在测试中读取 `generateOpenApi(server)` 补充审计。
 - **`queryParamsSchema` 可选 sort 的类型**：运行时可选，但 TypeScript 推断仍要求显式传 `sort: undefined`；是修工厂类型还是统一调用方输入类型待定。
 - **前端查询状态**：筛选、排序、分页是否进入 URL，日期格式和默认首屏请求尚未形成共同规范。

@@ -21,6 +21,7 @@ product/
 | --- | --- |
 | [`specs/package-boundaries.md`](./specs/package-boundaries.md) | base、server、web、skills 各包的职责与不负责的内容 |
 | [`specs/server-framework.md`](./specs/server-framework.md) | `defineServer` 单元模型、装配、生命周期与决策记录 |
+| [`specs/api-contract.md`](./specs/api-contract.md) | OpenAPI 契约、接口形状、构建阻断与项目级契约测试 |
 | [`specs/operation-id.md`](./specs/operation-id.md) | operationId 格式、动作家族、校验范围与未决问题 |
 | [`specs/web-module-kernel.md`](./specs/web-module-kernel.md) | Web 模块内核、路由 v2、4.x 公共 API 变更 |
 | [`specs/web-route-architecture.md`](./specs/web-route-architecture.md) | 用户态与管理态路由树、URL 语义 |
