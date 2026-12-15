@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { useContext, useId, useMemo } from 'react'
+import { useCallback, useContext, useId, useMemo, useState } from 'react'
 import * as RechartsPrimitive from 'recharts'
 
 import { mergeClassNames } from '../utils/merge-class-names/index.js'
@@ -61,6 +61,118 @@ type ChartStyleParams = { id: string; config: ChartConfig }
 
 // Format: { THEME_NAME: CSS_SELECTOR }
 const THEMES = { light: '', dark: '.dark' } as const
+
+/** 统一 Cartesian 图表刻度样式，避免各页面维护不同的坐标轴颜色与字号 */
+export const chartAxisTick = {
+  fontSize: 10.5,
+  fill: 'var(--cf-ink-muted)',
+} as const
+
+type ChartGridProps = React.ComponentProps<typeof RechartsPrimitive.CartesianGrid>
+
+/** 统一图表横向虚线网格；调用方仍可覆盖任意 Recharts 参数 */
+function ChartGrid(props: ChartGridProps) {
+  const {
+    vertical = false,
+    stroke = 'var(--cf-line)',
+    strokeDasharray = '2 6',
+    ...rest
+  } = props
+
+  return (
+    <RechartsPrimitive.CartesianGrid
+      vertical={vertical}
+      stroke={stroke}
+      strokeDasharray={strokeDasharray}
+      {...rest}
+    />
+  )
+}
+
+export interface ChartEmptyProps extends Omit<React.ComponentProps<'div'>, 'children'> {
+  readonly label: React.ReactNode
+}
+
+/** 图表暂无数据时的统一占位，默认高度与常见折线卡片一致 */
+function ChartEmpty(props: ChartEmptyProps) {
+  const { label, className, ...rest } = props
+  return (
+    <div
+      data-slot="chart-empty"
+      className={mergeClassNames(
+        'flex h-[248px] items-center justify-center text-ui-sm text-muted-foreground',
+        className,
+      )}
+      {...rest}
+    >
+      {label}
+    </div>
+  )
+}
+
+export interface ChartSeriesVisibility {
+  readonly hiddenKeys: ReadonlySet<string>
+  isVisible(key: string): boolean
+  toggle(key: string): void
+  show(key: string): void
+  hide(key: string): void
+  reset(): void
+}
+
+/**
+ * 折线 / 面积图的可切换系列状态。
+ *
+ * 隐藏项是集合而不是从配置里删除，因此公共图例仍能保留已隐藏系列并重新打开。
+ */
+export function useChartSeriesVisibility(
+  initialHiddenKeys: Iterable<string> = [],
+): ChartSeriesVisibility {
+  const [hiddenKeys, setHiddenKeys] = useState<ReadonlySet<string>>(
+    () => new Set(initialHiddenKeys),
+  )
+
+  const toggle = useCallback((key: string) => {
+    setHiddenKeys((current) => {
+      const next = new Set(current)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }, [])
+
+  const show = useCallback((key: string) => {
+    setHiddenKeys((current) => {
+      if (!current.has(key)) return current
+      const next = new Set(current)
+      next.delete(key)
+      return next
+    })
+  }, [])
+
+  const hide = useCallback((key: string) => {
+    setHiddenKeys((current) => {
+      if (current.has(key)) return current
+      const next = new Set(current)
+      next.add(key)
+      return next
+    })
+  }, [])
+
+  const reset = useCallback(() => {
+    setHiddenKeys(new Set())
+  }, [])
+
+  const isVisible = useCallback((key: string) => !hiddenKeys.has(key), [hiddenKeys])
+
+  return useMemo(() => ({
+    hiddenKeys,
+    isVisible,
+    toggle,
+    show,
+    hide,
+    reset,
+  }), [hiddenKeys, hide, isVisible, reset, show, toggle])
+}
 
 export type ChartValue = number | string
 
@@ -415,6 +527,8 @@ function getPayloadConfigFromPayload(config: ChartConfig, payload: unknown, key:
 
 export {
   ChartContainer,
+  ChartEmpty,
+  ChartGrid,
   ChartProvider,
   ChartTooltip,
   ChartTooltipContent,

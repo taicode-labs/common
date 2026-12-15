@@ -254,6 +254,14 @@
       "types": "./output/utils/datetime/index.d.ts",
       "default": "./output/utils/datetime/index.js"
     },
+    "./utils/error": {
+      "types": "./output/utils/error/index.d.ts",
+      "default": "./output/utils/error/index.js"
+    },
+    "./utils/format": {
+      "types": "./output/utils/format/index.d.ts",
+      "default": "./output/utils/format/index.js"
+    },
     "./utils/form": {
       "types": "./output/utils/form/index.d.ts",
       "default": "./output/utils/form/index.js"
