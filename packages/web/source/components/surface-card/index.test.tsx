@@ -24,6 +24,7 @@ describe('SurfaceCard', () => {
       '-mt-2',
       'rounded-t-(--radius-ui-lg)',
       'border-t',
+      'pt-4',
     )
     expect(body).not.toHaveClass('rounded-b-(--radius-ui-lg)')
   })

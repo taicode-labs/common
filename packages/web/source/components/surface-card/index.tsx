@@ -74,7 +74,7 @@ export function SurfaceCardBody(props: SurfaceCardBodyProps) {
       className={mergeClassNames(
         'min-h-0 flex-1 border-t border-(--cf-line) bg-card',
         contentInset
-          ? 'relative z-10 -mt-2 rounded-t-(--radius-ui-lg) px-4 pb-4 pt-2 shadow-[0_1px_3px_rgb(0_0_0/0.06)]'
+          ? 'relative z-10 -mt-2 rounded-t-(--radius-ui-lg) px-4 pb-4 pt-4 shadow-[0_1px_3px_rgb(0_0_0/0.06)]'
           : 'px-4 py-4',
         className,
       )}

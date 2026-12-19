@@ -24,7 +24,7 @@ describe('CollapsibleSurface', () => {
     expect(content).toHaveAttribute('aria-hidden', 'true')
     expect(content).toHaveClass('-mt-2', 'overflow-hidden', 'pt-2', 'grid-rows-[0fr]', 'opacity-0')
     expect(inner).not.toHaveClass('overflow-hidden')
-    expect(body).toHaveClass('-mt-2', 'rounded-t-(--radius-ui-lg)')
+    expect(body).toHaveClass('-mt-2', 'rounded-t-(--radius-ui-lg)', 'pt-4')
     expect(screen.getByText('诊断内容')).toBeInTheDocument()
     expect(trigger).toHaveAttribute('aria-expanded', 'false')
     expect(trigger).toHaveAttribute('aria-controls', content?.id)
@@ -72,5 +72,28 @@ describe('CollapsibleSurface', () => {
     expect(screen.getByRole('button', { name: '更多' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /展开/ })).toBeInTheDocument()
     expect(container.querySelectorAll('button button')).toHaveLength(0)
+  })
+
+  it('点击整条标题区域即可展开，同时保留工具条自身交互', () => {
+    const toolbarClick = vi.fn()
+    render(
+      <CollapsibleSurface
+        title="延迟拆分诊断"
+        toolbar={<button type="button" onClick={toolbarClick}>均值</button>}
+      >
+        <p>内容</p>
+      </CollapsibleSurface>,
+    )
+
+    const trigger = screen.getByRole('button', { name: /展开/ })
+    fireEvent.click(screen.getByText('延迟拆分诊断'))
+    expect(trigger).toHaveAttribute('aria-expanded', 'true')
+
+    fireEvent.click(screen.getByRole('button', { name: '均值' }))
+    expect(toolbarClick).toHaveBeenCalledTimes(1)
+    expect(trigger).toHaveAttribute('aria-expanded', 'true')
+
+    fireEvent.click(trigger)
+    expect(trigger).toHaveAttribute('aria-expanded', 'false')
   })
 })

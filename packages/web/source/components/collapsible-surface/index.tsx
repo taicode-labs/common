@@ -1,6 +1,6 @@
 import { ChevronRightIcon } from 'lucide-react'
 import { forwardRef, useEffect, useId, useRef, useState } from 'react'
-import type { ComponentProps, ReactNode } from 'react'
+import type { ComponentProps, MouseEvent as ReactMouseEvent, ReactNode } from 'react'
 
 import { useTranslate } from '../../core/builtin/i18n/use-translate.js'
 import { Button } from '../../ui/button.js'
@@ -91,6 +91,17 @@ export const CollapsibleSurface = forwardRef<HTMLElement, CollapsibleSurfaceProp
       onOpenChange?.(next)
     }
 
+    function handleHeaderClick(event: ReactMouseEvent<HTMLElement>) {
+      const target = event.target
+      if (
+        !(target instanceof Element)
+        || target.closest('button, a, input, select, textarea, [role="button"], [role="checkbox"], [role="switch"]') !== null
+      ) {
+        return
+      }
+      updateOpen(!open)
+    }
+
     return (
       <SurfaceCardShell
         ref={ref}
@@ -99,7 +110,10 @@ export const CollapsibleSurface = forwardRef<HTMLElement, CollapsibleSurfaceProp
         data-state={open ? 'open' : 'closed'}
         {...rest}
       >
-        <SurfaceCardHeader className={headerClassName}>
+        <SurfaceCardHeader
+          className={mergeClassNames('cursor-pointer', headerClassName)}
+          onClick={handleHeaderClick}
+        >
           <div className="flex min-w-0 flex-1 items-center gap-2">
             <h2
               id={titleId}
