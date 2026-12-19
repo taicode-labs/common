@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useState, type ReactNode } from 'react'
-import { afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { DataTable, type DataTableColumn } from './data-table.js'
 
@@ -112,6 +112,66 @@ describe('DataTable header drag handle', () => {
     expect(handle).not.toBeNull()
     expect(handle).toHaveClass('absolute', 'pointer-events-none', 'left-0.5')
     expect(handle).not.toHaveClass('shrink-0')
+  })
+
+  it('列设置内可以直接拖动调整列顺序', async () => {
+    const reorderColumns: readonly DataTableColumn<Row>[] = [
+      { key: 'name', header: 'Name', cell: row => row.name },
+      { key: 'id', header: 'ID', cell: row => row.id },
+      { key: 'actions', header: 'Actions', cell: () => 'Open' },
+    ]
+    render(
+      <DataTable
+        columns={reorderColumns}
+        rows={rows}
+        rowKey={row => row.id}
+        storageKey="test.column-settings.reorder"
+      />,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: '列设置' }))
+    const settingRows = await waitFor(() => {
+      const rowsInSettings = document.querySelectorAll('[data-slot="column-setting-row"]')
+      expect(rowsInSettings).toHaveLength(3)
+      return [...rowsInSettings]
+    })
+    const dataTransfer = {
+      effectAllowed: 'move',
+      dropEffect: 'move',
+      setData: vi.fn(),
+      getData: vi.fn(() => 'name'),
+    }
+
+    fireEvent.dragStart(settingRows[0], { dataTransfer })
+    fireEvent.dragOver(settingRows[1], { dataTransfer, clientY: 100 })
+    fireEvent.drop(settingRows[1], { dataTransfer })
+
+    await waitFor(() => {
+      expect([...document.querySelectorAll('thead th')].map(header => header.textContent?.trim()))
+        .toEqual(['ID', 'Name', 'Actions'])
+    })
+  })
+
+  it('筛选项紧跟排序内容，不再被 flex-1 推到表头另一端', () => {
+    const { container } = render(
+      <DataTable
+        columns={[{
+          key: 'name',
+          header: 'Name',
+          sortValue: row => row.name,
+          filterValue: row => row.name,
+          cell: row => row.name,
+        }]}
+        rows={rows}
+        rowKey={row => row.id}
+        storageKey="test.header.filter-alignment"
+      />,
+    )
+
+    const headerContent = container.querySelector('[data-slot="column-header-content"]')
+    const filter = screen.getByRole('button', { name: '筛选' })
+    expect(headerContent).not.toHaveClass('flex-1')
+    expect(headerContent?.nextElementSibling).toBe(filter)
   })
 })
 

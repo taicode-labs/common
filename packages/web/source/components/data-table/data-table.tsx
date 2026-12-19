@@ -878,15 +878,72 @@ export function DataTable<T>(props: DataTableProps<T>) {
               <div className="max-h-64 space-y-0.5 overflow-y-auto">
                 {orderedColumns.map(column => {
                   const hideable = column.canHide !== false
+                  const draggable = column.draggable !== false
                   const checked = !hidden.includes(column.key)
                   return (
                     <label
                       key={column.key}
+                      data-slot="column-setting-row"
+                      draggable={draggable}
                       className={mergeClassNames(
-                        'flex items-center gap-2 rounded-(--radius-ui-xs) px-1.5 py-1.5 text-ui-xs',
-                        hideable ? 'cursor-pointer hover:bg-muted/60' : 'cursor-not-allowed opacity-60',
+                        'relative flex items-center gap-2 rounded-(--radius-ui-xs) px-1.5 py-1.5 text-ui-xs',
+                        draggable && 'cursor-grab active:cursor-grabbing',
+                        hideable && 'hover:bg-muted/60',
+                        !hideable && 'cursor-not-allowed opacity-60',
+                        draggingKey === column.key && 'opacity-50',
+                        dropTarget?.key === column.key
+                          && draggingKey !== column.key
+                          && "after:absolute after:inset-x-1 after:h-0.5 after:rounded-full after:bg-brand after:content-['']",
+                        dropTarget?.key === column.key
+                          && dropTarget.edge === 'before'
+                          && 'after:top-0',
+                        dropTarget?.key === column.key
+                          && dropTarget.edge === 'after'
+                          && 'after:bottom-0',
                       )}
+                      onDragStart={(event) => {
+                        if (!draggable) {
+                          event.preventDefault()
+                          return
+                        }
+                        setDraggingKey(column.key)
+                        event.dataTransfer.effectAllowed = 'move'
+                        event.dataTransfer.setData('text/plain', column.key)
+                      }}
+                      onDragOver={(event) => {
+                        if (!draggingKey || draggingKey === column.key) return
+                        event.preventDefault()
+                        const bounds = event.currentTarget.getBoundingClientRect()
+                        setDropTarget({
+                          key: column.key,
+                          edge: event.clientY < bounds.top + bounds.height / 2 ? 'before' : 'after',
+                        })
+                      }}
+                      onDragLeave={() => {
+                        setDropTarget(current => (current?.key === column.key ? null : current))
+                      }}
+                      onDrop={(event) => {
+                        if (!draggable) return
+                        event.preventDefault()
+                        const from = draggingKey ?? event.dataTransfer.getData('text/plain')
+                        const edge = dropTarget?.key === column.key ? dropTarget.edge : 'before'
+                        if (from) moveColumn(from, column.key, edge)
+                        setDraggingKey(null)
+                        setDropTarget(null)
+                      }}
+                      onDragEnd={() => {
+                        setDraggingKey(null)
+                        setDropTarget(null)
+                      }}
                     >
+                      {draggable ? (
+                        <GripVerticalIcon
+                          className="size-3.5 shrink-0 text-muted-foreground/45"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <span className="size-3.5 shrink-0" aria-hidden="true" />
+                      )}
                       <Checkbox
                         checked={checked}
                         disabled={!hideable || (checked && visibleColumns.length <= 1)}
@@ -993,7 +1050,13 @@ export function DataTable<T>(props: DataTableProps<T>) {
                   }}
                 >
                   <div className={mergeClassNames('flex min-w-0 items-center gap-1', column.align === 'right' && 'justify-end')}>
-                    <div className={mergeClassNames('flex min-w-0 flex-1 items-center gap-1', column.align === 'right' && 'justify-end')}>
+                    <div
+                      data-slot="column-header-content"
+                      className={mergeClassNames(
+                        'flex min-w-0 items-center gap-1',
+                        column.align === 'right' && 'justify-end',
+                      )}
+                    >
                       {sortable ? (
                         <button
                           type="button"
