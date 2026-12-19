@@ -276,7 +276,7 @@ sidebar、header 与导航片段使用 `ManageSidebar`、`ManageHeader`、
 | 页面动作 | `WorkspacePageActions`（用户工作台页面级动作）、`ManageContent.toolbar`（管理端页面级动作） |
 | 导航 | `ManageSidebar`（管理端侧栏，固定品牌区与用户菜单位置）、`ManageHeader`（管理端顶栏）、`ManageSidebarNavigation`（侧栏主导航）、`HeaderUserMenu`（顶栏用户菜单，内部含管理入口）、`ManageSidebarUserMenu`（侧栏用户菜单，内部含管理入口）、`RouteBreadcrumb`（路由面包屑）、`NavigationLink`（自定义链接契约） |
 | 表面 | `SurfaceCard`、`Card`、`Stat` / `StatGroup` |
-| 字段 | `DescriptionList`（浅底字段块，支持响应式列数、跨列字段与等宽值） |
+| 字段 | `DescriptionList`（`pockets` 浅底块、`board` 连体棋盘、`label-strips` 左标签横条、`value-first` 大值小标签） |
 | 列表 | `DataTable`（含统计页脚、列设置、拖拽、内置多选与 overlay 横向滚动条）、`DataTableSelection`、`Pagination`、`ListActions`、`ResponsiveActionButton` |
 | 筛选 | `FilterBar`、`DateRangePicker`、`SearchableSelect`、`UserSearch` |
 | 图表 | `ChartCard`、`GanttChart` |
