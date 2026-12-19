@@ -14,13 +14,17 @@ describe('CollapsibleSurface', () => {
 
     const header = container.querySelector('[data-slot="surface-card-header"]')
     const content = container.querySelector('[data-slot="collapsible-surface-content"]')
+    const inner = container.querySelector('[data-slot="collapsible-surface-content-inner"]')
+    const body = container.querySelector('[data-slot="surface-card-body"]')
     const trigger = screen.getByRole('button', { name: /展开/ })
 
     expect(header).toHaveClass('h-11')
     expect(header).not.toHaveClass('pb-2')
     expect(content).toHaveAttribute('data-state', 'closed')
     expect(content).toHaveAttribute('aria-hidden', 'true')
-    expect(content).toHaveClass('grid-rows-[0fr]', 'opacity-0')
+    expect(content).toHaveClass('-mt-2', 'overflow-hidden', 'pt-2', 'grid-rows-[0fr]', 'opacity-0')
+    expect(inner).not.toHaveClass('overflow-hidden')
+    expect(body).toHaveClass('-mt-2', 'rounded-t-(--radius-ui-lg)')
     expect(screen.getByText('诊断内容')).toBeInTheDocument()
     expect(trigger).toHaveAttribute('aria-expanded', 'false')
     expect(trigger).toHaveAttribute('aria-controls', content?.id)

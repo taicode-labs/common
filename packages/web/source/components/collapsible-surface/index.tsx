@@ -143,6 +143,8 @@ export const CollapsibleSurface = forwardRef<HTMLElement, CollapsibleSurfaceProp
             />
           </Button>
         </SurfaceCardHeader>
+        {/* SurfaceCardBody 向上叠入标题条 8px 形成圆角接缝；外层需同步上移并预留空间，
+            同时承担唯一的裁切职责，内层只做位移动画，否则圆角会被裁掉。 */}
         <div
           ref={contentRef}
           id={contentId}
@@ -152,15 +154,16 @@ export const CollapsibleSurface = forwardRef<HTMLElement, CollapsibleSurfaceProp
           data-slot="collapsible-surface-content"
           data-state={open ? 'open' : 'closed'}
           className={mergeClassNames(
-            'grid min-h-0 overflow-hidden transition-[grid-template-rows,opacity] duration-[280ms] ease-(--ease-standard) motion-reduce:transition-none',
+            'grid min-h-0 -mt-2 overflow-hidden pt-2 transition-[grid-template-rows,opacity] duration-[280ms] ease-(--ease-standard) motion-reduce:transition-none',
             open
               ? 'grid-rows-[1fr] opacity-100'
               : 'pointer-events-none grid-rows-[0fr] opacity-0',
           )}
         >
           <div
+            data-slot="collapsible-surface-content-inner"
             className={mergeClassNames(
-              'min-h-0 overflow-hidden transition-transform duration-[240ms] ease-(--ease-standard) motion-reduce:transition-none',
+              'min-h-0 transition-transform duration-[240ms] ease-(--ease-standard) motion-reduce:transition-none',
               open ? 'translate-y-0' : '-translate-y-1.5',
             )}
           >
