@@ -1,0 +1,72 @@
+import '@testing-library/jest-dom/vitest'
+import { fireEvent, render, screen } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
+
+import { CollapsibleSurface } from './index.js'
+
+describe('CollapsibleSurface', () => {
+  it('keeps the header geometry stable and animates the mounted content region', () => {
+    const { container } = render(
+      <CollapsibleSurface title="延迟拆分诊断" description="本次运行的趋势">
+        <p>诊断内容</p>
+      </CollapsibleSurface>,
+    )
+
+    const header = container.querySelector('[data-slot="surface-card-header"]')
+    const content = container.querySelector('[data-slot="collapsible-surface-content"]')
+    const trigger = screen.getByRole('button', { name: /展开/ })
+
+    expect(header).toHaveClass('h-11')
+    expect(header).not.toHaveClass('pb-2')
+    expect(content).toHaveAttribute('data-state', 'closed')
+    expect(content).toHaveAttribute('aria-hidden', 'true')
+    expect(content).toHaveClass('grid-rows-[0fr]', 'opacity-0')
+    expect(screen.getByText('诊断内容')).toBeInTheDocument()
+    expect(trigger).toHaveAttribute('aria-expanded', 'false')
+    expect(trigger).toHaveAttribute('aria-controls', content?.id)
+
+    fireEvent.click(trigger)
+
+    expect(trigger).toHaveAttribute('aria-expanded', 'true')
+    expect(trigger).toHaveAccessibleName(/收起/)
+    expect(content).toHaveAttribute('data-state', 'open')
+    expect(content).toHaveAttribute('aria-hidden', 'false')
+    expect(content).toHaveClass('grid-rows-[1fr]', 'opacity-100')
+  })
+
+  it('supports controlled state and reports every toggle intent', () => {
+    const onOpenChange = vi.fn<(open: boolean) => void>()
+    render(
+      <CollapsibleSurface
+        title="完整测量数据"
+        open={false}
+        onOpenChange={onOpenChange}
+      >
+        <p>受控内容</p>
+      </CollapsibleSurface>,
+    )
+
+    const trigger = screen.getByRole('button', { name: /展开/ })
+    fireEvent.click(trigger)
+
+    expect(onOpenChange).toHaveBeenCalledWith(true)
+    expect(trigger).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('keeps toolbar and actions outside the toggle button', () => {
+    const { container } = render(
+      <CollapsibleSurface
+        title="延迟拆分诊断"
+        toolbar={<button type="button">均值</button>}
+        actions={<button type="button">更多</button>}
+      >
+        <p>内容</p>
+      </CollapsibleSurface>,
+    )
+
+    expect(screen.getByRole('button', { name: '均值' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '更多' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /展开/ })).toBeInTheDocument()
+    expect(container.querySelectorAll('button button')).toHaveLength(0)
+  })
+})

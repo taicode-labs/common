@@ -74,6 +74,10 @@
       "types": "./output/components/chart-card/index.d.ts",
       "default": "./output/components/chart-card/index.js"
     },
+    "./components/collapsible-surface": {
+      "types": "./output/components/collapsible-surface/index.d.ts",
+      "default": "./output/components/collapsible-surface/index.js"
+    },
     "./components/filter-bar": {
       "types": "./output/components/filter-bar/index.d.ts",
       "default": "./output/components/filter-bar/index.js"
@@ -138,6 +142,10 @@
       "types": "./output/components/navigation-link/index.d.ts",
       "default": "./output/components/navigation-link/index.js"
     },
+    "./components/metric-band": {
+      "types": "./output/components/metric-band/index.d.ts",
+      "default": "./output/components/metric-band/index.js"
+    },
     "./components/offline-indicator": {
       "types": "./output/components/offline-indicator/index.d.ts",
       "default": "./output/components/offline-indicator/index.js"
@@ -173,6 +181,10 @@
     "./components/surface-card": {
       "types": "./output/components/surface-card/index.d.ts",
       "default": "./output/components/surface-card/index.js"
+    },
+    "./components/threshold-bar-chart": {
+      "types": "./output/components/threshold-bar-chart/index.d.ts",
+      "default": "./output/components/threshold-bar-chart/index.js"
     },
     "./components/user-search": {
       "types": "./output/components/user-search/index.d.ts",
