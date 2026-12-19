@@ -62,6 +62,10 @@
       "types": "./output/components/date-range-picker/index.d.ts",
       "default": "./output/components/date-range-picker/index.js"
     },
+    "./components/description-list": {
+      "types": "./output/components/description-list/index.d.ts",
+      "default": "./output/components/description-list/index.js"
+    },
     "./components/error-details": {
       "types": "./output/components/error-details/index.d.ts",
       "default": "./output/components/error-details/index.js"
