@@ -7,7 +7,7 @@ on:
 jobs:
   publish:
     name: Publish to NPM
-    runs-on: [self-hosted, dev-server]
+    runs-on: ubuntu-latest
     permissions:
       contents: read
       id-token: write
