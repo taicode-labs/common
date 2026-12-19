@@ -96,7 +96,7 @@ sidebar、header 与导航片段使用 `ManageSidebar`、`ManageHeader`、
 
 | token | 字号 / 行高 | 用途 |
 | --- | --- | --- |
-| `text-ui-2xs` | 11px / 16px | 表头、单位、口径提示；只用于辅助信息 |
+| `text-ui-2xs` | 12px / 16px | 表头、单位、口径提示；只用于辅助信息，受 `--type-ui-min` 下限约束 |
 | `text-ui-xs` | 12px / 16px | `xs` 尺寸按钮、密集标签 |
 | `text-ui-sm` | 13px / 20px | **正文默认**：表格单元格、输入框、按钮、卡片标题 |
 | `text-ui-md` | 14px / 20px | 需要强调的正文、弹窗标题 |
@@ -108,8 +108,10 @@ sidebar、header 与导航片段使用 `ManageSidebar`、`ManageHeader`、
 约定：
 
 - 业务界面不使用 `text-base`（16px）；它只出现在营销/展示页。
-- 表头不是标题：`TableHead` 是 11px、`text-muted-foreground`、`tracking-wide`。
+- 表头不是标题：`TableHead` 使用 `text-muted-foreground` 退后，不用极小字号抢层级。
   用颜色和字号退后，而不是靠加粗抢注意力。
+- `--type-ui-min` 是全站字号下限。不得在业务代码写小于该值的任意 px/rem 字号，
+  也不得绕过 `text-ui-*` 自行构造新字号。
 - 层级靠**字重 + 颜色**拉开，不靠字号跳级：`font-medium` + `text-foreground` 是
   「主」，`font-normal` + `text-muted-foreground` 是「次」。
 - 大数字（金额、总量）用 `text-ui-xl font-semibold tracking-tight`，单位用同行的
@@ -127,8 +129,8 @@ sidebar、header 与导航片段使用 `ManageSidebar`、`ManageHeader`、
 </StatGroup>
 ```
 
-- 三段结构固定：11px 灰标签（`text-ui-2xs`）→ `font-mono text-ui-lg` 读数 →
-  11px 灰口径。
+- 三段结构固定：12px 灰标签（`text-ui-2xs`）→ `font-mono text-ui-lg` 读数 →
+  12px 灰口径。
 - `hint` 承载口径（样本量、时间窗口）。缺数据时写「样本不足」，不要写 0。
 - 需要提醒的读数（未配置凭证、超阈值）用 `tone="warning"`，不要新造颜色。
 - 可点击的读数用 `onClick`，悬停只有 `bg-background/60`，不加按钮描边。
@@ -156,7 +158,7 @@ sidebar、header 与导航片段使用 `ManageSidebar`、`ManageHeader`、
 - `FilterBar` 的控件一律 `control-md`，工具条整体高度与 44px 卡片头对齐。
 - 横向 `TabsList` 外高固定为 `control-md`，内部 trigger 用 `control-sm`；它和按钮、
   输入框共用同一条页面工具带时不得把行高撑高，避免切页时内容整体上下抖动。
-- `Badge` 是胶囊（`rounded-4xl`）、11px，永远只承载一个状态词。
+- `Badge` 是胶囊（`rounded-4xl`）、12px，永远只承载一个状态词。
 - 同一列里语义相同的标签只能有一种视觉：要么都是 `Badge`，要么都是 `StatusText`。
 - `Label` 13px，放在控件上方，间距 `space-y-1.5`；不要用占位符代替标签。
 

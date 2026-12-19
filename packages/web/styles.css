@@ -103,10 +103,12 @@
   --cf-pink: var(--cf-pink-500);
   --cf-pink-soft: var(--cf-pink-100);
 
-  /* Type scale. Components use the `text-ui-*` utilities. */
+  /* Type scale. `--type-ui-min` is the public readability floor; components use `text-ui-*`. */
   --font-ui: "Inter Variable", "Inter", ui-sans-serif, system-ui, sans-serif;
-  --type-ui-2xs: 0.6875rem;
-  --type-ui-2xs--line-height: 1rem;
+  --type-ui-min: 0.75rem;
+  --type-ui-min--line-height: 1rem;
+  --type-ui-2xs: var(--type-ui-min);
+  --type-ui-2xs--line-height: var(--type-ui-min--line-height);
   --type-ui-xs: 0.75rem;
   --type-ui-xs--line-height: 1rem;
   --type-ui-sm: 0.8125rem;

@@ -158,7 +158,7 @@ function DialogTitle(params: React.ComponentProps<typeof DialogPrimitive.Title>)
   return (
     <DialogPrimitive.Title
       data-slot="dialog-title"
-      className={mergeClassNames('text-[1rem] font-semibold leading-6 tracking-[-0.01em]', className)}
+      className={mergeClassNames('text-ui-lg font-semibold leading-6 tracking-[-0.01em]', className)}
       {...props}
     />
   )

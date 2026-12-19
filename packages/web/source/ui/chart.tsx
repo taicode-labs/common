@@ -64,7 +64,7 @@ const THEMES = { light: '', dark: '.dark' } as const
 
 /** 统一 Cartesian 图表刻度样式，避免各页面维护不同的坐标轴颜色与字号 */
 export const chartAxisTick = {
-  fontSize: 10.5,
+  fontSize: 'var(--type-ui-min)',
   fill: 'var(--cf-ink-muted)',
 } as const
 

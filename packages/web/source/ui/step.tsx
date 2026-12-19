@@ -53,7 +53,7 @@ export function Step(props: StepProps) {
             <>
               <span
                 className={mergeClassNames(
-                  'flex size-6 shrink-0 items-center justify-center rounded-full border text-[0.6875rem] font-semibold transition-all',
+                  'flex size-6 shrink-0 items-center justify-center rounded-full border text-ui-2xs font-semibold transition-all',
                   active
                     ? 'border-(--cf-primary-fill) bg-(--cf-primary-fill) text-primary-foreground ring-4 ring-(--cf-primary-fill)/12'
                     : complete

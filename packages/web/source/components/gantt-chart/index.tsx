@@ -437,7 +437,7 @@ export function GanttChart(props: GanttChartProps) {
                                 {item.barLabel ?? item.title}
                               </span>
                               {item.meta !== undefined && (
-                                <span className="hidden shrink-0 rounded-full bg-(--cf-surface-recessed) px-1.5 py-0.5 text-[10px] font-medium leading-none text-muted-foreground @[10rem]:inline">
+                                <span className="hidden shrink-0 rounded-full bg-(--cf-surface-recessed) px-1.5 py-0.5 text-ui-2xs font-medium leading-none text-muted-foreground @[10rem]:inline">
                                   {item.meta}
                                 </span>
                               )}

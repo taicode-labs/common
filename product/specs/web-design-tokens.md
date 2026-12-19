@@ -18,7 +18,7 @@ intentionally split into two levels:
 | Notice brand orange | `--cf-brand`, `--cf-brand-hover`, `--cf-brand-soft` |
 | Status colors | `--cf-success*`, `--cf-warning*`, `--cf-danger*`, `--cf-info*` |
 | Categorical chart colors | `--cf-chart-1` through `--cf-chart-6` (also exposed as `--chart-cat-1..6`) |
-| Body / UI typography scale | `--type-ui-2xs` through `--type-ui-display-md` |
+| Body / UI typography scale | `--type-ui-min` floor plus `--type-ui-2xs` through `--type-ui-display-md` |
 | Sidebar and header geometry | `--layout-sidebar-width`, `--layout-header-height` |
 | Page width, gutters, and content density | `--layout-content-max`, `--layout-home-max`, `--layout-page-gutter*`, `--layout-page-header-y`, `--layout-content-gap` |
 | Control height | `--control-xs`, `--control-sm`, `--control-md`, `--control-lg` |

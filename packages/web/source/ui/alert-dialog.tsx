@@ -138,7 +138,7 @@ function AlertDialogTitle(params: React.ComponentProps<typeof AlertDialogPrimiti
   return (
     <AlertDialogPrimitive.Title
       data-slot="alert-dialog-title"
-      className={mergeClassNames('text-[1rem] font-semibold leading-6 tracking-[-0.01em] sm:group-data-[size=default]/alert-dialog-content:group-has-data-[slot=alert-dialog-media]/alert-dialog-content:col-start-2', className)}
+      className={mergeClassNames('text-ui-lg font-semibold leading-6 tracking-[-0.01em] sm:group-data-[size=default]/alert-dialog-content:group-has-data-[slot=alert-dialog-media]/alert-dialog-content:col-start-2', className)}
       {...props}
     />
   )

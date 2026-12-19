@@ -131,7 +131,7 @@ function ErrorLogDock(): ReactElement | null {
           borderRadius: 999,
           background: 'rgb(255 255 255 / 94%)',
           color: '#b91c1c',
-          fontSize: 12,
+          fontSize: 'var(--type-ui-xs)',
           cursor: 'pointer',
           boxShadow: '0 4px 16px rgb(0 0 0 / 12%)',
         }}
@@ -140,7 +140,7 @@ function ErrorLogDock(): ReactElement | null {
       </button>
       <span
         aria-hidden
-        style={{ minWidth: 18, padding: '0 5px', borderRadius: 999, background: '#dc2626', color: '#fff', fontSize: 11, lineHeight: '18px', textAlign: 'center' }}
+        style={{ minWidth: 18, padding: '0 5px', borderRadius: 999, background: '#dc2626', color: '#fff', fontSize: 'var(--type-ui-min)', lineHeight: '18px', textAlign: 'center' }}
       >
         {errors}
       </span>
