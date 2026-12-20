@@ -4,6 +4,11 @@
   "author": "Alain",
   "license": "ISC",
   "description": "",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/taicode-labs/common.git",
+    "directory": "packages/web"
+  },
   "type": "module",
   "engines": {
     "node": ">=16.0.0"
