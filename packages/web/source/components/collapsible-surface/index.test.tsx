@@ -18,8 +18,7 @@ describe('CollapsibleSurface', () => {
     const body = container.querySelector('[data-slot="surface-card-body"]')
     const trigger = screen.getByRole('button', { name: /展开/ })
 
-    expect(header).toHaveClass('h-11')
-    expect(header).not.toHaveClass('pb-2')
+    expect(header).toHaveClass('h-11', 'pb-2')
     expect(content).toHaveAttribute('data-state', 'closed')
     expect(content).toHaveAttribute('aria-hidden', 'true')
     expect(content).toHaveClass('-mt-2', 'overflow-hidden', 'pt-2', 'grid-rows-[0fr]', 'opacity-0')

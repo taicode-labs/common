@@ -111,6 +111,7 @@ export const CollapsibleSurface = forwardRef<HTMLElement, CollapsibleSurfaceProp
         {...rest}
       >
         <SurfaceCardHeader
+          contentInset
           className={mergeClassNames('cursor-pointer', headerClassName)}
           onClick={handleHeaderClick}
         >
