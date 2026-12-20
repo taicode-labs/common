@@ -26,9 +26,9 @@
 
 | 包名 | 描述 | 适用环境 | 主要功能 | 版本 |
 |------|------|----------|----------|------|
-| [@taicode/common-base](./packages/base) | 基础工具库 | 浏览器 / Node.js | 防抖/节流、缓存、错误处理、日志、事件、模块图内核、setup 契约等 | `4.0.0-beta.144` |
-| [@taicode/common-web](./packages/web) | Web 专用工具库 | 浏览器 | 模块内核、shadcn 原语、业务组件、Hooks、Web API 封装 | `4.0.0-beta.144` |
-| [@taicode/common-server](./packages/server) | 服务端框架 | Node.js | 单元装配、路由与 OpenAPI、Redis 队列、Schema 约定 | `4.0.0-beta.144` |
+| [@taicode/common-base](./packages/base) | 基础工具库 | 浏览器 / Node.js | 防抖/节流、缓存、错误处理、日志、事件、模块图内核、setup 契约等 | `4.0.0-beta.145` |
+| [@taicode/common-web](./packages/web) | Web 专用工具库 | 浏览器 | 模块内核、shadcn 原语、业务组件、Hooks、Web API 封装 | `4.0.0-beta.145` |
+| [@taicode/common-server](./packages/server) | 服务端框架 | Node.js | 单元装配、路由与 OpenAPI、Redis 队列、Schema 约定 | `4.0.0-beta.145` |
 
 开发态各包版本以各自的 `package.json` 为准，可能不一致；创建 GitHub Release 前必须把三个公开包对齐到同一版本，并由一个 Release 一起发布。npm 上的稳定版 `latest` 目前是 `3.8.0`。
 
@@ -105,7 +105,7 @@ Node.js 服务端框架，核心是「声明有哪些单元 + 路由」，再由
 pnpm add @taicode/common-base@beta @taicode/common-server@beta @taicode/common-web@beta
 
 # 或锁定仓库当前 web 版本（base / server 以各自 package.json 为准）
-npm install @taicode/common-web@4.0.0-beta.144
+npm install @taicode/common-web@4.0.0-beta.145
 ```
 
 `@taicode/common-base` 是 web / server 的 peer 依赖，用 web 或 server 时要一起装。
@@ -448,9 +448,9 @@ pnpm run demo        # 先 build，再用 node 直接跑 demo/main.ts
 
 | 包 | 仓库当前版本 | 稳定版 `latest` |
 |---|------|------|
-| common-base | `4.0.0-beta.144` | `3.8.0` |
-| common-web | `4.0.0-beta.144` | `3.8.0` |
-| common-server | `4.0.0-beta.144` | `3.8.0` |
+| common-base | `4.0.0-beta.145` | `3.8.0` |
+| common-web | `4.0.0-beta.145` | `3.8.0` |
+| common-server | `4.0.0-beta.145` | `3.8.0` |
 
 ### 发布流程
 
@@ -590,4 +590,4 @@ ISC
 ---
 
 **更新时间**: 2026-12-19
-**当前版本**: common-base `4.0.0-beta.144`｜common-web `4.0.0-beta.144`｜common-server `4.0.0-beta.144`｜稳定版 `3.8.0`（`latest`）
+**当前版本**: common-base `4.0.0-beta.145`｜common-web `4.0.0-beta.145`｜common-server `4.0.0-beta.145`｜稳定版 `3.8.0`（`latest`）
