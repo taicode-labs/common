@@ -2,12 +2,12 @@ import '@testing-library/jest-dom/vitest'
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 
-import { IdentityHeader } from './index.js'
+import { EntityHeader } from './index.js'
 
-describe('IdentityHeader', () => {
-  it('renders entity identity, optional badge and metadata', () => {
+describe('EntityHeader', () => {
+  it('renders entity summary, optional badge and metadata', () => {
     const { container } = render(
-      <IdentityHeader
+      <EntityHeader
         visual="A"
         title="admin"
         badge={{ label: '正常', variant: 'success', dot: true }}
@@ -26,15 +26,15 @@ describe('IdentityHeader', () => {
     expect(screen.getByRole('button', { name: '复制 ID' })).toBeInTheDocument()
     expect(screen.getByText('127.0.0.1')).toHaveClass('font-mono')
 
-    const header = container.querySelector('[data-slot="identity-header"]')
-    const details = container.querySelector('[data-slot="identity-header-details"]')
+    const header = container.querySelector('[data-slot="entity-header"]')
+    const details = container.querySelector('[data-slot="entity-header-details"]')
     expect(header).toHaveClass('@container', 'border-b')
     expect(details).toHaveClass('grid-cols-2', '@4xl:flex')
   })
 
   it('spans the final odd item on narrow containers and collapses padding on desktop', () => {
     const { container } = render(
-      <IdentityHeader
+      <EntityHeader
         visual="O"
         title="Workspace"
         items={[
@@ -45,7 +45,7 @@ describe('IdentityHeader', () => {
       />,
     )
 
-    const items = container.querySelectorAll('[data-slot="identity-header-detail"]')
+    const items = container.querySelectorAll('[data-slot="entity-header-detail"]')
     expect(items[0]).toHaveClass('pl-0', 'pr-3', '@4xl:pl-0', '@4xl:pr-4')
     expect(items[1]).toHaveClass('pl-3', 'pr-0', '@4xl:px-4')
     expect(items[2]).toHaveClass(
@@ -58,17 +58,17 @@ describe('IdentityHeader', () => {
 
   it('uses a single column for one item and skips metadata when none are given', () => {
     const { container, rerender } = render(
-      <IdentityHeader
+      <EntityHeader
         visual="A"
         title="Account"
         items={[{ label: '创建于', value: '2026/12/24' }]}
       />,
     )
 
-    expect(container.querySelector('[data-slot="identity-header-details"]')).toHaveClass('grid-cols-1')
+    expect(container.querySelector('[data-slot="entity-header-details"]')).toHaveClass('grid-cols-1')
 
-    rerender(<IdentityHeader visual="A" title="Account" />)
-    expect(container.querySelector('[data-slot="identity-header-details"]')).not.toBeInTheDocument()
-    expect(container.querySelector('[data-slot="identity-header-secondary"]')).not.toBeInTheDocument()
+    rerender(<EntityHeader visual="A" title="Account" />)
+    expect(container.querySelector('[data-slot="entity-header-details"]')).not.toBeInTheDocument()
+    expect(container.querySelector('[data-slot="entity-header-secondary"]')).not.toBeInTheDocument()
   })
 })

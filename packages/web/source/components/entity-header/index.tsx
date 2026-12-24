@@ -3,13 +3,13 @@ import type { ComponentProps, ReactNode } from 'react'
 import { Badge } from '../../ui/badge.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 
-export interface IdentityHeaderBadge {
+export interface EntityHeaderBadge {
   readonly label: ReactNode
   readonly variant?: ComponentProps<typeof Badge>['variant']
   readonly dot?: boolean
 }
 
-export interface IdentityHeaderItem {
+export interface EntityHeaderItem {
   readonly key?: string
   readonly label: ReactNode
   readonly value: ReactNode
@@ -17,12 +17,12 @@ export interface IdentityHeaderItem {
   readonly valueClassName?: string
 }
 
-export interface IdentityHeaderProps extends Omit<ComponentProps<'div'>, 'children' | 'title'> {
+export interface EntityHeaderProps extends Omit<ComponentProps<'div'>, 'children' | 'title'> {
   readonly visual: ReactNode
   readonly title: ReactNode
-  readonly badge?: IdentityHeaderBadge
+  readonly badge?: EntityHeaderBadge
   readonly secondary?: ReactNode
-  readonly items?: readonly IdentityHeaderItem[]
+  readonly items?: readonly EntityHeaderItem[]
 }
 
 function detailListClassName(itemCount: number): string {
@@ -62,13 +62,13 @@ function detailItemClassName(index: number, itemCount: number): string {
 }
 
 /**
- * 详情页顶部的实体身份条。
+ * 详情页顶部的实体概览栏。
  *
- * 身份区在窄容器内优先保证标题与状态对齐；元数据默认形成 2 列细线网格，
+ * 实体信息在窄容器内优先保证标题与状态对齐；元数据默认形成 2 列细线网格，
  * 容器达到 56rem 后切换为横向分隔。组件不绑定实体类型，状态、复制 ID、
  * 描述和交互值都由调用方通过 ReactNode 组合。
  */
-export function IdentityHeader(props: IdentityHeaderProps) {
+export function EntityHeader(props: EntityHeaderProps) {
   const {
     visual,
     title,
@@ -81,7 +81,7 @@ export function IdentityHeader(props: IdentityHeaderProps) {
 
   return (
     <div
-      data-slot="identity-header"
+      data-slot="entity-header"
       className={mergeClassNames(
         '@container min-w-0 border-b border-(--cf-line) pb-4 pt-1',
         className,
@@ -91,16 +91,16 @@ export function IdentityHeader(props: IdentityHeaderProps) {
       <div className="flex flex-col gap-4 @4xl:flex-row @4xl:items-center @4xl:justify-between @4xl:gap-7">
         <div className="flex w-full min-w-0 items-center gap-3 @4xl:w-auto @4xl:min-w-48 @4xl:flex-none">
           <div
-            data-slot="identity-header-visual"
+            data-slot="entity-header-visual"
             className="flex size-9 shrink-0 items-center justify-center rounded-md bg-(--cf-surface-elevated) text-ui-md font-semibold text-foreground ring-1 ring-border"
           >
             {visual}
           </div>
 
-          <div className="min-w-0 flex-1" data-slot="identity-header-body">
+          <div className="min-w-0 flex-1" data-slot="entity-header-body">
             <div className="flex min-w-0 items-center justify-between gap-2 @4xl:justify-start">
               <h1
-                data-slot="identity-header-title"
+                data-slot="entity-header-title"
                 className="min-w-0 truncate text-ui-lg font-semibold"
               >
                 {title}
@@ -117,7 +117,7 @@ export function IdentityHeader(props: IdentityHeaderProps) {
 
             {secondary !== undefined && (
               <div
-                data-slot="identity-header-secondary"
+                data-slot="entity-header-secondary"
                 className="mt-1 flex min-w-0 items-center gap-1 text-ui-2xs text-muted-foreground"
               >
                 {secondary}
@@ -128,13 +128,13 @@ export function IdentityHeader(props: IdentityHeaderProps) {
 
         {items.length > 0 && (
           <dl
-            data-slot="identity-header-details"
+            data-slot="entity-header-details"
             className={detailListClassName(items.length)}
           >
             {items.map((item, index) => (
               <div
                 key={item.key ?? index}
-                data-slot="identity-header-detail"
+                data-slot="entity-header-detail"
                 className={detailItemClassName(index, items.length)}
               >
                 <dt className="truncate text-ui-2xs text-muted-foreground">
