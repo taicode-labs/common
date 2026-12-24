@@ -1,6 +1,6 @@
 {
   "name": "@taicode/common-web",
-  "version": "4.0.0-beta.145",
+  "version": "4.0.0-beta.146",
   "author": "Alain",
   "license": "ISC",
   "description": "",
@@ -110,6 +110,10 @@
     "./components/id-cell": {
       "types": "./output/components/id-cell/index.d.ts",
       "default": "./output/components/id-cell/index.js"
+    },
+    "./components/identity-header": {
+      "types": "./output/components/identity-header/index.d.ts",
+      "default": "./output/components/identity-header/index.js"
     },
     "./components/json-view": {
       "types": "./output/components/json-view/index.d.ts",
