@@ -22,8 +22,8 @@ if [[ -n "$(git status --short)" ]]; then
   exit 1
 fi
 
-# 只校验公开包；packages/skills 是工作区内部知识资产，不发布到 NPM。
-for package_name in base web server; do
+# 所有公开包必须与 Release 使用同一版本。
+for package_name in base web server skills; do
   package_version=$(node -p "require('./packages/$package_name/package.json').version")
   if [[ "$package_version" != "$version" ]]; then
     echo "Error: packages/$package_name/package.json is $package_version, expected $version"

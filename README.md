@@ -26,15 +26,15 @@
 
 | 包名 | 描述 | 适用环境 | 主要功能 | 版本 |
 |------|------|----------|----------|------|
-| [@taicode/common-base](./packages/base) | 基础工具库 | 浏览器 / Node.js | 防抖/节流、缓存、错误处理、日志、事件、模块图内核、setup 契约等 | `4.0.0-beta.145` |
-| [@taicode/common-web](./packages/web) | Web 专用工具库 | 浏览器 | 模块内核、shadcn 原语、业务组件、Hooks、Web API 封装 | `4.0.0-beta.145` |
-| [@taicode/common-server](./packages/server) | 服务端框架 | Node.js | 单元装配、路由与 OpenAPI、Redis 队列、Schema 约定 | `4.0.0-beta.145` |
+| [@taicode/common-base](./packages/base) | 基础工具库 | 浏览器 / Node.js | 防抖/节流、缓存、错误处理、日志、事件、模块图内核、setup 契约等 | `4.0.0-beta.147` |
+| [@taicode/common-web](./packages/web) | Web 专用工具库 | 浏览器 | 模块内核、shadcn 原语、业务组件、Hooks、Web API 封装 | `4.0.0-beta.147` |
+| [@taicode/common-server](./packages/server) | 服务端框架 | Node.js | 单元装配、路由与 OpenAPI、Redis 队列、Schema 约定 | `4.0.0-beta.147` |
+| [@taicode/skills](./packages/skills) | Agent Skills 规范包 | 开发者 / Agent | server、web、common、deployment 开发规范 | `4.0.0-beta.147` |
 
-开发态各包版本以各自的 `package.json` 为准，可能不一致；创建 GitHub Release 前必须把三个公开包对齐到同一版本，并由一个 Release 一起发布。npm 上的稳定版 `latest` 目前是 `3.8.0`。
+开发态各包版本以各自的 `package.json` 为准，可能不一致；创建 GitHub Release 前必须把四个公开包对齐到同一版本，并由一个 Release 一起发布。npm 上的稳定版 `latest` 目前是 `3.8.0`。
 
-工作区里还有两个不发布的目录：
+工作区里还有：
 
-- `packages/skills` - 内部知识资产包（`private`），只参与构建检查，不发布到 NPM
 - `packages/demo` - 消费 `@taicode/common-web` 的 Vite 演示应用
 
 ### 包详细说明
@@ -401,7 +401,7 @@ common/
 │   │   ├── output/
 │   │   └── package.json
 │   ├── demo/                 # Vite 演示应用（消费 common-web）
-│   └── skills/               # 内部知识资产（不发布）
+│   └── skills/               # Agent Skills npm 包
 ├── product/                  # 产品与设计文档
 │   ├── specs/                # 现行规范（server / web / 包边界 / operationId）
 │   ├── guides/               # 开发与升级指南
@@ -442,21 +442,22 @@ pnpm run demo        # 先 build，再用 node 直接跑 demo/main.ts
 
 ## 📝 版本管理
 
-三个公开包通过一个 GitHub Release 一起发布，因此 Release 前必须对齐版本号；日常开发中的各包版本分别以 `packages/{base,web,server}/package.json` 为准。
+四个公开包通过一个 GitHub Release 一起发布，因此 Release 前必须对齐版本号；日常开发中的各包版本分别以 `packages/{base,web,server,skills}/package.json` 为准。
 
 ### 当前版本
 
 | 包 | 仓库当前版本 | 稳定版 `latest` |
 |---|------|------|
-| common-base | `4.0.0-beta.145` | `3.8.0` |
-| common-web | `4.0.0-beta.145` | `3.8.0` |
-| common-server | `4.0.0-beta.145` | `3.8.0` |
+| common-base | `4.0.0-beta.147` | `3.8.0` |
+| common-web | `4.0.0-beta.147` | `3.8.0` |
+| common-server | `4.0.0-beta.147` | `3.8.0` |
+| skills | `4.0.0-beta.147` | - |
 
 ### 发布流程
 
 发布由 GitHub Release 触发，**不要手动 `npm publish`**：
 
-1. 把 `packages/{base,server,web}/package.json` 三处 `version` 对齐（Release 必须一致）
+1. 把 `packages/{base,server,web,skills}/package.json` 四处 `version` 对齐（Release 必须一致）
 2. 提交到 `main` 并推送
 3. 创建 GitHub Release：
 
@@ -468,10 +469,10 @@ gh release create v4.0.0-beta.N --prerelease --target main --title "Common 4.0.0
 gh release create v4.1.0 --target main --title "Common 4.1.0" --generate-notes
 ```
 
-4. `.github/workflows/npm-publish.yml` 被 `release: published` 触发：校验 tag 与三个包的 `package.json` 版本一致 → 构建 → 按包发布
+4. `.github/workflows/npm-publish.yml` 被 `release: published` 触发：校验 tag 与四个包的 `package.json` 版本一致 → 构建 → 按包发布
 5. dist-tag 由版本号推导：带预发布后缀（例如 `4.0.0-beta.N`）→ `--tag beta`；不带后缀 → `latest`
 
-第 3 步可以用仓库脚本代劳，它要求当前分支是 `main`、工作区干净、HEAD 与 `origin/main` 一致，并校验三个包版本、tag 不存在，预发布版本还会自动加 `--prerelease`：
+第 3 步可以用仓库脚本代劳，它要求当前分支是 `main`、工作区干净、HEAD 与 `origin/main` 一致，并校验四个包版本、tag 不存在，预发布版本还会自动加 `--prerelease`：
 
 ```bash
 ./scripts/release.sh 4.0.0-beta.N

@@ -23,35 +23,31 @@
 
 所有任务均使用 pnpm 和 `pnpm-lock.yaml` 安装依赖。
 
-> `packages/skills` 是工作区内部的知识资产包（已标记 `private`），
-> 只参与构建检查，**不发布到 NPM**。
+> `@taicode/skills` 使用标准的 `skills/<name>/SKILL.md` 目录结构，
+> 构建阶段由社区 `skills` CLI 检查可发现的 Skills，并随其他公开包一起发布到 NPM。
 
 ## 2. Release & Publish to NPM (`npm-publish.yml`)
 
 **触发条件：**
 发布 GitHub Release 时自动触发。Push 到 `main` 不会直接发布 NPM 包。
 
-**Release Tag 格式：** `v*.*.*`
+**Release Tag 格式：** `vX.Y.Z` 或带预发布后缀的 `vX.Y.Z-<prerelease>`，例如 `v4.0.0-beta.N`
 
 **工作流程：**
 
 1. 安装依赖
-2. 验证 tag 版本与 base、web、server 三个包的 `package.json` 版本一致
-3. 按 base、web、server 的顺序发布三个包到 NPM
+2. 验证 tag 版本与 base、web、server、skills 四个包的 `package.json` 版本一致
+3. 按 base、web、server、skills 的顺序发布四个包到 NPM
 
-> `@taicode/skills` 不在发布范围内：它是工作区内部知识资产，
-> 无计划作为 public 包发布。
->
-> 若日后需要发布，需三处同步：移除 `packages/skills/package.json` 的
-> `"private": true`、把 `skills` 加回 `npm-publish.yml` 的两个循环与
-> `scripts/release.sh` 的校验循环，并在 npm 上配置对应 Trusted Publisher。
+> `@taicode/skills` 是标准 npm 技能包，不包含自研安装器；消费项目使用
+> `skills sync` 自动发现和链接 `skills/<name>/SKILL.md`。
 
 **使用方式：**
 
 使用 `./scripts/release.sh` 脚本自动创建 Release 并触发发布：
 
 ```bash
-# 一次发布三个包的同一个版本（预发布用 beta 后缀）
+# 一次发布四个包的同一个版本（预发布用 beta 后缀）
 ./scripts/release.sh 4.0.0-beta.N
 ```
 
@@ -75,7 +71,7 @@
 3. Organization or user 填写 `taicode-labs`
 4. Repository 填写 `common`
 5. Workflow filename 填写 `npm-publish.yml`
-6. 对 `@taicode/common-base`、`@taicode/common-web`、`@taicode/common-server` 分别配置
+6. 对 `@taicode/common-base`、`@taicode/common-web`、`@taicode/common-server`、`@taicode/skills` 分别配置
 
 ### 权限设置
 
@@ -88,12 +84,13 @@
 
 ### 自动发布流程
 
-1. **统一更新三个公开包的版本号**（下例以 `4.0.0-beta.N` 为例）
+1. **统一更新四个公开包的版本号**（下例以 `4.0.0-beta.N` 为例）
 
    ```bash
    pnpm version 4.0.0-beta.N --no-git-tag-version --filter @taicode/common-base
    pnpm version 4.0.0-beta.N --no-git-tag-version --filter @taicode/common-web
    pnpm version 4.0.0-beta.N --no-git-tag-version --filter @taicode/common-server
+   pnpm version 4.0.0-beta.N --no-git-tag-version --filter @taicode/skills
    ```
 
 2. **提交更改**
@@ -110,13 +107,13 @@
    ./scripts/release.sh 4.0.0-beta.N
    ```
 
-GitHub Actions 在 Release 发布后通过 OIDC 发布三个包。带预发布后缀的版本会发到
+GitHub Actions 在 Release 发布后通过 OIDC 发布四个包。带预发布后缀的版本会发到
 对应的 dist-tag（例如 `4.0.0-beta.N` → `beta`），不会改动 `latest`。
 
 ## 注意事项
 
-1. **版本一致性**：tag 版本必须与三个公开包的 `package.json` 版本完全一致，否则发布会失败。日常开发态各包版本可能不同，Release 前必须对齐
-2. **统一发布**：三个公开包在同一个 Release 中使用同一版本号一起发布（`packages/skills` 不参与）
+1. **版本一致性**：tag 版本必须与四个公开包的 `package.json` 版本完全一致，否则发布会失败。日常开发态各包版本可能不同，Release 前必须对齐
+2. **统一发布**：四个公开包在同一个 Release 中使用同一版本号一起发布
 3. **私有仓库**：NPM 不支持为私有 GitHub 仓库发布 provenance，因此 workflow 不传 `--provenance`
 4. **测试覆盖**：确保在发布前所有测试都通过
 

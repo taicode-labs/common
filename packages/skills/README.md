@@ -1,13 +1,13 @@
 # taicode-labs Shared Skills
 
-本目录是 `taicode-labs` 组织内部项目共享的 Agent Skills 集合。每个子目录都是一个可独立加载的 Skill，入口固定为该目录根部的 `SKILL.md`。Skills 本身是组织内部项目设计与实施的规范来源，不是任何业务仓库文档的索引，也不是面向所有用户项目的通用默认规则。
+本包是 `taicode-labs` 组织内部项目共享的 Agent Skills 集合，遵循 Agent Skills 与 [`skills`](https://github.com/vercel-labs/skills) 的标准 npm 包布局。每个 Skill 位于 `skills/<name>/`，入口固定为该目录根部的 `SKILL.md`。Skills 本身是组织内部项目设计与实施的规范来源，不是任何业务仓库文档的索引，也不是面向所有用户项目的通用默认规则。
 
 ## 当前 Skills
 
-- [`server-development`](./server-development/)：Fastify、Zod、Prisma、OpenAPI、权限、后端测试和交付。
-- [`web-development`](./web-development/)：React、Vite、TanStack Router、UI、国际化、前端权限和 API client。
-- [`common-development`](./common-development/)：公共包复用和跨项目架构决策。
-- [`deployment-development`](./deployment-development/)：容器、运行时配置、健康检查、迁移、发布和回滚设计。
+- [`server-development`](./skills/server-development/)：`defineServer`、单元与生命周期、数据库设计、网关与韧性、OpenAPI、权限、后端测试和交付。
+- [`web-development`](./skills/web-development/)：`defineWeb` 模块内核、路由与 search、状态、认证权限、视觉语言、API client 和浏览器验收。
+- [`common-development`](./skills/common-development/)：包职责、依赖归属、定义与契约边界、公共抽象晋升、跨项目架构决策，以及经验复盘和 Skill 维护流程。
+- [`deployment-development`](./skills/deployment-development/)：制品、运行时、健康检查、版本阶段与迁移、发布授权和回滚设计。
 
 ## 适用范围
 
@@ -18,55 +18,47 @@
 - 项目采用或正在接入本组织约定的 TypeScript server、web、common package 或 deployment 工程体系。
 - 用户希望遵循本组织的工程约定，而不是仅需要通用技术问题的解答。
 
-在这些仓库中，Skill 内的**强制规则**不因项目差异而降级为建议。当前明确标记为强制的是 [测试数据库隔离](./server-development/references/test-database-isolation.md)：任何会写入、清理或 reset 数据库的测试，只能连接以 `_test` 结尾的 schema，并由 `loadEnvironment({ mode: 'test' })` 内置的环境闸门与 Schema 闸门共同保护。
+在这些仓库中，Skill 内的**强制规则**不因项目差异而降级为建议。当前明确标记为强制的是 [测试数据库隔离](./skills/server-development/references/test-database-isolation.md)：任何会写入、清理或 reset 数据库的测试，只能连接以 `_test` 结尾的 schema，并由 `loadEnvironment({ mode: 'test' })` 内置的环境闸门与 Schema 闸门共同保护。
 
 在其他组织、个人项目或客户项目中发现这些 Skills 时，不应自动加载或将其作为项目规范；应先确认用户明确要求采用，或改用更通用的 Skill。Skills 中的组织范围是适用边界，不是权限控制，真正的安装范围仍由 Skill 文件所在目录决定。
 
 ## 规范来源
 
-这些 Skill 的核心内容来自组织内多个仓库中已验证的工程实践，尤其是 `release/.github` 下的 monorepo、server、web 和 deployment guidance。提炼时保持以下原则：
+这些 Skill 的架构规范以 `common/product/specs` 和 `common/product/guides` 的现行口径为维护时的重要来源，并结合组织内多个仓库已验证的工程实践。Skill 是安装后的自包含规范，不在运行时要求读取某个业务仓库或 `common/product`；`common/product` 发生架构变化时，应在同一工作项中同步审阅并更新受影响 Skill。提炼时保持以下原则：
 
 - 保留可复用的工程约束，不复制单一业务代码中的硬编码配置。
-- 只纳入适用于多个 `taicode-labs` 项目的通用规则：monorepo 工作流、API 契约同步、部署验证和回滚约束。
+- 只纳入适用于多个 `taicode-labs` 项目的通用规则：包边界、依赖方向、模块生命周期、契约同步、视觉归属、迁移阶段和发布安全。
 - 对版本号、端口、环境名和非公共配置使用“按项目实际配置校验”的表述，而不是写死固定值。
 
-## npm 安装
+## npm 安装与自动加载
 
-推荐在目标项目根目录执行：
-
-```bash
-pnpm dlx @taicode/skills install server-development web-development
-```
-
-命令会把选中的 Skill 复制到当前项目的 `.github/skills/<skill-name>/`，包括入口和 `references`，随后将该目录提交到目标项目。这样开发者不需要 clone `common`，项目也能锁定实际采用的 Skill 内容和版本。
-
-可用命令：
+`@taicode/skills` 是标准 npm 技能包，不提供自定义安装器。使用社区标准工具 [`skills`](https://github.com/vercel-labs/skills) 完成安装、自动加载和更新：
 
 ```bash
-pnpm dlx @taicode/skills list
-pnpm dlx @taicode/skills install common-development deployment-development
-pnpm dlx @taicode/skills install --all
+pnpm add -D skills @taicode/skills
+pnpm exec skills sync -y
 ```
 
-默认目标始终是当前工作目录的 `.github/skills`。如工具不是 VS Code/Copilot，可显式指定目标目录：
+`skills sync` 会扫描已安装 npm 依赖中的 `skills/<name>/SKILL.md`，并把 Skills 链接到当前项目的 `.agents/skills/` 以及检测到的 Agent 目录。因为默认使用链接，`@taicode/skills` 升级后执行一次 `skills sync` 即可更新，不需要手工复制或维护另一套同步工具。
+
+推荐在目标项目的 `package.json` 中加入：
+
+```json
+{
+  "scripts": {
+    "prepare": "skills sync -y"
+  }
+}
+```
+
+这样每次安装或更新依赖后都会自动重新链接最新 Skills。常用检查命令：
 
 ```bash
-pnpm dlx @taicode/skills install server-development --target .agents/skills
+pnpm exec skills list
+pnpm exec skills check
 ```
 
-CLI 不写入用户目录、全局配置或当前项目之外的路径；`--target` 也必须指向当前项目内的相对目录。
-
-## 安装范围
-
-优先安装到具体项目内，使规范随代码库版本化并只影响该项目：
-
-- VS Code/Copilot：项目根目录的 `.github/skills/<skill-name>/SKILL.md`。
-- 支持项目级 Agent Skills 的其他工具：使用该工具约定的项目目录，例如 `.agents/skills/<skill-name>/` 或 `.claude/skills/<skill-name>/`。
-- 多个 `taicode-labs` 项目共享时，可以在每个项目中通过同步或 vendoring 引入同一版本；不要用用户目录模拟组织级安装。
-
-不建议将这些 Skills 安装到用户级或全局目录。用户级安装会让组织内部的 API、发布和破坏性升级规则影响无关项目；如果工具只能提供用户级安装，应将其视为显式 opt-in，并在使用时确认当前仓库属于 `taicode-labs` 或已获授权。
-
-不在仓库内维护自定义安装脚本。使用开发工具或社区 Skill 管理器时，只安装需要的子目录，将子目录本身作为 Skill 根目录，不要把整个 `skills` 集合目录当作单个 Skill。
+需要为特定 Agent 生成链接时，使用 `skills sync` 的 `-a` 参数，例如 `pnpm exec skills sync -a codex -a claude-code -y`。Skills 应安装到具体项目，使规范随项目依赖版本化；不要用用户级目录模拟组织级安装。
 
 ## 维护原则
 
@@ -74,5 +66,8 @@ CLI 不写入用户目录、全局配置或当前项目之外的路径；`--targ
 - 通用设计规则、实施流程和安全边界必须写在 Skill 内部，不能要求读取某个业务项目的文档才能理解规范。
 - 目标项目的代码、配置和脚本只用于验证规范如何落地，不能反向改变或补充 Skill 的规范；只有明确纳入组织约定的项目才适用这些规则。
 - 不把具体业务领域、项目脚本、端口、域名、API 前缀或部署平台写成所有项目必须采用的规则。
+- 只记录当前有效架构；被否决的方案、旧名称和迁移过程由 git 保存，不留在 Skill 中继续指导开发。
 - 对容易漂移的版本、命令和 exports，只描述选择原则；实施时检查目标项目的实际配置。
-- 标记为强制的规则必须在目标仓库中实际可验证（有守卫代码或 CI 检查），不允许只停留在文档；否则应视为未落实并当场补齐。
+- 涉及目标仓库行为的强制规则必须在仓库中实际可验证（有守卫代码或 CI 检查），不允许只停留在文档；否则应视为未落实并当场补齐。Agent 工作流的强制规则通过入口 Skill 和交付复盘执行。
+- 用户纠正、明确偏好和验证过的工程经验先作为“经验候选”保留；AI 在任务收尾或自然检查点提醒用户确认，未经确认不静默修改共享 Skill。
+- 每个 Skill 必须位于 `skills/<name>/SKILL.md`，保证标准 `skills` 工具能够从 npm 包自动发现。

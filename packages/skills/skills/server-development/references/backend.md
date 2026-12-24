@@ -6,9 +6,10 @@
 
 ## 路由与 Schema
 
-- 路由只处理认证上下文、参数校验、调用 service 和响应包装。
+- 路由只处理请求协议、参数校验、调用 service 和返回业务 `data`；框架统一封装成功/错误信封。
+- 路由与插件不能访问 store 或 `env`。数据访问穿过 service，运行期策略来自声明的 config/client/service。
 - 请求和响应契约使用 Zod，并通过项目已有的 `routerSchema`、分页 schema 等公共抽象保持一致。
-- `operationId` 是 OpenAPI 和生成 SDK 的一部分；若项目以它作为权限或审计标识，新增或修改时还必须评估授权影响，并加载 [`api-contract.md`](./api-contract.md)。
+- `operationId` 是 OpenAPI、生成 SDK、权限目录和审计的共同标识；新增或修改时必须同步评估授权和调用方影响，并加载 [`api-contract.md`](./api-contract.md)。
 - 先寻找同模块的 `router.ts`、`schema.ts`、`service.ts`，保持局部命名和依赖注入风格。
 
 ### 具体编码规则
@@ -16,48 +17,46 @@
 #### API 设计
 
 - 产品 API 默认使用 `POST`，读取、创建、更新、删除和领域动作都通过 path 和 `operationId` 表达真实行为。
-- `GET` 只用于健康检查、OAuth callback、浏览器直接访问的公开入口；禁止把普通 CRUD 用 GET 包装。
-- 路径命名优先使用 `/<resource>/<action>` 和 `/<resource>/<resourceId>/<action>`，资源名使用 `kebab-case`，动态参数使用具体名称，例如 `:userId`、`:roleId` 而不是泛化的 `:id`。
-- `operationId` 固定结构为 `<verb><SelectScope?><OwnerType?><ResourceSingular><Qualifier?>`，例如 `listSelfUserSetting`、`getUserProfile`、`batchSuspendUser`；完整规则见 [`operation-id.md`](../../../../product/specs/operation-id.md)。
+- `GET` 只用于框架端点、健康探针、OAuth callback 等协议入口；禁止把普通业务读取用 GET 包装。
+- 路径使用 `/<owner-resource>/<resource>/<action>`，path 参数紧跟在 action 后，例如 `/user/setting/list/:userId`；资源名和动作使用 `kebab-case`，动态参数写全语义名，例如 `:userId`、`:roleId`，禁止裸 `:id`。
+- `operationId` 固定结构为 `<ActionFamily><SelectScope?><OwnerType?><ResourceSingular><Qualifier?>`，例如 `listSelfUserSetting`、`getAnyUserProfile`、`queryAnyUserSetting`。`User` / `Organization` 归属必须显式带 `Self` / `Any` / `Shared` / `Inherited`；指定单个目标仍使用 `Any`，不写裸 `User` 或旧式 `SpecifyUser`。
 - 列表查询和过滤条件必须落在 query 或 body 中，不能把分页/过滤条件硬编码进 path。
 
 #### Schema 与错误
 
 - 请求与响应字段务必由 Zod schema 显式定义，且需要说明默认值、枚举、时区、可空值和分页上限。
 - 错误响应要保持稳定的机器可读 code；message 只能提示人类理解，不要让调用方依赖自然语言。
-- 统一字段：列表接口显式返回 `items`、`page`/`cursor`、`total` 等语义；不要让同一字段在不同接口表达不同含义。
+- 统一形状：路由 schema 只声明业务 `data`；`list` 和标准分页 `query` 返回 `{ total, list }`，游标查询返回 `{ list, next }`。不要在标准集合上附加统计或配置字段，也不要让同一字段在不同接口表达不同含义。
 - 资源不存在、权限失败、状态冲突、限流、依赖失败都要映射为稳定的错误类别，不要在业务代码中直接抛出原始 `Error`。
 
 #### 代码分层
 
 ```ts
-// router: 协议适配
-export const createUserRoute = async (request, reply) => {
-  const ctx = createRequestContext(request)
-  const payload = request.body
-  const result = await userService.createUser(ctx, payload)
-  return reply.send(result)
-}
-
 // service: 业务规则与事务
 export async function createUser(ctx: RequestContext, payload: CreateUserInput) {
-  // 参数校验 + 权限校验 + 事务 + DB 写入
+  // 资源归属 + 业务校验 + 事务 + 数据写入 + 错误翻译
 }
+
+// route: 协议适配；具体工厂签名以目标项目当前 defineRouter API 为准
+// 1. 声明 request/response schema、operationId 与 access
+// 2. 把已验证参数和所需 service 交给业务用例
+// 3. 返回业务 data，由框架封装响应
 ```
 
 - router 只接收请求、调用 service 和返回格式化响应，不能塞入业务判断。
 - service 承担领域逻辑、事务、权限和资源归属判断。
 - 数据访问层集中在 Prisma 查询、锁、事务和外部 client 封装；不要在 router 中直接写 SQL 或调用数据库。
+- 使用 `@taicode/common-server` 时，优先通过 `defineStore` / `defineConfig` / `defineClient` / `defineService` / `definePlugin` / `defineRouter` 声明，不用手写第二套装配器。
 
 ## Service 与错误
 
-领域判断、事务和数据库操作放在 service 边界，不把复杂业务逻辑堆进 router。复用 common-base 的错误类型和项目现有错误码；不要用随意的 `new Error('...')` 替代结构化错误。
+领域判断、事务和数据库操作放在 service 边界，不把复杂业务逻辑堆进 router。业务错误使用 `UserError`，系统错误使用 `SystemError`；错误由拥有依赖语义的单元翻译，不用随意的 `new Error('...')` 跨越边界。
 
-Service 优先采用目标项目已有的工厂函数与显式依赖注入模式。数据库、外部 client、配置和时钟等依赖在应用组装层创建并注入，router 通过注册 options 接收已构造的 service；不要在请求处理函数里临时创建数据库连接或重新配置全局 client。使用 `createXxxService(...)` 时，可通过 `ReturnType<typeof createXxxService>` 导出契约类型，避免再维护一份容易漂移的手写接口。不为这类简单组装引入重量级 IoC 容器。
+Service 使用目标项目的显式依赖注入模式。数据库、外部 client、配置和时钟等由 store/config/client 单元创建并通过声明的依赖进入 service；不要在请求处理函数里临时创建连接、读取 `process.env` 或改写全局 client。使用普通工厂时可从工厂返回值推导契约类型，不为简单组装引入重量级 IoC 容器或服务定位器。
 
 ## Prisma
 
-修改 `schema.prisma` 前先确认目标项目的 Prisma 配置和迁移流程。开发数据库才允许执行迁移 reset；生产数据库不能 reset。生成 Client、typed SQL 和 migration 使用项目脚本或专用 Prisma 工具，不手改 generated 输出。
+修改 `schema.prisma` 前先确认目标项目的 Prisma 配置和迁移流程，并按 [`database-design.md`](./database-design.md) 完成所有权、字段、约束、索引、事务与删除生命周期设计。开发数据库才允许执行迁移 reset；生产数据库不能 reset。生成 Client、typed SQL 和 migration 使用项目脚本或专用 Prisma 工具，不手改 generated 输出。
 
 ## 删除生命周期
 
@@ -79,7 +78,7 @@ Service 优先采用目标项目已有的工厂函数与显式依赖注入模式
 2. 在 schema 层完成类型、格式、范围、枚举和跨字段约束；schema 通过后仍要在 service 做资源和业务校验。
 3. 在 service 层编排业务用例、事务和领域错误；service 的输入应是明确的领域参数，而不是 Fastify request/reply。
 4. 在数据访问边界集中 Prisma 查询、锁和事务；查询必须从授权范围开始，再叠加用户过滤条件。
-5. 在 router 层完成响应映射和稳定的 HTTP 错误映射；不要把数据库异常原样返回客户端。
+5. 在 router 层返回业务 `data` 或抛出已翻译的结构化错误，由框架按错误类型映射 HTTP 状态与响应；不要手写第二套信封，也不要把数据库异常原样返回客户端。
 6. 为正常路径、边界条件、权限拒绝、重复请求和依赖失败补测试，再运行生成链路。
 
 常见的模块内协作关系是：
@@ -109,7 +108,7 @@ router -> schema/context -> service -> repository/Prisma -> external client -> s
 ### Logger 与 RequestContext 实战规则
 
 ```ts
-export async function getUserProfile(ctx: RequestContext, userId: string) {
+export async function loadUserProfile(ctx: RequestContext, userId: string) {
   ctx.log.info({ userId }, 'load user profile')
 
   const user = await prisma.user.findUnique({ where: { id: userId } })
@@ -161,25 +160,19 @@ export async function getUserProfile(ctx: RequestContext, userId: string) {
 
 不要通过错误消息判断流程，也不要把堆栈、SQL、上游 token 或内部 host 放入响应。日志应携带可关联的 request id 和必要的资源标识，但对用户、密钥和金额等敏感值做脱敏。
 
-### 错误处理与 `catchIt` 实践
+### 错误处理边界
 
-```ts
-import { catchIt } from '@taicode/common-base/catch'
-
-const result = await catchIt(userService.createUser(ctx, payload))
-if (result.isError()) {
-  return reply.code(result.error.httpStatus ?? 500).send({
-    code: result.error.code,
-    message: result.error.message,
-  })
-}
-
-return reply.send(result.value)
+```text
+client：下游 HTTP / SDK / 超时错误 -> 稳定的 SystemError / UserError
+store：Prisma / Redis 错误 -> 稳定的数据或依赖错误
+service：业务状态冲突、资源归属和用例失败 -> 稳定业务 code
+route：不重复分类；返回业务 data 或让框架按错误类型映射响应
 ```
 
-- `catchIt` 用于捕获异步错误并保留结构化 error 信息。
-- router 只负责把结构化错误映射到 HTTP response，不要把底层异常直接胡乱串给客户端。
-- service 层抛出领域错误，route 层负责识别和翻译，不在业务层混杂 HTTP 语义。
+- `catchIt` 是显式捕获 Promise 结果并保留结构化错误的工具，适合需要在当前边界转换或恢复的代码；不要统一套一层“catch 后原样重抛”。
+- service 只表达业务与系统错误，不拼 HTTP `reply` 或信封。
+- route 不根据自然语言 message 或具体业务 code 逐条手写 HTTP 状态映射；需要稳定错误目录时通过错误定义完成，框架按 `UserError` / `SystemError` 映射。
+- 客户端和前端可以用 `catchIt` 把调用结果改为显式 Result，但 Toast、跳转和错误展示不属于 transport 或 service。
 
 ## 后端完成标准
 

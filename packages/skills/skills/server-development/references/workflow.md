@@ -27,17 +27,18 @@ Prisma schema 变更后显式执行项目定义的 Prisma generate/migrate 流�
 
 ## Schema Migration、Seed 与数据转换
 
+- 表结构、关系、约束、索引、事务、删除生命周期和迁移方案先遵循 [`database-design.md`](./database-design.md)；以下聚焦执行与验证顺序。
 - Schema migration 负责可审计的结构变更、约束和索引；生产基础数据、开发演示数据与测试数据都使用幂等 seed，不直接混入通用 migration SQL。
 - 已有生产数据需要转换时，设计独立、可观察、可重跑或可恢复的数据迁移步骤。大表按稳定游标分批处理，记录进度和失败项，不能用一次无界事务锁住全表。
 - 能在停机窗口或原子部署中安全完成的内部变更，直接迁移数据并同步升级应用，不保留旧字段或双读写。只有滚动发布导致新旧实例必然重叠，或数据量要求在线迁移时，才采用临时 expand/migrate/contract；旧实例退出并校验完成后立即删除旧结构和双读写代码。
 - 数据迁移开始前说明备份与恢复方式；完成后校验数量、约束、空值、抽样内容和应用读写。失败不能通过手工修改 migration history 掩盖。
 - seed、数据迁移和应用启动初始化职责要明确：seed 是初始化数据的唯一来源，每个 seed 显式声明适用的 `environments`；生产、开发、测试专属数据必须拆成独立模块，禁止在同一模块里按 env 混装。启动顺序固定为 `app.ready()` → 匹配当前环境的 seeds → `onReady` 任务；生产启动执行基础 seed，但不执行任何 `clean`。数据迁移只转换既有数据，启动初始化只做可安全重复且启动必需的检查。
 
-## OpenAPI 构建模式
+## OpenAPI 纯投影生成
 
-生成 OpenAPI 的应用组装路径应能在没有运行时数据库、Redis 和外部服务凭据时完成。可使用 `openapi-build` 或项目等价模式跳过连接、动态配置加载、worker 启动和定时器，只注册生成契约所需的 schema、插件装饰和 routes。
+OpenAPI 由框架的 `generateOpenApi` 纯投影入口生成，消费与运行时相同的服务定义，但不加载运行期 env、不构造 store/config/client/service、不执行 plugin、seed、worker 或 timer，也不要求数据库、Redis 或外部服务凭据。不要另造 `openapi-build`、`mode`、跳过集或入口标记来改变业务定义的装配路径。
 
-构建模式不能伪造与生产不同的 route schema、operationId 或授权元数据。生成后检查 OpenAPI diff、operationId 唯一性、client 生成 diff和调用方编译；如果生成必须连接运行时依赖，应先重构组装边界，而不是在 CI 中注入生产凭据。
+生成入口必须与生产使用同一份 route schema、operationId 和授权元数据。生成后检查 OpenAPI diff、operationId 唯一性、client 生成 diff 和调用方编译；如果生成必须连接运行时依赖，应先重构组装边界，而不是在 CI 中注入生产凭据。
 
 ## 生成物
 

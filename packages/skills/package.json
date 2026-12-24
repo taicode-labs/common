@@ -1,35 +1,27 @@
 {
   "name": "@taicode/skills",
-  "version": "3.7.12",
-  "private": true,
+  "version": "4.0.0-beta.147",
   "description": "taicode-labs Agent Skills for project-scoped development workflows",
-  "type": "module",
   "license": "ISC",
-  "bin": {
-    "taicode-skills": "./bin/taicode-skills.js"
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/taicode-labs/common.git",
+    "directory": "packages/skills"
   },
+  "keywords": [
+    "agent-skills",
+    "codex",
+    "claude-code",
+    "development"
+  ],
   "files": [
     "README.md",
-    "bin",
-    "server-development",
-    "web-development",
-    "common-development",
-    "deployment-development"
+    "skills"
   ],
   "scripts": {
-    "build": "node ./bin/taicode-skills.js check",
-    "lint": "eslint ."
-  },
-  "engines": {
-    "node": ">=18.0.0"
+    "build": "skills add ./ --list"
   },
   "devDependencies": {
-    "@eslint/js": "^9.39.3",
-    "@yinxulai/eslint-plugin-peculiar": "^1.0.6",
-    "eslint": "^9.39.3",
-    "eslint-import-resolver-typescript": "^4.4.4",
-    "eslint-plugin-import": "^2.32.0",
-    "globals": "^16.5.0",
-    "typescript-eslint": "^8.56.1"
+    "skills": "^1.12.2"
   }
 }

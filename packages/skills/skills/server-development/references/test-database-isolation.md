@@ -107,6 +107,6 @@
 
 - 测试设计与失败处理的总体要求见 [`workflow.md`](./workflow.md) 的"测试设计"和"数据库安全"。
 - 环境变量与配置校验原则见 [`backend.md`](./backend.md) 的"动态系统配置"。
-- 部署侧的应用连接串配置见 `deployment-development` 的 [`container-runtime.md`](../../deployment-development/references/container-runtime.md)。
+- 部署模板、环境示例和运行时配置同样必须保证应用连接串的 schema 不以 `_test` 结尾，并与应用配置保持一致。
 
-env 文件的分层与变量名由框架统一（`@taicode/common-server` 的 `loadEnvironment`），各项目**不自定义测试连接变量**。schema 名可以因项目而异（`notice_test` / `account_test`），**隔离本身不能**。
+env 文件的分层与变量名由框架统一（`@taicode/common-server` 的 `loadEnvironment`），各项目**不自定义测试连接变量**。schema 名可以因项目而异（例如 `<service>_test`），**隔离本身不能**。
