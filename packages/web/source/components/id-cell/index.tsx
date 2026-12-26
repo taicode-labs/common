@@ -1,7 +1,7 @@
-import { useCallback, useState } from 'react'
 import { CheckIcon, CopyIcon } from 'lucide-react'
 
 import { useTranslate } from '../../core/builtin/i18n/use-translate.js'
+import { useCopyToClipboard } from '../../hooks/use-copy-to-clipboard/index.js'
 import { ReferenceTag, type ReferenceTagDetail } from '../reference-tag/index.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 import { toShortId } from '@taicode/common-base/short-id'
@@ -50,17 +50,7 @@ export function IdCell(props: IdCellProps) {
     onOpenChange,
   } = props
   const t = useTranslate(messages)
-  const [copied, setCopied] = useState(false)
-
-  const handleCopy = useCallback(async () => {
-    try {
-      await navigator.clipboard.writeText(value)
-      setCopied(true)
-      window.setTimeout(() => setCopied(false), 1600)
-    } catch {
-      setCopied(false)
-    }
-  }, [value])
+  const { copied, copy } = useCopyToClipboard()
 
   if (mode === 'reference') {
     return (
@@ -80,7 +70,7 @@ export function IdCell(props: IdCellProps) {
   return (
     <button
       type="button"
-      onClick={() => void handleCopy()}
+      onClick={() => void copy(value)}
       aria-label={copied ? t('copied') : t('copy_title')}
       className={mergeClassNames(
         'group inline-flex h-6 max-w-40 items-center gap-1 rounded-(--radius-ui-sm) bg-(--cf-surface-fill) px-2 text-ui-xs font-medium text-foreground transition-colors hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:hover:brightness-110',

@@ -296,17 +296,17 @@ The 44px row depends on `28px` action buttons inside `8px` vertical padding.
 Shared table styles therefore clamp `data-size="sm"` buttons inside table cells
 to `1.75rem`.
 
-### Card
+### SurfaceCard
 
 | Property | Value |
 | --- | --- |
 | Surface | white |
-| Radius | `8px` |
-| Ring | `1px rgb(0 0 0 / 10%)` |
+| Radius | `12px` |
+| Border | `1px var(--cf-line-overlay)` |
 | Shadow | `0 1px 2px rgb(0 0 0 / 5%)` |
-| Header height | `53px` (`16px` padding + `21px` line) |
-| Header background | `#F8F8F8` |
-| Header title | `14px / 21px`, `500`, `#737373` |
+| Header height | `44px` |
+| Header background | `var(--cf-surface-elevated)` |
+| Header title | `text-ui-sm`, `500`, `var(--muted-foreground)` |
 
 ### Buttons and controls
 

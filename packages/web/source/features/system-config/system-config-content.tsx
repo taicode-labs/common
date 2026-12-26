@@ -3,7 +3,7 @@ import { RefreshCwIcon } from 'lucide-react'
 
 import { ErrorDetails } from '../../components/error-details/index.js'
 import { SkeletonCards } from '../../components/loading-skeleton/index.js'
-import { Empty } from '../../components/page-state.js'
+import { PageState } from '../../components/page-state.js'
 import { useTranslate } from '../../core/builtin/i18n/use-translate.js'
 import { Button } from '../../ui/button.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
@@ -70,7 +70,8 @@ export function SystemConfigContent(props: SystemConfigContentProps) {
 
   if (empty) {
     return (
-      <Empty
+      <PageState
+        status="empty"
         title={texts?.emptyTitle ?? t('emptyTitle')}
         description={texts?.emptyDescription ?? t('emptyDescription')}
         action={onRefresh === undefined ? undefined : {

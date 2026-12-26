@@ -12,7 +12,7 @@ import {
   type ChartConfig,
 } from '../../ui/chart.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
-import { ChartCard } from '../chart-card/index.js'
+import { SurfaceCard } from '../surface-card/index.js'
 
 export type ThresholdBarTone = 'success' | 'warning' | 'danger' | 'empty'
 
@@ -140,7 +140,7 @@ export function ThresholdBarChart(props: ThresholdBarChartProps) {
       : <span title={descriptionTitle}>{description}</span>
 
   return (
-    <ChartCard
+    <SurfaceCard
       title={title}
       description={descriptionNode}
       actions={actions}
@@ -276,6 +276,6 @@ export function ThresholdBarChart(props: ThresholdBarChartProps) {
           ) : null}
         </>
       )}
-    </ChartCard>
+    </SurfaceCard>
   )
 }

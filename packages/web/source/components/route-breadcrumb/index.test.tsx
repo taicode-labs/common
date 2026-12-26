@@ -190,7 +190,7 @@ describe('RouteBreadcrumb', () => {
     const { mount } = await mountAt('/zh-CN/manage/users/detail?userId=42&tab=activity')
 
     const nav = screen.getByRole('navigation', { name: '面包屑' })
-    expect(nav.querySelectorAll('li')).toHaveLength(3)
+    expect(nav.querySelectorAll('[data-slot="breadcrumb-item"]')).toHaveLength(3)
     expect(screen.getByRole('link', { name: '管理' }))
       .toHaveAttribute('href', '/zh-CN/manage')
     expect(screen.getByRole('link', { name: '用户' }))
@@ -209,7 +209,7 @@ describe('RouteBreadcrumb', () => {
     const { mount } = await mountAt('/manage/users')
 
     const nav = screen.getByRole('navigation', { name: '面包屑' })
-    expect(nav.querySelectorAll('li')).toHaveLength(3)
+    expect(nav.querySelectorAll('[data-slot="breadcrumb-item"]')).toHaveLength(3)
     expect(screen.getByRole('link', { name: '管理' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '用户' })).toBeInTheDocument()
     expect(screen.getByText('用户列表')).toHaveAttribute('aria-current', 'page')

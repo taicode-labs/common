@@ -1,5 +1,5 @@
 import { Fragment } from 'react'
-import { ChevronRightIcon, InfoIcon } from 'lucide-react'
+import { InfoIcon } from 'lucide-react'
 
 import { Link } from '../../core/design/router/runtime/navigation.js'
 import { useOptionalI18n } from '../../core/builtin/i18n/index.js'
@@ -9,6 +9,14 @@ import type { WebRouteMatchTrailEntry, WebRouteTitleContext } from '../../core/d
 import type { WebSearchInput } from '../../core/design/router/search.js'
 import { useTranslate } from '../../core/builtin/i18n/use-translate.js'
 import { Popover, PopoverContent, PopoverTrigger } from '../../ui/popover.js'
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from '../../ui/breadcrumb.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 
 export interface RouteBreadcrumbLabels {
@@ -99,20 +107,20 @@ export function RouteBreadcrumb(props: RouteBreadcrumbProps) {
   const hasPageInfo = description !== undefined
 
   return (
-    <nav
+    <Breadcrumb
       aria-label={labels?.ariaLabel ?? t('label')}
       className={mergeClassNames('flex min-w-0 items-center overflow-hidden', className)}
     >
-      <ol className="flex min-w-0 items-center gap-1 text-sm">
+      <BreadcrumbList className="min-w-0 flex-nowrap gap-1">
         {items.map((item, index) => {
           const isLast = index === items.length - 1
           return (
             <Fragment key={`${item.to ?? item.label}-${String(index)}`}>
-              {index > 0 && <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />}
-              <li
+              {index > 0 && <BreadcrumbSeparator />}
+              <BreadcrumbItem
                 data-route-breadcrumb-dynamic={item.dynamic ? 'true' : undefined}
                 className={mergeClassNames(
-                  'flex min-w-0 items-center',
+                  'min-w-0',
                   isLast ? 'font-medium text-foreground' : 'text-muted-foreground',
                 )}
               >
@@ -147,30 +155,39 @@ export function RouteBreadcrumb(props: RouteBreadcrumbProps) {
                     </PopoverContent>
                   </Popover>
                 ) : !isLast && !item.dynamic ? (
-                  <Link
-                    to={item.to}
-                    params={match?.params}
-                    search={item.search as unknown as Record<string, string | string[]> | undefined}
+                  <BreadcrumbLink
+                    asChild
                     className={mergeClassNames(
                       'truncate rounded-sm transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                       item.dynamic && dynamicValueClassName,
                     )}
                   >
+                    <Link
+                      to={item.to}
+                      params={match?.params}
+                      search={item.search as unknown as Record<string, string | string[]> | undefined}
+                    >
+                      {item.label}
+                    </Link>
+                  </BreadcrumbLink>
+                ) : isLast ? (
+                  <BreadcrumbPage
+                    className={mergeClassNames('truncate', item.dynamic && dynamicValueClassName)}
+                  >
                     {item.label}
-                  </Link>
+                  </BreadcrumbPage>
                 ) : (
                   <span
                     className={mergeClassNames('truncate', item.dynamic && dynamicValueClassName)}
-                    aria-current={isLast ? 'page' : undefined}
                   >
                     {item.label}
                   </span>
                 )}
-              </li>
+              </BreadcrumbItem>
             </Fragment>
           )
         })}
-      </ol>
-    </nav>
+      </BreadcrumbList>
+    </Breadcrumb>
   )
 }

@@ -200,7 +200,7 @@ export interface DataTableProps<T> {
   readonly onSortChange?: (sort: DataTableSort | null) => void
   readonly skeletonRows?: number
   readonly className?: string
-  /** 空状态已处在卡片内部时使用 compact，去掉 Empty 自带的卡片外观 */
+  /** 空状态已处在卡片内部时使用 compact，去掉 PageState 自带的卡片外观 */
   readonly emptyVariant?: 'default' | 'compact'
   /** 没有自定义 footer 时，是否自动渲染统一的条数统计 */
   readonly showSummary?: boolean

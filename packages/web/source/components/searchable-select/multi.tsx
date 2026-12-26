@@ -1,5 +1,5 @@
 import type { KeyboardEvent, ReactNode } from 'react'
-import { useCallback, useId, useMemo, useRef, useState } from 'react'
+import { useCallback, useId, useRef, useState } from 'react'
 import { ChevronsUpDownIcon, PlusIcon, XIcon } from 'lucide-react'
 
 import {
@@ -17,7 +17,7 @@ import {
   PopoverContent,
 } from '../../ui/popover.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
-import { createFuzzySearch } from '../../utils/fuzzy/index.js'
+import { useSearchableOptions } from './use-searchable-options.js'
 
 export interface SearchableMultiSelectProps {
   /** 输入框 id，用于关联表单 Label */
@@ -67,13 +67,9 @@ export interface SearchableMultiSelectProps {
 }
 
 /**
- * 可搜索多选器
+ * 可搜索多选器。
  *
- * 输入框既承担搜索也承担新增：用户发现字典里没有想要的词时，可以在原地输入并回车
- * 创建，不需要跳去另一个页面再回来。已选项作为 token 直接排在输入框内，
- * 可单独移除，也可以在空输入时用退格键删除最后一项。
- *
- * 业务只负责提供字典、说明和创建接口，Popover / Command / token 的表面与交互都由这里统一。
+ * 与单选器共用模糊搜索和候选截断；本层只负责 token、批量选择和多创建项交互。
  */
 export function SearchableMultiSelect(props: SearchableMultiSelectProps) {
   const {
@@ -107,24 +103,17 @@ export function SearchableMultiSelect(props: SearchableMultiSelectProps) {
   const [open, setOpen] = useState(false)
   const [draft, setDraft] = useState('')
 
-  const search = useMemo(
-    () => createFuzzySearch(options.map(item => ({
-      item,
-      text: searchText === undefined
-        ? `${itemLabel(item)} ${item}`
-        : `${itemLabel(item)} ${item} ${searchText(item)}`,
-      fields: searchText === undefined
-        ? [itemLabel(item), item]
-        : [itemLabel(item), item, searchText(item)],
-    }))),
-    [itemLabel, options, searchText],
-  )
-  const matched = useMemo(
-    () => draft.trim() === '' ? [...options] : search(draft),
-    [draft, options, search],
-  )
-  const visible = matched.slice(0, maxVisibleOptions)
-  const hiddenCount = matched.length - visible.length
+  const getFields = useCallback((item: string) => (
+    searchText === undefined
+      ? [itemLabel(item), item]
+      : [itemLabel(item), item, searchText(item)]
+  ), [itemLabel, searchText])
+  const { matched, visible, hiddenCount } = useSearchableOptions({
+    options,
+    query: draft,
+    getFields,
+    maxVisibleOptions,
+  })
   const atLimit = value.length >= max
 
   const add = useCallback((item: string) => {

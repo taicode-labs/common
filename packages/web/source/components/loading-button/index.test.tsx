@@ -263,7 +263,7 @@ describe('LoadingButton', () => {
       
       // 检查是否包含默认样式类
       expect(button.className).toContain('inline-flex')
-      expect(button.className).toContain('bg-[var(--primary)]')
+      expect(button.className).toContain('bg-(--cf-primary-fill)')
     })
 
     it('使用 as prop 时不应该应用默认样式', () => {
@@ -271,7 +271,7 @@ describe('LoadingButton', () => {
       const link = screen.getByText('链接')
       
       // 不应该包含默认 button 样式
-      expect(link.className).not.toContain('bg-[var(--primary)]')
+      expect(link.className).not.toContain('bg-(--cf-primary-fill)')
     })
   })
 })

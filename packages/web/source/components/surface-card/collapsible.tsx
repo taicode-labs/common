@@ -5,11 +5,8 @@ import type { ComponentProps, MouseEvent as ReactMouseEvent, ReactNode } from 'r
 import { useTranslate } from '../../core/builtin/i18n/use-translate.js'
 import { Button } from '../../ui/button.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
-import {
-  SurfaceCardBody,
-  SurfaceCardHeader,
-  SurfaceCardShell,
-} from '../surface-card/index.js'
+import { SurfaceCardHeaderContent } from './header-content.js'
+import { SurfaceCardBody, SurfaceCardHeader, SurfaceCardShell } from './primitives.js'
 
 const messages = {
   'zh-CN': {
@@ -111,52 +108,41 @@ export const CollapsibleSurface = forwardRef<HTMLElement, CollapsibleSurfaceProp
         {...rest}
       >
         <SurfaceCardHeader
-          contentInset
-          className={mergeClassNames('cursor-pointer', headerClassName)}
+          contentInset={open}
+          className={mergeClassNames(
+            'cursor-pointer transition-[padding] duration-(--motion-base) ease-(--ease-standard) motion-reduce:transition-none',
+            headerClassName,
+          )}
           onClick={handleHeaderClick}
         >
-          <div className="flex min-w-0 flex-1 items-center gap-2">
-            <h2
-              id={titleId}
-              className="min-w-0 truncate text-ui-sm font-medium text-muted-foreground"
-            >
-              {title}
-            </h2>
-            {description !== undefined && (
-              <p className="hidden min-w-0 truncate text-ui-2xs text-muted-foreground sm:block">
-                {description}
-              </p>
+          <SurfaceCardHeaderContent
+            title={title}
+            titleId={titleId}
+            description={description}
+            toolbar={toolbar}
+            actions={actions}
+            trailing={(
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                className="shrink-0 text-muted-foreground"
+                aria-expanded={open}
+                aria-controls={contentId}
+                aria-label={accessibleLabel}
+                title={accessibleLabel}
+                onClick={() => updateOpen(!open)}
+              >
+                <ChevronRightIcon
+                  className={mergeClassNames(
+                    'size-4 transition-transform duration-(--motion-base) ease-(--ease-standard) motion-reduce:transition-none',
+                    open && 'rotate-90',
+                  )}
+                  aria-hidden="true"
+                />
+              </Button>
             )}
-          </div>
-          {toolbar !== undefined && (
-            <div className="flex min-w-0 max-w-[60%] shrink-0 items-center">
-              {toolbar}
-            </div>
-          )}
-          {actions !== undefined && (
-            <div className="flex shrink-0 items-center gap-2">
-              {actions}
-            </div>
-          )}
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            className="shrink-0 text-muted-foreground"
-            aria-expanded={open}
-            aria-controls={contentId}
-            aria-label={accessibleLabel}
-            title={accessibleLabel}
-            onClick={() => updateOpen(!open)}
-          >
-            <ChevronRightIcon
-              className={mergeClassNames(
-                'size-4 transition-transform duration-(--motion-base) ease-(--ease-standard) motion-reduce:transition-none',
-                open && 'rotate-90',
-              )}
-              aria-hidden="true"
-            />
-          </Button>
+          />
         </SurfaceCardHeader>
         {/* SurfaceCardBody 向上叠入标题条 8px 形成圆角接缝；外层需同步上移并预留空间，
             同时承担唯一的裁切职责，内层只做位移动画，否则圆角会被裁掉。 */}

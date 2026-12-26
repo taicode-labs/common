@@ -1,0 +1,33 @@
+{
+  "skills": {
+    "common-development": {
+      "computedHash": "48c380e880c3ac6f30e2cd29b6826f7e88f3773b5ef444c7d31ebdd4c4b0211a",
+      "skillPath": "skills/common-development/SKILL.md",
+      "source": "@taicode/skills",
+      "sourceType": "node_modules",
+      "version": "4.0.0-beta.148"
+    },
+    "deployment-development": {
+      "computedHash": "2cc978b7ac7b8a44b45d8337682de19e72f5043be74ee688921f3f952c9825f6",
+      "skillPath": "skills/deployment-development/SKILL.md",
+      "source": "@taicode/skills",
+      "sourceType": "node_modules",
+      "version": "4.0.0-beta.148"
+    },
+    "server-development": {
+      "computedHash": "68ebbb2b2db97158f9e27c95df2448b648d76bc40d291c0ca0cf30455abf8d45",
+      "skillPath": "skills/server-development/SKILL.md",
+      "source": "@taicode/skills",
+      "sourceType": "node_modules",
+      "version": "4.0.0-beta.148"
+    },
+    "web-development": {
+      "computedHash": "c7c23e781ee718b49aefa5bd2d60c005dbb7219728c8830545c435cc2452c153",
+      "skillPath": "skills/web-development/SKILL.md",
+      "source": "@taicode/skills",
+      "sourceType": "node_modules",
+      "version": "4.0.0-beta.148"
+    }
+  },
+  "version": 2
+}

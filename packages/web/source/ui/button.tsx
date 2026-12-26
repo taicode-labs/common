@@ -38,12 +38,16 @@ const buttonVariants = cva(
   },
 )
 
-function Button(params: React.ComponentProps<'button'> & VariantProps<typeof buttonVariants> & ButtonParams) {
+const Button = React.forwardRef<
+  HTMLButtonElement,
+  React.ComponentProps<'button'> & VariantProps<typeof buttonVariants> & ButtonParams
+>(function Button(params, ref) {
   const { className, variant = 'default', size = 'default', asChild = false, ...props } = params
   const Comp = asChild ? Slot.Root : 'button'
 
   return (
     <Comp
+      ref={ref}
       data-slot="button"
       data-variant={variant}
       data-size={size}
@@ -51,6 +55,6 @@ function Button(params: React.ComponentProps<'button'> & VariantProps<typeof but
       {...props}
     />
   )
-}
+})
 
 export { Button, buttonVariants }

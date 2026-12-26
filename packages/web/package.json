@@ -1,6 +1,6 @@
 {
   "name": "@taicode/common-web",
-  "version": "4.0.0-beta.148",
+  "version": "4.0.0-beta.149",
   "author": "Alain",
   "license": "ISC",
   "description": "",
@@ -47,21 +47,17 @@
       "types": "./output/components/manage-sidebar/index.d.ts",
       "default": "./output/components/manage-sidebar/index.js"
     },
-    "./components/header-user-menu": {
-      "types": "./output/components/header-user-menu/index.d.ts",
-      "default": "./output/components/header-user-menu/index.js"
-    },
     "./components/manage-sidebar-navigation": {
       "types": "./output/components/manage-sidebar-navigation/index.d.ts",
       "default": "./output/components/manage-sidebar-navigation/index.js"
     },
-    "./components/manage-sidebar-user-menu": {
-      "types": "./output/components/manage-sidebar-user-menu/index.d.ts",
-      "default": "./output/components/manage-sidebar-user-menu/index.js"
-    },
     "./components/manage-header": {
       "types": "./output/components/manage-header/index.d.ts",
       "default": "./output/components/manage-header/index.js"
+    },
+    "./components/user-menu": {
+      "types": "./output/components/user-menu/index.d.ts",
+      "default": "./output/components/user-menu/index.js"
     },
     "./components/date-range-picker": {
       "types": "./output/components/date-range-picker/index.d.ts",
@@ -78,14 +74,6 @@
     "./components/entity-reference": {
       "types": "./output/components/entity-reference/index.d.ts",
       "default": "./output/components/entity-reference/index.js"
-    },
-    "./components/chart-card": {
-      "types": "./output/components/chart-card/index.d.ts",
-      "default": "./output/components/chart-card/index.js"
-    },
-    "./components/collapsible-surface": {
-      "types": "./output/components/collapsible-surface/index.d.ts",
-      "default": "./output/components/collapsible-surface/index.js"
     },
     "./components/filter-bar": {
       "types": "./output/components/filter-bar/index.d.ts",
@@ -183,10 +171,6 @@
       "types": "./output/components/searchable-select/index.d.ts",
       "default": "./output/components/searchable-select/index.js"
     },
-    "./components/searchable-multi-select": {
-      "types": "./output/components/searchable-multi-select/index.d.ts",
-      "default": "./output/components/searchable-multi-select/index.js"
-    },
     "./components/stat": {
       "types": "./output/components/stat.d.ts",
       "default": "./output/components/stat.js"
@@ -238,6 +222,10 @@
     "./hooks/use-debounced-callback": {
       "types": "./output/hooks/use-debounced-callback/index.d.ts",
       "default": "./output/hooks/use-debounced-callback/index.js"
+    },
+    "./hooks/use-copy-to-clipboard": {
+      "types": "./output/hooks/use-copy-to-clipboard/index.d.ts",
+      "default": "./output/hooks/use-copy-to-clipboard/index.js"
     },
     "./hooks/use-mobile": {
       "types": "./output/hooks/use-mobile/index.d.ts",

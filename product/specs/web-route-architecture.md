@@ -17,7 +17,7 @@
 
 - `/manage/*` 是保留前缀，只放管理端页面；用户侧页面不得挂在它下面。
 - `/manage` 的发现入口由 `auth.hasManagePermission` 判定，并由共享的
-  `HeaderUserMenu` / `ManageSidebarUserMenu` 在内部组装渲染；业务菜单不自行拼权限白名单，
+  `UserMenu` 在内部组装渲染；业务菜单不自行拼权限白名单，
   也不复制入口文案、图标或目标地址。
 - 管理页面不得散落在 `/users`、`/settings` 等用户命名空间中，也不得只靠前端权限把
   两个页面的身份混在一起。

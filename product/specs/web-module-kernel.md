@@ -974,9 +974,9 @@ auth service 强制刷新用户和权限快照。业务外壳不得再渲染登�
 管理后台入口同样收口在 auth service：`hasManagePermission` 是唯一判定，`AuthService`
 默认实现为「权限快照中存在任意一个 `Allow` 且 `operationId` 含独立 `Any` 段的操作」，
 不按 service 过滤、不需要配置；业务只在需要补充非 `Any` 入口（例如权限目录、系统配置）
-时覆盖。`HeaderUserMenu` 与 `ManageSidebarUserMenu` 已内置 `UserMenuManageEntry` /
-`useManageEntryVisible`，命中后在退出登录之前渲染固定文案与 `/manage` 跳转。入口实现
-只存在于 common 内部，不导出单独的 `UserMenuManageEntry` 子路径，也不接收 icon / label /
+时覆盖。`UserMenu` 已内置管理入口与 `useManageEntryVisible`，命中后在退出登录之前
+渲染固定文案与 `/manage` 跳转。入口实现只存在于 common 内部，不导出单独子路径或
+组件，也不接收 icon / label /
 href 或业务菜单配置。
 
 权限键统一是 `service:operationId`（`WebOperationKey`），不能只凭 `operationId` 判断：
@@ -2837,9 +2837,8 @@ head、启动错误与可选 HTTP 状态码，不负责序列化 service 数据�
   无需配置；业务仅在需要补充非 `Any` 入口时覆盖。
 - 删除 `hasAnyPermission` / `hasAnyOperation` / `hasAnyDataOperation` / `manageService`：
   管理入口判定只剩 `hasManagePermission` 一个出口，不再暴露或各自实现扫描逻辑。
-- 管理入口不再公开为独立组件：`useManageEntryVisible()` 订阅 auth，内部
-  `UserMenuManageEntry` 固定文案、`ShieldCheckIcon` 与 `/manage`；`HeaderUserMenu`、
-  `ManageSidebarUserMenu` 内置渲染（普通菜单项之后、退出登录之前），不做入口级配置。
+- 管理入口不再公开为独立组件：`UserMenu` 订阅 auth，在内部固定文案、
+  `ShieldCheckIcon` 与 `/manage`，排在普通菜单项之后、退出登录之前，不做入口级配置。
 
 新增（向后兼容）：
 

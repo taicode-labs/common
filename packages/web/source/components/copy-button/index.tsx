@@ -2,6 +2,7 @@ import * as React from 'react'
 import { CheckIcon, CopyIcon } from 'lucide-react'
 
 import { useTranslate } from '../../core/builtin/i18n/use-translate.js'
+import { useCopyToClipboard } from '../../hooks/use-copy-to-clipboard/index.js'
 import { Button } from '../../ui/button.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 
@@ -36,18 +37,7 @@ export function CopyButton(props: CopyButtonProps) {
     ...buttonProps
   } = props
   const t = useTranslate(messages)
-  const [copied, setCopied] = React.useState(false)
-
-  const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(value)
-      setCopied(true)
-      onCopied?.()
-      window.setTimeout(() => setCopied(false), 1600)
-    } catch {
-      setCopied(false)
-    }
-  }
+  const { copied, copy } = useCopyToClipboard()
 
   return (
     <Button
@@ -58,7 +48,9 @@ export function CopyButton(props: CopyButtonProps) {
       className={mergeClassNames(iconOnly && 'px-0', className)}
       onClick={(event) => {
         buttonProps.onClick?.(event)
-        void handleCopy()
+        void copy(value).then((succeeded) => {
+          if (succeeded) onCopied?.()
+        })
       }}
     >
       {copied

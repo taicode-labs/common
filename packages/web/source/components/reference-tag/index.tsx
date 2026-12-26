@@ -3,6 +3,7 @@ import { CheckIcon, ChevronDownIcon, CopyIcon } from 'lucide-react'
 
 import { Popover, PopoverContent, PopoverTrigger } from '../../ui/popover.js'
 import { useTranslate } from '../../core/builtin/i18n/use-translate.js'
+import { useCopyToClipboard } from '../../hooks/use-copy-to-clipboard/index.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 
 const copyMessages = {
@@ -221,22 +222,12 @@ interface ReferenceCopyButtonProps {
 function ReferenceCopyButton(props: ReferenceCopyButtonProps) {
   const { label, value } = props
   const t = useTranslate(copyMessages)
-  const [copied, setCopied] = React.useState(false)
-
-  const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(value)
-      setCopied(true)
-      window.setTimeout(() => setCopied(false), 1600)
-    } catch {
-      // 剪贴板不可用时保持静默，避免打断阅读
-    }
-  }
+  const { copied, copy } = useCopyToClipboard()
 
   return (
     <button
       type="button"
-      onClick={() => void handleCopy()}
+      onClick={() => void copy(value)}
       className="inline-flex h-7 items-center gap-1.5 rounded-(--radius-ui-sm) px-2 text-ui-xs text-muted-foreground outline-none transition-colors hover:bg-(--cf-surface-fill) hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
     >
       {copied ? <CheckIcon className="size-3.5" aria-hidden="true" /> : <CopyIcon className="size-3.5" aria-hidden="true" />}

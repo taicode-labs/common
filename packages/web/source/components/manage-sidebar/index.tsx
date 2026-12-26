@@ -5,13 +5,10 @@ import type { NavigationLinkComponent } from '../navigation-link/index.js'
 import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader } from '../../ui/sidebar.js'
 import { ManageSidebarNavigation } from '../manage-sidebar-navigation/index.js'
 import type { NavigationGroup } from '../manage-sidebar-navigation/index.js'
-import { ManageSidebarUserMenu } from '../manage-sidebar-user-menu/index.js'
-import type { ManageSidebarUserMenuProps } from '../manage-sidebar-user-menu/index.js'
+import { UserMenu } from '../user-menu/index.js'
+import type { UserMenuProps } from '../user-menu/index.js'
 
-export type ManageSidebarUserMenuConfig = Omit<
-  ManageSidebarUserMenuProps,
-  'linkComponent'
->
+export type ManageSidebarUserMenuConfig = Omit<UserMenuProps, 'variant' | 'linkComponent'>
 
 export interface ManageSidebarProps {
   /** 品牌区（logo + 名称）；移动端另传 mobileBrand */
@@ -101,7 +98,7 @@ export function ManageSidebar(props: ManageSidebarProps) {
           </BrandLink>
           {userMenu !== undefined && (
             <div className="ml-auto min-w-0">
-              <ManageSidebarUserMenu {...userMenu} linkComponent={linkComponent} />
+              <UserMenu variant="sidebar" {...userMenu} linkComponent={linkComponent} />
             </div>
           )}
         </div>

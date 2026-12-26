@@ -166,12 +166,18 @@ importers:
 
   .:
     devDependencies:
+      '@taicode/skills':
+        specifier: 4.0.0-beta.148
+        version: 4.0.0-beta.148
       diff-sequences:
         specifier: ^29.6.3
         version: 29.6.3
       eslint:
         specifier: ^9.0.0
         version: 9.39.5(jiti@2.7.0)(supports-color@7.2.0)
+      skills:
+        specifier: ^1.12.2
+        version: 1.12.2
       turbo:
         specifier: ^2.10.9
         version: 2.11.14
@@ -2434,6 +2440,9 @@ packages:
   '@tabby_ai/hijri-converter@1.0.5':
     resolution: {integrity: sha512-r5bClKrcIusDoo049dSL8CawnHR6mRdDwhlQuIgZRNty68q0x8k3Lf1BtPAMxRf/GgnHBnIO4ujd3+GQdLWzxQ==}
     engines: {node: '>=16.0.0'}
+
+  '@taicode/skills@4.0.0-beta.148':
+    resolution: {integrity: sha512-Z6NdW9GmGLWA5kSOAQXTtGaD3vYYl7fxlPZQGUEgHX8FU7stEukFq2POnZ8r0ajUtAeJ13jGRmLdeU/YeW6MjA==}
 
   '@tailwindcss/node@4.3.5':
     resolution: {integrity: sha512-yT53FzV4ke0cr/BguDxhWMpm5MJu1O2muzk+tKw6lKHjODAsYArBbWwFbJiaksfzFv1tpkO9QHGzmfs1hJT66g==}
@@ -8241,6 +8250,8 @@ snapshots:
       - supports-color
 
   '@tabby_ai/hijri-converter@1.0.5': {}
+
+  '@taicode/skills@4.0.0-beta.148': {}
 
   '@tailwindcss/node@4.3.5':
     dependencies:

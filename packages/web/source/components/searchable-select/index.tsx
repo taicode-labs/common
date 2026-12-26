@@ -1,6 +1,6 @@
 import type React from 'react'
 import type { ReactNode } from 'react'
-import { useMemo, useState } from 'react'
+import { useCallback, useState } from 'react'
 
 import {
   Command,
@@ -16,7 +16,10 @@ import {
   PopoverTrigger,
 } from '../../ui/popover.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
-import { createFuzzySearch } from '../../utils/fuzzy/index.js'
+import { useSearchableOptions } from './use-searchable-options.js'
+
+export { SearchableMultiSelect } from './multi.js'
+export type { SearchableMultiSelectProps } from './multi.js'
 
 export interface SearchableSelectProps<T = string> {
   /** 输入框 id，用于关联表单 Label */
@@ -96,19 +99,17 @@ export function SearchableSelect<T = string>(props: SearchableSelectProps<T>) {
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState(false)
 
-  const search = useMemo(
-    () => createFuzzySearch(options.map(item => ({
-      item,
-      text: searchText === undefined ? displayValue(item) : `${displayValue(item)} ${searchText(item)}`,
-      fields: searchText === undefined
-        ? [displayValue(item)]
-        : [displayValue(item), searchText(item)],
-    }))),
-    [options, displayValue, searchText],
-  )
-  const matched = query.trim() === '' ? options : search(query)
-  const visible = matched.slice(0, maxVisibleOptions)
-  const hiddenCount = matched.length - visible.length
+  const getFields = useCallback((item: T) => (
+    searchText === undefined
+      ? [displayValue(item)]
+      : [displayValue(item), searchText(item)]
+  ), [displayValue, searchText])
+  const { matched, visible, hiddenCount } = useSearchableOptions({
+    options,
+    query,
+    getFields,
+    maxVisibleOptions,
+  })
 
   const handleSelect = (item: T) => {
     onChange(item)

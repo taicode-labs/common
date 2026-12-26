@@ -142,3 +142,10 @@ dist
 
 # Local Playwright CLI artifacts
 .playwright-cli/
+
+# skills:start
+/.agents/skills/common-development
+/.agents/skills/deployment-development
+/.agents/skills/server-development
+/.agents/skills/web-development
+# skills:end

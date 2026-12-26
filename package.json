@@ -11,11 +11,14 @@
     "typecheck": "turbo run typecheck",
     "test": "turbo run test:ci",
     "release": "./scripts/release.sh",
-    "test:packages": "turbo run test:ci"
+    "test:packages": "turbo run test:ci",
+    "prepare": "skills sync -y"
   },
   "devDependencies": {
+    "@taicode/skills": "4.0.0-beta.148",
     "diff-sequences": "^29.6.3",
     "eslint": "^9.0.0",
+    "skills": "^1.12.2",
     "turbo": "^2.10.9",
     "typescript": "^5.9.3",
     "yocto-queue": "^1.2.2"

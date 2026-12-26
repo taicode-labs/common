@@ -18,13 +18,13 @@
 
 判断顺序只有一个问题：**这块内容是否是一个需要被点击/独立打开的模块？**
 
-- 是 → 用 `Card`，且一屏内这种卡片不超过 3~5 个。
+- 是 → 用 `SurfaceCard`，且一屏内这种卡片不超过 3~5 个。
 - 否 → 用灰面（`StatGroup`、`bg-muted/50`）或纯文字行，不要画边框。
 
 补充规则：
 
-- 表单里的字段分组用 `Card variant="plain"`，靠间距分组，不靠第二层边框。
-- 并列的信息块（如配置项概览）用 `Card variant="muted"`。
+- 表单里的字段分组只靠间距分组，不再包第二层边框。
+- 并列的信息块（如配置项概览）用 `StatGroup` 或 `bg-muted` 灰面。
 - 数据表格、图表、甘特图都基于 `SurfaceCardShell / Header / Body`；工具条使用同一 44px 头部，不要在表格外面再套一层卡片。
 - 甘特条使用中性表面 + 1px 描边，语义色只放在小圆点和必要文字上；不得用整条语义底色或左侧粗色带表达状态。
 - 甘特图只保留时间轴表头与内容面；数量、范围等统计放到滚动区外的 `footer`，复用
@@ -63,8 +63,8 @@
 
 布局收敛为 `Workspace*` 与 `Manage*` 后，组件命名同步遵守这条边界：只服务管理端的
 sidebar、header 与导航片段使用 `ManageSidebar`、`ManageHeader`、
-`ManageSidebarNavigation`、`ManageSidebarUserMenu`；两套壳都会用到的顶栏用户菜单与
-路由面包屑按表面命名，分别是 `HeaderUserMenu` 与 `RouteBreadcrumb`。不再保留
+`ManageSidebarNavigation`；顶栏与侧栏共用的用户菜单统一为 `UserMenu`，由 `variant`
+决定外壳形态，路由面包屑使用 `RouteBreadcrumb`。不再保留
 `DashboardSidebar`、`DashboardSiteHeader`、`DashboardBreadcrumb` 这类既不属于某套
 布局、又看不出渲染表面的旧名字，也不为旧名字提供兼容导出。
 
@@ -240,11 +240,11 @@ sidebar、header 与导航片段使用 `ManageSidebar`、`ManageHeader`、
 | B7 | 大数据列表默认最近 7 天、单次最多 30 天、不支持到时分秒；预设「最近 7 天 / 30 天」 | `utils/date-range`、`FilterBar` 日期编辑器 |
 | B8 | 统一骨架加载，禁止「加载中…」纯文字占位 | `LoadingSkeleton` |
 | B9 | 自身 ID 灰色可复制；引用 ID 彩色可交互；超长 ID 一律截断 | `IdCell`、`EntityReference`、`toShortId` |
-| B10 | 图表图例可点击切换；hover 显示系列名；分类色用 `--chart-cat-*`，**不跟随产品色板与明暗主题** | `ChartCard`、图表套件 |
-| B11 | 单层卡片表面：12px 外圆角、1px 真实边框、极轻环境阴影、44px 标题条。外圆角、边框、阴影与溢出裁切只能由 `SurfaceCardShell` 持有；`SurfaceCardHeader` / `SurfaceCardBody` 用 `contentInset` 生成 8px 接缝和内容面顶部圆角，不得让页面自行拼装。表格、图表、甘特图必须共用这套基础组件，不得各自拼头部、内容面或使用 `clip-path` 伪造圆角 | `SurfaceCard` / `ChartCard` / `DataTable` / `GanttChart` |
+| B10 | 图表图例可点击切换；hover 显示系列名；分类色用 `--chart-cat-*`，**不跟随产品色板与明暗主题** | `SurfaceCard`、图表套件 |
+| B11 | 单层卡片表面：12px 外圆角、1px 真实边框、极轻环境阴影、44px 标题条。外圆角、边框、阴影与溢出裁切只能由 `SurfaceCardShell` 持有；`SurfaceCardHeader` / `SurfaceCardBody` 用 `contentInset` 生成 8px 接缝和内容面顶部圆角，不得让页面自行拼装。普通、图表与可折叠分区统一由 `surface-card` 模块提供，表格与甘特图也必须共用这套基础组件 | `SurfaceCard` / `CollapsibleSurface` / `DataTable` / `GanttChart` |
 | B12 | 复杂详情页用侧边导航，横向 Tabs 只用于简单分类切换 | 页面布局 |
 | B13 | 弹窗统一 header / body / footer 与宽度 token，禁止内容顶边 | `FormDialog` |
-| B14 | 本地搜索统一用 `fuse.js`，并为名称类字段配置更高权重 | `DataTable` 本地筛选、`SearchableSelect` |
+| B14 | 本地搜索统一用 `fuse.js`，并为名称类字段配置更高权重 | `DataTable` 本地筛选、`SearchableSelect` 模块（含单选与多选） |
 | B15 | 表格筛选工具条与 44px `SurfaceCardHeader` 保持同一固定高度，不因输入框或按钮撑高；标题条里的 Button、Input、SelectTrigger、combobox 由槽位统一收敛到 26px，业务页面禁止用上下 padding、负外边距或逐个 `size` / `h-7` 伪造居中与尺寸，并保证并排卡片标题条对齐 | `DataTable`、`SurfaceCardHeader`、`--control-card-head` |
 | B16 | 弹出层内的选项宽度必须服从内容区，禁止固定宽度越过 popover padding；hover / focus 背景只能在内容区内 | `FilterBar`、所有 popover/select 选项 |
 | B17 | 页面级的新建、添加、导入、导出、刷新等操作必须放在页面工具行，禁止塞进表格头：管理端使用 `ManageContent.toolbar`，用户工作台使用 `WorkspacePageActions` 渲染到面包屑同行右侧。`DataTable.toolbar` 只承载列设置、局部搜索、批量选择等表格级工具 | `ManageContent`、`WorkspacePageActions`、`DataTable` |
@@ -258,11 +258,11 @@ sidebar、header 与导航片段使用 `ManageSidebar`、`ManageHeader`、
 | B24 | 桌面端筛选条件保持单行；放不下的条件必须按原顺序收进末尾「更多」菜单，菜单内仍可查看摘要、编辑和移除。移动端统一收成一个带已启用数量的「筛选项」入口，打开弹窗后集中完成条件选择、编辑、单项清除和清除全部，点「完成」关闭并保留当前 route search。禁止把隐藏条件只藏在横向滚动区里，也不得让条件把页面动作挤出可见区域。用于测量 chip 宽度的隐藏副本必须裁切在 1px 测量盒内，不得参与文档滚动宽度，窄屏不得产生页面横向溢出 | `FilterBar` |
 | B25 | 用户态与管理态只使用两套业务布局：管理端 `/manage/*` 用 `ManageLayout`，登录后的用户工作区用 `WorkspaceLayout`；公开站点与认证入口使用应用自带的轻量壳。页面不得重复嵌套顶层布局 | `WorkspaceLayout`、`ManageLayout` |
 | B26 | 用户工作台外壳在内容区左右和底部留小边距，顶部直接贴合导航带，并自带一张 12px 圆角内容卡；导航带与内容卡之间不得再留外层空白。业务页面不得再包整页圆角外框。活动、项目、用量等独立模块使用 `SurfaceCard`，但模块内部不得再嵌套同权重卡片 | `WorkspaceLayout`、`SurfaceCard` |
-| B27 | 公共组件命名必须写明所在表面与职责。布局专属组件统一使用 `Manage*` / `Workspace*` 前缀；顶栏、侧栏、面包屑等跨布局组件按所在表面命名，不再使用脱离壳层归属的 `Dashboard*`。用户菜单区分顶栏 / 侧栏形态，导航链接统一使用 `NavigationLink` 契约；禁止继续新增 `NavMain`、`NavUser`、`UserNav` 这类脱离壳层和角色的简称 | `ManageSidebarNavigation`、`HeaderUserMenu`、`ManageSidebarUserMenu`、`RouteBreadcrumb`、`NavigationLink` |
+| B27 | 公共组件命名必须写明职责，同一职责的形态差异合并进一个模块，不再按表面复制第二套实现。布局专属组件统一使用 `Manage*` / `Workspace*` 前缀；顶栏与侧栏用户菜单统一使用 `UserMenu` 的 `variant`，导航链接统一使用 `NavigationLink` 契约；禁止继续新增 `NavMain`、`NavUser`、`UserNav` 这类脱离职责的简称 | `ManageSidebarNavigation`、`UserMenu`、`RouteBreadcrumb`、`NavigationLink` |
 | B28 | 一张卡片只有一个 head：搜索、筛选等随内容变化的控件放进 `SurfaceCard.toolbar`，不得在内容面顶部另拼一条带分隔线的伪 head。当前路由标题由壳的面包屑统一承载，卡片标题只描述模块，禁止重复当前页面标题；只有一段内容且不需要模块标题时，`SurfaceCard` 不渲染空标题条。`DataTable` 自身就是完整表面，禁止再套一层 `SurfaceCard`；局部搜索与列设置等右对齐。标题条里的 Button、Input、SelectTrigger、combobox 及 icon 按钮由 `surface-card-header` 槽位自动收敛到 26px 和 14px 图标，页面不逐个手调 `size`、`h-7` 或字号 | `SurfaceCard`、`DataTable`、`styles.css` 槽位样式、`--control-card-head` |
 | B29 | 登录后工作台的导航链接必须走路由：壳默认使用 `RouterNavigationLink`（有路由内核时 SPA 接管），按语言前缀等业务约定需要时由应用注入自己的链接组件；不得让产品导航退化成整页刷新的普通 `<a>` | `RouterNavigationLink`、`WorkspaceLayout` |
 | B30 | 用户中心一级导航只承载稳定大类（如账号、组织），同一业务域内的概览、安全、偏好、API Key、API Secret、邀请收敛为二级菜单。二级菜单放在内容卡内部，不增加新的一级 tab，也不恢复应用级侧栏 | `WorkspaceLayout`、`AccountSectionNavigation` |
-| B31 | 管理后台入口由 auth 的 `hasManagePermission` 统一判定，`HeaderUserMenu` / `ManageSidebarUserMenu` 内部组装入口，固定文案与 `/manage` 跳转，排在普通菜单项之后、退出登录之前；入口组件不对外导出，也不得为入口单独配置 icon、label、href，业务菜单不手写 anyOf 权限列表 | `hasManagePermission`、`HeaderUserMenu`、`ManageSidebarUserMenu` |
+| B31 | 管理后台入口由 auth 的 `hasManagePermission` 统一判定，`UserMenu` 内部组装入口，固定文案与 `/manage` 跳转，排在普通菜单项之后、退出登录之前；入口组件不对外导出，也不得为入口单独配置 icon、label、href，业务菜单不手写 anyOf 权限列表 | `hasManagePermission`、`UserMenu` |
 | B32 | 表格多选由 `DataTable.selection` 内置首列复选框，选择状态由业务受控；表头全选只作用于当前筛选后的可选行，支持 indeterminate 与 `isRowSelectable`，批量操作放 `DataTable.toolbar`。窄屏横向滚动使用零高度 overlay 滑块，不占布局、不出现原生白色轨道 | `DataTable`、`DataTableSelection` |
 | B33 | 引用详情需要跳转等前置动作时使用 `EntityReference.leadingActions`，固定在详情弹层底部左侧；不要复制一层引用标签或在表格单元格里另塞操作按钮 | `EntityReference`、`ReferenceTag` |
 | B34 | 接口的查询条件在页面上必须有对应的 `FilterBar` 条件，字段名与服务端契约保持一致；服务端按字段过滤时，不得用只过滤当前结果集的 `DataTable.searchable` 代替。参数为空即不筛选，条件 chip 只在该字段有值时出现。列表接口没有查询参数时，才允许 `DataTable.searchable` 作为纯本地检索 | `FilterBar`、`DataTable`、路由 search |
@@ -276,12 +276,12 @@ sidebar、header 与导航片段使用 `ManageSidebar`、`ManageHeader`、
 | --- | --- |
 | 页面壳 | `WorkspaceLayout`（登录后用户工作区）、`ManageLayout`（管理端） |
 | 页面动作 | `WorkspacePageActions`（用户工作台页面级动作）、`ManageContent.toolbar`（管理端页面级动作） |
-| 导航 | `ManageSidebar`（管理端侧栏，固定品牌区与用户菜单位置）、`ManageHeader`（管理端顶栏）、`ManageSidebarNavigation`（侧栏主导航）、`HeaderUserMenu`（顶栏用户菜单，内部含管理入口）、`ManageSidebarUserMenu`（侧栏用户菜单，内部含管理入口）、`RouteBreadcrumb`（路由面包屑）、`NavigationLink`（自定义链接契约） |
-| 表面 | `SurfaceCard`、`Card`、`Stat` / `StatGroup` |
+| 导航 | `ManageSidebar`（管理端侧栏，固定品牌区与用户菜单位置）、`ManageHeader`（管理端顶栏）、`ManageSidebarNavigation`（侧栏主导航）、`UserMenu`（`variant: 'header' | 'sidebar'`，内部含管理入口）、`RouteBreadcrumb`（路由面包屑）、`NavigationLink`（自定义链接契约） |
+| 表面 | `SurfaceCard`、`CollapsibleSurface`、`Stat` / `StatGroup` |
 | 字段 | `DescriptionList`（`pockets` 浅底块、`board` 连体棋盘、`label-strips` 左标签横条、`value-first` 大值小标签） |
 | 列表 | `DataTable`（含统计页脚、列设置、拖拽、内置多选与 overlay 横向滚动条）、`DataTableSelection`、`Pagination`、`ListActions`、`ResponsiveActionButton` |
 | 筛选 | `FilterBar`、`DateRangePicker`、`SearchableSelect`、`UserSearch` |
-| 图表 | `ChartCard`、`GanttChart` |
+| 图表 | `SurfaceCard` 承载的图表套件、`GanttChart` |
 | 标识 | `IdCell`、`EntityReference`（含 `leadingActions`）、`ReferenceTag`、`Badge`、`StatusText` |
 | 反馈 | `ErrorDetails`（`{...}` 错误详情）、`LoadingSkeleton`、`PageState`、内核内置 toast（`useCore().toaster`） |
 | 编辑 | `FormDialog`、`CodeBlock`、`JsonView`、`JsonValueTag`、`JsonSchemaEditor`、`PhoneNumberField` |
