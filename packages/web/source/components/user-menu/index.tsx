@@ -169,8 +169,10 @@ function UserMenuContent(props: UserMenuContentProps) {
       <DropdownMenuLabel className={mergeClassNames('font-normal', variant === 'sidebar' && 'p-0')}>
         <div
           className={mergeClassNames(
-            'flex items-center gap-2 text-left',
-            variant === 'header' ? 'flex-col gap-0.5' : 'px-1 py-1.5 text-sm',
+            'flex gap-2 text-left',
+            variant === 'header'
+              ? 'flex-col items-start gap-0.5'
+              : 'items-center px-1 py-1.5 text-sm',
           )}
         >
           {variant === 'sidebar' && (
@@ -308,7 +310,7 @@ export function UserMenu(props: UserMenuProps) {
           className="relative rounded-full p-0"
           aria-label={user.name}
         >
-          <UserMenuAvatar user={user} initial={initial} className="size-(--control-sm)" />
+          <UserMenuAvatar user={user} initial={initial} className="size-6" />
         </Button>
       </DropdownMenuTrigger>
       {content}

@@ -117,6 +117,20 @@ describe('UserMenu header variant', () => {
     expect(screen.queryByText('zhangsan@example.com')).not.toBeInTheDocument()
   })
 
+  it('顶栏头像使用 24px 紧凑尺寸，菜单头部左对齐', () => {
+    render(<UserMenu variant="header" user={user} onSignOut={() => {}} />)
+    const trigger = screen.getByRole('button', { name: '张三' })
+    const avatar = trigger.querySelector('[data-slot="avatar"]')
+
+    expect(avatar).toHaveClass('size-6')
+    expect(avatar).not.toHaveClass('size-(--control-sm)')
+
+    openMenu(trigger)
+    const headerRow = screen.getByText('张三').parentElement?.parentElement
+    expect(headerRow).toHaveClass('flex-col', 'items-start')
+    expect(headerRow).not.toHaveClass('items-center')
+  })
+
   it('有 href 的菜单项用 linkComponent 渲染，点击同时触发 onSelect', () => {
     const onSelect = vi.fn()
     const tos: string[] = []
