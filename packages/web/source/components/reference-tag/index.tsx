@@ -156,7 +156,7 @@ export function ReferenceTag(props: ReferenceTagProps) {
         >
           {content}
           <ChevronDownIcon
-            className="size-3 shrink-0 opacity-45 transition-transform group-data-[state=open]:rotate-180"
+            className="size-3 shrink-0 opacity-45 transition-transform duration-(--motion-base) ease-(--ease-out) group-data-[state=open]:rotate-180 motion-reduce:transition-none"
             aria-hidden="true"
           />
         </button>

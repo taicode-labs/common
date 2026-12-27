@@ -181,7 +181,9 @@
   /* Motion */
   --motion-fast: 150ms;
   --motion-base: 200ms;
+  --motion-slow: 320ms;
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
 
   /* shadcn compatibility aliases */
   --background: var(--cf-canvas);

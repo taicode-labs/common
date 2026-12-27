@@ -38,7 +38,9 @@ export function ThemeSwitcher(props: ThemeSwitcherProps) {
       aria-label={label}
       title={label}
     >
-      {resolvedTheme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
+      {resolvedTheme === 'dark'
+        ? <Sun className="size-4 animate-in fade-in-0 zoom-in-75 duration-(--motion-fast) ease-(--ease-standard) motion-reduce:animate-none" />
+        : <Moon className="size-4 animate-in fade-in-0 zoom-in-75 duration-(--motion-fast) ease-(--ease-standard) motion-reduce:animate-none" />}
     </Button>
   )
 }

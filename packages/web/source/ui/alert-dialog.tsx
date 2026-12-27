@@ -41,7 +41,7 @@ function AlertDialogOverlay(params: React.ComponentProps<typeof AlertDialogPrimi
   return (
     <AlertDialogPrimitive.Overlay
       data-slot="alert-dialog-overlay"
-      className={mergeClassNames('data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 bg-black/10 duration-100 supports-backdrop-filter:backdrop-blur-xs fixed inset-0 z-50', className)}
+      className={mergeClassNames('data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 bg-black/10 duration-(--motion-fast) ease-(--ease-standard) motion-reduce:animate-none supports-backdrop-filter:backdrop-blur-xs fixed inset-0 z-50', className)}
       {...props}
     />
   )
@@ -67,7 +67,7 @@ function AlertDialogContent(params: React.ComponentProps<typeof AlertDialogPrimi
         className={mergeClassNames(
           // 与 DialogContent 共用同一套外框：灰色 6px 边框 + 白色内面板，
           // 确认框不再另起一种居中白卡样式。
-          'data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 data-closed:zoom-out-95 data-open:zoom-in-95 fixed inset-x-0 bottom-0 z-50 flex max-h-[85dvh] w-full max-w-none flex-col p-0 text-ui-md duration-(--motion-fast) outline-none sm:top-16 sm:bottom-auto sm:left-1/2 sm:max-h-[calc(100dvh-5rem)] sm:w-[calc(100%-2rem)] sm:max-w-md sm:-translate-x-1/2 group/alert-dialog-content',
+          'data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 data-closed:zoom-out-95 data-open:zoom-in-95 fixed inset-x-0 bottom-0 z-50 flex max-h-[85dvh] w-full max-w-none flex-col p-0 text-ui-md duration-(--motion-fast) ease-(--ease-standard) motion-reduce:animate-none outline-none sm:top-16 sm:bottom-auto sm:left-1/2 sm:max-h-[calc(100dvh-5rem)] sm:w-[calc(100%-2rem)] sm:max-w-md sm:-translate-x-1/2 group/alert-dialog-content',
           className
         )}
         {...props}

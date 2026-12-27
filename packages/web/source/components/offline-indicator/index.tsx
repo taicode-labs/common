@@ -22,7 +22,7 @@ export function OfflineIndicator() {
   return (
     <div
       role="status"
-      className="fixed top-0 left-0 right-0 z-50 bg-yellow-500 px-4 py-2 text-center text-sm font-medium text-black shadow-lg"
+      className="fixed top-0 left-0 right-0 z-50 bg-yellow-500 px-4 py-2 text-center text-sm font-medium text-black shadow-lg animate-in fade-in-0 slide-in-from-top-2 duration-(--motion-base) ease-(--ease-standard) motion-reduce:animate-none"
     >
       <div className="flex items-center justify-center gap-2">
         <WifiOffIcon className="size-4 shrink-0" aria-hidden="true" />

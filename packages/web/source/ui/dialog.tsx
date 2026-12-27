@@ -49,7 +49,7 @@ function DialogOverlay(params: React.ComponentProps<typeof DialogPrimitive.Overl
   return (
     <DialogPrimitive.Overlay
       data-slot="dialog-overlay"
-      className={mergeClassNames('data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 bg-(--cf-scrim) duration-150 fixed inset-0 isolate z-50', className)}
+      className={mergeClassNames('data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 bg-(--cf-scrim) duration-(--motion-fast) ease-(--ease-standard) motion-reduce:animate-none fixed inset-0 isolate z-50', className)}
       {...props}
     />
   )
@@ -72,7 +72,7 @@ function DialogContent(params: React.ComponentProps<typeof DialogPrimitive.Conte
       <DialogPrimitive.Content
         data-slot="dialog-content"
         className={mergeClassNames(
-          'text-card-foreground data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 data-closed:zoom-out-95 data-open:zoom-in-95 fixed inset-x-0 bottom-0 z-50 flex max-h-[85dvh] w-full max-w-none flex-col p-0 text-ui-md duration-(--motion-fast) outline-none sm:top-16 sm:bottom-auto sm:left-1/2 sm:max-h-[calc(100dvh-5rem)] sm:w-full sm:max-w-md sm:-translate-x-1/2',
+          'text-card-foreground data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 data-closed:zoom-out-95 data-open:zoom-in-95 fixed inset-x-0 bottom-0 z-50 flex max-h-[85dvh] w-full max-w-none flex-col p-0 text-ui-md duration-(--motion-fast) ease-(--ease-standard) motion-reduce:animate-none outline-none sm:top-16 sm:bottom-auto sm:left-1/2 sm:max-h-[calc(100dvh-5rem)] sm:w-full sm:max-w-md sm:-translate-x-1/2',
           className
         )}
         {...props}

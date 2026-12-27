@@ -135,7 +135,7 @@ export const CollapsibleSurface = forwardRef<HTMLElement, CollapsibleSurfaceProp
               >
                 <ChevronRightIcon
                   className={mergeClassNames(
-                    'size-4 transition-transform duration-(--motion-base) ease-(--ease-standard) motion-reduce:transition-none',
+                    'size-4 transition-transform duration-(--motion-base) ease-(--ease-out) motion-reduce:transition-none',
                     open && 'rotate-90',
                   )}
                   aria-hidden="true"
@@ -155,7 +155,7 @@ export const CollapsibleSurface = forwardRef<HTMLElement, CollapsibleSurfaceProp
           data-slot="collapsible-surface-content"
           data-state={open ? 'open' : 'closed'}
           className={mergeClassNames(
-            'grid min-h-0 -mt-2 overflow-hidden pt-2 transition-[grid-template-rows,opacity] duration-[280ms] ease-(--ease-standard) motion-reduce:transition-none',
+            'grid min-h-0 -mt-2 overflow-hidden pt-2 transition-[grid-template-rows,opacity] duration-(--motion-slow) ease-(--ease-out) will-change-[grid-template-rows,opacity] motion-reduce:transition-none',
             open
               ? 'grid-rows-[1fr] opacity-100'
               : 'pointer-events-none grid-rows-[0fr] opacity-0',
@@ -164,7 +164,7 @@ export const CollapsibleSurface = forwardRef<HTMLElement, CollapsibleSurfaceProp
           <div
             data-slot="collapsible-surface-content-inner"
             className={mergeClassNames(
-              'min-h-0 transition-transform duration-[240ms] ease-(--ease-standard) motion-reduce:transition-none',
+              'min-h-0 transition-transform duration-(--motion-slow) ease-(--ease-out) will-change-transform motion-reduce:transition-none',
               open ? 'translate-y-0' : '-translate-y-1.5',
             )}
           >

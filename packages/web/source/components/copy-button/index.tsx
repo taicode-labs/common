@@ -54,8 +54,8 @@ export function CopyButton(props: CopyButtonProps) {
       }}
     >
       {copied
-        ? <CheckIcon className="size-4" aria-hidden="true" />
-        : <CopyIcon className="size-4" aria-hidden="true" />}
+        ? <CheckIcon className="size-4 animate-in fade-in-0 zoom-in-75 duration-(--motion-fast) ease-(--ease-standard) motion-reduce:animate-none" aria-hidden="true" />
+        : <CopyIcon className="size-4 animate-in fade-in-0 zoom-in-75 duration-(--motion-fast) ease-(--ease-standard) motion-reduce:animate-none" aria-hidden="true" />}
       {!iconOnly && (
         children ?? (copied ? (copiedLabel ?? t('copied')) : (label ?? t('copy')))
       )}

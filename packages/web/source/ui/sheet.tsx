@@ -60,7 +60,7 @@ function SheetOverlay(params: React.ComponentProps<typeof SheetPrimitive.Overlay
   return (
     <SheetPrimitive.Overlay
       data-slot="sheet-overlay"
-      className={mergeClassNames("data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 bg-black/20 duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0 fixed inset-0 z-50", className)}
+      className={mergeClassNames("data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 bg-black/20 duration-(--motion-fast) ease-(--ease-standard) motion-reduce:animate-none data-ending-style:opacity-0 data-starting-style:opacity-0 fixed inset-0 z-50", className)}
       {...props}
     />
   )
