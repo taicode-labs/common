@@ -301,8 +301,8 @@ describe('DataTable empty state', () => {
       />,
     )
 
-    const placeholder = container.querySelector('[data-slot="empty-placeholder"]')
-    const view = container.querySelector('[data-slot="empty-view"]')
+    const placeholder = container.querySelector<HTMLElement>('[data-slot="empty-placeholder"]')
+    const view = container.querySelector<HTMLElement>('[data-slot="empty-view"]')
     expect(placeholder).toHaveAttribute('data-variant', 'inline')
     expect(placeholder).not.toHaveClass('surface-card')
     expect(placeholder).toContainElement(view)
