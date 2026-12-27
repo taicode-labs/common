@@ -615,16 +615,6 @@ html.dark[data-palette="neutral"] {
     font-size: var(--type-ui-xs);
   }
 
-  /*
-   * Empty 独立使用时是一张页面状态卡；放进 SurfaceCard 内容面后它就是这块面的
-   * 空态内容，不再保留第二层圆角、底色和阴影。
-   */
-  [data-slot="surface-card-body"] [data-slot="empty"] {
-    border-radius: 0;
-    background: transparent;
-    box-shadow: none;
-  }
-
   /* 登录等待态：每次真实轮询触发一次扫描，而不是与后端无关的循环动画 */
   .ui-poll-track::after {
     content: "";

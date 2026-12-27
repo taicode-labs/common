@@ -17,6 +17,8 @@ import { Checkbox } from '../../ui/checkbox.js'
 import { Input } from '../../ui/input.js'
 import { Popover, PopoverContent, PopoverTrigger } from '../../ui/popover.js'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js'
+import { EmptyPlaceholder } from '../empty-placeholder.js'
+import { EmptyView } from '../empty-view.js'
 import { SurfaceCardBody, SurfaceCardHeader, SurfaceCardShell } from '../surface-card/index.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 import { useTranslate } from '../../core/builtin/i18n/use-translate.js'
@@ -173,6 +175,7 @@ export interface DataTableProps<T> {
   /** 文案覆盖；不传时使用组件自带语言包 */
   readonly labels?: Partial<DataTableLabels>
   readonly loading?: boolean
+  /** 空态内容，通常是 `<EmptyView />`；表格自己负责外层占位，不要在内部再包 `EmptyPlaceholder` */
   readonly empty?: ReactNode
   /**
    * 表格级工具（批量操作、局部动作等）。
@@ -200,8 +203,6 @@ export interface DataTableProps<T> {
   readonly onSortChange?: (sort: DataTableSort | null) => void
   readonly skeletonRows?: number
   readonly className?: string
-  /** 空状态已处在卡片内部时使用 compact，去掉 PageState 自带的卡片外观 */
-  readonly emptyVariant?: 'default' | 'compact'
   /** 没有自定义 footer 时，是否自动渲染统一的条数统计 */
   readonly showSummary?: boolean
   /** 统计里的总数；默认取当前 rows 数量，外部已过滤时可用它保留全量总数 */
@@ -347,7 +348,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
     storageKeyPrefix,
     labels: labelsProp,
     loading = false,
-    empty = null,
+    empty,
     toolbar,
     footer,
     searchable = true,
@@ -356,7 +357,6 @@ export function DataTable<T>(props: DataTableProps<T>) {
     onSortChange,
     skeletonRows = 6,
     className,
-    emptyVariant = 'compact',
     showSummary = true,
     summaryTotal,
     selection,
@@ -1164,14 +1164,12 @@ export function DataTable<T>(props: DataTableProps<T>) {
         )}
         </Table>
         {isEmpty && (
-          <div data-slot="table-empty" className="flex min-h-60 items-center justify-center px-4 py-10">
-            {rows.length === 0 ? (
-              emptyVariant === 'compact' && empty !== null
-                ? <div className="w-full [&>div]:min-h-0">{empty}</div>
-                : empty
-            ) : (
-              <p className="text-center text-ui-sm text-muted-foreground">{labels.noResult}</p>
-            )}
+          <div data-slot="table-empty">
+            <EmptyPlaceholder>
+              {rows.length === 0
+                ? (empty ?? <EmptyView title={labels.noResult} />)
+                : <EmptyView title={labels.noResult} />}
+            </EmptyPlaceholder>
           </div>
         )}
         {hScroll.needed && (

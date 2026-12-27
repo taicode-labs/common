@@ -2,8 +2,9 @@ import type { ReactNode } from 'react'
 import { RefreshCwIcon } from 'lucide-react'
 
 import { ErrorDetails } from '../../components/error-details/index.js'
+import { EmptyPlaceholder } from '../../components/empty-placeholder.js'
+import { EmptyView } from '../../components/empty-view.js'
 import { SkeletonCards } from '../../components/loading-skeleton/index.js'
-import { PageState } from '../../components/page-state.js'
 import { useTranslate } from '../../core/builtin/i18n/use-translate.js'
 import { Button } from '../../ui/button.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
@@ -70,17 +71,18 @@ export function SystemConfigContent(props: SystemConfigContentProps) {
 
   if (empty) {
     return (
-      <PageState
-        status="empty"
-        title={texts?.emptyTitle ?? t('emptyTitle')}
-        description={texts?.emptyDescription ?? t('emptyDescription')}
-        action={onRefresh === undefined ? undefined : {
-          label: refreshLabel,
-          onClick: onRefresh,
-          variant: 'outline',
-          icon: <RefreshCwIcon />,
-        }}
-      />
+      <EmptyPlaceholder variant="page" className={className}>
+        <EmptyView
+          title={texts?.emptyTitle ?? t('emptyTitle')}
+          description={texts?.emptyDescription ?? t('emptyDescription')}
+          action={onRefresh === undefined ? undefined : {
+            label: refreshLabel,
+            onClick: onRefresh,
+            variant: 'outline',
+            icon: <RefreshCwIcon />,
+          }}
+        />
+      </EmptyPlaceholder>
     )
   }
 

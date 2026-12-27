@@ -269,6 +269,7 @@ sidebar、header 与导航片段使用 `ManageSidebar`、`ManageHeader`、
 | B32 | 表格多选由 `DataTable.selection` 内置首列复选框，选择状态由业务受控；表头全选只作用于当前筛选后的可选行，支持 indeterminate 与 `isRowSelectable`，批量操作放 `DataTable.toolbar`。窄屏横向滚动使用零高度 overlay 滑块，不占布局、不出现原生白色轨道 | `DataTable`、`DataTableSelection` |
 | B33 | 引用详情需要跳转等前置动作时使用 `EntityReference.leadingActions`，固定在详情弹层底部左侧；不要复制一层引用标签或在表格单元格里另塞操作按钮 | `EntityReference`、`ReferenceTag` |
 | B34 | 接口的查询条件在页面上必须有对应的 `FilterBar` 条件，字段名与服务端契约保持一致；服务端按字段过滤时，不得用只过滤当前结果集的 `DataTable.searchable` 代替。参数为空即不筛选，条件 chip 只在该字段有值时出现。列表接口没有查询参数时，才允许 `DataTable.searchable` 作为纯本地检索 | `FilterBar`、`DataTable`、路由 search |
+| B35 | 空状态拆成占位与内容两层：`EmptyPlaceholder` 只负责区域、尺寸和表面归属，`inline` 不绘制背景/圆角/阴影，`page` 由 `SurfaceCardShell` 提供唯一卡片表面；`EmptyView` 只负责图标、标题、说明与下一步动作，本身不持有卡片外观。`DataTable` 已内置 `inline` 占位，调用方只需在 `empty` 中传 `EmptyView`，禁止再用全局 CSS 或子选择器剥离第二层卡片 | `EmptyPlaceholder`、`EmptyView`、`DataTable`、`SurfaceCardShell` |
 
 ## 十一、组件清单
 
@@ -286,7 +287,7 @@ sidebar、header 与导航片段使用 `ManageSidebar`、`ManageHeader`、
 | 筛选 | `FilterBar`、`DateRangePicker`、`SearchableSelect`、`UserSearch` |
 | 图表 | `SurfaceCard` 承载的图表套件、`GanttChart` |
 | 标识 | `IdCell`、`EntityReference`（含 `leadingActions`）、`ReferenceTag`、`Badge`、`StatusText` |
-| 反馈 | `ErrorDetails`（`{...}` 错误详情）、`LoadingSkeleton`、`PageState`、内核内置 toast（`useCore().toaster`） |
+| 反馈 | `ErrorDetails`（`{...}` 错误详情）、`LoadingSkeleton`、`EmptyPlaceholder` + `EmptyView`、内核内置 toast（`useCore().toaster`） |
 | 编辑 | `FormDialog`、`CodeBlock`、`JsonView`、`JsonValueTag`、`JsonSchemaEditor`、`PhoneNumberField` |
 | 主题 | `ThemeSwitcher`、`ColorThemeSwitcher` |
 

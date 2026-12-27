@@ -4,6 +4,7 @@ import { useState, type ReactNode } from 'react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { DataTable, type DataTableColumn } from './data-table.js'
+import { EmptyView } from '../empty-view.js'
 
 interface Row {
   readonly id: string
@@ -285,5 +286,26 @@ describe('DataTable custom rows', () => {
 
     expect(screen.getByTestId('row-user-1')).toBeInTheDocument()
     expect(screen.getByTestId('controlled-row')).toBeInTheDocument()
+  })
+})
+
+describe('DataTable empty state', () => {
+  it('在表格表面内使用 inline 占位承接 EmptyView，不生成第二层卡片', () => {
+    const { container } = render(
+      <DataTable
+        columns={columns}
+        rows={[]}
+        rowKey={row => row.id}
+        storageKey="test.empty-state"
+        empty={<EmptyView title="暂无记录" description="创建一条记录后会出现在这里。" />}
+      />,
+    )
+
+    const placeholder = container.querySelector('[data-slot="empty-placeholder"]')
+    const view = container.querySelector('[data-slot="empty-view"]')
+    expect(placeholder).toHaveAttribute('data-variant', 'inline')
+    expect(placeholder).not.toHaveClass('surface-card')
+    expect(placeholder).toContainElement(view)
+    expect(screen.getByText('暂无记录')).toBeInTheDocument()
   })
 })

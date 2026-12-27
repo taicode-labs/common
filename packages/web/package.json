@@ -1,6 +1,6 @@
 {
   "name": "@taicode/common-web",
-  "version": "4.0.0-beta.151",
+  "version": "4.0.0-beta.152",
   "author": "Alain",
   "license": "ISC",
   "description": "",
@@ -66,6 +66,14 @@
     "./components/description-list": {
       "types": "./output/components/description-list/index.d.ts",
       "default": "./output/components/description-list/index.js"
+    },
+    "./components/empty-placeholder": {
+      "types": "./output/components/empty-placeholder.d.ts",
+      "default": "./output/components/empty-placeholder.js"
+    },
+    "./components/empty-view": {
+      "types": "./output/components/empty-view.d.ts",
+      "default": "./output/components/empty-view.js"
     },
     "./components/error-details": {
       "types": "./output/components/error-details/index.d.ts",
@@ -154,10 +162,6 @@
     "./components/pagination": {
       "types": "./output/components/pagination/index.d.ts",
       "default": "./output/components/pagination/index.js"
-    },
-    "./components/page-state": {
-      "types": "./output/components/page-state.d.ts",
-      "default": "./output/components/page-state.js"
     },
     "./components/phone-number-field": {
       "types": "./output/components/phone-number-field/index.d.ts",
