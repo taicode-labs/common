@@ -17,15 +17,11 @@ describe('SurfaceCard', () => {
     const body = screen.getByText('内容').parentElement
 
     expect(shell).toHaveClass('surface-card', 'overflow-hidden')
-    expect(header).toHaveClass('h-11', 'pb-2')
+    expect(header).toHaveClass('h-11', 'pb-2', '-mb-2')
     expect(header).not.toHaveClass('rounded-t-(--radius-ui-lg)')
     expect(body).toHaveClass('bg-card')
-    expect(body).toHaveClass(
-      '-mt-2',
-      'rounded-t-(--radius-ui-lg)',
-      'border-t',
-      'pt-4',
-    )
+    expect(body).toHaveClass('rounded-t-(--radius-ui-lg)', 'border-t', 'pt-4')
+    expect(body).not.toHaveClass('-mt-2')
     expect(body).not.toHaveClass('rounded-b-(--radius-ui-lg)')
   })
 

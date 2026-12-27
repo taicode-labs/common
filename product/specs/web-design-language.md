@@ -167,12 +167,15 @@ sidebar、header 与导航片段使用 `ManageSidebar`、`ManageHeader`、
 - `.surface-card` 是唯一外壳：`background: var(--cf-surface)`、1px
   `var(--cf-line-overlay)` 真边框、`--radius-ui-lg`（12px）圆角、
   `0 1px 2px rgb(0 0 0 / 5%)` 环境阴影（暗色下加深到 35%）。
-- `SurfaceCardHeader` 固定 44px 高、背景 `--cf-surface-elevated`、`px-4`。它同时是
+- `SurfaceCardHeader` 固定 44px 高、背景 `--cf-surface-elevated`、`px-4`。使用
+  `contentInset` 时底部预留 8px 并用 `-mb-2` 收回布局占位：标题条可见高度始终为
+  36px，内容在可见区域内垂直居中，背景仍向下延伸 8px 作为接缝底色。它同时是
   基础控件的尺寸槽位：Button、Input、SelectTrigger、combobox 放进标题条后自动收敛
   到 `--control-card-head`（26px），页面不再逐个传 `size` 或 `h-7`。
-- `SurfaceCardBody` 使用 `contentInset` 时：上边框、`-mt-2` 叠压、顶部
-  `rounded-t-(--radius-ui-lg)`、`px-4 pb-4 pt-2`，并带 1px 级 micro 阴影，形成
-  「内容面嵌进标题条」的接缝。
+- `SurfaceCardBody` 使用 `contentInset` 时：上边框、顶部
+  `rounded-t-(--radius-ui-lg)`、`px-4 pb-4 pt-4`，并带 1px 级 micro 阴影。内容面
+  从标题条 36px 可见区域的下沿开始，由标题条延伸出的 8px 背景形成圆角接缝；不得
+  再用 Body 的负外边距参与布局，否则会改变标题条可见高度并造成文字位置抖动。
 - 业务页面不自行使用 `shadow-*`。边框由外壳直接绘制，避免 inset 内阴影被 Header/Body
   背景覆盖而出现断线；也不得使用 `clip-path` 或叠层伪造圆角。
 - 分隔线用 `border-b` / `border-t`，只画在真正的分界处，不要给每行都画框。
@@ -241,7 +244,7 @@ sidebar、header 与导航片段使用 `ManageSidebar`、`ManageHeader`、
 | B8 | 统一骨架加载，禁止「加载中…」纯文字占位 | `LoadingSkeleton` |
 | B9 | 自身 ID 灰色可复制；引用 ID 彩色可交互；超长 ID 一律截断 | `IdCell`、`EntityReference`、`toShortId` |
 | B10 | 图表图例可点击切换；hover 显示系列名；分类色用 `--chart-cat-*`，**不跟随产品色板与明暗主题** | `SurfaceCard`、图表套件 |
-| B11 | 单层卡片表面：12px 外圆角、1px 真实边框、极轻环境阴影、44px 标题条。外圆角、边框、阴影与溢出裁切只能由 `SurfaceCardShell` 持有；`SurfaceCardHeader` / `SurfaceCardBody` 用 `contentInset` 生成 8px 接缝和内容面顶部圆角，不得让页面自行拼装。普通、图表与可折叠分区统一由 `surface-card` 模块提供，表格与甘特图也必须共用这套基础组件 | `SurfaceCard` / `CollapsibleSurface` / `DataTable` / `GanttChart` |
+| B11 | 单层卡片表面：12px 外圆角、1px 真实边框、极轻环境阴影、44px 标题条背景（可见布局高 36px + 8px 接缝底色）。外圆角、边框、阴影与溢出裁切只能由 `SurfaceCardShell` 持有；`SurfaceCardHeader` 用 `contentInset` 持有 8px 接缝，`SurfaceCardBody` 用 `contentInset` 生成内容面顶部圆角，不得让页面自行拼装或再用 Body 负外边距制造叠压。普通、图表与可折叠分区统一由 `surface-card` 模块提供，表格与甘特图也必须共用这套基础组件 | `SurfaceCard` / `CollapsibleSurface` / `DataTable` / `GanttChart` |
 | B12 | 复杂详情页用侧边导航，横向 Tabs 只用于简单分类切换 | 页面布局 |
 | B13 | 弹窗统一 header / body / footer 与宽度 token，禁止内容顶边 | `FormDialog` |
 | B14 | 本地搜索统一用 `fuse.js`，并为名称类字段配置更高权重 | `DataTable` 本地筛选、`SearchableSelect` 模块（含单选与多选） |
@@ -291,7 +294,7 @@ sidebar、header 与导航片段使用 `ManageSidebar`、`ManageHeader`、
 
 这一节是 B11、B15、B17、B21、B22 的实施说明，页面实现与本节冲突时以本节为准。
 
-1. **表面只有一个所有者。** `SurfaceCardShell` 负责外圆角、描边、环境阴影和裁切；`Header` 负责 44px 标题条与背景，`Body` 通过 `contentInset` 负责内容面顶部圆角、上分隔线、8px 接缝和内边距。不得在业务页面复制这些样式。
+1. **表面只有一个所有者。** `SurfaceCardShell` 负责外圆角、描边、环境阴影和裁切；`Header` 负责 44px 标题条背景、36px 可见布局和 8px 接缝，`Body` 通过 `contentInset` 负责内容面顶部圆角、上分隔线和内边距。不得在业务页面复制这些样式。
 2. **边框只能画一次。** `surface-card` 在外壳上绘制 1px 真实边框；Header/Body 的背景不得覆盖边框。不要用 `inset` 阴影模拟边框，也不要在业务侧再补 `ring` 或 `border`。
 3. **工具条保持固定节奏。** 卡片头固定 44px，内部控件靠 flex 对齐，不用增加头部高度、上下 padding 或负 margin 来“补视觉”。并排卡片的头部必须齐平。
 4. **页面操作在页面层。** 新建、添加、导入、导出、刷新、清理等动作，管理端进入 `ManageContent.toolbar`，用户工作台通过 `WorkspacePageActions` 进入面包屑同行右侧；列设置、局部搜索、批量选择等才留在 `DataTable.toolbar`。

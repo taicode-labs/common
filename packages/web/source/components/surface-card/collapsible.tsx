@@ -108,9 +108,9 @@ export const CollapsibleSurface = forwardRef<HTMLElement, CollapsibleSurfaceProp
         {...rest}
       >
         <SurfaceCardHeader
-          contentInset={open}
+          contentInset
           className={mergeClassNames(
-            'cursor-pointer transition-[padding] duration-(--motion-base) ease-(--ease-standard) motion-reduce:transition-none',
+            'cursor-pointer',
             headerClassName,
           )}
           onClick={handleHeaderClick}
@@ -144,8 +144,8 @@ export const CollapsibleSurface = forwardRef<HTMLElement, CollapsibleSurfaceProp
             )}
           />
         </SurfaceCardHeader>
-        {/* SurfaceCardBody 向上叠入标题条 8px 形成圆角接缝；外层需同步上移并预留空间，
-            同时承担唯一的裁切职责，内层只做位移动画，否则圆角会被裁掉。 */}
+        {/* 标题条用固定布局高度承载内容、用 44px 背景延伸出 8px 接缝；
+            内容区从接缝下沿开始，外层承担唯一的裁切职责。 */}
         <div
           ref={contentRef}
           id={contentId}
@@ -155,7 +155,7 @@ export const CollapsibleSurface = forwardRef<HTMLElement, CollapsibleSurfaceProp
           data-slot="collapsible-surface-content"
           data-state={open ? 'open' : 'closed'}
           className={mergeClassNames(
-            'grid min-h-0 -mt-2 overflow-hidden pt-2 transition-[grid-template-rows,opacity] duration-(--motion-slow) ease-(--ease-out) will-change-[grid-template-rows,opacity] motion-reduce:transition-none',
+            'grid min-h-0 overflow-hidden transition-[grid-template-rows,opacity] duration-(--motion-slow) ease-(--ease-out) will-change-[grid-template-rows,opacity] motion-reduce:transition-none',
             open
               ? 'grid-rows-[1fr] opacity-100'
               : 'pointer-events-none grid-rows-[0fr] opacity-0',
