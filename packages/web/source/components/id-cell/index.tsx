@@ -27,6 +27,8 @@ export interface IdCellProps {
   readonly detail?: ReferenceTagDetail
   readonly toneKey?: string
   readonly mono?: boolean
+  /** 常显复制图标，适合没有 hover 提示的移动端入口或低密度摘要 */
+  readonly showCopyIcon?: boolean
   readonly className?: string
   readonly onOpenChange?: (open: boolean) => void
 }
@@ -46,6 +48,7 @@ export function IdCell(props: IdCellProps) {
     detail,
     toneKey,
     mono = true,
+    showCopyIcon = false,
     className,
     onOpenChange,
   } = props
@@ -81,7 +84,13 @@ export function IdCell(props: IdCellProps) {
       <span className="min-w-0 truncate select-none">{displayValue}</span>
       {copied
         ? <CheckIcon className="size-3.5" />
-        : <CopyIcon className="size-3 opacity-0 transition-opacity group-hover:opacity-60" />}
+        : (
+          <CopyIcon
+            className={showCopyIcon
+              ? 'size-3 opacity-60 transition-opacity group-hover:opacity-100'
+              : 'size-3 opacity-0 transition-opacity group-hover:opacity-60'}
+          />
+        )}
     </button>
   )
 }
