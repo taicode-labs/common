@@ -74,18 +74,16 @@ describe('BootstrapSetupPage', () => {
     })
   })
 
-  it('shows submit errors, calls onError and re-enables the form', async () => {
+  it('shows submit errors through the standard action runtime and re-enables the form', async () => {
     const submit = vi.fn(async () => {
       throw new Error('服务暂不可用')
     })
-    const onError = vi.fn()
-    renderPage({ submit, onError })
+    renderPage({ submit })
 
     fillValidForm()
     fireEvent.click(screen.getByRole('button', { name: '完成初始化' }))
 
     expect(await screen.findByText('服务暂不可用')).toBeInTheDocument()
-    expect(onError).toHaveBeenCalledTimes(1)
     expect(screen.getByRole('button', { name: '完成初始化' })).toBeEnabled()
   })
 

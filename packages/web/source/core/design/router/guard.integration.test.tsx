@@ -8,6 +8,7 @@ import { mountWebApp } from '../app/mount.js'
 import { browserPlatform } from '../../builtin/platform/index.js'
 import { defineRoute } from './route.js'
 
+import type { WebRouteRedirectContext } from './route.js'
 import type { ReactElement, ReactNode } from 'react'
 
 function pageOf(content: string): () => ReactElement {
@@ -26,7 +27,7 @@ beforeEach(() => { window.history.replaceState({}, '', '/') })
 afterEach(() => { window.history.replaceState({}, '', '/') })
 
 describe('defineWeb guards', () => {
-  it('只由命中的叶子执行一次，拿到合并后的 meta、完整参数与 uses 里的 service', async () => {
+  it('只由命中的叶子执行一次，从 match 读取路径数据并拿到 uses 里的 service', async () => {
     const session = defineService({ name: 'session', create: () => ({ user: 'alice' }) })
     const seen: Array<{
       path: string
@@ -37,10 +38,21 @@ describe('defineWeb guards', () => {
       hash: string
       user: unknown
     }> = []
+    let guardKeys: string[] = []
     const record = defineGuard({
       uses: [session],
-      run: ({ path, meta, access, params, search, hash, services }) => {
-        seen.push({ path, meta: { ...meta }, access, params: { ...params }, search, hash, user: services.session.user })
+      run: (context) => {
+        guardKeys = Object.keys(context).sort()
+        const { match, services } = context
+        seen.push({
+          path: match.path,
+          meta: { ...match.meta },
+          access: match.access,
+          params: { ...match.params },
+          search: match.search,
+          hash: match.hash,
+          user: services.session.user,
+        })
       },
     })
 
@@ -66,6 +78,7 @@ describe('defineWeb guards', () => {
     await waitFor(() => { expect(container.textContent).toContain('report') })
 
     // 父节点也是页面节点，但守卫只在命中的叶子上跑一次
+    expect(guardKeys).toEqual(['match', 'services', 'signal'])
     expect(seen).toEqual([{
       path: '/projects/demo/reports/7',
       meta: {},
@@ -79,16 +92,44 @@ describe('defineWeb guards', () => {
     await act(async () => { await mount.unmount() })
   })
 
-  it('返回字符串时立即短路重定向，被拦截页面的 loader 不执行', async () => {
-    const order: string[] = []
-    const first = defineGuard({ run: ({ path }) => { order.push(`first:${path}`) } })
-    const gate = defineGuard({
-      run: ({ path, access }) => {
-        order.push(`gate:${path}`)
-        if (access === 'authenticated') return '/login'
+  it('redirect 回调只接收 params / search / hash', async () => {
+    let seen: WebRouteRedirectContext | undefined
+    const go = defineRoute({
+      path: '/go/:id',
+      title: '跳转',
+      redirect: (context) => {
+        seen = context
+        return '/target'
       },
     })
-    const last = defineGuard({ run: ({ path }) => { order.push(`last:${path}`) } })
+
+    window.history.replaceState({}, '', '/go/7?tab=open#top')
+    const container = document.createElement('div')
+    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
+      routes: [
+        go,
+        defineRoute({ path: '/target', title: '目标', component: pageOf('target') }),
+      ],
+    }), { container, env: {} }))
+
+    await waitFor(() => { expect(container.textContent).toContain('target') })
+    expect(Object.keys(seen ?? {}).sort()).toEqual(['hash', 'params', 'search'])
+    expect(seen?.params).toEqual({ id: '7' })
+    expect(seen?.hash).toBe('top')
+
+    await act(async () => { await mount.unmount() })
+  })
+
+  it('返回字符串时立即短路重定向，被拦截页面的 loader 不执行', async () => {
+    const order: string[] = []
+    const first = defineGuard({ run: ({ match }) => { order.push(`first:${match.path}`) } })
+    const gate = defineGuard({
+      run: ({ match }) => {
+        order.push(`gate:${match.path}`)
+        if (match.access === 'authenticated') return '/login'
+      },
+    })
+    const last = defineGuard({ run: ({ match }) => { order.push(`last:${match.path}`) } })
 
     window.history.replaceState({}, '', '/private')
     const container = document.createElement('div')
@@ -125,7 +166,7 @@ describe('defineWeb guards', () => {
 
   it('返回 { to, search } 时带上查询串重定向', async () => {
     const gate = defineGuard({
-      run: ({ access }) => (access === 'authenticated'
+      run: ({ match }) => (match.access === 'authenticated'
         ? { to: '/login', search: { redirect: '/private' } }
         : undefined),
     })
@@ -148,7 +189,7 @@ describe('defineWeb guards', () => {
 
   it('重定向节点本身不执行守卫，跳到目标后按目标路由重新执行', async () => {
     const paths: string[] = []
-    const record = defineGuard({ run: ({ path }) => { paths.push(path) } })
+    const record = defineGuard({ run: ({ match }) => { paths.push(match.path) } })
 
     window.history.replaceState({}, '', '/go')
     const container = document.createElement('div')

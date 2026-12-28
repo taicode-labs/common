@@ -788,7 +788,7 @@ export const http = defineClient({
 - service 通过 `uses` 获取 client；
 - 不在模块顶层执行 `new Sdk()`；
 - 请求出口必须可替换，便于 SSR、测试和宿主适配；
-- transport 只抛结构化错误，展示策略交给 `defineWeb` 的 `onError`。
+- transport 只抛结构化错误，展示策略交给 `defineWeb` 的 `errors.policy`。
 
 ### 5.5 组合根
 
@@ -806,7 +806,7 @@ export const http = defineClient({
 4.x 写成一份声明：
 
 ```ts
-import { browserPlatform, defineWeb } from '@taicode/common-web/core'
+import { browserPlatform, defineErrorCatalog, defineWeb } from '@taicode/common-web/core'
 
 export const app = defineWeb(browserPlatform, {
   stores: [drafts],
@@ -816,7 +816,10 @@ export const app = defineWeb(browserPlatform, {
   routes,
   shell,
   i18n,
-  onError: handleAppError,
+  errors: {
+    catalog: defineErrorCatalog(errorCatalog),
+    policy: handleAppError,
+  },
 })
 
 export type App = typeof app

@@ -1,8 +1,9 @@
 import type { WebAccess, WebAuthService } from '../../builtin/auth/index.js'
+import type { ErrorRuntime } from '../../builtin/errors/index.js'
 import type { WebI18nConfig } from '../../builtin/i18n/index.js'
 import type { Platform } from '../../builtin/platform/index.js'
 import type { WebToast } from '../../builtin/toast/index.js'
-import type { AnyWebApp, WebAppAuthService, WebAppEnv, WebAppServices } from '../app/define.js'
+import type { AnyWebApp, WebAppEnv, WebAppServices } from '../app/define.js'
 import type { WebGuardTask, WebRequestContext } from './guard.js'
 import type { WebViewOf } from '../unit/define.js'
 import type {
@@ -88,18 +89,17 @@ export interface WebShellProps {
 export type WebShell = ComponentType<WebShellProps>
 
 /**
- * 路由组件能拿到的完整 core：应用级 env、路由器，以及按模块名索引的 service 映射。
+ * 路由组件能拿到的公开 core：应用级 env、路由器、service 映射、toast 与宿主平台。
  *
  * 泛型参数就是 `defineWeb` 的产物：页面写 `useCore<typeof app>()`，env 与 services
  * 都从应用定义推导。`services` 的键来自 `defineWeb` 的 `services` 槽位；模块层只开放
- * service，client 不暴露给页面。
+ * service，client 不暴露给页面。auth / errors 等内核运行态不在这里暴露，分别只通过
+ * `useAuth()` 与 `useAction` / `useErrorText` 消费。
  */
 export interface WebCore<App extends AnyWebApp = AnyWebApp> {
   readonly env: WebAppEnv<App>
   readonly router: WebRouter
   readonly services: WebViewOf<WebAppServices<App>, 'service'>
-  /** `defineWeb({ auth })` 注入的应用级 auth service；保留业务扩展方法 */
-  readonly auth?: WebAppAuthService<App>
   /**
    * 统一 toast：与 service / client 模块在 `create` 里拿到的 `toaster` 是同一实例。
    *
@@ -128,6 +128,8 @@ export interface WebRouterOptions {
   readonly auth?: WebAuthRuntime
   /** 语言包声明；不传时 `t(key, fallback)` 直接返回兜底文案 */
   readonly i18n?: WebI18nConfig
+  /** 由装配器注入的共享错误运行时；直接调用 router 时使用默认实例。 */
+  readonly errors?: ErrorRuntime
   /** 宿主平台；省略时使用浏览器默认实现 */
   readonly platform?: Platform
   /**

@@ -41,12 +41,12 @@ notice 试点中确认的 client 注入、异步查询、错误策略等结论�
 | 17 | 页面状态归属 | 不提供页面级 service：业务逻辑一律做成全局 service，页面只消费全局 service，并用自己的 React state 管理纯 UI 状态（弹窗、选中、表单草稿） | service 生命周期只有一条（跟应用走），不引入挂载级实例带来的 StrictMode / 缓存语义分叉；页面保持可独立编写 |
 | 18 | client 注入 | client 模块是唯一 import 生成 SDK 的地方，对外只导出绑定好本次实例的函数；`create` 上下文补 `fetch`（`ctx.platform.fetch`），全局配置随装配创建并在可选 `dispose` 里撤销 | 模块级单例 SDK 不支持重复装配；请求出口必须能随宿主替换 |
 | 19 | service 读 env | `env` 加进 service 的 `inputs`，`defineService` 声明 `Env` 并参与 `WebAppEnv` 合并 | env 是注入配置而非宿主能力，三层读法应一致 |
-| 20 | 错误策略 | client 只抛结构化错误；应用级策略拿到 router / services / request，统一决定提示、跳转与错误页 | 展示决策不该写在 transport；跨页面规则集中一处 |
+| 20 | 错误运行时 | client 只抛结构化错误；框架直接识别 common 原始错误并翻译，应用 policy 只声明跨页面例外规则 | 展示决策不该写在 transport 或页面；不再增加一层派生错误模型 |
 | 21 | 异步查询 | 不新增内核层：`services/cached-fetch` 提供 `CachedFetchService` 基类，service 按需继承 | TTL、并发合并与迟到请求保护可复用，内核契约仍只有 `subscribe` / `snapshot` |
 | 22 | store 可选 | 单点持久化直接用 `platform.storage`；需要共享、前缀 / TTL / 命名规范时才封装 store | 不为一次读写强加一个模块 |
 
 > 18–22 是按 notice 试点反馈确认的方向。其中 18 / 19 / 20 已实现（client 的 `ctx.fetch` 输入、service 读 `env`
-> 与 `DefinitionEnv` 合并、`defineWeb` 的 `onError` 应用级错误策略）；21 由
+> 与 `DefinitionEnv` 合并、`defineWeb` 的 `errors.policy` 应用级错误策略）；21 由
 > `services/cached-fetch` 落地；22 是使用约定，无需额外实现。落地以代码为准。
 
 ## 2. 目标与边界
@@ -98,7 +98,7 @@ notice 试点中确认的 client 注入、异步查询、错误策略等结论�
 | 错误边界三级回退（本节点 / 祖先 / 应用） | 5.9 / 8.5 | 2 |
 | 内置 Suspense（配 `React.lazy`）、内核内部错误边界 | 8.5 | 2 |
 | 统一 `toaster`（组件走 `useCore().toaster`，模块走 ctx） | 8.5 | 2 |
-| 应用级错误策略（异步错误的统一呈现与跳转，经内核 router） | 8.5 | 2.5 |
+| 标准错误运行时（直接识别 common 错误、目录、默认消费与跳转） | 8.5 | 已完成第一版 |
 | 异步查询基类（TTL / 同 key 在途去重 / 迟到请求保护，供 service 继承） | 6.2 / `services/cached-fetch` | 已完成 |
 | 主题（light / dark / system）与 `useTheme` | 8.5 | 2 |
 | i18n（JSON 语言包、按需加载、类型化 `t`）与 `useI18n` | 8.5 | 2 |
@@ -185,7 +185,7 @@ export interface WebRouteBase<
   Path extends string = string,
   Search = DefaultSearch,
   Data = undefined,
-  Uses extends readonly WebModule[] = readonly WebModule[],
+  Uses extends readonly WebServiceModule[] = readonly WebServiceModule[],
 > {
   /** 顶层以 / 开头；子路由是相对路径；'' 表示 index */
   readonly path: Path
@@ -214,7 +214,7 @@ export interface WebRouteHead {
 }
 
 export interface WebRouteLoaderContext<
-  Uses extends readonly WebModule[] = readonly WebModule[],
+  Uses extends readonly WebServiceModule[] = readonly WebServiceModule[],
   Params extends object = Record<string, string | undefined>,
   Search = DefaultSearch,
 > {
@@ -222,7 +222,6 @@ export interface WebRouteLoaderContext<
   readonly params: Readonly<Params>
   /** 本节点自己的 search；不继承父级 */
   readonly search: Search
-  readonly meta: Readonly<WebRouteMeta>
   readonly services: WebViewOf<Uses, 'service'>
   /** 仅 SSR 时存在，用于读 cookie / header */
   readonly request?: WebRequestContext
@@ -230,7 +229,7 @@ export interface WebRouteLoaderContext<
 }
 
 export interface WebRouteLoaderDefinition<
-  Uses extends readonly WebModule[] = readonly WebModule[],
+  Uses extends readonly WebServiceModule[] = readonly WebServiceModule[],
   Data = unknown,
   Params extends object = Record<string, string | undefined>,
   Search = DefaultSearch,
@@ -240,7 +239,7 @@ export interface WebRouteLoaderDefinition<
 }
 
 export type WebRouteLoader<
-  Uses extends readonly WebModule[] = readonly WebModule[],
+  Uses extends readonly WebServiceModule[] = readonly WebServiceModule[],
   Data = unknown,
   Params extends object = Record<string, string | undefined>,
   Search = DefaultSearch,
@@ -248,12 +247,25 @@ export type WebRouteLoader<
   | WebRouteLoaderDefinition<Uses, Data, Params, Search>
   | ((context: WebRouteLoaderContext<Uses, Params, Search>) => Data | Promise<Data>)
 
+export interface WebRouteRedirectContext<
+  Params extends object = Record<string, string | undefined>,
+  Search = unknown,
+> {
+  readonly params: Readonly<Params>
+  readonly search: Search
+  readonly hash: string
+}
+
+export type WebRouteRedirect<Params extends object = Record<string, string | undefined>, Search = unknown> =
+  | string
+  | ((context: WebRouteRedirectContext<Params, Search>) => string)
+
 export interface WebAppPageRoute<
   Path extends string = string,
   Children extends readonly WebAppRoute[] = readonly WebAppRoute[],
   Search = DefaultSearch,
   Data = undefined,
-  Uses extends readonly WebModule[] = readonly WebModule[],
+  Uses extends readonly WebServiceModule[] = readonly WebServiceModule[],
 > extends WebRouteBase<Path, Search, Data, Uses> {
   readonly title: string
   /** 该路径的组件；params / search / data 由本节点注入，有 children 时同时收到路由出口（5.3） */
@@ -271,7 +283,7 @@ export interface WebAppGroupRoute<
   Children extends readonly WebAppRoute[] = readonly WebAppRoute[],
   Search = DefaultSearch,
   Data = undefined,
-  Uses extends readonly WebModule[] = readonly WebModule[],
+  Uses extends readonly WebServiceModule[] = readonly WebServiceModule[],
 > extends WebRouteBase<Path, Search, Data, Uses> {
   readonly title?: string
   readonly component?: never
@@ -283,7 +295,7 @@ export interface WebAppGroupRoute<
 
 export interface WebAppRedirectRoute<Path extends string = string> extends WebRouteBase<Path> {
   readonly title: string
-  readonly redirect: string | ((match: WebRouteRedirectMatch) => string)
+  readonly redirect: WebRouteRedirect<RouteParams<Path>, unknown>
   readonly component?: never
   readonly children?: never
   readonly search?: never
@@ -299,7 +311,7 @@ export interface WebPageRouteInput<
   Children extends readonly WebAppRoute[] = readonly WebAppRoute[],
   Search = DefaultSearch,
   Data = undefined,
-  Uses extends readonly WebModule[] = readonly WebModule[],
+  Uses extends readonly WebServiceModule[] = readonly WebServiceModule[],
 > {
   readonly path: Path
   readonly title: string
@@ -321,7 +333,7 @@ export interface WebGroupRouteInput<
   Children extends readonly WebAppRoute[] = readonly WebAppRoute[],
   Search = DefaultSearch,
   Data = undefined,
-  Uses extends readonly WebModule[] = readonly WebModule[],
+  Uses extends readonly WebServiceModule[] = readonly WebServiceModule[],
 > {
   readonly path: Path
   readonly title?: string
@@ -338,7 +350,7 @@ export interface WebGroupRouteInput<
 export interface WebRedirectRouteInput<Path extends string = string> {
   readonly path: Path
   readonly title: string
-  readonly redirect: string | ((match: WebRouteRedirectMatch) => string)
+  readonly redirect: WebRouteRedirect<RouteParams<Path>, unknown>
   readonly meta?: WebRouteMeta
   readonly head?: WebRouteHead
   readonly error?: WebRouteErrorComponent
@@ -351,7 +363,7 @@ export function defineRoute<
   const Children extends readonly WebAppRoute[] = [],
   Search = DefaultSearch,
   Data = undefined,
-  const Uses extends readonly WebModule[] = readonly WebModule[],
+  const Uses extends readonly WebServiceModule[] = readonly WebServiceModule[],
 >(
   definition: WebPageRouteInput<Path, Children, Search, Data, Uses>,
 ): WebAppPageRoute<Path, Children, Search, Data, Uses>
@@ -362,7 +374,7 @@ export function defineRoute<
   const Children extends readonly WebAppRoute[] = [],
   Search = DefaultSearch,
   Data = undefined,
-  const Uses extends readonly WebModule[] = readonly WebModule[],
+  const Uses extends readonly WebServiceModule[] = readonly WebServiceModule[],
 >(
   definition: WebExoticPageRouteInput<Path, Children, Search, Data, Uses>,
 ): WebAppPageRoute<Path, Children, Search, Data, Uses>
@@ -373,7 +385,7 @@ export function defineRoute<
   const Children extends readonly WebAppRoute[],
   Search = DefaultSearch,
   Data = undefined,
-  const Uses extends readonly WebModule[] = readonly WebModule[],
+  const Uses extends readonly WebServiceModule[] = readonly WebServiceModule[],
 >(
   definition: WebGroupRouteInput<Path, Children, Search, Data, Uses>,
 ): WebAppGroupRoute<Path, Children, Search, Data, Uses>
@@ -435,9 +447,10 @@ const app = defineWeb(browserPlatform, { routes })
   `useRouteMatch().meta` 读取。`meta` / `head` 的合并属于应用级组合，不受
   “谁定义谁消费”的参数 / search / data 规则影响。
 - `head` 同为声明式数据；需要随数据变化的标题走 `loader` 结果，不在组件里改 head。
-- `loader` 上下文只包含本节点的 `params` / `search` / `meta` / `services`；没有
-  `parent`。子级 loader 需要父级参数时，把该路由的 `path` 写成完整路径；需要父级
-  数据时，由父级 loader 取数后通过渲染期 Context 给页面，或使用共享 service（5.13.5）。
+- `loader` 上下文只包含本节点的 `params` / `search` / `services` / `request` /
+  `signal`，`uses` 只接受 service 模块；不读取 `meta`，也没有 `parent`。子级 loader
+  需要父级参数时，把该路由的 `path` 写成完整路径；需要父级数据时，由父级 loader
+  取数后通过渲染期 Context 给页面，或使用共享 service（5.13.5）。
 
 约束：
 
@@ -545,11 +558,11 @@ export interface WebRouteRedirectMatch {
   readonly chain: readonly WebAppRoute[]
   readonly leaf: WebAppRedirectRoute
   readonly meta: Readonly<WebRouteMeta>
-  /** 完整 URL 参数，供重定向函数 / 守卫读取 */
+  /** 完整 URL 参数，供应用级匹配消费者读取 */
   readonly params: Readonly<Record<string, string | undefined>>
   /** 原始 query；不经过链上 search schema */
   readonly rawSearch: WebSearchInput
-  /** 原始 query；重定向节点不声明 search，也不继承父级 schema */
+  /** 原始 query；重定向节点不声明 search */
   readonly search: Readonly<Record<string, string | string[]>>
   readonly hash: string
 }
@@ -748,21 +761,10 @@ export type WebGuardResult =
       readonly replace?: boolean
     }
 
-export interface WebGuardContext<Uses extends readonly WebModule[] = []> {
-  /** 规范化后的 pathname */
-  readonly path: string
-  /** 完整匹配：chain / leaf / params / search / hash / meta */
-  readonly match: WebRouteMatch
-  /** 链上 meta 合并结果，root → leaf 同名键就近覆盖 */
-  readonly meta: Readonly<WebRouteMeta>
-  /** 链上 access 合并结果，父子按 AND 叠加 */
-  readonly access?: WebAccess
-  readonly params: Readonly<Record<string, string | undefined>>
-  readonly search: unknown
-  readonly hash: string
+export interface WebGuardContext<Uses extends readonly WebServiceModule[] = []> {
+  /** 即将进入的叶子页面：path / params / search / hash / meta / access 都在这里 */
+  readonly match: WebRoutePageMatch
   readonly services: WebViewOf<Uses, 'service'>
-  /** 应用级 auth service；由 `defineWeb({ auth })` 注入 */
-  readonly auth?: WebAuthService
   /** 仅 SSR 时存在；鉴权读 cookie，不读 localStorage */
   readonly request?: WebRequestContext
   readonly signal: AbortSignal
@@ -851,10 +853,10 @@ export type WebAccess =
 /** 权限键必须同时包含 service 与 operationId */
 export type WebOperationKey = `${string}:${string}`
 
-export type WebGuardFunction<Uses extends readonly WebModule[] = []> =
+export type WebGuardFunction<Uses extends readonly WebServiceModule[] = []> =
   (context: WebGuardContext<Uses>) => WebGuardResult | Promise<WebGuardResult>
 
-export interface WebGuardDefinition<Uses extends readonly WebModule[] = []> {
+export interface WebGuardDefinition<Uses extends readonly WebServiceModule[] = []> {
   readonly uses: Uses
   /** SSR 时是否执行；默认 run。skip 只用于依赖浏览器的非鉴权逻辑 */
   readonly server?: 'run' | 'skip'
@@ -863,7 +865,7 @@ export interface WebGuardDefinition<Uses extends readonly WebModule[] = []> {
 
 export type WebGuard = WebGuardFunction | WebGuardDefinition
 
-export function defineGuard<Uses extends readonly WebModule[] = []>(definition: {
+export function defineGuard<Uses extends readonly WebServiceModule[] = []>(definition: {
   readonly uses?: Uses
   readonly server?: 'run' | 'skip'
   readonly run: WebGuardFunction<Uses>
@@ -875,8 +877,8 @@ export function defineGuard<Uses extends readonly WebModule[] = []>(definition: 
 ```tsx
 const validateLocale = defineGuard({
   uses: [i18n],
-  run: ({ params, services }) => {
-    const locale = params.locale ?? defaultLocale
+  run: ({ match, services }) => {
+    const locale = match.params.locale ?? defaultLocale
     if (!supportedLocales.includes(locale)) return { to: `/${defaultLocale}`, replace: true }
     services.i18n.setLanguage(locale)
   },
@@ -925,9 +927,9 @@ export const app = defineWeb(browserPlatform, {
   services: [i18n, auth],
   auth: {
     service: auth,
-    onUnauthenticated: () => ({
+    onUnauthenticated: ({ match }) => ({
       to: '/sign-in',
-      search: { redirect: currentHref() },
+      search: { redirect: match.path },
     }),
     onDenied: () => ({ to: '/forbidden' }),
   },
@@ -959,7 +961,8 @@ export const app = defineWeb(browserPlatform, {
 
 `defineWeb({ auth })` 接收一个实现 `WebAuthService` 契约的 auth service，把登录态、
 当前用户和接口权限一起提升为应用级上下文。内核启动时执行 `load()`，随后通过
-`useCore<typeof app>().auth` 或 `useAuth<typeof app>()` 注入 shell、页面与全部后代组件。
+`useAuth<typeof app>()` 注入 shell、页面与全部后代组件；`useCore()` 不暴露 auth / errors
+这类内核运行态，组件只通过对应的标准 hook 消费。
 缓存、并发合并、`refresh()` 和切换用户时的 `reset()` 都由同一个 auth service 负责。
 
 Web 端沿用服务端的边界：登录、当前用户和权限不拆成几个 store，也不在路由或组件里
@@ -995,6 +998,8 @@ common 的 `AuthService<User>` 是可选实现，业务也可以直接实现 `We
   省略时在命中位置渲染内核内置「需要登录」页
 - 权限键或组合表达式返回 `denied` 时：配置了 `onDenied` 就用它跳转，省略时渲染内置
   「无权限」页
+- `onUnauthenticated` / `onDenied` 只接收 `{ match, reason }`；需要 service 时在
+  auth service 内部完成，回调只决定跳转，不拿 router、request 或完整守卫上下文
 - 内置页在布局出口内渲染，外壳与侧栏保留；被拦截页面的 loader 不会执行
 - 内置「需要登录」页在配置了 `auth.signin` 时自动拉起票据登录（`auth.autoSignin: false`
   可关闭），登录成功后内核自动重试被拦截的路由；用户取消后不会反复弹出
@@ -1046,8 +1051,9 @@ function AdminEntry() {
 无权时默认隐藏（`mode="hide"`，可渲染 `fallback`），`mode="disable"` 时给单一子元素
 注入 `disabled`；路由、菜单、组件都读取同一个 auth service，不存在第二套缓存或权限事实。
 
-SSR 时 `request` 存在：会话从 cookie 恢复，登录回跳用 `request.url` 生成；客户端
-`request` 为 `undefined`，回跳目标用 `currentHref()`。同一份守卫代码两边都能跑。
+SSR 时守卫仍可从 `request` 读 cookie 与 header；客户端为 `undefined`。登录回跳的
+`onUnauthenticated` 回调只接收 `{ match, reason }`，路径、query 与 hash 都从同一份
+`match` 读取，因此同一份规则在客户端和 SSR 上保持一致。
 
 语义：
 
@@ -1868,6 +1874,8 @@ export interface WebCore<App extends WebApp = WebApp> {
   readonly env: WebAppEnv<App>
   readonly router: WebRouter
   readonly services: WebViewOf<WebAppServices<App>, 'service'>
+  readonly toaster: WebToast
+  readonly platform: Platform
 }
 
 export function useCore<App extends WebApp = WebApp>(): WebCore<App>
@@ -1885,6 +1893,10 @@ export function RecordsPage({ params, search }: WebRouteComponentProps<
   return <RecordsList items={records.items} id={search.recordId} page={search.page} />
 }
 ```
+
+`errors`、`auth`、`authAutoSignin` 等内核运行态不进入公共 `WebCore`：错误通过
+`useAction` / `useErrorText` 消费，auth 通过 `useAuth()` / `usePermissions()` 消费，页面
+无法绕过标准边界直接触发错误 runtime 或自动登录开关。
 
 `services` 的键就是 `defineWeb` 的 `services` 槽位里登记的模块名，值类型由模块本身推导：
 页面不需要 import 模块对象，也不需要声明 `uses`。模块层对页面只开放 service；client 等
@@ -1904,7 +1916,7 @@ export function RecordsPage({ params, search }: WebRouteComponentProps<
 
 ```ts
 export type WebRouteLoader<
-  Uses extends readonly WebModule[] = readonly WebModule[],
+  Uses extends readonly WebServiceModule[] = readonly WebServiceModule[],
   Data = unknown,
   Params extends object = Record<string, string | undefined>,
   Search = DefaultSearch,
@@ -2427,45 +2439,94 @@ const page = `<!doctype html><html><head>
   声明 `error`，或把这段渲染放进一个路由节点。内置兜底页与节点 `error` 的签名一致
   （`WebRouteErrorComponent`），错误页组件可以复用。
 
-#### 应用级错误策略（已实现）
+#### 标准错误运行时
 
 路由错误边界只管渲染期；service 动作、事件回调里 `await` 出来的错误，页面各自 catch 既
 容易漏，也无法统一「未初始化 → setup」「会话过期 → 登录」这类跨页面规则。内核在
-`defineWeb` 上提供一处应用级策略：
+`defineWeb` 上提供错误目录和应用级策略：
 
 ```ts
 const app = defineWeb(browserPlatform, {
-  onError: ({ error, source, router, services, request }) => {
-    const status = (error as { status?: number }).status
-    if (status === 401 && router !== undefined) {
-      services.account.reset()
-      return { type: 'navigate', path: '/login', options: { replace: true } }
-    }
-    if (source === 'async') return { type: 'toast', message: '操作失败，请稍后重试' }
-    if (source === 'startup' && request === undefined) return { type: 'status', status: 503 }
+  errors: {
+    catalog: defineErrorCatalog({
+      default: {
+        'zh-CN': '请求失败，请稍后重试',
+        'en-US': 'The request failed. Please try again.',
+      },
+      kinds: {
+        network: {
+          'zh-CN': '网络连接失败，请检查网络后重试',
+          'en-US': 'Unable to connect. Check your network and try again.',
+        },
+      },
+      codes: {
+        TOO_MANY_REQUESTS: {
+          messages: {
+            'zh-CN': '请求过于频繁，请稍后再试',
+            'en-US': 'Too many requests, please try again later',
+          },
+        },
+      },
+    }),
+    policy: ({ error, source }) => {
+      if (UserError.is(error) && error.type === 'AUTH_FAILED') {
+        return { type: 'navigate', path: '/login', options: { replace: true } }
+      }
+      if (source === 'startup' && SystemError.is(error)) {
+        return { type: 'status', status: 503 }
+      }
+    },
   },
 })
 ```
 
-- **上下文**：`error`（结构化错误，见 7 节）、`source`、`router`、`services`（本次装配
-  的全部 service，与页面 `core.services` 一致）与 `request`（仅 SSR / SSG）。
+- **唯一输入**：`error` 就是业务抛出的原始异常，不复制、不包装；应用直接使用
+  `UserError.is`、`SystemError.is`、`isHttpError` 判断。另一个字段只有 `source`。
+  格式化、locale、router、services、request 和展示位置全部由内核持有，不泄漏给策略。
+- **目录优先级**：错误码目录 → 错误大类（`kinds`）→ 原始消息 → `default`。
+  错误码目录项为 `null` 时跳过 `kinds` 和原始消息替换，明确保留服务端文案。
 - **`source`**：`startup`（模块 `create` / `init` 失败）、`ready`（首屏后的预热失败，
-  按降级处理）、`route`（首屏 loader / 守卫抛错）、`async`（运行期未捕获的 Promise
-  拒绝与全局错误，例如事件回调里没有 catch 的 `await`）。
-- **动作**：`navigate`（路径与参数语义同 `router.navigate`）、`toast`（级别默认
-  `error`）、`status`（SSR 响应状态码）。返回单个动作、动作数组或 `void`；内核按顺序
-  执行，次数不限。
-- **router 的作用域**：`startup` 失败发生在路由建立之前，此时 `router` 为 `undefined`，
-  `navigate` 会被跳过并记一条 warn；其余来源都带 router。
-- **跳转一律经内核 router**：策略不读 `window.location`、不拼 locale；SSR 侧由守卫与
-  策略读 `request` 决定。
+  按降级处理）、`route`（首屏 loader / 守卫抛错）、`action`（`useAction` 捕获）、
+  `async`（运行期未捕获的 Promise 拒绝；渲染错误仍由错误边界接管）。
+- **唯一输出**：策略同步返回一个决定或 `void`：`navigate`（由内核执行跳转）、
+  `toast`（使用 catalog 格式化后的文案，只可指定 level，默认 `error`）、`silent`、
+  `status`（SSR 响应状态码）。不支持动作数组、Promise、自定义消息或任意副作用。
+  返回 `void` 时继续执行默认消费：`global` 自动 toast，`inline` / `route` / `silent`
+  不自动 toast。
+- **router 与 request 不进入策略**：`navigate` 决定由内核在 router 可用时执行；`startup`
+  阶段尚未建立 router 时跳过并记 warn。SSR 只读取 `handle.errorStatus`，不需要向策略
+  暴露 request。
+- **策略不做恢复**：清理会话、刷新 token、重试请求和调用 service 属于认证、transport
+  或业务调用边界；策略只声明跨页面消费结果。
 - **状态码出口**：`status` 动作记在 `handle.errorStatus`，`renderWeb` 把它作为返回值的
   `status` 交给宿主；浏览器里该动作被忽略。
-- 路由渲染错误仍走节点 `error` → 链上最近 `error` → 内置兜底页（5.9），不经过策略；
-  策略负责节点之外的异步错误与全局跳转规则。页面可以局部 catch 覆盖，但默认不需要
-  每个 `await` 都 catch。
-- 错误提示只从策略出；service 只返回结果或抛结构化错误，不各自弹错误 toast
-  （成功提示仍可由页面或策略给）。策略自身抛错只记日志，不替代原错误。
+- 路由渲染错误仍走节点 `error` → 链上最近 `error` → 内置兜底页（5.9）；策略负责
+  节点之外的异步错误与全局跳转规则。页面通过 `useAction` 执行操作，默认不需要每个
+  `await` 都 catch。
+- 错误提示只从框架消费；service 只返回结果或抛结构化错误，不各自弹错误 toast
+  （成功提示由页面给）。策略自身抛错只记日志，不替代原错误。
+
+#### 标准操作边界
+
+页面里的异步操作通过 `useAction` 进入同一错误链路，不写 `try/catch`，也不解析错误形状：
+
+```tsx
+const create = useAction({
+  run: (values: CreateInput) => service.create(values),
+})
+
+const result = await create.run(values)
+if (result.ok) {
+  openCreatedDialog(result.data)
+}
+```
+
+- `run()` 不向页面 reject，返回 `{ ok: true, data }` 或 `{ ok: false, error: unknown }`；
+  `error` 保持抛出的原始异常实例。
+- 默认 `presentation: 'global'`：未被 policy 接管时由框架 toast。
+- 表单使用 `presentation: 'inline'`，通过 `useErrorText(action.error)` 展示局部文案。
+- `AbortError` 归为取消，不触发 toast 和 policy。
+- 成功后如何更新 UI 属于业务；原始错误如何识别、翻译和展示属于框架。
 
 #### 异步页面（内置 Suspense + `React.lazy`）
 
@@ -2492,8 +2553,8 @@ export const About = lazy(async () => {
 - `toaster` 是内核注入的共享输入，没有状态、不占 `uses`：client / service 在 `create`
   的 ctx 里拿到它，组件用 `useCore().toaster`，是同一个实例。应用不直接依赖 sonner，
   也不从 core 直接 import 实例。
-- 错误提示不逐处调用：service 只抛结构化错误，由应用级错误策略统一决定 toast / 跳转 /
-  错误页（见上）；这里的 API 留给成功提示与页面内提示。
+- 错误提示不逐处调用：service 只抛结构化错误，由标准错误运行时直接识别、翻译和
+  消费，应用 policy 只声明跨页面例外规则（见上）；这里的 API 留给成功提示与页面内提示。
 
 ```tsx
 const core = useCore<typeof app>()
@@ -2958,9 +3019,9 @@ export const app = defineWeb(browserPlatform, {
   services: [auth, account, globalVariable, eventClass, emailProvider, template],
   auth: {
     service: auth,
-    onUnauthenticated: () => ({
+    onUnauthenticated: ({ match }) => ({
       to: '/sign-in',
-      search: { redirect: currentHref() },
+      search: { redirect: match.path },
     }),
     onDenied: () => ({ to: '/forbidden' }),
   },
@@ -3033,8 +3094,8 @@ defineWeb(browserPlatform, {
 - locale 分组没有自己的视图，只负责包装与 index 页面装配；页面文案走 `useI18n().t`。
   需要沿用现有 i18next 资源时，在应用里把资源转成 `WebLocaleMessages`（或返回它的 loader）
   交给 `defineWeb` 的 `i18n` 槽位，页面不再直接依赖 i18next 的 Provider。
-- 登录重定向保留 `redirect` query，登录成功后回到原地址；守卫里用 `currentHref()`
-  生成，避免只带路径丢掉 query / hash。
+- 登录重定向回调只接收 `{ match, reason }`，保留 `redirect` query 时从 `match` 读取
+  原始路径、query 与 hash；不把 services、signal 或整个 guard 上下文交给回调。
 - 权限由路由 `access` 驱动，应用级 auth service 只在 `defineWeb({ auth })` 配置
   一次；新增路由只需在路由树上写 `access`，不会漏掉鉴权。
 - 快照缓存放 auth service，键包含用户与会话版本；登出时调用 `reset()`。

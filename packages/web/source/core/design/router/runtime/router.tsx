@@ -11,6 +11,7 @@ import { createContext, createElement, useContext, useEffect, useSyncExternalSto
 import { createPortal } from 'react-dom'
 
 import { Toaster as StandardToaster } from '../../../../ui/sonner.js'
+import { createErrorRuntime, markErrorHandled } from '../../../builtin/errors/index.js'
 import { WebColorThemeProvider } from '../../../builtin/theme/color-theme.js'
 import { WebThemeProvider, useTheme } from '../../../builtin/theme/index.js'
 import {
@@ -341,6 +342,10 @@ function fillPathPattern(path: string, params: WebHrefOptions['params']): string
 }
 
 export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
+  const errors = options.errors ?? createErrorRuntime({
+    ...(options.i18n?.defaultLocale === undefined ? {} : { defaultLocale: options.i18n.defaultLocale }),
+    ...(options.i18n?.fallbackLocale === undefined ? {} : { fallbackLocale: options.i18n.fallbackLocale }),
+  })
   // 地址策略固定为 history：不带 `#` 的地址是应用的常态，静态托管靠宿主 SPA fallback
   const mode = 'history' as const
   const searchSchemas = new Map<string, WebSearchSchema<unknown> | undefined>()
@@ -371,7 +376,7 @@ export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
   const isServer = options.url !== undefined
   const guardRunner = options.guards === undefined || options.guards.length === 0
     ? undefined
-    : createGuardRunner(options.guards, options.services, options.auth?.service, isServer, options.request)
+    : createGuardRunner(options.guards, options.services, isServer, options.request)
   const platform = options.platform ?? browserPlatform
 
   const rootRoute = createRootRoute({
@@ -424,6 +429,7 @@ export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
   const startupErrors: unknown[] = []
   const collectStartupError = (error: unknown): void => {
     // 权限拒绝是正常的访问结果，由内置页呈现，不当成启动失败上报
+    markErrorHandled(error)
     if (isWebAccessDeniedError(error)) return
     if (startupErrors.includes(error)) return
     startupErrors.push(error)
@@ -494,6 +500,7 @@ export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
       ? {}
       : { auth: options.auth.service, authAutoSignin: options.auth.autoSignin ?? true }),
     toaster,
+    errors,
     platform,
   }
   const hasSignin = core.auth?.signin !== undefined && core.auth.signin !== null
@@ -502,7 +509,7 @@ export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
   // 也是应用级交互，由根视图挂载；业务只调用 hook，不再重复包 Provider 或渲染弹窗。
   const element = (
     <WebCoreContext.Provider value={core}>
-      <WebI18nProvider config={options.i18n} platform={platform}>
+      <WebI18nProvider config={options.i18n} platform={platform} onLocaleChange={errors.setLocale}>
         <WebColorThemeProvider platform={platform}>
           <WebThemeProvider platform={platform}>
             <RootConfigContext.Provider value={{ router, shell: options.shell }}>

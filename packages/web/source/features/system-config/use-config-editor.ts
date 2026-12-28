@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
 
+import { useAction } from '../../core/builtin/action/index.js'
 import { systemConfigMessages } from './messages.js'
 import type { ConfigPath, ConfigValueMode } from './types.js'
 import {
@@ -12,7 +13,7 @@ import {
 export interface UseConfigEditorOptions<TValue> {
   /** 服务端当前值；内容变化时会重建草稿与基线。 */
   readonly value: TValue
-  /** 保存请求；失败时抛错，由编辑器展示错误并调用 `onError`。 */
+  /** 保存请求；失败时抛错，由标准错误运行时消费。 */
   readonly submit: (value: TValue) => Promise<void> | void
   /** 结构化 / JSON 两种模式共用的业务校验；返回文案表示不通过。 */
   readonly validate?: (
@@ -20,7 +21,6 @@ export interface UseConfigEditorOptions<TValue> {
     context: { readonly mode: ConfigValueMode },
   ) => string | void | Promise<string | void>
   readonly onSuccess?: (value: TValue) => void
-  readonly onError?: (error: unknown) => void
   readonly initialMode?: ConfigValueMode
   readonly invalidJsonText?: string
 }
@@ -64,7 +64,6 @@ export function useConfigEditor<TValue>(options: UseConfigEditorOptions<TValue>)
     submit,
     validate,
     onSuccess,
-    onError,
     initialMode = 'structured',
     invalidJsonText = systemConfigMessages['zh-CN'].invalidJson,
   } = options
@@ -75,8 +74,14 @@ export function useConfigEditor<TValue>(options: UseConfigEditorOptions<TValue>)
   const [mode, setModeState] = useState<ConfigValueMode>(initialMode)
   const [jsonText, setJsonTextState] = useState(() => formatConfigValue(value))
   const [renderedValueKey, setRenderedValueKey] = useState(valueKey)
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<unknown | null>(null)
+  const [localError, setLocalError] = useState<unknown | null>(null)
+  const {
+    run: saveRequest,
+    loading: saving,
+    error: requestError,
+    reset: resetRequest,
+  } = useAction({ presentation: 'inline', run: submit })
+  const error = localError ?? requestError
 
   // 服务端值变化时在渲染阶段重建草稿，避免弹窗先闪一帧旧配置。
   if (renderedValueKey !== valueKey) {
@@ -85,7 +90,8 @@ export function useConfigEditor<TValue>(options: UseConfigEditorOptions<TValue>)
     baselineRef.current = cloned
     setDraft(cloneConfigValue(cloned))
     setJsonTextState(formatConfigValue(cloned))
-    setError(null)
+    setLocalError(null)
+    resetRequest()
   }
 
   const draftKey = useMemo(() => formatConfigValue(draft), [draft])
@@ -97,20 +103,23 @@ export function useConfigEditor<TValue>(options: UseConfigEditorOptions<TValue>)
       writeConfigPath(asRecord(next), path, nextValue)
       return next
     })
-    setError(null)
-  }, [])
+    setLocalError(null)
+    resetRequest()
+  }, [resetRequest])
 
   const replace = useCallback((nextValue: TValue) => {
     setDraft(cloneConfigValue(nextValue))
-    setError(null)
-  }, [])
+    setLocalError(null)
+    resetRequest()
+  }, [resetRequest])
 
   const setMode = useCallback((nextMode: ConfigValueMode) => {
     if (nextMode === mode) return
     if (nextMode === 'json') {
       setJsonTextState(formatConfigValue(draft))
       setModeState('json')
-      setError(null)
+      setLocalError(null)
+      resetRequest()
       return
     }
 
@@ -118,25 +127,31 @@ export function useConfigEditor<TValue>(options: UseConfigEditorOptions<TValue>)
       const parsed = parseConfigValue(jsonText)
       setDraft(cloneConfigValue(parsed as TValue))
       setModeState('structured')
-      setError(null)
+      setLocalError(null)
+      resetRequest()
     } catch {
-      setError(new Error(invalidJsonText))
+      setLocalError(new Error(invalidJsonText))
     }
-  }, [draft, invalidJsonText, jsonText, mode])
+  }, [draft, invalidJsonText, jsonText, mode, resetRequest])
 
   const setJsonText = useCallback((text: string) => {
     setJsonTextState(text)
-    setError(null)
-  }, [])
+    setLocalError(null)
+    resetRequest()
+  }, [resetRequest])
 
   const reset = useCallback(() => {
     const next = cloneConfigValue(baselineRef.current)
     setDraft(next)
     setJsonTextState(formatConfigValue(next))
-    setError(null)
-  }, [])
+    setLocalError(null)
+    resetRequest()
+  }, [resetRequest])
 
-  const clearError = useCallback(() => setError(null), [])
+  const clearError = useCallback(() => {
+    setLocalError(null)
+    resetRequest()
+  }, [resetRequest])
 
   const save = useCallback(async (): Promise<boolean> => {
     if (saving) return false
@@ -147,8 +162,7 @@ export function useConfigEditor<TValue>(options: UseConfigEditorOptions<TValue>)
         nextValue = cloneConfigValue(parseConfigValue(jsonText) as TValue)
       } catch {
         const nextError = new Error(invalidJsonText)
-        setError(nextError)
-        onError?.(nextError)
+        setLocalError(nextError)
         return false
       }
     }
@@ -157,35 +171,26 @@ export function useConfigEditor<TValue>(options: UseConfigEditorOptions<TValue>)
       const validationMessage = await validate?.(nextValue, { mode })
       if (validationMessage !== undefined && validationMessage !== '') {
         const nextError = new Error(validationMessage)
-        setError(nextError)
-        onError?.(nextError)
+        setLocalError(nextError)
         return false
       }
     } catch (cause) {
       const nextError = describeError(cause)
-      setError(nextError)
-      onError?.(nextError)
+      setLocalError(nextError)
       return false
     }
 
-    setSaving(true)
-    setError(null)
-    try {
-      await submit(nextValue)
-      baselineRef.current = cloneConfigValue(nextValue)
-      setRenderedValueKey(formatConfigValue(nextValue))
-      setDraft(cloneConfigValue(nextValue))
-      setJsonTextState(formatConfigValue(nextValue))
-      onSuccess?.(nextValue)
-      return true
-    } catch (cause) {
-      setError(describeError(cause))
-      onError?.(cause)
-      return false
-    } finally {
-      setSaving(false)
-    }
-  }, [draft, invalidJsonText, jsonText, mode, onError, onSuccess, saving, submit, validate])
+    setLocalError(null)
+    const result = await saveRequest(nextValue)
+    if (!result.ok) return false
+
+    baselineRef.current = cloneConfigValue(nextValue)
+    setRenderedValueKey(formatConfigValue(nextValue))
+    setDraft(cloneConfigValue(nextValue))
+    setJsonTextState(formatConfigValue(nextValue))
+    onSuccess?.(nextValue)
+    return true
+  }, [draft, invalidJsonText, jsonText, mode, onSuccess, saving, saveRequest, validate])
 
   return {
     draft,

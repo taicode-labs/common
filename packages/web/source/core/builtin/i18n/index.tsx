@@ -87,9 +87,15 @@ function readStored(platform: Platform, storageKey: string | false): string | un
 
 /** 内核自动挂载的 i18n Provider；应用不需要自己包 */
 export function WebI18nProvider<Key extends string = string>(
-  props: { readonly config?: WebI18nConfig<Key>; readonly platform?: Platform; readonly children: ReactNode },
+  props: {
+    readonly config?: WebI18nConfig<Key>
+    readonly platform?: Platform
+    /** 语言变化时通知非 React 运行时（错误目录、上报等）。 */
+    readonly onLocaleChange?: (locale: string) => void
+    readonly children: ReactNode
+  },
 ): ReactElement {
-  const { config, children } = props
+  const { config, children, onLocaleChange } = props
   const platform = props.platform ?? browserPlatform
   const storageKey = config?.storageKey ?? DEFAULT_STORAGE_KEY
   const defaultLocale = config?.defaultLocale ?? 'zh-CN'
@@ -109,7 +115,8 @@ export function WebI18nProvider<Key extends string = string>(
 
   useEffect(() => {
     applyDocumentLang(locale)
-  }, [locale])
+    onLocaleChange?.(locale)
+  }, [locale, onLocaleChange])
 
   const load = useCallback((code: string): Promise<WebLocaleMessages> | undefined => {
     const source = sources[code]

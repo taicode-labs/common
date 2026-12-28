@@ -1,5 +1,7 @@
 import { Component } from 'react'
 
+import { markErrorHandled } from '../../../builtin/errors/index.js'
+
 import type { ErrorInfo, ReactNode } from 'react'
 
 export interface WebErrorBoundaryProps {
@@ -25,6 +27,7 @@ export class WebErrorBoundary extends Component<WebErrorBoundaryProps, WebErrorB
   state: WebErrorBoundaryState = { failed: false }
 
   static getDerivedStateFromError(error: unknown): WebErrorBoundaryState {
+    markErrorHandled(error)
     return { failed: true, error }
   }
 

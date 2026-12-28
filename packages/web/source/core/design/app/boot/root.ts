@@ -5,7 +5,7 @@ import { createWebRouter } from '../../router/runtime/router.js'
 
 import type { WebAuthService } from '../../../builtin/auth/index.js'
 import type { Platform } from '../../../builtin/platform/index.js'
-import type { WebErrorSource } from '../../../builtin/errors/index.js'
+import type { ErrorRuntime, ErrorSource } from '../../../builtin/errors/index.js'
 import type { AnyWebAppDefinition } from '../define.js'
 import type {
   WebRootModule,
@@ -76,13 +76,15 @@ export interface RootModuleOptions {
   /** 收集根应用 init 期间被错误边界接管的错误 */
   readonly startupErrors: unknown[]
   /** 首屏 loader / 守卫错误同时交给应用级错误策略 */
-  readonly reportError: (source: WebErrorSource, error: unknown) => Promise<void>
+  readonly reportError: (source: ErrorSource, error: unknown) => void
+  /** 所有页面、action 与全局异常共享的错误运行时 */
+  readonly errors: ErrorRuntime
   /** 根应用首次提交后通知装配器执行 ready 阶段 */
   readonly onFirstCommit: () => void
 }
 
 export function createRootModule(options: RootModuleOptions): WebRootModule<'app', ReactElement> | undefined {
-  const { definition, plan, env, platform, reuseShell, shellState, runtimeState, url, request, startupErrors, reportError, onFirstCommit } = options
+  const { definition, plan, env, platform, reuseShell, shellState, runtimeState, url, request, startupErrors, reportError, errors, onFirstCommit } = options
   if (plan.length === 0) return undefined
 
   const auth = definition.auth
@@ -112,6 +114,7 @@ export function createRootModule(options: RootModuleOptions): WebRootModule<'app
             },
           }),
       ...(definition.i18n === undefined ? {} : { i18n: definition.i18n }),
+      errors,
       ...(url === undefined ? {} : { url }),
       ...(request === undefined ? {} : { request }),
       onFirstCommit,
@@ -141,7 +144,7 @@ export function createRootModule(options: RootModuleOptions): WebRootModule<'app
       if (runtime === undefined) return
       for (const error of runtime.startupErrors) {
         startupErrors.push(error)
-        await reportError('route', error)
+        reportError('route', error)
       }
     },
   })

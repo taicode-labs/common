@@ -1,7 +1,8 @@
 // web core：`design/` 放声明与装配，`builtin/` 放开箱能力；本文件是唯一公开出口。
 //
 // 只解决「谁先构造、谁拿得到谁、谁负责释放、渲染到哪」。路由组件不是模块：本节点数据由
-// props 注入，完整 core（env / router / services）由 `useCore()` 提供，因此不需要为每个页面
+// props 注入，公开 core（env / router / services / toast / platform）由 `useCore()` 提供，
+// 因此不需要为每个页面
 // 声明 uses。页面不持有模块，也没有页面级 service：业务状态统一由全局 service 承担，页面
 // 只保留自己的 UI 状态。
 //
@@ -124,6 +125,8 @@ export type {
   WebRouteNotFoundComponent,
   WebRoutePageMatch,
   WebRoutePlanNode,
+  WebRouteRedirect,
+  WebRouteRedirectContext,
   WebRouteRedirectMatch,
   WebRouteSummary,
   WebRouteTarget,
@@ -132,19 +135,38 @@ export type {
   WebRouteTrailEntry,
 } from './design/router/route.js'
 
-export type {
-  WebErrorAction,
-  WebErrorContext,
-  WebErrorDecision,
-  WebErrorPolicy,
-  WebErrorSource,
+export {
+  defineErrorCatalog,
+  formatError,
+  isCancelledError,
 } from './builtin/errors/index.js'
+export type {
+  ErrorCatalog,
+  ErrorDecision,
+  ErrorDescriptor,
+  ErrorKind,
+  ErrorMessageSet,
+  ErrorPolicy,
+  ErrorPolicyContext,
+  ErrorPresentation,
+  ErrorSource,
+  WebAppErrorOptions,
+} from './builtin/errors/index.js'
+
+export { useAction, useErrorText } from './builtin/action/index.js'
+export type {
+  WebAction,
+  WebActionOptions,
+  WebActionPresentation,
+  WebActionResult,
+} from './builtin/action/index.js'
 
 export { defineWeb, defineWebShell } from './design/app/define.js'
 export { createAuthGuard } from './design/app/auth.js'
 export type {
   AuthGuardOptions,
   WebAppAuthOptions,
+  WebAuthDeniedContext,
   WebAuthDeniedHandler,
 } from './design/app/auth.js'
 export { startWebApp } from './design/app/boot/assemble.js'

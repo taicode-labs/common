@@ -1,6 +1,5 @@
-import type { WebModule, WebViewOf } from '../unit/define.js'
-import type { WebRouteMatch } from './route.js'
-import type { WebAccess, WebAuthService } from '../../builtin/auth/index.js'
+import type { WebServiceModule, WebViewOf } from '../unit/define.js'
+import type { WebRoutePageMatch } from './route.js'
 
 /**
  * 守卫（设计文档 5.4）：在 `defineWeb` 注册一次，每次导航按顺序执行。
@@ -34,29 +33,19 @@ export interface WebRequestContext {
   readonly signal: AbortSignal
 }
 
-export interface WebGuardContext<Uses extends readonly WebModule[] = []> {
-  /** 规范化后的 pathname */
-  readonly path: string
-  /** 完整匹配：chain / leaf / params / search / hash / meta / access */
-  readonly match: WebRouteMatch
-  readonly meta: Readonly<WebRouteMeta>
-  /** 链上合并后的权限表达式；未声明时为 undefined */
-  readonly access?: WebAccess
-  readonly params: Readonly<Record<string, string | undefined>>
-  readonly search: unknown
-  readonly hash: string
+export interface WebGuardContext<Uses extends readonly WebServiceModule[] = []> {
+  /** 即将进入的叶子页面：path / params / search / hash / meta / access 都从这里读取 */
+  readonly match: WebRoutePageMatch
   readonly services: WebViewOf<Uses, 'service'>
-  /** 应用级 auth service；由 `defineWeb({ auth })` 注入 */
-  readonly auth?: WebAuthService
   /** 仅 SSR 时存在；鉴权读 cookie，不读 localStorage */
   readonly request?: WebRequestContext
   readonly signal: AbortSignal
 }
 
-export type WebGuardFunction<Uses extends readonly WebModule[] = []> =
+export type WebGuardFunction<Uses extends readonly WebServiceModule[] = []> =
   (context: WebGuardContext<Uses>) => WebGuardResult | Promise<WebGuardResult>
 
-export interface WebGuardDefinition<Uses extends readonly WebModule[] = []> {
+export interface WebGuardDefinition<Uses extends readonly WebServiceModule[] = []> {
   readonly uses: Uses
   /** SSR 时是否执行；默认 run。skip 只用于依赖浏览器的非鉴权逻辑 */
   readonly server?: 'run' | 'skip'
@@ -65,10 +54,10 @@ export interface WebGuardDefinition<Uses extends readonly WebModule[] = []> {
 
 /** 任意 `uses` 的守卫：装配阶段按运行时形状处理，泛型在这里擦除 */
 export type WebGuard =
-  | WebGuardFunction<readonly WebModule[]>
-  | WebGuardDefinition<readonly WebModule[]>
+  | WebGuardFunction<readonly WebServiceModule[]>
+  | WebGuardDefinition<readonly WebServiceModule[]>
 
-export interface WebGuardInput<Uses extends readonly WebModule[] = []> {
+export interface WebGuardInput<Uses extends readonly WebServiceModule[] = []> {
   readonly uses?: Uses
   readonly server?: 'run' | 'skip'
   readonly run: WebGuardFunction<Uses>
@@ -81,7 +70,7 @@ export interface WebGuardInput<Uses extends readonly WebModule[] = []> {
  * 装配器据此计算依赖边，路由编译时按这份形状执行。
  */
 export interface WebGuardTask {
-  readonly uses: readonly WebModule[]
+  readonly uses: readonly WebServiceModule[]
   readonly server?: 'run' | 'skip'
   /** 参数由具体 `uses` 推导；内核调用时已经构建好完整上下文 */
   readonly run: (context: never) => WebGuardResult | Promise<WebGuardResult>
@@ -95,7 +84,7 @@ export interface WebGuardTask {
  */
 export function resolveGuard(guard: WebGuard): WebGuardTask {
   if (typeof guard === 'function') {
-    return Object.freeze({ uses: [] as readonly WebModule[], run: guard })
+    return Object.freeze({ uses: [] as readonly WebServiceModule[], run: guard })
   }
   if (guard === null || typeof guard !== 'object') {
     throw new Error(`[web] guards 里的守卫必须是函数或 defineGuard 的产物，收到 ${guard === null ? 'null' : typeof guard}`)
@@ -103,7 +92,7 @@ export function resolveGuard(guard: WebGuard): WebGuardTask {
   if (typeof guard.run !== 'function') {
     throw new Error('[web] guards 里的守卫缺少 run 函数')
   }
-  const uses = (guard.uses ?? []) as readonly WebModule[]
+  const uses = (guard.uses ?? []) as readonly WebServiceModule[]
   if (!Array.isArray(uses)) {
     throw new Error('[web] 守卫的 uses 必须是数组（没有依赖就省略）')
   }
@@ -128,14 +117,14 @@ export function resolveGuard(guard: WebGuard): WebGuardTask {
  * ```ts
  * const requireAuth = defineGuard({
  *   uses: [account],
- *   run: ({ access, services, signal }) => {
- *     if (access !== 'authenticated') return
+ *   run: ({ match, services, signal }) => {
+ *     if (match.access !== 'authenticated') return
  *     if (services.account.current === null) return { to: '/login' }
  *   },
  * })
  * ```
  */
-export function defineGuard<Uses extends readonly WebModule[] = []>(definition: WebGuardInput<Uses>): WebGuardDefinition<Uses> {
+export function defineGuard<Uses extends readonly WebServiceModule[] = []>(definition: WebGuardInput<Uses>): WebGuardDefinition<Uses> {
   if (definition == null) {
     throw new Error('[web] defineGuard 需要定义对象')
   }

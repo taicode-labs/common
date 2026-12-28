@@ -1,8 +1,8 @@
-import { useContext, useEffect, useRef } from 'react'
+import { useEffect, useRef } from 'react'
 
 import { openExternal } from '../../../builtin/platform/host.js'
 import { Button } from '../../../../ui/button.js'
-import { WebCoreContext } from './context.js'
+import { useOptionalRuntimeCore } from './context.js'
 
 import type { ReactElement } from 'react'
 import type { WebSigninService } from '../../../builtin/auth/index.js'
@@ -34,7 +34,7 @@ function beginSignin(signin: WebSigninService): void {
 }
 
 export function RouteAccessView(props: RouteAccessViewProps): ReactElement {
-  const core = useContext(WebCoreContext)
+  const core = useOptionalRuntimeCore()
   const unauthenticated = props.kind === 'unauthenticated'
   const signin = unauthenticated ? core?.auth?.signin ?? null : null
   const autoSignin = signin !== null && (core?.authAutoSignin ?? true)

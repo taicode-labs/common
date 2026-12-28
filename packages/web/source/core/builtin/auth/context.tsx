@@ -1,4 +1,4 @@
-import { useOptionalCore } from '../../design/router/runtime/context.js'
+import { useOptionalRuntimeCore } from '../../design/router/runtime/context.js'
 
 import type { WebAuthService } from './index.js'
 import type { AnyWebApp, WebAppAuthService } from '../../design/app/define.js'
@@ -11,7 +11,7 @@ import type { AnyWebApp, WebAppAuthService } from '../../design/app/define.js'
 export function useOptionalAuth(): WebAuthService | null
 export function useOptionalAuth<App extends AnyWebApp>(): WebAppAuthService<App> | null
 export function useOptionalAuth<App extends AnyWebApp>(): WebAppAuthService<App> | WebAuthService | null {
-  return useOptionalCore<App>()?.auth ?? null
+  return useOptionalRuntimeCore()?.auth ?? null
 }
 
 /**

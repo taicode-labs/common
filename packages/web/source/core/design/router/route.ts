@@ -1,4 +1,4 @@
-import type { WebModule, WebViewOf } from '../unit/define.js'
+import type { WebServiceModule, WebViewOf } from '../unit/define.js'
 import type { WebAccess } from '../../builtin/auth/index.js'
 import type { WebRequestContext, WebRouteMeta } from './guard.js'
 import type { WebSearchInput, WebSearchSchema, WebSearchUpdate } from './search.js'
@@ -73,8 +73,8 @@ export interface WebRouteHead {
  * 动态路由标题的输入。
  *
  * 标题属于路由声明本身，不另建面包屑文案。`params/search` 是本节点自己声明的输入，
- * `data` 是本节点 loader 的结果，`path` 是当前命中的完整地址（不含 query / hash），
- * `meta` 是根到本节点合并后的路由配置。
+ * `data` 是本节点 loader 的结果，`path` 是当前命中的完整地址（不含 query / hash）。
+ * `meta` 只属于路由守卫，不进入标题回调。
  */
 export interface WebRouteTitleContext<
   Params extends object = Record<string, string | undefined>,
@@ -85,7 +85,6 @@ export interface WebRouteTitleContext<
   readonly search: Search
   readonly data: Data
   readonly path: string
-  readonly meta: Readonly<WebRouteMeta>
 }
 
 export type WebRouteTitle<
@@ -93,6 +92,23 @@ export type WebRouteTitle<
   Search = unknown,
   Data = unknown,
 > = string | ((context: WebRouteTitleContext<Params, Search, Data>) => string)
+
+/** 重定向只根据本节点参数、查询与锚点决定目标，不接触匹配对象或守卫配置。 */
+export interface WebRouteRedirectContext<
+  Params extends object = Record<string, string | undefined>,
+  Search = unknown,
+> {
+  readonly params: Readonly<Params>
+  readonly search: Search
+  readonly hash: string
+}
+
+export type WebRouteRedirect<
+  Params extends object = Record<string, string | undefined>,
+  Search = unknown,
+> = string | ((context: WebRouteRedirectContext<Params, Search>) => string)
+
+export type WebRouteErasedRedirect = string | ((context: never) => string)
 
 /**
  * 声明期 `title` 回调里 `data` 的类型。
@@ -107,7 +123,7 @@ type WebRouteTitleData = any
 export type WebRouteErasedTitle = string | ((context: never) => string)
 
 export interface WebRouteLoaderContext<
-  Uses extends readonly WebModule[] = readonly WebModule[],
+  Uses extends readonly WebServiceModule[] = readonly WebServiceModule[],
   Params extends object = Record<string, string | undefined>,
   Search = DefaultSearch,
 > {
@@ -115,7 +131,6 @@ export interface WebRouteLoaderContext<
   readonly params: Readonly<Params>
   /** 本节点自己的 search；不继承父级 */
   readonly search: Search
-  readonly meta: Readonly<WebRouteMeta>
   readonly services: WebViewOf<Uses, 'service'>
   /** 仅 SSR 时存在，用于读 cookie / header */
   readonly request?: WebRequestContext
@@ -123,7 +138,7 @@ export interface WebRouteLoaderContext<
 }
 
 export interface WebRouteLoaderDefinition<
-  Uses extends readonly WebModule[] = readonly WebModule[],
+  Uses extends readonly WebServiceModule[] = readonly WebServiceModule[],
   Data = unknown,
   Params extends object = Record<string, string | undefined>,
   Search = DefaultSearch,
@@ -133,7 +148,7 @@ export interface WebRouteLoaderDefinition<
 }
 
 export type WebRouteLoader<
-  Uses extends readonly WebModule[] = readonly WebModule[],
+  Uses extends readonly WebServiceModule[] = readonly WebServiceModule[],
   Data = unknown,
   Params extends object = Record<string, string | undefined>,
   Search = DefaultSearch,
@@ -145,7 +160,7 @@ export interface WebRouteBase<
   Path extends string = string,
   Search = DefaultSearch,
   Data = undefined,
-  Uses extends readonly WebModule[] = readonly WebModule[],
+  Uses extends readonly WebServiceModule[] = readonly WebServiceModule[],
 > {
   /** 顶层以 / 开头；子路由是相对路径（也可以重复写完整路径）；'' 表示 index */
   readonly path: Path
@@ -166,7 +181,7 @@ export interface WebAppPageRoute<
   Children extends readonly WebAppRoute[] = readonly WebAppRoute[],
   Search = DefaultSearch,
   Data = undefined,
-  Uses extends readonly WebModule[] = readonly WebModule[],
+  Uses extends readonly WebServiceModule[] = readonly WebServiceModule[],
 > extends WebRouteBase<Path, Search, Data, Uses> {
   readonly title?:
     | string
@@ -189,7 +204,7 @@ export interface WebAppGroupRoute<
   Children extends readonly WebAppRoute[] = readonly WebAppRoute[],
   Search = DefaultSearch,
   Data = undefined,
-  Uses extends readonly WebModule[] = readonly WebModule[],
+  Uses extends readonly WebServiceModule[] = readonly WebServiceModule[],
 > extends WebRouteBase<Path, Search, Data, Uses> {
   readonly title?:
     | string
@@ -202,7 +217,7 @@ export interface WebAppGroupRoute<
 
 export interface WebAppRedirectRoute<Path extends string = string> extends WebRouteBase<Path> {
   readonly title: string
-  readonly redirect: string | ((match: WebRouteRedirectMatch) => string)
+  readonly redirect: WebRouteRedirect<RouteParams<Path>, unknown>
   readonly component?: never
   readonly children?: never
   readonly search?: never
@@ -249,7 +264,7 @@ export interface WebAppTreeGroupRoute {
 export interface WebAppTreeRedirectRoute {
   readonly path: string
   readonly title: string
-  readonly redirect: string | ((match: WebRouteRedirectMatch) => string)
+  readonly redirect: WebRouteErasedRedirect
   readonly component?: never
   readonly children?: never
   readonly access?: WebAccess
@@ -268,7 +283,7 @@ interface WebPageRouteBaseInput<
   Children extends readonly WebAppRoute[],
   Search,
   Data,
-  Uses extends readonly WebModule[],
+  Uses extends readonly WebServiceModule[],
 > {
   readonly path: Path
   /**
@@ -301,7 +316,7 @@ export interface WebPageRouteInput<
   Children extends readonly WebAppRoute[] = readonly WebAppRoute[],
   Search = DefaultSearch,
   Data = undefined,
-  Uses extends readonly WebModule[] = readonly WebModule[],
+  Uses extends readonly WebServiceModule[] = readonly WebServiceModule[],
 > extends WebPageRouteBaseInput<Path, Children, Search, Data, Uses> {
   readonly component: WebRouteComponent<Path, Search, Data>
 }
@@ -312,7 +327,7 @@ export interface WebExoticPageRouteInput<
   Children extends readonly WebAppRoute[] = readonly WebAppRoute[],
   Search = DefaultSearch,
   Data = undefined,
-  Uses extends readonly WebModule[] = readonly WebModule[],
+  Uses extends readonly WebServiceModule[] = readonly WebServiceModule[],
 > extends WebPageRouteBaseInput<Path, Children, Search, Data, Uses> {
   readonly component: WebRouteExoticComponent<Path, Search, Data>
 }
@@ -322,7 +337,7 @@ export interface WebGroupRouteInput<
   Children extends readonly WebAppRoute[] = readonly WebAppRoute[],
   Search = DefaultSearch,
   Data = undefined,
-  Uses extends readonly WebModule[] = readonly WebModule[],
+  Uses extends readonly WebServiceModule[] = readonly WebServiceModule[],
 > {
   readonly path: Path
   readonly title?: WebRouteTitle<RouteParams<Path>, Search, WebRouteTitleData>
@@ -340,7 +355,7 @@ export interface WebGroupRouteInput<
 export interface WebRedirectRouteInput<Path extends string = string> {
   readonly path: Path
   readonly title: string
-  readonly redirect: string | ((match: WebRouteRedirectMatch) => string)
+  readonly redirect: WebRouteRedirect<RouteParams<Path>, unknown>
   readonly access?: WebAccess
   readonly meta?: WebRouteMeta
   readonly head?: WebRouteHead
@@ -597,7 +612,7 @@ type WebPageRouteDefinition<
   Children extends readonly WebAppRoute[],
   Search,
   Data,
-  Uses extends readonly WebModule[],
+  Uses extends readonly WebServiceModule[],
 > = WebPageRouteInput<Path, Children, Search, Data, Uses>
 
 type WebExoticPageRouteDefinition<
@@ -605,7 +620,7 @@ type WebExoticPageRouteDefinition<
   Children extends readonly WebAppRoute[],
   Search,
   Data,
-  Uses extends readonly WebModule[],
+  Uses extends readonly WebServiceModule[],
 > = WebExoticPageRouteInput<Path, Children, Search, Data, Uses>
 
 type WebGroupRouteDefinition<
@@ -613,7 +628,7 @@ type WebGroupRouteDefinition<
   Children extends readonly WebAppRoute[],
   Search,
   Data,
-  Uses extends readonly WebModule[],
+  Uses extends readonly WebServiceModule[],
 > = WebGroupRouteInput<Path, Children, Search, Data, Uses>
 
 /** 运行时统一按「字段都可能缺」的形状检查，分支判断完再断言成对应节点类型 */
@@ -621,7 +636,7 @@ interface AnyRouteInput {
   readonly path: string
   readonly title?: WebRouteErasedTitle
   readonly component?: unknown
-  readonly redirect?: string | ((match: WebRouteRedirectMatch) => string)
+  readonly redirect?: WebRouteErasedRedirect
   readonly children?: readonly WebAppRoute[]
   readonly access?: unknown
   readonly meta?: WebRouteMeta
@@ -723,6 +738,15 @@ function assertLoader(path: string, definition: AnyRouteInput): void {
   if (!isDefinition) {
     throw new Error(`[web] 路由 "${path}" 的 loader 只接受函数或 { uses, load } 定义`)
   }
+  const uses = (value as { uses?: unknown }).uses
+  if (uses !== undefined && !Array.isArray(uses)) {
+    throw new Error(`[web] 路由 "${path}" 的 loader.uses 必须是数组（没有依赖就省略）`)
+  }
+  for (const module of (uses ?? []) as readonly ({ layer?: unknown; name?: unknown } | null | undefined)[]) {
+    if (module?.layer !== 'service') {
+      throw new Error(`[web] 路由 "${path}" 的 loader.uses 只接受 service 模块，收到 ${String(module?.layer)} "${String(module?.name)}"`)
+    }
+  }
 }
 
 function assertChildren(path: string, children: readonly WebAppRoute[], indexAllowed: boolean): void {
@@ -759,7 +783,7 @@ export function defineRoute<
   const Children extends readonly WebAppRoute[] = [],
   Search = DefaultSearch,
   Data = undefined,
-  Uses extends readonly WebModule[] = [],
+  Uses extends readonly WebServiceModule[] = [],
 >(definition: WebPageRouteDefinition<Path, Children, Search, Data, Uses>): WebAppPageRoute<Path, Children, Search, Data, Uses>
 
 export function defineRoute<
@@ -767,7 +791,7 @@ export function defineRoute<
   const Children extends readonly WebAppRoute[] = [],
   Search = DefaultSearch,
   Data = undefined,
-  Uses extends readonly WebModule[] = [],
+  Uses extends readonly WebServiceModule[] = [],
 >(definition: WebExoticPageRouteDefinition<Path, Children, Search, Data, Uses>): WebAppPageRoute<Path, Children, Search, Data, Uses>
 
 export function defineRoute<
@@ -775,7 +799,7 @@ export function defineRoute<
   const Children extends readonly WebAppRoute[] = readonly WebAppRoute[],
   Search = DefaultSearch,
   Data = undefined,
-  Uses extends readonly WebModule[] = [],
+  Uses extends readonly WebServiceModule[] = [],
 >(definition: WebGroupRouteDefinition<Path, Children, Search, Data, Uses>): WebAppGroupRoute<Path, Children, Search, Data, Uses>
 
 export function defineRoute<const Path extends string>(definition: WebRedirectRouteInput<Path>): WebAppRedirectRoute<Path>

@@ -11,7 +11,7 @@ import { defineLayerPolicy } from '@taicode/common-base/module'
  * | `react:router` | common 内置路由器：按 routes 组装路由表；组件由路由声明直接持有 | service | 无 |
  * | `react:app` | common 内置根应用：路由出口、Suspense、error boundary | react:router / service | 无 |
  *
- * 路由组件不是模块：它们通过 props 拿本节点数据、通过 `useCore()` 拿完整 core。
+ * 路由组件不是模块：它们通过 props 拿本节点数据、通过 `useCore()` 拿公开 core。
  * service 因此不需要为每个页面写一遍 `uses`，`uses` 只描述 store / client / service /
  * 内置装配器之间的构造顺序。
  *

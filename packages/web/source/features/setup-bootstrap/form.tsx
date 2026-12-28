@@ -2,6 +2,7 @@ import { useState, type FormEvent, type ReactNode } from 'react'
 
 import { LoadingButton } from '../../components/loading-button/index.js'
 import { Button } from '../../ui/button.js'
+import { useAction, useErrorText } from '../../core/builtin/action/index.js'
 import { useTranslate } from '../../core/builtin/i18n/use-translate.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 
@@ -33,7 +34,6 @@ export interface SetupBootstrapFormProps<TValues extends Record<string, unknown>
   readonly validate?: (values: TValues) => SetupBootstrapFieldErrors<TValues>
   readonly submit: (values: TValues) => Promise<void> | void
   readonly onSuccess?: (values: TValues) => Promise<void> | void
-  readonly onError?: (error: unknown) => void
   readonly submitLabel: string
   readonly submittingLabel?: string
   readonly submitErrorText?: string
@@ -55,7 +55,6 @@ export function SetupBootstrapForm<TValues extends Record<string, unknown>>(
     validate,
     submit,
     onSuccess,
-    onError,
     submitLabel,
     submittingLabel,
     submitErrorText,
@@ -66,8 +65,15 @@ export function SetupBootstrapForm<TValues extends Record<string, unknown>>(
   const t = useTranslate(messages)
   const [values, setValues] = useState<TValues>(initialValues)
   const [errors, setErrors] = useState<SetupBootstrapFieldErrors<TValues>>({})
-  const [submitError, setSubmitError] = useState<string | null>(null)
-  const [submitting, setSubmitting] = useState(false)
+  const action = useAction({
+    presentation: 'inline',
+    run: async (nextValues: TValues) => {
+      await submit(nextValues)
+      await onSuccess?.(nextValues)
+    },
+  })
+  const submitting = action.loading
+  const submitError = useErrorText(action.error, submitErrorText ?? t('submit_error'))
 
   const setValue = <TKey extends keyof TValues>(key: TKey, value: TValues[TKey]): void => {
     setValues(previous => ({ ...previous, [key]: value }))
@@ -77,7 +83,7 @@ export function SetupBootstrapForm<TValues extends Record<string, unknown>>(
       delete next[key]
       return next
     })
-    setSubmitError(null)
+    action.reset()
   }
 
   const setError = (key: keyof TValues, message: string | undefined): void => {
@@ -100,24 +106,8 @@ export function SetupBootstrapForm<TValues extends Record<string, unknown>>(
     setErrors(nextErrors)
     if (Object.keys(nextErrors).length > 0) return
 
-    setSubmitError(null)
-    setSubmitting(true)
-    try {
-      await submit(values)
-    } catch (cause) {
-      setSubmitError(describeError(cause) || submitErrorText || t('submit_error'))
-      onError?.(cause)
-      setSubmitting(false)
-      return
-    }
-
-    try {
-      await onSuccess?.(values)
-    } catch (cause) {
-      onError?.(cause)
-    } finally {
-      setSubmitting(false)
-    }
+    action.reset()
+    await action.run(values)
   }
 
   const context: SetupBootstrapFormContext<TValues> = {
@@ -137,7 +127,7 @@ export function SetupBootstrapForm<TValues extends Record<string, unknown>>(
     >
       {typeof children === 'function' ? children(context) : children}
 
-      {submitError === null ? null : (
+      {submitError === '' ? null : (
         <p role="alert" className="text-sm text-destructive">
           {submitError}
         </p>
@@ -155,13 +145,4 @@ export function SetupBootstrapForm<TValues extends Record<string, unknown>>(
       </LoadingButton>
     </form>
   )
-}
-
-function describeError(error: unknown): string {
-  if (error instanceof Error && error.message.trim() !== '') return error.message
-  if (typeof error === 'object' && error !== null && 'message' in error) {
-    const message = (error as { message?: unknown }).message
-    if (typeof message === 'string' && message.trim() !== '') return message
-  }
-  return ''
 }

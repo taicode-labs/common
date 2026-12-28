@@ -4,6 +4,8 @@ import {
   hasBlockingIssues,
 } from '@taicode/common-base'
 
+import { useAction } from '../../core/builtin/action/index.js'
+
 import type {
   SetupCheckMode,
   SetupCheckRequest,
@@ -36,14 +38,13 @@ export interface UseSetupCheckOptions<TValues> {
   /** update 场景下密钥未改动时，让服务端读取库中旧值 */
   readonly useStoredSecrets?: boolean
   readonly onResult?: (result: SetupCheckResult) => void
-  readonly onError?: (error: unknown) => void
 }
 
 export interface UseSetupCheckResult {
   readonly status: SetupCheckStatus
   readonly checking: boolean
   readonly result: SetupCheckResult | null
-  readonly error: unknown
+  readonly error: unknown | null
   readonly issues: readonly SetupIssue[]
   /** 唯一提交闸门：检查通过、且检查后值没有变化 */
   readonly canSubmit: boolean
@@ -53,11 +54,15 @@ export interface UseSetupCheckResult {
 }
 
 export function useSetupCheck<TValues>(options: UseSetupCheckOptions<TValues>): UseSetupCheckResult {
-  const { values, run, mode = 'initialize', keys, useStoredSecrets, onResult, onError } = options
+  const { values, run, mode = 'initialize', keys, useStoredSecrets, onResult } = options
+  const { run: runCheck } = useAction({
+    presentation: 'inline',
+    run,
+  })
 
   const [status, setStatus] = useState<SetupCheckStatus>('idle')
   const [result, setResult] = useState<SetupCheckResult | null>(null)
-  const [error, setError] = useState<unknown>(null)
+  const [error, setError] = useState<unknown | null>(null)
   const [checking, setChecking] = useState(false)
 
   /** 并发检查只认最后一次；旧请求返回时直接丢弃 */
@@ -82,34 +87,30 @@ export function useSetupCheck<TValues>(options: UseSetupCheckOptions<TValues>): 
     setStatus('checking')
     setError(null)
 
-    try {
-      const next = await run({
-        mode,
-        values,
-        ...(keys === undefined ? {} : { keys }),
-        ...(useStoredSecrets === undefined ? {} : { useStoredSecrets }),
-      })
+    const outcome = await runCheck({
+      mode,
+      values,
+      ...(keys === undefined ? {} : { keys }),
+      ...(useStoredSecrets === undefined ? {} : { useStoredSecrets }),
+    })
 
-      if (runId !== runIdRef.current) return next
+    if (runId !== runIdRef.current) return outcome.ok ? outcome.data : null
+    setChecking(false)
 
+    if (outcome.ok) {
       checkedFingerprintRef.current = checkedFingerprint
-      setResult(next)
-      setStatus(next.canSubmit && !hasBlockingIssues(next.issues) ? 'valid' : 'invalid')
-      onResult?.(next)
-      return next
-    } catch (cause) {
-      if (runId !== runIdRef.current) return null
-
+      setResult(outcome.data)
+      setStatus(outcome.data.canSubmit && !hasBlockingIssues(outcome.data.issues) ? 'valid' : 'invalid')
+      onResult?.(outcome.data)
+      return outcome.data
+    } else {
       checkedFingerprintRef.current = null
       setResult(null)
-      setError(cause)
+      setError(outcome.error)
       setStatus('failed')
-      onError?.(cause)
       return null
-    } finally {
-      if (runId === runIdRef.current) setChecking(false)
     }
-  }, [values, run, mode, keys, useStoredSecrets, onResult, onError])
+  }, [runCheck, values, mode, keys, useStoredSecrets, onResult])
 
   const invalidate = useCallback(() => {
     runIdRef.current += 1

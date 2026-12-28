@@ -59,7 +59,6 @@ function resolveRouteTitle(entry: WebRouteMatchTrailEntry, match: WebRouteMatchV
       search: entry.search,
       data: entry.data,
       path: match.path,
-      meta: entry.meta,
     })
     return title === '' ? undefined : translateTitle(title)
   }
