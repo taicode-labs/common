@@ -1,3 +1,4 @@
+import { SystemError, UserError } from '@taicode/common-base'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { routerRuntimeOf, startWebApp } from '../../design/app/boot/assemble.js'
@@ -5,8 +6,10 @@ import { defineWeb } from '../../design/app/define.js'
 import { defineService } from '../../design/unit/define.js'
 import { browserPlatform } from '../platform/index.js'
 import { defineRoute } from '../../design/router/route.js'
+import { HttpError } from '../../../utils/http-error/index.js'
+import { createErrorRuntime, defineErrorCatalog, formatError } from './index.js'
 
-import type { WebErrorContext } from './index.js'
+import type { ErrorPolicyContext } from './index.js'
 
 beforeEach(() => { window.history.replaceState({}, '', '/') })
 afterEach(() => { window.history.replaceState({}, '', '/') })
@@ -23,33 +26,38 @@ function dispatchRejection(reason: unknown): void {
 }
 
 describe('应用级错误策略', () => {
-  it('defineWeb 校验 onError 是函数', () => {
-    expect(() => defineWeb(browserPlatform, { onError: 1 as never }))
-      .toThrow('onError 必须是函数')
+  it('defineWeb 校验 errors.policy 是函数', () => {
+    expect(() => defineWeb(browserPlatform, { errors: 1 as never }))
+      .toThrow('errors 必须是对象')
+    expect(() => defineWeb(browserPlatform, { errors: { policy: 1 as never } }))
+      .toThrow('errors.policy 必须是函数')
   })
 
-  it('模块 create 失败时策略拿到 startup 来源，此时还没有 router', async () => {
-    const seen: WebErrorContext[] = []
+  it('模块 create 失败时策略只收到原始错误和 startup 来源', async () => {
+    const seen: ErrorPolicyContext[] = []
+    const failure = new SystemError('NETWORK_DOWN', undefined, 'network down')
     const broken = defineService({
       name: 'broken',
-      create: () => { throw new Error('network down') },
+      create: () => { throw failure },
     })
 
     const app = defineWeb(browserPlatform, {
       services: [broken],
-      onError: (context) => { seen.push(context as WebErrorContext) },
+      errors: { policy: (context) => { seen.push(context as ErrorPolicyContext) } },
     })
 
     await expect(startWebApp(app, { env: {} })).rejects.toThrow('service:broken 的 create 失败：network down')
 
     expect(seen).toHaveLength(1)
+    expect(Object.keys(seen[0] ?? {}).sort()).toEqual(['error', 'source'])
+    expect(seen[0]?.error).toBe(failure)
     expect(seen[0]?.source).toBe('startup')
-    expect(seen[0]?.router).toBeUndefined()
-    expect((seen[0]?.error as Error).message).toContain('network down')
+    expect(SystemError.is(seen[0]?.error) && seen[0].error.type).toBe('NETWORK_DOWN')
   })
 
-  it('首屏 loader 错误交给策略，跳转经内核 router', async () => {
-    const seen: WebErrorContext[] = []
+  it('首屏 loader 错误交给策略，跳转由内核 runtime 执行', async () => {
+    const seen: ErrorPolicyContext[] = []
+    const failure = new Error('loader down')
     const app = defineWeb(browserPlatform, {
       routes: [
         defineRoute({ path: '/', title: '首页', component: Page }),
@@ -57,13 +65,15 @@ describe('应用级错误策略', () => {
           path: '/broken',
           title: '失败页',
           component: Page,
-          loader: () => { throw new Error('loader down') },
+          loader: () => { throw failure },
         }),
         defineRoute({ path: '/login', title: '登录', component: Page }),
       ],
-      onError: (context) => {
-        seen.push(context as WebErrorContext)
-        return { type: 'navigate', path: '/login' }
+      errors: {
+        policy: (context) => {
+          seen.push(context as ErrorPolicyContext)
+          return { type: 'navigate', path: '/login' }
+        },
       },
     })
 
@@ -72,27 +82,29 @@ describe('应用级错误策略', () => {
     const router = routerRuntimeOf(handle)?.router
 
     expect(seen).toHaveLength(1)
+    expect(seen[0]?.error).toBe(failure)
     expect(seen[0]?.source).toBe('route')
-    expect(seen[0]?.router).toBe(router)
-    expect(seen[0]?.services).toEqual({})
     expect(router?.current()).toBe('/login')
 
     await handle.dispose()
   })
 
   it('ready 失败按降级处理，并可返回 SSR 状态码', async () => {
-    const seen: WebErrorContext[] = []
+    const seen: ErrorPolicyContext[] = []
+    const failure = new Error('warmup failed')
     const flaky = defineService({
       name: 'flaky',
       create: () => ({}),
-      ready: () => { throw new Error('warmup failed') },
+      ready: () => { throw failure },
     })
 
     const app = defineWeb(browserPlatform, {
       services: [flaky],
-      onError: (context) => {
-        seen.push(context as WebErrorContext)
-        return { type: 'status', status: 503 }
+      errors: {
+        policy: (context) => {
+          seen.push(context as ErrorPolicyContext)
+          return { type: 'status', status: 503 }
+        },
       },
     })
 
@@ -100,31 +112,34 @@ describe('应用级错误策略', () => {
     await handle.ready
 
     expect(seen).toHaveLength(1)
+    expect(seen[0]?.error).toBe(failure)
     expect(seen[0]?.source).toBe('ready')
-    expect(seen[0]?.services).toHaveProperty('flaky')
     expect(handle.readyErrors).toHaveLength(1)
     expect(handle.errorStatus).toBe(503)
 
     await handle.dispose()
   })
 
-  it('运行期未捕获的拒绝进入策略，并在释放后取消订阅', async () => {
-    const seen: WebErrorContext[] = []
+  it('运行期未捕获的拒绝保留原始 UserError 实例，并在释放后取消订阅', async () => {
+    const failure = new UserError('AUTH_FAILED', { operation: 'profile.load' }, '登录已失效')
+    const seen: ErrorPolicyContext[] = []
     const app = defineWeb(browserPlatform, {
       services: [defineService({ name: 'empty', create: () => ({}) })],
-      onError: (context) => {
-        seen.push(context as WebErrorContext)
-        return { type: 'status', status: 500 }
+      errors: {
+        policy: (context) => {
+          seen.push(context as ErrorPolicyContext)
+          return { type: 'status', status: 500 }
+        },
       },
     })
 
     const handle = await startWebApp(app, { env: {} })
 
-    dispatchRejection(new Error('event handler boom'))
+    dispatchRejection(failure)
     await vi.waitFor(() => { expect(seen).toHaveLength(1) })
     expect(seen[0]?.source).toBe('async')
-    expect(seen[0]?.services).toHaveProperty('empty')
-    expect(seen[0]?.router).toBe(routerRuntimeOf(handle)?.router)
+    expect(seen[0]?.error).toBe(failure)
+    expect(UserError.is(seen[0]?.error) && seen[0].error.type).toBe('AUTH_FAILED')
     expect(handle.errorStatus).toBe(500)
 
     await handle.dispose()
@@ -140,9 +155,94 @@ describe('应用级错误策略', () => {
     })
     const app = defineWeb(browserPlatform, {
       services: [broken],
-      onError: () => { throw new Error('policy boom') },
+      errors: { policy: () => { throw new Error('policy boom') } },
     })
 
     await expect(startWebApp(app, { env: {} })).rejects.toThrow('service:broken 的 create 失败：network down')
+  })
+
+  it('runtime 同步执行策略，业务直接拿到 void 而不是错误决定', () => {
+    const failure = new UserError('AUTH_FAILED', undefined, '登录已失效')
+    const seen: ErrorPolicyContext[] = []
+    const runtime = createErrorRuntime({
+      policy: (context) => {
+        seen.push(context)
+        return { type: 'silent' }
+      },
+    })
+
+    expect(runtime.report(failure, { source: 'action', presentation: 'global' })).toBeUndefined()
+    expect(seen).toEqual([{ error: failure, source: 'action' }])
+  })
+})
+
+describe('common 错误格式化', () => {
+  const catalog = defineErrorCatalog({
+    default: {
+      'zh-CN': '请求失败，请稍后重试',
+      'en-US': 'The request failed. Please try again.',
+    },
+    kinds: {
+      network: {
+        'zh-CN': '网络连接失败，请检查网络后重试',
+        'en-US': 'Unable to connect. Check your network and try again.',
+      },
+      system: {
+        'zh-CN': '服务暂时不可用，请稍后重试',
+        'en-US': 'The service is temporarily unavailable.',
+      },
+    },
+    codes: {
+      TOO_MANY_REQUESTS: {
+        messages: {
+          'zh-CN': '请求过于频繁，请稍后再试',
+          'en-US': 'Too many requests, please try again later',
+        },
+      },
+      INVALID_INPUT: {
+        messages: {
+          'zh-CN': '提交内容不符合要求',
+          'en-US': 'The submitted data is invalid.',
+        },
+      },
+      PRESERVE_SERVER_MESSAGE: null,
+    },
+  })
+
+  it('直接识别 common 原始错误，不创建派生错误模型', () => {
+    const http = new HttpError({
+      status: 400,
+      code: 'TOO_MANY_REQUESTS',
+      body: { status: 'TOO_MANY_REQUESTS', message: '请求过于频繁' },
+      request: { method: 'POST', url: '/sign-in' },
+    })
+    expect(http).toBeInstanceOf(HttpError)
+    expect(formatError(http, catalog, 'zh-CN')).toBe('请求过于频繁，请稍后再试')
+    expect(formatError(http, catalog, 'en-US')).toBe('Too many requests, please try again later')
+
+    const user = new UserError('INVALID_INPUT', { field: 'name' }, '名称无效')
+    expect(UserError.is(user)).toBe(true)
+    expect(formatError(user, catalog, 'zh-CN')).toBe('提交内容不符合要求')
+
+    const system = new SystemError('DATABASE_DOWN', undefined, '数据库连接失败')
+    expect(SystemError.is(system)).toBe(true)
+    expect(formatError(system, catalog, 'en-US')).toBe('The service is temporarily unavailable.')
+  })
+
+  it('识别 SDK 包装、网络错误、取消和保留服务端文案', () => {
+    const server = new HttpError({
+      status: 400,
+      code: 'PRESERVE_SERVER_MESSAGE',
+      body: { status: 'PRESERVE_SERVER_MESSAGE', message: '请使用新的验证码' },
+      request: { method: 'POST', url: '/security-code/verify' },
+    })
+    expect(formatError({ error: server }, catalog, 'en-US')).toBe('请使用新的验证码')
+
+    const network = new TypeError('Failed to fetch')
+    expect(formatError(network, catalog, 'zh-CN')).toBe('网络连接失败，请检查网络后重试')
+    expect(formatError(network, catalog, 'en-US')).toBe('Unable to connect. Check your network and try again.')
+
+    const abort = Object.assign(new Error('aborted'), { name: 'AbortError' })
+    expect(formatError(abort, catalog, 'zh-CN')).toBe('aborted')
   })
 })

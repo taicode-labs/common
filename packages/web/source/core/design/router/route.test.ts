@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { defineRoute, planRoutes } from './route.js'
 import { defineSearch, searchField } from './search.js'
+import { defineService, defineStore } from '../unit/define.js'
 
 import type { DefaultSearch, RouteParams, RouteSearchOf, WebAppRoute } from './route.js'
 import type { ReactNode } from 'react'
@@ -55,7 +56,7 @@ describe('defineRoute 形状', () => {
   it('重定向接受字符串或函数', () => {
     const toLogin = defineRoute({ path: '/logout', title: '退出', redirect: '/login' })
     const toLocale = defineRoute({
-      path: '/',
+      path: '/:locale?',
       title: '入口',
       redirect: ({ params }) => `/${params.locale ?? 'zh-CN'}`,
     })
@@ -158,10 +159,37 @@ describe('defineRoute 校验', () => {
   it('loader / search / meta 形状不对直接报错', () => {
     expect(() => defineRoute({ path: '/x', title: 'X', component: Page, loader: { uses: [] } } as never))
       .toThrow('loader 只接受函数或')
+    expect(() => defineRoute({ path: '/x', title: 'X', component: Page, loader: { uses: 'bad', load: () => null } } as never))
+      .toThrow('loader.uses 必须是数组')
     expect(() => defineRoute({ path: '/x', title: 'X', component: Page, search: {} } as never))
       .toThrow('search 必须是 WebSearchSchema')
     expect(() => defineRoute({ path: '/x', title: 'X', component: Page, meta: [] } as never))
       .toThrow('meta 必须是对象')
+  })
+
+  it('loader 的 uses 只接受 service 模块', () => {
+    const store = defineStore({ name: 'preferences', create: () => ({}) })
+    const service = defineService({ name: 'users', create: () => ({}) })
+
+    expect(() => defineRoute({
+      path: '/x',
+      title: 'X',
+      component: Page,
+      loader: { uses: [store], load: () => null },
+    } as never)).toThrow('loader.uses 只接受 service 模块')
+
+    const route = defineRoute({
+      path: '/x',
+      title: 'X',
+      component: Page,
+      loader: { uses: [service] as const, load: ({ services }) => services.users },
+    })
+    expect(route.loader).toBeDefined()
+
+    expect(() => {
+      // @ts-expect-error loader.uses 只接受 service 模块
+      defineRoute({ path: '/y', title: 'Y', component: Page, loader: { uses: [store], load: () => null } })
+    }).toThrow('loader.uses 只接受 service 模块')
   })
 
 })

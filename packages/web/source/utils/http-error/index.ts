@@ -14,7 +14,7 @@ export interface HttpErrorInit {
  * Structured transport failure shared by generated HTTP clients.
  *
  * The error keeps response facts only. Navigation, session recovery and localized copy
- * are application policy and belong to `defineWeb.onError`.
+ * are application policy and belong to `defineWeb.errors.policy`.
  */
 export class HttpError extends Error {
   readonly status: number

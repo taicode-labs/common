@@ -38,7 +38,7 @@ export type WebRootModule<Name extends string = string, Value = unknown> = WebMo
  * | react:router | service |
  * | react:app | react:router / service |
  *
- * 路由组件不进入模块图：它们通过 props 拿路由数据、通过 `useCore()` 拿完整 core。
+ * 路由组件不进入模块图：它们通过 props 拿路由数据、通过 `useCore()` 拿公开 core。
  */
 export interface WebModuleUses {
   store: never

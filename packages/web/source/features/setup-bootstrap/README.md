@@ -77,5 +77,6 @@ import { BootstrapSetupPage } from '@taicode/common-web/features/setup-bootstrap
 />
 ```
 
-提交失败时 `submit` 抛错；表单展示 `Error.message` 或 `submitErrorText`，并调用 `onError`。
+提交失败时 `submit` 抛错；表单通过标准 `useAction` 运行时识别并展示错误，不暴露
+应用级 `onError` 回调。
 返回 `false` 这类布尔结果由业务适配成异常。

@@ -3,7 +3,7 @@ import { planRoutes } from '../router/route.js'
 import { resolveGuard } from '../router/guard.js'
 
 import type { WebAppAuthOptions } from './auth.js'
-import type { WebErrorPolicy } from '../../builtin/errors/index.js'
+import type { WebAppErrorOptions } from '../../builtin/errors/index.js'
 import type { WebI18nConfig, WebI18nKeys } from '../../builtin/i18n/index.js'
 import type { Platform } from '../../builtin/platform/index.js'
 import type { WebShell } from '../router/define.js'
@@ -130,13 +130,12 @@ export interface WebAppDefinition<
    */
   readonly i18n?: I18n
   /**
-   * 应用级错误策略：模块启动 / ready 失败、首屏 loader / 守卫错误、运行期未捕获的异步
-   * 错误都交给它；策略返回的跳转、提示与状态码由内核执行，跳转一律经内核 router。
+   * 错误目录与应用级例外策略。
    *
-   * 页面可以局部 catch 覆盖，但默认不需要每个 `await` 都 catch。路由渲染错误仍走节点
-   * `error` → 链上最近 `error` → 内置兜底页，不经过策略。
+   * 模块生命周期、路由错误、`useAction` 和运行期未捕获错误共用同一套消费
+   * 链路。`policy` 只接收原始错误与来源并同步声明一个决定；返回 `void` 时由框架默认展示。
    */
-  readonly onError?: WebErrorPolicy<Services>
+  readonly errors?: WebAppErrorOptions
 }
 
 /** 能读 `env` 的模块（store / client / service）上标注的 `Env`（`defineWebModule` 的最后一个泛型） */
@@ -306,8 +305,13 @@ export function defineWeb<
   assertGuards(definition.guards)
   assertAuth(definition.auth, definition.services)
   routePlanOf(definition.routes)
-  if (definition.onError !== undefined && typeof definition.onError !== 'function') {
-    throw new Error('[web] defineWeb 的 onError 必须是函数')
+  if (definition.errors !== undefined) {
+    if (typeof definition.errors !== 'object' || definition.errors === null) {
+      throw new Error('[web] defineWeb 的 errors 必须是对象')
+    }
+    if (definition.errors.policy !== undefined && typeof definition.errors.policy !== 'function') {
+      throw new Error('[web] defineWeb 的 errors.policy 必须是函数')
+    }
   }
 
   return { platform, definition } as WebApp<DefinitionEnv<Stores, Clients, Services>, Clients, Services, I18n, Stores, AuthOptions>

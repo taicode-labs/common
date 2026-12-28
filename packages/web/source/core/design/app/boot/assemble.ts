@@ -1,6 +1,6 @@
 import { planModules } from '@taicode/common-base/module'
 
-import { runErrorPolicy } from '../../../builtin/errors/index.js'
+import { createErrorRuntime, isErrorHandled } from '../../../builtin/errors/index.js'
 import { subscribeGlobalErrors } from '../../../builtin/platform/host.js'
 import { logger } from '../../../builtin/logger/index.js'
 import { StatefulService } from '../../../builtin/state/index.js'
@@ -10,9 +10,9 @@ import { routePlanOf } from '../define.js'
 import { assertCompositionRoots, buildNodes, collectModules, entriesOf, prepareContext } from './graph.js'
 import { createRootModule } from './root.js'
 
-import type { WebErrorPolicy, WebErrorSource } from '../../../builtin/errors/index.js'
+import type { ErrorSource } from '../../../builtin/errors/index.js'
 import type { AnyWebApp, WebShellFactory } from '../define.js'
-import type { WebModule, WebServiceModule, WebViewOf } from '../../unit/define.js'
+import type { WebModule } from '../../unit/define.js'
 import type { WebLayer } from '../../unit/layers.js'
 import type { WebRequestContext } from '../../router/guard.js'
 import type {
@@ -163,20 +163,25 @@ export async function startWebApp<Env extends object = object>(app: AnyWebApp<En
 
   /** 错误策略返回的状态码；`renderWeb` 用它设置 SSR 响应 */
   let errorStatus: number | undefined
-  const reportError = async (source: WebErrorSource, error: unknown): Promise<void> => {
-    const policy = app.definition.onError
-    if (policy === undefined) return
-    await runErrorPolicy(
-      policy as WebErrorPolicy<readonly WebServiceModule[]>,
-      {
-        error,
-        source,
-        router: runtimeState.runtime?.router,
-        services: layerValues.service as WebViewOf<readonly WebServiceModule[], 'service'>,
-        ...(options.request === undefined ? {} : { request: options.request }),
-      },
-      { onStatus: (status) => { errorStatus = status } },
-    )
+  const errorRuntime = createErrorRuntime({
+    ...(app.definition.errors?.catalog === undefined ? {} : { catalog: app.definition.errors.catalog }),
+    ...(app.definition.errors?.policy === undefined
+      ? {}
+      : { policy: app.definition.errors.policy }),
+    ...(app.definition.i18n?.defaultLocale === undefined
+      ? {}
+      : { defaultLocale: app.definition.i18n.defaultLocale }),
+    ...(app.definition.i18n?.fallbackLocale === undefined
+      ? {}
+      : { fallbackLocale: app.definition.i18n.fallbackLocale }),
+    getRouter: () => runtimeState.runtime?.router,
+    onStatus: (status) => { errorStatus = status },
+  })
+  const reportError = (source: ErrorSource, error: unknown): void => {
+    errorRuntime.report(error, {
+      source,
+      presentation: source === 'route' ? 'route' : source === 'async' ? 'global' : 'silent',
+    })
   }
 
   const rootModule = createRootModule({
@@ -191,6 +196,7 @@ export async function startWebApp<Env extends object = object>(app: AnyWebApp<En
     ...(options.request === undefined ? {} : { request: options.request }),
     startupErrors,
     reportError,
+    errors: errorRuntime,
     onFirstCommit,
   })
   const entries = rootModule === undefined ? entriesOf(app.definition) : [...entriesOf(app.definition), rootModule]
@@ -243,7 +249,7 @@ export async function startWebApp<Env extends object = object>(app: AnyWebApp<En
       } catch (error) {
         if (failure === undefined) {
           failure = error
-          await reportError('startup', error)
+          reportError('startup', errorCause(error))
         }
       }
     })()
@@ -267,7 +273,7 @@ export async function startWebApp<Env extends object = object>(app: AnyWebApp<En
       } catch (error) {
         if (failure === undefined) {
           failure = error
-          await reportError('startup', error)
+          reportError('startup', errorCause(error))
         }
       }
     })()
@@ -311,7 +317,7 @@ export async function startWebApp<Env extends object = object>(app: AnyWebApp<En
         await runStage(node.module, 'ready', () => definition.ready?.(values.get(node.module)))
       } catch (error) {
         readyErrors.push(error)
-        await reportError('ready', error)
+        reportError('ready', errorCause(error))
       }
     })()
     readyTasks.set(node, task)
@@ -325,10 +331,18 @@ export async function startWebApp<Env extends object = object>(app: AnyWebApp<En
     void Promise.all(nodes.map(readyOf)).then(settleReady, settleReady)
   }
 
-  // 运行期未捕获的异步错误统一进策略（C9.1）；浏览器之外是空操作。
-  const stopGlobalErrors = app.definition.onError === undefined
-    ? undefined
-    : subscribeGlobalErrors((error) => { void reportError('async', error) })
+  // 运行期未处理的 Promise 拒绝统一进入错误运行时；浏览器之外是空操作。
+  const stopGlobalErrors = subscribeGlobalErrors((error, kind) => {
+    // React 渲染错误由错误边界独占消费；window.error 同时包含渲染错误与事件回调错误，
+    // 浏览器无法可靠区分，因此全局兜底只接收边界之外明确的 unhandledrejection。
+    if (kind !== 'rejection') return
+    const report = (): void => {
+      // 拒绝事件可能早于 React 错误边界提交；延后到边界完成后再判断。
+      if (isErrorHandled(error)) return
+      reportError('async', error)
+    }
+    globalThis.setTimeout(report, 0)
+  })
 
   const handle: WebAppHandle = {
     root,
@@ -380,6 +394,15 @@ async function runStage<Value>(module: WebModule, stage: 'create' | 'init' | 're
     logger.error(`[web] 模块 ${stage} 失败`, wrapped)
     throw wrapped
   }
+}
+
+/** 策略消费业务抛出的原始错误；包装层只留在启动结果与日志里。 */
+function errorCause(error: unknown): unknown {
+  return isRecord(error) && 'cause' in error ? error.cause : error
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null
 }
 
 /**

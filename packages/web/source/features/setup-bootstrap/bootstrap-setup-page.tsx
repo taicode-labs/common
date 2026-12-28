@@ -31,11 +31,10 @@ const INITIAL_VALUES: FormValues = {
 }
 
 export interface BootstrapSetupPageProps {
-  /** 真正的创建管理员请求；失败时抛错，由表单展示错误并交给 `onError` */
+  /** 真正的创建管理员请求；失败时抛错，由标准错误运行时消费。 */
   readonly submit: (values: BootstrapSetupValues) => Promise<void> | void
   /** 提交成功后的业务动作：刷新缓存、提示、跳转等 */
   readonly onSuccess?: (values: BootstrapSetupValues) => Promise<void> | void
-  readonly onError?: (error: unknown) => void
   /** 密码最小长度；默认 6 */
   readonly minPasswordLength?: number
   readonly brand?: ReactNode
@@ -62,7 +61,6 @@ export function BootstrapSetupPage(props: BootstrapSetupPageProps) {
   const {
     submit,
     onSuccess,
-    onError,
     minPasswordLength = 6,
     brand,
     title,
@@ -141,7 +139,6 @@ export function BootstrapSetupPage(props: BootstrapSetupPageProps) {
           adminUsername: values.adminUsername,
           adminPassword: values.adminPassword,
         })}
-        onError={onError}
         submitLabel={text.submit}
         submittingLabel={text.submitting}
         submitErrorText={text.submitError}

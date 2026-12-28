@@ -1,136 +1,428 @@
+import { SystemError, UserError } from '@taicode/common-base'
+
 import { logger } from '../logger/index.js'
 import { toaster } from '../toast/index.js'
+import { isHttpError } from '../../../utils/http-error/index.js'
 
-import type { WebServiceModule, WebViewOf } from '../../design/unit/define.js'
-import type { WebRequestContext } from '../../design/router/guard.js'
 import type { WebNavigateOptions, WebRouter } from '../../design/router/define.js'
-import type { ReactNode } from 'react'
+
+/** 错误来源。 */
+export type ErrorSource = 'startup' | 'ready' | 'route' | 'action' | 'async'
 
 /**
- * 错误来源（design `product/specs/web-module-kernel.md` 8.5「应用级错误策略」）：
+ * 错误的默认消费方式。
  *
- * - `startup`：模块 `create` / `init` 失败（C9.1），此时路由可能还没建立；
- * - `ready`：首屏后的 `ready` 失败，按降级处理，不砸应用；
- * - `route`：首屏 loader / 守卫抛出的错误（页面上已由节点 `error` 或兜底页接住）；
- * - `async`：运行期未捕获的 Promise 拒绝与全局错误，例如事件回调里没有 catch 的
- *   `await`。
+ * - `global`：未接管时由框架 toast；
+ * - `inline`：留给表单 / 局部区域展示，不自动 toast；
+ * - `route`：由路由错误槽展示；
+ * - `silent`：只执行 policy，不自动展示。
  */
-export type WebErrorSource = 'startup' | 'ready' | 'route' | 'async'
+export type ErrorPresentation = 'global' | 'inline' | 'route' | 'silent'
 
-/**
- * 错误策略的上下文。
- *
- * 策略只做展示决策：需要跳转时返回 `navigate` 动作，由内核经 router 执行；不直接读
- * `window.location`，也不拼 locale。SSR 侧能读到 `request`，跨页面规则可以按它区分。
- */
-export interface WebErrorContext<Services extends readonly WebServiceModule[] = readonly WebServiceModule[]> {
-  readonly error: unknown
-  readonly source: WebErrorSource
-  /**
-   * 内核 router。
-   *
-   * 模块 `create` / `init` 失败发生在路由建立之前，这时为 `undefined`；这类来源通常只
-   * 需要上报或返回提示。
-   */
-  readonly router: WebRouter | undefined
-  /**
-   * 本次装配的 service，按模块名索引，与页面拿到的 `core.services` 一致。
-   *
-   * 模块启动失败时只包含已经构造完成的那些。
-   */
-  readonly services: WebViewOf<Services, 'service'>
-  /** 仅 SSR / SSG：本次请求的上下文 */
-  readonly request?: WebRequestContext
+/** 目录按错误类别兜底时使用的分类，不是新的错误对象。 */
+export type ErrorKind = 'user' | 'system' | 'http' | 'network' | 'unknown'
+
+const handledErrors = new WeakSet<object>()
+
+/** 标记已经被路由 / 渲染边界接管的原始异常，避免再次进入全局未捕获错误链路。 */
+export function markErrorHandled(error: unknown): void {
+  if (isRecord(error)) handledErrors.add(error)
 }
 
-/** 策略返回的动作；内核按顺序执行，跳转一律经内核 router */
-export type WebErrorAction =
+export function isErrorHandled(error: unknown): boolean {
+  return isRecord(error) && handledErrors.has(error)
+}
+
+export type ErrorMessageSet = Readonly<Record<string, string>>
+
+export interface ErrorDescriptor {
+  /** locale → 文案；优先当前与回退 locale，其次同语言前缀，最后取已声明的任一文案。 */
+  readonly messages: ErrorMessageSet
+}
+
+export interface ErrorCatalog<Code extends string = string> {
+  /** 所有未登记错误码的兜底文案。 */
+  readonly default?: ErrorMessageSet
+  /**
+   * 按错误类别提供的文案，用于没有业务错误码的 network / system / unknown 等错误。
+   *
+   * 错误码目录优先于这里；目录项明确为 `null` 时直接保留服务端文案。
+   */
+  readonly kinds?: Partial<Record<ErrorKind, ErrorMessageSet>>
+  /**
+   * 已知错误码的本地化目录。
+   *
+   * `null` 表示明确保留服务端文案；没有配置则回退到服务端文案和 default。
+   */
+  readonly codes: Readonly<Record<Code, ErrorDescriptor | null>>
+}
+
+/**
+ * 声明错误目录。
+ *
+ * 目录会被同步打包，避免语言 chunk 尚未加载时错误处理自身无法展示文案。
+ */
+export function defineErrorCatalog<Code extends string>(
+  catalog: ErrorCatalog<Code>,
+): ErrorCatalog<Code> {
+  return catalog
+}
+
+interface ErrorFacts {
+  readonly kind: ErrorKind
+  readonly code?: string
+  readonly rawMessage?: string
+  readonly cancelled?: boolean
+}
+
+const NETWORK_MESSAGE_PATTERN = /^(Failed to fetch|Load failed|NetworkError\b|Network request failed)/i
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null
+}
+
+function stringValue(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const text = value.trim()
+  return text === '' ? undefined : text
+}
+
+function isAbortError(error: unknown): boolean {
+  return isRecord(error) && (error.name === 'AbortError' || error.code === 'ABORT_ERR')
+}
+
+function isNetworkError(error: unknown): boolean {
+  if (!isRecord(error) || typeof error.message !== 'string') return false
+  return NETWORK_MESSAGE_PATTERN.test(error.message.trim())
+}
+
+/**
+ * 只提取格式化所需事实，不创建新的公开错误对象。
+ *
+ * policy、action 和 `ErrorDetails` 始终持有并透传原始异常。
+ */
+function inspectError(error: unknown, seen: WeakSet<object> = new WeakSet<object>()): ErrorFacts {
+  if (isAbortError(error)) {
+    const rawMessage = stringValue((error as { message?: unknown }).message)
+    return {
+      kind: 'unknown',
+      cancelled: true,
+      ...(rawMessage === undefined ? {} : { rawMessage }),
+    }
+  }
+
+  if (UserError.is(error)) {
+    const code = stringValue(error.type)
+    const rawMessage = stringValue(error.message)
+    return {
+      kind: 'user',
+      ...(code === undefined ? {} : { code }),
+      ...(rawMessage === undefined ? {} : { rawMessage }),
+    }
+  }
+
+  if (SystemError.is(error)) {
+    const code = stringValue(error.type)
+    const rawMessage = stringValue(error.message)
+    return {
+      kind: 'system',
+      ...(code === undefined ? {} : { code }),
+      ...(rawMessage === undefined ? {} : { rawMessage }),
+    }
+  }
+
+  if (isHttpError(error)) {
+    const code = stringValue(error.code)
+    const rawMessage = stringValue(error.message)
+    return {
+      kind: 'http',
+      ...(code === undefined ? {} : { code }),
+      ...(rawMessage === undefined ? {} : { rawMessage }),
+    }
+  }
+
+  if (isRecord(error)) {
+    if (seen.has(error)) return { kind: 'unknown' }
+    seen.add(error)
+
+    // 一些生成式 SDK 用 `{ error: { status, message } }` 包装 HTTP 错误。
+    if (isRecord(error.error)) return inspectError(error.error, seen)
+  }
+
+  if (isNetworkError(error)) {
+    const rawMessage = stringValue((error as { message?: unknown }).message)
+    return {
+      kind: 'network',
+      ...(rawMessage === undefined ? {} : { rawMessage }),
+    }
+  }
+
+  const code = isRecord(error) ? stringValue(error.code) : undefined
+  const rawMessage = isRecord(error)
+    ? stringValue(error.message)
+    : typeof error === 'string'
+      ? stringValue(error)
+      : error instanceof Error
+        ? stringValue(error.message)
+        : undefined
+
+  return {
+    kind: 'unknown',
+    ...(code === undefined ? {} : { code }),
+    ...(rawMessage === undefined ? {} : { rawMessage }),
+  }
+}
+
+/** 判断原始异常是否表示请求被取消。 */
+export function isCancelledError(error: unknown): boolean {
+  return inspectError(error).cancelled === true
+}
+
+function localeCandidates(locale: string | undefined, fallbackLocale: string | undefined, defaultLocale: string): readonly string[] {
+  const candidates: string[] = []
+  for (const value of [locale, fallbackLocale, defaultLocale]) {
+    if (value !== undefined && !candidates.includes(value)) candidates.push(value)
+  }
+  for (const value of [...candidates]) {
+    const language = value.split('-')[0]
+    if (language !== undefined && !candidates.includes(language)) candidates.push(language)
+  }
+  return candidates
+}
+
+function pickMessage(messages: ErrorMessageSet | undefined, locales: readonly string[]): string | undefined {
+  if (messages === undefined) return undefined
+  for (const locale of locales) {
+    const message = stringValue(messages[locale])
+    if (message !== undefined) return message
+  }
+  for (const locale of locales) {
+    const language = locale.split('-')[0]
+    if (language === undefined) continue
+    for (const [key, value] of Object.entries(messages)) {
+      if (key.split('-')[0] === language && stringValue(value) !== undefined) return value
+    }
+  }
+  return Object.values(messages).map(stringValue).find((value): value is string => value !== undefined)
+}
+
+function defaultText(locale: string): string {
+  return locale.toLowerCase().startsWith('en')
+    ? 'The request failed. Please try again.'
+    : '请求失败，请稍后重试'
+}
+
+/**
+ * 把 common 原始错误格式化为当前语言文案。
+ *
+ * 识别 `UserError` / `SystemError` / `HttpError`、SDK 包装错误、网络错误与普通异常；
+ * 返回值只用于展示，不替代原始异常。
+ */
+export function formatError(error: unknown, catalog: ErrorCatalog<never> | undefined, locale: string | undefined, fallbackLocale?: string, defaultLocale = 'zh-CN'): string {
+  const facts = inspectError(error)
+  const locales = localeCandidates(locale, fallbackLocale, defaultLocale)
+  const codes = catalog?.codes as Readonly<Record<string, ErrorDescriptor | null>> | undefined
+  const descriptor = facts.code === undefined ? undefined : codes?.[facts.code]
+
+  if (descriptor === null) {
+    return facts.rawMessage
+      ?? pickMessage(catalog?.default, locales)
+      ?? defaultText(locales[0] ?? defaultLocale)
+  }
+
+  const catalogMessage = pickMessage(descriptor?.messages, locales)
+  if (catalogMessage !== undefined) return catalogMessage
+
+  const kindMessage = pickMessage(catalog?.kinds?.[facts.kind], locales)
+  if (kindMessage !== undefined) return kindMessage
+
+  if (facts.rawMessage !== undefined && facts.rawMessage !== facts.code) return facts.rawMessage
+
+  return pickMessage(catalog?.default, locales)
+    ?? defaultText(locales[0] ?? defaultLocale)
+}
+
+/**
+ * 错误策略上下文。
+ *
+ * 策略只有一个职责：针对少量跨页面例外声明消费决定。`error` 是业务抛出的原始异常，
+ * `source` 标明它来自哪个生命周期；格式化、路由、服务和请求上下文都由内核独占。
+ */
+export interface ErrorPolicyContext {
+  readonly error: unknown
+  readonly source: ErrorSource
+}
+
+/**
+ * 策略返回的单个同步决定。
+ *
+ * 返回 `void` 时继续走内核默认消费；其余决定由内核解释和执行。
+ */
+export type ErrorDecision =
+  | void
   | {
-      /** 跳转；路径与参数语义同 `router.navigate` */
       readonly type: 'navigate'
       readonly path: string
       readonly options?: WebNavigateOptions
     }
   | {
-      /** 提示；错误提示只从这里出 */
       readonly type: 'toast'
-      readonly message: ReactNode
-      /** 默认 `error` */
       readonly level?: 'error' | 'warning' | 'info'
     }
   | {
-      /** SSR 宿主使用的 HTTP 状态码；浏览器里忽略，最后一次决定生效 */
+      readonly type: 'silent'
+    }
+  | {
       readonly type: 'status'
       readonly status: number
     }
 
-export type WebErrorDecision = WebErrorAction | readonly WebErrorAction[] | void
+export type ErrorPolicy = (context: ErrorPolicyContext) => ErrorDecision
 
-/**
- * 应用级错误策略：`defineWeb({ onError })` 注册一次。
- *
- * ```ts
- * const app = defineWeb(browserPlatform, {
- *   onError: ({ error, source, router, services }) => {
- *     const status = (error as { status?: number }).status
- *     if (status === 401 && router !== undefined) {
- *       services.account.reset()
- *       return { type: 'navigate', path: '/login' }
- *     }
- *     if (source === 'async') return { type: 'toast', message: '操作失败，请稍后重试' }
- *   },
- * })
- * ```
- */
-export type WebErrorPolicy<Services extends readonly WebServiceModule[] = readonly WebServiceModule[]> =
-  (context: WebErrorContext<Services>) => WebErrorDecision | Promise<WebErrorDecision>
+export interface WebAppErrorOptions {
+  readonly catalog?: ErrorCatalog<never>
+  /**
+   * 应用只声明跨页面例外规则，并同步返回单个决定；返回 `void` 时由框架执行默认消费策略。
+   */
+  readonly policy?: ErrorPolicy
+}
 
-/** 内核执行动作时需要的外部能力；只给装配器用 */
-export interface WebErrorExecution {
-  /** `status` 动作的出口；`renderWeb` 用它填返回结果 */
+/** 内核执行决定时需要的能力；不暴露给策略。 */
+interface ErrorExecution {
+  readonly router?: WebRouter
+  readonly message: string
   readonly onStatus?: (status: number) => void
+}
+
+export interface ErrorRuntimeReport {
+  readonly source: ErrorSource
+  readonly presentation?: ErrorPresentation
+  readonly router?: WebRouter
+}
+
+export interface ErrorRuntime {
+  format(error: unknown, locale?: string): string
+  report(error: unknown, report: ErrorRuntimeReport): void
+  setLocale(locale: string): void
+  getLocale(): string
+}
+
+export interface CreateErrorRuntimeOptions {
+  readonly catalog?: ErrorCatalog<never>
+  readonly policy?: ErrorPolicy
+  readonly defaultLocale?: string
+  readonly fallbackLocale?: string
+  readonly getRouter?: () => WebRouter | undefined
+  readonly onStatus?: (status: number) => void
+}
+
+export function createErrorRuntime(
+  options: CreateErrorRuntimeOptions = {},
+): ErrorRuntime {
+  let locale = options.defaultLocale ?? 'zh-CN'
+  const format = (error: unknown, targetLocale = locale): string => (
+    formatError(
+      error,
+      options.catalog,
+      targetLocale,
+      options.fallbackLocale,
+      options.defaultLocale,
+    )
+  )
+
+  return {
+    format,
+    setLocale(next) {
+      if (next.trim() !== '') locale = next
+    },
+    getLocale() {
+      return locale
+    },
+    report(error, report) {
+      if (isCancelledError(error)) return
+
+      const facts = inspectError(error)
+      if (facts.kind === 'system' || facts.kind === 'unknown') {
+        logger.error(`[web] ${report.source} 错误`, error)
+      }
+
+      const presentation = report.presentation ?? 'global'
+      const router = report.router ?? options.getRouter?.()
+      const message = format(error)
+
+      let handled = false
+      if (options.policy !== undefined) {
+        handled = runErrorPolicy(
+          options.policy,
+          {
+            error,
+            source: report.source,
+          },
+          {
+            ...(router === undefined ? {} : { router }),
+            message,
+            ...(options.onStatus === undefined ? {} : { onStatus: options.onStatus }),
+          },
+        )
+      }
+
+      if (!handled && presentation === 'global') {
+        toaster.error(message)
+      }
+    },
+  }
 }
 
 /**
  * 调用策略并执行返回的动作。
  *
- * 策略自身抛错只记录日志，不再向上抛：错误处理失败不应替代原错误，也不应打断装配。
- * 没有 router 时 `navigate` 跳过——启动失败早于路由建立，此时没有可跳转的目标。
+ * 返回值表示策略是否明确接管了这次错误；`void` 表示继续走框架默认策略。
+ * 策略自身抛错只记录日志，不再向上抛。
  */
-export async function runErrorPolicy(
-  policy: WebErrorPolicy<readonly WebServiceModule[]>,
-  context: WebErrorContext<readonly WebServiceModule[]>,
-  execution: WebErrorExecution = {},
-): Promise<void> {
-  let decision: WebErrorDecision
+function runErrorPolicy(policy: ErrorPolicy, context: ErrorPolicyContext, execution: ErrorExecution): boolean {
+  let decision: ErrorDecision
   try {
-    decision = await policy(context)
+    decision = policy(context)
   } catch (error) {
     logger.error('[web] 错误策略执行失败', error)
-    return
+    return false
   }
 
-  const actions = decision === undefined ? [] : Array.isArray(decision) ? decision : [decision]
-  for (const action of actions as readonly WebErrorAction[]) {
-    // 单个动作失败（例如 navigate 缺必填参数）只记日志：策略在全局错误回调里执行，
-    // 这里再抛出会变成新的未捕获拒绝，可能反复进策略。
-    try {
-      if (action.type === 'navigate') {
-        if (context.router === undefined) {
-          logger.warn('[web] 错误策略要求跳转，但路由尚未建立', action.path)
-          continue
-        }
-        context.router.navigate(action.path, action.options)
-        continue
+  if (decision === undefined) return false
+  if (typeof decision !== 'object' || decision === null || typeof decision.type !== 'string') {
+    logger.error('[web] 错误策略必须返回单个决定', decision)
+    return false
+  }
+
+  try {
+    if (decision.type === 'navigate') {
+      if (execution.router === undefined) {
+        logger.warn('[web] 错误策略要求跳转，但路由尚未建立', decision.path)
+      } else {
+        execution.router.navigate(decision.path, decision.options)
       }
-      if (action.type === 'toast') {
-        const level = action.level ?? 'error'
-        toaster[level](action.message)
-        continue
-      }
-      execution.onStatus?.(action.status)
-    } catch (error) {
-      logger.error(`[web] 错误策略的 ${action.type} 动作执行失败`, error)
+      return true
     }
+    if (decision.type === 'toast') {
+      const level = decision.level ?? 'error'
+      toaster[level](execution.message)
+      return true
+    }
+    if (decision.type === 'silent') {
+      return true
+    }
+    if (decision.type === 'status') {
+      if (!Number.isInteger(decision.status) || decision.status < 100 || decision.status > 599) {
+        logger.error('[web] 错误策略返回了非法状态码', decision.status)
+      } else {
+        execution.onStatus?.(decision.status)
+      }
+      return true
+    }
+    logger.error('[web] 错误策略返回了未知决定', decision)
+    return false
+  } catch (error) {
+    logger.error(`[web] 错误策略的 ${decision.type} 决定执行失败`, error)
+    return true
   }
 }

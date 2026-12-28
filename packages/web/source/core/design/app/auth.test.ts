@@ -28,13 +28,18 @@ function createContext<Service extends WebServiceModule<string, WebAuthService>>
   access?: WebAccess,
 ): WebGuardContext<[Service]> {
   return {
-    path: '/reports',
-    match: {} as never,
-    meta: {},
-    ...(access === undefined ? {} : { access }),
-    params: {},
-    search: {},
-    hash: '',
+    match: {
+      kind: 'page',
+      path: '/reports',
+      chain: [],
+      leaf: {} as never,
+      meta: {},
+      ...(access === undefined ? {} : { access }),
+      params: {},
+      rawSearch: {},
+      search: {},
+      hash: '',
+    },
     services: { [authModule.name]: auth } as never,
     signal: new AbortController().signal,
   }
@@ -66,13 +71,22 @@ describe('createAuthGuard', () => {
   it('authenticated 对匿名用户执行未登录处理', async () => {
     const auth = createAuth(null)
     const authModule = defineService({ name: 'auth', create: () => auth })
+    let seen: unknown
     const guard = createAuthGuard({
       service: authModule,
-      onUnauthenticated: () => '/sign-in',
+      onUnauthenticated: (context) => {
+        seen = context
+        return '/sign-in'
+      },
       onDenied: () => '/forbidden',
     })
 
     await expect(guard.run(createContext(authModule, auth, 'authenticated'))).resolves.toBe('/sign-in')
+    expect(Object.keys(seen as object).sort()).toEqual(['match', 'reason'])
+    expect(seen).toMatchObject({
+      match: { kind: 'page', path: '/reports', access: 'authenticated' },
+      reason: 'unauthenticated',
+    })
   })
 
   it('authenticated 放行已登录用户', async () => {

@@ -11,6 +11,8 @@ import { defineSearch, searchField } from '../../core/design/router/search.js'
 import { useCore } from '../../core/design/router/runtime/context.js'
 import { RouteBreadcrumb } from './index.js'
 
+let titleContextKeys: string[] = []
+
 beforeAll(() => {
   // Radix 的弹层在 jsdom 下需要这几个 Pointer Events API，jsdom 没有实现
   for (const [name, value] of [
@@ -26,6 +28,7 @@ beforeAll(() => {
 })
 
 afterEach(() => {
+  titleContextKeys = []
   window.history.replaceState({}, '', '/')
   document.body.replaceChildren()
 })
@@ -118,7 +121,10 @@ const routes = [
               }),
               defineRoute({
                 path: 'detail',
-                title: ({ data }) => data?.name ?? 'routes.user_detail',
+                title: (context) => {
+                  titleContextKeys = Object.keys(context).sort()
+                  return context.data?.name ?? 'routes.user_detail'
+                },
                 search: defineSearch({
                   userId: searchField.string({ optional: true }),
                 }),
@@ -201,6 +207,7 @@ describe('RouteBreadcrumb', () => {
     expect(dynamicTitle.closest('li')).toHaveAttribute('data-route-breadcrumb-dynamic', 'true')
     expect(screen.getByRole('link', { name: '用户' }).closest('li'))
       .not.toHaveAttribute('data-route-breadcrumb-dynamic')
+    expect(titleContextKeys).toEqual(['data', 'params', 'path', 'search'])
 
     await act(async () => { await mount.unmount() })
   })

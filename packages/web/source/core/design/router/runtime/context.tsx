@@ -2,6 +2,7 @@ import { useRouterState } from '@tanstack/react-router'
 import { createContext, useContext, useMemo } from 'react'
 
 import type { WebAuthService } from '../../../builtin/auth/index.js'
+import type { ErrorRuntime } from '../../../builtin/errors/index.js'
 import type { Platform } from '../../../builtin/platform/index.js'
 import type { WebToast } from '../../../builtin/toast/index.js'
 import type { AnyWebApp } from '../../app/define.js'
@@ -16,6 +17,8 @@ export interface RuntimeCore {
   /** 命中未登录受保护页时是否自动拉起登录弹窗；默认 true */
   readonly authAutoSignin?: boolean
   readonly toaster: WebToast
+  /** 标准错误运行时；直接构造测试 core 时可以省略。 */
+  readonly errors?: ErrorRuntime
   readonly platform: Platform
 }
 
@@ -38,13 +41,18 @@ export function useCore<App extends AnyWebApp = AnyWebApp>(): WebCore<App> {
   return core as unknown as WebCore<App>
 }
 
+/** 内核专用：读取包含 errors / authAutoSignin 的完整运行态，不从公共入口导出。 */
+export function useOptionalRuntimeCore(): RuntimeCore | null {
+  return useContext(WebCoreContext)
+}
+
 /**
  * 读取 core，但在应用外（独立预览、组件单测）返回 null。
  *
  * 仅供内部组装件做「有路由就接管、没有就退回普通 `<a>`」的降级，业务代码仍应使用 `useCore()`。
  */
 export function useOptionalCore<App extends AnyWebApp = AnyWebApp>(): WebCore<App> | null {
-  return useContext(WebCoreContext) as WebCore<App> | null
+  return useOptionalRuntimeCore() as WebCore<App> | null
 }
 
 /** 直接读取宿主平台：`useCore().platform` 的快捷方式 */

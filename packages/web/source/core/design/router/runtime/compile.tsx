@@ -8,13 +8,13 @@ import {
 import { Suspense, createElement, useCallback, useMemo } from 'react'
 
 import { WebErrorBoundary } from './error-boundary.js'
+import { markErrorHandled } from '../../../builtin/errors/index.js'
 import { logger } from '../../../builtin/logger/index.js'
 import { useCore } from './context.js'
 import { parseQuery } from '../url.js'
 import { isWebAccessDeniedError } from './access-error.js'
 import { RouteAccessView } from './access-view.js'
 
-import type { WebAuthService } from '../../../builtin/auth/index.js'
 import type { WebGuardTask, WebRequestContext } from '../guard.js'
 import type {
   WebAppGroupRoute,
@@ -220,6 +220,7 @@ function GroupOutletView(): ReactElement {
 
 /** 页面渲染错误：渲染编译期算出的有效组件（本节点 ?? 链上最近） */
 export function RouteErrorView(props: { readonly error: unknown; readonly reset?: () => void }): ReactElement {
+  markErrorHandled(props.error)
   const compiled = useNode()
   // 守卫拒绝（未登录 / 无权限）：渲染内核内置说明页，不落到业务的渲染错误组件
   if (isWebAccessDeniedError(props.error)) {
@@ -332,14 +333,7 @@ function compileNode(
     const redirect = route as { readonly redirect: string | ((match: unknown) => string) }
     const target = typeof redirect.redirect === 'function'
       ? redirect.redirect({
-          kind: 'redirect',
-          path: context.location.pathname,
-          chain: node.chain,
-          leaf: redirect,
-          meta: node.meta,
-          ...(node.access === undefined ? {} : { access: node.access }),
           params: pickParams(context.params, node.ownParamKeys),
-          rawSearch: parseQuery(context.location.searchStr),
           search: parseSearch(nearestSearchSchema(node.chain), context.location.searchStr),
           hash: context.location.hash,
         })
@@ -393,7 +387,6 @@ function createLoader(
     const loaderContext = {
       params: pickParams(context.params, node.ownParamKeys),
       search: parseSearch(ownSearchOf(node), context.location.searchStr),
-      meta: node.meta,
       services: servicesFor({ uses }, services),
       ...(request === undefined ? {} : { request }),
       signal: context.abortController.signal,
@@ -443,7 +436,6 @@ export type GuardRunner = (
 export function createGuardRunner(
   guards: readonly WebGuardTask[],
   services: Readonly<Record<string, unknown>>,
-  auth: WebAuthService | undefined,
   isServer: boolean,
   request: WebRequestContext | undefined,
 ): GuardRunner {
@@ -493,15 +485,8 @@ export function createGuardRunner(
         if (signal.aborted) return
         if (isServer && guard.server === 'skip') continue
         const result = await guard.run({
-          path: context.location.pathname,
           match,
-          meta: node.meta,
-          ...(node.access === undefined ? {} : { access: node.access }),
-          params,
-          search,
-          hash: context.location.hash,
           services: servicesFor(guard, services),
-          ...(auth === undefined ? {} : { auth }),
           ...(request === undefined ? {} : { request }),
           signal,
         } as never)

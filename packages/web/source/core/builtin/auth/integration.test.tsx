@@ -129,20 +129,20 @@ describe('应用级 auth service', () => {
     })).toThrow('auth.service "auth" 必须登记在 services 槽位')
   })
 
-  it('启动时预加载权限快照，并注入 useCore().auth', async () => {
+  it('启动时预加载权限快照，并通过 useAuth 注入应用级 auth service', async () => {
     const { auth, service, loader } = createAuth()
     let shellInjected: unknown
     let pageInjected: unknown
 
     const shell = defineWebShell({
       create: () => function Shell({ children }) {
-        shellInjected = useCore().auth
+        shellInjected = useAuth()
         return <>{children}</>
       },
     })
 
     function Page(): ReactElement {
-      pageInjected = useCore().auth
+      pageInjected = useAuth()
       return <main>home</main>
     }
 

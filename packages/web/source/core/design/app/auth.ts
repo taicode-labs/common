@@ -4,20 +4,23 @@ import { WebAccessDeniedError } from '../router/runtime/access-error.js'
 import type { WebAuthService } from '../../builtin/auth/index.js'
 import type {
   WebGuard,
-  WebGuardContext,
   WebGuardDefinition,
   WebGuardResult,
 } from '../router/guard.js'
+import type { WebRoutePageMatch } from '../router/route.js'
 import type { WebServiceModule } from '../unit/define.js'
 
-export type WebAuthDeniedHandler = (
-  context: WebGuardContext,
-) => WebGuardResult | Promise<WebGuardResult>
+export interface WebAuthDeniedContext {
+  readonly match: WebRoutePageMatch
+  readonly reason: 'unauthenticated' | 'denied'
+}
+
+export type WebAuthDeniedHandler = (context: WebAuthDeniedContext) => WebGuardResult
 
 /**
  * 应用级 auth service 配置。
  *
- * 内核会把这个 service 并入路由依赖、启动时预加载、注入 `useCore().auth`，
+ * 内核会把这个 service 并入路由依赖、启动时预加载、通过 `useAuth()` 暴露，
  * 并在业务守卫之后自动执行路由 `access` 检查。业务不需要再包 Provider 或手工挂
  * 权限守卫。
  */
@@ -98,11 +101,10 @@ function createAuthGuardWithPolicy<Service extends WebServiceModule<string, WebA
   return defineGuard({
     uses: [options.service] as const,
     run: async (context) => {
-      const access = context.access
+      const access = context.match.access
       if (access === undefined || access === 'public') return
 
-      const auth = context.auth
-        ?? (context.services as Readonly<Record<string, WebAuthService>>)[options.service.name]
+      const auth = (context.services as Readonly<Record<string, WebAuthService>>)[options.service.name]
       if (auth === undefined) {
         throw new Error('[web] 权限守卫缺少 auth service：检查 defineWeb({ auth })')
       }
@@ -116,11 +118,15 @@ function createAuthGuardWithPolicy<Service extends WebServiceModule<string, WebA
 
       if (context.signal.aborted) return
       if (decision === 'unauthenticated') {
-        if (options.onUnauthenticated !== undefined) return options.onUnauthenticated(context)
+        if (options.onUnauthenticated !== undefined) {
+          return options.onUnauthenticated({ match: context.match, reason: 'unauthenticated' })
+        }
         throw new WebAccessDeniedError('unauthenticated', access)
       }
       if (decision === 'denied') {
-        if (options.onDenied !== undefined) return options.onDenied(context)
+        if (options.onDenied !== undefined) {
+          return options.onDenied({ match: context.match, reason: 'denied' })
+        }
         throw new WebAccessDeniedError('denied', access)
       }
     },

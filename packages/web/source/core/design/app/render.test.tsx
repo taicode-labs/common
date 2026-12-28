@@ -81,6 +81,8 @@ describe('renderWeb', () => {
 
   it('守卫与 loader 拿到 request（cookie / header），server: skip 的守卫不执行', async () => {
     const seen: string[] = []
+    let guardKeys: string[] = []
+    let loaderKeys: string[] = []
     const auth = defineWebModule('service', {
       name: 'auth',
       create: () => ({ user: undefined as string | undefined }),
@@ -91,7 +93,9 @@ describe('renderWeb', () => {
       guards: [
         defineGuard({
           uses: [auth],
-          run: ({ request, services }) => {
+          run: (context) => {
+            guardKeys = Object.keys(context).sort()
+            const { request, services } = context
             seen.push(`guard:${request?.cookies.session ?? 'anonymous'}`)
             services.auth.user = request?.cookies.session
           },
@@ -107,7 +111,11 @@ describe('renderWeb', () => {
           title: '私有',
           loader: {
             uses: [auth],
-            load: ({ services, request }) => ({ user: services.auth.user, referer: request?.headers.referer }),
+            load: (context) => {
+              loaderKeys = Object.keys(context).sort()
+              const { services, request } = context
+              return { user: services.auth.user, referer: request?.headers.referer }
+            },
           },
           component: ({ data }: WebRouteComponentProps<'/private', Record<string, string | string[]>, { user?: string; referer?: string }>) => (
             <main>user:{data.user ?? 'none'};from:{data.referer ?? 'none'}</main>
@@ -124,6 +132,8 @@ describe('renderWeb', () => {
 
     expect(textOf(result.html)).toContain('user:alice;from:/records')
     expect(seen).toEqual(['guard:alice'])
+    expect(guardKeys).toEqual(['match', 'request', 'services', 'signal'])
+    expect(loaderKeys).toEqual(['params', 'request', 'search', 'services', 'signal'])
   })
 
   it('加载 React.lazy 页面后输出真实内容，而不是 fallback', async () => {

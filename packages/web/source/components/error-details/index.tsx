@@ -12,6 +12,7 @@ import {
   DialogTitle,
 } from '../../ui/dialog.js'
 import { useTranslate } from '../../core/builtin/i18n/use-translate.js'
+import { useErrorText } from '../../core/builtin/action/index.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 import { JsonView } from '../json-view/index.js'
 
@@ -48,18 +49,6 @@ interface ErrorShape {
   readonly type?: unknown
   readonly context?: unknown
   readonly cause?: unknown
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null
-}
-
-function errorMessage(error: unknown, fallback: string): string {
-  if (isRecord(error) && typeof error.message === 'string' && error.message.trim() !== '') {
-    return error.message.trim()
-  }
-  if (typeof error === 'string' && error.trim() !== '') return error.trim()
-  return fallback
 }
 
 function safeValue(value: unknown, seen: WeakSet<object>, depth: number): unknown {
@@ -125,7 +114,7 @@ export function ErrorDetails(props: ErrorDetailsProps): ReactNode {
     className,
   } = props
   const [open, setOpen] = useState(false)
-  const message = errorMessage(error, t('fallback_message'))
+  const message = useErrorText(error, t('fallback_message'))
   const serialized = serializeErrorForDetails(error)
 
   return (
