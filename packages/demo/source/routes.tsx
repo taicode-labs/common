@@ -18,6 +18,7 @@ import {
   referenceRoutePath,
   referenceSearch,
 } from './pages/reference/model.js'
+import { Shell } from './shell.js'
 
 const AboutPage = lazy(async () => {
   const { AboutPage: Component } = await import('./pages/about/page.js')
@@ -33,6 +34,7 @@ const LazyPage = lazy(async () => {
  * 路由树：页面节点带 component，有 children 时组件接收 children（布局不是独立概念）；
  * 没有 component 的分组只把 children 渲染下去。
  *
+ * 根路由本身也是一条普通布局路由，导航与全局包装通过 children 组合。
  * 关于页和懒加载布局用 React.lazy + dynamic import，首次访问才加载组件；
  * 组件内部通过 useCore() 取 service，路由声明不需要 uses。
  *
@@ -43,65 +45,71 @@ const LazyPage = lazy(async () => {
  * 页面里演示 props 注入与 useCore；动态路径不进导航摘要，外壳手动补了链接。
  */
 export const routes = [
-  defineRoute({ path: '/', title: '任务', component: HomePage }),
-  defineRoute({ path: '/about', title: '关于', component: AboutPage }),
   defineRoute({
-    path: referenceRoutePath,
-    title: '路由参考',
-    search: referenceSearch,
-    loader: referenceLoader,
-    component: ReferencePage,
-  }),
-  /**
-   * 实验台：故意把内核的几个边界情况放在一起。
-   *
-   * - `/lab/:scope` 的 loader 依赖一个 init 慢 800ms 的 service，用来验证 loader 与 init 的先后；
-   * - 该节点带 error 组件，子节点 leaf/:id 的 loader 通过 `?fail=true` 抛错，用来验证错误是否冒泡；
-   * - 子节点只写 `:id`，用来观察祖先参数在 props 与 router.match() 里是否可见；
-   * - `/lab-go/:scope` 是函数式重定向，跳到实验台的叶子上。
-   */
-  defineRoute({
-    path: '/lab',
-    title: '内核实验台',
+    path: '/',
+    component: Shell,
     children: [
+      defineRoute({ path: '', title: '任务', component: HomePage }),
+      defineRoute({ path: '/about', title: '关于', component: AboutPage }),
       defineRoute({
-        path: ':scope',
+        path: referenceRoutePath,
+        title: '路由参考',
+        search: referenceSearch,
+        loader: referenceLoader,
+        component: ReferencePage,
+      }),
+      /**
+       * 实验台：故意把内核的几个边界情况放在一起。
+       *
+       * - `/lab/:scope` 的 loader 依赖一个 init 慢 800ms 的 service，用来验证 loader 与 init 的先后；
+       * - 该节点带 error 组件，子节点 leaf/:id 的 loader 通过 `?fail=true` 抛错，用来验证错误是否冒泡；
+       * - 子节点只写 `:id`，用来观察祖先参数在 props 与 router.match() 里是否可见；
+       * - `/lab-go/:scope` 是函数式重定向，跳到实验台的叶子上。
+       */
+      defineRoute({
+        path: '/lab',
         title: '内核实验台',
-        head: { title: '内核实验台', description: '故意复杂的内核实验场景' },
-        loader: labProbeLoader,
-        error: LabBoundary,
-        component: LabPage,
         children: [
           defineRoute({
-            path: labLeafPath,
-            title: '实验叶子',
-            search: labLeafSearch,
-            loader: labLeafLoader,
-            component: LabLeafPage,
+            path: ':scope',
+            title: '内核实验台',
+            head: { title: '内核实验台', description: '故意复杂的内核实验场景' },
+            loader: labProbeLoader,
+            error: LabBoundary,
+            component: LabPage,
+            children: [
+              defineRoute({
+                path: labLeafPath,
+                title: '实验叶子',
+                search: labLeafSearch,
+                loader: labLeafLoader,
+                component: LabLeafPage,
+              }),
+            ],
           }),
         ],
       }),
-    ],
-  }),
-  defineRoute({
-    path: labGoPath,
-    title: '重定向',
-    redirect: (match) => `/lab/${match.params.scope ?? 'demo'}/leaf/1`,
-  }),
-  defineRoute({
-    path: '/layouts',
-    title: '布局演示',
-    children: [
       defineRoute({
-        path: 'shared',
-        title: '布局 A',
-        component: SharedLayoutPage,
+        path: labGoPath,
+        title: '重定向',
+        redirect: (match) => `/lab/${match.params.scope ?? 'demo'}/leaf/1`,
+      }),
+      defineRoute({
+        path: '/layouts',
+        title: '布局演示',
         children: [
-          defineRoute({ path: 'b', title: '布局 B', component: SharedB }),
-          defineRoute({ path: 'lazy', title: '懒加载布局', component: LazyPage }),
+          defineRoute({
+            path: 'shared',
+            title: '布局 A',
+            component: SharedLayoutPage,
+            children: [
+              defineRoute({ path: 'b', title: '布局 B', component: SharedB }),
+              defineRoute({ path: 'lazy', title: '懒加载布局', component: LazyPage }),
+            ],
+          }),
+          defineRoute({ path: 'other', title: '另一套布局', component: Other }),
         ],
       }),
-      defineRoute({ path: 'other', title: '另一套布局', component: Other }),
     ],
   }),
 ]

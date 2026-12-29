@@ -9,7 +9,7 @@ import type {
   StoreUnit,
 } from '../unit/define.js'
 
-/** auth 可以依赖的层；顺序由模块图统一拓扑排序。 */
+/** auth 可以依赖的层；由模块图按声明序校验，隐藏 service 排在业务 service 之后。 */
 type AuthUse = StoreUnit | ConfigUnit | ClientUnit | ServiceUnit
 type AuthUses = readonly AuthUse[]
 
@@ -51,25 +51,25 @@ export function authServiceOf(config: AnyAuthConfig | undefined): ServiceUnit<'a
   return service
 }
 
-/** 在声明期校验 config.auth；这里不创建实例，也不接受模块工厂产物。 */
+/** 在声明期校验 modules.auth；这里不创建实例，也不接受模块工厂产物。 */
 export function assertAuthConfig(config: AnyAuthConfig | undefined): void {
   if (config === undefined) return
   if (config === null || typeof config !== 'object') {
-    throw new Error('[server] defineServer 的 config.auth 必须是对象')
+    throw new Error('[server] defineServer 的 modules.auth 必须是对象')
   }
   if ('name' in config || 'kind' in config) {
-    throw new Error('[server] defineServer 的 config.auth 不接受 defineService 产物：请直接声明 uses + create')
+    throw new Error('[server] defineServer 的 modules.auth 不接受 defineService 产物：请直接声明 uses + create')
   }
   if (typeof config.create !== 'function') {
-    throw new Error('[server] defineServer 的 config.auth 缺少 create 函数')
+    throw new Error('[server] defineServer 的 modules.auth 缺少 create 函数')
   }
   if (config.uses !== undefined && !Array.isArray(config.uses)) {
-    throw new Error('[server] defineServer 的 config.auth.uses 必须是数组（没有依赖就省略）')
+    throw new Error('[server] defineServer 的 modules.auth.uses 必须是数组（没有依赖就省略）')
   }
   if (config.init !== undefined && typeof config.init !== 'function') {
-    throw new Error('[server] defineServer 的 config.auth.init 必须是函数')
+    throw new Error('[server] defineServer 的 modules.auth.init 必须是函数')
   }
   if (config.dispose !== undefined && typeof config.dispose !== 'function') {
-    throw new Error('[server] defineServer 的 config.auth.dispose 必须是函数')
+    throw new Error('[server] defineServer 的 modules.auth.dispose 必须是函数')
   }
 }

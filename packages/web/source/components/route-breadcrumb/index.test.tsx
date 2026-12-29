@@ -186,7 +186,7 @@ async function mountAt(path: string) {
   const container = document.createElement('div')
   document.body.append(container)
   const mount = await act(async () => mountApp(defineApp({
-    layers: {
+    modules: {
       routes,
     },
   }), browserPlatform, { container, env: {} }))

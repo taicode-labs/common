@@ -56,9 +56,9 @@
 
 4.x 不再提供隐藏的全局容器。
 
-server 的组合根是 `defineServer` 的 `layers`（stores / configs / clients / services / plugins / routes / lifecycles）与 `config`（app / roles）。
+server 的组合根是 `defineServer` 的 `manifest`（identity / roles）与 `modules`（auth / stores / configs / clients / services / plugins / routes）。
 
-web 的组合根是 `defineApp` 的 `layers`（stores / clients / services / routes / guards）与 `config`（shell / auth / i18n / errors）。auth 直接以普通配置对象声明 `uses` / `create`，内核只在内部编译成隐藏 service。
+web 的组合根是 `defineApp` 的 `modules`（auth / stores / clients / services / routes / guards）与 `runtime`（i18n / error）。auth 直接以普通配置对象声明 `uses` / `create`，内核只在内部编译成隐藏 service；全局布局写成根布局路由，不再有独立的 shell 配置。
 
 模块通过 `uses` 声明依赖：
 
@@ -98,7 +98,7 @@ stores -> configs -> clients -> services
 web 固定三层，再加路由树：
 
 ```text
-stores -> clients -> services -> routes / shell
+stores -> clients -> services -> routes / layout
 ```
 
 统一生命周期是：
@@ -290,16 +290,16 @@ const app = await defineServer({
 ```ts
 // server.ts
 export const server = defineServer({
-  layers: {
+  manifest: {
+    identity: { service, title, version },
+  },
+  modules: {
     stores,
     configs,
     clients,
     services,
     plugins,
     routes,
-  },
-  config: {
-    app: { service, title, version },
   },
 })
 
@@ -596,9 +596,9 @@ const response = await testServer.app.inject({ method: 'GET', url: '/users' })
 
 ```ts
 const testDefinition = defineServer({
-  config: serverDefinition.config,
-  layers: {
-    ...serverDefinition.layers,
+  manifest: serverDefinition.manifest,
+  modules: {
+    ...serverDefinition.modules,
     services: [realUser, stubNotice],
   },
 })
@@ -654,7 +654,7 @@ const document = await generateOpenApi(server)
 ```text
 defineApp
   -> stores / clients / services
-  -> routes / shell / guards / auth
+  -> routes（根布局也是普通布局路由）/ guards / auth
   -> mountApp
        -> 内核自动挂载 Provider、Toast、主题、i18n、错误边界
        -> Page 通过 props 和 useCore 获取数据
@@ -792,7 +792,7 @@ export const http = defineClient({
 - service 通过 `uses` 获取 client；
 - 不在模块顶层执行 `new Sdk()`；
 - 请求出口必须可替换，便于 SSR、测试和宿主适配；
-- transport 只抛结构化错误，展示策略交给 `defineApp({ config: { errors } })` 的 `policy`。
+- transport 只抛结构化错误，展示策略交给 `defineApp({ runtime: { error } })` 的 `policy`。
 
 ### 5.5 组合根
 
@@ -813,29 +813,28 @@ export const http = defineClient({
 import { defineApp } from '@taicode/common-web/core'
 
 import { auth } from './auth.js'
-import { errors } from './errors.js'
+import { error } from './error.js'
 
 export const app = defineApp({
-  layers: {
+  modules: {
+    auth,
     stores: [drafts],
     clients: [http],
     services: [user, notice],
     routes,
   },
-  config: {
-    auth,
-    shell,
+  runtime: {
     i18n,
-    errors,
+    error,
   },
 })
 
 export type App = typeof app
 ```
 
-`defineApp` 的 `layers` 与 `config` 就是组合根。各职责文件分别导出 client / service / route
-模块和 auth / errors / i18n / shell 配置项，组合根逐项 import 后直接登记；不要另外生成
-`layers.ts` / `config.ts` 这类聚合模块。只登记入口不够，被引用的模块还必须出现在本次装配的依赖闭包里。
+`defineApp` 的 `modules` 与 `runtime` 就是组合根。各职责文件分别导出 auth / client / service / route / guard
+模块和 i18n / error 配置项，组合根逐项 import 后直接登记；不要另外生成
+`modules.ts` / `runtime.ts` 这类聚合模块。只登记入口不够，被引用的模块还必须出现在本次装配的依赖闭包里。
 
 ### 5.6 路由迁移
 
@@ -887,7 +886,7 @@ export const routes = [
 - 带 `children` 的页面就是布局；
 - 页面 props 只有本节点的 `params / search / data`，不继承父节点的 search 和 loader data；
 - 跨层共享数据使用 React Context、完整路径或 service；
-- 守卫是应用级的，在 `defineApp({ layers: { guards } })` 注册一次；
+- 守卫是应用级的，在 `defineApp({ modules: { guards } })` 注册一次；
 - 权限直接写在路由节点的 `access` 上。
 
 ### 5.7 auth 与权限迁移
@@ -924,7 +923,7 @@ if (permissions.allows('notice:sendNotice')) {
 
 - 删除 `AccessControl`、`AccessControlProvider`、`useAccessControl`；
 - 删除独立的权限 service 和 `Can` 组件；
-- auth 必须写成独立导出的 `AuthConfig` 对象，由 `defineApp({ config: { auth } })` 登记；不要写进 `layers.services`；
+- auth 必须写成独立导出的 `AuthConfig` 对象，由 `defineApp({ modules: { auth } })` 登记；不要写进 `modules.services`；
 - 路由守卫、菜单和按钮都使用同一个 `Access` 表达式；
 - 管理入口使用 `auth.hasManagePermission`，不要在业务里重新拼一套判断；
 - 前端权限只负责界面可用性，服务端仍然必须拦截。
@@ -937,8 +936,8 @@ if (permissions.allows('notice:sendNotice')) {
 | --- | --- |
 | `<Toaster />` | 内核自动挂载，使用 `useCore().toaster` |
 | Theme Provider | 内核自动挂载，使用 `useTheme` |
-| i18n Provider | `defineApp({ config: { i18n } })`，使用 `useI18n` / `useTranslate` |
-| AccessControlProvider | `defineApp({ config: { auth } })` + auth hooks |
+| i18n Provider | `defineApp({ runtime: { i18n } })`，使用 `useI18n` / `useTranslate` |
+| AccessControlProvider | `defineApp({ modules: { auth } })` + auth hooks |
 | ServiceProvider | `defineApp` 组合根 |
 | 手写 ErrorBoundary / Suspense | 内核路由渲染内置 |
 
@@ -972,7 +971,7 @@ if (permissions.allows('notice:sendNotice')) {
 | `components` | `ui` / `components` / `features` | 按职责拆分 |
 | `components/can` | `core` 的 `PermissionGuard` | 改权限表达式 |
 | `services/service` | `core` 的 `defineApp` / `defineService` | 删除 Provider 和注册表 |
-| `services/access-control` | `core` 的 auth hooks | 使用 `AuthConfig` 并登记到 `config.auth` |
+| `services/access-control` | `core` 的 auth hooks | 使用 `AuthConfig` 并登记到 `modules.auth` |
 | `hooks/use-observer` | `core` 的 `useServiceState` | service 实现订阅契约 |
 | `services/cache-api` | `utils/cached-api` | 改路径 |
 | `services/side-cache` | `utils/side-cache` | 改路径 |
@@ -1044,7 +1043,7 @@ server 的输入输出最稳定，适合先做：
 ### 7.2 再迁 web 的组合根
 
 1. 建立 `defineApp` 和 `mountApp`；
-2. 先迁路由树和 shell；
+2. 先迁路由树和根布局；
 3. 再迁 service 和 client；
 4. 然后逐页替换 `useService`；
 5. 再统一 auth 和权限；
@@ -1128,7 +1127,7 @@ interface StateSource<State> {
 - [ ] service 实现可订阅状态契约；
 - [ ] 页面通过 `useCore` 和 `useServiceState` 获取数据；
 - [ ] 路由使用 `defineRoute`，搜索参数使用 `defineSearch`；
-- [ ] 权限统一到 `config.auth` 与 `AuthConfig`；
+- [ ] 权限统一到 `modules.auth` 与 `AuthConfig`；
 - [ ] 按钮使用 `PermissionGuard` 或 `usePermissions`；
 - [ ] 路由 `access` 与菜单权限使用同一表达式；
 - [ ] 业务没有重复挂 Toaster、主题、i18n、AccessControl Provider；

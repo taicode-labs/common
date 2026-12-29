@@ -58,7 +58,7 @@ export const createTodoRoute = defineRouter({
   operationId: 'createTodo',
   summary: '创建待办（201）',
   tags: ['todos'],
-  // 角色只写 key：元数据在 defineServer({ config: { roles } }) 里声明一次
+  // 角色只写 key：元数据在 defineServer({ manifest: { roles } }) 里声明一次
   access: { roles: ['todo-demo/user'] },
   uses: [todoService] as const,
   request: {

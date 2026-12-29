@@ -96,7 +96,7 @@ function createDemo() {
     },
   })
 
-  // 测试里的登录路由需要一份可用的 auth 实现：实现放在独立配置对象中，由 config.auth 登记
+  // 测试里的登录路由需要一份可用的 auth 实现：实现放在独立配置对象中，由 modules.auth 登记
   const demoAuth = {
     create: () => ({
       verify: async (payload: AuthVerifyPayload) => ({ user: { id: 'tester' }, token: payload.token }),
@@ -198,7 +198,7 @@ function createDemo() {
   })
 
   const server = defineServer({
-    layers: {
+    modules: { auth: demoAuth,
       stores: [database],
       configs: [settings],
       clients: [webhook],
@@ -206,9 +206,8 @@ function createDemo() {
       routes: [helloRouter, createWidgetRouter, rawRouter, boomRouter],
       plugins: [readyPlugin],
     },
-    config: {
-      app: { service: 'demo', title: 'Demo', version: '1.0.0' },
-      auth: demoAuth,
+    manifest: {
+      identity: { service: 'demo', title: 'Demo', version: '1.0.0' },
     },
   })
 
@@ -221,14 +220,14 @@ describe('generateOpenApi', () => {
     const database = defineStore({ name: 'database', create: () => { storeCreated = true; return {} } })
     const { server } = createDemo()
     const withExplodingStore = defineServer({
-      layers: {
+      modules: {
         stores: [database],
         configs: [],
         services: [],
-        routes: server.definition.layers.routes,
+        routes: server.definition.modules.routes,
       },
-      config: {
-        app: server.definition.config.app,
+      manifest: {
+        identity: server.definition.manifest.identity,
       },
     })
 
@@ -429,15 +428,15 @@ describe('plugins', () => {
     const second = definePlugin({ name: 'second', setup: () => { order.push('second') } })
 
     const server = defineServer({
-      layers: {
+      modules: {
         stores: [],
         configs: [],
         services: [],
         routes: [],
         plugins: [first, second],
       },
-      config: {
-        app: identity,
+      manifest: {
+        identity: identity,
       },
     })
     const ts = await createTestServer(server)
@@ -454,15 +453,15 @@ describe('plugins', () => {
     const b = definePlugin({ name: 'dup', setup: () => {} })
 
     const server = defineServer({
-      layers: {
+      modules: {
         stores: [],
         configs: [],
         services: [],
         routes: [],
         plugins: [a, b],
       },
-      config: {
-        app: identity,
+      manifest: {
+        identity: identity,
       },
     })
 
@@ -483,15 +482,15 @@ describe('plugins', () => {
     })
 
     const server = defineServer({
-      layers: {
+      modules: {
         stores: [],
         configs: [settings],
         services: [],
         routes: [],
         plugins: [scoped],
       },
-      config: {
-        app: identity,
+      manifest: {
+        identity: identity,
       },
     })
     const ts = await createTestServer(server)
@@ -508,15 +507,15 @@ describe('plugins', () => {
     const orphan = definePlugin({ name: 'orphan', uses: [settings] as const, setup: () => {} })
 
     const server = defineServer({
-      layers: {
+      modules: {
         stores: [],
         configs: [],
         services: [],
         routes: [],
         plugins: [orphan],
       },
-      config: {
-        app: identity,
+      manifest: {
+        identity: identity,
       },
     })
 
@@ -529,75 +528,21 @@ describe('plugins', () => {
     const bad = definePlugin({ name: 'bad', uses: [database] as never, setup: () => {} })
 
     const server = defineServer({
-      layers: {
+      modules: {
         stores: [database],
         configs: [],
         services: [],
         routes: [],
         plugins: [bad],
       },
-      config: {
-        app: identity,
+      manifest: {
+        identity: identity,
       },
     })
 
     await expect(createTestServer(server)).rejects.toThrow(/不能引用 store/)
   })
 
-  it('业务生命周期阶段：setup 在装配尾部，teardown 在单元释放之前', async () => {
-    const seen: string[] = []
-    const database = defineStore({
-      name: 'database',
-      create: () => ({ marker: 'db' }),
-      dispose: () => {
-        seen.push('dispose:database')
-      },
-    })
-
-    const server = defineServer({
-      layers: {
-        stores: [database],
-        configs: [],
-        services: [],
-        routes: [],
-        lifecycles: [
-          {
-            name: 'warmup',
-            direction: 'setup',
-            layers: ['store'],
-            run: (node, value) => {
-              if (node.name === 'database') {
-                seen.push(`setup:${node.kind}:${(value as { marker: string }).marker}`)
-              }
-            },
-          },
-          {
-            name: 'stop',
-            direction: 'teardown',
-            layers: ['store'],
-            run: (node) => {
-              if (node.name === 'database') {
-                seen.push(`stop:${node.kind}`)
-              }
-            },
-          },
-        ],
-      },
-      config: {
-        app: identity,
-      },
-    })
-
-    const ts = await createTestServer(server)
-
-    try {
-      expect(seen).toEqual(['setup:store:db'])
-    } finally {
-      await ts.app.close()
-    }
-
-    expect(seen).toEqual(['setup:store:db', 'stop:store', 'dispose:database'])
-  })
 })
 
 describe('startServer', () => {

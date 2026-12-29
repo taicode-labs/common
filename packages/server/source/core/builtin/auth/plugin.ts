@@ -141,7 +141,7 @@ interface CollectedPermissionCatalog {
 
 /**
  * 收集权限目录：操作来自 OpenAPI 文档（路由声明的纯投影，规则校验 + 稳定排序），
- * 角色来自 `defineServer({ config: { roles } })`。
+ * 角色来自 `defineServer({ manifest: { roles } })`。
  */
 function collectPermissionCatalog(app: FastifyInstance, log: LoggerLike): CollectedPermissionCatalog {
   const roles = normalizeRoleDefinitions(readServerPermissions(app))
@@ -193,7 +193,7 @@ async function submitPermissionOpenApi(service: AuthService, log: LoggerLike, id
  * 身份放在 `onRequest`：鉴权先于 schema 校验与业务处理，未登录请求不消耗校验开销；
  * cookie 解析（@fastify/cookie）在 core 阶段先注册，同一个钩子里读得到。
  *
- * auth service 由 `config.auth` 在内核中编译后传入；凭证 Cookie 名固定为
+ * auth service 由 `modules.auth` 在内核中编译后传入；凭证 Cookie 名固定为
  * {@link AUTH_COOKIE_NAME}。
  */
 export function createAuthPlugin(serviceUnit: ServiceUnit<'auth', AuthService>) {

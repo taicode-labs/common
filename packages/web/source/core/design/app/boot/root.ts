@@ -15,15 +15,12 @@ import type {
   ServiceModule,
 } from '../../unit/define.js'
 import type { GuardTask, RequestContext } from '../../router/guard.js'
-import type {
-  RouterFactory,
-  RouterRuntime,
-} from '../../router/define.js'
+import type { RouterRuntime } from '../../router/define.js'
 import type { RouteLoaderDefinition, RoutePlanNode } from '../../router/route.js'
 import type { ReactElement } from 'react'
 
 /**
- * common 内置的 router 与根应用：把 routes 与可选的 shell 组合成 React 元素。
+ * common 内置的 router 与根应用：把路由计划装配成 React 元素。
  *
  * router 不是公开层，用户不再传 `react:router` 模块；需要替换成 react-router 等实现时，
  * 后续再用高级逃生口承载。
@@ -41,7 +38,7 @@ function routerUsesOf(plan: readonly RoutePlanNode[], services: readonly Service
     for (const node of nodes) {
       const loader = node.route.loader
       if (loader !== null && loader !== undefined && typeof loader !== 'function') {
-        for (const module of (loader as RouteLoaderDefinition).uses) {
+        for (const module of (loader as RouteLoaderDefinition).uses ?? []) {
           if (module.layer === 'service') uses.add(module as ServiceModule)
         }
       }
@@ -81,23 +78,22 @@ export function createRootModule(options: RootModuleOptions): RootModule<'app', 
   const { definition, plan, env, platform, runtimeState, url, request, startupErrors, reportError, errors, onFirstCommit } = options
   if (plan.length === 0) return undefined
 
-  const authConfig = definition.config?.auth
+  const authConfig = definition.modules.auth
   const authModule = authModuleOf(authConfig)
   const configuredGuards = authConfig === undefined
-    ? definition.layers.guards ?? []
-    : [...(definition.layers.guards ?? []), createConfiguredAuthGuard(authConfig)]
+    ? definition.modules.guards
+    : [...definition.modules.guards, createConfiguredAuthGuard(authConfig)]
   const guards = Object.freeze(configuredGuards.map((guard) => resolveGuard(guard)))
-  const routerUses = routerUsesOf(plan, definition.layers.services ?? [], guards, authModule)
+  const routerUses = routerUsesOf(plan, definition.modules.services, guards, authModule)
 
-  const routerModule = defineModule<'react:router', 'router', RouterFactory, typeof routerUses>('react:router', {
+  const routerModule = defineModule<'react:router', 'router', RouterRuntime, typeof routerUses>('react:router', {
     name: 'router',
     uses: routerUses,
-    create: ({ services }) => (shell) => createRouterRuntime({
+    create: ({ services }) => createRouterRuntime({
       plan,
       services: services as unknown as Readonly<Record<string, unknown>>,
       env,
       platform,
-      shell,
       guards,
       ...(authConfig === undefined || authModule === undefined
         ? {}
@@ -108,7 +104,7 @@ export function createRootModule(options: RootModuleOptions): RootModule<'app', 
               autoSignin: authConfig.autoSignin,
             },
           }),
-      ...(definition.config?.i18n === undefined ? {} : { i18n: definition.config.i18n }),
+      ...(definition.runtime?.i18n === undefined ? {} : { i18n: definition.runtime.i18n }),
       errors,
       ...(url === undefined ? {} : { url }),
       ...(request === undefined ? {} : { request }),
@@ -119,7 +115,6 @@ export function createRootModule(options: RootModuleOptions): RootModule<'app', 
     init: () => undefined,
   })
 
-  const shell = definition.config?.shell
   const uses = [routerModule] as const
   let runtime: RouterRuntime | undefined
 
@@ -127,7 +122,7 @@ export function createRootModule(options: RootModuleOptions): RootModule<'app', 
     name: 'app',
     uses,
     create: ({ routers }) => {
-      runtime = routers.router(shell)
+      runtime = routers.router
       runtimeState.runtime = runtime
       return runtime.element
     },

@@ -40,19 +40,19 @@ describe('标准应用 ui 槽位', () => {
     window.history.replaceState({}, '', '/lab/demo/child/7?fail=oops')
     const container = document.createElement('div')
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
+      modules: {
         routes: [defineRoute({
-          path: '/lab/:scope',
-          title: '实验台',
-          component: Layout,
-          error: ParentBoundary,
-          children: [defineRoute({
-            path: 'child/:id',
-            title: '子页',
-            search: defineSearch({ fail: searchField.number() }),
-            component: pageOf('child'),
-          })],
-        })],
+                path: '/lab/:scope',
+                title: '实验台',
+                component: Layout,
+                error: ParentBoundary,
+                children: [defineRoute({
+                        path: 'child/:id',
+                        title: '子页',
+                        search: defineSearch({ fail: searchField.number() }),
+                        component: pageOf('child'),
+                    })],
+            })],
       },
     }), browserPlatform, { container, env: {} }))
 
@@ -80,14 +80,14 @@ describe('标准应用 ui 槽位', () => {
     window.history.replaceState({}, '', '/layouts/boom')
     const container = document.createElement('div')
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
+      modules: {
         routes: [defineRoute({
-          path: '/layouts',
-          title: '布局',
-          component: Layout,
-          error: AncestorBoundary,
-          children: [defineRoute({ path: 'boom', title: '出错', component: Boom })],
-        })],
+                path: '/layouts',
+                title: '布局',
+                component: Layout,
+                error: AncestorBoundary,
+                children: [defineRoute({ path: 'boom', title: '出错', component: Boom })],
+            })],
       },
     }), browserPlatform, { container, env: {} }))
 
@@ -104,7 +104,7 @@ describe('标准应用 ui 槽位', () => {
     window.history.replaceState({}, '', '/boom')
     const container = document.createElement('div')
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
+      modules: {
         routes: [defineRoute({ path: '/boom', title: '出错', component: Boom })],
       },
     }), browserPlatform, { container, env: {} }))
@@ -118,7 +118,7 @@ describe('标准应用 ui 槽位', () => {
     window.history.replaceState({}, '', '/missing')
     const container = document.createElement('div')
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
+      modules: {
         routes: [defineRoute({ path: '/', title: '首页', component: pageOf('home') })],
       },
     }), browserPlatform, { container, env: {} }))
@@ -148,19 +148,19 @@ describe('标准应用 ui 槽位', () => {
     window.history.replaceState({}, '', '/parent/child')
     const container = document.createElement('div')
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
+      modules: {
         routes: [defineRoute({
-          path: '/parent',
-          title: '父',
-          component: Layout,
-          error: AncestorBoundary,
-          children: [defineRoute({
-            path: 'child',
-            title: '子',
-            component: Boom,
-            error: OwnBoundary,
-          })],
-        })],
+                path: '/parent',
+                title: '父',
+                component: Layout,
+                error: AncestorBoundary,
+                children: [defineRoute({
+                        path: 'child',
+                        title: '子',
+                        component: Boom,
+                        error: OwnBoundary,
+                    })],
+            })],
       },
     }), browserPlatform, { container, env: {} }))
 
@@ -178,13 +178,13 @@ describe('core 提供的基础能力', () => {
     window.history.replaceState({}, '', '/lazy')
     const container = document.createElement('div')
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
+      modules: {
         routes: [defineRoute({
-          path: '/lazy',
-          title: '懒加载',
-          component: LazyPage,
-          loading: <span>loading</span>,
-        })],
+                path: '/lazy',
+                title: '懒加载',
+                component: LazyPage,
+                loading: <span>loading</span>,
+            })],
       },
     }), browserPlatform, { container, env: {} }))
 
@@ -211,6 +211,29 @@ describe('core 提供的基础能力', () => {
 })
 
 describe('core 运行时视图', () => {
+  it('loader 定义省略 uses 时照常装配并把数据注入组件', async () => {
+    function Loaded({ data }: { readonly data: string }): ReactElement {
+      return <main>data:{data}</main>
+    }
+
+    window.history.replaceState({}, '', '/loaded')
+    const container = document.createElement('div')
+    const mount = await act(async () => mountApp(defineApp({
+      modules: {
+        routes: [defineRoute({
+                path: '/loaded',
+                title: '已加载',
+                loader: { load: () => 'ready' },
+                component: Loaded,
+            })],
+      },
+    }), browserPlatform, { container, env: {} }))
+
+    await waitFor(() => { expect(container.textContent).toContain('data:ready') })
+
+    await act(async () => { await mount.unmount() })
+  })
+
   it('useRoutePath / useRouteMatch 跟随导航更新', async () => {
     function Detail(): ReactElement {
       const core = useCore()
@@ -229,7 +252,7 @@ describe('core 运行时视图', () => {
     window.history.replaceState({}, '', '/items/1')
     const container = document.createElement('div')
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
+      modules: {
         routes: [defineRoute({ path: '/items/:id', title: '详情', access: 'item:read', component: Detail })],
       },
     }), browserPlatform, { container, env: {} }))
@@ -256,7 +279,7 @@ describe('core 运行时视图', () => {
     // sonner 把 toast 挂到 document.body，容器必须真正在文档里
     document.body.appendChild(container)
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
+      modules: {
         routes: [defineRoute({ path: '/', title: '首页', component: Page })],
       },
     }), browserPlatform, { container, env: {} }))
@@ -281,29 +304,29 @@ describe('core 运行时视图', () => {
     window.history.replaceState({}, '', '/docs/guide')
     const container = document.createElement('div')
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
+      modules: {
         routes: [defineRoute({
-          path: '/docs',
-          title: '文档',
-          head: {
-            title: '文档 · Demo',
-            description: '产品文档',
-            meta: [{ name: 'robots', content: 'noindex' }],
-          },
-          component: Layout,
-          children: [defineRoute({
-            path: 'guide',
-            title: '指南',
-            head: {
-              title: '指南 · Demo',
-              meta: [
-                { property: 'og:title', content: '指南' },
-                { name: 'robots', content: 'index' },
-              ],
-            },
-            component: Guide,
-          })],
-        })],
+                path: '/docs',
+                title: '文档',
+                head: {
+                    title: '文档 · Demo',
+                    description: '产品文档',
+                    meta: [{ name: 'robots', content: 'noindex' }],
+                },
+                component: Layout,
+                children: [defineRoute({
+                        path: 'guide',
+                        title: '指南',
+                        head: {
+                            title: '指南 · Demo',
+                            meta: [
+                                { property: 'og:title', content: '指南' },
+                                { name: 'robots', content: 'index' },
+                            ],
+                        },
+                        component: Guide,
+                    })],
+            })],
       },
     }), browserPlatform, { container, env: {} }))
 
@@ -332,7 +355,7 @@ describe('core 运行时视图', () => {
     window.history.replaceState({}, '', '/plain')
     const container = document.createElement('div')
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
+      modules: {
         routes: [defineRoute({ path: '/plain', title: 'routes.plain', component: Page })],
       },
     }), browserPlatform, { container, env: {} }))
@@ -348,13 +371,13 @@ describe('core 运行时视图', () => {
     window.history.replaceState({}, '', '/')
     const container = document.createElement('div')
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
+      modules: {
         routes: [defineRoute({
-          path: '/',
-          title: '首页',
-          component: pageOf('home'),
-          loader: () => { throw new Error('首屏取数失败') },
-        })],
+                path: '/',
+                title: '首页',
+                component: pageOf('home'),
+                loader: () => { throw new Error('首屏取数失败'); },
+            })],
       },
     }), browserPlatform, { container, env: {} }))
 

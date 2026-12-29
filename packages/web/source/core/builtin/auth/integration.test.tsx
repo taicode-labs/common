@@ -40,7 +40,7 @@ function createAuth(binding: AuthServiceBinding = redirects) {
 }
 
 describe('应用级 auth service', () => {
-  it('config.auth 按 uses 装配，并执行 create / init / dispose', async () => {
+  it('modules.auth 按 uses 装配，并执行 create / init / dispose', async () => {
     const profile = defineClient({
       name: 'profile',
       create: () => ({ source: 'account-client' }),
@@ -64,11 +64,11 @@ describe('应用级 auth service', () => {
 
     const container = document.createElement('div')
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
+      modules: {
         clients: [profile],
         routes: [defineRoute({ path: '/', title: '首页', component: () => <main>home</main> })],
+        auth,
       },
-      config: { auth },
     }), browserPlatform, { container, env: {} }))
 
     expect(container.textContent).toBe('home')
@@ -110,10 +110,10 @@ describe('应用级 auth service', () => {
 
     const container = document.createElement('div')
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
+      modules: {
         routes: [defineRoute({ path: '/', title: '首页', component: Page })],
+        auth,
       },
-      config: { auth },
     }), browserPlatform, { container, env: {} }))
 
     expect(container.textContent).toBe('true')
@@ -139,10 +139,10 @@ describe('应用级 auth service', () => {
     }
 
     const app = defineApp({
-      layers: {
+      modules: {
         routes: [defineRoute({ path: '/', title: '首页', component: Page })],
+        auth,
       },
-      config: { auth },
     })
 
     const container = document.createElement('div')
@@ -153,17 +153,16 @@ describe('应用级 auth service', () => {
     await act(async () => { await mount.unmount() })
   })
 
-  it('auth 只通过 config.auth 登记，不接受旧 service 字段', () => {
+  it('auth 只通过 modules.auth 登记，不接受旧 service 字段', () => {
     const { auth } = createAuth()
 
     expect(() => defineApp({
-      layers: {
+      modules: {
         services: [auth] as never,
       },
     })).toThrow(/只接受 service 模块/)
     expect(() => defineApp({
-      layers: {},
-      config: {
+      modules: {
         auth: { ...auth, service: {} } as never,
       },
     })).toThrow(/不再接受 service/)
@@ -171,11 +170,11 @@ describe('应用级 auth service', () => {
 
   it('启动时预加载权限快照，并通过 useAuth 注入应用级 auth service', async () => {
     const { auth, service, loader } = createAuth()
-    let shellInjected: unknown
+    let layoutInjected: unknown
     let pageInjected: unknown
 
-    function Shell({ children }: { readonly children?: ReactNode }): ReactElement {
-      shellInjected = useAuth()
+    function Layout({ children }: { readonly children?: ReactNode }): ReactElement {
+      layoutInjected = useAuth()
       return <>{children}</>
     }
 
@@ -186,16 +185,17 @@ describe('应用级 auth service', () => {
 
     const container = document.createElement('div')
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
-        routes: [defineRoute({ path: '/', title: '首页', component: Page })],
-      },
-      config: {
+      modules: {
+        routes: [defineRoute({
+          path: '/',
+          component: Layout,
+          children: [defineRoute({ path: '', title: '首页', component: Page })],
+        })],
         auth,
-        shell: Shell,
       },
     }), browserPlatform, { container, env: {} }))
 
-    expect(shellInjected).toBe(service)
+    expect(layoutInjected).toBe(service)
     expect(pageInjected).toBe(service)
     expect(loader).toHaveBeenCalledTimes(1)
     expect(service.ready).toBe(true)
@@ -220,10 +220,10 @@ describe('应用级 auth service', () => {
 
     const container = document.createElement('div')
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
+      modules: {
         routes: [defineRoute({ path: '/', title: '首页', component: Page })],
+        auth,
       },
-      config: { auth },
     }), browserPlatform, { container, env: {} }))
 
     await waitFor(() => { expect(container.textContent).toContain('true') })
@@ -242,18 +242,18 @@ describe('应用级 auth service', () => {
     window.history.replaceState({}, '', '/protected')
     const container = document.createElement('div')
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
+      modules: {
         routes: [
-          defineRoute({
-            path: '/protected',
-            title: '受保护页面',
-            component: protectedPage,
-            access: 'notice:write',
-          }),
-          defineRoute({ path: '/forbidden', title: '无权访问', component: forbidden }),
+            defineRoute({
+                path: '/protected',
+                title: '受保护页面',
+                component: protectedPage,
+                access: 'notice:write',
+            }),
+            defineRoute({ path: '/forbidden', title: '无权访问', component: forbidden }),
         ],
+        auth,
       },
-      config: { auth },
     }), browserPlatform, { container, env: {} }))
 
     await waitFor(() => { expect(container.textContent).toContain('forbidden-page') })
@@ -271,18 +271,18 @@ describe('应用级 auth service', () => {
     window.history.replaceState({}, '', '/protected')
     const container = document.createElement('div')
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
+      modules: {
         routes: [
-          defineRoute({
-            path: '/protected',
-            title: '受保护页面',
-            component: () => <main>protected-page</main>,
-            access: 'authenticated',
-          }),
-          defineRoute({ path: '/sign-in', title: '登录', component: () => <main>sign-in-page</main> }),
+            defineRoute({
+                path: '/protected',
+                title: '受保护页面',
+                component: () => <main>protected-page</main>,
+                access: 'authenticated',
+            }),
+            defineRoute({ path: '/sign-in', title: '登录', component: () => <main>sign-in-page</main> }),
         ],
+        auth,
       },
-      config: { auth },
     }), browserPlatform, { container, env: {} }))
 
     await waitFor(() => { expect(container.textContent).toContain('sign-in-page') })
@@ -298,18 +298,18 @@ describe('应用级 auth service', () => {
     window.history.replaceState({}, '', '/protected')
     const container = document.createElement('div')
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
+      modules: {
         routes: [
-          defineRoute({
-            path: '/protected',
-            title: '受保护页面',
-            component: () => <main>protected-page</main>,
-            access: 'authenticated',
-          }),
-          defineRoute({ path: '/sign-in', title: '登录', component: () => <main>sign-in-page</main> }),
+            defineRoute({
+                path: '/protected',
+                title: '受保护页面',
+                component: () => <main>protected-page</main>,
+                access: 'authenticated',
+            }),
+            defineRoute({ path: '/sign-in', title: '登录', component: () => <main>sign-in-page</main> }),
         ],
+        auth,
       },
-      config: { auth },
     }), browserPlatform, { container, env: {} }))
 
     await waitFor(() => { expect(container.textContent).toContain('protected-page') })
@@ -329,10 +329,10 @@ describe('应用级 auth service', () => {
 
     const container = document.createElement('div')
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
+      modules: {
         routes: [defineRoute({ path: '/', title: '首页', component: Page })],
+        auth,
       },
-      config: { auth },
     }), browserPlatform, { container, env: {} }))
 
     expect(loader).toHaveBeenCalledTimes(1)
@@ -354,10 +354,10 @@ describe('应用级 auth service', () => {
 
     const container = document.createElement('div')
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
+      modules: {
         routes: [defineRoute({ path: '/', title: '首页', component: () => <main>home</main> })],
+        auth,
       },
-      config: { auth },
     }), browserPlatform, { container, env: {} }))
 
     await waitFor(() => { expect(container.textContent).toContain('home') })
@@ -373,20 +373,20 @@ describe('应用级 auth service', () => {
     window.history.replaceState({}, '', '/protected')
     const container = document.createElement('div')
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
+      modules: {
         routes: [
-          defineRoute({
-            path: '/protected',
-            title: '受保护页面',
-            access: 'notice:read',
-            component: () => {
-              seen.push(`page:${String(service.ready)}`)
-              return <main>protected-page</main>
-            },
-          }),
+            defineRoute({
+                path: '/protected',
+                title: '受保护页面',
+                access: 'notice:read',
+                component: () => {
+                    seen.push(`page:${String(service.ready)}`);
+                    return <main>protected-page</main>;
+                },
+            }),
         ],
+        auth,
       },
-      config: { auth },
     }), browserPlatform, { container, env: {} }))
 
     await waitFor(() => { expect(container.textContent).toContain('protected-page') })
@@ -416,18 +416,18 @@ describe('应用级 auth service', () => {
 
     const container = document.createElement('div')
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
+      modules: {
         routes: [
-          defineRoute({ path: '/', title: '首页', component: Home }),
-          defineRoute({
-            path: '/protected',
-            title: '受保护页面',
-            access: 'notice:read',
-            component: Protected,
-          }),
+            defineRoute({ path: '/', title: '首页', component: Home }),
+            defineRoute({
+                path: '/protected',
+                title: '受保护页面',
+                access: 'notice:read',
+                component: Protected,
+            }),
         ],
+        auth,
       },
-      config: { auth },
     }), browserPlatform, { container, env: {} }))
 
     expect(loader).toHaveBeenCalledTimes(1)
@@ -456,17 +456,17 @@ describe('应用级 auth service', () => {
     window.history.replaceState({}, '', '/protected')
     const container = document.createElement('div')
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
+      modules: {
         routes: [
-          defineRoute({
-            path: '/protected',
-            title: '受保护页面',
-            access: 'notice:read',
-            component: () => <main>protected-page</main>,
-          }),
+            defineRoute({
+                path: '/protected',
+                title: '受保护页面',
+                access: 'notice:read',
+                component: () => <main>protected-page</main>,
+            }),
         ],
+        auth,
       },
-      config: { auth },
     }), browserPlatform, { container, env: {} }))
 
     await waitFor(() => { expect(container.textContent).toContain('protected-page') })
@@ -489,21 +489,21 @@ describe('应用级 auth service', () => {
     window.history.replaceState({}, '', '/app/secret')
     const container = document.createElement('div')
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
+      modules: {
         routes: [defineRoute({
-          path: '/app',
-          title: '应用',
-          component: Layout,
-          children: [defineRoute({
-            path: 'secret',
-            title: '机密',
-            access: 'notice:write',
-            component: () => <main>secret-page</main>,
-            loader: () => { events.push('loader'); return null },
-          })],
-        })],
+                path: '/app',
+                title: '应用',
+                component: Layout,
+                children: [defineRoute({
+                        path: 'secret',
+                        title: '机密',
+                        access: 'notice:write',
+                        component: () => <main>secret-page</main>,
+                        loader: () => { events.push('loader'); return null; },
+                    })],
+            })],
+        auth,
       },
-      config: { auth },
     }), browserPlatform, { container, env: {} }))
 
     await waitFor(() => { expect(container.textContent).toContain('无权限访问') })
@@ -525,15 +525,15 @@ describe('应用级 auth service', () => {
     window.history.replaceState({}, '', '/protected')
     const container = document.createElement('div')
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
+      modules: {
         routes: [defineRoute({
-          path: '/protected',
-          title: '受保护页面',
-          access: 'authenticated',
-          component: () => <main>protected-page</main>,
-        })],
+                path: '/protected',
+                title: '受保护页面',
+                access: 'authenticated',
+                component: () => <main>protected-page</main>,
+            })],
+        auth,
       },
-      config: { auth },
     }), browserPlatform, { container, env: {} }))
 
     await waitFor(() => { expect(container.textContent).toContain('需要登录') })
@@ -558,15 +558,15 @@ describe('应用级 auth service', () => {
     window.history.replaceState({}, '', '/protected')
     const container = document.createElement('div')
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
+      modules: {
         routes: [defineRoute({
-          path: '/protected',
-          title: '受保护页面',
-          access: 'authenticated',
-          component: () => <main>protected-page</main>,
-        })],
+                path: '/protected',
+                title: '受保护页面',
+                access: 'authenticated',
+                component: () => <main>protected-page</main>,
+            })],
+        auth,
       },
-      config: { auth },
     }), browserPlatform, { container, env: {} }))
 
     await waitFor(() => { expect(container.textContent).toContain('需要登录') })
@@ -593,15 +593,15 @@ describe('应用级 auth service', () => {
     window.history.replaceState({}, '', '/protected')
     const container = document.createElement('div')
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
+      modules: {
         routes: [defineRoute({
-          path: '/protected',
-          title: '受保护页面',
-          access: 'authenticated',
-          component: () => <main>protected-page</main>,
-        })],
+                path: '/protected',
+                title: '受保护页面',
+                access: 'authenticated',
+                component: () => <main>protected-page</main>,
+            })],
+        auth,
       },
-      config: { auth },
     }), browserPlatform, { container, env: {} }))
 
     await waitFor(() => { expect(container.textContent).toContain('需要登录') })
@@ -640,15 +640,15 @@ describe('应用级 auth service', () => {
     window.history.replaceState({}, '', '/protected')
     const container = document.createElement('div')
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
+      modules: {
         routes: [defineRoute({
-          path: '/protected',
-          title: '受保护页面',
-          access: 'authenticated',
-          component: () => <main>protected-page</main>,
-        })],
+                path: '/protected',
+                title: '受保护页面',
+                access: 'authenticated',
+                component: () => <main>protected-page</main>,
+            })],
+        auth,
       },
-      config: { auth },
     }), browserPlatform, { container, env: {} }))
 
     await waitFor(() => { expect(container.textContent).toContain('protected-page') })

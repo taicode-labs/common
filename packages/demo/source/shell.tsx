@@ -1,16 +1,16 @@
 import { useCore, useI18n, useRoutePath, useServiceState, useTheme } from '@taicode/common-web/core'
 
 import type { DemoApp } from './app.js'
-import type { ShellProps, Theme } from '@taicode/common-web/core'
-import type { ReactElement } from 'react'
+import type { Theme } from '@taicode/common-web/core'
+import type { ReactElement, ReactNode } from 'react'
 
 /**
- * 可选外壳：布局与导航由业务决定，页面内容通过 children 交给 common 的路由出口。
+ * 根布局：作为一条普通布局路由挂载，页面内容通过 children 交给 common 的路由出口。
  *
- * shell 是应用配置里的根组件，service 通过统一 context 消费。
+ * 布局通过统一 context 消费 router 与 service，不再占用 defineApp 的专用槽位。
  */
-export function Shell({ router, children }: ShellProps): ReactElement {
-  const services = useCore<DemoApp>().services
+export function Shell({ children }: { readonly children?: ReactNode }): ReactElement {
+  const { router, services } = useCore<DemoApp>()
   const path = useRoutePath()
   const items = useServiceState(services.todos)
   const pending = items.filter((item) => !item.done).length

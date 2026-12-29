@@ -6,7 +6,7 @@
 // 声明 uses。页面不持有模块，也没有页面级 service：业务状态统一由全局 service 承担，页面
 // 只保留自己的 UI 状态。
 //
-// 公开面只保留业务要写的东西：client / service 模块、路由树、外壳与挂载入口；内置
+// 公开面只保留业务要写的东西：client / service 模块、路由树与挂载入口；内置
 // router / 根应用以及 react:router、react:app 两层的模块类型都是实现细节。
 export { defineClient, defineService, defineStore } from './design/unit/define.js'
 export type {
@@ -110,7 +110,6 @@ export type {
   RouteLoaderContext,
   RouteLoaderDefinition,
   RouteMatchTrailEntry,
-  RouteMatchOf,
   RouteNotFoundComponent,
   RouteGuardMatch,
   RouteRedirect,
@@ -157,14 +156,15 @@ export type {
   App,
   AppAuthService,
   AppClients,
-  AppConfig,
   AppDefinition,
   AppEnv,
   AppI18n,
   AppI18nKeys,
-  AppLayers,
+  AppModules,
+  AppRuntimeConfig,
   AppServices,
   AppStores,
+  ModuleSlot,
 } from './design/app/define.js'
 export type { StartAppOptions, AppHandle, ModuleGetter } from './design/app/boot/assemble.js'
 
@@ -254,8 +254,6 @@ export type {
   NavigateOptions,
   RouteMatchView,
   Router,
-  Shell,
-  ShellProps,
 } from './design/router/define.js'
 
 export { Link, useNavigate } from './design/router/runtime/navigation.js'

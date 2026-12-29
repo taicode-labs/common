@@ -49,13 +49,13 @@
 | `event-emitter` | 事件发射器（`EventEmitter`） |
 | `logger` | 日志工具（`Logger` / `logger`） |
 | `error` | 错误类型（`UserError` / `SystemError`，支持 `.define()` 绑定错误码） |
-| `service` | 服务基类（`Service`） |
-| `debounce` / `throttle` | TC39 Stage 3 方法装饰器，普通函数用 `debounce` / `throttle` |
+| `service` | 可初始化服务基类（`InitializableService`） |
+| `debounce` / `throttle` | 普通函数包装器 `debounce` / `throttle`，类方法装饰器 `debounceMethod` / `throttleMethod` |
 | `lru-cache` / `ttl-cache` / `ring-cache` | 缓存实现（`LruCache` / `TtlCache` / `RingCache`） |
 | `batching-buffer` | 批处理缓冲区（`BatchingBuffer`） |
 | `flow-queue` | 流程队列（`FlowQueue`） |
 | `catch` | 错误捕获（`catchIt`，返回 `{ value, error, isError() }`） |
-| `module` | 模块图内核：分层策略 + 依赖解析 + 生命周期顺序（`defineLayerPolicy` / `planModules` / `runModules`），web 与 server 内核共用同一份口径 |
+| `internal/module` | 跨包共享的模块图内核：分层策略 + 依赖解析 + 生命周期顺序（`defineLayerPolicy` / `planModules` / `runModules`），web 与 server 内核共用同一份口径 |
 | `setup` | setup / 配置检查的跨端契约：manifest、检查结果、问题路径与规范化指纹纯函数，web 与 server 共用 |
 | `color` / `number` / `object` / `string` | 辅助函数 |
 
@@ -70,8 +70,8 @@
 | `components` | 通用业务组件（筛选条、分页、列表操作、状态页……） |
 | `features` | 完整业务流程（登录、初始化 / 配置、确认弹窗、输入确认） |
 | `services` | 可复用的有状态查询基类（`cached-fetch`）；auth 与权限能力统一从 `core` 导入 |
-| `hooks` | 浏览器 / React 能力 Hook（use-loading、use-mobile、use-offline） |
-| `utils` | 纯工具 / 通用封装（cache-api、side-cache、avatar……） |
+| `hooks` | 浏览器 / React 能力 Hook（use-loading、use-is-mobile、use-offline） |
+| `utils` | 纯工具 / 通用封装（cached-api、side-cache、avatar……） |
 | `layout` | 登录后工作台与管理端外壳（workspace、manage） |
 
 每个能力的入口都在 `package.json` 的 `exports` 里**逐条显式列出**，没有通配符，也没有根导出：`@taicode/common-web/core`、`@taicode/common-web/ui`、`@taicode/common-web/components/filter-bar`、`@taicode/common-web/features/signin`、`@taicode/common-web/styles.css`……
@@ -133,7 +133,7 @@ const cache = new LruCache<number>(100)
 cache.set('key', 42)
 console.log(cache.get('key'))
 
-// 防抖：debounce / throttle 是 TC39 方法装饰器，普通函数用 debounce / throttle
+// 普通函数使用 debounce / throttle；类方法使用 debounceMethod / throttleMethod 装饰器
 const onSearch = debounce((keyword: string) => {
   console.log('搜索:', keyword)
 }, 300)
@@ -205,7 +205,7 @@ import { homeRoute } from './routes.js'
 import { todos } from './todos.service.js'
 
 export const app = defineApp({
-  layers: {
+  modules: {
     services: [todos],
     routes: [homeRoute],
   },
@@ -228,11 +228,11 @@ void mountApp(app, browserPlatform, { container, env: {} })
 
 几点约定：
 
-- `defineApp({ layers, config })` 只描述应用：`layers` 放依赖层，`config` 放 shell / auth / i18n / errors；浏览器平台由 `mountApp` / `startApp` / `renderApp` 显式注入
-- `app.ts` / `server.ts` 只是组合根：逐项 import 各职责文件导出的模块与配置项后直接登记，业务实现放独立文件；禁止内联实现，也禁止另建导出整份 `layers` / `config` 的聚合模块
+- `defineApp({ modules, runtime })` 只描述应用：`modules` 放 auth / store / client / service / routes / guards，`runtime` 只放内核消费的 i18n / error；浏览器平台由 `mountApp` / `startApp` / `renderApp` 显式注入
+- `app.ts` / `server.ts` 只是组合根：逐项 import 各职责文件导出的模块与配置项后直接登记，业务实现放独立文件；禁止内联实现，也禁止另建导出整份 `modules` / `runtime` 的聚合模块
 - 路由组件不是模块，不进模块图：本节点数据由 props 注入（`params` / `search` / `data`），完整 core 用 `useCore()`
 - 地址策略固定为 history，宿主需要提供 SPA fallback
-- Toaster 由内核在根上挂一次，业务调 `useCore().toaster`（或模块 `create` 里的 `ctx.toaster`），不要自己在 shell 里再渲染
+- Toaster 由内核在根上挂一次，业务调 `useCore().toaster`（或模块 `create` 里的 `ctx.toaster`），不要自己在布局里再渲染
 - 样式需要引入 `@taicode/common-web/styles.css`（Tailwind v4，`@source` 指向 `packages/web/source`）；可直接照 `packages/demo/source/styles.css` 抄
 - 示例沿用仓库内部的导入风格（相对导入带 `.js` 后缀）；你的宿主用 bundler 解析时写不写后缀都可以
 
@@ -308,14 +308,14 @@ import { createTodoRoute, listTodoRoute } from './todo/routes.js'
 import { todo } from './todo/service.js'
 
 export const server = defineServer({
-  layers: {
+  manifest: {
+    identity: appIdentity,
+  },
+  modules: {
     stores: [],
     configs: [],
     services: [todo],
     routes: [listTodoRoute, createTodoRoute],
-  },
-  config: {
-    app: appIdentity,
   },
 })
 ```
@@ -481,7 +481,7 @@ cd packages/server
 pnpm run demo        # 先 build，再用 node 直接跑 demo/main.ts
 ```
 
-`packages/demo` 展示了完整用法：`defineApp` 组合根、`defineService` + `StatefulService`、路由 v2（可选参数 / search / loader / 嵌套布局）、shell、i18n、HMR 原地重装配。`packages/server/demo` 展示了 `defineServer` + `defineRouter` + `config.auth` 装配 + 配置热更新 + `generateOpenApi`。
+`packages/demo` 展示了完整用法：`defineApp` 组合根、`defineService` + `StatefulService`、路由 v2（可选参数 / search / loader / 嵌套布局）、根布局路由、i18n、HMR 原地重装配。`packages/server/demo` 展示了 `defineServer` + `defineRouter` + `modules.auth` 装配 + 配置热更新 + `generateOpenApi`。
 
 ## 📝 版本管理
 

@@ -44,15 +44,14 @@ function createDemo(health: boolean) {
   })
 
   return defineServer({
-    layers: {
+    modules: { auth: anyUserAuth,
       stores: [],
       configs: [serverConfig],
       services: [probe],
       routes: [],
     },
-    config: {
-      app: identity,
-      auth: anyUserAuth,
+    manifest: {
+      identity: identity,
     },
   })
 }

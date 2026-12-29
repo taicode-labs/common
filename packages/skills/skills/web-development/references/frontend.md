@@ -107,7 +107,7 @@ try {
 
 - `catchIt` 用于捕获异步错误，保留结构化错误对象。
 - Service 层只抛 error，不强行调用 toast。
-- 跨页面异步错误的默认展示与少量例外由 `defineApp({ config: { errors } })` 的 `ErrorCatalog` / `ErrorPolicy` 统一声明；policy 只同步返回一个决定，由内核执行 toast、导航或 SSR 状态码，其他反馈由组件按交互上下文处理。
+- 跨页面异步错误的默认展示与少量例外由 `defineApp({ runtime: { error } })` 的 `ErrorCatalog` / `ErrorPolicy` 统一声明；policy 只同步返回一个决定，由内核执行 toast、导航或 SSR 状态码，其他反馈由组件按交互上下文处理。
 
 ## 页面实施流程
 

@@ -11,33 +11,24 @@ import type { EnvOf } from './define.js'
 const identity = { service: 'demo', title: 'Demo', version: '1.0.0' }
 
 describe('defineServer', () => {
-  it('只接受 layers/config 定义，不兼容旧顶层字段', () => {
+  it('只接受 manifest/modules 定义，不兼容旧字段', () => {
     expect(() => defineServer(undefined as never)).toThrow(/需要定义对象/)
-    expect(() => defineServer({ app: identity, stores: [], configs: [], services: [], routes: [] } as never)).toThrow(/需要 layers/)
-    expect(() => defineServer({ layers: { stores: [], configs: [], services: [], routes: [] } } as never)).toThrow(/需要 config/)
+    expect(() => defineServer({ manifest: { identity }, stores: [], routes: [] } as never)).toThrow(/需要 modules/)
+    expect(() => defineServer({ modules: {} } as never)).toThrow(/需要 manifest/)
   })
 
-  it('缺少 app 的必填字段直接抛错', () => {
+  it('manifest.identity 的必填字段缺失时直接抛错', () => {
     expect(() => defineServer({
-      layers: {
-        stores: [],
-        configs: [],
-        services: [],
-        routes: [],
-      },
-      config: {
-        app: { service: 'demo' } as never,
-      },
-    })).toThrow(/缺少 config\.app/)
+      manifest: { identity: { service: 'demo' } as never },
+      modules: {},
+    })).toThrow(/manifest\.identity/)
   })
 
-  it('config.auth 是普通配置，不接受 defineService 产物', () => {
-    const layers = { stores: [], configs: [], services: [], routes: [] }
-
+  it('modules.auth 是固定契约，不接受 defineService 产物', () => {
     expect(() => defineServer({
-      layers,
-      config: { app: identity, auth: {} as never },
-    })).toThrow(/config\.auth 缺少 create/)
+      manifest: { identity },
+      modules: { auth: {} as never },
+    })).toThrow(/modules\.auth 缺少 create/)
 
     const oldAuthService = defineService({
       name: 'auth',
@@ -47,18 +38,19 @@ describe('defineServer', () => {
       }),
     })
     expect(() => defineServer({
-      layers,
-      config: { app: identity, auth: oldAuthService as never },
+      manifest: { identity },
+      modules: { auth: oldAuthService as never },
     })).toThrow(/不接受 defineService 产物/)
     expect(() => defineServer({
-      layers: { ...layers, services: [defineService({ name: 'auth', create: () => ({}) })] },
-      config: { app: identity },
+      manifest: { identity },
+      modules: {
+        services: [defineService({ name: 'auth', create: () => ({}) })],
+      },
     })).toThrow(/不能声明名为 "auth" 的 service/)
 
     expect(() => defineServer({
-      layers,
-      config: {
-        app: identity,
+      manifest: { identity },
+      modules: {
         auth: {
           create: () => ({
             verify: async () => ({}),
@@ -69,39 +61,52 @@ describe('defineServer', () => {
     })).not.toThrow()
   })
 
-  it('stores / configs / services 必须是数组（省略不合法，用 []）', () => {
-    expect(() => defineServer({ layers: { configs: [], services: [], routes: [] }, config: { app: identity } } as never)).toThrow(/必须是数组/)
-    expect(() => defineServer({ layers: { stores: [], configs: [], clients: {}, services: [], routes: [] }, config: { app: identity } } as never)).toThrow(/clients 必须是数组/)
-    expect(() => defineServer({ layers: { stores: [], configs: [], services: [], routes: [] }, config: { app: identity, roles: {} } } as never)).toThrow(/config\.roles 必须是数组/)
+  it('模块槽位既接受单值也接受数组，非法槽位仍报错', () => {
+    const database = defineStore({ name: 'database', create: () => ({}) })
+    const server = defineServer({
+      manifest: { identity },
+      modules: {
+        stores: database,
+        routes: [],
+      },
+    })
+    expect(server.definition.modules.stores).toEqual([database])
+
+    expect(() => defineServer({
+      manifest: {
+        identity,
+        roles: {},
+      },
+      modules: {},
+    } as never)).toThrow(/manifest\.roles 必须是数组/)
+    expect(() => defineServer({
+      manifest: { identity },
+      modules: { plugins: {} } as never,
+    })).toThrow(/modules\.plugins 必须是模块或模块数组/)
   })
 
-  it('routes 必须是数组（没有业务路由就写 []）', () => {
-    expect(() => defineServer({ layers: { stores: [], configs: [], services: [] }, config: { app: identity } } as never)).toThrow(/routes 必须是数组/)
-  })
-
-  it('返回值是纯定义：品牌 + 定义原样保留', () => {
+  it('返回值是纯定义：品牌 + 归一化后的定义', () => {
     const database = defineStore({ name: 'database', create: () => ({}) })
     const settings = defineConfig({ name: 'settings', create: () => ({}) })
     const userService = defineService({ name: 'user', create: () => ({}) })
 
     const role = { key: 'demo/basic', name: '基础用户', description: '只读', global: false } as const
     const server = defineServer({
-      layers: {
+      manifest: {
+        identity,
+        roles: [role],
+      },
+      modules: {
         stores: [database],
         configs: [settings],
         services: [userService],
-        routes: [],
-      },
-      config: {
-        app: identity,
-        roles: [role],
       },
     })
 
     expect(server.__brand).toBe('taicode.server')
-    expect(server.definition.layers.stores).toEqual([database])
-    expect(server.definition.config.roles).toEqual([role])
-    expect(server.definition.layers.routes).toEqual([])
+    expect(server.definition.modules.stores).toEqual([database])
+    expect(server.definition.manifest.roles).toEqual([role])
+    expect(server.definition.modules.routes).toEqual([])
   })
 
   it('角色 key 只允许内置 key 或本服务命名空间', () => {
@@ -128,30 +133,18 @@ describe('defineServer', () => {
 
     expect(() =>
       defineServer({
-        layers: {
-          stores: [],
-          configs: [],
-          services: [],
-          routes: [],
-        },
-        config: {
-          app: identity,
+        manifest: {
+          identity,
           roles: [{ key: 'other/basic', name: '别人的角色', description: '', global: false }],
         },
+        modules: {},
       }),
-    ).toThrow(/defineServer\(\{ config: \{ roles \} \}\)/)
+    ).toThrow(/defineServer\(\{ manifest: \{ roles \} \}\)/)
 
     expect(() =>
       defineServer({
-        layers: {
-          stores: [],
-          configs: [],
-          services: [],
-          routes: [identityRoute(['other/basic'])],
-        },
-        config: {
-          app: identity,
-        },
+        manifest: { identity },
+        modules: { routes: identityRoute(['other/basic']) },
       }),
     ).toThrow(/路由 GET \/hello/)
   })
@@ -168,10 +161,6 @@ describe('defineServer', () => {
     expect(() => definePlugin({ name: 'timing', uses: 'nope', setup: () => {} } as never)).toThrow(/uses 必须是数组/)
   })
 
-  it('plugins 必须是数组（省略不合法，用 [] 或直接不写）', () => {
-    expect(() => defineServer({ layers: { stores: [], configs: [], services: [], routes: [], plugins: {} }, config: { app: identity } } as never)).toThrow(/plugins 必须是数组/)
-  })
-
   it('Env 由 store / config 单元推导，调用处不写泛型', () => {
     interface DemoEnv {
       readonly APP_GREETING?: string
@@ -184,19 +173,15 @@ describe('defineServer', () => {
     })
 
     const server = defineServer({
-      layers: {
-        stores: [database],
-        configs: [settings],
-        services: [],
-        routes: [],
-      },
-      config: {
-        app: identity,
+      manifest: { identity },
+      modules: {
+        stores: database,
+        configs: settings,
       },
     })
 
     type Env = EnvOf<typeof server>
-    // 编译期：Env 必须真的是 DemoEnv（若退化成 object，keyof 会是 never）
+    // 编译期：Env 必须真的是 DemoEnv；数组与单值槽位都要推出同一结果
     const key: keyof Env = 'APP_GREETING'
     const env: Env = { APP_GREETING: 'hi' }
 

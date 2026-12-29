@@ -147,7 +147,8 @@ export interface RouteLoaderDefinition<
   Params extends object = Record<string, string | undefined>,
   Search = SearchRecord,
 > {
-  readonly uses: Uses
+  /** 依赖的 service 模块；没有依赖时省略 */
+  readonly uses?: Uses
   readonly load: (context: RouteLoaderContext<Uses, Params, Search>) => Data | Promise<Data>
 }
 
@@ -367,9 +368,15 @@ export interface AppRedirectRouteInput<Path extends string = string> {
   readonly notFound?: RouteNotFoundComponent
 }
 
-export interface RouteGuardMatch {
+/** 守卫与 `router.match()` 共有的只读匹配视图 */
+export interface RouteMatchBase {
   readonly kind: 'page'
+  /** 规范化后的实际 URL path；通配段的具体值也在这里 */
   readonly path: string
+  /** 命中的路由模式，例如 `/projects/:projectId/reports/:id` */
+  readonly pattern: string
+  /** 当前地址，含 query 与锚点 */
+  readonly href: string
   /** 根 → 叶 */
   readonly chain: readonly AppRoute[]
   readonly leaf: AppTreePageRoute
@@ -385,7 +392,9 @@ export interface RouteGuardMatch {
   readonly hash: string
 }
 
-/** 导航摘要：只含无需参数即可导航的叶子，供 shell 的导航使用 */
+export type RouteGuardMatch = RouteMatchBase
+
+/** 导航摘要：只含无需参数即可导航的叶子，供布局与导航组件使用 */
 export interface RouteSummary {
   readonly path: string
   readonly title: string
@@ -426,10 +435,9 @@ export type RouteParams<Path extends string> = Simplify<UnionToIntersection<Para
  * 更长的绝对路径原样覆盖父级（允许子级重复写完整路径）。
  */
 type LeafPath<Parent extends string, Child extends string> =
-  Child extends '' ? (Parent extends '' ? '/' : Parent)
-    : Child extends '/' ? (Parent extends '' ? '/' : Parent)
+  Child extends '' | '/' ? (Parent extends '' ? '/' : Parent)
       : Child extends `/${string}` ? Child
-        : Parent extends '' ? `/${Child}`
+        : Parent extends '' | '/' ? `/${Child}`
           : `${Parent}/${Child}`
 
 /** 未注册具体路由树时的宽泛 entry，避免对 readonly AppRoute[] 无限递归 */
@@ -560,29 +568,6 @@ export type RouteDataOf<
   Routes extends readonly AppRoute[],
   Path extends RoutePagePath<Routes>,
 > = PageEntry<Routes, Path> extends { data: infer Data } ? Data : undefined
-
-/** 应用级 match：params 是完整 URL 参数；search / data 是叶子自己的 */
-export type RouteMatchOf<Routes extends readonly AppRoute[]> =
-  Extract<RouteEntries<Routes>, { kind: 'page' }> extends infer Entry
-    ? Entry extends {
-        readonly fullPath: infer Path extends string
-        readonly targetParams: infer Params
-        readonly search: infer Search
-        readonly data: infer Data
-        readonly route: infer Route
-      }
-      ? {
-          readonly kind: 'page'
-          readonly path: string
-          readonly pattern: Path
-          readonly params: Params
-          readonly rawSearch: SearchInput
-          readonly search: Search
-          readonly data: Data
-          readonly route: Route
-        }
-      : never
-    : never
 
 /** 单个节点的 search 输出类型；树级入口用 RouteSearchOf<Routes, Path> */
 export type RouteNodeSearchOf<Route> =
@@ -736,7 +721,10 @@ function assertLoader(path: string, definition: AnyRouteInput): void {
   }
 }
 
-function assertChildren(path: string, children: readonly AppRoute[], indexAllowed: boolean): void {
+function assertChildren(path: string, children: readonly AppRoute[]): void {
+  if (path === '' && children.length > 0) {
+    throw new Error(`[web] 路由 "${path}" 是 index，不能再声明 children`)
+  }
   let indexCount = 0
   for (const child of children) {
     if (!isDeclaredRoute(child)) {
@@ -744,18 +732,11 @@ function assertChildren(path: string, children: readonly AppRoute[], indexAllowe
     }
     if (child.path === '' || child.path === '/') {
       indexCount += 1
-      if (!indexAllowed) {
-        throw new Error(`[web] 路由 "${path}" 有 component，子路由不能再声明 path: '' 或 '/': 该节点自己就是这条路径`)
-      }
     }
   }
   if (indexCount > 1) {
     throw new Error(`[web] 路由 "${path}" 有多个 index 子路由（path: '' 或 '/'）；index 最多一条`)
   }
-}
-
-function isIndexPath(path: string): boolean {
-  return path === '' || path === '/'
 }
 
 /**
@@ -765,6 +746,8 @@ function isIndexPath(path: string): boolean {
  * 带 `redirect` 是重定向。父子关系相关的规则（顶层必须以 `/` 开头、index 位置）在
  * `defineRoute` 与装配期两处校验。
  */
+export function defineRoute<const Path extends string>(definition: AppRedirectRouteInput<Path>): AppRedirectRoute<Path>
+
 export function defineRoute<
   const Path extends string,
   const Children extends readonly AppRoute[] = [],
@@ -788,8 +771,6 @@ export function defineRoute<
   Data = undefined,
   Uses extends readonly ServiceModule[] = [],
 >(definition: GroupRouteDefinition<Path, Children, Search, Data, Uses>): AppGroupRoute<Path, Children, Search, Data, Uses>
-
-export function defineRoute<const Path extends string>(definition: AppRedirectRouteInput<Path>): AppRedirectRoute<Path>
 
 // 实现签名不参与对外类型：重载各自收窄到对应节点，返回值只在本文件内部使用。
 export function defineRoute(definition: AnyRouteInput): never {
@@ -816,7 +797,7 @@ export function defineRoute(definition: AnyRouteInput): never {
     if (hasComponent) {
       assertComponent(path, definition)
     }
-    assertChildren(path, definition.children, !isIndexPath(path))
+    assertChildren(path, definition.children)
 
     const route = Object.freeze({
       ...definition,
@@ -907,12 +888,13 @@ function routeKindOf(route: AppRoute): RoutePlanNode['kind'] {
 function fullPathOf(parentPath: string, path: string): string {
   if (path === '' || path === '/') return parentPath === '' ? '/' : parentPath
   if (path.startsWith('/')) return path
-  return parentPath === '' ? `/${path}` : `${parentPath}/${path}`
+  return parentPath === '' || parentPath === '/' ? `/${path}` : `${parentPath}/${path}`
 }
 
 function relativePathOf(parentPath: string, path: string, fullPath: string): string {
   if (path === '' || path === '/') return '/'
   if (parentPath === '') return fullPath
+  if (parentPath === '/') return fullPath
   if (fullPath === parentPath) return '/'
   if (!fullPath.startsWith(`${parentPath}/`)) {
     throw new Error(`[web] 路由 "${path}" 的绝对路径 "${fullPath}" 不在父路径 "${parentPath}" 之下：子路由请写相对路径，或写以父路径开头的完整路径`)

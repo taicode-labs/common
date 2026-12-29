@@ -62,11 +62,11 @@ deployment artifacts       image / chart / job / runtime configuration
 
 ### 组合根只做装配
 
-- `app.ts` / `server.ts` 中的 `defineApp` / `defineServer` 只能逐项 import 已声明对象，再把它们直接登记到 `layers` 与 `config`。原则是**分散声明、集中组装**：职责文件负责声明，组合根只负责接线。
-- 禁止另建 `layers.ts`、`config.ts` 或 `export const appLayers` / `appConfig` 这类聚合模块，再把整份对象转交组合根。store / client / service / route 模块和 auth / i18n / errors / app / roles 等配置项必须由各自职责文件或目录分别导出，组合根显式列出；不得用汇总对象隐藏依赖、顺序和所有权。
+- `app.ts` / `server.ts` 中的 `defineApp` / `defineServer` 只能逐项 import 已声明对象，再直接登记到 `modules` / `runtime` 与 `manifest` / `modules`。原则是**分散声明、集中组装**：职责文件负责声明，组合根只负责接线。
+- 禁止另建 `modules.ts`、`runtime.ts`、`manifest.ts` 或 `export const appModules` / `appRuntime` 这类聚合模块，再把整份对象转交组合根。store / client / service / route 模块和 auth / i18n / error / identity / roles 等声明必须由各自职责文件或目录分别导出，组合根显式列出；不得用汇总对象隐藏依赖、顺序和所有权。
 - 禁止在组合根内就地实现业务：不写 service / client / store 的 `create`，不写 auth 的 `create`，不写 route handler、plugin setup、guard run、组件实现或业务辅助函数。
 - 需要实现行为时，把它放到独立模块文件；组合根只引用该文件导出的声明。组合根也不得隐藏状态、副作用或按环境分支。
-- `config` 的每个选项都是独立导出的普通配置值或契约对象，不把 `config` 当模块工厂注册表。auth / i18n / error catalog 等配置直接写对象；框架需要模块图或生命周期时，由框架内部编译，不要求业务调用 `define*Module`。
+- `manifest` 只放稳定身份与角色声明，`modules` 放可组合模块，web 的 `runtime` 只放 i18n / error 等内核设施。每一项都由独立文件导出普通值或契约对象，不要求业务调用 `define*Module` 包装。
 
 常见纵贯链路是：
 

@@ -70,7 +70,7 @@ export function throttle<A extends unknown[], R>(fn: (...args: A) => R, wait: nu
 }
 
 /** TC39 Stage 3 方法装饰器；每个实例拥有独立的节流计时器。 */
-export function throttleMethod<T extends (...args: never[]) => unknown>(wait: number, options?: LeadingThrottleOptions) {
+export function throttleMethod<T extends (...args: never[]) => unknown>(wait: number, options?: ThrottleOptions) {
   return function (originalMethod: T, context: ClassMethodDecoratorContext): T {
     const methodKey = context.name
     context.addInitializer(function (this: unknown) {
@@ -78,7 +78,7 @@ export function throttleMethod<T extends (...args: never[]) => unknown>(wait: nu
       // 只 patch 原型上的原始方法，避免多层嵌套
       const descriptor = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(self), methodKey)
       const method = (descriptor?.value ?? originalMethod) as (...args: never[]) => unknown
-      const throttledMethod = throttle(method.bind(self), wait, options)
+      const throttledMethod = throttle<never[], unknown>(method.bind(self), wait, options ?? {})
       self[methodKey] = throttledMethod
     })
     return originalMethod

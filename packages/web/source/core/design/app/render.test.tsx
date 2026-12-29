@@ -30,23 +30,25 @@ describe('renderApp', () => {
     const schema = defineSearch({ tab: searchField.string({ optional: true }) })
 
     const app = defineApp({
-      layers: {
+      modules: {
         services: [settings],
         routes: [
-          defineRoute({
-            path: '/about',
-            title: '关于',
-            head: {
-              title: '关于我们',
-              description: '公司介绍',
-              meta: [{ property: 'og:type', content: 'website' }],
-            },
-            search: schema,
-            loader: ({ search }) => ({ tab: search.tab ?? 'none' }),
-            component: ({ data }: RouteComponentProps<'/about', { tab?: string }, { tab: string }>) => (
-              <main>about:{data.tab}</main>
-            ),
-          }),
+            defineRoute({
+                path: '/about',
+                title: '关于',
+                head: {
+                    title: '关于我们',
+                    description: '公司介绍',
+                    meta: [{ property: 'og:type', content: 'website' }],
+                },
+                search: schema,
+                loader: ({ search }) => ({ tab: search.tab ?? 'none' }),
+                component: ({ data }: RouteComponentProps<'/about', {
+                    tab?: string;
+                }, {
+                    tab: string;
+                }>) => (<main>about:{data.tab}</main>),
+            }),
         ],
       },
     })
@@ -73,7 +75,7 @@ describe('renderApp', () => {
     })
 
     const result = await renderApp(defineApp({
-      layers: {
+      modules: {
         services: [settings],
         routes: [defineRoute({ path: '/', title: '首页', component: () => <main>server html</main> })],
       },
@@ -93,39 +95,40 @@ describe('renderApp', () => {
     })
 
     const app = defineApp({
-      layers: {
+      modules: {
         services: [session],
         guards: [
-          defineGuard({
-            uses: [session],
-            run: (context) => {
-              guardKeys = Object.keys(context).sort()
-              const { request, services } = context
-              seen.push(`guard:${request?.cookies.session ?? 'anonymous'}`)
-              services.session.user = request?.cookies.session
-            },
-          }),
-          defineGuard({
-            server: 'skip',
-            run: () => { seen.push('skip-guard') },
-          }),
+            defineGuard({
+                uses: [session],
+                run: (context) => {
+                    guardKeys = Object.keys(context).sort();
+                    const { request, services } = context;
+                    seen.push(`guard:${request?.cookies.session ?? 'anonymous'}`);
+                    services.session.user = request?.cookies.session;
+                },
+            }),
+            defineGuard({
+                server: 'skip',
+                run: () => { seen.push('skip-guard'); },
+            }),
         ],
         routes: [
-          defineRoute({
-            path: '/private',
-            title: '私有',
-            loader: {
-              uses: [session],
-              load: (context) => {
-                loaderKeys = Object.keys(context).sort()
-                const { services, request } = context
-                return { user: services.session.user, referer: request?.headers.referer }
-              },
-            },
-            component: ({ data }: RouteComponentProps<'/private', Record<string, string | string[]>, { user?: string; referer?: string }>) => (
-              <main>user:{data.user ?? 'none'};from:{data.referer ?? 'none'}</main>
-            ),
-          }),
+            defineRoute({
+                path: '/private',
+                title: '私有',
+                loader: {
+                    uses: [session],
+                    load: (context) => {
+                        loaderKeys = Object.keys(context).sort();
+                        const { services, request } = context;
+                        return { user: services.session.user, referer: request?.headers.referer };
+                    },
+                },
+                component: ({ data }: RouteComponentProps<'/private', Record<string, string | string[]>, {
+                    user?: string;
+                    referer?: string;
+                }>) => (<main>user:{data.user ?? 'none'};from:{data.referer ?? 'none'}</main>),
+            }),
         ],
       },
     })
@@ -148,10 +151,10 @@ describe('renderApp', () => {
     }))
 
     const app = defineApp({
-      layers: {
+      modules: {
         routes: [
-          defineRoute({ path: '/', title: '首页', component: () => <main>home</main> }),
-          defineRoute({ path: '/about', title: '关于', component: About }),
+            defineRoute({ path: '/', title: '首页', component: () => <main>home</main> }),
+            defineRoute({ path: '/about', title: '关于', component: About }),
         ],
       },
     })
@@ -162,7 +165,7 @@ describe('renderApp', () => {
 
   it('没有命中的路径输出 404，head 省略', async () => {
     const app = defineApp({
-      layers: {
+      modules: {
         routes: [defineRoute({ path: '/', title: '首页', component: () => <main>home</main> })],
       },
     })
@@ -186,14 +189,14 @@ describe('renderApp', () => {
     }
 
     const app = defineApp({
-      layers: {
+      modules: {
         services: [counterModule],
         routes: [
-          defineRoute({
-            path: '/',
-            title: '计数',
-            component: CounterPage,
-          }),
+            defineRoute({
+                path: '/',
+                title: '计数',
+                component: CounterPage,
+            }),
         ],
       },
     })
@@ -205,15 +208,15 @@ describe('renderApp', () => {
   it('loader 抛错由错误边界接管，错误进 startupErrors，HTML 照常产出', async () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
     const app = defineApp({
-      layers: {
+      modules: {
         routes: [
-          defineRoute({
-            path: '/broken',
-            title: '错误',
-            loader: () => { throw new Error('loader boom') },
-            component: () => <main>never</main>,
-            error: ({ error }) => <main>failed:{(error as Error).message}</main>,
-          }),
+            defineRoute({
+                path: '/broken',
+                title: '错误',
+                loader: () => { throw new Error('loader boom'); },
+                component: () => <main>never</main>,
+                error: ({ error }) => <main>failed:{(error as Error).message}</main>,
+            }),
         ],
       },
     })
@@ -226,22 +229,23 @@ describe('renderApp', () => {
     spy.mockRestore()
   })
 
-  it('shell 与 Toaster 都在输出里，且没有 routes 时拒绝渲染', async () => {
+  it('布局路由与 Toaster 都在输出里，且没有 routes 时拒绝渲染', async () => {
     const app = defineApp({
-      layers: {
-        routes: [defineRoute({ path: '/', title: '首页', component: () => <main>home</main> })],
-      },
-      config: {
-        shell: ({ children }) => <section data-shell="app">{children}</section>,
+      modules: {
+        routes: [defineRoute({
+          path: '/',
+          component: ({ children }) => <section data-layout="app">{children}</section>,
+          children: [defineRoute({ path: '', title: '首页', component: () => <main>home</main> })],
+        })],
       },
     })
 
     const result = await renderApp(app, browserPlatform, { url: '/', env: {} })
-    expect(result.html).toContain('data-shell="app"')
+    expect(result.html).toContain('data-layout="app"')
     expect(result.html).toContain('home')
 
     const empty = defineApp({
-      layers: {
+      modules: {
         services: [defineModule('service', { name: 'noop', create: () => 1 })],
       },
     })

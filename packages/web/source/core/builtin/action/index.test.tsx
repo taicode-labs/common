@@ -54,11 +54,11 @@ describe('useAction', () => {
     window.history.replaceState({}, '', '/')
     const container = document.createElement('div')
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
+      modules: {
         routes: [defineRoute({ path: '/', title: '首页', component: Page })],
       },
-      config: {
-        errors: { catalog },
+      runtime: {
+        error: { catalog },
       },
     }), browserPlatform, { container, env: {} }))
 
@@ -85,11 +85,11 @@ describe('useAction', () => {
     const container = document.createElement('div')
     document.body.appendChild(container)
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
+      modules: {
         routes: [defineRoute({ path: '/', title: '首页', component: Page })],
       },
-      config: {
-        errors: { catalog },
+      runtime: {
+        error: { catalog },
       },
     }), browserPlatform, { container, env: {} }))
 
@@ -119,7 +119,7 @@ describe('useAction', () => {
     window.history.replaceState({}, '', '/')
     const container = document.createElement('div')
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
+      modules: {
         routes: [defineRoute({ path: '/', title: '首页', component: Page })],
       },
     }), browserPlatform, { container, env: {} }))

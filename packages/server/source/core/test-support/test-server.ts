@@ -12,7 +12,6 @@ import {
   registerSurfacesOn,
   resolveAppEnv,
   runReadyTasks,
-  runSetupLifecycles,
 } from '../design/server/boot/modules.js'
 import { cleanSeeds, runSeeds } from '../design/server/boot/seeds.js'
 import { runBootStage } from '../builtin/logging/stage.js'
@@ -44,9 +43,9 @@ import type { ClientUnit, ConfigUnit, ServiceUnit, StoreUnit, ViewOf } from '../
  * ```ts
  * const stubNotice = defineService({ name: 'notice', create: () => createNoticeService({ … }) })
  * const serverWithStub = defineServer({
- *   config: baseServer.config,
- *   layers: {
- *     ...baseServer.layers,
+ *   manifest: baseServer.manifest,
+ *   modules: {
+ *     ...baseServer.modules,
  *     services: [accountService, billingService, stubNotice],
  *   },
  * })
@@ -143,7 +142,7 @@ export async function createTestServer<Env, Stores extends readonly StoreUnit[],
 
 /** 一次完整装配（`createTestServer` 与 `reprovision()` 共用**同一条**路径） */
 async function assemble<Env, Stores extends readonly StoreUnit[], Configs extends readonly ConfigUnit[], Clients extends readonly ClientUnit[], Services extends readonly ServiceUnit[]>(server: Server<Env, Stores, Configs, Clients, Services>, env: AppEnv<Env>, envElapsedMs = 0): Promise<TestServer<Env, Stores, Configs, Clients, Services>> {
-  const app = createFastify(env, server.definition.config.app.service)
+  const app = createFastify(env, server.definition.manifest.identity.service)
   const log = app.log as unknown as LoggerLike
 
   // 与 `startServer` 同一套结构行 / 过程行：测试看到的结构必须与生产同源
@@ -160,9 +159,9 @@ async function assemble<Env, Stores extends readonly StoreUnit[], Configs extend
     await runBootStage(log, 'stores', () => buildStores(registry), () => ({ units: registry.layers.store.length }))
     await runBootStage(log, 'core', () =>
       registerCore(app, {
-        identity: server.definition.config.app,
-        roles: server.definition.config.roles,
-        routes: server.definition.layers.routes,
+        identity: server.definition.manifest.identity,
+        roles: server.definition.manifest.roles,
+        routes: server.definition.modules.routes,
         env,
         readConfig: (key: string) => (registry.configAccess.view as Record<string, unknown>)[key],
       }),
@@ -176,11 +175,11 @@ async function assemble<Env, Stores extends readonly StoreUnit[], Configs extend
       'routes',
       async () => {
         registerSystemRoutes(app as unknown as AppInstance, {
-          identity: server.definition.config.app,
+          identity: server.definition.manifest.identity,
           services: registry.services,
           readConfig: (key: string) => (registry.configAccess.view as Record<string, unknown>)[key],
         })
-        registerRoutersOn(app, server.definition.layers.routes, registry)
+        registerRoutersOn(app, server.definition.modules.routes, registry)
       },
       () => ({ routes: registry.routes.length }),
     )
@@ -197,8 +196,6 @@ async function assemble<Env, Stores extends readonly StoreUnit[], Configs extend
     // onReady 依赖 seed 写入的基础数据，必须放在 seeds 之后
     await runBootStage(log, 'tasks', () => runReadyTasks(registry), () => ({ tasks: registry.readyTasks.length }))
 
-    // 与生产同一条路径：业务阶段在 seed / onReady 之后、监听之前
-    await runBootStage(log, 'lifecycle', () => runSetupLifecycles(registry), () => ({ phases: registry.lifecycles.filter((phase) => phase.direction === 'setup').length }))
   } catch (error) {
     // `[boot] failed` 已由 `runBootStage` 打过一次：这里只负责释放已构造的单元并原样抛出
     await registry.close()

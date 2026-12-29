@@ -14,7 +14,7 @@ export type LocaleMessages = Readonly<Record<string, string>>
 export type LocaleSource = LocaleMessages | (() => LocaleMessages | Promise<LocaleMessages>)
 
 /**
- * i18n 配置：由 `defineApp` 的 `config.i18n` 传入。
+ * i18n 配置：由 `defineApp` 的 `runtime.i18n` 传入。
  *
  * 默认语言的文案不在语言包里，由 `t(key, fallback)` 的兜底参数提供；其余语言按
  * `locales` 里的 loader 按需加载。`t` 的 key 联合直接从 loader 的返回值推导，不需要
@@ -184,7 +184,7 @@ export function I18nProvider<Key extends string = string>(
 /**
  * 读取当前语言与 `t`；Provider 由内核自动挂载。
  *
- * 传入应用类型（`useI18n<DemoApp>()`）时，`t` 的 key 由 `config.i18n.locales` 推断；
+ * 传入应用类型（`useI18n<DemoApp>()`）时，`t` 的 key 由 `runtime.i18n.locales` 推断；
  * 不传时为 string，key 不做检查。
  */
 export function useI18n<App extends AnyApp = AnyApp>(): I18nState<AppI18nKeys<App>> {

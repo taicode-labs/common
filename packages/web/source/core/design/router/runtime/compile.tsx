@@ -277,9 +277,13 @@ function compileNode(
   // 声明了 access 的节点需要在本级接住守卫抛出的「拒绝」错误，才能把内置页渲染在
   // 布局出口里；否则会被冒泡到根级、连外壳一起替换掉。
   const needsAccessBoundary = node.access !== undefined
+  // TanStack 用 route id 区分节点；根布局和 index 子路由都落在 "/" 时，如果用同一个
+  // path 会生成重复 id。把根布局编译成 pathless 节点，让它仍以 "/" 为 fullPath，
+  // 同时给 index 子路由留出独立的 id。
+  const isRootLayout = node.fullPath === '/' && node.children.length > 0
   const options: Record<string, unknown> = {
     getParentRoute: () => parent,
-    path: enginePathOf(node.relative),
+    ...(isRootLayout ? { id: '__app_root__' } : { path: enginePathOf(node.relative) }),
     ...(error === undefined && !needsAccessBoundary ? {} : { errorComponent: RouteErrorView }),
   }
 
@@ -401,6 +405,7 @@ function createLoader(
 /** `beforeLoad` 里用得到的引擎上下文；只按形状取，避免把引擎泛型带进内核 */
 interface GuardBeforeLoadContext {
   readonly location: {
+    readonly href: string
     readonly pathname: string
     readonly searchStr: string
     readonly hash: string
@@ -474,6 +479,8 @@ export function createGuardRunner(
       const match: RouteGuardMatch = {
         kind: 'page',
         path: context.location.pathname,
+        pattern: node.fullPath,
+        href: context.location.href,
         chain: node.chain,
         leaf: node.route as AppTreePageRoute,
         meta: node.meta,

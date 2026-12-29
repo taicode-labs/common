@@ -12,7 +12,7 @@ import type { AccessDeniedKind } from './access-error.js'
  * 路由级无权限说明页。
  *
  * 保持在命中位置渲染（包在布局出口里），外壳与侧栏不会被替换掉；业务可通过
- * `defineApp({ config: { auth: { onUnauthenticated / onDenied } } })` 换成自定义跳转或页面。
+ * `defineApp({ modules: { auth: { onUnauthenticated / onDenied } } })` 换成自定义跳转或页面。
  *
  * 未登录时，如果应用配置了票据登录（`auth.signin`）且没有关闭 `autoSignin`，
  * 页面出现即自动打开登录页；登录成功后路由会自动重试被拦截的目标页面。

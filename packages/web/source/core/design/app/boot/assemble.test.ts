@@ -63,7 +63,7 @@ function createGraph(): TestGraph {
 
 function appOf(graph: TestGraph) {
   return defineApp({
-    layers: {
+    modules: {
       clients: [graph.http],
       services: [graph.account],
       routes: graph.routes,
@@ -163,25 +163,25 @@ describe('defineRoute', () => {
 })
 
 describe('defineApp', () => {
-  it('只接受 layers/config 定义，不兼容旧顶层字段', () => {
-    expect(() => defineApp({ routes: [] } as never)).toThrow('defineApp 需要 layers')
-    expect(() => defineApp({ layers: {}, config: 'bad' } as never)).toThrow('config 必须是对象')
+  it('只接受 modules/runtime 定义，不兼容旧字段', () => {
+    expect(() => defineApp({ routes: [] } as never)).toThrow('defineApp 需要 modules')
+    expect(() => defineApp({ modules: {}, runtime: 'bad' } as never)).toThrow('runtime 必须是对象')
   })
 
   it('routes 的每一项都必须由 defineRoute 创建', () => {
-    expect(() => defineApp({ layers: { routes: [{ path: '/', title: '首页', component: Page }] } } as never)).toThrow('未经 defineRoute 声明')
+    expect(() => defineApp({ modules: { routes: [{ path: '/', title: '首页', component: Page }] } } as never)).toThrow('未经 defineRoute 声明')
   })
 
   it('routes 拒绝重复的页面路径', () => {
     expect(() => defineApp({
-      layers: {
+      modules: {
         routes: [route('/'), route('/')],
       },
     })).toThrow('页面路径 "/" 重复')
   })
 
-  it('routes 必须是数组', () => {
-    expect(() => defineApp({ layers: { routes: 'bad' } } as never)).toThrow('routes 必须是数组')
+  it('routes 接受单值或数组，非法值仍拒绝', () => {
+    expect(() => defineApp({ modules: { routes: 'bad' } } as never)).toThrow('未经 defineRoute 声明')
   })
 
   it('槽位拒绝别的层的模块', () => {
@@ -189,23 +189,27 @@ describe('defineApp', () => {
     const client = defineModule('client', { name: 'y', create: () => 1 })
     const store = defineStore({ name: 'z', create: () => 1 })
     expect(() => defineApp({
-      layers: {
+      modules: {
         services: [service],
       },
     })).not.toThrow()
-    expect(() => defineApp({ layers: { stores: [client] } } as never)).toThrow('stores 只接受 store 模块')
-    expect(() => defineApp({ layers: { clients: [store] } } as never)).toThrow('clients 只接受 client 模块')
-    expect(() => defineApp({ layers: { services: [client] } } as never)).toThrow('services 只接受 service 模块')
+    expect(() => defineApp({ modules: { stores: [client] } } as never)).toThrow('stores 只接受 store 模块')
+    expect(() => defineApp({ modules: { clients: [store] } } as never)).toThrow('clients 只接受 client 模块')
+    expect(() => defineApp({ modules: { services: [client] } } as never)).toThrow('services 只接受 service 模块')
   })
 
-  it('槽位必须是数组', () => {
-    expect(() => defineApp({ layers: { services: 'bad' } } as never)).toThrow('services 必须是数组')
+  it('模块槽位接受单值或数组，非法值仍拒绝', () => {
+    expect(() => defineApp({ modules: { services: 'bad' } } as never)).toThrow('modules.services 只接受 service 模块')
   })
 
   it('拒绝业务 service 占用保留名 auth', () => {
     const auth = defineService({ name: 'auth', create: () => ({}) })
-    expect(() => defineApp({ layers: { services: [auth] } }))
-      .toThrow('layers.services 不能声明名为 "auth" 的 service')
+    expect(() => defineApp({
+      modules: {
+        services: [auth],
+      },
+    }))
+      .toThrow('modules.services 不能声明名为 "auth" 的 service')
   })
 })
 
@@ -233,7 +237,7 @@ describe('startApp', () => {
     })
 
     const handle = await startApp(defineApp({
-      layers: {
+      modules: {
         routes: [defineRoute({ path: '/', title: '首页', component: LazyPage })],
       },
     }), browserPlatform, { env: {} })
@@ -268,7 +272,7 @@ describe('startApp', () => {
     const first = make('first')
     const second = make('second')
     const handlePromise = startApp(defineApp({
-      layers: {
+      modules: {
         services: [first, second],
       },
     }), browserPlatform, { env: {} })
@@ -316,7 +320,7 @@ describe('startApp', () => {
 
     let settled = false
     const handlePromise = startApp(defineApp({
-      layers: {
+      modules: {
         services: [slow, fast],
       },
     }), browserPlatform, { env: {} })
@@ -352,7 +356,7 @@ describe('startApp', () => {
     })
 
     const handle = await startApp(defineApp({
-      layers: {
+      modules: {
         services: [first, second],
       },
     }), browserPlatform, { env: {} })
@@ -364,7 +368,7 @@ describe('startApp', () => {
   it('没有 routes 时只装配槽位，不产出根应用', async () => {
     const service = defineModule('service', { name: 'service', create: () => 1 })
     const handle = await startApp(defineApp({
-      layers: {
+      modules: {
         services: [service],
       },
     }), browserPlatform, { env: {} })
@@ -379,7 +383,7 @@ describe('startApp', () => {
     const account = defineModule('service', { name: 'account', uses: [http], create: ({ clients }) => clients.http })
 
     await expect(startApp(defineApp({
-      layers: {
+      modules: {
         services: [account],
       },
     }), browserPlatform, { env: testEnv })).rejects.toThrow('client "http" 必须登记在 clients 槽位')
@@ -411,7 +415,7 @@ describe('startApp', () => {
     })
 
     const app = defineApp({
-      layers: {
+      modules: {
         clients: [http],
         services: [probe],
       },
@@ -443,7 +447,7 @@ describe('startApp', () => {
     })
 
     const handle = await startApp(defineApp({
-      layers: {
+      modules: {
         clients: [storage],
         services: [probe],
       },
@@ -486,7 +490,7 @@ describe('startApp', () => {
 
     const handle = await startApp(
       defineApp({
-        layers: {
+        modules: {
           stores: [drafts],
           clients: [http],
           services: [probe],
@@ -506,7 +510,7 @@ describe('startApp', () => {
     const probe = defineService({ name: 'probe', uses: [drafts], create: ({ stores }) => stores.drafts })
 
     await expect(startApp(defineApp({
-      layers: {
+      modules: {
         services: [probe],
       },
     }), browserPlatform, { env: {} })).rejects.toThrow('store "drafts" 必须登记在 stores 槽位')
@@ -540,7 +544,7 @@ describe('startApp', () => {
     })
 
     const handle = await startApp(defineApp({
-      layers: {
+      modules: {
         services: [counter],
       },
     }), browserPlatform, { env: {} })
@@ -565,7 +569,7 @@ describe('startApp', () => {
     })
 
     const handle = await startApp(defineApp({
-      layers: {
+      modules: {
         clients: [client],
         services: [bad],
       },
@@ -592,7 +596,7 @@ describe('startApp', () => {
     bUses.push(a)
 
     await expect(startApp(defineApp({
-      layers: {
+      modules: {
         services: [a, b],
       },
     }), browserPlatform, { env: {} })).rejects.toThrow('模块依赖存在环')
@@ -603,7 +607,7 @@ describe('startApp', () => {
     const second = defineModule('service', { name: 'same', create: () => 2 })
 
     await expect(startApp(defineApp({
-      layers: {
+      modules: {
         services: [first, second],
       },
     }), browserPlatform, { env: {} })).rejects.toThrow('重复的 name "same"')
@@ -615,7 +619,7 @@ describe('startApp', () => {
     const service = defineModule('service', { name: 'service', uses: [router] as never, create: () => 1 })
 
     await expect(startApp(defineApp({
-      layers: {
+      modules: {
         services: [service],
       },
     }), browserPlatform, { env: {} })).rejects.toThrow('不能引用 react:router "router"')
@@ -625,7 +629,7 @@ describe('startApp', () => {
     const inside = defineModule('service', { name: 'inside', create: () => 1 })
     const outside = defineModule('service', { name: 'outside', create: () => 2 })
     const handle = await startApp(defineApp({
-      layers: {
+      modules: {
         services: [inside],
       },
     }), browserPlatform, { env: {} })
@@ -650,7 +654,7 @@ describe('startApp', () => {
     })
 
     await expect(startApp(defineApp({
-      layers: {
+      modules: {
         clients: [client],
         services: [broken],
       },

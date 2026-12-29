@@ -5,7 +5,7 @@
  * 从文档提取，不再自建第二份路由注册表——两套来源必然漂移。
  *
  * `x-roles` 是**角色 key 数组**（来自 `createRouterSchema({ roles })`），不是角色
- * 声明对象：元数据由 `defineServer({ config: { roles } })` 声明一次，与操作目录一起上报。
+ * 声明对象：元数据由 `defineServer({ manifest: { roles } })` 声明一次，与操作目录一起上报。
  */
 
 /** OpenAPI 参数目录项；name 来自完整参数声明，required 保留契约语义。 */

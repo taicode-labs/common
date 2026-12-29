@@ -37,7 +37,7 @@ notice 试点中确认的 client 注入、异步查询、错误策略等结论�
 | 13 | 类型推导 | 路由树是唯一类型源；loader data、节点 props、导航目标、router / Link 都从树推导；内核的类型边界停在 route，组件通过 props 拿本节点的 `params` / `search` / `data`，通过 `useCore()` 拿完整 core | 业务不重复声明类型；组件不承担模块生命周期，可独立编写与在路由下任意层级复用 |
 | 14 | 数据归属 | params / search / loader data 只属于定义它的节点；不合并、不继承、不设 `parent`；跨层共享走 React Context、完整路径或 service | 边界稳定，类型与运行时一致，避免隐式耦合 |
 | 15 | 组件契约 | 公共业务组件只声明所需 service 接口，业务实现后经 props 传入；组件包不携带业务实现类 | 组件与业务解耦，同一组件可接不同认证 / 数据系统 |
-| 16 | 标准应用能力 | 错误边界 / Suspense、`toaster`、主题、i18n、日志由内核按默认值挂载并作为 `core` 公开 API 提供；应用不提供 UI 配置，只在组件里调 hook（i18n 语言包除外） | 每个应用都要用的横切能力只实现一次；错误页、shell、页面共享同一套主题、语言与日志 |
+| 16 | 标准应用能力 | 错误边界 / Suspense、`toaster`、主题、i18n、日志由内核按默认值挂载并作为 `core` 公开 API 提供；应用不提供 UI 配置，只在组件里调 hook（i18n 语言包除外） | 每个应用都要用的横切能力只实现一次；错误页、根布局、页面共享同一套主题、语言与日志 |
 | 17 | 页面状态归属 | 不提供页面级 service：业务逻辑一律做成全局 service，页面只消费全局 service，并用自己的 React state 管理纯 UI 状态（弹窗、选中、表单草稿） | service 生命周期只有一条（跟应用走），不引入挂载级实例带来的 StrictMode / 缓存语义分叉；页面保持可独立编写 |
 | 18 | client 注入 | client 模块是唯一 import 生成 SDK 的地方，对外只导出绑定好本次实例的函数；`create` 上下文补 `fetch`（`ctx.platform.fetch`），全局配置随装配创建并在可选 `dispose` 里撤销 | 模块级单例 SDK 不支持重复装配；请求出口必须能随宿主替换 |
 | 19 | service 读 env | `env` 加进 service 的 `inputs`，`defineService` 声明 `Env` 并参与 `AppEnv` 合并 | env 是注入配置而非宿主能力，三层读法应一致 |
@@ -46,7 +46,7 @@ notice 试点中确认的 client 注入、异步查询、错误策略等结论�
 | 22 | store 可选 | 单点持久化直接用 `platform.storage`；需要共享、前缀 / TTL / 命名规范时才封装 store | 不为一次读写强加一个模块 |
 
 > 18–22 是按 notice 试点反馈确认的方向。其中 18 / 19 / 20 已实现（client 的 `ctx.fetch` 输入、service 读 `env`
-> 与 `DefinitionEnv` 合并、`defineApp` 的 `errors.policy` 应用级错误策略）；21 由
+> 与 `DefinitionEnv` 合并、`defineApp` 的 `runtime.error.policy` 应用级错误策略）；21 由
 > `services/cached-fetch` 落地；22 是使用约定，无需额外实现。落地以代码为准。
 
 ## 2. 目标与边界
@@ -114,7 +114,7 @@ notice 试点中确认的 client 注入、异步查询、错误策略等结论�
 | 4 | client 层无拦截器/错误归一化 | 由业务 client 模块封装，框架提供 `ctx.fetch`；不提供内置 http 入口 |
 | 5 | service 与 React 没有统一订阅契约 | service 实现 `subscribe` / `snapshot`，组件用 `useServiceState`（`useSyncExternalStore`）；不引入 Provider / 注册表 |
 | 6 | 页面私有状态没有归属约定 | 明确**不做**页面级 service（6.4）：业务一律做成全局 service，页面只消费全局 service + 自己的 React UI 状态；不提供 `useLocalService` |
-| 7 | Provider/i18n/theme 无法共享 | 内核自动挂载主题 / i18n Provider，并导出 `useTheme` / `useI18n`（8.5）；其余全局实例做成 service/client；shell 上下文补 `env`；root 出口兜底 |
+| 7 | Provider/i18n/theme 无法共享 | 内核自动挂载主题 / i18n Provider，并导出 `useTheme` / `useI18n`（8.5）；其余全局实例做成 service/client；布局与页面通过 `useCore()` 读取 `env`；root 出口兜底 |
 | 8 | loading/error/notFound 文案硬编码 | 内核内置兜底页 + 路由级覆盖 |
 | 9 | 启动失败只 reject | 首屏 beforeLoad / loader 的错误记进 `handle.startupErrors`；页面照常由错误边界渲染 |
 | 10 | service 名与 ctx 键绑定 | 可选 `key`（低优先级，阶段 3） |
@@ -234,7 +234,8 @@ export interface RouteLoaderDefinition<
   Params extends object = Record<string, string | undefined>,
   Search = SearchRecord,
 > {
-  readonly uses: Uses
+  /** 依赖的 service 模块；没有依赖时省略 */
+  readonly uses?: Uses
   readonly load: (context: RouteLoaderContext<Uses, Params, Search>) => Data | Promise<Data>
 }
 
@@ -428,7 +429,7 @@ export const routes = [
   }),
 ]
 
-const app = defineApp({ layers: { routes } })
+const app = defineApp({ modules: { routes } })
 ```
 
 每个 `defineRoute` 的返回值都带着自己的字面量与泛型；`defineApp` 与内部路由规划器按
@@ -523,33 +524,38 @@ const manageRoute = defineRoute({
    消费 locale 的分支。规则由引擎保证，内核不再额外实现。
 5. 命中带 `component` 的节点或重定向即结束；只命中没有 `component` 的分组时视为未找到。
 6. 匹配结果保留完整 URL 参数，子节点覆盖同名参数；路由自身消费的 params 只来自自己的
-   `path`（5.13），完整参数只给应用级守卫 / shell。
+   `path`（5.13），完整参数只给应用级守卫 / 布局。
 7. `search` 不参与匹配，只参与解析。
 
 运行期向应用暴露的是只读匹配视图：
 
 ```ts
-export interface RouteMatchView {
+export interface RouteMatchBase {
+  readonly kind: 'page'
   readonly path: string
+  /** 命中的路由模式，例如 `/projects/:projectId/reports/:id` */
+  readonly pattern: string
+  /** 当前地址，含 query 与锚点 */
+  readonly href: string
   readonly chain: readonly AppRoute[]
-  /** 根 → 叶子的完整路径与展示元数据 */
-  readonly trail: readonly RouteMatchTrailEntry[]
-  readonly head?: RouteHead
+  readonly leaf: AppTreePageRoute
   readonly meta: Readonly<RouteMeta>
   readonly access?: Access
-  /** 完整 URL 参数；视图组件 / loader 只拿本节点自己的（5.13） */
   readonly params: Readonly<Record<string, string | undefined>>
-  /** 原始 query；不经过叶子 schema */
   readonly rawSearch: SearchInput
-  /** 当前叶子自己声明的 search；解析失败时为 undefined */
   readonly search: unknown
-  /** 叶子 search 解析失败时的错误；解析成功时不存在 */
-  readonly searchError?: unknown
-  /** 锚点，已解码且不含 `#`；没有时是 '' */
   readonly hash: string
 }
 
-/** 导航摘要：只含无需参数即可导航的叶子，供 shell 的导航使用 */
+export interface RouteMatchView extends RouteMatchBase {
+  /** 根 → 叶子的完整路径与展示元数据 */
+  readonly trail: readonly RouteMatchTrailEntry[]
+  readonly head?: RouteHead
+  /** 叶子 search 解析失败时的错误；解析成功时不存在 */
+  readonly searchError?: unknown
+}
+
+/** 导航摘要：只含无需参数即可导航的叶子，供布局的导航使用 */
 export interface RouteSummary {
   readonly path: string
   readonly title: string
@@ -608,10 +614,10 @@ defineRoute({
 2. 守卫与 loader 在匹配阶段完成（`beforeLoad` / `loader`），不产生渲染节点；
    提交渲染后，从叶子开始沿链包层：页面 → Suspense → 错误边界 →
    依次套 `manage`、locale 的组件。
-3. 最后套上应用 shell，得到（由外向内阅读）：
+3. 根布局也是路由树中的普通布局节点，最终得到（由外向内阅读）：
 
 ```
-<Shell>                              // 应用外壳，来自 defineApp
+<AppLayout>                          // 根布局路由的 component
   <LocaleView>                       // chain[0].component
     <DashboardView>                  // chain[1].component
       <PageErrorBoundary key="/zh-CN/manage/global-variables">
@@ -693,7 +699,7 @@ React 按「位置 + 组件类型」复用实例；元素树只由声明链决�
 - 页面错误边界按**完整路径**建 key，旧页面的错误不会带到新页面。
 - 懒加载失败后，`reset()` 通过递增重试 token 重新触发 import，而不是复用失败的 lazy 记录。
 - 中间节点组件自身抛错，先交给本节点或最近祖先声明的 `error`，整条链都没有才冒泡到
-  内核内置兜底页；shell / 根视图的抛错直接由内置兜底页接管。
+  内核内置兜底页；根布局 / 根视图的抛错直接由内置兜底页接管。
 
 错误兜底查找顺序：
 
@@ -703,7 +709,7 @@ React 按「位置 + 组件类型」复用实例；元素树只由声明链决�
 | 守卫抛错 | 同页面渲染错误（错误显示在外层视图内） |
 | search 解析抛错 | 同页面渲染错误 |
 | 中间节点组件抛错 | 本节点 `error` ?? 链上最近祖先 `error` ?? 内核内置兜底页 |
-| shell / 根视图抛错 | 内核内置兜底页 |
+| 根布局 / 根视图抛错 | 内核内置兜底页 |
 | 懒加载 chunk 失败 | 同页面渲染错误，`reset()` 重新加载 |
 
 ### 5.4 守卫
@@ -747,6 +753,8 @@ export interface GuardContext<Uses extends readonly ServiceModule[] = []> {
   /** 即将进入的叶子页面：path / params / search / hash / meta / access 都在这里 */
   readonly match: RouteGuardMatch
   readonly services: ViewOf<Uses, 'service'>
+  /** 应用级 `modules.auth` 的同一实例；未配置时省略 */
+  readonly auth?: AuthService
   /** 仅 SSR 时存在；鉴权读 cookie，不读 localStorage */
   readonly request?: RequestContext
   readonly signal: AbortSignal
@@ -909,7 +917,8 @@ export const auth = {
 } satisfies AuthConfig<[typeof accountClient]>
 
 export const app = defineApp({
-  layers: {
+  modules: {
+    auth,
     clients: [accountClient],
     guards: [validateLocale],
     services: [i18n],
@@ -937,14 +946,13 @@ export const app = defineApp({
       }),
     ],
   },
-  config: { auth },
 })
 ```
 
-`config.auth` 是一份声明 `uses` / `create` / `init` / `dispose` 的普通配置，不接受
+`modules.auth` 是一份声明 `uses` / `create` / `init` / `dispose` 的普通配置，不接受
 `defineService` 产物；内核只在内部把它编译成固定名为 `auth` 的隐藏 service，把登录态、
 当前用户和接口权限一起提升为应用级上下文。内核启动时执行 `load()`，随后通过
-`useAuth<typeof app>()` 注入 shell、页面与全部后代组件；`useCore()` 不暴露 auth / errors
+`useAuth<typeof app>()` 注入布局、页面与全部后代组件；`useCore()` 不暴露 auth / error
 这类内核运行态，组件只通过对应的标准 hook 消费。
 缓存、并发合并、`refresh()` 和切换用户时的 `reset()` 都由同一个 auth service 负责。
 
@@ -985,7 +993,7 @@ common 的 `DefaultAuthService<User>` 是可选实现，业务也可以直接实
   auth service 内部完成，回调只决定跳转，不拿 router、request 或完整守卫上下文
 - 内置页在布局出口内渲染，外壳与侧栏保留；被拦截页面的 loader 不会执行
 - 内置「需要登录」页在配置了 `auth.signin` 时自动拉起票据登录（
-  `config.auth.autoSignin: false` 可关闭），登录成功后内核自动重试被拦截的
+  `modules.auth.autoSignin: false` 可关闭），登录成功后内核自动重试被拦截的
   路由；用户取消后不会反复弹出
 - 未声明 `access` 或 `access: 'public'` 视为不要求登录与权限
 - 路由链上的 `access` 按 AND 叠加：父级声明对全部子路由生效，没有关闭父级权限的逃生口
@@ -1062,7 +1070,7 @@ SSR 时守卫仍可从 `request` 读 cookie 与 header；客户端为 `undefined
 - `meta` 从根到叶合并，同名键就近覆盖；权限用独立的 `access` 字段，链上按 AND
   叠加，子路由不能关闭父级声明的权限。
 - 守卫结果由业务自己缓存；内核不缓存。缓存键至少包含用户与会话版本。
-- 配置了 `config.auth` 时，守卫上下文会拿到同一份 `auth` 实例；需要初始化、游客态或
+- 配置了 `modules.auth` 时，守卫上下文会拿到同一份 `auth` 实例；需要初始化、游客态或
   入口分流时直接消费它，不要另建 session/account service 复制登录态。
 - 重定向链最多 10 跳，超过视为配置错误并进入 error 槽。
 - `defineGuard` 的 `uses` 由装配器并入路由层的依赖闭包；同一 service 只构造一次。
@@ -1231,7 +1239,6 @@ export interface RouterOptions {
   readonly plan: readonly RoutePlanNode[]
   readonly services: Readonly<Record<string, unknown>>
   readonly env: object
-  readonly shell?: Shell
   readonly guards?: readonly GuardTask[]
   /** 语言包声明；不传时 `t(key, fallback)` 直接返回代码里的兜底文案 */
   readonly i18n?: I18nConfig
@@ -1345,15 +1352,16 @@ export interface Router {
 | --- | --- | --- |
 | `useCore<typeof app>()` | `Core<App>` | `env` / `router` / `services` / `toaster`；不订阅 location |
 | `useRoutePath()` | `string` | 当前 pathname，不含 query / 锚点；随导航更新 |
-| `useRouteMatch()` | `RouteMatchOf<Routes> \| undefined` | 当前匹配；含 `chain` / `params` / `rawSearch` / `search` / `meta` / `hash`，类型化联合见 5.13.6 |
-| `useRouteMatch().params` | `Record<string, string \| undefined>` | 应用级完整 URL 参数；shell / guard 用 |
+| `useRouteMatch()` | `RouteMatchView \| undefined` | 当前匹配；含 `kind` / `path` / `pattern` / `href` / `chain` / `params` / `rawSearch` / `search` / `meta` / `hash` |
+| `useRouteMatch().params` | `Record<string, string \| undefined>` | 应用级完整 URL 参数；布局 / guard 用 |
 
 程序化导航优先用 `useNavigate<typeof routes>()`，组件里的链接用 `<Link>`；需要原始
 `router` 时走 `useCore().router`，`href` / `navigate` 的运行时形状见 5.7。`Router`
 本身不携带 `Routes` 泛型，类型化入口是 `Link` / `useNavigate`（5.13.6）。
 
 `router.match()` 与 `useRouteMatch()` 在同一 URL 下返回稳定引用（可直接作为
-`useSyncExternalStore` 的快照）；URL 变化才重建 match 对象。
+`useSyncExternalStore` 的快照）；只有 URL、匹配节点或 loader 数据变化时才重建
+match 对象。
 
 路由组件直接通过 props 拿本节点的数据，不需要额外的 route api；core 里的其它东西走
 `useCore()`。
@@ -1395,7 +1403,7 @@ export function UserPage({ params, search, data }: RouteComponentProps<
   拿到与节点一致的参数、search 与 loader 数据。
 
 业务组件只从 props 读自己节点的数据，没有「按路径取另一个节点的数据」的入口：谁定义，
-谁消费。应用级消费者（shell / 守卫）需要完整 URL 参数时用 `useRouteMatch().params`；
+谁消费。应用级消费者（布局 / 守卫）需要完整 URL 参数时用 `useRouteMatch().params`；
 路由之下任意层级的组件都可以用 `useCore<typeof app>().services` 取 service，`env` /
 `router` 也在同一个 core 上。
 
@@ -1412,23 +1420,23 @@ defineRoute({ path: '/boss', component: Boss, loading: <RoutePending />, error: 
 ```
 
 - 叶子的 `loading`、链上的 `error` / `notFound` 覆盖内置兜底。
-- 主题 Provider 默认 `system`、存储键 `web-theme`；i18n 由 `defineApp({ config: { i18n } })`
+- 主题 Provider 默认 `system`、存储键 `web-theme`；i18n 由 `defineApp({ runtime: { i18n } })`
   声明，Provider 由内核自动挂载，应用只调 hook（8.5）。
 - 未命中路径：找已匹配到的最深分组，用它的 `notFound`，否则用内核内置 404。
 - 错误：叶子的 `error` → 链上最近的 `error` → 内核内置兜底页。
 - 首屏错误：`beforeLoad`（守卫）抛错会让 `engine.load` reject，`loader` 抛错由引擎记在
   match 上并正常 resolve；两者都收进 `handle.startupErrors`，页面照常由错误边界渲染。
   宿主据此上报，容器不会留白。
-- head：`head` 从根到叶合并，叶子就近覆盖。路由 `title` 是导航/外壳文案，**不会**
+- head：`head` 从根到叶合并，叶子就近覆盖。路由 `title` 是导航/布局文案，**不会**
   自动写入 `document.title`；只有显式声明的 `head.title` 才接管浏览器标题。应用需要
-  本地化标题时，由 shell 根据命中的 `route.title` 设置。
+  本地化标题时，由布局组件根据命中的 `route.title` 设置。
   - 客户端：匹配变化时同步 `document.title` 与 `head.meta`；内核写入的 `<meta>` 带
     `data-web-route-head` 标记，下次写入前先移除旧标记，不碰宿主的其它标签。
   - 未命中页面时清掉这些标记，并把标题恢复成内核接管前的值（模块加载时取到的
     `document.title`）。
   - 服务端：`renderApp` 返回合并后的 `head`（结构相同），由宿主拼进 HTML（8.4）。
   - 页面不要在组件里写 `document.title`；需要随数据变化的标题走路由 `loader`，
-    或在 shell 里读 `useRouteMatch()`。
+    或在布局里读 `useRouteMatch()`。
 
 ### 5.10 HMR 语义
 
@@ -1440,7 +1448,7 @@ defineRoute({ path: '/boss', component: Boss, loading: <RoutePending />, error: 
 | 中间节点视图模块文件 | 重新挂载该节点及其子树 |
 | 路由树 / 守卫文件 | router 重建并重新匹配；在途守卫被 abort；组件引用未变则保留实例 |
 | service / client 文件 | 模块身份变化，实例重建；依赖它的页面随导入链重新求值 |
-| shell 文件 | shell 组件重建，整棵子树重新挂载；service 实例仍复用 |
+| 根布局文件 | 布局组件重建，整棵子树重新挂载；service 实例仍复用 |
 
 只有 query / hash 变化时不重新装配，只更新 hooks；它不是 HMR，不走上面的流程。
 
@@ -1456,7 +1464,7 @@ service）不闪；整屏级别的改动只勾边不铺满。
 
 - 扁平路由（绝对路径、无 children）是合法的顶层路由形态，不另设兼容分支。
 - `Router` 提供 `current(): string`、`match()`、`back()` / `forward()`；`RouterView`
-  用 `match()` 做快照，shell 可以从 `current()` 读取规范化 pathname。
+  用 `match()` 做快照，布局可以从 `current()` 读取规范化 pathname。
 - `current()` 只返回规范化后的路由 pathname（不含 query / 锚点，取自
   `location.pathname` 并去掉 basename），因此可以直接和静态路由的 `route.path` 比较；
   完整定位（params / search / hash）从 `match()` 取。
@@ -1467,7 +1475,7 @@ service）不闪；整屏级别的改动只勾边不铺满。
   类型，不导出引擎类型。5.6 的 URL 契约与 hooks 签名不随引擎升级变化。
 - `defineApp` 只定义应用；平台由 `startApp(app, platform, options)` /
   `mountApp(app, platform, options)` / `renderApp(app, platform, options)` 显式注入。
-- shell 是普通 React 组件，直接消费 `useCore()`；没有独立的声明类型或配置工厂。
+- 全局布局是路由树中的普通布局节点，直接消费 `useCore()`；不再有独立的 shell 槽位或配置。
 
 ### 5.12 引擎：TanStack Router
 
@@ -1514,7 +1522,7 @@ service）不闪；整屏级别的改动只勾边不铺满。
 | 重定向环 | 10 跳计数 | 内核在守卫上下文计数，不依赖引擎默认 |
 | 未知 search 键 | 丢弃 | `validateSearch` 归一化后丢弃，保持同一行为 |
 
-**渲染组装**：`RouterProvider` 放在 shell 外层，root route 的 component 就是 shell；
+**渲染组装**：`RouterProvider` 位于根视图，root route 只渲染 `Outlet`；全局布局由路由树中的根布局节点承担；
 `GuardGate` 不再存在。等待守卫 / loader 时引擎在命中位置渲染 `pendingComponent`，
 `defaultPendingMs` 保持 1000ms，因此快速的 query-only 重跑不会闪 loading。
 
@@ -1703,31 +1711,11 @@ export type RouteComponentPropsOf<
 `Path` 只用来在 `RouteEntries` 里定位节点；props 里的 `params` 仍是该节点**自己那段**
 `path` 推导出的 `ownParams`（子节点是相对段），不是整条 URL 里的全部段。
 
-```ts
-/** 应用级 match：params 是完整 URL 参数；search / data 是叶子自己的 */
-export type RouteMatchOf<Routes extends readonly AppRoute[]> =
-  Extract<RouteEntries<Routes>, { kind: 'page' }> extends infer Entry
-    ? Entry extends {
-        readonly fullPath: infer Path extends string
-        readonly targetParams: infer Params
-        readonly search: infer Search
-        readonly data: infer Data
-        readonly route: infer Route
-      }
-      ? {
-          readonly kind: 'page'
-          /** 规范化后的实际 URL path；通配段的具体值也在这里 */
-          readonly path: string
-          /** 命中的路由模式，类型判别用 */
-          readonly pattern: Path
-          readonly params: Params
-          readonly search: Search
-          readonly data: Data
-          readonly route: Route
-        }
-      : never
-    : never
+应用级 match 固定返回运行期 `RouteMatchView`；`Router` 本身不携带 `Routes` 泛型，
+因此不提供按路由树收窄的匹配类型。需要判别目标路由时使用运行期的 `match.pattern`，
+需要生成或解析地址时使用 `RoutePath` / `RouteParamsOf`。
 
+```ts
 /** 单个节点的 search 输出类型；树级入口用 RouteSearchOf<Routes, Path> */
 export type RouteNodeSearchOf<Route> =
   Route extends { readonly search?: infer Schema }
@@ -1748,9 +1736,9 @@ export type RouteNodeSearchOf<Route> =
   也不能承载视图模块。
 - `RouteSearchOf` / `RouteDataOf` 只看当前 entry；没有声明时分别是 `SearchRecord` 与
   `undefined`，不向上找。
-- `RouteMatchOf` 是应用级 match（shell / guard）：`params` 是完整 URL 参数，便于
-  locale 与鉴权；节点组件的 `props.params` 仍只包含 `ownParams`。这条边界在 5.13.6
-  与 5.4 再强调。
+- `RouteMatchView`（以及守卫拿到的 `RouteGuardMatch`）是应用级 match：`params` 是完整
+  URL 参数，便于 locale 与鉴权；节点组件的 `props.params` 仍只包含 `ownParams`。
+  这条边界在 5.13.6 与 5.4 再强调。
 - 重定向也进入 `RouteEntries`，但它的 `search` 是 `SearchRecord`、`data` 是
   `undefined`；重定向函数拿到的是原始 query。
 - `RouteEntries` 对元组做 distributive 展开，递归深度等于路由树深度；路由数量不影响
@@ -1873,7 +1861,7 @@ export function useCore<App extends App = App>(): Core<App>
 
 ```tsx
 export const app = defineApp({
-  layers: {
+  modules: {
     clients: [http],
     services: [recordsService],
     routes,
@@ -1890,11 +1878,11 @@ export function RecordsPage({ params, search }: RouteComponentProps<
 }
 ```
 
-`errors`、`auth`、`authAutoSignin` 等内核运行态不进入公共 `Core`：错误通过
+错误运行时、`auth`、`authAutoSignin` 等内核状态不进入公共 `Core`：错误通过
 `useAction` / `useErrorText` 消费，auth 通过 `useAuth()` / `usePermissions()` 消费，页面
 无法绕过标准边界直接触发错误 runtime 或自动登录开关。
 
-`services` 的键就是 `defineApp({ layers: { services } })` 里登记的模块名，值类型由模块本身推导：
+`services` 的键就是 `defineApp({ modules: { services } })` 里登记的模块名，值类型由模块本身推导：
 页面不需要 import 模块对象，也不需要声明 `uses`。模块层对页面只开放 service；client 等
 其它层不通过 core 暴露。页面读取未登记的 service 在运行期得到 `undefined`。
 
@@ -1976,60 +1964,62 @@ function EventsPage(): ReactElement {
 `preserveParams` / `preserveSearch` 等保留类选项尚未实现。
 
 节点组件不需要任何 route api：`params` / `search` / `data` 已经是 props（5.13.4），
-应用级消费者（shell / guard）需要完整 URL 参数时用 `useRouteMatch().params`。
+应用级消费者（布局 / guard）需要完整 URL 参数时用 `useRouteMatch().params`。
 
 #### 5.13.7 应用与模块装配
 
 ```ts
-export interface AppLayers<
-  Stores extends readonly StoreModule[] = readonly StoreModule[],
-  Clients extends readonly ClientModule[] = readonly ClientModule[],
-  Services extends readonly ServiceModule[] = readonly ServiceModule[],
+export type ModuleSlot<T> = T | readonly T[]
+
+export interface AppModules<
+  Stores extends ModuleSlot<StoreModule> | undefined = readonly StoreModule[],
+  Clients extends ModuleSlot<ClientModule> | undefined = readonly ClientModule[],
+  Services extends ModuleSlot<ServiceModule> | undefined = readonly ServiceModule[],
+  Auth extends AuthConfig | undefined = AuthConfig | undefined,
 > {
+  /** 固定鉴权契约：最多一个，内核编译成内部隐藏 service */
+  readonly auth?: Auth
   /** 持久化与本地缓存：页面需要的存储能力先落成 store，再由 service 组合 */
   readonly stores?: Stores
   readonly clients?: Clients
   readonly services?: Services
   /** 路由树是 defineRoute 的普通数组；内部装配期折成计划并校验 */
-  readonly routes?: readonly AppRoute[]
+  readonly routes?: ModuleSlot<AppRoute>
   /** 应用级守卫，按注册顺序执行 */
-  readonly guards?: readonly Guard[]
+  readonly guards?: ModuleSlot<Guard>
 }
 
-export interface AppConfig<
-  I18n extends I18nConfig = I18nConfig,
-  Auth extends AuthConfig | undefined = AuthConfig | undefined,
-> {
-  readonly auth?: Auth
-  readonly shell?: Shell
+export interface AppRuntimeConfig<I18n extends I18nConfig = I18nConfig> {
   /** 语言包声明：默认语言与按需加载的语言脚本 */
   readonly i18n?: I18n
-  readonly errors?: ErrorOptions
+  /** 错误目录与应用级策略（单数 error） */
+  readonly error?: ErrorOptions
 }
 
 export interface AppDefinition<
-  Stores extends readonly StoreModule[] = readonly StoreModule[],
-  Clients extends readonly ClientModule[] = readonly ClientModule[],
-  Services extends readonly ServiceModule[] = readonly ServiceModule[],
+  Stores extends ModuleSlot<StoreModule> | undefined = ModuleSlot<StoreModule> | undefined,
+  Clients extends ModuleSlot<ClientModule> | undefined = ModuleSlot<ClientModule> | undefined,
+  Services extends ModuleSlot<ServiceModule> | undefined = ModuleSlot<ServiceModule> | undefined,
   I18n extends I18nConfig = I18nConfig,
-  Auth extends AuthConfig | undefined = AuthConfig | undefined,
+  Auth extends AnyAuthConfig | undefined = AnyAuthConfig | undefined,
 > {
-  readonly layers: AppLayers<Stores, Clients, Services>
-  readonly config?: AppConfig<I18n, Auth>
+  readonly modules: AppModules<Stores, Clients, Services, Auth>
+  readonly runtime?: AppRuntimeConfig<I18n>
 }
 
 export function defineApp<
-  Stores extends readonly StoreModule[] = [],
-  Clients extends readonly ClientModule[] = [],
-  Services extends readonly ServiceModule[] = [],
+  Stores extends ModuleSlot<StoreModule> | undefined = undefined,
+  Clients extends ModuleSlot<ClientModule> | undefined = undefined,
+  Services extends ModuleSlot<ServiceModule> | undefined = undefined,
   I18n extends I18nConfig = I18nConfig,
-  Auth extends AuthConfig | undefined = undefined,
+  Auth extends AnyAuthConfig | undefined = undefined,
 >(definition: AppDefinition<Stores, Clients, Services, I18n, Auth>): App<DefinitionEnv<Stores, Clients, Services, Auth>, Stores, Clients, Services, I18n, Auth>
 ```
 
-- `layers` 描述依赖层与入口，`config` 只描述 auth / shell / i18n / errors 这类跨层配置；应用定义
+- `modules` 描述应用组成与入口（auth / stores / clients / services / routes / guards），
+  `runtime` 只描述内核消费的跨模块设施（i18n / error）；槽位既接受单值，也接受有序数组；应用定义
   本身不持有平台或运行期状态。
-- 组合根遵循**分散声明、集中组装**：client / service / route 与 auth / i18n / errors / shell 分别由职责文件或目录导出，`app.ts` 逐项 import 后直接登记。不得另建导出整份 `layers` 或 `config` 的聚合模块；`config.auth` 等配置项是普通对象，不是 `defineXxxModule` 工厂产物。
+- 组合根遵循**分散声明、集中组装**：auth / client / service / route / guard 与 i18n / error 分别由职责文件或目录导出，`app.ts` 逐项 import 后直接登记。不得另建导出整份 `modules` 或 `runtime` 的聚合模块；`modules.auth` 等配置项是普通对象，不是 `defineXxxModule` 工厂产物。
 - 平台在执行入口显式注入：`startApp(app, platform, options)`、`mountApp(app, platform, options)`、
   `renderApp(app, platform, options)`。同一个应用定义可以配 `browserPlatform` 跑在页面里，
   也可以用 `createMemoryPlatform()` 做 SSR 或测试。
@@ -2235,7 +2225,7 @@ export function TodoList(props: { service: TodoListService }) {
   由业务决定。
 - 实例从 props 进入（路由节点 props、页面或上层组件传入），组件不查找容器；确需树级
   注入时业务可以自己包 Provider，但组件仍只认契约。
-- 应用级能力走 `defineApp` 的 `layers` / `config`，不要求每层业务再传一份实例。例如
+- 应用级能力走 `defineApp` 的 `modules` / `runtime`，不要求每层业务再传一份实例。例如
   `useSignin()` 直接读取应用级 `auth.signin`；唯一的登录弹窗由根运行时自动挂载，
   业务不再定义 `SigninDialogService` 或手动组装 Provider。
 
@@ -2300,6 +2290,22 @@ notice 试点确认后，client 层不只是「一个值 + 装配顺序」，而
 应用定义补齐为：
 
 ```ts
+export type ModuleSlot<T> = T | readonly T[]
+
+export interface AppModules<Stores, Clients, Services, Auth> {
+  readonly auth?: Auth
+  readonly stores?: ModuleSlot<Stores>
+  readonly clients?: ModuleSlot<Clients>
+  readonly services?: ModuleSlot<Services>
+  readonly routes?: ModuleSlot<AppRoute>
+  readonly guards?: ModuleSlot<Guard>
+}
+
+export interface AppRuntimeConfig<I18n extends I18nConfig = I18nConfig> {
+  readonly i18n?: I18n
+  readonly error?: ErrorOptions
+}
+
 export interface AppDefinition<
   Stores extends readonly StoreModule[] = readonly StoreModule[],
   Clients extends readonly ClientModule[] = readonly ClientModule[],
@@ -2307,19 +2313,8 @@ export interface AppDefinition<
   I18n extends I18nConfig = I18nConfig,
   Auth extends AuthConfig | undefined = AuthConfig | undefined,
 > {
-  readonly layers: {
-    readonly stores?: Stores
-    readonly clients?: Clients
-    readonly services?: Services
-    readonly routes?: readonly AppRoute[]
-    readonly guards?: readonly Guard[]
-  }
-  readonly config?: {
-    readonly auth?: Auth
-    readonly shell?: Shell
-    readonly i18n?: I18n
-    readonly errors?: ErrorOptions
-  }
+  readonly modules: AppModules<Stores, Clients, Services, Auth>
+  readonly runtime?: AppRuntimeConfig<I18n>
 }
 ```
 
@@ -2327,13 +2322,23 @@ export interface AppDefinition<
 （8.5 平台抽象）：应用定义保持纯数据，同一个定义可以配浏览器平台跑在页面里，也可以配
 `createMemoryPlatform()` 做 SSR 或测试。
 
-### 8.1 shell 上下文
+### 8.1 根布局路由
 
-`shell` 是普通的 `ComponentType<ShellProps>`，进入应用树后直接消费 `useCore()`，不再有
-独立的 shell 工厂或 `uses`：
+全局布局不再占用 `defineApp` 的专用槽位；它是一条普通的根布局路由，直接消费 `useCore()`：
 
 ```tsx
-export function AppShell({ router, children }: ShellProps): ReactElement {
+export const routes = [
+  defineRoute({
+    path: '/',
+    component: AppLayout,
+    children: [
+      defineRoute({ path: '', title: '首页', component: HomePage }),
+      // 其余页面……
+    ],
+  }),
+]
+
+export function AppLayout({ children }: { readonly children?: ReactNode }): ReactElement {
   const core = useCore<typeof app>()
   const theme = useTheme()
   const { t, setLocale } = useI18n<typeof app>()
@@ -2351,16 +2356,15 @@ export function AppShell({ router, children }: ShellProps): ReactElement {
 }
 ```
 
-- 主题 / i18n / Toaster 的 Provider 由内核在根视图自动挂载（8.5），shell 不再自己包
+- 主题 / i18n / Toaster 的 Provider 由内核在根视图自动挂载（8.5），根布局不再自己包
   Provider，也不自己渲染 `<Toaster />`；两边都做会出现两套状态或两个浮层。
-- 需要路由的 Provider（如登录弹窗）从 `router` prop 拿实例，或在组件内用 hooks。
-- shell 用 `useRouteMatch()` 可读取 locale、标题、导航 active 状态。
+- 需要路由的 Provider（如登录弹窗）在组件内用 hooks，或从 `useCore().router` 拿实例。
+- 布局用 `useRouteMatch()` 可读取 locale、标题、导航 active 状态。
 
 ### 8.2 内置根
 
-根视图由内核固定挂载：主题 / i18n / 错误 / Toaster 等 Provider → `config.shell`（若声明）
-→ 路由出口。业务不再声明 `root` 配置或自行拼装 Provider 栈；需要全局布局包装时直接放进
-`config.shell`。
+根视图由内核固定挂载：主题 / i18n / 错误 / Toaster 等 Provider → 路由出口。业务不再声明
+`root` 配置或自行拼装 Provider 栈；需要全局布局包装时，把根布局写成路由树中的普通布局节点。
 
 ### 8.3 挂载选项
 
@@ -2457,8 +2461,8 @@ const page = `<!doctype html><html><head>
 
 ```ts
 const app = defineApp({
-  config: {
-    errors: {
+  runtime: {
+    error: {
       catalog: {
         default: {
           'zh-CN': '请求失败，请稍后重试',
@@ -2483,7 +2487,7 @@ const app = defineApp({
         if (UserError.is(error) && error.type === 'AUTH_FAILED') {
           return { type: 'navigate', path: '/login', options: { replace: true } }
         }
-        if (source === 'startup' && SystemError.is(error)) {
+        if (source === 'route' && SystemError.is(error)) {
           return { type: 'status', status: 503 }
         }
       },
@@ -2497,7 +2501,8 @@ const app = defineApp({
   格式化、locale、router、services、request 和展示位置全部由内核持有，不泄漏给策略。
 - **目录优先级**：错误码目录 → 错误大类（`kinds`）→ 原始消息 → `default`。
   错误码目录项为 `null` 时跳过 `kinds` 和原始消息替换，明确保留服务端文案。
-- **`source`**：`startup`（模块 `create` / `init` 失败）、`ready`（首屏后的预热失败，
+- **`source`**：`startup`（模块 `create` / `init` 失败；`startApp` 会 reject，因此没有
+  返回的 handle 可承载 `errorStatus`）、`ready`（首屏后的预热失败，
   按降级处理）、`route`（首屏 loader / 守卫抛错）、`action`（`useAction` 捕获）、
   `async`（运行期未捕获的 Promise 拒绝；渲染错误仍由错误边界接管）。
 - **唯一输出**：策略同步返回一个决定或 `void`：`navigate`（由内核执行跳转）、
@@ -2602,7 +2607,7 @@ const { theme, resolvedTheme, setTheme, toggle } = useTheme()
   两套变量，应用不再自己读 matchMedia 或写 `<html>`。
 - `setTheme` 持久化到 `storageKey`；`toggle` 按当前解析结果切到显式 `light` / `dark`，
   不会在 `light` / `dark` 之间来回时又落回 `system`。
-- Provider 在根视图最外层初始化，shell、页面、错误页、Toaster 用的是同一份状态。
+- Provider 在根视图最外层初始化，根布局、页面、错误页、Toaster 用的是同一份状态。
 
 #### 产品主题色
 
@@ -2646,7 +2651,7 @@ const { locale, locales, setLocale, t } = useI18n<typeof app>()
 
 ```ts
 export const app = defineApp({
-  config: {
+  runtime: {
     i18n: {
       defaultLocale: 'zh-CN',
       locales: { en: () => import('./locales/en.json').then((module) => module.default) },
@@ -2661,11 +2666,11 @@ t('lab.greeting', '{name}，你好', { name: '内核' })
 - `t(key, fallback, params?)` 支持 `{name}` 插值；解析顺序是当前语言 → `fallbackLocale`
   → 代码里的兜底文案，不抛错——词条漏翻译不会把页面打挂。
 - `setLocale` 校验目标存在于 `locales` 才生效并持久化；`<html lang>` 随 locale 同步。
-  URL 里的 locale 段不自动映射：需要 URL 驱动时，由 shell 或页面读
+  URL 里的 locale 段不自动映射：需要 URL 驱动时，由布局或页面读
   `useRouteMatch().params.locale` 后调 `setLocale`（10.3）——守卫在渲染之前执行，拿不到
   React 状态，只负责校验与重定向。
 - Provider 自动挂载，应用不需要也不应该再包一层 i18n Provider。
-- 类型推断依赖 JSON 的 `resolveJsonModule`；类型链路是 `config.i18n.locales` loader 返回值 →
+- 类型推断依赖 JSON 的 `resolveJsonModule`；类型链路是 `runtime.i18n.locales` loader 返回值 →
   `AppI18nKeys<typeof app>` → `useI18n<typeof app>()`，与 `useCore<typeof app>()` 一致。
 
 #### 日志与错误日志下载
@@ -2803,7 +2808,7 @@ export class CookieStore implements KeyValueStore   // 包 platform.storage.cook
 
 ```ts
 const app = defineApp({
-  layers: {
+  modules: {
     clients: [http],
     services: [todos],
     routes,
@@ -2818,7 +2823,7 @@ const handle = await startApp(app, createMemoryPlatform(), { env: {} })
   需要共享、前缀 / TTL / 命名规范时再用内置的 `LocalStore` / `SessionStore` /
   `CookieStore` 封装成 store，由 service 组合；内核与模块层不再出现 `localStorage` /
   `document.cookie`。
-- 页面 / shell：`useCore().platform` 或快捷方式 `usePlatform()`。
+- 页面 / 布局：`useCore().platform` 或快捷方式 `usePlatform()`。
 - 内核对平台的用法：主题与 i18n 用 `storage.local` 持久化、业务 client 走
   `ctx.fetch`（= `platform.fetch`）。
   其余浏览器行为（路由 head、主题 class、文档语言、系统外观、全局错误、错误日志下载、
@@ -2867,7 +2872,7 @@ export const todosService = defineService({
 })
 
 export const app = defineApp({
-  layers: {
+  modules: {
     stores: [drafts],
     clients: [http],
     services: [todosService],
@@ -2877,7 +2882,7 @@ export const app = defineApp({
 ```
 
 - `store` 是最底层，不声明 `uses`；client / service 通过 `uses` 得到 `ctx.stores` 视图。
-- 组合根：`defineApp({ layers: { stores } })` 与 clients / services 一样是入口，被引用但
+- 组合根：`defineApp({ modules: { stores } })` 与 clients / services 一样是入口，被引用但
   没登记的 store 会报「必须登记在 stores 槽位」。
 - store 是可选层：只有一处读写的持久化直接用 `platform.storage`；需要跨页面共享、前缀 /
   TTL / 命名规范时才封装成 store，不为一次读取长出一个模块。
@@ -2943,7 +2948,7 @@ head、启动错误与可选 HTTP 状态码，不负责序列化 service 数据�
   `AppStores` / `AppClients` / `AppServices` 是应用声明的推导输入。
 - `renderApp`（SSR / SSG 首屏）：`{ html, head?, startupErrors }`，每次调用独立装配并在返回前释放模块。
 - 运行期依赖 `@tanstack/react-router`（引擎，固定 minor），不依赖 Start。
-- `defineApp({ layers: { stores, clients, services, routes, guards }, config: { shell, auth, i18n, errors } })`、
+- `defineApp({ modules: { auth, stores, clients, services, routes, guards }, runtime: { i18n, error } })`、
   `AuthConfig`、`mountApp(app, platform, { container, env })`、
   `handle.startupErrors`、`handle.ready` / `handle.readyErrors`。
 - service 订阅统一用 `useServiceState`（`useSyncExternalStore`）；可选基类 `StatefulService`
@@ -2982,7 +2987,7 @@ head、启动错误与可选 HTTP 状态码，不负责序列化 service 数据�
 
 行为变化：
 
-- 新增 `store` 层（`defineStore` / `defineApp({ layers: { stores } })`）：与 server 的 store 层同义，
+- 新增 `store` 层（`defineStore` / `defineApp({ modules: { stores } })`）：与 server 的 store 层同义，
   排在最底层，可读 `env` / `platform`；client / service 通过 `uses` 拿到 `ctx.stores`。
   env 推导改为合并 store / client / service 的 `Env` 泛型。
 - `Platform.store` 拆成 `platform.storage`（`local` / `session` / `cookie`），并新增
@@ -3008,7 +3013,7 @@ head、启动错误与可选 HTTP 状态码，不负责序列化 service 数据�
   `href(path, options)` 生成同一套地址；`preserveParams` / `preserveSearch` /
   `preserveHash` / `scroll` 属 P1 剩余项（5.13.6）。
 - `router.routes` 变为扁平页面摘要（静态、无参数的页面路径）；分组与重定向不出现。
-- shell 改为普通 React 组件，放在 `config.shell`；旧的 shell 工厂和独立声明已删除。
+- 全局布局改为路由树中的普通根布局节点；独立的 `shell` 配置槽位已删除。
 - 视图是路由节点上的普通 React 组件，不是模块：没有 `create` / `uses` / 生命周期，
   也没有独立的 `path`。内核按节点声明推导并注入 `params` / `search` / `data`，有子路由
   时同时传入 `children`（5.13.4）。
@@ -3018,9 +3023,9 @@ head、启动错误与可选 HTTP 状态码，不负责序列化 service 数据�
 - 树级入口是 `RouteSearchOf<Routes, Path>`；组件的 `params` / `search` / `data` 一律只含
   当前节点，不再合并祖先。
 - `defineRoute` 只来自 v2 路由模块；`app.ts` 的 v1 路由与页面类型移除。
-- 内核默认挂载 Toaster：原先自己在 shell 里渲染 `<Toaster />` 的应用要删掉那一行，
+- 内核默认挂载 Toaster：原先自己在布局里渲染 `<Toaster />` 的应用要删掉那一行，
   否则会出现两个浮层。
-- 主题 / i18n 的 Provider 改由内核挂载：shell 里原有的 `ThemeProvider` / `I18nextProvider`
+- 主题 / i18n 的 Provider 改由内核挂载：布局里原有的 `ThemeProvider` / `I18nextProvider`
   删除，改用 `useTheme` / `useI18n`（8.5）。
 - 浏览器能力统一收敛在内核：`theme` / `i18n` 的持久化、路由 head、错误日志下载、登录
   新窗口与 `auth.signin` 的持久化都不再散落在业务里；平台只对外暴露 `storage` /
@@ -3039,23 +3044,22 @@ head、启动错误与可选 HTTP 状态码，不负责序列化 service 数据�
 ### 10.1 目标形态
 
 ```tsx
-// auth 由独立 AuthConfig 声明，组合根只登记 config.auth
+// auth 由独立 AuthConfig 声明，组合根只登记 modules.auth
 export const app = defineApp({
-  layers: {
+  modules: {
+    auth,
     clients: [http],
     services: [account, globalVariable, eventClass, emailProvider, template],
     guards: [validateLocale],
     routes: [localeRoute],
   },
-  config: {
-    auth,
-    shell,
+  runtime: {
     i18n,
   },
 })
 ```
 
-- 组合根集中声明 store / client / service / guard / route 树 / shell。
+- 组合根集中声明 auth / store / client / service / guard / route 树，根布局属于路由树。
 - locale 是顶层分组；登录、管理、404 都挂在它下面。
 - 登录态、用户与权限统一由 auth service 提供；路由树只写 `access`。
 - 页面从节点 props / `useCore().services` 取 service，状态订阅用 `useServiceState`；
@@ -3068,7 +3072,7 @@ notice 当前直接写 TanStack 文件路由；迁移后只写内核 DSL，DSL �
 
 | 当前（TanStack） | 迁移后（内核） |
 | --- | --- |
-| `rootRoute` | 应用根（`defineApp` 的 shell + 内置视图） |
+| `rootRoute` | 路由树中的根布局节点 + 内核内置根视图 |
 | `'/{-$locale}'` | `defineRoute({ path: '/:locale?', children })`；locale 由全局 `validateLocale` 守卫处理 |
 | `/manage` + `Outlet` | `defineRoute({ path: 'manage', title, component: dashboardView, access: 'authenticated', children })`；组件把 `children` 放在原 `Outlet` 的位置 |
 | `indexRoute` | `defineRoute({ path: '', title, component })`，只挂在没有 `component` 的分组下 |
@@ -3096,13 +3100,13 @@ defineRoute({
   access: ['authenticated', 'global-variable:read'],
 })
 
-// 应用侧：auth 配置在独立文件中声明，组合根只登记 config.auth
+// 应用侧：auth 配置在独立文件中声明，组合根只登记 modules.auth
 defineApp({
-  layers: {
+  modules: {
+    auth,
     guards: [validateLocale],
     routes: [localeRoute],
   },
-  config: { auth },
 })
 ```
 
@@ -3110,14 +3114,14 @@ defineApp({
 
 - `validateLocale`：全局守卫，支持的 locale 才放行；非法前缀重定向到默认 locale
   （`replace`）；无前缀按默认 locale 处理，不强制补前缀。守卫只做校验与重定向；真正切
-  语言由 shell 或 locale 分组视图读 `useRouteMatch().params.locale` 后调 `setLocale`
+  语言由布局或 locale 分组视图读 `useRouteMatch().params.locale` 后调 `setLocale`
   （8.5）——守卫在渲染前执行，读不到 React 状态。
 - locale 分组没有自己的视图，只负责包装与 index 页面装配；页面文案走 `useI18n().t`。
   需要沿用现有 i18next 资源时，在应用里把资源转成 `LocaleMessages`（或返回它的 loader）
-  交给 `defineApp({ config: { i18n } })`，页面不再直接依赖 i18next 的 Provider。
+  交给 `defineApp({ runtime: { i18n } })`，页面不再直接依赖 i18next 的 Provider。
 - 登录重定向回调只接收 `{ match, reason }`，保留 `redirect` query 时从 `match` 读取
   原始路径、query 与 hash；不把 services、signal 或整个 guard 上下文交给回调。
-- 权限由路由 `access` 驱动，应用级 auth 只通过 `config.auth` 登记一次；新增路由只需在
+- 权限由路由 `access` 驱动，应用级 auth 只通过 `modules.auth` 登记一次；新增路由只需在
   路由树上写 `access`，不会漏掉鉴权。
 - 快照缓存放 auth service，键包含用户与会话版本；登出时调用 `reset()`。
 
@@ -3166,7 +3170,7 @@ defineApp({
   跨层共享通过 Context。
 - HMR：改叶子、中间节点、service、shell 分别符合 5.10。
 - 主题与语言：切换、持久化、刷新后保持；`<html lang>` 与 `<html class="dark">` 正确；
-  shell、页面、错误页读到同一份状态。
+  根布局、页面、错误页读到同一份状态。
 - Toaster：成功 / 失败提示、跟随主题，只挂一个浮层。
 - 异步组件与错误边界：懒加载 fallback、chunk 失败重试、祖先 `error` 接管、内置兜底页。
 - 移动端导航（由应用 shell 负责，不属于内核）。

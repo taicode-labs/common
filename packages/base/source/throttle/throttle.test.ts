@@ -203,6 +203,26 @@ describe('throttle', () => {
       expect(instance.callCount).toBe(2)
     })
 
+    it('装饰器应接受 leading: false', () => {
+      class TestClass {
+        callCount = 0
+
+        @throttleMethod(100, { leading: false, trailing: true })
+        increment() {
+          this.callCount++
+          return this.callCount
+        }
+      }
+
+      const instance = new TestClass()
+
+      instance.increment()
+      expect(instance.callCount).toBe(0)
+
+      vi.advanceTimersByTime(100)
+      expect(instance.callCount).toBe(1)
+    })
+
     it('应该处理带参数的方法', () => {
       class TestClass {
         lastArgs: unknown[] = []

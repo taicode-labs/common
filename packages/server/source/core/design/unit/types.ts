@@ -55,7 +55,7 @@ export interface AppIdentity {
 }
 
 /**
- * 一条**服务级**角色声明（`defineServer({ config: { roles } })` 的元素）。
+ * 一条**服务级**角色声明（`defineServer({ manifest: { roles } })` 的元素）。
  *
  * 元数据在服务上声明一次，路由用 `createRouterSchema({ roles })` 只写 key 引用——否则同一个
  * key 会在 N 条路由上出现 N 份副本，改一次名字要改 N 处，而权限中心按 key 幂等写入，最后
@@ -73,7 +73,7 @@ export interface PermissionRoleDefinition {
 }
 
 /**
- * 服务级角色声明的容器（`defineServer` 的 `roles` 直接是数组，此类型保留给内置单元的入参）。
+ * 角色声明的容器；`defineServer` 的 `manifest.roles` 直接是数组，此类型保留给内置单元的入参。
  *
  * 它是**静态契约**而不是工厂：做成工厂只会让人以为能按环境 / 配置动态决定角色集合，
  * 而权限中心侧的幂等 upsert 恰恰不能容忍「同一版本两次上报不同角色」。

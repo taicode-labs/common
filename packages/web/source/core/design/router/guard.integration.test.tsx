@@ -31,7 +31,10 @@ describe('defineApp guards', () => {
   it('只由命中的叶子执行一次，从 match 读取路径数据并拿到 uses 里的 service', async () => {
     const session = defineService({ name: 'session', create: () => ({ user: 'alice' }) })
     const seen: Array<{
+      kind: string
       path: string
+      pattern: string
+      href: string
       meta: Record<string, unknown>
       access: unknown
       params: Record<string, unknown>
@@ -46,7 +49,10 @@ describe('defineApp guards', () => {
         guardKeys = Object.keys(context).sort()
         const { match, services } = context
         seen.push({
+          kind: match.kind,
           path: match.path,
+          pattern: match.pattern,
+          href: match.href,
           meta: { ...match.meta },
           access: match.access,
           params: { ...match.params },
@@ -60,21 +66,21 @@ describe('defineApp guards', () => {
     window.history.replaceState({}, '', '/projects/demo/reports/7?tab=open#top')
     const container = document.createElement('div')
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
+      modules: {
         guards: [record],
         services: [session],
         routes: [defineRoute({
-          path: '/projects/:projectId',
-          title: '项目',
-          access: 'authenticated',
-          component: layoutOf('projects'),
-          children: [defineRoute({
-            path: 'reports/:id',
-            title: '报表',
-            access: 'report:read',
-            component: pageOf('report'),
-          })],
-        })],
+                path: '/projects/:projectId',
+                title: '项目',
+                access: 'authenticated',
+                component: layoutOf('projects'),
+                children: [defineRoute({
+                        path: 'reports/:id',
+                        title: '报表',
+                        access: 'report:read',
+                        component: pageOf('report'),
+                    })],
+            })],
       },
     }), browserPlatform, { container, env: {} }))
 
@@ -83,7 +89,10 @@ describe('defineApp guards', () => {
     // 父节点也是页面节点，但守卫只在命中的叶子上跑一次
     expect(guardKeys).toEqual(['match', 'services', 'signal'])
     expect(seen).toEqual([{
+      kind: 'page',
       path: '/projects/demo/reports/7',
+      pattern: '/projects/:projectId/reports/:id',
+      href: '/projects/demo/reports/7?tab=open#top',
       meta: {},
       access: ['authenticated', 'report:read'],
       params: { projectId: 'demo', id: '7' },
@@ -95,7 +104,7 @@ describe('defineApp guards', () => {
     await act(async () => { await mount.unmount() })
   })
 
-  it('把 config.auth 的同一实例交给业务守卫', async () => {
+  it('把 modules.auth 的同一实例交给业务守卫', async () => {
     let seenUser: unknown
     const auth = {
       create: () => new DefaultAuthService({
@@ -114,11 +123,11 @@ describe('defineApp guards', () => {
 
     const container = document.createElement('div')
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
+      modules: {
         guards: [readSession],
         routes: [defineRoute({ path: '/', title: '首页', component: pageOf('home') })],
+        auth,
       },
-      config: { auth },
     }), browserPlatform, { container, env: {} }))
 
     await waitFor(() => { expect(container.textContent).toContain('home') })
@@ -141,10 +150,10 @@ describe('defineApp guards', () => {
     window.history.replaceState({}, '', '/go/7?tab=open#top')
     const container = document.createElement('div')
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
+      modules: {
         routes: [
-          go,
-          defineRoute({ path: '/target', title: '目标', component: pageOf('target') }),
+            go,
+            defineRoute({ path: '/target', title: '目标', component: pageOf('target') }),
         ],
       },
     }), browserPlatform, { container, env: {} }))
@@ -173,20 +182,20 @@ describe('defineApp guards', () => {
     window.history.replaceState({}, '', '/private')
     const container = document.createElement('div')
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
+      modules: {
         guards: [first, gate, last],
         routes: [
-          defineRoute({
-            path: '/private',
-            title: '私有',
-            access: 'authenticated',
-            component: pageOf('private'),
-            loader: () => {
-              order.push('loader:/private')
-              return null
-            },
-          }),
-          defineRoute({ path: '/login', title: '登录', component: pageOf('login') }),
+            defineRoute({
+                path: '/private',
+                title: '私有',
+                access: 'authenticated',
+                component: pageOf('private'),
+                loader: () => {
+                    order.push('loader:/private');
+                    return null;
+                },
+            }),
+            defineRoute({ path: '/login', title: '登录', component: pageOf('login') }),
         ],
       },
     }), browserPlatform, { container, env: {} }))
@@ -215,11 +224,11 @@ describe('defineApp guards', () => {
     window.history.replaceState({}, '', '/private')
     const container = document.createElement('div')
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
+      modules: {
         guards: [gate],
         routes: [
-          defineRoute({ path: '/private', title: '私有', access: 'authenticated', component: pageOf('private') }),
-          defineRoute({ path: '/login', title: '登录', component: pageOf('login') }),
+            defineRoute({ path: '/private', title: '私有', access: 'authenticated', component: pageOf('private') }),
+            defineRoute({ path: '/login', title: '登录', component: pageOf('login') }),
         ],
       },
     }), browserPlatform, { container, env: {} }))
@@ -237,11 +246,11 @@ describe('defineApp guards', () => {
     window.history.replaceState({}, '', '/go')
     const container = document.createElement('div')
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
+      modules: {
         guards: [record],
         routes: [
-          defineRoute({ path: '/go', title: '跳转', redirect: '/target' }),
-          defineRoute({ path: '/target', title: '目标', component: pageOf('target') }),
+            defineRoute({ path: '/go', title: '跳转', redirect: '/target' }),
+            defineRoute({ path: '/target', title: '目标', component: pageOf('target') }),
         ],
       },
     }), browserPlatform, { container, env: {} }))
@@ -260,7 +269,7 @@ describe('defineApp guards', () => {
     window.history.replaceState({}, '', '/')
     const container = document.createElement('div')
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
+      modules: {
         guards: [boom],
         routes: [defineRoute({ path: '/', title: '首页', component: pageOf('home') })],
       },

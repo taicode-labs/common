@@ -39,7 +39,12 @@ import { requestTimingPlugin } from './request-timing/plugin.js'
 import { healthRoute, listTodosRoute, createTodoRoute } from './todo/routes.js'
 
 export const server = defineServer({
-  layers: {
+  manifest: {
+    identity: appIdentity,
+    roles,
+  },
+  modules: {
+    auth,
     stores: [memoryStore],
     configs: [settings],
     clients: [profileClient],
@@ -47,16 +52,11 @@ export const server = defineServer({
     plugins: [requestTimingPlugin],
     routes: [healthRoute, listTodosRoute, createTodoRoute],
   },
-  config: {
-    app: appIdentity,
-    roles,
-    auth,
-  },
 })
 ```
 
-每个单元和每个 `config` 配置项都由各自职责文件独立导出，再由组合根逐项 import 后填入
-`layers` / `config`。不要另建导出整份 `layers` 或 `config` 的聚合模块。
+身份与角色由各自职责文件独立导出后填入 `manifest`，auth 与各单元填入 `modules`。
+不要另建导出整份 `manifest` 或 `modules` 的聚合模块。
 
 ```ts
 // index.ts —— 进程入口只有一行
@@ -93,8 +93,8 @@ await startServer(server)
 
 1. **路由拿不到 `stores` / `env`**：要数据就穿过 service。
 2. **同层 `service` 只能引用数组中更早声明的**：声明顺序是装配顺序。
-3. **`defineServer` 的 `config.app: { service, title, version }` 三项必填**；
-   `layers.stores` / `layers.configs` / `layers.services` / `layers.routes` 必须给数组（可为 `[]`）。
+3. **`defineServer` 的 `manifest.identity: { service, title, version }` 三项必填**；
+   `modules` 各槽位既接受单个模块，也接受数组（省略即空）。
 
 名字即契约：`ctx.services.todo` 来自 `defineService({ name: 'todo' })`；改名字等于改所有调用点，定稿后不要动。
 
@@ -134,7 +134,7 @@ export const createTodoRoute = defineRouter({
 - `access: 'public'` 只是「不强制登录」；带了凭证仍会解析身份（可选登录），失败按匿名处理。
 - **先看全局角色，再声明服务角色**：`super-admin` / `public` / `service` / `banned` / `frozen`
   由 common 定义、跨服务通用，`access.roles` 的类型默认就包含它们；能用内置角色表达的职责
-  不要再造一个服务角色。服务角色（`<service>/<role>`）才在 `defineServer({ config: { roles } })` 声明一次，
+  不要再造一个服务角色。服务角色（`<service>/<role>`）才在 `defineServer({ manifest: { roles } })` 声明一次，
   路由只写 key。
 - **角色 key 的命名是强制的**：平台内置 `super-admin` / `public` / `service` / `banned` / `frozen` 可直接使用；
   服务私有角色必须是 `<service>/<role>`（`<service>` 与 `app.service` 一致，如 `todo-demo/user`）。
@@ -170,7 +170,7 @@ export const createTodoRoute = defineRouter({
 
 | 旧自建实现（notice） | 4.0 公共实现 | 备注 |
 | --- | --- | --- |
-| `plugins/auth.ts`：解析 Bearer/cookie、`request.token`、`getAuthUser()` | 内置 auth 插件 + `ctx.user` / `ctx.token` | 应用在独立配置中声明 `create` 返回 `AuthService`，再登记到 `config.auth` |
+| `plugins/auth.ts`：解析 Bearer/cookie、`request.token`、`getAuthUser()` | 内置 auth 插件 + `ctx.user` / `ctx.token` | 应用在独立配置中声明 `create` 返回 `AuthService`，再登记到 `modules.auth` |
 | 手写 `request.cookies.token`、cookie 名硬编码 | 内置 cookie 插件读 `server.cookieNames` | cookie 名是 config 契约，注册 cookie 时也自动带上 |
 | `reply.setAuthCookie(...)` 手写 | 内置 `reply.setAuthCookie(name, value, opts)` | `domain` 惰性读 `server.domain`，`secure` 按 `ENV` 决定 |
 | `plugins/cors.ts` | 内置 CORS（读 `cors.enabled/origins`） | 配置名必须是 `cors` |
@@ -211,16 +211,16 @@ export const accountAuth = {
 
 // server.ts —— 组合根只登记配置，不在调用处实现 auth
 export const server = defineServer({
-  layers: {
+  manifest: {
+    identity: appIdentity,
+  },
+  modules: {
+    auth: accountAuth,
     stores: [],
     configs: [],
     clients: [accountClient],
     services: [],
     routes: [],
-  },
-  config: {
-    app: appIdentity,
-    auth: accountAuth,
   },
 })
 ```
@@ -449,18 +449,15 @@ export async function createTestApp(options: CreateTestAppOptions = {}) {
 
   const testServer = await createTestServer(
     defineServer({
-      config: definition.config,
-      layers: {
-        ...definition.layers,
+      manifest: definition.manifest,
+      modules: {
+        ...definition.modules,
         // 能力接管：测试里不连 account 网关
-        services: [
-          ...definition.layers.services.filter((unit) => String(unit.name) !== 'accountAuth'),
-          createTestAuthService(options.user),
-        ],
+        auth: createTestAuthConfig(options.user),
         // 后台 worker 不随测试启动
         plugins: options.plugins ?? [configRefreshPlugin],
         // service 单测传 []：少注册路由，其余装配一步不少
-        routes: options.routes ?? definition.layers.routes,
+        routes: options.routes ?? definition.modules.routes,
       },
     }),
   )
@@ -574,7 +571,7 @@ await writeOpenApi(spec)
 2. **env / store / seeds**：把连接串解析搬进 store，只读 `ctx.env`；`dispose` 断连；初始化数据与清库写进 `defineStoreSeed`。
 3. **配置源改 config 单元**：每个配置段一个单元，名字对齐 core（`server` / `cors`）；删除轮询与订阅。
 4. **外部客户端改 client 单元**：per-call baseUrl，删除单例拦截器。
-5. **auth 配置**：把旧 auth 插件翻译成独立模块导出的 `AuthConfig`，逐条对齐错误映射与文案，再由组合根登记到 `config.auth`。
+5. **auth 配置**：把旧 auth 插件翻译成独立模块导出的 `AuthConfig`，逐条对齐错误映射与文案，再由组合根登记到 `modules.auth`。
 6. **服务改 service 单元**：先用 `create(ctx){ return createOldFactory(ctx.stores.x) }` 包一层，行为零变化；再把跨模块编排从路由搬进 service。
 7. **路由改 `defineRouter`**：按模块迁移，schema 去信封；对照 accessControls 打 `access`。
 8. **删旧装配**：`app.ts`、自建插件（response/openapi/cors/auth）、全局配置、旧 router。
@@ -617,7 +614,7 @@ await writeOpenApi(spec)
 - [ ] `database` store（`ctx.env` 建连、`dispose`、Prisma 错误翻译）+ `databaseBaselineSeed`（load / clean）
 - [ ] `server` / `cors` / `account` / `emailProviderFailover` 四个 config 单元（带默认值）
 - [ ] `account` client（活 baseUrl + 服务签名）
-- [ ] `accountAuth`（`config.auth`）：gateway 校验、错误映射、`SYSTEM_NOT_INITIALIZED`、权限目录上报
+- [ ] `accountAuth`（`modules.auth`）：gateway 校验、错误映射、`SYSTEM_NOT_INITIALIZED`、权限目录上报
 - [ ] 17 个 service 单元 + `eventDispatch`（跨模块编排从路由搬出）
 - [ ] 100+ 路由全部 `defineRouter`，`access` 对齐旧 `accessControls`
 - [ ] 删除 `app.ts` / `plugins/*` / `config/*` / 本地 `createRouterSchema`、`createResponseSchema`

@@ -69,21 +69,15 @@ describe('WorkspaceLayout', () => {
     const container = document.createElement('div')
     document.body.append(container)
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
+      modules: {
         routes: [
-          defineRoute({
-            path: '/activity',
-            title: '活动',
-            component: () => (
-              <WorkspaceLayout
-                brand={<span>蓄能</span>}
-                navigationItems={navigationItems}
-                breadcrumbTranslateTitle={title => title === '活动' ? 'Activity' : title}
-              >
-                <section aria-label="活动内容">内容</section>
-              </WorkspaceLayout>
-            ),
-          }),
+            defineRoute({
+                path: '/activity',
+                title: '活动',
+                component: () => (<WorkspaceLayout brand={<span>蓄能</span>} navigationItems={navigationItems} breadcrumbTranslateTitle={title => title === '活动' ? 'Activity' : title}>
+                        <section aria-label="活动内容">内容</section>
+                      </WorkspaceLayout>),
+            }),
         ],
       },
     }), browserPlatform, { container, env: {} }))

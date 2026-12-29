@@ -111,7 +111,7 @@ export async function startApp<Env extends object = object>(app: AnyApp<Env>, pl
     throw new Error('[web] startApp 需要宿主平台：浏览器传 browserPlatform，SSR / 测试传 createMemoryPlatform()')
   }
 
-  const routePlan = routePlanOf(app.definition.layers.routes)
+  const routePlan = routePlanOf(app.definition.modules.routes)
   const startupErrors: unknown[] = []
   const readyErrors: unknown[] = []
   const values = new Map<AppModule, unknown>()
@@ -152,16 +152,16 @@ export async function startApp<Env extends object = object>(app: AnyApp<Env>, pl
   /** 错误策略返回的状态码；`renderApp` 用它设置 SSR 响应 */
   let errorStatus: number | undefined
   const errorRuntime = createErrorRuntime({
-    ...(app.definition.config?.errors?.catalog === undefined ? {} : { catalog: app.definition.config.errors.catalog }),
-    ...(app.definition.config?.errors?.policy === undefined
+    ...(app.definition.runtime?.error?.catalog === undefined ? {} : { catalog: app.definition.runtime.error.catalog }),
+    ...(app.definition.runtime?.error?.policy === undefined
       ? {}
-      : { policy: app.definition.config.errors.policy }),
-    ...(app.definition.config?.i18n?.defaultLocale === undefined
+      : { policy: app.definition.runtime.error.policy }),
+    ...(app.definition.runtime?.i18n?.defaultLocale === undefined
       ? {}
-      : { defaultLocale: app.definition.config.i18n.defaultLocale }),
-    ...(app.definition.config?.i18n?.fallbackLocale === undefined
+      : { defaultLocale: app.definition.runtime.i18n.defaultLocale }),
+    ...(app.definition.runtime?.i18n?.fallbackLocale === undefined
       ? {}
-      : { fallbackLocale: app.definition.config.i18n.fallbackLocale }),
+      : { fallbackLocale: app.definition.runtime.i18n.fallbackLocale }),
     getRouter: () => runtimeState.runtime?.router,
     onStatus: (status) => { errorStatus = status },
   })

@@ -14,11 +14,11 @@ export interface GraphNode extends ModuleNode<AppLayer, AppModule> {
 }
 
 export function entriesOf(definition: AnyAppDefinition): readonly AppModule[] {
-  const authModule = authModuleOf(definition.config?.auth)
+  const authModule = authModuleOf(definition.modules.auth)
   return [
-    ...(definition.layers.stores ?? []),
-    ...(definition.layers.clients ?? []),
-    ...(definition.layers.services ?? []),
+    ...definition.modules.stores,
+    ...definition.modules.clients,
+    ...definition.modules.services,
     ...(authModule === undefined ? [] : [authModule]),
   ]
 }
@@ -29,10 +29,10 @@ export function entriesOf(definition: AnyAppDefinition): readonly AppModule[] {
  * 如果只靠 `uses` 悄悄进图，槽位视图与实际实例就会产生第二套真相。
  */
 export function assertCompositionRoots(definition: AnyAppDefinition, modules: readonly AppModule[]): void {
-  const stores = new Set<AppModule>(definition.layers.stores ?? [])
-  const clients = new Set<AppModule>(definition.layers.clients ?? [])
-  const services = new Set<AppModule>(definition.layers.services ?? [])
-  const authModule = authModuleOf(definition.config?.auth)
+  const stores = new Set<AppModule>(definition.modules.stores)
+  const clients = new Set<AppModule>(definition.modules.clients)
+  const services = new Set<AppModule>(definition.modules.services)
+  const authModule = authModuleOf(definition.modules.auth)
   if (authModule !== undefined) {
     services.add(authModule)
   }
@@ -46,7 +46,7 @@ export function assertCompositionRoots(definition: AnyAppDefinition, modules: re
       throw new Error(`[web] client "${module.name}" 必须登记在 clients 槽位：未登记的 client 会静默失去 env 约束`)
     }
     if (layer === 'service' && !services.has(module)) {
-      throw new Error(`[web] service "${module.name}" 必须登记在 layers.services，或由 config.auth 内部编译：组合根必须显式登记每个入口`)
+      throw new Error(`[web] service "${module.name}" 必须登记在 modules.services，或由 modules.auth 内部编译：组合根必须显式登记每个入口`)
     }
   }
 }

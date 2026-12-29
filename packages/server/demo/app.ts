@@ -32,7 +32,8 @@ import { memoryStore } from './todo/store.ts'
  * `reset()` 之后回到的也是它。
  */
 export const server = defineServer({
-  layers: {
+  modules: {
+    auth,
     stores: [memoryStore],
     configs: [settings],
     clients: [profileClient],
@@ -48,9 +49,8 @@ export const server = defineServer({
       helloRoute,
     ],
   },
-  config: {
-    app: appIdentity,
+  manifest: {
+    identity: appIdentity,
     roles,
-    auth,
   },
 })

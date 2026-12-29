@@ -12,6 +12,7 @@
 export { definePlugin, defineServer } from './design/server/define.js'
 export type { AuthConfig } from './design/server/auth.js'
 export type {
+  ModuleSlot,
   PluginContext,
   PluginDefinition,
   PluginSetup,
@@ -58,7 +59,7 @@ export type {
 } from './design/unit/define.js'
 
 // ── 鉴权与限流 ────────────────────────────────────────────────────────────
-// auth 由 `defineServer({ config: { auth } })` 登记普通 service；rateLimit 仍是可覆盖的 store
+// auth 由 `defineServer({ modules: { auth } })` 登记固定槽位；rateLimit 仍是可覆盖的 store
 // 能力，服务仓用 `defineStore({ name, override: rateLimit, … })` 接管实现。
 export { AUTH_COOKIE_NAME } from './builtin/auth/index.js'
 export {

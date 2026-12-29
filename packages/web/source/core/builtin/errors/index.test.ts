@@ -26,23 +26,21 @@ function dispatchRejection(reason: unknown): void {
 }
 
 describe('应用级错误策略', () => {
-  it('defineApp 校验 errors.policy 是函数', () => {
+  it('defineApp 校验 runtime.error.policy 是函数', () => {
     expect(() => defineApp({
-      layers: {
-      },
-      config: {
-        errors: 1 as never,
+      modules: {},
+      runtime: {
+        error: 1 as never,
       },
     }))
-      .toThrow('errors 必须是对象')
+      .toThrow('runtime.error 必须是对象')
     expect(() => defineApp({
-      layers: {
-      },
-      config: {
-        errors: { policy: 1 as never },
+      modules: {},
+      runtime: {
+        error: { policy: 1 as never },
       },
     }))
-      .toThrow('errors.policy 必须是函数')
+      .toThrow('runtime.error.policy 必须是函数')
   })
 
   it('模块 create 失败时策略只收到原始错误和 startup 来源', async () => {
@@ -54,11 +52,11 @@ describe('应用级错误策略', () => {
     })
 
     const app = defineApp({
-      layers: {
+      modules: {
         services: [broken],
       },
-      config: {
-        errors: { policy: (context) => { seen.push(context as ErrorPolicyContext) } },
+      runtime: {
+        error: { policy: (context) => { seen.push(context as ErrorPolicyContext); } },
       },
     })
 
@@ -75,24 +73,24 @@ describe('应用级错误策略', () => {
     const seen: ErrorPolicyContext[] = []
     const failure = new Error('loader down')
     const app = defineApp({
-      layers: {
+      modules: {
         routes: [
-          defineRoute({ path: '/', title: '首页', component: Page }),
-          defineRoute({
-            path: '/broken',
-            title: '失败页',
-            component: Page,
-            loader: () => { throw failure },
-          }),
-          defineRoute({ path: '/login', title: '登录', component: Page }),
+            defineRoute({ path: '/', title: '首页', component: Page }),
+            defineRoute({
+                path: '/broken',
+                title: '失败页',
+                component: Page,
+                loader: () => { throw failure; },
+            }),
+            defineRoute({ path: '/login', title: '登录', component: Page }),
         ],
       },
-      config: {
-        errors: {
-          policy: (context) => {
-            seen.push(context as ErrorPolicyContext)
-            return { type: 'navigate', path: '/login' }
-          },
+      runtime: {
+        error: {
+            policy: (context) => {
+                seen.push(context as ErrorPolicyContext);
+                return { type: 'navigate', path: '/login' };
+            },
         },
       },
     })
@@ -119,15 +117,15 @@ describe('应用级错误策略', () => {
     })
 
     const app = defineApp({
-      layers: {
+      modules: {
         services: [flaky],
       },
-      config: {
-        errors: {
-          policy: (context) => {
-            seen.push(context as ErrorPolicyContext)
-            return { type: 'status', status: 503 }
-          },
+      runtime: {
+        error: {
+            policy: (context) => {
+                seen.push(context as ErrorPolicyContext);
+                return { type: 'status', status: 503 };
+            },
         },
       },
     })
@@ -148,15 +146,15 @@ describe('应用级错误策略', () => {
     const failure = new UserError('AUTH_FAILED', { operation: 'profile.load' }, '登录已失效')
     const seen: ErrorPolicyContext[] = []
     const app = defineApp({
-      layers: {
+      modules: {
         services: [defineService({ name: 'empty', create: () => ({}) })],
       },
-      config: {
-        errors: {
-          policy: (context) => {
-            seen.push(context as ErrorPolicyContext)
-            return { type: 'status', status: 500 }
-          },
+      runtime: {
+        error: {
+            policy: (context) => {
+                seen.push(context as ErrorPolicyContext);
+                return { type: 'status', status: 500 };
+            },
         },
       },
     })
@@ -182,11 +180,11 @@ describe('应用级错误策略', () => {
       create: () => { throw new Error('network down') },
     })
     const app = defineApp({
-      layers: {
+      modules: {
         services: [broken],
       },
-      config: {
-        errors: { policy: () => { throw new Error('policy boom') } },
+      runtime: {
+        error: { policy: () => { throw new Error('policy boom'); } },
       },
     })
 

@@ -24,7 +24,7 @@ export const AUTH_COOKIE_NAME = 'taicode_auth'
  * 所有需要登录的路由都打不通。权限目录的本地命名与唯一性在插件提交前校验，不合规阻断
  * 启动；默认 `registerOpenApi` 只 warn，因为真正缺失的是外部注册实现。
  *
- * 服务仓在 `defineServer({ config: { auth } })` 中声明 uses + create；省略时使用这里的
+ * 服务仓在 `defineServer({ modules: { auth } })` 中声明 uses + create；省略时使用这里的
  * fail-closed 默认实现。
  */
 
@@ -98,7 +98,7 @@ export const defaultAuthService = defineService({
   name: 'auth',
   create: (ctx): AuthService => ({
     async verify(): Promise<AuthVerifyResult> {
-      throw new SystemError('AUTH_NOT_CONFIGURED', undefined, '未配置 auth：请在 defineServer 的 config.auth 声明 create')
+      throw new SystemError('AUTH_NOT_CONFIGURED', undefined, '未配置 auth：请在 defineServer 的 modules.auth 声明 create')
     },
     async registerOpenApi(): Promise<void> {
       ctx.log.warn({ stage: 'ready', capability: 'auth' }, '[auth] 使用默认实现：跳过权限目录自注册')

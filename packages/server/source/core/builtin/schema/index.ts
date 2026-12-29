@@ -21,7 +21,7 @@ export interface RouterSchema extends FastifySchema {
 /**
  * Declaration-merge hook：应用用 `declare module '@taicode/common-server'` 扩展这个接口，
  * 把自己服务角色 key 的联合交给框架（`roles`），`access.roles` 与
- * `defineServer({ config: { roles } })` 里写错 key 就会在编译期报错。
+ * `defineServer({ manifest: { roles } })` 里写错 key 就会在编译期报错。
  */
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type
 export interface RouterSchemaTypeRegistry {}
@@ -42,7 +42,7 @@ export const BUILT_IN_ROLE_KEYS = ['super-admin', 'public', 'service', 'banned',
 
 export type BuiltInRoleKey = (typeof BUILT_IN_ROLE_KEYS)[number]
 
-/** 服务私有角色 key：`<service>/<role>`，service 必须与 `defineServer({ config: { app: { service } } })` 一致 */
+/** 服务私有角色 key：`<service>/<role>`，service 必须与 `defineServer({ manifest: { identity: { service } } })` 一致 */
 export type ServiceScopedRoleKey<Service extends string = string> = `${Service}/${string}`
 
 const SERVICE_ROLE_KEY_PATTERN = /^[a-z0-9][a-z0-9-]*\/[a-z0-9][a-z0-9._-]*$/
@@ -58,7 +58,7 @@ export function isServiceScopedRoleKey(key: string): key is ServiceScopedRoleKey
 /**
  * 角色 key 的唯一校验点：内置 key 或**本服务命名空间**下的 `<service>/<role>`。
  *
- * 校验发生在 `defineServer`（`config.roles` 与路由 `access.roles` 两处），所以写错的 key
+ * 校验发生在 `defineServer`（`manifest.roles` 与路由 `access.roles` 两处），所以写错的 key
  * 在启动/导入阶段就报错，而不是被权限中心静默跳过后只剩 super-admin 能访问。
  */
 export function isRoleKeyForService(service: string, key: string): boolean {
@@ -101,7 +101,7 @@ interface RouterSchemaInput extends RouterSchema {
  *
  * `roles` 在这里改名为 `x-roles`：这是 OpenAPI 的 vendor 扩展位，文档（`buildOpenApi`）
  * 与权限目录都直接读它。用 `roles` 而不是 `permissions`，是为了和路由的 `access.roles`、
- * `defineServer({ config: { roles } })` 以及 `RouterSchemaTypeRegistry.roles` 用同一个词。
+ * `defineServer({ manifest: { roles } })` 以及 `RouterSchemaTypeRegistry.roles` 用同一个词。
  */
 export function createRouterSchema<T extends RouterSchemaInput>(
   schema: T & RouterSchemaInput,

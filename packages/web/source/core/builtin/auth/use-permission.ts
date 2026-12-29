@@ -69,7 +69,7 @@ export function useOptionalPermissions(options: UsePermissionsOptions = {}): Opt
 export function usePermissions(options: UsePermissionsOptions = {}): Permissions {
   const permissions = useOptionalPermissions(options)
   if (!permissions.available) {
-    throw new Error('usePermissions 需要在 defineApp 的 config.auth 中登记 auth service')
+    throw new Error('usePermissions 需要在 defineApp 的 modules.auth 中登记 auth service')
   }
   return permissions
 }

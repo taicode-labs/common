@@ -14,7 +14,6 @@ import { defineSearch, searchField } from '../router/search.js'
 
 import type { App } from './define.js'
 import type { AppRoute, RouteComponentProps } from '../router/route.js'
-import type { ShellProps } from '../router/define.js'
 import type { ReactElement, ReactNode } from 'react'
 
 function pageOf(content: string): () => ReactElement {
@@ -45,7 +44,7 @@ describe('mountApp', () => {
 
     const container = document.createElement('div')
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
+      modules: {
         services: [settings],
         routes: [route('/', pageOf('hello web module'))],
       },
@@ -59,9 +58,9 @@ describe('mountApp', () => {
     expect(seen).toEqual(['dispose settings'])
   })
 
-  it('shell 接收 router 与页面内容，负责布局和导航', async () => {
-    function Shell(params: ShellProps) {
-      const { router: current, children } = params
+  it('布局路由通过统一 context 读取 router，并接收页面内容', async () => {
+    function Layout({ children }: { readonly children?: ReactNode }): ReactElement {
+      const { router: current } = useCore()
       return (
         <div>
           <nav>{current.routes.map((item) => item.title).join(' / ')}</nav>
@@ -72,40 +71,42 @@ describe('mountApp', () => {
 
     const container = document.createElement('div')
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
-        routes: [route('/', pageOf('shell content'), '首页')],
-      },
-      config: {
-        shell: Shell,
+      modules: {
+        routes: [defineRoute({
+          path: '/',
+          component: Layout,
+          children: [route('', pageOf('layout content'), '首页')],
+        })],
       },
     }), browserPlatform, { container, env: {} }))
 
-    expect(container.textContent).toBe('首页shell content')
+    expect(container.textContent).toBe('首页layout content')
 
     await act(async () => { await mount.unmount() })
   })
 
-  it('shell 通过统一 context 读取 service，并在渲染前完成 init', async () => {
+  it('布局路由通过统一 context 读取 service，并在渲染前完成 init', async () => {
     let seen: unknown
     const settings = defineModule('service', {
       name: 'settings',
       create: () => ({ title: 'created' }),
       init: (value) => { value.title = 'ready' },
     })
-    function Shell(params: ShellProps) {
+    function Layout({ children }: { readonly children?: ReactNode }): ReactElement {
       const services = useCore().services as { readonly settings: { readonly title: string } }
       seen = services.settings
-      return createElement('div', null, `[${services.settings.title}]`, params.children)
+      return createElement('div', null, `[${services.settings.title}]`, children)
     }
 
     const container = document.createElement('div')
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
+      modules: {
         services: [settings],
-        routes: [route('/', pageOf('page'))],
-      },
-      config: {
-        shell: Shell,
+        routes: [defineRoute({
+          path: '/',
+          component: Layout,
+          children: [route('', pageOf('page'), '首页')],
+        })],
       },
     }), browserPlatform, { container, env: {} }))
 
@@ -133,7 +134,7 @@ describe('mountApp', () => {
 
     const container = document.createElement('div')
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
+      modules: {
         services: [settings],
         routes: [route('/', pageOf('first paint'))],
       },
@@ -167,7 +168,7 @@ describe('mountApp', () => {
 
     const container = document.createElement('div')
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
+      modules: {
         services: [broken, healthy],
         routes: [route('/', pageOf('still here'))],
       },
@@ -202,7 +203,7 @@ describe('mountApp', () => {
 
     const container = document.createElement('div')
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
+      modules: {
         services: [first, second],
         routes: [route('/', pageOf('home'))],
       },
@@ -229,7 +230,7 @@ describe('mountApp', () => {
 
     const container = document.createElement('div')
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
+      modules: {
         services: [settings],
         routes: [route('/', pageOf('v1'))],
       },
@@ -238,7 +239,7 @@ describe('mountApp', () => {
     expect(ready).toBe(1)
 
     await act(async () => mount.update(defineApp({
-      layers: {
+      modules: {
         services: [settings, added],
         routes: [route('/', pageOf('v2'))],
       },
@@ -260,7 +261,7 @@ describe('mountApp', () => {
     })
 
     const first = await startApp(defineApp({
-      layers: {
+      modules: {
         services: [headless],
       },
     }), browserPlatform, { env: {} })
@@ -275,7 +276,7 @@ describe('mountApp', () => {
       ready: mountedReady,
     })
     const second = await startApp(defineApp({
-      layers: {
+      modules: {
         services: [settings],
         routes: [route('/', pageOf('home'))],
       },
@@ -308,15 +309,15 @@ describe('mountApp', () => {
     window.history.replaceState({}, '', '/items/42?page=2')
     const container = document.createElement('div')
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
+      modules: {
         services: [settings],
         routes: [defineRoute({
-          path: '/items/:id',
-          title: '详情',
-          search: schema,
-          loader: ({ params, search }) => ({ label: `${params.id}-${search.page}` }),
-          component: Detail,
-        })],
+                path: '/items/:id',
+                title: '详情',
+                search: schema,
+                loader: ({ params, search }) => ({ label: `${params.id}-${search.page}` }),
+                component: Detail,
+            })],
       },
     }), browserPlatform, { container, env: {} }))
 
@@ -333,13 +334,13 @@ describe('mountApp', () => {
     window.history.replaceState({}, '', '/layouts/a')
     const container = document.createElement('div')
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
+      modules: {
         routes: [defineRoute({
-          path: '/layouts',
-          title: '布局',
-          component: Layout,
-          children: [defineRoute({ path: 'a', title: '页面', component: pageOf('content') })],
-        })],
+                path: '/layouts',
+                title: '布局',
+                component: Layout,
+                children: [defineRoute({ path: 'a', title: '页面', component: pageOf('content') })],
+            })],
       },
     }), browserPlatform, { container, env: {} }))
 
@@ -362,16 +363,16 @@ describe('mountApp', () => {
     window.history.replaceState({}, '', '/layouts/a')
     const container = document.createElement('div')
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
+      modules: {
         routes: [defineRoute({
-          path: '/layouts',
-          title: '布局',
-          component: Layout,
-          children: [
-            defineRoute({ path: 'a', title: '一', component: pageOf('first') }),
-            defineRoute({ path: 'b', title: '二', component: pageOf('second') }),
-          ],
-        })],
+                path: '/layouts',
+                title: '布局',
+                component: Layout,
+                children: [
+                    defineRoute({ path: 'a', title: '一', component: pageOf('first') }),
+                    defineRoute({ path: 'b', title: '二', component: pageOf('second') }),
+                ],
+            })],
       },
     }), browserPlatform, { container, env: {} }))
 
@@ -404,10 +405,10 @@ describe('mountApp', () => {
     window.history.replaceState({}, '', '/first')
     const container = document.createElement('div')
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
+      modules: {
         routes: [
-          defineRoute({ path: '/first', title: '一', component: FirstPage }),
-          defineRoute({ path: '/second', title: '二', component: pageOf('second') }),
+            defineRoute({ path: '/first', title: '一', component: FirstPage }),
+            defineRoute({ path: '/second', title: '二', component: pageOf('second') }),
         ],
       },
     }), browserPlatform, { container, env: {} }))
@@ -446,11 +447,11 @@ describe('mountApp', () => {
     })
 
     const app = defineApp({
-      layers: {
+      modules: {
         services: [settings],
         routes: [
-          route('/', pageOf('home')),
-          defineRoute({ path: '/about', title: '关于', component: AboutLazy }),
+            route('/', pageOf('home')),
+            defineRoute({ path: '/about', title: '关于', component: AboutLazy }),
         ],
       },
     })
@@ -475,15 +476,15 @@ describe('mountApp', () => {
     window.history.replaceState({}, '', '/layouts/lazy')
     const container = document.createElement('div')
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
+      modules: {
         routes: [
-          defineRoute({ path: '/', title: '首页', component: pageOf('home') }),
-          defineRoute({
-            path: '/layouts',
-            title: '布局',
-            component: Layout,
-            children: [defineRoute({ path: 'lazy', title: '懒加载', component: AboutLazy })],
-          }),
+            defineRoute({ path: '/', title: '首页', component: pageOf('home') }),
+            defineRoute({
+                path: '/layouts',
+                title: '布局',
+                component: Layout,
+                children: [defineRoute({ path: 'lazy', title: '懒加载', component: AboutLazy })],
+            }),
         ],
       },
     }), browserPlatform, { container, env: {} }))
@@ -515,10 +516,10 @@ describe('mountApp', () => {
     window.history.replaceState({}, '', '/about')
     const container = document.createElement('div')
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
+      modules: {
         routes: [
-          route('/', pageOf('home')),
-          defineRoute({ path: '/about', title: '关于', component: AboutLazy }),
+            route('/', pageOf('home')),
+            defineRoute({ path: '/about', title: '关于', component: AboutLazy }),
         ],
       },
     }), browserPlatform, { container, env: {} }))
@@ -541,7 +542,7 @@ describe('mountApp', () => {
 
     const container = document.createElement('div')
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
+      modules: {
         services: [first],
         routes: [route('/', pageOf('v1'))],
       },
@@ -549,7 +550,7 @@ describe('mountApp', () => {
     expect(container.textContent).toBe('v1')
 
     await act(async () => mount.update(defineApp({
-      layers: {
+      modules: {
         services: [second],
         routes: [route('/', pageOf('v2'))],
       },
@@ -575,7 +576,7 @@ describe('mountApp', () => {
 
     const container = document.createElement('div')
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
+      modules: {
         services: [settings],
         routes: [route('/', pageOf('v1'))],
       },
@@ -583,7 +584,7 @@ describe('mountApp', () => {
 
     await act(async () => {
       await expect(mount.update(defineApp({
-        layers: {
+        modules: {
           services: [settings, broken],
           routes: [route('/', pageOf('v1'))],
         },
@@ -609,7 +610,7 @@ describe('mountApp', () => {
 
     const container = document.createElement('div')
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
+      modules: {
         services: [settings],
         routes: [route('/', pageOf('v1'))],
       },
@@ -619,7 +620,7 @@ describe('mountApp', () => {
     first.count = 7
 
     await act(async () => mount.update(defineApp({
-      layers: {
+      modules: {
         services: [settings],
         routes: [route('/', pageOf('v2'))],
       },
@@ -633,18 +634,15 @@ describe('mountApp', () => {
     await act(async () => { await mount.unmount() })
   })
 
-  it('update 保留 shell 与父页面节点的 state', async () => {
+  it('update 保留布局与父页面节点的 state', async () => {
     function Layout({ children }: { readonly children?: ReactNode }): ReactElement {
       const [count, setCount] = useState(0)
       return (
-        <div>
+        <div data-layout="app">
           <button type="button" onClick={() => { setCount((value) => value + 1) }}>layout:{count}</button>
           {children}
         </div>
       )
-    }
-    function Shell(params: ShellProps) {
-      return <section data-shell="app">{params.children}</section>
     }
     const routes = (page: () => ReactElement): readonly AppRoute[] => [defineRoute({
       path: '/layouts',
@@ -656,11 +654,8 @@ describe('mountApp', () => {
     window.history.replaceState({}, '', '/layouts/a')
     const container = document.createElement('div')
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
+      modules: {
         routes: routes(pageOf('v1')),
-      },
-      config: {
-        shell: Shell,
       },
     }), browserPlatform, { container, env: {} }))
 
@@ -670,15 +665,12 @@ describe('mountApp', () => {
     expect(container.textContent).toContain('layout:1')
 
     await act(async () => mount.update(defineApp({
-      layers: {
+      modules: {
         routes: routes(pageOf('v2')),
-      },
-      config: {
-        shell: Shell,
       },
     })))
 
-    expect(container.querySelector('[data-shell="app"]')).not.toBeNull()
+    expect(container.querySelector('[data-layout="app"]')).not.toBeNull()
     expect(container.textContent).toContain('layout:1')
     expect(container.textContent).toContain('v2')
 
@@ -694,7 +686,7 @@ describe('mountApp', () => {
     })
 
     const mount = await act(async () => mountApp(defineApp({
-      layers: {
+      modules: {
         services: [settings],
         routes: [route('/', pageOf('home'))],
       },
@@ -711,7 +703,7 @@ describe('mountApp', () => {
     const container = document.createElement('div')
 
     await expect(mountApp(defineApp({
-      layers: {
+      modules: {
         services: [service],
       },
     }), browserPlatform, { container, env: {} })).rejects.toThrow('mountApp 需要 routes')
@@ -727,7 +719,7 @@ describe('mountApp', () => {
     const container = document.createElement('div')
 
     await expect(mountApp(defineApp({
-      layers: {
+      modules: {
         services: [broken],
         routes: [route('/', pageOf('home'))],
       },

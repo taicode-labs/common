@@ -63,7 +63,7 @@ async function mountApp(): Promise<{ container: HTMLDivElement; mount: AppMount 
   window.history.replaceState({}, '', '/')
   const container = document.createElement('div')
   const mount = await act(async () => mountRuntime(defineApp({
-    layers: {
+    modules: {
       routes,
     },
   }), browserPlatform, { container, env: {} }))
@@ -114,6 +114,39 @@ describe('router.href', () => {
     const [open] = anchorsOf(container)
 
     expect(open?.getAttribute('href')).toBe('/events/7?page=3')
+
+    await act(async () => { await mount.unmount() })
+  })
+})
+
+describe('router.match', () => {
+  it('同一地址下引用稳定，并暴露 pattern / href / leaf', async () => {
+    const { mount } = await mountApp()
+
+    const first = captured?.match()
+    expect(first).toMatchObject({
+      kind: 'page',
+      path: '/',
+      pattern: '/',
+      href: '/',
+    })
+    expect(captured?.match()).toBe(first)
+
+    await act(async () => {
+      captured?.navigate('/events/:id', { params: { id: '7' }, search: { page: 2 }, hash: 'section' })
+    })
+    await waitFor(() => { expect(window.location.pathname).toBe('/events/7') })
+
+    const next = captured?.match()
+    expect(next).not.toBe(first)
+    expect(next).toMatchObject({
+      kind: 'page',
+      path: '/events/7',
+      pattern: '/events/:id',
+      href: '/events/7?page=2#section',
+      leaf: { path: '/events/:id' },
+    })
+    expect(captured?.match()).toBe(next)
 
     await act(async () => { await mount.unmount() })
   })

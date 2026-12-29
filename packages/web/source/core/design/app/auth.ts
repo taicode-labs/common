@@ -44,14 +44,15 @@ type AuthUses = readonly AuthUseModule[]
 /**
  * 应用级 auth 配置。
  *
- * 它是一份普通配置，不是 `defineService` 的产物：`create` 直接返回 `AuthService`，内核
- * 只在内部把它编译成固定名为 `auth` 的隐藏 service，用于依赖排序、初始化和释放。
+ * 它是应用固定槽位里的普通配置，不是 `defineService` 的产物：`create` 直接返回
+ * `AuthService`，内核只在内部把它编译成固定名为 `auth` 的隐藏 service，用于依赖排序、
+ * 初始化和释放。
  */
 export interface AuthConfig<
   Uses extends AuthUses = [],
   Env = object,
 > extends AuthServiceBinding {
-  /** auth 创建时读取的 store / client / service；依赖仍须登记在对应 layers 槽位 */
+  /** auth 创建时读取的 store / client / service；依赖仍须登记在对应 modules 槽位 */
   readonly uses?: Uses
   create(ctx: ServiceContextFor<Uses, Env>): AuthService | Promise<AuthService>
   init?(service: AuthService): void | Promise<void>
@@ -85,50 +86,50 @@ export function authModuleOf(config: AnyAuthConfig | undefined): AuthModule | un
   return module
 }
 
-/** 校验应用级 auth 配置；它不是模块，也不需要进入 `layers.services`。 */
+/** 校验应用级 auth 配置；它是 modules 的固定槽位，不进入 services。 */
 export function assertAuthConfig(auth: AnyAuthConfig | undefined): void {
   if (auth === undefined) return
   if (auth === null || typeof auth !== 'object') {
-    throw new Error('[web] defineApp 的 config.auth 必须是对象')
+    throw new Error('[web] defineApp 的 modules.auth 必须是对象')
   }
   if ('service' in auth) {
-    throw new Error('[web] defineApp 的 config.auth 不再接受 service：请直接用 uses + create 声明实现')
+    throw new Error('[web] defineApp 的 modules.auth 不再接受 service：请直接用 uses + create 声明实现')
   }
   if ('layer' in auth || 'name' in auth || 'kind' in auth) {
-    throw new Error('[web] defineApp 的 config.auth 不接受模块产物：请直接用 uses + create 声明实现')
+    throw new Error('[web] defineApp 的 modules.auth 不接受模块产物：请直接用 uses + create 声明实现')
   }
   if (typeof auth.create !== 'function') {
-    throw new Error('[web] defineApp 的 config.auth 缺少 create 函数')
+    throw new Error('[web] defineApp 的 modules.auth 缺少 create 函数')
   }
   if (auth.uses !== undefined && !Array.isArray(auth.uses)) {
-    throw new Error('[web] defineApp 的 config.auth.uses 必须是数组（没有依赖就省略）')
+    throw new Error('[web] defineApp 的 modules.auth.uses 必须是数组（没有依赖就省略）')
   }
   for (const module of auth.uses ?? []) {
     const definition = getModuleDefinition(module)
     if (definition.layer !== 'store' && definition.layer !== 'client' && definition.layer !== 'service') {
-      throw new Error(`[web] defineApp 的 config.auth.uses 不能引用 ${definition.layer} 模块 "${String(module?.name)}"`)
+      throw new Error(`[web] defineApp 的 modules.auth.uses 不能引用 ${definition.layer} 模块 "${String(module?.name)}"`)
     }
   }
   if (auth.init !== undefined && typeof auth.init !== 'function') {
-    throw new Error('[web] defineApp 的 config.auth.init 必须是函数')
+    throw new Error('[web] defineApp 的 modules.auth.init 必须是函数')
   }
   if (auth.dispose !== undefined && typeof auth.dispose !== 'function') {
-    throw new Error('[web] defineApp 的 config.auth.dispose 必须是函数')
+    throw new Error('[web] defineApp 的 modules.auth.dispose 必须是函数')
   }
   if (auth.onDenied !== undefined && typeof auth.onDenied !== 'function') {
-    throw new Error('[web] defineApp 的 config.auth.onDenied 必须是函数')
+    throw new Error('[web] defineApp 的 modules.auth.onDenied 必须是函数')
   }
   if (auth.onUnauthenticated !== undefined && typeof auth.onUnauthenticated !== 'function') {
-    throw new Error('[web] defineApp 的 config.auth.onUnauthenticated 必须是函数')
+    throw new Error('[web] defineApp 的 modules.auth.onUnauthenticated 必须是函数')
   }
   if (auth.autoSignin !== undefined && typeof auth.autoSignin !== 'boolean') {
-    throw new Error('[web] defineApp 的 config.auth.autoSignin 必须是布尔值')
+    throw new Error('[web] defineApp 的 modules.auth.autoSignin 必须是布尔值')
   }
   if (auth.strategy !== undefined && auth.strategy !== 'cache' && auth.strategy !== 'refresh') {
-    throw new Error(`[web] defineApp 的 config.auth.strategy 只能是 'cache' / 'refresh'，收到 "${String(auth.strategy)}"`)
+    throw new Error(`[web] defineApp 的 modules.auth.strategy 只能是 'cache' / 'refresh'，收到 "${String(auth.strategy)}"`)
   }
   if (auth.preload !== undefined && typeof auth.preload !== 'boolean') {
-    throw new Error('[web] defineApp 的 config.auth.preload 必须是布尔值')
+    throw new Error('[web] defineApp 的 modules.auth.preload 必须是布尔值')
   }
 }
 
@@ -161,7 +162,7 @@ function createAuthGuardWithPolicy(
 
       const auth = context.services.auth
       if (auth === undefined) {
-        throw new Error('[web] 权限守卫缺少内部 auth service：确认 config.auth 已通过 defineApp 装配')
+        throw new Error('[web] 权限守卫缺少内部 auth service：确认 modules.auth 已通过 defineApp 装配')
       }
 
       // 启动预加载已经拿到新快照；首次判定直接复用它，后续导航才按 refresh 强制更新。

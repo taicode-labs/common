@@ -19,16 +19,16 @@ afterEach(() => {
 
 const identity = { service: 'demo', title: 'Demo', version: '1.0.0' }
 
-function createServer(configs: Parameters<typeof defineServer>[0]['layers']['configs']) {
+function createServer(configs: Parameters<typeof defineServer>[0]['modules']['configs']) {
   return defineServer({
-    layers: {
+    modules: {
       stores: [],
       configs,
       services: [],
       routes: [],
     },
-    config: {
-      app: identity,
+    manifest: {
+      identity: identity,
     },
   })
 }

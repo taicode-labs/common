@@ -1,4 +1,4 @@
-import type { Access, AuthService } from '../../builtin/auth/index.js'
+import type { AuthService } from '../../builtin/auth/index.js'
 import type { ErrorRuntime } from '../../builtin/errors/index.js'
 import type { I18nConfig } from '../../builtin/i18n/index.js'
 import type { Platform } from '../../builtin/platform/index.js'
@@ -7,14 +7,13 @@ import type { AnyApp, AppEnv, AppServices } from '../app/define.js'
 import type { GuardTask, RequestContext } from './guard.js'
 import type { ViewOf } from '../unit/define.js'
 import type {
-  AppRoute,
+  RouteMatchBase,
   RouteHead,
   RouteMatchTrailEntry,
   RoutePlanNode,
   RouteSummary,
 } from './route.js'
-import type { SearchInput } from './search.js'
-import type { ComponentType, ReactElement, ReactNode } from 'react'
+import type { ReactElement } from 'react'
 
 /** 生成地址时的结构化参数：`path` 里对应的 `:name` / `:name?` 占位由 params 填充 */
 export interface HrefOptions {
@@ -33,7 +32,7 @@ export interface NavigateOptions extends HrefOptions {
 
 /** common 内置路由需要的最小能力；替换成其它引擎时保持这个形状即可 */
 export interface Router {
-  /** 无需参数即可导航的页面摘要，供 shell 生成导航 */
+  /** 无需参数即可导航的页面摘要，供布局与导航组件使用 */
   readonly routes: readonly RouteSummary[]
   /** 当前路径（不含 basepath、查询串与锚点） */
   current(): string
@@ -54,46 +53,26 @@ export interface Router {
 
 /**
  * `router.match()` 的视图：应用级查询，`params` 是完整 URL 参数（含祖先节点声明的参数），
- * 与 `RouteMatchOf` 的类型承诺一致。
+ * 与守卫拿到的 `RouteGuardMatch` 共用同一组基础字段。
  *
  * 它是只读查询，渲染期会被每帧调用，所以不抛错：叶子节点的 search 解析失败时
  * `search` 为 undefined，原因放在 `searchError` 里，由调用方决定怎么展示。
  */
-export interface RouteMatchView {
-  readonly path: string
-  readonly chain: readonly AppRoute[]
+export interface RouteMatchView extends RouteMatchBase {
   /** 根 → 叶子的完整路径与展示元数据，面包屑可直接消费 */
   readonly trail: readonly RouteMatchTrailEntry[]
   /** root → leaf 合并后的文档 head；页面说明从这里读取 */
   readonly head?: RouteHead
-  readonly meta: Readonly<Record<string, unknown>>
-  /** 链上合并后的权限表达式；未声明时为 undefined */
-  readonly access?: Access
-  /** 完整 URL 参数；节点自己只消费 `ownParamKeys` 的部分 */
-  readonly params: Readonly<Record<string, string | undefined>>
-  /** 原始 query；不经过叶子 schema，供面包屑等应用级消费者保留跨页上下文 */
-  readonly rawSearch: SearchInput
-  /** 叶子节点声明的 search 的解析结果；解析失败时为 undefined */
-  readonly search: unknown
   /** 叶子 search 解析失败时的错误；解析成功时不存在 */
   readonly searchError?: unknown
-  readonly hash: string
 }
-
-export interface ShellProps {
-  readonly router: Router
-  readonly children: ReactNode
-}
-
-/** 可选的应用外壳：布局、导航、全局 Provider 都放在这里，页面内容通过 children 传入 */
-export type Shell = ComponentType<ShellProps>
 
 /**
  * 路由组件能拿到的公开 core：应用级 env、路由器、service 映射、toast 与宿主平台。
  *
  * 泛型参数就是 `defineApp` 的产物：页面写 `useCore<typeof app>()`，env 与 services
  * 都从应用定义推导。`services` 的键来自 `defineApp` 的 `services` 槽位；模块层只开放
- * service，client 不暴露给页面。auth / errors 等内核运行态不在这里暴露，分别只通过
+ * service，client 不暴露给页面。auth / error 等内核状态不在这里暴露，分别只通过
  * `useAuth()` 与 `useAction` / `useErrorText` 消费。
  */
 export interface Core<App extends AnyApp = AnyApp> {
@@ -121,10 +100,9 @@ export interface RouterOptions {
   readonly plan: readonly RoutePlanNode[]
   readonly services: Readonly<Record<string, unknown>>
   readonly env: object
-  readonly shell?: Shell
   /** 应用级守卫；已归一化（函数形态统一成 `{ uses, run }`） */
   readonly guards?: readonly GuardTask[]
-  /** 应用级 auth service 与启动策略，由 `defineApp({ config: { auth } })` 注入 */
+  /** 应用级 auth service 与启动策略，由 `defineApp({ modules: { auth } })` 注入 */
   readonly auth?: AuthRuntime
   /** 语言包声明；不传时 `t(key, fallback)` 直接返回兜底文案 */
   readonly i18n?: I18nConfig
@@ -155,9 +133,6 @@ export interface AuthRuntime {
   /** 命中内置「需要登录」页时是否自动拉起登录弹窗；默认开启 */
   readonly autoSignin?: boolean
 }
-
-/** 装配器的 router 模块值：外壳要到 app 模块 create 时才知道，所以延后一步 */
-export type RouterFactory = (shell?: Shell) => RouterRuntime
 
 export interface RouterRuntime {
   readonly router: Router

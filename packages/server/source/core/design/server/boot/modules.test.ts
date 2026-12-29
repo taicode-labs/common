@@ -25,8 +25,8 @@ afterEach(() => {
 
 const identity = { service: 'demo', title: 'Demo', version: '1.0.0' }
 
-describe('config.auth 装配', () => {
-  it('config.auth 编译成内部 service，完整经过 create / init / dispose，并消费声明的 uses', async () => {
+describe('modules.auth 装配', () => {
+  it('modules.auth 编译成内部 service，完整经过 create / init / dispose，并消费声明的 uses', async () => {
     const events: string[] = []
     const settings = defineConfig({
       name: 'settings',
@@ -65,16 +65,16 @@ describe('config.auth 装配', () => {
       handler: (_request, ctx) => ({ user: ctx.user }),
     })
     const server = defineServer({
-      layers: {
+      modules: {
+        auth,
         stores: [],
         configs: [settings],
         clients: [profile],
         services: [],
         routes: [route],
       },
-      config: {
-        app: identity,
-        auth,
+      manifest: {
+        identity,
       },
     })
     const ts = await createTestServer(server)
@@ -99,16 +99,16 @@ describe('config.auth 装配', () => {
     ])
   })
 
-  it('默认 auth 保持 fail-closed，且只能有一个 config.auth', async () => {
+  it('默认 auth 保持 fail-closed，且只能有一个 modules.auth', async () => {
     const server = defineServer({
-      layers: {
+      modules: {
         stores: [],
         configs: [],
         services: [],
         routes: [],
       },
-      config: {
-        app: identity,
+      manifest: {
+        identity: identity,
       },
     })
     const ts = await createTestServer(server)
@@ -146,14 +146,14 @@ describe('可覆盖能力与保留名', () => {
       handler: async (_request, ctx) => ({ count: await ctx.services.limitProbe.hit() }),
     })
     const server = defineServer({
-      layers: {
+      modules: {
         stores: [customStore],
         configs: [],
         services: [limitProbe],
         routes: [probeRoute],
       },
-      config: {
-        app: identity,
+      manifest: {
+        identity: identity,
       },
     })
     const ts = await createTestServer(server)
@@ -169,7 +169,7 @@ describe('可覆盖能力与保留名', () => {
     }
   })
 
-  it('layers.services 不能保留 auth 名称；业务依赖不能绕过 config.auth', () => {
+  it('modules.services 不能保留 auth 名称；业务依赖不能绕过 modules.auth', () => {
     const authService = defineService({
       name: 'auth',
       create: () => ({
@@ -179,42 +179,42 @@ describe('可覆盖能力与保留名', () => {
     })
 
     expect(() => defineServer({
-      layers: {
+      modules: {
         stores: [],
         configs: [],
         services: [authService],
         routes: [],
       },
-      config: {
-        app: identity,
+      manifest: {
+        identity: identity,
       },
     })).toThrow(/不能声明名为 "auth" 的 service/)
   })
 
   it('能力单元不能直接写进层槽位，普通单元不能占用能力键', async () => {
     const withCapability = defineServer({
-      layers: {
+      modules: {
         stores: [rateLimit] as never,
         configs: [],
         services: [],
         routes: [],
       },
-      config: {
-        app: identity,
+      manifest: {
+        identity: identity,
       },
     })
     await expect(createTestServer(withCapability)).rejects.toThrow(/不能直接声明能力单元/)
 
     const impostor = defineStore({ name: 'rateLimit', create: () => ({}) })
     const withImpostor = defineServer({
-      layers: {
+      modules: {
         stores: [impostor],
         configs: [],
         services: [],
         routes: [],
       },
-      config: {
-        app: identity,
+      manifest: {
+        identity: identity,
       },
     })
     await expect(createTestServer(withImpostor)).rejects.toThrow(/保留的能力键/)
@@ -225,14 +225,14 @@ describe('可覆盖能力与保留名', () => {
     const second = defineStore({ name: 'rateLimitB', override: rateLimit, create: () => ({ hit: async () => ({ count: 1, resetAt: 0 }) }) })
 
     const server = defineServer({
-      layers: {
+      modules: {
         stores: [first, second],
         configs: [],
         services: [],
         routes: [],
       },
-      config: {
-        app: identity,
+      manifest: {
+        identity: identity,
       },
     })
     await expect(createTestServer(server)).rejects.toThrow(/被多个单元覆盖/)

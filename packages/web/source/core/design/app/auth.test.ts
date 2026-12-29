@@ -32,6 +32,8 @@ function createContext(
     match: {
       kind: 'page',
       path: '/reports',
+      pattern: '/reports',
+      href: '/reports',
       chain: [],
       leaf: {} as never,
       meta: {},

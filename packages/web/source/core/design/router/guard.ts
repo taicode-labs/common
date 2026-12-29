@@ -39,7 +39,7 @@ export interface GuardContext<Uses extends readonly ServiceModule[] = []> {
   readonly match: RouteGuardMatch
   readonly services: ViewOf<Uses, 'service'>
   /**
-   * 应用级 `config.auth` 的同一实例。
+   * 应用级 `modules.auth` 的同一实例。
    *
    * 业务守卫需要做初始化、游客态或入口分流时直接读取这份登录态，不要另建一个
    * `account` / `session` service 复制用户与权限快照。没有配置 auth 时省略。

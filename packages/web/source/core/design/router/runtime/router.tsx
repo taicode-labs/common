@@ -7,7 +7,7 @@ import {
   createRouter,
   useRouterState,
 } from '@tanstack/react-router'
-import { createContext, createElement, useContext, useEffect, useSyncExternalStore } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 
 import { Toaster as StandardToaster } from '../../../../ui/sonner.js'
@@ -42,16 +42,17 @@ import {
 import type { LogEntry } from '../../../builtin/logger/index.js'
 import type {
   HrefOptions,
+  RouteMatchView,
   Router,
   RouterOptions,
   RouterRuntime,
-  Shell,
 } from '../define.js'
 import type {
   CompiledRouteNode,
   RouteStaticData,
 } from './compile.js'
 import type {
+  AppTreePageRoute,
   AppPageRoute,
   RouteMatchTrailEntry,
   RouteHead,
@@ -62,13 +63,6 @@ import type { SearchInput, SearchSchema } from '../search.js'
 import type { AnyRouter } from '@tanstack/react-router'
 import type { ReactElement } from 'react'
 import type { RuntimeCore } from './context.js'
-
-interface RootConfig {
-  readonly router: Router
-  readonly shell?: Shell
-}
-
-const RootConfigContext = createContext<RootConfig | null>(null)
 
 /**
  * 首次提交信号：effect 依赖 `onCommit`，HMR 换 handle 后新回调会重新触发。
@@ -150,12 +144,9 @@ function ErrorLogDock(): ReactElement | null {
   )
 }
 
-/** 根视图：外壳包住路由出口；外壳为空时直接渲染出口 */
-function RootShellView(): ReactElement {
-  const config = useContext(RootConfigContext)
-  if (config === null) throw new Error('[web] 根视图缺少应用上下文')
-  if (config.shell === undefined) return <Outlet />
-  return createElement(config.shell, { router: config.router, children: createElement(Outlet) })
+/** 根视图只负责渲染匹配到的路由出口；布局由路由树中的布局节点承担 */
+function RootOutletView(): ReactElement {
+  return <Outlet />
 }
 
 /** 未匹配路径由根路由接管：用内核内置 404 */
@@ -208,8 +199,8 @@ interface HeadMetaEntry {
 /**
  * root → leaf 合并 `head`。
  *
- * 路由 `title` 是导航/外壳文案，不自动写入 `document.title`；只有显式声明的
- * `head.title` 才接管浏览器标题。应用需要本地化标题时，由 shell 根据命中的
+ * 路由 `title` 是导航/布局文案，不自动写入 `document.title`；只有显式声明的
+ * `head.title` 才接管浏览器标题。应用需要本地化标题时，由布局组件根据命中的
  * `route.title` 自行设置。
  */
 function resolveHead(leaf: CompiledRouteNode): RouteHead {
@@ -250,17 +241,18 @@ function syncDocumentHead(engine: AnyRouter): void {
 }
 
 /** 当前命中：应用级视图，参数取完整 URL 参数，search 失败不抛 */
-function readMatch(engine: AnyRouter): import('../define.js').RouteMatchView | undefined {
+function readMatch(engine: AnyRouter): RouteMatchView | undefined {
   const matches = engine.state.matches
   const leaf = matches[matches.length - 1]
   if (leaf === undefined) return undefined
   const compiled = (leaf.staticData as RouteStaticData | undefined)?.node
   if (compiled === undefined || compiled.plan.kind !== 'page') return undefined
+  const location = engine.state.location
   const params = (leaf as { readonly params: Readonly<Record<string, unknown>> }).params
   let search: unknown
   let searchError: unknown
   try {
-    search = parseSearch(compiled.search, engine.state.location.searchStr)
+    search = parseSearch(compiled.search, location.searchStr)
   } catch (error) {
     searchError = error
   }
@@ -276,7 +268,7 @@ function readMatch(engine: AnyRouter): import('../define.js').RouteMatchView | u
     try {
       nodeSearch = parseSearch(
         (node.plan.route as { readonly search?: SearchSchema<unknown> }).search,
-        engine.state.location.searchStr,
+        location.searchStr,
       )
     } catch {
       nodeSearch = undefined
@@ -297,17 +289,67 @@ function readMatch(engine: AnyRouter): import('../define.js').RouteMatchView | u
     }
   })
   return {
-    path: engine.state.location.pathname,
+    kind: 'page',
+    path: location.pathname,
+    pattern: compiled.plan.fullPath,
+    href: location.href,
     chain: compiled.plan.chain,
+    leaf: compiled.plan.route as AppTreePageRoute,
     trail,
     head: resolveHead(compiled),
-    meta: compiled.plan.meta as Readonly<Record<string, unknown>>,
+    meta: compiled.plan.meta,
     ...(compiled.plan.access === undefined ? {} : { access: compiled.plan.access }),
     params: allParams(params),
-    rawSearch: parseQuery(engine.state.location.searchStr),
+    rawSearch: parseQuery(location.searchStr),
     search,
     ...(searchError === undefined ? {} : { searchError }),
-    hash: engine.state.location.hash,
+    hash: location.hash,
+  }
+}
+
+function sameMatchInputs(
+  current: readonly unknown[],
+  previous: readonly unknown[],
+  previousLoaderData: readonly unknown[],
+): boolean {
+  if (current.length !== previous.length) return false
+  for (let index = 0; index < current.length; index += 1) {
+    if (current[index] !== previous[index]) return false
+    if ((current[index] as { readonly loaderData?: unknown }).loaderData !== previousLoaderData[index]) return false
+  }
+  return true
+}
+
+/**
+ * 缓存当前 match 快照：同一 URL 与匹配输入下返回同一引用，能够直接交给
+ * `useSyncExternalStore`；地址、匹配对象或 loader 数据变化时才重建。
+ */
+function createMatchReader(engine: AnyRouter): () => RouteMatchView | undefined {
+  let initialized = false
+  let cachedHref: string | undefined
+  let cachedMatches: readonly unknown[] | undefined
+  let cachedLoaderData: readonly unknown[] | undefined
+  let cachedMatch: RouteMatchView | undefined
+
+  return () => {
+    const matches = engine.state.matches as readonly unknown[]
+    const href = engine.state.location.href
+    if (
+      initialized
+      && href === cachedHref
+      && cachedMatches !== undefined
+      && cachedLoaderData !== undefined
+      && sameMatchInputs(matches, cachedMatches, cachedLoaderData)
+    ) {
+      return cachedMatch
+    }
+
+    cachedHref = href
+    cachedMatches = [...matches]
+    cachedLoaderData = matches.map((match) => (match as { readonly loaderData?: unknown }).loaderData)
+    cachedMatch = readMatch(engine)
+    initialized = true
+    return cachedMatch
   }
 }
 
@@ -380,7 +422,7 @@ export function createRouterRuntime(options: RouterOptions): RouterRuntime {
   const platform = options.platform ?? browserPlatform
 
   const rootRoute = createRootRoute({
-    component: RootShellView,
+    component: RootOutletView,
     // 应用级兜底：链上没有任何 `error` 声明时，错误一路冒到这里
     errorComponent: RootErrorView,
     notFoundComponent: RootNotFoundView,
@@ -466,7 +508,7 @@ export function createRouterRuntime(options: RouterOptions): RouterRuntime {
   const router: Router = {
     routes: summaries,
     current: () => engine.state.location.pathname,
-    match: () => readMatch(engine),
+    match: createMatchReader(engine),
     subscribe(listener) {
       listeners.add(listener)
       return () => { listeners.delete(listener) }
@@ -504,7 +546,7 @@ export function createRouterRuntime(options: RouterOptions): RouterRuntime {
     platform,
   }
   const hasSignin = core.auth?.signin !== undefined && core.auth.signin !== null
-  // 标准应用的公共细节由内核挂一次，应用不参与配置：主题与语言在最外层（页面、外壳、
+  // 标准应用的公共细节由内核挂一次，应用不参与配置：主题与语言在最外层（页面、布局、
   // 错误页、Toaster 都能用），Toaster 挂在路由树旁边并跟随主题。输入确认与票据登录
   // 也是应用级交互，由根视图挂载；业务只调用 hook，不再重复包 Provider 或渲染弹窗。
   const element = (
@@ -512,23 +554,21 @@ export function createRouterRuntime(options: RouterOptions): RouterRuntime {
       <I18nProvider config={options.i18n} platform={platform} onLocaleChange={errors.setLocale}>
         <ColorThemeProvider platform={platform}>
           <ThemeProvider platform={platform}>
-            <RootConfigContext.Provider value={{ router, shell: options.shell }}>
-              {/* 首次提交后触发 ready；SSR 没有 effect，ready 不会在服务端执行 */}
-              <FirstCommitSignal onCommit={options.onFirstCommit} />
-              {/* 整个应用（外壳、路由出口、Toaster 所在层）也在内核边界内：渲染错误由
-                  内置兜底页接管，业务不需要自己包 Provider 或错误边界。 */}
-              <ErrorBoundary
-                onError={(error) => { logger.error('应用渲染失败', error) }}
-                fallback={(error) => <RootErrorView error={error} />}
-              >
-                <InputConfirmProvider>
-                  <RouterProvider router={engine as never} />
-                  <DefaultToaster />
-                  {hasSignin && <SigninDialog />}
-                </InputConfirmProvider>
-              </ErrorBoundary>
-              <ErrorLogDock />
-            </RootConfigContext.Provider>
+            {/* 首次提交后触发 ready；SSR 没有 effect，ready 不会在服务端执行 */}
+            <FirstCommitSignal onCommit={options.onFirstCommit} />
+            {/* 整个应用（布局、路由出口、Toaster 所在层）也在内核边界内：渲染错误由
+                内置兜底页接管，业务不需要自己包 Provider 或错误边界。 */}
+            <ErrorBoundary
+              onError={(error) => { logger.error('应用渲染失败', error) }}
+              fallback={(error) => <RootErrorView error={error} />}
+            >
+              <InputConfirmProvider>
+                <RouterProvider router={engine as never} />
+                <DefaultToaster />
+                {hasSignin && <SigninDialog />}
+              </InputConfirmProvider>
+            </ErrorBoundary>
+            <ErrorLogDock />
           </ThemeProvider>
         </ColorThemeProvider>
       </I18nProvider>

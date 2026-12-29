@@ -10,7 +10,7 @@
 core/
   design/
     app/
-      define.ts        应用层与配置声明
+      define.ts        modules / runtime 声明
       auth.ts          auth 配置契约与权限守卫
       boot/
         graph.ts       模块闭包、组合根与 ctx 准备
@@ -26,7 +26,7 @@ core/
       search.ts        查询参数 schema
       guard.ts         应用级守卫
       url.ts           URL 纯函数
-      define.ts        router / core / shell 契约
+      define.ts        router / core 契约
       runtime/
         context.tsx    React core context 与 hooks
         compile.tsx    路由树编译、loader 与守卫执行
@@ -46,17 +46,17 @@ core/
 
 - `DefaultAuthService` 同时持有用户/权限快照与可选 `DefaultSigninService`，统一处理缓存、并发加载、
   刷新、登出重置和登录成功后的快照更新。
-- `defineApp({ config: { auth } })` 直接声明 `uses` / `create` / `init` / `dispose`；内核只在内部
+- `defineApp({ modules: { auth } })` 直接声明 `uses` / `create` / `init` / `dispose`；内核只在内部
   编译成隐藏 service，自动预加载后注入 core context；
   `useAuth()`、`usePermissions()`、`PermissionGuard`、路由守卫和侧栏菜单
   都消费这个实例。
 - 权限表达式统一为 `Access`：`'public'`、`'authenticated'`、`service:operationId`、
   数组（AND）或 `{ anyOf }`（OR）。路由用一等字段 `access` 声明，链上按 AND 叠加。
 - `auth.authorize(access)` 统一返回 `allowed` / `unauthenticated` / `denied`。
-  `config.auth` 配置了 `onUnauthenticated` / `onDenied` 就按业务去向跳转；省略时由
+  `modules.auth` 配置了 `onUnauthenticated` / `onDenied` 就按业务去向跳转；省略时由
   内核在命中位置渲染内置
-  的「需要登录」/「无权限」页（保留外壳、不执行被拦截页面的 loader）。
-- 内置「需要登录」页在配置了 `auth.signin` 时自动拉起票据登录（`config.auth` 的
+  的「需要登录」/「无权限」页（保留布局、不执行被拦截页面的 loader）。
+- 内置「需要登录」页在配置了 `auth.signin` 时自动拉起票据登录（`modules.auth` 的
   `autoSignin` 默认开启，可关闭），登录成功后自动重试被拦截的路由；用户取消后不会反复弹出，
   可点页面上的「立即登录」重试。
 - `PermissionGuard` 负责页面内的权限边界：默认隐藏，`mode="disable"` 改为禁用子元素；
@@ -76,7 +76,7 @@ import {
 } from '@taicode/common-web/core'
 ```
 
-`app.ts` 只负责分散声明的集中组装：client / service / route 与 auth / i18n / errors / shell
-分别由职责文件或目录导出，组合根逐项 import 后填入 `layers` / `config`。auth 实现放在独立文件，
+`app.ts` 只负责分散声明的集中组装：auth / client / service / route / guard 与 i18n / error
+分别由职责文件或目录导出，组合根逐项 import 后填入 `modules` / `runtime`。auth 实现放在独立文件，
 以普通 `AuthConfig` 对象导出；不要在 `defineApp` 调用处直接编写业务实现，也不要再包一层导出
-整份 `layers` 或 `config` 的聚合模块。
+整份 `modules` 或 `runtime` 的聚合模块。

@@ -4,20 +4,20 @@
 
 ## 内核负责什么
 
-`defineApp({ layers, config })` 声明应用，`startApp` / `mountApp` / `renderApp` 在执行时显式注入平台；内核负责：
+`defineApp({ modules, runtime })` 声明应用，`startApp` / `mountApp` / `renderApp` 在执行时显式注入平台；内核负责：
 
 - store / client / service 模块依赖图、实例注入、生命周期、释放与 HMR 更新；
 - 路由树、typed search、loader、head、应用级 guard 和导航；
 - 应用级 auth、permission、错误策略、toast、主题、i18n、日志和平台注入；
-- 将上述能力通过 `core` API 提供给 shell、页面和组件。
+- 将上述能力通过 `core` API 提供给布局路由、页面和组件。
 
-业务应用负责 clients、services、routes、shell、导航数据、领域模型和页面适配。路由库负责匹配与 history，但 URL 解析、序列化、guard 和导航语义由内核契约决定，不跟随第三方库默认值漂移。
+业务应用负责 clients、services、routes、导航数据、领域模型和页面适配。全局布局写成根布局路由。路由库负责匹配与 history，但 URL 解析、序列化、guard 和导航语义由内核契约决定，不跟随第三方库默认值漂移。
 
 不新增 `ServiceProvider`、服务注册表、`useService`、`useLocalService` 或另一套状态容器。模块图是 service 实例的唯一来源。
 
-组合根只做装配，原则是**分散声明、集中组装**：`app.ts` 逐项 import 职责文件或目录导出的 client / service / route 与 auth / i18n / errors / shell，再把它们直接填进 `layers` / `config`。禁止内联实现，也禁止让另一个模块统一导出整份 `layers`、`config` 或 `appConfig` 再整体转交；否则依赖、顺序和所有权都会被藏在聚合层后面。
+组合根只做装配，原则是**分散声明、集中组装**：`app.ts` 逐项 import 职责文件或目录导出的 auth / client / service / route / guard 与 i18n / error，再把它们直接填进 `modules` / `runtime`。禁止内联实现，也禁止让另一个模块统一导出整份 `modules` 或 `runtime` 再整体转交；否则依赖、顺序和所有权都会被藏在聚合层后面。
 
-`config` 不是模块工厂注册表，也不是单个 `config.ts` 的专利：`auth`、`i18n`、`errors` 等每个选项都由自己的职责文件导出普通对象，组合根再登记。`config.auth` 直接写 `{ uses?, create, init?, dispose? }`，`config.i18n` 直接是语言配置，`config.errors.catalog` 直接是错误目录。不要恢复 `defineAuthService` / `defineI18n` / `defineErrorCatalog` 工厂；内核需要依赖或生命周期时，在内部编译 auth 配置。
+`modules` 放可组合的应用组成：`auth` 是框架固定认领的槽位，直接写 `{ uses?, create, init?, dispose? }`，不能写成名为 `auth` 的普通 service；store / client / service 槽位既接受单个模块，也接受有序数组；`routes` / `guards` 同样支持单值或数组。`runtime` 只放内核消费的跨模块设施：`i18n` 直接是语言配置，`error`（单数）直接是错误目录与策略。不要恢复 `defineAuthService` / `defineI18n` / `defineErrorCatalog` 工厂。
 
 ## 模块分层
 
@@ -27,7 +27,7 @@
 | `client` | 外部 HTTP/API 适配、SDK 绑定、base URL、错误转换 | store | 业务组件直接 import 生成的 SDK；使用全局 `fetch` |
 | `service` | 跨页面业务状态、缓存、请求编排和领域动作 | store、client、其他 service | 把 Toast、路由跳转或 React 组件状态放进 service |
 | route | 页面组合、URL 输入、loader、权限和导航 | 由内核注入节点数据和 core | 把 route 当模块；组件里自行重建 path/search 契约 |
-| app / kernel | 组合根、guard、shell、标准横切能力 | 上述模块 | 业务重复挂 Provider、Toaster、主题、i18n 或登录弹窗 |
+| app / kernel | 组合根、guard、根布局路由、标准横切能力 | 上述模块 | 业务重复挂 Provider、Toaster、主题、i18n 或登录弹窗 |
 
 store 是可选层。只有一处读写时直接使用注入的 `platform.storage`；需要跨页面共享、前缀、TTL 或命名规范时再封装 store。client 也是可选层，但访问网络时必须经过它。
 
@@ -75,7 +75,7 @@ store 是可选层。只有一处读写时直接使用注入的 `platform.storag
 
 ## Guard、认证与权限
 
-guard 是**应用级**声明，在 `defineApp({ layers: { guards } })` 注册一次，每次导航按顺序执行。路由节点只声明 `meta` 与 `access`，不挂 guard 函数。这样新增路由不会因为忘记挂守卫而漏权。
+guard 是**应用级**声明，在 `defineApp({ modules: { guards } })` 注册一次，每次导航按顺序执行。路由节点只声明 `meta` 与 `access`，不挂 guard 函数。这样新增路由不会因为忘记挂守卫而漏权。
 
 导航顺序固定：
 
@@ -88,7 +88,7 @@ guard 是**应用级**声明，在 `defineApp({ layers: { guards } })` 注册一
 - guard 只处理导航级轻逻辑；需要页面数据的检查留给 loader 或 service，不能把业务取数堆进 guard。
 - 新导航会中止上一次 guard 的 `signal`；旧结果不能提交。同一位置重复回调由内核去重。
 - `access` 是权限的一等字段，支持 `public`、`authenticated`、`service:operationId`、AND 数组和 `{ anyOf }`。父子链按 AND 叠加，子路由不能关闭父级限制。
-- 登录态、当前用户和权限快照统一由 `defineApp({ config: { auth } })` 声明、内部编译的 `AuthService` 持有；实现经 `uses` 声明依赖，guard、菜单、`PermissionGuard` 和按钮都调用同一个 `authorize()` / `allows()`。
+- 登录态、当前用户和权限快照统一由 `defineApp({ modules: { auth } })` 声明、内部编译的 `AuthService` 持有；实现经 `uses` 声明依赖，guard、菜单、`PermissionGuard` 和按钮都调用同一个 `authorize()` / `allows()`。
 - 未认证进入配置的登录恢复或内核登录页；无权限进入拒绝页。loader 不应在权限拒绝前执行。
 - auth 初始化完成前不能重定向为未登录，也不能闪现受保护 UI。登出、身份或租户切换时清空用户、权限与范围缓存。
 - SSR 时鉴权会读取 `request` 和 cookie；`server: 'skip'` 只适用于纯浏览器逻辑，不能承担鉴权。
@@ -143,7 +143,7 @@ interface StateSource<State> {
 
 ### 应用级错误策略
 
-路由渲染错误依次走本节点 `error` -> 最近祖先 `error` -> 内核兜底页。业务错误由 `defineApp({ config: { errors } })` 的普通对象声明目录和跨页面例外：`ErrorCatalog` 提供稳定错误码文案，`ErrorPolicy` 只接收原始 `error` 与 `source`，并同步返回一个决定；执行始终由内核完成，不使用配置工厂。
+路由渲染错误依次走本节点 `error` -> 最近祖先 `error` -> 内核兜底页。业务错误由 `defineApp({ runtime: { error } })` 的普通对象声明目录和跨页面例外：`ErrorCatalog` 提供稳定错误码文案，`ErrorPolicy` 只接收原始 `error` 与 `source`，并同步返回一个决定；执行始终由内核完成，不使用配置工厂。
 
 - policy 返回 `void` 时走默认消费：`global` 自动 toast，`inline` / `route` / `silent` 不自动 toast；
 - 返回 `{ type: 'navigate' }` 时由内核 router 跳转，不直接操作 `window.location`；
@@ -184,5 +184,5 @@ common-web 拥有视觉与交互规范，业务项目只做领域适配：
 - guard/auth/permission 是否来自同一个 auth service 和 `service:operationId` 键？
 - 首次加载、空、错、无权限、提交、失败恢复和窄屏交互是否完整？
 - 是否复用 common 的视觉 token、表面和组件；组件文案是否可翻译？
-- 组合根是否只做 import 与登记，auth/i18n/errors 是否都是普通配置且没有内联业务？
+- 组合根是否只做 import 与登记，auth/i18n/error 是否都是普通声明且没有内联业务？
 - 是否完成生成物检查、typecheck/test/build 与真实浏览器关键路径验证？

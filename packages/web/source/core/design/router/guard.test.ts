@@ -80,7 +80,7 @@ describe('defineApp guards', () => {
 
   it('接受函数形态和带 uses 的 defineGuard', () => {
     expect(() => defineApp({
-      layers: {
+      modules: {
         guards: [() => undefined, defineGuard({ uses: [counter], run: () => undefined })],
         services: [counter],
         routes,
@@ -88,26 +88,26 @@ describe('defineApp guards', () => {
     })).not.toThrow()
   })
 
-  it('guards 必须是数组', () => {
+  it('guards 接受单值或数组，非法值仍拒绝', () => {
     expect(() => defineApp({
-      layers: {
+      modules: {
         guards: 'nope' as never,
         routes,
       },
     }))
-      .toThrow('guards 必须是数组')
+      .toThrow('守卫必须是函数或 defineGuard 的产物')
   })
 
   it('每一项必须是函数或 defineGuard 的产物，且要有 run', () => {
     expect(() => defineApp({
-      layers: {
+      modules: {
         guards: [42] as never,
         routes,
       },
     }))
       .toThrow('守卫必须是函数或 defineGuard 的产物，收到 number')
     expect(() => defineApp({
-      layers: {
+      modules: {
         guards: [{}] as never,
         routes,
       },
@@ -118,7 +118,7 @@ describe('defineApp guards', () => {
   it('uses 只接受 service 模块', () => {
     const client = { layer: 'client', name: 'http' } as never
     expect(() => defineApp({
-      layers: {
+      modules: {
         guards: [defineGuard({ uses: [client], run: () => undefined })],
         routes,
       },
@@ -130,7 +130,7 @@ describe('defineApp guards', () => {
     expect(() => defineGuard({ run: () => undefined, server: 'always' } as never))
       .toThrow("defineGuard 的 server 只能是 'run' / 'skip'")
     expect(() => defineApp({
-      layers: {
+      modules: {
         guards: [{ run: () => undefined, server: 'always' }] as never,
         routes,
       },

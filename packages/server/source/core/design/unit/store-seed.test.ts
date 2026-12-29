@@ -77,14 +77,14 @@ describe('defineStoreSeed', () => {
       seeds: [{ name: 'fake', load: () => {} }] as never,
     })
     const server = defineServer({
-      layers: {
+      modules: {
         stores: [memory],
         configs: [],
         services: [],
         routes: [],
       },
-      config: {
-        app: identity,
+      manifest: {
+        identity: identity,
       },
     })
 
@@ -124,14 +124,14 @@ describe('store seeds', () => {
     })
 
     const server = defineServer({
-      layers: {
+      modules: {
         stores: [memory],
         configs: [],
         services: [],
         routes: [],
       },
-      config: {
-        app: identity,
+      manifest: {
+        identity: identity,
       },
     })
     const ts = await createTestServer(server)
@@ -169,14 +169,14 @@ describe('store seeds', () => {
     })
 
     const server = defineServer({
-      layers: {
+      modules: {
         stores: [users, roles],
         configs: [],
         services: [],
         routes: [],
       },
-      config: {
-        app: identity,
+      manifest: {
+        identity: identity,
       },
     })
     const ts = await createTestServer(server)
@@ -200,14 +200,14 @@ describe('store seeds', () => {
       seeds: [seed('dup', () => {})],
     })
     const server = defineServer({
-      layers: {
+      modules: {
         stores: [first, second],
         configs: [],
         services: [],
         routes: [],
       },
-      config: {
-        app: identity,
+      manifest: {
+        identity: identity,
       },
     })
 
@@ -221,14 +221,14 @@ describe('store seeds', () => {
       seeds: [seed('orphan', () => {}, ['missing'])],
     })
     const server = defineServer({
-      layers: {
+      modules: {
         stores: [memory],
         configs: [],
         services: [],
         routes: [],
       },
-      config: {
-        app: identity,
+      manifest: {
+        identity: identity,
       },
     })
 
@@ -242,14 +242,14 @@ describe('store seeds', () => {
       seeds: [seed('a', () => {}, ['b']), seed('b', () => {}, ['a'])],
     })
     const server = defineServer({
-      layers: {
+      modules: {
         stores: [memory],
         configs: [],
         services: [],
         routes: [],
       },
-      config: {
-        app: identity,
+      manifest: {
+        identity: identity,
       },
     })
 
@@ -271,14 +271,14 @@ describe('store seeds', () => {
       ],
     })
     const server = defineServer({
-      layers: {
+      modules: {
         stores: [memory],
         configs: [],
         services: [],
         routes: [],
       },
-      config: {
-        app: identity,
+      manifest: {
+        identity: identity,
       },
     })
 
@@ -305,14 +305,14 @@ describe('store seeds', () => {
       ],
     })
     const server = defineServer({
-      layers: {
+      modules: {
         stores: [memory],
         configs: [],
         services: [],
         routes: [],
       },
-      config: {
-        app: identity,
+      manifest: {
+        identity: identity,
       },
     })
     const ts = await createTestServer(server)
@@ -352,14 +352,14 @@ describe('store seeds', () => {
       ],
     })
     const server = defineServer({
-      layers: {
+      modules: {
         stores: [memory],
         configs: [],
         services: [],
         routes: [],
       },
-      config: {
-        app: identity,
+      manifest: {
+        identity: identity,
       },
     })
     const ts = await createTestServer(server)
@@ -415,14 +415,14 @@ describe('store seeds', () => {
       ],
     })
     const server = defineServer({
-      layers: {
+      modules: {
         stores: [wiped, kept],
         configs: [],
         services: [],
         routes: [],
       },
-      config: {
-        app: identity,
+      manifest: {
+        identity: identity,
       },
     })
     const ts = await createTestServer(server)
@@ -459,14 +459,14 @@ describe('store seeds', () => {
       },
     })
     const server = defineServer({
-      layers: {
+      modules: {
         stores: [broken, afterStore],
         configs: [],
         services: [],
         routes: [],
       },
-      config: {
-        app: identity,
+      manifest: {
+        identity: identity,
       },
     })
     const ts = await createTestServer(server)
@@ -513,14 +513,14 @@ describe('store seeds', () => {
       ],
     })
     const server = defineServer({
-      layers: {
+      modules: {
         stores: [memory],
         configs: [],
         services: [],
         routes: [],
       },
-      config: {
-        app: identity,
+      manifest: {
+        identity: identity,
       },
     })
     const ts = await createTestServer(server)
@@ -557,14 +557,14 @@ describe('store seeds', () => {
       ],
     })
     const server = defineServer({
-      layers: {
+      modules: {
         stores: [memory],
         configs: [],
         services: [],
         routes: [],
       },
-      config: {
-        app: identity,
+      manifest: {
+        identity: identity,
       },
     })
 
@@ -602,14 +602,14 @@ describe('store seeds', () => {
       ],
     })
     const server = defineServer({
-      layers: {
+      modules: {
         stores: [memory],
         configs: [],
         services: [],
         routes: [],
       },
-      config: {
-        app: identity,
+      manifest: {
+        identity: identity,
       },
     })
 
@@ -639,14 +639,14 @@ describe('store seeds', () => {
       ],
     })
     const server = defineServer({
-      layers: {
+      modules: {
         stores: [memory],
         configs: [],
         services: [],
         routes: [],
       },
-      config: {
-        app: identity,
+      manifest: {
+        identity: identity,
       },
     })
 
@@ -679,14 +679,14 @@ describe('store seeds', () => {
       create: (ctx) => ({ count: ctx.stores.memory.items.length }),
     })
     const server = defineServer({
-      layers: {
+      modules: {
         stores: [memory],
         configs: [metrics],
         services: [],
         routes: [],
       },
-      config: {
-        app: identity,
+      manifest: {
+        identity: identity,
       },
     })
     const ts = await createTestServer(server)
@@ -700,14 +700,14 @@ describe('store seeds', () => {
 
   it('没有 seeds 时行为不变', async () => {
     const server = defineServer({
-      layers: {
+      modules: {
         stores: [defineMemory()],
         configs: [],
         services: [],
         routes: [],
       },
-      config: {
-        app: identity,
+      manifest: {
+        identity: identity,
       },
     })
     const ts = await createTestServer(server)
@@ -752,14 +752,14 @@ describe('startServer 的环境过滤', () => {
       ],
     })
     const server = defineServer({
-      layers: {
+      modules: {
         stores: [memory],
         configs: [],
         services: [],
         routes: [],
       },
-      config: {
-        app: identity,
+      manifest: {
+        identity: identity,
       },
     })
 

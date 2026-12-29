@@ -25,77 +25,83 @@ import type { AnyAuthConfig } from './auth.js'
  */
 export type RouterRoleDefinition = Omit<PermissionRoleDefinition, 'key'> & { readonly key: RouterRoleKey }
 
-/** 服务级配置：身份与角色目录，不参与模块依赖分层。 */
-interface ServerConfig {
+/** 服务稳定声明：身份与角色目录，不参与模块依赖分层。 */
+export interface ServerManifest {
   /** 身份块：日志标签、OpenAPI info、`/system/info`、权限前缀 */
-  readonly app: AppIdentity
+  readonly identity: AppIdentity
   /** 服务级角色声明（只在这里声明一次，路由上只写 key 引用） */
   readonly roles?: readonly RouterRoleDefinition[]
-  /**
-   * 鉴权实现：直接声明依赖、创建与生命周期，不经过 `defineService`。
-   *
-   * 内核只在内部把它编译成固定名为 `auth` 的隐藏 service，交给内置 auth 插件消费。省略时
-   * 使用 fail-closed 默认实现。业务实现应留在独立模块文件，组合根只登记配置。
-   */
-  readonly auth?: AnyAuthConfig
 }
 
-/** 服务依赖层：位置越靠前越底层。 */
-interface ServerLayers<
-  Stores extends readonly StoreUnit[] = readonly StoreUnit[],
-  Configs extends readonly ConfigUnit[] = readonly ConfigUnit[],
-  Clients extends readonly ClientUnit[] = readonly ClientUnit[],
-  Services extends readonly ServiceUnit[] = readonly ServiceUnit[],
+/** 外部槽位既接受单值，也接受有序数组；内核统一归一成数组。 */
+export type ModuleSlot<T> = T | readonly T[]
+
+type SlotItems<Slot> = Slot extends readonly unknown[]
+  ? Slot
+  : Slot extends undefined
+    ? readonly []
+    : readonly [Slot]
+
+/** 服务模块：依赖层 + 固定契约。 */
+export interface ServerModules<
+  Stores extends ModuleSlot<StoreUnit> | undefined = readonly StoreUnit[],
+  Configs extends ModuleSlot<ConfigUnit> | undefined = readonly ConfigUnit[],
+  Clients extends ModuleSlot<ClientUnit> | undefined = readonly ClientUnit[],
+  Services extends ModuleSlot<ServiceUnit> | undefined = readonly ServiceUnit[],
 > {
-  readonly stores: Stores
-  readonly configs: Configs
+  /** 固定鉴权契约：最多一个，框架会把它编译成内部隐藏 service */
+  readonly auth?: AnyAuthConfig
+  readonly stores?: Stores
+  readonly configs?: Configs
   readonly clients?: Clients
-  readonly services: Services
+  readonly services?: Services
   /** 唯一的路由面：一条 `defineRouter` 就是一条路由 */
-  readonly routes: readonly AnyRouter[]
+  readonly routes?: ModuleSlot<AnyRouter>
   /**
    * Fastify 逃生口：只挂钩子 / 装饰器 / `onReady`，**不得注册路由**。
    *
    * 有序数组，**数组位置即执行序**（与单元数组同一取向）；每一项都必须是
    * `definePlugin` 的产物。插件自己用 `uses` 声明依赖，`ctx` 只出现声明过的单元。
    */
-  readonly plugins?: readonly AnyPlugin[]
-  /**
-   * 业务自定义生命周期阶段：`setup` 在 `ready` / 基线任务 / seed 之后执行，`teardown`
-   * 在单元释放之前执行。阶段只拿到「层 + 视图键 + 构造后的值」，按声明序串行。
-   */
-  readonly lifecycles?: readonly ServerLifecyclePhase[]
+  readonly plugins?: ModuleSlot<AnyPlugin>
 }
 
-/** 一份服务定义：层决定依赖关系，配置只描述跨层行为。 */
+/** 一份服务定义：manifest 描述服务，modules 描述组合。 */
 export interface ServerDefinition<
+  Stores extends ModuleSlot<StoreUnit> | undefined = readonly StoreUnit[],
+  Configs extends ModuleSlot<ConfigUnit> | undefined = readonly ConfigUnit[],
+  Clients extends ModuleSlot<ClientUnit> | undefined = readonly ClientUnit[],
+  Services extends ModuleSlot<ServiceUnit> | undefined = readonly ServiceUnit[],
+> {
+  readonly manifest: ServerManifest
+  readonly modules: ServerModules<Stores, Configs, Clients, Services>
+}
+
+/** 归一后的服务模块：所有槽位都已经是数组。 */
+export interface NormalizedServerModules<
   Stores extends readonly StoreUnit[] = readonly StoreUnit[],
   Configs extends readonly ConfigUnit[] = readonly ConfigUnit[],
   Clients extends readonly ClientUnit[] = readonly ClientUnit[],
   Services extends readonly ServiceUnit[] = readonly ServiceUnit[],
 > {
-  readonly layers: ServerLayers<Stores, Configs, Clients, Services>
-  readonly config: ServerConfig
+  readonly auth?: AnyAuthConfig
+  readonly stores: Stores
+  readonly configs: Configs
+  readonly clients: Clients
+  readonly services: Services
+  readonly routes: readonly AnyRouter[]
+  readonly plugins: readonly AnyPlugin[]
 }
 
-/** 生命周期阶段看到的单元视图：层 + 视图键（能力槽位是能力名） */
-export interface ServerLifecycleNode {
-  readonly kind: ModuleKind
-  readonly name: string
-}
-
-/**
- * 业务自定义生命周期阶段。
- *
- * - `setup`：按层序 + 层内声明序；`teardown`：按层逆序 + 层内逆序；
- * - `layers` 收窄到指定层（teardown 时列表本身也逆序）；
- * - `value` 是该单元构造后的值（config 是当前活视图）；teardown 阶段执行时值仍然可用。
- */
-export interface ServerLifecyclePhase {
-  readonly name: string
-  readonly direction: 'setup' | 'teardown'
-  readonly layers?: readonly ModuleKind[]
-  run(node: ServerLifecycleNode, value: unknown): void | Promise<void>
+/** 内核消费的归一化定义。 */
+export interface NormalizedServerDefinition<
+  Stores extends readonly StoreUnit[] = readonly StoreUnit[],
+  Configs extends readonly ConfigUnit[] = readonly ConfigUnit[],
+  Clients extends readonly ClientUnit[] = readonly ClientUnit[],
+  Services extends readonly ServiceUnit[] = readonly ServiceUnit[],
+> {
+  readonly manifest: ServerManifest
+  readonly modules: NormalizedServerModules<Stores, Configs, Clients, Services>
 }
 
 /**
@@ -221,7 +227,7 @@ export interface Server<
   Services extends readonly ServiceUnit[] = readonly ServiceUnit[],
 > {
   readonly __brand: typeof SERVER_BRAND
-  readonly definition: ServerDefinition<Stores, Configs, Clients, Services>
+  readonly definition: NormalizedServerDefinition<Stores, Configs, Clients, Services>
   readonly [SERVER_ENV]?: Env
 }
 
@@ -257,18 +263,18 @@ type DefinitionEnv<Stores extends readonly StoreUnit[], Configs extends readonly
   [UnitEnv<Stores[number]> | UnitEnv<Configs[number]>] extends [never] ? object : UnionToIntersection<UnitEnv<Stores[number]> | UnitEnv<Configs[number]>>
 
 /**
- * 角色 key 的统一校验：`defineServer({ config: { roles } })` 与每条路由的 `access.roles`。
+ * 角色 key 的统一校验：`defineServer({ manifest: { roles } })` 与每条路由的 `access.roles`。
  *
  * 规则只有一条（见 `assertRoleKey`）：内置 key 或本服务命名空间 `<service>/<role>`。
  * 校验放在声明期，所以写错的 key 在**导入模块**时就抛错，而不是启动后由权限中心
  * 静默跳过（该操作随后只剩 super-admin 能访问，且没有任何报错）。
  */
-function assertServerRoleKeys(service: string, definition: ServerDefinition): void {
-  for (const role of definition.config.roles ?? []) {
-    assertRoleKey(service, role.key, 'defineServer({ config: { roles } })')
+function assertServerRoleKeys(service: string, manifest: ServerManifest, routes: readonly AnyRouter[]): void {
+  for (const role of manifest.roles ?? []) {
+    assertRoleKey(service, role.key, 'defineServer({ manifest: { roles } })')
   }
 
-  for (const router of definition.layers.routes) {
+  for (const router of routes) {
     const route = router.definition
     for (const key of toRoleKeys(route.access)) {
       assertRoleKey(service, key, `路由 ${route.method} ${route.path}`)
@@ -281,82 +287,115 @@ function assertServerRoleKeys(service: string, definition: ServerDefinition): vo
  *
  * ```ts
  * export const server = defineServer({
- *   layers: {
- *     stores: [databaseStore],
- *     configs: [serverConfig],
- *     services: [accountService],
- *     routes: [getAccountRouter],
+ *   manifest: {
+ *     identity: { service: 'account', title: 'Account', version: '1.0.0' },
  *   },
- *   config: {
- *     app: { service: 'account', title: 'Account', version: '1.0.0' },
+ *   modules: {
  *     auth: authConfig,
+ *     stores: databaseStore,
+ *     configs: serverConfig,
+ *     services: accountService,
+ *     routes: getAccountRouter,
  *   },
  * })
  * ```
  *
- * 各层单元与 `app` / `roles` / `auth` 配置项由职责文件分别导出；组合根只逐项 import 后登记，
- * 不得另建导出整份 `layers` 或 `config` 的聚合模块。
+ * 各模块与 auth 由职责文件分别导出；组合根只逐项 import 后登记，不再另建 config 容器。
  *
  * **不需要写任何泛型**：`stores` / `configs` / `clients` / `services` 从数组字面量推断，
  * `Env` 由各单元自己的 `Env` 泛型合并（在 `defineStore` / `defineConfig` 上标注一次，
  * `Server` 与 `createTestServer(...).env` 就自动拿到 `AppEnv<Env>`）。
  */
-export function defineServer<Stores extends readonly StoreUnit[] = readonly StoreUnit[], Configs extends readonly ConfigUnit[] = readonly ConfigUnit[], Clients extends readonly ClientUnit[] = readonly ClientUnit[], Services extends readonly ServiceUnit[] = readonly ServiceUnit[]>(definition: ServerDefinition<Stores, Configs, Clients, Services>): Server<DefinitionEnv<Stores, Configs>, Stores, Configs, Clients, Services> {
+export function defineServer<
+  Stores extends ModuleSlot<StoreUnit> | undefined = undefined,
+  Configs extends ModuleSlot<ConfigUnit> | undefined = undefined,
+  Clients extends ModuleSlot<ClientUnit> | undefined = undefined,
+  Services extends ModuleSlot<ServiceUnit> | undefined = undefined,
+>(
+  definition: ServerDefinition<Stores, Configs, Clients, Services>,
+): Server<
+  DefinitionEnv<SlotItems<Stores>, SlotItems<Configs>>,
+  SlotItems<Stores>,
+  SlotItems<Configs>,
+  SlotItems<Clients>,
+  SlotItems<Services>
+> {
   if (definition == null || typeof definition !== 'object') {
     throw new Error('[server] defineServer 需要定义对象')
   }
-  const layers = definition.layers
-  if (layers == null || typeof layers !== 'object') {
-    throw new Error('[server] defineServer 需要 layers')
+  const modules = definition.modules
+  if (modules == null || typeof modules !== 'object') {
+    throw new Error('[server] defineServer 需要 modules')
   }
-  const config = definition.config
-  if (config == null || typeof config !== 'object') {
-    throw new Error('[server] defineServer 需要 config')
+  const manifest = definition.manifest
+  if (manifest == null || typeof manifest !== 'object') {
+    throw new Error('[server] defineServer 需要 manifest')
   }
-  const identity = config.app
+  const identity = manifest.identity
   if (identity === undefined || !identity.service || !identity.title || !identity.version) {
-    throw new Error('[server] defineServer 缺少 config.app：必须声明 { service, title, version }')
+    throw new Error('[server] defineServer 缺少 manifest.identity：必须声明 { service, title, version }')
   }
-  if (!Array.isArray(layers.stores) || !Array.isArray(layers.configs) || !Array.isArray(layers.services)) {
-    throw new Error('[server] defineServer 的 layers.stores / configs / services 必须是数组（省略用 []）')
+  if (manifest.roles !== undefined && !Array.isArray(manifest.roles)) {
+    throw new Error('[server] defineServer 的 manifest.roles 必须是数组（没有角色就省略）')
   }
-  if (layers.clients !== undefined && !Array.isArray(layers.clients)) {
-    throw new Error('[server] defineServer 的 layers.clients 必须是数组（没有客户端就省略）')
-  }
-  if (!Array.isArray(layers.routes)) {
-    throw new Error('[server] defineServer 的 layers.routes 必须是数组（没有业务路由就写 []）')
-  }
-  if (layers.plugins !== undefined && !Array.isArray(layers.plugins)) {
-    throw new Error('[server] defineServer 的 layers.plugins 必须是数组（没有插件就省略）')
-  }
-  if (layers.lifecycles !== undefined && !Array.isArray(layers.lifecycles)) {
-    throw new Error('[server] defineServer 的 layers.lifecycles 必须是数组（没有阶段就省略）')
-  }
-  if (config.roles !== undefined && !Array.isArray(config.roles)) {
-    throw new Error('[server] defineServer 的 config.roles 必须是数组（没有角色就省略）')
-  }
-  assertAuthConfig(config.auth)
-  for (const service of layers.services) {
+  assertAuthConfig(modules.auth)
+
+  const stores = slotItems(modules.stores, 'modules.stores')
+  const configs = slotItems(modules.configs, 'modules.configs')
+  const clients = slotItems(modules.clients, 'modules.clients')
+  const services = slotItems(modules.services, 'modules.services')
+  const routes = slotItems(modules.routes, 'modules.routes')
+  const plugins = slotItems(modules.plugins, 'modules.plugins')
+
+  for (const service of services) {
     if (getModuleDefinition(service).name === 'auth') {
-      throw new Error('[server] layers.services 不能声明名为 "auth" 的 service：鉴权实现统一写在 config.auth')
+      throw new Error('[server] modules.services 不能声明名为 "auth" 的 service：鉴权实现统一写在 modules.auth')
     }
   }
 
-  const lifecycleNames = new Set<string>()
-  for (const phase of layers.lifecycles ?? []) {
-    if (typeof phase?.name !== 'string' || phase.name === '') {
-      throw new Error('[server] lifecycles 里每个阶段必须有非空 name')
-    }
-    if (typeof phase.run !== 'function') {
-      throw new Error(`[server] lifecycles 阶段 "${phase.name}" 缺少 run`)
-    }
-    if (lifecycleNames.has(phase.name)) {
-      throw new Error(`[server] lifecycles 里阶段名重复："${phase.name}"：日志与报错按 name 定位`)
-    }
-    lifecycleNames.add(phase.name)
+  assertServerRoleKeys(identity.service, manifest, routes)
+
+  return {
+    __brand: SERVER_BRAND,
+    definition: {
+      manifest,
+      modules: {
+        ...(modules.auth === undefined ? {} : { auth: modules.auth }),
+        stores,
+        configs,
+        clients,
+        services,
+        routes,
+        plugins,
+      },
+    },
+  } as Server<
+    DefinitionEnv<SlotItems<Stores>, SlotItems<Configs>>,
+    SlotItems<Stores>,
+    SlotItems<Configs>,
+    SlotItems<Clients>,
+    SlotItems<Services>
+  >
+}
+
+function slotItems<T>(slot: ModuleSlot<T> | undefined, path: string): readonly T[] {
+  if (slot === undefined) return []
+  const items = Array.isArray(slot) ? slot : [slot]
+  if (slot === null || typeof slot !== 'object') {
+    throw new Error(`[server] defineServer 的 ${path} 必须是模块或模块数组`)
   }
-
-  assertServerRoleKeys(identity.service, definition)
-
-  return { __brand: SERVER_BRAND, definition }
+  for (const item of items) {
+    if (
+      item === null
+      || typeof item !== 'object'
+      || (
+        !('kind' in item)
+        && !('__brand' in item)
+        && !('definition' in item)
+      )
+    ) {
+      throw new Error(`[server] defineServer 的 ${path} 必须是模块或模块数组`)
+    }
+  }
+  return items as readonly T[]
 }

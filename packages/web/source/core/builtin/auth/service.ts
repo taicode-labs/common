@@ -20,7 +20,7 @@ import type {
  *
  * 一次加载同时替换当前用户与接口权限快照，保证登录态和菜单/按钮判定来自同一时刻。
  * 业务可以继承本类补充 `signIn` / `signOut` / OAuth 等应用动作，也可以直接实现
- * `AuthService` 契约，再通过 `defineApp({ config: { auth } })` 登记。
+ * `AuthService` 契约，再通过 `defineApp({ modules: { auth } })` 登记。
  *
  * 前端权限只决定界面显示，真正的接口拦截仍由服务端 auth 完成。
  */

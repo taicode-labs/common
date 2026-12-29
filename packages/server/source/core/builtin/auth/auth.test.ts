@@ -119,14 +119,14 @@ function duplicateOperationRoute(path: string) {
 describe('auth 配置', () => {
   it('默认实现：缺凭证 → INVALID_TOKEN；有凭证 → AUTH_NOT_CONFIGURED（不允许静默放行）', async () => {
     const server = defineServer({
-      layers: {
+      modules: {
         stores: [],
         configs: [],
         services: [],
         routes: [meRoute()],
       },
-      config: {
-        app: identity,
+      manifest: {
+        identity: identity,
       },
     })
     const ts = await createTestServer(server)
@@ -147,15 +147,14 @@ describe('auth 配置', () => {
   it('override 接管后：Bearer / apikey / cookie 都交给实现，身份写回请求', async () => {
     const state = createState()
     const server = defineServer({
-      layers: {
+      modules: { auth: createAuthConfig(state),
         stores: [],
         configs: [],
         services: [],
         routes: [meRoute(), userDetailRoute()],
       },
-      config: {
-        app: identity,
-        auth: createAuthConfig(state),
+      manifest: {
+        identity: identity,
       },
     })
     const ts = await createTestServer(server)
@@ -191,15 +190,14 @@ describe('auth 配置', () => {
   it('同名 Cookie 有多份时：跳过无效凭证，继续尝试后面的有效值', async () => {
     const state = createState()
     const server = defineServer({
-      layers: {
+      modules: { auth: createAuthConfig(state),
         stores: [],
         configs: [],
         services: [],
         routes: [meRoute()],
       },
-      config: {
-        app: identity,
-        auth: createAuthConfig(state),
+      manifest: {
+        identity: identity,
       },
     })
     const ts = await createTestServer(server)
@@ -223,15 +221,14 @@ describe('auth 配置', () => {
   it('同名 Cookie 有多份时：权限拒绝不会被后面的 Cookie 掩盖', async () => {
     const state = createState()
     const server = defineServer({
-      layers: {
+      modules: { auth: createAuthConfig(state),
         stores: [],
         configs: [],
         services: [],
         routes: [meRoute()],
       },
-      config: {
-        app: identity,
-        auth: createAuthConfig(state),
+      manifest: {
+        identity: identity,
       },
     })
     const ts = await createTestServer(server)
@@ -255,15 +252,14 @@ describe('auth 配置', () => {
   it('公开路由是「可选登录」：无凭证不调用实现，坏凭证按匿名放行', async () => {
     const state = createState()
     const server = defineServer({
-      layers: {
+      modules: { auth: createAuthConfig(state),
         stores: [],
         configs: [],
         services: [],
         routes: [publicHelloRoute()],
       },
-      config: {
-        app: identity,
-        auth: createAuthConfig(state),
+      manifest: {
+        identity: identity,
       },
     })
     const ts = await createTestServer(server)
@@ -286,15 +282,14 @@ describe('auth 配置', () => {
   it('公开路由是「可选登录」：同名 Cookie 里有有效值时仍识别身份', async () => {
     const state = createState()
     const server = defineServer({
-      layers: {
+      modules: { auth: createAuthConfig(state),
         stores: [],
         configs: [],
         services: [],
         routes: [publicHelloRoute()],
       },
-      config: {
-        app: identity,
-        auth: createAuthConfig(state),
+      manifest: {
+        identity: identity,
       },
     })
     const ts = await createTestServer(server)
@@ -317,15 +312,14 @@ describe('auth 配置', () => {
   it('只认固定的 taicode_auth：其它名字（如 token）不参与鉴权', async () => {
     const state = createState()
     const server = defineServer({
-      layers: {
+      modules: { auth: createAuthConfig(state),
         stores: [],
         configs: [],
         services: [],
         routes: [meRoute()],
       },
-      config: {
-        app: identity,
-        auth: createAuthConfig(state),
+      manifest: {
+        identity: identity,
       },
     })
     const ts = await createTestServer(server)
@@ -349,7 +343,7 @@ describe('auth 配置', () => {
     const state = createState()
     const role = { key: 'demo/basic', name: '基础用户', description: '', global: true } as const
     const server = defineServer({
-      layers: {
+      modules: { auth: createAuthConfig(state),
         stores: [],
         configs: [],
         services: [],
@@ -365,9 +359,8 @@ describe('auth 配置', () => {
           }),
         ],
       },
-      config: {
-        app: identity,
-        auth: createAuthConfig(state),
+      manifest: {
+        identity: identity,
         roles: [role, { ...role, name: '被覆盖前的名字' }],
       },
     })
@@ -399,15 +392,14 @@ describe('auth 配置', () => {
   it('非法 operationId 阻断启动，且不会提交权限目录', async () => {
     const state = createState()
     const server = defineServer({
-      layers: {
+      modules: { auth: createAuthConfig(state),
         stores: [],
         configs: [],
         services: [],
         routes: [meRoute(), invalidLegacyRoute()],
       },
-      config: {
-        app: identity,
-        auth: createAuthConfig(state),
+      manifest: {
+        identity: identity,
       },
     })
 
@@ -418,15 +410,14 @@ describe('auth 配置', () => {
   it('重复 operationId 阻断启动，且不会提交权限目录', async () => {
     const state = createState()
     const server = defineServer({
-      layers: {
+      modules: { auth: createAuthConfig(state),
         stores: [],
         configs: [],
         services: [],
         routes: [duplicateOperationRoute('/user/duplicate-a/get'), duplicateOperationRoute('/user/duplicate-b/get')],
       },
-      config: {
-        app: identity,
-        auth: createAuthConfig(state),
+      manifest: {
+        identity: identity,
       },
     })
 
@@ -436,7 +427,17 @@ describe('auth 配置', () => {
 
   it('service credential 从认证结果写入路由上下文，不能由请求 body 伪造', async () => {
     const server = defineServer({
-      layers: {
+      modules: { auth: {
+          create: () => ({
+            async verify(): Promise<AuthVerifyResult> {
+              return {
+                user: { id: 'service-user' },
+                context: { credential: { kind: 'service', serviceName: 'demo' } },
+              }
+            },
+            async registerOpenApi(): Promise<void> {},
+          }),
+        } satisfies AuthConfig,
         stores: [],
         configs: [],
         services: [],
@@ -452,19 +453,8 @@ describe('auth 配置', () => {
           }),
         ],
       },
-      config: {
-        app: identity,
-        auth: {
-          create: () => ({
-            async verify(): Promise<AuthVerifyResult> {
-              return {
-                user: { id: 'service-user' },
-                context: { credential: { kind: 'service', serviceName: 'demo' } },
-              }
-            },
-            async registerOpenApi(): Promise<void> {},
-          }),
-        } satisfies AuthConfig,
+      manifest: {
+        identity: identity,
       },
     })
     const ts = await createTestServer(server)

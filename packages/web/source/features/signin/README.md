@@ -58,16 +58,13 @@ export const auth = {
 适配层负责把后端状态映射成 `Pending` / `Finished` / `Expired` / `Cancelled`，
 并保证申请结果包含 `ticket`、`signinUrl` 和 `expiredTime`。
 
-应用把同一份配置登记到 `config.auth`：
+应用把同一份配置登记到 `modules.auth`：
 
 ```tsx
 export const app = defineApp({
-  layers: {
-    routes,
-  },
-  config: {
+  modules: {
     auth,
-    shell,
+    routes,
   },
 })
 ```
@@ -93,7 +90,7 @@ export function LoginButton() {
 
 配置了票据登录后，内置「需要登录」页默认会自动拉起登录流程：
 
-- `config.auth.autoSignin` 默认开启，可显式设为 `false`。
+- `modules.auth.autoSignin` 默认开启，可显式设为 `false`。
 - 只有内核内置的「需要登录」页会触发；配置了 `onUnauthenticated` 的业务跳转不受影响。
 - 如果已有未过期的 `signinUrl`，直接重新打开该地址；否则先调用 `start()` 申请票据。
 - 每个被拦截的路由实例只自动触发一次。用户取消或关闭弹窗后不会反复弹出，仍可点页面上的
@@ -107,10 +104,10 @@ export const auth = {
 } satisfies AuthConfig
 
 export const app = defineApp({
-  layers: {
+  modules: {
+    auth,
     routes,
   },
-  config: { auth },
 })
 ```
 
