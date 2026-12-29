@@ -125,7 +125,7 @@ describe('EventEmitter', () => {
     it('应该处理抛出错误的监听器', () => {
       const goodListener = vi.fn()
       const badListener = vi.fn(() => {
-        throw new Error('Listener error')
+        throw new Error('EventListener error')
       })
       
       emitter.on('data-update', goodListener)
@@ -133,7 +133,7 @@ describe('EventEmitter', () => {
       
       expect(() => {
         emitter.emit('data-update', 'test data')
-      }).toThrow('Listener error')
+      }).toThrow('EventListener error')
       
       expect(goodListener).toHaveBeenCalledWith('test data')
     })

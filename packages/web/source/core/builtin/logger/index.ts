@@ -1,16 +1,16 @@
-import { Logger } from '@taicode/common-base'
+import { Logger as BaseLogger } from '@taicode/common-base'
 
 import type { LogLevel, LogRecord, LogTransport } from '@taicode/common-base'
 
 /** 可下载的一条日志：时间、级别、首参描述与其余参数 */
-export interface WebLogEntry {
+export interface LogEntry {
   readonly time: string
   readonly level: LogLevel
   readonly message: string
   readonly detail?: string
 }
 
-export interface WebLoggerOptions {
+export interface LoggerOptions {
   /** 最低输出级别，默认 `info` */
   readonly level?: LogLevel
   /** 内存里保留的条数，默认 200；只影响下载，不影响 transports */
@@ -34,7 +34,7 @@ function describeArg(arg: unknown): string {
   return String(arg)
 }
 
-function toEntry(record: LogRecord): WebLogEntry {
+function toEntry(record: LogRecord): LogEntry {
   const [head, ...rest] = record.args
   return {
     time: record.timestamp.toISOString(),
@@ -47,7 +47,7 @@ function toEntry(record: LogRecord): WebLogEntry {
 /** 内存出口：给下载入口提供可订阅快照；应用也可以换成自己的上报 transport */
 class MemoryLogStore implements LogTransport {
   readonly name = 'web-memory'
-  private entries: readonly WebLogEntry[] = []
+  private entries: readonly LogEntry[] = []
   private readonly listeners = new Set<() => void>()
   private readonly maxEntries: number
 
@@ -66,7 +66,7 @@ class MemoryLogStore implements LogTransport {
     return () => { this.listeners.delete(listener) }
   }
 
-  snapshot(): readonly WebLogEntry[] {
+  snapshot(): readonly LogEntry[] {
     return this.entries
   }
 
@@ -94,13 +94,13 @@ function consolePrint(level: LogLevel, ...args: unknown[]): void {
  * 与 server 的 `logger` 同一套出口语义（`LogTransport`），应用可以追加错误上报等
  * transport；内存记录只服务于「下载错误日志」。
  */
-export class WebLogger {
-  private readonly inner: Logger
+export class Logger {
+  private readonly inner: BaseLogger
   private readonly store: MemoryLogStore
 
-  constructor(options: WebLoggerOptions = {}) {
+  constructor(options: LoggerOptions = {}) {
     this.store = new MemoryLogStore(options.maxEntries ?? 200)
-    this.inner = new Logger({
+    this.inner = new BaseLogger({
       level: options.level ?? 'info',
       transports: [this.store, ...(options.transports ?? [])],
       print: consolePrint,
@@ -136,7 +136,7 @@ export class WebLogger {
   }
 
   /** 内存里的记录；React 侧用 `useSyncExternalStore` 直接读 */
-  getEntries(): readonly WebLogEntry[] {
+  getEntries(): readonly LogEntry[] {
     return this.store.snapshot()
   }
 
@@ -176,9 +176,9 @@ export class WebLogger {
 }
 
 /** 内核与业务共用的日志器 */
-export const logger = new WebLogger()
+export const logger = new Logger()
 
 /** 带时间戳的错误日志文件名 */
-export function errorLogFilename(now: Date = new Date()): string {
+export function createErrorLogFilename(now: Date = new Date()): string {
   return `error-log-${now.toISOString().replace(/[:.]/g, '-')}.txt`
 }

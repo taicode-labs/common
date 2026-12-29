@@ -2,15 +2,15 @@
 
 > 对应规范：[`web-module-kernel.md`](../specs/web-module-kernel.md) 的“标准错误运行时”和“标准操作边界”。
 >
-> 本文只演示当前 API，不保留旧 `defineWeb({ onError })` 写法。
+> 本文只演示当前 API，不保留旧 `defineApp({ onError })` 写法。
 
 ## 1. 责任边界
 
 | 层 | 负责 |
 | --- | --- |
 | client / service | 失败时抛结构化错误，不翻译、不 toast、不跳转 |
-| `errors.catalog` | 错误码和错误大类的多语言文案 |
-| `errors.policy` | 只声明跨页面例外：同步返回一个决定，不执行恢复、展示或导航 |
+| `runtime.error.catalog` | 错误码和错误大类的多语言文案 |
+| `runtime.error.policy` | 只声明跨页面例外：同步返回一个决定，不执行恢复、展示或导航 |
 | `useAction` | 页面操作边界：捕获异常、维护 loading/error/data、调用统一运行时 |
 | `useErrorText` / `ErrorDetails` | 局部错误展示，自动跟随当前语言 |
 | 路由错误边界 | 页面渲染、loader、守卫错误的页面级兜底 |
@@ -53,11 +53,9 @@ export type AppErrorCode =
 目录只被框架读取，不会把错误转换成新对象。
 
 ```ts
-import { defineErrorCatalog } from '@taicode/common-web/core'
+import type { ErrorCatalog } from '@taicode/common-web/core'
 
-import type { AppErrorCode } from './errors.js'
-
-export const appErrorCatalog = defineErrorCatalog<AppErrorCode>({
+export const appErrorCatalog = {
   default: {
     'zh-CN': '请求失败，请稍后重试',
     'en-US': 'The request failed. Please try again.',
@@ -99,7 +97,7 @@ export const appErrorCatalog = defineErrorCatalog<AppErrorCode>({
       },
     },
   },
-})
+} satisfies ErrorCatalog
 ```
 
 ## 3. 在应用组合根配置 policy
@@ -108,7 +106,7 @@ policy 只写跨页面例外，不要把每个错误码都写成 `if`。
 
 ```ts
 import { SystemError, UserError } from '@taicode/common-base'
-import { browserPlatform, defineWeb } from '@taicode/common-web/core'
+import { defineApp } from '@taicode/common-web/core'
 import { isHttpError } from '@taicode/common-web/utils/http-error'
 
 import { account, session } from './services.js'
@@ -116,36 +114,40 @@ import { routes } from './routes.js'
 import { i18n } from './i18n.js'
 import { appErrorCatalog } from './errors.js'
 
-export const app = defineWeb(browserPlatform, {
-  services: [account, session],
-  routes,
-  i18n,
-  errors: {
-    catalog: appErrorCatalog,
-    policy: ({ error, source }) => {
-      // SSR 宿主读取 handle.errorStatus；浏览器不消费这个状态码。
-      if (source === 'startup' && SystemError.is(error)) {
-        return { type: 'status', status: 503 }
-      }
-
-      // 会话失效只声明目标；跳转由内核 runtime 执行。
-      const authFailed = (
-        UserError.is(error)
-        && error.type === 'AUTH_FAILED'
-      ) || (
-        isHttpError(error)
-        && error.code === 'AUTH_FAILED'
-      )
-      if (authFailed) {
-        return {
-          type: 'navigate',
-          path: '/sign-in',
-          options: { replace: true },
+export const app = defineApp({
+  modules: {
+    services: [account, session],
+    routes,
+  },
+  runtime: {
+    i18n,
+    error: {
+      catalog: appErrorCatalog,
+      policy: ({ error, source }) => {
+        // SSR 宿主读取 handle.errorStatus；浏览器不消费这个状态码。
+        if (source === 'route' && SystemError.is(error)) {
+          return { type: 'status', status: 503 }
         }
-      }
 
-      // 返回 void：继续走框架默认消费。
-      // global → 自动 toast；inline / route / silent → 不自动 toast。
+        // 会话失效只声明目标；跳转由内核 runtime 执行。
+        const authFailed = (
+          UserError.is(error)
+          && error.type === 'AUTH_FAILED'
+        ) || (
+          isHttpError(error)
+          && error.code === 'AUTH_FAILED'
+        )
+        if (authFailed) {
+          return {
+            type: 'navigate',
+            path: '/sign-in',
+            options: { replace: true },
+          }
+        }
+
+        // 返回 void：继续走框架默认消费。
+        // global → 自动 toast；inline / route / silent → 不自动 toast。
+      },
     },
   },
 })
@@ -294,7 +296,8 @@ export function UsersLoadError({
 }
 ```
 
-错误详情中的摘要来自同一份 catalog；原始浏览器异常不会直接作为用户文案。
+错误详情中的摘要来自同一份 catalog；未命中目录且异常自带 `message` 时会按 §14 的
+优先级回退原始消息，原始异常本身仍保留在技术详情里。
 
 ## 7. 取消请求
 
@@ -398,9 +401,9 @@ export const userDetailRoute = defineRoute({
 import { ErrorDetails } from '@taicode/common-web/components/error-details'
 import { Button } from '@taicode/common-web/ui'
 
-import type { WebRouteErrorComponent } from '@taicode/common-web/core'
+import type { RouteErrorComponent } from '@taicode/common-web/core'
 
-export const UserDetailError: WebRouteErrorComponent<'/users/:id'> = ({
+export const UserDetailError: RouteErrorComponent<'/users/:id'> = ({
   error,
   reset,
 }) => (
@@ -444,7 +447,7 @@ onClick={() => {
 
 ## 12. 启动失败和 ready 降级
 
-模块 `create` / `init` 失败时，`startWebApp` 仍会拒绝，但 policy 已经收到 `source: 'startup'`：
+模块 `create` / `init` 失败时，`startApp` 仍会拒绝，但 policy 已经收到 `source: 'startup'`：
 
 ```ts
 const profile = defineService({
@@ -456,7 +459,10 @@ const profile = defineService({
 })
 ```
 
-SSR 可以通过 policy 的 `status` 动作输出 503。浏览器启动失败仍由宿主决定是否渲染替代页。
+模块 `create` / `init` 失败时，`startApp` 会直接 reject；policy 虽然收到
+`source: 'startup'`，但此时还没有返回的 handle，不能通过 `status` 动作改写响应。
+SSR 宿主应捕获 `renderApp` 的 rejection 并自行返回 503；需要把状态码写入
+`handle.errorStatus` 时，应针对首屏路由错误（`source: 'route'`）声明策略。
 
 `ready` 失败不会打断应用：
 
@@ -504,17 +510,17 @@ if (UserError.is(error) && error.type === 'TOO_MANY_REQUESTS') {
 }
 ```
 
-toast 文案始终由 `errors.catalog` 和当前 locale 决定，policy 只选择级别。
+toast 文案始终由 `runtime.error.catalog` 和当前 locale 决定，policy 只选择级别。
 
 ### SSR 状态码
 
 ```ts
-if (source === 'startup' && SystemError.is(error)) {
+if (source === 'route' && SystemError.is(error)) {
   return { type: 'status', status: 503 }
 }
 ```
 
-`status` 写入 `handle.errorStatus`，`renderWeb` 再把它作为返回值交给 SSR 宿主。
+`status` 写入 `handle.errorStatus`，`renderApp` 再把它作为返回值交给 SSR 宿主。
 
 ### 跳转
 
@@ -631,7 +637,7 @@ it('TOO_MANY_REQUESTS 使用目录文案', () => {
 组件测试中验证框架默认 toast：
 
 ```tsx
-const mount = await mountWebApp(app, {
+const mount = await mountApp(app, browserPlatform, {
   container,
   env: {},
 })
@@ -648,8 +654,8 @@ await mount.unmount()
 ## 17. 检查清单
 
 - [ ] client / service 只抛错，不 toast、不跳转、不翻译。
-- [ ] 所有用户可见错误码都在 `errors.catalog.codes` 中声明。
-- [ ] 没有业务错误码的 network / system 错误由 `errors.catalog.kinds` 兜底。
+- [ ] 所有用户可见错误码都在 `runtime.error.catalog.codes` 中声明。
+- [ ] 没有业务错误码的 network / system 错误由 `runtime.error.catalog.kinds` 兜底。
 - [ ] 需要原样展示服务端文案时，错误码显式写 `null`。
 - [ ] policy 只接收 `error` / `source`，同步返回单个决定；返回 `void` 表示继续默认消费。
 - [ ] policy 内不调用 router、service、formatter，也不负责清理、刷新或重试。
@@ -657,4 +663,4 @@ await mount.unmount()
 - [ ] 表单使用 `presentation: 'inline'`，通过 `ErrorDetails` 或 `useErrorText` 展示。
 - [ ] 页面渲染错误由路由 `error` 或内核错误边界展示。
 - [ ] 取消请求保留 `AbortError` 语义，不转成普通错误。
-- [ ] 不再出现 `getErrorMessage`、逐页面错误码翻译或 `defineWeb({ onError })`。
+- [ ] 不再出现 `getErrorMessage`、逐页面错误码翻译或 `defineApp({ onError })`。

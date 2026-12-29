@@ -1,6 +1,6 @@
-type SeedValue = number | string | null
+type ColorSeed = number | string | null
 
-function normalizeSeed(value: SeedValue): number {
+function normalizeSeed(value: ColorSeed): number {
   if (typeof value === 'number') {
     return value
   }
@@ -12,13 +12,13 @@ function normalizeSeed(value: SeedValue): number {
   return 0
 }
 
-export function getRandomColor(seed: SeedValue) {
+export function createColorGenerator(seed: ColorSeed) {
   // 使用 asciiSum 生成 HSL 值
   const hue = normalizeSeed(seed) % 360 // 色相（0-360）
   const saturation = 80 // 饱和度（0-100）
   const lightness = 45 // 明度（0-100）
 
-  return (offset: SeedValue, range: number = 360) => {
+  return (offset: ColorSeed, range: number = 360) => {
     const normalizedOffset = normalizeSeed(offset)
 
     const finalHue = (hue + normalizedOffset) % range
@@ -26,16 +26,16 @@ export function getRandomColor(seed: SeedValue) {
   }
 }
 
-export function getRandomColors(seed: SeedValue, interval: number, count: number) {
+export function createColorPalette(seed: ColorSeed, interval: number, count: number) {
   const colors = []
-  const colorFunc = getRandomColor(seed)
+  const colorGenerator = createColorGenerator(seed)
   for (let i = 0; i < count; i++) {
-    colors.push(colorFunc(i * interval))
+    colors.push(colorGenerator(i * interval))
   }
   return colors
 }
 
-export function interpolateColors(color1: string, color2: string, steps: number) {
+export function createColorInterpolator(color1: string, color2: string, steps: number) {
   function parseHSL(color: string): [number, number, number] {
     const match = color.match(/hsl\((\d+),\s*(\d+)%?,\s*(\d+)%?\)/)
     if (!match) {
@@ -69,4 +69,4 @@ export function interpolateColors(color1: string, color2: string, steps: number)
   }
 }
 
-export type { SeedValue }
+export type { ColorSeed }

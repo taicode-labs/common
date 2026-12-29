@@ -9,13 +9,13 @@ import type { StateSource } from '../state/index.js'
  */
 
 /** 权限键：`service:operationId`，与 account 的操作标识一一对应 */
-export type WebOperationKey = `${string}:${string}`
+export type OperationKey = `${string}:${string}`
 
 /**
  * 一个可授权的操作。操作身份**必须**同时包含 `service` 与 `operationId`：
  * 不同服务可能定义同名 operationId，只传 operationId 无法定位具体接口。
  */
-export interface WebOperation {
+export interface Operation {
   readonly service: string
   readonly operationId: string
 }
@@ -25,28 +25,34 @@ export interface WebOperation {
  *
  * - `'public'`：公开资源，不需要登录；
  * - `'authenticated'`：登录即可访问；
- * - `WebOperationKey`：需要该操作被 `Allow`；
- * - `readonly WebAccess[]`：全部满足（AND）；
+ * - `OperationKey`：需要该操作被 `Allow`；
+ * - `readonly Access[]`：全部满足（AND）；
  * - `{ anyOf }`：满足任意一项（OR）。
  *
  * 路由、菜单与 `<PermissionGuard>` 共用同一种表达式，判定只发生在 auth service 内。
  */
-export type WebAccess =
+export type Access =
   | 'public'
   | 'authenticated'
-  | WebOperationKey
-  | readonly WebAccess[]
-  | { readonly anyOf: readonly WebAccess[] }
+  | OperationKey
+  | readonly Access[]
+  | { readonly anyOf: readonly Access[] }
 
 /** 与服务端 PermissionEffect 一致 */
-export type WebAuthEffect = 'Allow' | 'Deny' | 'AllowWithApiKey'
+export type AuthEffect = 'Allow' | 'Deny' | 'AllowWithApiKey'
 
-export interface WebAuthPermission extends WebOperation {
-  readonly effect: WebAuthEffect
+export interface AuthPermission extends Operation {
+  readonly effect: AuthEffect
+}
+
+/** 一次会话快照：当前用户与接口权限必须来自同一时刻。 */
+export interface AuthSnapshot<User = unknown> {
+  readonly user: User | null
+  readonly permissions: readonly AuthPermission[]
 }
 
 /** 供 `useServiceState` 订阅的只读快照 */
-export interface WebAuthState<User = unknown> {
+export interface AuthState<User = unknown> {
   /** 是否已完成过一次加载；匿名结果同样算已就绪 */
   readonly ready: boolean
   readonly loading: boolean
@@ -54,30 +60,30 @@ export interface WebAuthState<User = unknown> {
   readonly authenticated: boolean
 }
 
-export type WebSigninStatus = 'Pending' | 'Finished' | 'Expired' | 'Cancelled'
+export type SigninStatus = 'Pending' | 'Finished' | 'Expired' | 'Cancelled'
 
-export type WebSigninDialogStatus = 'idle' | 'opening' | 'waiting' | 'success' | 'error' | 'cancelled' | 'expired'
+export type SigninDialogStatus = 'idle' | 'opening' | 'waiting' | 'success' | 'error' | 'cancelled' | 'expired'
 
-export interface WebSigninTicket {
+export interface SigninTicket {
   readonly ticket: string
   /** 登录页 URL，由申请票据接口下发 */
   readonly signinUrl: string
   readonly expiredTime: string | Date
 }
 
-export interface WebSigninCheck {
-  readonly status: WebSigninStatus
+export interface SigninCheckResult {
+  readonly status: SigninStatus
   /** 认证成功后的令牌，仅在 Finished 时存在 */
   readonly token?: string
 }
 
 /** 登录票据流程的只读快照 */
-export interface WebSigninState {
+export interface SigninState {
   readonly ready: boolean
-  readonly dialogStatus: WebSigninDialogStatus
+  readonly dialogStatus: SigninDialogStatus
   readonly errorMessage: string
-  readonly ticket: WebSigninTicket | null
-  readonly check: WebSigninCheck | null
+  readonly ticket: SigninTicket | null
+  readonly check: SigninCheckResult | null
   readonly pollCount: number
   readonly lastCheckedAt: number | null
   readonly nextCheckAt: number | null
@@ -90,7 +96,7 @@ export interface WebSigninState {
  * 登录方式由具体 auth service 决定；公共登录组件只依赖这组票据流程能力，
  * 不再单独维护 Provider 级登录状态。
  */
-export interface WebSigninService extends StateSource<WebSigninState> {
+export interface SigninService extends StateSource<SigninState> {
   readonly ready: boolean
   readonly signinUrl: string | null
   readonly isDialogOpen: boolean
@@ -104,7 +110,7 @@ export interface WebSigninService extends StateSource<WebSigninState> {
   cancel(): Promise<void>
 }
 
-export interface WebAuthService<User = unknown> extends StateSource<WebAuthState<User>> {
+export interface AuthService<User = unknown> extends StateSource<AuthState<User>> {
   readonly ready: boolean
   readonly loading: boolean
   readonly user: User | null
@@ -116,47 +122,31 @@ export interface WebAuthService<User = unknown> extends StateSource<WebAuthState
    */
   readonly hasManagePermission?: boolean
   /** 配置登录流程时由 auth service 持有；没有票据登录的认证方式可以为空 */
-  readonly signin?: WebSigninService | null
+  readonly signin?: SigninService | null
   /** 加载登录态与权限快照；默认复用 TTL 缓存和并发请求 */
   load(force?: boolean): Promise<void>
   /** 强制刷新登录态与权限快照 */
   refresh(): Promise<void>
   /** 清空当前用户与权限；登录用户切换或退出时调用 */
   reset(): void
+  /** 撤销远端会话并清空本地快照；由内核统一编排 */
+  signOut(): Promise<void>
   /** 同步判断权限表达式；快照未就绪时只有 `'public'` 为真 */
-  allows(access: WebAccess): boolean
+  allows(access: Access): boolean
   /** 是否拥有任意一个规范化操作键（`service:operationId`） */
-  allowsAny(operations: readonly WebOperationKey[]): boolean
+  allowsAny(operations: readonly OperationKey[]): boolean
   /**
    * 统一处理登录态与权限：先按需加载快照，再返回决定。
    *
    * 路由守卫、菜单和组件都通过同一个 auth service 得到决定，避免各自解释登录态
    * 与权限的先后顺序和加载策略。
    */
-  authorize(access: WebAccess): Promise<WebAuthDecision>
+  authorize(access: Access): Promise<AuthDecision>
 }
 
-export type WebAuthDecision = 'allowed' | 'unauthenticated' | 'denied'
+export type AuthDecision = 'allowed' | 'unauthenticated' | 'denied'
 
-export { AuthService, createAuthKey } from './service.js'
-export type {
-  AuthOptions,
-  AuthSnapshot,
-  AuthSnapshotLoader,
-} from './service.js'
-
-export { SigninService } from './signin.js'
-export type {
-  ApplySigninResult,
-  AuthSigninOptions,
-  CheckStatusResult,
-  SigninApi,
-  SigninApiError,
-  SigninDialogStatus,
-  SigninServiceConfig,
-  SigninState,
-  SigninStatus,
-} from './signin.js'
+export { createAuthKey } from './service.js'
 
 export { useAuth, useOptionalAuth } from './context.js'
 export { useOptionalPermissions, usePermissions } from './use-permission.js'

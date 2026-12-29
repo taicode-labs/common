@@ -1,7 +1,8 @@
 /**
- * 递归合并对象，只针对对象类型的属性进行合并，其他类型后者覆盖前者
+ * 把后续对象递归合并进 `target`，只针对对象类型的属性进行合并，其他类型后者覆盖前者。
+ * `target` 会被原地修改，返回值仍是同一个引用。
  */
-export function objectMerge<T extends object>(target: T, ...rest: Partial<T>[]): T {
+export function mergeObjectsInto<T extends object>(target: T, ...rest: Partial<T>[]): T {
     const targetRecord = target as Record<string, unknown>
 
     for (const source of rest) {
@@ -13,7 +14,7 @@ export function objectMerge<T extends object>(target: T, ...rest: Partial<T>[]):
                     if (!Object.prototype.hasOwnProperty.call(targetRecord, key)) {
                         targetRecord[key] = {}
                     }
-                    objectMerge(targetRecord[key] as Record<string, unknown>, sourceValue as Record<string, unknown>)
+                    mergeObjectsInto(targetRecord[key] as Record<string, unknown>, sourceValue as Record<string, unknown>)
                 } else {
                     targetRecord[key] = sourceValue
                 }

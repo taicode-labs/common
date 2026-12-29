@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { setupIssuePathKey } from '@taicode/common-base'
+import { getSetupIssuePathKey } from '@taicode/common-base'
 
 import { Input } from '../../ui/input.js'
 import { Label } from '../../ui/label.js'
@@ -44,8 +44,8 @@ export function SetupField(props: SetupFieldProps) {
     renderIssue,
   } = props
 
-  const fieldId = `setup-field-${setupIssuePathKey(path)}`
-  const fieldIssues = issues.filter(issue => setupIssuePathKey(issue.path) === setupIssuePathKey(path))
+  const fieldId = `setup-field-${getSetupIssuePathKey(path)}`
+  const fieldIssues = issues.filter(issue => getSetupIssuePathKey(issue.path) === getSetupIssuePathKey(path))
   const errors = fieldIssues.filter(issue => issue.severity === 'error')
   const warnings = fieldIssues.filter(issue => issue.severity === 'warning')
 

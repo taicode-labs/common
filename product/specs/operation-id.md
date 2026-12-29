@@ -73,8 +73,8 @@ getSystemInfo
 
 Web 端的权限键固定为 `service:operationId`，例如 `account:queryAnyUser`。`operationId`
 只在所属 service 内唯一，不同服务可能有同名操作，因此前端不能只写 `queryAnyUser` 判断。
-`WebAuthPermission` 快照必须同时保留 `service` 与 `operationId`；`allows()`、
-`authorize()`、`PermissionGuard` 和菜单 `access` 都使用完整的 `WebOperationKey`。
+`AuthPermission` 快照必须同时保留 `service` 与 `operationId`；`allows()`、
+`authorize()`、`PermissionGuard` 和菜单 `access` 都使用完整的 `OperationKey`。
 
 `auth.hasManagePermission` 只回答“是否展示管理后台入口”，默认按权限快照里任意一个
 `effect === 'Allow'` 且 `operationId` 含独立 `Any` 段的操作推断；它不替代具体接口或按钮
@@ -104,9 +104,9 @@ Web 端的权限键固定为 `service:operationId`，例如 `account:queryAnyUse
 | --- | --- | --- | --- | --- | --- |
 | `create` | 创建一个新资源；调用方不指定资源主键，由服务端生成 | body 为创建 DTO；必要时带 owner/context pathParams | 创建后的资源，或仅创建时返回一次的凭据 DTO | `create` | `createAnyUser`、`createSelfUserApiKey` |
 | `get` | 无副作用地读取一个明确资源或一个明确聚合快照 | pathParams/query 定位目标；不使用分页和列表过滤 | 单个资源或单个聚合对象 | `get` | `getSelfUserProfile`、`getDashboardOverview` |
-| `list` | 返回当前上下文中的固定集合；不分页、不提供业务过滤和用户排序 | 只允许 owner/context pathParams；不接受 `filter` / `paging` / `sort` | `{ total, list }`，使用 `listResultSchema` | `list` | `listSelfUserApiKey`、`listAnyUserSetting` |
-| `query` | 在当前选择范围内按条件检索、分页或排序 | 标准分页查询使用 `queryParamsSchema`：`{ filter, paging, sort }` | `{ total, list }`，使用 `queryResultSchema` | `query` | `querySelfUserMessage`、`queryAnyUserEvent` |
-| `search` | 以关键词为中心的模糊检索；关键词是主要输入 | 使用 `fuzzQueryParamsSchema`，通常为 `{ filter: string, paging, sort? }` | `{ total, list }`，使用 `fuzzQueryResultSchema` 或等价的 `queryResultSchema` | `search` | `searchAnyUser` |
+| `list` | 返回当前上下文中的固定集合；不分页、不提供业务过滤和用户排序 | 只允许 owner/context pathParams；不接受 `filter` / `paging` / `sort` | `{ total, list }`，使用 `createListResultSchema` | `list` | `listSelfUserApiKey`、`listAnyUserSetting` |
+| `query` | 在当前选择范围内按条件检索、分页或排序 | 标准分页查询使用 `createQueryParamsSchema`：`{ filter, paging, sort }` | `{ total, list }`，使用 `createQueryResultSchema` | `query` | `querySelfUserMessage`、`queryAnyUserEvent` |
+| `search` | 以关键词为中心的模糊检索；关键词是主要输入 | 使用 `createFuzzyQueryParamsSchema`，通常为 `{ filter: string, paging, sort? }` | `{ total, list }`，使用 `createFuzzyQueryResultSchema` 或等价的 `createQueryResultSchema` | `search` | `searchAnyUser` |
 | `map` | 按一组明确的 key/ID 逐项映射资源；纯读取，不做过滤、分页或搜索 | body 为有序 key/ID 数组；元素类型和最大长度由接口声明 | 数组与输入等长、同序、一一对应；缺失项默认返回 `null`，不使用分页信封 | `map` | `mapAnyUserProfile` |
 | `update` | 修改一个已存在资源的部分字段 | pathParams 定位目标；body 为部分更新 DTO | 更新后的资源，或明确的更新结果 DTO | `update` | `updateSelfUserProfile`、`updateEmailTemplate` |
 | `upsert` | 以稳定 key 幂等创建或更新一个资源 | 稳定 key 放在 pathParams；body 为可写 DTO | 资源或操作结果 | `upsert` | `upsertSelfUserSetting`、`upsertAnyUserLabel` |
@@ -159,16 +159,16 @@ previewEmailTemplateWithContent -> /email/template/preview
 
 | operationId 动作 | 请求工厂 | 返回 `data` 工厂 | 适用场景 |
 | --- | --- | --- | --- |
-| `list` | 无业务请求体；固定集合不需要 `listParamsSchema` | `listResultSchema(item)` | 小型固定集合、字典、当前用户的完整资源集合 |
-| `query` | `queryParamsSchema(filter, sort?, options?)` | `queryResultSchema(item)` | 常规分页、过滤、排序 |
-| `query` + `cursor` paging | `cursorQueryParamsSchema(filter, sort?, options?)` | `cursorQueryResultSchema(item)` | 数据量庞大、无法承受 `count` 的集合；Web 使用加载更多 |
-| `search` | `fuzzQueryParamsSchema(keyword, sort?)` | `fuzzQueryResultSchema(item)` 或 `queryResultSchema(item)` | 关键词模糊检索 |
-| `query` + `range` qualifier | `rangeQueryParamsSchema(filter, sort?)` | `rangeQueryResultSchema(item)` | 时间范围序列；动作仍是 `query` |
-| `query` + `statistic` qualifier | `statisticQueryParamsSchema(filter)` | `statisticQueryResultSchema(item)` | 按分钟/小时/天等粒度聚合；动作仍是 `query` |
+| `list` | 无业务请求体；固定集合不需要 `createListParamsSchema` | `createListResultSchema(item)` | 小型固定集合、字典、当前用户的完整资源集合 |
+| `query` | `createQueryParamsSchema(filter, sort?, options?)` | `createQueryResultSchema(item)` | 常规分页、过滤、排序 |
+| `query` + `cursor` paging | `createCursorQueryParamsSchema(filter, sort?, options?)` | `createCursorQueryResultSchema(item)` | 数据量庞大、无法承受 `count` 的集合；Web 使用加载更多 |
+| `search` | `createFuzzyQueryParamsSchema(keyword, sort?)` | `createFuzzyQueryResultSchema(item)` 或 `createQueryResultSchema(item)` | 关键词模糊检索 |
+| `query` + `range` qualifier | `createRangeQueryParamsSchema(filter, sort?)` | `createRangeQueryResultSchema(item)` | 时间范围序列；动作仍是 `query` |
+| `query` + `statistic` qualifier | `createStatisticQueryParamsSchema(filter)` | `createStatisticQueryResultSchema(item)` | 按分钟/小时/天等粒度聚合；动作仍是 `query` |
 | `map` | 有序 key/ID 数组，例如 `{ keys: string[] }` | `Array<item \| null>` | 按 key 逐项映射，结果与输入等长、同序 |
 | `get` | 只允许定位目标的 pathParams/query | 单个资源 schema | 单个资源或单个聚合快照 |
 
-`listResultSchema` 和 `queryResultSchema` 当前都是 `{ total, list }`。它们的区别不在返回信封，而在契约：
+`createListResultSchema` 和 `createQueryResultSchema` 当前都是 `{ total, list }`。它们的区别不在返回信封，而在契约：
 
 - `list` 的集合由上下文固定，调用方不能改变筛选、分页和排序；
 - `query` 的集合由调用方通过 `filter`、`paging`、`sort` 选择，即使某次请求恰好没有实际过滤条件，也不能把标准 query 接口改名为 list；
@@ -176,10 +176,10 @@ previewEmailTemplateWithContent -> /email/template/preview
 - 页面同时需要列表和统计摘要时，拆成独立接口，例如 `listCassette` + `getCassetteStats`、`queryTestRun` + `getTestRunStats`，不要为了一次请求方便而破坏集合接口的稳定形状；
 - `range` / `statistic` 变体使用对应的专用结果工厂；同理，不要在这些结果旁边临时追加不相关聚合块。
 
-`queryResultSchema` 与 `cursorQueryResultSchema` 的区别是分页协议本身：
+`createQueryResultSchema` 与 `createCursorQueryResultSchema` 的区别是分页协议本身：
 
-- `queryResultSchema` 返回 `{ total, list }`，要求服务端能承担精确 `count`；
-- `cursorQueryResultSchema` 的 `data` 严格为 `{ list, next }`，不提供 `total`，也不得夹带 `hasMore`、`cursor`、统计或趋势；首次请求省略 `cursor`，之后原样回传上一批的 `next`，`next: null` 表示已到底；
+- `createQueryResultSchema` 返回 `{ total, list }`，要求服务端能承担精确 `count`；
+- `createCursorQueryResultSchema` 的 `data` 严格为 `{ list, next }`，不提供 `total`，也不得夹带 `hasMore`、`cursor`、统计或趋势；首次请求省略 `cursor`，之后原样回传上一批的 `next`，`next: null` 表示已到底；
 - 只有数据量庞大、`count` 本身成为主要成本时才使用游标信封。禁止返回 `total: -1`、`total: null` 或其他哨兵值伪装“分页结果”；
 - 游标接口必须使用稳定排序并提供唯一 tie-breaker（例如 `createdTime desc, id desc`）；游标是不透明字符串，客户端不得解析；
 - 游标接口的 Web 呈现固定为“加载更多”，不得渲染页码、总页数或“共 N 条”。
@@ -200,7 +200,7 @@ previewEmailTemplateWithContent -> /email/template/preview
 ### 3.4 禁止和歧义用法
 
 - 禁止用 `list` 承载分页、业务过滤或关键词搜索；改名为 `query` 或 `search`。
-- 禁止在不可计数的集合上伪造 `total`；改用 `cursorQueryParamsSchema` / `cursorQueryResultSchema`。
+- 禁止在不可计数的集合上伪造 `total`；改用 `createCursorQueryParamsSchema` / `createCursorQueryResultSchema`。
 - 禁止用 `query` 表示权限校验、健康检查或“检查是否存在”；使用 `verify` / `check` / `get`。
 - 禁止用 `get` 执行会改变状态的读取；会写已读时间的操作使用 `read`。
 - 禁止用 `update` 表示“设置某个明确值”；使用 `set`。
@@ -366,7 +366,7 @@ updateSystemSetting
 2. 校验 `operationId` 基础规则；
 3. 检查全目录唯一性；
 4. 按 `operationId` 升序排序；
-5. 调用 `AuthService.registerOpenApi`，提交完整 OpenAPI 与角色声明。
+5. 调用 `AuthProvider.registerOpenApi`，提交完整 OpenAPI 与角色声明。
 
 失败策略：
 
@@ -445,5 +445,5 @@ updateSystemSetting
 - **统计与时间序列**：`range` / `statistic` 语义、相对 `days` 与绝对时间窗口的选择、时区、步长、空桶补齐和排序规则尚未统一。分页集合与趋势、统计、配置状态已确定拆成独立接口，不再向集合结果追加聚合块。
 - **health / stats 返回形态**：统一为 `{ list }`、`{ total, list }` 还是专用聚合对象；部分失败是否仍使用成功响应信封；空结果如何表示。
 - **动作语义与业务 schema 校验**：`assertPermissionOpenApi` 已校验 OpenAPI 结构、`operationId`、path 参数和 action / path 对应，但仍不能仅凭动作名稳定判断 `list` / `query` / `search` / `get` / `map` 的业务语义。项目需按 [`api-contract.md`](./api-contract.md#6-项目级契约测试) 在测试中读取 `generateOpenApi(server)` 补充审计。
-- **`queryParamsSchema` 可选 sort 的类型**：运行时可选，但 TypeScript 推断仍要求显式传 `sort: undefined`；是修工厂类型还是统一调用方输入类型待定。
+- **`createQueryParamsSchema` 可选 sort 的类型**：运行时可选，但 TypeScript 推断仍要求显式传 `sort: undefined`；是修工厂类型还是统一调用方输入类型待定。
 - **前端查询状态**：筛选、排序、分页是否进入 URL，日期格式和默认首屏请求尚未形成共同规范。

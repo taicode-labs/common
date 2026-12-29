@@ -2,19 +2,19 @@ import { useCallback } from 'react'
 
 import { useOptionalI18n } from './index.js'
 
-export type TranslateParams = Readonly<Record<string, string | number>>
+export type TranslatorParams = Readonly<Record<string, string | number>>
 
 /** locale → key → 文案；组件把自己的语言包整体传进来 */
-export type TranslateMessages<Key extends string = string> = Readonly<
+export type TranslatorMessages<Key extends string = string> = Readonly<
   Record<string, Readonly<Record<Key, string>>>
 >
 
-export type Translate<Key extends string = string> = (
+export type Translator<Key extends string = string> = (
   key: Key,
-  params?: TranslateParams,
+  params?: TranslatorParams,
 ) => string
 
-function interpolate(template: string, params?: TranslateParams): string {
+function interpolate(template: string, params?: TranslatorParams): string {
   if (params === undefined) return template
   return template.replace(/\{(\w+)\}/g, (match, name: string) => {
     const value = params[name]
@@ -39,10 +39,10 @@ function interpolate(template: string, params?: TranslateParams): string {
  * `useTranslate` 只向全局 i18n 借「当前语言」，不要求应用把组件词条合并进全局
  * 语言包。缺少当前语言时退回 `defaultLocale`，再退回语言表里的第一项，最后退回 key。
  */
-export function useTranslate<Messages extends TranslateMessages>(
+export function useTranslate<Messages extends TranslatorMessages>(
   messages: Messages,
   defaultLocale = 'zh-CN',
-): Translate<Extract<keyof Messages[keyof Messages], string>> {
+): Translator<Extract<keyof Messages[keyof Messages], string>> {
   const i18n = useOptionalI18n()
   const locale = i18n?.locale ?? defaultLocale
 

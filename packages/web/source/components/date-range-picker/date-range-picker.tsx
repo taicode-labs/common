@@ -5,7 +5,7 @@ import { useTranslate } from '../../core/builtin/i18n/use-translate.js'
 import { Button } from '../../ui/button.js'
 import { Calendar } from '../../ui/calendar.js'
 import { Input } from '../../ui/input.js'
-import { clampDateRange, endOfDay, lastNaturalDays, startOfDay } from '@taicode/common-base/date-range'
+import { clampDateRange, getEndOfDay, getLastNaturalDaysRange, getStartOfDay } from '@taicode/common-base/date-range'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 
 import {
@@ -188,9 +188,9 @@ export function DateRangePicker(props: DateRangePickerProps): ReactElement {
       const now = new Date()
       const first = new Date(now.getFullYear(), now.getMonth() + preset.month, 1)
       const last = new Date(now.getFullYear(), now.getMonth() + preset.month + 1, 0)
-      return { from: startOfDay(first), to: endOfDay(last) }
+      return { from: getStartOfDay(first), to: getEndOfDay(last) }
     }
-    return lastNaturalDays(preset.days ?? 7)
+    return getLastNaturalDaysRange(preset.days ?? 7)
   }
 
   const normalizePresetRange = (preset: DateRangePreset): { from: Date; to: Date } => {
@@ -198,7 +198,7 @@ export function DateRangePicker(props: DateRangePickerProps): ReactElement {
     return maxDays !== undefined
       ? clampDateRange(raw, { maxDays, ...(disableFuture ? { now: new Date() } : {}) })
       : disableFuture
-        ? { from: raw.from, to: new Date(Math.min(raw.to.getTime(), endOfDay(new Date()).getTime())) }
+        ? { from: raw.from, to: new Date(Math.min(raw.to.getTime(), getEndOfDay(new Date()).getTime())) }
         : raw
   }
 

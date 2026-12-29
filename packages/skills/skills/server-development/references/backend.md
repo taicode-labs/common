@@ -8,7 +8,7 @@
 
 - 路由只处理请求协议、参数校验、调用 service 和返回业务 `data`；框架统一封装成功/错误信封。
 - 路由与插件不能访问 store 或 `env`。数据访问穿过 service，运行期策略来自声明的 config/client/service。
-- 请求和响应契约使用 Zod，并通过项目已有的 `routerSchema`、分页 schema 等公共抽象保持一致。
+- 请求和响应契约使用 Zod，并通过项目已有的 `createRouterSchema`、分页 schema 等公共抽象保持一致。
 - `operationId` 是 OpenAPI、生成 SDK、权限目录和审计的共同标识；新增或修改时必须同步评估授权和调用方影响，并加载 [`api-contract.md`](./api-contract.md)。
 - 先寻找同模块的 `router.ts`、`schema.ts`、`service.ts`，保持局部命名和依赖注入风格。
 

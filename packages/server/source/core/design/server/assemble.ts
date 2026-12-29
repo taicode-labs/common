@@ -33,7 +33,7 @@ export function createFastify(env: ConfigEnv, service: string): FastifyInstance 
 
 export interface CoreRegistrationOptions {
   identity: AppIdentity
-  /** 服务级角色声明（`defineServer({ roles })`）；未声明按空数组挂载 */
+  /** 服务级角色声明（`defineServer({ manifest: { roles } })`）；未声明按空数组挂载 */
   roles?: readonly PermissionRoleDefinition[]
   /** 业务路由声明：OpenAPI 文档与权限目录的来源（不构造任何单元） */
   routes: readonly AnyRouter[]

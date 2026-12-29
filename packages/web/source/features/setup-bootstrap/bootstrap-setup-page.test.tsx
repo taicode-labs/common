@@ -1,12 +1,12 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
-import { BootstrapSetupPage } from './bootstrap-setup-page.js'
+import { SetupBootstrapPage } from './bootstrap-setup-page.js'
 
 import type { ComponentProps } from 'react'
 
-function renderPage(props: ComponentProps<typeof BootstrapSetupPage>) {
-  return render(<BootstrapSetupPage headerActions={null} {...props} />)
+function renderPage(props: ComponentProps<typeof SetupBootstrapPage>) {
+  return render(<SetupBootstrapPage headerActions={null} {...props} />)
 }
 
 function fillValidForm(): void {
@@ -15,7 +15,7 @@ function fillValidForm(): void {
   fireEvent.change(screen.getByLabelText('确认密码'), { target: { value: '123456' } })
 }
 
-describe('BootstrapSetupPage', () => {
+describe('SetupBootstrapPage', () => {
   it('blocks submit and marks required fields', () => {
     const submit = vi.fn()
     renderPage({ submit })

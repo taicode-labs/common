@@ -2,21 +2,20 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { catchIt } from '@taicode/common-base'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { AuthService } from '../../core/builtin/auth/service.js'
+import { DefaultAuthService } from '../../core/builtin/auth/service.js'
 import { openExternal } from '../../core/builtin/platform/host.js'
 import { browserPlatform } from '../../core/builtin/platform/index.js'
 import { toaster } from '../../core/builtin/toast/index.js'
-import { WebCoreContext } from '../../core/design/router/runtime/context.js'
+import { CoreContext } from '../../core/design/router/runtime/context.js'
 import { SigninDialog, useSignin } from './dialog.js'
 
 import type { ReactNode } from 'react'
 import type {
-  SigninApi,
-  SigninApiError,
-  WebAuthService,
-  WebSigninCheck,
-  WebSigninTicket,
+  AuthService,
+  SigninCheckResult,
+  SigninTicket,
 } from '../../core/builtin/auth/index.js'
+import type { SigninApi, SigninApiError } from '../../core/builtin/auth/signin.js'
 import type { RuntimeCore } from '../../core/design/router/runtime/context.js'
 
 vi.mock('../../core/builtin/platform/host.js', async (importOriginal) => {
@@ -28,7 +27,7 @@ const signinUrl = 'https://account.example.com/sign-in'
 const openExternalMock = vi.mocked(openExternal)
 
 interface AuthTestProviderProps {
-  readonly auth: WebAuthService
+  readonly auth: AuthService
   readonly children: ReactNode
 }
 
@@ -41,7 +40,7 @@ function AuthTestProvider(props: AuthTestProviderProps) {
     toaster,
     platform: browserPlatform,
   }
-  return <WebCoreContext.Provider value={core}>{props.children}</WebCoreContext.Provider>
+  return <CoreContext.Provider value={core}>{props.children}</CoreContext.Provider>
 }
 
 beforeAll(() => {
@@ -64,17 +63,17 @@ function createAuth() {
   }))
   const checkStatus: SigninApi['checkStatus'] = vi.fn(async () => {
     signedIn = true
-    return catchIt<WebSigninCheck, SigninApiError>(Promise.resolve({
+    return catchIt<SigninCheckResult, SigninApiError>(Promise.resolve({
       status: 'Finished',
       token: 'token-1',
     }))
   })
-  const auth = new AuthService({
+  const auth = new DefaultAuthService({
     loader,
     signin: {
       pollInterval: 10,
       successDisplayDuration: 0,
-      applySignin: () => catchIt<WebSigninTicket, SigninApiError>(Promise.resolve({
+      applySignin: () => catchIt<SigninTicket, SigninApiError>(Promise.resolve({
           ticket: 'ticket-1',
           signinUrl,
           expiredTime: new Date(Date.now() + 60_000),
@@ -93,13 +92,13 @@ beforeEach(() => {
 describe('SigninDialog', () => {
   it('挂载时通过 auth.signin 恢复待登录票据', async () => {
     const checkStatus: SigninApi['checkStatus'] = vi.fn(async () => (
-      catchIt<WebSigninCheck, SigninApiError>(Promise.resolve({ status: 'Pending' }))
+      catchIt<SigninCheckResult, SigninApiError>(Promise.resolve({ status: 'Pending' }))
     ))
-    const auth = new AuthService({
+    const auth = new DefaultAuthService({
       loader: async () => ({ user: null, permissions: [] }),
       signin: {
         pollInterval: 60_000,
-        applySignin: () => catchIt<WebSigninTicket, SigninApiError>(Promise.resolve({
+        applySignin: () => catchIt<SigninTicket, SigninApiError>(Promise.resolve({
           ticket: 'ticket-new',
           signinUrl,
           expiredTime: new Date(Date.now() + 60_000),

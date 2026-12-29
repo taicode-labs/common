@@ -29,17 +29,17 @@ export interface ResponseEnvelope<T> {
   data: T
 }
 
-export interface SuccessResponse<T> {
+export interface SuccessEnvelope<T> {
   status: typeof SUCCESS_STATUS
   message: typeof SUCCESS_MESSAGE
   data: T
 }
 
-export function createSuccessResponse<T>(data: T): SuccessResponse<T> {
+export function createSuccessEnvelope<T>(data: T): SuccessEnvelope<T> {
   return { status: SUCCESS_STATUS, message: SUCCESS_MESSAGE, data }
 }
 
-export function createErrorResponse(status: string, message: string): ResponseEnvelope<null> {
+export function createErrorEnvelope(status: string, message: string): ResponseEnvelope<null> {
   return { status, message, data: null }
 }
 
@@ -91,40 +91,40 @@ export function registerResponse(app: FastifyInstance): void {
       done(null, payload)
       return
     }
-    done(null, createSuccessResponse(payload))
+    done(null, createSuccessEnvelope(payload))
   })
 
   app.setNotFoundHandler((request, reply) => {
     request.log.warn({ url: request.url }, '[response] route not found')
     return reply
       .code(404)
-      .send(createErrorResponse(NOT_IMPLEMENTED_STATUS, `接口不存在：${request.method} ${request.url}`))
+      .send(createErrorEnvelope(NOT_IMPLEMENTED_STATUS, `接口不存在：${request.method} ${request.url}`))
   })
 
   app.setErrorHandler((error, request, reply) => {
     if (UserError.is(error)) {
       request.log.warn({ err: error }, '[response] user error')
-      return reply.code(400).send(createErrorResponse(error.type, resolveMessage(error)))
+      return reply.code(400).send(createErrorEnvelope(error.type, resolveMessage(error)))
     }
 
     if (SystemError.is(error)) {
       request.log.error({ err: error }, '[response] system error')
-      return reply.code(500).send(createErrorResponse(error.type, resolveMessage(error)))
+      return reply.code(500).send(createErrorEnvelope(error.type, resolveMessage(error)))
     }
 
     if (hasZodFastifySchemaValidationErrors(error)) {
       request.log.warn({ err: error }, '[response] zod validation error')
-      return reply.code(400).send(createErrorResponse(INVALID_INPUT_STATUS, error.message))
+      return reply.code(400).send(createErrorEnvelope(INVALID_INPUT_STATUS, error.message))
     }
 
     if (isResponseSerializationError(error)) {
       request.log.error({ err: error }, '[response] response serialization error')
-      return reply.code(500).send(createErrorResponse(SERIALIZATION_ERROR_STATUS, error.message))
+      return reply.code(500).send(createErrorEnvelope(SERIALIZATION_ERROR_STATUS, error.message))
     }
 
     request.log.error({ err: error }, '[response] unknown error')
     const cause = error as { message?: unknown }
     const message = typeof cause.message === 'string' && cause.message ? cause.message : DEFAULT_SYSTEM_MESSAGE
-    return reply.code(500).send(createErrorResponse(UNKNOWN_ERROR_STATUS, message))
+    return reply.code(500).send(createErrorEnvelope(UNKNOWN_ERROR_STATUS, message))
   })
 }

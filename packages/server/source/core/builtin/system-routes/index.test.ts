@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
-import { auth } from '../auth/index.js'
 import { defineServer } from '../../design/server/define.js'
 import { createTestServer } from '../../test-support/test-server.js'
 import { defineConfig, defineService } from '../../design/unit/define.js'
 
+import type { AuthConfig } from '../../design/server/auth.js'
 import type { AuthVerifyResult } from '../auth/index.js'
 
 const ORIGINAL_ENV = { ...process.env }
@@ -23,16 +23,14 @@ afterEach(() => {
 const identity = { service: 'demo', title: 'Demo', version: '2.3.4' }
 
 /** 任何凭证都通过：系统路由本身不关心鉴权，这里只是让 `GET /system/health` 有身份 */
-const anyUserAuth = defineService({
-  name: 'testAuth',
-  override: auth,
-  create: () => ({
+const anyUserAuth = {
+  provider: {
     async verify(): Promise<AuthVerifyResult> {
       return { user: { id: 'tester' }, token: 'test-token' }
     },
     async registerOpenApi(): Promise<void> {},
-  }),
-})
+  },
+} satisfies AuthConfig
 
 const serverConfig = defineConfig({
   name: 'server',
@@ -46,11 +44,15 @@ function createDemo(health: boolean) {
   })
 
   return defineServer({
-    app: identity,
-    stores: [],
-    configs: [serverConfig],
-    services: [anyUserAuth, probe],
-    routes: [],
+    modules: { auth: anyUserAuth,
+      stores: [],
+      configs: [serverConfig],
+      services: [probe],
+      routes: [],
+    },
+    manifest: {
+      identity: identity,
+    },
   })
 }
 

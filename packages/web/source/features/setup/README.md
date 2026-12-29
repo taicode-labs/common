@@ -83,7 +83,7 @@ manifest 来获知初始化状态。
 服务端使用内置默认配置，而不是出现在初始化表单里。
 
 首次运行的「创建管理员账号」不是配置页，使用
-`@taicode/common-web/features/setup-bootstrap` 的 `BootstrapSetupPage`。
+`@taicode/common-web/features/setup-bootstrap` 的 `SetupBootstrapPage`。
 
 ## useSetupCheck
 

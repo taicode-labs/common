@@ -88,7 +88,7 @@ function delay(arg0: number) {
 
 type FlowQueueInput = Record<never, never>
 type FlowQueueOutput = Record<never, never>
-export type FlowQueueOnGenerate<T> = (item: T) => void
+export type FlowQueueGenerateListener<T> = (item: T) => void
 export type FlowQueueProcessor<I extends FlowQueueInput = FlowQueueInput, O extends FlowQueueOutput = FlowQueueOutput> = (input: I) => Promise<O>
 
 /**
@@ -109,25 +109,25 @@ export type FlowQueueRetryStrategy =
   | 'custom'        // 自定义策略
 
 // 重试配置公共部分
-type FlowQueueRetryConfigBase = {
+type FlowQueueRetryOptionsBase = {
   maxRetries?: number  // 最大重试次数，默认 3
   jitter?: boolean     // 是否添加随机抖动，默认 false
 }
 
 // 立即重试配置
-type FlowQueueRetryConfigImmediate = FlowQueueRetryConfigBase & {
+type FlowQueueRetryOptionsImmediate = FlowQueueRetryOptionsBase & {
   strategy?: 'immediate'
 }
 
 // 固定延迟重试配置
-type FlowQueueRetryConfigFixed = FlowQueueRetryConfigBase & {
+type FlowQueueRetryOptionsFixed = FlowQueueRetryOptionsBase & {
   strategy: 'fixed'
   baseDelay: number       // 固定延迟时间（毫秒）
   maxDelay?: number       // 最大延迟时间（毫秒），默认 30000
 }
 
 // 指数退避重试配置
-type FlowQueueRetryConfigExponential = FlowQueueRetryConfigBase & {
+type FlowQueueRetryOptionsExponential = FlowQueueRetryOptionsBase & {
   strategy: 'exponential'
   baseDelay: number       // 基础延迟时间（毫秒）
   multiplier?: number     // 指数退避的乘数，默认 2
@@ -135,27 +135,27 @@ type FlowQueueRetryConfigExponential = FlowQueueRetryConfigBase & {
 }
 
 // 线性增长重试配置
-type FlowQueueRetryConfigLinear = FlowQueueRetryConfigBase & {
+type FlowQueueRetryOptionsLinear = FlowQueueRetryOptionsBase & {
   strategy: 'linear'
   baseDelay: number       // 基础延迟时间（毫秒）
   maxDelay?: number       // 最大延迟时间（毫秒），默认 30000
 }
 
 // 自定义重试配置
-type FlowQueueRetryConfigCustom = FlowQueueRetryConfigBase & {
+type FlowQueueRetryOptionsCustom = FlowQueueRetryOptionsBase & {
   strategy: 'custom'
   maxDelay?: number       // 最大延迟时间（毫秒），默认 30000
   baseDelay?: number      // 基础延迟时间（毫秒），用于自定义函数参考
-  customDelayFn: (retryCount: number, baseDelay: number) => number  // 自定义延迟计算函数
+  customDelay: (retryCount: number, baseDelay: number) => number  // 自定义延迟计算函数
 }
 
 // 重试配置 - 使用联合类型实现不同策略的配置项
-export type FlowQueueRetryConfig =
-  | FlowQueueRetryConfigImmediate
-  | FlowQueueRetryConfigFixed
-  | FlowQueueRetryConfigExponential
-  | FlowQueueRetryConfigLinear
-  | FlowQueueRetryConfigCustom
+export type FlowQueueRetryOptions =
+  | FlowQueueRetryOptionsImmediate
+  | FlowQueueRetryOptionsFixed
+  | FlowQueueRetryOptionsExponential
+  | FlowQueueRetryOptionsLinear
+  | FlowQueueRetryOptionsCustom
 
 /**
  * 任务间延迟配置
@@ -177,23 +177,23 @@ export type FlowQueueRetryConfig =
  * // 适用于 I/O 密集型任务的配置
  * const ioDelayConfig = {
  *   base: 100,
- *   customDelayFn: () => {
+ *   customDelay: () => {
  *     // 根据系统负载动态调整延迟
  *     return getCurrentSystemLoad() > 80 ? 200 : 50;
  *   }
  * };
  * ```
  */
-export type FlowQueueDelayConfig = {
+export type FlowQueueDelayOptions = {
   base?: number           // 基础延迟时间（毫秒），默认 0
   jitter?: boolean        // 是否添加随机抖动，默认 false
   jitterRange?: number    // 抖动范围（0-1），默认 0.1（10%）
-  customDelayFn?: () => number  // 自定义延迟计算函数
+  customDelay?: () => number  // 自定义延迟计算函数
 }
 
 export type FlowQueueOptions = {
-  retry?: FlowQueueRetryConfig     // 重试配置
-  delay?: FlowQueueDelayConfig     // 任务间延迟配置
+  retry?: FlowQueueRetryOptions     // 重试配置
+  delay?: FlowQueueDelayOptions     // 任务间延迟配置
   concurrency?: number             // 并发数量，默认为 1
 }
 
@@ -251,7 +251,7 @@ export class FlowQueue<I extends FlowQueueInput, O extends FlowQueueOutput> {
   private processingCount = 0 // 当前正在处理的任务数量
   private retryCount: Map<I, number> = new Map() // 记录每个输入的重试次数
 
-  private onGenerates: Map<string, FlowQueueOnGenerate<O>> = new Map()
+  private onGenerates: Map<string, FlowQueueGenerateListener<O>> = new Map()
 
   private isInputClosed = false // 标记输入是否已关闭
   private completionPromise: Promise<void> | null = null // 完成状态的 Promise
@@ -360,7 +360,7 @@ export class FlowQueue<I extends FlowQueueInput, O extends FlowQueueOutput> {
 
       case 'custom': {
         const baseDelay = retryConfig.baseDelay ?? 1000
-        delay = retryConfig.customDelayFn(retryCount, baseDelay)
+        delay = retryConfig.customDelay(retryCount, baseDelay)
         if (retryConfig.maxDelay) {
           delay = Math.min(delay, retryConfig.maxDelay)
         }
@@ -388,8 +388,8 @@ export class FlowQueue<I extends FlowQueueInput, O extends FlowQueueOutput> {
     const delayConfig = this.options.delay!
     let delay = delayConfig.base!
 
-    if (delayConfig.customDelayFn) {
-      delay = delayConfig.customDelayFn()
+    if (delayConfig.customDelay) {
+      delay = delayConfig.customDelay()
     }
 
     // 添加随机抖动
@@ -596,7 +596,7 @@ export class FlowQueue<I extends FlowQueueInput, O extends FlowQueueOutput> {
    * unsubscribe();
    * ```
    */
-  onGenerate(callback: FlowQueueOnGenerate<O>): () => void {
+  onGenerate(callback: FlowQueueGenerateListener<O>): () => void {
     const id = Math.random().toString(36)
     this.onGenerates.set(id, callback)
     return () => this.onGenerates.delete(id)

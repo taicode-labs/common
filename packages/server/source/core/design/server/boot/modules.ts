@@ -1,6 +1,6 @@
-import { planModules, runModules } from '@taicode/common-base/module'
+import { planModules, runModules } from '@taicode/common-base/internal/module'
 
-import { auth } from '../../../builtin/auth/index.js'
+import { defaultAuthService } from '../../../builtin/auth/index.js'
 import { createAuthPlugin } from '../../../builtin/auth/plugin.js'
 import { withFailureUnit } from '../../../builtin/logging/stage.js'
 import { createRateLimitPlugin, rateLimit } from '../../../builtin/rate-limit/index.js'
@@ -10,17 +10,19 @@ import { resolveSeedOrder } from '../../unit/store-seed.js'
 import { getModuleDefinition } from '../../unit/define.js'
 import { createConfigAccess, createConfigRefreshChannel, provideConfig, registerConfigRefresh, scheduleConfigRefresh } from '../../config/index.js'
 import { serverLayers } from './layers.js'
+import { authServiceOf } from '../auth.js'
 
 import type { ConfigAccess, ConfigRefreshChannel } from '../../config/index.js'
 import type { ConfigEnv } from '../../env/index.js'
-import type { CapabilityUnit, ModuleKind, ModuleUnit } from '../../unit/define.js'
+import type { CapabilityUnit, ModuleKind, ModuleUnit, ServiceUnit } from '../../unit/define.js'
 import type { AnyRouter, CompiledViews, HttpMethod, RouterAccess } from '../../router.js'
 import type { AppInstance, AppEnv, LoggerLike } from '../../unit/types.js'
-import type { AnyPlugin, PluginContext, ServerDefinition, ServerLifecyclePhase } from '../define.js'
+import type { AnyPlugin, NormalizedServerDefinition, PluginContext } from '../define.js'
+import type { AuthService } from '../../../builtin/auth/index.js'
 import type { RateLimitStore } from '../../../builtin/rate-limit/index.js'
 
 import type { FastifyInstance } from 'fastify'
-import type { LifecyclePhase, ModuleNode, ModulePlan } from '@taicode/common-base/module'
+import type { ModuleNode, ModulePlan } from '@taicode/common-base/internal/module'
 
 /**
  * 装配器（设计 §3.2 / §7）——把单元数组变成**一份可运行的实例**。
@@ -30,9 +32,9 @@ import type { LifecyclePhase, ModuleNode, ModulePlan } from '@taicode/common-bas
  *
  * ## 能力单元在装配期被归一成「槽位」
  *
- * `auth` / `rateLimit` 不是普通单元：它们由框架注入（或在服务仓被 `override` 接管），
- * 视图键固定为能力名。归一后的 `LayerSlot` 同时给出**视图键**（`key`）与**实现来源**
- * （`implementedBy`），构造 / 释放 / 日志都只认槽位，不再各自猜 `unit.name`。
+ * `rateLimit` 是可覆盖能力单元；`auth` 由 `modules.auth` 在内部编译成固定键的隐藏 service。
+ * 归一后的 `LayerSlot` 同时给出视图键（`key`）与实现来源（`implementedBy`），构造 / 释放 /
+ * 日志都只认槽位，不再各自猜 `unit.name`。
  */
 
 /** 层顺序固定：声明序即依赖序 */
@@ -43,7 +45,7 @@ const CAPABILITY_UNITS: Record<ModuleKind, readonly CapabilityUnit[]> = {
   store: [rateLimit],
   config: [],
   client: [],
-  service: [auth],
+  service: [],
 }
 
 /** 把 `process.env` 直通与框架固定约定值合成装配期快照 */
@@ -72,11 +74,11 @@ export interface RouteInfo {
  * 的类型载体，装配器不需要，也就不用为它的逆变买单。
  */
 export interface UnitSource {
-  readonly definition: ServerDefinition
+  readonly definition: NormalizedServerDefinition
 }
 
 /** `validateDefinition` 的入参（`UnitSource` 的槽位部分） */
-export type ModuleSlots = ServerDefinition
+export type ModuleSlots = NormalizedServerDefinition
 
 /**
  * 归一后的层内槽位。
@@ -115,8 +117,6 @@ export interface UnitRegistry<Env = unknown> {
   readonly layers: Record<ModuleKind, readonly LayerSlot[]>
   /** 模块图：层顺序、声明序与生命周期顺序的唯一来源 */
   readonly plan: ModulePlan<ModuleKind, SlotNode>
-  /** 业务声明的生命周期阶段（setup 在装配尾部，teardown 在单元释放之前） */
-  readonly lifecycles: readonly ServerLifecyclePhase[]
   readonly plugins: readonly PluginSlot[]
   readonly env: AppEnv<Env>
   readonly log: LoggerLike
@@ -209,21 +209,21 @@ function normalizeLayer(kind: ModuleKind, units: readonly ModuleUnit[]): readonl
   return slots
 }
 
-function normalizePlugins(definition: ModuleSlots, configAccess: ConfigAccess<Record<string, unknown>>, stores: Record<string, unknown>): readonly PluginSlot[] {
-  // 内置能力插件拿不到 `uses` 之外的视图：auth 靠 `uses: [auth]` 读实现，rateLimit 的
-  // store 由框架直接注入（插件不能 `uses` store，设计 §4.2 唯一破例）
+function normalizePlugins(definition: ModuleSlots, configAccess: ConfigAccess<Record<string, unknown>>, stores: Record<string, unknown>, authService: ServiceUnit<'auth', AuthService>): readonly PluginSlot[] {
+  // 内置插件拿不到 `uses` 之外的视图：auth 插件只消费内部 auth service，rateLimit 的 store
+  // 由框架直接注入（插件不能 `uses` store，设计 §4.2 唯一破例）。
   const builtin: readonly PluginSlot[] = [
     {
-      plugin: createAuthPlugin(),
+      plugin: createAuthPlugin(authService),
       source: 'builtin',
     },
     {
-      plugin: createRateLimitPlugin({ getStore: () => stores.rateLimit as RateLimitStore, service: definition.app.service }),
+      plugin: createRateLimitPlugin({ getStore: () => stores.rateLimit as RateLimitStore, service: definition.manifest.identity.service }),
       source: 'builtin',
     },
   ]
 
-  return [...builtin, ...(definition.plugins ?? []).map((plugin): PluginSlot => ({ plugin, source: 'user' }))]
+  return [...builtin, ...definition.modules.plugins.map((plugin): PluginSlot => ({ plugin, source: 'user' }))]
 }
 
 /**
@@ -290,7 +290,7 @@ function createDependencyResolver(nodes: readonly SlotNode[]): (reference: Modul
 /**
  * 校验并归一化定义图：**失败点越早越好**。
  *
- * 单元图交给 `@taicode/common-base/module` 内核：层间规则、同层声明序、目标存在性与释放顺序
+ * 单元图交给 `@taicode/common-base/internal/module` 内核：层间规则、同层声明序、目标存在性与释放顺序
  * 都从 `serverLayers` 这一份策略推出，装配器不再自己维护第二张表。这里只兜底内核管不到的：
  *
  * 1. 覆盖单元不能作为 `uses` 目标（它不产生视图键）；
@@ -333,7 +333,7 @@ export function validateDefinition(definition: ModuleSlots, normalized: Normaliz
     }
   }
 
-  resolveSeedOrder(definition)
+  resolveSeedOrder(definition.modules)
 
   return plan
 }
@@ -349,15 +349,16 @@ export function createUnitRegistry<Env>(server: UnitSource, env: AppEnv<Env>, lo
   const configs: Record<string, unknown> = {}
   const clients: Record<string, unknown> = {}
   const services: Record<string, unknown> = {}
+  const authService = authServiceOf(definition.modules.auth) ?? defaultAuthService
 
   const normalized: NormalizedDefinition = {
     layers: {
-      store: normalizeLayer('store', definition.stores),
-      config: normalizeLayer('config', definition.configs),
-      client: normalizeLayer('client', definition.clients ?? []),
-      service: normalizeLayer('service', definition.services),
+      store: normalizeLayer('store', definition.modules.stores),
+      config: normalizeLayer('config', definition.modules.configs),
+      client: normalizeLayer('client', definition.modules.clients),
+      service: normalizeLayer('service', [...definition.modules.services, authService]),
     },
-    plugins: normalizePlugins(definition, configAccess, stores),
+    plugins: normalizePlugins(definition, configAccess, stores, authService),
   }
 
   const plan = validateDefinition(definition, normalized)
@@ -368,11 +369,10 @@ export function createUnitRegistry<Env>(server: UnitSource, env: AppEnv<Env>, lo
     definition,
     layers: normalized.layers,
     plan,
-    lifecycles: definition.lifecycles ?? [],
     plugins: normalized.plugins,
     env,
     log,
-    service: definition.app.service,
+    service: definition.manifest.identity.service,
     stores,
     configs,
     clients,
@@ -387,8 +387,6 @@ export function createUnitRegistry<Env>(server: UnitSource, env: AppEnv<Env>, lo
       }
       closed = true
       stopRefresh()
-      // 业务 teardown 先跑：此时单元值仍然可用，释放之后再跑就只剩空壳
-      await runTeardownLifecycles(registry)
       await disposeUnits(registry)
     },
   }
@@ -400,14 +398,14 @@ export function createUnitRegistry<Env>(server: UnitSource, env: AppEnv<Env>, lo
   // `service` / `env` 由 logger base 提供，这里不重复传
   log.info(
     {
-      version: definition.app.version,
+      version: definition.manifest.identity.version,
       stage: 'structure',
       stores: describeLayer(normalized.layers.store),
       configs: describeLayer(normalized.layers.config),
       clients: describeLayer(normalized.layers.client),
       services: describeLayer(normalized.layers.service),
       plugins: normalized.plugins.map((slot) => ({ name: getPluginDefinition(slot.plugin).name, source: slot.source })),
-      routes: definition.routes.map((router) => ({
+      routes: definition.modules.routes.map((router) => ({
         method: router.definition.method,
         path: router.definition.path,
         operationId: router.definition.operationId,
@@ -426,9 +424,8 @@ export function createUnitRegistry<Env>(server: UnitSource, env: AppEnv<Env>, lo
  * `rateLimit` 的默认实现是进程内存储，标签写成 `default/memory`；被接管时就是接管单元名。
  */
 export function describeCapabilities(registry: UnitRegistry): Record<string, string> {
-  const auth = registry.layers.service.find((slot) => slot.capability === 'auth')?.implementedBy ?? 'default'
   const rateLimit = registry.layers.store.find((slot) => slot.capability === 'rateLimit')?.implementedBy ?? 'default'
-  return { auth, rateLimit: rateLimit === 'default' ? 'default/memory' : rateLimit }
+  return { auth: registry.definition.modules.auth === undefined ? 'default' : 'modules.auth', rateLimit: rateLimit === 'default' ? 'default/memory' : rateLimit }
 }
 
 function describeLayer(slots: readonly LayerSlot[]): readonly Record<string, unknown>[] {
@@ -697,7 +694,7 @@ export async function cleanStores(registry: UnitRegistry): Promise<ReadonlySet<s
   return cleaned
 }
 
-/** 层 → 已构造值的视图（生命周期阶段按视图键取值） */
+/** 层 → 已构造值的视图 */
 function layerValues(registry: UnitRegistry, kind: ModuleKind): Record<string, unknown> {
   switch (kind) {
     case 'store':
@@ -708,39 +705,6 @@ function layerValues(registry: UnitRegistry, kind: ModuleKind): Record<string, u
       return registry.clients
     case 'service':
       return registry.services
-  }
-}
-
-/** 把业务阶段适配成内核阶段：节点收窄成「层 + 视图键」，并带上构造后的值 */
-function adaptLifecyclePhase(registry: UnitRegistry, phase: ServerLifecyclePhase): LifecyclePhase<SlotNode> {
-  return {
-    name: phase.name,
-    direction: phase.direction,
-    ...(phase.layers === undefined ? {} : { layers: phase.layers }),
-    run: async (node) => {
-      try {
-        await phase.run({ kind: node.layer, name: node.name }, layerValues(registry, node.layer)[node.slot.key])
-      } catch (error) {
-        throw withFailureUnit(error, `lifecycle:${phase.name}`)
-      }
-    },
-  }
-}
-
-/** 业务 setup 阶段：按声明序串行，失败即启动失败（由入口回滚） */
-export async function runSetupLifecycles(registry: UnitRegistry): Promise<void> {
-  const phases = registry.lifecycles.filter((phase) => phase.direction === 'setup').map((phase) => adaptLifecyclePhase(registry, phase))
-  await runModules(registry.plan, phases)
-}
-
-/** 业务 teardown 阶段：单个阶段失败只记录，继续把单元释放完 */
-export async function runTeardownLifecycles(registry: UnitRegistry): Promise<void> {
-  for (const phase of registry.lifecycles.filter((entry) => entry.direction === 'teardown')) {
-    try {
-      await runModules(registry.plan, [adaptLifecyclePhase(registry, phase)])
-    } catch (error) {
-      registry.log.error({ stage: 'shutdown', phase: phase.name, err: error }, '[module] lifecycle teardown failed')
-    }
   }
 }
 

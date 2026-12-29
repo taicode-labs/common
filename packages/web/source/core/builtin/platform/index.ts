@@ -1,5 +1,5 @@
 import { logger } from '../logger/index.js'
-import { createMemoryStore, localStorageStore, sessionStorageStore } from './store.js'
+import { createMemoryKeyValueStore, localStorageStore, sessionStorageStore } from './store.js'
 
 import type { KeyValueStore } from './store.js'
 
@@ -116,8 +116,8 @@ export function createConsoleLogSink(): LogSink {
 export function createMemoryPlatform(options: MemoryPlatformOptions = {}): Platform {
   return {
     storage: {
-      local: options.local ?? createMemoryStore(),
-      session: options.session ?? createMemoryStore(),
+      local: options.local ?? createMemoryKeyValueStore(),
+      session: options.session ?? createMemoryKeyValueStore(),
       cookie: options.cookie ?? createMemoryCookieClient(),
     },
     fetch: options.fetch ?? globalFetch,
@@ -174,7 +174,7 @@ export function createBrowserPlatform(): Platform {
       return window.fetch(input as RequestInfo, init)
     },
     // 与内核共用同一个日志器：业务日志同样进入内存记录，可随错误日志下载
-    logger,
+    logger: logger,
   }
 }
 

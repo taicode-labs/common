@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { RedisQueueCommon } from './common.js'
-import type { TaskData, Task, RedisQueueRegistry } from './types.js'
+import type { RedisQueueTaskData, Task, RedisQueueRegistry } from './types.js'
 
 // 集成测试：只在显式提供 REDIS_URL 时运行（CI 默认不启用，避免依赖本机 Redis）
 const REDIS_URL = process.env.REDIS_URL ?? ''
@@ -114,7 +114,7 @@ describe.skipIf(REDIS_URL === '')('RedisQueueCommon', () => {
   describe('getTask', () => {
     it('应该能获取存在的任务', async () => {
       const taskId = 'test-task-1'
-      const task: Task<TaskData> = {
+      const task: Task<RedisQueueTaskData> = {
         id: taskId,
         data: { message: 'test' },
         retryCount: 0,
@@ -150,7 +150,7 @@ describe.skipIf(REDIS_URL === '')('RedisQueueCommon', () => {
 
     beforeEach(async () => {
       // 创建测试任务
-      const task: Task<TaskData> = {
+      const task: Task<RedisQueueTaskData> = {
         id: taskId,
         data: { message: 'test' },
         retryCount: 0,
@@ -400,7 +400,7 @@ describe.skipIf(REDIS_URL === '')('RedisQueueCommon', () => {
       const taskId = 'special-char-task'
       const taskKey = `${queueKey}:task:${taskId}`
       
-      const specialTask: Task<TaskData> = {
+      const specialTask: Task<RedisQueueTaskData> = {
         id: taskId,
         data: {
           message: 'Hello "World" with \n newlines and 中文',
@@ -424,7 +424,7 @@ describe.skipIf(REDIS_URL === '')('RedisQueueCommon', () => {
       const taskId = 'atomic-test-task'
       const taskKey = `${queueKey}:task:${taskId}`
       
-      const task: Task<TaskData> = {
+      const task: Task<RedisQueueTaskData> = {
         id: taskId,
         data: { test: 'data' },
         status: 'pending',
@@ -457,7 +457,7 @@ describe.skipIf(REDIS_URL === '')('RedisQueueCommon', () => {
       const taskId = 'same-status-task'
       const taskKey = `${queueKey}:task:${taskId}`
       
-      const task: Task<TaskData> = {
+      const task: Task<RedisQueueTaskData> = {
         id: taskId,
         data: { count: 1 },
         status: 'processing',
@@ -496,7 +496,7 @@ describe.skipIf(REDIS_URL === '')('RedisQueueCommon', () => {
         const taskId = `transition-${from}-${to}`
         const taskKey = `${queueKey}:task:${taskId}`
         
-        const task: Task<TaskData> = {
+        const task: Task<RedisQueueTaskData> = {
           id: taskId,
           data: { transition: `${from}-${to}` },
           status: from,
@@ -598,7 +598,7 @@ describe.skipIf(REDIS_URL === '')('RedisQueueCommon', () => {
       const taskId = 'concurrent-task'
       const taskKey = `${queueKey}:task:${taskId}`
       
-      const task: Task<TaskData> = {
+      const task: Task<RedisQueueTaskData> = {
         id: taskId,
         data: { concurrent: true },
         status: 'pending',

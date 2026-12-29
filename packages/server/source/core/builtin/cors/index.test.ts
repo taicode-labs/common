@@ -19,8 +19,18 @@ afterEach(() => {
 
 const identity = { service: 'demo', title: 'Demo', version: '1.0.0' }
 
-function createServer(configs: Parameters<typeof defineServer>[0]['configs']) {
-  return defineServer({ app: identity, stores: [], configs, services: [], routes: [] })
+function createServer(configs: Parameters<typeof defineServer>[0]['modules']['configs']) {
+  return defineServer({
+    modules: {
+      stores: [],
+      configs,
+      services: [],
+      routes: [],
+    },
+    manifest: {
+      identity: identity,
+    },
+  })
 }
 
 describe('CORS', () => {

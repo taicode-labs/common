@@ -10,19 +10,22 @@
 // `definePlugin` 产出的插件与单元同一形状（`kind` + `name`），列进 `plugins` 数组即可；
 // 插件的依赖用 `uses` 声明，`ctx` 只出现声明过的单元（与路由同一道边界）。
 export { definePlugin, defineServer } from './design/server/define.js'
+export { defineAuth } from './design/server/auth.js'
+export type { AuthConfig, AuthProvider } from './design/server/auth.js'
 export type {
+  ModuleSlot,
   PluginContext,
   PluginDefinition,
   PluginSetup,
   PluginUnit,
   Server,
-  ServerClients,
-  ServerConfigs,
+  ClientsOf,
+  ConfigsOf,
   ServerDefinition,
-  ServerEnv,
-  ServerRoleDefinition,
-  ServerServices,
-  ServerStores,
+  EnvOf,
+  RouterRoleDefinition,
+  ServicesOf,
+  StoresOf,
 } from './design/server/define.js'
 
 // ── 单元定义 ──────────────────────────────────────────────────────────────
@@ -31,7 +34,7 @@ export type {
 export { defineClient, defineConfig, defineService, defineStore } from './design/unit/define.js'
 // 高阶 config：defineConfig.from({ name, uses, loader }) 只声明值从哪来——读、校验、
 // 兜底全在 loader 内完成；框架只负责每次刷新重跑 + `ctx.configs` 深层活视图。
-export type { ConfigFactory, ConfigFromDefinition } from './design/unit/define.js'
+export type { ConfigFactory, ConfigLoaderDefinition } from './design/unit/define.js'
 export type {
   CapabilityUnit,
   CapabilityValue,
@@ -56,16 +59,10 @@ export type {
   ViewOf,
 } from './design/unit/define.js'
 
-// ── 分层策略 ──────────────────────────────────────────────────────────────
-// `serverLayers` 是 store / config / client / service 四层的依赖与 `create(ctx)` 环境输入
-// 的唯一来源：装配期校验、构造顺序与 ctx 都从它推出。类型层由 `ModuleUses` 表达。
-export { serverLayers } from './design/server/boot/layers.js'
-
-// ── 能力单元 ──────────────────────────────────────────────────────────────
-// `auth` / `rateLimit` 是框架声明的固定视图键：契约由这里导出，默认实现随能力单元提供。
-// 服务仓用 `defineService({ name, override: auth, … })` / `defineStore({ name, override: rateLimit, … })`
-// 接管实现，`create` 的返回类型由能力单元推出。
-export { AUTH_COOKIE_NAME, auth } from './builtin/auth/index.js'
+// ── 鉴权与限流 ────────────────────────────────────────────────────────────
+// auth 由 `defineServer({ modules: { auth } })` 登记固定槽位；rateLimit 仍是可覆盖的 store
+// 能力，服务仓用 `defineStore({ name, override: rateLimit, … })` 接管实现。
+export { AUTH_COOKIE_NAME } from './builtin/auth/index.js'
 export {
   assertPermissionOpenApi,
   formatApiContractViolations,
@@ -80,9 +77,8 @@ export type {
   PermissionOpenApiValidationOptions,
 } from './builtin/auth/api-contract.js'
 export type {
-  AuthService,
-  AuthServiceCredential,
-  AuthVerificationContext,
+  ServiceCredential,
+  AuthVerifyContext,
   AuthVerifyMetadata,
   AuthVerifyPayload,
   AuthVerifyResult,
@@ -105,10 +101,10 @@ export type { SeedEnvironment, StoreSeedContext, StoreSeedDefinition, StoreSeedU
 
 // ── 路由声明 ──────────────────────────────────────────────────────────────
 // 一条 `defineRouter` 就是一条路由：method / path / operationId / access / request / response
-// 与 handler 的入参与返回类型**逐项对齐**。`created()` 表示 201，`raw()` 是逃生口。
-export { created, defineRouter, raw } from './design/router.js'
+// 与 handler 的入参与返回类型**逐项对齐**。成功状态码由路由的 `status` 声明统一决定；
+// `withRawResponse()` 是跳过信封的逃生口。
+export { defineRouter, withRawResponse } from './design/router.js'
 export type {
-  Created,
   HandlerReturn,
   HttpMethod,
   RawResponse,
@@ -126,7 +122,7 @@ export type {
 export { generateOpenApi, refreshConfig, startServer } from './design/server/entries.js'
 
 // ── 路由 schema 契约 ──────────────────────────────────────────────────────
-// `routerSchema` 是 `installRouteSchemaGuard` 的对偶（守卫强制 `x-roles`，只有它产出
+// `createRouterSchema` 是 `installRouteSchemaGuard` 的对偶（守卫强制 `x-roles`，只有它产出
 // 这个字段），不是可选的省事工厂。
 export {
   assertRoleKey,
@@ -134,9 +130,9 @@ export {
   isBuiltInRoleKey,
   isRoleKeyForService,
   isServiceScopedRoleKey,
-  routerSchema,
+  createRouterSchema,
 } from './builtin/schema/index.js'
-// `routerSchema` 的签名里就写着 `RouterRoles` / `RouterRoleKey`，它们因此是公开类型契约的
+// `createRouterSchema` 的签名里就写着 `RouterRoles` / `RouterRoleKey`，它们因此是公开类型契约的
 // 一部分。`ServiceScopedRoleKey` 供应用声明 `RouterSchemaTypeRegistry` 时复用。
 export type {
   BuiltInRoleKey,
@@ -145,10 +141,6 @@ export type {
   RouterSchemaTypeRegistry,
   ServiceScopedRoleKey,
 } from './builtin/schema/index.js'
-
-// ── 响应构造 ──────────────────────────────────────────────────────────────
-// 只有成功侧：错误响应由框架的 error handler 统一产出。
-export { createSuccessResponse } from './builtin/response/index.js'
 
 // ── 基础类型 ──────────────────────────────────────────────────────────────
 export type {

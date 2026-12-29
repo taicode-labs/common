@@ -16,16 +16,16 @@ import { useDraft } from './use-draft.js'
 
 import type { DemoApp } from '../../app.js'
 import type {
-  DateRangeValue,
-  FilterFieldDef,
-  SelectOption,
-  SortValue,
+  FilterFieldDefinition,
+  FilterSelectOption,
+  FilterSortValue,
 } from '@taicode/common-web/components/filter-bar'
+import type { DateRangeValue } from '@taicode/common-web/components/date-range-picker'
 import type { FormEvent, ReactElement } from 'react'
 
 type Status = 'open' | 'done'
 
-const statusOptions: ReadonlyArray<SelectOption<Status>> = [
+const statusOptions: ReadonlyArray<FilterSelectOption<Status>> = [
   { value: 'open', label: '未完成' },
   { value: 'done', label: '已完成' },
 ]
@@ -40,7 +40,7 @@ const tagOptions = [
 type Tag = (typeof tagOptions)[number]['value']
 type SortKey = 'createdAt' | 'title'
 
-const sortOptions: ReadonlyArray<SelectOption<SortKey>> = [
+const sortOptions: ReadonlyArray<FilterSelectOption<SortKey>> = [
   { value: 'createdAt', label: '创建时间' },
   { value: 'title', label: '标题' },
 ]
@@ -69,7 +69,7 @@ export function HomePage(): ReactElement {
   const items = useServiceState(service)
   const draft = useDraft('')
   const [keyword, setKeyword] = useState('')
-  const [sort, setSort] = useState<SortValue<SortKey> | undefined>({ key: 'createdAt', direction: 'desc' })
+  const [sort, setSort] = useState<FilterSortValue<SortKey> | undefined>({ key: 'createdAt', direction: 'desc' })
   const [status, setStatus] = useState<Status | undefined>(undefined)
   const [tags, setTags] = useState<readonly Tag[]>([])
   const [createdOn, setCreatedOn] = useState<Date | undefined>(undefined)
@@ -101,7 +101,7 @@ export function HomePage(): ReactElement {
 
   // 筛选条件属于页面级临时状态，不进模块图
   const trimmedKeyword = keyword.trim()
-  const fields: FilterFieldDef[] = [
+  const fields: FilterFieldDefinition[] = [
     createTextFilterField({
       key: 'keyword',
       label: '关键词',

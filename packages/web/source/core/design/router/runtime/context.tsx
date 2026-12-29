@@ -1,28 +1,26 @@
 import { useRouterState } from '@tanstack/react-router'
 import { createContext, useContext, useMemo } from 'react'
 
-import type { WebAuthService } from '../../../builtin/auth/index.js'
+import type { AuthService } from '../../../builtin/auth/index.js'
 import type { ErrorRuntime } from '../../../builtin/errors/index.js'
 import type { Platform } from '../../../builtin/platform/index.js'
-import type { WebToast } from '../../../builtin/toast/index.js'
-import type { AnyWebApp } from '../../app/define.js'
-import type { WebCore, WebRouteMatchView, WebRouter } from '../define.js'
+import type { ToastController } from '../../../builtin/toast/index.js'
+import type { AnyApp } from '../../app/define.js'
+import type { Core, RouteMatchView, Router } from '../define.js'
 
 /** 装配期的 core：env 与 services 已经确定，但还没和应用定义的类型对上 */
 export interface RuntimeCore {
   readonly env: object
-  readonly router: WebRouter
+  readonly router: Router
   readonly services: Readonly<Record<string, unknown>>
-  readonly auth?: WebAuthService
-  /** 命中未登录受保护页时是否自动拉起登录弹窗；默认 true */
-  readonly authAutoSignin?: boolean
-  readonly toaster: WebToast
+  readonly auth?: AuthService
+  readonly toaster: ToastController
   /** 标准错误运行时；直接构造测试 core 时可以省略。 */
   readonly errors?: ErrorRuntime
   readonly platform: Platform
 }
 
-export const WebCoreContext = createContext<RuntimeCore | null>(null)
+export const CoreContext = createContext<RuntimeCore | null>(null)
 
 /**
  * 在路由组件、布局或任意后代组件里读取 core。
@@ -32,18 +30,18 @@ export const WebCoreContext = createContext<RuntimeCore | null>(null)
  * const todos = core.services.todos
  * ```
  */
-export function useCore<App extends AnyWebApp = AnyWebApp>(): WebCore<App> {
-  const core = useContext(WebCoreContext)
+export function useCore<App extends AnyApp = AnyApp>(): Core<App> {
+  const core = useContext(CoreContext)
   if (core === null) {
     throw new Error('[web] useCore 只能在 web 应用内使用')
   }
   // Context 无法按消费者泛型实例化；env 与 services 在装配时已唯一确定，这里的转型是安全的。
-  return core as unknown as WebCore<App>
+  return core as unknown as Core<App>
 }
 
-/** 内核专用：读取包含 errors / authAutoSignin 的完整运行态，不从公共入口导出。 */
+/** 内核专用：读取包含 errors / auth 的完整运行态，不从公共入口导出。 */
 export function useOptionalRuntimeCore(): RuntimeCore | null {
-  return useContext(WebCoreContext)
+  return useContext(CoreContext)
 }
 
 /**
@@ -51,8 +49,8 @@ export function useOptionalRuntimeCore(): RuntimeCore | null {
  *
  * 仅供内部组装件做「有路由就接管、没有就退回普通 `<a>`」的降级，业务代码仍应使用 `useCore()`。
  */
-export function useOptionalCore<App extends AnyWebApp = AnyWebApp>(): WebCore<App> | null {
-  return useOptionalRuntimeCore() as WebCore<App> | null
+export function useOptionalCore<App extends AnyApp = AnyApp>(): Core<App> | null {
+  return useOptionalRuntimeCore() as Core<App> | null
 }
 
 /** 直接读取宿主平台：`useCore().platform` 的快捷方式 */
@@ -82,11 +80,11 @@ export function useRoutePath(): string {
 /**
  * 响应式读取当前命中的页面（`router.match()` 的订阅版）。
  *
- * 路径、查询串、锚点或命中的节点变化时重新计算；返回 `WebRouteMatchView`，
+ * 路径、查询串、锚点或命中的节点变化时重新计算；返回 `RouteMatchView`，
  * 与直接调用 `router.match()` 的视图完全一致。
  */
-export function useRouteMatch(): WebRouteMatchView | undefined {
-  const core = useContext(WebCoreContext)
+export function useRouteMatch(): RouteMatchView | undefined {
+  const core = useContext(CoreContext)
   if (core === null) {
     throw new Error('[web] useRouteMatch 只能在 web 应用内使用')
   }

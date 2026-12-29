@@ -12,7 +12,6 @@ import {
   registerSurfacesOn,
   resolveAppEnv,
   runReadyTasks,
-  runSetupLifecycles,
 } from './boot/modules.js'
 import { runSeeds } from './boot/seeds.js'
 import { attachSignalHandlers } from './boot/signal.js'
@@ -70,7 +69,7 @@ export async function startServer<Env, Stores extends readonly StoreUnit[], Conf
   const env = resolveAppEnv<Env>(loadEnvironment())
   const envElapsedMs = Math.round(performance.now() - envStartedAt)
 
-  const app = createFastify(env, server.definition.app.service)
+  const app = createFastify(env, server.definition.manifest.identity.service)
   const log = app.log as unknown as LoggerLike
 
   // env 阶段还没有 logger：这一行在实例建成之后补报；加载失败只能直接抛给调用方
@@ -95,9 +94,9 @@ export async function startServer<Env, Stores extends readonly StoreUnit[], Conf
     await runBootStage(log, 'stores', () => buildStores(registry), () => ({ units: registry.layers.store.length }))
     await runBootStage(log, 'core', () =>
       registerCore(app, {
-        identity: server.definition.app,
-        roles: server.definition.roles,
-        routes: server.definition.routes,
+        identity: server.definition.manifest.identity,
+        roles: server.definition.manifest.roles,
+        routes: server.definition.modules.routes,
         env,
         readConfig: (key: string) => readConfigKey(registry.configAccess.view, key),
       }),
@@ -118,11 +117,11 @@ export async function startServer<Env, Stores extends readonly StoreUnit[], Conf
       'routes',
       async () => {
         registerSystemRoutes(app as unknown as AppInstance, {
-          identity: server.definition.app,
+          identity: server.definition.manifest.identity,
           services: registry.services,
           readConfig: (key: string) => readConfigKey(registry.configAccess.view, key),
         })
-        registerRoutersOn(app, server.definition.routes, registry)
+        registerRoutersOn(app, server.definition.modules.routes, registry)
       },
       () => ({ routes: registry.routes.length }),
     )
@@ -138,9 +137,6 @@ export async function startServer<Env, Stores extends readonly StoreUnit[], Conf
 
     // onReady 依赖 seed 写入的基础数据，必须放在 seeds 之后
     await runBootStage(log, 'tasks', () => runReadyTasks(registry), () => ({ tasks: registry.readyTasks.length }))
-
-    // 业务阶段放在最后：单元、路由、seed 与 onReady 任务都已就绪
-    await runBootStage(log, 'lifecycle', () => runSetupLifecycles(registry), () => ({ phases: registry.lifecycles.filter((phase) => phase.direction === 'setup').length }))
 
     await runBootStage(log, 'listen', () => app.listen({ port: resolvePort(env), host: DEFAULT_HOST }), () => ({ address: formatAddress(app) }))
   } catch (error) {
@@ -178,5 +174,8 @@ export async function refreshConfig(app: FastifyInstance): Promise<void> {
 export async function generateOpenApi<Env, Stores extends readonly StoreUnit[], Configs extends readonly ConfigUnit[], Clients extends readonly ClientUnit[], Services extends readonly ServiceUnit[]>(
   server: Server<Env, Stores, Configs, Clients, Services>,
 ): Promise<OpenApiDocument> {
-  return buildOpenApi(server.definition)
+  return buildOpenApi({
+    app: server.definition.manifest.identity,
+    routes: server.definition.modules.routes,
+  })
 }

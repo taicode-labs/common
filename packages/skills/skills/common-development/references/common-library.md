@@ -26,6 +26,8 @@
 - 根入口与核心子路径提供 `defineServer`、单元定义、启动/测试/OpenAPI 入口、路由工具、schema 工厂和类型。
 - Redis、队列等带额外运行时依赖的能力走明确子路径，不把重量级依赖带进根入口。
 - `http/schema` 等纯 Zod 工厂不参与装配；核心装配、绑定单元和作用域能力使用 `defineServer`。
+- auth 使用 `defineAuth({ uses?, provider })` 登记到 `modules.auth`；provider 只提供 `verify` / 可选 `registerOpenApi`，生命周期由内核负责。rateLimit 才是可 `override` 的能力单元。
+- `server.ts` 逐项 import 各职责文件导出的 store / config / client / service / plugin / route 与 identity / roles 配置项，直接填入 `manifest` / `modules`；不就地实现 `create`、handler、plugin 或业务函数，也不另建导出整份 `manifest` / `modules` 的聚合模块。
 - schema 层与 TypeScript 类型必须锁在同一契约上；能用 `satisfies` 或类型测试证明的约束，不靠重复手写 interface。
 
 后端装配、生命周期、auth 权限和错误边界见 `server-development` 的 `define-server.md`。
@@ -34,7 +36,9 @@
 
 按职责导入明确子路径或 core：
 
-- `core`：应用内核、`defineWeb` 模块、auth/permission、路由模型、平台、主题、i18n、toast 与日志。
+- `core`：应用内核、`defineApp` 模块、auth/permission、路由模型、平台、主题、i18n、toast 与日志。
+- auth 用 `defineAuth({ uses?, provider })` 写到 `modules.auth`，i18n / error 写到 `runtime` 对象；不要再引入 `defineAuthService`、`defineI18n`、`defineErrorCatalog` 这类配置工厂。
+- `app.ts` 逐项 import 并登记各职责文件导出的模块与配置项；auth 实现等业务代码放独立文件，不内联配置，也不另建导出整份 `modules` / `runtime` 的聚合模块。
 - `ui`：无业务语义的基础原语。
 - `components`：有通用业务语义但不绑定领域模型的组件。
 - `features`：完整通用流程和组合原语；业务仍持有自己的领域字段和提交载荷。

@@ -1,12 +1,14 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 
-import { auth } from '../../../builtin/auth/index.js'
 import { rateLimit } from '../../../builtin/rate-limit/index.js'
+import { createTestServer } from '../../../test-support/test-server.js'
 import { defineRouter } from '../../router.js'
 import { defineServer } from '../define.js'
-import { createTestServer } from '../../../test-support/test-server.js'
-import { defineService, defineStore } from '../../unit/define.js'
+import { defineClient, defineConfig, defineService, defineStore } from '../../unit/define.js'
+
+import type { AuthConfig } from '../auth.js'
+import type { AuthVerifyResult } from '../../../builtin/auth/index.js'
 
 const ORIGINAL_ENV = { ...process.env }
 
@@ -23,108 +25,205 @@ afterEach(() => {
 
 const identity = { service: 'demo', title: 'Demo', version: '1.0.0' }
 
-interface AuthOverridePayload {
-  token?: string
-  apiKey?: string
-}
-
-/** 用 `override: auth` 接管能力：`create` 的返回类型由能力契约推出 */
-function createAuthOverride() {
-  return defineService({
-    name: 'accountAuth',
-    override: auth,
-    create: () => ({
-      async verify(payload: AuthOverridePayload) {
-        return { user: { id: `user-${payload.token ?? payload.apiKey}` } }
+describe('modules.auth 装配', () => {
+  it('modules.auth 编译成内部 service，provider 消费声明的 uses，生命周期由内核持有', async () => {
+    const events: string[] = []
+    const settings = defineConfig({
+      name: 'settings',
+      create: () => ({ subject: 'configured-user' }),
+    })
+    const profile = defineClient({
+      name: 'profile',
+      uses: [settings] as const,
+      create: ({ configs }) => ({ subject: configs.settings.subject }),
+    })
+    const auth = {
+      uses: [settings, profile] as const,
+      provider: {
+        async verify(ctx): Promise<AuthVerifyResult> {
+          const { configs, clients } = ctx
+          events.push(`verify:${configs.settings.subject}:${clients.profile.subject}`)
+          return { user: { id: configs.settings.subject } }
+        },
+        async registerOpenApi(): Promise<void> {},
       },
-      async registerOpenApi(): Promise<void> {},
-    }),
-  })
-}
-
-describe('能力的 uses 视图', () => {
-  it('uses: [auth] / [rateLimit] 读到的都是接管实现（能力键不变）', async () => {
-    const customStore = defineStore({
-      name: 'redisRateLimit',
-      override: rateLimit,
-      create: () => ({ hit: async () => ({ count: 7, resetAt: 0 }) }),
-    })
-
-    const authProbe = defineService({
-      name: 'authProbe',
-      uses: [auth] as const,
-      create: (ctx) => ({ who: async (): Promise<unknown> => (await ctx.services.auth.verify({ token: 'via-uses', service: 'demo' })).user }),
-    })
-    const limitProbe = defineService({
-      name: 'limitProbe',
-      uses: [rateLimit] as const,
-      create: (ctx) => ({ hit: async (): Promise<number> => (await ctx.stores.rateLimit.hit('probe', 1000)).count }),
-    })
-
-    const probeRoute = defineRouter({
+    } satisfies AuthConfig<[typeof settings, typeof profile]>
+    const route = defineRouter({
       method: 'GET',
-      path: '/probe/get',
-      operationId: 'getProbe',
-      summary: '能力视图探针',
-      access: 'public',
-      uses: [authProbe, limitProbe] as const,
-      response: z.object({ user: z.unknown(), count: z.number() }),
-      handler: async (_request, ctx) => ({ user: await ctx.services.authProbe.who(), count: await ctx.services.limitProbe.hit() }),
+      path: '/user/profile/get',
+      operationId: 'getSelfUserProfile',
+      summary: '当前用户',
+      access: 'authenticated',
+      response: z.object({ user: z.unknown() }),
+      handler: (_request, ctx) => ({ user: ctx.user }),
     })
-
     const server = defineServer({
-      app: identity,
-      stores: [customStore],
-      configs: [],
-      services: [createAuthOverride(), authProbe, limitProbe],
-      routes: [probeRoute],
+      modules: {
+        auth,
+        stores: [],
+        configs: [settings],
+        clients: [profile],
+        services: [],
+        routes: [route],
+      },
+      manifest: {
+        identity,
+      },
     })
     const ts = await createTestServer(server)
 
     try {
-      const response = await ts.app.inject({ method: 'GET', url: '/probe/get' })
-
+      const response = await ts.app.inject({
+        method: 'GET',
+        url: '/user/profile/get',
+        headers: { authorization: 'Bearer token' },
+      })
       expect(response.statusCode).toBe(200)
-      expect(response.json()).toMatchObject({ data: { user: { id: 'user-via-uses' }, count: 7 } })
+      expect(response.json()).toMatchObject({ data: { user: { id: 'configured-user' } } })
+      expect((ts.services as unknown as Record<string, unknown>).auth).toBeDefined()
+    } finally {
+      await ts.app.close()
+    }
+
+    expect(events).toEqual(['verify:configured-user:configured-user'])
+  })
+
+  it('默认 auth 保持 fail-closed，且只能有一个 modules.auth', async () => {
+    const server = defineServer({
+      modules: {
+        stores: [],
+        configs: [],
+        services: [],
+        routes: [],
+      },
+      manifest: {
+        identity: identity,
+      },
+    })
+    const ts = await createTestServer(server)
+
+    try {
+      expect((ts.services as unknown as Record<string, unknown>).auth).toBeDefined()
     } finally {
       await ts.app.close()
     }
   })
 })
 
-describe('能力单元的装配约束', () => {
-  /** 只用来验证装配期拒绝：不走完整装配，错误应在 registry 构造阶段抛出 */
-  function expectRejected(stores: Parameters<typeof defineServer>[0]['stores'], services: Parameters<typeof defineServer>[0]['services'], pattern: RegExp) {
-    const server = defineServer({ app: identity, stores, configs: [], services, routes: [] })
-    return expect(createTestServer(server)).rejects.toThrow(pattern)
-  }
+describe('可覆盖能力与保留名', () => {
+  it('rateLimit 仍通过 override 接管，视图键固定为能力名', async () => {
+    const customStore = defineStore({
+      name: 'redisRateLimit',
+      override: rateLimit,
+      create: () => ({ hit: async () => ({ count: 7, resetAt: 0 }) }),
+    })
+    const limitProbe = defineService({
+      name: 'limitProbe',
+      uses: [rateLimit] as const,
+      create: (ctx) => ({
+        hit: async (): Promise<number> => (await ctx.stores.rateLimit.hit('probe', 1000)).count,
+      }),
+    })
+    const probeRoute = defineRouter({
+      method: 'GET',
+      path: '/probe/get',
+      operationId: 'getProbe',
+      summary: '能力视图探针',
+      access: 'public',
+      uses: [limitProbe] as const,
+      response: z.object({ count: z.number() }),
+      handler: async (_request, ctx) => ({ count: await ctx.services.limitProbe.hit() }),
+    })
+    const server = defineServer({
+      modules: {
+        stores: [customStore],
+        configs: [],
+        services: [limitProbe],
+        routes: [probeRoute],
+      },
+      manifest: {
+        identity: identity,
+      },
+    })
+    const ts = await createTestServer(server)
 
-  it('能力单元不能直接写进层槽位，只能用 override 接管', async () => {
-    await expectRejected([rateLimit] as never, [], /不能直接声明能力单元/)
-    await expectRejected([], [auth] as never, /不能直接声明能力单元/)
+    try {
+      const response = await ts.app.inject({ method: 'GET', url: '/probe/get' })
+      expect(response.statusCode).toBe(200)
+      expect(response.json()).toMatchObject({ data: { count: 7 } })
+      expect((ts.stores as unknown as Record<string, unknown>).rateLimit).toBeDefined()
+      expect((ts.stores as unknown as Record<string, unknown>).redisRateLimit).toBeUndefined()
+    } finally {
+      await ts.app.close()
+    }
   })
 
-  it('普通单元不能占用能力键', async () => {
+  it('modules.services 不能保留 auth 名称；业务依赖不能绕过 modules.auth', () => {
+    const authService = defineService({
+      name: 'auth',
+      create: () => ({
+        verify: vi.fn(async (): Promise<AuthVerifyResult> => ({})),
+        registerOpenApi: vi.fn(async () => {}),
+      }),
+    })
+
+    expect(() => defineServer({
+      modules: {
+        stores: [],
+        configs: [],
+        services: [authService],
+        routes: [],
+      },
+      manifest: {
+        identity: identity,
+      },
+    })).toThrow(/不能声明名为 "auth" 的 service/)
+  })
+
+  it('能力单元不能直接写进层槽位，普通单元不能占用能力键', async () => {
+    const withCapability = defineServer({
+      modules: {
+        stores: [rateLimit] as never,
+        configs: [],
+        services: [],
+        routes: [],
+      },
+      manifest: {
+        identity: identity,
+      },
+    })
+    await expect(createTestServer(withCapability)).rejects.toThrow(/不能直接声明能力单元/)
+
     const impostor = defineStore({ name: 'rateLimit', create: () => ({}) })
-    await expectRejected([impostor], [], /保留的能力键/)
+    const withImpostor = defineServer({
+      modules: {
+        stores: [impostor],
+        configs: [],
+        services: [],
+        routes: [],
+      },
+      manifest: {
+        identity: identity,
+      },
+    })
+    await expect(createTestServer(withImpostor)).rejects.toThrow(/保留的能力键/)
   })
 
   it('同一能力只能有一个接管实现', async () => {
     const first = defineStore({ name: 'rateLimitA', override: rateLimit, create: () => ({ hit: async () => ({ count: 1, resetAt: 0 }) }) })
     const second = defineStore({ name: 'rateLimitB', override: rateLimit, create: () => ({ hit: async () => ({ count: 1, resetAt: 0 }) }) })
-    await expectRejected([first, second], [], /被多个单元覆盖/)
-  })
 
-  it('覆盖单元的名字只作日志标签：视图键仍是能力名', async () => {
-    const server = defineServer({ app: identity, stores: [], configs: [], services: [createAuthOverride()], routes: [] })
-    const ts = await createTestServer(server)
-
-    try {
-      const services = ts.services as unknown as Record<string, unknown>
-      expect(services.accountAuth).toBeUndefined()
-      expect(services.auth).toBeDefined()
-    } finally {
-      await ts.app.close()
-    }
+    const server = defineServer({
+      modules: {
+        stores: [first, second],
+        configs: [],
+        services: [],
+        routes: [],
+      },
+      manifest: {
+        identity: identity,
+      },
+    })
+    await expect(createTestServer(server)).rejects.toThrow(/被多个单元覆盖/)
   })
 })

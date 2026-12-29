@@ -6,24 +6,24 @@ import { useOptionalRuntimeCore } from '../../design/router/runtime/context.js'
 
 import type { ErrorPresentation } from '../errors/index.js'
 
-export type WebActionPresentation = Exclude<ErrorPresentation, 'route'>
+export type ActionPresentation = Exclude<ErrorPresentation, 'route'>
 
-export interface WebActionOptions<T, Args extends unknown[]> {
+export interface ActionOptions<T, Args extends unknown[]> {
   readonly run: (...args: Args) => T | Promise<T>
   /** 默认 `global`：未处理的错误由框架 toast；表单使用 `inline`。 */
-  readonly presentation?: WebActionPresentation
+  readonly presentation?: ActionPresentation
 }
 
-export type WebActionResult<T> =
+export type ActionResult<T> =
   | { readonly ok: true; readonly data: T }
   | { readonly ok: false; readonly error: unknown }
 
-export interface WebAction<T, Args extends unknown[]> {
+export interface Action<T, Args extends unknown[]> {
   readonly loading: boolean
   /** 业务抛出的原始异常；没有错误时为 null。 */
   readonly error: unknown | null
   readonly data: T | undefined
-  run(...args: Args): Promise<WebActionResult<T>>
+  run(...args: Args): Promise<ActionResult<T>>
   reset(): void
 }
 
@@ -33,8 +33,8 @@ export interface WebAction<T, Args extends unknown[]> {
  * 页面只处理成功后的业务流转；原始异常交给内核错误运行时消费，`run()` 不会向页面 reject。
  */
 export function useAction<T, Args extends unknown[]>(
-  options: WebActionOptions<T, Args>,
-): WebAction<T, Args> {
+  options: ActionOptions<T, Args>,
+): Action<T, Args> {
   const core = useOptionalRuntimeCore()
   const fallbackErrors = useMemo(() => createErrorRuntime(), [])
   const errors = core?.errors ?? fallbackErrors
@@ -59,7 +59,7 @@ export function useAction<T, Args extends unknown[]>(
     setLoading(false)
   }, [])
 
-  const run = useCallback(async (...args: Args): Promise<WebActionResult<T>> => {
+  const run = useCallback(async (...args: Args): Promise<ActionResult<T>> => {
     const runId = runIdRef.current + 1
     runIdRef.current = runId
     const current = actionRef.current

@@ -1,6 +1,6 @@
 {
   "name": "@taicode/common-base",
-  "version": "4.0.0-beta.153",
+  "version": "4.0.0-beta.155",
   "author": "Alain",
   "license": "ISC",
   "description": "",
@@ -20,9 +20,101 @@
       "types": "./output/index.d.ts",
       "default": "./output/index.js"
     },
-    "./*": {
-      "types": "./output/*/index.d.ts",
-      "default": "./output/*/index.js"
+    "./batching-buffer": {
+      "types": "./output/batching-buffer/index.d.ts",
+      "default": "./output/batching-buffer/index.js"
+    },
+    "./catch": {
+      "types": "./output/catch/index.d.ts",
+      "default": "./output/catch/index.js"
+    },
+    "./color": {
+      "types": "./output/color/index.d.ts",
+      "default": "./output/color/index.js"
+    },
+    "./date-range": {
+      "types": "./output/date-range/index.d.ts",
+      "default": "./output/date-range/index.js"
+    },
+    "./datetime": {
+      "types": "./output/datetime/index.d.ts",
+      "default": "./output/datetime/index.js"
+    },
+    "./debounce": {
+      "types": "./output/debounce/index.d.ts",
+      "default": "./output/debounce/index.js"
+    },
+    "./delay": {
+      "types": "./output/delay/index.d.ts",
+      "default": "./output/delay/index.js"
+    },
+    "./disposer": {
+      "types": "./output/disposer/index.d.ts",
+      "default": "./output/disposer/index.js"
+    },
+    "./error": {
+      "types": "./output/error/index.d.ts",
+      "default": "./output/error/index.js"
+    },
+    "./event-emitter": {
+      "types": "./output/event-emitter/index.d.ts",
+      "default": "./output/event-emitter/index.js"
+    },
+    "./flow-queue": {
+      "types": "./output/flow-queue/index.d.ts",
+      "default": "./output/flow-queue/index.js"
+    },
+    "./format": {
+      "types": "./output/format/index.d.ts",
+      "default": "./output/format/index.js"
+    },
+    "./logger": {
+      "types": "./output/logger/index.d.ts",
+      "default": "./output/logger/index.js"
+    },
+    "./lru-cache": {
+      "types": "./output/lru-cache/index.d.ts",
+      "default": "./output/lru-cache/index.js"
+    },
+    "./number": {
+      "types": "./output/number/index.d.ts",
+      "default": "./output/number/index.js"
+    },
+    "./object": {
+      "types": "./output/object/index.d.ts",
+      "default": "./output/object/index.js"
+    },
+    "./ring-cache": {
+      "types": "./output/ring-cache/index.d.ts",
+      "default": "./output/ring-cache/index.js"
+    },
+    "./service": {
+      "types": "./output/service/index.d.ts",
+      "default": "./output/service/index.js"
+    },
+    "./setup": {
+      "types": "./output/setup/index.d.ts",
+      "default": "./output/setup/index.js"
+    },
+    "./short-id": {
+      "types": "./output/short-id/index.d.ts",
+      "default": "./output/short-id/index.js"
+    },
+    "./string": {
+      "types": "./output/string/index.d.ts",
+      "default": "./output/string/index.js"
+    },
+    "./throttle": {
+      "types": "./output/throttle/index.d.ts",
+      "default": "./output/throttle/index.js"
+    },
+    "./ttl-cache": {
+      "types": "./output/ttl-cache/index.d.ts",
+      "default": "./output/ttl-cache/index.js"
+    },
+    "./internal/module": {
+      "types": "./output/module/index.d.ts",
+      "default": "./output/module/index.js"
     }
   },
   "scripts": {

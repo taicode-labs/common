@@ -15,7 +15,7 @@ import type { UnitRegistry } from './modules.js'
  * 要不要多跑一次 config。
  */
 export async function runSeeds(registry: UnitRegistry): Promise<number> {
-  const order = resolveSeedOrder(registry.definition)
+  const order = resolveSeedOrder(registry.definition.modules)
     .filter((entry) => (getStoreSeedDefinition(entry.seed).environments as readonly string[]).includes(registry.env.ENV))
   if (order.length === 0) {
     return 0
@@ -56,7 +56,7 @@ export interface CleanSeedsOptions {
  * seed 会留下残留，不做补偿。
  */
 export async function cleanSeeds(registry: UnitRegistry, options: CleanSeedsOptions = {}): Promise<void> {
-  const order = resolveSeedOrder(registry.definition)
+  const order = resolveSeedOrder(registry.definition.modules)
     .filter((entry) => (getStoreSeedDefinition(entry.seed).environments as readonly string[]).includes(registry.env.ENV))
   const skipStores = options.skipStores
 

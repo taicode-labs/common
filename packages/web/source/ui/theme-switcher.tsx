@@ -17,7 +17,7 @@ export interface ThemeSwitcherProps {
 /**
  * 主题切换按钮：读写内核的主题状态（持久化与 `<html>` 同步由 Provider 负责）。
  *
- * 需要应用里有内核挂载的主题 Provider；`defineWeb` 的标准装配已经包含。
+ * 需要应用里有内核挂载的主题 Provider；`defineApp` 的标准装配已经包含。
  */
 export function ThemeSwitcher(props: ThemeSwitcherProps) {
   const t = useTranslate(messages)

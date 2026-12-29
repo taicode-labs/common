@@ -24,7 +24,7 @@ export function responseDataSchema<T extends ZodType, S extends ZodEnum>(t: T, s
 /**
  * 路由 `response` 段的成套声明：`200` 固定 `SUCCESS`，`400` / `500` 用调用方给的枚举。
  */
-export function responseSchema<T extends ZodType, S extends ZodEnum, E extends ZodEnum>(t: T, u: S, e: E) {
+export function createResponseSchema<T extends ZodType, S extends ZodEnum, E extends ZodEnum>(t: T, u: S, e: E) {
   return {
     '200': responseDataSchema(t, z.enum(['SUCCESS'])),
     '400': responseDataSchema(z.null(), u),

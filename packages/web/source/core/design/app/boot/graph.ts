@@ -1,22 +1,25 @@
 import { toaster } from '../../../builtin/toast/index.js'
-import { getWebModuleDefinition } from '../../unit/define.js'
-import { webLayers } from '../../unit/layers.js'
+import { getModuleDefinition } from '../../unit/define.js'
+import { layers } from '../../unit/layers.js'
+import { authModuleOf } from '../auth.js'
 
 import type { Platform } from '../../../builtin/platform/index.js'
-import type { AnyWebAppDefinition } from '../define.js'
-import type { WebModule } from '../../unit/define.js'
-import type { WebLayer } from '../../unit/layers.js'
-import type { ModuleNode } from '@taicode/common-base/module'
+import type { AnyAppDefinition } from '../define.js'
+import type { AppModule } from '../../unit/define.js'
+import type { AppLayer } from '../../unit/layers.js'
+import type { ModuleNode } from '@taicode/common-base/internal/module'
 
-export interface GraphNode extends ModuleNode<WebLayer, WebModule> {
-  readonly module: WebModule
+export interface GraphNode extends ModuleNode<AppLayer, AppModule> {
+  readonly module: AppModule
 }
 
-export function entriesOf(definition: AnyWebAppDefinition): readonly WebModule[] {
+export function entriesOf(definition: AnyAppDefinition): readonly AppModule[] {
+  const authModule = authModuleOf(definition.modules.auth)
   return [
-    ...(definition.stores ?? []),
-    ...(definition.clients ?? []),
-    ...(definition.services ?? []),
+    ...definition.modules.stores,
+    ...definition.modules.clients,
+    ...definition.modules.services,
+    ...(authModule === undefined ? [] : [authModule]),
   ]
 }
 
@@ -25,13 +28,17 @@ export function entriesOf(definition: AnyWebAppDefinition): readonly WebModule[]
  *
  * 如果只靠 `uses` 悄悄进图，槽位视图与实际实例就会产生第二套真相。
  */
-export function assertCompositionRoots(definition: AnyWebAppDefinition, modules: readonly WebModule[]): void {
-  const stores = new Set<WebModule>(definition.stores ?? [])
-  const clients = new Set<WebModule>(definition.clients ?? [])
-  const services = new Set<WebModule>(definition.services ?? [])
+export function assertCompositionRoots(definition: AnyAppDefinition, modules: readonly AppModule[]): void {
+  const stores = new Set<AppModule>(definition.modules.stores)
+  const clients = new Set<AppModule>(definition.modules.clients)
+  const services = new Set<AppModule>(definition.modules.services)
+  const authModule = authModuleOf(definition.modules.auth)
+  if (authModule !== undefined) {
+    services.add(authModule)
+  }
 
   for (const module of modules) {
-    const layer = getWebModuleDefinition(module).layer
+    const layer = getModuleDefinition(module).layer
     if (layer === 'store' && !stores.has(module)) {
       throw new Error(`[web] store "${module.name}" 必须登记在 stores 槽位：槽位即组合根`)
     }
@@ -39,7 +46,7 @@ export function assertCompositionRoots(definition: AnyWebAppDefinition, modules:
       throw new Error(`[web] client "${module.name}" 必须登记在 clients 槽位：未登记的 client 会静默失去 env 约束`)
     }
     if (layer === 'service' && !services.has(module)) {
-      throw new Error(`[web] service "${module.name}" 必须登记在 services 槽位：槽位即组合根`)
+      throw new Error(`[web] service "${module.name}" 必须登记在 modules.services，或由 modules.auth 内部编译：组合根必须显式登记每个入口`)
     }
   }
 }
@@ -51,15 +58,15 @@ export function assertCompositionRoots(definition: AnyWebAppDefinition, modules:
  * 自动满足；`planModules` 再复核层规则与重名。环在这里显式报错——闭包收集带 `seen`，
  * 不拦的话环会被静默压平，错误就落到后面的同层顺序校验上，信息完全错位。
  */
-export function collectModules(entries: readonly WebModule[]): readonly WebModule[] {
-  const collected: WebModule[] = []
-  const states = new Map<WebModule, 'visiting' | 'done'>()
+export function collectModules(entries: readonly AppModule[]): readonly AppModule[] {
+  const collected: AppModule[] = []
+  const states = new Map<AppModule, 'visiting' | 'done'>()
 
-  const visit = (module: WebModule, path: readonly string[]): void => {
+  const visit = (module: AppModule, path: readonly string[]): void => {
     const state = states.get(module)
     if (state === 'done') return
 
-    const definition = getWebModuleDefinition(module)
+    const definition = getModuleDefinition(module)
     const label = `${definition.layer}:${definition.name}`
     if (state === 'visiting') {
       throw new Error(`[web] 模块依赖存在环：${[...path, label].join(' → ')}`)
@@ -79,15 +86,15 @@ export function collectModules(entries: readonly WebModule[]): readonly WebModul
   return collected
 }
 
-export function buildNodes(modules: readonly WebModule[]): readonly GraphNode[] {
+export function buildNodes(modules: readonly AppModule[]): readonly GraphNode[] {
   return modules.map((module) => {
-    const definition = getWebModuleDefinition(module)
+    const definition = getModuleDefinition(module)
     return { layer: definition.layer, name: definition.name, uses: definition.uses, module }
   })
 }
 
 /** 按层、按名字挑出 `uses` 里属于该层的模块视图 */
-function pick(uses: readonly WebModule[], layer: WebLayer, values: Readonly<Record<WebLayer, Record<string, unknown>>>): Record<string, unknown> {
+function pick(uses: readonly AppModule[], layer: AppLayer, values: Readonly<Record<AppLayer, Record<string, unknown>>>): Record<string, unknown> {
   const view: Record<string, unknown> = {}
   for (const module of uses) {
     if (module.layer === layer) {
@@ -100,16 +107,16 @@ function pick(uses: readonly WebModule[], layer: WebLayer, values: Readonly<Reco
 export function prepareContext(
   node: GraphNode,
   env: object,
-  values: Readonly<Record<WebLayer, Record<string, unknown>>>,
+  values: Readonly<Record<AppLayer, Record<string, unknown>>>,
   platform: Platform,
 ): Record<string, unknown> {
-  const definition = getWebModuleDefinition(node.module)
+  const definition = getModuleDefinition(node.module)
   // 内核注入的公共输入：`env` 由 store / client / service 共享，`toaster` 是 client / service
   // 共享的同一实例，`platform` 由应用定义提供（默认浏览器实现），`fetch` 是 client 专用的
   // `platform.fetch` 快捷入口
   const available: Record<string, unknown> = { env, toaster, platform, fetch: platform.fetch }
   const context: Record<string, unknown> = {}
-  for (const input of webLayers[definition.layer].inputs) {
+  for (const input of layers[definition.layer].inputs) {
     if (!(input in available)) {
       throw new Error(`[web] ${definition.layer} 层声明了未知的环境输入 "${input}"`)
     }

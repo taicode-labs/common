@@ -8,7 +8,7 @@ import type { NavigationGroup } from '../manage-sidebar-navigation/index.js'
 import { UserMenu } from '../user-menu/index.js'
 import type { UserMenuProps } from '../user-menu/index.js'
 
-export type ManageSidebarUserMenuConfig = Omit<UserMenuProps, 'variant' | 'linkComponent'>
+type ManageSidebarUserMenuConfig = Omit<UserMenuProps, 'variant' | 'linkComponent'>
 
 export interface ManageSidebarProps {
   /** 品牌区（logo + 名称）；移动端另传 mobileBrand */

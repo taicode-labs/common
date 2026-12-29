@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { setupIssuePathKey } from '@taicode/common-base'
+import { getSetupIssuePathKey } from '@taicode/common-base'
 
 import { Badge } from '../../ui/badge.js'
 import { Button } from '../../ui/button.js'
@@ -251,7 +251,7 @@ export function SetupTemplate(props: SetupTemplateProps) {
                   <ul className="mt-4 space-y-1.5">
                     {sectionIssues.map(issue => (
                       <li
-                        key={`${setupIssuePathKey(issue.path)}:${issue.code}`}
+                        key={`${getSetupIssuePathKey(issue.path)}:${issue.code}`}
                         className={mergeClassNames(
                           'flex items-start gap-2 text-ui-xs leading-5',
                           issue.severity === 'error'

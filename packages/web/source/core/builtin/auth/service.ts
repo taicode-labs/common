@@ -1,18 +1,19 @@
 import { catchIt } from '@taicode/common-base'
 
 import { StatefulService } from '../state/index.js'
-import { SigninService } from './signin.js'
+import { DefaultSigninService } from './signin.js'
 
 import type { AuthSigninOptions } from './signin.js'
 import type {
-  WebAccess,
-  WebAuthDecision,
-  WebAuthEffect,
-  WebAuthPermission,
-  WebAuthService,
-  WebAuthState,
-  WebOperationKey,
-  WebSigninService,
+  Access,
+  AuthDecision,
+  AuthEffect,
+  AuthPermission,
+  AuthService,
+  AuthSnapshot,
+  AuthState,
+  OperationKey,
+  SigninService,
 } from './index.js'
 
 /**
@@ -20,20 +21,17 @@ import type {
  *
  * 一次加载同时替换当前用户与接口权限快照，保证登录态和菜单/按钮判定来自同一时刻。
  * 业务可以继承本类补充 `signIn` / `signOut` / OAuth 等应用动作，也可以直接实现
- * `WebAuthService` 契约后交给 `defineWeb({ auth })`。
+ * `AuthService` 契约，再通过 `defineApp({ modules: { auth } })` 登记。
  *
  * 前端权限只决定界面显示，真正的接口拦截仍由服务端 auth 完成。
  */
 
-export interface AuthSnapshot<User = unknown> {
-  readonly user: User | null
-  readonly permissions: readonly WebAuthPermission[]
-}
-
 export type AuthSnapshotLoader<User = unknown> = () => Promise<AuthSnapshot<User>>
 
-export type AuthOptions<User = unknown> = {
+export type DefaultAuthServiceOptions<User = unknown> = {
   readonly loader: AuthSnapshotLoader<User>
+  /** 只撤销远端会话；本地状态清理由 signOut 的 finally 统一完成 */
+  readonly revokeSession?: () => Promise<void>
   /** 快照有效期，默认 5 分钟 */
   readonly ttlMs?: number
   /** 可选登录流程；成功后 auth 会强制刷新用户与权限快照 */
@@ -42,7 +40,7 @@ export type AuthOptions<User = unknown> = {
 
 const DEFAULT_TTL_MS = 5 * 60_000
 
-function initialAuthState<User>(): WebAuthState<User> {
+function initialAuthState<User>(): AuthState<User> {
   return {
     ready: false,
     loading: false,
@@ -52,7 +50,7 @@ function initialAuthState<User>(): WebAuthState<User> {
 }
 
 /** 拼接权限键，与 account 的匹配规则一致 */
-export function createAuthKey(service: string, operationId: string): WebOperationKey {
+export function createAuthKey(service: string, operationId: string): OperationKey {
   return `${service}:${operationId}`
 }
 
@@ -62,13 +60,15 @@ export function createAuthKey(service: string, operationId: string): WebOperatio
  */
 const ANY_DATA_OPERATION_SEGMENT = /(?:^|[a-z0-9])Any(?:[A-Z]|$)/
 
-export class AuthService<User = unknown> extends StatefulService<WebAuthState<User>> implements WebAuthService<User> {
+export class DefaultAuthService<User = unknown> extends StatefulService<AuthState<User>> implements AuthService<User> {
 
   private readonly loader: AuthSnapshotLoader<User>
 
+  private readonly revokeSession: (() => Promise<void>) | undefined
+
   private readonly ttlMs: number
 
-  private readonly signinService: SigninService | null
+  private readonly signinService: DefaultSigninService | null
 
   private expiresAt = 0
 
@@ -78,20 +78,21 @@ export class AuthService<User = unknown> extends StatefulService<WebAuthState<Us
   private generation = 0
 
   /** 允许项索引；替换整个 Map 表示一次权限快照更新 */
-  private effects = new Map<string, WebAuthEffect>()
+  private effects = new Map<string, AuthEffect>()
 
   /** 当前权限快照；用于聚合 `Any` 操作等判定 */
-  private permissions: readonly WebAuthPermission[] = []
+  private permissions: readonly AuthPermission[] = []
 
-  private state: WebAuthState<User> = initialAuthState()
+  private state: AuthState<User> = initialAuthState()
 
-  constructor(options: AuthOptions<User>) {
+  constructor(options: DefaultAuthServiceOptions<User>) {
     super()
     this.loader = options.loader
+    this.revokeSession = options.revokeSession
     this.ttlMs = options.ttlMs ?? DEFAULT_TTL_MS
     this.signinService = options.signin === undefined
       ? null
-      : new SigninService({
+      : new DefaultSigninService({
           applySignin: options.signin.applySignin,
           checkStatus: options.signin.checkStatus,
           ...(options.signin.onCancel === undefined ? {} : { onCancel: options.signin.onCancel }),
@@ -102,7 +103,7 @@ export class AuthService<User = unknown> extends StatefulService<WebAuthState<Us
         }, options.signin)
   }
 
-  protected build(): WebAuthState<User> {
+  protected build(): AuthState<User> {
     return this.state
   }
 
@@ -130,7 +131,7 @@ export class AuthService<User = unknown> extends StatefulService<WebAuthState<Us
     ))
   }
 
-  public get signin(): WebSigninService | null {
+  public get signin(): SigninService | null {
     return this.signinService
   }
 
@@ -139,7 +140,7 @@ export class AuthService<User = unknown> extends StatefulService<WebAuthState<Us
    *
    * 只有 `Allow` 视为可用：`AllowWithApiKey` 表示需要 API Key 调用，不参与界面交互权限。
    */
-  public allows(access: WebAccess): boolean {
+  public allows(access: Access): boolean {
     if (access === 'public') return true
     if (!this.ready) return false
     if (access === 'authenticated') return this.authenticated
@@ -150,7 +151,7 @@ export class AuthService<User = unknown> extends StatefulService<WebAuthState<Us
   }
 
   /** 任意一个 `service:operationId` 命中 `Allow` 即为真；空集合返回 false。 */
-  public allowsAny(operations: readonly WebOperationKey[]): boolean {
+  public allowsAny(operations: readonly OperationKey[]): boolean {
     return operations.some((operation) => this.effects.get(operation) === 'Allow')
   }
 
@@ -158,7 +159,7 @@ export class AuthService<User = unknown> extends StatefulService<WebAuthState<Us
    * 把“是否需要登录、是否具备权限”的判断统一收在 auth service 内。
    * 路由守卫只负责把结果映射成重定向，菜单和组件也只消费 service 的判定。
    */
-  public async authorize(access: WebAccess): Promise<WebAuthDecision> {
+  public async authorize(access: Access): Promise<AuthDecision> {
     if (access === 'public') return 'allowed'
 
     await this.load()
@@ -205,12 +206,20 @@ export class AuthService<User = unknown> extends StatefulService<WebAuthState<Us
     this.commit(initialAuthState())
   }
 
+  public async signOut(): Promise<void> {
+    try {
+      await this.revokeSession?.()
+    } finally {
+      this.reset()
+    }
+  }
+
   public override dispose(): void {
     this.signinService?.dispose()
     super.dispose()
   }
 
-  private commit(state: WebAuthState<User>): void {
+  private commit(state: AuthState<User>): void {
     this.state = state
     this.emit()
     // 页面刷新会先恢复持久化的等待态；只要会话已有效，就统一收起弹窗，
@@ -230,7 +239,7 @@ export class AuthService<User = unknown> extends StatefulService<WebAuthState<Us
     if (!result.isError()) {
       const { user, permissions } = result.value
       this.permissions = permissions
-      this.effects = new Map(permissions.map((item): [string, WebAuthEffect] => [
+      this.effects = new Map(permissions.map((item): [string, AuthEffect] => [
         createAuthKey(item.service, item.operationId),
         item.effect,
       ]))

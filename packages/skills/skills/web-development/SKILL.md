@@ -1,6 +1,6 @@
 ---
 name: web-development
-description: 'Web architecture and development standards for defineWeb, React, TypeScript, Vite, typed routes and search, state services, authentication, permissions, design language, internationalization, generated API clients and browser verification. Use when implementing or reviewing a taicode-labs frontend; inspect current exports and neighboring patterns first.'
+description: 'Web architecture and development standards for defineApp, React, TypeScript, Vite, typed routes and search, state services, authentication, permissions, design language, internationalization, generated API clients and browser verification. Use when implementing or reviewing a taicode-labs frontend; inspect current exports and neighboring patterns first.'
 ---
 
 # Web Development
@@ -13,7 +13,7 @@ description: 'Web architecture and development standards for defineWeb, React, T
 
 ## 使用方式
 
-1. 读取目标 web 的 `package.json`、Vite 配置、`defineWeb` 组合根、路由树、auth service 和最近邻页面。
+1. 读取目标 web 的 `package.json`、Vite 配置、`defineApp` 组合根、路由树、`modules.auth` 和最近邻页面。
 2. 新增应用、设计模块依赖、调整生命周期、guard、search、client 或平台边界时加载 [`architecture.md`](./references/architecture.md)。
 3. 页面、组件、状态、可访问性和视觉任务加载 [`frontend.md`](./references/frontend.md)。
 4. API client 或生成链路任务加载 [`api-contract.md`](./references/api-contract.md)。
@@ -37,6 +37,7 @@ description: 'Web architecture and development standards for defineWeb, React, T
 前端交付必须遵守：
 
 - 先确认应用组合根、路由树、auth service、布局和状态归属，再新增页面或表单。
+- `app.ts` 只逐项 import 与登记到 `modules` / `runtime`，遵循分散声明、集中组装；auth / i18n / error 等每项都由职责文件导出普通对象，业务实现放独立模块。不得内联实现，也不得另建导出整份 `modules` / `runtime` 的聚合模块。
 - 业务逻辑放在全局 service；页面只消费 service 并持有纯 UI 状态，不创建页面级 service 或模块级单例。
 - 页面必须覆盖加载、空数据、错误、无权限、提交中和失败恢复状态；前端隐藏不能代替后端授权。
 - service/client 传播结构化错误，不直接调用 UI 反馈；应用级错误策略与组件按交互场景决定 toast、导航、状态码或局部恢复。

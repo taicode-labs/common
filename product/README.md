@@ -20,6 +20,7 @@ product/
 | 文档 | 内容 |
 | --- | --- |
 | [`specs/package-boundaries.md`](./specs/package-boundaries.md) | base、server、web、skills 各包的职责与不负责的内容 |
+| [`specs/public-api-naming.md`](./specs/public-api-naming.md) | 公共导出、接口命名、默认实现与子路径命名规则 |
 | [`specs/server-framework.md`](./specs/server-framework.md) | `defineServer` 单元模型、装配、生命周期与决策记录 |
 | [`specs/api-contract.md`](./specs/api-contract.md) | OpenAPI 契约、接口形状、构建阻断与项目级契约测试 |
 | [`specs/operation-id.md`](./specs/operation-id.md) | operationId 格式、动作家族、校验范围与未决问题 |

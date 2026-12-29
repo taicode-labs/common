@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { createMemoryPlatform, createBrowserPlatform } from './index.js'
-import { CookieStore, LocalStore, SessionStore, createMemoryStore, createSessionStorageStore, createLocalStorageStore } from './store.js'
+import { CookieStore, LocalStore, SessionStore, createMemoryKeyValueStore, createSessionStorageStore, createLocalStorageStore } from './store.js'
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -14,9 +14,9 @@ afterEach(() => {
   }
 })
 
-describe('createMemoryStore', () => {
+describe('createMemoryKeyValueStore', () => {
   it('读写与删除，初始值可预置', () => {
-    const store = createMemoryStore({ a: '1' })
+    const store = createMemoryKeyValueStore({ a: '1' })
 
     expect(store.get('a')).toBe('1')
     expect(store.get('missing')).toBeNull()

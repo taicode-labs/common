@@ -1,5 +1,5 @@
-import type { WebRouteHead } from '../../design/router/route.js'
-import type { WebResolvedTheme } from '../theme/index.js'
+import type { RouteHead } from '../../design/router/route.js'
+import type { ResolvedTheme } from '../theme/index.js'
 
 /**
  * 内核的浏览器专属副作用。
@@ -10,7 +10,7 @@ import type { WebResolvedTheme } from '../theme/index.js'
  * 调用。
  */
 
-export type WebGlobalErrorKind = 'error' | 'rejection'
+export type GlobalErrorKind = 'error' | 'rejection'
 
 const ROUTE_HEAD_ATTRIBUTE = 'data-web-route-head'
 
@@ -29,7 +29,7 @@ export function applyDocumentLang(lang: string): void {
   if (hasDocument()) document.documentElement.lang = lang
 }
 
-export function applyDocumentTheme(theme: WebResolvedTheme, darkClassName: string): void {
+export function applyDocumentTheme(theme: ResolvedTheme, darkClassName: string): void {
   if (!hasDocument()) return
   const root = document.documentElement
   root.classList.toggle(darkClassName, theme === 'dark')
@@ -53,7 +53,7 @@ export function subscribePrefersDark(listener: (prefersDark: boolean) => void): 
  * 把当前命中的 head 写进宿主：`undefined` 表示没有命中页面，恢复接管前的标题并清空
  * 上一次写入的 meta。写入方负责清理，导航、重定向与 404 不会留下残留。
  */
-export function applyRouteHead(head: WebRouteHead | undefined): void {
+export function applyRouteHead(head: RouteHead | undefined): void {
   if (!hasDocument()) return
 
   if (head === undefined) {
@@ -94,7 +94,7 @@ export function portalTarget(): Element | null {
 }
 
 export function subscribeGlobalErrors(
-  listener: (error: unknown, kind: WebGlobalErrorKind) => void,
+  listener: (error: unknown, kind: GlobalErrorKind) => void,
 ): () => void {
   if (!hasWindow()) return () => {}
   const onError = (event: ErrorEvent): void => { listener(event.error ?? event.message, 'error') }

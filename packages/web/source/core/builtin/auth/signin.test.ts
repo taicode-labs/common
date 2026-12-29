@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { SigninService } from './signin.js'
-import type { SigninApi, ApplySigninResult, CheckStatusResult } from './signin.js'
+import { DefaultSigninService } from './signin.js'
+import type { SigninApi } from './signin.js'
+import type { SigninCheckResult, SigninTicket } from './index.js'
 
 // Mock localStorage
 const localStorageMock = (() => {
@@ -25,21 +26,21 @@ Object.defineProperty(window, 'localStorage', {
   writable: true
 })
 
-describe('SigninService', () => {
-  let service: SigninService
+describe('DefaultSigninService', () => {
+  let service: DefaultSigninService
   let mockApi: SigninApi
 
-  const mockTicket: ApplySigninResult = {
+  const mockTicket: SigninTicket = {
     ticket: 'test-ticket-123',
     signinUrl: 'https://example.com/signin',
     expiredTime: new Date(Date.now() + 10 * 60 * 1000).toISOString() // 10 分钟后过期
   }
 
-  const mockPendingCheck: CheckStatusResult = {
+  const mockPendingCheck: SigninCheckResult = {
     status: 'Pending'
   }
 
-  const mockFinishedCheck: CheckStatusResult = {
+  const mockFinishedCheck: SigninCheckResult = {
     status: 'Finished',
     token: 'test-token-456'
   }
@@ -61,7 +62,7 @@ describe('SigninService', () => {
       onCancel: vi.fn()
     }
 
-    service = new SigninService(mockApi, {
+    service = new DefaultSigninService(mockApi, {
       pollInterval: 100,
       errorAutoCloseDelay: 1000,
       successDisplayDuration: 500
@@ -87,7 +88,7 @@ describe('SigninService', () => {
         isError: () => false,
         value: { ...mockTicket, signinUrl: '' }
       })
-      service = new SigninService(mockApi)
+      service = new DefaultSigninService(mockApi)
       await service.init()
 
       const url = await service.start()
@@ -125,7 +126,7 @@ describe('SigninService', () => {
       localStorageMock.setItem('__signin_service_state__', JSON.stringify(savedState))
 
       // 创建新的服务实例
-      const newService = new SigninService(mockApi)
+      const newService = new DefaultSigninService(mockApi)
       await newService.init()
 
       // 验证状态已恢复
@@ -138,7 +139,7 @@ describe('SigninService', () => {
 
     it('应该在票据过期时不恢复状态', async () => {
       // 模拟已过期的票据
-      const expiredTicket: ApplySigninResult = {
+      const expiredTicket: SigninTicket = {
         ...mockTicket,
         expiredTime: new Date(Date.now() - 1000).toISOString() // 已过期
       }
@@ -152,7 +153,7 @@ describe('SigninService', () => {
       localStorageMock.setItem('__signin_service_state__', JSON.stringify(savedState))
 
       // 创建新的服务实例
-      const newService = new SigninService(mockApi)
+      const newService = new DefaultSigninService(mockApi)
       await newService.init()
 
       // 验证状态未恢复
@@ -221,7 +222,7 @@ describe('SigninService', () => {
       localStorageMock.setItem('__signin_service_state__', savedData!)
 
       // 创建新服务实例（模拟页面重新加载）
-      const newService = new SigninService(mockApi, {
+      const newService = new DefaultSigninService(mockApi, {
         pollInterval: 100,
         errorAutoCloseDelay: 1000,
         successDisplayDuration: 500
@@ -254,7 +255,7 @@ describe('SigninService', () => {
       localStorageMock.setItem('__signin_service_state__', savedData!)
 
       // 创建新服务实例
-      const newService = new SigninService(mockApi)
+      const newService = new DefaultSigninService(mockApi)
       await newService.init()
 
       // 验证弹窗仍然显示
@@ -270,7 +271,7 @@ describe('SigninService', () => {
       // 保存无效的 JSON
       localStorageMock.setItem('__signin_service_state__', 'invalid json')
 
-      const newService = new SigninService(mockApi)
+      const newService = new DefaultSigninService(mockApi)
       await newService.init()
 
       // 应该优雅处理并从 idle 状态开始
@@ -283,7 +284,7 @@ describe('SigninService', () => {
     it('应该在恢复状态失败时清理 localStorage', async () => {
       localStorageMock.setItem('__signin_service_state__', 'invalid json')
 
-      const newService = new SigninService(mockApi)
+      const newService = new DefaultSigninService(mockApi)
       await newService.init()
 
       // 验证已清理

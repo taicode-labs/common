@@ -4,7 +4,7 @@ import { defineRoute, planRoutes } from './route.js'
 import { defineSearch, searchField } from './search.js'
 import { defineService, defineStore } from '../unit/define.js'
 
-import type { DefaultSearch, RouteParams, RouteSearchOf, WebAppRoute } from './route.js'
+import type { SearchRecord, RouteParams, RouteSearchOf, AppRoute } from './route.js'
 import type { ReactNode } from 'react'
 
 function expectType<T>(value: T): void { void value }
@@ -39,7 +39,7 @@ describe('defineRoute 形状', () => {
     expect(group.component).toBeUndefined()
     expect(Object.isFrozen(group)).toBe(true)
     expect(Object.isFrozen(group.children)).toBe(true)
-    expectType<readonly WebAppRoute[]>(group.children)
+    expectType<readonly AppRoute[]>(group.children)
   })
 
   it('带 children 的页面节点就是布局，组件会收到 children', () => {
@@ -106,7 +106,7 @@ describe('defineRoute 组件 props 推导', () => {
       path: '/plain',
       title: '普通',
       component: ({ search, data }) => {
-        expectType<DefaultSearch>(search)
+        expectType<SearchRecord>(search)
         expectType<undefined>(data)
         return null
       },
@@ -133,10 +133,11 @@ describe('defineRoute 校验', () => {
       .toThrow('必须是 React 组件或 React.lazy 的结果')
   })
 
-  it('只有 index 路径不能再声明 index 子路由，布局页可以承载 index', () => {
+  it('index 路径不能承载 children，根布局与普通布局都可以承载 index', () => {
     const index = defineRoute({ path: '', title: '概览', component: Page })
     expect(() => defineRoute({ path: '', title: '管理', component: Page, children: [index] }))
-      .toThrow('子路由不能再声明')
+      .toThrow('是 index，不能再声明 children')
+    expect(() => defineRoute({ path: '/', component: Page, children: [index] })).not.toThrow()
     expect(() => defineRoute({ path: '/manage', title: '管理', component: Page, children: [index] })).not.toThrow()
   })
 
@@ -162,7 +163,7 @@ describe('defineRoute 校验', () => {
     expect(() => defineRoute({ path: '/x', title: 'X', component: Page, loader: { uses: 'bad', load: () => null } } as never))
       .toThrow('loader.uses 必须是数组')
     expect(() => defineRoute({ path: '/x', title: 'X', component: Page, search: {} } as never))
-      .toThrow('search 必须是 WebSearchSchema')
+      .toThrow('search 必须是 SearchSchema')
     expect(() => defineRoute({ path: '/x', title: 'X', component: Page, meta: [] } as never))
       .toThrow('meta 必须是对象')
   })
@@ -185,6 +186,14 @@ describe('defineRoute 校验', () => {
       loader: { uses: [service] as const, load: ({ services }) => services.users },
     })
     expect(route.loader).toBeDefined()
+
+    const withoutUses = defineRoute({
+      path: '/without-uses',
+      title: '无依赖',
+      component: Page,
+      loader: { load: () => 'ok' },
+    })
+    expect(withoutUses.loader).toBeDefined()
 
     expect(() => {
       // @ts-expect-error loader.uses 只接受 service 模块
@@ -246,7 +255,7 @@ describe('planRoutes', () => {
   it('布局页可以承载自己的 index 页面', () => {
     const layout = defineRoute({
       path: '/:locale?',
-      title: '外壳',
+      title: '布局',
       component: Page,
       children: [defineRoute({ path: '', title: '首页', component: Page })],
     })
@@ -255,6 +264,23 @@ describe('planRoutes', () => {
     expect(node?.kind).toBe('page')
     expect(node?.children[0]?.fullPath).toBe('/:locale?')
     expect(node?.children[0]?.relative).toBe('/')
+  })
+
+  it('根布局可以承载 index 与完整子路径，不需要 defineApp 专用的 shell 槽位', () => {
+    const rootLayout = defineRoute({
+      path: '/',
+      component: Page,
+      children: [
+        defineRoute({ path: '', title: '首页', component: Page }),
+        defineRoute({ path: 'about', title: '关于', component: Page }),
+        defineRoute({ path: '/reference/:section?', title: '参考', component: Page }),
+      ],
+    })
+
+    const [node] = planRoutes([rootLayout])
+    expect(node?.fullPath).toBe('/')
+    expect(node?.children.map((child) => child.fullPath)).toEqual(['/', '/about', '/reference/:section?'])
+    expect(node?.children.map((child) => child.relative)).toEqual(['/', '/about', '/reference/:section?'])
   })
 
   it('绝对子路径必须落在父路径之下', () => {

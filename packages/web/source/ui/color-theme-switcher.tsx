@@ -1,16 +1,16 @@
 import { CheckIcon, PaletteIcon, RotateCcwIcon } from 'lucide-react'
 
 import {
-  DEFAULT_WEB_COLOR_THEME,
-  WEB_COLOR_THEMES,
+  DEFAULT_COLOR_THEME,
+  COLOR_THEMES,
   useColorTheme,
-  type WebColorTheme,
+  type ColorTheme,
 } from '../core/builtin/theme/color-theme.js'
 import { Button } from './button.js'
 import { Popover, PopoverContent, PopoverTrigger } from './popover.js'
 import { useTranslate } from '../core/builtin/i18n/use-translate.js'
 
-const THEME_LABELS: Readonly<Record<WebColorTheme, string>> = {
+const THEME_LABELS: Readonly<Record<ColorTheme, string>> = {
   neutral: 'Neutral',
   cloudflare: 'Blue',
 }
@@ -76,7 +76,7 @@ export function ColorThemeSwitcher(props: ColorThemeSwitcherProps) {
         </div>
 
         <div role="radiogroup" aria-label={title} className="grid gap-0.5">
-          {WEB_COLOR_THEMES.map((option) => {
+          {COLOR_THEMES.map((option) => {
             const selected = option.id === colorTheme
             return (
               <button
@@ -106,7 +106,7 @@ export function ColorThemeSwitcher(props: ColorThemeSwitcherProps) {
           })}
         </div>
 
-        {colorTheme === DEFAULT_WEB_COLOR_THEME ? null : (
+        {colorTheme === DEFAULT_COLOR_THEME ? null : (
           <div className="flex justify-end border-t border-border pt-2">
             <Button
               type="button"

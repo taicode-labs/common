@@ -1,24 +1,24 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { randomString } from './string.js'
+import { createRandomString } from './string.js'
 
-describe('randomString 函数', () => {
+describe('createRandomString 函数', () => {
   beforeEach(() => {
     // 重置随机数生成器的模拟
     vi.clearAllMocks()
   })
 
   it('应该生成指定长度的字符串', () => {
-    const result = randomString(10)
+    const result = createRandomString(10)
     expect(result).toHaveLength(10)
   })
 
   it('应该为零长度生成空字符串', () => {
-    const result = randomString(0)
+    const result = createRandomString(0)
     expect(result).toBe('')
   })
 
   it('应该在未指定时使用默认字符集', () => {
-    const result = randomString(100)
+    const result = createRandomString(100)
     const defaultCharset = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'
     
     // 检查结果只包含默认字符集中的字符
@@ -29,7 +29,7 @@ describe('randomString 函数', () => {
 
   it('应该在提供时使用自定义字符集', () => {
     const customCharset = '123'
-    const result = randomString(10, customCharset)
+    const result = createRandomString(10, customCharset)
     
     // 检查结果只包含自定义字符集中的字符
     for (const char of result) {
@@ -38,21 +38,21 @@ describe('randomString 函数', () => {
   })
 
   it('应该在多次调用时生成不同的字符串', () => {
-    const result1 = randomString(20)
-    const result2 = randomString(20)
+    const result1 = createRandomString(20)
+    const result2 = createRandomString(20)
     
     // 虽然理论上可能相同，但实际上几乎不可能
     expect(result1).not.toBe(result2)
   })
 
   it('应该对单字符字符集正常工作', () => {
-    const result = randomString(5, 'A')
+    const result = createRandomString(5, 'A')
     expect(result).toBe('AAAAA')
   })
 
   it('应该对字符集中的特殊字符正常工作', () => {
     const specialCharset = '!@#$%^&*()'
-    const result = randomString(10, specialCharset)
+    const result = createRandomString(10, specialCharset)
     
     expect(result).toHaveLength(10)
     
@@ -64,7 +64,7 @@ describe('randomString 函数', () => {
 
   it('应该对字符集中的Unicode字符正常工作', () => {
     const unicodeCharset = '你好世界🎉'
-    const result = randomString(5, unicodeCharset)
+    const result = createRandomString(5, unicodeCharset)
     
     expect(result).toHaveLength(5)
     
@@ -75,7 +75,7 @@ describe('randomString 函数', () => {
   })
 
   it('应该处理大长度值', () => {
-    const result = randomString(1000)
+    const result = createRandomString(1000)
     expect(result).toHaveLength(1000)
   })
 
@@ -86,7 +86,7 @@ describe('randomString 函数', () => {
     mockRandom.mockReturnValueOnce(0.5) // 第二个字符
     
     const charset = 'ABC'
-    const result = randomString(2, charset)
+    const result = createRandomString(2, charset)
     
     // 基于模拟的随机值，应该返回特定的字符
     // Math.floor(0 * 3) = 0 -> 'A'

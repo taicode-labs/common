@@ -37,7 +37,17 @@ function limitedRoute() {
 
 describe('rateLimit 能力', () => {
   it('默认实现：窗口内超过 limit → TOO_MANY_REQUESTS', async () => {
-    const server = defineServer({ app: identity, stores: [], configs: [], services: [], routes: [limitedRoute()] })
+    const server = defineServer({
+      modules: {
+        stores: [],
+        configs: [],
+        services: [],
+        routes: [limitedRoute()],
+      },
+      manifest: {
+        identity: identity,
+      },
+    })
     const ts = await createTestServer(server)
 
     try {
@@ -64,7 +74,17 @@ describe('rateLimit 能力', () => {
         },
       }),
     })
-    const server = defineServer({ app: identity, stores: [customStore], configs: [], services: [], routes: [limitedRoute()] })
+    const server = defineServer({
+      modules: {
+        stores: [customStore],
+        configs: [],
+        services: [],
+        routes: [limitedRoute()],
+      },
+      manifest: {
+        identity: identity,
+      },
+    })
     const ts = await createTestServer(server)
 
     try {

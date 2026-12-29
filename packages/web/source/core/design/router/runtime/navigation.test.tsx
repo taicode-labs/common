@@ -1,17 +1,17 @@
 import { act, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { defineWeb } from '../../app/define.js'
+import { defineApp } from '../../app/define.js'
 import { logger } from '../../../builtin/logger/index.js'
 import { Link, useNavigate } from './navigation.js'
-import { mountWebApp } from '../../app/mount.js'
+import { mountApp as mountRuntime } from '../../app/mount.js'
 import { browserPlatform } from '../../../builtin/platform/index.js'
 import { defineRoute } from '../route.js'
 import { useCore } from './context.js'
 import { defineSearch, searchField } from '../search.js'
 
-import type { WebAppMount } from '../../app/mount.js'
-import type { WebRouter } from '../define.js'
+import type { AppMount } from '../../app/mount.js'
+import type { Router } from '../define.js'
 import type { ReactElement } from 'react'
 
 const schema = defineSearch({
@@ -19,7 +19,7 @@ const schema = defineSearch({
   keyword: searchField.string({ optional: true }),
 })
 
-let captured: WebRouter | undefined
+let captured: Router | undefined
 
 function Home(): ReactElement {
   captured = useCore().router
@@ -59,12 +59,14 @@ const routes = [
   defineRoute({ path: '/team/:name?', title: '团队', component: () => <main>team</main> }),
 ]
 
-async function mountApp(): Promise<{ container: HTMLDivElement; mount: WebAppMount }> {
+async function mountApp(): Promise<{ container: HTMLDivElement; mount: AppMount }> {
   window.history.replaceState({}, '', '/')
   const container = document.createElement('div')
-  const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
-    routes,
-  }), { container, env: {} }))
+  const mount = await act(async () => mountRuntime(defineApp({
+    modules: {
+      routes,
+    },
+  }), browserPlatform, { container, env: {} }))
   return { container, mount }
 }
 
@@ -117,6 +119,39 @@ describe('router.href', () => {
   })
 })
 
+describe('router.match', () => {
+  it('同一地址下引用稳定，并暴露 pattern / href / leaf', async () => {
+    const { mount } = await mountApp()
+
+    const first = captured?.match()
+    expect(first).toMatchObject({
+      kind: 'page',
+      path: '/',
+      pattern: '/',
+      href: '/',
+    })
+    expect(captured?.match()).toBe(first)
+
+    await act(async () => {
+      captured?.navigate('/events/:id', { params: { id: '7' }, search: { page: 2 }, hash: 'section' })
+    })
+    await waitFor(() => { expect(window.location.pathname).toBe('/events/7') })
+
+    const next = captured?.match()
+    expect(next).not.toBe(first)
+    expect(next).toMatchObject({
+      kind: 'page',
+      path: '/events/7',
+      pattern: '/events/:id',
+      href: '/events/7?page=2#section',
+      leaf: { path: '/events/:id' },
+    })
+    expect(captured?.match()).toBe(next)
+
+    await act(async () => { await mount.unmount() })
+  })
+})
+
 function anchorsOf(container: Element): HTMLAnchorElement[] {
   return [...container.querySelectorAll('a')]
 }
@@ -134,7 +169,7 @@ describe('Link', () => {
   it('普通左键点击走内核导航并透传参数', async () => {
     const { container, mount } = await mountApp()
     const [open] = anchorsOf(container)
-    const spy = vi.spyOn(captured as WebRouter, 'navigate')
+    const spy = vi.spyOn(captured as Router, 'navigate')
 
     await act(async () => { click(open as Element) })
     expect(spy).toHaveBeenCalledTimes(1)
@@ -152,7 +187,7 @@ describe('Link', () => {
   it('replace 目标把替换标记透传给内核', async () => {
     const { container, mount } = await mountApp()
     const replace = anchorsOf(container)[2]
-    const spy = vi.spyOn(captured as WebRouter, 'navigate')
+    const spy = vi.spyOn(captured as Router, 'navigate')
 
     await act(async () => { click(replace as Element) })
     expect(spy).toHaveBeenCalledWith('/events/:id', {
@@ -169,7 +204,7 @@ describe('Link', () => {
   it('修饰键、target 与 preventDefault 不触发内核导航', async () => {
     const { container, mount } = await mountApp()
     const [open, blank, , blocked] = anchorsOf(container)
-    const spy = vi.spyOn(captured as WebRouter, 'navigate')
+    const spy = vi.spyOn(captured as Router, 'navigate')
 
     click(open as Element, { metaKey: true })
     click(open as Element, { ctrlKey: true })
@@ -220,7 +255,7 @@ describe('updateSearch', () => {
 describe('useNavigate', () => {
   it('按路由表导航并透传 replace', async () => {
     const { container, mount } = await mountApp()
-    const spy = vi.spyOn(captured as WebRouter, 'navigate')
+    const spy = vi.spyOn(captured as Router, 'navigate')
     const button = container.querySelector('button')
 
     await act(async () => { click(button as Element) })

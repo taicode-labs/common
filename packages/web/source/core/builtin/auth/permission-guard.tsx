@@ -2,11 +2,11 @@ import { Fragment, cloneElement, isValidElement } from 'react'
 
 import { usePermissions } from './use-permission.js'
 
-import type { WebAccess } from './index.js'
+import type { Access } from './index.js'
 import type { ReactElement, ReactNode } from 'react'
 
 export interface PermissionGuardProps {
-  readonly access: WebAccess
+  readonly access: Access
   /**
    * 无权限时的处理方式：
    * - `hide`（默认）：不渲染 children；

@@ -8,9 +8,9 @@ import {
   TextFilterEditor,
 } from './editors.js'
 
-import type { SelectOption, SortDirection, SortValue } from './editors.js'
+import type { FilterSelectOption, FilterSortDirection, FilterSortValue } from './editors.js'
 import type { DateRangePreset, DateRangeValue } from '../date-range-picker/index.js'
-import type { FilterFieldDef } from './filter-bar.js'
+import type { FilterFieldDefinition } from './filter-bar.js'
 import type { Locale } from 'react-day-picker'
 import type { ReactElement } from 'react'
 
@@ -54,7 +54,7 @@ export interface TextFilterFieldOptions extends FilterFieldBaseOptions {
 }
 
 /** 文本条件：空串视为不筛选，摘要显示去空格后的值 */
-export function createTextFilterField(options: TextFilterFieldOptions): FilterFieldDef {
+export function createTextFilterField(options: TextFilterFieldOptions): FilterFieldDefinition {
   const { value, onChange, inputPlaceholder, debounceMs, ...base } = options
   const trimmed = value.trim()
 
@@ -84,7 +84,7 @@ export interface DateFilterFieldOptions extends FilterFieldBaseOptions {
 }
 
 /** 单日期条件：选中某一天即生成 chip */
-export function createDateFilterField(options: DateFilterFieldOptions): FilterFieldDef {
+export function createDateFilterField(options: DateFilterFieldOptions): FilterFieldDefinition {
   const { value, onChange, format = formatFilterDate, locale, ...base } = options
 
   return {
@@ -110,7 +110,7 @@ export interface DateRangeFilterFieldOptions extends FilterFieldBaseOptions {
 }
 
 /** 日期范围条件：起止任一端有值即生效，摘要兼容只选了单端的情况 */
-export function createDateRangeFilterField(options: DateRangeFilterFieldOptions): FilterFieldDef {
+export function createDateRangeFilterField(options: DateRangeFilterFieldOptions): FilterFieldDefinition {
   const {
     value,
     onChange,
@@ -147,7 +147,7 @@ export function createDateRangeFilterField(options: DateRangeFilterFieldOptions)
 
 export interface SelectFilterFieldOptions<T extends string> extends FilterFieldBaseOptions {
   value: T | undefined
-  options: readonly SelectOption<T>[]
+  options: readonly FilterSelectOption<T>[]
   onChange(value: T | undefined): void
   searchable?: boolean
   /** 传了才显示「不筛选」项，例如「全部状态」 */
@@ -155,7 +155,7 @@ export interface SelectFilterFieldOptions<T extends string> extends FilterFieldB
 }
 
 /** 单选条件：`undefined` 表示不筛选；加入时默认切到第一个选项 */
-export function createSelectFilterField<T extends string>(options: SelectFilterFieldOptions<T>): FilterFieldDef {
+export function createSelectFilterField<T extends string>(options: SelectFilterFieldOptions<T>): FilterFieldDefinition {
   const { value, options: items, onChange, searchable, allLabel, ...base } = options
   const selected = items.find((item) => item.value === value)
   const first = items[0]
@@ -180,7 +180,7 @@ export function createSelectFilterField<T extends string>(options: SelectFilterF
   }
 }
 
-function summarizeSelection<T extends string>(options: readonly SelectOption<T>[], value: readonly T[]): string {
+function summarizeSelection<T extends string>(options: readonly FilterSelectOption<T>[], value: readonly T[]): string {
   const labels = options
     .filter((option) => value.includes(option.value))
     .map((option) => option.label)
@@ -191,7 +191,7 @@ function summarizeSelection<T extends string>(options: readonly SelectOption<T>[
 
 export interface MultiSelectFilterFieldOptions<T extends string> extends FilterFieldBaseOptions {
   value: readonly T[]
-  options: readonly SelectOption<T>[]
+  options: readonly FilterSelectOption<T>[]
   onChange(value: readonly T[]): void
   searchable?: boolean
 }
@@ -199,7 +199,7 @@ export interface MultiSelectFilterFieldOptions<T extends string> extends FilterF
 /** 多选条件：空数组视为不筛选，摘要最多展开两项 */
 export function createMultiSelectFilterField<T extends string>(
   options: MultiSelectFilterFieldOptions<T>,
-): FilterFieldDef {
+): FilterFieldDefinition {
   const { value, options: items, onChange, searchable, ...base } = options
 
   return {
@@ -221,17 +221,17 @@ export function createMultiSelectFilterField<T extends string>(
 }
 
 export interface SortFilterFieldOptions<T extends string> extends FilterFieldBaseOptions {
-  value: SortValue<T> | undefined
-  options: readonly SelectOption<T>[]
-  onChange(value: SortValue<T> | undefined): void
+  value: FilterSortValue<T> | undefined
+  options: readonly FilterSelectOption<T>[]
+  onChange(value: FilterSortValue<T> | undefined): void
   /** 加入条件时使用的方向 */
-  defaultDirection?: SortDirection
+  defaultDirection?: FilterSortDirection
   /** 摘要里的方向文案；不传时使用与语言无关的方向箭头 */
-  directionLabels?: Readonly<Record<SortDirection, string>>
+  directionLabels?: Readonly<Record<FilterSortDirection, string>>
 }
 
 /** 排序条件：`undefined` 表示沿用数据源顺序；加入时默认选中第一个字段 */
-export function createSortFilterField<T extends string>(options: SortFilterFieldOptions<T>): FilterFieldDef {
+export function createSortFilterField<T extends string>(options: SortFilterFieldOptions<T>): FilterFieldDefinition {
   const {
     value,
     options: items,
@@ -278,7 +278,7 @@ export interface SwitchFilterFieldOptions extends FilterFieldBaseOptions {
 }
 
 /** 开关条件：打开即生效，关闭即移出筛选；加入条件等于打开开关 */
-export function createSwitchFilterField(options: SwitchFilterFieldOptions): FilterFieldDef {
+export function createSwitchFilterField(options: SwitchFilterFieldOptions): FilterFieldDefinition {
   const {
     checked,
     onChange,

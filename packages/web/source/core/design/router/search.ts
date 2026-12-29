@@ -4,31 +4,31 @@
  * `defineSearch` 同时产出 `parse` 与 `serialize`；路由只负责把 URL 里的 record 交给
  * `parse`，把结构化 search 交给 `serialize`。未知键一律丢弃，解析失败带字段名。
  */
-export type WebSearchInput = Readonly<
+export type SearchInput = Readonly<
   Record<string, string | number | boolean | readonly string[] | null | undefined>
 >
 
 /** 对当前页面 search 做局部更新；字段名与值由路由 schema 推导 */
-export type WebSearchPatch<Search> = Partial<Search>
+export type SearchPatch<Search> = Partial<Search>
 
-export interface WebSearchUpdateOptions {
+export interface SearchUpdateOptions {
   /** `true` 时替换当前历史记录而不是压栈 */
   readonly replace?: boolean
 }
 
 /** 路由组件拿到的 search 更新函数 */
-export type WebSearchUpdate<Search> = (
-  patch: WebSearchPatch<Search> | ((current: Search) => WebSearchPatch<Search>),
-  options?: WebSearchUpdateOptions,
+export type SearchUpdate<Search> = (
+  patch: SearchPatch<Search> | ((current: Search) => SearchPatch<Search>),
+  options?: SearchUpdateOptions,
 ) => void
 
-export interface WebSearchSchema<Search = Record<string, string | string[]>> {
+export interface SearchSchema<Search = Record<string, string | string[]>> {
   parse(input: URLSearchParams): Search
   /** 可选：navigate / Link 传入结构化 search 时用它序列化 */
-  serialize?(search: Search): WebSearchInput
+  serialize?(search: Search): SearchInput
 }
 
-export interface WebSearchField<T> {
+export interface SearchField<T> {
   readonly parse: (values: readonly string[]) => T
   readonly serialize: (value: T) => readonly string[]
   readonly optional: boolean
@@ -40,7 +40,7 @@ export interface WebSearchField<T> {
 export type FieldValue<T, Options> =
   Options extends { readonly optional: true } ? T | undefined : T
 
-export interface WebStringFieldOptions {
+export interface StringFieldOptions {
   readonly default?: string
   /** 只接受 true：省略即为必填，没有第三种状态 */
   readonly optional?: true
@@ -48,7 +48,7 @@ export interface WebStringFieldOptions {
   readonly allowed?: readonly string[]
 }
 
-export interface WebNumberFieldOptions {
+export interface NumberFieldOptions {
   readonly default?: number
   readonly optional?: true
   readonly integer?: boolean
@@ -56,17 +56,17 @@ export interface WebNumberFieldOptions {
   readonly max?: number
 }
 
-export interface WebBooleanFieldOptions {
+export interface BooleanFieldOptions {
   readonly default?: boolean
   readonly optional?: true
 }
 
-export interface WebEnumFieldOptions<Values extends readonly string[]> {
+export interface EnumFieldOptions<Values extends readonly string[]> {
   readonly default?: Values[number]
   readonly optional?: true
 }
 
-export interface WebListFieldOptions<T> {
+export interface ListFieldOptions<T> {
   readonly default?: readonly T[]
   readonly optional?: true
 }
@@ -97,8 +97,8 @@ function assertSingleValue(label: string, values: readonly string[]): string {
   return value
 }
 
-function stringField<Options extends WebStringFieldOptions = WebStringFieldOptions>(options?: Options): WebSearchField<FieldValue<string, Options>> {
-  const settings: WebStringFieldOptions = options ?? {}
+function stringField<Options extends StringFieldOptions = StringFieldOptions>(options?: Options): SearchField<FieldValue<string, Options>> {
+  const settings: StringFieldOptions = options ?? {}
   assertDefaultIsNotOptional('string', settings)
 
   return {
@@ -116,8 +116,8 @@ function stringField<Options extends WebStringFieldOptions = WebStringFieldOptio
   }
 }
 
-function numberField<Options extends WebNumberFieldOptions = WebNumberFieldOptions>(options?: Options): WebSearchField<FieldValue<number, Options>> {
-  const settings: WebNumberFieldOptions = options ?? {}
+function numberField<Options extends NumberFieldOptions = NumberFieldOptions>(options?: Options): SearchField<FieldValue<number, Options>> {
+  const settings: NumberFieldOptions = options ?? {}
   assertDefaultIsNotOptional('number', settings)
 
   return {
@@ -143,8 +143,8 @@ function numberField<Options extends WebNumberFieldOptions = WebNumberFieldOptio
   }
 }
 
-function booleanField<Options extends WebBooleanFieldOptions = WebBooleanFieldOptions>(options?: Options): WebSearchField<FieldValue<boolean, Options>> {
-  const settings: WebBooleanFieldOptions = options ?? {}
+function booleanField<Options extends BooleanFieldOptions = BooleanFieldOptions>(options?: Options): SearchField<FieldValue<boolean, Options>> {
+  const settings: BooleanFieldOptions = options ?? {}
   assertDefaultIsNotOptional('boolean', settings)
 
   return {
@@ -160,8 +160,8 @@ function booleanField<Options extends WebBooleanFieldOptions = WebBooleanFieldOp
   }
 }
 
-function enumField<const Values extends readonly string[], Options extends WebEnumFieldOptions<Values> = WebEnumFieldOptions<Values>>(values: Values, options?: Options): WebSearchField<FieldValue<Values[number], Options>> {
-  const settings: WebEnumFieldOptions<Values> = options ?? {}
+function enumField<const Values extends readonly string[], Options extends EnumFieldOptions<Values> = EnumFieldOptions<Values>>(values: Values, options?: Options): SearchField<FieldValue<Values[number], Options>> {
+  const settings: EnumFieldOptions<Values> = options ?? {}
   assertDefaultIsNotOptional('enum', settings)
 
   return {
@@ -178,8 +178,8 @@ function enumField<const Values extends readonly string[], Options extends WebEn
   }
 }
 
-function listField<T, Options extends WebListFieldOptions<T> = WebListFieldOptions<T>>(field: WebSearchField<T>, options?: Options): WebSearchField<FieldValue<readonly T[], Options>> {
-  const settings: WebListFieldOptions<T> = options ?? {}
+function listField<T, Options extends ListFieldOptions<T> = ListFieldOptions<T>>(field: SearchField<T>, options?: Options): SearchField<FieldValue<readonly T[], Options>> {
+  const settings: ListFieldOptions<T> = options ?? {}
   assertDefaultIsNotOptional('list', settings)
 
   return {
@@ -206,16 +206,16 @@ type AnySearchField = {
 }
 
 export type SearchValueOf<Shape extends Record<string, AnySearchField>> = {
-  [K in keyof Shape]: Shape[K] extends WebSearchField<infer T> ? T : never
+  [K in keyof Shape]: Shape[K] extends SearchField<infer T> ? T : never
 }
 
-export type SearchOf<Schema> = Schema extends WebSearchSchema<infer Search> ? Search : never
+export type SearchOf<Schema> = Schema extends SearchSchema<infer Search> ? Search : never
 
-export interface WebSearchDefinition<Shape extends Record<string, AnySearchField>>
-  extends WebSearchSchema<SearchValueOf<Shape>> {
+export interface SearchDefinition<Shape extends Record<string, AnySearchField>>
+  extends SearchSchema<SearchValueOf<Shape>> {
   readonly fields: Shape
   /** defineSearch 总会提供序列化，这里收窄成必选 */
-  serialize(search: SearchValueOf<Shape>): WebSearchInput
+  serialize(search: SearchValueOf<Shape>): SearchInput
 }
 
 function isSameValue(left: unknown, right: unknown): boolean {
@@ -234,7 +234,7 @@ function isSameValue(left: unknown, right: unknown): boolean {
  */
 export function defineSearch<Shape extends Record<string, AnySearchField>>(
   fields: Shape,
-): WebSearchDefinition<Shape> {
+): SearchDefinition<Shape> {
   const runtime = fields as Record<string, FieldRuntime>
 
   const schema = {
@@ -268,7 +268,7 @@ export function defineSearch<Shape extends Record<string, AnySearchField>>(
 
       return result as SearchValueOf<Shape>
     },
-    serialize(search: SearchValueOf<Shape>): WebSearchInput {
+    serialize(search: SearchValueOf<Shape>): SearchInput {
       const record = search as Record<string, unknown>
       const result: Record<string, string | number | boolean | readonly string[]> = {}
 
@@ -296,5 +296,5 @@ export function defineSearch<Shape extends Record<string, AnySearchField>>(
     },
   }
 
-  return Object.freeze(schema) as WebSearchDefinition<Shape>
+  return Object.freeze(schema) as SearchDefinition<Shape>
 }

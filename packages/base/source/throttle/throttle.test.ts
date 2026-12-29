@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { throttle, throttleFn } from './throttle.js'
+import { throttle, throttleMethod } from './throttle.js'
 
 describe('throttle', () => {
   beforeEach(() => {
@@ -11,10 +11,10 @@ describe('throttle', () => {
     vi.useRealTimers()
   })
 
-  describe('throttleFn', () => {
+  describe('throttle', () => {
     it('应该立即执行第一次调用', () => {
       const mockFn = vi.fn().mockReturnValue('result')
-      const throttledFn = throttleFn(mockFn, 100)
+      const throttledFn = throttle(mockFn, 100)
 
       const result = throttledFn('arg1', 'arg2')
       
@@ -25,7 +25,7 @@ describe('throttle', () => {
 
     it('应该在间隔时间内忽略后续调用', () => {
       const mockFn = vi.fn().mockReturnValue('result')
-      const throttledFn = throttleFn(mockFn, 100)
+      const throttledFn = throttle(mockFn, 100)
 
       // 第一次调用应该立即执行
       throttledFn('first')
@@ -39,7 +39,7 @@ describe('throttle', () => {
 
     it('应该在间隔时间结束后允许新的调用', () => {
       const mockFn = vi.fn().mockReturnValue('result')
-      const throttledFn = throttleFn(mockFn, 100)
+      const throttledFn = throttle(mockFn, 100)
 
       // 第一次调用
       throttledFn('first')
@@ -56,7 +56,7 @@ describe('throttle', () => {
 
     it('应该支持 leading: false 选项', () => {
       const mockFn = vi.fn().mockReturnValue('result')
-      const throttledFn = throttleFn(mockFn, 100, { leading: false })
+      const throttledFn = throttle(mockFn, 100, { leading: false })
 
       // 第一次调用不应该立即执行
       throttledFn('first')
@@ -65,7 +65,7 @@ describe('throttle', () => {
 
     it('应该支持 trailing: true 选项', () => {
       const mockFn = vi.fn().mockReturnValue('result')
-      const throttledFn = throttleFn(mockFn, 100, { trailing: true })
+      const throttledFn = throttle(mockFn, 100, { trailing: true })
 
       // 第一次调用
       throttledFn('first')
@@ -83,7 +83,7 @@ describe('throttle', () => {
 
     it('应该支持 trailing: false 选项', () => {
       const mockFn = vi.fn().mockReturnValue('result')
-      const throttledFn = throttleFn(mockFn, 100, { trailing: false })
+      const throttledFn = throttle(mockFn, 100, { trailing: false })
 
       // 第一次调用
       throttledFn('first')
@@ -108,7 +108,7 @@ describe('throttle', () => {
       }
 
       const instance = new TestClass()
-      const throttledMethod = throttleFn(instance.getValue, 100)
+      const throttledMethod = throttle(instance.getValue, 100)
       
       const result = throttledMethod.call(instance)
       expect(result).toBe('test-value')
@@ -119,7 +119,7 @@ describe('throttle', () => {
         .mockReturnValueOnce('first')
         .mockReturnValueOnce('second')
       
-      const throttledFn = throttleFn(mockFn, 100)
+      const throttledFn = throttle(mockFn, 100)
 
       const result1 = throttledFn()
       expect(result1).toBe('first')
@@ -140,7 +140,7 @@ describe('throttle', () => {
       class TestClass {
         callCount = 0
         
-        @throttle(100)
+        @throttleMethod(100)
         increment() {
           this.callCount++
           return this.callCount
@@ -164,7 +164,7 @@ describe('throttle', () => {
       class TestClass {
         callCount = 0
         
-        @throttle(100)
+        @throttleMethod(100)
         increment() {
           this.callCount++
           return this.callCount
@@ -185,7 +185,7 @@ describe('throttle', () => {
       class TestClass {
         callCount = 0
         
-        @throttle(100, { leading: false, trailing: true })
+        @throttleMethod(100, { trailing: true })
         increment() {
           this.callCount++
           return this.callCount
@@ -194,11 +194,31 @@ describe('throttle', () => {
 
       const instance = new TestClass()
       
-      // leading: false，第一次调用不应该立即执行
+      // 第一次调用立即执行，后续调用延迟到窗口结束
+      instance.increment()
+      expect(instance.callCount).toBe(1)
+
+      instance.increment()
+      vi.advanceTimersByTime(100)
+      expect(instance.callCount).toBe(2)
+    })
+
+    it('装饰器应接受 leading: false', () => {
+      class TestClass {
+        callCount = 0
+
+        @throttleMethod(100, { leading: false, trailing: true })
+        increment() {
+          this.callCount++
+          return this.callCount
+        }
+      }
+
+      const instance = new TestClass()
+
       instance.increment()
       expect(instance.callCount).toBe(0)
 
-      // trailing: true，应该在延迟后执行
       vi.advanceTimersByTime(100)
       expect(instance.callCount).toBe(1)
     })
@@ -207,7 +227,7 @@ describe('throttle', () => {
       class TestClass {
         lastArgs: unknown[] = []
         
-        @throttle(100)
+        @throttleMethod(100)
         saveArgs(...args: unknown[]) {
           this.lastArgs = args
           return args.length

@@ -12,7 +12,7 @@ import type { ZodEnum, ZodType } from 'zod'
  * 分页查询参数 Schema
  * 用于定义分页查询时的页面大小和页面索引
  */
-export function pagingSchema() {
+export function createPagingSchema() {
   return z.object({
     size: z.number().max(100).describe('每页数据量，最大100条'),
     index: z.number().min(1).describe('页面索引，从1开始')
@@ -24,14 +24,14 @@ export function pagingSchema() {
  * 用于定义排序条件，支持多字段排序
  * @param t - 排序字段的枚举类型
  */
-export function sortSchema<T extends ZodEnum>(t: T) {
+export function createSortSchema<T extends ZodEnum>(t: T) {
   return z.array(z.object({
     key: t.describe('排序字段'),
     order: z.enum(['ASC', 'DESC']).describe('排序方向：ASC-升序，DESC-降序')
   }))
 }
 
-/** `queryParamsSchema` 的接口形状选项 */
+/** `createQueryParamsSchema` 的接口形状选项 */
 export interface QueryParamsSchemaOptions {
   /**
    * `sort` 是否允许省略，默认 `required`。
@@ -50,14 +50,14 @@ export interface QueryParamsSchemaOptions {
  * @param options - 接口形状选项（`sort` 是否可省略）
  * @returns 查询请求体的 Schema
  */
-export function queryParamsSchema<F extends ZodType, E extends ZodEnum>(f: F, e?: E, options: QueryParamsSchemaOptions = {}) {
+export function createQueryParamsSchema<F extends ZodType, E extends ZodEnum>(f: F, e?: E, options: QueryParamsSchemaOptions = {}) {
   const sort = e
-    ? options.sort === 'optional' ? sortSchema(e).optional() : sortSchema(e)
+    ? options.sort === 'optional' ? createSortSchema(e).optional() : createSortSchema(e)
     : z.undefined().optional()
 
   return z.object({
     filter: f.describe('过滤条件'),
-    paging: pagingSchema().describe('分页参数'),
+    paging: createPagingSchema().describe('分页参数'),
     sort: sort.describe('排序条件'),
   })
 }
@@ -67,13 +67,13 @@ export function queryParamsSchema<F extends ZodType, E extends ZodEnum>(f: F, e?
  * 用于定义分页查询的返回结果结构。
  *
  * `total` 必须是精确总数：数据量大到 `count` 不可接受的集合不要用这个工厂，
- * 改用 `cursorQueryParamsSchema` + `cursorQueryResultSchema`（不返回 `total`）。
+ * 改用 `createCursorQueryParamsSchema` + `createCursorQueryResultSchema`（不返回 `total`）。
  * 不要用 `-1`、`null` 之类的哨兵值表达「总数未知」——那会让调用方无法区分
  * 「真的没有数据」和「没数」。
  * @param t - 数据项的类型
  * @returns 包含总数和数据列表的 Schema
  */
-export function queryResultSchema<T extends ZodType>(t: T) {
+export function createQueryResultSchema<T extends ZodType>(t: T) {
   return z.object({
     total: z.number().describe('数据总数'),
     list: z.array(t).describe('数据列表')
@@ -86,7 +86,7 @@ export function queryResultSchema<T extends ZodType>(t: T) {
  * 用于数据量庞大、无法承受 `count` 的集合。调用方不传 `cursor` 表示加载第一批，
  * 之后原样回传上一批结果里的 `next`。
  */
-export function cursorPagingSchema() {
+export function createCursorPagingSchema() {
   return z.object({
     size: z.number().min(1).max(100).describe('每次加载的数据量，1-100 条'),
     cursor: z.string().min(1).optional().describe('上一批返回的 next；首次加载省略')
@@ -96,16 +96,16 @@ export function cursorPagingSchema() {
 /**
  * 游标查询请求体 Schema
  *
- * 返回契约为 `cursorQueryResultSchema`；请求里没有页码，返回里没有 `total`。
+ * 返回契约为 `createCursorQueryResultSchema`；请求里没有页码，返回里没有 `total`。
  * 由服务端用稳定排序（含唯一 tie-breaker）保证批次之间不重不漏。
  */
-export function cursorQueryParamsSchema<F extends ZodType, E extends ZodEnum>(f: F, e?: E) {
+export function createCursorQueryParamsSchema<F extends ZodType, E extends ZodEnum>(f: F, e?: E) {
   // 排序决定游标语义，一律允许省略：服务端必须自带稳定的默认排序（含唯一 tie-breaker）。
-  const sort = e ? sortSchema(e).optional() : z.undefined().optional()
+  const sort = e ? createSortSchema(e).optional() : z.undefined().optional()
 
   return z.object({
     filter: f.describe('过滤条件'),
-    paging: cursorPagingSchema().describe('游标分页参数'),
+    paging: createCursorPagingSchema().describe('游标分页参数'),
     sort: sort.describe('排序条件；省略时由服务端固定稳定排序')
   })
 }
@@ -113,11 +113,11 @@ export function cursorQueryParamsSchema<F extends ZodType, E extends ZodEnum>(f:
 /**
  * 游标查询结果 Schema
  *
- * 不提供 `total`：需要精确总数的集合必须继续使用 `queryResultSchema`。
+ * 不提供 `total`：需要精确总数的集合必须继续使用 `createQueryResultSchema`。
  * `next` 就是下一批游标：为 `null` 表示已经到底，调用方不得再请求下一批。
  * 只保留这一个字段，避免 `hasMore` + `cursor` 两个来源出现不一致。
  */
-export function cursorQueryResultSchema<T extends ZodType>(t: T) {
+export function createCursorQueryResultSchema<T extends ZodType>(t: T) {
   return z.object({
     list: z.array(t).describe('本批数据列表'),
     next: z.string().nullable().describe('下一批的游标；null 表示已经到底')
@@ -129,17 +129,17 @@ export function cursorQueryResultSchema<T extends ZodType>(t: T) {
  * 一次性列出全部数据
  * @returns 列表查询参数的 Schema
  */
-export function listParamsSchema() {
+export function createListParamsSchema() {
   return z.undefined().nullable()
 }
 
 /**
  * 列表结果 Schema
- * 用于定义列表查询的返回结果结构（与 queryResultSchema 功能相同）
+ * 用于定义列表查询的返回结果结构（与 createQueryResultSchema 功能相同）
  * @param t - 数据项的类型
  * @returns 包含总数和数据列表的 Schema
  */
-export function listResultSchema<T extends ZodType>(t: T) {
+export function createListResultSchema<T extends ZodType>(t: T) {
   return z.object({
     total: z.number().describe('数据总数'),
     list: z.array(t).describe('数据列表')
@@ -153,10 +153,10 @@ export function listResultSchema<T extends ZodType>(t: T) {
  * @param e - 排序字段的枚举类型（可选）
  * @returns 范围查询请求体的 Schema
  */
-export function rangeQueryParamsSchema<F extends ZodType, E extends ZodEnum>(f: F, e?: E) {
+export function createRangeQueryParamsSchema<F extends ZodType, E extends ZodEnum>(f: F, e?: E) {
   return z.object({
     filter: f.describe('过滤条件'),
-    sort: e ? sortSchema(e).describe('排序条件') : z.undefined().optional().describe('排序条件'),
+    sort: e ? createSortSchema(e).describe('排序条件') : z.undefined().optional().describe('排序条件'),
     range: z.tuple([z.iso.datetime(), z.iso.datetime()]).describe('时间范围，格式为 [开始时间, 结束时间]'),
   })
 }
@@ -167,7 +167,7 @@ export function rangeQueryParamsSchema<F extends ZodType, E extends ZodEnum>(f: 
  * @param t - 数据项的类型
  * @returns 包含时间点和数据的数组 Schema
  */
-export function rangeQueryResultSchema<T extends ZodType>(t: T) {
+export function createRangeQueryResultSchema<T extends ZodType>(t: T) {
   return z.array(z.object({
     data: t,
     time: z.iso.datetime().describe('时间点'),
@@ -180,7 +180,7 @@ export function rangeQueryResultSchema<T extends ZodType>(t: T) {
  * @param f - 过滤条件的类型
  * @returns 统计查询参数的 Schema
  */
-export function statisticQueryParamsSchema<F extends ZodType>(f: F) {
+export function createStatisticQueryParamsSchema<F extends ZodType>(f: F) {
   return z.object({
     filter: f.describe('过滤条件'),
     step: z.enum(['minute', 'hour', 'day', 'week', 'month', 'year']).describe('统计粒度'),
@@ -194,7 +194,7 @@ export function statisticQueryParamsSchema<F extends ZodType>(f: F) {
  * @param t - 数据项的类型
  * @returns 包含时间点和数据的数组 Schema
  */
-export function statisticQueryResultSchema<T extends ZodType>(t: T) {
+export function createStatisticQueryResultSchema<T extends ZodType>(t: T) {
   return z.array(z.object({
     data: t,
     time: z.iso.datetime().describe('时间点'),
@@ -208,11 +208,11 @@ export function statisticQueryResultSchema<T extends ZodType>(t: T) {
  * @param e - 排序字段的枚举类型（可选）
  * @returns 模糊查询请求体的 Schema
  */
-export function fuzzQueryParamsSchema<F extends ZodType, E extends ZodEnum>(f: F, e?: E) {
+export function createFuzzyQueryParamsSchema<F extends ZodType, E extends ZodEnum>(f: F, e?: E) {
   return z.object({
     filter: f.describe('模糊搜索关键词，长度1-50字符'),
-    paging: pagingSchema().describe('分页参数'),
-    sort: e ? sortSchema(e).describe('排序条件') : z.undefined().optional().describe('排序条件'),
+    paging: createPagingSchema().describe('分页参数'),
+    sort: e ? createSortSchema(e).describe('排序条件') : z.undefined().optional().describe('排序条件'),
   })
 }
 
@@ -222,7 +222,7 @@ export function fuzzQueryParamsSchema<F extends ZodType, E extends ZodEnum>(f: F
  * @param t - 数据项的类型
  * @returns 包含总数和数据列表的 Schema
  */
-export function fuzzQueryResultSchema<T extends ZodType>(t: T) {
+export function createFuzzyQueryResultSchema<T extends ZodType>(t: T) {
   return z.object({
     total: z.number().describe('数据总数'),
     list: z.array(t).describe('数据列表')

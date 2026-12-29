@@ -9,7 +9,7 @@ function isPromiseLike<T>(value: unknown): value is PromiseLike<T> {
 
 /**
  * 按 key 缓存最近一次结果的工具类，不是 service 模块：
- * 它不注册、不参与装配，只被调用方（如 CacheApi）组合使用。
+ * 它不注册、不参与装配，只被调用方（如 CachedApi）组合使用。
  *
  * 没有响应式包装：需要订阅的调用方自己实现 subscribe / snapshot。
  */

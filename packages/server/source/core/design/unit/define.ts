@@ -209,7 +209,7 @@ export type ConfigDefinition<Name extends string, Value, Uses extends readonly S
  * 框架只做两件事：每个刷新周期重跑它，并把结果原子替换进 `ctx.configs.<name>`
  * 的深层活视图。想让某份配置始终完整，就在 `loader` 里把默认值补齐。
  */
-export type ConfigFromDefinition<Name extends string, Value, Uses extends readonly StoreUnit[] = [], Env = object> = {
+export type ConfigLoaderDefinition<Name extends string, Value, Uses extends readonly StoreUnit[] = [], Env = object> = {
   readonly name: Name
   readonly uses?: Uses & readonly ModuleUses['config'][]
   /** 每次刷新重跑：返回值就是这次刷新的配置值（可以是 `null`，由使用方解释） */
@@ -222,7 +222,7 @@ export type ConfigFromDefinition<Name extends string, Value, Uses extends readon
  */
 export interface ConfigFactory {
   <Name extends string, Value, Uses extends readonly StoreUnit[] = [], Env = object>(definition: ConfigDefinition<Name, Value, Uses, Env>): ConfigUnit<Name, Value, Env>
-  from<Name extends string, Value, Uses extends readonly StoreUnit[] = [], Env = object>(definition: ConfigFromDefinition<Name, Value, Uses, Env>): ConfigUnit<Name, Value, Env>
+  from<Name extends string, Value, Uses extends readonly StoreUnit[] = [], Env = object>(definition: ConfigLoaderDefinition<Name, Value, Uses, Env>): ConfigUnit<Name, Value, Env>
 }
 export type ClientDefinition<Name extends string, Value, Uses extends readonly (StoreUnit | ConfigUnit)[] = []> = ModuleDefinition<'client', Name, Value, Uses>
 export type ServiceDefinition<Name extends string, Value, Uses extends readonly (StoreUnit | ConfigUnit | ClientUnit | ServiceUnit)[] = []> = ModuleDefinition<'service', Name, Value, Uses>
@@ -357,8 +357,8 @@ export function defineStore(definition: StoreDefinition<string, unknown> | Store
  * 的语义化命名。自动节拍、`refreshConfig(app)` 手动刷新、`ctx.configs.<name>` 深层活视图
  * 全部来自框架，不必、也不要在这里再实现第二套。
  */
-export function defineConfigFrom<Name extends string, Value, Uses extends readonly StoreUnit[] = [], Env = object>(
-  definition: ConfigFromDefinition<Name, Value, Uses, Env>,
+export function defineConfigFromLoader<Name extends string, Value, Uses extends readonly StoreUnit[] = [], Env = object>(
+  definition: ConfigLoaderDefinition<Name, Value, Uses, Env>,
 ): ConfigUnit<Name, Value, Env> {
   return defineUnit<'config', Name, Value, Uses, Env>('config', {
     name: definition.name,
@@ -384,7 +384,7 @@ export const defineConfig: ConfigFactory = Object.assign(
   <Name extends string, Value, Uses extends readonly StoreUnit[] = [], Env = object>(
     definition: ConfigDefinition<Name, Value, Uses, Env>,
   ): ConfigUnit<Name, Value, Env> => defineUnit('config', definition),
-  { from: defineConfigFrom },
+  { from: defineConfigFromLoader },
 )
 
 /** 声明一个 client：我们调用的外部服务（地址 / 凭证来自 config） */

@@ -72,7 +72,7 @@ export function hasBlockingIssues(issues: readonly SetupIssue[]): boolean {
 }
 
 /** 问题路径转成稳定字符串，用于 Map / DOM id */
-export function setupIssuePathKey(path: readonly SetupIssuePathSegment[]): string {
+export function getSetupIssuePathKey(path: readonly SetupIssuePathSegment[]): string {
   return path.map(segment => String(segment)).join('.')
 }
 

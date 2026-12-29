@@ -1,1 +1,1 @@
-export { Service } from './service.js'
+export { InitializableService } from './service.js'

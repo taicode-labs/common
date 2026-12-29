@@ -81,7 +81,7 @@ export interface GanttChartProps {
   readonly ariaLabel?: string
 }
 
-function startOfDay(value: Date | number): number {
+function getStartOfDay(value: Date | number): number {
   const date = new Date(value)
   return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
 }
@@ -180,11 +180,11 @@ export function GanttChart(props: GanttChartProps) {
     return () => observer.disconnect()
   }, [])
 
-  const rangeStart = startOfDay(range.start)
-  const rangeEnd = startOfDay(range.end) + DAY
+  const rangeStart = getStartOfDay(range.start)
+  const rangeEnd = getStartOfDay(range.end) + DAY
   const totalDays = Math.max(1, Math.round((rangeEnd - rangeStart) / DAY))
 
-  const today = useMemo(() => startOfDay(now ?? initialNow), [now, initialNow])
+  const today = useMemo(() => getStartOfDay(now ?? initialNow), [now, initialNow])
 
   const days = useMemo<DayColumn[]>(() => {
     return Array.from({ length: totalDays }, (_, index) => {
@@ -361,8 +361,8 @@ export function GanttChart(props: GanttChartProps) {
   
                 {/* 任务行 */}
                 {group.items.map((item) => {
-                  const itemStart = startOfDay(item.start)
-                  const itemEnd = item.end ? startOfDay(item.end) + DAY : rangeEnd
+                  const itemStart = getStartOfDay(item.start)
+                  const itemEnd = item.end ? getStartOfDay(item.end) + DAY : rangeEnd
                   const left = clamp((itemStart - rangeStart) / DAY, 0, totalDays) * effectiveDayWidth
                   const right = clamp((itemEnd - rangeStart) / DAY, 0, totalDays) * effectiveDayWidth
                   const width = Math.max(8, right - left)

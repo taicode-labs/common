@@ -39,13 +39,13 @@ The runtime palette switch is built into `common-web`; applications do not
 duplicate palette CSS or write `localStorage` directly.
 
 ```tsx
-import { useColorTheme, WEB_COLOR_THEMES } from '@taicode/common-web/core'
+import { useColorTheme, COLOR_THEMES } from '@taicode/common-web/core'
 import { ColorThemeSwitcher } from '@taicode/common-web/ui'
 
 const { colorTheme, setColorTheme, resetColorTheme } = useColorTheme()
 ```
 
-The kernel mounts `WebColorThemeProvider` automatically. It:
+The kernel mounts `ColorThemeProvider` automatically. It:
 
 - defaults to `neutral`;
 - persists to `web-color-theme` through the app platform;
@@ -53,7 +53,7 @@ The kernel mounts `WebColorThemeProvider` automatically. It:
 - ignores invalid stored values and falls back safely;
 - keeps light/dark mode independent from the product palette.
 
-`ColorThemeSwitcher` is the reusable popover picker. `WEB_COLOR_THEMES` exposes
+`ColorThemeSwitcher` is the reusable popover picker. `COLOR_THEMES` exposes
 the id, display name, description, representative primary color, and brand
 accent for labs or custom pickers.
 

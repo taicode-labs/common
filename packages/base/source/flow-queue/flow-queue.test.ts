@@ -3,7 +3,7 @@ import { FlowQueue } from './flow-queue.js'
 import { logger } from '../logger/index.js'
 import type {
   FlowQueueProcessor,
-  FlowQueueRetryConfig
+  FlowQueueRetryOptions
 } from './flow-queue.js'
 
 // 定义测试用的基础类型（测试文件内部使用）
@@ -12,7 +12,7 @@ type FlowQueueOutput = Record<never, never>
 
 // 为了兼容测试代码，创建类型别名
 type FlowProcessor<I extends FlowQueueInput, O extends FlowQueueOutput> = FlowQueueProcessor<I, O>
-type RetryConfig = FlowQueueRetryConfig
+type RetryConfig = FlowQueueRetryOptions
 type PriorityOutput = { id: number; finalResult: string; processedAt: number }
 
 // 定义测试用的类型
@@ -501,7 +501,7 @@ describe('FlowQueue', () => {
       ]
 
       let customDelayCallCount = 0
-      const customDelayFn = vi.fn(() => {
+      const customDelay = vi.fn(() => {
         customDelayCallCount++
         return customDelayCallCount * 50 // 递增延迟
       })
@@ -511,14 +511,14 @@ describe('FlowQueue', () => {
       })
 
       flowQueue = new FlowQueue({
-        delay: { customDelayFn }
+        delay: { customDelay }
       }, mockProcessor)
 
       flowQueue.input(...inputs)
 
       await new Promise(resolve => setTimeout(resolve, 200))
 
-      expect(customDelayFn).toHaveBeenCalled()
+      expect(customDelay).toHaveBeenCalled()
       expect(mockProcessor).toHaveBeenCalledTimes(2)
     })
 
@@ -697,7 +697,7 @@ describe('FlowQueue', () => {
       })
 
       it('自定义策略应该使用自定义延迟函数', () => {
-        const customDelayFn = vi.fn()
+        const customDelay = vi.fn()
           .mockReturnValueOnce(500)
           .mockReturnValueOnce(1500)
           .mockReturnValueOnce(2500)
@@ -705,7 +705,7 @@ describe('FlowQueue', () => {
         const retryRule: RetryConfig = {
           strategy: 'custom',
           baseDelay: 1000,
-          customDelayFn
+          customDelay
         }
         flowQueue = new FlowQueue({ retry: { maxRetries: 3, ...retryRule } }, mockProcessor)
 
@@ -713,24 +713,24 @@ describe('FlowQueue', () => {
         expect(flowQueue['calculateRetryDelay'](1)).toBe(1500)
         expect(flowQueue['calculateRetryDelay'](2)).toBe(2500)
 
-        expect(customDelayFn).toHaveBeenCalledWith(0, 1000)
-        expect(customDelayFn).toHaveBeenCalledWith(1, 1000)
-        expect(customDelayFn).toHaveBeenCalledWith(2, 1000)
+        expect(customDelay).toHaveBeenCalledWith(0, 1000)
+        expect(customDelay).toHaveBeenCalledWith(1, 1000)
+        expect(customDelay).toHaveBeenCalledWith(2, 1000)
       })
 
       it('自定义策略应该处理错误的函数', () => {
-        const customDelayFn = vi.fn().mockReturnValue(500)
+        const customDelay = vi.fn().mockReturnValue(500)
         const retryRule: RetryConfig = {
           strategy: 'custom',
           baseDelay: 1000,
-          customDelayFn
+          customDelay
         }
         flowQueue = new FlowQueue({ retry: { maxRetries: 2, ...retryRule } }, mockProcessor)
 
         expect(flowQueue['calculateRetryDelay'](0)).toBe(500)
         expect(flowQueue['calculateRetryDelay'](1)).toBe(500)
-        expect(customDelayFn).toHaveBeenCalledWith(0, 1000)
-        expect(customDelayFn).toHaveBeenCalledWith(1, 1000)
+        expect(customDelay).toHaveBeenCalledWith(0, 1000)
+        expect(customDelay).toHaveBeenCalledWith(1, 1000)
       })
 
       it('应该为延迟添加随机抖动', () => {

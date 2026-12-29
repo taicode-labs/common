@@ -70,11 +70,16 @@ export const sendEmailRoute = defineRouter({
 })
 
 export const server = defineServer({
-  app: { service: 'mailer', title: 'Mailer', version: '1.0.0' },
-  stores: [redisStore],
-  clients: [emailProvider],
-  services: [mailService, emailConsumer],
-  routes: [sendEmailRoute],
+  manifest: {
+    identity: { service: 'mailer', title: 'Mailer', version: '1.0.0' },
+  },
+  modules: {
+    stores: [redisStore],
+    configs: [],
+    clients: [emailProvider],
+    services: [mailService, emailConsumer],
+    routes: [sendEmailRoute],
+  },
 })
 ```
 
@@ -152,13 +157,13 @@ await emailProvider.clear() // 清空队列与任务数据
 
 ### 测试辅助
 
-包导出的 `test` 命名空间提供 `dispatchQueueTask` / `waitQueueCompletion` / `clearQueue` / `getQueueTasks`，
-让队列测试不必空等轮询：
+`@taicode/common-server/redis-queue/testing` 提供 `dispatchQueueTask` /
+`waitQueueCompletion` / `clearQueue` / `getQueueTasks`，让队列测试不必空等轮询：
 
 ```ts
-import { test } from '@taicode/common-server/redis-queue'
+import { waitQueueCompletion } from '@taicode/common-server/redis-queue/testing'
 
-await test.waitQueueCompletion(provider, (stats) => stats.completed === 3)
+await waitQueueCompletion(provider, (stats) => stats.completed === 3)
 ```
 
 ## 配置

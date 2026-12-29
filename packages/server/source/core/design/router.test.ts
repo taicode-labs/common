@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 
-import { compileRouter, created, defineRouter, deriveTags, raw, toAccessControls, toRoleKeys } from './router.js'
+import { compileRouter, defineRouter, deriveTags, toAccessControls, toRoleKeys, withRawResponse } from './router.js'
 
 const helloRouter = defineRouter({
   method: 'GET',
@@ -83,9 +83,8 @@ describe('compileRouter', () => {
 })
 
 describe('响应包装器', () => {
-  it('created() / raw() 只是带品牌的纯数据', () => {
-    expect(Object.getOwnPropertySymbols(created({ id: 1 }))).toHaveLength(1)
-    expect(Object.getOwnPropertySymbols(raw(() => undefined))).toHaveLength(1)
+  it('withRawResponse() 只是带品牌的纯数据', () => {
+    expect(Object.getOwnPropertySymbols(withRawResponse(() => undefined))).toHaveLength(1)
   })
 
   it('handler 返回 null 时由路由层构造成功信封（nullable data 不会被当成空载荷）', async () => {
@@ -117,6 +116,38 @@ describe('响应包装器', () => {
       status: 'SUCCESS',
       message: 'ok',
       data: null,
+    })
+  })
+
+  it('handler 返回字符串时由路由层构造成功信封（Fastify 会跳过字符串的 preSerialization）', async () => {
+    const textRouter = defineRouter({
+      method: 'GET',
+      path: '/text',
+      operationId: 'getText',
+      summary: '返回文本',
+      access: 'public',
+      response: z.string(),
+      handler: () => 'Allow',
+    })
+    const compiled = compileRouter(textRouter, { configs: {}, clients: {}, services: {} })
+    const request = {
+      log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
+      params: {},
+      query: {},
+      body: {},
+      headers: {},
+      method: 'GET',
+      url: '/text',
+      ip: '127.0.0.1',
+      id: 'req-1',
+      user: undefined,
+    }
+    const reply = { code: () => reply, send: () => reply, header: () => reply }
+
+    await expect(compiled.handler(request as never, reply as never)).resolves.toEqual({
+      status: 'SUCCESS',
+      message: 'ok',
+      data: 'Allow',
     })
   })
 })

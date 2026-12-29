@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { CheckCircle2, XCircle } from 'lucide-react'
 
 import {
-  BootstrapSetupPage,
+  SetupBootstrapPage,
   SetupBootstrapForm,
   SetupBootstrapLayout,
   SetupBootstrapPasswordField,
@@ -50,7 +50,7 @@ function Preview() {
       </div>
 
       {mode === 'admin' ? (
-        <BootstrapSetupPage
+        <SetupBootstrapPage
           headerActions={null}
           submit={async values => run(values.adminPassword)}
           onSuccess={() => setStatus('success')}

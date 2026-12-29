@@ -1,4 +1,4 @@
-export type BootstrapSetupTexts = {
+export type SetupBootstrapTexts = {
   readonly brandName: string
   readonly title: string
   readonly subtitle: string
@@ -20,7 +20,7 @@ export type BootstrapSetupTexts = {
   readonly footer: string
 }
 
-export const bootstrapSetupMessages: Readonly<Record<string, BootstrapSetupTexts>> = {
+export const bootstrapSetupMessages: Readonly<Record<string, SetupBootstrapTexts>> = {
   'zh-CN': {
     brandName: 'Taicode Labs',
     title: '系统初始化',

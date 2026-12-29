@@ -21,7 +21,7 @@ const messages = {
  * `mark` 是语言标记位（「中」、国旗、`EN` 等）。五个 console 应用的触发器
  * 形态各不相同，所以标记本身不做渲染约束，需要特殊形态时用 `renderTrigger`。
  */
-export interface LanguageOption {
+export interface LanguageSwitcherOption {
   code: string
   label: string
   shortLabel: string
@@ -30,7 +30,7 @@ export interface LanguageOption {
 
 export interface LanguageSwitcherProps {
   /** 可选语言；顺序即菜单顺序 */
-  locales: readonly LanguageOption[]
+  locales: readonly LanguageSwitcherOption[]
   /** 当前语言 code */
   value: string
   /** 选中某项时触发；路由、i18n 实例的更新由调用方实现 */
@@ -40,7 +40,7 @@ export interface LanguageSwitcherProps {
    *
    * 必须返回单个可接收 ref 的元素，它会作为 `DropdownMenuTrigger` 的 asChild 子节点。
    */
-  renderTrigger?: (current: LanguageOption | undefined) => ReactNode
+  renderTrigger?: (current: LanguageSwitcherOption | undefined) => ReactNode
   /** 触发器的无障碍名称；不传时使用组件自带文案 */
   ariaLabel?: string
   /** 附加到默认触发器的 class */

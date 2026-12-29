@@ -4,9 +4,9 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
 
 import { LanguageSwitcher } from './index.js'
-import type { LanguageOption } from './index.js'
+import type { LanguageSwitcherOption } from './index.js'
 
-const locales: readonly LanguageOption[] = [
+const locales: readonly LanguageSwitcherOption[] = [
   { code: 'zh-CN', label: '简体中文', shortLabel: '中文', mark: '中' },
   { code: 'en-US', label: 'English', shortLabel: 'EN', mark: 'EN' },
 ]
@@ -52,7 +52,7 @@ describe('LanguageSwitcher', () => {
   })
 
   it('renderTrigger 生效并拿到当前项', () => {
-    const renderTrigger = vi.fn((current: LanguageOption | undefined): ReactNode => (
+    const renderTrigger = vi.fn((current: LanguageSwitcherOption | undefined): ReactNode => (
       <button type="button" data-testid="custom-trigger">{current?.shortLabel ?? '未匹配'}</button>
     ))
 
@@ -71,7 +71,7 @@ describe('LanguageSwitcher', () => {
   })
 
   it('value 不在 locales 里时不崩，触发器退回图标形态', () => {
-    const renderTrigger = vi.fn((current: LanguageOption | undefined): ReactNode => (
+    const renderTrigger = vi.fn((current: LanguageSwitcherOption | undefined): ReactNode => (
       <button type="button" data-testid="custom-trigger">{current?.shortLabel ?? '未匹配'}</button>
     ))
 

@@ -2,10 +2,10 @@ import '@testing-library/jest-dom/vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { WebI18nProvider } from '../../core/builtin/i18n/index.js'
+import { I18nProvider } from '../../core/builtin/i18n/index.js'
 import { FilterBar } from './index.js'
 
-import type { FilterFieldDef } from './index.js'
+import type { FilterFieldDefinition } from './index.js'
 
 const originalInnerWidth = window.innerWidth
 
@@ -16,7 +16,7 @@ function setViewportWidth(width: number): void {
   })
 }
 
-function fieldOf(overrides: Partial<FilterFieldDef> & Pick<FilterFieldDef, 'key' | 'label'>): FilterFieldDef {
+function fieldOf(overrides: Partial<FilterFieldDefinition> & Pick<FilterFieldDefinition, 'key' | 'label'>): FilterFieldDefinition {
   return {
     active: false,
     summary: '',
@@ -52,14 +52,14 @@ describe('FilterBar', () => {
 
   it('英文应用使用组件内置英文文案', () => {
     render(
-      <WebI18nProvider config={{ defaultLocale: 'en-US' }}>
+      <I18nProvider config={{ defaultLocale: 'en-US' }}>
         <FilterBar
           fields={[
             fieldOf({ key: 'keyword', label: 'Keyword', defaultActive: true }),
             fieldOf({ key: 'status', label: 'Status' }),
           ]}
         />
-      </WebI18nProvider>,
+      </I18nProvider>,
     )
 
     expect(screen.getByText('Not provided')).toBeInTheDocument()

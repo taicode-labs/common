@@ -27,7 +27,7 @@ export interface KeyValueStoreSetOptions {
 }
 
 /** 内存实现：进程内可读写、不持久化，用作 SSR / 测试 / 非浏览器平台的兜底 */
-export function createMemoryStore(initial: Readonly<Record<string, string>> = {}): KeyValueStore {
+export function createMemoryKeyValueStore(initial: Readonly<Record<string, string>> = {}): KeyValueStore {
   const values = new Map(Object.entries(initial))
   return {
     get: (key) => values.get(key) ?? null,
@@ -50,10 +50,10 @@ function browserStorage(pick: () => Storage): Storage | undefined {
  * 降级值按实现实例隔离，不会串到其他 store。
  */
 function createBrowserStore(pick: () => Storage): KeyValueStore {
-  if (typeof window === 'undefined') return createMemoryStore()
+  if (typeof window === 'undefined') return createMemoryKeyValueStore()
 
   let fallback: KeyValueStore | undefined
-  const memory = (): KeyValueStore => (fallback ??= createMemoryStore())
+  const memory = (): KeyValueStore => (fallback ??= createMemoryKeyValueStore())
 
   return {
     get(key) {

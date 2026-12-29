@@ -186,13 +186,13 @@ sidebar、header 与导航片段使用 `ManageSidebar`、`ManageHeader`、
 
 主题切换是 common 的内置能力，业务不要再自己写一套。两个维度彼此独立：
 
-**明暗主题**：`WebThemeProvider` 由内核自动挂载，应用只消费 `useTheme()`。取值
+**明暗主题**：`ThemeProvider` 由内核自动挂载，应用只消费 `useTheme()`。取值
 `light | dark | system`，`system` 跟随系统偏好；结果写到 `<html class="dark">` 与
 `color-scheme`。存储键默认 `web-theme`，切换组件用 `ThemeSwitcher`。
 
-**产品色板**：`WebColorThemeProvider` 同样由内核挂载，应用只消费 `useColorTheme()`。
+**产品色板**：`ColorThemeProvider` 同样由内核挂载，应用只消费 `useColorTheme()`。
 内置两套——`neutral`（**默认**，近黑操作色 + 石墨强调）与 `cloudflare`（蓝色操作色 +
-橙色品牌强调），清单见 `WEB_COLOR_THEMES`。生效方式是
+橙色品牌强调），清单见 `COLOR_THEMES`。生效方式是
 `<html data-palette="neutral|cloudflare">`，颜色仍由 `styles.css` 的 `--cf-*` token
 决定，不要在组件里写死品牌色。切换组件用 `ColorThemeSwitcher`，存储键默认
 `web-color-theme`。

@@ -7,13 +7,13 @@ import {
   createRouter,
   useRouterState,
 } from '@tanstack/react-router'
-import { createContext, createElement, useContext, useEffect, useSyncExternalStore } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 
 import { Toaster as StandardToaster } from '../../../../ui/sonner.js'
 import { createErrorRuntime, markErrorHandled } from '../../../builtin/errors/index.js'
-import { WebColorThemeProvider } from '../../../builtin/theme/color-theme.js'
-import { WebThemeProvider, useTheme } from '../../../builtin/theme/index.js'
+import { ColorThemeProvider } from '../../../builtin/theme/color-theme.js'
+import { ThemeProvider, useTheme } from '../../../builtin/theme/index.js'
 import {
   applyRouteHead,
   downloadText,
@@ -21,16 +21,16 @@ import {
   portalTarget,
   subscribeGlobalErrors,
 } from '../../../builtin/platform/host.js'
-import { WebI18nProvider, useI18n } from '../../../builtin/i18n/index.js'
-import { errorLogFilename, logger } from '../../../builtin/logger/index.js'
+import { I18nProvider, useI18n } from '../../../builtin/i18n/index.js'
+import { createErrorLogFilename, logger } from '../../../builtin/logger/index.js'
 import { browserPlatform } from '../../../builtin/platform/index.js'
 import { toaster } from '../../../builtin/toast/index.js'
 import { InputConfirmProvider } from '../../../../features/input-confirm/provider.js'
 import { SigninDialog } from '../../../../features/signin/dialog.js'
 import { buildHref, parseQuery, serializeQuery } from '../url.js'
-import { WebCoreContext } from './context.js'
-import { WebErrorBoundary } from './error-boundary.js'
-import { isWebAccessDeniedError } from './access-error.js'
+import { CoreContext } from './context.js'
+import { ErrorBoundary } from './error-boundary.js'
+import { isAccessDeniedError } from './access-error.js'
 import { RouteAccessView } from './access-view.js'
 import {
   compileList,
@@ -39,36 +39,30 @@ import {
   allParams,
 } from './compile.js'
 
-import type { WebLogEntry } from '../../../builtin/logger/index.js'
+import type { LogEntry } from '../../../builtin/logger/index.js'
 import type {
-  WebHrefOptions,
-  WebRouter,
-  WebRouterOptions,
-  WebRouterRuntime,
-  WebShell,
+  HrefOptions,
+  RouteMatchView,
+  Router,
+  RouterOptions,
+  RouterRuntime,
 } from '../define.js'
 import type {
   CompiledRouteNode,
   RouteStaticData,
 } from './compile.js'
 import type {
-  WebAppPageRoute,
-  WebRouteMatchTrailEntry,
-  WebRouteHead,
-  WebRoutePlanNode,
-  WebRouteSummary,
+  AppTreePageRoute,
+  AppPageRoute,
+  RouteMatchTrailEntry,
+  RouteHead,
+  RoutePlanNode,
+  RouteSummary,
 } from '../route.js'
-import type { WebSearchInput, WebSearchSchema } from '../search.js'
+import type { SearchInput, SearchSchema } from '../search.js'
 import type { AnyRouter } from '@tanstack/react-router'
 import type { ReactElement } from 'react'
 import type { RuntimeCore } from './context.js'
-
-interface RootConfig {
-  readonly router: WebRouter
-  readonly shell?: WebShell
-}
-
-const RootConfigContext = createContext<RootConfig | null>(null)
 
 /**
  * 首次提交信号：effect 依赖 `onCommit`，HMR 换 handle 后新回调会重新触发。
@@ -80,17 +74,17 @@ function FirstCommitSignal({ onCommit }: { readonly onCommit?: () => void }): nu
   return null
 }
 
-const EMPTY_LOGS: readonly WebLogEntry[] = []
+const EMPTY_LOGS: readonly LogEntry[] = []
 
 function subscribeLogs(listener: () => void): () => void {
   return logger.subscribe(listener)
 }
 
-function readLogs(): readonly WebLogEntry[] {
+function readLogs(): readonly LogEntry[] {
   return logger.getEntries()
 }
 
-function readServerLogs(): readonly WebLogEntry[] {
+function readServerLogs(): readonly LogEntry[] {
   return EMPTY_LOGS
 }
 
@@ -125,7 +119,7 @@ function ErrorLogDock(): ReactElement | null {
     <div style={{ position: 'fixed', right: 16, bottom: 16, zIndex: 2147483000, display: 'flex', alignItems: 'center', gap: 8 }}>
       <button
         type="button"
-        onClick={() => { downloadText(logger.export(environmentLines()), errorLogFilename()) }}
+        onClick={() => { downloadText(logger.export(environmentLines()), createErrorLogFilename()) }}
         style={{
           padding: '6px 12px',
           border: '1px solid rgb(220 38 38 / 45%)',
@@ -150,12 +144,9 @@ function ErrorLogDock(): ReactElement | null {
   )
 }
 
-/** 根视图：外壳包住路由出口；外壳为空时直接渲染出口 */
-function RootShellView(): ReactElement {
-  const config = useContext(RootConfigContext)
-  if (config === null) throw new Error('[web] 根视图缺少应用上下文')
-  if (config.shell === undefined) return <Outlet />
-  return createElement(config.shell, { router: config.router, children: createElement(Outlet) })
+/** 根视图只负责渲染匹配到的路由出口；布局由路由树中的布局节点承担 */
+function RootOutletView(): ReactElement {
+  return <Outlet />
 }
 
 /** 未匹配路径由根路由接管：用内核内置 404 */
@@ -170,7 +161,7 @@ interface RootErrorViewProps {
 }
 
 function RootErrorView(props: RootErrorViewProps = {}): ReactElement {
-  if (isWebAccessDeniedError(props.error)) {
+  if (isAccessDeniedError(props.error)) {
     return <RouteAccessView kind={props.error.kind} />
   }
   return <div className="p-6 text-sm text-muted-foreground">页面渲染失败</div>
@@ -180,12 +171,12 @@ function RootErrorView(props: RootErrorViewProps = {}): ReactElement {
 /* 装配                                                                        */
 /* -------------------------------------------------------------------------- */
 
-function collectSummaries(plan: readonly WebRoutePlanNode[]): WebRouteSummary[] {
-  const summaries: WebRouteSummary[] = []
-  const walk = (nodes: readonly WebRoutePlanNode[]): void => {
+function collectSummaries(plan: readonly RoutePlanNode[]): RouteSummary[] {
+  const summaries: RouteSummary[] = []
+  const walk = (nodes: readonly RoutePlanNode[]): void => {
     for (const node of nodes) {
       if (node.kind === 'page' && !node.fullPath.includes(':')) {
-        const title = (node.route as WebAppPageRoute).title
+        const title = (node.route as AppPageRoute).title
         if (typeof title === 'string') summaries.push({ path: node.fullPath, title })
       }
       walk(node.children)
@@ -208,11 +199,11 @@ interface HeadMetaEntry {
 /**
  * root → leaf 合并 `head`。
  *
- * 路由 `title` 是导航/外壳文案，不自动写入 `document.title`；只有显式声明的
- * `head.title` 才接管浏览器标题。应用需要本地化标题时，由 shell 根据命中的
+ * 路由 `title` 是导航/布局文案，不自动写入 `document.title`；只有显式声明的
+ * `head.title` 才接管浏览器标题。应用需要本地化标题时，由布局组件根据命中的
  * `route.title` 自行设置。
  */
-function resolveHead(leaf: CompiledRouteNode): WebRouteHead {
+function resolveHead(leaf: CompiledRouteNode): RouteHead {
   let title: string | undefined
   let description: string | undefined
   const metas = new Map<string, HeadMetaEntry>()
@@ -233,7 +224,7 @@ function resolveHead(leaf: CompiledRouteNode): WebRouteHead {
 }
 
 /** 当前命中的文档 head；没有命中页面（或停在重定向）时 undefined */
-function readHead(engine: AnyRouter): WebRouteHead | undefined {
+function readHead(engine: AnyRouter): RouteHead | undefined {
   const matches = engine.state.matches
   const leaf = matches[matches.length - 1]
   const compiled = (leaf?.staticData as RouteStaticData | undefined)?.node
@@ -250,17 +241,18 @@ function syncDocumentHead(engine: AnyRouter): void {
 }
 
 /** 当前命中：应用级视图，参数取完整 URL 参数，search 失败不抛 */
-function readMatch(engine: AnyRouter): import('../define.js').WebRouteMatchView | undefined {
+function readMatch(engine: AnyRouter): RouteMatchView | undefined {
   const matches = engine.state.matches
   const leaf = matches[matches.length - 1]
   if (leaf === undefined) return undefined
   const compiled = (leaf.staticData as RouteStaticData | undefined)?.node
   if (compiled === undefined || compiled.plan.kind !== 'page') return undefined
+  const location = engine.state.location
   const params = (leaf as { readonly params: Readonly<Record<string, unknown>> }).params
   let search: unknown
   let searchError: unknown
   try {
-    search = parseSearch(compiled.search, engine.state.location.searchStr)
+    search = parseSearch(compiled.search, location.searchStr)
   } catch (error) {
     searchError = error
   }
@@ -275,8 +267,8 @@ function readMatch(engine: AnyRouter): import('../define.js').WebRouteMatchView 
     let nodeSearch: unknown
     try {
       nodeSearch = parseSearch(
-        (node.plan.route as { readonly search?: WebSearchSchema<unknown> }).search,
-        engine.state.location.searchStr,
+        (node.plan.route as { readonly search?: SearchSchema<unknown> }).search,
+        location.searchStr,
       )
     } catch {
       nodeSearch = undefined
@@ -287,7 +279,7 @@ function readMatch(engine: AnyRouter): import('../define.js').WebRouteMatchView 
       meta: node.plan.meta,
     })
   }
-  const trail: readonly WebRouteMatchTrailEntry[] = compiled.plan.trail.map((entry) => {
+  const trail: readonly RouteMatchTrailEntry[] = compiled.plan.trail.map((entry) => {
     const runtime = runtimeByRoute.get(entry.route)
     return {
       ...entry,
@@ -297,22 +289,72 @@ function readMatch(engine: AnyRouter): import('../define.js').WebRouteMatchView 
     }
   })
   return {
-    path: engine.state.location.pathname,
+    kind: 'page',
+    path: location.pathname,
+    pattern: compiled.plan.fullPath,
+    href: location.href,
     chain: compiled.plan.chain,
+    leaf: compiled.plan.route as AppTreePageRoute,
     trail,
     head: resolveHead(compiled),
-    meta: compiled.plan.meta as Readonly<Record<string, unknown>>,
+    meta: compiled.plan.meta,
     ...(compiled.plan.access === undefined ? {} : { access: compiled.plan.access }),
     params: allParams(params),
-    rawSearch: parseQuery(engine.state.location.searchStr),
+    rawSearch: parseQuery(location.searchStr),
     search,
     ...(searchError === undefined ? {} : { searchError }),
-    hash: engine.state.location.hash,
+    hash: location.hash,
+  }
+}
+
+function sameMatchInputs(
+  current: readonly unknown[],
+  previous: readonly unknown[],
+  previousLoaderData: readonly unknown[],
+): boolean {
+  if (current.length !== previous.length) return false
+  for (let index = 0; index < current.length; index += 1) {
+    if (current[index] !== previous[index]) return false
+    if ((current[index] as { readonly loaderData?: unknown }).loaderData !== previousLoaderData[index]) return false
+  }
+  return true
+}
+
+/**
+ * 缓存当前 match 快照：同一 URL 与匹配输入下返回同一引用，能够直接交给
+ * `useSyncExternalStore`；地址、匹配对象或 loader 数据变化时才重建。
+ */
+function createMatchReader(engine: AnyRouter): () => RouteMatchView | undefined {
+  let initialized = false
+  let cachedHref: string | undefined
+  let cachedMatches: readonly unknown[] | undefined
+  let cachedLoaderData: readonly unknown[] | undefined
+  let cachedMatch: RouteMatchView | undefined
+
+  return () => {
+    const matches = engine.state.matches as readonly unknown[]
+    const href = engine.state.location.href
+    if (
+      initialized
+      && href === cachedHref
+      && cachedMatches !== undefined
+      && cachedLoaderData !== undefined
+      && sameMatchInputs(matches, cachedMatches, cachedLoaderData)
+    ) {
+      return cachedMatch
+    }
+
+    cachedHref = href
+    cachedMatches = [...matches]
+    cachedLoaderData = matches.map((match) => (match as { readonly loaderData?: unknown }).loaderData)
+    cachedMatch = readMatch(engine)
+    initialized = true
+    return cachedMatch
   }
 }
 
 /** 按路径模式填充参数；可选段缺值整段省略，必填段缺值直接报错 */
-function fillPathPattern(path: string, params: WebHrefOptions['params']): string {
+function fillPathPattern(path: string, params: HrefOptions['params']): string {
   const filled: string[] = []
 
   for (const segment of path.split('/')) {
@@ -341,18 +383,18 @@ function fillPathPattern(path: string, params: WebHrefOptions['params']): string
   return joined === '' ? '/' : joined
 }
 
-export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
+export function createRouterRuntime(options: RouterOptions): RouterRuntime {
   const errors = options.errors ?? createErrorRuntime({
     ...(options.i18n?.defaultLocale === undefined ? {} : { defaultLocale: options.i18n.defaultLocale }),
     ...(options.i18n?.fallbackLocale === undefined ? {} : { fallbackLocale: options.i18n.fallbackLocale }),
   })
   // 地址策略固定为 history：不带 `#` 的地址是应用的常态，静态托管靠宿主 SPA fallback
   const mode = 'history' as const
-  const searchSchemas = new Map<string, WebSearchSchema<unknown> | undefined>()
-  const indexSearches = (nodes: readonly WebRoutePlanNode[]): void => {
+  const searchSchemas = new Map<string, SearchSchema<unknown> | undefined>()
+  const indexSearches = (nodes: readonly RoutePlanNode[]): void => {
     for (const node of nodes) {
       if (node.kind === 'page') {
-        searchSchemas.set(node.fullPath, (node.route as WebAppPageRoute).search as WebSearchSchema<unknown> | undefined)
+        searchSchemas.set(node.fullPath, (node.route as AppPageRoute).search as SearchSchema<unknown> | undefined)
       }
       indexSearches(node.children)
     }
@@ -360,13 +402,13 @@ export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
   indexSearches(options.plan)
 
   /** 把「路径模式 + 结构化参数」折成 location 三要素；search 按节点声明序列化 */
-  const resolveTarget = (path: string, hrefOptions: WebHrefOptions = {}): { path: string; search: string; hash: string } => {
+  const resolveTarget = (path: string, hrefOptions: HrefOptions = {}): { path: string; search: string; hash: string } => {
     const pathname = fillPathPattern(path, hrefOptions.params)
     const schema = searchSchemas.get(path)
     const search = hrefOptions.search === undefined
       ? ''
       : serializeQuery(schema?.serialize === undefined
-        ? hrefOptions.search as WebSearchInput
+        ? hrefOptions.search as SearchInput
         : schema.serialize(hrefOptions.search))
     const hash = hrefOptions.hash === undefined ? '' : hrefOptions.hash.replace(/^#/, '')
     return { path: pathname, search, hash }
@@ -376,11 +418,11 @@ export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
   const isServer = options.url !== undefined
   const guardRunner = options.guards === undefined || options.guards.length === 0
     ? undefined
-    : createGuardRunner(options.guards, options.services, isServer, options.request)
+    : createGuardRunner(options.guards, options.services, isServer, options.request, options.auth?.service)
   const platform = options.platform ?? browserPlatform
 
   const rootRoute = createRootRoute({
-    component: RootShellView,
+    component: RootOutletView,
     // 应用级兜底：链上没有任何 `error` 声明时，错误一路冒到这里
     errorComponent: RootErrorView,
     notFoundComponent: RootNotFoundView,
@@ -419,7 +461,7 @@ export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
       const next = options.auth!.service.authenticated
       if (!authenticated && next) {
         const denied = engine.state.matches.some(
-          (match) => isWebAccessDeniedError((match as { readonly error?: unknown }).error),
+          (match) => isAccessDeniedError((match as { readonly error?: unknown }).error),
         )
         if (denied) void engine.invalidate()
       }
@@ -430,7 +472,7 @@ export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
   const collectStartupError = (error: unknown): void => {
     // 权限拒绝是正常的访问结果，由内置页呈现，不当成启动失败上报
     markErrorHandled(error)
-    if (isWebAccessDeniedError(error)) return
+    if (isAccessDeniedError(error)) return
     if (startupErrors.includes(error)) return
     startupErrors.push(error)
     logger.error(`路由启动失败：${engine.state.location.pathname}`, error)
@@ -441,7 +483,7 @@ export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
   const start = (): Promise<void> => {
     started ??= Promise.resolve()
       .then(async () => {
-        if (options.auth === undefined || options.auth.preload === false) return
+        if (options.auth === undefined) return
         try {
           await options.auth.service.load()
         } catch (error) {
@@ -463,10 +505,10 @@ export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
     return started
   }
 
-  const router: WebRouter = {
+  const router: Router = {
     routes: summaries,
     current: () => engine.state.location.pathname,
-    match: () => readMatch(engine),
+    match: createMatchReader(engine),
     subscribe(listener) {
       listeners.add(listener)
       return () => { listeners.delete(listener) }
@@ -498,41 +540,39 @@ export function createWebRouter(options: WebRouterOptions): WebRouterRuntime {
     services: options.services,
     ...(options.auth === undefined
       ? {}
-      : { auth: options.auth.service, authAutoSignin: options.auth.autoSignin ?? true }),
+      : { auth: options.auth.service }),
     toaster,
     errors,
     platform,
   }
   const hasSignin = core.auth?.signin !== undefined && core.auth.signin !== null
-  // 标准应用的公共细节由内核挂一次，应用不参与配置：主题与语言在最外层（页面、外壳、
+  // 标准应用的公共细节由内核挂一次，应用不参与配置：主题与语言在最外层（页面、布局、
   // 错误页、Toaster 都能用），Toaster 挂在路由树旁边并跟随主题。输入确认与票据登录
   // 也是应用级交互，由根视图挂载；业务只调用 hook，不再重复包 Provider 或渲染弹窗。
   const element = (
-    <WebCoreContext.Provider value={core}>
-      <WebI18nProvider config={options.i18n} platform={platform} onLocaleChange={errors.setLocale}>
-        <WebColorThemeProvider platform={platform}>
-          <WebThemeProvider platform={platform}>
-            <RootConfigContext.Provider value={{ router, shell: options.shell }}>
-              {/* 首次提交后触发 ready；SSR 没有 effect，ready 不会在服务端执行 */}
-              <FirstCommitSignal onCommit={options.onFirstCommit} />
-              {/* 整个应用（外壳、路由出口、Toaster 所在层）也在内核边界内：渲染错误由
-                  内置兜底页接管，业务不需要自己包 Provider 或错误边界。 */}
-              <WebErrorBoundary
-                onError={(error) => { logger.error('应用渲染失败', error) }}
-                fallback={(error) => <RootErrorView error={error} />}
-              >
-                <InputConfirmProvider>
-                  <RouterProvider router={engine as never} />
-                  <DefaultToaster />
-                  {hasSignin && <SigninDialog />}
-                </InputConfirmProvider>
-              </WebErrorBoundary>
-              <ErrorLogDock />
-            </RootConfigContext.Provider>
-          </WebThemeProvider>
-        </WebColorThemeProvider>
-      </WebI18nProvider>
-    </WebCoreContext.Provider>
+    <CoreContext.Provider value={core}>
+      <I18nProvider config={options.i18n} platform={platform} onLocaleChange={errors.setLocale}>
+        <ColorThemeProvider platform={platform}>
+          <ThemeProvider platform={platform}>
+            {/* 首次提交后触发 ready；SSR 没有 effect，ready 不会在服务端执行 */}
+            <FirstCommitSignal onCommit={options.onFirstCommit} />
+            {/* 整个应用（布局、路由出口、Toaster 所在层）也在内核边界内：渲染错误由
+                内置兜底页接管，业务不需要自己包 Provider 或错误边界。 */}
+            <ErrorBoundary
+              onError={(error) => { logger.error('应用渲染失败', error) }}
+              fallback={(error) => <RootErrorView error={error} />}
+            >
+              <InputConfirmProvider>
+                <RouterProvider router={engine as never} />
+                <DefaultToaster />
+                {hasSignin && <SigninDialog />}
+              </InputConfirmProvider>
+            </ErrorBoundary>
+            <ErrorLogDock />
+          </ThemeProvider>
+        </ColorThemeProvider>
+      </I18nProvider>
+    </CoreContext.Provider>
   )
 
   return {

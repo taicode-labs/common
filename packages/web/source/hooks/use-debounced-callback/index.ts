@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef } from 'react'
 /** 筛选、搜索等“输入中”操作的统一等待时间 */
 export const DEFAULT_DEBOUNCE_MS = 3000
 
-export interface DebouncedCallback<Args extends readonly unknown[]> {
+export interface UseDebouncedCallbackResult<Args extends readonly unknown[]> {
   readonly run: (...args: Args) => void
   readonly cancel: () => void
   /** 立即提交最后一次参数；失焦、回车、卸载时使用 */
@@ -19,7 +19,7 @@ export interface DebouncedCallback<Args extends readonly unknown[]> {
 export function useDebouncedCallback<Args extends readonly unknown[]>(
   callback: (...args: Args) => void,
   delayMs: number = DEFAULT_DEBOUNCE_MS,
-): DebouncedCallback<Args> {
+): UseDebouncedCallbackResult<Args> {
   const callbackRef = useRef(callback)
   const delayRef = useRef(delayMs)
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)

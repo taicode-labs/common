@@ -8,5 +8,5 @@ export { redisStore } from './units.js'
 export { RedisCache, createRedisClient } from './cache.js'
 export type { CreateRedisClientOptions, RedisCacheL1Options, RedisCacheOptions } from './cache.js'
 
-export type { RedisCacheSetupOptions, RedisEnv, RedisStore } from './types.js'
+export type { RedisEnv, RedisStore, RedisStoreCacheOptions } from './types.js'
 export type { RedisClientType } from 'redis'

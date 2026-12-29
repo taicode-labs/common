@@ -1,13 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
-import { defineWeb } from '../app/define.js'
-import { defineWebModule } from '../unit/define.js'
+import { defineApp } from '../app/define.js'
+import { defineModule } from '../unit/define.js'
 import { defineGuard } from './guard.js'
-import { browserPlatform } from '../../builtin/platform/index.js'
 import { defineRoute } from './route.js'
 
-import type { WebAccess } from '../../builtin/auth/index.js'
-import type { WebRouteMeta } from './guard.js'
+import type { Access } from '../../builtin/auth/index.js'
+import type { RouteMeta } from './guard.js'
 
 function expectType<T>(value: T): void { void value }
 
@@ -15,7 +14,7 @@ class Counter {
   value = 0
 }
 
-const counter = defineWebModule('service', {
+const counter = defineModule('service', {
   name: 'counter',
   create: () => new Counter(),
 })
@@ -56,7 +55,7 @@ describe('defineGuard', () => {
     defineGuard({ run: () => ({ to: '/login', search: { redirect: '/' }, replace: true }) })
     defineGuard({ run: async () => undefined })
 
-    // @ts-expect-error 返回数字不是合法的 WebGuardResult
+    // @ts-expect-error 返回数字不是合法的 GuardResult
     defineGuard({ run: () => 1 })
   })
 
@@ -67,48 +66,75 @@ describe('defineGuard', () => {
   })
 
   it('权限是路由一等字段 access，meta 不再承载权限', () => {
-    const meta: WebRouteMeta = {}
+    const meta: RouteMeta = {}
     expect(meta).toEqual({})
 
     const route = defineRoute({ path: '/records', title: '记录', component: () => null, access: 'record:read' })
-    expectType<WebAccess | undefined>(route.access)
+    expectType<Access | undefined>(route.access)
     expect(route.access).toBe('record:read')
   })
 })
 
-describe('defineWeb guards', () => {
+describe('defineApp guards', () => {
   const routes = [defineRoute({ path: '/', title: '首页', component: () => null })]
 
   it('接受函数形态和带 uses 的 defineGuard', () => {
-    expect(() => defineWeb(browserPlatform, {
-      guards: [() => undefined, defineGuard({ uses: [counter], run: () => undefined })],
-      services: [counter],
-      routes,
+    expect(() => defineApp({
+      modules: {
+        guards: [() => undefined, defineGuard({ uses: [counter], run: () => undefined })],
+        services: [counter],
+        routes,
+      },
     })).not.toThrow()
   })
 
-  it('guards 必须是数组', () => {
-    expect(() => defineWeb(browserPlatform, { guards: 'nope' as never, routes }))
-      .toThrow('guards 必须是数组')
+  it('guards 接受单值或数组，非法值仍拒绝', () => {
+    expect(() => defineApp({
+      modules: {
+        guards: 'nope' as never,
+        routes,
+      },
+    }))
+      .toThrow('守卫必须是函数或 defineGuard 的产物')
   })
 
   it('每一项必须是函数或 defineGuard 的产物，且要有 run', () => {
-    expect(() => defineWeb(browserPlatform, { guards: [42] as never, routes }))
+    expect(() => defineApp({
+      modules: {
+        guards: [42] as never,
+        routes,
+      },
+    }))
       .toThrow('守卫必须是函数或 defineGuard 的产物，收到 number')
-    expect(() => defineWeb(browserPlatform, { guards: [{}] as never, routes }))
+    expect(() => defineApp({
+      modules: {
+        guards: [{}] as never,
+        routes,
+      },
+    }))
       .toThrow('守卫缺少 run 函数')
   })
 
   it('uses 只接受 service 模块', () => {
     const client = { layer: 'client', name: 'http' } as never
-    expect(() => defineWeb(browserPlatform, { guards: [defineGuard({ uses: [client], run: () => undefined })], routes }))
+    expect(() => defineApp({
+      modules: {
+        guards: [defineGuard({ uses: [client], run: () => undefined })],
+        routes,
+      },
+    }))
       .toThrow('守卫的 uses 只接受 service 模块，收到 client "http"')
   })
 
   it('server 只能是 run / skip', () => {
     expect(() => defineGuard({ run: () => undefined, server: 'always' } as never))
       .toThrow("defineGuard 的 server 只能是 'run' / 'skip'")
-    expect(() => defineWeb(browserPlatform, { guards: [{ run: () => undefined, server: 'always' }] as never, routes }))
+    expect(() => defineApp({
+      modules: {
+        guards: [{ run: () => undefined, server: 'always' }] as never,
+        routes,
+      },
+    }))
       .toThrow("守卫的 server 只能是 'run' / 'skip'")
   })
 })

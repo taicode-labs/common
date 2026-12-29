@@ -1,6 +1,6 @@
 import { catchIt , logger } from '@taicode/common-base'
 import { RedisQueueCommon } from './common.js'
-import type { AnyRegistry, BatchConsumerConfig, BatchTaskHandler, Task, QueueStats, RedisQueueRegistry } from './types.js'
+import type { AnyRegistry, RedisQueueBatchConsumerConfig, BatchTaskHandler, Task, QueueStats, RedisQueueRegistry } from './types.js'
 
 /**
  * Redis 批量队列消费者
@@ -68,7 +68,7 @@ export class RedisQueueBatchConsumer<
     processingTimeout: number
   }
 
-  constructor(queueKey: K, config: BatchConsumerConfig<R[K]>) {
+  constructor(queueKey: K, config: RedisQueueBatchConsumerConfig<R[K]>) {
     // 验证必填参数
     if (!config.handler) {
       throw new Error('[RedisQueueBatchConsumer] handler is required')

@@ -1,140 +1,185 @@
+import { catchIt } from '@taicode/common-base'
+
+import { DefaultAuthService } from '../../builtin/auth/service.js'
 import { defineGuard } from '../router/guard.js'
-import { WebAccessDeniedError } from '../router/runtime/access-error.js'
+import { AccessDeniedError } from '../router/runtime/access-error.js'
+import { defineModule, getModuleDefinition } from '../unit/define.js'
 
-import type { WebAuthService } from '../../builtin/auth/index.js'
 import type {
-  WebGuard,
-  WebGuardDefinition,
-  WebGuardResult,
-} from '../router/guard.js'
-import type { WebRoutePageMatch } from '../router/route.js'
-import type { WebServiceModule } from '../unit/define.js'
+  AuthService,
+  AuthSnapshot,
+  SigninCheckResult,
+  SigninTicket,
+} from '../../builtin/auth/index.js'
+import type { SigninApiError } from '../../builtin/auth/signin.js'
+import type { Guard, GuardDefinition } from '../router/guard.js'
+import type {
+  ClientModule,
+  ServiceContextFor,
+  ServiceModule,
+  StoreModule,
+} from '../unit/define.js'
 
-export interface WebAuthDeniedContext {
-  readonly match: WebRoutePageMatch
-  readonly reason: 'unauthenticated' | 'denied'
-}
-
-export type WebAuthDeniedHandler = (context: WebAuthDeniedContext) => WebGuardResult
-
-/**
- * 应用级 auth service 配置。
- *
- * 内核会把这个 service 并入路由依赖、启动时预加载、通过 `useAuth()` 暴露，
- * 并在业务守卫之后自动执行路由 `access` 检查。业务不需要再包 Provider 或手工挂
- * 权限守卫。
- */
-export interface WebAppAuthOptions<Service extends WebServiceModule<string, WebAuthService> = WebServiceModule<string, WebAuthService>> {
-  readonly service: Service
-  /**
-   * 需要登录但当前为匿名时的去向。省略时由内核在命中位置渲染内置「需要登录」页，
-   * 不执行被拦截页面的 loader，也不替换外壳。
-   */
-  readonly onUnauthenticated?: WebAuthDeniedHandler
-  /**
-   * 已登录但没有声明权限时的去向。省略时由内核渲染内置「无权限」页（同样保留外壳）。
-   */
-  readonly onDenied?: WebAuthDeniedHandler
-  /**
-   * 命中受保护页面但当前未登录、且配置了 `auth.signin` 时，是否自动拉起登录流程
-   * （打开内置登录弹窗）。默认开启；只有走内置「需要登录」页时生效，配置了
-   * `onUnauthenticated` 的业务跳转不受影响。
-   */
-  readonly autoSignin?: boolean
-  /** 默认复用缓存；需要后续每次权限判定都刷新时改为 `refresh` */
-  readonly strategy?: 'cache' | 'refresh'
-  /** 是否在应用启动时预加载全局快照，默认开启 */
-  readonly preload?: boolean
-}
-
-export type AuthGuardOptions<Service extends WebServiceModule<string, WebAuthService>> =
-  WebAppAuthOptions<Service>
-
-export function assertAuth(options: WebAppAuthOptions | undefined, services: readonly WebServiceModule[] | undefined): void {
-  if (options === undefined) return
-  if (options === null || typeof options !== 'object') {
-    throw new Error('[web] defineWeb 的 auth 必须是对象')
-  }
-  if (options.service?.layer !== 'service') {
-    throw new Error('[web] auth.service 必须是 service 模块')
-  }
-  if (!(services ?? []).includes(options.service)) {
-    throw new Error(`[web] auth.service "${options.service.name}" 必须登记在 services 槽位`)
-  }
-  if (options.onDenied !== undefined && typeof options.onDenied !== 'function') {
-    throw new Error('[web] auth.onDenied 必须是函数')
-  }
-  if (options.onUnauthenticated !== undefined && typeof options.onUnauthenticated !== 'function') {
-    throw new Error('[web] auth.onUnauthenticated 必须是函数')
-  }
-  if (options.autoSignin !== undefined && typeof options.autoSignin !== 'boolean') {
-    throw new Error('[web] auth.autoSignin 必须是布尔值')
-  }
-  if (options.strategy !== undefined && options.strategy !== 'cache' && options.strategy !== 'refresh') {
-    throw new Error(`[web] auth.strategy 只能是 'cache' / 'refresh'，收到 "${String(options.strategy)}"`)
-  }
-  if (options.preload !== undefined && typeof options.preload !== 'boolean') {
-    throw new Error('[web] auth.preload 必须是布尔值')
-  }
-}
+/** auth 可以引用的应用模块层级；由内核按模块图完成依赖排序。 */
+type AuthUseModule = StoreModule | ClientModule | ServiceModule
+type AuthUses = readonly AuthUseModule[]
 
 /**
- * 创建显式的 auth 路由守卫。
+ * Web auth 协议适配器。
  *
- * 登录态与权限判定都由 auth service 的 `authorize()` 完成，守卫只负责把
- * `unauthenticated` / `denied` 映射成业务指定的导航结果。显式守卫不假设应用启动时
- * 已经预加载，因此 `refresh` 策略从首次判定起就强制刷新；自动追加的守卫则复用预加载快照。
+ * 业务只提供会话快照、远端撤销和票据登录协议；缓存、并发加载、权限索引、登录轮询、
+ * 持久化与生命周期全部由内核负责。
  */
-export function createAuthGuard<Service extends WebServiceModule<string, WebAuthService>>(
-  options: AuthGuardOptions<Service>,
-): WebGuardDefinition<[Service]> {
-  return createAuthGuardWithPolicy(options, true)
+export interface AuthProvider<
+  Uses extends AuthUses = [],
+  Env extends object = object,
+  User = unknown,
+> {
+  loadSession(ctx: ServiceContextFor<Uses, Env>): Promise<AuthSnapshot<User>>
+  revokeSession?(ctx: ServiceContextFor<Uses, Env>): Promise<void>
+  requestTicket?(ctx: ServiceContextFor<Uses, Env>): Promise<SigninTicket>
+  inspectTicket?(
+    ctx: ServiceContextFor<Uses, Env>,
+    ticket: string,
+  ): Promise<SigninCheckResult>
 }
 
-function createAuthGuardWithPolicy<Service extends WebServiceModule<string, WebAuthService>>(
-  options: AuthGuardOptions<Service>,
-  refreshFirst: boolean,
-): WebGuardDefinition<[Service]> {
-  const strategy = options.strategy ?? 'cache'
-  let checked = false
+/** 应用级 auth 配置：依赖声明 + 最小协议适配器。 */
+export interface AuthConfig<
+  Uses extends AuthUses = [],
+  Env extends object = object,
+  User = unknown,
+> {
+  readonly uses?: Uses
+  readonly provider: AuthProvider<Uses, Env, User>
+}
+
+export type AnyAuthConfig = AuthConfig<AuthUses, object, unknown>
+
+type AuthModule = ServiceModule<'auth', AuthService>
+
+const authModules = new WeakMap<object, AuthModule>()
+
+/** 声明一份 auth 配置；在定义期完成形状与成对能力校验。 */
+export function defineAuth<
+  const Uses extends AuthUses = [],
+  Env extends object = object,
+  User = unknown,
+>(
+  config: AuthConfig<Uses, Env, User>,
+): AuthConfig<Uses, Env, User> {
+  assertAuthConfig(config)
+  return config
+}
+
+/** 把公开的 auth 配置编译成内部模块；同一份配置在多次装配中保持模块身份一致。 */
+export function authModuleOf(config: AnyAuthConfig | undefined): AuthModule | undefined {
+  if (config === undefined) return undefined
+  const existing = authModules.get(config)
+  if (existing !== undefined) return existing
+
+  const provider = config.provider
+  const module = defineModule<'service', 'auth', AuthService, AuthUses, object>('service', {
+    name: 'auth',
+    uses: config.uses ?? [],
+    create: (ctx): AuthService => {
+      const signin = provider.requestTicket === undefined
+        ? undefined
+        : {
+            applySignin: () => catchIt<SigninTicket, SigninApiError>(
+              provider.requestTicket!(ctx),
+            ),
+            checkStatus: (ticket: string) => catchIt<SigninCheckResult, SigninApiError>(
+              provider.inspectTicket!(ctx, ticket),
+            ),
+          }
+
+      return new DefaultAuthService({
+        loader: () => provider.loadSession(ctx),
+        ...(provider.revokeSession === undefined
+          ? {}
+          : { revokeSession: () => provider.revokeSession!(ctx) }),
+        ...(signin === undefined ? {} : { signin }),
+      })
+    },
+  })
+  authModules.set(config, module)
+  return module
+}
+
+/** 校验应用级 auth 配置；它是 modules 的固定槽位，不进入 services。 */
+export function assertAuthConfig(auth: AnyAuthConfig | undefined): void {
+  if (auth === undefined) return
+  if (auth === null || typeof auth !== 'object') {
+    throw new Error('[web] defineApp 的 modules.auth 必须是对象')
+  }
+  if ('service' in auth) {
+    throw new Error('[web] defineApp 的 modules.auth 不再接受 service：请使用 uses + provider')
+  }
+  if ('layer' in auth || 'name' in auth || 'kind' in auth) {
+    throw new Error('[web] defineApp 的 modules.auth 不接受模块产物：请使用 uses + provider')
+  }
+  if (auth.uses !== undefined && !Array.isArray(auth.uses)) {
+    throw new Error('[web] defineApp 的 modules.auth.uses 必须是数组（没有依赖就省略）')
+  }
+  for (const module of auth.uses ?? []) {
+    const definition = getModuleDefinition(module)
+    if (definition.layer !== 'store' && definition.layer !== 'client' && definition.layer !== 'service') {
+      throw new Error(`[web] defineApp 的 modules.auth.uses 不能引用 ${definition.layer} 模块 "${String(module?.name)}"`)
+    }
+  }
+
+  const provider = auth.provider
+  if (provider === null || typeof provider !== 'object') {
+    throw new Error('[web] defineApp 的 modules.auth 缺少 provider 对象')
+  }
+  if (typeof provider.loadSession !== 'function') {
+    throw new Error('[web] defineApp 的 modules.auth.provider 缺少 loadSession 函数')
+  }
+  if (provider.revokeSession !== undefined && typeof provider.revokeSession !== 'function') {
+    throw new Error('[web] defineApp 的 modules.auth.provider.revokeSession 必须是函数')
+  }
+  if (provider.requestTicket !== undefined && typeof provider.requestTicket !== 'function') {
+    throw new Error('[web] defineApp 的 modules.auth.provider.requestTicket 必须是函数')
+  }
+  if (provider.inspectTicket !== undefined && typeof provider.inspectTicket !== 'function') {
+    throw new Error('[web] defineApp 的 modules.auth.provider.inspectTicket 必须是函数')
+  }
+  if ((provider.requestTicket === undefined) !== (provider.inspectTicket === undefined)) {
+    throw new Error('[web] defineApp 的 modules.auth.provider.requestTicket 与 inspectTicket 必须成对声明')
+  }
+}
+
+/** 创建显式的 auth 路由守卫。 */
+export function createAuthGuard(
+  config: AnyAuthConfig,
+): GuardDefinition<[AuthModule]> {
+  const authModule = authModuleOf(config)!
 
   return defineGuard({
-    uses: [options.service] as const,
+    uses: [authModule] as const,
     run: async (context) => {
       const access = context.match.access
       if (access === undefined || access === 'public') return
 
-      const auth = (context.services as Readonly<Record<string, WebAuthService>>)[options.service.name]
+      const auth = context.services.auth
       if (auth === undefined) {
-        throw new Error('[web] 权限守卫缺少 auth service：检查 defineWeb({ auth })')
+        throw new Error('[web] 权限守卫缺少内部 auth service：确认 modules.auth 已通过 defineApp 装配')
       }
 
-      // 启动预加载已经拿到新快照；首次判定直接复用它，后续导航才按 refresh 强制更新。
-      if (strategy === 'refresh' && (refreshFirst || checked)) {
-        await auth.refresh()
-      }
       const decision = await auth.authorize(access)
-      checked = true
-
       if (context.signal.aborted) return
       if (decision === 'unauthenticated') {
-        if (options.onUnauthenticated !== undefined) {
-          return options.onUnauthenticated({ match: context.match, reason: 'unauthenticated' })
-        }
-        throw new WebAccessDeniedError('unauthenticated', access)
+        throw new AccessDeniedError('unauthenticated', access)
       }
       if (decision === 'denied') {
-        if (options.onDenied !== undefined) {
-          return options.onDenied({ match: context.match, reason: 'denied' })
-        }
-        throw new WebAccessDeniedError('denied', access)
+        throw new AccessDeniedError('denied', access)
       }
     },
   })
 }
 
-/** 内核自动追加的权限守卫；业务守卫先执行，鉴权完成后才读取权限快照 */
-export function createConfiguredAuthGuard(options: WebAppAuthOptions): WebGuard {
-  // 应用启动已经预加载过一次，首次路由判定直接复用，后续导航才刷新。
-  return createAuthGuardWithPolicy(options, false)
+/** 内核自动追加的权限守卫；业务守卫先执行，鉴权完成后才读取权限快照。 */
+export function createConfiguredAuthGuard(config: AnyAuthConfig): Guard {
+  return createAuthGuard(config)
 }

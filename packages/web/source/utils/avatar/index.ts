@@ -8,7 +8,7 @@
  * @param input 输入字符串
  * @returns SHA-256 哈希值（十六进制字符串）
  */
-export type GetUserAvatarUrlParams = { username: string; avatar?: string | null }
+export type UserAvatarUrlOptions = { username: string; avatar?: string | null }
 
 async function sha256(input: string): Promise<string> {
   const encoder = new TextEncoder()
@@ -38,7 +38,7 @@ export async function getGravatarUrl(email: string, size = 80): Promise<string> 
  * @param size 头像大小（像素）
  * @returns 头像 URL（如果有自定义头像返回自定义，否则返回 Gravatar）
  */
-export async function getUserAvatarUrl(user: GetUserAvatarUrlParams, size = 80): Promise<string> {
+export async function getUserAvatarUrl(user: UserAvatarUrlOptions, size = 80): Promise<string> {
   if (user.avatar) {
     return user.avatar
   }

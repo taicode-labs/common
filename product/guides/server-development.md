@@ -17,25 +17,46 @@
 ```
 packages/server/
   server.ts        # export const server = defineServer({ ... })
+  services/auth.ts # defineAuth 配置项（uses + provider）
+  config/identity.ts
+  config/roles.ts
   index.ts         # startServer(server)
   build/openapi-gen.ts  # generateOpenApi(server) → openapi.json
 ```
 
 ```ts
-// server.ts —— 只做声明，不连接、不 listen、不读库
+// server.ts —— 只 import 与接线：不连接、不 listen、不读库
 import { defineServer } from '@taicode/common-server'
 
+import { auth } from './config/auth.js'
+import { appIdentity } from './config/identity.js'
+import { roles } from './config/roles.js'
+import { profileClient } from './profile/client.js'
+import { settings } from './settings/config.js'
+import { memoryStore } from './todo/store.js'
+import { todoService } from './todo/service.js'
+import { requestTimingPlugin } from './request-timing/plugin.js'
+import { healthRoute, listTodosRoute, createTodoRoute } from './todo/routes.js'
+
 export const server = defineServer({
-  app: { service: 'todo-demo', title: 'Todo Demo', version: '0.1.0' },
-  roles: [{ key: 'todo-demo/user', name: '演示用户', description: '…', global: false }],
-  stores: [memoryStore],
-  configs: [settings],
-  clients: [profileClient],
-  services: [todoService, demoAuthService],
-  plugins: [requestTimingPlugin],
-  routes: [healthRoute, listTodosRoute, createTodoRoute],
+  manifest: {
+    identity: appIdentity,
+    roles,
+  },
+  modules: {
+    auth,
+    stores: [memoryStore],
+    configs: [settings],
+    clients: [profileClient],
+    services: [todoService],
+    plugins: [requestTimingPlugin],
+    routes: [healthRoute, listTodosRoute, createTodoRoute],
+  },
 })
 ```
+
+身份与角色由各自职责文件独立导出后填入 `manifest`，auth 与各单元填入 `modules`。
+不要另建导出整份 `manifest` 或 `modules` 的聚合模块。
 
 ```ts
 // index.ts —— 进程入口只有一行
@@ -72,7 +93,8 @@ await startServer(server)
 
 1. **路由拿不到 `stores` / `env`**：要数据就穿过 service。
 2. **同层 `service` 只能引用数组中更早声明的**：声明顺序是装配顺序。
-3. **`defineServer` 的 `app: { service, title, version }` 三项必填**；`stores`/`configs`/`services`/`routes` 必须给数组（可为 `[]`）。
+3. **`defineServer` 的 `manifest.identity: { service, title, version }` 三项必填**；
+   `modules` 各槽位既接受单个模块，也接受数组（省略即空）。
 
 名字即契约：`ctx.services.todo` 来自 `defineService({ name: 'todo' })`；改名字等于改所有调用点，定稿后不要动。
 
@@ -91,14 +113,14 @@ export const createTodoRoute = defineRouter({
   uses: [todoService] as const,
   request: { body: z.object({ title: z.string().min(1) }) },
   response: todoSchema,          // 只声明 data；信封由框架套
-  status: 201,                   // 返回 created(...) 时必须写
-  handler: async (request, ctx) => created(await ctx.services.todo.add(request.body.title)),
+  status: 201,                   // 运行期响应码与 OpenAPI 文档共用这一处
+  handler: async (request, ctx) => ctx.services.todo.add(request.body.title),
 })
 ```
 
-- `response` 是**数据本身**的 schema，不是 `responseSchema(...)` 包裹；框架统一产出 `{status:'SUCCESS',message:'ok',data}`。
-- `created(data)` 运行期固定 201；**文档状态码取 `status` 字段**，所以 `created` 必须配 `status: 201`，否则 OpenAPI 写 200。
-- `raw(reply => …)` 跳过信封（文件下载、SSE、原样 JSON）。
+- `response` 是**数据本身**的 schema，不是 `createResponseSchema(...)` 包裹；框架统一产出 `{status:'SUCCESS',message:'ok',data}`。
+- `status` 是成功状态码的唯一来源（默认 200）：声明 `status: 201` 后，运行期响应码与 OpenAPI 文档同时按 201 生成，handler 直接返回业务数据。
+- `withRawResponse(reply => …)` 跳过信封（文件下载、SSE、原样 JSON）。
 - `access` 映射：
 
 | `access` | `accessControls` | OpenAPI `x-roles` |
@@ -112,7 +134,7 @@ export const createTodoRoute = defineRouter({
 - `access: 'public'` 只是「不强制登录」；带了凭证仍会解析身份（可选登录），失败按匿名处理。
 - **先看全局角色，再声明服务角色**：`super-admin` / `public` / `service` / `banned` / `frozen`
   由 common 定义、跨服务通用，`access.roles` 的类型默认就包含它们；能用内置角色表达的职责
-  不要再造一个服务角色。服务角色（`<service>/<role>`）才在 `defineServer({ roles })` 声明一次，
+  不要再造一个服务角色。服务角色（`<service>/<role>`）才在 `defineServer({ manifest: { roles } })` 声明一次，
   路由只写 key。
 - **角色 key 的命名是强制的**：平台内置 `super-admin` / `public` / `service` / `banned` / `frozen` 可直接使用；
   服务私有角色必须是 `<service>/<role>`（`<service>` 与 `app.service` 一致，如 `todo-demo/user`）。
@@ -148,39 +170,55 @@ export const createTodoRoute = defineRouter({
 
 | 旧自建实现（notice） | 4.0 公共实现 | 备注 |
 | --- | --- | --- |
-| `plugins/auth.ts`：解析 Bearer/cookie、`request.token`、`getAuthUser()` | 内置 auth 插件 + `ctx.user` / `ctx.token` | 应用只写 `override: auth` 的 `verify` |
+| `plugins/auth.ts`：解析 Bearer/cookie、`request.token`、`getAuthUser()` | 内置 auth 插件 + `ctx.user` / `ctx.token` | 应用在独立配置中用 `defineAuth({ uses?, provider })` 声明 `verify` / `registerOpenApi`，再登记到 `modules.auth` |
 | 手写 `request.cookies.token`、cookie 名硬编码 | 内置 cookie 插件读 `server.cookieNames` | cookie 名是 config 契约，注册 cookie 时也自动带上 |
 | `reply.setAuthCookie(...)` 手写 | 内置 `reply.setAuthCookie(name, value, opts)` | `domain` 惰性读 `server.domain`，`secure` 按 `ENV` 决定 |
 | `plugins/cors.ts` | 内置 CORS（读 `cors.enabled/origins`） | 配置名必须是 `cors` |
-| `plugins/response.ts` + `helpers/response` | 内置信封与错误映射 | `createSuccessResponse` 全部删除 |
+| `plugins/response.ts` + `helpers/response` | 内置信封与错误映射 | 业务不再构造成功信封，旧的 `createSuccessResponse` 写法全部删除 |
 | `plugins/openapi.ts` + Scalar `/reference` | `generateOpenApi(server)` + `GET /system/openapi` | 不再需要构建期启动应用 |
 | `GET /`、`GET /health` 自建 | 内置系统路由 | 应用同名路由会让 Fastify 启动失败 |
-| `helpers/schema` 里的 `queryBodySchema` / `queryResultSchema` / `listResponseSchema` / `pagingSchema` / `sortSchema` | `@taicode/common-server` 的 `queryParamsSchema` / `queryResultSchema` / `listResultSchema` / `pagingSchema` / `sortSchema` / `rangeQuery*` / `statisticQuery*` / `fuzzQuery*` | 公共层**只有 zod、没有 Fastify**；用不上就自己写，不会破坏任何机制 |
-| `helpers/schema.routerSchema` / `responseSchema` | `defineRouter` 的 `request` / `response` | `response` 直接给 data schema，不要再包信封 |
+| `helpers/schema` 里的 `queryBodySchema` / `createQueryResultSchema` / `listResponseSchema` / `createPagingSchema` / `createSortSchema` | `@taicode/common-server` 的 `createQueryParamsSchema` / `createQueryResultSchema` / `createListResultSchema` / `createPagingSchema` / `createSortSchema` / `rangeQuery*` / `statisticQuery*` / `fuzzyQuery*` | 公共层**只有 zod、没有 Fastify**；用不上就自己写，不会破坏任何机制 |
+| `helpers/schema.createRouterSchema` / `createResponseSchema` | `defineRouter` 的 `request` / `response` | `response` 直接给 data schema，不要再包信封 |
 
 复用判据：**框架需要强制的机制**（schema 守卫、validator/serializer、权限目录、信封、错误映射）在 `core`，应用不得重写；**只是「大家都这么写」的形状约定**（分页/排序/列表）从 `@taicode/common-server` 的 `schema` 出口拿，拿不到再自己写。
 
 ---
 
-## 5. 能力接管：auth
+## 5. 服务配置：auth
 
-默认 `auth` 的 `verify` 直接抛 `AUTH_NOT_CONFIGURED`，所以「忘记接管」= 所有受保护路由打不通（不会静默放行）。
+默认 auth 的 `verify` 直接抛 `AUTH_NOT_CONFIGURED`，所以「忘记配置」= 所有受保护路由打不通
+（不会静默放行）。auth 不是 `defineService` 产物，而是 `defineAuth` 声明的普通配置对象；
+框架只在内部把它编译成隐藏 service，初始化、生命周期与编排均由内核负责。
 
 ```ts
-export const accountAuth = defineService({
-  name: 'accountAuth',
-  override: auth,
+// services/account-auth.ts —— 普通配置项，不是 service 模块
+import { defineAuth } from '@taicode/common-server'
+
+export const accountAuth = defineAuth({
   uses: [accountClient] as const,
-  create(ctx) {
-    return {
-      async verify(payload) {
-        // payload: { token?, apiKey?, service, operationId?, resource?, accessControls?, metadata? }
-        // 返回 { user?, token? }；抛 UserError / SystemError 即可，框架负责信封
-      },
-      async registerOpenApi(payload) {
-        // payload: { openapi, roles }；service/version 从 openapi 的 x-service / info.version 读取
-      },
-    }
+  provider: {
+    async verify(ctx, payload) {
+      // payload: { token?, apiKey?, service, operationId?, resource?, accessControls?, metadata? }
+      // 返回 { user?, token? }；抛 UserError / SystemError 即可，框架负责信封
+    },
+    async registerOpenApi(ctx, payload) {
+      // payload: { openapi, roles }；service/version 从 openapi 的 x-service / info.version 读取
+    },
+  },
+})
+
+// server.ts —— 组合根只登记配置，不在调用处实现 auth
+export const server = defineServer({
+  manifest: {
+    identity: appIdentity,
+  },
+  modules: {
+    auth: accountAuth,
+    stores: [],
+    configs: [],
+    clients: [accountClient],
+    services: [],
+    routes: [],
   },
 })
 ```
@@ -400,7 +438,7 @@ export const defaultEventCategorySeed = defineStoreSeed<Database>({
 | 路由 / 装配 / 能力接管 / 配置活视图 | `createTestApp({ routes })`，用 harness 包装的 `inject` 发请求 |
 | 单模块业务逻辑 | 同一份 `createTestApp({ routes: [] })`，从 `testServer.services.<name>` 取实例 |
 
-`createTestServer` 没有 mock/override 参数——要替换实现就写一份替代单元（例如 `override: auth` 的测试版）。harness 的做法是**组合生产定义**，因此库连接、config、seeds、`reset()` 与生产完全同源：
+`createTestServer` 没有 mock/override 参数——要替换实现就在另一份组合定义里换成测试版 auth 配置或替代单元。harness 的做法是**组合生产定义**，因此库连接、config、seeds、`reset()` 与生产完全同源：
 
 ```ts
 // source/test/app.ts
@@ -409,16 +447,17 @@ export async function createTestApp(options: CreateTestAppOptions = {}) {
 
   const testServer = await createTestServer(
     defineServer({
-      ...definition,
-      // 能力接管：测试里不连 account 网关
-      services: [
-        ...definition.services.filter((unit) => String(unit.name) !== 'accountAuth'),
-        createTestAuthService(options.user),
-      ],
-      // 后台 worker 不随测试启动
-      plugins: options.plugins ?? [configRefreshPlugin],
-      // service 单测传 []：少注册路由，其余装配一步不少
-      routes: options.routes ?? definition.routes,
+      manifest: definition.manifest,
+      modules: {
+        ...definition.modules,
+        // 能力接管：测试里不连 account 网关
+        // 测试版 auth 配置：用 defineAuth 声明最小 provider，不连真实网关
+        auth: testAuthConfig(options.user),
+        // 后台 worker 不随测试启动
+        plugins: options.plugins ?? [configRefreshPlugin],
+        // service 单测传 []：少注册路由，其余装配一步不少
+        routes: options.routes ?? definition.modules.routes,
+      },
     }),
   )
 
@@ -531,7 +570,7 @@ await writeOpenApi(spec)
 2. **env / store / seeds**：把连接串解析搬进 store，只读 `ctx.env`；`dispose` 断连；初始化数据与清库写进 `defineStoreSeed`。
 3. **配置源改 config 单元**：每个配置段一个单元，名字对齐 core（`server` / `cors`）；删除轮询与订阅。
 4. **外部客户端改 client 单元**：per-call baseUrl，删除单例拦截器。
-5. **能力接管**：把旧 auth 插件翻译成 `override: auth` 的 service，逐条对齐错误映射与文案。
+5. **auth 配置**：把旧 auth 插件翻译成独立模块导出的 `defineAuth({ uses?, provider })`，逐条对齐错误映射与文案，再由组合根登记到 `modules.auth`。
 6. **服务改 service 单元**：先用 `create(ctx){ return createOldFactory(ctx.stores.x) }` 包一层，行为零变化；再把跨模块编排从路由搬进 service。
 7. **路由改 `defineRouter`**：按模块迁移，schema 去信封；对照 accessControls 打 `access`。
 8. **删旧装配**：`app.ts`、自建插件（response/openapi/cors/auth）、全局配置、旧 router。
@@ -545,7 +584,7 @@ await writeOpenApi(spec)
 
 1. **路径冲突**：应用自己的 `GET /`、`GET /health`、`GET /system/info`、`GET /system/health`、`GET /system/openapi` 与内置系统路由重复 → Fastify 启动即报错。迁移时先删同名路由；内置 `/system/info` 已经返回 `{ version, runtime }`，应用不要再定义一份（release 实测：旧 `/system/info` 被内置路由遮蔽，spec 里只剩框架版本）。
 2. **config 返回 `null`**：core 直接读 `server.cookieNames`，`null` 会在启动后面的阶段炸。默认值必须在 config 单元里。
-3. **`created()` 文档写 200**：忘了 `status: 201`。
+3. **`status: 201` 漏写**：运行期响应码和 OpenAPI 文档都会按默认 200 生成。
 4. **`uses` 顺序**：service 引用同层 service 时，被引用者必须声明在数组更前面。
 5. **env 白名单**：`ctx.env` 只有 `ENV / API_PORT / LOG_LEVEL / DATABASE_URL / REDIS_URL`；应用私有变量读 `process.env`，但要在 store/config 单元里读，不要散落。
 6. **`openapi-build` 模式不再存在**：构建期用 `generateOpenApi(server)`，它不装配、不读 env；别再为「构建时启动应用」保留分支。
@@ -561,7 +600,7 @@ await writeOpenApi(spec)
     对象索引签名是必选的，而 Prisma 的 `JsonObject` 是可选索引签名，两者互不 assignable，最后只能靠强转收场。
     做法：定义 `jsonSchema`（读取/输出，类型取 `Prisma.JsonValue`）与 `jsonObjectSchema`（写入侧，`Record<string, JsonValue>`），
     两者都能直接交给 Prisma；写入侧不接受顶层 `null`（顶层 null 在 Prisma 里要用 `Prisma.JsonNull` 表达）。
-16. **返回 `null` 的成功响应**：handler 返回 `null`（例如「没有可用更新」）必须由路由层包成信封；`preSerialization` 只处理非空载荷，裸 `null` 会与响应 schema 冲突并变成 500。框架已在 `compileRouter` 里统一处理（`response` 声明 `.nullable()` 即可），业务路由不要再手写信封或 `raw()`。
+16. **返回 `null` 的成功响应**：handler 返回 `null`（例如「没有可用更新」）必须由路由层包成信封；`preSerialization` 只处理非空载荷，裸 `null` 会与响应 schema 冲突并变成 500。框架已在 `compileRouter` 里统一处理（`response` 声明 `.nullable()` 即可），业务路由不要再手写信封或 `withRawResponse()`。
 17. **错误码未声明**：`UserError.define` / `SystemError.define` 之外的类型会在抛出的那一刻才炸。迁移旧代码时先把用到的码补进 `source/errors.ts`（release 补了 `EXTERNAL_SERVICE_ERROR`、`SECURITY_CODE_REQUIRED`、`SYSTEM_NOT_INITIALIZED`）。
 18. **`SystemConfig` 没进基线 seed 的 `clean`**：`reset()` 会保留上一个用例写的配置，后续用例拿到的不是默认值。基线的 `clean` 要删 `systemConfig`，让 config 单元的 loader 重新读到「未配置」，从而回到默认值（loader 必须返回完整对象，见坑 2）。
 19. **在脚本里自己实现 env**：框架在**首次 import** 时快照 `process.env` 作为「外部注入」，且这是唯一能压过 `.env.local` 的通道。脚本里写 `process.env.ENV ??= 'test'` 再「晚一点」import 框架，等于绕过分层、把顺序变成隐式约定；写静态 import 又会被 `.env.local` 的 `ENV=development` 抢先，`.env.test*` 根本不加载。正确做法只有一个：测试入口调 `loadEnvironment({ mode: 'test' })`，运行期调 `loadRuntimeEnvironment()`，`ENV` 与层名都不出现在业务代码里。
@@ -574,10 +613,10 @@ await writeOpenApi(spec)
 - [ ] `database` store（`ctx.env` 建连、`dispose`、Prisma 错误翻译）+ `databaseBaselineSeed`（load / clean）
 - [ ] `server` / `cors` / `account` / `emailProviderFailover` 四个 config 单元（带默认值）
 - [ ] `account` client（活 baseUrl + 服务签名）
-- [ ] `accountAuth`（`override: auth`）：gateway 校验、错误映射、`SYSTEM_NOT_INITIALIZED`、权限目录上报
+- [ ] `accountAuth`（`modules.auth`）：gateway 校验、错误映射、`SYSTEM_NOT_INITIALIZED`、权限目录上报
 - [ ] 17 个 service 单元 + `eventDispatch`（跨模块编排从路由搬出）
 - [ ] 100+ 路由全部 `defineRouter`，`access` 对齐旧 `accessControls`
-- [ ] 删除 `app.ts` / `plugins/*` / `config/*` / 本地 `routerSchema`、`responseSchema`
+- [ ] 删除 `app.ts` / `plugins/*` / `config/*` / 本地 `createRouterSchema`、`createResponseSchema`
 - [ ] `email-processor` 改为 plugin（`onReady` 启动 / `onClose` 停止）
 - [ ] `prisma.config.ts` 改用 `loadRuntimeEnvironment()`；`scripts/dev.js` / `test.js` / `start.js` 分走 env、测试库结算与 `prisma db push`（不再有 globalSetup）
 - [ ] `source/test/` 只剩装配 harness；**不存在**测试专用的取库 / 清库函数

@@ -6,10 +6,11 @@ import { assertPermissionOpenApi } from './api-contract.js'
 import { readServerIdentity } from './identity.js'
 import { extractPermissionCatalog } from './permission-apis.js'
 import { readServerPermissions } from './permissions.js'
-import { AUTH_COOKIE_NAME, auth } from './index.js'
+import { AUTH_COOKIE_NAME } from './index.js'
 
 import type { AuthService, AuthVerifyPayload, AuthVerifyResult, PermissionApi } from './index.js'
 import type { AppIdentity, LoggerLike, PermissionRoleDefinition } from '../../design/unit/types.js'
+import type { ServiceUnit } from '../../design/unit/define.js'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 
 const COOKIE_NAMES: readonly string[] = [AUTH_COOKIE_NAME]
@@ -140,7 +141,7 @@ interface CollectedPermissionCatalog {
 
 /**
  * 收集权限目录：操作来自 OpenAPI 文档（路由声明的纯投影，规则校验 + 稳定排序），
- * 角色来自 `defineServer({ roles })`。
+ * 角色来自 `defineServer({ manifest: { roles } })`。
  */
 function collectPermissionCatalog(app: FastifyInstance, log: LoggerLike): CollectedPermissionCatalog {
   const roles = normalizeRoleDefinitions(readServerPermissions(app))
@@ -192,12 +193,13 @@ async function submitPermissionOpenApi(service: AuthService, log: LoggerLike, id
  * 身份放在 `onRequest`：鉴权先于 schema 校验与业务处理，未登录请求不消耗校验开销；
  * cookie 解析（@fastify/cookie）在 core 阶段先注册，同一个钩子里读得到。
  *
- * 依赖通过 `uses: [auth]` 走标准视图；凭证 Cookie 名固定为 {@link AUTH_COOKIE_NAME}。
+ * auth service 由 `modules.auth` 在内核中编译后传入；凭证 Cookie 名固定为
+ * {@link AUTH_COOKIE_NAME}。
  */
-export function createAuthPlugin() {
+export function createAuthPlugin(serviceUnit: ServiceUnit<'auth', AuthService>) {
   return definePlugin({
     name: 'auth',
-    uses: [auth] as const,
+    uses: [serviceUnit] as const,
     setup(app, ctx) {
       const identity = readServerIdentity(app)
       if (identity === undefined) {

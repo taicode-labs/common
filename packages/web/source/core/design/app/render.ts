@@ -1,11 +1,12 @@
-import { routerRuntimeOf, startWebApp } from './boot/assemble.js'
+import { routerRuntimeOf, startApp } from './boot/assemble.js'
 
-import type { AnyWebApp } from './define.js'
-import type { WebRequestContext } from '../router/guard.js'
-import type { WebRouteHead } from '../router/route.js'
+import type { AnyApp } from './define.js'
+import type { Platform } from '../../builtin/platform/index.js'
+import type { RequestContext } from '../router/guard.js'
+import type { RouteHead } from '../router/route.js'
 import type { ReactNode } from 'react'
 
-export interface RenderWebOptions<Env extends object = object> {
+export interface RenderAppOptions<Env extends object = object> {
   /** 请求的 URL：pathname + search + hash；绝对地址只取这三段，相对地址按站点根解析 */
   readonly url: string | URL
   readonly env: Env
@@ -15,7 +16,7 @@ export interface RenderWebOptions<Env extends object = object> {
   readonly signal?: AbortSignal
 }
 
-export interface WebRenderResult {
+export interface RenderAppResult {
   /**
    * 应用 HTML（不含 `<html>` / `<body>`，由宿主套模板）。
    *
@@ -27,7 +28,7 @@ export interface WebRenderResult {
    *
    * 宿主据此拼 `<title>` 与 `<meta>`；内核不会在服务端改任何全局 document。
    */
-  readonly head?: WebRouteHead
+  readonly head?: RouteHead
   /** 启动与渲染期间被错误边界接管的错误（loader 抛错、渲染错误） */
   readonly startupErrors: readonly unknown[]
   /**
@@ -90,7 +91,7 @@ async function renderToHtml(element: ReactNode, signal: AbortSignal, errors: unk
     return renderer.renderToString(element, { onError })
   }
 
-  throw new Error('[web] renderWeb 需要 react-dom/server：当前环境没有可用的渲染函数')
+  throw new Error('[web] renderApp 需要 react-dom/server：当前环境没有可用的渲染函数')
 }
 
 /** 只取 pathname / search / hash；相对地址按站点根解析 */
@@ -133,7 +134,7 @@ function headerOf(headers: Readonly<Record<string, string | undefined>> | undefi
  * 每次调用都是新的一份模块图，互不影响；返回后模块已经释放，不会留下连接或订阅。
  *
  * ```ts
- * const { html, head } = await renderWeb(app, {
+ * const { html, head } = await renderApp(app, browserPlatform, {
  *   url: request.url,
  *   env: { apiBase: process.env.API_BASE },
  *   headers: request.headers,
@@ -143,21 +144,24 @@ function headerOf(headers: Readonly<Record<string, string | undefined>> | undefi
  * 首屏 loader 的数据已经在 HTML 里；客户端 hydration 复用同一份路由树，但 `service`
  * 里的运行期状态需要在客户端重新建立（dehydrated 快照属后续能力）。
  */
-export async function renderWeb<Env extends object = object>(app: AnyWebApp<Env>, options: RenderWebOptions<Env>): Promise<WebRenderResult> {
+export async function renderApp<Env extends object = object>(app: AnyApp<Env>, platform: Platform, options: RenderAppOptions<Env>): Promise<RenderAppResult> {
   if (app == null || app.definition == null) {
-    throw new Error('[web] renderWeb 需要 defineWeb 的产物')
+    throw new Error('[web] renderApp 需要 defineApp 的产物')
+  }
+  if (platform == null) {
+    throw new Error('[web] renderApp 需要宿主平台')
   }
 
   const url = normalizeUrl(options.url)
   const signal = options.signal ?? new AbortController().signal
-  const request: WebRequestContext = {
+  const request: RequestContext = {
     url,
     headers: options.headers ?? {},
     cookies: parseCookies(headerOf(options.headers, 'cookie')),
     signal,
   }
 
-  const handle = await startWebApp(app, {
+  const handle = await startApp(app, platform, {
     env: options.env,
     url: `${url.pathname}${url.search}${url.hash}`,
     request,
@@ -165,7 +169,7 @@ export async function renderWeb<Env extends object = object>(app: AnyWebApp<Env>
 
   try {
     if (handle.root === undefined) {
-      throw new Error('[web] renderWeb 需要 routes：在 defineWeb 里声明至少一条路由')
+      throw new Error('[web] renderApp 需要 routes：在 defineApp 里声明至少一条路由')
     }
 
     const head = routerRuntimeOf(handle)?.head()

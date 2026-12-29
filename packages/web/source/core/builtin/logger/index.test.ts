@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { WebLogger, errorLogFilename } from '../logger/index.js'
+import { Logger, createErrorLogFilename } from '../logger/index.js'
 
 import type { LogTransport } from '@taicode/common-base'
 
@@ -8,15 +8,15 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-function silentLogger(options: ConstructorParameters<typeof WebLogger>[0] = {}): WebLogger {
+function silentLogger(options: ConstructorParameters<typeof Logger>[0] = {}): Logger {
   vi.spyOn(console, 'debug').mockImplementation(() => {})
   vi.spyOn(console, 'info').mockImplementation(() => {})
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   vi.spyOn(console, 'error').mockImplementation(() => {})
-  return new WebLogger(options)
+  return new Logger(options)
 }
 
-describe('WebLogger', () => {
+describe('Logger', () => {
   it('按级别过滤，只记录不低于 level 的日志', () => {
     const logger = silentLogger({ level: 'warn' })
 
@@ -107,6 +107,6 @@ describe('WebLogger', () => {
 
 describe('错误日志文件名', () => {
   it('带时间戳且不含非法字符', () => {
-    expect(errorLogFilename(new Date('2026-01-02T03:04:05.678Z'))).toBe('error-log-2026-01-02T03-04-05-678Z.txt')
+    expect(createErrorLogFilename(new Date('2026-01-02T03:04:05.678Z'))).toBe('error-log-2026-01-02T03-04-05-678Z.txt')
   })
 })

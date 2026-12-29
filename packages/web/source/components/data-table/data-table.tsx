@@ -22,7 +22,7 @@ import { EmptyView } from '../empty-view.js'
 import { SurfaceCardBody, SurfaceCardHeader, SurfaceCardShell } from '../surface-card/index.js'
 import { mergeClassNames } from '../../utils/merge-class-names/index.js'
 import { useTranslate } from '../../core/builtin/i18n/use-translate.js'
-import { useIsMobile } from '../../hooks/use-mobile/index.js'
+import { useIsMobile } from '../../hooks/use-is-mobile/index.js'
 
 const messages = {
   'zh-CN': {

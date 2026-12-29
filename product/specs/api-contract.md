@@ -91,13 +91,13 @@ cancelTestRun            -> /test/run/cancel/:runId
 
 - 不接受业务请求体；
 - 不接受 `filter` / `paging` / `sort` query 参数；
-- `data` 严格为 `{ total, list }`，使用 `listResultSchema`。
+- `data` 严格为 `{ total, list }`，使用 `createListResultSchema`。
 
 不得写成：
 
 ```ts
 // 错误：破坏标准集合契约，也不利于客户端复用
-listResultSchema(CassetteSummarySchema).extend({ stats })
+createListResultSchema(CassetteSummarySchema).extend({ stats })
 ```
 
 列表页面还需要统计、趋势或配置状态时，增加独立的 `get` 接口，例如：
@@ -109,7 +109,7 @@ getCassetteStats -> /cassette/stats/get
 
 ### 4.3 `query`
 
-标准分页查询使用 `queryParamsSchema` 与 `queryResultSchema`：
+标准分页查询使用 `createQueryParamsSchema` 与 `createQueryResultSchema`：
 
 - 请求体使用 `{ filter, paging, sort }`；`sort` 是否可省略由 schema 选项明确声明；
 - `data` 严格为 `{ total, list }`；
@@ -117,7 +117,7 @@ getCassetteStats -> /cassette/stats/get
 
 数据量过大、无法承担精确 `count` 时使用游标分页：
 
-- 请求使用 `cursorQueryParamsSchema`，返回使用 `cursorQueryResultSchema`；
+- 请求使用 `createCursorQueryParamsSchema`，返回使用 `createCursorQueryResultSchema`；
 - `data` 严格为 `{ list, next }`，不得夹带 `total`、`hasMore`、`cursor` 或聚合块；
 - `next: null` 表示已到底，客户端不得解析游标内容；
 - Web 呈现固定为“加载更多”，不能伪装成页码分页。

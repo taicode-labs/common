@@ -4,7 +4,7 @@
  */
 import { UserError, SystemError } from '../error/index.js'
 
-export interface FormatterConfig {
+export interface LogFormatterOptions {
   /** 错误对象格式化器 */
   error?: (error: unknown) => string
   /** 日期格式化器 */
@@ -30,7 +30,7 @@ export interface LogFormatter {
   formatArguments(args: unknown[]): string[]
 }
 
-export interface ErrorFormatterOptions {
+export interface LogFormatterErrorOptions {
   /** 是否显示堆栈信息 */
   showStack?: boolean
   /** 是否显示错误上下文 */
@@ -44,10 +44,10 @@ export interface ErrorFormatterOptions {
  * 负责根据配置格式化各种类型的参数
  */
 export class DefaultLogFormatter implements LogFormatter {
-  private errorOptions: ErrorFormatterOptions
-  private config: Required<Omit<FormatterConfig, 'error'>>
+  private errorOptions: LogFormatterErrorOptions
+  private config: Required<Omit<LogFormatterOptions, 'error'>>
 
-  constructor(config: FormatterConfig = {}, errorOptions: ErrorFormatterOptions = {}) {
+  constructor(config: LogFormatterOptions = {}, errorOptions: LogFormatterErrorOptions = {}) {
     this.errorOptions = {
       showStack: errorOptions.showStack ?? true,
       showContext: errorOptions.showContext ?? true,
@@ -100,7 +100,7 @@ export class DefaultLogFormatter implements LogFormatter {
   /**
    * 格式化错误对象
    */
-  private formatError(error: unknown, options: ErrorFormatterOptions = {}): string {
+  private formatError(error: unknown, options: LogFormatterErrorOptions = {}): string {
     const opts = {
       showStack: options.showStack ?? true,
       showContext: options.showContext ?? true,
@@ -122,7 +122,7 @@ export class DefaultLogFormatter implements LogFormatter {
     return this.formatUnknownValue(error)
   }
 
-  private formatUserError(error: UserError, opts: Required<ErrorFormatterOptions>): string {
+  private formatUserError(error: UserError, opts: Required<LogFormatterErrorOptions>): string {
     const lines = [
       this.colorize(`🚫 User Error [${error.type}]`, 'red', opts.useColors),
       `Message: ${error.message}`,
@@ -139,7 +139,7 @@ export class DefaultLogFormatter implements LogFormatter {
     return lines.join('\n  ')
   }
 
-  private formatSystemError(error: SystemError, opts: Required<ErrorFormatterOptions>): string {
+  private formatSystemError(error: SystemError, opts: Required<LogFormatterErrorOptions>): string {
     const lines = [
       this.colorize(`⚠️ System Error [${error.type}]`, 'yellow', opts.useColors),
       `Message: ${error.message}`,
@@ -156,7 +156,7 @@ export class DefaultLogFormatter implements LogFormatter {
     return lines.join('\n  ')
   }
 
-  private formatGenericError(error: Error, opts: Required<ErrorFormatterOptions>): string {
+  private formatGenericError(error: Error, opts: Required<LogFormatterErrorOptions>): string {
     const lines = [
       this.colorize(`💥 ${error.name}`, 'red', opts.useColors),
       `Message: ${error.message}`,

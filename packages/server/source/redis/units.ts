@@ -16,8 +16,16 @@ import type { RedisEnv, RedisStore } from './types.js'
  *
  * ```ts
  * defineServer({
- *   stores: [redisStore],
- *   clients: [defineRedisQueueProvider({ name: 'emailProvider', queue: 'email' })],
+ *   manifest: {
+ *     identity: { service: 'worker', title: 'Worker', version: '1.0.0' },
+ *   },
+ *   modules: {
+ *     stores: [redisStore],
+ *     configs: [],
+ *     clients: [defineRedisQueueProvider({ name: 'emailProvider', queue: 'email' })],
+ *     services: [],
+ *     routes: [],
+ *   },
  * })
  * ```
  */

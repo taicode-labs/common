@@ -19,7 +19,7 @@
 
 4.x 把这些问题收回到 common：
 
-- 用纯声明描述应用：server 用 `defineServer`，web 用 `defineWeb`；
+- 用纯声明描述应用：server 用 `defineServer`，web 用 `defineApp`；
 - 由框架执行装配、依赖校验、生命周期、释放和标准能力挂载；
 - 单元只通过 `uses` 获取依赖，`ctx` 上只出现声明过的东西；
 - auth 与权限只有一个事实来源；
@@ -35,7 +35,7 @@
 
 ### 1.1 定义与执行分离
 
-`defineServer` 和 `defineWeb` 的产物都是不可变、无运行状态的定义。
+`defineServer` 和 `defineApp` 的产物都是不可变、无运行状态的定义。
 
 它们只回答“应用由什么组成”，不连接数据库、不读配置、不启动进程、不创建 React 根。
 
@@ -46,9 +46,9 @@
 | `defineServer(...)` | `startServer(server)` | 生产 / 开发进程 |
 | `defineServer(...)` | `createTestServer(server)` | 测试装配，不监听端口 |
 | `defineServer(...)` | `generateOpenApi(server)` | 构建期生成文档，不构造运行期单元 |
-| `defineWeb(...)` | `mountWebApp(app, options)` | 浏览器挂载 |
-| `defineWeb(...)` | `startWebApp(app, options)` | SSR / 测试 / 自定义宿主装配 |
-| `defineWeb(...)` | `renderWeb(app, options)` | SSR 首屏 HTML |
+| `defineApp(...)` | `mountApp(app, platform, options)` | 浏览器挂载 |
+| `defineApp(...)` | `startApp(app, platform, options)` | SSR / 测试 / 自定义宿主装配 |
+| `defineApp(...)` | `renderApp(app, platform, options)` | SSR 首屏 HTML |
 
 这样做之后，生产、测试、OpenAPI 生成消费的是同一份定义。测试与生产不会因为“各写一套 app 初始化”而逐渐分叉。
 
@@ -56,9 +56,9 @@
 
 4.x 不再提供隐藏的全局容器。
 
-server 的组合根是 `defineServer` 的 `stores / configs / clients / services / plugins / routes` 槽位。
+server 的组合根是 `defineServer` 的 `manifest`（identity / roles）与 `modules`（auth / stores / configs / clients / services / plugins / routes）。
 
-web 的组合根是 `defineWeb` 的 `stores / clients / services / routes / shell / guards / auth` 槽位。
+web 的组合根是 `defineApp` 的 `modules`（auth / stores / clients / services / routes / guards）与 `runtime`（i18n / error）。auth 直接以普通配置对象声明 `uses` / `create`，内核只在内部编译成隐藏 service；全局布局写成根布局路由，不再有独立的 shell 配置。
 
 模块通过 `uses` 声明依赖：
 
@@ -98,7 +98,7 @@ stores -> configs -> clients -> services
 web 固定三层，再加路由树：
 
 ```text
-stores -> clients -> services -> routes / shell
+stores -> clients -> services -> routes / layout
 ```
 
 统一生命周期是：
@@ -151,7 +151,7 @@ defineRoute({
 - 路由守卫再判断一次；
 - 管理入口自己计算一次。
 
-4.x 把这些统一到 `WebAuthService`：
+4.x 把这些统一到内核 auth service（应用通过 `defineAuth({ uses?, provider })` 提供最小协议）：
 
 - `user / authenticated / ready / loading` 是登录态；
 - `allows(access)` 做同步权限判断；
@@ -210,7 +210,7 @@ server 也自动接管：
 | server 响应 | 业务自行处理信封 | 声明 data schema，框架套信封 | 删除重复信封 |
 | server OpenAPI | `openapi-build` 模式 + Fastify 文档 | `generateOpenApi(server)` | 构建脚本改为纯投影 |
 | server 测试 | 业务自行建 app + inject | `createTestServer(server)` | 使用生产同源装配 |
-| web 状态 | `ServiceProvider` + MobX | `defineWeb` + `StatefulService` / `useServiceState` | 移除 Provider 和 MobX |
+| web 状态 | `ServiceProvider` + MobX | `defineApp` + `StatefulService` / `useServiceState` | 移除 Provider 和 MobX |
 | web 模块 | 类注册表 / `useService` | `defineStore / defineClient / defineService` | 按层拆模块 |
 | web 路由 | 业务自行声明路由 | `defineRoute` 路由树 | 改成节点声明 |
 | web 权限 | `AccessControl` + `Can` | core auth + `PermissionGuard` | 统一到 auth service |
@@ -290,13 +290,17 @@ const app = await defineServer({
 ```ts
 // server.ts
 export const server = defineServer({
-  app: { service, title, version },
-  stores,
-  configs,
-  clients,
-  services,
-  plugins,
-  routes,
+  manifest: {
+    identity: { service, title, version },
+  },
+  modules: {
+    stores,
+    configs,
+    clients,
+    services,
+    plugins,
+    routes,
+  },
 })
 
 // index.ts
@@ -486,8 +490,8 @@ export const getUser = defineRouter({
 必须同时迁移的约定：
 
 - `response` 只声明 data，不写 `{ status, message, data }` 信封；
-- 返回 201 时使用 `created(data)`，并声明 `status: 201`；
-- 需要直接控制 reply 时使用 `raw(...)`；
+- 返回 201 时只声明 `status: 201`，handler 直接返回数据；运行期响应码与 OpenAPI 文档共用这一处；
+- 需要直接控制 reply 时使用 `withRawResponse(...)`；
 - `access` 必填；
 - `operationId` 必填，并作为权限目录的一部分；
 - 系统路由已经由框架注册，应用不要重复声明 `GET /`、`/health`、`/system/*`；
@@ -523,14 +527,14 @@ export const requestTiming = definePlugin({
 
 3.x 的 auth / rate-limit 是闭环模块集合中的模块名。
 
-4.x 改成能力单元：
+4.x 中 auth 是应用级配置，rateLimit 仍是可覆盖能力：
 
 ```ts
-export const appAuth = defineService({
-  name: 'appAuth',
-  override: auth,
-  async create() {
-    return createAuthService()
+export const auth = defineAuth({
+  uses: [accountClient],
+  provider: {
+    loadSession: ({ clients }) => clients.account.loadSession(),
+    revokeSession: ({ clients }) => clients.account.revokeSession(),
   },
 })
 
@@ -595,8 +599,11 @@ const response = await testServer.app.inject({ method: 'GET', url: '/users' })
 
 ```ts
 const testDefinition = defineServer({
-  ...serverDefinition,
-  services: [realUser, stubNotice],
+  manifest: serverDefinition.manifest,
+  modules: {
+    ...serverDefinition.modules,
+    services: [realUser, stubNotice],
+  },
 })
 ```
 
@@ -648,10 +655,10 @@ const document = await generateOpenApi(server)
 4.x：
 
 ```text
-defineWeb
+defineApp
   -> stores / clients / services
-  -> routes / shell / guards / auth
-  -> mountWebApp
+  -> routes（根布局也是普通布局路由）/ guards / auth
+  -> mountApp
        -> 内核自动挂载 Provider、Toast、主题、i18n、错误边界
        -> Page 通过 props 和 useCore 获取数据
 ```
@@ -667,21 +674,21 @@ import {
   browserPlatform,
   defineRoute,
   defineService,
-  defineWeb,
-  mountWebApp,
+  defineApp,
+  mountApp,
 } from '@taicode/common-web/core'
 ```
 
 在 `main.tsx` 中：
 
 ```tsx
-import { mountWebApp } from '@taicode/common-web/core'
+import { browserPlatform, mountApp } from '@taicode/common-web/core'
 import { app } from './app.js'
 
 const container = document.getElementById('root')
 if (container === null) throw new Error('缺少 #root 容器')
 
-void mountWebApp(app, { container, env: {} })
+void mountApp(app, browserPlatform, { container, env: {} })
 ```
 
 不要再手工创建 React root、手写 Router、挂多个 Provider。
@@ -691,7 +698,7 @@ void mountWebApp(app, { container, env: {} })
 3.x 的 service 通常是带装饰器的类：
 
 ```ts
-class UserService extends Service {
+class UserService extends InitializableService {
   @observable list: User[] = []
 
   @action
@@ -788,7 +795,7 @@ export const http = defineClient({
 - service 通过 `uses` 获取 client；
 - 不在模块顶层执行 `new Sdk()`；
 - 请求出口必须可替换，便于 SSR、测试和宿主适配；
-- transport 只抛结构化错误，展示策略交给 `defineWeb` 的 `errors.policy`。
+- transport 只抛结构化错误，展示策略交给 `defineApp({ runtime: { error } })` 的 `policy`。
 
 ### 5.5 组合根
 
@@ -806,26 +813,31 @@ export const http = defineClient({
 4.x 写成一份声明：
 
 ```ts
-import { browserPlatform, defineErrorCatalog, defineWeb } from '@taicode/common-web/core'
+import { defineApp } from '@taicode/common-web/core'
 
-export const app = defineWeb(browserPlatform, {
-  stores: [drafts],
-  clients: [http],
-  services: [auth, user, notice],
-  auth: { service: auth },
-  routes,
-  shell,
-  i18n,
-  errors: {
-    catalog: defineErrorCatalog(errorCatalog),
-    policy: handleAppError,
+import { auth } from './auth.js'
+import { error } from './error.js'
+
+export const app = defineApp({
+  modules: {
+    auth,
+    stores: [drafts],
+    clients: [http],
+    services: [user, notice],
+    routes,
+  },
+  runtime: {
+    i18n,
+    error,
   },
 })
 
 export type App = typeof app
 ```
 
-`defineWeb` 的槽位就是组合根。只登记入口不够，被引用的模块还必须出现在本次装配的依赖闭包里。
+`defineApp` 的 `modules` 与 `runtime` 就是组合根。各职责文件分别导出 auth / client / service / route / guard
+模块和 i18n / error 配置项，组合根逐项 import 后直接登记；不要另外生成
+`modules.ts` / `runtime.ts` 这类聚合模块。只登记入口不够，被引用的模块还必须出现在本次装配的依赖闭包里。
 
 ### 5.6 路由迁移
 
@@ -877,7 +889,7 @@ export const routes = [
 - 带 `children` 的页面就是布局；
 - 页面 props 只有本节点的 `params / search / data`，不继承父节点的 search 和 loader data；
 - 跨层共享数据使用 React Context、完整路径或 service；
-- 守卫是应用级的，在 `defineWeb({ guards })` 注册一次；
+- 守卫是应用级的，在 `defineApp({ modules: { guards } })` 注册一次；
 - 权限直接写在路由节点的 `access` 上。
 
 ### 5.7 auth 与权限迁移
@@ -914,8 +926,8 @@ if (permissions.allows('notice:sendNotice')) {
 
 - 删除 `AccessControl`、`AccessControlProvider`、`useAccessControl`；
 - 删除独立的权限 service 和 `Can` 组件；
-- auth service 必须登记在 `services`，并通过 `defineWeb({ auth: { service: auth } })` 注入；
-- 路由守卫、菜单和按钮都使用同一个 `WebAccess` 表达式；
+- auth 必须写成独立导出的 `defineAuth({ uses?, provider })` 配置，由 `defineApp({ modules: { auth } })` 登记；不要写进 `modules.services`；
+- 路由守卫、菜单和按钮都使用同一个 `Access` 表达式；
 - 管理入口使用 `auth.hasManagePermission`，不要在业务里重新拼一套判断；
 - 前端权限只负责界面可用性，服务端仍然必须拦截。
 
@@ -927,9 +939,9 @@ if (permissions.allows('notice:sendNotice')) {
 | --- | --- |
 | `<Toaster />` | 内核自动挂载，使用 `useCore().toaster` |
 | Theme Provider | 内核自动挂载，使用 `useTheme` |
-| i18n Provider | `defineWeb({ i18n })`，使用 `useI18n` / `useTranslate` |
-| AccessControlProvider | `defineWeb({ auth })` |
-| ServiceProvider | `defineWeb` 组合根 |
+| i18n Provider | `defineApp({ runtime: { i18n } })`，使用 `useI18n` / `useTranslate` |
+| AccessControlProvider | `defineApp({ modules: { auth } })` + auth hooks |
+| ServiceProvider | `defineApp` 组合根 |
 | 手写 ErrorBoundary / Suspense | 内核路由渲染内置 |
 
 业务组件只使用 hook 和 service，不重复创建全局 Provider。
@@ -948,10 +960,10 @@ if (permissions.allows('notice:sendNotice')) {
 | `@taicode/common-web/layout/app` | `@taicode/common-web/layout/workspace` | 工作台壳 |
 | `@taicode/common-web/layout/dashboard` | `@taicode/common-web/layout/manage` | 管理台壳 |
 | `@taicode/common-web/services/access-control` | core auth | 权限只有一个来源 |
-| `@taicode/common-web/services/cache-api` | `@taicode/common-web/utils/cache-api` | 移动到 utils |
+| `@taicode/common-web/services/cache-api` | `@taicode/common-web/utils/cached-api` | 移动到 utils |
 | `@taicode/common-web/services/side-cache` | `@taicode/common-web/utils/side-cache` | 移动到 utils |
 | `@taicode/common-web/hooks/use-observer` | `@taicode/common-web/core` 的 `useServiceState` | 删除 MobX 观察 |
-| `@taicode/common-web/services/service` | `defineWeb` + `defineService` + `useCore` | 删除 Provider/注册表 |
+| `@taicode/common-web/services/service` | `defineApp` + `defineService` + `useCore` | 删除 Provider/注册表 |
 
 4.x 不再支持 wildcard 子路径。`@taicode/common-web/components/button` 这类 3.x import 应改为 `@taicode/common-web/ui` 导出的 `Button`，或使用 package 中明确列出的业务组件子路径。
 
@@ -961,10 +973,10 @@ if (permissions.allows('notice:sendNotice')) {
 | --- | --- | --- |
 | `components` | `ui` / `components` / `features` | 按职责拆分 |
 | `components/can` | `core` 的 `PermissionGuard` | 改权限表达式 |
-| `services/service` | `core` 的 `defineWeb` / `defineService` | 删除 Provider 和注册表 |
-| `services/access-control` | `core` 的 auth hooks | 使用 `defineWeb({ auth })` |
+| `services/service` | `core` 的 `defineApp` / `defineService` | 删除 Provider 和注册表 |
+| `services/access-control` | `core` 的 auth hooks | 使用 `defineAuth` 并登记到 `modules.auth` |
 | `hooks/use-observer` | `core` 的 `useServiceState` | service 实现订阅契约 |
-| `services/cache-api` | `utils/cache-api` | 改路径 |
+| `services/cache-api` | `utils/cached-api` | 改路径 |
 | `services/side-cache` | `utils/side-cache` | 改路径 |
 | `layout/app` | `layout/workspace` | 改布局组件 |
 | `layout/dashboard` | `layout/manage` | 改布局组件 |
@@ -1033,8 +1045,8 @@ server 的输入输出最稳定，适合先做：
 
 ### 7.2 再迁 web 的组合根
 
-1. 建立 `defineWeb` 和 `mountWebApp`；
-2. 先迁路由树和 shell；
+1. 建立 `defineApp` 和 `mountApp`；
+2. 先迁路由树和根布局；
 3. 再迁 service 和 client；
 4. 然后逐页替换 `useService`；
 5. 再统一 auth 和权限；
@@ -1101,7 +1113,7 @@ interface StateSource<State> {
 - [ ] 同层 service 只引用更早声明的 service；
 - [ ] 路由使用 `defineRouter`，并有 `operationId` 与 `access`；
 - [ ] response schema 只描述 data；
-- [ ] 201 路由同时使用 `created(...)` 和 `status: 201`；
+- [ ] 201 路由只声明 `status: 201`，handler 直接返回业务数据；
 - [ ] 无重复的 `/system/*` 路由；
 - [ ] 插件使用 `definePlugin`，不注册业务路由；
 - [ ] seed 使用 `defineStoreSeed`，并声明环境；
@@ -1113,12 +1125,12 @@ interface StateSource<State> {
 
 - [ ] `ServiceProvider`、`useService`、`useLocalService` 已删除；
 - [ ] `useObserver` 与 MobX 公共依赖已删除；
-- [ ] 应用由 `defineWeb` 声明，通过 `mountWebApp` 挂载；
+- [ ] 应用由 `defineApp` 声明，通过 `mountApp` 挂载；
 - [ ] client 模块是 SDK 的唯一创建点；
 - [ ] service 实现可订阅状态契约；
 - [ ] 页面通过 `useCore` 和 `useServiceState` 获取数据；
 - [ ] 路由使用 `defineRoute`，搜索参数使用 `defineSearch`；
-- [ ] 权限统一到 `defineWeb({ auth })`；
+- [ ] 权限统一到 `modules.auth` 与 `defineAuth({ uses?, provider })`；
 - [ ] 按钮使用 `PermissionGuard` 或 `usePermissions`；
 - [ ] 路由 `access` 与菜单权限使用同一表达式；
 - [ ] 业务没有重复挂 Toaster、主题、i18n、AccessControl Provider；

@@ -93,18 +93,20 @@ import { catchIt } from '@taicode/common-base/catch/catch'  // ❌
 
 ### 配置
 
-使用通配符模式自动映射所有子模块：
+每个公共子路径都显式声明，避免新增内部目录后自动变成公共 API：
 
 ```json
 {
   "exports": {
     ".": "./output/index.js",
-    "./*": "./output/*/index.js"
+    "./catch": "./output/catch/index.js",
+    "./date-range": "./output/date-range/index.js",
+    "./logger": "./output/logger/index.js"
   }
 }
 ```
 
-优势：新增模块自动支持按需导入，无需手动配置。
+`internal/*` 只服务 common 包自身的装配内核，不是面向业务的稳定 API。
 
 ## 🏗️ 开发
 
@@ -121,9 +123,10 @@ npm test         # 运行测试
 1. 在 `source/` 下创建新模块目录
 2. 创建模块的 `index.ts` 文件导出公共接口
 3. 在 `source/index.ts` 中添加模块导出
-4. 编写单元测试
+4. 如需按需子路径，在 `package.json` 的 `exports` 中显式登记
+5. 编写单元测试
 
-> 💡 新模块会自动支持按需导入，无需手动配置 exports。
+> 未登记到 `exports` 的目录不会成为公共入口。
 
 ## 📄 许可证
 

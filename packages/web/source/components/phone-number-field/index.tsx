@@ -7,7 +7,7 @@ const messages = {
   'en-US': { country_code: 'Country / region code', placeholder: '138 0000 0000' },
 }
 
-export const COUNTRY_CODES = [
+export const PHONE_COUNTRY_CODES = [
   { code: '+86', label: '中国' },
   { code: '+852', label: '中国香港' },
   { code: '+853', label: '中国澳门' },
@@ -22,7 +22,7 @@ export const COUNTRY_CODES = [
   { code: '+61', label: '澳大利亚' },
 ] as const
 
-export const DEFAULT_COUNTRY_CODE = '+86'
+export const DEFAULT_PHONE_COUNTRY_CODE = '+86'
 
 /** 去掉空格、括号和连字符；服务端只接受纯数字的本地号码 */
 export function normalizeNationalNumber(value: string): string {
@@ -35,9 +35,9 @@ export function normalizeNationalNumber(value: string): string {
  */
 export function splitLegacyPhone(value: string): { countryCode: string; nationalNumber: string } {
   const matched = /^(\+\d{1,4})\s*(.*)$/.exec(value.trim())
-  if (!matched) return { countryCode: DEFAULT_COUNTRY_CODE, nationalNumber: normalizeNationalNumber(value) }
+  if (!matched) return { countryCode: DEFAULT_PHONE_COUNTRY_CODE, nationalNumber: normalizeNationalNumber(value) }
   return {
-    countryCode: matched[1] ?? DEFAULT_COUNTRY_CODE,
+    countryCode: matched[1] ?? DEFAULT_PHONE_COUNTRY_CODE,
     nationalNumber: normalizeNationalNumber(matched[2] ?? ''),
   }
 }
@@ -77,7 +77,7 @@ export function PhoneNumberField(props: PhoneNumberFieldProps) {
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
-          {COUNTRY_CODES.map(item => (
+          {PHONE_COUNTRY_CODES.map(item => (
             <SelectItem key={item.code} value={item.code}>
               {item.label} {item.code}
             </SelectItem>
