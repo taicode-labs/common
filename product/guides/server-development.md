@@ -451,7 +451,8 @@ export async function createTestApp(options: CreateTestAppOptions = {}) {
       modules: {
         ...definition.modules,
         // 能力接管：测试里不连 account 网关
-        auth: createTestAuthConfig(options.user),
+        // 测试版 auth 配置：用 defineAuth 声明最小 provider，不连真实网关
+        auth: testAuthConfig(options.user),
         // 后台 worker 不随测试启动
         plugins: options.plugins ?? [configRefreshPlugin],
         // service 单测传 []：少注册路由，其余装配一步不少

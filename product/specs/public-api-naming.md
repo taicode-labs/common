@@ -69,8 +69,9 @@
   `DefaultLogFormatter` 区分。
 - `common-server` 的 Redis 队列仍用 `RedisQueue*`，因为 `Redis` 是具体基础设施域，
   不是包名；日志格式化同理使用 `LogFormatter*`。
-- 不同包可以出现同名能力契约，例如 server 和 web 都有 `AuthService`。调用方通过
-  `@taicode/common-server` 或 `@taicode/common-web` 区分，不需要把包名塞进类型名。
+- 不同包按各自边界命名能力契约：server 对外提供 `AuthProvider`（内核内部再编译为
+  `AuthService`），web 对外提供 `AuthService`。调用方通过 `@taicode/common-server` 或
+  `@taicode/common-web` 区分，不需要把包名塞进类型名。
 
 ### 6. 默认实现与能力契约不能重名
 

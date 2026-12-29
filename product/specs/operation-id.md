@@ -366,7 +366,7 @@ updateSystemSetting
 2. 校验 `operationId` 基础规则；
 3. 检查全目录唯一性；
 4. 按 `operationId` 升序排序；
-5. 调用 `AuthService.registerOpenApi`，提交完整 OpenAPI 与角色声明。
+5. 调用 `AuthProvider.registerOpenApi`，提交完整 OpenAPI 与角色声明。
 
 失败策略：
 

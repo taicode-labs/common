@@ -151,7 +151,7 @@ defineRoute({
 - 路由守卫再判断一次；
 - 管理入口自己计算一次。
 
-4.x 把这些统一到 `AuthService`：
+4.x 把这些统一到内核 auth service（应用通过 `defineAuth({ uses?, provider })` 提供最小协议）：
 
 - `user / authenticated / ready / loading` 是登录态；
 - `allows(access)` 做同步权限判断；

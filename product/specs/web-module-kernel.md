@@ -820,8 +820,10 @@ export interface AuthService<User = unknown> extends StateSource<AuthState<User>
   load(force?: boolean): Promise<void>
   /** 强制刷新登录态与权限快照 */
   refresh(): Promise<void>
-  /** 清空用户与权限，登录用户切换或退出时调用 */
+  /** 清空用户与权限；登录用户切换或退出时调用 */
   reset(): void
+  /** 撤销远端会话并清空本地快照；内核统一编排 */
+  signOut(): Promise<void>
   /** 同步判断权限表达式；快照未就绪时只有 'public' 为真 */
   allows(access: Access): boolean
   /** 是否拥有任意一个规范化操作键（`service:operationId`） */
@@ -831,6 +833,27 @@ export interface AuthService<User = unknown> extends StateSource<AuthState<User>
    * 路由守卫、菜单和组件都消费这个接口，不各自解释 authenticated / allows。
    */
   authorize(access: Access): Promise<'allowed' | 'unauthenticated' | 'denied'>
+}
+
+/** 应用侧只提供最小协议；缓存、并发、轮询、持久化和生命周期由内核负责。 */
+export interface AuthProvider<
+  Uses extends readonly (StoreModule | ClientModule | ServiceModule)[] = [],
+  Env extends object = object,
+  User = unknown,
+> {
+  loadSession(ctx: ServiceContextFor<Uses, Env>): Promise<AuthSnapshot<User>>
+  revokeSession?(ctx: ServiceContextFor<Uses, Env>): Promise<void>
+  requestTicket?(ctx: ServiceContextFor<Uses, Env>): Promise<SigninTicket>
+  inspectTicket?(ctx: ServiceContextFor<Uses, Env>, ticket: string): Promise<SigninCheckResult>
+}
+
+export interface AuthConfig<
+  Uses extends readonly (StoreModule | ClientModule | ServiceModule)[] = [],
+  Env extends object = object,
+  User = unknown,
+> {
+  readonly uses?: Uses
+  readonly provider: AuthProvider<Uses, Env, User>
 }
 
 export type Access =
@@ -958,8 +981,8 @@ Web 端沿用服务端的边界：登录、当前用户和权限不拆成几个 
 `SigninDialog`；票据申请、轮询、页面刷新恢复与弹窗状态都由 auth 域负责，登录成功后
 auth service 强制刷新用户和权限快照。业务外壳不得再渲染登录弹窗或包一层 Provider。
 
-管理后台入口同样收口在 auth service：`hasManagePermission` 是唯一判定，`DefaultAuthService`
-默认实现为「权限快照中存在任意一个 `Allow` 且 `operationId` 含独立 `Any` 段的操作」，
+管理后台入口同样收口在 auth service：`hasManagePermission` 是唯一判定，内核默认实现为
+「权限快照中存在任意一个 `Allow` 且 `operationId` 含独立 `Any` 段的操作」，
 不按 service 过滤、不需要配置；业务只在需要补充非 `Any` 入口（例如权限目录、系统配置）
 时覆盖。`UserMenu` 已内置管理入口与 `useManageEntryVisible`，命中后在退出登录之前
 渲染固定文案与 `/manage` 跳转。入口实现只存在于 common 内部，不导出单独子路径或
@@ -971,7 +994,7 @@ href 或业务菜单配置。
 接口、路由和按钮的精确授权仍使用 `allows()` / `authorize()` / `PermissionGuard` 与明确
 的操作键。
 
-common 内部使用统一的 `DefaultAuthService<User>` 实现上述内核状态；它不从公开入口导出。
+内核内部使用统一的 auth service 实现上述状态；实现类不从公开入口导出。
 具体应用的登录、注册、资料更新等业务动作放在普通 service 中，页面在动作成功后调用
 `auth.refresh()`；会话状态本身只由 `useAuth<typeof app>()` 暴露。
 
@@ -2910,7 +2933,7 @@ head、启动错误与可选 HTTP 状态码，不负责序列化 service 数据�
 
 权限与管理入口（已落地）：
 
-- `hasManagePermission` 成为 `AuthService` 的一等能力，`DefaultAuthService` 默认实现为「权限
+- `hasManagePermission` 成为 `AuthService` 的一等能力，内核默认实现为「权限
   快照中存在任意一个 `Allow` 且 `operationId` 含独立 `Any` 段的操作」，不按 service 过滤、
   无需配置；业务仅在需要补充非 `Any` 入口时覆盖。
 - 删除 `hasAnyPermission` / `hasAnyOperation` / `hasAnyDataOperation` / `manageService`：
@@ -2937,7 +2960,7 @@ head、启动错误与可选 HTTP 状态码，不负责序列化 service 数据�
 - `renderApp`（SSR / SSG 首屏）：`{ html, head?, startupErrors }`，每次调用独立装配并在返回前释放模块。
 - 运行期依赖 `@tanstack/react-router`（引擎，固定 minor），不依赖 Start。
 - `defineApp({ modules: { auth, stores, clients, services, routes, guards }, runtime: { i18n, error } })`、
-  `AuthConfig`、`mountApp(app, platform, { container, env })`、
+  `defineAuth` / `AuthConfig` / `AuthProvider`、`mountApp(app, platform, { container, env })`、
   `handle.startupErrors`、`handle.ready` / `handle.readyErrors`。
 - service 订阅统一用 `useServiceState`（`useSyncExternalStore`）；可选基类 `StatefulService`
   （`StateSource`）提供 subscribe / snapshot / dispose，模块释放后内核自动释放它。
@@ -3021,7 +3044,7 @@ head、启动错误与可选 HTTP 状态码，不负责序列化 service 数据�
   `ThemeSwitcher` 改为消费 `useTheme()`（存储键固定为 `web-theme`，不再单独读写 `theme`）。
 - 移除 `ServiceProvider` / `useService` / `useLocalService` / `useObserver` 及子路径
   `services/service`、`hooks/use-observer`；`mobx` / `mobx-react-lite` 不再是依赖。
-  `DefaultAuthService`（票据实现由 `auth.signin` 内部持有）、`CachedFetchService` 改为普通类实现
+  内核 auth service（票据实现由 `auth.signin` 内部持有）、`CachedFetchService` 改为普通类实现
   `subscribe` / `snapshot`；`CachedApi`、`SideCache` 退化为普通工具类（不注册进模块图）。
 
 当前入口只保留新签名：`mountApp(app, platform, options)`、`startApp(app, platform, options)`、
