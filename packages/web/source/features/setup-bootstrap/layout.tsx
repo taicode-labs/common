@@ -27,7 +27,7 @@ export interface SetupBootstrapLayoutProps {
  * 初始化页的统一视觉壳。
  *
  * 只负责布局、品牌位、头部动作和桌面端说明侧栏，不关心表单字段与提交逻辑。
- * 标准管理员账号创建用 `BootstrapSetupPage`；需要自定义初始化内容时，用这个
+ * 标准管理员账号创建用 `SetupBootstrapPage`；需要自定义初始化内容时，用这个
  * 壳搭配 `BootstrapSetupForm` 和业务自己的字段。
  */
 export function SetupBootstrapLayout(props: SetupBootstrapLayoutProps) {

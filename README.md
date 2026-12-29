@@ -26,10 +26,10 @@
 
 | 包名 | 描述 | 适用环境 | 主要功能 | 版本 |
 |------|------|----------|----------|------|
-| [@taicode/common-base](./packages/base) | 基础工具库 | 浏览器 / Node.js | 防抖/节流、缓存、错误处理、日志、事件、模块图内核、setup 契约等 | `4.0.0-beta.151` |
-| [@taicode/common-web](./packages/web) | Web 专用工具库 | 浏览器 | 模块内核、shadcn 原语、业务组件、Hooks、Web API 封装 | `4.0.0-beta.151` |
-| [@taicode/common-server](./packages/server) | 服务端框架 | Node.js | 单元装配、路由与 OpenAPI、Redis 队列、Schema 约定 | `4.0.0-beta.151` |
-| [@taicode/skills](./packages/skills) | Agent Skills 规范包 | 开发者 / Agent | server、web、common、deployment 开发规范 | `4.0.0-beta.151` |
+| [@taicode/common-base](./packages/base) | 基础工具库 | 浏览器 / Node.js | 防抖/节流、缓存、错误处理、日志、事件、模块图内核、setup 契约等 | `4.0.0-beta.154` |
+| [@taicode/common-web](./packages/web) | Web 专用工具库 | 浏览器 | 模块内核、shadcn 原语、业务组件、Hooks、Web API 封装 | `4.0.0-beta.154` |
+| [@taicode/common-server](./packages/server) | 服务端框架 | Node.js | 单元装配、路由与 OpenAPI、Redis 队列、Schema 约定 | `4.0.0-beta.154` |
+| [@taicode/skills](./packages/skills) | Agent Skills 规范包 | 开发者 / Agent | server、web、common、deployment 开发规范 | `4.0.0-beta.154` |
 
 开发态各包版本以各自的 `package.json` 为准，可能不一致；创建 GitHub Release 前必须把四个公开包对齐到同一版本，并由一个 Release 一起发布。npm 上的稳定版 `latest` 目前是 `3.8.0`。
 
@@ -50,7 +50,7 @@
 | `logger` | 日志工具（`Logger` / `logger`） |
 | `error` | 错误类型（`UserError` / `SystemError`，支持 `.define()` 绑定错误码） |
 | `service` | 服务基类（`Service`） |
-| `debounce` / `throttle` | TC39 Stage 3 方法装饰器，普通函数用 `debounceFn` / `throttleFn` |
+| `debounce` / `throttle` | TC39 Stage 3 方法装饰器，普通函数用 `debounce` / `throttle` |
 | `lru-cache` / `ttl-cache` / `ring-cache` | 缓存实现（`LruCache` / `TtlCache` / `RingCache`） |
 | `batching-buffer` | 批处理缓冲区（`BatchingBuffer`） |
 | `flow-queue` | 流程队列（`FlowQueue`） |
@@ -65,7 +65,7 @@
 
 | 目录 | 内容 |
 |------|------|
-| `core` | 模块内核：`defineWeb` / `defineWebShell` / `defineStore` / `defineClient` / `defineService` / `defineRoute` / `defineGuard` / `defineSearch`，路由与挂载 |
+| `core` | 模块内核：`defineApp` / `defineStore` / `defineClient` / `defineService` / `defineRoute` / `defineGuard` / `defineSearch`，路由与挂载 |
 | `ui` | 无业务语义的 shadcn UI 原语（button、dialog、table……） |
 | `components` | 通用业务组件（筛选条、分页、列表操作、状态页……） |
 | `features` | 完整业务流程（登录、初始化 / 配置、确认弹窗、输入确认） |
@@ -86,10 +86,10 @@ Node.js 服务端框架，核心是「声明有哪些单元 + 路由」，再由
 |------|------|
 | 服务声明 | `defineServer` / `definePlugin` |
 | 单元定义 | `defineStore` / `defineConfig`（含 `defineConfig.from`）/ `defineClient` / `defineService` |
-| 路由 | `defineRouter`（配 `created` / `raw`） |
+| 路由 | `defineRouter`（配 `status` / `withRawResponse`） |
 | 进程入口 | `startServer`、`generateOpenApi`、`refreshConfig` |
 | 测试 | `createTestServer`、`silentLogger` |
-| 接口形状约定 | `@taicode/common-server/schema`（纯 zod 工厂：分页 / 排序 / 列表 / 区间 / 统计 / 模糊查询、`responseSchema`、setup check / manifest schema） |
+| 接口形状约定 | `@taicode/common-server/schema`（纯 zod 工厂：分页 / 排序 / 列表 / 区间 / 统计 / 模糊查询、`createResponseSchema`、setup check / manifest schema） |
 | Redis | `@taicode/common-server/redis`（`redisStore`、`RedisCache`、`createRedisClient`）、`@taicode/common-server/redis-queue`（`RedisQueueProvider` / `RedisQueueConsumer` / `RedisQueueBatchConsumer` 及对应 `defineRedisQueue*`） |
 
 完整写法见 [`defineServer` 应用开发与迁移指南](./product/guides/server-development.md)。
@@ -105,7 +105,7 @@ Node.js 服务端框架，核心是「声明有哪些单元 + 路由」，再由
 pnpm add @taicode/common-base@beta @taicode/common-server@beta @taicode/common-web@beta
 
 # 或锁定仓库当前 web 版本（base / server 以各自 package.json 为准）
-npm install @taicode/common-web@4.0.0-beta.151
+npm install @taicode/common-web@4.0.0-beta.154
 ```
 
 `@taicode/common-base` 是 web / server 的 peer 依赖，用 web 或 server 时要一起装。
@@ -118,7 +118,7 @@ npm install @taicode/common-web@4.0.0-beta.151
 #### 基础工具库 (@taicode/common-base)
 
 ```typescript
-import { catchIt, debounceFn, logger, LruCache } from '@taicode/common-base'
+import { catchIt, debounce, logger, LruCache } from '@taicode/common-base'
 
 // 错误捕获：返回 { value, error, isError() }，不是元组
 const result = await catchIt(() => fetch('/api/data'))
@@ -133,8 +133,8 @@ const cache = new LruCache<number>(100)
 cache.set('key', 42)
 console.log(cache.get('key'))
 
-// 防抖：debounce / throttle 是 TC39 方法装饰器，普通函数用 debounceFn / throttleFn
-const onSearch = debounceFn((keyword: string) => {
+// 防抖：debounce / throttle 是 TC39 方法装饰器，普通函数用 debounce / throttle
+const onSearch = debounce((keyword: string) => {
   console.log('搜索:', keyword)
 }, 300)
 
@@ -189,35 +189,47 @@ export function TodoPage() {
 ```
 
 ```typescript
-// app.ts —— 槽位与路由表就是组合根
-import { browserPlatform, defineRoute, defineWeb } from '@taicode/common-web/core'
+// routes.ts —— 路由作为独立声明导出
+import { defineRoute } from '@taicode/common-web/core'
 
 import { TodoPage } from './page.js'
+
+export const homeRoute = defineRoute({ path: '/', title: '待办', component: TodoPage })
+```
+
+```typescript
+// app.ts —— 分散声明、集中组装；应用定义不持有宿主平台
+import { defineApp } from '@taicode/common-web/core'
+
+import { homeRoute } from './routes.js'
 import { todos } from './todos.service.js'
 
-export const app = defineWeb(browserPlatform, {
-  services: [todos],
-  routes: [defineRoute({ path: '/', title: '待办', component: TodoPage })],
+export const app = defineApp({
+  layers: {
+    services: [todos],
+    routes: [homeRoute],
+  },
 })
 
 export type App = typeof app
 ```
 
 ```tsx
-// main.tsx —— 挂载到宿主容器
-import { mountWebApp } from '@taicode/common-web/core'
+// main.tsx —— 执行入口显式注入宿主平台
+import { browserPlatform, mountApp } from '@taicode/common-web/core'
 
 import { app } from './app.js'
 
 const container = document.getElementById('root')
 if (container === null) throw new Error('缺少 #root 容器')
 
-void mountWebApp(app, { container, env: {} })
+void mountApp(app, browserPlatform, { container, env: {} })
 ```
 
 几点约定：
 
-- `defineWeb(platform, definition)` 第一个参数是宿主平台：浏览器传 `browserPlatform`，SSR / 测试传 `createMemoryPlatform()`
+- `defineApp({ layers, config })` 只描述应用：`layers` 放依赖层，`config` 放 shell / auth / i18n / errors；浏览器平台由 `mountApp` / `startApp` / `renderApp` 显式注入
+- `app.ts` / `server.ts` 只是组合根：逐项 import 各职责文件导出的模块与配置项后直接登记，业务实现放独立文件；禁止内联实现，也禁止另建导出整份 `layers` / `config` 的聚合模块
 - 路由组件不是模块，不进模块图：本节点数据由 props 注入（`params` / `search` / `data`），完整 core 用 `useCore()`
 - 地址策略固定为 history，宿主需要提供 SPA fallback
 - Toaster 由内核在根上挂一次，业务调 `useCore().toaster`（或模块 `create` 里的 `ctx.toaster`），不要自己在 shell 里再渲染
@@ -227,11 +239,10 @@ void mountWebApp(app, { container, env: {} })
 #### 服务端工具库 (@taicode/common-server)
 
 ```typescript
-// server.ts —— 只做声明：不连接、不 listen、不读库
-import { z } from 'zod'
-import { created, defineRouter, defineServer, defineService } from '@taicode/common-server'
+// todo/service.ts
+import { defineService } from '@taicode/common-server'
 
-const todo = defineService({
+export const todo = defineService({
   name: 'todo',
   create: () => {
     const items: string[] = []
@@ -241,8 +252,16 @@ const todo = defineService({
     }
   },
 })
+```
 
-const listTodoRoute = defineRouter({
+```typescript
+// todo/routes.ts
+import { z } from 'zod'
+import { defineRouter } from '@taicode/common-server'
+
+import { todo } from './service.js'
+
+export const listTodoRoute = defineRouter({
   method: 'GET',
   path: '/todos',
   operationId: 'listTodo',
@@ -254,7 +273,7 @@ const listTodoRoute = defineRouter({
   handler: (_request, ctx) => ctx.services.todo.list(),
 })
 
-const createTodoRoute = defineRouter({
+export const createTodoRoute = defineRouter({
   method: 'POST',
   path: '/todos',
   operationId: 'createTodo',
@@ -264,16 +283,40 @@ const createTodoRoute = defineRouter({
   uses: [todo] as const,
   request: { body: z.object({ title: z.string().min(1) }) },
   response: z.string(),
-  status: 201,                                        // 返回 created(...) 时必须写，否则文档写 200
-  handler: async (request, ctx) => created(ctx.services.todo.add(request.body.title)),
+  status: 201,
+  handler: async (request, ctx) => ctx.services.todo.add(request.body.title),
 })
+```
+
+```typescript
+// config/identity.ts —— 独立配置项
+import type { AppIdentity } from '@taicode/common-server'
+
+export const appIdentity = {
+  service: 'todo-demo',
+  title: 'Todo Demo',
+  version: '0.1.0',
+} satisfies AppIdentity
+```
+
+```typescript
+// server.ts —— 只 import 与接线：不连接、不 listen、不读库
+import { defineServer } from '@taicode/common-server'
+
+import { appIdentity } from './config/identity.js'
+import { createTodoRoute, listTodoRoute } from './todo/routes.js'
+import { todo } from './todo/service.js'
 
 export const server = defineServer({
-  app: { service: 'todo-demo', title: 'Todo Demo', version: '0.1.0' },
-  stores: [],
-  configs: [],
-  services: [todo],
-  routes: [listTodoRoute, createTodoRoute],
+  layers: {
+    stores: [],
+    configs: [],
+    services: [todo],
+    routes: [listTodoRoute, createTodoRoute],
+  },
+  config: {
+    app: appIdentity,
+  },
 })
 ```
 
@@ -304,7 +347,7 @@ const document = await generateOpenApi(server)
 4.0 是**不兼容大版本**，web 与 server 都换了装配方式：
 
 - **server**：从「Fastify 插件 / 自建 app.ts」改为 `defineServer` 声明单元 + `defineRouter` 声明路由，内置 auth / CORS / cookie / 信封 / OpenAPI
-- **web**：从扁平路由与 Provider 改为模块内核（`defineWeb` / `defineStore` / `defineClient` / `defineService`）+ 路由 v2（`defineRoute` / `defineGuard` / `defineSearch`），顶层导出按能力域拆分、`exports` 逐条显式化
+- **web**：从扁平路由与 Provider 改为模块内核（`defineApp` / `defineStore` / `defineClient` / `defineService`）+ 路由 v2（`defineRoute` / `defineGuard` / `defineSearch`），顶层导出按能力域拆分、`exports` 逐条显式化
 
 完整的设计思想、迁移顺序、逐项 API 对照和验收清单见正式升级指南；服务端与 Web 内核文档作为技术附录：
 
@@ -438,7 +481,7 @@ cd packages/server
 pnpm run demo        # 先 build，再用 node 直接跑 demo/main.ts
 ```
 
-`packages/demo` 展示了完整用法：`defineWeb` 组合根、`defineService` + `StatefulService`、路由 v2（可选参数 / search / loader / 嵌套布局）、shell、i18n、HMR 原地重装配。`packages/server/demo` 展示了 `defineServer` + `defineRouter` + 能力接管（`override: auth`）+ 配置热更新 + `generateOpenApi`。
+`packages/demo` 展示了完整用法：`defineApp` 组合根、`defineService` + `StatefulService`、路由 v2（可选参数 / search / loader / 嵌套布局）、shell、i18n、HMR 原地重装配。`packages/server/demo` 展示了 `defineServer` + `defineRouter` + `config.auth` 装配 + 配置热更新 + `generateOpenApi`。
 
 ## 📝 版本管理
 
@@ -448,10 +491,10 @@ pnpm run demo        # 先 build，再用 node 直接跑 demo/main.ts
 
 | 包 | 仓库当前版本 | 稳定版 `latest` |
 |---|------|------|
-| common-base | `4.0.0-beta.151` | `3.8.0` |
-| common-web | `4.0.0-beta.151` | `3.8.0` |
-| common-server | `4.0.0-beta.151` | `3.8.0` |
-| skills | `4.0.0-beta.151` | - |
+| common-base | `4.0.0-beta.154` | `3.8.0` |
+| common-web | `4.0.0-beta.154` | `3.8.0` |
+| common-server | `4.0.0-beta.154` | `3.8.0` |
+| skills | `4.0.0-beta.154` | - |
 
 ### 发布流程
 
@@ -591,4 +634,4 @@ ISC
 ---
 
 **更新时间**: 2026-12-24
-**当前版本**: common-base `4.0.0-beta.151`｜common-web `4.0.0-beta.151`｜common-server `4.0.0-beta.151`｜skills `4.0.0-beta.151`｜稳定版 `3.8.0`（`latest`）
+**当前版本**: common-base `4.0.0-beta.154`｜common-web `4.0.0-beta.154`｜common-server `4.0.0-beta.154`｜skills `4.0.0-beta.154`｜稳定版 `3.8.0`（`latest`）

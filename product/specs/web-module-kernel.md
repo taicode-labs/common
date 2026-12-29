@@ -5,15 +5,15 @@
 `handle.startupErrors`、`StatefulService` 自动释放、按依赖逐个推进的模块调度）；标准应用能力
 （错误边界与 Suspense、`toaster`、主题、i18n、日志与错误日志下载）已落地并作为 `core`
 API 导出（8.5）。
-SSR / SSG 的首屏渲染已落地：`renderWeb(app, { url, env, headers?, signal? })` 装配一次、
+SSR / SSG 的首屏渲染已落地：`renderApp(app, platform, { url, env, headers?, signal? })` 装配一次、
 跑守卫与 loader、输出 HTML 与合并后的 `head`（8.4）；客户端注水与 service 快照脱水
 尚未实现。`ready` 生命周期阶段已落地（首次 React 提交后执行、不阻塞首屏，失败进
-`handle.readyErrors`）；类型化导航已落地，`WebApp` 透传 `Routes` 仍待做（5.13.9）。
+`handle.readyErrors`）；类型化导航已落地，`App` 透传 `Routes` 仍待做（5.13.9）。
 
 实现状态以 `packages/web/source/core/` 与对应测试为准；本文描述契约与设计理由。
 notice 试点中确认的 client 注入、异步查询、错误策略等结论已并入第 1 节决策表。
 
-最后更新：2026-12-12。
+最后更新：2026-12-27。
 
 > 阅读顺序：先看第 1 节决策摘要和第 3 节能力清单，确认方向；实现按第 12 节阶段推进；
 > 第 13 节是需要拍板的开放项。
@@ -33,20 +33,20 @@ notice 试点中确认的 client 注入、异步查询、错误策略等结论�
 | 9 | 生命周期 | `create → init（阻塞）→ 首次提交 → ready（不阻塞）`；ready 失败只记录，不砸应用 | 每个节点在依赖就绪时立即推进，慢初始化不拖住无关模块；首屏后的预热不阻塞渲染 |
 | 10 | 迁移 | 先换组合根与路由树，再逐页把 service 取值与订阅切到 props + `useServiceState`，最后移除旧的 TanStack 路由声明 | 每一步都可回滚，路由先动、页面逐个改 |
 | 11 | 路由引擎 | 以 `@tanstack/react-router` 为引擎，内核只做编译与包装；不引入 Start | 匹配、Link、loader、SSR handler 都是成熟实现，内核契约仍可替换 |
-| 12 | SSR / SSG | `renderWeb(app, { url, env, headers?, signal? })`：按 URL 用内存 history 装配，守卫与 loader 拿到请求上下文，输出 HTML 与合并后的 `head`；`server: 'skip'` 的守卫在服务端跳过；客户端注水与 service 脱水属后续能力 | 取数、head、鉴权三个落点已经打通，宿主只负责套 HTML 模板与状态码 |
+| 12 | SSR / SSG | `renderApp(app, platform, { url, env, headers?, signal? })`：按 URL 用内存 history 装配，守卫与 loader 拿到请求上下文，输出 HTML 与合并后的 `head`；`server: 'skip'` 的守卫在服务端跳过；客户端注水与 service 脱水属后续能力 | 取数、head、鉴权三个落点已经打通，宿主只负责套 HTML 模板与状态码 |
 | 13 | 类型推导 | 路由树是唯一类型源；loader data、节点 props、导航目标、router / Link 都从树推导；内核的类型边界停在 route，组件通过 props 拿本节点的 `params` / `search` / `data`，通过 `useCore()` 拿完整 core | 业务不重复声明类型；组件不承担模块生命周期，可独立编写与在路由下任意层级复用 |
 | 14 | 数据归属 | params / search / loader data 只属于定义它的节点；不合并、不继承、不设 `parent`；跨层共享走 React Context、完整路径或 service | 边界稳定，类型与运行时一致，避免隐式耦合 |
 | 15 | 组件契约 | 公共业务组件只声明所需 service 接口，业务实现后经 props 传入；组件包不携带业务实现类 | 组件与业务解耦，同一组件可接不同认证 / 数据系统 |
 | 16 | 标准应用能力 | 错误边界 / Suspense、`toaster`、主题、i18n、日志由内核按默认值挂载并作为 `core` 公开 API 提供；应用不提供 UI 配置，只在组件里调 hook（i18n 语言包除外） | 每个应用都要用的横切能力只实现一次；错误页、shell、页面共享同一套主题、语言与日志 |
 | 17 | 页面状态归属 | 不提供页面级 service：业务逻辑一律做成全局 service，页面只消费全局 service，并用自己的 React state 管理纯 UI 状态（弹窗、选中、表单草稿） | service 生命周期只有一条（跟应用走），不引入挂载级实例带来的 StrictMode / 缓存语义分叉；页面保持可独立编写 |
 | 18 | client 注入 | client 模块是唯一 import 生成 SDK 的地方，对外只导出绑定好本次实例的函数；`create` 上下文补 `fetch`（`ctx.platform.fetch`），全局配置随装配创建并在可选 `dispose` 里撤销 | 模块级单例 SDK 不支持重复装配；请求出口必须能随宿主替换 |
-| 19 | service 读 env | `env` 加进 service 的 `inputs`，`defineService` 声明 `Env` 并参与 `WebAppEnv` 合并 | env 是注入配置而非宿主能力，三层读法应一致 |
+| 19 | service 读 env | `env` 加进 service 的 `inputs`，`defineService` 声明 `Env` 并参与 `AppEnv` 合并 | env 是注入配置而非宿主能力，三层读法应一致 |
 | 20 | 错误运行时 | client 只抛结构化错误；框架直接识别 common 原始错误并翻译，应用 policy 只声明跨页面例外规则 | 展示决策不该写在 transport 或页面；不再增加一层派生错误模型 |
 | 21 | 异步查询 | 不新增内核层：`services/cached-fetch` 提供 `CachedFetchService` 基类，service 按需继承 | TTL、并发合并与迟到请求保护可复用，内核契约仍只有 `subscribe` / `snapshot` |
 | 22 | store 可选 | 单点持久化直接用 `platform.storage`；需要共享、前缀 / TTL / 命名规范时才封装 store | 不为一次读写强加一个模块 |
 
 > 18–22 是按 notice 试点反馈确认的方向。其中 18 / 19 / 20 已实现（client 的 `ctx.fetch` 输入、service 读 `env`
-> 与 `DefinitionEnv` 合并、`defineWeb` 的 `errors.policy` 应用级错误策略）；21 由
+> 与 `DefinitionEnv` 合并、`defineApp` 的 `errors.policy` 应用级错误策略）；21 由
 > `services/cached-fetch` 落地；22 是使用约定，无需额外实现。落地以代码为准。
 
 ## 2. 目标与边界
@@ -119,7 +119,7 @@ notice 试点中确认的 client 注入、异步查询、错误策略等结论�
 | 9 | 启动失败只 reject | 首屏 beforeLoad / loader 的错误记进 `handle.startupErrors`；页面照常由错误边界渲染 |
 | 10 | service 名与 ctx 键绑定 | 可选 `key`（低优先级，阶段 3） |
 | 11 | hash/query 语义交给具体路由实现 | 内核定义 URL 契约（5.6），地址形态固定 history，配语义测试 |
-| 12 | 取数、head、鉴权都绑在浏览器，SSR 无落点 | 路由补 `loader` / `head`，守卫补请求上下文；`renderWeb` 用内存 history 按 URL 装配并输出 HTML（5.12 / 8.4） |
+| 12 | 取数、head、鉴权都绑在浏览器，SSR 无落点 | 路由补 `loader` / `head`，守卫补请求上下文；`renderApp` 用内存 history 按 URL 装配并输出 HTML（5.12 / 8.4） |
 | 13 | 类型靠手写；页面拿不到 params/search/data；导航目标不校验；v1/v2 两套路由模型并存 | 路由树类型推导链：元组保留 + `RouteEntries` + 节点 props + core context + 类型化导航（5.13） |
 
 ## 5. 路由 v2
@@ -138,7 +138,7 @@ notice 试点中确认的 client 注入、异步查询、错误策略等结论�
 渲染。页面不再需要 index 子路由来承载自己的内容——节点自己的 `component` 就是该路径的
 页面。
 
-`WebAppPageRoute` / `WebAppGroupRoute` / `WebAppRedirectRoute` 是**声明类型**：
+`AppPageRoute` / `AppGroupRoute` / `AppRedirectRoute` 是**声明类型**：
 `defineRoute` 的返回值保留 `Path` / `Children` / `Search` / `Data` / `Uses` 泛型，
 `RouteEntries`（5.13.2）从这里推导 fullPath、参数、search 与 loader 数据。
 
@@ -146,22 +146,22 @@ notice 试点中确认的 client 注入、异步查询、错误策略等结论�
 
 ```ts
 /** 与声明类型同形，但 search / loader 的具体泛型已擦除为 unknown */
-export interface WebAppTreePageRoute { /* path: string; search?: WebSearchSchema<unknown>; loader?: unknown; ... */ }
-export interface WebAppTreeGroupRoute { /* 同上 */ }
-export interface WebAppTreeRedirectRoute { /* 同上 */ }
+export interface AppTreePageRoute { /* path: string; search?: SearchSchema<unknown>; loader?: unknown; ... */ }
+export interface AppTreeGroupRoute { /* 同上 */ }
+export interface AppTreeRedirectRoute { /* 同上 */ }
 
-/** 树、planRoutes 与公共入口使用的联合 */
-export type WebAppRoute = WebAppTreePageRoute | WebAppTreeGroupRoute | WebAppTreeRedirectRoute
+/** 树、内部路由计划与运行期使用的联合 */
+export type AppRoute = AppTreePageRoute | AppTreeGroupRoute | AppTreeRedirectRoute
 
-export type DefaultSearch = Record<string, string | string[]>
+export type SearchRecord = Record<string, string | string[]>
 
 /**
  * 路由组件收到的本节点数据：由本节点的 `path` / `search` / `loader` 自动推导。
  * 有子路由时额外收到 `children`，自己决定包在哪（5.3）。
  */
-export interface WebRouteComponentProps<
+export interface RouteComponentProps<
   Path extends string = string,
-  Search = DefaultSearch,
+  Search = SearchRecord,
   Data = undefined,
 > {
   readonly params: Readonly<RouteParams<Path>>
@@ -170,39 +170,39 @@ export interface WebRouteComponentProps<
   readonly children?: ReactNode
 }
 
-export type WebRouteComponent<Path, Search, Data> =
-  (props: WebRouteComponentProps<Path, Search, Data>) => ReactNode
+export type RouteComponent<Path, Search, Data> =
+  (props: RouteComponentProps<Path, Search, Data>) => ReactNode
 
 /** React.lazy / memo / forwardRef 等组件对象 */
-export type WebRouteExoticComponent<Path, Search, Data> =
-  ExoticComponent<WebRouteComponentProps<Path, Search, Data>>
+export type RouteExoticComponent<Path, Search, Data> =
+  ExoticComponent<RouteComponentProps<Path, Search, Data>>
 
-export type WebRouteComponentRef<Path, Search, Data> =
-  | WebRouteComponent<Path, Search, Data>
-  | WebRouteExoticComponent<Path, Search, Data>
+export type RouteComponentType<Path, Search, Data> =
+  | RouteComponent<Path, Search, Data>
+  | RouteExoticComponent<Path, Search, Data>
 
-export interface WebRouteBase<
+export interface RouteBase<
   Path extends string = string,
-  Search = DefaultSearch,
+  Search = SearchRecord,
   Data = undefined,
-  Uses extends readonly WebServiceModule[] = readonly WebServiceModule[],
+  Uses extends readonly ServiceModule[] = readonly ServiceModule[],
 > {
   /** 顶层以 / 开头；子路由是相对路径；'' 表示 index */
   readonly path: Path
   /** 路由配置：应用级守卫读取它决定行为；root → leaf 合并，同名键就近覆盖 */
-  readonly meta?: WebRouteMeta
+  readonly meta?: RouteMeta
   /** 文档 head：root → leaf 合并；客户端由内核同步，SSR 由宿主拼进 HTML */
-  readonly head?: WebRouteHead
+  readonly head?: RouteHead
   /**
    * 路由级取数：只服务本节点，结果不向子级继承。
    * 链上 loader 并行执行，全部完成后才提交渲染；子级需要父级数据走 React Context 或完整路径。
    */
-  readonly loader?: WebRouteLoader<Uses, Data, RouteParams<Path>, Search>
-  readonly error?: WebRouteErrorComponent
-  readonly notFound?: WebRouteNotFoundComponent
+  readonly loader?: RouteLoader<Uses, Data, RouteParams<Path>, Search>
+  readonly error?: RouteErrorComponent
+  readonly notFound?: RouteNotFoundComponent
 }
 
-export interface WebRouteHead {
+export interface RouteHead {
   /** 覆盖节点 title */
   readonly title?: string
   readonly description?: string
@@ -213,89 +213,93 @@ export interface WebRouteHead {
   }>
 }
 
-export interface WebRouteLoaderContext<
-  Uses extends readonly WebServiceModule[] = readonly WebServiceModule[],
+export interface RouteLoaderContext<
+  Uses extends readonly ServiceModule[] = readonly ServiceModule[],
   Params extends object = Record<string, string | undefined>,
-  Search = DefaultSearch,
+  Search = SearchRecord,
 > {
   /** 本节点自己的路径参数；不含祖先参数 */
   readonly params: Readonly<Params>
   /** 本节点自己的 search；不继承父级 */
   readonly search: Search
-  readonly services: WebViewOf<Uses, 'service'>
+  readonly services: ViewOf<Uses, 'service'>
   /** 仅 SSR 时存在，用于读 cookie / header */
-  readonly request?: WebRequestContext
+  readonly request?: RequestContext
   readonly signal: AbortSignal
 }
 
-export interface WebRouteLoaderDefinition<
-  Uses extends readonly WebServiceModule[] = readonly WebServiceModule[],
+export interface RouteLoaderDefinition<
+  Uses extends readonly ServiceModule[] = readonly ServiceModule[],
   Data = unknown,
   Params extends object = Record<string, string | undefined>,
-  Search = DefaultSearch,
+  Search = SearchRecord,
 > {
   readonly uses: Uses
-  readonly load: (context: WebRouteLoaderContext<Uses, Params, Search>) => Data | Promise<Data>
+  readonly load: (context: RouteLoaderContext<Uses, Params, Search>) => Data | Promise<Data>
 }
 
-export type WebRouteLoader<
-  Uses extends readonly WebServiceModule[] = readonly WebServiceModule[],
+export type RouteLoader<
+  Uses extends readonly ServiceModule[] = readonly ServiceModule[],
   Data = unknown,
   Params extends object = Record<string, string | undefined>,
-  Search = DefaultSearch,
+  Search = SearchRecord,
 > =
-  | WebRouteLoaderDefinition<Uses, Data, Params, Search>
-  | ((context: WebRouteLoaderContext<Uses, Params, Search>) => Data | Promise<Data>)
+  | RouteLoaderDefinition<Uses, Data, Params, Search>
+  | ((context: RouteLoaderContext<Uses, Params, Search>) => Data | Promise<Data>)
 
-export interface WebRouteRedirectContext<
+export interface RouteRedirectContext<
   Params extends object = Record<string, string | undefined>,
   Search = unknown,
 > {
+  /** 规范化后的实际 URL path */
+  readonly path: string
   readonly params: Readonly<Params>
+  /** 原始 query；不经过任何 search schema */
+  readonly rawSearch: SearchInput
   readonly search: Search
   readonly hash: string
 }
 
-export type WebRouteRedirect<Params extends object = Record<string, string | undefined>, Search = unknown> =
+export type RouteRedirect<Params extends object = Record<string, string | undefined>, Search = unknown> =
   | string
-  | ((context: WebRouteRedirectContext<Params, Search>) => string)
+  | ((context: RouteRedirectContext<Params, Search>) => string)
 
-export interface WebAppPageRoute<
+export interface AppPageRoute<
   Path extends string = string,
-  Children extends readonly WebAppRoute[] = readonly WebAppRoute[],
-  Search = DefaultSearch,
+  Children extends readonly AppRoute[] = readonly AppRoute[],
+  Search = SearchRecord,
   Data = undefined,
-  Uses extends readonly WebServiceModule[] = readonly WebServiceModule[],
-> extends WebRouteBase<Path, Search, Data, Uses> {
+  Uses extends readonly ServiceModule[] = readonly ServiceModule[],
+> extends RouteBase<Path, Search, Data, Uses> {
   readonly title: string
   /** 该路径的组件；params / search / data 由本节点注入，有 children 时同时收到路由出口（5.3） */
-  readonly component: WebRouteComponentRef<Path, Search, Data>
+  readonly component: RouteComponentType<Path, Search, Data>
   /** 元组原样保留，只用于推 fullPath 与导航；不推导祖先数据（5.13.2） */
   readonly children: Children
   /** 只由本节点的 component 消费；子路由不继承 */
-  readonly search?: WebSearchSchema<Search>
+  readonly search?: SearchSchema<Search>
   /** 守卫执行与页面 chunk 加载时的占位 */
   readonly loading?: ReactNode
 }
 
-export interface WebAppGroupRoute<
+export interface AppGroupRoute<
   Path extends string = string,
-  Children extends readonly WebAppRoute[] = readonly WebAppRoute[],
-  Search = DefaultSearch,
+  Children extends readonly AppRoute[] = readonly AppRoute[],
+  Search = SearchRecord,
   Data = undefined,
-  Uses extends readonly WebServiceModule[] = readonly WebServiceModule[],
-> extends WebRouteBase<Path, Search, Data, Uses> {
+  Uses extends readonly ServiceModule[] = readonly ServiceModule[],
+> extends RouteBase<Path, Search, Data, Uses> {
   readonly title?: string
   readonly component?: never
   /** 元组原样保留，只用于推 fullPath 与导航；不推导祖先数据（5.13.2） */
   readonly children: Children
   /** 没有组件时通常只给守卫读；子路由不继承 */
-  readonly search?: WebSearchSchema<Search>
+  readonly search?: SearchSchema<Search>
 }
 
-export interface WebAppRedirectRoute<Path extends string = string> extends WebRouteBase<Path> {
+export interface AppRedirectRoute<Path extends string = string> extends RouteBase<Path> {
   readonly title: string
-  readonly redirect: WebRouteRedirect<RouteParams<Path>, unknown>
+  readonly redirect: RouteRedirect<RouteParams<Path>, unknown>
   readonly component?: never
   readonly children?: never
   readonly search?: never
@@ -306,93 +310,93 @@ export interface WebAppRedirectRoute<Path extends string = string> extends WebRo
 `defineRoute` 的输入类型与运行时形状分开，输入保留 `path` 字面量：
 
 ```ts
-export interface WebPageRouteInput<
+export interface AppPageRouteInput<
   Path extends string = string,
-  Children extends readonly WebAppRoute[] = readonly WebAppRoute[],
-  Search = DefaultSearch,
+  Children extends readonly AppRoute[] = readonly AppRoute[],
+  Search = SearchRecord,
   Data = undefined,
-  Uses extends readonly WebServiceModule[] = readonly WebServiceModule[],
+  Uses extends readonly ServiceModule[] = readonly ServiceModule[],
 > {
   readonly path: Path
   readonly title: string
-  /** props 与 path / search / loader 共用泛型；内联箭头靠上下文类型，单独声明的组件标注 `WebRouteComponentProps` */
-  readonly component: WebRouteComponent<Path, Search, Data>
+  /** props 与 path / search / loader 共用泛型；内联箭头靠上下文类型，单独声明的组件标注 `RouteComponentProps` */
+  readonly component: RouteComponent<Path, Search, Data>
   /** 带 children 即布局：组件接收 children，自己决定包在哪（5.3） */
   readonly children?: Children
-  readonly meta?: WebRouteMeta
-  readonly head?: WebRouteHead
-  readonly loader?: WebRouteLoader<Uses, Data, RouteParams<Path>, Search>
-  readonly search?: WebSearchSchema<Search>
+  readonly meta?: RouteMeta
+  readonly head?: RouteHead
+  readonly loader?: RouteLoader<Uses, Data, RouteParams<Path>, Search>
+  readonly search?: SearchSchema<Search>
   readonly loading?: ReactNode
-  readonly error?: WebRouteErrorComponent
-  readonly notFound?: WebRouteNotFoundComponent
+  readonly error?: RouteErrorComponent
+  readonly notFound?: RouteNotFoundComponent
 }
 
-export interface WebGroupRouteInput<
+export interface AppGroupRouteInput<
   Path extends string = string,
-  Children extends readonly WebAppRoute[] = readonly WebAppRoute[],
-  Search = DefaultSearch,
+  Children extends readonly AppRoute[] = readonly AppRoute[],
+  Search = SearchRecord,
   Data = undefined,
-  Uses extends readonly WebServiceModule[] = readonly WebServiceModule[],
+  Uses extends readonly ServiceModule[] = readonly ServiceModule[],
 > {
   readonly path: Path
   readonly title?: string
   readonly component?: never
-  readonly meta?: WebRouteMeta
-  readonly head?: WebRouteHead
-  readonly loader?: WebRouteLoader<Uses, Data, RouteParams<Path>, Search>
+  readonly meta?: RouteMeta
+  readonly head?: RouteHead
+  readonly loader?: RouteLoader<Uses, Data, RouteParams<Path>, Search>
   readonly children: Children
-  readonly search?: WebSearchSchema<Search>
-  readonly error?: WebRouteErrorComponent
-  readonly notFound?: WebRouteNotFoundComponent
+  readonly search?: SearchSchema<Search>
+  readonly error?: RouteErrorComponent
+  readonly notFound?: RouteNotFoundComponent
 }
 
-export interface WebRedirectRouteInput<Path extends string = string> {
+export interface AppRedirectRouteInput<Path extends string = string> {
   readonly path: Path
   readonly title: string
-  readonly redirect: WebRouteRedirect<RouteParams<Path>, unknown>
-  readonly meta?: WebRouteMeta
-  readonly head?: WebRouteHead
-  readonly error?: WebRouteErrorComponent
-  readonly notFound?: WebRouteNotFoundComponent
+  readonly redirect: RouteRedirect<RouteParams<Path>, unknown>
+  readonly meta?: RouteMeta
+  readonly head?: RouteHead
+  readonly error?: RouteErrorComponent
+  readonly notFound?: RouteNotFoundComponent
 }
 
 /** 页面：有自己组件的路由；带 children 时就是布局 */
 export function defineRoute<
   const Path extends string,
-  const Children extends readonly WebAppRoute[] = [],
-  Search = DefaultSearch,
+  const Children extends readonly AppRoute[] = [],
+  Search = SearchRecord,
   Data = undefined,
-  const Uses extends readonly WebServiceModule[] = readonly WebServiceModule[],
+  const Uses extends readonly ServiceModule[] = readonly ServiceModule[],
 >(
-  definition: WebPageRouteInput<Path, Children, Search, Data, Uses>,
-): WebAppPageRoute<Path, Children, Search, Data, Uses>
+  definition: AppPageRouteInput<Path, Children, Search, Data, Uses>,
+): AppPageRoute<Path, Children, Search, Data, Uses>
 
 /** 页面：React.lazy / memo / forwardRef 等组件对象 */
 export function defineRoute<
   const Path extends string,
-  const Children extends readonly WebAppRoute[] = [],
-  Search = DefaultSearch,
+  const Children extends readonly AppRoute[] = [],
+  Search = SearchRecord,
   Data = undefined,
-  const Uses extends readonly WebServiceModule[] = readonly WebServiceModule[],
+  const Uses extends readonly ServiceModule[] = readonly ServiceModule[],
 >(
-  definition: WebExoticPageRouteInput<Path, Children, Search, Data, Uses>,
-): WebAppPageRoute<Path, Children, Search, Data, Uses>
+  definition: AppExoticPageRouteInput<Path, Children, Search, Data, Uses>,
+): AppPageRoute<Path, Children, Search, Data, Uses>
 
 /** 纯分组：没有自己的视图，只把 children 渲染下去 */
 export function defineRoute<
   const Path extends string,
-  const Children extends readonly WebAppRoute[],
-  Search = DefaultSearch,
+  const Children extends readonly AppRoute[],
+  Search = SearchRecord,
   Data = undefined,
-  const Uses extends readonly WebServiceModule[] = readonly WebServiceModule[],
+  const Uses extends readonly ServiceModule[] = readonly ServiceModule[],
 >(
-  definition: WebGroupRouteInput<Path, Children, Search, Data, Uses>,
-): WebAppGroupRoute<Path, Children, Search, Data, Uses>
+  definition: AppGroupRouteInput<Path, Children, Search, Data, Uses>,
+): AppGroupRoute<Path, Children, Search, Data, Uses>
 
 export function defineRoute<const Path extends string>(
-  definition: WebRedirectRouteInput<Path>,
-): WebAppRedirectRoute<Path>
+  definition: AppRedirectRouteInput<Path>,
+): AppRedirectRoute<Path>
 ```
 
 路由树就是 `defineRoute` 返回值的普通数组，没有额外的 `defineRoutes` 包装：
@@ -424,11 +428,11 @@ export const routes = [
   }),
 ]
 
-const app = defineWeb(browserPlatform, { routes })
+const app = defineApp({ layers: { routes } })
 ```
 
-每个 `defineRoute` 的返回值都带着自己的字面量与泛型；`defineWeb` / `planRoutes` 按
-`readonly WebAppRoute[]` 接收，`RouteEntries` 从元素类型推导，不需要再保留外层元组。
+每个 `defineRoute` 的返回值都带着自己的字面量与泛型；`defineApp` 与内部路由规划器按
+`readonly AppRoute[]` 接收，`RouteEntries` 从元素类型推导，不需要再保留外层元组。
 
 类型推导的边界：
 
@@ -436,11 +440,11 @@ const app = defineWeb(browserPlatform, { routes })
   `RouteParams<'/:locale?'>` 得到 `{ locale?: string }`。节点只消费这份自己的参数；
   祖先参数不合并，需要时由父级组件通过 React Context 提供（5.3 / 5.13.4）。
 - `Search` 由本节点 `search` 的泛型推导；没有声明时默认是
-  `Record<string, string | string[]>`（`DefaultSearch`），不继承父级。
+  `Record<string, string | string[]>`（`SearchRecord`），不继承父级。
 - `Data` 由本节点 `loader` 的返回类型推导；没有声明时是 `undefined`，不沿用祖先结果。
   组件的 `data` prop 只取本节点的 `RouteDataOf`（5.13.5）。
 - `component` 的 props 与本节点的 `path` / `search` / `loader` 共用同一组泛型：内联箭头
-  直接得到上下文类型，单独声明或懒加载的组件可以标注 `WebRouteComponentProps`；两边不
+  直接得到上下文类型，单独声明或懒加载的组件可以标注 `RouteComponentProps`；两边不
   一致时在 `component` 处报错（5.13.4）。有 `children` 时组件接收 `children`，自己决定
   包在哪。内核的类型边界停在 route，组件不是模块，也没有模块生命周期。
 - `meta` 是声明式的策略数据，不承载函数；应用级守卫读取它（5.4），页面也能通过
@@ -522,53 +526,31 @@ const manageRoute = defineRoute({
    `path`（5.13），完整参数只给应用级守卫 / shell。
 7. `search` 不参与匹配，只参与解析。
 
-匹配结果：
+运行期向应用暴露的是只读匹配视图：
 
 ```ts
-export type WebRouteMatch = WebRoutePageMatch | WebRouteRedirectMatch
-
-export interface WebRoutePageMatch {
-  readonly kind: 'page'
-  /** 规范化后的实际 URL path；通配段的具体值也在这里 */
+export interface RouteMatchView {
   readonly path: string
-  /** 命中的路由模式（fullPath），如 '/manage/users/detail'；类型判别用它 */
-  readonly pattern: string
-  readonly chain: readonly WebAppRoute[]  // 根 → 叶
-  readonly leaf: WebAppPageRoute
-  /** 链上 meta 合并结果，同名键就近覆盖 */
-  readonly meta: Readonly<WebRouteMeta>
-  /** 完整 URL 参数，供守卫 / shell 读取；视图组件 / loader 只拿本节点自己的（5.13） */
+  readonly chain: readonly AppRoute[]
+  /** 根 → 叶子的完整路径与展示元数据 */
+  readonly trail: readonly RouteMatchTrailEntry[]
+  readonly head?: RouteHead
+  readonly meta: Readonly<RouteMeta>
+  readonly access?: Access
+  /** 完整 URL 参数；视图组件 / loader 只拿本节点自己的（5.13） */
   readonly params: Readonly<Record<string, string | undefined>>
-  /** 原始 query；不经过叶子 schema，供面包屑等应用级消费者保留跨页上下文 */
-  readonly rawSearch: WebSearchInput
-  /** 当前叶子自己声明的 search；不合并父级 */
+  /** 原始 query；不经过叶子 schema */
+  readonly rawSearch: SearchInput
+  /** 当前叶子自己声明的 search；解析失败时为 undefined */
   readonly search: unknown
-  /** 当前叶子自己的 loader 结果；没有声明时为 undefined */
-  readonly data: unknown
+  /** 叶子 search 解析失败时的错误；解析成功时不存在 */
+  readonly searchError?: unknown
   /** 锚点，已解码且不含 `#`；没有时是 '' */
   readonly hash: string
 }
 
-export interface WebRouteRedirectMatch {
-  readonly kind: 'redirect'
-  /** 规范化后的实际 URL path */
-  readonly path: string
-  /** 命中的路由模式（fullPath） */
-  readonly pattern: string
-  readonly chain: readonly WebAppRoute[]
-  readonly leaf: WebAppRedirectRoute
-  readonly meta: Readonly<WebRouteMeta>
-  /** 完整 URL 参数，供应用级匹配消费者读取 */
-  readonly params: Readonly<Record<string, string | undefined>>
-  /** 原始 query；不经过链上 search schema */
-  readonly rawSearch: WebSearchInput
-  /** 原始 query；重定向节点不声明 search */
-  readonly search: Readonly<Record<string, string | string[]>>
-  readonly hash: string
-}
-
 /** 导航摘要：只含无需参数即可导航的叶子，供 shell 的导航使用 */
-export interface WebRouteSummary {
+export interface RouteSummary {
   readonly path: string
   readonly title: string
 }
@@ -584,7 +566,7 @@ export interface WebRouteSummary {
 
 ### 5.3 嵌套渲染与状态保留
 
-每个路由节点最多有一个组件（`WebRouteComponent`），**不向业务引入 `Outlet`**（引擎内部
+每个路由节点最多有一个组件（`RouteComponent`），**不向业务引入 `Outlet`**（引擎内部
 映射成 `Outlet`，见 5.12）。有子路由的组件接收 `children`，自己决定把它放在哪：
 `({ children }) => <aside /><main>{children}</main>` 就是 Outlet 的全部语义。
 
@@ -629,7 +611,7 @@ defineRoute({
 3. 最后套上应用 shell，得到（由外向内阅读）：
 
 ```
-<Shell>                              // 应用外壳，来自 defineWeb
+<Shell>                              // 应用外壳，来自 defineApp
   <LocaleView>                       // chain[0].component
     <DashboardView>                  // chain[1].component
       <PageErrorBoundary key="/zh-CN/manage/global-variables">
@@ -654,7 +636,7 @@ defineRoute({
 const ProjectContext = createContext<{ projectId: string } | null>(null)
 
 /** 父节点：props 里的 projectId 就是它自己路径上的参数 */
-export function ProjectView({ projectId, children }: WebRouteComponentProps<'/projects/:projectId'>): ReactElement {
+export function ProjectView({ projectId, children }: RouteComponentProps<'/projects/:projectId'>): ReactElement {
   return (
     <ProjectContext.Provider value={{ projectId }}>
       {children}
@@ -663,7 +645,7 @@ export function ProjectView({ projectId, children }: WebRouteComponentProps<'/pr
 }
 
 /** 子节点：id 是自己的；projectId 来自父节点的 Context */
-export function RecordsPage({ id }: WebRouteComponentProps<'records/:id'>): ReactElement {
+export function RecordsPage({ id }: RouteComponentProps<'records/:id'>): ReactElement {
   const { projectId } = useProjectContext()
   return <RecordsList projectId={projectId} id={id} />
 }
@@ -726,7 +708,7 @@ React 按「位置 + 组件类型」复用实例；元素树只由声明链决�
 
 ### 5.4 守卫
 
-守卫是**应用级**的，像 server 的 plugin：在 `defineWeb` 注册一次，每次导航按注册
+守卫是**应用级**的，像 server 的 plugin：在 `defineApp` 注册一次，每次导航按注册
 顺序执行，读取匹配结果和节点 `meta` 决定是否放行。路由节点上不再挂守卫函数，
 只保留声明式的 `meta`。
 
@@ -736,13 +718,13 @@ React 按「位置 + 组件类型」复用实例；元素树只由声明链决�
 search / data，也不依赖 React Context（5.13.5）。
 
 ```ts
-export interface WebRouteMeta {
+export interface RouteMeta {
   /** 业务自定义策略数据；root → leaf 合并，同名键就近覆盖 */
 }
 
 // 业务可以在自己的模块里扩展 meta 字段：
 // declare module '@taicode/common-web/core' {
-//   interface WebRouteMeta { readonly feature?: string }
+//   interface RouteMeta { readonly feature?: string }
 // }
 
 // 权限不是 meta：路由用一等字段 access 声明
@@ -751,7 +733,7 @@ export interface WebRouteMeta {
 // access: ['authenticated', 'notice:sendNotice']   // AND
 // access: { anyOf: ['notice:read', 'notice:write'] } // OR
 
-export type WebGuardResult =
+export type GuardResult =
   | void
   | string
   | {
@@ -761,45 +743,45 @@ export type WebGuardResult =
       readonly replace?: boolean
     }
 
-export interface WebGuardContext<Uses extends readonly WebServiceModule[] = []> {
+export interface GuardContext<Uses extends readonly ServiceModule[] = []> {
   /** 即将进入的叶子页面：path / params / search / hash / meta / access 都在这里 */
-  readonly match: WebRoutePageMatch
-  readonly services: WebViewOf<Uses, 'service'>
+  readonly match: RouteGuardMatch
+  readonly services: ViewOf<Uses, 'service'>
   /** 仅 SSR 时存在；鉴权读 cookie，不读 localStorage */
-  readonly request?: WebRequestContext
+  readonly request?: RequestContext
   readonly signal: AbortSignal
 }
 
-export interface WebRequestContext {
+export interface RequestContext {
   readonly url: URL
   readonly headers: Readonly<Record<string, string | undefined>>
   readonly cookies: Readonly<Record<string, string | undefined>>
   readonly signal: AbortSignal
 }
 
-export interface WebAuthState<User = unknown> {
+export interface AuthState<User = unknown> {
   readonly ready: boolean
   readonly loading: boolean
   readonly user: User | null
   readonly authenticated: boolean
 }
 
-export interface WebSigninTicket {
+export interface SigninTicket {
   readonly ticket: string
   readonly signinUrl: string
   readonly expiredTime: string | Date
 }
 
-export interface WebSigninCheck {
+export interface SigninCheckResult {
   readonly status: 'Pending' | 'Finished' | 'Expired' | 'Cancelled'
   readonly token?: string
 }
 
-export interface WebSigninState {
+export interface SigninState {
   readonly ready: boolean
   readonly dialogStatus: 'idle' | 'opening' | 'waiting' | 'success' | 'error' | 'cancelled' | 'expired'
-  readonly ticket: WebSigninTicket | null
-  readonly check: WebSigninCheck | null
+  readonly ticket: SigninTicket | null
+  readonly check: SigninCheckResult | null
   readonly errorMessage: string
   readonly pollCount: number
   readonly lastCheckedAt: number | null
@@ -807,7 +789,7 @@ export interface WebSigninState {
   readonly lastCheckError: string
 }
 
-export interface WebSigninService extends StateSource<WebSigninState> {
+export interface SigninService extends StateSource<SigninState> {
   readonly ready: boolean
   readonly signinUrl: string | null
   readonly isDialogOpen: boolean
@@ -817,7 +799,7 @@ export interface WebSigninService extends StateSource<WebSigninState> {
   cancel(): Promise<void>
 }
 
-export interface WebAuthService<User = unknown> extends StateSource<WebAuthState<User>> {
+export interface AuthService<User = unknown> extends StateSource<AuthState<User>> {
   readonly ready: boolean
   readonly loading: boolean
   readonly user: User | null
@@ -825,7 +807,7 @@ export interface WebAuthService<User = unknown> extends StateSource<WebAuthState
   /** 当前用户是否应看到管理后台入口；共享用户菜单只消费这个结果 */
   readonly hasManagePermission?: boolean
   /** 票据登录流程由 auth service 持有；不使用票据登录时可以为空 */
-  readonly signin?: WebSigninService | null
+  readonly signin?: SigninService | null
   /** 加载登录态与权限快照；默认复用 TTL 缓存与在途请求 */
   load(force?: boolean): Promise<void>
   /** 强制刷新登录态与权限快照 */
@@ -833,43 +815,43 @@ export interface WebAuthService<User = unknown> extends StateSource<WebAuthState
   /** 清空用户与权限，登录用户切换或退出时调用 */
   reset(): void
   /** 同步判断权限表达式；快照未就绪时只有 'public' 为真 */
-  allows(access: WebAccess): boolean
+  allows(access: Access): boolean
   /** 是否拥有任意一个规范化操作键（`service:operationId`） */
-  allowsAny(operations: readonly WebOperationKey[]): boolean
+  allowsAny(operations: readonly OperationKey[]): boolean
   /**
    * 统一处理登录态与权限：按需加载快照后返回决定。
    * 路由守卫、菜单和组件都消费这个接口，不各自解释 authenticated / allows。
    */
-  authorize(access: WebAccess): Promise<'allowed' | 'unauthenticated' | 'denied'>
+  authorize(access: Access): Promise<'allowed' | 'unauthenticated' | 'denied'>
 }
 
-export type WebAccess =
+export type Access =
   | 'public'
   | 'authenticated'
-  | WebOperationKey
-  | readonly WebAccess[]                     // AND
-  | { readonly anyOf: readonly WebAccess[] } // OR
+  | OperationKey
+  | readonly Access[]                     // AND
+  | { readonly anyOf: readonly Access[] } // OR
 
 /** 权限键必须同时包含 service 与 operationId */
-export type WebOperationKey = `${string}:${string}`
+export type OperationKey = `${string}:${string}`
 
-export type WebGuardFunction<Uses extends readonly WebServiceModule[] = []> =
-  (context: WebGuardContext<Uses>) => WebGuardResult | Promise<WebGuardResult>
+export type GuardFunction<Uses extends readonly ServiceModule[] = []> =
+  (context: GuardContext<Uses>) => GuardResult | Promise<GuardResult>
 
-export interface WebGuardDefinition<Uses extends readonly WebServiceModule[] = []> {
+export interface GuardDefinition<Uses extends readonly ServiceModule[] = []> {
   readonly uses: Uses
   /** SSR 时是否执行；默认 run。skip 只用于依赖浏览器的非鉴权逻辑 */
   readonly server?: 'run' | 'skip'
-  readonly run: WebGuardFunction<Uses>
+  readonly run: GuardFunction<Uses>
 }
 
-export type WebGuard = WebGuardFunction | WebGuardDefinition
+export type Guard = GuardFunction | GuardDefinition
 
-export function defineGuard<Uses extends readonly WebServiceModule[] = []>(definition: {
+export function defineGuard<Uses extends readonly ServiceModule[] = []>(definition: {
   readonly uses?: Uses
   readonly server?: 'run' | 'skip'
-  readonly run: WebGuardFunction<Uses>
-}): WebGuardDefinition<Uses>
+  readonly run: GuardFunction<Uses>
+}): GuardDefinition<Uses>
 ```
 
 注册与路由配置：
@@ -884,11 +866,15 @@ const validateLocale = defineGuard({
   },
 })
 
-// auth service 统一负责登录态、当前用户与接口权限
-const auth = defineService({
-  name: 'auth',
-  uses: [accountClient],
-  create: ({ clients }) => new AuthService({
+// auth/config.ts：普通配置对象，不经过 defineService
+export const auth = {
+  uses: [accountClient] as const,
+  onUnauthenticated: ({ match }) => ({
+    to: '/sign-in',
+    search: { redirect: match.path },
+  }),
+  onDenied: () => ({ to: '/forbidden' }),
+  create: ({ clients }) => new DefaultAuthService({
     loader: async () => {
       const [profile, permissions] = await Promise.all([
         getSelfUserProfile({ client: clients.account }),
@@ -920,46 +906,43 @@ const auth = defineService({
       }),
     },
   }),
-})
+} satisfies AuthConfig<[typeof accountClient]>
 
-export const app = defineWeb(browserPlatform, {
-  guards: [validateLocale],
-  services: [i18n, auth],
-  auth: {
-    service: auth,
-    onUnauthenticated: ({ match }) => ({
-      to: '/sign-in',
-      search: { redirect: match.path },
-    }),
-    onDenied: () => ({ to: '/forbidden' }),
+export const app = defineApp({
+  layers: {
+    clients: [accountClient],
+    guards: [validateLocale],
+    services: [i18n],
+    routes: [
+      defineRoute({
+        path: '/:locale?',
+        // 纯分组：locale 只由守卫消费，本身没有视图；index 子路由承载这条路径的页面
+        children: [
+          defineRoute({ path: '', title: '登录', component: loginPage }),
+          defineRoute({
+            path: 'manage',
+            title: '管理',
+            component: dashboardView,
+            access: 'authenticated',
+            children: [
+              defineRoute({
+                path: 'global-variables',
+                title: '全局变量',
+                component: globalVariablesPage,
+                access: 'global-variable:read',
+              }),
+            ],
+          }),
+        ],
+      }),
+    ],
   },
-  routes: [
-    defineRoute({
-      path: '/:locale?',
-      // 纯分组：locale 只由守卫消费，本身没有视图；index 子路由承载这条路径的页面
-      children: [
-        defineRoute({ path: '', title: '登录', component: loginPage }),
-        defineRoute({
-          path: 'manage',
-          title: '管理',
-          component: dashboardView,
-          access: 'authenticated',
-          children: [
-            defineRoute({
-              path: 'global-variables',
-              title: '全局变量',
-              component: globalVariablesPage,
-              access: 'global-variable:read',
-            }),
-          ],
-        }),
-      ],
-    }),
-  ],
+  config: { auth },
 })
 ```
 
-`defineWeb({ auth })` 接收一个实现 `WebAuthService` 契约的 auth service，把登录态、
+`config.auth` 是一份声明 `uses` / `create` / `init` / `dispose` 的普通配置，不接受
+`defineService` 产物；内核只在内部把它编译成固定名为 `auth` 的隐藏 service，把登录态、
 当前用户和接口权限一起提升为应用级上下文。内核启动时执行 `load()`，随后通过
 `useAuth<typeof app>()` 注入 shell、页面与全部后代组件；`useCore()` 不暴露 auth / errors
 这类内核运行态，组件只通过对应的标准 hook 消费。
@@ -974,7 +957,7 @@ Web 端沿用服务端的边界：登录、当前用户和权限不拆成几个 
 `SigninDialog`；票据申请、轮询、页面刷新恢复与弹窗状态都由 auth 域负责，登录成功后
 auth service 强制刷新用户和权限快照。业务外壳不得再渲染登录弹窗或包一层 Provider。
 
-管理后台入口同样收口在 auth service：`hasManagePermission` 是唯一判定，`AuthService`
+管理后台入口同样收口在 auth service：`hasManagePermission` 是唯一判定，`DefaultAuthService`
 默认实现为「权限快照中存在任意一个 `Allow` 且 `operationId` 含独立 `Any` 段的操作」，
 不按 service 过滤、不需要配置；业务只在需要补充非 `Any` 入口（例如权限目录、系统配置）
 时覆盖。`UserMenu` 已内置管理入口与 `useManageEntryVisible`，命中后在退出登录之前
@@ -982,13 +965,13 @@ auth service 强制刷新用户和权限快照。业务外壳不得再渲染登�
 组件，也不接收 icon / label /
 href 或业务菜单配置。
 
-权限键统一是 `service:operationId`（`WebOperationKey`），不能只凭 `operationId` 判断：
+权限键统一是 `service:operationId`（`OperationKey`），不能只凭 `operationId` 判断：
 不同服务可能定义同名操作。`hasManagePermission` 只用于“是否显示管理入口”的推断；
 接口、路由和按钮的精确授权仍使用 `allows()` / `authorize()` / `PermissionGuard` 与明确
 的操作键。
 
-common 的 `AuthService<User>` 是可选实现，业务也可以直接实现 `WebAuthService`。
-具体应用可以继承 `AuthService<User>` 增加 `signIn`、`signOut`、LDAP、OAuth 等方法；
+common 的 `DefaultAuthService<User>` 是可选实现，业务也可以直接实现 `AuthService`。
+具体应用可以继承 `DefaultAuthService<User>` 增加 `signIn`、`signOut`、LDAP、OAuth 等方法；
 `useAuth<typeof app>()` 会保留这些业务扩展方法，不会退化成通用契约。
 
 业务守卫按声明顺序先执行，内核随后自动处理路由 `access`：
@@ -1001,8 +984,9 @@ common 的 `AuthService<User>` 是可选实现，业务也可以直接实现 `We
 - `onUnauthenticated` / `onDenied` 只接收 `{ match, reason }`；需要 service 时在
   auth service 内部完成，回调只决定跳转，不拿 router、request 或完整守卫上下文
 - 内置页在布局出口内渲染，外壳与侧栏保留；被拦截页面的 loader 不会执行
-- 内置「需要登录」页在配置了 `auth.signin` 时自动拉起票据登录（`auth.autoSignin: false`
-  可关闭），登录成功后内核自动重试被拦截的路由；用户取消后不会反复弹出
+- 内置「需要登录」页在配置了 `auth.signin` 时自动拉起票据登录（
+  `config.auth.autoSignin: false` 可关闭），登录成功后内核自动重试被拦截的
+  路由；用户取消后不会反复弹出
 - 未声明 `access` 或 `access: 'public'` 视为不要求登录与权限
 - 路由链上的 `access` 按 AND 叠加：父级声明对全部子路由生效，没有关闭父级权限的逃生口
 
@@ -1078,6 +1062,8 @@ SSR 时守卫仍可从 `request` 读 cookie 与 header；客户端为 `undefined
 - `meta` 从根到叶合并，同名键就近覆盖；权限用独立的 `access` 字段，链上按 AND
   叠加，子路由不能关闭父级声明的权限。
 - 守卫结果由业务自己缓存；内核不缓存。缓存键至少包含用户与会话版本。
+- 配置了 `config.auth` 时，守卫上下文会拿到同一份 `auth` 实例；需要初始化、游客态或
+  入口分流时直接消费它，不要另建 session/account service 复制登录态。
 - 重定向链最多 10 跳，超过视为配置错误并进入 error 槽。
 - `defineGuard` 的 `uses` 由装配器并入路由层的依赖闭包；同一 service 只构造一次。
   只放鉴权、会话这类轻依赖。
@@ -1091,20 +1077,20 @@ SSR 时守卫仍可从 `request` 读 cookie 与 header；客户端为 `undefined
 ### 5.5 search
 
 query 用内核的 schema 定义，不把校验方式交给底层路由库。`defineSearch` 声明字段，
-内核同时得到 `parse` 与 `serialize`；需要完全自定义时仍可直接实现 `WebSearchSchema`。
+内核同时得到 `parse` 与 `serialize`；需要完全自定义时仍可直接实现 `SearchSchema`。
 
 ```ts
-export type WebSearchInput = Readonly<
+export type SearchInput = Readonly<
   Record<string, string | number | boolean | readonly string[] | null | undefined>
 >
 
-export interface WebSearchSchema<Search = Record<string, string | string[]>> {
+export interface SearchSchema<Search = Record<string, string | string[]>> {
   parse(input: URLSearchParams): Search
   /** 可选：navigate / Link 传入结构化 search 时用它序列化 */
-  serialize?(search: Search): WebSearchInput
+  serialize?(search: Search): SearchInput
 }
 
-export interface WebSearchField<T> {
+export interface SearchField<T> {
   readonly parse: (values: readonly string[]) => T
   readonly serialize: (value: T) => readonly string[]
   /** 缺省时允许 undefined；与 default 二选一 */
@@ -1123,7 +1109,7 @@ export const searchField: {
     readonly optional?: boolean
     readonly trim?: boolean
     readonly allowed?: readonly string[]
-  } = {}>(options?: Options): WebSearchField<FieldValue<string, Options>>
+  } = {}>(options?: Options): SearchField<FieldValue<string, Options>>
 
   number<Options extends {
     readonly default?: number
@@ -1131,34 +1117,34 @@ export const searchField: {
     readonly integer?: boolean
     readonly min?: number
     readonly max?: number
-  } = {}>(options?: Options): WebSearchField<FieldValue<number, Options>>
+  } = {}>(options?: Options): SearchField<FieldValue<number, Options>>
 
   boolean<Options extends {
     readonly default?: boolean
     readonly optional?: boolean
-  } = {}>(options?: Options): WebSearchField<FieldValue<boolean, Options>>
+  } = {}>(options?: Options): SearchField<FieldValue<boolean, Options>>
 
   enum<const Values extends readonly string[], Options extends {
     readonly default?: Values[number]
     readonly optional?: boolean
-  } = {}>(values: Values, options?: Options): WebSearchField<FieldValue<Values[number], Options>>
+  } = {}>(values: Values, options?: Options): SearchField<FieldValue<Values[number], Options>>
 
   list<T, Options extends {
     readonly default?: readonly T[]
     readonly optional?: boolean
-  } = {}>(field: WebSearchField<T>, options?: Options): WebSearchField<FieldValue<readonly T[], Options>>
+  } = {}>(field: SearchField<T>, options?: Options): SearchField<FieldValue<readonly T[], Options>>
 }
 
-export type SearchValueOf<Shape extends Record<string, WebSearchField<any>>> = {
-  [K in keyof Shape]: Shape[K] extends WebSearchField<infer T> ? T : never
+export type SearchValueOf<Shape extends Record<string, SearchField<any>>> = {
+  [K in keyof Shape]: Shape[K] extends SearchField<infer T> ? T : never
 }
 
 /** 异构字段表的存在类型；any 只留在这个内部别名里，公开签名不直接出现 */
-type AnySearchField = WebSearchField<any>
+type AnySearchField = SearchField<any>
 
 export function defineSearch<Shape extends Record<string, AnySearchField>>(
   fields: Shape,
-): WebSearchSchema<SearchValueOf<Shape>> & { readonly fields: Shape }
+): SearchSchema<SearchValueOf<Shape>> & { readonly fields: Shape }
 ```
 
 `SearchOf<typeof schema>` 取出解析结果类型。带 `default` 的字段推导为非可选类型；
@@ -1202,7 +1188,7 @@ type GlobalVariableSearch = SearchOf<typeof globalVariableSearch>
 - 解析结果是稳定引用：URL 不变时传给组件的 `search` 是同一个对象；返回的是当前节点
   自己的解析结果。
 - `search` 改变不会重新挂载页面，只更新 hooks 与守卫。
-- 需要 zod 等外部校验时，写一个薄适配实现 `WebSearchSchema` 即可；内核不绑定具体库。
+- 需要 zod 等外部校验时，写一个薄适配实现 `SearchSchema` 即可；内核不绑定具体库。
 - 引擎是 TanStack 时（5.12）：路由器级 `parseSearch` 先按 5.6 把 query 解析成通用
   record，路由的 `validateSearch` 再把 record 转成 `URLSearchParams` 交给 `schema.parse`；
   序列化仍在 `navigate` / `Link` 时由内核按 `schema.serialize` 生成，引擎只做管道。
@@ -1210,7 +1196,7 @@ type GlobalVariableSearch = SearchOf<typeof globalVariableSearch>
 更新 query 的常用写法：
 
 ```tsx
-function RecordsPage({ search }: WebRouteComponentProps<'/manage/records', { page: number }>): ReactElement {
+function RecordsPage({ search }: RouteComponentProps<'/manage/records', { page: number }>): ReactElement {
   const { router } = useCore()
 
   return (
@@ -1231,44 +1217,47 @@ navigate({ to: '/manage/events/detail', search: { eventId: event.id }, replace: 
 ```
 
 `preserveSearch` / `preserveParams` / `preserveHash` / `scroll` 仍是契约目标，尚未进入
-`WebNavigateOptions`（5.13.9）。
+`NavigateOptions`（5.13.9）。
 
 ### 5.6 URL 契约
 
 这一节是内核自己的契约，**不跟随底层路由库**。无论以后是否替换匹配/渲染实现，URL 的
 解析、序列化和 hook 行为都必须满足这里的约定，并由第 11 节的 URL 语义测试兜底。
 
+内核内部选项（不属于公共 API）：
+
 ```ts
-export interface WebRouterOptions {
-  readonly plan: readonly WebRoutePlanNode[]
+export interface RouterOptions {
+  readonly plan: readonly RoutePlanNode[]
   readonly services: Readonly<Record<string, unknown>>
   readonly env: object
-  readonly shell?: WebShell
-  readonly guards?: readonly WebGuardTask[]
+  readonly shell?: Shell
+  readonly guards?: readonly GuardTask[]
   /** 语言包声明；不传时 `t(key, fallback)` 直接返回代码里的兜底文案 */
-  readonly i18n?: WebI18nConfig
+  readonly i18n?: I18nConfig
   /** SSR / SSG：用内存 history 从该 URL 开始，不读浏览器地址栏；存在即服务端渲染 */
   readonly url?: string
   /** SSR / SSG：透传给守卫与 loader 的请求上下文 */
-  readonly request?: WebRequestContext
+  readonly request?: RequestContext
 }
 ```
 
-常规用法不直接调 `createWebRouter`，而是通过应用入口：浏览器用 `mountWebApp(app, {
-container, env })`，SSR / SSG 用 `renderWeb(app, { url, env, headers? })`（8.4）。
+常规用法不直接调 `createRouterRuntime`，而是通过应用入口：浏览器用
+`mountApp(app, platform, { container, env })`，SSR / SSG 用
+`renderApp(app, platform, { url, env, headers? })`（8.4）。
 
-**当前实现**：浏览器地址策略固定为 history，`defineWeb` 不提供配置项；SSR / SSG
+**当前实现**：浏览器地址策略固定为 history，`defineApp` 不提供配置项；SSR / SSG
 一律用内存 history，从调用方给的 URL 开始。两种入口暴露同一套 `router` /
 `useRoutePath` / `useRouteMatch` API：
 
 | 入口 | 地址栏形态 | 监听 |
 | --- | --- | --- |
 | 浏览器 | `/manage/users?page=2#profile` | `popstate` |
-| SSR / SSG（memory） | 无地址栏，URL 由 `renderWeb` 的 `url` 决定 | 无 |
+| SSR / SSG（memory） | 无地址栏，URL 由 `renderApp` 的 `url` 决定 | 无 |
 
 - 线上地址不带 `#`，宿主必须提供 SPA fallback（把未命中的路径回落到入口 HTML）。
 - `basename`、`scrollRestoration`、`focusOnNavigate` 仍是契约目标，**尚未进入
-  `WebRouterOptions`**（P2）。
+  `RouterOptions`**（P2）。
 - URL 规范化：去掉末尾 `/`、路径逐段解码一次、query 保持原始顺序。
 - 同一入口只挂一个监听器，router 实例注册/注销，HMR 重建不会累积监听。
 
@@ -1293,7 +1282,7 @@ container, env })`，SSR / SSG 用 `renderWeb(app, { url, env, headers? })`（8.
 ### 5.7 导航、Link、滚动与焦点
 
 ```ts
-export interface WebHrefOptions {
+export interface HrefOptions {
   /** 填充 `path` 里的 `:name` 占位；缺必填段抛错，缺 `:name?` 段整段省略 */
   readonly params?: Readonly<Record<string, string | number | undefined>>
   /** 结构化 search；目标节点声明了 schema 时交给它的 serialize */
@@ -1302,7 +1291,7 @@ export interface WebHrefOptions {
   readonly hash?: string
 }
 
-export interface WebNavigateOptions extends WebHrefOptions {
+export interface NavigateOptions extends HrefOptions {
   /** `true` 时替换当前历史记录，不压栈 */
   readonly replace?: boolean
 }
@@ -1338,15 +1327,15 @@ Web 信息架构约束：
 ### 5.8 Hooks 与类型
 
 ```ts
-export interface WebRouter {
-  readonly routes: readonly WebRouteSummary[]
+export interface Router {
+  readonly routes: readonly RouteSummary[]
   /** 规范化后的路由 pathname，不含 query / 锚点 */
   current(): string
   /** 当前匹配；未命中时 undefined。同一 URL 下引用稳定 */
-  match(): WebRouteMatchView | undefined
+  match(): RouteMatchView | undefined
   subscribe(listener: () => void): () => void
-  href(path: string, options?: WebHrefOptions): string
-  navigate(path: string, options?: WebNavigateOptions): void
+  href(path: string, options?: HrefOptions): string
+  navigate(path: string, options?: NavigateOptions): void
   back(): void
   forward(): void
 }
@@ -1354,13 +1343,13 @@ export interface WebRouter {
 
 | Hook | 返回 | 说明 |
 | --- | --- | --- |
-| `useCore<typeof app>()` | `WebCore<App>` | `env` / `router` / `services` / `toaster`；不订阅 location |
+| `useCore<typeof app>()` | `Core<App>` | `env` / `router` / `services` / `toaster`；不订阅 location |
 | `useRoutePath()` | `string` | 当前 pathname，不含 query / 锚点；随导航更新 |
-| `useRouteMatch()` | `WebRouteMatchOf<Routes> \| undefined` | 当前匹配；含 `chain` / `params` / `rawSearch` / `search` / `meta` / `hash`，类型化联合见 5.13.6 |
+| `useRouteMatch()` | `RouteMatchOf<Routes> \| undefined` | 当前匹配；含 `chain` / `params` / `rawSearch` / `search` / `meta` / `hash`，类型化联合见 5.13.6 |
 | `useRouteMatch().params` | `Record<string, string \| undefined>` | 应用级完整 URL 参数；shell / guard 用 |
 
 程序化导航优先用 `useNavigate<typeof routes>()`，组件里的链接用 `<Link>`；需要原始
-`router` 时走 `useCore().router`，`href` / `navigate` 的运行时形状见 5.7。`WebRouter`
+`router` 时走 `useCore().router`，`href` / `navigate` 的运行时形状见 5.7。`Router`
 本身不携带 `Routes` 泛型，类型化入口是 `Link` / `useNavigate`（5.13.6）。
 
 `router.match()` 与 `useRouteMatch()` 在同一 URL 下返回稳定引用（可直接作为
@@ -1372,13 +1361,13 @@ export interface WebRouter {
 | 来源 | 内容 |
 | --- | --- |
 | `props.params` | 本节点 `path` 推导出的参数；祖先参数不合并 |
-| `props.search` | 本节点 `search` 的解析结果；没有声明时是 `DefaultSearch` |
+| `props.search` | 本节点 `search` 的解析结果；没有声明时是 `SearchRecord` |
 | `props.data` | 本节点 `loader` 的结果；没有声明时为 `undefined` |
 | `props.children` | 有子路由时的路由出口 |
 | `useCore<typeof app>()` | 应用级 `env` / `router`，以及按登记名索引的 `services`；页面只消费 service |
 
 ```tsx
-export function UserPage({ params, search, data }: WebRouteComponentProps<
+export function UserPage({ params, search, data }: RouteComponentProps<
   '/manage/users/detail',
   { userId: string; page: number },
   { user: User }
@@ -1402,7 +1391,7 @@ export function UserPage({ params, search, data }: WebRouteComponentProps<
   `RoutePagePath<Routes>` 是其中带 `component` 的部分；一个节点一条路径，不存在分组与
   index 页面共用同一路径的情况。
 - `SearchOf<Schema>`：由 `defineSearch` 的返回值取出解析结果类型。
-- `WebRouteComponentProps<Path, Search, Data>`：路由组件 props；单独声明的组件用它可以
+- `RouteComponentProps<Path, Search, Data>`：路由组件 props；单独声明的组件用它可以
   拿到与节点一致的参数、search 与 loader 数据。
 
 业务组件只从 props 读自己节点的数据，没有「按路径取另一个节点的数据」的入口：谁定义，
@@ -1416,14 +1405,14 @@ export function UserPage({ params, search, data }: WebRouteComponentProps<
 i18n Provider 也由内核按默认值挂载。只有路由节点可以覆盖：
 
 ```ts
-export type WebRouteErrorComponent = ComponentType<{ error: unknown; reset: () => void }>
-export type WebRouteNotFoundComponent = ComponentType<{ path: string }>
+export type RouteErrorComponent = ComponentType<{ error: unknown; reset: () => void }>
+export type RouteNotFoundComponent = ComponentType<{ path: string }>
 
 defineRoute({ path: '/boss', component: Boss, loading: <RoutePending />, error: RouteError })
 ```
 
 - 叶子的 `loading`、链上的 `error` / `notFound` 覆盖内置兜底。
-- 主题 Provider 默认 `system`、存储键 `web-theme`；i18n 由 `defineWeb` 的 `i18n` 槽位
+- 主题 Provider 默认 `system`、存储键 `web-theme`；i18n 由 `defineApp({ config: { i18n } })`
   声明，Provider 由内核自动挂载，应用只调 hook（8.5）。
 - 未命中路径：找已匹配到的最深分组，用它的 `notFound`，否则用内核内置 404。
 - 错误：叶子的 `error` → 链上最近的 `error` → 内核内置兜底页。
@@ -1437,7 +1426,7 @@ defineRoute({ path: '/boss', component: Boss, loading: <RoutePending />, error: 
     `data-web-route-head` 标记，下次写入前先移除旧标记，不碰宿主的其它标签。
   - 未命中页面时清掉这些标记，并把标题恢复成内核接管前的值（模块加载时取到的
     `document.title`）。
-  - 服务端：`renderWeb` 返回合并后的 `head`（结构相同），由宿主拼进 HTML（8.4）。
+  - 服务端：`renderApp` 返回合并后的 `head`（结构相同），由宿主拼进 HTML（8.4）。
   - 页面不要在组件里写 `document.title`；需要随数据变化的标题走路由 `loader`，
     或在 shell 里读 `useRouteMatch()`。
 
@@ -1463,12 +1452,11 @@ defineRoute({ path: '/boss', component: Boss, loading: <RoutePending />, error: 
 闪一下（`packages/demo/source/hmr-flash.ts`）。没有 DOM 改动的热更新（例如只改
 service）不闪；整屏级别的改动只勾边不铺满。
 
-### 5.11 兼容性
+### 5.11 契约稳定性边界
 
-- 现有扁平路由（绝对路径、无 children）继续有效：每个节点都是合法的顶层节点，
-  只是把 `page` 改成 `component`。
-- `WebRouter` 保留 `current(): string`，新增 `match()` / `back()` / `forward()`；
-  `RouterView` 用 `match()` 做快照，现有 shell 读取 `current()` 的代码不需要改。
+- 扁平路由（绝对路径、无 children）是合法的顶层路由形态，不另设兼容分支。
+- `Router` 提供 `current(): string`、`match()`、`back()` / `forward()`；`RouterView`
+  用 `match()` 做快照，shell 可以从 `current()` 读取规范化 pathname。
 - `current()` 只返回规范化后的路由 pathname（不含 query / 锚点，取自
   `location.pathname` 并去掉 basename），因此可以直接和静态路由的 `route.path` 比较；
   完整定位（params / search / hash）从 `match()` 取。
@@ -1477,7 +1465,9 @@ service）不闪；整屏级别的改动只勾边不铺满。
   通配段的叶子不出现。
 - 匹配与渲染由 `@tanstack/react-router` 承担（5.12）；对外只暴露内核的 route / link
   类型，不导出引擎类型。5.6 的 URL 契约与 hooks 签名不随引擎升级变化。
-- 现有 `mountWebApp` / `startWebApp` / `defineWebShell` 的调用方式不变，只增加可选字段。
+- `defineApp` 只定义应用；平台由 `startApp(app, platform, options)` /
+  `mountApp(app, platform, options)` / `renderApp(app, platform, options)` 显式注入。
+- shell 是普通 React 组件，直接消费 `useCore()`；没有独立的声明类型或配置工厂。
 
 ### 5.12 引擎：TanStack Router
 
@@ -1528,7 +1518,7 @@ service）不闪；整屏级别的改动只勾边不铺满。
 `GuardGate` 不再存在。等待守卫 / loader 时引擎在命中位置渲染 `pendingComponent`，
 `defaultPendingMs` 保持 1000ms，因此快速的 query-only 重跑不会闪 loading。
 
-**SSR / SSG**：内核用 `renderWeb`（8.4）按 URL 建立内存 history 并完成首次加载，
+**SSR / SSG**：内核用 `renderApp`（8.4）按 URL 建立内存 history 并完成首次加载，
 渲染出 HTML 与 `head`；不引入 `createRequestHandler` / `RouterClient` / Start。客户端
 注水与 loader / service 脱水属后续能力。
 
@@ -1548,18 +1538,18 @@ Context（5.3）或完整的 `path`。
 
 | 能力 | 现状 |
 | --- | --- |
-| 路由模型 | 已统一：`core/index.ts` 只导出 v2 `defineRoute` / `planRoutes`；v1 扁平模型已删除 |
+| 路由模型 | 已统一：`core/index.ts` 只公开 v2 `defineRoute`；v1 扁平模型已删除，`planRoutes` 仅作内核装配实现 |
 | 路径字面量 | `defineRoute` 用 `const Path` 保留；`RouteParams` / `RouteSearchOf` / `RouteDataOf` 都按字面量推导 |
-| 元组 | `defineRoute` 用 `const Children` 保留子树；顶层路由就是普通数组，元素类型自带字面量；`WebRoutePlanNode` 另存装配期算出的 fullPath 与链 |
-| 存储类型 | 树里存 `WebAppTreePageRoute` 等擦除形状（5.1），`defineRoute` 返回值仍带完整泛型 |
+| 元组 | `defineRoute` 用 `const Children` 保留子树；顶层路由就是普通数组，元素类型自带字面量；内部 `RoutePlanNode` 另存装配期算出的 fullPath 与链 |
+| 存储类型 | 树里存 `AppTreePageRoute` 等擦除形状（5.1），`defineRoute` 返回值仍带完整泛型 |
 | 视图与节点数据 | 节点组件按 `path` / `search` / `loader` 推导 props（`params` / `search` / `data` / `children`）；组件不是模块，没有 `uses` 或路径绑定；core 通过 `useCore()` 提供 |
 | loader 数据 | `loader` 的返回类型进入节点与 `RouteDataOf`；上下文参数、search 都有类型；结果不向子级继承 |
-| 导航 | `WebRouter.href` / `navigate(path, options)`；类型化 `Link` 与 `useNavigate<Routes>` 从路由树推导目标；`WebApp` 仍不携带 `Routes` |
+| 导航 | `Router.href` / `navigate(path, options)`；类型化 `Link` 与 `useNavigate<Routes>` 从路由树推导目标；`App` 仍不携带 `Routes` |
 | 模块取值 | `handle.get` 从模块推导返回值，取错类型编译期报错 |
-| env | `defineClient` 的 `Env` 推导到 `defineWeb` |
+| env | `defineClient` 的 `Env` 推导到 `defineApp` |
 | 单节点 search | `defineSearch` 的输出类型可从节点取（`RouteNodeSearchOf<Route>`） |
 
-剩余工作集中在 P1 / P2（5.13.9）：`WebApp` 透传 `Routes` 元组、guard meta 泛型、
+剩余工作集中在 P1 / P2（5.13.9）：`App` 透传 `Routes` 元组、guard meta 泛型、
 重复模块名类型检查与更严格的 tsconfig 选项。这些都不影响当前「节点只消费自己定义」的
 运行时语义。
 
@@ -1570,8 +1560,8 @@ Context（5.3）或完整的 `path`。
   → RouteEntries<Routes>     // 铺平：fullPath、节点自己的 params / search / data
   → RoutePath / RoutePagePath
   → RouteParamsOf / RouteTargetParamsOf / RouteSearchOf / RouteDataOf
-  → WebRouteComponentProps<Path, Search, Data>   // 节点组件的 props
-  → WebRouter / Link / useNavigate
+  → RouteComponentProps<Path, Search, Data>   // 节点组件的 props
+  → Router / Link / useNavigate
 ```
 
 `RouteEntries` 是唯一做递归的地方，其他工具类型都从它取；递归只用于拼 `fullPath`，
@@ -1589,38 +1579,38 @@ type LeafPath<Parent extends string, Child extends string> =
   : Parent extends '' ? `/${Child}`
   : `${Parent}/${Child}`
 
-/** 未注册具体路由树时的宽泛 entry，避免对 readonly WebAppRoute[] 无限递归 */
+/** 未注册具体路由树时的宽泛 entry，避免对 readonly AppRoute[] 无限递归 */
 type WideEntry =
   | {
       kind: 'page'
       fullPath: string
       ownParams: Record<string, string | undefined>
       targetParams: Record<string, string | undefined>
-      search: DefaultSearch
+      search: SearchRecord
       data: unknown
-      route: WebAppTreePageRoute
+      route: AppTreePageRoute
     }
   | {
       kind: 'redirect'
       fullPath: string
       ownParams: Record<string, string | undefined>
       targetParams: Record<string, string | undefined>
-      search: DefaultSearch
+      search: SearchRecord
       data: undefined
-      route: WebAppTreeRedirectRoute
+      route: AppTreeRedirectRoute
     }
   | {
       kind: 'group'
       fullPath: string
       ownParams: Record<string, string | undefined>
       targetParams: Record<string, string | undefined>
-      search: DefaultSearch
+      search: SearchRecord
       data: undefined
-      route: WebAppTreeGroupRoute
+      route: AppTreeGroupRoute
     }
 
 type EntryOf<Route, ParentPath extends string> =
-  Route extends WebAppPageRoute<infer Path, infer Children, infer Search, infer Data>
+  Route extends AppPageRoute<infer Path, infer Children, infer Search, infer Data>
     ? {
         kind: 'page'
         fullPath: LeafPath<ParentPath, Path>
@@ -1630,7 +1620,7 @@ type EntryOf<Route, ParentPath extends string> =
         data: Data
         route: Route
       } | RouteEntries<Children, LeafPath<ParentPath, Path>>
-    : Route extends WebAppGroupRoute<infer Path, infer Children, infer Search, infer Data>
+    : Route extends AppGroupRoute<infer Path, infer Children, infer Search, infer Data>
       ? {
           kind: 'group'
           fullPath: LeafPath<ParentPath, Path>
@@ -1640,63 +1630,63 @@ type EntryOf<Route, ParentPath extends string> =
           data: Data
           route: Route
         } | RouteEntries<Children, LeafPath<ParentPath, Path>>
-      : Route extends WebAppRedirectRoute<infer Path>
+      : Route extends AppRedirectRoute<infer Path>
         ? {
             kind: 'redirect'
             fullPath: LeafPath<ParentPath, Path>
             ownParams: RouteParams<Path>
             targetParams: RouteParams<LeafPath<ParentPath, Path>>
-            search: DefaultSearch
+            search: SearchRecord
             data: undefined
             route: Route
           }
         : never
 
 type RouteEntries<
-  Routes extends readonly WebAppRoute[],
+  Routes extends readonly AppRoute[],
   ParentPath extends string = '',
-> = readonly WebAppRoute[] extends Routes
+> = readonly AppRoute[] extends Routes
   ? WideEntry
   : EntryOf<Routes[number], ParentPath>
 
-type PageEntry<Routes extends readonly WebAppRoute[], Path extends string> =
+type PageEntry<Routes extends readonly AppRoute[], Path extends string> =
   Extract<RouteEntries<Routes>, { kind: 'page'; fullPath: Path }>
 
 /** 带 component 的节点路径：视图模块的 `path` 只能落在这里 */
-export type RoutePagePath<Routes extends readonly WebAppRoute[]> =
+export type RoutePagePath<Routes extends readonly AppRoute[]> =
   Extract<RouteEntries<Routes>, { kind: 'page' }>['fullPath']
 
-export type RoutePath<Routes extends readonly WebAppRoute[]> =
+export type RoutePath<Routes extends readonly AppRoute[]> =
   Extract<RouteEntries<Routes>, { kind: 'page' | 'redirect' }>['fullPath']
 
 export type RouteParamsOf<
-  Routes extends readonly WebAppRoute[],
+  Routes extends readonly AppRoute[],
   Path extends RoutePagePath<Routes>,
 > = PageEntry<Routes, Path> extends { ownParams: infer Params } ? Params : {}
 
 export type RouteTargetParamsOf<
-  Routes extends readonly WebAppRoute[],
+  Routes extends readonly AppRoute[],
   Path extends RoutePath<Routes>,
 > = Extract<RouteEntries<Routes>, { fullPath: Path }> extends { targetParams: infer Params }
   ? Params
   : {}
 
 export type RouteSearchOf<
-  Routes extends readonly WebAppRoute[],
+  Routes extends readonly AppRoute[],
   Path extends RoutePagePath<Routes>,
-> = PageEntry<Routes, Path> extends { search: infer Search } ? Search : DefaultSearch
+> = PageEntry<Routes, Path> extends { search: infer Search } ? Search : SearchRecord
 
 export type RouteDataOf<
-  Routes extends readonly WebAppRoute[],
+  Routes extends readonly AppRoute[],
   Path extends RoutePagePath<Routes>,
 > = PageEntry<Routes, Path> extends { data: infer Data } ? Data : undefined
 
 /**
  * 由节点 entry 得到组件 props 的形状。业务侧不需要自己算，
- * 直接用 `WebRouteComponentProps<Path, Search, Data>` 标注即可（5.13.4）。
+ * 直接用 `RouteComponentProps<Path, Search, Data>` 标注即可（5.13.4）。
  */
 export type RouteComponentPropsOf<
-  Routes extends readonly WebAppRoute[],
+  Routes extends readonly AppRoute[],
   Path extends RoutePagePath<Routes>,
 > = PageEntry<Routes, Path> extends {
   ownParams: infer Params
@@ -1715,7 +1705,7 @@ export type RouteComponentPropsOf<
 
 ```ts
 /** 应用级 match：params 是完整 URL 参数；search / data 是叶子自己的 */
-export type WebRouteMatchOf<Routes extends readonly WebAppRoute[]> =
+export type RouteMatchOf<Routes extends readonly AppRoute[]> =
   Extract<RouteEntries<Routes>, { kind: 'page' }> extends infer Entry
     ? Entry extends {
         readonly fullPath: infer Path extends string
@@ -1741,8 +1731,8 @@ export type WebRouteMatchOf<Routes extends readonly WebAppRoute[]> =
 /** 单个节点的 search 输出类型；树级入口用 RouteSearchOf<Routes, Path> */
 export type RouteNodeSearchOf<Route> =
   Route extends { readonly search?: infer Schema }
-    ? Schema extends WebSearchSchema<infer Search> ? Search : DefaultSearch
-    : DefaultSearch
+    ? Schema extends SearchSchema<infer Search> ? Search : SearchRecord
+    : SearchRecord
 ```
 
 约定：
@@ -1756,12 +1746,12 @@ export type RouteNodeSearchOf<Route> =
 - `RoutePath` 是导航目标（带 component 的节点与重定向）；`RoutePagePath` 是其中能绑定
   视图模块的路径，用于把模块 `path` 收窄成字面量联合。没有页面的分组不能作为导航目标，
   也不能承载视图模块。
-- `RouteSearchOf` / `RouteDataOf` 只看当前 entry；没有声明时分别是 `DefaultSearch` 与
+- `RouteSearchOf` / `RouteDataOf` 只看当前 entry；没有声明时分别是 `SearchRecord` 与
   `undefined`，不向上找。
-- `WebRouteMatchOf` 是应用级 match（shell / guard）：`params` 是完整 URL 参数，便于
+- `RouteMatchOf` 是应用级 match（shell / guard）：`params` 是完整 URL 参数，便于
   locale 与鉴权；节点组件的 `props.params` 仍只包含 `ownParams`。这条边界在 5.13.6
   与 5.4 再强调。
-- 重定向也进入 `RouteEntries`，但它的 `search` 是 `DefaultSearch`、`data` 是
+- 重定向也进入 `RouteEntries`，但它的 `search` 是 `SearchRecord`、`data` 是
   `undefined`；重定向函数拿到的是原始 query。
 - `RouteEntries` 对元组做 distributive 展开，递归深度等于路由树深度；路由数量不影响
   单条链的推导成本。类型测试里放一棵 30+ 节点的树守住编译时间。
@@ -1772,17 +1762,17 @@ export type RouteNodeSearchOf<Route> =
 
 5.1 的形状已经按此修订，关键点：
 
-- `WebAppPageRoute` 与 `WebAppGroupRoute` 的 `children` 都是泛型元组，`defineRoute`
+- `AppPageRoute` 与 `AppGroupRoute` 的 `children` 都是泛型元组，`defineRoute`
   两处重载都使用 `const Children`。
 - 两类节点的 `Search` / `Data` 都由 `search` / `loader` 推导；未声明时分别是
-  `DefaultSearch` 与 `undefined`，不用 `never` 哨兵，也不向上查找。
+  `SearchRecord` 与 `undefined`，不用 `never` 哨兵，也不向上查找。
 - 顶层路由就是 `defineRoute(...)` 的普通数组；每个元素自带字面量与泛型，不需要外层
-  包装。不要给数组标注 `readonly WebAppRoute[]`，那会把元素类型擦成基类。
-- 树里存擦除泛型后的 `WebAppTree*` 形状（5.1）；声明处由 `defineRoute` 返回精确类型，
+  包装。不要给数组标注 `readonly AppRoute[]`，那会把元素类型擦成基类。
+- 树里存擦除泛型后的 `AppTree*` 形状（5.1）；声明处由 `defineRoute` 返回精确类型，
   `RouteEntries` 从声明处推导。
-- `WebApp` / handle 目前不带 `Routes` 泛型，类型化导航留到 P1。
-- 公共入口只导出 v2：`defineRoute` / `planRoutes` 来自 `core/route.ts`；
-  v1 扁平路由与页面模型已删除，不存在兼容层。
+- `App` / handle 目前不带 `Routes` 泛型，类型化导航留到 P1。
+- 公共入口只导出 v2 的 `defineRoute` 与相关声明类型；`planRoutes`、计划节点和装配层类型
+  只供内核内部使用。v1 扁平路由与页面模型已删除，不存在兼容层。
 
 #### 5.13.4 内核只管理到 route
 
@@ -1794,14 +1784,14 @@ export type RouteNodeSearchOf<Route> =
 - 组件就是普通 React 组件（或 `React.lazy` / `memo` / `forwardRef` 对象），没有
   `create` / `init` / `dispose`，没有 `uses`，也没有自己的 `path`。
 - `defineRoute` 用同一组泛型同时约束 `path` / `search` / `loader` 与 `component`；
-  内联箭头直接得到上下文类型，单独声明的组件标注 `WebRouteComponentProps`。两边不一致
+  内联箭头直接得到上下文类型，单独声明的组件标注 `RouteComponentProps`。两边不一致
   时编译期在 `component` 处报错。
 - 有 `children` 的节点额外传入路由出口，布局不是独立类型。
 
 ```ts
-export interface WebRouteComponentProps<
+export interface RouteComponentProps<
   Path extends string,
-  Search = DefaultSearch,
+  Search = SearchRecord,
   Data = undefined,
 > {
   readonly params: Readonly<RouteParams<Path>>
@@ -1810,23 +1800,23 @@ export interface WebRouteComponentProps<
   readonly children?: ReactNode
 }
 
-export interface WebPageRouteInput<Path, Children, Search, Data, Uses> {
+export interface AppPageRouteInput<Path, Children, Search, Data, Uses> {
   readonly path: Path
   readonly title: string
-  readonly component: WebRouteComponent<Path, Search, Data>
-  readonly search?: WebSearchSchema<Search>
-  readonly loader?: WebRouteLoader<Uses, Data, RouteParams<Path>, Search>
+  readonly component: RouteComponent<Path, Search, Data>
+  readonly search?: SearchSchema<Search>
+  readonly loader?: RouteLoader<Uses, Data, RouteParams<Path>, Search>
   readonly children?: Children
   // meta / head / loading / error / notFound 同 5.1
 }
 ```
 
-单独声明的组件标注 `WebRouteComponentProps`，props 和节点的 `path` / `search` / `loader`
+单独声明的组件标注 `RouteComponentProps`，props 和节点的 `path` / `search` / `loader`
 共用同一组泛型：
 
 ```tsx
 // pages/records/page.tsx
-export function RecordsPage({ params, search, data }: WebRouteComponentProps<
+export function RecordsPage({ params, search, data }: RouteComponentProps<
   '/manage/records/detail',
   { recordId: string; page: number },
   { record: Record }
@@ -1870,21 +1860,27 @@ export function SharedLayoutPage({ children }: { readonly children?: ReactNode }
 逐层传，路由之下的任意组件都能直接取：
 
 ```ts
-export interface WebCore<App extends WebApp = WebApp> {
-  readonly env: WebAppEnv<App>
-  readonly router: WebRouter
-  readonly services: WebViewOf<WebAppServices<App>, 'service'>
-  readonly toaster: WebToast
+export interface Core<App extends App = App> {
+  readonly env: AppEnv<App>
+  readonly router: Router
+  readonly services: ViewOf<AppServices<App>, 'service'>
+  readonly toaster: ToastController
   readonly platform: Platform
 }
 
-export function useCore<App extends WebApp = WebApp>(): WebCore<App>
+export function useCore<App extends App = App>(): Core<App>
 ```
 
 ```tsx
-export const app = defineWeb(browserPlatform, { clients: [http], services: [recordsService], routes })
+export const app = defineApp({
+  layers: {
+    clients: [http],
+    services: [recordsService],
+    routes,
+  },
+})
 
-export function RecordsPage({ params, search }: WebRouteComponentProps<
+export function RecordsPage({ params, search }: RouteComponentProps<
   '/manage/records/detail',
   { recordId: string; page: number }
 >): ReactElement {
@@ -1894,11 +1890,11 @@ export function RecordsPage({ params, search }: WebRouteComponentProps<
 }
 ```
 
-`errors`、`auth`、`authAutoSignin` 等内核运行态不进入公共 `WebCore`：错误通过
+`errors`、`auth`、`authAutoSignin` 等内核运行态不进入公共 `Core`：错误通过
 `useAction` / `useErrorText` 消费，auth 通过 `useAuth()` / `usePermissions()` 消费，页面
 无法绕过标准边界直接触发错误 runtime 或自动登录开关。
 
-`services` 的键就是 `defineWeb` 的 `services` 槽位里登记的模块名，值类型由模块本身推导：
+`services` 的键就是 `defineApp({ layers: { services } })` 里登记的模块名，值类型由模块本身推导：
 页面不需要 import 模块对象，也不需要声明 `uses`。模块层对页面只开放 service；client 等
 其它层不通过 core 暴露。页面读取未登记的 service 在运行期得到 `undefined`。
 
@@ -1906,23 +1902,23 @@ export function RecordsPage({ params, search }: WebRouteComponentProps<
 页面或组件不会因为想要某个 service 而声明 `uses`。装配器与测试需要按模块身份取值时，
 仍可用 `handle.get(module)`。
 
-**为什么不会形成类型环**：`WebRouteComponentProps` 的泛型来自同一个 `defineRoute` 调用
-里的 `path` / `search` / `loader`，不反向引用路由树，也不从组件自身推导；`WebAppPageRoute`
+**为什么不会形成类型环**：`RouteComponentProps` 的泛型来自同一个 `defineRoute` 调用
+里的 `path` / `search` / `loader`，不反向引用路由树，也不从组件自身推导；`AppPageRoute`
 的 `component` 只是用这组泛型约束 props。类型单向流动，运行期没有额外绑定。
 
 #### 5.13.5 loader 数据
 
-`WebRouteLoader` 增加 `Data` 泛型，`loader` 的返回类型进入路由节点：
+`RouteLoader` 增加 `Data` 泛型，`loader` 的返回类型进入路由节点：
 
 ```ts
-export type WebRouteLoader<
-  Uses extends readonly WebServiceModule[] = readonly WebServiceModule[],
+export type RouteLoader<
+  Uses extends readonly ServiceModule[] = readonly ServiceModule[],
   Data = unknown,
   Params extends object = Record<string, string | undefined>,
-  Search = DefaultSearch,
+  Search = SearchRecord,
 > =
-  | WebRouteLoaderDefinition<Uses, Data, Params, Search>
-  | ((context: WebRouteLoaderContext<Uses, Params, Search>) => Data | Promise<Data>)
+  | RouteLoaderDefinition<Uses, Data, Params, Search>
+  | ((context: RouteLoaderContext<Uses, Params, Search>) => Data | Promise<Data>)
 ```
 
 - 页面 / 分组输入里的 `loader` 上下文用本节点的 `RouteParams<Path>` 与 `Search`，所以
@@ -1938,11 +1934,11 @@ export type WebRouteLoader<
 
 #### 5.13.6 导航、router 与 Link
 
-`WebRouter` 保持运行时最小形状（5.8），不携带 `Routes`；类型化入口是 `Link` 与
-`useNavigate`，二者都接收 `WebRouteTarget<Routes>`：
+`Router` 保持运行时最小形状（5.8），不携带 `Routes`；类型化入口是 `Link` 与
+`useNavigate`，二者都接收 `RouteTarget<Routes>`：
 
 ```ts
-export type WebRouteTarget<Routes extends readonly WebAppRoute[]> =
+export type RouteTarget<Routes extends readonly AppRoute[]> =
   RoutePath<Routes> extends infer Path extends string
     ? {
         readonly to: Path
@@ -1955,7 +1951,7 @@ export type WebRouteTarget<Routes extends readonly WebAppRoute[]> =
 
 - `RoutePath<Routes>`：可作为导航目标的路径模式联合（带 `component` 的节点与重定向）。
 - `RouteTargetParamsOf<Routes, Path>`：目标完整路径的全部参数。
-- `RouteSearchOf<Routes, Path>`：目标节点自己声明的 search；没有声明时 `DefaultSearch`。
+- `RouteSearchOf<Routes, Path>`：目标节点自己声明的 search；没有声明时 `SearchRecord`。
 - `TargetParamsField<Params>`：有必填段时 `params` 必填；全可选或没有参数时可以省略。
 - `RouteDataOf<Routes, Path>`：目标节点 loader 的返回类型；没有声明时 `undefined`。
 
@@ -1975,8 +1971,8 @@ function EventsPage(): ReactElement {
 }
 ```
 
-`WebApp` 还没有携带 `Routes` 泛型，所以页面要写 `useNavigate<typeof routes>()` /
-`Link<typeof routes>`；`WebApp` 透传 `Routes` 后可以省略（5.13.7、5.13.9）。
+`App` 还没有携带 `Routes` 泛型，所以页面要写 `useNavigate<typeof routes>()` /
+`Link<typeof routes>`；`App` 透传 `Routes` 后可以省略（5.13.7、5.13.9）。
 `preserveParams` / `preserveSearch` 等保留类选项尚未实现。
 
 节点组件不需要任何 route api：`params` / `search` / `data` 已经是 props（5.13.4），
@@ -1985,60 +1981,83 @@ function EventsPage(): ReactElement {
 #### 5.13.7 应用与模块装配
 
 ```ts
-export interface WebAppDefinition<
-  Clients extends readonly WebClientModule[] = readonly WebClientModule[],
-  Services extends readonly WebServiceModule[] = readonly WebServiceModule[],
-  I18n extends WebI18nConfig = WebI18nConfig,
-  Stores extends readonly WebStoreModule[] = readonly WebStoreModule[],
+export interface AppLayers<
+  Stores extends readonly StoreModule[] = readonly StoreModule[],
+  Clients extends readonly ClientModule[] = readonly ClientModule[],
+  Services extends readonly ServiceModule[] = readonly ServiceModule[],
 > {
   /** 持久化与本地缓存：页面需要的存储能力先落成 store，再由 service 组合 */
   readonly stores?: Stores
   readonly clients?: Clients
   readonly services?: Services
-  /** 路由树是 defineRoute 的普通数组；装配期折成 WebRoutePlanNode 计划并校验 */
-  readonly routes?: readonly WebAppRoute[]
-  readonly shell?: WebShellFactory
+  /** 路由树是 defineRoute 的普通数组；内部装配期折成计划并校验 */
+  readonly routes?: readonly AppRoute[]
   /** 应用级守卫，按注册顺序执行 */
-  readonly guards?: readonly WebGuard[]
-  /** 语言包声明：默认语言与按需加载的语言脚本 */
-  readonly i18n?: I18n
+  readonly guards?: readonly Guard[]
 }
 
-export function defineWeb<
-  const Clients extends readonly WebClientModule[] = [],
-  const Services extends readonly WebServiceModule[] = [],
-  const I18n extends WebI18nConfig = WebI18nConfig,
-  const Stores extends readonly WebStoreModule[] = [],
->(platform: Platform, definition: WebAppDefinition<Clients, Services, I18n, Stores>): WebApp<DefinitionEnv<Stores, Clients, Services>, Clients, Services, I18n, Stores>
+export interface AppConfig<
+  I18n extends I18nConfig = I18nConfig,
+  Auth extends AuthConfig | undefined = AuthConfig | undefined,
+> {
+  readonly auth?: Auth
+  readonly shell?: Shell
+  /** 语言包声明：默认语言与按需加载的语言脚本 */
+  readonly i18n?: I18n
+  readonly errors?: ErrorOptions
+}
+
+export interface AppDefinition<
+  Stores extends readonly StoreModule[] = readonly StoreModule[],
+  Clients extends readonly ClientModule[] = readonly ClientModule[],
+  Services extends readonly ServiceModule[] = readonly ServiceModule[],
+  I18n extends I18nConfig = I18nConfig,
+  Auth extends AuthConfig | undefined = AuthConfig | undefined,
+> {
+  readonly layers: AppLayers<Stores, Clients, Services>
+  readonly config?: AppConfig<I18n, Auth>
+}
+
+export function defineApp<
+  Stores extends readonly StoreModule[] = [],
+  Clients extends readonly ClientModule[] = [],
+  Services extends readonly ServiceModule[] = [],
+  I18n extends I18nConfig = I18nConfig,
+  Auth extends AuthConfig | undefined = undefined,
+>(definition: AppDefinition<Stores, Clients, Services, I18n, Auth>): App<DefinitionEnv<Stores, Clients, Services, Auth>, Stores, Clients, Services, I18n, Auth>
 ```
 
-- 第一个参数是宿主平台：浏览器传内置的 `browserPlatform`，SSR / 测试传 `createMemoryPlatform()`。
-  平台必须显式给出，内核不再在装配时兜底到浏览器实现；`WebApp.platform` 保留同一份实例。
+- `layers` 描述依赖层与入口，`config` 只描述 auth / shell / i18n / errors 这类跨层配置；应用定义
+  本身不持有平台或运行期状态。
+- 组合根遵循**分散声明、集中组装**：client / service / route 与 auth / i18n / errors / shell 分别由职责文件或目录导出，`app.ts` 逐项 import 后直接登记。不得另建导出整份 `layers` 或 `config` 的聚合模块；`config.auth` 等配置项是普通对象，不是 `defineXxxModule` 工厂产物。
+- 平台在执行入口显式注入：`startApp(app, platform, options)`、`mountApp(app, platform, options)`、
+  `renderApp(app, platform, options)`。同一个应用定义可以配 `browserPlatform` 跑在页面里，
+  也可以用 `createMemoryPlatform()` 做 SSR 或测试。
 
-- `WebApp<Env>` 保留 `Env` 幻影字段；应用定义本身不可变、无状态，每次装配都从它重新开始。
+- `App<Env>` 保留 `Env` 幻影字段；应用定义本身不可变、无状态，每次装配都从它重新开始。
 - 路由树每个元素的字面量与泛型保留在 `defineRoute` 的返回值上，`RouteEntries` 从
-  数组元素推导（节点组件的 props 类型就是这样来的）。`WebApp` / handle 目前不携带
-  `Routes` 泛型，`handle.router` 是宽泛的 `WebRouter`；类型化导航用
+  数组元素推导（节点组件的 props 类型就是这样来的）。`App` / handle 目前不携带
+  `Routes` 泛型，`handle.router` 是宽泛的 `Router`；类型化导航用
   `useNavigate<typeof routes>()` / `Link<typeof routes>`，透传 `Routes` 属于 P1（5.13.9）。
 - `handle.get` 从模块取值，而不是由调用方指定：
 
 ```ts
 type ModuleValue<Module> =
-  Module extends WebModule<WebLayer, string, infer Value, object> ? Value : never
+  Module extends Module<Layer, string, infer Value, object> ? Value : never
 
-get<Module extends WebModule>(module: Module): ModuleValue<Module>
+get<Module extends Module>(module: Module): ModuleValue<Module>
 ```
 
-- `Uses` 的 `WebViewOf`、`Env` 的 `UnionToIntersection` 已经可用，保持；
-  `WebModuleUses` 收窄为 `readonly WebModule[]`，不再用 `any`。
+- `Uses` 的 `ViewOf`、`Env` 的 `UnionToIntersection` 已经可用，保持；内部
+  `ModuleUses` 收窄为 `readonly Module[]`，不再用 `any`，但不从公共入口导出。
 - service 也能读 `env`（8.5 层表）后，`DefinitionEnv` 的合并来源从 `Stores / Clients`
   扩到 `Stores / Clients / Services`，`defineService` 的泛型与 `defineClient` 对齐
   （2026-11-28 已实现，`core/app.ts` 的 `ModuleEnv` 按 store / client / service 三层取并集）。
 - 重复模块名目前只在运行期覆盖；P2 加 `UniqueModuleNames<Modules>` 约束（类型级检查
-  放在 `defineWeb` / `defineWebShell` 入口，内部用 `never` 品牌报错，不增加运行期）。
-- `WebSearchField` 的 `any` 只保留在内部 `AnySearchField` 存在类型里；公开签名不出现
+  放在 `defineApp` 入口，内部用 `never` 品牌报错，不增加运行期）。
+- `SearchField` 的 `any` 只保留在内部 `AnySearchField` 存在类型里；公开签名不出现
   `any`。异构字段表用 `readonly AnySearchField[]`，`SearchValueOf` 仍从
-  `WebSearchField<infer T>` 推导。
+  `SearchField<infer T>` 推导。
 
 #### 5.13.8 类型测试与编译选项
 
@@ -2046,10 +2065,10 @@ get<Module extends WebModule>(module: Module): ModuleValue<Module>
   以及各模块测试对 `create` 上下文的推断）；`pnpm typecheck` 负责整体类型检查，
   `pnpm test:ci` 负责行为，两者都进 CI。
 - 已覆盖：`path` 字面量、`children` / `routes` 元组、`RouteParams` 只含当前节点
-  （必填与可选参数）、`RouteSearchOf<Routes, Path>` 取叶子声明且无声明时退回 `DefaultSearch`、
-  自定义 search 节点能放进同一棵树、`defineRoute` / `planRoutes` 的校验。
+  （必填与可选参数）、`RouteSearchOf<Routes, Path>` 取叶子声明且无声明时退回 `SearchRecord`、
+  自定义 search 节点能放进同一棵树、`defineRoute` 与内部路由规划的校验。
 - 待补：`handle.get` 的负例、重复模块名的类型级检查（随 P2 一起做）；`Link` /
-  `useNavigate` 的导航目标类型已由 `WebRouteTarget<Routes>` 约束。
+  `useNavigate` 的导航目标类型已由 `RouteTarget<Routes>` 约束。
 - `tsconfig` 仍是 `strict: true`；`noUncheckedIndexedAccess`、
   `exactOptionalPropertyTypes`、`noImplicitOverride` 等更严格选项尚未开启，等路由可选
   字段与导航类型稳定后单独一轮处理，避免与功能改动混在一起。
@@ -2058,8 +2077,8 @@ get<Module extends WebModule>(module: Module): ModuleValue<Module>
 
 | 优先级 | 内容 | 主要文件 | 状态 |
 | --- | --- | --- | --- |
-| P0 | 统一路由模型（page / group / redirect）；公共入口只导出 v2；`children` / `routes` 元组；`Data` 泛型；`RouteEntries` / `RoutePath` / `RoutePagePath` / `RouteParamsOf` / `RouteTargetParamsOf` / `RouteSearchOf` / `RouteDataOf`；`WebRouteComponentProps` 与节点 props 推导；`useCore` / `WebCore` | `core/route.ts`、`core/router.tsx`、`core/app.ts`、`core/index.ts`、`core/define.ts` | 已完成；`pnpm typecheck` / `test:ci` / demo 构建通过 |
-| P1 | `ready` 生命周期阶段（首次提交后执行、不阻塞，含失败上报）；类型化 `Link` / `useNavigate` / `href` / `navigate(path, options)`；`preserveParams` / `preserveSearch`；`WebApp` 透传 `Routes`；handle 的 `router` 类型 | `core/router.tsx`、`core/app.ts`、`core/define.ts`、`core/route.ts`、`core/navigation.tsx` | `ready`、类型化导航、`href` / `navigate` options 已完成；保留类导航选项与 `Routes` 透传未开始 |
+| P0 | 统一路由模型（page / group / redirect）；公共入口只导出 v2；`children` / `routes` 元组；`Data` 泛型；`RouteEntries` / `RoutePath` / `RoutePagePath` / `RouteParamsOf` / `RouteTargetParamsOf` / `RouteSearchOf` / `RouteDataOf`；`RouteComponentProps` 与节点 props 推导；`useCore` / `Core` | `core/route.ts`、`core/router.tsx`、`core/app.ts`、`core/index.ts`、`core/define.ts` | 已完成；`pnpm typecheck` / `test:ci` / demo 构建通过 |
+| P1 | `ready` 生命周期阶段（首次提交后执行、不阻塞，含失败上报）；类型化 `Link` / `useNavigate` / `href` / `navigate(path, options)`；`preserveParams` / `preserveSearch`；`App` 透传 `Routes`；handle 的 `router` 类型 | `core/router.tsx`、`core/app.ts`、`core/define.ts`、`core/route.ts`、`core/navigation.tsx` | `ready`、类型化导航、`href` / `navigate` options 已完成；保留类导航选项与 `Routes` 透传未开始 |
 | P2 | guard meta 泛型与类型化 `to`；重复模块名类型级检查；`noUncheckedIndexedAccess` / `exactOptionalPropertyTypes` | `core/app.ts`、`core/define.ts`、`tsconfig.json` | 部分：`handle.get` 已从模块推导；其余未开始 |
 
 ## 6. Service 与生命周期
@@ -2117,7 +2136,7 @@ export const todos = defineService({
 
 - 子类只写 `build()`（把内部状态折成快照），改完状态调用 `emit()`；订阅、快照缓存与
   `dispose` 由基类负责。
-- 要把别的状态源（如 `CacheApi`）并进来时，在构造函数里 `this.follow(source)`：来源变化
+- 要把别的状态源（如 `CachedApi`）并进来时，在构造函数里 `this.follow(source)`：来源变化
   会作废快照并转发通知，`build()` 里读它的 `snapshot()` 即可。
 - 状态与动作都在 service 里；组件只读 `snapshot()`、调用动作。
 - 不可变更新最简单；原地修改也可以，只要 `snapshot()` 的引用变化能表达「变了」。
@@ -2174,7 +2193,7 @@ function TodoPage() {
   用 `useState` / `useReducer` 管，不需要生命周期契约。
 - 首次加载写在页面 `useEffect` 里调用 service 的 `ensureLoaded()` 一类的动作，不阻塞启动
   （6.2）；不要为某个页面在模块级别 `new XxxService()` 建单例，那等于绕开模块图，应改成
-  `defineService` 注册进 `defineWeb`。
+  `defineService` 注册进 `defineApp`。
 - 需要在本页多个组件间共享 UI 状态时，用 props 或 React Context 往下传；这份状态一旦要
   跨路由存活或参与业务规则，它就属于业务，挪进全局 service，而不是换个地方存。
 - 组件内部的实现细节（如登录弹窗自带的小状态机）可以 new 一个不注册的普通对象，用
@@ -2212,11 +2231,11 @@ export function TodoList(props: { service: TodoListService }) {
   最小字段表达。
 - 契约只包含组件真正用到的成员；多个 service 的能力由业务侧写适配器合成一个对象，
   组件不感知内部拆分。
-- 契约不是模块：不进 `defineWeb`、没有生命周期；业务实现是否注册成模块 service
+- 契约不是模块：不进 `defineApp`、没有生命周期；业务实现是否注册成模块 service
   由业务决定。
 - 实例从 props 进入（路由节点 props、页面或上层组件传入），组件不查找容器；确需树级
   注入时业务可以自己包 Provider，但组件仍只认契约。
-- 应用级能力走 `defineWeb` 的槽位，不要求每层业务再传一份实例。例如
+- 应用级能力走 `defineApp` 的 `layers` / `config`，不要求每层业务再传一份实例。例如
   `useSignin()` 直接读取应用级 `auth.signin`；唯一的登录弹窗由根运行时自动挂载，
   业务不再定义 `SigninDialogService` 或手动组装 Provider。
 
@@ -2270,7 +2289,7 @@ notice 试点确认后，client 层不只是「一个值 + 装配顺序」，而
   不允许回落到 `globalThis.fetch`。SSR、测试替身与非浏览器宿主因此只需要换 platform。
 - **配置随装配走**：baseUrl、拦截器、凭据都在 `create` 里按本次装配设置；需要撤销的注册
   用可选 `dispose` 清掉。不允许 `configured` 这类模块级 once 标志——同一份定义允许重复
-  装配（`renderWeb` 每个请求一次，测试换 env 重跑）。
+  装配（`renderApp` 每个请求一次，测试换 env 重跑）。
 - 内核仍不规定 client 的形态：生成的 SDK、业务自己的 fetch 封装都可以，但都必须遵守
   上面三条；当前没有可导入的 `@taicode/common-web/http` 公共入口。
 - 展示副作用（重定向、toast）不在这里：client 只抛结构化错误，用户看到什么由应用级错误
@@ -2281,50 +2300,55 @@ notice 试点确认后，client 层不只是「一个值 + 装配顺序」，而
 应用定义补齐为：
 
 ```ts
-export interface WebAppDefinition<
-  Clients extends readonly WebClientModule[] = readonly WebClientModule[],
-  Services extends readonly WebServiceModule[] = readonly WebServiceModule[],
-  I18n extends WebI18nConfig = WebI18nConfig,
-  Stores extends readonly WebStoreModule[] = readonly WebStoreModule[],
+export interface AppDefinition<
+  Stores extends readonly StoreModule[] = readonly StoreModule[],
+  Clients extends readonly ClientModule[] = readonly ClientModule[],
+  Services extends readonly ServiceModule[] = readonly ServiceModule[],
+  I18n extends I18nConfig = I18nConfig,
+  Auth extends AuthConfig | undefined = AuthConfig | undefined,
 > {
-  /** 持久化与本地缓存；页面需要的存储能力先落成 store，再由 service 组合 */
-  readonly stores?: Stores
-  readonly clients?: Clients
-  readonly services?: Services
-  /** 应用级守卫，按注册顺序执行；uses 并入路由层依赖闭包 */
-  readonly guards?: readonly WebGuard[]
-  /** 路由数组：元素是 defineRoute 的返回值，不要标注成 readonly WebAppRoute[] */
-  readonly routes?: readonly WebAppRoute[]
-  readonly shell?: WebShellFactory
-  /** 语言包声明：默认语言与按需加载的语言脚本 */
-  readonly i18n?: I18n
+  readonly layers: {
+    readonly stores?: Stores
+    readonly clients?: Clients
+    readonly services?: Services
+    readonly routes?: readonly AppRoute[]
+    readonly guards?: readonly Guard[]
+  }
+  readonly config?: {
+    readonly auth?: Auth
+    readonly shell?: Shell
+    readonly i18n?: I18n
+    readonly errors?: ErrorOptions
+  }
 }
 ```
 
-宿主平台不在这里，而是 `defineWeb` 的第一个参数（8.5 平台抽象）：应用定义本身保持纯数据，
-同一个定义可以配浏览器平台跑在页面里，也可以配 `createMemoryPlatform()` 做 SSR 或测试。
+宿主平台不在应用定义里，而是由 `startApp` / `mountApp` / `renderApp` 在执行时显式注入
+（8.5 平台抽象）：应用定义保持纯数据，同一个定义可以配浏览器平台跑在页面里，也可以配
+`createMemoryPlatform()` 做 SSR 或测试。
 
 ### 8.1 shell 上下文
 
-`WebShellDefinition` 的 `create` 上下文补 `env`：
+`shell` 是普通的 `ComponentType<ShellProps>`，进入应用树后直接消费 `useCore()`，不再有
+独立的 shell 工厂或 `uses`：
 
 ```tsx
-export const shell = defineWebShell<[], AppEnv>({
-  create: ({ env }) => function Shell({ router, children }) {
-    const theme = useTheme()
-    const { t, setLocale } = useI18n()
-    return (
-      <div data-brand={env.brand}>
-        <header>
-          <span>{t('shell.brand')}</span>
-          <button onClick={theme.toggle}>主题</button>
-          <select onChange={(event) => { setLocale(event.target.value) }}>…</select>
-        </header>
-        {children}
-      </div>
-    )
-  },
-})
+export function AppShell({ router, children }: ShellProps): ReactElement {
+  const core = useCore<typeof app>()
+  const theme = useTheme()
+  const { t, setLocale } = useI18n<typeof app>()
+
+  return (
+    <div data-brand={core.env.brand}>
+      <header>
+        <span>{t('shell.brand')}</span>
+        <button onClick={theme.toggle}>主题</button>
+        <select onChange={(event) => { setLocale(event.target.value) }}>…</select>
+      </header>
+      {children}
+    </div>
+  )
+}
 ```
 
 - 主题 / i18n / Toaster 的 Provider 由内核在根视图自动挂载（8.5），shell 不再自己包
@@ -2332,30 +2356,16 @@ export const shell = defineWebShell<[], AppEnv>({
 - 需要路由的 Provider（如登录弹窗）从 `router` prop 拿实例，或在组件内用 hooks。
 - shell 用 `useRouteMatch()` 可读取 locale、标题、导航 active 状态。
 
-### 8.2 root 出口
+### 8.2 内置根
 
-高级场景（需要在 shell 之外再加 Provider）提供：
-
-```ts
-export interface WebRootContext<Env extends object = object> {
-  readonly router: WebRouter
-  readonly services: Readonly<Record<string, unknown>>
-  readonly env: Env
-  /** 「shell（若声明）+ RouterView」的组合 */
-  readonly content: ReactNode
-}
-
-defineWeb(browserPlatform, {
-  root: ({ content }) => <CustomProvider>{content}</CustomProvider>,
-})
-```
-
-root 只负责最外层包装，不参与 shell 复用与根元素复用；路由、守卫、嵌套视图链仍由内核提供。
+根视图由内核固定挂载：主题 / i18n / 错误 / Toaster 等 Provider → `config.shell`（若声明）
+→ 路由出口。业务不再声明 `root` 配置或自行拼装 Provider 栈；需要全局布局包装时直接放进
+`config.shell`。
 
 ### 8.3 挂载选项
 
 ```ts
-const mount = await mountWebApp(app, { container, env })
+const mount = await mountApp(app, browserPlatform, { container, env })
 
 mount.handle.startupErrors   // 首屏守卫 / loader 的错误，供宿主上报
 await mount.handle.ready     // 首次提交后跑完 ready 阶段（不阻塞首屏）
@@ -2371,12 +2381,12 @@ await mount.unmount()
 
 ### 8.4 服务端渲染（SSR / SSG）
 
-`renderWeb(app, { url, env, headers?, signal? })` 完成一次首屏渲染：按 URL 装配模块图、
+`renderApp(app, platform, { url, env, headers?, signal? })` 完成一次首屏渲染：按 URL 装配模块图、
 执行守卫与 loader、渲染 HTML、读出合并后的 `head`，返回前释放模块。SSR 每个请求调用
 一次，SSG 枚举静态路径逐个调用；两次调用互不共享状态。
 
 ```ts
-const { html, head, startupErrors } = await renderWeb(app, {
+const { html, head, startupErrors } = await renderApp(app, browserPlatform, {
   url: request.url,                 // '/manage/users?page=2' 或绝对地址；只取 pathname / search / hash
   env: { apiBase: process.env.API_BASE },
   headers: request.headers,         // 可选：透传给守卫与 loader，cookie 解析成 request.cookies
@@ -2404,7 +2414,7 @@ const page = `<!doctype html><html><head>
 
 - 装配即服务端：`url` 存在时 router 使用内存 history 并显式打开引擎的 `isServer`；
   `server: 'skip'` 的守卫不执行，依赖浏览器的逻辑等客户端接管后补跑。
-- 守卫与 loader 拿到同一个 `WebRequestContext`（`url` / `headers` / `cookies` /
+- 守卫与 loader 拿到同一个 `RequestContext`（`url` / `headers` / `cookies` /
   `signal`）；`cookie` 头按 `name=value; name=value` 解析，畸形片段跳过。
 - 渲染用 Web Streams 渲染器（`renderToReadableStream` + `allReady`），`React.lazy` /
   Suspense 会等内容就绪后再输出；Node 下自动改用 `react-dom/server.browser` 的等价
@@ -2416,7 +2426,7 @@ const page = `<!doctype html><html><head>
 
 **尚未实现**（后续能力，不影响现有契约）：
 
-- 客户端注水：宿主拿到 HTML 后仍在客户端 `mountWebApp` 重新装配；loader 数据与 service
+- 客户端注水：宿主拿到 HTML 后仍在客户端 `mountApp` 重新装配；loader 数据与 service
   快照还没有脱水通道，首屏数据会在客户端再取一次。已定：支持 SSR 不等于必须现在接入
   注水，本项不作为当前阶段目标，需求出现时再定义 `dehydrated`
   契约；现有骨架与接口保留。
@@ -2437,44 +2447,46 @@ const page = `<!doctype html><html><head>
   链路，应用不需要为页面再包一层。
 - 错误边界是内核内部实现，不单独导出组件；路由之外的子树需要隔离时，在所属路由节点上
   声明 `error`，或把这段渲染放进一个路由节点。内置兜底页与节点 `error` 的签名一致
-  （`WebRouteErrorComponent`），错误页组件可以复用。
+  （`RouteErrorComponent`），错误页组件可以复用。
 
 #### 标准错误运行时
 
 路由错误边界只管渲染期；service 动作、事件回调里 `await` 出来的错误，页面各自 catch 既
 容易漏，也无法统一「未初始化 → setup」「会话过期 → 登录」这类跨页面规则。内核在
-`defineWeb` 上提供错误目录和应用级策略：
+`defineApp` 上提供错误目录和应用级策略：
 
 ```ts
-const app = defineWeb(browserPlatform, {
-  errors: {
-    catalog: defineErrorCatalog({
-      default: {
-        'zh-CN': '请求失败，请稍后重试',
-        'en-US': 'The request failed. Please try again.',
-      },
-      kinds: {
-        network: {
-          'zh-CN': '网络连接失败，请检查网络后重试',
-          'en-US': 'Unable to connect. Check your network and try again.',
+const app = defineApp({
+  config: {
+    errors: {
+      catalog: {
+        default: {
+          'zh-CN': '请求失败，请稍后重试',
+          'en-US': 'The request failed. Please try again.',
         },
-      },
-      codes: {
-        TOO_MANY_REQUESTS: {
-          messages: {
-            'zh-CN': '请求过于频繁，请稍后再试',
-            'en-US': 'Too many requests, please try again later',
+        kinds: {
+          network: {
+            'zh-CN': '网络连接失败，请检查网络后重试',
+            'en-US': 'Unable to connect. Check your network and try again.',
+          },
+        },
+        codes: {
+          TOO_MANY_REQUESTS: {
+            messages: {
+              'zh-CN': '请求过于频繁，请稍后再试',
+              'en-US': 'Too many requests, please try again later',
+            },
           },
         },
       },
-    }),
-    policy: ({ error, source }) => {
-      if (UserError.is(error) && error.type === 'AUTH_FAILED') {
-        return { type: 'navigate', path: '/login', options: { replace: true } }
-      }
-      if (source === 'startup' && SystemError.is(error)) {
-        return { type: 'status', status: 503 }
-      }
+      policy: ({ error, source }) => {
+        if (UserError.is(error) && error.type === 'AUTH_FAILED') {
+          return { type: 'navigate', path: '/login', options: { replace: true } }
+        }
+        if (source === 'startup' && SystemError.is(error)) {
+          return { type: 'status', status: 503 }
+        }
+      },
     },
   },
 })
@@ -2498,7 +2510,7 @@ const app = defineWeb(browserPlatform, {
   暴露 request。
 - **策略不做恢复**：清理会话、刷新 token、重试请求和调用 service 属于认证、transport
   或业务调用边界；策略只声明跨页面消费结果。
-- **状态码出口**：`status` 动作记在 `handle.errorStatus`，`renderWeb` 把它作为返回值的
+- **状态码出口**：`status` 动作记在 `handle.errorStatus`，`renderApp` 把它作为返回值的
   `status` 交给宿主；浏览器里该动作被忽略。
 - 路由渲染错误仍走节点 `error` → 链上最近 `error` → 内置兜底页（5.9）；策略负责
   节点之外的异步错误与全局跳转规则。页面通过 `useAction` 执行操作，默认不需要每个
@@ -2535,11 +2547,11 @@ if (result.ok) {
 ```tsx
 import { lazy } from 'react'
 import type { ComponentType } from 'react'
-import type { WebRouteComponentProps } from '@taicode/common-web/core'
+import type { RouteComponentProps } from '@taicode/common-web/core'
 
 export const About = lazy(async () => {
   const page = await import('./pages/about/page.js')
-  return { default: page.About as ComponentType<WebRouteComponentProps<'/about'>> }
+  return { default: page.About as ComponentType<RouteComponentProps<'/about'>> }
 })
 ```
 
@@ -2577,8 +2589,8 @@ defineService({
 #### 主题
 
 ```ts
-export type WebTheme = 'light' | 'dark' | 'system'
-export type WebResolvedTheme = 'light' | 'dark'
+export type Theme = 'light' | 'dark' | 'system'
+export type ResolvedTheme = 'light' | 'dark'
 
 const { theme, resolvedTheme, setTheme, toggle } = useTheme()
 ```
@@ -2595,29 +2607,29 @@ const { theme, resolvedTheme, setTheme, toggle } = useTheme()
 #### 产品主题色
 
 ```ts
-export type WebColorTheme = 'neutral' | 'cloudflare'
+export type ColorTheme = 'neutral' | 'cloudflare'
 
 const { colorTheme, setColorTheme, resetColorTheme } = useColorTheme()
 ```
 
 - 这是独立于 `light / dark / system` 的产品色板，不会覆盖暗色语义。
-- 内核自动挂载 `WebColorThemeProvider`，默认 `neutral`，存储键
+- 内核自动挂载 `ColorThemeProvider`，默认 `neutral`，存储键
   `web-color-theme`，并同步 `<html data-palette="...">`。
 - 两套色板（中性石墨 / Cloudflare 蓝）只重映射 `common-web/styles.css` 中的语义 token；组件、图表、引用标签、
   FilterBar 和焦点环继续消费同一批变量。
 - `ui.ColorThemeSwitcher` 提供开箱即用的 popover 选择器；
-  `core.WEB_COLOR_THEMES` 提供 id、名称、说明和预览色元数据。
+  `core.COLOR_THEMES` 提供 id、名称、说明和预览色元数据。
 - 无效的本地存储值会回退到默认色板；`resetColorTheme()` 会移除已保存的自定义值。
 
 #### i18n
 
 ```ts
-export type WebLocaleMessages = Readonly<Record<string, string>>
-export type WebLocaleLoader = WebLocaleMessages | (() => WebLocaleMessages | Promise<WebLocaleMessages>)
+export type LocaleMessages = Readonly<Record<string, string>>
+export type LocaleSource = LocaleMessages | (() => LocaleMessages | Promise<LocaleMessages>)
 
-export interface WebI18nConfig<Key extends string = string> {
+export interface I18nConfig {
   readonly defaultLocale: string
-  readonly locales?: Readonly<Record<string, WebLocaleLoader>>   // 只放默认语言之外的语言
+  readonly locales?: Readonly<Record<string, LocaleSource>>   // 只放默认语言之外的语言
   readonly fallbackLocale?: string
   readonly storageKey?: string | false   // 默认 'web-locale'
 }
@@ -2628,18 +2640,18 @@ const { locale, locales, setLocale, t } = useI18n<typeof app>()
 - 默认语言的文案直接写在 `t` 的第二个参数里（中文兜底），不需要语言包；其他语言每个语种
   一个独立 JSON，按需加载。`locales` 的值可以是消息表，也可以是返回消息表的函数（可
   async），第一次切到该语言时加载一次并缓存，失败后允许重试，期间继续用兜底文案。
-- 英文 JSON 同时是类型来源：`import type english from './locales/en.json'` 只拿类型，
-  `defineI18n<typeof english>` 让 `t` 的 key 来自英文词条；运行时用动态 import 加载，
-  默认不打进首包。非默认语言的词条可以缺，缺了回退兜底。
+- 英文 JSON 同时是类型来源：语言包 loader 的返回值会保留词条 key，`I18nKeys<typeof config>`
+  与 `useI18n<typeof app>()` 自动得到 key 联合；运行时用动态 import 加载，默认不打进首包。
+  非默认语言的词条可以缺，缺了回退兜底。
 
 ```ts
-import type english from './locales/en.json'
-
-export const app = defineWeb(browserPlatform, {
-  i18n: defineI18n<typeof english>({
-    defaultLocale: 'zh-CN',
-    locales: { en: () => import('./locales/en.json').then((module) => module.default) },
-  }),
+export const app = defineApp({
+  config: {
+    i18n: {
+      defaultLocale: 'zh-CN',
+      locales: { en: () => import('./locales/en.json').then((module) => module.default) },
+    },
+  },
 })
 
 const { t } = useI18n<typeof app>()
@@ -2653,42 +2665,42 @@ t('lab.greeting', '{name}，你好', { name: '内核' })
   `useRouteMatch().params.locale` 后调 `setLocale`（10.3）——守卫在渲染之前执行，拿不到
   React 状态，只负责校验与重定向。
 - Provider 自动挂载，应用不需要也不应该再包一层 i18n Provider。
-- 类型推断依赖 JSON 的 `resolveJsonModule`；类型链路是 `defineI18n<typeof english>` →
-  `WebAppI18nKeys<typeof app>` → `useI18n<typeof app>()`，与 `useCore<typeof app>()` 一致。
+- 类型推断依赖 JSON 的 `resolveJsonModule`；类型链路是 `config.i18n.locales` loader 返回值 →
+  `AppI18nKeys<typeof app>` → `useI18n<typeof app>()`，与 `useCore<typeof app>()` 一致。
 
 #### 日志与错误日志下载
 
 ```ts
-export type WebLogEntry = {
+export type LogEntry = {
   readonly time: string
   readonly level: LogLevel
   readonly message: string
   readonly detail?: string
 }
 
-export interface WebLoggerOptions {
+export interface LoggerOptions {
   readonly level?: LogLevel          // 默认 'info'
   readonly maxEntries?: number       // 内存保留条数，默认 200
   readonly transports?: readonly LogTransport[]
 }
 
-export class WebLogger {
+export class Logger {
   trace/debug/info/warn/error/fatal(...args: unknown[]): void
   level: LogLevel
   addTransport(transport: LogTransport): void
   removeTransport(name: string): void
-  getEntries(): readonly WebLogEntry[]
+  getEntries(): readonly LogEntry[]
   subscribe(listener: () => void): () => void
   hasErrors(): boolean
   clear(): void
   export(environment?: readonly string[]): string
 }
 
-export const logger: WebLogger
-export function errorLogFilename(now?: Date): string
+export const logger: Logger
+export function createErrorLogFilename(now?: Date): string
 ```
 
-- 与 server 的 `logger` 共用 `LogLevel` / `LogRecord` / `LogTransport` 语义：级别过滤、
+- 与 `@taicode/common-base` 的日志类型共用 `LogLevel` / `LogRecord` / `LogTransport` 语义：级别过滤、
   控制台输出、`addTransport` 追加出口（后续错误上报、埋点都从这里接），默认额外挂一个
   内存出口保留最近 200 条。
 - 内核在错误链路上自动写 `logger.error`：路由节点与根错误边界、启动期守卫 / loader 失败、
@@ -2769,7 +2781,7 @@ export function createConsoleLogSink(): LogSink
 ```ts
 export const localStorageStore: KeyValueStore    // localStorage
 export const sessionStorageStore: KeyValueStore  // sessionStorage
-export function createMemoryStore(initial?): KeyValueStore
+export function createMemoryKeyValueStore(initial?): KeyValueStore
 export function createLocalStorageStore(): KeyValueStore
 export function createSessionStorageStore(): KeyValueStore
 export function createBrowserCookieClient(): CookieClient
@@ -2783,17 +2795,22 @@ export class CookieStore implements KeyValueStore   // 包 platform.storage.cook
 `LocalStore` / `SessionStore` / `CookieStore` 都支持 `ttl`（毫秒）：构造时作为默认存活
 时间，`set(key, value, { ttl })` 按次覆盖，不传则永久有效。local / session 的值会带上
 过期时间落盘，读到过期值时就地删除；cookie 侧换算成 `maxAge` 秒（向上取整）。TTL 属于
-业务持久化策略，平台原语（`createMemoryStore` 等）仍只存字符串。
+业务持久化策略，平台原语（`createMemoryKeyValueStore` 等）仍只存字符串。
 
-注入与读取：平台是 `defineWeb` 的第一个参数，浏览器传 `browserPlatform`，SSR / 测试传
+注入与读取：平台是 `startApp(app, platform, options)` / `mountApp(app, platform, options)` /
+`renderApp(app, platform, options)` 的第二个参数，浏览器传 `browserPlatform`，SSR / 测试传
 `createMemoryPlatform()`，其它宿主实现 `Platform` 即可。
 
 ```ts
-export const app = defineWeb(createMemoryPlatform(), {
-  clients: [http],
-  services: [todos],
-  routes,
+const app = defineApp({
+  layers: {
+    clients: [http],
+    services: [todos],
+    routes,
+  },
 })
+
+const handle = await startApp(app, createMemoryPlatform(), { env: {} })
 ```
 
 - 模块层：`store` / `client` / `service` 的 `ctx.platform` 与应用是同一实例（层策略的
@@ -2849,12 +2866,19 @@ export const todosService = defineService({
   create: ({ stores, clients }) => new TodosService(clients.http, stores.drafts),
 })
 
-export const app = defineWeb(browserPlatform, { stores: [drafts], clients: [http], services: [todosService], routes })
+export const app = defineApp({
+  layers: {
+    stores: [drafts],
+    clients: [http],
+    services: [todosService],
+    routes,
+  },
+})
 ```
 
 - `store` 是最底层，不声明 `uses`；client / service 通过 `uses` 得到 `ctx.stores` 视图。
-- 组合根：`defineWeb` 的 `stores` 槽位与 clients / services 一样是入口，被引用但没登记的
-  store 会报「必须登记在 stores 槽位」。
+- 组合根：`defineApp({ layers: { stores } })` 与 clients / services 一样是入口，被引用但
+  没登记的 store 会报「必须登记在 stores 槽位」。
 - store 是可选层：只有一处读写的持久化直接用 `platform.storage`；需要跨页面共享、前缀 /
   TTL / 命名规范时才封装成 store，不为一次读取长出一个模块。
 - env 推导合并 store / client / service 的 `Env` 泛型（三层都能读 `env`；service 侧见
@@ -2870,14 +2894,14 @@ export const app = defineWeb(browserPlatform, { stores: [drafts], clients: [http
 
 主题与 i18n 的初始值来自 `platform.storage.local` 与系统外观（`matchMedia`，没有 DOM 时
 按浅色）；SSR 用 `createMemoryPlatform()` 时只能用 `defaultTheme` / `defaultLocale`，
-注水后按本地偏好切换。SSR / SSG 首屏由 `renderWeb` 提供（8.4），返回应用 HTML、文档
+注水后按本地偏好切换。SSR / SSG 首屏由 `renderApp` 提供（8.4），返回应用 HTML、文档
 head、启动错误与可选 HTTP 状态码，不负责序列化 service 数据。
 
 ## 9. 公共 API 变更
 
-> 本节是路由 v2 的公共面清单。已落地的是 `defineRoute` / `planRoutes`、
-> `defineGuard`、节点 props 推导、`useCore` / `WebCore`、`Link` / `useNavigate` /
-> `href` / 对象形式 `navigate`；保留类导航选项与 `WebApp` 的 `Routes`
+> 本节是路由 v2 的公共面清单。已落地的是 `defineRoute`、
+> `defineGuard`、节点 props 推导、`useCore` / `Core`、`Link` / `useNavigate` /
+> `href` / 对象形式 `navigate`；保留类导航选项与 `App` 的 `Routes`
 > 透传仍属 P1 / P2，实际导出以 `core/index.ts` 为准，落地状态见 5.13.1。
 
 目录与导出整理（不兼容）：
@@ -2893,7 +2917,7 @@ head、启动错误与可选 HTTP 状态码，不负责序列化 service 数据�
 
 权限与管理入口（已落地）：
 
-- `hasManagePermission` 成为 `WebAuthService` 的一等能力，`AuthService` 默认实现为「权限
+- `hasManagePermission` 成为 `AuthService` 的一等能力，`DefaultAuthService` 默认实现为「权限
   快照中存在任意一个 `Allow` 且 `operationId` 含独立 `Any` 段的操作」，不按 service 过滤、
   无需配置；业务仅在需要补充非 `Any` 入口时覆盖。
 - 删除 `hasAnyPermission` / `hasAnyOperation` / `hasAnyDataOperation` / `manageService`：
@@ -2901,7 +2925,7 @@ head、启动错误与可选 HTTP 状态码，不负责序列化 service 数据�
 - 管理入口不再公开为独立组件：`UserMenu` 订阅 auth，在内部固定文案、
   `ShieldCheckIcon` 与 `/manage`，排在普通菜单项之后、退出登录之前，不做入口级配置。
 
-新增（向后兼容）：
+当前公共面（不兼容旧调用）：
 
 - `defineRoute` 支持 `children` / `meta` / `head` / `loader` / `search` / `redirect` /
   `loading` / `error` / `notFound`；新增 `defineGuard`、`defineSearch`、`searchField`。
@@ -2909,17 +2933,18 @@ head、启动错误与可选 HTTP 状态码，不负责序列化 service 数据�
 - `useCore`、`useRoutePath`、`useRouteMatch`、`useServiceState`；路由组件由内核按节点注入
   `params` / `search` / `data` / `children`，路由之下任意组件都能通过
   `useCore<typeof app>().services.<name>` 取 service。
-- 类型 API：`WebRouteComponent` / `WebRouteComponentProps` /
-  `WebRouteComponentRef`、`WebCore`（`WebAppEnv` / `WebAppServices` 是它的推导输入）、
+- 类型 API：`RouteComponent` / `RouteComponentProps` /
+  `RouteComponentType`、`Core`（`AppEnv` / `AppServices` 是它的推导输入）、
   `RoutePath`、`RoutePagePath`、`RouteParamsOf`、`RouteTargetParamsOf`、
   `RouteSearchOf<Routes, Path>`、`RouteDataOf`。
-- `defineStore` / `defineClient` / `defineService`（`WebStoreModule` / `WebClientModule` /
-  `WebServiceModule`、`StoreContextFor` / `ClientContextFor` / `ServiceContextFor`）；
-  `defineWeb` / `startWebApp` / `mountWebApp`；`handle.get` 从模块推导返回值，
-  `WebAppStores` / `WebAppClients` / `WebAppServices` 是应用声明的推导输入。
-- `renderWeb`（SSR / SSG 首屏）：`{ html, head?, startupErrors }`，每次调用独立装配并在返回前释放模块。
+- `defineStore` / `defineClient` / `defineService`（`StoreModule` / `ClientModule` /
+  `ServiceModule`、`StoreContextFor` / `ClientContextFor` / `ServiceContextFor`）；
+  `defineApp` / `startApp` / `mountApp`；`handle.get` 从模块推导返回值，
+  `AppStores` / `AppClients` / `AppServices` 是应用声明的推导输入。
+- `renderApp`（SSR / SSG 首屏）：`{ html, head?, startupErrors }`，每次调用独立装配并在返回前释放模块。
 - 运行期依赖 `@tanstack/react-router`（引擎，固定 minor），不依赖 Start。
-- `defineWeb(platform, { stores, clients, services, routes, shell, guards, i18n, auth })`、`mountWebApp({ container, env })`、
+- `defineApp({ layers: { stores, clients, services, routes, guards }, config: { shell, auth, i18n, errors } })`、
+  `AuthConfig`、`mountApp(app, platform, { container, env })`、
   `handle.startupErrors`、`handle.ready` / `handle.readyErrors`。
 - service 订阅统一用 `useServiceState`（`useSyncExternalStore`）；可选基类 `StatefulService`
   （`StateSource`）提供 subscribe / snapshot / dispose，模块释放后内核自动释放它。
@@ -2935,7 +2960,7 @@ head、启动错误与可选 HTTP 状态码，不负责序列化 service 数据�
   业务页面持有，不从服务端 schema 动态生成表单。
 - `features/setup-bootstrap` 按中等粒度导出 `SetupBootstrapLayout` / `SetupBootstrapForm` /
   `SetupBootstrapTextField` / `SetupBootstrapPasswordField`，以及标准管理员 preset
-  `BootstrapSetupPage`。壳和表单行为统一，字段由业务通过 render prop 组合；需要初始化
+  `SetupBootstrapPage`。壳和表单行为统一，字段由业务通过 render prop 组合；需要初始化
   管理员以外的配置时不必被整页 preset 限制。
 - `/setup` 只收集没有它就无法启动或进入可操作状态的最小配置。SMTP、对象存储、OAuth、
   LDAP、品牌和高级策略等可选能力默认关闭，初始化后在管理端按需开启并校验；
@@ -2943,21 +2968,21 @@ head、启动错误与可选 HTTP 状态码，不负责序列化 service 数据�
   鉴权的硬前置，属于允许的最小启动项，不能和可选集成混为一谈。
 - `components/data-table` 导出 `DataTableSelection`：传入 `selection` 后内置首列复选框，
   选择状态由业务受控，批量操作仍放在 `DataTable.toolbar`。
-- 标准应用能力从 `core` 导出：`useTheme`（`WebTheme` / `WebResolvedTheme` / `WebThemeConfig` /
-  `WebThemeState`）、`defineI18n` / `useI18n`（`WebI18nConfig` / `WebI18nState` /
-  `WebLocaleMessages` / `WebLocaleLoader` / `WebI18nKeys`）、`toaster` 的类型 `WebToast` /
-  `WebToastOptions`、`logger` / `WebLogger` / `errorLogFilename`
-  （`WebLogEntry` / `WebLoggerOptions`）。错误边界只作为内核内部实现，不导出组件。
-- 平台抽象：`KeyValueStore` / `createMemoryStore` / `createLocalStorageStore` / `createSessionStorageStore` /
+- 标准应用能力从 `core` 导出：`useTheme`（`Theme` / `ResolvedTheme` / `ThemeConfig` /
+  `ThemeState`）、`useI18n`（`I18nConfig` / `I18nState` /
+  `LocaleMessages` / `LocaleSource` / `I18nKeys`）、`toaster` 的类型 `ToastController` /
+  `ToastOptions`、`logger` / `Logger` / `createErrorLogFilename`
+  （`LogEntry` / `LoggerOptions`）。错误边界只作为内核内部实现，不导出组件。
+- 平台抽象：`KeyValueStore` / `createMemoryKeyValueStore` / `createLocalStorageStore` / `createSessionStorageStore` /
   `localStorageStore` / `sessionStorageStore`、内置 `LocalStore` / `SessionStore` / `CookieStore`、
   `CookieClient` / `FetchLike` / `LogSink`、`Platform` / `createMemoryPlatform` /
   `createBrowserPlatform` / `browserPlatform` / `createConsoleLogSink`、
-  `usePlatform`；`defineWeb(platform, definition)` 与模块 `ctx.platform`（8.5 平台抽象）。
+  `usePlatform`；平台由执行入口显式注入，模块通过 `ctx.platform` 读取（8.5 平台抽象）。
   `downloadText` 只在内核内部使用，不对外导出。
 
 行为变化：
 
-- 新增 `store` 层（`defineStore` / `defineWeb` 的 `stores` 槽位）：与 server 的 store 层同义，
+- 新增 `store` 层（`defineStore` / `defineApp({ layers: { stores } })`）：与 server 的 store 层同义，
   排在最底层，可读 `env` / `platform`；client / service 通过 `uses` 拿到 `ctx.stores`。
   env 推导改为合并 store / client / service 的 `Env` 泛型。
 - `Platform.store` 拆成 `platform.storage`（`local` / `session` / `cookie`），并新增
@@ -2975,15 +3000,15 @@ head、启动错误与可选 HTTP 状态码，不负责序列化 service 数据�
 - `defineRoute` 的 `title` 对分组变为可选；带 `component` 的节点与重定向仍必填。
 - `path: ''` 只允许出现在没有 `component` 的分组下（index 子路由）；合法性在装配期按
   父子关系校验。
-- 地址策略固定为 history：`defineWeb` 不提供配置项，宿主需要提供 SPA fallback。
+- 地址策略固定为 history：`defineApp` 不提供配置项，宿主需要提供 SPA fallback。
 - 匹配优先级由声明顺序改为引擎排名（静态 > 参数 > 可选 > 通配，同分按声明顺序）。
 - 守卫从渲染期 gate 改为导航期 `beforeLoad`：通过后才提交 URL。
-- `WebRouter` 增加 `match()`、`back()`、`forward()`；`current()` 保留，但只返回 pathname。
+- `Router` 增加 `match()`、`back()`、`forward()`；`current()` 保留，但只返回 pathname。
 - `navigate(path, options)` 接受路径模式与结构化 `params` / `search` / `hash` / `replace`；
   `href(path, options)` 生成同一套地址；`preserveParams` / `preserveSearch` /
   `preserveHash` / `scroll` 属 P1 剩余项（5.13.6）。
 - `router.routes` 变为扁平页面摘要（静态、无参数的页面路径）；分组与重定向不出现。
-- `defineWebShell` 增加第二个泛型 `Env`（默认 `object`），现有调用不需要改。
+- shell 改为普通 React 组件，放在 `config.shell`；旧的 shell 工厂和独立声明已删除。
 - 视图是路由节点上的普通 React 组件，不是模块：没有 `create` / `uses` / 生命周期，
   也没有独立的 `path`。内核按节点声明推导并注入 `params` / `search` / `data`，有子路由
   时同时传入 `children`（5.13.4）。
@@ -3003,32 +3028,30 @@ head、启动错误与可选 HTTP 状态码，不负责序列化 service 数据�
   `ThemeSwitcher` 改为消费 `useTheme()`（存储键固定为 `web-theme`，不再单独读写 `theme`）。
 - 移除 `ServiceProvider` / `useService` / `useLocalService` / `useObserver` 及子路径
   `services/service`、`hooks/use-observer`；`mobx` / `mobx-react-lite` 不再是依赖。
-  `AuthService`（票据实现由 `auth.signin` 内部持有）、`CachedFetchService` 改为普通类实现
-  `subscribe` / `snapshot`；`CacheApi`、`SideCache` 退化为普通工具类（不注册进模块图）。
+  `DefaultAuthService`（票据实现由 `auth.signin` 内部持有）、`CachedFetchService` 改为普通类实现
+  `subscribe` / `snapshot`；`CachedApi`、`SideCache` 退化为普通工具类（不注册进模块图）。
 
-没有移除：`mountWebApp`、`startWebApp`、`useServiceState` 继续可用；旧扁平路由按第 10
-节迁移清单平移。
+当前入口只保留新签名：`mountApp(app, platform, options)`、`startApp(app, platform, options)`、
+`renderApp(app, platform, options)` 与 `useServiceState`；不提供旧签名重载。
 
 ## 10. notice 迁移方案
 
 ### 10.1 目标形态
 
 ```tsx
-export const app = defineWeb(browserPlatform, {
-  clients: [http],
-  services: [auth, account, globalVariable, eventClass, emailProvider, template],
-  auth: {
-    service: auth,
-    onUnauthenticated: ({ match }) => ({
-      to: '/sign-in',
-      search: { redirect: match.path },
-    }),
-    onDenied: () => ({ to: '/forbidden' }),
+// auth 由独立 AuthConfig 声明，组合根只登记 config.auth
+export const app = defineApp({
+  layers: {
+    clients: [http],
+    services: [account, globalVariable, eventClass, emailProvider, template],
+    guards: [validateLocale],
+    routes: [localeRoute],
   },
-  guards: [validateLocale],
-  shell,
-  i18n,
-  routes: [localeRoute],
+  config: {
+    auth,
+    shell,
+    i18n,
+  },
 })
 ```
 
@@ -3045,7 +3068,7 @@ notice 当前直接写 TanStack 文件路由；迁移后只写内核 DSL，DSL �
 
 | 当前（TanStack） | 迁移后（内核） |
 | --- | --- |
-| `rootRoute` | 应用根（`defineWeb` 的 shell + 内置视图） |
+| `rootRoute` | 应用根（`defineApp` 的 shell + 内置视图） |
 | `'/{-$locale}'` | `defineRoute({ path: '/:locale?', children })`；locale 由全局 `validateLocale` 守卫处理 |
 | `/manage` + `Outlet` | `defineRoute({ path: 'manage', title, component: dashboardView, access: 'authenticated', children })`；组件把 `children` 放在原 `Outlet` 的位置 |
 | `indexRoute` | `defineRoute({ path: '', title, component })`，只挂在没有 `component` 的分组下 |
@@ -3073,15 +3096,13 @@ defineRoute({
   access: ['authenticated', 'global-variable:read'],
 })
 
-// 应用侧：配置一次，内核按 access 自动执行
-defineWeb(browserPlatform, {
-  auth: {
-    service: auth,
-    onUnauthenticated: () => ({ to: '/sign-in' }),
-    onDenied: () => ({ to: '/forbidden' }),
+// 应用侧：auth 配置在独立文件中声明，组合根只登记 config.auth
+defineApp({
+  layers: {
+    guards: [validateLocale],
+    routes: [localeRoute],
   },
-  guards: [validateLocale],
-  ...
+  config: { auth },
 })
 ```
 
@@ -3092,12 +3113,12 @@ defineWeb(browserPlatform, {
   语言由 shell 或 locale 分组视图读 `useRouteMatch().params.locale` 后调 `setLocale`
   （8.5）——守卫在渲染前执行，读不到 React 状态。
 - locale 分组没有自己的视图，只负责包装与 index 页面装配；页面文案走 `useI18n().t`。
-  需要沿用现有 i18next 资源时，在应用里把资源转成 `WebLocaleMessages`（或返回它的 loader）
-  交给 `defineWeb` 的 `i18n` 槽位，页面不再直接依赖 i18next 的 Provider。
+  需要沿用现有 i18next 资源时，在应用里把资源转成 `LocaleMessages`（或返回它的 loader）
+  交给 `defineApp({ config: { i18n } })`，页面不再直接依赖 i18next 的 Provider。
 - 登录重定向回调只接收 `{ match, reason }`，保留 `redirect` query 时从 `match` 读取
   原始路径、query 与 hash；不把 services、signal 或整个 guard 上下文交给回调。
-- 权限由路由 `access` 驱动，应用级 auth service 只在 `defineWeb({ auth })` 配置
-  一次；新增路由只需在路由树上写 `access`，不会漏掉鉴权。
+- 权限由路由 `access` 驱动，应用级 auth 只通过 `config.auth` 登记一次；新增路由只需在
+  路由树上写 `access`，不会漏掉鉴权。
 - 快照缓存放 auth service，键包含用户与会话版本；登出时调用 `reset()`。
 
 ### 10.4 迁移步骤与回滚
@@ -3182,12 +3203,12 @@ defineWeb(browserPlatform, {
   主题（system 解析、持久化、`dark` class、`color-scheme`）、
   i18n（插值、回退、按需加载、非法 locale、`<html lang>`、持久化、类型化的 key）；
   logger（级别过滤、transport、订阅、导出内容、下载文件名）。
-- **SSR / SSG**：`renderWeb` 按 URL 装配、loader 与 head、request（cookie / header）、
+- **SSR / SSG**：`renderApp` 按 URL 装配、loader 与 head、request（cookie / header）、
   `server: 'skip'` 守卫、`React.lazy` 等内容就绪再输出、404 无 head、loader 错误进
   `startupErrors` 且 `error` 组件照常输出、渲染后模块已释放。
 - **类型**（`tsc --noEmit`）：`path` 字面量、`children` / `routes` 元组、`RouteParamsOf`
   只含当前节点、`RouteTargetParamsOf` 含完整路径、`RouteSearchOf` / `RouteDataOf` 不取
-  祖先、`WebRouteComponentProps` 与节点 `path` / `search` / `loader` 一致、`useCore`
+  祖先、`RouteComponentProps` 与节点 `path` / `search` / `loader` 一致、`useCore`
   的 `get` 返回模块值、`handle.get`、重复模块名；负例用 `@ts-expect-error`。
 - **兼容**：迁移后的运行时测试通过；扁平路由 demo 行为不变；v2 路由可从公共入口导入。
 - **迁移冒烟**：notice 试点页 + console 全路由按 10.6 清单。
@@ -3196,13 +3217,13 @@ defineWeb(browserPlatform, {
 
 | 阶段 | 内容 | 退出标准 |
 | --- | --- | --- |
-| 0 | 契约与类型骨架：URL 语义测试、统一路由模型（page / group / redirect）、`defineRoute` 字面量/元组、`WebRouteComponentProps` 类型测试、引擎编译映射与排名用例 | 契约测试先红后绿；类型示例可编译；公共入口只暴露新模型 |
+| 0 | 契约与类型骨架：URL 语义测试、统一路由模型（page / group / redirect）、`defineRoute` 字面量/元组、`RouteComponentProps` 类型测试、引擎编译映射与排名用例 | 契约测试先红后绿；类型示例可编译；公共入口只暴露新模型 |
 | 1 | 路由编译层：树模型 → 引擎路由树、嵌套渲染（component + children）、节点 props 注入、默认 history、滚动/焦点 | demo 有嵌套示例；运行时与类型测试通过；每个节点组件能拿到自己的 params/search/data |
 | 1.5 | 全局守卫（`beforeLoad`）、`defineSearch`、redirect、`loader`、`head`、内置兜底页、叶子 loading/error | 守卫、search、loader、head 测试通过；notice 路由可平移到测试桩 |
 | 2 | service 订阅契约（`subscribe` / `snapshot` + `useSyncExternalStore`）、全局 service 注入与页面消费、shell env | 试点页用 `useServiceState` 订阅全局 service 跑通；生命周期测试通过 |
 | 3 | 可选 `http`、`handle.startupErrors` 上报、service `key` | 独立入口构建通过；文档与示例补齐 |
 | 4 | notice 正式迁移 | 10.6 全量通过；旧路由声明移除，引擎保留 |
-| 5 | SSR / SSG：`renderWeb`、请求上下文、head、静态枚举（首屏已落地）；客户端注水与脱水未排期 | 首屏 SSR 输出符合 8.4 |
+| 5 | SSR / SSG：`renderApp`、请求上下文、head、静态枚举（首屏已落地）；客户端注水与脱水未排期 | 首屏 SSR 输出符合 8.4 |
 
 规模预估：阶段 1 约 600–800 行实现 + 同等测试（匹配与 history 由引擎承担）；阶段 1.5
 约 400 行；阶段 2 约 200 行；阶段 3 的 http 约 200 行。
@@ -3229,13 +3250,13 @@ defineWeb(browserPlatform, {
     ——页面是节点上的普通组件，没有独立 `path` 可校验；绑定在 `defineRoute` 调用处由
     props 泛型检查，关闭。
 13. ~~全局注册 vs 显式泛型~~：已选择显式泛型（`defineRoute` 数组 + `useCore`），
-    不引入 `WebAppRegister` 这类全局增强；库 / 测试需要时直接传 `Routes` 或
-    `WebRouteComponentProps`。
+    不引入 `AppRegister` 这类全局增强；库 / 测试需要时直接传 `Routes` 或
+    `RouteComponentProps`。
 14. ~~loader 的祖先上下文~~：按「谁定义谁消费」，loader 只拿当前节点上下文，不提供祖先
     params / search / data；跨层用完整路径、Context 或 service，关闭。`parent` 字段删除。
 15. **严格编译选项**：`exactOptionalPropertyTypes` 与 `noUncheckedIndexedAccess` 的
     上线顺序；`target: es2017` 与 `lib: ES2022` 是否对齐？
 16. **导航 search 的必填元信息**：`defineSearch` 的 `default` / `optional` 目前不进
-    `WebSearchSchema` 类型，导航时无法判断哪些字段可省略。是否给 schema 增加 required
+    `SearchSchema` 类型，导航时无法判断哪些字段可省略。是否给 schema 增加 required
     键的幻影字段，让 `navigate` / `Link` 只要求真正必填的字段？（推荐 P1；当前保守，
     有 default 的字段也要求传入。）

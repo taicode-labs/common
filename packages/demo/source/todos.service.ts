@@ -2,7 +2,7 @@ import { defineService, StatefulService } from '@taicode/common-web/core'
 
 import { http } from './http.client.js'
 
-import type { WebToast } from '@taicode/common-web/core'
+import type { ToastController } from '@taicode/common-web/core'
 import type { HttpClient } from './http.client.js'
 
 export interface Todo {
@@ -24,7 +24,7 @@ export class TodosService extends StatefulService<readonly Todo[]> {
   /** 供「关于」页展示：client 是 service 的依赖，页面看不到 client */
   readonly apiBaseUrl: string
 
-  constructor(private readonly http: HttpClient, private readonly toaster: WebToast) {
+  constructor(private readonly http: HttpClient, private readonly toaster: ToastController) {
     super()
     this.apiBaseUrl = http.baseUrl
   }

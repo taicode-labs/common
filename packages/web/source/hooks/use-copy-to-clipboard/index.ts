@@ -2,13 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 const DEFAULT_RESET_MS = 1600
 
-export interface CopyToClipboardResult {
+export interface UseCopyToClipboardResult {
   readonly copied: boolean
   readonly copy: (value: string) => Promise<boolean>
 }
 
 /** 剪贴板写入与短暂成功态的公共实现，避免各复制入口重复管理定时器。 */
-export function useCopyToClipboard(resetMs = DEFAULT_RESET_MS): CopyToClipboardResult {
+export function useCopyToClipboard(resetMs = DEFAULT_RESET_MS): UseCopyToClipboardResult {
   const [copied, setCopied] = useState(false)
   const resetTimerRef = useRef<number | undefined>(undefined)
 

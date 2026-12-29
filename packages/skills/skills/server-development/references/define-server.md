@@ -8,18 +8,27 @@
 
 ```text
 defineServer({
-  app,
-  roles?,
-  stores,
-  configs,
-  clients?,
-  services,
-  plugins?,
-  routes,
+  layers: {
+    stores,
+    configs,
+    clients?,
+    services,
+    plugins?,
+    routes,
+  },
+  config: {
+    app,
+    roles?,
+    auth?,
+  },
 })
 ```
 
 三个入口消费同一份定义：
+
+`layers` 按依赖顺序承载 store / config / client / service 等层，以及 plugins / routes；`config` 只放跨层身份与角色元数据。定义本身不持有宿主或执行期状态。
+
+组合根只做装配，原则是**分散声明、集中组装**：`server.ts` 逐项 import store / config / client / service / plugin / route 模块以及 app / roles / auth 配置项，再直接填入 `layers` / `config`。不就地写 service / client / store / auth 的 `create`，不写 route handler、plugin setup、lifecycle 或业务辅助函数，也不另建 `layers.ts` / `config.ts` 或导出整份 `layers` / `config` 的聚合模块。实现放独立模块文件；`auth` 的实现独立导出为普通 `AuthConfig` 配置对象。
 
 | 入口 | 用途 | 必须保持的边界 |
 | --- | --- | --- |
@@ -119,9 +128,9 @@ store 的 `seeds` 是初始化数据和测试基线的唯一来源，不把业�
 
 框架固定认证与限流的调用点和语义，业务服务提供可替换实现：
 
-- 实现鉴权使用 `defineService` 并 `override` 框架导出的 `auth` 能力；默认实现必须 fail closed，不能静默放行。
+- 鉴权写成独立模块导出的 `AuthConfig`（`uses` / `create` / `init` / `dispose`），由 `defineServer({ config: { auth } })` 登记；框架内部编译成隐藏 service。默认实现必须 fail closed，不能静默放行。
 - 分布式限流使用 `override` 提供可替换的 `RateLimitStore`；默认进程内实现只适合单副本或明确接受近似限流的场景。
-- 操作权限的唯一声明面是路由 `access`，经 schema 编译到 OpenAPI；角色元数据在服务定义顶层声明一次，不逐路由复制。
+- 操作权限的唯一声明面是路由 `access`，经 schema 编译到 OpenAPI；角色元数据在 `defineServer({ config: { roles } })` 声明一次，不逐路由复制。
 - 服务级角色遵循命名空间约束，不把不同服务的同名角色混成同一个全局 key。
 - 内置 auth 在 `onReady` 从同一份 OpenAPI 提取并校验 operationId，再注册权限目录；不维护第二张手写路由/权限表。
 - 本地 operationId 不合规或重复时阻断启动；外部权限中心临时不可用时记录错误，不改变本地契约合法性。

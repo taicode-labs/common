@@ -2,16 +2,14 @@ import { act, fireEvent, waitFor } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { UserError } from '@taicode/common-base'
 
-import { defineErrorCatalog } from '../errors/index.js'
+import type { ErrorCatalog } from '../errors/index.js'
 import { useAction, useErrorText } from './index.js'
-import { defineWeb } from '../../design/app/define.js'
-import { mountWebApp } from '../../design/app/mount.js'
+import { defineApp } from '../../design/app/define.js'
+import { mountApp } from '../../design/app/mount.js'
 import { browserPlatform } from '../platform/index.js'
 import { defineRoute } from '../../design/router/route.js'
 
-type ErrorCode = 'TOO_MANY_REQUESTS' | 'PRESERVE_SERVER_MESSAGE'
-
-const catalog = defineErrorCatalog<ErrorCode>({
+const catalog = {
   default: {
     'zh-CN': '请求失败，请稍后重试',
     'en-US': 'The request failed. Please try again.',
@@ -25,7 +23,7 @@ const catalog = defineErrorCatalog<ErrorCode>({
     },
     PRESERVE_SERVER_MESSAGE: null,
   },
-})
+} satisfies ErrorCatalog
 
 describe('useAction', () => {
   it('捕获异常并返回原始错误对象，不向页面 reject', async () => {
@@ -55,10 +53,14 @@ describe('useAction', () => {
 
     window.history.replaceState({}, '', '/')
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
-      errors: { catalog },
-      routes: [defineRoute({ path: '/', title: '首页', component: Page })],
-    }), { container, env: {} }))
+    const mount = await act(async () => mountApp(defineApp({
+      layers: {
+        routes: [defineRoute({ path: '/', title: '首页', component: Page })],
+      },
+      config: {
+        errors: { catalog },
+      },
+    }), browserPlatform, { container, env: {} }))
 
     fireEvent.click(container.querySelector('button') as HTMLButtonElement)
     await waitFor(() => {
@@ -82,10 +84,14 @@ describe('useAction', () => {
     window.history.replaceState({}, '', '/')
     const container = document.createElement('div')
     document.body.appendChild(container)
-    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
-      errors: { catalog },
-      routes: [defineRoute({ path: '/', title: '首页', component: Page })],
-    }), { container, env: {} }))
+    const mount = await act(async () => mountApp(defineApp({
+      layers: {
+        routes: [defineRoute({ path: '/', title: '首页', component: Page })],
+      },
+      config: {
+        errors: { catalog },
+      },
+    }), browserPlatform, { container, env: {} }))
 
     fireEvent.click(container.querySelector('button') as HTMLButtonElement)
     await waitFor(() => {
@@ -112,9 +118,11 @@ describe('useAction', () => {
 
     window.history.replaceState({}, '', '/')
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
-      routes: [defineRoute({ path: '/', title: '首页', component: Page })],
-    }), { container, env: {} }))
+    const mount = await act(async () => mountApp(defineApp({
+      layers: {
+        routes: [defineRoute({ path: '/', title: '首页', component: Page })],
+      },
+    }), browserPlatform, { container, env: {} }))
 
     let first: Promise<unknown> | undefined
     let second: Promise<unknown> | undefined

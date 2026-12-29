@@ -1,11 +1,11 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 
-import { AuthService, createAuthKey } from './service.js'
+import { DefaultAuthService, createAuthKey } from './service.js'
 
-import type { WebAuthEffect } from './index.js'
+import type { AuthEffect } from './index.js'
 import type { AuthSnapshot } from './service.js'
 
-type Item = [service: string, operationId: string, effect: WebAuthEffect]
+type Item = [service: string, operationId: string, effect: AuthEffect]
 
 interface TestUser {
   readonly id: string
@@ -35,8 +35,8 @@ describe('createAuthKey', () => {
 })
 
 describe('hasManagePermission', () => {
-  async function prepare(items: Item[], user: TestUser | null = { id: 'user-1' }): Promise<AuthService<TestUser>> {
-    const auth = new AuthService<TestUser>({ loader: async () => createSnapshot(items, user) })
+  async function prepare(items: Item[], user: TestUser | null = { id: 'user-1' }): Promise<DefaultAuthService<TestUser>> {
+    const auth = new DefaultAuthService<TestUser>({ loader: async () => createSnapshot(items, user) })
     await auth.load()
     return auth
   }
@@ -75,7 +75,7 @@ describe('hasManagePermission', () => {
   })
 })
 
-describe('AuthService', () => {
+describe('DefaultAuthService', () => {
   afterEach(() => {
     vi.useRealTimers()
     vi.restoreAllMocks()
@@ -83,7 +83,7 @@ describe('AuthService', () => {
 
   describe('加载前', () => {
     it('非 public 一律为 false，public 始终放行', async () => {
-      const auth = new AuthService({ loader: async () => createSnapshot([]) })
+      const auth = new DefaultAuthService({ loader: async () => createSnapshot([]) })
 
       expect(auth.ready).toBe(false)
       expect(auth.allows('public')).toBe(true)
@@ -95,7 +95,7 @@ describe('AuthService', () => {
 
   describe('加载后', () => {
     it('列表中的 Allow 操作放行，未列出与 Deny 一律拒绝', async () => {
-      const auth = new AuthService({
+      const auth = new DefaultAuthService({
         loader: async () => createSnapshot([['expense', 'queryDetail', 'Allow']]),
       })
 
@@ -110,7 +110,7 @@ describe('AuthService', () => {
     })
 
     it('匿名结果同样算已就绪，登录态与用户保持一致', async () => {
-      const auth = new AuthService({
+      const auth = new DefaultAuthService({
         loader: async () => createSnapshot([], null),
       })
 
@@ -123,7 +123,7 @@ describe('AuthService', () => {
     })
 
     it('AllowWithApiKey 不参与界面交互权限', async () => {
-      const auth = new AuthService({
+      const auth = new DefaultAuthService({
         loader: async () => createSnapshot([['notice', 'sendNotice', 'AllowWithApiKey']]),
       })
 
@@ -133,7 +133,7 @@ describe('AuthService', () => {
     })
 
     it('Deny 不会被当作允许', async () => {
-      const auth = new AuthService({
+      const auth = new DefaultAuthService({
         loader: async () => createSnapshot([['notice', 'sendNotice', 'Deny']]),
       })
 
@@ -143,7 +143,7 @@ describe('AuthService', () => {
     })
 
     it('allowsAny 按 service + operationId 精确匹配', async () => {
-      const auth = new AuthService({
+      const auth = new DefaultAuthService({
         loader: async () => createSnapshot([
           ['account', 'queryAnyUser', 'Allow'],
           ['notice', 'queryOverview', 'Deny'],
@@ -159,7 +159,7 @@ describe('AuthService', () => {
     })
 
     it('数组表达式按 AND 组合，anyOf 按 OR 组合', async () => {
-      const auth = new AuthService({
+      const auth = new DefaultAuthService({
         loader: async () => createSnapshot([
           ['notice', 'queryNotice', 'Allow'],
           ['expense', 'queryDetail', 'Allow'],
@@ -178,14 +178,14 @@ describe('AuthService', () => {
   describe('authorize', () => {
     it('public 直接放行，不加载快照', async () => {
       const loader = vi.fn(async () => createSnapshot([]))
-      const auth = new AuthService({ loader })
+      const auth = new DefaultAuthService({ loader })
 
       await expect(auth.authorize('public')).resolves.toBe('allowed')
       expect(loader).not.toHaveBeenCalled()
     })
 
     it('匿名请求返回 unauthenticated', async () => {
-      const auth = new AuthService({
+      const auth = new DefaultAuthService({
         loader: async () => createSnapshot([], null),
       })
 
@@ -193,7 +193,7 @@ describe('AuthService', () => {
     })
 
     it('已登录但缺少权限时返回 denied', async () => {
-      const auth = new AuthService({
+      const auth = new DefaultAuthService({
         loader: async () => createSnapshot([['notice', 'queryNotice', 'Allow']]),
       })
 
@@ -205,7 +205,7 @@ describe('AuthService', () => {
   describe('缓存与并发', () => {
     it('有效期内的重复调用不会再次请求', async () => {
       const loader = vi.fn(async () => createSnapshot([['expense', 'queryDetail', 'Allow']]))
-      const auth = new AuthService({ loader, ttlMs: 60_000 })
+      const auth = new DefaultAuthService({ loader, ttlMs: 60_000 })
 
       await auth.load()
       await auth.load()
@@ -217,7 +217,7 @@ describe('AuthService', () => {
       vi.useFakeTimers()
 
       const loader = vi.fn(async () => createSnapshot([['expense', 'queryDetail', 'Allow']]))
-      const auth = new AuthService({ loader, ttlMs: 60_000 })
+      const auth = new DefaultAuthService({ loader, ttlMs: 60_000 })
 
       await auth.load()
       vi.advanceTimersByTime(60_001)
@@ -228,7 +228,7 @@ describe('AuthService', () => {
 
     it('refresh 忽略有效期', async () => {
       const loader = vi.fn(async () => createSnapshot([['expense', 'queryDetail', 'Allow']]))
-      const auth = new AuthService({ loader, ttlMs: 60_000 })
+      const auth = new DefaultAuthService({ loader, ttlMs: 60_000 })
 
       await auth.load()
       await auth.refresh()
@@ -239,7 +239,7 @@ describe('AuthService', () => {
     it('并发调用共享同一个在途请求', async () => {
       const deferred = createDeferred<AuthSnapshot<TestUser>>()
       const loader = vi.fn(() => deferred.promise)
-      const auth = new AuthService({ loader })
+      const auth = new DefaultAuthService({ loader })
 
       const first = auth.load()
       const second = auth.load()
@@ -253,7 +253,7 @@ describe('AuthService', () => {
 
     it('加载失败时保留已有快照，不让界面整片消失', async () => {
       let shouldFail = false
-      const auth = new AuthService({
+      const auth = new DefaultAuthService({
         loader: async () => {
           if (shouldFail) throw new Error('network down')
           return createSnapshot([['expense', 'queryDetail', 'Allow']])
@@ -274,7 +274,7 @@ describe('AuthService', () => {
 
   describe('reset', () => {
     it('清空快照并回到未加载状态', async () => {
-      const auth = new AuthService({
+      const auth = new DefaultAuthService({
         loader: async () => createSnapshot([['expense', 'queryDetail', 'Allow']]),
       })
 
@@ -289,7 +289,7 @@ describe('AuthService', () => {
 
     it('丢弃 reset 之前发起的在途响应', async () => {
       const deferred = createDeferred<AuthSnapshot<TestUser>>()
-      const auth = new AuthService({ loader: () => deferred.promise })
+      const auth = new DefaultAuthService({ loader: () => deferred.promise })
 
       const pending = auth.load()
       auth.reset()
@@ -305,7 +305,7 @@ describe('AuthService', () => {
       const first = createDeferred<AuthSnapshot<TestUser>>()
       const second = createDeferred<AuthSnapshot<TestUser>>()
       let calls = 0
-      const auth = new AuthService({
+      const auth = new DefaultAuthService({
         loader: () => {
           calls += 1
           return calls === 1 ? first.promise : second.promise
@@ -335,7 +335,7 @@ describe('AuthService', () => {
 
     it('reset 后重新加载可以拿到新身份的权限', async () => {
       const items: Item[] = [['expense', 'queryDetail', 'Allow']]
-      const auth = new AuthService({
+      const auth = new DefaultAuthService({
         loader: async () => createSnapshot(items),
       })
 

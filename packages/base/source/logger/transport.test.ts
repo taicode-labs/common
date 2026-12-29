@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest'
-import { MemoryTransport, type LogRecord, type LogTransport } from './transport.js'
+import { MemoryLogTransport, type LogRecord, type LogTransport } from './transport.js'
 import type { LogLevel } from './logger.js'
 
 type TestTransportOptions = { level?: LogLevel; enabled?: boolean }
@@ -147,11 +147,11 @@ describe('TestTransport', () => {
   })
 })
 
-describe('MemoryTransport', () => {
-  let memoryTransport: MemoryTransport
+describe('MemoryLogTransport', () => {
+  let memoryTransport: MemoryLogTransport
 
   beforeEach(() => {
-    memoryTransport = new MemoryTransport()
+    memoryTransport = new MemoryLogTransport()
   })
 
   describe('基本功能', () => {
@@ -200,7 +200,7 @@ describe('MemoryTransport', () => {
 
   describe('容量管理', () => {
     it('应该遵守最大记录数限制', () => {
-      memoryTransport = new MemoryTransport({ maxRecords: 3 })
+      memoryTransport = new MemoryLogTransport({ maxRecords: 3 })
 
       // 添加4条记录
       for (let i = 0; i < 4; i++) {
@@ -218,7 +218,7 @@ describe('MemoryTransport', () => {
     })
 
     it('应该支持自定义最大记录数', () => {
-      memoryTransport = new MemoryTransport({ maxRecords: 1 })
+      memoryTransport = new MemoryLogTransport({ maxRecords: 1 })
 
       memoryTransport.log({
         level: 'info',

@@ -5,7 +5,7 @@ import { todos } from '../../todos.service.js'
 import type {
   RouteParams,
   SearchOf,
-  WebRouteLoaderDefinition,
+  RouteLoaderDefinition,
 } from '@taicode/common-web/core'
 
 export const referenceRoutePath = '/reference/:section?'
@@ -32,7 +32,7 @@ export interface ReferenceData {
 }
 
 /** loader 声明自己用的 service；返回值直接成为组件的 `data` prop */
-export const referenceLoader: WebRouteLoaderDefinition<
+export const referenceLoader: RouteLoaderDefinition<
   readonly [typeof todos],
   ReferenceData,
   ReferenceParams,

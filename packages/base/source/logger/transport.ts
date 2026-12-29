@@ -49,7 +49,7 @@ export interface LogTransport {
 /**
  * 内存 LogTransport 配置选项
  */
-export interface MemoryTransportOptions {
+export interface MemoryLogTransportOptions {
   /** 最大存储的日志条数 */
   maxRecords?: number
   /** 最低日志级别 */
@@ -71,7 +71,7 @@ export interface MemoryLogEntry extends LogRecord {
  * 将结构化日志数据存储在内存中，支持查询和分析
  * 使用RingCache实现高效的FIFO行为
  */
-export class MemoryTransport implements LogTransport {
+export class MemoryLogTransport implements LogTransport {
   public readonly name: string = 'memory'
   public level?: LogLevel
   public enabled: boolean = true
@@ -79,7 +79,7 @@ export class MemoryTransport implements LogTransport {
   private cache: RingCache<LogRecord>
   private static readonly LOG_LEVELS: LogLevel[] = ['trace', 'debug', 'info', 'warn', 'error', 'fatal']
 
-  constructor(options: MemoryTransportOptions = {}) {
+  constructor(options: MemoryLogTransportOptions = {}) {
     this.level = options.level
     this.enabled = options.enabled ?? true
     this.cache = new RingCache<LogRecord>({
@@ -99,8 +99,8 @@ export class MemoryTransport implements LogTransport {
       return true
     }
 
-    const currentIndex = MemoryTransport.LOG_LEVELS.indexOf(level)
-    const minIndex = MemoryTransport.LOG_LEVELS.indexOf(this.level)
+    const currentIndex = MemoryLogTransport.LOG_LEVELS.indexOf(level)
+    const minIndex = MemoryLogTransport.LOG_LEVELS.indexOf(this.level)
 
     return currentIndex >= minIndex
   }

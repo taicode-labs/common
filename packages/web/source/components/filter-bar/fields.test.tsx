@@ -19,7 +19,7 @@ import {
   createTextFilterField,
 } from './fields.js'
 
-import type { SelectOption } from './editors.js'
+import type { FilterSelectOption } from './editors.js'
 
 describe('筛选字段工厂', () => {
   it('文本字段用去空格后的值判断是否生效', () => {
@@ -95,7 +95,7 @@ describe('筛选字段工厂', () => {
 
   it('单选字段加入时切到第一个选项，清空回到不筛选', () => {
     const onChange = vi.fn()
-    const options: ReadonlyArray<SelectOption<'open' | 'done'>> = [
+    const options: ReadonlyArray<FilterSelectOption<'open' | 'done'>> = [
       { value: 'open', label: '未完成' },
       { value: 'done', label: '已完成' },
     ]
@@ -241,7 +241,7 @@ describe('筛选编辑器', () => {
     vi.useRealTimers()
   })
 
-  const options: ReadonlyArray<SelectOption<'open' | 'done'>> = [
+  const options: ReadonlyArray<FilterSelectOption<'open' | 'done'>> = [
     { value: 'open', label: '未完成' },
     { value: 'done', label: '已完成' },
   ]

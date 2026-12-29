@@ -3,13 +3,13 @@ import { serializerCompiler, validatorCompiler } from 'fastify-type-provider-zod
 import type { FastifyInstance, FastifySchema } from 'fastify'
 
 /**
- * schema 契约：zod 的 validator / serializer compiler + 路由 schema 守卫 + `routerSchema` 工厂。
+ * schema 契约：zod 的 validator / serializer compiler + 路由 schema 守卫 + `createRouterSchema` 工厂。
  *
  * 守卫强制每条业务路由带齐 `operationId` / `summary` / `description` / `tags` / `x-roles`，
- * 而 `routerSchema` 是唯一会产出 `x-roles` 的入口——两者必须同处一份文件。
+ * 而 `createRouterSchema` 是唯一会产出 `x-roles` 的入口——两者必须同处一份文件。
  */
 
-/** `routerSchema()` 产出的元信息形状（业务路由与系统路由共用） */
+/** `createRouterSchema()` 产出的元信息形状（业务路由与系统路由共用） */
 export interface RouterSchema extends FastifySchema {
   tags: string[]
   summary: string
@@ -20,8 +20,8 @@ export interface RouterSchema extends FastifySchema {
 
 /**
  * Declaration-merge hook：应用用 `declare module '@taicode/common-server'` 扩展这个接口，
- * 把自己服务角色 key 的联合交给框架（`roles`），`access.roles` 与 `defineServer({ roles })`
- * 里写错 key 就会在编译期报错。
+ * 把自己服务角色 key 的联合交给框架（`roles`），`access.roles` 与
+ * `defineServer({ config: { roles } })` 里写错 key 就会在编译期报错。
  */
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type
 export interface RouterSchemaTypeRegistry {}
@@ -42,7 +42,7 @@ export const BUILT_IN_ROLE_KEYS = ['super-admin', 'public', 'service', 'banned',
 
 export type BuiltInRoleKey = (typeof BUILT_IN_ROLE_KEYS)[number]
 
-/** 服务私有角色 key：`<service>/<role>`，service 必须与 `defineServer({ app: { service } })` 一致 */
+/** 服务私有角色 key：`<service>/<role>`，service 必须与 `defineServer({ config: { app: { service } } })` 一致 */
 export type ServiceScopedRoleKey<Service extends string = string> = `${Service}/${string}`
 
 const SERVICE_ROLE_KEY_PATTERN = /^[a-z0-9][a-z0-9-]*\/[a-z0-9][a-z0-9._-]*$/
@@ -58,7 +58,7 @@ export function isServiceScopedRoleKey(key: string): key is ServiceScopedRoleKey
 /**
  * 角色 key 的唯一校验点：内置 key 或**本服务命名空间**下的 `<service>/<role>`。
  *
- * 校验发生在 `defineServer`（`roles` 与路由 `access.roles` 两处），所以写错的 key
+ * 校验发生在 `defineServer`（`config.roles` 与路由 `access.roles` 两处），所以写错的 key
  * 在启动/导入阶段就报错，而不是被权限中心静默跳过后只剩 super-admin 能访问。
  */
 export function isRoleKeyForService(service: string, key: string): boolean {
@@ -101,13 +101,13 @@ interface RouterSchemaInput extends RouterSchema {
  *
  * `roles` 在这里改名为 `x-roles`：这是 OpenAPI 的 vendor 扩展位，文档（`buildOpenApi`）
  * 与权限目录都直接读它。用 `roles` 而不是 `permissions`，是为了和路由的 `access.roles`、
- * `defineServer({ roles })` 以及 `RouterSchemaTypeRegistry.roles` 用同一个词。
+ * `defineServer({ config: { roles } })` 以及 `RouterSchemaTypeRegistry.roles` 用同一个词。
  */
-export function routerSchema<T extends RouterSchemaInput>(
+export function createRouterSchema<T extends RouterSchemaInput>(
   schema: T & RouterSchemaInput,
 ): Omit<T, 'roles'> & RouterSchema & { 'x-roles': string[] } {
   if (!schema.operationId) {
-    throw new Error('routerSchema requires operationId')
+    throw new Error('createRouterSchema requires operationId')
   }
 
   const { roles, ...rest } = schema
@@ -161,7 +161,7 @@ export function installRouteSchemaGuard(app: FastifyInstance): void {
 
       throw new Error(
         `[schema] 路由 ${methods.join(',')} ${routeOptions.url} ${reason}：` +
-          '所有业务路由都必须用 `routerSchema({ operationId, summary, description, tags, roles, ... })` 声明',
+          '所有业务路由都必须用 `createRouterSchema({ operationId, summary, description, tags, roles, ... })` 声明',
       )
     }
   })

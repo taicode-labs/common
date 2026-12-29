@@ -6,7 +6,7 @@
 > **✅ 已实现** —— 代码里就是这个行为，可以用测试验证；
 > **🚧 目标** —— 已定案、尚未实现（旧实现见历史提交）；
 >
-> **语义基准**：`defineServer` 产出一份**纯定义**（`stores / configs / clients / services` 四层单元 + `plugins` + `routes`）；`startServer` / `generateOpenApi` / `createTestServer` 三个入口消费同一份定义。单元的依赖用 `uses` 显式声明，**声明序即依赖序**。
+> **语义基准**：`defineServer` 产出一份**纯定义**（`layers` 中按序承载 `stores / configs / clients / services` 四层单元以及 `plugins / routes / lifecycles`，`config` 承载 `app / roles / auth`）；`startServer` / `generateOpenApi` / `createTestServer` 三个入口消费同一份定义。单元的依赖用 `uses` 显式声明，**声明序即依赖序**。组合根逐项 import 各职责文件导出的声明后直接组装，不内联业务、不转交整份 `layers` / `config` 聚合对象。
 >
 > 四个业务仓（`account` / `expense` / `notice` / `release`）+ `observai` **全程只读**。
 
@@ -33,13 +33,13 @@
 | # | 原则 | 落地 |
 |---|---|---|
 | **D1** | 声明一个服务，不组装一个服务器 | 入口只有一份定义；框架没做完的部分由框架补齐，不存在「你写 `false` 跳过某一步」的状态 |
-| **D2** | 四层单元 + 一套生命周期 | `store` / `config` / `client` / `service` 都是 `define*({ name, uses?, create, init?, dispose? })`；store 额外有 `seeds`（预置数据）与 `clean`（整体清理），`config` / `client` / `service` 没有 `clean`；`reset()` 优先用 `store.clean` 整体清空，没有它的 store 退回 `seed.clean` 精确回滚；`create` 只构造，`init` 做「构造之后必须做一次」的事（建连、预热、启动 consumer） |
+| **D2** | 四层单元 + 一套生命周期 | `store` / `config` / `client` / `service` 单元都是 `define*({ name, uses?, create, init?, dispose? })`；store 额外有 `seeds`（预置数据）与 `clean`（整体清理），`config` / `client` / `service` 没有 `clean`；auth 是 `config.auth` 的普通配置对象，由内核内部编译成隐藏 service，不要求业务调用 `defineService`；`create` 只构造，`init` 做「构造之后必须做一次」的事（建连、预热、启动 consumer） |
 | **D3** | 依赖用 `uses` 声明，声明序即依赖序 | 不用 `dependsOn`、不做拓扑排序。`uses` 是**单元引用数组**，同层只能引用**前面**声明的单元；可见性在编译期与运行期**双重**约束（§4.2） |
 | **D4** | env 管「怎么连」，config 单元管「怎么跑」 | 连接信息（Postgres / Redis / 端口）只走 env，由 store 单元的 `ctx.env` 读取；业务运行配置是独立的 config 单元，从配置源（`SystemConfig` 表等）加载并可刷新 |
 | **D5** | 命名不用缩写 | 标识符全拼（`requestId` / `database` / `configuration` / `stores`）；HTTP header 用 kebab-case 全拼（`x-request-id`）。仅第三方既定名（`pino` / `jsonc`）例外 |
 | **D6** | 公共契约不接触框架内部 | 公共 ctx 只提供 `AppInstance`、`LoggerLike` 与**单元视图**；插件的注册函数签名是 `(app, ctx) => …`，不暴露框架内部钩子名 |
 | **D7** | 错误契约强制，翻译责任在单元 | 错误类型**复用 `@taicode/common-base` 的 `UserError` / `SystemError`**（业务从 base 导入），框架只做状态码映射与信封。**框架不做集中错误分类**：每个单元负责把自己的依赖错误（Prisma、Redis、下游 HTTP）翻译成框架错误 |
-| **D8** | core 锁定，其余可替换 | core（schema / response / cookie / cors / openapi / requestId / logging）既不能替换也不能修改；auth / rateLimit 的语义锁定、实现可由服务仓覆盖（§5.2）；store / config / client / service / plugin / route 全部由服务仓声明 |
+| **D8** | core 锁定，其余可替换 | core（schema / response / cookie / cors / openapi / requestId / logging）既不能替换也不能修改；auth 的调用语义锁定、实现由 `config.auth` 提供；rateLimit 的语义锁定、实现由 `override: rateLimit` 接管（§5.2）；store / config / client / service / plugin / route 全部由服务仓声明 |
 | **D9** | 一份定义，三个入口 | `startServer`（跑起来）、`generateOpenApi`（只出 spec）、`createTestServer`（测试装配）消费同一个 `Server`；三者步序各自写在自己的入口里，共享的是**单步实现** |
 
 一句话：**旧设计让每个服务「组装一个服务器」；本设计让每个服务「声明一个服务」。**
@@ -52,12 +52,12 @@
 |---|---|---|---|---|
 | **core**（框架机械） | `schema`（+ 路由契约守卫）/ `response` / `cookie` / `cors` / `openapi` / `requestId` / `logging` | **框架** | ❌ 既不能替换也不能修改 | `createFastify` 之后、`buildStores` 之后立即装配 |
 | **服务仓声明的单元** | `stores`（数据库 / Redis / 缓存句柄）、`configs`（运行期配置）、`clients`（外部服务客户端）、`services`（业务逻辑） | **服务仓** | ✅ 可整体替换、可增删 | 按 §7.1 的层序 |
-| **内置能力** | `auth`（凭证校验 + 权限目录上报）、`rateLimit`（限流计数） | **框架定语义，服务仓给实现** | ✅ 用 `override: <能力单元>` 接管实现；调用点与语义不可改 | 实现就是一个单元，随其所在层构造（§5.2） |
+| **内置配置与能力** | `config.auth`（凭证校验 + 权限目录上报）、`rateLimit`（限流计数） | **框架定语义，服务仓给实现** | ✅ auth 写普通 `AuthConfig`；rateLimit 用 `override: rateLimit` 接管 | auth 由内核编译为隐藏 service；rateLimit 是 store 能力（§5.2） |
 | **服务仓声明的挂载面** | `plugins`（功能中间件）、`routes`（业务路由） | **服务仓** | ✅ | services 之后、路由注册前后 |
 
-**唯一分界**：core 锁定；内置能力的**语义**由框架锁定、**实现**由服务仓覆盖；除此以外的一切都由服务仓自己声明、自己构造，框架只提供工厂与接线位（四个层 + `plugins` + `routes`）。
+**唯一分界**：core 锁定；auth / rateLimit 的语义由框架锁定，实现分别由 `config.auth` 提供、由 `override: rateLimit` 接管；除此以外的一切都由服务仓自己声明、自己构造，框架只提供工厂与接线位（四个层 + `plugins` + `routes`）。
 
-**内置能力只有两个**：`auth` / `rateLimit`。它们与 core 的区别是「能用的实现来自服务仓」（校验提供方、Redis 连接），与普通单元的区别是「框架固定何时调用、怎么用」。因此既不能收进 core（要可替换），也不能靠调用方自由挂载（要有默认实现与固定调用点）：服务仓写一个 `override` 指向能力单元的单元接管实现，不写就用框架默认（§5.2）。`cors` 不在此列——它零输入、只读 config 的 `cors` 键，收在 core。
+**实现必须来自服务仓的只有 auth 与限流**：`auth` 写成 `config.auth` 普通配置对象，`rateLimit` 仍通过 `override: rateLimit` 接管 store。auth 配置由内核编译成隐藏 service，rateLimit 保留为唯一导出能力单元；二者调用点与语义固定，不写实现就使用 fail-closed / memory 默认实现（§5.2）。`cors` 零输入、只读 config 的 `cors` 键，收在 core。
 
 **`database` / `redis` / `cache` 不在 core 里**：框架不持有它们，也不提供 Prisma 工厂；各仓在 store 单元里自行构造（§4.3）。**外部服务客户端也不在 core 里**：由各仓在 client 单元里构造（它们需要配置单元才能拿到地址 / 凭证，§4.5）。
 
@@ -73,27 +73,28 @@
 
 | 子路径 | 导出 |
 |---|---|
-| `@taicode/common-server/schema` | `responseSchema` + 查询 / 列表 / 分页 zod 工厂（纯函数，无副作用） |
+| `@taicode/common-server/schema` | `createResponseSchema` + 查询 / 列表 / 分页 zod 工厂（纯函数，无副作用） |
 | `@taicode/common-server/redis` | `redisStore` / `RedisCache` / `createRedisClient` 及相关类型 |
-| `@taicode/common-server/redis-queue` | `defineRedisQueueProvider` / `defineRedisQueueConsumer` / `defineRedisQueueBatchConsumer`、三个队列类、`RedisQueueRegistry` 等类型、`test` 命名空间 |
+| `@taicode/common-server/redis-queue` | `defineRedisQueueProvider` / `defineRedisQueueConsumer` / `defineRedisQueueBatchConsumer`、三个队列类、`RedisQueueRegistry` 等类型 |
+| `@taicode/common-server/redis-queue/testing` | `dispatchQueueTask` / `waitQueueCompletion` / `clearQueue` / `getQueueTasks`；仅供测试使用，不进入生产队列入口 |
 
 | 类别 | 导出 |
 |---|---|
 | 定义 | `defineServer` / `defineStore` / `defineConfig` / `defineConfig.from` / `defineClient` / `defineService` / `definePlugin` / `defineRouter` / `defineStoreSeed` |
 | 入口 | `startServer` / `generateOpenApi` / `createTestServer` / `refreshConfig` / `loadRuntimeEnvironment` |
-| 路由工具 | `created` / `raw` / `routerSchema` |
-| 响应工具 | `createSuccessResponse` |
-| 定义类型 | `Server` / `ServerDefinition` / `ServerEnv` / `ServerStores` / `ServerConfigs` / `ServerClients` / `ServerServices` / `PluginUnit` / `PluginDefinition` / `PluginSetup` / `PluginContext` / `StoreUnit` / `ConfigUnit` / `LoadConfigDefinition` / `ClientUnit` / `ServiceUnit` / `ModuleUnit` / `ModuleDefinition` / `ModuleKind` / `ModuleUses` / `ModuleContext` / `StoreContext` / `ConfigContextFor` / `ClientContextFor` / `ServiceContextFor` / `RouteUses` / `ViewOf` / `StoreDefinition` / `ConfigDefinition` / `ClientDefinition` / `ServiceDefinition` / `StoreSeedUnit` / `StoreSeedDefinition` / `StoreSeedContext` |
-| 路由类型 | `Router` / `RouterDefinition` / `RouterAccess` / `RouteContext` / `RouteRequest` / `RequestSchemas` / `HttpMethod` / `Created` / `HandlerReturn` / `RawResponse` |
+| 路由工具 | `withRawResponse` / `createRouterSchema` |
+| 响应行为 | 成功信封由框架统一包裹；路由的 `status` 同时决定运行期响应码与 OpenAPI 文档 |
+| 定义类型 | `Server` / `ServerDefinition` / `EnvOf` / `StoresOf` / `ConfigsOf` / `ClientsOf` / `ServicesOf` / `PluginUnit` / `PluginDefinition` / `PluginSetup` / `PluginContext` / `StoreUnit` / `ConfigUnit` / `ConfigLoaderDefinition` / `ClientUnit` / `ServiceUnit` / `ModuleUnit` / `ModuleDefinition` / `ModuleKind` / `ModuleUses` / `ModuleContext` / `StoreContext` / `ConfigContextFor` / `ClientContextFor` / `ServiceContextFor` / `RouteUses` / `ViewOf` / `StoreDefinition` / `ConfigDefinition` / `ClientDefinition` / `ServiceDefinition` / `StoreSeedUnit` / `StoreSeedDefinition` / `StoreSeedContext` |
+| 路由类型 | `Router` / `RouterDefinition` / `RouterAccess` / `RouteContext` / `RouteRequest` / `RequestSchemas` / `HttpMethod` / `HandlerReturn` / `RawResponse` |
 | 测试类型 | `TestServer` |
 | 框架类型 | `AppEnv` / `AppIdentity` / `AppInstance` / `LoggerLike` / `OpenApiDocument` / `PermissionRoleDefinition` / `PermissionsConfig` |
 | 角色 / schema | `BuiltInRoleKey` / `BUILT_IN_ROLE_KEYS` / `isBuiltInRoleKey` / `RouterRoleKey` / `RouterRoles` / `RouterSchemaTypeRegistry` / `ServiceScopedRoleKey` / `isServiceScopedRoleKey` / `isRoleKeyForService` / `assertRoleKey` |
 | 内置能力类型 | `AuthService` / `AuthVerifyPayload` / `AuthVerifyResult` / `RegisterOpenApiPayload` / `RateLimitStore` |
-| 内置能力单元 | `auth`（service 单元）/ `rateLimit`（store 单元）——框架导出、自带默认实现；直接 `uses: [auth]`，换实现时 `override: auth` |
+| 内置能力与配置 | `AuthConfig`（`config.auth`，内核编译成隐藏 service）；`rateLimit`（唯一导出的 store 能力单元，可 `override`） |
 
 约定与边界：
 
-- **`RouterSchemaTypeRegistry` 是唯一「没人 import 但必须导出」的名字**：业务仓用 `declare module '@taicode/common-server'` 做接口扩展（`interface RouterSchemaTypeRegistry { roles: 本服务的角色 key 联合 }`），声明合并要求它出现在根 `.d.ts` 里。合并槽位叫 `roles`，与路由 `access.roles`、`defineServer({ roles })`、`routerSchema({ roles })` 同一个词。
+- **`RouterSchemaTypeRegistry` 是唯一「没人 import 但必须导出」的名字**：业务仓用 `declare module '@taicode/common-server'` 做接口扩展（`interface RouterSchemaTypeRegistry { roles: 本服务的角色 key 联合 }`），声明合并要求它出现在根 `.d.ts` 里。合并槽位叫 `roles`，与路由 `access.roles`、`defineServer({ config: { roles } })`、`createRouterSchema({ roles })` 同一个词。
 - **错误类型不在本包导出**：`UserError` / `SystemError` 复用 `@taicode/common-base`（§5.1）。
 - **框架内部形状不导出**：`ConfigAccess` / `ConfigRefreshChannel` / `CompiledModuleDefinition` / `CompiledStoreSeedDefinition` / `createModuleContext` / `runSeeds` / `cleanSeeds` 都留在内部。`RouteInfo` 同样不从包根导出，只作为 `TestServer.routes` 的元素类型出现。
 - **`LoggerLike` 只是结构类型**：logger 由框架内部创建（§7.5），没有创建函数、没有配置面；业务只用 `ctx.log` / `request.log`，需要标注类型时才用 `LoggerLike`。
@@ -101,7 +102,7 @@
 - **`source/` 的模块组织规则**：顶层目录是**能力域**（一个外部系统、一类协议或框架的一层机制），不是「一个导出子路径一个目录」。`core/` 之外，`http/` 是 HTTP 契约域（`http/schema/` 提供查询 / 响应 zod 工厂，随根导出 + `./schema`）；`redis/` 是 Redis 域（域根提供 store / cache / client，`redis/queue/` 提供队列，走 `./redis-queue`）。域根放基础能力，子目录放派生能力；依赖只能 `子能力 → 域根 → core`，域与域之间不得互相依赖，`core/` 不得反向依赖任何域。导出名以能力为准，不要求与目录逐字一致（`./redis-queue` → `redis/queue/`，`./schema` → `http/schema/`）。是否进根出口只由依赖决定——不把新的运行时依赖带进根入口的域可随根导出（`http`），否则只走子路径（`redis`）。顶层按**功能域**归档，不按 `modules/` / `capabilities/` 这类类型分桶。
 - **`core/` 先分「核心设计组件」与「内置模块」两层**：`design/` 放机制本身——`unit/`（单元模型与定义：`define.ts` / `store-seed.ts` / `types.ts` / `type-augment.ts`）、`server/`（`defineServer` + 装配 + 启动 + `boot/`）、`router.ts`（路由声明）、`env/` / `config/`（配置层）；`builtin/` 放框架自带、随装配自动挂载的模块与能力——§5.1 的内置装配（`logging/` / `cookie/` / `cors/` / `request-id/` / `response/` / `schema/` / `openapi/` / `system-routes/`）与 §5.2 的内置能力（`auth/` / `rate-limit/`）。`test-support/` 与 `index.ts` 留在 `core/` 根。`design/unit` 是其余一切的地基，`design/server` 需要列举并装配 `builtin/` 里的模块，因此目录层面 `design/server ↔ builtin` 有双向引用，但文件之间不成环。
 - **域内文件角色**：`index.ts` 只转出（不写实现）、`define.ts` / `units.ts` 放定义工厂、`types.ts` 放公开类型、`test-helpers.ts` 放测试辅助；其余一概念一文件，文件名不重复模块名（`provider.ts` 而不是 `redis-queue-provider.ts`）。测试与被测文件同目录。
-- `cors` 已归 core（零输入，§5.1）；`auth` / `rateLimit` 已是内置能力（能力单元 + 默认实现 + `override` 指向该单元，§5.2），**不导出 `createXxxPlugin` 工厂**。
+- `cors` 已归 core（零输入，§5.1）；auth 由 `config.auth` 声明，rateLimit 是可 `override` 的内置能力（§5.2），**不导出 `createXxxPlugin` 工厂**。
 
 > **导出原则**：只导出调用方**真的需要握在手里的东西**。能被封装成「一个函数做完」的步骤就不要拆开导出——一旦导出，调用方就要负责调用时机与顺序，而**顺序本身就是安全属性**。测试库的闸门与测试 env 结算属于这种情况：它们不是独立出口，而是 `loadEnvironment({ mode: 'test' })` 的**内置步骤**（加载测试层 → 环境闸门 → schema 闸门）——连包装函数都不需要，因为「以测试模式加载 env」本身就是唯一入口，闸门无法只挑一半执行。单个闸门函数、连接串派生函数、脱敏打印函数都不导出。
 
@@ -159,20 +160,27 @@ refreshConfig(app): Promise<void>
 
 ```ts
 export interface ServerDefinition<Stores, Configs, Clients, Services> {
-  readonly app: AppIdentity
-  readonly roles?: readonly PermissionRoleDefinition[]   // 服务级角色元数据（随权限目录一起上报，§5.2）
-  readonly stores: Stores
-  readonly configs: Configs
-  readonly clients?: Clients                             // 可省略
-  readonly services: Services
-  readonly routes: readonly AnyRouter[]
-  readonly plugins?: readonly AnyPlugin[]
+  readonly layers: {
+    readonly stores: Stores
+    readonly configs: Configs
+    readonly clients?: Clients
+    readonly services: Services
+    readonly routes: readonly AnyRouter[]
+    readonly plugins?: readonly AnyPlugin[]
+    readonly lifecycles?: readonly ServerLifecyclePhase[]
+  }
+  readonly config: {
+    readonly app: AppIdentity
+    readonly roles?: readonly RouterRoleDefinition[] // 服务级角色元数据（随权限目录一起上报，§5.3）
+    readonly auth?: AnyAuthConfig // 内核编译成隐藏 service；默认 fail-closed
+  }
 }
 ```
 
+- **组合根只接线**：`server.ts` 逐项 import store / config / client / service / plugin / route 单元，以及各自文件导出的 `appIdentity` / `roles` / `auth` 配置项，再填入 `layers` 与 `config`。禁止另建 `layers.ts`、`config.ts` 或导出整份 `layers` / `config` 的聚合模块，否则声明所有权和依赖顺序会被隐藏。
 - **推导**：`Env` 由 store / config 单元的 `env` 幻影字段合并（`DefinitionEnv`），单元视图由元组的 `name` 字面量推出（`ViewOf`）。**调用方零手写泛型**。
-- **`defineServer` 的校验**（定义期）：`app` 必填；`stores` / `configs` / `services` / `routes` / `plugins`（若给）必须是数组。
-- **`validateDefinition` 的校验**（装配期，`createUnitRegistry` 内）五条不变量：① 每层 `name` 唯一（能力单元占用了 `auth` / `rateLimit` 两个名字，普通单元同名即报错），同一能力最多一个覆盖单元（§5.2）；② `uses` 层合法（§4.2）；③ 同层只引用**前面**声明的单元；④ 插件 `name` 唯一、不能引用 store、且引用必须在本次定义里；⑤ seed 图（唯一名 / 依赖存在 / 无环）。
+- **`defineServer` 的校验**（定义期）：`config.app` 必填；`layers.stores` / `layers.configs` / `layers.services` / `layers.routes` / `layers.plugins`（若给）/ `layers.lifecycles`（若给）必须是数组。
+- **`validateDefinition` 的校验**（装配期，`createUnitRegistry` 内）五条不变量：① 每层 `name` 唯一（`rateLimit` 是 store 能力键，`auth` 是内核隐藏 service 键，普通 service 不得同名；同一能力最多一个覆盖单元），② `uses` 层合法（§4.2），③ 同层只引用**前面**声明的单元，④ 插件 `name` 唯一、不能引用 store、且引用必须在本次定义里，⑤ seed 图（唯一名 / 依赖存在 / 无环）。
 
 **为什么拆成「定义」与「入口」**：`defineServer` 不做任何事，只是把字面量包成带品牌的 `Server`。跳过集（出 spec 不跑什么）由各入口自己固定，调用方无法也不必声明状态——这就是旧的 `mode` 参数消失的原因。
 
@@ -209,8 +217,8 @@ export interface ServerDefinition<Stores, Configs, Clients, Services> {
 
 | 层 | 内容 | 谁用 |
 |---|---|---|
-| **L1** | `defineServer({ app, roles?, stores, configs, clients?, services, routes, plugins? })` + `startServer(server)`；需要「写完配置立刻生效」时 `refreshConfig(app)` | 所有服务 |
-| **L2** | 内置能力换实现：`defineService({ name: 'accountAuth', override: auth, … })` / `defineStore({ name: 'redisRateLimit', override: rateLimit, … })`——`override` 指向能力单元、名字自取，`defineServer` 不加槽位（§5.2） | 有自建鉴权 / 分布式限流的服务 |
+| **L1** | `defineServer({ layers: { stores, configs, clients?, services, routes, plugins?, lifecycles? }, config: { app, roles?, auth? } })` + `startServer(server)`；需要「写完配置立刻生效」时 `refreshConfig(app)` | 所有服务 |
+| **L2** | `config.auth` 声明 auth 的 `uses` / `create` / `init` / `dispose`；`defineStore({ name: 'redisRateLimit', override: rateLimit, … })` 接管限流存储 | 需要自定义鉴权 / 分布式限流的服务 |
 | **L3** | `createTestServer(server)` | 测试入口（不 listen，用 `inject`；`reset()` / `reprovision()`） |
 
 **`plugins` 就是旧的 `middlewares` 槽位**：功能中间件不再是一种独立单元，而是「在 services 之后、routes 之前拿到 `app` 做注册」的插件（§4.7）。需要挂未预置的 Fastify 插件时，也在 plugin 的 `setup` 里 `app.register(...)`。
@@ -231,7 +239,7 @@ export type ModuleDefinition<Kind, Name extends string, Value, Uses = [], Env = 
   Override extends ModuleUnit | undefined = undefined> = {
   readonly name: Name
   readonly uses?: Uses & readonly ModuleUses[Kind][]
-  readonly override?: Override         // 能力单元本身（auth / rateLimit）；与自身 name 无关
+  readonly override?: Override         // 能力单元本身（当前导出 rateLimit）；与自身 name 无关
   create(ctx: ModuleContext<Kind, Uses, Env>):
     EffectiveValue<Value, Override> | Promise<EffectiveValue<Value, Override>>
   init?(value: EffectiveValue<Value, Override>): void | Promise<void>
@@ -249,9 +257,9 @@ export interface ModuleUnit<Kind, Name extends string, Value, Env = object> {
 - **unit 是纯值**：只带 `kind` / `name`（+ 两个类型幻影），**定义收在模块级 WeakMap 里**（`getModuleDefinition(unit)`）。unit 被 `Object.freeze`。
 - **`name` 是字面量类型**：它同时是 `ctx.<层>.<name>` 的键、日志标签与报错定位；每层内唯一（装配期校验）。
 - **工厂**：`defineStore` / `defineConfig` / `defineClient` / `defineService`。`defineStore` 额外接受 `seeds`（§4.8）。定义期校验：`name` 非空、`create` 是函数、`seeds` 若是则必须是数组。
-- **能力名是固定的视图键**：`auth`（service 层）/ `rateLimit`（store 层）由框架保留，`ctx.services.auth` / `ctx.stores.rateLimit` 与 `uses: [auth]` 都按这个名字取值。默认实现装在这个键上；覆盖后键不变、值换成服务仓的实现——**覆盖单元自己的 `name` 不进入视图（类型与运行期一致），只作日志与报错标签**。
-- **`override` 指向能力单元本身**：`defineService({ name: 'accountAuth', override: auth, … })`——`auth` 是框架导出的 service 单元，它的 `Value` 就是 `AuthService`；`create` 的返回类型（以及 `init` / `dispose` 的入参）直接由目标单元推出，实现漏方法或返回类型不符都是编译错误。没有「能力名 → 实现类型」的映射表，也不需要工厂重载：新增能力就是新增一个能力单元。把 `override` 指向非能力单元、或指向不同层的单元（`defineService` 里写 store 能力），编译器都不接受。
-- **能力与层绑定**：`auth` 是 service 单元，只能被 `defineService` 覆盖；`rateLimit` 是 store 单元，只能被 `defineStore` 覆盖——约束来自工厂签名的泛型，不是运行期规则。client / config 没有 `override` 槽位。
+- **`rateLimit` 是唯一导出的能力单元**：它是 store 层固定视图键，`ctx.stores.rateLimit` 与 `uses: [rateLimit]` 都按这个名字取值。默认实现装在键上；覆盖后键不变、值换成服务仓的实现，覆盖单元自己的 `name` 不进入视图，只作日志与报错标签。
+- **`override` 指向能力单元本身**：`defineStore({ name: 'redisRateLimit', override: rateLimit, … })` 的 `create` 返回类型由 `RateLimitStore` 推出。指向非能力单元或不同层单元都会被编译器拒绝。
+- **auth 不走能力单元**：`config.auth` 是普通配置对象，声明 `uses` / `create` / `init` / `dispose`；内核内部编译成固定名为 `auth` 的 service。`layers.services` 不得声明名为 `auth` 的业务 service，也不存在面向业务的 `auth` 单元或 `uses: [auth]`。
 - **装配期校验**：同一能力最多一个覆盖单元；能力键不能被普通单元占用（同名即重复名错误）；没有覆盖就用能力单元自带的默认实现（§5.2）。覆盖目标必须是带能力标记的单元，并入 `validateDefinition` 的不变量 ①（§3.3）。
 
 **生命周期**：
@@ -304,7 +312,7 @@ export type RouteUses = readonly (ConfigUnit | ClientUnit | ServiceUnit)[]
 2. **视图只含声明过的键**。`uses: [settings, todoService]` → `ctx.configs.settings` / `ctx.services.todoService`，**不会有** `ctx.services.other`。类型上（`ViewOf`）与运行期（`createModuleContext` 的 `pickModuleViews`）用同一份规则，两边不会漂移。
 3. **`env` 只属 store 与 config**。client / service / plugin / route 的 ctx 里没有 `env`——运行期读 env 是编译错误。需要的 env 派生值经 store 或 config 单元提供。
 
-**能力单元的生效位置**：没有覆盖时，框架把能力单元（它自带默认实现）排在该层最前面，后面的单元都能直接 `uses`；有覆盖时，能力在覆盖单元**声明的位置**就位（覆盖单元参与声明序），依赖它的单元排在它后面——这与「同层只能引用前面的单元」是同一条规则。`auth` 在 services 层，按表 service / plugin / route 都能引用；`rateLimit` 在 stores 层，按表只有 config / client 能引用。内置的 `rateLimit` 插件拿不到它（plugin 不能 `uses` store），由框架直接注入值——这是唯一破例（§5.2）。
+**能力单元的生效位置**：没有覆盖时，框架把 `rateLimit` 默认实现排在 store 层最前面，后面的单元都能直接 `uses`；有覆盖时，能力在覆盖单元声明的位置就位。内置 rateLimit 插件不能 `uses` store，由框架直接注入值。auth 是 config 配置，不属于业务模块图入口；它在装配期作为隐藏 service 参与依赖与生命周期，业务模块不依赖它。
 
 ### 4.3 stores ✅
 
@@ -436,13 +444,13 @@ export function definePlugin<Name extends string, Uses extends RouteUses = []>(d
 ```
 
 - **时机**：`services` 之后、`routes` 之前，按**数组顺序**逐个 `await setup`（每项一条 `[plugin] setup` 日志）。注册的钩子与装饰器对所有业务路由生效。
-- **内置能力也是 plugin**：`auth` / `rateLimit` 由框架放在 `plugins` 数组头部，顺序固定为 `auth → rateLimit`，业务插件排在其后；没有独立的注册步骤，校验与执行对两者一视同仁，`generateOpenApi` 也自然不执行（§5.2 / §7）。
+- **内置能力也是 plugin**：auth / rateLimit 由框架放在 `plugins` 数组头部，顺序固定为 `auth → rateLimit`，业务插件排在其后；没有独立注册步骤，`generateOpenApi` 也不执行它们（§5.2 / §7）。
 - **注册面就是 `app`**：中间件、`addHook`、`decorate`、`app.register(第三方插件)` 都在 `setup` 里做；`onReady(task)` 登记的是 `app.ready()` 之后执行的任务（顺序同登记序）。
 - **`async onReady` 是「启动后副作用」的唯一位置**：权限目录自注册、健康检查注册、缓存预热都属于它（内置 auth 的权限目录就在 `ctx.onReady` 里提交）。
 - **`uses` 不能包含 store**：插件拿不到数据层，只能穿过 service；这是「中间件不应直接查库」的结构表达。
 - **没有 `init` / `dispose`**：插件只在装配期执行一次；它注册的东西随 `app.close()` 消失。需要常驻资源的，放进 service。
 - **出 spec 不执行插件**：`generateOpenApi` 不装配 plugins，因此有外部副作用的插件（如权限自注册）**根本不会被构造**——副作用随能力一起消失，不需要「入口标记」。
-- **插件里注册的路由同样受 schema 守卫**：不能用 `defineRouter` 时，必须用 `routerSchema({...})` 手写完整 schema（`operationId` / `summary` / `description` / `tags` / `x-roles`）。
+- **插件里注册的路由同样受 schema 守卫**：不能用 `defineRouter` 时，必须用 `createRouterSchema({...})` 手写完整 schema（`operationId` / `summary` / `description` / `tags` / `x-roles`）。
 
 ### 4.8 store `seeds`：预置数据 ✅
 
@@ -512,8 +520,8 @@ core 是**框架集成能力，禁止替换与修改**，也没有用户可覆�
 
 | core 项 | 现状行为 | 状态 |
 |---|---|---|
-| `schema` | `fastify-type-provider-zod` 的 validator / serializer compiler；**装配期强制每条非 HEAD/OPTIONS 路由声明 `operationId` / `summary` / `description` / `tags` / `x-roles`**，缺一项即注册处抛错 `[schema] 路由 … 缺少 schema.…`。`defineRouter` 自动满足（`compileRouter` 生成完整 schema）；绕过工厂直接注册的路由用 `routerSchema(...)`（它只把 `roles` 改名成 `x-roles`） | ✅ |
-| `response` | 成功信封 `{ status: 'SUCCESS', message: 'ok', data }`；错误 `{ status: <码>, message, data: null }`；404 → `NOT_IMPLEMENTED`（`warn`）；错误分支固定：`UserError.is()`→400 / `SystemError.is()`→500 / zod→400 `INVALID_INPUT` / 序列化→500 `RESPONSE_SERIALIZATION_ERROR` / 未知→500 `UNKNOWN_ERROR`（message `系统错误`）。`created()` → 201；`raw()` 经 `preSerialization` 标记跳过信封。**信封的 zod schema 也只在本模块构造一次**（`responseEnvelopeSchema`），业务路由（`compileRouterSchema`）与系统路由描述共用 | ✅ |
+| `schema` | `fastify-type-provider-zod` 的 validator / serializer compiler；**装配期强制每条非 HEAD/OPTIONS 路由声明 `operationId` / `summary` / `description` / `tags` / `x-roles`**，缺一项即注册处抛错 `[schema] 路由 … 缺少 schema.…`。`defineRouter` 自动满足（`compileRouter` 生成完整 schema）；绕过工厂直接注册的路由用 `createRouterSchema(...)`（它只把 `roles` 改名成 `x-roles`） | ✅ |
+| `response` | 成功信封 `{ status: 'SUCCESS', message: 'ok', data }`；错误 `{ status: <码>, message, data: null }`；404 → `NOT_IMPLEMENTED`（`warn`）；错误分支固定：`UserError.is()`→400 / `SystemError.is()`→500 / zod→400 `INVALID_INPUT` / 序列化→500 `RESPONSE_SERIALIZATION_ERROR` / 未知→500 `UNKNOWN_ERROR`（message `系统错误`）。成功状态码由路由的 `status` 声明统一决定（默认 200，`201` 时运行期与 OpenAPI 同步）；`withRawResponse()` 经 `preSerialization` 标记跳过信封。**信封的 zod schema 也只在本模块构造一次**（`responseEnvelopeSchema`），业务路由（`compileRouterSchema`）与系统路由描述共用 | ✅ |
 | `requestId` | 入站 `x-request-id` 存在且非空 → `trim` 后复用，否则 `randomUUID`；**统一回吐响应 header**，进日志，**不进响应体** | ✅ |
 | `cookie` | `@fastify/cookie`；domain 从 `server.domain` **请求期现读**（经 `readConfig` 闭包）；`sameSite: 'lax'`，`secure` 由 `ENV === 'production'` 决定 | ✅ |
 | `cors` | `@fastify/cors`；**没有 options**：允许来源只由 config 的 `cors` 键给出、**请求期现读**，`credentials` 固定 `true` | ✅ |
@@ -526,41 +534,52 @@ core 是**框架集成能力，禁止替换与修改**，也没有用户可覆�
 
 **框架自身的错误码**（`status` 字段取值，稳定不重命名）：`CONFIG_UNAVAILABLE`（在未装配 config 的实例上调用 `refreshConfig`，或内部访问了尚不可用的配置视图）。
 
-### 5.2 内置能力：`auth` / `rateLimit` ✅
+### 5.2 内置配置与能力：`config.auth` / `rateLimit` ✅
 
-`cors` 归 core（§5.1）：它零输入、只读 config 的 `cors` 键，没有需要服务仓提供的东西。`auth` / `rateLimit` 不同——**能用的实现必须来自服务仓**（校验提供方、Redis 连接），但**调用点与语义固定**。处理方式是「固定的能力单元 + 默认实现 + `override` 指向该单元」：`auth` / `rateLimit` 以单元形式导出，默认实现由单元自带；服务仓写一个 `override` 指向能力单元的单元接管（单元名自取）；不写就用默认。
+`cors` 归 core（§5.1）：它零输入、只读 config 的 `cors` 键。auth 与 rateLimit 的实现来自服务仓，但调用点与语义固定：auth 直接写成 `config.auth` 普通配置对象，不再导出 `auth` 能力单元；rateLimit 仍是可由 `override: rateLimit` 接管的 store 能力。
 
-| 能力 | 实现类型 | 实现落在 | 不覆盖时的默认实现 | 框架固定的语义 |
+| 能力 | 实现类型 | 服务仓声明 | 默认实现 | 框架固定语义 |
 |---|---|---|---|---|
-| `auth` | `AuthService` | service | 兜底实现：`verify` 抛 `SystemError('AUTH_NOT_CONFIGURED')`，权限注册只 `warn` | 跳过判定（`OPTIONS` / 未匹配路由 / `access: 'public'`）、凭证提取顺序、错误归类（其余一律 `SystemError('EXTERNAL_SERVICE_ERROR')`）、权限目录自注册 |
-| `rateLimit` | `RateLimitStore` | store | 进程内 memory（只对单副本有效） | 规则只来自路由的 `config.rateLimit`；键前缀 `<service>:`；无规则 = no-op；超限 → `UserError('TOO_MANY_REQUESTS')`（400） |
+| `config.auth` | `AuthService` | `config.auth` 的 `uses` / `create` / `init` / `dispose` | 内部 fail-closed service：`verify` 抛 `SystemError('AUTH_NOT_CONFIGURED')`，权限注册只 `warn` | 跳过判定、凭证提取顺序、错误归类、权限目录自注册 |
+| `rateLimit` | `RateLimitStore` | `defineStore({ override: rateLimit, … })` | 进程内 memory（只对单副本有效） | 规则只来自路由的 `config.rateLimit`；键前缀 `<service>:`；无规则 = no-op；超限 → `UserError('TOO_MANY_REQUESTS')`（400） |
 
 ```ts
-const accountAuth = defineService({
-  name: 'accountAuth',              // 只是日志 / 报错标签，不产生视图键
-  override: auth,                   // 能力单元本身；create 的返回类型由它推出（AuthService）
-  uses: [account, permissionService] as const,   // account 是 name: 'account' 的 client 单元
+// config/auth.ts —— 普通配置，不是 defineService 产物
+export const accountAuth = {
+  uses: [account, permissionService] as const,
   create: (ctx) => ({
     verify: (payload) => ctx.clients.account.verify(payload),
     registerOpenApi: (payload) => ctx.services.permissionService.register(payload),
   }),
-})
+} satisfies AuthConfig<[typeof account, typeof permissionService]>
 
 const redisRateLimit = defineStore({
   name: 'redisRateLimit',
   override: rateLimit,
   create: (ctx) => createRedisRateLimitStore(ctx.env.REDIS_URL),
 })
+
+export const server = defineServer({
+  layers: {
+    stores: [redis],
+    configs: [],
+    clients: [account],
+    services: [permissionService],
+    routes: [],
+  },
+  config: {
+    app: identity,
+    auth: accountAuth,
+  },
+})
 ```
 
-- **`override` 指向能力单元，名字自取**：`ctx.services.auth` / `uses: [auth]` 用的永远是能力名，覆盖单元叫什么只影响日志，也不作为 `uses` 目标——它的类型不产生视图键，写进 `uses` 也拿不到 `ctx.services.accountAuth`。覆盖对象只能是框架导出的能力单元（`override: auth` 而不是字符串 `'auth'`），`create` 的返回类型由目标单元推出；同一能力两个覆盖单元是装配期错误；普通单元用能力名做 `name` 是重复名错误（保留键不能被顶掉）；没有覆盖就用能力单元自带的默认实现（§4.1）。
-- **生效位置随声明序**：默认实现位于该层最前面，覆盖时能力在覆盖单元声明的位置就位（细则见 §4.2）。
-- **内置能力即插件**：两者都按普通 plugin 实现（`setup` 里挂 `onRequest` / `preHandler`，`onReady` 做权限上报），由框架前置到 `plugins` 头部（§4.7）。
-- **插件怎么拿到实现**：`auth` 插件 `uses: [auth]`，走标准视图；`rateLimit` 是 store 而 plugin 不能 `uses` store，这一处由框架把 `stores.rateLimit` 的值直接注入插件——唯一破例（§4.2）。
-- **内置能力没有开关**：`auth` / `rateLimit` 总是装配（限流只在路由写了 `config.rateLimit` 时生效；auth 只校验非 `public` 路由）。需要不同的行为时覆盖实现，而不是关掉能力。此外也没有插件预设（`defaultMiddlewares` 已删除）：其它横切能力写自己的 plugin 放进 `plugins`。
-- **默认必须可见**：启动日志写明当前实现来自默认还是覆盖（结构行 `implementedBy: "default"` / `"accountAuth"`，§7.5）。`auth` 的默认是**明确报错**（需要校验的路由返回 `AUTH_NOT_CONFIGURED`），不是静默放行。
-- **默认实现也是单元**：默认值就装在这两个固定键上，所以装配结束后 `ctx.services.auth` / `ctx.stores.rateLimit` 一定可读、出现在 `TestServer` 视图里，`uses` 才引得到——这正是「`uses` 有默认实现可指」的原因。
-- **为什么覆盖单元不是 client**：实现要读配置、调下游，也常常需要自己的 service 或数据库连接；只有 service 能同时看 `stores / configs / clients / services`。`account` 自身也实现 `AuthService`，`verify` 直接调进程内 gateway，不绕 HTTP 回自己。
+- **auth 是配置，不是模块工厂**：`config.auth` 直接声明 `uses` / `create` / `init` / `dispose`；内核内部编译成固定名为 `auth` 的隐藏 service，参与依赖排序和生命周期，并交给内置 auth 插件消费。业务 service 不得占用 `auth` 名称，也不能把旧 `defineService` 产物塞进 `config.auth`。
+- **rateLimit 仍用能力单元**：`override` 只能指向框架导出的能力单元（当前为 `rateLimit`），覆盖单元自己的 `name` 只影响日志、不进视图；同一能力两个覆盖单元是装配期错误，普通 store 占用 `rateLimit` 也是错误。
+- **内置插件由框架前置**：auth 与 rateLimit 都按普通 plugin 实现，顺序固定为 auth → rateLimit → 业务插件；auth 消费内部隐藏 service，rateLimit 的 store 由框架直接注入。
+- **默认必须可见**：启动结构行把 auth 标为 `default` 或 `config.auth`，把 rateLimit 标为 `default/memory` 或覆盖单元名。auth 默认实现明确返回 `AUTH_NOT_CONFIGURED`，不能静默放行。
+- **没有开关**：auth / rateLimit 总是装配；限流只在路由声明 `config.rateLimit` 时生效，auth 只校验非 `public` 路由。需要不同行为时提供配置或接管实现，不通过开关关闭框架语义。
+- **auth 可以依赖四层**：`config.auth.uses` 允许 store / config / client / service，类型与运行期都只暴露声明过的视图；因此 account 客户端、权限 service 等依赖能正常装配，同时实现留在独立文件。
 
 **`AuthService` 契约**——框架只声明这两个能力，**没有地址、没有端点路径**：
 
@@ -592,13 +611,23 @@ export interface RateLimitStore {
 | 面 | 声明位置 | 真源 | 内容 |
 |---|---|---|---|
 | **操作清单** | 路由 `access` → `compileRouterSchema` → `x-roles` | OpenAPI 文档 | 每条 operation 的角色 key 引用 |
-| **角色元数据** | `defineServer({ roles })`（**顶层**，不是 `permissions` 槽位） | `AppIdentity` 所在的服务级声明 | `PermissionRoleDefinition[]`：`{ key, name, description, global }` |
+| **角色元数据** | `defineServer({ config: { roles } })`（**应用配置**，不是依赖层或 `permissions` 槽位） | `AppIdentity` 所在的服务级配置 | `PermissionRoleDefinition[]`：`{ key, name, description, global }` |
 
 ```ts
+// config/auth.ts / config/roles.ts / config/identity.ts 各自导出单个配置项
+import { auth } from './config/auth.js'
+import { appIdentity } from './config/identity.js'
+import { roles } from './config/roles.js'
+
 defineServer({
-  app: { service: 'account', title: '…', version: '1.0.0' },
-  roles: [{ key: 'account/basic', name: '基础用户权限', description: '…', global: true }],
-  // …
+  layers: {
+    // stores / configs / clients / services / routes …
+  },
+  config: {
+    app: appIdentity,
+    roles,
+    auth,
+  },
 })
 
 defineRouter({ /* … */ access: { roles: ['account/basic', 'banned'] } })
@@ -607,7 +636,7 @@ defineRouter({ /* … */ access: { roles: ['account/basic', 'banned'] } })
 
 - 元素是**角色 key**（命名空间字符串，如 `account/basic`），不是元数据、也不是 UUID。
 - **命名规则**：平台内置 key（`super-admin` / `public` / `service` / `banned` / `frozen`）跨服务通用；
-  其余角色必须写成 `<service>/<role>`，且 `<service>` 与 `defineServer({ app: { service } })` 一致。
+  其余角色必须写成 `<service>/<role>`，且 `<service>` 与 `defineServer({ config: { app: { service } } })` 一致。
   `defineServer` 会同时校验 `roles` 与每条路由的 `access.roles`，写错在导入模块时就抛错。
   这样 notice 的 `admin` 必须是 `notice/admin`，不会和 release 的 `release/admin` 落到同一个角色。
 - `access: 'public'` / `'authenticated'` / `{ ignorePermission: true }` → `x-roles: []`；`{ roles }` → 数组；`{ securityCode: true, roles? }` 同时表达「额外安全码 + 角色」。
@@ -651,7 +680,7 @@ export type ClientContextFor<Uses> = ModuleContext<'client', Uses>
 export type ServiceContextFor<Uses> = ModuleContext<'service', Uses>
 ```
 
-`ViewOf<Uses, Kind>` 的键是 `uses` 里**该层单元**的 `name`，值是它的 `Value`。同名单元在不同层各占自己的视图（`stores.foo` 与 `services.foo` 互不覆盖；同层重名在装配期报错）。**唯一例外是能力单元**：`auth` / `rateLimit` 的键是固定的能力名，覆盖单元自己的 `name` 不进视图（§5.2）；类型上同样如此——带 `override` 的定义返回的单元不产生视图键，写进 `uses` 也不会出现 `ctx.services.accountAuth`。
+`ViewOf<Uses, Kind>` 的键是 `uses` 里该层单元的 `name`，值是它的 `Value`。同名单元在不同层各占自己的视图（`stores.foo` 与 `services.foo` 互不覆盖；同层重名在装配期报错）。唯一例外是 `rateLimit` 能力单元：视图键固定为能力名，覆盖单元自己的 `name` 不进视图（§5.2）。auth 是 `config.auth`，内核内部将其编译成隐藏 service，不进入业务模块的 `uses` 类型面。
 
 ### 6.3 插件 ctx 与路由 ctx
 
@@ -692,7 +721,7 @@ export interface TestServer<Env, Stores, Configs, Clients, Services> {
 }
 ```
 
-- 这里的 `stores` / `configs` / `clients` / `services` 是**装配产物本身**（不是 `uses` 裁剪后的 ctx）——测试需要看到全部。内置能力恒在：`services.auth` / `stores.rateLimit` 一定可读，覆盖单元的 `name` 不出现在这里（类型与运行期一致，§5.2）。
+- 这里的 `stores` / `configs` / `clients` / `services` 是装配产物视图（不是 `uses` 裁剪后的 ctx）。`stores.rateLimit` 恒在且保留能力键；覆盖单元的 `name` 不出现在这里。auth 由 `config.auth` 内部编译，只供 auth 插件消费，不加入业务 `Services` 类型。
 - `registry` 闭在 `createTestServer` 内部，不暴露；`routes` 是唯一的装配元信息来源，未来可基于它派生类型化测试客户端（见 §7 的未来目标，当前不提供）。
 
 ---
@@ -712,7 +741,7 @@ resolveAppEnv(loadEnvironment())
 → registerCore         // schema + 路由守卫 / cookie / cors / response / openapi / requestId
 → buildConfigs         // 首份 await（失败即启动失败）；之后由定时器重跑
 → buildClients → buildServices
-→ registerSurfacesOn   // plugins：内置能力 plugin（auth → rateLimit）排在数组头部，业务 plugin 按声明序 await setup，收集 onReady
+→ registerSurfacesOn   // plugins：内置 plugin（auth → rateLimit）排在数组头部，业务 plugin 按声明序 await setup，收集 onReady
 → registerRoutersOn    // 编译 + 注册每条路由，记录 RouteInfo
 → onClose(registry.close) + onClose(信号 detach)
 → app.ready()
@@ -856,13 +885,13 @@ loadEnvironment({ mode: 'test' })        // .env.dev < .env < .env.local < .env.
   "stores":   [{ "name": "database" }, { "name": "rateLimit", "implementedBy": "default" }],
   "configs":  [{ "name": "settings", "uses": ["system"] }],
   "clients":  [{ "name": "gateway", "uses": ["settings"] }],
-  "services": [{ "name": "auth", "implementedBy": "accountAuth", "uses": ["gateway", "permissionService"] }],
+  "services": [{ "name": "auth", "uses": ["gateway", "permissionService"] }],
   "plugins":  [{ "name": "auth", "source": "builtin" }, { "name": "requestTiming", "source": "user" }],
   "routes":   [{ "method": "POST", "path": "/todo/list", "operationId": "listTodo", "access": "public" }]
 }
 ```
 
-- 能力键永远是 `name`（`auth` / `rateLimit`）；`implementedBy` 写当前生效实现：`default` 或覆盖单元的名字。
+- `rateLimit` 能力键永远写固定名，`implementedBy` 写当前生效实现：`default` 或覆盖单元名；auth 隐藏 service 的来源在插件阶段记为 `default` 或 `config.auth`。
 - `plugins` 的 `source` 区分框架前置（`builtin`）与业务声明（`user`），**顺序就是执行序**；能力行还写明实现来源与后端（`auth=default`、`rateLimit=default/memory`），对应 §8 的启动可见性要求。
 - `access` 原样来自路由声明（`public` / 角色 key 数组）。
 - 字段名全拼且固定：`service` / `stage` / `unit` / `elapsedMs` / `requestId`。
@@ -914,7 +943,7 @@ loadEnvironment({ mode: 'test' })        // .env.dev < .env < .env.local < .env.
 | 出 spec | 不构造任何单元、不执行插件、不加载 `.env`、不需要数据库 |
 | Prisma | 生成的 client 不得从 common 引用；各仓在 store 单元里自行构造 |
 | 权限点 | permission code 留在各服务，common 只提供机制 |
-| 内置能力 | `auth` 用默认实现 → 请求期 `AUTH_NOT_CONFIGURED`（500），**没有「缺省放行」分支**；`rateLimit` 用默认实现 → 进程内 memory、只对单副本有效，启动日志必须写明后端与是否被覆盖 |
+| 内置配置与能力 | `config.auth` 省略时用默认实现 → 请求期 `AUTH_NOT_CONFIGURED`（500），**没有「缺省放行」分支**；`rateLimit` 用默认实现 → 进程内 memory、只对单副本有效，启动日志必须写明后端与是否被覆盖 |
 | 返回值 | `startServer()` 返回**原生 `FastifyInstance`**；不包 `fastify-plugin`、不返回包装对象 |
 | 类型增强 | `request.user` / `request.token` / `request.id`、`routeOptions.config.accessControls` 的 `declare module 'fastify'` 由 common 统一提供 |
 
@@ -924,15 +953,15 @@ loadEnvironment({ mode: 'test' })        // .env.dev < .env < .env.local < .env.
 
 一步到位，**不保留兼容层**（旧的 `modules` / `PENDING_MODULES` / `extraPlugins` 不做别名）。
 
-- **通用改造**：每仓写 `server.ts`（`defineServer`：`app` + `stores` + `configs` + `clients` + `services` + `routes` + `plugins`）+ `index.ts`（`startServer`）+ `build/openapi-gen.ts`（`generateOpenApi`）。删除 `plugins/{response,openapi,cors,schema,cookie,auth}.ts` 与 `config/{config,load-env,global-config}.ts`。
+- **通用改造**：每仓写 `server.ts`（`defineServer`：`layers` + `config`）+ `index.ts`（`startServer`）+ `build/openapi-gen.ts`（`generateOpenApi`）。删除 `plugins/{response,openapi,cors,schema,cookie,auth}.ts` 与 `config/{config,load-env,global-config}.ts`。
 - **数据库 / Redis 句柄 → store 单元**：原来 `resources` 里构造的 Prisma / Redis / cache 客户端搬进 store 单元（`ctx.env` 读连接串，`init` 建连，`dispose` 断开）；数据初始化与清理搬进 seeds。
 - **`globalConfig` → config 单元**：每份配置一个 `defineConfig({ name, create })`；消费方从 `ctx.config` 改成 `ctx.configs.<name>`。
 - **外链客户端 → client 单元**：地址 / 凭证来自配置的客户端收进 client 单元（无则省略 `clients`）。
 - **`services` 对象 → service 单元**：每个 service 一个 `defineService`；原来的 `init()` / `dispose()` 方法保留为单元的同名钩子。
-- **功能中间件 → plugin / 内置能力**：`cors` 收进 core（零输入）；`auth` / `rateLimit` 换实现时写 `override` 指向能力单元的 service / store（§5.2），**不再有 `createAuthPlugin` / `createRateLimitPlugin`**。其余 `app.use(...)` / `addHook(...)` 的注册逻辑搬进 `definePlugin({ name, setup })`，顺序由 `plugins` 数组决定。
+- **功能中间件 → plugin / 配置 / 内置能力**：`cors` 收进 core；auth 写成独立模块导出的 `AuthConfig` 并登记到 `config.auth`；rateLimit 用 `override: rateLimit` 接管 store（§5.2），**不再有 `createAuthPlugin` / `createRateLimitPlugin`**。其余 `app.use(...)` / `addHook(...)` 的注册逻辑搬进 `definePlugin({ name, setup })`，顺序由 `plugins` 数组决定。
 - **路由 → `defineRouter`**：每条路由一个 `defineRouter({ method, path, operationId, summary, access, uses?, request?, response, handler })`；`access` 取代旧的 `accessControls` 字符串数组，角色写 `roles` key。
 - **权限契约自注册收归框架（§5.2）**：删除各仓自写的权限提取与对 account SDK 的注册调用，改由框架在 `onReady` 无条件调用 `AuthService.registerOpenApi`。
-- **鉴权提供方实现改由业务注入**：各仓写一个 `override: auth` 的 service 单元实现 `AuthService`（视图键仍是 `auth`；原来 client 里的 `account` 客户端作为它的 `uses`）；`account` 自身走进程内实现。
+- **鉴权提供方实现改由业务注入**：各仓在独立文件导出普通 `AuthConfig`，用 `uses` 声明 account client / 权限 service 等依赖，`create` 返回 `AuthService`，再由组合根登记到 `config.auth`；`account` 自身走进程内实现。
 - **后台资源仓**：queue consumer / cron 经 service 的 `init()` / `dispose()` 承接。
 - **测试数据改走 store `seeds`**（§4.8）：把散落在 `test/prisma.ts` / `helpers/database/reset.ts` / `beforeEach` 里的清库与灌样本逻辑搬成 seed 模块，列进所属 store 的 `seeds`。文件级装配一次，用例靠唯一数据隔离。
 - **必须同步改造的调用点**：`prisma.config.ts`、`test/global-setup.ts`、`test/prisma.ts`、`scripts/seed-*.ts` 改调 `loadRuntimeEnvironment()`；`vitest.config.ts` 不再做 env / 数据库结算，只保留 `API_PORT=0`。
@@ -945,26 +974,26 @@ loadEnvironment({ mode: 'test' })        // .env.dev < .env < .env.local < .env.
 
 ### 10.1 现行裁定
 
-1. **`app` 身份块**：`service` / `title` / `version` 放在 `defineServer({ app })`，不进任何 config 单元；权限注册键 / 缓存前缀 / 日志标签均非 env 派生，且 `generateOpenApi` 不构造 config 也需要它。`version` 必填、无默认。
+1. **`app` 身份块**：`service` / `title` / `version` 放在 `defineServer({ config: { app } })`，不进入任何 config 单元；权限注册键 / 缓存前缀 / 日志标签均非 env 派生，且 `generateOpenApi` 不构造 config 也需要它。`version` 必填、无默认。
 2. **config 的调用由框架固定**：首份装配期一次 + 内部节拍（`DEFAULT_CONFIG_REFRESH_INTERVAL_MS = 60_000`）+ 手动 `refreshConfig`；`defineServer` 不提供任何旋钮。
-3. **core 锁定，其余可替换**：core = `schema` / `response` / `cookie` / `cors` / `openapi` / `requestId` / `logging`；`auth` / `rateLimit` 是**内置能力**——调用点与语义固定，实现由 `override` 指向能力单元的 service / store 接管。
+3. **core 锁定，其余可替换**：core = `schema` / `response` / `cookie` / `cors` / `openapi` / `requestId` / `logging`；auth 通过 `config.auth` 普通配置提供 `AuthService`，并由内核编译为隐藏 service；rateLimit 通过 `override: rateLimit` 接管 store。二者调用点与语义固定。
 4. **core 无参数面**：`CoreOptions` 已删除，`docPath` / `specVersion` / `requestId` 配置 / `logging` 开关一律不下位。
 5. **错误只给稳定码，框架不承载文案**：`message` 仅在错误自带时透出，否则回落兜底文案；文案归前端 / i18n。
 6. **配置自动刷新的最终口径**：原子替换 + 稳定深层 Proxy + 单飞 + 首份失败致命 / 自动重跑 fail-open / 手动刷新 rethrow；定时器 `unref()`。不含变更通知、订阅、`onConfigChange`、公共 `readConfig` 访问器。config 工厂读的库表由业务维护（框架决定「进程什么时候看到它」，业务决定「库里的值是什么」）。
 7. **文档出口收到 `/system/openapi`，删除 UI**：文档是机器可读契约，包信封就不是合法 OpenAPI；消费方是 `api-gen`，没有人在浏览器里看。路由**不隐藏自己**（文档即权限目录）。
 8. **公开接口不得输出内部配置**：`GET /system/info` 永远不返回管理员账号 / 内部列表。
-9. **`auth` 没有选项面**：实现由 `override: auth` 的 service 单元给出，凭证 cookie 名由 config `server.cookieNames` 决定；`client` / `cookieNames` / `skip` / `mapError` / `verify` / `registerPermissions` / `defaultLimit` / `CorsMiddlewareOptions` 一律不给——能由配置回答的不再给参数，只能是一种语义的不给开关。
-10. **权限目录只从 OpenAPI 文档提取 + 强制所有路由声明 schema**：`installRouteSchemaGuard` 在 `onRoute` 校验 `operationId` / `summary` / `description` / `tags` / `x-roles`，只按**方法**排除 HEAD / OPTIONS；`defineRouter` 自动满足，手写路由用 `routerSchema`；`routerSchema` 不补默认 `tags`。
+9. **`auth` 只有实现配置**：`config.auth` 只声明 `uses` / `create` / `init` / `dispose`；凭证 cookie 名由 config `server.cookieNames` 决定。`client` / `cookieNames` / `skip` / `mapError` / `registerPermissions` / `defaultLimit` / `CorsMiddlewareOptions` 等行为开关一律不给，框架固定提取、跳过、错误归类与权限目录语义。
+10. **权限目录只从 OpenAPI 文档提取 + 强制所有路由声明 schema**：`installRouteSchemaGuard` 在 `onRoute` 校验 `operationId` / `summary` / `description` / `tags` / `x-roles`，只按**方法**排除 HEAD / OPTIONS；`defineRouter` 自动满足，手写路由用 `createRouterSchema`；`createRouterSchema` 不补默认 `tags`。
 11. **两个入口各写各的步序**：单步函数可以共用，「跑哪几步」必须写在入口里；没有 `phase` / `mode` / 跳过集，也没有入口标记（出 spec 不装插件，副作用随能力消失）。
 12. **预置数据走 store 的 `seeds`**：`defineStoreSeed` 模块列进 store 定义；`deps` 只排顺序；`runSeeds` / `cleanSeeds` 是内部步骤；`reset()` 回到基线（不是空库）；`reprovision()` 才重置内存态。
-13. **权限声明改为「角色 key 数组 + 顶层 `roles`」**：路由只写 key，元数据服务级声明一次；`x-roles` 非数组（含旧对象形状）归一为 `[]`。
+13. **权限声明改为「角色 key 数组 + `config.roles`」**：路由只写 key，元数据服务级声明一次；`x-roles` 非数组（含旧对象形状）归一为 `[]`。
 14. **单元模型取代槽位模型**（2026-11-20）：四层单元 `stores → configs → clients → services` + `plugins` + `routes`；单元是「声明 + 数组」，不是工厂返回对象。环境连接归 store，运行期配置归 config 单元，功能中间件归 plugin。旧的 `resources` / `middlewares` / `routers` 槽位、`defineResource`、`ResourceUnit`、`ServicesShape`、`MiddlewareUnit`、`Live<T>` / `ResourcesView` / `ClientsView` 全部删除。
 15. **声明序即依赖序**：`uses` 是单元引用数组；同层只能引用前面声明的单元；可见性在类型与运行期双重约束。因此同层 service **可以**互相依赖（取代旧决策「services 禁止互依」），但依赖方向必须与数组顺序一致。
-16. **装配期五条不变量**（`validateDefinition`）：每层名唯一（能力单元占用了能力键）/ `uses` 层合法 / 同层向前 / 插件名唯一且不能引用 store 且引用必须在本次定义内 / seed 图（唯一、存在、无环）。
+16. **装配期五条不变量**（`validateDefinition`）：每层名唯一（`rateLimit` 与内部 `auth` 均不能被普通单元占用）/ `uses` 层合法 / 同层向前 / 插件名唯一且不能引用 store 且引用必须在本次定义内 / seed 图（唯一、存在、无环）。
 17. **插件是功能中间件的唯一归属**：`setup(app, ctx)` 拿到 `app` 做注册；`onReady` 是启动后副作用的唯一位置；`uses` 不能含 store；出 spec 不执行插件。
 18. **`generateOpenApi` 不构造任何单元**：不跑 stores / configs / clients / services / plugins / seeds，不加载 `.env`；路由注册期不得读取视图（规则 C）。
 19. **数据清理分两层，都叫 `clean`**：`store.clean` 整体清空它拥有的全部数据（优先，`reset()` / `reprovision()` 调用，不可与同库并行）；所属 store 没有 `clean` 时才退回 `seed.clean` 按标记精确回滚。`reset()` 没有选项，唯一职责是「回到装配后的基线」。没写 `clean` 的部分不会被清。`config` / `client` / `service` 没有 `clean`：配置靠重跑，内存态靠 `reprovision()` 重新装配。
-20. **内置能力 = 能力单元 + `override` 指向该单元 + 自动前置的 plugin**（2026-11-20，override 形态同日改为对象引用）：`auth`（service 单元）/ `rateLimit`（store 单元）由框架导出，单元的 `Value` 就是能力契约（`AuthService` / `RateLimitStore`），默认实现由单元自带；框架把它排在该层最前面，所以 `ctx.services.auth` / `ctx.stores.rateLimit` 可读、`uses: [auth]` 永远指向当前生效实现。覆盖只能通过 `override: <能力单元>` 声明目标（不是字符串），**单元名自取**，`create` 返回类型由目标单元推导，指错单元 / 指错层都是编译错误；`name` 恰好等于能力键 → 装配期重复名错误，同一能力两个覆盖 → 装配期报错。两个能力都按普通 plugin 实现并由框架放在 `plugins` 头部（auth → rateLimit → 业务插件），没有独立注册步骤；`defineServer` 的形状不变。
+20. **auth 归 `config.auth`，rateLimit 保留能力单元 + 自动前置 plugin**：`AuthConfig` 是普通配置对象，声明 `uses` / `create` / `init` / `dispose`，内核内部编译成固定键 `auth` 的隐藏 service；不接受 `defineService` 产物，`layers.services` 也不能占用 `auth` 名。`rateLimit` 继续导出为 store 能力单元，通过 `override: rateLimit` 接管，覆盖单元名只影响日志。auth / rateLimit 两个内置 plugin 仍由框架前置为 auth → rateLimit → 业务插件，`generateOpenApi` 不执行它们。
 21. **logger 是框架内部对象，日志分「结构 / 过程」两个面，格式按 `ENV` 自动选择**（2026-11-20）：与 env 同级，由 `createFastify(env, service)` 建好（`LOG_LEVEL` 是唯一旋钮），没有 logging 单元 / 配置键 / 插件 / 开关；业务只用 `ctx.log` / `request.log`。`development` / `test` 自动用 `pino-pretty`（同进程流，不额外配置）；其余环境输出 pino 默认 NDJSON（单行、无 pretty / transport），保留 `level` / `time` / `pid` / `hostname`，`service` / `env` 作为每条日志的 base 字段，错误只走 `err`——这套格式直接供 Loki + Grafana 面板采集，因此字段名与形状不得按环境或按仓变化，**只有渲染方式随 `ENV` 变**。装配开始打一条 `[boot] structure`（层序、`uses`、能力实现来源、插件执行序、路由与 `access`，只读声明），此后每步一条 `[boot] <stage>`（`info`，带 `elapsedMs` 与计数），单元明细留 `debug`；失败由入口记一次 `[boot] failed`（带 `stage` / `unit`）后回滚并原样抛出。
 22. **`operationId` 使用固定顺序并阻断不合规目录**：格式为 `<ActionFamily><SelectScope?><OwnerType?><ResourceSingular><Qualifier?>`；`SelectScope` 只能是 `Self` / `Any` / `Shared` / `Inherited`，`OwnerType` 只能是 `User` / `Organization` / `System`，资源名必须单数。标准动作优先；语义更准确的领域动作允许使用，但 action 必须与 path 最后一个静态段一致，不能为了标准化改成含义更宽的动作。`User` / `Organization` 归属必须显式带 `SelectScope`；指定某一个主体使用 `Any`，具体目标由 pathParams 表达。`All` 容易被理解为一次操作全部资源，统一使用 `Any` 表示授权边界内任意匹配的资源。`Target` / `All` / `Delegated` / `SharedOut` 以及旧 `CurrentUser` / `SpecifyUser` / `SpecifiedUser` / `ForUser` / `Me` 不再使用。权限目录注册前执行 common 校验，命名不合规或重复直接阻断启动；完整规范见 `product/specs/operation-id.md` 与 `product/specs/api-contract.md`。
 
@@ -977,10 +1006,10 @@ loadEnvironment({ mode: 'test' })        // .env.dev < .env < .env.local < .env.
 | 旧 7 / 8 / 19 / 23 / 28 的附带项 | `ctx.disposer` / `registerClassifyError` / `Awaited<R>` 归一 / 关闭八步 | ctx 视图由 `uses` 生成，错误翻译归单元，关闭改为逐层逆序 dispose |
 | 旧 9 | `configure(app)` 逃生口 | 需要挂第三方插件时写进 plugin 的 `setup` |
 | 旧 10 / 12 | 中间件对象 / 数组、`MiddlewareUnit`、`middleware[i]` 日志名 | 改成 `plugins` 数组 + `[plugin] setup` 日志 |
-| 旧 11 / 24 / 25 | `createAuthMiddleware` / `createCorsMiddleware` / `createRateLimitMiddleware` | `cors` 归 core；`auth` / `rateLimit` 改为内置能力 + `override` 指向能力单元（§5.2），中间件与插件形态都不再保留 |
+| 旧 11 / 24 / 25 | `createAuthMiddleware` / `createCorsMiddleware` / `createRateLimitMiddleware` | `cors` 归 core；auth 归 `config.auth`；rateLimit 保留可覆盖 store 能力（§5.2），中间件形态不再保留 |
 | 旧 16 | 装配期依赖守卫 + 专用错误码 | 由 `validateDefinition` 的五条不变量取代 |
 | 旧口径的「单元生命周期 `cleanup()`」 | 把用例复位挂到单元上 | 复位 = `seed.clean()`（软）/ `store.clean()`（硬）+ 重放 seed（§7.3） |
-| 旧 `permissions` 形状 | `permissions: { roles, grants }` 对象 | 顶层 `roles` + 角色 key 数组（§5.3） |
+| 旧 `permissions` 形状 | `permissions: { roles, grants }` 对象 | `config.roles` + 角色 key 数组（§5.3） |
 
 ---
 
@@ -989,7 +1018,7 @@ loadEnvironment({ mode: 'test' })        // .env.dev < .env < .env.local < .env.
 > 面向本文本身的维护规则，防止「已否决方案」以活规格形式残留、误导落地。
 
 1. **本文是唯一活规格**。方案一旦被否决或取代，直接删除对应内容（类型定义、字段表、代码块、步骤清单、报错文案都不留）；仍然有效的结论改写成现行口径，历史由 git 保存，不在仓库里保留历史提案目录或存根。
-2. **已删除概念不得以活规格出现**。凡属已裁定删除者（槽位模型 `resources` / `middlewares` / `routers`、`defineResource` / `ResourceUnit` / `ResourcesView` / `ClientsView` / `Live<T>` / `ServicesShape` / `MiddlewareUnit` / `MiddlewareEntry` / `ServerConfig<R, C, CL, S, E>` / 分阶段 `ResourcesContext` / `MiddlewareContext` / `RouterContext` / `ServiceContext<R, C, CL>` / `TestServer.config` / `TestServer.resources` / `ctx.disposer` / `registerClassifyError` / 关闭八步 / `createTestServiceContext` / `ServerModule` / `ModuleAssembly` / `CoreOptions` / `DEFAULT_VERSION` / `messages` / `mapStatus` / `configure(app)` / `defaultMiddlewares` / 公共 `readConfig` / `configRefresh` 旋钮 / `dependsOn` / `cleanup()` / `createProviderAuthMiddleware` / `AccountClient` / `createPrismaDatabaseModule` / `auth` 的 `verify` / `skip` / `mapError` / `registerPermissions` / 自建路由注册表 / `routerSchema` 默认 `tags` / `@taicode/common-server/app` 子路径 / `bootServer` / `phase` / `attachServerEntry` / 旧 `permissions: { roles, grants }` 形状，等），只能以「已删除 / 已否决 / 不得声明」的**陈述**出现，**不得**出现在代码块、类型签名或表格的规格列中。
+2. **已删除概念不得以活规格出现**。凡属已裁定删除者（槽位模型 `resources` / `middlewares` / `routers`、`defineResource` / `ResourceUnit` / `ResourcesView` / `ClientsView` / `Live<T>` / `ServicesShape` / `MiddlewareUnit` / `MiddlewareEntry` / `ServerConfig<R, C, CL, S, E>` / 分阶段 `ResourcesContext` / `MiddlewareContext` / `RouterContext` / `ServiceContext<R, C, CL>` / `TestServer.config` / `TestServer.resources` / `ctx.disposer` / `registerClassifyError` / 关闭八步 / `createTestServiceContext` / `ServerModule` / `ModuleAssembly` / `CoreOptions` / `DEFAULT_VERSION` / `messages` / `mapStatus` / `configure(app)` / `defaultMiddlewares` / 公共 `readConfig` / `configRefresh` 旋钮 / `dependsOn` / `cleanup()` / `createProviderAuthMiddleware` / `AccountClient` / `createPrismaDatabaseModule` / `auth` 的 `verify` / `skip` / `mapError` / `registerPermissions` / 自建路由注册表 / `createRouterSchema` 默认 `tags` / `@taicode/common-server/app` 子路径 / `bootServer` / `phase` / `attachServerEntry` / 旧 `permissions: { roles, grants }` 形状，等），只能以「已删除 / 已否决 / 不得声明」的**陈述**出现，**不得**出现在代码块、类型签名或表格的规格列中。
 3. **结论变更要改口径，不要双份并存**。若某结论被推翻，**直接改结论本身**并注明现行做法，不得让同一文件里旧结论与新注记并存、自相矛盾。§10.2 是唯一的「被取代」清单，只写一句话结论与指向。
 4. **落地状态必须标**。新增或改写章节时按 ✅ / 🚧 标注；🚧 的能力不得写成现在时。未定案的方向只在对应章节用一句话「未来目标」带过，不得写成规格或验收依据。
 5. **本文的修改单独提交并推送**（不区分分支；改完即 push，其它机器要能读到）。

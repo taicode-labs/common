@@ -6,14 +6,14 @@ import { useTranslate } from '../../core/builtin/i18n/use-translate.js'
 import { SetupBootstrapPasswordField, SetupBootstrapTextField } from './fields.js'
 import { SetupBootstrapForm, type SetupBootstrapFieldErrors } from './form.js'
 import { SetupBootstrapLayout } from './layout.js'
-import { bootstrapSetupMessages, type BootstrapSetupTexts } from './messages.js'
+import { bootstrapSetupMessages, type SetupBootstrapTexts } from './messages.js'
 
 /**
  * 标准管理员账号初始化提交给业务的最小载荷。
  *
  * 确认密码只参与页面校验，不进入提交数据。
  */
-export interface BootstrapSetupValues {
+export interface SetupBootstrapValues {
   readonly adminUsername: string
   readonly adminPassword: string
 }
@@ -30,11 +30,11 @@ const INITIAL_VALUES: FormValues = {
   confirmPassword: '',
 }
 
-export interface BootstrapSetupPageProps {
+export interface SetupBootstrapPageProps {
   /** 真正的创建管理员请求；失败时抛错，由标准错误运行时消费。 */
-  readonly submit: (values: BootstrapSetupValues) => Promise<void> | void
+  readonly submit: (values: SetupBootstrapValues) => Promise<void> | void
   /** 提交成功后的业务动作：刷新缓存、提示、跳转等 */
-  readonly onSuccess?: (values: BootstrapSetupValues) => Promise<void> | void
+  readonly onSuccess?: (values: SetupBootstrapValues) => Promise<void> | void
   /** 密码最小长度；默认 6 */
   readonly minPasswordLength?: number
   readonly brand?: ReactNode
@@ -46,7 +46,7 @@ export interface BootstrapSetupPageProps {
   readonly aside?: ReactNode
   readonly footer?: ReactNode
   readonly headerActions?: ReactNode
-  readonly texts?: Partial<BootstrapSetupTexts>
+  readonly texts?: Partial<SetupBootstrapTexts>
   readonly className?: string
 }
 
@@ -57,7 +57,7 @@ export interface BootstrapSetupPageProps {
  * 适合只需要创建初始管理员的业务。需要初始化其他配置项时，直接组合这些部件，
  * 不必被这个 preset 限制。
  */
-export function BootstrapSetupPage(props: BootstrapSetupPageProps) {
+export function SetupBootstrapPage(props: SetupBootstrapPageProps) {
   const {
     submit,
     onSuccess,
@@ -75,7 +75,7 @@ export function BootstrapSetupPage(props: BootstrapSetupPageProps) {
   } = props
 
   const t = useTranslate(bootstrapSetupMessages)
-  const text = useMemo<BootstrapSetupTexts>(() => ({
+  const text = useMemo<SetupBootstrapTexts>(() => ({
     brandName: props.texts?.brandName ?? t('brandName'),
     title: props.texts?.title ?? t('title'),
     subtitle: props.texts?.subtitle ?? t('subtitle'),

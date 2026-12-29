@@ -3,8 +3,8 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import type { ReactNode } from 'react'
 
-import { defineWeb } from '../../core/design/app/define.js'
-import { mountWebApp } from '../../core/design/app/mount.js'
+import { defineApp } from '../../core/design/app/define.js'
+import { mountApp } from '../../core/design/app/mount.js'
 import { browserPlatform } from '../../core/builtin/platform/index.js'
 import { defineRoute } from '../../core/design/router/route.js'
 import { defineSearch, searchField } from '../../core/design/router/search.js'
@@ -185,9 +185,11 @@ async function mountAt(path: string) {
   window.history.replaceState({}, '', path)
   const container = document.createElement('div')
   document.body.append(container)
-  const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
-    routes,
-  }), { container, env: {} }))
+  const mount = await act(async () => mountApp(defineApp({
+    layers: {
+      routes,
+    },
+  }), browserPlatform, { container, env: {} }))
   return { container, mount }
 }
 

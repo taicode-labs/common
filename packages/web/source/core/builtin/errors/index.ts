@@ -4,7 +4,7 @@ import { logger } from '../logger/index.js'
 import { toaster } from '../toast/index.js'
 import { isHttpError } from '../../../utils/http-error/index.js'
 
-import type { WebNavigateOptions, WebRouter } from '../../design/router/define.js'
+import type { NavigateOptions, Router } from '../../design/router/define.js'
 
 /** 错误来源。 */
 export type ErrorSource = 'startup' | 'ready' | 'route' | 'action' | 'async'
@@ -40,7 +40,7 @@ export interface ErrorDescriptor {
   readonly messages: ErrorMessageSet
 }
 
-export interface ErrorCatalog<Code extends string = string> {
+export interface ErrorCatalog {
   /** 所有未登记错误码的兜底文案。 */
   readonly default?: ErrorMessageSet
   /**
@@ -54,18 +54,7 @@ export interface ErrorCatalog<Code extends string = string> {
    *
    * `null` 表示明确保留服务端文案；没有配置则回退到服务端文案和 default。
    */
-  readonly codes: Readonly<Record<Code, ErrorDescriptor | null>>
-}
-
-/**
- * 声明错误目录。
- *
- * 目录会被同步打包，避免语言 chunk 尚未加载时错误处理自身无法展示文案。
- */
-export function defineErrorCatalog<Code extends string>(
-  catalog: ErrorCatalog<Code>,
-): ErrorCatalog<Code> {
-  return catalog
+  readonly codes: Readonly<Record<string, ErrorDescriptor | null>>
 }
 
 interface ErrorFacts {
@@ -218,7 +207,7 @@ function defaultText(locale: string): string {
  * 识别 `UserError` / `SystemError` / `HttpError`、SDK 包装错误、网络错误与普通异常；
  * 返回值只用于展示，不替代原始异常。
  */
-export function formatError(error: unknown, catalog: ErrorCatalog<never> | undefined, locale: string | undefined, fallbackLocale?: string, defaultLocale = 'zh-CN'): string {
+export function formatError(error: unknown, catalog: ErrorCatalog | undefined, locale: string | undefined, fallbackLocale?: string, defaultLocale = 'zh-CN'): string {
   const facts = inspectError(error)
   const locales = localeCandidates(locale, fallbackLocale, defaultLocale)
   const codes = catalog?.codes as Readonly<Record<string, ErrorDescriptor | null>> | undefined
@@ -263,7 +252,7 @@ export type ErrorDecision =
   | {
       readonly type: 'navigate'
       readonly path: string
-      readonly options?: WebNavigateOptions
+      readonly options?: NavigateOptions
     }
   | {
       readonly type: 'toast'
@@ -279,8 +268,13 @@ export type ErrorDecision =
 
 export type ErrorPolicy = (context: ErrorPolicyContext) => ErrorDecision
 
-export interface WebAppErrorOptions {
-  readonly catalog?: ErrorCatalog<never>
+export interface ErrorOptions {
+  /**
+   * 错误目录会被同步打包，避免语言 chunk 尚未加载时错误处理自身无法展示文案。
+   *
+   * 目录会被同步打包，避免语言 chunk 尚未加载时错误处理自身无法展示文案。
+   */
+  readonly catalog?: ErrorCatalog
   /**
    * 应用只声明跨页面例外规则，并同步返回单个决定；返回 `void` 时由框架执行默认消费策略。
    */
@@ -289,7 +283,7 @@ export interface WebAppErrorOptions {
 
 /** 内核执行决定时需要的能力；不暴露给策略。 */
 interface ErrorExecution {
-  readonly router?: WebRouter
+  readonly router?: Router
   readonly message: string
   readonly onStatus?: (status: number) => void
 }
@@ -297,7 +291,7 @@ interface ErrorExecution {
 export interface ErrorRuntimeReport {
   readonly source: ErrorSource
   readonly presentation?: ErrorPresentation
-  readonly router?: WebRouter
+  readonly router?: Router
 }
 
 export interface ErrorRuntime {
@@ -308,11 +302,11 @@ export interface ErrorRuntime {
 }
 
 export interface CreateErrorRuntimeOptions {
-  readonly catalog?: ErrorCatalog<never>
+  readonly catalog?: ErrorCatalog
   readonly policy?: ErrorPolicy
   readonly defaultLocale?: string
   readonly fallbackLocale?: string
-  readonly getRouter?: () => WebRouter | undefined
+  readonly getRouter?: () => Router | undefined
   readonly onStatus?: (status: number) => void
 }
 

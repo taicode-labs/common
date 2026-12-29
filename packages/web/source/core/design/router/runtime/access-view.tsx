@@ -5,24 +5,24 @@ import { Button } from '../../../../ui/button.js'
 import { useOptionalRuntimeCore } from './context.js'
 
 import type { ReactElement } from 'react'
-import type { WebSigninService } from '../../../builtin/auth/index.js'
-import type { WebAccessDeniedKind } from './access-error.js'
+import type { SigninService } from '../../../builtin/auth/index.js'
+import type { AccessDeniedKind } from './access-error.js'
 
 /**
  * 路由级无权限说明页。
  *
  * 保持在命中位置渲染（包在布局出口里），外壳与侧栏不会被替换掉；业务可通过
- * `defineWeb({ auth: { onUnauthenticated / onDenied } })` 换成自定义跳转或页面。
+ * `defineApp({ config: { auth: { onUnauthenticated / onDenied } } })` 换成自定义跳转或页面。
  *
  * 未登录时，如果应用配置了票据登录（`auth.signin`）且没有关闭 `autoSignin`，
  * 页面出现即自动打开登录页；登录成功后路由会自动重试被拦截的目标页面。
  */
 export interface RouteAccessViewProps {
-  readonly kind: WebAccessDeniedKind
+  readonly kind: AccessDeniedKind
 }
 
 /** 拉起票据登录：已有票据时直接重新打开登录页，否则先申请票据 */
-function beginSignin(signin: WebSigninService): void {
+function beginSignin(signin: SigninService): void {
   const existing = signin.signinUrl
   if (existing !== null) {
     openExternal(existing)

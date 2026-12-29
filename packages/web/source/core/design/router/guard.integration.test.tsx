@@ -1,14 +1,15 @@
 import { act, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
-import { defineWeb } from '../app/define.js'
+import { defineApp } from '../app/define.js'
 import { defineService } from '../unit/define.js'
 import { defineGuard } from './guard.js'
-import { mountWebApp } from '../app/mount.js'
+import { mountApp } from '../app/mount.js'
+import { DefaultAuthService } from '../../builtin/auth/index.js'
 import { browserPlatform } from '../../builtin/platform/index.js'
 import { defineRoute } from './route.js'
 
-import type { WebRouteRedirectContext } from './route.js'
+import type { RouteRedirectContext } from './route.js'
 import type { ReactElement, ReactNode } from 'react'
 
 function pageOf(content: string): () => ReactElement {
@@ -26,7 +27,7 @@ function layoutOf(content: string): (props: { readonly children?: ReactNode }) =
 beforeEach(() => { window.history.replaceState({}, '', '/') })
 afterEach(() => { window.history.replaceState({}, '', '/') })
 
-describe('defineWeb guards', () => {
+describe('defineApp guards', () => {
   it('只由命中的叶子执行一次，从 match 读取路径数据并拿到 uses 里的 service', async () => {
     const session = defineService({ name: 'session', create: () => ({ user: 'alice' }) })
     const seen: Array<{
@@ -58,22 +59,24 @@ describe('defineWeb guards', () => {
 
     window.history.replaceState({}, '', '/projects/demo/reports/7?tab=open#top')
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
-      guards: [record],
-      services: [session],
-      routes: [defineRoute({
-        path: '/projects/:projectId',
-        title: '项目',
-        access: 'authenticated',
-        component: layoutOf('projects'),
-        children: [defineRoute({
-          path: 'reports/:id',
-          title: '报表',
-          access: 'report:read',
-          component: pageOf('report'),
+    const mount = await act(async () => mountApp(defineApp({
+      layers: {
+        guards: [record],
+        services: [session],
+        routes: [defineRoute({
+          path: '/projects/:projectId',
+          title: '项目',
+          access: 'authenticated',
+          component: layoutOf('projects'),
+          children: [defineRoute({
+            path: 'reports/:id',
+            title: '报表',
+            access: 'report:read',
+            component: pageOf('report'),
+          })],
         })],
-      })],
-    }), { container, env: {} }))
+      },
+    }), browserPlatform, { container, env: {} }))
 
     await waitFor(() => { expect(container.textContent).toContain('report') })
 
@@ -92,8 +95,40 @@ describe('defineWeb guards', () => {
     await act(async () => { await mount.unmount() })
   })
 
-  it('redirect 回调只接收 params / search / hash', async () => {
-    let seen: WebRouteRedirectContext | undefined
+  it('把 config.auth 的同一实例交给业务守卫', async () => {
+    let seenUser: unknown
+    const auth = {
+      create: () => new DefaultAuthService({
+        loader: async () => ({
+          user: { id: 'alice' },
+          permissions: [],
+        }),
+      }),
+    }
+    const readSession = defineGuard({
+      run: async ({ auth }) => {
+        await auth?.load()
+        seenUser = auth?.user
+      },
+    })
+
+    const container = document.createElement('div')
+    const mount = await act(async () => mountApp(defineApp({
+      layers: {
+        guards: [readSession],
+        routes: [defineRoute({ path: '/', title: '首页', component: pageOf('home') })],
+      },
+      config: { auth },
+    }), browserPlatform, { container, env: {} }))
+
+    await waitFor(() => { expect(container.textContent).toContain('home') })
+    expect(seenUser).toEqual({ id: 'alice' })
+
+    await act(async () => { await mount.unmount() })
+  })
+
+  it('redirect 回调接收 path / params / rawSearch / search / hash', async () => {
+    let seen: RouteRedirectContext | undefined
     const go = defineRoute({
       path: '/go/:id',
       title: '跳转',
@@ -105,16 +140,20 @@ describe('defineWeb guards', () => {
 
     window.history.replaceState({}, '', '/go/7?tab=open#top')
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
-      routes: [
-        go,
-        defineRoute({ path: '/target', title: '目标', component: pageOf('target') }),
-      ],
-    }), { container, env: {} }))
+    const mount = await act(async () => mountApp(defineApp({
+      layers: {
+        routes: [
+          go,
+          defineRoute({ path: '/target', title: '目标', component: pageOf('target') }),
+        ],
+      },
+    }), browserPlatform, { container, env: {} }))
 
     await waitFor(() => { expect(container.textContent).toContain('target') })
-    expect(Object.keys(seen ?? {}).sort()).toEqual(['hash', 'params', 'search'])
+    expect(Object.keys(seen ?? {}).sort()).toEqual(['hash', 'params', 'path', 'rawSearch', 'search'])
+    expect(seen?.path).toBe('/go/7')
     expect(seen?.params).toEqual({ id: '7' })
+    expect(seen?.rawSearch).toEqual({ tab: 'open' })
     expect(seen?.hash).toBe('top')
 
     await act(async () => { await mount.unmount() })
@@ -133,22 +172,24 @@ describe('defineWeb guards', () => {
 
     window.history.replaceState({}, '', '/private')
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
-      guards: [first, gate, last],
-      routes: [
-        defineRoute({
-          path: '/private',
-          title: '私有',
-          access: 'authenticated',
-          component: pageOf('private'),
-          loader: () => {
-            order.push('loader:/private')
-            return null
-          },
-        }),
-        defineRoute({ path: '/login', title: '登录', component: pageOf('login') }),
-      ],
-    }), { container, env: {} }))
+    const mount = await act(async () => mountApp(defineApp({
+      layers: {
+        guards: [first, gate, last],
+        routes: [
+          defineRoute({
+            path: '/private',
+            title: '私有',
+            access: 'authenticated',
+            component: pageOf('private'),
+            loader: () => {
+              order.push('loader:/private')
+              return null
+            },
+          }),
+          defineRoute({ path: '/login', title: '登录', component: pageOf('login') }),
+        ],
+      },
+    }), browserPlatform, { container, env: {} }))
 
     await waitFor(() => { expect(container.textContent).toContain('login') })
     expect(container.textContent).not.toContain('private')
@@ -173,13 +214,15 @@ describe('defineWeb guards', () => {
 
     window.history.replaceState({}, '', '/private')
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
-      guards: [gate],
-      routes: [
-        defineRoute({ path: '/private', title: '私有', access: 'authenticated', component: pageOf('private') }),
-        defineRoute({ path: '/login', title: '登录', component: pageOf('login') }),
-      ],
-    }), { container, env: {} }))
+    const mount = await act(async () => mountApp(defineApp({
+      layers: {
+        guards: [gate],
+        routes: [
+          defineRoute({ path: '/private', title: '私有', access: 'authenticated', component: pageOf('private') }),
+          defineRoute({ path: '/login', title: '登录', component: pageOf('login') }),
+        ],
+      },
+    }), browserPlatform, { container, env: {} }))
 
     await waitFor(() => { expect(container.textContent).toContain('login') })
     expect(decodeURIComponent(window.location.search)).toContain('redirect=/private')
@@ -193,13 +236,15 @@ describe('defineWeb guards', () => {
 
     window.history.replaceState({}, '', '/go')
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
-      guards: [record],
-      routes: [
-        defineRoute({ path: '/go', title: '跳转', redirect: '/target' }),
-        defineRoute({ path: '/target', title: '目标', component: pageOf('target') }),
-      ],
-    }), { container, env: {} }))
+    const mount = await act(async () => mountApp(defineApp({
+      layers: {
+        guards: [record],
+        routes: [
+          defineRoute({ path: '/go', title: '跳转', redirect: '/target' }),
+          defineRoute({ path: '/target', title: '目标', component: pageOf('target') }),
+        ],
+      },
+    }), browserPlatform, { container, env: {} }))
 
     await waitFor(() => { expect(container.textContent).toContain('target') })
     expect(paths).toEqual(['/target'])
@@ -214,10 +259,12 @@ describe('defineWeb guards', () => {
 
     window.history.replaceState({}, '', '/')
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
-      guards: [boom],
-      routes: [defineRoute({ path: '/', title: '首页', component: pageOf('home') })],
-    }), { container, env: {} }))
+    const mount = await act(async () => mountApp(defineApp({
+      layers: {
+        guards: [boom],
+        routes: [defineRoute({ path: '/', title: '首页', component: pageOf('home') })],
+      },
+    }), browserPlatform, { container, env: {} }))
 
     await waitFor(() => { expect(container.textContent).toContain('页面渲染失败') })
 

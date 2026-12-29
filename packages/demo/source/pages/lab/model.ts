@@ -5,7 +5,7 @@ import { todos } from '../../todos.service.js'
 import { todosStats } from '../../todos-stats.service.js'
 
 import type { TodosStats } from '../../todos-stats.service.js'
-import type { RouteParams, SearchOf, WebRouteLoaderDefinition } from '@taicode/common-web/core'
+import type { RouteParams, SearchOf, RouteLoaderDefinition } from '@taicode/common-web/core'
 
 /** 实验台全路径；节点挂在 `/lab` 分组下，自己只写相对路径 */
 export const labRoutePath = '/lab/:scope'
@@ -26,7 +26,7 @@ export interface LabProbeData {
   readonly stats: TodosStats
 }
 
-export const labProbeLoader: WebRouteLoaderDefinition<
+export const labProbeLoader: RouteLoaderDefinition<
   readonly [typeof labReady, typeof todosStats],
   LabProbeData,
   LabParams
@@ -54,7 +54,7 @@ export interface LabLeafData {
   readonly seenAt: string
 }
 
-export const labLeafLoader: WebRouteLoaderDefinition<
+export const labLeafLoader: RouteLoaderDefinition<
   readonly [typeof todos],
   LabLeafData,
   LabLeafParams,

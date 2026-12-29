@@ -1,4 +1,4 @@
-import { endOfDay, startOfDay } from '@taicode/common-base/date-range'
+import { getEndOfDay, getStartOfDay } from '@taicode/common-base/date-range'
 
 import type { Locale } from 'react-day-picker'
 
@@ -83,13 +83,13 @@ export function formatDateRangeSummary(value: DateRangeValue | undefined, option
   return `${options.fromLabel} ${from} → ${options.toLabel} ${to}`
 }
 
-export function dateRangeDays(value: DateRangeValue | undefined): number | undefined {
+export function countDateRangeDays(value: DateRangeValue | undefined): number | undefined {
   if (value?.from === undefined || value.to === undefined) return undefined
   return Math.round(
-    (startOfDay(value.to).getTime() - startOfDay(value.from).getTime()) / 86_400_000,
+    (getStartOfDay(value.to).getTime() - getStartOfDay(value.from).getTime()) / 86_400_000,
   ) + 1
 }
 
 export function maxSelectableDay(disableFuture: boolean): Date | undefined {
-  return disableFuture ? endOfDay(new Date()) : undefined
+  return disableFuture ? getEndOfDay(new Date()) : undefined
 }

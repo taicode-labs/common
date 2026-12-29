@@ -1,8 +1,8 @@
-type OffFn = () => void
-type Listener<T = unknown> = (data: T) => void
+type Unsubscribe = () => void
+type EventEmitterListener<T = unknown> = (data: T) => void
 
 export class EventEmitter<Events extends object = object> {
-  private listeners: { [K in keyof Events]?: Listener<Events[K]>[] } = {}
+  private listeners: { [K in keyof Events]?: EventEmitterListener<Events[K]>[] } = {}
 
   constructor() {
     this.on = this.on.bind(this)
@@ -17,7 +17,7 @@ export class EventEmitter<Events extends object = object> {
    * @param type 事件类型
    * @param listener 回调函数
    */
-  on<K extends keyof Events>(type: K, listener: Listener<Events[K]>): OffFn {
+  on<K extends keyof Events>(type: K, listener: EventEmitterListener<Events[K]>): Unsubscribe {
     if (!this.listeners[type]) {
       this.listeners[type] = []
     }
@@ -31,7 +31,7 @@ export class EventEmitter<Events extends object = object> {
    * @param type 事件类型
    * @param listener 要移除的回调函数（可选）
    */
-  off<K extends keyof Events>(type: K, listener?: Listener<Events[K]>): void {
+  off<K extends keyof Events>(type: K, listener?: EventEmitterListener<Events[K]>): void {
     if (!this.listeners[type]) return
 
     if (!listener) {
@@ -63,8 +63,8 @@ export class EventEmitter<Events extends object = object> {
    * @param type 事件类型
    * @param listener 回调函数
    */
-  once<K extends keyof Events>(type: K, listener: Listener<Events[K]>): void {
-    const onceWrapper: Listener<Events[K]> = (data) => {
+  once<K extends keyof Events>(type: K, listener: EventEmitterListener<Events[K]>): void {
+    const onceWrapper: EventEmitterListener<Events[K]> = (data) => {
       listener(data)
       this.off(type, onceWrapper)
     }
@@ -76,4 +76,4 @@ export class EventEmitter<Events extends object = object> {
   }
 }
 
-export type { OffFn, Listener }
+export type { EventEmitterListener, Unsubscribe }

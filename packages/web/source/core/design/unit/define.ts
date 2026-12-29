@@ -1,34 +1,34 @@
-import type { WebLayer } from './layers.js'
+import type { AppLayer } from './layers.js'
 import type { FetchLike, Platform } from '../../builtin/platform/index.js'
-import type { WebToast } from '../../builtin/toast/index.js'
+import type { ToastController } from '../../builtin/toast/index.js'
 
 /**
  * web 模块：`store` / `client` / `service` / `react:router` / `react:app` 五层的统一单元。
  *
  * 与 server 的 `ModuleUnit` 同构，差别只有两个：
- * - 层名由 `webLayers` 决定（`WebLayer`），不是独立的一套 `ModuleKind`；
+ * - 层名由 `layers` 决定（`AppLayer`），不是独立的一套 `ModuleKind`；
  * - 没有 kind 之外的元信息折叠——web 不做能力单元覆盖，`value` 只作类型载体。
  *
- * `value` **永不赋值**：它是让 `WebViewOf` 能从模块上取出 `Value` 的载体；运行期的值只存在
- * 于 `startWebApp` 的装配结果里。模块本身是不可变值对象，可以自由传递、放进 `uses`。
+ * `value` **永不赋值**：它是让 `ViewOf` 能从模块上取出 `Value` 的载体；运行期的值只存在
+ * 于 `startApp` 的装配结果里。模块本身是不可变值对象，可以自由传递、放进 `uses`。
  */
-export interface WebModule<Layer extends WebLayer = WebLayer, Name extends string = string, Value = unknown, Env = object> {
+export interface AppModule<Layer extends AppLayer = AppLayer, Name extends string = string, Value = unknown, Env = object> {
   readonly layer: Layer
   readonly name: Name
-  /** 仅类型载体（永不赋值）：`WebViewOf` 从这里取 `Value` */
+  /** 仅类型载体（永不赋值）：`ViewOf` 从这里取 `Value` */
   readonly value?: Value
   /** 仅类型载体（永不赋值）：store / client / service 模块声明它需要的 env 形状 */
   readonly env?: Env
 }
 
-export type WebStoreModule<Name extends string = string, Value = unknown, Env = object> = WebModule<'store', Name, Value, Env>
-export type WebClientModule<Name extends string = string, Value = unknown, Env = object> = WebModule<'client', Name, Value, Env>
-export type WebServiceModule<Name extends string = string, Value = unknown, Env = object> = WebModule<'service', Name, Value, Env>
-export type WebRouterModule<Name extends string = string, Value = unknown> = WebModule<'react:router', Name, Value>
-export type WebRootModule<Name extends string = string, Value = unknown> = WebModule<'react:app', Name, Value>
+export type StoreModule<Name extends string = string, Value = unknown, Env = object> = AppModule<'store', Name, Value, Env>
+export type ClientModule<Name extends string = string, Value = unknown, Env = object> = AppModule<'client', Name, Value, Env>
+export type ServiceModule<Name extends string = string, Value = unknown, Env = object> = AppModule<'service', Name, Value, Env>
+export type RouterModule<Name extends string = string, Value = unknown> = AppModule<'react:router', Name, Value>
+export type RootModule<Name extends string = string, Value = unknown> = AppModule<'react:app', Name, Value>
 
 /**
- * 每层**允许** `uses` 的模块类型，与 `webLayers` 的策略逐行对应（类型层）。
+ * 每层**允许** `uses` 的模块类型，与 `layers` 的策略逐行对应（类型层）。
  *
  * | 层 | 允许引用 |
  * | --- | --- |
@@ -40,17 +40,17 @@ export type WebRootModule<Name extends string = string, Value = unknown> = WebMo
  *
  * 路由组件不进入模块图：它们通过 props 拿路由数据、通过 `useCore()` 拿公开 core。
  */
-export interface WebModuleUses {
+export interface ModuleUses {
   store: never
-  client: WebStoreModule
-  service: WebStoreModule | WebClientModule | WebServiceModule
-  'react:router': WebServiceModule
-  'react:app': WebRouterModule | WebServiceModule
+  client: StoreModule
+  service: StoreModule | ClientModule | ServiceModule
+  'react:router': ServiceModule
+  'react:app': RouterModule | ServiceModule
 }
 
-type ModuleName<Module, Layer extends WebLayer> = Module extends WebModule<Layer, infer Name extends string, unknown> ? Name : never
+type ModuleName<Unit, Layer extends AppLayer> = Unit extends AppModule<Layer, infer Name extends string, unknown> ? Name : never
 
-type ModuleValue<Module, Layer extends WebLayer> = Module extends WebModule<Layer, string, infer Value> ? Value : never
+type ModuleValue<Unit, Layer extends AppLayer> = Unit extends AppModule<Layer, string, infer Value> ? Value : never
 
 /**
  * `uses` → `ctx` 的按层视图。
@@ -58,7 +58,7 @@ type ModuleValue<Module, Layer extends WebLayer> = Module extends WebModule<Laye
  * ```ts
  * const http = defineClient({ name: 'http', … })
  * const account = defineService({ name: 'account', uses: [http], … })
- * type Ctx = WebModuleContext<'service', [typeof http, typeof account]>
+ * type Ctx = ModuleContext<'service', [typeof http, typeof account]>
  * // Ctx['clients'] = { readonly http: HttpClient }
  * // Ctx['services'] = { readonly account: AccountService }
  * ```
@@ -66,8 +66,8 @@ type ModuleValue<Module, Layer extends WebLayer> = Module extends WebModule<Laye
  * 只映射**该层**的模块：同名模块分属两层时各归各层，不会互相覆盖。视图键本身也只含
  * `uses` 里声明过的模块——声明即依赖。
  */
-export type WebViewOf<Uses extends readonly WebModule[], Layer extends WebLayer> = {
-  readonly [Module in Uses[number] as ModuleName<Module, Layer>]: ModuleValue<Module, Layer>
+export type ViewOf<Uses extends readonly AppModule[], Layer extends AppLayer> = {
+  readonly [Unit in Uses[number] as ModuleName<Unit, Layer>]: ModuleValue<Unit, Layer>
 }
 
 /**
@@ -88,32 +88,32 @@ export type WebViewOf<Uses extends readonly WebModule[], Layer extends WebLayer>
  * 直接读浏览器全局；业务持久化在需要共享 / 前缀 / TTL 时用内置的 `LocalStore` /
  * `SessionStore` / `CookieStore` 封装成 store，单点读写直接用 `platform.storage`。
  */
-export type WebModuleContext<Layer extends WebLayer, Uses extends readonly WebModule[] = [], Env = object> = (Layer extends 'store' ? { readonly env: Env; readonly platform: Platform } : unknown) &
+export type ModuleContext<Layer extends AppLayer, Uses extends readonly AppModule[] = [], Env = object> = (Layer extends 'store' ? { readonly env: Env; readonly platform: Platform } : unknown) &
   (Layer extends 'client'
-    ? { readonly env: Env; readonly stores: WebViewOf<Uses, 'store'>; readonly toaster: WebToast; readonly platform: Platform; readonly fetch: FetchLike }
+    ? { readonly env: Env; readonly stores: ViewOf<Uses, 'store'>; readonly toaster: ToastController; readonly platform: Platform; readonly fetch: FetchLike }
     : unknown) &
   (Layer extends 'service'
     ? {
         readonly env: Env
-        readonly stores: WebViewOf<Uses, 'store'>
-        readonly clients: WebViewOf<Uses, 'client'>
-        readonly services: WebViewOf<Uses, 'service'>
-        readonly toaster: WebToast
+        readonly stores: ViewOf<Uses, 'store'>
+        readonly clients: ViewOf<Uses, 'client'>
+        readonly services: ViewOf<Uses, 'service'>
+        readonly toaster: ToastController
         readonly platform: Platform
       }
     : unknown) &
-  (Layer extends 'react:router' ? { readonly services: WebViewOf<Uses, 'service'> } : unknown) &
-  (Layer extends 'react:app' ? { readonly services: WebViewOf<Uses, 'service'>; readonly routers: WebViewOf<Uses, 'react:router'> } : unknown)
+  (Layer extends 'react:router' ? { readonly services: ViewOf<Uses, 'service'> } : unknown) &
+  (Layer extends 'react:app' ? { readonly services: ViewOf<Uses, 'service'>; readonly routers: ViewOf<Uses, 'react:router'> } : unknown)
 
-export type StoreContextFor<Env = object> = WebModuleContext<'store', [], Env>
-export type ClientContextFor<Uses extends readonly WebModule[] = [], Env = object> = WebModuleContext<'client', Uses, Env>
-export type ServiceContextFor<Uses extends readonly WebModule[] = [], Env = object> = WebModuleContext<'service', Uses, Env>
+export type StoreContextFor<Env = object> = ModuleContext<'store', [], Env>
+export type ClientContextFor<Uses extends readonly AppModule[] = [], Env = object> = ModuleContext<'client', Uses, Env>
+export type ServiceContextFor<Uses extends readonly AppModule[] = [], Env = object> = ModuleContext<'service', Uses, Env>
 
-export type WebModuleDefinition<Layer extends WebLayer, Name extends string, Value, Uses extends readonly WebModule[] = [], Env = object> = {
+export type ModuleDefinition<Layer extends AppLayer, Name extends string, Value, Uses extends readonly AppModule[] = [], Env = object> = {
   readonly name: Name
   /** 本模块依赖的其它模块；同层只能引用声明在它之前的（装配器按依赖闭包排好序） */
-  readonly uses?: Uses & readonly WebModuleUses[Layer][]
-  create(ctx: WebModuleContext<Layer, Uses, Env>): Value | Promise<Value>
+  readonly uses?: Uses & readonly ModuleUses[Layer][]
+  create(ctx: ModuleContext<Layer, Uses, Env>): Value | Promise<Value>
   /** 本模块 create 成功且依赖的 init 完成后调用；互不依赖的模块并行 */
   init?(value: Value): void | Promise<void>
   /**
@@ -130,20 +130,20 @@ export type WebModuleDefinition<Layer extends WebLayer, Name extends string, Val
 /**
  * 运行期可见的模块定义（装配器专用）。
  *
- * 不从 `WebModule` 上读——公开模块只带 `layer` / `name`；定义收在 `WeakMap` 里，模块因此
+ * 不从 `AppModule` 上读——公开模块只带 `layer` / `name`；定义收在 `WeakMap` 里，模块因此
  * 保持「值对象」形状，可以 `Object.freeze`、可以放进 `uses`、可以按身份查。
  */
-export interface CompiledWebModuleDefinition {
-  readonly layer: WebLayer
+export interface CompiledModuleDefinition {
+  readonly layer: AppLayer
   readonly name: string
-  readonly uses: readonly WebModule[]
+  readonly uses: readonly AppModule[]
   readonly create: (ctx: unknown) => unknown
   readonly init?: (value: unknown) => void | Promise<void>
   readonly ready?: (value: unknown) => void | Promise<void>
   readonly dispose?: (value: unknown) => void | Promise<void>
 }
 
-const definitions = new WeakMap<object, CompiledWebModuleDefinition>()
+const definitions = new WeakMap<object, CompiledModuleDefinition>()
 
 /** 运行期统一按「字段都可能缺」的形状检查，分支判断完再断言成对应类型 */
 interface AnyModuleDefinition {
@@ -156,7 +156,7 @@ interface AnyModuleDefinition {
 }
 
 /** 读取模块的定义；不是内核模块定义产出的对象直接报错 */
-export function getWebModuleDefinition(module: WebModule): CompiledWebModuleDefinition {
+export function getModuleDefinition(module: AppModule): CompiledModuleDefinition {
   const definition = definitions.get(module)
   if (definition === undefined) {
     throw new Error(`[web] "${String(module?.name)}" 不是内核模块定义的产物`)
@@ -170,9 +170,9 @@ export function getWebModuleDefinition(module: WebModule): CompiledWebModuleDefi
  * 业务侧只用 `defineStore` / `defineClient` / `defineService`，它不从公共入口导出；
  * `react:router`、`react:app` 两层也由内核自己用同一原语声明。
  */
-export function defineWebModule<Layer extends WebLayer, Name extends string, Value, Uses extends readonly WebModule[] = [], Env = object>(layer: Layer, definition: WebModuleDefinition<NoInfer<Layer>, Name, Value, Uses, Env>): WebModule<Layer, Name, Value, Env>
+export function defineModule<Layer extends AppLayer, Name extends string, Value, Uses extends readonly AppModule[] = [], Env = object>(layer: Layer, definition: ModuleDefinition<NoInfer<Layer>, Name, Value, Uses, Env>): AppModule<Layer, Name, Value, Env>
 
-export function defineWebModule(layer: string, definition: AnyModuleDefinition): WebModule {
+export function defineModule(layer: string, definition: AnyModuleDefinition): AppModule {
   if (typeof definition?.name !== 'string' || definition.name === '') {
     throw new Error(`[web] ${layer} 缺少 name：每个模块必须有非空名字（它同时是 ctx 上的键）`)
   }
@@ -185,16 +185,16 @@ export function defineWebModule(layer: string, definition: AnyModuleDefinition):
 
   const module: Record<string, unknown> = { layer, name: definition.name }
   definitions.set(module, {
-    layer: layer as WebLayer,
+    layer: layer as AppLayer,
     name: definition.name,
-    uses: (definition.uses ?? []) as readonly WebModule[],
+    uses: (definition.uses ?? []) as readonly AppModule[],
     create: definition.create as (ctx: unknown) => unknown,
     init: definition.init as ((value: unknown) => void | Promise<void>) | undefined,
     ready: definition.ready as ((value: unknown) => void | Promise<void>) | undefined,
     dispose: definition.dispose as ((value: unknown) => void | Promise<void>) | undefined,
   })
   Object.freeze(module)
-  return module as unknown as WebModule
+  return module as unknown as AppModule
 }
 
 /**
@@ -216,16 +216,16 @@ export function defineWebModule(layer: string, definition: AnyModuleDefinition):
  * ```
  */
 export function defineStore<Name extends string, Value, Env = object>(
-  definition: WebModuleDefinition<'store', Name, Value, [], Env>,
-): WebStoreModule<Name, Value, Env> {
-  return defineWebModule('store', definition)
+  definition: ModuleDefinition<'store', Name, Value, [], Env>,
+): StoreModule<Name, Value, Env> {
+  return defineModule('store', definition)
 }
 
 /**
  * 声明一个 client 模块。
  *
  * client 是业务的请求边界：`create` 拿到 `env` 与 `fetch`（等于 `ctx.platform.fetch`），
- * 返回本次装配的实例。`Env` 需要在泛型上标注一次，参与 `defineWeb` 的 env 推导：
+ * 返回本次装配的实例。`Env` 需要在泛型上标注一次，参与 `defineApp` 的 env 推导：
  *
  * ```ts
  * export const http = defineClient<'http', HttpClient, [], AppEnv>({
@@ -234,17 +234,17 @@ export function defineStore<Name extends string, Value, Env = object>(
  * })
  * ```
  */
-export function defineClient<Name extends string, Value, Uses extends readonly WebModule[] = [], Env = object>(
-  definition: WebModuleDefinition<'client', Name, Value, Uses, Env>,
-): WebClientModule<Name, Value, Env> {
-  return defineWebModule('client', definition)
+export function defineClient<Name extends string, Value, Uses extends readonly AppModule[] = [], Env = object>(
+  definition: ModuleDefinition<'client', Name, Value, Uses, Env>,
+): ClientModule<Name, Value, Env> {
+  return defineModule('client', definition)
 }
 
 /**
  * 声明一个 service 模块。
  *
  * service 和 store / client 一样能读 `env`；需要应用级配置时在泛型上标注 `Env`，
- * 它同样参与 `defineWeb` 的 env 推导。配置只在 `create` 里读一次，之后用注入值。
+ * 它同样参与 `defineApp` 的 env 推导。配置只在 `create` 里读一次，之后用注入值。
  *
  * ```ts
  * export const account = defineService<'account', AccountService, [typeof http], AppEnv>({
@@ -254,8 +254,8 @@ export function defineClient<Name extends string, Value, Uses extends readonly W
  * })
  * ```
  */
-export function defineService<Name extends string, Value, Uses extends readonly WebModule[] = [], Env = object>(
-  definition: WebModuleDefinition<'service', Name, Value, Uses, Env>,
-): WebServiceModule<Name, Value, Env> {
-  return defineWebModule('service', definition)
+export function defineService<Name extends string, Value, Uses extends readonly AppModule[] = [], Env = object>(
+  definition: ModuleDefinition<'service', Name, Value, Uses, Env>,
+): ServiceModule<Name, Value, Env> {
+  return defineModule('service', definition)
 }

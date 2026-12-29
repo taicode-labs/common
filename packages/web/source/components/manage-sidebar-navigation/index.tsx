@@ -21,7 +21,7 @@ import {
   SidebarMenuItem,
 } from '../../ui/sidebar.js'
 
-import type { WebAccess } from '../../core/builtin/auth/index.js'
+import type { Access } from '../../core/builtin/auth/index.js'
 
 /**
  * 侧栏导航条目。
@@ -34,7 +34,7 @@ export interface NavigationItem {
   url: string
   icon?: LucideIcon
   /** 权限表达式；由应用级 auth service 判定，未声明时始终显示 */
-  access?: WebAccess
+  access?: Access
   badge?: ReactNode
   /** 精确匹配（详情页高亮父项时用） */
   exact?: boolean
@@ -209,7 +209,7 @@ function ManageSidebarNavigationView(props: ManageSidebarNavigationViewProps) {
 
   const visibleGroups = useMemo(() => {
     const filter = permissions.available
-      ? (access: WebAccess | undefined) => access === undefined || permissions.allows(access)
+      ? (access: Access | undefined) => access === undefined || permissions.allows(access)
       : undefined
 
     return resolvedGroups

@@ -5,9 +5,8 @@ import { z } from 'zod'
 import { defineRouter } from '../../design/router.js'
 import { defineServer } from '../../design/server/define.js'
 import { createTestServer } from '../../test-support/test-server.js'
-import { defineService } from '../../design/unit/define.js'
-import { auth } from './index.js'
 
+import type { AuthConfig } from '../../design/server/auth.js'
 import type { AuthVerifyPayload, AuthVerifyResult, RegisterOpenApiPayload } from './index.js'
 
 const ORIGINAL_ENV = { ...process.env }
@@ -30,11 +29,9 @@ interface AuthState {
   readonly registrations: RegisterOpenApiPayload[]
 }
 
-/** 用 `override: auth` 接管能力：`create` 的返回类型由能力契约推出 */
-function createAuthOverride(state: AuthState) {
-  return defineService({
-    name: 'accountAuth',
-    override: auth,
+/** auth 实现只作为 config 数据传入，不声明成业务 service。 */
+function createAuthConfig(state: AuthState) {
+  return {
     create: () => ({
       async verify(payload: AuthVerifyPayload): Promise<AuthVerifyResult> {
         state.calls.push(payload)
@@ -51,7 +48,7 @@ function createAuthOverride(state: AuthState) {
         state.registrations.push(payload)
       },
     }),
-  })
+  } satisfies AuthConfig
 }
 
 function createState(): AuthState {
@@ -119,9 +116,19 @@ function duplicateOperationRoute(path: string) {
   })
 }
 
-describe('auth 能力', () => {
+describe('auth 配置', () => {
   it('默认实现：缺凭证 → INVALID_TOKEN；有凭证 → AUTH_NOT_CONFIGURED（不允许静默放行）', async () => {
-    const server = defineServer({ app: identity, stores: [], configs: [], services: [], routes: [meRoute()] })
+    const server = defineServer({
+      layers: {
+        stores: [],
+        configs: [],
+        services: [],
+        routes: [meRoute()],
+      },
+      config: {
+        app: identity,
+      },
+    })
     const ts = await createTestServer(server)
 
     try {
@@ -139,7 +146,18 @@ describe('auth 能力', () => {
 
   it('override 接管后：Bearer / apikey / cookie 都交给实现，身份写回请求', async () => {
     const state = createState()
-    const server = defineServer({ app: identity, stores: [], configs: [], services: [createAuthOverride(state)], routes: [meRoute(), userDetailRoute()] })
+    const server = defineServer({
+      layers: {
+        stores: [],
+        configs: [],
+        services: [],
+        routes: [meRoute(), userDetailRoute()],
+      },
+      config: {
+        app: identity,
+        auth: createAuthConfig(state),
+      },
+    })
     const ts = await createTestServer(server)
 
     try {
@@ -172,7 +190,18 @@ describe('auth 能力', () => {
 
   it('同名 Cookie 有多份时：跳过无效凭证，继续尝试后面的有效值', async () => {
     const state = createState()
-    const server = defineServer({ app: identity, stores: [], configs: [], services: [createAuthOverride(state)], routes: [meRoute()] })
+    const server = defineServer({
+      layers: {
+        stores: [],
+        configs: [],
+        services: [],
+        routes: [meRoute()],
+      },
+      config: {
+        app: identity,
+        auth: createAuthConfig(state),
+      },
+    })
     const ts = await createTestServer(server)
 
     try {
@@ -193,7 +222,18 @@ describe('auth 能力', () => {
 
   it('同名 Cookie 有多份时：权限拒绝不会被后面的 Cookie 掩盖', async () => {
     const state = createState()
-    const server = defineServer({ app: identity, stores: [], configs: [], services: [createAuthOverride(state)], routes: [meRoute()] })
+    const server = defineServer({
+      layers: {
+        stores: [],
+        configs: [],
+        services: [],
+        routes: [meRoute()],
+      },
+      config: {
+        app: identity,
+        auth: createAuthConfig(state),
+      },
+    })
     const ts = await createTestServer(server)
 
     try {
@@ -214,7 +254,18 @@ describe('auth 能力', () => {
 
   it('公开路由是「可选登录」：无凭证不调用实现，坏凭证按匿名放行', async () => {
     const state = createState()
-    const server = defineServer({ app: identity, stores: [], configs: [], services: [createAuthOverride(state)], routes: [publicHelloRoute()] })
+    const server = defineServer({
+      layers: {
+        stores: [],
+        configs: [],
+        services: [],
+        routes: [publicHelloRoute()],
+      },
+      config: {
+        app: identity,
+        auth: createAuthConfig(state),
+      },
+    })
     const ts = await createTestServer(server)
 
     try {
@@ -234,7 +285,18 @@ describe('auth 能力', () => {
 
   it('公开路由是「可选登录」：同名 Cookie 里有有效值时仍识别身份', async () => {
     const state = createState()
-    const server = defineServer({ app: identity, stores: [], configs: [], services: [createAuthOverride(state)], routes: [publicHelloRoute()] })
+    const server = defineServer({
+      layers: {
+        stores: [],
+        configs: [],
+        services: [],
+        routes: [publicHelloRoute()],
+      },
+      config: {
+        app: identity,
+        auth: createAuthConfig(state),
+      },
+    })
     const ts = await createTestServer(server)
 
     try {
@@ -254,7 +316,18 @@ describe('auth 能力', () => {
 
   it('只认固定的 taicode_auth：其它名字（如 token）不参与鉴权', async () => {
     const state = createState()
-    const server = defineServer({ app: identity, stores: [], configs: [], services: [createAuthOverride(state)], routes: [meRoute()] })
+    const server = defineServer({
+      layers: {
+        stores: [],
+        configs: [],
+        services: [],
+        routes: [meRoute()],
+      },
+      config: {
+        app: identity,
+        auth: createAuthConfig(state),
+      },
+    })
     const ts = await createTestServer(server)
 
     try {
@@ -276,22 +349,27 @@ describe('auth 能力', () => {
     const state = createState()
     const role = { key: 'demo/basic', name: '基础用户', description: '', global: true } as const
     const server = defineServer({
-      app: identity,
-      roles: [role, { ...role, name: '被覆盖前的名字' }],
-      stores: [],
-      configs: [],
-      services: [createAuthOverride(state)],
-      routes: [
-        defineRouter({
-          method: 'GET',
-          path: '/hello/get',
-          operationId: 'getHello',
-          summary: '需要基础角色',
-          access: { roles: ['demo/basic'] },
-          response: z.object({ ok: z.boolean() }),
-          handler: () => ({ ok: true }),
-        }),
-      ],
+      layers: {
+        stores: [],
+        configs: [],
+        services: [],
+        routes: [
+          defineRouter({
+            method: 'GET',
+            path: '/hello/get',
+            operationId: 'getHello',
+            summary: '需要基础角色',
+            access: { roles: ['demo/basic'] },
+            response: z.object({ ok: z.boolean() }),
+            handler: () => ({ ok: true }),
+          }),
+        ],
+      },
+      config: {
+        app: identity,
+        auth: createAuthConfig(state),
+        roles: [role, { ...role, name: '被覆盖前的名字' }],
+      },
     })
     const ts = await createTestServer(server)
 
@@ -321,11 +399,16 @@ describe('auth 能力', () => {
   it('非法 operationId 阻断启动，且不会提交权限目录', async () => {
     const state = createState()
     const server = defineServer({
-      app: identity,
-      stores: [],
-      configs: [],
-      services: [createAuthOverride(state)],
-      routes: [meRoute(), invalidLegacyRoute()],
+      layers: {
+        stores: [],
+        configs: [],
+        services: [],
+        routes: [meRoute(), invalidLegacyRoute()],
+      },
+      config: {
+        app: identity,
+        auth: createAuthConfig(state),
+      },
     })
 
     await expect(createTestServer(server)).rejects.toThrow(/OpenAPI 权限契约校验失败[\s\S]*CurrentUser/)
@@ -335,11 +418,16 @@ describe('auth 能力', () => {
   it('重复 operationId 阻断启动，且不会提交权限目录', async () => {
     const state = createState()
     const server = defineServer({
-      app: identity,
-      stores: [],
-      configs: [],
-      services: [createAuthOverride(state)],
-      routes: [duplicateOperationRoute('/user/duplicate-a/get'), duplicateOperationRoute('/user/duplicate-b/get')],
+      layers: {
+        stores: [],
+        configs: [],
+        services: [],
+        routes: [duplicateOperationRoute('/user/duplicate-a/get'), duplicateOperationRoute('/user/duplicate-b/get')],
+      },
+      config: {
+        app: identity,
+        auth: createAuthConfig(state),
+      },
     })
 
     await expect(createTestServer(server)).rejects.toThrow(/operationId 重复 2 次/)
@@ -348,33 +436,36 @@ describe('auth 能力', () => {
 
   it('service credential 从认证结果写入路由上下文，不能由请求 body 伪造', async () => {
     const server = defineServer({
-      app: identity,
-      stores: [],
-      configs: [],
-      services: [defineService({
-        name: 'accountAuth',
-        override: auth,
-        create: () => ({
-          async verify(): Promise<AuthVerifyResult> {
-            return {
-              user: { id: 'service-user' },
-              context: { credential: { kind: 'service', serviceName: 'demo' } },
-            }
-          },
-          async registerOpenApi(): Promise<void> {},
-        }),
-      })],
-      routes: [
-        defineRouter({
-          method: 'POST',
-          path: '/auth/context/get',
-          operationId: 'getAuthContext',
-          summary: '读取认证上下文',
-          access: 'authenticated',
-          response: z.object({ credential: z.unknown() }),
-          handler: (_request, ctx) => ({ credential: ctx.authContext.credential ?? null }),
-        }),
-      ],
+      layers: {
+        stores: [],
+        configs: [],
+        services: [],
+        routes: [
+          defineRouter({
+            method: 'POST',
+            path: '/auth/context/get',
+            operationId: 'getAuthContext',
+            summary: '读取认证上下文',
+            access: 'authenticated',
+            response: z.object({ credential: z.unknown() }),
+            handler: (_request, ctx) => ({ credential: ctx.authContext.credential ?? null }),
+          }),
+        ],
+      },
+      config: {
+        app: identity,
+        auth: {
+          create: () => ({
+            async verify(): Promise<AuthVerifyResult> {
+              return {
+                user: { id: 'service-user' },
+                context: { credential: { kind: 'service', serviceName: 'demo' } },
+              }
+            },
+            async registerOpenApi(): Promise<void> {},
+          }),
+        } satisfies AuthConfig,
+      },
     })
     const ts = await createTestServer(server)
 

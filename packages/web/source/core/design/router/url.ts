@@ -1,4 +1,4 @@
-import type { WebSearchInput } from './search.js'
+import type { SearchInput } from './search.js'
 
 /**
  * URL 契约（设计文档 5.6）：history / hash 两种模式暴露同一组 path / search / hash。
@@ -6,9 +6,9 @@ import type { WebSearchInput } from './search.js'
  * 这里只做「地址栏 ⇄ 结构化位置」的转换，不参与路由匹配；匹配由引擎负责，内核不重复
  * 解码路径。所有函数都是纯函数，不读任何全局状态；浏览器地址由路由引擎与平台层负责。
  */
-export type WebRouterMode = 'history' | 'hash'
+export type RouterMode = 'history' | 'hash'
 
-export interface WebLocation {
+export interface Location {
   /** 已去掉 basename 与末尾 `/` 的路径，始终以 `/` 开头 */
   readonly path: string
   /** 不含 `?` 的原始 query，保留原始顺序与编码 */
@@ -17,7 +17,7 @@ export interface WebLocation {
   readonly hash: string
 }
 
-export interface WebLocationTarget {
+export interface LocationTarget {
   readonly path: string
   /** 不含 `?` 的 query；省略表示不带 query */
   readonly search?: string
@@ -25,7 +25,7 @@ export interface WebLocationTarget {
   readonly hash?: string
 }
 
-const EMPTY_LOCATION: WebLocation = { path: '/', search: '', hash: '' }
+const EMPTY_LOCATION: Location = { path: '/', search: '', hash: '' }
 
 /** 统一成「以 / 开头、去掉末尾 /」的路径；空串与重复斜杠不会留下尾部 */
 export function normalizePath(path: string): string {
@@ -71,7 +71,7 @@ export function parseQuery(input: string | URLSearchParams): Record<string, stri
 }
 
 /** 通用序列化：undefined / null 跳过，数组重复同名键，其余类型要求显式转字符串 */
-export function serializeQuery(search: WebSearchInput): string {
+export function serializeQuery(search: SearchInput): string {
   const params = new URLSearchParams()
 
   for (const [key, value] of Object.entries(search)) {
@@ -101,7 +101,7 @@ export function decodeHash(hash: string): string {
 }
 
 /** history 模式：`<basename>/manage/users?page=2#profile` */
-export function parseHistoryLocation(href: string, basename?: string): WebLocation {
+export function parseHistoryLocation(href: string, basename?: string): Location {
   const url = new URL(href, 'http://localhost')
   return {
     path: stripBasename(url.pathname, basename),
@@ -115,7 +115,7 @@ export function parseHistoryLocation(href: string, basename?: string): WebLocati
  *
  * `#` 之后的第一个 `#` 才是锚点分隔符：路由部分是第一个，锚点部分是第二个之后。
  */
-export function parseHashLocation(hash: string, basename?: string): WebLocation {
+export function parseHashLocation(hash: string, basename?: string): Location {
   const raw = hash.startsWith('#') ? hash.slice(1) : hash
   if (raw === '') return EMPTY_LOCATION
 
@@ -133,12 +133,12 @@ export function parseHashLocation(hash: string, basename?: string): WebLocation 
   }
 }
 
-export function parseLocation(mode: WebRouterMode, href: string, basename?: string): WebLocation {
+export function parseLocation(mode: RouterMode, href: string, basename?: string): Location {
   return mode === 'hash' ? parseHashLocation(href, basename) : parseHistoryLocation(href, basename)
 }
 
 /** 生成写回地址栏的 href；query 与锚点由调用方保证已序列化 / 未编码 */
-export function buildHref(mode: WebRouterMode, target: WebLocationTarget, basename?: string): string {
+export function buildHref(mode: RouterMode, target: LocationTarget, basename?: string): string {
   const base = normalizeBasename(basename)
   const path = normalizePath(target.path)
   const route = path === '/' ? (base === '' ? '/' : base) : `${base}${path}`

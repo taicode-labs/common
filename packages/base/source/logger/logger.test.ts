@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest'
 import { Logger } from './logger.js'
 import { DefaultLogFormatter } from './formatter.js'
 import { UserError, SystemError } from '../error/index.js'
-import { MemoryTransport, type LogTransport } from './transport.js' // 测试向后兼容性
+import { MemoryLogTransport, type LogTransport } from './transport.js' // 测试向后兼容性
 
 describe('Logger', () => {
   it('应该默认记录 info 及以上级别', () => {
@@ -160,7 +160,7 @@ describe('Logger 错误处理', () => {
 
 describe('Logger Transport 集成', () => {
   it('应该支持 Transport 记录日志', () => {
-    const transport = new MemoryTransport()
+    const transport = new MemoryLogTransport()
     const logger = new Logger({ transports: [transport] })
 
     logger.info('测试消息', { data: 'value' })
@@ -173,8 +173,8 @@ describe('Logger Transport 集成', () => {
   })
 
   it('应该支持多个 Transport', () => {
-    const transport1 = new MemoryTransport({ maxRecords: 10 })
-    const transport2 = new MemoryTransport({ maxRecords: 10 })
+    const transport1 = new MemoryLogTransport({ maxRecords: 10 })
+    const transport2 = new MemoryLogTransport({ maxRecords: 10 })
     const logger = new Logger({ transports: [transport1, transport2] })
 
     logger.error('错误消息')
@@ -187,7 +187,7 @@ describe('Logger Transport 集成', () => {
 
   it('应该支持动态添加和移除 Transport', () => {
     const logger = new Logger()
-    const transport = new MemoryTransport()
+    const transport = new MemoryLogTransport()
 
     // 添加 transport
     logger.addTransport(transport)
@@ -203,8 +203,8 @@ describe('Logger Transport 集成', () => {
   })
 
   it('应该获取所有 Transport', () => {
-    const transport1 = new MemoryTransport()
-    const transport2 = new MemoryTransport()
+    const transport1 = new MemoryLogTransport()
+    const transport2 = new MemoryLogTransport()
     const logger = new Logger({ transports: [transport1, transport2] })
 
     const transports = logger.getTransports()
@@ -214,7 +214,7 @@ describe('Logger Transport 集成', () => {
   })
 
   it('应该同时支持 Transport 和 print', () => {
-    const transport = new MemoryTransport()
+    const transport = new MemoryLogTransport()
     const mockPrint = vi.fn()
     const logger = new Logger({ 
       transports: [transport],
@@ -284,12 +284,12 @@ describe('Logger Transport 集成', () => {
 describe('向后兼容性测试', () => {
   it('Transport 类型别名应该正常工作', () => {
     // 测试 Transport 类型别名是否可以正常使用
-    const transport: LogTransport = new MemoryTransport()
+    const transport: LogTransport = new MemoryLogTransport()
     const logger = new Logger({ transports: [transport] })
     
     logger.info('测试向后兼容性')
     
-    const records = (transport as MemoryTransport).getRecords()
+    const records = (transport as MemoryLogTransport).getRecords()
     expect(records).toHaveLength(1)
     expect(records[0].args).toEqual(['测试向后兼容性'])
   })

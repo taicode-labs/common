@@ -2,7 +2,7 @@ import Fastify from 'fastify'
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 
-import { installRouteSchemaGuard, registerSchemaCompilers, routerSchema } from './index.js'
+import { installRouteSchemaGuard, registerSchemaCompilers, createRouterSchema } from './index.js'
 
 import type { RouterSchema } from './index.js'
 
@@ -15,10 +15,10 @@ const meta = {
   response: {},
 }
 
-describe('routerSchema', () => {
+describe('createRouterSchema', () => {
   it('roles 改名为 x-roles 并拷贝成普通数组', () => {
     const roles = ['demo/basic'] as const
-    const schema = routerSchema({ ...meta, roles })
+    const schema = createRouterSchema({ ...meta, roles })
 
     expect(schema['x-roles']).toEqual(['demo/basic'])
     expect(schema['x-roles']).not.toBe(roles)
@@ -26,7 +26,7 @@ describe('routerSchema', () => {
   })
 
   it('缺少 operationId 即抛错', () => {
-    expect(() => routerSchema({ ...meta, operationId: '' })).toThrow('routerSchema requires operationId')
+    expect(() => createRouterSchema({ ...meta, operationId: '' })).toThrow('createRouterSchema requires operationId')
   })
 })
 
@@ -50,7 +50,7 @@ describe('installRouteSchemaGuard', () => {
     const app = Fastify({ logger: false })
     installRouteSchemaGuard(app)
 
-    expect(() => app.get('/users', { schema: routerSchema({ ...meta, tags: [] }) }, async () => 'ok')).toThrow(/缺少 schema\.tags/)
+    expect(() => app.get('/users', { schema: createRouterSchema({ ...meta, tags: [] }) }, async () => 'ok')).toThrow(/缺少 schema\.tags/)
   })
 
   it('HEAD / OPTIONS 是结构方法，跳过守卫', () => {
@@ -61,11 +61,11 @@ describe('installRouteSchemaGuard', () => {
     expect(() => app.options('/users', async () => 'ok')).not.toThrow()
   })
 
-  it('routerSchema 产出的路由通过守卫', () => {
+  it('createRouterSchema 产出的路由通过守卫', () => {
     const app = Fastify({ logger: false })
     installRouteSchemaGuard(app)
 
-    expect(() => app.get('/users', { schema: routerSchema(meta) }, async () => 'ok')).not.toThrow()
+    expect(() => app.get('/users', { schema: createRouterSchema(meta) }, async () => 'ok')).not.toThrow()
     expect(app.hasRoute({ method: 'GET', url: '/users' })).toBe(true)
   })
 })

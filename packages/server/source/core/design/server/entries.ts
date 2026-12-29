@@ -70,7 +70,7 @@ export async function startServer<Env, Stores extends readonly StoreUnit[], Conf
   const env = resolveAppEnv<Env>(loadEnvironment())
   const envElapsedMs = Math.round(performance.now() - envStartedAt)
 
-  const app = createFastify(env, server.definition.app.service)
+  const app = createFastify(env, server.definition.config.app.service)
   const log = app.log as unknown as LoggerLike
 
   // env 阶段还没有 logger：这一行在实例建成之后补报；加载失败只能直接抛给调用方
@@ -95,9 +95,9 @@ export async function startServer<Env, Stores extends readonly StoreUnit[], Conf
     await runBootStage(log, 'stores', () => buildStores(registry), () => ({ units: registry.layers.store.length }))
     await runBootStage(log, 'core', () =>
       registerCore(app, {
-        identity: server.definition.app,
-        roles: server.definition.roles,
-        routes: server.definition.routes,
+        identity: server.definition.config.app,
+        roles: server.definition.config.roles,
+        routes: server.definition.layers.routes,
         env,
         readConfig: (key: string) => readConfigKey(registry.configAccess.view, key),
       }),
@@ -118,11 +118,11 @@ export async function startServer<Env, Stores extends readonly StoreUnit[], Conf
       'routes',
       async () => {
         registerSystemRoutes(app as unknown as AppInstance, {
-          identity: server.definition.app,
+          identity: server.definition.config.app,
           services: registry.services,
           readConfig: (key: string) => readConfigKey(registry.configAccess.view, key),
         })
-        registerRoutersOn(app, server.definition.routes, registry)
+        registerRoutersOn(app, server.definition.layers.routes, registry)
       },
       () => ({ routes: registry.routes.length }),
     )
@@ -178,5 +178,8 @@ export async function refreshConfig(app: FastifyInstance): Promise<void> {
 export async function generateOpenApi<Env, Stores extends readonly StoreUnit[], Configs extends readonly ConfigUnit[], Clients extends readonly ClientUnit[], Services extends readonly ServiceUnit[]>(
   server: Server<Env, Stores, Configs, Clients, Services>,
 ): Promise<OpenApiDocument> {
-  return buildOpenApi(server.definition)
+  return buildOpenApi({
+    app: server.definition.config.app,
+    routes: server.definition.layers.routes,
+  })
 }

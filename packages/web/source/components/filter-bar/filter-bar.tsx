@@ -3,7 +3,7 @@ import { ChevronDown, ChevronLeft, ChevronRight, Ellipsis, Plus, SlidersHorizont
 
 import { Popover, PopoverContent, PopoverTrigger } from '../../ui/popover.js'
 import { useTranslate } from '../../core/builtin/i18n/use-translate.js'
-import { useIsMobile } from '../../hooks/use-mobile/index.js'
+import { useIsMobile } from '../../hooks/use-is-mobile/index.js'
 import { Button } from '../../ui/button.js'
 import {
   Dialog,
@@ -28,7 +28,7 @@ import type { ReactElement, ReactNode } from 'react'
  * - `active=true` → 渲染成 chip，带 `×`；
  * - `pinned=true` → 总是渲染成 chip，没有 `×`（必填项，如时间范围）。
  */
-export interface FilterFieldDef {
+export interface FilterFieldDefinition {
   /** 唯一键，与业务侧状态字段对应 */
   key: string
   /** 显示名 */
@@ -75,7 +75,7 @@ export interface FilterFieldDef {
 
 export interface FilterBarProps {
   /** 全部字段（含未激活的） */
-  fields: FilterFieldDef[]
+  fields: FilterFieldDefinition[]
   /** 右侧操作区（查询 / 导出按钮等） */
   actions?: ReactNode
   /** 「添加条件」按钮文案 */
@@ -86,7 +86,7 @@ export interface FilterBarProps {
 }
 
 interface FilterChipProps {
-  field: FilterFieldDef
+  field: FilterFieldDefinition
   editing: boolean
   onEditingChange(editing: boolean): void
   onRemove(): void
@@ -155,7 +155,7 @@ function FilterChip(props: FilterChipProps): ReactElement {
 }
 
 interface FilterChipMeasureProps {
-  field: FilterFieldDef
+  field: FilterFieldDefinition
 }
 
 /**
@@ -235,13 +235,13 @@ export function FilterBar(props: FilterBarProps): ReactElement {
   const measureMoreRef = useRef<HTMLDivElement>(null)
 
   const activeFields = useMemo(() => {
-    const visible = (field: FilterFieldDef): boolean => (
+    const visible = (field: FilterFieldDefinition): boolean => (
       field.pinned === true
       || (!dismissedKeys.includes(field.key)
         && (field.active || field.defaultActive === true || editingKey === field.key))
     )
     // 不在顺序表里的（被外部状态直接激活）排到表尾，彼此仍按声明顺序
-    const rank = (field: FilterFieldDef): number => {
+    const rank = (field: FilterFieldDefinition): number => {
       const index = orderKeys.indexOf(field.key)
       return index >= 0 ? index : orderKeys.length + fields.indexOf(field)
     }
@@ -252,7 +252,7 @@ export function FilterBar(props: FilterBarProps): ReactElement {
   }, [fields, dismissedKeys, editingKey, orderKeys])
 
   const inactiveFields = useMemo(() => {
-    const visible = (field: FilterFieldDef): boolean => (
+    const visible = (field: FilterFieldDefinition): boolean => (
       field.pinned === true
       || (!dismissedKeys.includes(field.key)
         && (field.active || field.defaultActive === true || editingKey === field.key))
@@ -345,7 +345,7 @@ export function FilterBar(props: FilterBarProps): ReactElement {
   const visibleFields = activeFields.filter((field) => !hiddenKeys.includes(field.key))
   const hiddenFields = activeFields.filter((field) => hiddenKeys.includes(field.key))
 
-  const handleAdd = (field: FilterFieldDef): void => {
+  const handleAdd = (field: FilterFieldDefinition): void => {
     setPickerOpen(false)
     setMoreOpen(false)
     setDismissedKeys((keys) => keys.filter((key) => key !== field.key))
@@ -363,7 +363,7 @@ export function FilterBar(props: FilterBarProps): ReactElement {
    * 点 B 的 chip 时，两个 `onOpenChange` 的先后顺序由 Radix 决定，无条件
    * `setEditingKey(null)` 会把刚打开的那个也一起关掉。
    */
-  const handleEditingChange = (field: FilterFieldDef, editing: boolean): void => {
+  const handleEditingChange = (field: FilterFieldDefinition, editing: boolean): void => {
     if (editing) {
       setEditingKey(field.key)
       return
@@ -371,7 +371,7 @@ export function FilterBar(props: FilterBarProps): ReactElement {
     setEditingKey((current) => (current === field.key ? null : current))
   }
 
-  const handleRemove = (field: FilterFieldDef): void => {
+  const handleRemove = (field: FilterFieldDefinition): void => {
     field.onRemove?.()
     setOrderKeys((keys) => keys.filter((key) => key !== field.key))
     if (field.defaultActive === true) {
@@ -382,7 +382,7 @@ export function FilterBar(props: FilterBarProps): ReactElement {
     }
   }
 
-  const handleOverflowEdit = (field: FilterFieldDef): void => {
+  const handleOverflowEdit = (field: FilterFieldDefinition): void => {
     setMoreOpen(false)
     setPickerOpen(false)
     setEditingKey(field.key)
@@ -392,7 +392,7 @@ export function FilterBar(props: FilterBarProps): ReactElement {
   const activeFieldKeys = new Set(activeFields.map((field) => field.key))
   const removableActiveFields = activeFields.filter((field) => field.pinned !== true)
 
-  const openMobileField = (field: FilterFieldDef): void => {
+  const openMobileField = (field: FilterFieldDefinition): void => {
     if (!activeFieldKeys.has(field.key)) {
       handleAdd(field)
     } else {

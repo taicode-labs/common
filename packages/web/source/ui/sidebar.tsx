@@ -10,7 +10,7 @@ import { Separator } from './separator.js'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from './sheet.js'
 import { Skeleton } from './skeleton.js'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from './tooltip.js'
-import { useIsMobile } from '../hooks/use-mobile/index.js'
+import { useIsMobile } from '../hooks/use-is-mobile/index.js'
 import { PanelLeftIcon } from 'lucide-react'
 
 type SidebarGroupActionParams = { asChild?: boolean }

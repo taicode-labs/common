@@ -1,6 +1,6 @@
 {
   "name": "@taicode/common-server",
-  "version": "4.0.0-beta.153",
+  "version": "4.0.0-beta.154",
   "author": "Alain",
   "license": "ISC",
   "description": "",
@@ -35,6 +35,10 @@
     "./redis-queue": {
       "types": "./output/redis/queue/index.d.ts",
       "default": "./output/redis/queue/index.js"
+    },
+    "./redis-queue/testing": {
+      "types": "./output/redis/queue/test-helpers.d.ts",
+      "default": "./output/redis/queue/test-helpers.js"
     }
   },
   "scripts": {

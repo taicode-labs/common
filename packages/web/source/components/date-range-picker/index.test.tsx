@@ -2,7 +2,7 @@ import '@testing-library/jest-dom/vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
-import { WebI18nProvider } from '../../core/builtin/i18n/index.js'
+import { I18nProvider } from '../../core/builtin/i18n/index.js'
 import { DateRangePicker } from './date-range-picker.js'
 import { DateRangePresetSelect } from './date-range-preset-select.js'
 
@@ -133,9 +133,9 @@ describe('DateRangePicker', () => {
     vi.setSystemTime(new Date(2026, 11, 3, 10, 30))
 
     render(
-      <WebI18nProvider config={{ defaultLocale: 'en-US' }}>
+      <I18nProvider config={{ defaultLocale: 'en-US' }}>
         <DateRangePicker value={undefined} onChange={vi.fn()} />
-      </WebI18nProvider>,
+      </I18nProvider>,
     )
 
     expect(screen.getByRole('navigation', { name: 'Quick ranges' })).toBeInTheDocument()

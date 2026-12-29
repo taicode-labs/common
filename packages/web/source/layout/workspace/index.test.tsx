@@ -2,8 +2,8 @@ import '@testing-library/jest-dom/vitest'
 import { act, render, screen } from '@testing-library/react'
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 
-import { defineWeb } from '../../core/design/app/define.js'
-import { mountWebApp } from '../../core/design/app/mount.js'
+import { defineApp } from '../../core/design/app/define.js'
+import { mountApp } from '../../core/design/app/mount.js'
 import { browserPlatform } from '../../core/builtin/platform/index.js'
 import { defineRoute } from '../../core/design/router/route.js'
 import { WorkspaceLayout, WorkspacePageActions } from './index.js'
@@ -68,23 +68,25 @@ describe('WorkspaceLayout', () => {
     window.history.replaceState({}, '', '/activity')
     const container = document.createElement('div')
     document.body.append(container)
-    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
-      routes: [
-        defineRoute({
-          path: '/activity',
-          title: '活动',
-          component: () => (
-            <WorkspaceLayout
-              brand={<span>蓄能</span>}
-              navigationItems={navigationItems}
-              breadcrumbTranslateTitle={title => title === '活动' ? 'Activity' : title}
-            >
-              <section aria-label="活动内容">内容</section>
-            </WorkspaceLayout>
-          ),
-        }),
-      ],
-    }), { container, env: {} }))
+    const mount = await act(async () => mountApp(defineApp({
+      layers: {
+        routes: [
+          defineRoute({
+            path: '/activity',
+            title: '活动',
+            component: () => (
+              <WorkspaceLayout
+                brand={<span>蓄能</span>}
+                navigationItems={navigationItems}
+                breadcrumbTranslateTitle={title => title === '活动' ? 'Activity' : title}
+              >
+                <section aria-label="活动内容">内容</section>
+              </WorkspaceLayout>
+            ),
+          }),
+        ],
+      },
+    }), browserPlatform, { container, env: {} }))
 
     expect(screen.getByRole('navigation', { name: '面包屑' })).toHaveTextContent('Activity')
     expect(screen.getByRole('link', { name: '活动' })).toHaveAttribute('aria-current', 'page')

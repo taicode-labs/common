@@ -107,7 +107,7 @@ try {
 
 - `catchIt` 用于捕获异步错误，保留结构化错误对象。
 - Service 层只抛 error，不强行调用 toast。
-- 跨页面异步错误可由 `defineWeb({ onError })` 的应用级策略统一转成 toast、导航或 SSR 状态；其他反馈由组件按交互上下文处理。
+- 跨页面异步错误的默认展示与少量例外由 `defineApp({ config: { errors } })` 的 `ErrorCatalog` / `ErrorPolicy` 统一声明；policy 只同步返回一个决定，由内核执行 toast、导航或 SSR 状态码，其他反馈由组件按交互上下文处理。
 
 ## 页面实施流程
 
@@ -118,7 +118,7 @@ route input -> query/cache state -> view model -> UI state -> user action -> mut
 ```
 
 1. 确认 URL 参数、搜索条件、分页和筛选是否应可分享、可刷新恢复；应进入 typed route search 的状态不要只放本地 state。
-2. 跨页面业务状态和请求缓存进入 `defineWeb` 注册的全局 service；页面只用 React state 管理弹窗、选中项、展开状态和表单草稿等纯 UI 状态，不创建页面级 service 或模块级单例。
+2. 跨页面业务状态和请求缓存进入 `defineApp` 注册的全局 service；页面只用 React state 管理弹窗、选中项、展开状态和表单草稿等纯 UI 状态，不创建页面级 service 或模块级单例。
 3. 为加载、空数据、错误、无权限、过期数据、提交中、成功和失败后的可恢复状态分别设计 UI。
 4. mutation 成功后按契约失效或更新相关查询缓存；不要用整页刷新掩盖缓存关系不清。
 5. 处理返回页面、重复提交、浏览器前进后退、网络重试和组件卸载期间的异步结果。

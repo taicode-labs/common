@@ -1,6 +1,6 @@
 import type { SetupIssue } from '@taicode/common-base'
 
-export type SetupTranslate = (key: string, fallback: string) => string
+export type SetupTranslator = (key: string, fallback: string) => string
 
 /**
  * issue.code → 文案。
@@ -8,7 +8,7 @@ export type SetupTranslate = (key: string, fallback: string) => string
  * 服务端只回传稳定错误码与参数，翻译放在前端；`translate` 缺省时用中文兜底，
  * 这样任何组合 `SetupTemplate` 的业务页面都不会出现裸 code。
  */
-export function describeSetupIssue(issue: SetupIssue, translate?: SetupTranslate): string {
+export function describeSetupIssue(issue: SetupIssue, translate?: SetupTranslator): string {
   const t = (key: string, fallback: string): string => translate?.(key, fallback) ?? fallback
   const params = issue.params ?? {}
 

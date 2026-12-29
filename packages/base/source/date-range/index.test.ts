@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
-import { clampDateRange, lastNaturalDays } from './index.js'
+import { clampDateRange, getLastNaturalDaysRange } from './index.js'
 
 describe('date range', () => {
   it('builds inclusive natural-day ranges', () => {
-    const range = lastNaturalDays(3, new Date(2026, 0, 10, 15, 30))
+    const range = getLastNaturalDaysRange(3, new Date(2026, 0, 10, 15, 30))
     expect(range.from.getDate()).toBe(8)
     expect(range.to.getDate()).toBe(10)
     expect(range.from.getHours()).toBe(0)

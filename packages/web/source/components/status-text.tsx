@@ -2,9 +2,9 @@ import type { ReactNode } from 'react'
 
 import { mergeClassNames } from '../utils/merge-class-names/index.js'
 
-export type StatusTone = 'success' | 'danger' | 'warning' | 'info' | 'neutral'
+export type StatusTextTone = 'success' | 'danger' | 'warning' | 'info' | 'neutral'
 
-const toneColor: Record<StatusTone, string> = {
+const toneColor: Record<StatusTextTone, string> = {
   success: 'var(--success)',
   danger: 'var(--destructive)',
   warning: 'var(--warning)',
@@ -13,7 +13,7 @@ const toneColor: Record<StatusTone, string> = {
 }
 
 export interface StatusTextProps {
-  tone: StatusTone
+  tone: StatusTextTone
   children: ReactNode
   /** 表格行内默认使用 md；需要更紧凑时显式选择 */
   size?: 'xs' | 'sm' | 'md'

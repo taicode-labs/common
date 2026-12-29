@@ -10,8 +10,8 @@
 core/
   design/
     app/
-      define.ts        应用与 shell 声明
-      auth.ts          应用级 auth 配置与权限守卫
+      define.ts        应用层与配置声明
+      auth.ts          auth 配置契约与权限守卫
       boot/
         graph.ts       模块闭包、组合根与 ctx 准备
         root.ts        内置 router / app 根模块
@@ -44,22 +44,24 @@ core/
 
 `builtin/auth` 是登录态、当前用户、票据登录流程和接口权限的唯一实现：
 
-- `AuthService` 同时持有用户/权限快照与可选 `SigninService`，统一处理缓存、并发加载、
+- `DefaultAuthService` 同时持有用户/权限快照与可选 `DefaultSigninService`，统一处理缓存、并发加载、
   刷新、登出重置和登录成功后的快照更新。
-- `defineWeb({ auth })` 把同一个实例预加载后注入 core context；
+- `defineApp({ config: { auth } })` 直接声明 `uses` / `create` / `init` / `dispose`；内核只在内部
+  编译成隐藏 service，自动预加载后注入 core context；
   `useAuth()`、`usePermissions()`、`PermissionGuard`、路由守卫和侧栏菜单
   都消费这个实例。
-- 权限表达式统一为 `WebAccess`：`'public'`、`'authenticated'`、`service:operationId`、
+- 权限表达式统一为 `Access`：`'public'`、`'authenticated'`、`service:operationId`、
   数组（AND）或 `{ anyOf }`（OR）。路由用一等字段 `access` 声明，链上按 AND 叠加。
-- `auth.authorize(access)` 统一返回 `allowed` / `unauthenticated` / `denied`。配置了
-  `onUnauthenticated` / `onDenied` 就按业务去向跳转；省略时由内核在命中位置渲染内置
+- `auth.authorize(access)` 统一返回 `allowed` / `unauthenticated` / `denied`。
+  `config.auth` 配置了 `onUnauthenticated` / `onDenied` 就按业务去向跳转；省略时由
+  内核在命中位置渲染内置
   的「需要登录」/「无权限」页（保留外壳、不执行被拦截页面的 loader）。
-- 内置「需要登录」页在配置了 `auth.signin` 时自动拉起票据登录（`auth.autoSignin`
-  默认开启，可关闭），登录成功后自动重试被拦截的路由；用户取消后不会反复弹出，
+- 内置「需要登录」页在配置了 `auth.signin` 时自动拉起票据登录（`config.auth` 的
+  `autoSignin` 默认开启，可关闭），登录成功后自动重试被拦截的路由；用户取消后不会反复弹出，
   可点页面上的「立即登录」重试。
 - `PermissionGuard` 负责页面内的权限边界：默认隐藏，`mode="disable"` 改为禁用子元素；
   侧栏菜单按条目的 `access` 自动隐藏。路由、菜单、组件共用同一个 auth service。
-- `hasManagePermission` 是「是否展示管理后台入口」的唯一能力：`AuthService` 默认按权限
+- `hasManagePermission` 是「是否展示管理后台入口」的唯一能力：`DefaultAuthService` 默认按权限
   快照判定（存在任意一个 `Allow` 且 `operationId` 含独立 `Any` 段的操作即为真，不区分
   service、不需要配置），业务只在需要补充非 `Any` 入口时覆盖。`UserMenu` 内部组装
   管理入口与 `useManageEntryVisible`，命中后
@@ -67,9 +69,14 @@ core/
 
 ```ts
 import {
-  AuthService,
+  DefaultAuthService,
   PermissionGuard,
   useAuth,
   usePermissions,
 } from '@taicode/common-web/core'
 ```
+
+`app.ts` 只负责分散声明的集中组装：client / service / route 与 auth / i18n / errors / shell
+分别由职责文件或目录导出，组合根逐项 import 后填入 `layers` / `config`。auth 实现放在独立文件，
+以普通 `AuthConfig` 对象导出；不要在 `defineApp` 调用处直接编写业务实现，也不要再包一层导出
+整份 `layers` 或 `config` 的聚合模块。

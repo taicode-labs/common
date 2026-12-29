@@ -3,41 +3,85 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { catchIt } from '@taicode/common-base'
 
-import { defineWeb, defineWebShell } from '../../design/app/define.js'
-import { mountWebApp } from '../../design/app/mount.js'
+import { defineApp } from '../../design/app/define.js'
+import { mountApp } from '../../design/app/mount.js'
 import { defineRoute } from '../../design/router/route.js'
 import { useCore } from '../../design/router/runtime/context.js'
-import { defineService } from '../../design/unit/define.js'
+import { defineClient } from '../../design/unit/define.js'
 import { browserPlatform } from '../platform/index.js'
-import { AuthService } from './service.js'
+import { DefaultAuthService } from './service.js'
 import { useAuth } from './context.js'
 import { PermissionGuard } from './permission-guard.js'
 import { usePermissions } from './use-permission.js'
 
 import type { ReactElement, ReactNode } from 'react'
+import type { AuthConfig, AuthServiceBinding } from '../../design/app/auth.js'
 import type { SigninApiError } from './signin.js'
-import type { WebAuthService, WebAuthState, WebSigninCheck, WebSigninTicket } from './index.js'
+import type { AuthService, AuthState, SigninCheckResult, SigninTicket } from './index.js'
 
 beforeEach(() => { window.history.replaceState({}, '', '/') })
 afterEach(() => { window.history.replaceState({}, '', '/') })
 
-function createAuth() {
+const redirects = {
+  onUnauthenticated: () => '/sign-in',
+  onDenied: () => '/forbidden',
+} satisfies AuthServiceBinding
+
+function createAuth(binding: AuthServiceBinding = redirects) {
   const loader = vi.fn(async () => ({
     user: { id: 'user-1' },
     permissions: [
       { service: 'notice', operationId: 'read', effect: 'Allow' as const },
     ],
   }))
-  const service = new AuthService({ loader, ttlMs: 60_000 })
-  const auth = defineService({ name: 'auth', create: () => service })
+  const service = new DefaultAuthService({ loader, ttlMs: 60_000 })
+  const auth = { ...binding, create: () => service } satisfies AuthConfig
   return { auth, service, loader }
 }
 
 describe('应用级 auth service', () => {
-  it('接受普通对象实现 WebAuthService，不要求继承 AuthService', async () => {
+  it('config.auth 按 uses 装配，并执行 create / init / dispose', async () => {
+    const profile = defineClient({
+      name: 'profile',
+      create: () => ({ source: 'account-client' }),
+    })
+    const events: string[] = []
+    const auth = {
+      uses: [profile] as const,
+      create: ({ clients }) => {
+        events.push(`create:${clients.profile.source}`)
+        return new DefaultAuthService({
+          loader: async () => ({ user: { id: 'user-1' }, permissions: [] }),
+        })
+      },
+      init: () => {
+        events.push('init')
+      },
+      dispose: () => {
+        events.push('dispose')
+      },
+    } satisfies AuthConfig<[typeof profile]>
+
+    const container = document.createElement('div')
+    const mount = await act(async () => mountApp(defineApp({
+      layers: {
+        clients: [profile],
+        routes: [defineRoute({ path: '/', title: '首页', component: () => <main>home</main> })],
+      },
+      config: { auth },
+    }), browserPlatform, { container, env: {} }))
+
+    expect(container.textContent).toBe('home')
+    expect(events).toEqual(['create:account-client', 'init'])
+
+    await act(async () => { await mount.unmount() })
+    expect(events).toEqual(['create:account-client', 'init', 'dispose'])
+  })
+
+  it('接受普通对象实现 AuthService，不要求继承 DefaultAuthService', async () => {
     const load = vi.fn(async () => {})
     const user = { id: 'user-1' }
-    const state: WebAuthState<typeof user> = {
+    const state: AuthState<typeof user> = {
       ready: true,
       loading: false,
       user,
@@ -56,8 +100,8 @@ describe('应用级 auth service', () => {
       allows: () => true,
       allowsAny: () => true,
       authorize: async () => 'allowed',
-    } satisfies WebAuthService
-    const auth = defineService({ name: 'auth', create: () => service })
+    } satisfies AuthService
+    const auth = { ...redirects, create: () => service } satisfies AuthConfig
 
     function Page(): ReactElement {
       const permissions = usePermissions()
@@ -65,15 +109,12 @@ describe('应用级 auth service', () => {
     }
 
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
-      services: [auth],
-      auth: {
-        service: auth,
-        onUnauthenticated: () => '/sign-in',
-        onDenied: () => '/forbidden',
+    const mount = await act(async () => mountApp(defineApp({
+      layers: {
+        routes: [defineRoute({ path: '/', title: '首页', component: Page })],
       },
-      routes: [defineRoute({ path: '/', title: '首页', component: Page })],
-    }), { container, env: {} }))
+      config: { auth },
+    }), browserPlatform, { container, env: {} }))
 
     expect(container.textContent).toBe('true')
     expect(load).toHaveBeenCalled()
@@ -82,7 +123,7 @@ describe('应用级 auth service', () => {
   })
 
   it('useAuth<typeof app>() 保留业务 auth service 的登录扩展方法', async () => {
-    class SigninAuth extends AuthService<{ readonly id: string }> {
+    class SigninAuth extends DefaultAuthService<{ readonly id: string }> {
       signIn(): string {
         return 'signed-in'
       }
@@ -90,43 +131,42 @@ describe('应用级 auth service', () => {
     const service = new SigninAuth({
       loader: async () => ({ user: { id: 'user-1' }, permissions: [] }),
     })
-    const auth = defineService({ name: 'auth', create: () => service })
+    const auth = { ...redirects, create: () => service } satisfies AuthConfig
 
     function Page(): ReactElement {
       const current = useAuth<typeof app>()
       return <main>{current.signIn()}</main>
     }
 
-    const app = defineWeb(browserPlatform, {
-      services: [auth],
-      auth: {
-        service: auth,
-        onUnauthenticated: () => '/sign-in',
-        onDenied: () => '/forbidden',
+    const app = defineApp({
+      layers: {
+        routes: [defineRoute({ path: '/', title: '首页', component: Page })],
       },
-      routes: [defineRoute({ path: '/', title: '首页', component: Page })],
+      config: { auth },
     })
 
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(app, { container, env: {} }))
+    const mount = await act(async () => mountApp(app, browserPlatform, { container, env: {} }))
 
     expect(container.textContent).toBe('signed-in')
 
     await act(async () => { await mount.unmount() })
   })
 
-  it('auth.service 必须登记在 services 槽位', () => {
+  it('auth 只通过 config.auth 登记，不接受旧 service 字段', () => {
     const { auth } = createAuth()
 
-    expect(() => defineWeb(browserPlatform, {
-      services: [],
-      auth: {
-        service: auth,
-        onUnauthenticated: () => '/sign-in',
-        onDenied: () => '/forbidden',
+    expect(() => defineApp({
+      layers: {
+        services: [auth] as never,
       },
-      routes: [defineRoute({ path: '/', title: '首页', component: () => <main>home</main> })],
-    })).toThrow('auth.service "auth" 必须登记在 services 槽位')
+    })).toThrow(/只接受 service 模块/)
+    expect(() => defineApp({
+      layers: {},
+      config: {
+        auth: { ...auth, service: {} } as never,
+      },
+    })).toThrow(/不再接受 service/)
   })
 
   it('启动时预加载权限快照，并通过 useAuth 注入应用级 auth service', async () => {
@@ -134,12 +174,10 @@ describe('应用级 auth service', () => {
     let shellInjected: unknown
     let pageInjected: unknown
 
-    const shell = defineWebShell({
-      create: () => function Shell({ children }) {
-        shellInjected = useAuth()
-        return <>{children}</>
-      },
-    })
+    function Shell({ children }: { readonly children?: ReactNode }): ReactElement {
+      shellInjected = useAuth()
+      return <>{children}</>
+    }
 
     function Page(): ReactElement {
       pageInjected = useAuth()
@@ -147,16 +185,15 @@ describe('应用级 auth service', () => {
     }
 
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
-      shell,
-      services: [auth],
-      auth: {
-        service: auth,
-        onUnauthenticated: () => '/sign-in',
-        onDenied: () => '/forbidden',
+    const mount = await act(async () => mountApp(defineApp({
+      layers: {
+        routes: [defineRoute({ path: '/', title: '首页', component: Page })],
       },
-      routes: [defineRoute({ path: '/', title: '首页', component: Page })],
-    }), { container, env: {} }))
+      config: {
+        auth,
+        shell: Shell,
+      },
+    }), browserPlatform, { container, env: {} }))
 
     expect(shellInjected).toBe(service)
     expect(pageInjected).toBe(service)
@@ -182,15 +219,12 @@ describe('应用级 auth service', () => {
     }
 
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
-      services: [auth],
-      auth: {
-        service: auth,
-        onUnauthenticated: () => '/sign-in',
-        onDenied: () => '/forbidden',
+    const mount = await act(async () => mountApp(defineApp({
+      layers: {
+        routes: [defineRoute({ path: '/', title: '首页', component: Page })],
       },
-      routes: [defineRoute({ path: '/', title: '首页', component: Page })],
-    }), { container, env: {} }))
+      config: { auth },
+    }), browserPlatform, { container, env: {} }))
 
     await waitFor(() => { expect(container.textContent).toContain('true') })
     expect(container.textContent).toContain('denied')
@@ -207,23 +241,20 @@ describe('应用级 auth service', () => {
 
     window.history.replaceState({}, '', '/protected')
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
-      services: [auth],
-      auth: {
-        service: auth,
-        onUnauthenticated: () => '/sign-in',
-        onDenied: () => '/forbidden',
+    const mount = await act(async () => mountApp(defineApp({
+      layers: {
+        routes: [
+          defineRoute({
+            path: '/protected',
+            title: '受保护页面',
+            component: protectedPage,
+            access: 'notice:write',
+          }),
+          defineRoute({ path: '/forbidden', title: '无权访问', component: forbidden }),
+        ],
       },
-      routes: [
-        defineRoute({
-          path: '/protected',
-          title: '受保护页面',
-          component: protectedPage,
-          access: 'notice:write',
-        }),
-        defineRoute({ path: '/forbidden', title: '无权访问', component: forbidden }),
-      ],
-    }), { container, env: {} }))
+      config: { auth },
+    }), browserPlatform, { container, env: {} }))
 
     await waitFor(() => { expect(container.textContent).toContain('forbidden-page') })
     expect(container.textContent).not.toContain('protected-page')
@@ -234,28 +265,25 @@ describe('应用级 auth service', () => {
 
   it('access: authenticated 由同一 auth service 判定，匿名用户进入登录页', async () => {
     const loader = vi.fn(async () => ({ user: null, permissions: [] }))
-    const service = new AuthService({ loader })
-    const auth = defineService({ name: 'auth', create: () => service })
+    const service = new DefaultAuthService({ loader })
+    const auth = { ...redirects, create: () => service } satisfies AuthConfig
 
     window.history.replaceState({}, '', '/protected')
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
-      services: [auth],
-      auth: {
-        service: auth,
-        onUnauthenticated: () => '/sign-in',
-        onDenied: () => '/forbidden',
+    const mount = await act(async () => mountApp(defineApp({
+      layers: {
+        routes: [
+          defineRoute({
+            path: '/protected',
+            title: '受保护页面',
+            component: () => <main>protected-page</main>,
+            access: 'authenticated',
+          }),
+          defineRoute({ path: '/sign-in', title: '登录', component: () => <main>sign-in-page</main> }),
+        ],
       },
-      routes: [
-        defineRoute({
-          path: '/protected',
-          title: '受保护页面',
-          component: () => <main>protected-page</main>,
-          access: 'authenticated',
-        }),
-        defineRoute({ path: '/sign-in', title: '登录', component: () => <main>sign-in-page</main> }),
-      ],
-    }), { container, env: {} }))
+      config: { auth },
+    }), browserPlatform, { container, env: {} }))
 
     await waitFor(() => { expect(container.textContent).toContain('sign-in-page') })
     expect(container.textContent).not.toContain('protected-page')
@@ -269,23 +297,20 @@ describe('应用级 auth service', () => {
 
     window.history.replaceState({}, '', '/protected')
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
-      services: [auth],
-      auth: {
-        service: auth,
-        onUnauthenticated: () => '/sign-in',
-        onDenied: () => '/forbidden',
+    const mount = await act(async () => mountApp(defineApp({
+      layers: {
+        routes: [
+          defineRoute({
+            path: '/protected',
+            title: '受保护页面',
+            component: () => <main>protected-page</main>,
+            access: 'authenticated',
+          }),
+          defineRoute({ path: '/sign-in', title: '登录', component: () => <main>sign-in-page</main> }),
+        ],
       },
-      routes: [
-        defineRoute({
-          path: '/protected',
-          title: '受保护页面',
-          component: () => <main>protected-page</main>,
-          access: 'authenticated',
-        }),
-        defineRoute({ path: '/sign-in', title: '登录', component: () => <main>sign-in-page</main> }),
-      ],
-    }), { container, env: {} }))
+      config: { auth },
+    }), browserPlatform, { container, env: {} }))
 
     await waitFor(() => { expect(container.textContent).toContain('protected-page') })
     expect(container.textContent).not.toContain('sign-in-page')
@@ -295,46 +320,45 @@ describe('应用级 auth service', () => {
 
   it('没有权限声明的页面仍按全局配置预加载快照', async () => {
     const { auth, loader } = createAuth()
+    let injected: AuthService | undefined
+
+    function Page(): ReactElement {
+      injected = useAuth()
+      return <main>home</main>
+    }
 
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
-      services: [auth],
-      auth: {
-        service: auth,
-        onUnauthenticated: () => '/sign-in',
-        onDenied: () => '/forbidden',
+    const mount = await act(async () => mountApp(defineApp({
+      layers: {
+        routes: [defineRoute({ path: '/', title: '首页', component: Page })],
       },
-      routes: [defineRoute({ path: '/', title: '首页', component: () => <main>home</main> })],
-    }), { container, env: {} }))
+      config: { auth },
+    }), browserPlatform, { container, env: {} }))
 
     expect(loader).toHaveBeenCalledTimes(1)
-    expect(mount.handle.get(auth).ready).toBe(true)
+    expect(injected?.ready).toBe(true)
 
     await act(async () => { await mount.unmount() })
   })
 
   it('全局预加载失败不阻断无权限要求的页面，并进入 startupErrors', async () => {
     const failure = new Error('preload failed')
-    class BrokenAuth extends AuthService {
+    class BrokenAuth extends DefaultAuthService {
       override async load(): Promise<void> {
         throw failure
       }
     }
-    const auth = defineService({
-      name: 'auth',
+    const auth = {
       create: () => new BrokenAuth({ loader: async () => ({ user: null, permissions: [] }) }),
-    })
+    } satisfies AuthConfig
 
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
-      services: [auth],
-      auth: {
-        service: auth,
-        onUnauthenticated: () => '/sign-in',
-        onDenied: () => '/forbidden',
+    const mount = await act(async () => mountApp(defineApp({
+      layers: {
+        routes: [defineRoute({ path: '/', title: '首页', component: () => <main>home</main> })],
       },
-      routes: [defineRoute({ path: '/', title: '首页', component: () => <main>home</main> })],
-    }), { container, env: {} }))
+      config: { auth },
+    }), browserPlatform, { container, env: {} }))
 
     await waitFor(() => { expect(container.textContent).toContain('home') })
     expect(mount.handle.startupErrors).toContain(failure)
@@ -343,31 +367,27 @@ describe('应用级 auth service', () => {
   })
 
   it('preload: false 时由首个权限守卫懒加载，业务页面不会先于权限快照渲染', async () => {
-    const { auth, service, loader } = createAuth()
+    const { auth, service, loader } = createAuth({ ...redirects, preload: false })
     const seen: string[] = []
 
     window.history.replaceState({}, '', '/protected')
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
-      services: [auth],
-      auth: {
-        service: auth,
-        onUnauthenticated: () => '/sign-in',
-        onDenied: () => '/forbidden',
-        preload: false,
+    const mount = await act(async () => mountApp(defineApp({
+      layers: {
+        routes: [
+          defineRoute({
+            path: '/protected',
+            title: '受保护页面',
+            access: 'notice:read',
+            component: () => {
+              seen.push(`page:${String(service.ready)}`)
+              return <main>protected-page</main>
+            },
+          }),
+        ],
       },
-      routes: [
-        defineRoute({
-          path: '/protected',
-          title: '受保护页面',
-          access: 'notice:read',
-          component: () => {
-            seen.push(`page:${String(service.ready)}`)
-            return <main>protected-page</main>
-          },
-        }),
-      ],
-    }), { container, env: {} }))
+      config: { auth },
+    }), browserPlatform, { container, env: {} }))
 
     await waitFor(() => { expect(container.textContent).toContain('protected-page') })
     expect(loader).toHaveBeenCalledTimes(1)
@@ -377,7 +397,7 @@ describe('应用级 auth service', () => {
   })
 
   it('strategy: refresh 复用启动快照，再次进入受保护路由时刷新', async () => {
-    const { auth, loader } = createAuth()
+    const { auth, loader } = createAuth({ ...redirects, strategy: 'refresh' })
 
     function Home(): ReactElement {
       const router = useCore().router
@@ -395,24 +415,20 @@ describe('应用级 auth service', () => {
     }
 
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
-      services: [auth],
-      auth: {
-        service: auth,
-        onUnauthenticated: () => '/sign-in',
-        onDenied: () => '/forbidden',
-        strategy: 'refresh',
+    const mount = await act(async () => mountApp(defineApp({
+      layers: {
+        routes: [
+          defineRoute({ path: '/', title: '首页', component: Home }),
+          defineRoute({
+            path: '/protected',
+            title: '受保护页面',
+            access: 'notice:read',
+            component: Protected,
+          }),
+        ],
       },
-      routes: [
-        defineRoute({ path: '/', title: '首页', component: Home }),
-        defineRoute({
-          path: '/protected',
-          title: '受保护页面',
-          access: 'notice:read',
-          component: Protected,
-        }),
-      ],
-    }), { container, env: {} }))
+      config: { auth },
+    }), browserPlatform, { container, env: {} }))
 
     expect(loader).toHaveBeenCalledTimes(1)
     await act(async () => {
@@ -435,27 +451,23 @@ describe('应用级 auth service', () => {
   })
 
   it('strategy: refresh 不重复拉取启动时刚预加载的快照', async () => {
-    const { auth, loader } = createAuth()
+    const { auth, loader } = createAuth({ ...redirects, strategy: 'refresh' })
 
     window.history.replaceState({}, '', '/protected')
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
-      services: [auth],
-      auth: {
-        service: auth,
-        onUnauthenticated: () => '/sign-in',
-        onDenied: () => '/forbidden',
-        strategy: 'refresh',
+    const mount = await act(async () => mountApp(defineApp({
+      layers: {
+        routes: [
+          defineRoute({
+            path: '/protected',
+            title: '受保护页面',
+            access: 'notice:read',
+            component: () => <main>protected-page</main>,
+          }),
+        ],
       },
-      routes: [
-        defineRoute({
-          path: '/protected',
-          title: '受保护页面',
-          access: 'notice:read',
-          component: () => <main>protected-page</main>,
-        }),
-      ],
-    }), { container, env: {} }))
+      config: { auth },
+    }), browserPlatform, { container, env: {} }))
 
     await waitFor(() => { expect(container.textContent).toContain('protected-page') })
     expect(loader).toHaveBeenCalledTimes(1)
@@ -464,7 +476,7 @@ describe('应用级 auth service', () => {
   })
 
   it('未配置 onDenied 时在被拦截页面内渲染内置无权限页，保留外壳且不执行 loader', async () => {
-    const { auth } = createAuth()
+    const { auth } = createAuth({})
     const events: string[] = []
 
     interface LayoutProps {
@@ -476,22 +488,23 @@ describe('应用级 auth service', () => {
 
     window.history.replaceState({}, '', '/app/secret')
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
-      services: [auth],
-      auth: { service: auth },
-      routes: [defineRoute({
-        path: '/app',
-        title: '应用',
-        component: Layout,
-        children: [defineRoute({
-          path: 'secret',
-          title: '机密',
-          access: 'notice:write',
-          component: () => <main>secret-page</main>,
-          loader: () => { events.push('loader'); return null },
+    const mount = await act(async () => mountApp(defineApp({
+      layers: {
+        routes: [defineRoute({
+          path: '/app',
+          title: '应用',
+          component: Layout,
+          children: [defineRoute({
+            path: 'secret',
+            title: '机密',
+            access: 'notice:write',
+            component: () => <main>secret-page</main>,
+            loader: () => { events.push('loader'); return null },
+          })],
         })],
-      })],
-    }), { container, env: {} }))
+      },
+      config: { auth },
+    }), browserPlatform, { container, env: {} }))
 
     await waitFor(() => { expect(container.textContent).toContain('无权限访问') })
     // 布局外壳仍在，只有被拦截的页面被换成内置说明页
@@ -506,21 +519,22 @@ describe('应用级 auth service', () => {
 
   it('未配置 onUnauthenticated 时渲染内置需要登录页', async () => {
     const loader = vi.fn(async () => ({ user: null, permissions: [] }))
-    const service = new AuthService({ loader })
-    const auth = defineService({ name: 'auth', create: () => service })
+    const service = new DefaultAuthService({ loader })
+    const auth = { create: () => service } satisfies AuthConfig
 
     window.history.replaceState({}, '', '/protected')
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
-      services: [auth],
-      auth: { service: auth },
-      routes: [defineRoute({
-        path: '/protected',
-        title: '受保护页面',
-        access: 'authenticated',
-        component: () => <main>protected-page</main>,
-      })],
-    }), { container, env: {} }))
+    const mount = await act(async () => mountApp(defineApp({
+      layers: {
+        routes: [defineRoute({
+          path: '/protected',
+          title: '受保护页面',
+          access: 'authenticated',
+          component: () => <main>protected-page</main>,
+        })],
+      },
+      config: { auth },
+    }), browserPlatform, { container, env: {} }))
 
     await waitFor(() => { expect(container.textContent).toContain('需要登录') })
     expect(container.textContent).not.toContain('protected-page')
@@ -530,29 +544,30 @@ describe('应用级 auth service', () => {
 
   it('内置「需要登录」页自动拉起票据登录并打开登录页', async () => {
     const signinUrl = 'https://account.taicode.dev/sign-in/ticket-auto'
-    const applySignin = vi.fn(() => catchIt<WebSigninTicket, SigninApiError>(Promise.resolve({
+    const applySignin = vi.fn(() => catchIt<SigninTicket, SigninApiError>(Promise.resolve({
       ticket: 'ticket-auto',
       signinUrl,
       expiredTime: new Date(Date.now() + 60_000).toISOString(),
     })))
-    const checkStatus = vi.fn(() => catchIt<WebSigninCheck, SigninApiError>(Promise.resolve({ status: 'Pending' })))
+    const checkStatus = vi.fn(() => catchIt<SigninCheckResult, SigninApiError>(Promise.resolve({ status: 'Pending' })))
     const loader = vi.fn(async () => ({ user: null, permissions: [] }))
-    const service = new AuthService({ loader, signin: { applySignin, checkStatus, pollInterval: 60_000 } })
-    const auth = defineService({ name: 'auth', create: () => service })
+    const service = new DefaultAuthService({ loader, signin: { applySignin, checkStatus, pollInterval: 60_000 } })
+    const auth = { create: () => service } satisfies AuthConfig
     const open = vi.spyOn(window, 'open').mockImplementation(() => null)
 
     window.history.replaceState({}, '', '/protected')
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
-      services: [auth],
-      auth: { service: auth },
-      routes: [defineRoute({
-        path: '/protected',
-        title: '受保护页面',
-        access: 'authenticated',
-        component: () => <main>protected-page</main>,
-      })],
-    }), { container, env: {} }))
+    const mount = await act(async () => mountApp(defineApp({
+      layers: {
+        routes: [defineRoute({
+          path: '/protected',
+          title: '受保护页面',
+          access: 'authenticated',
+          component: () => <main>protected-page</main>,
+        })],
+      },
+      config: { auth },
+    }), browserPlatform, { container, env: {} }))
 
     await waitFor(() => { expect(container.textContent).toContain('需要登录') })
     await waitFor(() => { expect(open).toHaveBeenCalledWith(signinUrl, '_blank') })
@@ -564,29 +579,30 @@ describe('应用级 auth service', () => {
   })
 
   it('autoSignin: false 时内置「需要登录」页不自动发起登录', async () => {
-    const applySignin = vi.fn(() => catchIt<WebSigninTicket, SigninApiError>(Promise.resolve({
+    const applySignin = vi.fn(() => catchIt<SigninTicket, SigninApiError>(Promise.resolve({
       ticket: 'ticket-manual',
       signinUrl: 'https://account.taicode.dev/sign-in/ticket-manual',
       expiredTime: new Date(Date.now() + 60_000).toISOString(),
     })))
-    const checkStatus = vi.fn(() => catchIt<WebSigninCheck, SigninApiError>(Promise.resolve({ status: 'Pending' })))
+    const checkStatus = vi.fn(() => catchIt<SigninCheckResult, SigninApiError>(Promise.resolve({ status: 'Pending' })))
     const loader = vi.fn(async () => ({ user: null, permissions: [] }))
-    const service = new AuthService({ loader, signin: { applySignin, checkStatus, pollInterval: 60_000 } })
-    const auth = defineService({ name: 'auth', create: () => service })
+    const service = new DefaultAuthService({ loader, signin: { applySignin, checkStatus, pollInterval: 60_000 } })
+    const auth = { autoSignin: false, create: () => service } satisfies AuthConfig
     const open = vi.spyOn(window, 'open').mockImplementation(() => null)
 
     window.history.replaceState({}, '', '/protected')
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
-      services: [auth],
-      auth: { service: auth, autoSignin: false },
-      routes: [defineRoute({
-        path: '/protected',
-        title: '受保护页面',
-        access: 'authenticated',
-        component: () => <main>protected-page</main>,
-      })],
-    }), { container, env: {} }))
+    const mount = await act(async () => mountApp(defineApp({
+      layers: {
+        routes: [defineRoute({
+          path: '/protected',
+          title: '受保护页面',
+          access: 'authenticated',
+          component: () => <main>protected-page</main>,
+        })],
+      },
+      config: { auth },
+    }), browserPlatform, { container, env: {} }))
 
     await waitFor(() => { expect(container.textContent).toContain('需要登录') })
     expect(container.textContent).toContain('立即登录')
@@ -603,36 +619,37 @@ describe('应用级 auth service', () => {
     let user: { readonly id: string } | null = null
     let checks = 0
     const loader = vi.fn(async () => ({ user, permissions: [] }))
-    const applySignin = vi.fn(() => catchIt<WebSigninTicket, SigninApiError>(Promise.resolve({
+    const applySignin = vi.fn(() => catchIt<SigninTicket, SigninApiError>(Promise.resolve({
       ticket: 'ticket-retry',
       signinUrl,
       expiredTime: new Date(Date.now() + 60_000).toISOString(),
     })))
     const checkStatus = vi.fn(() => {
       checks += 1
-      if (checks === 1) return catchIt<WebSigninCheck, SigninApiError>(Promise.resolve({ status: 'Pending' }))
+      if (checks === 1) return catchIt<SigninCheckResult, SigninApiError>(Promise.resolve({ status: 'Pending' }))
       user = { id: 'user-1' }
-      return catchIt<WebSigninCheck, SigninApiError>(Promise.resolve({ status: 'Finished', token: 'token-retry' }))
+      return catchIt<SigninCheckResult, SigninApiError>(Promise.resolve({ status: 'Finished', token: 'token-retry' }))
     })
-    const service = new AuthService({
+    const service = new DefaultAuthService({
       loader,
       signin: { applySignin, checkStatus, pollInterval: 5, successDisplayDuration: 1 },
     })
-    const auth = defineService({ name: 'auth', create: () => service })
+    const auth = { create: () => service } satisfies AuthConfig
     const open = vi.spyOn(window, 'open').mockImplementation(() => null)
 
     window.history.replaceState({}, '', '/protected')
     const container = document.createElement('div')
-    const mount = await act(async () => mountWebApp(defineWeb(browserPlatform, {
-      services: [auth],
-      auth: { service: auth },
-      routes: [defineRoute({
-        path: '/protected',
-        title: '受保护页面',
-        access: 'authenticated',
-        component: () => <main>protected-page</main>,
-      })],
-    }), { container, env: {} }))
+    const mount = await act(async () => mountApp(defineApp({
+      layers: {
+        routes: [defineRoute({
+          path: '/protected',
+          title: '受保护页面',
+          access: 'authenticated',
+          component: () => <main>protected-page</main>,
+        })],
+      },
+      config: { auth },
+    }), browserPlatform, { container, env: {} }))
 
     await waitFor(() => { expect(container.textContent).toContain('protected-page') })
     expect(container.textContent).not.toContain('需要登录')

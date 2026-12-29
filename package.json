@@ -7,7 +7,8 @@
   "packageManager": "pnpm@12.14.0",
   "scripts": {
     "build": "turbo run build",
-    "lint": "turbo run lint",
+    "check:exports": "node scripts/check-public-api.mjs",
+    "lint": "pnpm run check:exports && turbo run lint",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test:ci",
     "release": "./scripts/release.sh",

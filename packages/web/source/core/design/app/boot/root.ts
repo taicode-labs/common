@@ -1,23 +1,25 @@
-import { createConfiguredAuthGuard } from '../auth.js'
-import { defineWebModule } from '../../unit/define.js'
+import {
+  createConfiguredAuthGuard,
+} from '../auth.js'
+import { authModuleOf } from '../auth.js'
+import { defineModule } from '../../unit/define.js'
 import { resolveGuard } from '../../router/guard.js'
-import { createWebRouter } from '../../router/runtime/router.js'
+import { createRouterRuntime } from '../../router/runtime/router.js'
 
-import type { WebAuthService } from '../../../builtin/auth/index.js'
+import type { AuthService } from '../../../builtin/auth/index.js'
 import type { Platform } from '../../../builtin/platform/index.js'
 import type { ErrorRuntime, ErrorSource } from '../../../builtin/errors/index.js'
-import type { AnyWebAppDefinition } from '../define.js'
+import type { AnyAppDefinition } from '../define.js'
 import type {
-  WebRootModule,
-  WebServiceModule,
+  RootModule,
+  ServiceModule,
 } from '../../unit/define.js'
-import type { WebGuardTask, WebRequestContext } from '../../router/guard.js'
+import type { GuardTask, RequestContext } from '../../router/guard.js'
 import type {
-  WebRouterFactory,
-  WebRouterRuntime,
-  WebShell,
+  RouterFactory,
+  RouterRuntime,
 } from '../../router/define.js'
-import type { WebRouteLoaderDefinition, WebRoutePlanNode } from '../../router/route.js'
+import type { RouteLoaderDefinition, RoutePlanNode } from '../../router/route.js'
 import type { ReactElement } from 'react'
 
 /**
@@ -26,25 +28,21 @@ import type { ReactElement } from 'react'
  * router 不是公开层，用户不再传 `react:router` 模块；需要替换成 react-router 等实现时，
  * 后续再用高级逃生口承载。
  */
-export interface ShellState {
-  shell?: WebShell
-}
-
 /** create 时把 router 运行时回填给装配器；SSR 读 head 用 */
 export interface RuntimeState {
-  runtime?: WebRouterRuntime
+  runtime?: RouterRuntime
 }
 
 /** router 的依赖：全部已登记的 service + loader / 守卫里声明过的 service */
-function routerUsesOf(plan: readonly WebRoutePlanNode[], services: readonly WebServiceModule[], guards: readonly WebGuardTask[], auth: WebServiceModule<string, WebAuthService> | undefined): readonly WebServiceModule[] {
-  const uses = new Set<WebServiceModule>(services)
+function routerUsesOf(plan: readonly RoutePlanNode[], services: readonly ServiceModule[], guards: readonly GuardTask[], auth: ServiceModule<string, AuthService> | undefined): readonly ServiceModule[] {
+  const uses = new Set<ServiceModule>(services)
   if (auth !== undefined) uses.add(auth)
-  const walk = (nodes: readonly WebRoutePlanNode[]): void => {
+  const walk = (nodes: readonly RoutePlanNode[]): void => {
     for (const node of nodes) {
       const loader = node.route.loader
       if (loader !== null && loader !== undefined && typeof loader !== 'function') {
-        for (const module of (loader as WebRouteLoaderDefinition).uses) {
-          if (module.layer === 'service') uses.add(module as WebServiceModule)
+        for (const module of (loader as RouteLoaderDefinition).uses) {
+          if (module.layer === 'service') uses.add(module as ServiceModule)
         }
       }
       walk(node.children)
@@ -53,26 +51,22 @@ function routerUsesOf(plan: readonly WebRoutePlanNode[], services: readonly WebS
   walk(plan)
   for (const guard of guards) {
     for (const module of guard.uses) {
-      if (module.layer === 'service') uses.add(module as WebServiceModule)
+      if (module.layer === 'service') uses.add(module as ServiceModule)
     }
   }
   return [...uses]
 }
 
 export interface RootModuleOptions {
-  readonly definition: AnyWebAppDefinition
-  readonly plan: readonly WebRoutePlanNode[]
+  readonly definition: AnyAppDefinition
+  readonly plan: readonly RoutePlanNode[]
   readonly env: object
   readonly platform: Platform
-  /** 身份未变时沿用的 shell 组件；省略表示重新创建 */
-  readonly reuseShell?: WebShell
-  /** create 时把实际使用的 shell 组件回填给装配器，下一次更新可以继续沿用 */
-  readonly shellState: ShellState
   /** create 时回填 router 运行时 */
   readonly runtimeState: RuntimeState
   /** SSR / SSG：内存 history 的起始 URL 与请求上下文 */
   readonly url?: string
-  readonly request?: WebRequestContext
+  readonly request?: RequestContext
   /** 收集根应用 init 期间被错误边界接管的错误 */
   readonly startupErrors: unknown[]
   /** 首屏 loader / 守卫错误同时交给应用级错误策略 */
@@ -83,37 +77,38 @@ export interface RootModuleOptions {
   readonly onFirstCommit: () => void
 }
 
-export function createRootModule(options: RootModuleOptions): WebRootModule<'app', ReactElement> | undefined {
-  const { definition, plan, env, platform, reuseShell, shellState, runtimeState, url, request, startupErrors, reportError, errors, onFirstCommit } = options
+export function createRootModule(options: RootModuleOptions): RootModule<'app', ReactElement> | undefined {
+  const { definition, plan, env, platform, runtimeState, url, request, startupErrors, reportError, errors, onFirstCommit } = options
   if (plan.length === 0) return undefined
 
-  const auth = definition.auth
-  const configuredGuards = auth === undefined
-    ? definition.guards ?? []
-    : [...(definition.guards ?? []), createConfiguredAuthGuard(auth)]
+  const authConfig = definition.config?.auth
+  const authModule = authModuleOf(authConfig)
+  const configuredGuards = authConfig === undefined
+    ? definition.layers.guards ?? []
+    : [...(definition.layers.guards ?? []), createConfiguredAuthGuard(authConfig)]
   const guards = Object.freeze(configuredGuards.map((guard) => resolveGuard(guard)))
-  const routerUses = routerUsesOf(plan, definition.services ?? [], guards, auth?.service)
+  const routerUses = routerUsesOf(plan, definition.layers.services ?? [], guards, authModule)
 
-  const routerModule = defineWebModule<'react:router', 'router', WebRouterFactory, typeof routerUses>('react:router', {
+  const routerModule = defineModule<'react:router', 'router', RouterFactory, typeof routerUses>('react:router', {
     name: 'router',
     uses: routerUses,
-    create: ({ services }) => (shell) => createWebRouter({
+    create: ({ services }) => (shell) => createRouterRuntime({
       plan,
       services: services as unknown as Readonly<Record<string, unknown>>,
       env,
       platform,
       shell,
       guards,
-      ...(auth === undefined
+      ...(authConfig === undefined || authModule === undefined
         ? {}
         : {
             auth: {
-              service: services[auth.service.name] as WebAuthService,
-              preload: auth.preload,
-              autoSignin: auth.autoSignin,
+              service: services[authModule.name] as AuthService,
+              preload: authConfig.preload,
+              autoSignin: authConfig.autoSignin,
             },
           }),
-      ...(definition.i18n === undefined ? {} : { i18n: definition.i18n }),
+      ...(definition.config?.i18n === undefined ? {} : { i18n: definition.config.i18n }),
       errors,
       ...(url === undefined ? {} : { url }),
       ...(request === undefined ? {} : { request }),
@@ -124,17 +119,15 @@ export function createRootModule(options: RootModuleOptions): WebRootModule<'app
     init: () => undefined,
   })
 
-  const shell = definition.shell
-  const uses = [routerModule, ...(shell?.uses ?? [])] as const
-  let runtime: WebRouterRuntime | undefined
+  const shell = definition.config?.shell
+  const uses = [routerModule] as const
+  let runtime: RouterRuntime | undefined
 
-  return defineWebModule<'react:app', 'app', ReactElement, typeof uses>('react:app', {
+  return defineModule<'react:app', 'app', ReactElement, typeof uses>('react:app', {
     name: 'app',
     uses,
-    create: ({ routers, services }) => {
-      const shellComponent = shell === undefined ? undefined : (reuseShell ?? shell.create({ services }))
-      shellState.shell = shellComponent
-      runtime = routers.router(shellComponent)
+    create: ({ routers }) => {
+      runtime = routers.router(shell)
       runtimeState.runtime = runtime
       return runtime.element
     },

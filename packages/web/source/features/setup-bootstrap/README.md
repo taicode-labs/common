@@ -21,9 +21,9 @@ setup 不是“首次把所有配置填完”的向导。只放没有它服务�
 | `SetupBootstrapLayout` | 统一认证页壳：品牌位、标题说明、头部动作、桌面端说明侧栏 |
 | `SetupBootstrapForm` | 通用初始化表单：值、字段错误、提交错误、提交态和提交按钮；字段通过 render prop 组装 |
 | `SetupBootstrapTextField` / `SetupBootstrapPasswordField` | 统一风格的输入与密码字段，包含图标、错误位置和密码显隐 |
-| `BootstrapSetupPage` | 标准管理员账号创建 preset：上述三层 + 用户名/密码/确认密码 |
+| `SetupBootstrapPage` | 标准管理员账号创建 preset：上述三层 + 用户名/密码/确认密码 |
 
-需要只创建管理员时直接用 `BootstrapSetupPage`。业务还有启动必需项（例如必须事先确定的
+需要只创建管理员时直接用 `SetupBootstrapPage`。业务还有启动必需项（例如必须事先确定的
 公开地址或工作区标识）时，组合 `SetupBootstrapLayout` + `SetupBootstrapForm`，字段由业务
 决定。确认密码这类只在页面内使用的字段不会进入提交载荷。
 
@@ -61,9 +61,9 @@ import {
 ## 标准管理员
 
 ```tsx
-import { BootstrapSetupPage } from '@taicode/common-web/features/setup-bootstrap'
+import { SetupBootstrapPage } from '@taicode/common-web/features/setup-bootstrap'
 
-<BootstrapSetupPage
+<SetupBootstrapPage
   submit={async values => {
     const success = await authService.submitSetup(values)
     if (!success) throw new Error(t('page.setup.error'))

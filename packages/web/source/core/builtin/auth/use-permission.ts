@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react'
 
 import { useOptionalAuth } from './context.js'
 
-import type { WebAccess } from './index.js'
+import type { Access } from './index.js'
 
 export interface UsePermissionsOptions {
   /** 首次挂载时主动补一次全局快照加载，默认开启 */
@@ -12,7 +12,7 @@ export interface UsePermissionsOptions {
 export interface Permissions {
   readonly loaded: boolean
   readonly loading: boolean
-  readonly allows: (access: WebAccess) => boolean
+  readonly allows: (access: Access) => boolean
   readonly refresh: () => Promise<void>
 }
 
@@ -43,7 +43,7 @@ export function useOptionalPermissions(options: UsePermissionsOptions = {}): Opt
   }, [auth, autoLoad])
 
   const allows = useCallback(
-    (access: WebAccess) => auth?.allows(access) ?? false,
+    (access: Access) => auth?.allows(access) ?? false,
     [auth],
   )
 
@@ -69,7 +69,7 @@ export function useOptionalPermissions(options: UsePermissionsOptions = {}): Opt
 export function usePermissions(options: UsePermissionsOptions = {}): Permissions {
   const permissions = useOptionalPermissions(options)
   if (!permissions.available) {
-    throw new Error('usePermissions 需要 defineWeb({ auth }) 注入应用级 auth service')
+    throw new Error('usePermissions 需要在 defineApp 的 config.auth 中登记 auth service')
   }
   return permissions
 }

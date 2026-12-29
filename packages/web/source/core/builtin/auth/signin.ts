@@ -1,24 +1,18 @@
-import { debounce } from '@taicode/common-base'
+import { debounceMethod } from '@taicode/common-base'
 
 import { localStorageStore } from '../platform/store.js'
 import { StatefulService } from '../state/index.js'
 
 import type { CatchResult } from '@taicode/common-base'
 import type {
-  WebSigninCheck,
-  WebSigninDialogStatus,
-  WebSigninService,
-  WebSigninState,
-  WebSigninStatus,
-  WebSigninTicket,
+  SigninCheckResult,
+  SigninDialogStatus,
+  SigninService,
+  SigninState,
+  SigninStatus,
+  SigninTicket,
 } from './index.js'
 import type { KeyValueStore } from '../platform/store.js'
-
-export type SigninStatus = WebSigninStatus
-export type SigninDialogStatus = WebSigninDialogStatus
-export type ApplySigninResult = WebSigninTicket
-export type CheckStatusResult = WebSigninCheck
-export type SigninState = WebSigninState
 
 export interface SigninApiError {
   readonly message: string
@@ -29,14 +23,14 @@ export interface SigninApiError {
 export interface SigninApi {
   onCancel?: () => Promise<void> | void
   onSuccess?: (token: string) => Promise<void> | void
-  applySignin: () => Promise<CatchResult<ApplySigninResult, SigninApiError>>
-  checkStatus: (ticket: string) => Promise<CatchResult<CheckStatusResult, SigninApiError>>
+  applySignin: () => Promise<CatchResult<SigninTicket, SigninApiError>>
+  checkStatus: (ticket: string) => Promise<CatchResult<SigninCheckResult, SigninApiError>>
 }
 
 /**
  * 登录服务配置
  */
-export interface SigninServiceConfig {
+export interface SigninServiceOptions {
   /** 票据轮询间隔（毫秒），默认 2000ms */
   pollInterval?: number
   /** 错误自动关闭延迟（毫秒），默认 3000ms */
@@ -51,14 +45,14 @@ export interface SigninServiceConfig {
  * 可持久化的状态
  */
 interface PersistedState {
-  ticket: ApplySigninResult | null
+  ticket: SigninTicket | null
   dialogStatus: SigninDialogStatus
   errorMessage: string
   timestamp: number
 }
 
 /** 登录流程配置：票据 API + 轮询与展示参数 */
-export interface AuthSigninOptions extends SigninApi, SigninServiceConfig {}
+export interface AuthSigninOptions extends SigninApi, SigninServiceOptions {}
 
 const INITIAL_STATE: SigninState = {
   ready: false,
@@ -72,7 +66,7 @@ const INITIAL_STATE: SigninState = {
   lastCheckError: '',
 }
 
-const DEFAULT_CONFIG: Required<SigninServiceConfig> = {
+const DEFAULT_CONFIG: Required<SigninServiceOptions> = {
   pollInterval: 2000,
   errorAutoCloseDelay: 3000,
   successDisplayDuration: 1500,
@@ -87,16 +81,16 @@ const STORAGE_KEY = '__signin_service_state__'
  * 继承 `StatefulService`：订阅与快照缓存由基类负责；状态变化显式 `commit`（内部 `emit`），
  * 不再依赖状态库的 reaction 自动保存。
  */
-export class SigninService extends StatefulService<SigninState> implements WebSigninService {
+export class DefaultSigninService extends StatefulService<SigninState> implements SigninService {
 
   private state: SigninState = INITIAL_STATE
 
   private isPolling: boolean = false
   private readonly apiConfig: SigninApi
-  private readonly config: Required<SigninServiceConfig>
+  private readonly config: Required<SigninServiceOptions>
   private pollingTimer: ReturnType<typeof setTimeout> | null = null
 
-  constructor(apiConfig: SigninApi, config: SigninServiceConfig = {}) {
+  constructor(apiConfig: SigninApi, config: SigninServiceOptions = {}) {
     super()
     this.apiConfig = apiConfig
     this.config = { ...DEFAULT_CONFIG, ...config }
@@ -111,11 +105,11 @@ export class SigninService extends StatefulService<SigninState> implements WebSi
     return this.state.ready
   }
 
-  public get check(): CheckStatusResult | null {
+  public get check(): SigninCheckResult | null {
     return this.state.check
   }
 
-  public get ticket(): ApplySigninResult | null {
+  public get ticket(): SigninTicket | null {
     return this.state.ticket
   }
 
@@ -148,7 +142,7 @@ export class SigninService extends StatefulService<SigninState> implements WebSi
   /**
    * 检查票据是否过期
    */
-  private isTicketExpired(ticket: ApplySigninResult): boolean {
+  private isTicketExpired(ticket: SigninTicket): boolean {
     const expiredTime = new Date(ticket.expiredTime)
     return new Date() > expiredTime
   }
@@ -416,7 +410,7 @@ export class SigninService extends StatefulService<SigninState> implements WebSi
   /**
    * 开始登录流程
    */
-  @debounce(100)
+  @debounceMethod(100)
   async start(): Promise<string | null> {
     await this.init()
 
@@ -482,7 +476,7 @@ export class SigninService extends StatefulService<SigninState> implements WebSi
   /**
    * 关闭对话框
    */
-  @debounce(100)
+  @debounceMethod(100)
   async closeDialog() {
     this.stopPolling()
     this.clearPersistedState()
@@ -492,7 +486,7 @@ export class SigninService extends StatefulService<SigninState> implements WebSi
   /**
    * 取消登录流程
    */
-  @debounce(100)
+  @debounceMethod(100)
   async cancel() {
     this.stopPolling()
 

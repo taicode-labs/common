@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { z } from 'zod'
 
 import { registerSchemaCompilers } from '../schema/index.js'
-import { createErrorResponse, createSuccessResponse, errorEnvelopeSchema, registerResponse, responseEnvelopeSchema, successEnvelopeSchema } from './index.js'
+import { createErrorEnvelope, createSuccessEnvelope, errorEnvelopeSchema, registerResponse, responseEnvelopeSchema, successEnvelopeSchema } from './index.js'
 
 import type { FastifyInstance } from 'fastify'
 
@@ -24,11 +24,11 @@ afterEach(async () => {
 
 describe('信封构造', () => {
   it('成功信封固定 status / message', () => {
-    expect(createSuccessResponse({ id: 'u_1' })).toEqual({ status: 'SUCCESS', message: 'ok', data: { id: 'u_1' } })
+    expect(createSuccessEnvelope({ id: 'u_1' })).toEqual({ status: 'SUCCESS', message: 'ok', data: { id: 'u_1' } })
   })
 
   it('错误信封 data 恒为 null', () => {
-    expect(createErrorResponse('INVALID_TOKEN', '凭证无效')).toEqual({ status: 'INVALID_TOKEN', message: '凭证无效', data: null })
+    expect(createErrorEnvelope('INVALID_TOKEN', '凭证无效')).toEqual({ status: 'INVALID_TOKEN', message: '凭证无效', data: null })
   })
 
   it('成功码由声明决定，错误固定 400 / 500', () => {
@@ -58,7 +58,7 @@ describe('registerResponse', () => {
 
   it('已是信封的载荷不二次包裹', async () => {
     const app = createApp()
-    app.get('/envelope', async () => createSuccessResponse('x'))
+    app.get('/envelope', async () => createSuccessEnvelope('x'))
 
     const response = await app.inject({ url: '/envelope' })
 

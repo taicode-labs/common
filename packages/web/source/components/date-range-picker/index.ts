@@ -6,7 +6,7 @@ export {
 } from './date-range-preset-select.js'
 export { DateTimeRangeField, type DateTimeRangeFieldProps } from './date-time-range-field.js'
 export {
-  dateRangeDays,
+  countDateRangeDays,
   formatDateRangeSummary,
   formatPickerDate,
   isEmptyDateRange,

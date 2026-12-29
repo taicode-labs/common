@@ -2,7 +2,7 @@ import { forwardRef, useCallback } from 'react'
 
 import { useCore } from './context.js'
 
-import type { WebAppRoute, WebRouteTarget } from '../route.js'
+import type { AppRoute, RouteTarget } from '../route.js'
 import type { AnchorHTMLAttributes, ForwardedRef, MouseEvent, ReactElement, RefAttributes } from 'react'
 
 /**
@@ -23,7 +23,7 @@ function targetOf<Target extends NavigationTarget>(target: Target): NavigationTa
 }
 
 /** `useNavigate()` 的返回值：参数按传入的路由表推导 */
-export type WebNavigate<Routes extends readonly WebAppRoute[]> = (target: WebRouteTarget<Routes>) => void
+export type NavigateFunction<Routes extends readonly AppRoute[]> = (target: RouteTarget<Routes>) => void
 
 /**
  * 命令式导航：和 `router.navigate` 相同，但 `to` / `params` / `search` 由路由表约束。
@@ -33,18 +33,18 @@ export type WebNavigate<Routes extends readonly WebAppRoute[]> = (target: WebRou
  * navigate({ to: '/manage/events', search: { page: 2 } })
  * ```
  */
-export function useNavigate<Routes extends readonly WebAppRoute[] = readonly WebAppRoute[]>(): WebNavigate<Routes> {
+export function useNavigate<Routes extends readonly AppRoute[] = readonly AppRoute[]>(): NavigateFunction<Routes> {
   const { router } = useCore()
 
-  return useCallback((target: WebRouteTarget<Routes>) => {
+  return useCallback((target: RouteTarget<Routes>) => {
     const { to, params, search, hash, replace } = targetOf(target as unknown as NavigationTarget)
     router.navigate(to, { params, search, hash, replace: replace === true })
   }, [router])
 }
 
 /** `Link` 的 props：除 `href` 外的锚点属性 + 路由目标 */
-export type WebLinkProps<Routes extends readonly WebAppRoute[]> =
-  Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'> & WebRouteTarget<Routes>
+export type LinkProps<Routes extends readonly AppRoute[]> =
+  Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'> & RouteTarget<Routes>
 
 /**
  * 路由链接：`href` 由 `router.href` 生成，普通左键点击交给内核导航。
@@ -55,8 +55,8 @@ export type WebLinkProps<Routes extends readonly WebAppRoute[]> =
  * <Link to="/manage/events/detail" search={{ eventId: event.id }}>查看</Link>
  * ```
  */
-function LinkView<Routes extends readonly WebAppRoute[] = readonly WebAppRoute[]>(
-  props: WebLinkProps<Routes>,
+function LinkView<Routes extends readonly AppRoute[] = readonly AppRoute[]>(
+  props: LinkProps<Routes>,
   ref: ForwardedRef<HTMLAnchorElement>,
 ): ReactElement {
   const {
@@ -87,6 +87,6 @@ function LinkView<Routes extends readonly WebAppRoute[] = readonly WebAppRoute[]
   return <a {...rest} ref={ref} href={href} target={target} onClick={handleClick}>{children}</a>
 }
 
-export const Link = forwardRef(LinkView) as <Routes extends readonly WebAppRoute[] = readonly WebAppRoute[]>(
-  props: WebLinkProps<Routes> & RefAttributes<HTMLAnchorElement>,
+export const Link = forwardRef(LinkView) as <Routes extends readonly AppRoute[] = readonly AppRoute[]>(
+  props: LinkProps<Routes> & RefAttributes<HTMLAnchorElement>,
 ) => ReactElement

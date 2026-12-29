@@ -1,6 +1,8 @@
 import { defineServer } from '../output/index.js'
 
-import { demoAuthService } from './auth/service.ts'
+import { auth } from './config/auth.ts'
+import { appIdentity } from './config/identity.ts'
+import { roles } from './config/roles.ts'
 import { profileClient } from './profile/client.ts'
 import { requestTimingPlugin } from './request-timing/plugin.ts'
 import { settings } from './settings/config.ts'
@@ -30,21 +32,25 @@ import { memoryStore } from './todo/store.ts'
  * `reset()` 之后回到的也是它。
  */
 export const server = defineServer({
-  app: { service: 'todo-demo', title: 'Todo Demo', version: '0.1.0' },
-  roles: [{ key: 'todo-demo/user', name: '演示用户', description: '可以创建 / 完成 / 删除待办', global: false }],
-  stores: [memoryStore],
-  configs: [settings],
-  clients: [profileClient],
-  // `demoAuthService` 用 `override: auth` 接管内置鉴权能力：展示能力单元的标准用法
-  services: [todoService, demoAuthService],
-  plugins: [requestTimingPlugin],
-  routes: [
-    healthRoute,
-    settingsRoute,
-    listTodosRoute,
-    createTodoRoute,
-    completeTodoRoute,
-    removeTodoRoute,
-    helloRoute,
-  ],
+  layers: {
+    stores: [memoryStore],
+    configs: [settings],
+    clients: [profileClient],
+    services: [todoService],
+    plugins: [requestTimingPlugin],
+    routes: [
+      healthRoute,
+      settingsRoute,
+      listTodosRoute,
+      createTodoRoute,
+      completeTodoRoute,
+      removeTodoRoute,
+      helloRoute,
+    ],
+  },
+  config: {
+    app: appIdentity,
+    roles,
+    auth,
+  },
 })

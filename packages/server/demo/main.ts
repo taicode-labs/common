@@ -36,7 +36,7 @@ const base = `http://127.0.0.1:${port}`
 async function call(method: string, path: string, payload?: unknown): Promise<Envelope> {
   const response = await fetch(`${base}${path}`, {
     method,
-    // 内置 auth 生效后，受保护路由需要凭证；demo 的实现接受任意 token（见 auth/service.ts）
+    // 内置 auth 生效后，受保护路由需要凭证；demo 的实现接受任意 token（见 config/auth.ts）
     headers: {
       authorization: 'Bearer demo-token',
       ...(payload === undefined ? {} : { 'content-type': 'application/json' }),

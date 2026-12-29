@@ -2,7 +2,7 @@ import { catchIt, SystemError } from '@taicode/common-base'
 
 import { AUTH_COOKIE_NAME } from '../auth/index.js'
 import { readOpenApiDocument } from '../openapi/index.js'
-import { createSuccessResponse } from '../response/index.js'
+import { createSuccessEnvelope } from '../response/index.js'
 import { systemRouteDescriptor } from './descriptors.js'
 
 import type { AppIdentity, AppInstance } from '../../design/unit/types.js'
@@ -80,22 +80,22 @@ export function registerSystemRoutes(app: AppInstance, options: SystemRoutesOpti
   const openapi = systemRouteDescriptor('GET', '/system/openapi')
   const info = systemRouteDescriptor('GET', '/system/info')
 
-  app.get('/', { config: { accessControls: [...root.accessControls] }, schema: root.schema }, async () => {
-    return createSuccessResponse(identity.service)
+  app.get('/', { config: { accessControls: [...root.accessControls], }, schema: root.schema }, async () => {
+    return createSuccessEnvelope(identity.service)
   })
 
-  app.get('/health', { config: { accessControls: [...health.accessControls] }, schema: health.schema }, async () => {
+  app.get('/health', { config: { accessControls: [...health.accessControls], }, schema: health.schema }, async () => {
     await assertHealthy(services)
-    return createSuccessResponse({ healthy: true })
+    return createSuccessEnvelope({ healthy: true })
   })
 
-  app.get('/system/health', { config: { accessControls: [...apiHealth.accessControls] }, schema: apiHealth.schema }, async () => {
+  app.get('/system/health', { config: { accessControls: [...apiHealth.accessControls], }, schema: apiHealth.schema }, async () => {
     await assertHealthy(services)
-    return createSuccessResponse({ healthy: true })
+    return createSuccessEnvelope({ healthy: true })
   })
 
   // 原样返回、不套信封：文档是机器可读契约。返回已序列化字符串，`preSerialization` 不会介入
-  app.get('/system/openapi', { config: { accessControls: [...openapi.accessControls] }, schema: openapi.schema }, async (_request, reply) => {
+  app.get('/system/openapi', { config: { accessControls: [...openapi.accessControls], }, schema: openapi.schema }, async (_request, reply) => {
     const document = readOpenApiDocument(app)
     if (document === undefined) {
       throw new SystemError('UNKNOWN_ERROR', { operation: 'getOpenApiDocument', cause: 'OpenAPI 文档未挂载' })
@@ -104,10 +104,10 @@ export function registerSystemRoutes(app: AppInstance, options: SystemRoutesOpti
   })
 
   // ⚠️ 公开接口：任何从这里出去的字段都等于公开；管理员配置永远不返回
-  app.get('/system/info', { config: { accessControls: [...info.accessControls] }, schema: info.schema }, async () => {
+  app.get('/system/info', { config: { accessControls: [...info.accessControls], }, schema: info.schema }, async () => {
     const server = readConfig('server') as ServerConfigLike | null | undefined
 
-    return createSuccessResponse({
+    return createSuccessEnvelope({
       version: {
         app: identity.version,
         name: identity.service,

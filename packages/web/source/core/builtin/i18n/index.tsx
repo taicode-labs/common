@@ -3,59 +3,53 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { applyDocumentLang } from '../platform/host.js'
 import { browserPlatform } from '../platform/index.js'
 
-import type { AnyWebApp, WebAppI18nKeys } from '../../design/app/define.js'
+import type { AnyApp, AppI18nKeys } from '../../design/app/define.js'
 import type { Platform } from '../platform/index.js'
 import type { ReactElement, ReactNode } from 'react'
 
 /** 一个语言包：扁平 key → 文案；`{name}` 由 `t(key, fallback, params)` 替换 */
-export type WebLocaleMessages = Readonly<Record<string, string>>
+export type LocaleMessages = Readonly<Record<string, string>>
 
 /** 语言包本身，或按需加载它的 loader；loader 用于把非默认语言拆成独立 chunk */
-export type WebLocaleLoader = WebLocaleMessages | (() => WebLocaleMessages | Promise<WebLocaleMessages>)
-
-declare const WEB_I18N_KEYS: unique symbol
+export type LocaleSource = LocaleMessages | (() => LocaleMessages | Promise<LocaleMessages>)
 
 /**
- * i18n 配置：由 `defineWeb` 的 `ui.i18n` 槽位传入。
+ * i18n 配置：由 `defineApp` 的 `config.i18n` 传入。
  *
  * 默认语言的文案不在语言包里，由 `t(key, fallback)` 的兜底参数提供；其余语言按
- * `locales` 里的 loader 按需加载。`defineI18n<typeof en>(…)` 用英文语言包的类型带出
- * `t` 的 key 联合，语言包本身只作为 type 引入，不会打进首屏。
+ * `locales` 里的 loader 按需加载。`t` 的 key 联合直接从 loader 的返回值推导，不需要
+ * 额外的定义函数或类型参数。
  */
-export interface WebI18nConfig<Key extends string = string> {
+export interface I18nConfig {
   readonly defaultLocale: string
   /** 非默认语言的语言包；缺 key 时继续用 `t` 的兜底文案 */
-  readonly locales?: Readonly<Record<string, WebLocaleLoader>>
+  readonly locales?: Readonly<Record<string, LocaleSource>>
   /** 当前语言缺词条时先查这里的语言包；仍缺则用兜底文案 */
   readonly fallbackLocale?: string
   /** 存储键（`platform.storage.local`）；传 false 不持久化 */
   readonly storageKey?: string | false
-  /** 仅类型载体：`defineI18n<typeof en>` 从这里带出词条 key */
-  readonly [WEB_I18N_KEYS]?: Key
 }
 
-/** 从配置里取 key 联合；没有标注时为 string */
-export type WebI18nKeys<Config> = Config extends WebI18nConfig<infer Key> ? Key : string
+type LocaleMessagesOf<Source> = Source extends (...args: never[]) => infer Result
+  ? Awaited<Result>
+  : Source
 
-/**
- * 声明语言包加载器并固定 `t` 的 key 类型。
- *
- * ```ts
- * import type english from './locales/en.json'
- *
- * export const i18n = defineI18n<typeof english>({
- *   defaultLocale: 'zh-CN',
- *   locales: { en: () => import('./locales/en.json').then((module) => module.default) },
- * })
- * ```
- */
-export function defineI18n<Messages extends WebLocaleMessages>(
-  config: WebI18nConfig<Extract<keyof Messages, string>>,
-): WebI18nConfig<Extract<keyof Messages, string>> {
-  return config
-}
+type LocaleKeys<Source> = Extract<keyof LocaleMessagesOf<Source>, string>
 
-export interface WebI18nState<Key extends string = string> {
+type LocaleKeyUnion<Locales> = {
+  [Locale in keyof Locales]: LocaleKeys<Locales[Locale]>
+}[keyof Locales]
+
+/** 从配置里的语言包 loader 推导 key 联合；没有声明 locales 时为 string */
+export type I18nKeys<Config> = Config extends { readonly locales?: infer Locales }
+  ? Locales extends undefined
+    ? string
+    : [LocaleKeyUnion<Locales>] extends [never]
+      ? string
+      : LocaleKeyUnion<Locales>
+  : string
+
+export interface I18nState<Key extends string = string> {
   readonly locale: string
   /** 可选语言：默认语言在首位，其余来自 `locales` 的键 */
   readonly locales: readonly string[]
@@ -69,8 +63,8 @@ export interface WebI18nState<Key extends string = string> {
 }
 
 const DEFAULT_STORAGE_KEY = 'web-locale'
-const NO_LOCALES: Readonly<Record<string, WebLocaleLoader>> = {}
-const I18nContext = createContext<WebI18nState | null>(null)
+const NO_LOCALES: Readonly<Record<string, LocaleSource>> = {}
+const I18nContext = createContext<I18nState | null>(null)
 
 function formatMessage(template: string, params?: Readonly<Record<string, string | number>>): string {
   if (params === undefined) return template
@@ -86,9 +80,9 @@ function readStored(platform: Platform, storageKey: string | false): string | un
 }
 
 /** 内核自动挂载的 i18n Provider；应用不需要自己包 */
-export function WebI18nProvider<Key extends string = string>(
+export function I18nProvider<Key extends string = string>(
   props: {
-    readonly config?: WebI18nConfig<Key>
+    readonly config?: I18nConfig
     readonly platform?: Platform
     /** 语言变化时通知非 React 运行时（错误目录、上报等）。 */
     readonly onLocaleChange?: (locale: string) => void
@@ -105,8 +99,8 @@ export function WebI18nProvider<Key extends string = string>(
     const declared = Object.keys(sources)
     return declared.includes(defaultLocale) ? declared : [defaultLocale, ...declared]
   }, [defaultLocale, sources])
-  const [messages, setMessages] = useState<Readonly<Record<string, WebLocaleMessages>>>({})
-  const loads = useRef(new Map<string, Promise<WebLocaleMessages>>())
+  const [messages, setMessages] = useState<Readonly<Record<string, LocaleMessages>>>({})
+  const loads = useRef(new Map<string, Promise<LocaleMessages>>())
   const [locale, setLocaleState] = useState<string>(() => {
     const stored = readStored(platform, storageKey)
     if (stored === undefined) return defaultLocale
@@ -118,7 +112,7 @@ export function WebI18nProvider<Key extends string = string>(
     onLocaleChange?.(locale)
   }, [locale, onLocaleChange])
 
-  const load = useCallback((code: string): Promise<WebLocaleMessages> | undefined => {
+  const load = useCallback((code: string): Promise<LocaleMessages> | undefined => {
     const source = sources[code]
     if (source === undefined) return undefined
     if (typeof source !== 'function') return Promise.resolve(source)
@@ -149,7 +143,7 @@ export function WebI18nProvider<Key extends string = string>(
         }
       }))
       if (!alive) return
-      const loaded = entries.filter((entry): entry is { readonly code: string; readonly messages: WebLocaleMessages } => entry !== undefined)
+      const loaded = entries.filter((entry): entry is { readonly code: string; readonly messages: LocaleMessages } => entry !== undefined)
       if (loaded.length === 0) return
       setMessages((previous) => {
         const next = { ...previous }
@@ -179,7 +173,7 @@ export function WebI18nProvider<Key extends string = string>(
     return formatMessage(current?.[key] ?? backup?.[key] ?? fallback, params)
   }, [fallbackLocale, locale, messages])
 
-  const value = useMemo<WebI18nState<Key>>(
+  const value = useMemo<I18nState<Key>>(
     () => ({ locale, locales: languages, setLocale, t }),
     [languages, locale, setLocale, t],
   )
@@ -190,15 +184,15 @@ export function WebI18nProvider<Key extends string = string>(
 /**
  * 读取当前语言与 `t`；Provider 由内核自动挂载。
  *
- * 传入应用类型（`useI18n<DemoApp>()`）时，`t` 的 key 由英文语言包推断；
+ * 传入应用类型（`useI18n<DemoApp>()`）时，`t` 的 key 由 `config.i18n.locales` 推断；
  * 不传时为 string，key 不做检查。
  */
-export function useI18n<App extends AnyWebApp = AnyWebApp>(): WebI18nState<WebAppI18nKeys<App>> {
+export function useI18n<App extends AnyApp = AnyApp>(): I18nState<AppI18nKeys<App>> {
   const state = useContext(I18nContext)
   if (state === null) {
     throw new Error('[web] useI18n 只能在 web 应用内使用')
   }
-  return state as WebI18nState<WebAppI18nKeys<App>>
+  return state as I18nState<AppI18nKeys<App>>
 }
 
 /**
@@ -207,6 +201,6 @@ export function useI18n<App extends AnyWebApp = AnyWebApp>(): WebI18nState<WebAp
  * 公共组件在应用内应使用应用语言包，但在单元测试、设计页或独立预览里可能没有
  * Provider；此时返回 `null`，组件回退到内置中文文案，而不是直接抛错。
  */
-export function useOptionalI18n<App extends AnyWebApp = AnyWebApp>(): WebI18nState<WebAppI18nKeys<App>> | null {
-  return useContext(I18nContext) as WebI18nState<WebAppI18nKeys<App>> | null
+export function useOptionalI18n<App extends AnyApp = AnyApp>(): I18nState<AppI18nKeys<App>> | null {
+  return useContext(I18nContext) as I18nState<AppI18nKeys<App>> | null
 }

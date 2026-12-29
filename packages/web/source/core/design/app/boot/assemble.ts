@@ -1,57 +1,57 @@
-import { planModules } from '@taicode/common-base/module'
+import { planModules } from '@taicode/common-base/internal/module'
 
 import { createErrorRuntime, isErrorHandled } from '../../../builtin/errors/index.js'
 import { subscribeGlobalErrors } from '../../../builtin/platform/host.js'
 import { logger } from '../../../builtin/logger/index.js'
 import { StatefulService } from '../../../builtin/state/index.js'
-import { getWebModuleDefinition } from '../../unit/define.js'
-import { webLayers } from '../../unit/layers.js'
+import { getModuleDefinition } from '../../unit/define.js'
+import { layers } from '../../unit/layers.js'
 import { routePlanOf } from '../define.js'
 import { assertCompositionRoots, buildNodes, collectModules, entriesOf, prepareContext } from './graph.js'
 import { createRootModule } from './root.js'
 
 import type { ErrorSource } from '../../../builtin/errors/index.js'
-import type { AnyWebApp, WebShellFactory } from '../define.js'
-import type { WebModule } from '../../unit/define.js'
-import type { WebLayer } from '../../unit/layers.js'
-import type { WebRequestContext } from '../../router/guard.js'
+import type { Platform } from '../../../builtin/platform/index.js'
+import type { AnyApp } from '../define.js'
+import type { AppModule } from '../../unit/define.js'
+import type { AppLayer } from '../../unit/layers.js'
+import type { RequestContext } from '../../router/guard.js'
 import type {
-  WebRouterRuntime,
-  WebShell,
+  RouterRuntime,
 } from '../../router/define.js'
-import type { ModulePlan } from '@taicode/common-base/module'
+import type { ModulePlan } from '@taicode/common-base/internal/module'
 import type { ReactElement } from 'react'
 import type { GraphNode } from './graph.js'
-import type { RuntimeState, ShellState } from './root.js'
+import type { RuntimeState } from './root.js'
 
-export interface StartWebAppOptions<Env extends object = object> {
+export interface StartAppOptions<Env extends object = object> {
   readonly env: Env
   /**
    * SSR / SSG：从该 URL 开始匹配（内存 history），不读浏览器地址栏。
    *
-   * 浏览器启动时省略；`renderWeb` 就是带上它调用 `startWebApp`。
+   * 浏览器启动时省略；`renderApp` 就是带上它调用 `startApp`。
    */
   readonly url?: string
   /**
    * SSR / SSG：请求上下文，透传给守卫与 loader 的 `request`；同时表示本次是服务端渲染，
    * 声明 `server: 'skip'` 的守卫不执行。
    */
-  readonly request?: WebRequestContext
+  readonly request?: RequestContext
   /**
    * 上一次装配的 handle：模块身份相同的直接沿用实例，不重新 create / init（HMR 用）。
    *
-   * 被沿用的实例会转交给本次装配，旧 handle 释放时跳过它们；因此 `mountWebApp.update`
+   * 被沿用的实例会转交给本次装配，旧 handle 释放时跳过它们；因此 `mountApp.update`
    * 是先切换 React 树、再释放旧 handle。上一次装配失败或已释放时不复用。
    */
-  readonly previous?: WebAppHandle
+  readonly previous?: AppHandle
 }
 
 /** 按模块身份取值；模块不在本次装配里时抛错。只用于装配器与测试，页面不经过它取 service */
-export type WebModuleGetter = <Value>(module: WebModule<WebLayer, string, Value>) => Value
+export type ModuleGetter = <Value>(module: AppModule<AppLayer, string, Value>) => Value
 
-export interface WebAppHandle {
+export interface AppHandle {
   /** 按模块身份取值；模块不在本次装配里时抛错 */
-  get: WebModuleGetter
+  get: ModuleGetter
   /** common 内置根应用产出的元素；没有声明 routes 时为 undefined */
   readonly root?: ReactElement
   /**
@@ -63,7 +63,7 @@ export interface WebAppHandle {
   /**
    * 首次 React 提交后执行 `ready` 阶段；全部任务结算（含失败）后 resolve，永不 reject。
    *
-   * 没有声明 routes（没有 React 树）时装配完成即执行；直接 `startWebApp` 但没有挂载
+   * 没有声明 routes（没有 React 树）时装配完成即执行；直接 `startApp` 但没有挂载
    * 根元素时不会执行，`dispose()` 会把尚未执行的 ready 结算掉。
    */
   readonly ready: Promise<void>
@@ -86,14 +86,12 @@ export interface WebAppHandle {
 
 /** handle 的内部状态：复用上一次装配时需要原值，以及判断旧 handle 是否已释放 */
 interface HandleState {
-  readonly values: Map<WebModule, unknown>
-  readonly shell?: WebShell
-  readonly shellFactory?: WebShellFactory
-  readonly runtime?: WebRouterRuntime
+  readonly values: Map<AppModule, unknown>
+  readonly runtime?: RouterRuntime
   readonly isDisposed: () => boolean
 }
 
-const handleStates = new WeakMap<WebAppHandle, HandleState>()
+const handleStates = new WeakMap<AppHandle, HandleState>()
 
 /**
  * 装配器的核心：把模块图变成一份可运行的实例。
@@ -105,17 +103,19 @@ const handleStates = new WeakMap<WebAppHandle, HandleState>()
  * 路由组件不是模块：它们随路由树渲染，通过 props 与 `useCore()` 拿数据，不参与这里的
  * 构造与释放。
  */
-export async function startWebApp<Env extends object = object>(app: AnyWebApp<Env>, options: StartWebAppOptions<Env>): Promise<WebAppHandle> {
+export async function startApp<Env extends object = object>(app: AnyApp<Env>, platform: Platform, options: StartAppOptions<Env>): Promise<AppHandle> {
   if (app == null || app.definition == null) {
-    throw new Error('[web] startWebApp 需要 defineWeb 的产物')
+    throw new Error('[web] startApp 需要 defineApp 的产物')
+  }
+  if (platform == null) {
+    throw new Error('[web] startApp 需要宿主平台：浏览器传 browserPlatform，SSR / 测试传 createMemoryPlatform()')
   }
 
-  const routePlan = routePlanOf(app.definition.routes)
-  const platform = app.platform
+  const routePlan = routePlanOf(app.definition.layers.routes)
   const startupErrors: unknown[] = []
   const readyErrors: unknown[] = []
-  const values = new Map<WebModule, unknown>()
-  const layerValues: Record<WebLayer, Record<string, unknown>> = { store: {}, client: {}, service: {}, 'react:router': {}, 'react:app': {} }
+  const values = new Map<AppModule, unknown>()
+  const layerValues: Record<AppLayer, Record<string, unknown>> = { store: {}, client: {}, service: {}, 'react:router': {}, 'react:app': {} }
   let disposed = false
 
   // ready 的完成信号：永不 reject；未触发就被释放时直接结算，避免宿主永远等下去。
@@ -137,7 +137,7 @@ export async function startWebApp<Env extends object = object>(app: AnyWebApp<En
     runReady()
   }
 
-  const getValue: WebModuleGetter = <Value>(module: WebModule<WebLayer, string, Value>): Value => {
+  const getValue: ModuleGetter = <Value>(module: AppModule<AppLayer, string, Value>): Value => {
     if (!values.has(module)) {
       throw new Error(`[web] "${module.name}" 不在本次装配里：只有组合根及其依赖闭包会被构造`)
     }
@@ -147,33 +147,21 @@ export async function startWebApp<Env extends object = object>(app: AnyWebApp<En
   const previousState = options.previous === undefined ? undefined : handleStates.get(options.previous)
   const reusable = previousState === undefined || previousState.isDisposed() ? undefined : previousState
 
-  // shell 与它依赖的 service 都没变时沿用旧组件，React 才能保住 shell / layout 的实例与状态。
-  const shell = app.definition.shell
-  let reuseShell: WebShell | undefined
-  if (
-    shell !== undefined
-    && reusable?.shell !== undefined
-    && reusable.shellFactory === shell
-    && shell.uses.every((module) => reusable.values.has(module))
-  ) {
-    reuseShell = reusable.shell
-  }
-  const shellState: ShellState = {}
   const runtimeState: RuntimeState = {}
 
-  /** 错误策略返回的状态码；`renderWeb` 用它设置 SSR 响应 */
+  /** 错误策略返回的状态码；`renderApp` 用它设置 SSR 响应 */
   let errorStatus: number | undefined
   const errorRuntime = createErrorRuntime({
-    ...(app.definition.errors?.catalog === undefined ? {} : { catalog: app.definition.errors.catalog }),
-    ...(app.definition.errors?.policy === undefined
+    ...(app.definition.config?.errors?.catalog === undefined ? {} : { catalog: app.definition.config.errors.catalog }),
+    ...(app.definition.config?.errors?.policy === undefined
       ? {}
-      : { policy: app.definition.errors.policy }),
-    ...(app.definition.i18n?.defaultLocale === undefined
+      : { policy: app.definition.config.errors.policy }),
+    ...(app.definition.config?.i18n?.defaultLocale === undefined
       ? {}
-      : { defaultLocale: app.definition.i18n.defaultLocale }),
-    ...(app.definition.i18n?.fallbackLocale === undefined
+      : { defaultLocale: app.definition.config.i18n.defaultLocale }),
+    ...(app.definition.config?.i18n?.fallbackLocale === undefined
       ? {}
-      : { fallbackLocale: app.definition.i18n.fallbackLocale }),
+      : { fallbackLocale: app.definition.config.i18n.fallbackLocale }),
     getRouter: () => runtimeState.runtime?.router,
     onStatus: (status) => { errorStatus = status },
   })
@@ -189,8 +177,6 @@ export async function startWebApp<Env extends object = object>(app: AnyWebApp<En
     plan: routePlan,
     env: options.env,
     platform,
-    reuseShell,
-    shellState,
     runtimeState,
     ...(options.url === undefined ? {} : { url: options.url }),
     ...(options.request === undefined ? {} : { request: options.request }),
@@ -205,11 +191,11 @@ export async function startWebApp<Env extends object = object>(app: AnyWebApp<En
 
   const nodes = buildNodes(modules)
   const byModule = new Map(nodes.map((node) => [node.module, node]))
-  const plan: ModulePlan<WebLayer, GraphNode> = planModules(webLayers, nodes, (reference: WebModule) => byModule.get(reference))
+  const plan: ModulePlan<AppLayer, GraphNode> = planModules(layers, nodes, (reference: AppModule) => byModule.get(reference))
 
-  const created = new Set<WebModule>()
-  const initialized = new Set<WebModule>()
-  const reused = new Set<WebModule>()
+  const created = new Set<AppModule>()
+  const initialized = new Set<AppModule>()
+  const reused = new Set<AppModule>()
 
   // 身份相同的模块沿用旧实例：不重新 create / init，所有权也转给本次装配。
   if (reusable !== undefined) {
@@ -239,7 +225,7 @@ export async function startWebApp<Env extends object = object>(app: AnyWebApp<En
       await Promise.all(dependenciesOf(node).map(createOf))
       // 依赖链上有失败就不再构造本节点；任务本身必须结算，释放才能按序进行
       if (failure !== undefined) return
-      const definition = getWebModuleDefinition(node.module)
+      const definition = getModuleDefinition(node.module)
       try {
         const value = await runStage(node.module, 'create', () => definition.create(prepareContext(node, options.env, layerValues, platform)))
         values.set(node.module, value)
@@ -266,7 +252,7 @@ export async function startWebApp<Env extends object = object>(app: AnyWebApp<En
       if (failure !== undefined || !created.has(node.module)) return
       await Promise.all(dependenciesOf(node).map(initOf))
       if (failure !== undefined) return
-      const definition = getWebModuleDefinition(node.module)
+      const definition = getModuleDefinition(node.module)
       try {
         await runStage(node.module, 'init', () => definition.init?.(values.get(node.module)))
         initialized.add(node.module)
@@ -311,7 +297,7 @@ export async function startWebApp<Env extends object = object>(app: AnyWebApp<En
       if (disposed) return
       // 沿用的模块在上一次装配里已经 ready 过
       if (reused.has(node.module)) return
-      const definition = getWebModuleDefinition(node.module)
+      const definition = getModuleDefinition(node.module)
       if (definition.ready === undefined) return
       try {
         await runStage(node.module, 'ready', () => definition.ready?.(values.get(node.module)))
@@ -344,7 +330,7 @@ export async function startWebApp<Env extends object = object>(app: AnyWebApp<En
     globalThis.setTimeout(report, 0)
   })
 
-  const handle: WebAppHandle = {
+  const handle: AppHandle = {
     root,
     get: getValue,
     startupErrors: Object.freeze([...startupErrors]),
@@ -362,8 +348,6 @@ export async function startWebApp<Env extends object = object>(app: AnyWebApp<En
 
   handleStates.set(handle, {
     values,
-    shell: shellState.shell,
-    shellFactory: app.definition.shell,
     runtime: runtimeState.runtime,
     isDisposed: () => disposed,
   })
@@ -377,15 +361,15 @@ export async function startWebApp<Env extends object = object>(app: AnyWebApp<En
 /**
  * 内核内部入口：取根应用的 router 运行时。
  *
- * `renderWeb` 用它读首屏 `head`；不从公共入口导出——业务侧通过 `useCore().router` 与
+ * `renderApp` 用它读首屏 `head`；不从公共入口导出——业务侧通过 `useCore().router` 与
  * 挂载结果拿需要的东西。
  */
-export function routerRuntimeOf(handle: WebAppHandle): WebRouterRuntime | undefined {
+export function routerRuntimeOf(handle: AppHandle): RouterRuntime | undefined {
   return handleStates.get(handle)?.runtime
 }
 
 /** 给 create / init / ready 的失败补上模块与阶段，原始错误留在 `cause` 里 */
-async function runStage<Value>(module: WebModule, stage: 'create' | 'init' | 'ready', run: () => Value | Promise<Value>): Promise<Value> {
+async function runStage<Value>(module: AppModule, stage: 'create' | 'init' | 'ready', run: () => Value | Promise<Value>): Promise<Value> {
   try {
     return await run()
   } catch (error) {
@@ -411,11 +395,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * `StatefulService` 的订阅关系由内核统一收尾：先跑模块自己的 `dispose`，再释放 store。
  * 应用只写业务清理，不需要记住调用基类的 `dispose()`。
  */
-async function disposeBuilt(order: readonly WebModule[], values: ReadonlyMap<WebModule, unknown>): Promise<void> {
+async function disposeBuilt(order: readonly AppModule[], values: ReadonlyMap<AppModule, unknown>): Promise<void> {
   const failures: Error[] = []
   for (const module of order) {
     if (!values.has(module)) continue
-    const definition = getWebModuleDefinition(module)
+    const definition = getModuleDefinition(module)
     const value = values.get(module)
     if (definition.dispose !== undefined) {
       try {

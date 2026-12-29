@@ -3,7 +3,7 @@
  *
  * 组件契约与 `StatefulService.follow()` 都只认这两个成员，因此：
  * - 继承 `StatefulService` 的 service 天然满足；
- * - `CacheApi` 这类自己维护状态的工具类可以直接交给 `useServiceState` 订阅；
+ * - `CachedApi` 这类自己维护状态的工具类可以直接交给 `useServiceState` 订阅；
  * - 业务仓自己实现的对象也不需要 import 任何基类。
  */
 export interface StateSource<State> {
@@ -15,7 +15,7 @@ export interface StateSource<State> {
  * service 状态基类。
  *
  * 子类只写 `build()`（把内部状态折成一份快照），改完状态调用 `emit()`；要把别的状态源
- * （如 `CacheApi`）并进来时，在构造函数里 `this.follow(source)`。
+ * （如 `CachedApi`）并进来时，在构造函数里 `this.follow(source)`。
  *
  * ```ts
  * export class TodosService extends StatefulService<TodosState> {

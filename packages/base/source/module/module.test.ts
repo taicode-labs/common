@@ -6,7 +6,7 @@ import type { LayerPolicy, ModuleNode, ModulePlan, ModuleReference } from './mod
 
 const policy: LayerPolicy<string> = defineLayerPolicy({
   store: { uses: [], inputs: ['log', 'env'] },
-  config: { uses: ['store'], inputs: ['log', 'env'] },
+  config: { uses: ['store'], inputs: ['log', 'env'], },
   client: { uses: ['store', 'config'], inputs: ['log'] },
   service: { uses: ['store', 'config', 'client', 'service'], inputs: ['log'] },
 })

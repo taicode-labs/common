@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { debounce, debounceFn } from './debounce.js'
+import { debounce, debounceMethod } from './debounce.js'
 
 describe('debounce', () => {
   beforeEach(() => {
@@ -11,10 +11,10 @@ describe('debounce', () => {
     vi.useRealTimers()
   })
 
-  describe('debounceFn', () => {
+  describe('debounce', () => {
     it('应该延迟函数执行', async () => {
       const mockFn = vi.fn().mockResolvedValue('result')
-      const debouncedFn = debounceFn(mockFn, 100)
+      const debouncedFn = debounce(mockFn, 100)
 
       const promise = debouncedFn('arg1', 'arg2')
       
@@ -31,16 +31,17 @@ describe('debounce', () => {
 
     it('应该取消之前的调用', async () => {
       const mockFn = vi.fn().mockResolvedValue('result')
-      const debouncedFn = debounceFn(mockFn, 100)
+      const debouncedFn = debounce(mockFn, 100)
 
       // 快速连续调用
-      debouncedFn('first')
-      debouncedFn('second')
+      const firstPromise = debouncedFn('first')
+      const secondPromise = debouncedFn('second')
       const finalPromise = debouncedFn('third')
 
       // 推进时间
       vi.advanceTimersByTime(100)
-      await finalPromise
+      await expect(Promise.all([firstPromise, secondPromise, finalPromise]))
+        .resolves.toEqual(['result', 'result', 'result'])
 
       // 只应该执行最后一次调用
       expect(mockFn).toHaveBeenCalledOnce()
@@ -49,7 +50,7 @@ describe('debounce', () => {
 
     it('应该处理同步函数', async () => {
       const mockFn = vi.fn().mockReturnValue('sync-result')
-      const debouncedFn = debounceFn(mockFn, 100)
+      const debouncedFn = debounce(mockFn, 100)
 
       const promise = debouncedFn('arg')
       vi.advanceTimersByTime(100)
@@ -61,7 +62,7 @@ describe('debounce', () => {
 
     it('应该处理异步函数', async () => {
       const mockFn = vi.fn().mockResolvedValue('async-result')
-      const debouncedFn = debounceFn(mockFn, 100)
+      const debouncedFn = debounce(mockFn, 100)
 
       const promise = debouncedFn('arg')
       vi.advanceTimersByTime(100)
@@ -73,7 +74,7 @@ describe('debounce', () => {
     it('应该处理函数执行错误', async () => {
       const error = new Error('Test error')
       const mockFn = vi.fn().mockRejectedValue(error)
-      const debouncedFn = debounceFn(mockFn, 100)
+      const debouncedFn = debounce(mockFn, 100)
 
       const promise = debouncedFn('arg')
       vi.advanceTimersByTime(100)
@@ -91,7 +92,7 @@ describe('debounce', () => {
       }
 
       const instance = new TestClass()
-      const debouncedMethod = debounceFn(instance.getValue, 100)
+      const debouncedMethod = debounce(instance.getValue, 100)
       
       const promise = debouncedMethod.call(instance)
       vi.advanceTimersByTime(100)
@@ -106,8 +107,8 @@ describe('debounce', () => {
       class TestClass {
         callCount = 0
         
-        @debounce(100)
-        increment() {
+        @debounceMethod(100)
+        async increment() {
           this.callCount++
           return this.callCount
         }
@@ -131,7 +132,7 @@ describe('debounce', () => {
       class TestClass {
         value = 0
         
-        @debounce(100)
+        @debounceMethod(100)
         async setValue(newValue: number) {
           this.value = newValue
           return this.value
@@ -156,7 +157,7 @@ describe('debounce', () => {
       class TestClass {
         lastArgs: unknown[] = []
         
-        @debounce(100)
+        @debounceMethod(100)
         async saveArgs(...args: unknown[]) {
           this.lastArgs = args
           return args

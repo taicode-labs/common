@@ -8,7 +8,7 @@ import {
 
 import type { DemoApp } from '../../app.js'
 import type { ReferenceData, ReferenceRoutePath, ReferenceSearch, ReferenceSection } from './model.js'
-import type { WebRouteComponentProps } from '@taicode/common-web/core'
+import type { RouteComponentProps } from '@taicode/common-web/core'
 import type { ReactElement } from 'react'
 
 const sectionNotes: Record<ReferenceSection, { readonly title: string; readonly body: string }> = {
@@ -30,7 +30,7 @@ const sectionNotes: Record<ReferenceSection, { readonly title: string; readonly 
   },
   core: {
     title: '路由之下统一用 useCore',
-    body: '组件不从上层接收 core：env、router、services 都由 useCore() 提供。services 的键来自应用登记，类型由 defineWeb 推导；页面只消费 service，client 不向页面开放。',
+    body: '组件不从上层接收 core：env、router、services 都由 useCore() 提供。services 的键来自应用登记，类型由 defineApp 推导；页面只消费 service，client 不向页面开放。',
   },
 }
 
@@ -46,7 +46,7 @@ const propsSource = `function ReferencePage({
   params, // Readonly<{ section?: string }>
   search, // { view: 'cards' | 'json'; q?: string; limit: number }
   data,   // ReferenceData（loader 的返回值）
-}: WebRouteComponentProps<
+}: RouteComponentProps<
   ReferenceRoutePath,
   ReferenceSearch,
   ReferenceData
@@ -82,7 +82,7 @@ export function ReferencePage({
   params,
   search,
   data,
-}: WebRouteComponentProps<ReferenceRoutePath, ReferenceSearch, ReferenceData>): ReactElement {
+}: RouteComponentProps<ReferenceRoutePath, ReferenceSearch, ReferenceData>): ReactElement {
   const core = useCore<DemoApp>()
   const service = core.services.todos
   const items = useServiceState(service)

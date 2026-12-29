@@ -1,101 +1,40 @@
-import { assertAuth } from './auth.js'
+import { assertAuthConfig } from './auth.js'
 import { planRoutes } from '../router/route.js'
 import { resolveGuard } from '../router/guard.js'
+import { getModuleDefinition } from '../unit/define.js'
 
-import type { WebAppAuthOptions } from './auth.js'
-import type { WebAppErrorOptions } from '../../builtin/errors/index.js'
-import type { WebI18nConfig, WebI18nKeys } from '../../builtin/i18n/index.js'
-import type { Platform } from '../../builtin/platform/index.js'
-import type { WebShell } from '../router/define.js'
-import type { WebGuard } from '../router/guard.js'
-import type { WebAppRoute, WebRoutePlanNode } from '../router/route.js'
+import type { AnyAuthConfig, AuthConfig } from './auth.js'
+import type { ErrorOptions } from '../../builtin/errors/index.js'
+import type { I18nConfig, I18nKeys } from '../../builtin/i18n/index.js'
+import type { Shell } from '../router/define.js'
+import type { Guard } from '../router/guard.js'
+import type { AppRoute, RoutePlanNode } from '../router/route.js'
 import type {
-  WebClientModule,
-  WebModule,
-  WebServiceModule,
-  WebStoreModule,
-  WebViewOf,
+  ClientModule,
+  AppModule,
+  ServiceModule,
+  StoreModule,
 } from '../unit/define.js'
-import type { WebLayer } from '../unit/layers.js'
+import type { AppLayer } from '../unit/layers.js'
 
-declare const WEB_APP_ENV: unique symbol
-declare const WEB_APP_STORES: unique symbol
-declare const WEB_APP_CLIENTS: unique symbol
-declare const WEB_APP_SERVICES: unique symbol
-declare const WEB_APP_I18N: unique symbol
-declare const WEB_APP_AUTH: unique symbol
-
-/** shell 工厂拿到的 service 视图：只包含它在 `uses` 里声明过的模块 */
-export interface WebShellContext<Uses extends readonly WebServiceModule[] = readonly WebServiceModule[]> {
-  readonly services: WebViewOf<Uses, 'service'>
-}
-
-export interface WebShellDefinition<Uses extends readonly WebServiceModule[] = readonly WebServiceModule[]> {
-  /** shell 依赖的 service；create 会在 shell 创建前完成，init 在应用渲染前完成 */
-  readonly uses?: Uses
-  create(context: WebShellContext<Uses>): WebShell
-}
+declare const APP_ENV: unique symbol
+declare const APP_STORES: unique symbol
+declare const APP_CLIENTS: unique symbol
+declare const APP_SERVICES: unique symbol
+declare const APP_I18N: unique symbol
+declare const APP_AUTH: unique symbol
 
 /**
- * `defineWebShell` 的产物：带依赖声明的外壳工厂。
- *
- * 依赖用 `uses` 声明，service 通过 create 参数闭包注入；装配器把它并入内置根模块的
- * 依赖边，因此 shell 不需要任何全局查找。
- */
-export interface WebShellFactory<Uses extends readonly WebServiceModule[] = readonly WebServiceModule[]> {
-  readonly uses: Uses
-  create(context: WebShellContext<Uses>): WebShell
-}
-
-/**
- * 声明应用外壳（布局、导航、全局 Provider）。
- *
- * ```ts
- * export const shell = defineWebShell({
- *   uses: [account],
- *   create: ({ services }) => function Shell({ router, children }) {
- *     return <Layout user={services.account.current}>{children}</Layout>
- *   },
- * })
- * ```
- */
-export function defineWebShell<Uses extends readonly WebServiceModule[] = []>(definition: WebShellDefinition<Uses>): WebShellFactory<Uses> {
-  if (definition == null) {
-    throw new Error('[web] defineWebShell 需要定义对象')
-  }
-  if (typeof definition.create !== 'function') {
-    throw new Error('[web] defineWebShell 缺少 create 工厂')
-  }
-  if (definition.uses !== undefined && !Array.isArray(definition.uses)) {
-    throw new Error('[web] defineWebShell 的 uses 必须是数组（没有依赖就省略）')
-  }
-
-  const uses = (definition.uses ?? []) as Uses
-  for (const module of uses) {
-    if (module?.layer !== 'service') {
-      throw new Error(`[web] defineWebShell 的 uses 只接受 service 模块，收到 ${String(module?.layer)} "${String(module?.name)}"`)
-    }
-  }
-
-  return Object.freeze({ uses, create: definition.create })
-}
-
-/**
- * 一份 web 应用声明：槽位与路由表就是组合根。
+ * 应用依赖层：位置越靠前越底层。
  *
  * 与 server 的 `defineServer` 同构——`clients` / `services` / `routes` 都是入口，装配器从
  * 它们出发按 `uses` 收集闭包；被引用但没有登记为入口的模块会直接报「不在本次装配里」，
  * 不再有「列了也不构造」或「没列也能构造」两套语义。
- *
- * 根应用与 router 由 common 内置，不需要用户再写 `react:router` / `react:app`；
- * `routes` 直接声明每个 path 下的组件，`shell` 只负责布局和全局包装。
  */
-export interface WebAppDefinition<
-  Clients extends readonly WebClientModule[] = readonly WebClientModule[],
-  Services extends readonly WebServiceModule[] = readonly WebServiceModule[],
-  I18n extends WebI18nConfig = WebI18nConfig,
-  Stores extends readonly WebStoreModule[] = readonly WebStoreModule[],
-  AuthOptions extends WebAppAuthOptions | undefined = undefined,
+export interface AppLayers<
+  Stores extends readonly StoreModule[] = readonly StoreModule[],
+  Clients extends readonly ClientModule[] = readonly ClientModule[],
+  Services extends readonly ServiceModule[] = readonly ServiceModule[],
 > {
   /**
    * 持久化与本地缓存模块：页面需要的存储能力先落成 store，再由 service 组合。
@@ -111,18 +50,30 @@ export interface WebAppDefinition<
    * 页面组件是路由声明的一部分；需要按路由拆包时用 `React.lazy`，内核的 Suspense 托管
    * 加载态。组件不进入模块图，它们通过 props 拿本节点数据、通过 `useCore()` 拿 core。
    */
-  readonly routes?: readonly WebAppRoute[]
-  /** 可选外壳：布局、导航、全局 Provider；页面内容通过 children 传入 */
-  readonly shell?: WebShellFactory
+  readonly routes?: readonly AppRoute[]
   /**
    * 应用级守卫：每次页面导航按注册顺序执行，读取节点合并后的 `meta` 决定放行或重定向。
    *
    * 守卫用 `uses` 声明依赖的 service，这些依赖会并入路由模块的依赖边；依赖本身仍须
    * 登记在 `services` 槽位。
    */
-  readonly guards?: readonly WebGuard[]
-  /** 全局 auth service；配置后由内核统一预加载、路由守卫与 React context 注入 */
-  readonly auth?: AuthOptions
+  readonly guards?: readonly Guard[]
+}
+
+/** 应用级配置：不参与依赖分层，由内核在装配时消费。 */
+export interface AppConfig<
+  I18n extends I18nConfig = I18nConfig,
+  Auth extends AnyAuthConfig | undefined = AnyAuthConfig | undefined,
+> {
+  /**
+   * 应用级 auth：直接声明依赖、创建与生命周期，不经过 `defineService`。
+   *
+   * 内核会把它编译成内部隐藏 service，并通过 `useAuth()` / `usePermissions()` 和路由守卫
+   * 消费它。业务实现应放在独立文件，再由组合根登记配置。
+   */
+  readonly auth?: Auth
+  /** 根视图组件；布局、导航和全局包装都在这里，页面内容通过 children 传入 */
+  readonly shell?: Shell
   /**
    * 语言包声明：默认语言与按需加载的语言脚本。
    *
@@ -135,11 +86,23 @@ export interface WebAppDefinition<
    * 模块生命周期、路由错误、`useAction` 和运行期未捕获错误共用同一套消费
    * 链路。`policy` 只接收原始错误与来源并同步声明一个决定；返回 `void` 时由框架默认展示。
    */
-  readonly errors?: WebAppErrorOptions
+  readonly errors?: ErrorOptions
 }
 
-/** 能读 `env` 的模块（store / client / service）上标注的 `Env`（`defineWebModule` 的最后一个泛型） */
-type ModuleEnv<Module> = Module extends WebModule<'store' | 'client' | 'service', string, unknown, infer Env> ? Env : never
+/** 一份 web 应用定义：层决定依赖关系，配置只描述跨层行为。 */
+export interface AppDefinition<
+  Stores extends readonly StoreModule[] = readonly StoreModule[],
+  Clients extends readonly ClientModule[] = readonly ClientModule[],
+  Services extends readonly ServiceModule[] = readonly ServiceModule[],
+  I18n extends I18nConfig = I18nConfig,
+  Auth extends AnyAuthConfig | undefined = AnyAuthConfig | undefined,
+> {
+  readonly layers: AppLayers<Stores, Clients, Services>
+  readonly config?: AppConfig<I18n, Auth>
+}
+
+/** 能读 `env` 的模块（store / client / service）上标注的 `Env`（`defineModule` 的最后一个泛型） */
+type ModuleEnv<Unit> = Unit extends AppModule<'store' | 'client' | 'service', string, unknown, infer Env> ? Env : never
 
 type UnionToIntersection<Union> = (Union extends unknown ? (value: Union) => void : never) extends (value: infer Intersection) => void ? Intersection : never
 
@@ -147,106 +110,104 @@ type UnionToIntersection<Union> = (Union extends unknown ? (value: Union) => voi
  * 应用级 env：**由 store / client / service 模块的 `Env` 泛型合并得出**，交集正是「每个模块
  * 都能读到的字段」。
  *
- * 应用侧在模块的 `defineWebModule` 上标注一次 `Env`，`startWebApp({ env })` 就自动被约束；
+ * 应用侧在模块的 `defineStore` / `defineClient` / `defineService` 上标注一次 `Env`，
+ * `startApp` / `mountApp` / `renderApp` 的 `env` 就自动被约束；
  * 没有这些模块（或都没标注）时退化成 `object`，不限制。
  */
 type DefinitionEnv<
-  Stores extends readonly WebStoreModule[],
-  Clients extends readonly WebClientModule[],
-  Services extends readonly WebServiceModule[],
-> = [ModuleEnv<Stores[number] | Clients[number] | Services[number]>] extends [never]
+  Stores extends readonly StoreModule[],
+  Clients extends readonly ClientModule[],
+  Services extends readonly ServiceModule[],
+  Auth extends AnyAuthConfig | undefined = undefined,
+> = [ModuleEnv<Stores[number] | Clients[number] | Services[number]> | AuthEnvOf<Auth>] extends [never]
   ? object
-  : UnionToIntersection<ModuleEnv<Stores[number] | Clients[number] | Services[number]>> & object
+  : UnionToIntersection<ModuleEnv<Stores[number] | Clients[number] | Services[number]> | AuthEnvOf<Auth>> & object
+
+type AuthEnvOf<Auth> = Auth extends AuthConfig<infer _Uses, infer Env> ? Env : never
 
 /**
- * `defineWeb()` 的产物：一份可被 `startWebApp` / `mountWebApp` 消费的定义。
+ * `defineApp()` 的产物：一份可被 `startApp` / `mountApp` 消费的定义。
  *
  * 它**不可变**且**没有状态**——同一个应用可以装配多次（测试里换一份 env 重跑就是这样），
  * 每次装配都从这份定义重新开始。
  */
-export interface WebApp<
+export interface App<
   Env extends object = object,
-  Clients extends readonly WebClientModule[] = readonly WebClientModule[],
-  Services extends readonly WebServiceModule[] = readonly WebServiceModule[],
-  I18n extends WebI18nConfig = WebI18nConfig,
-  Stores extends readonly WebStoreModule[] = readonly WebStoreModule[],
-  AuthOptions extends WebAppAuthOptions | undefined = undefined,
+  Stores extends readonly StoreModule[] = readonly StoreModule[],
+  Clients extends readonly ClientModule[] = readonly ClientModule[],
+  Services extends readonly ServiceModule[] = readonly ServiceModule[],
+  I18n extends I18nConfig = I18nConfig,
+  Auth extends AnyAuthConfig | undefined = AnyAuthConfig | undefined,
 > {
-  /**
-   * 宿主平台：存储、请求与日志出口。
-   *
-   * 浏览器用 `browserPlatform`，SSR / 测试用 `createMemoryPlatform()`，其它 web 宿主实现
-   * `Platform` 即可；内核与模块层都不会直接读浏览器全局。
-   */
-  readonly platform: Platform
-  readonly definition: WebAppDefinition<Clients, Services, I18n, Stores, AuthOptions>
-  readonly [WEB_APP_ENV]: Env
-  readonly [WEB_APP_STORES]: Stores
-  readonly [WEB_APP_CLIENTS]: Clients
-  readonly [WEB_APP_SERVICES]: Services
-  readonly [WEB_APP_I18N]: I18n
-  readonly [WEB_APP_AUTH]: AuthOptions
+  readonly definition: AppDefinition<Stores, Clients, Services, I18n, Auth>
+  readonly [APP_ENV]: Env
+  readonly [APP_STORES]: Stores
+  readonly [APP_CLIENTS]: Clients
+  readonly [APP_SERVICES]: Services
+  readonly [APP_I18N]: I18n
+  readonly [APP_AUTH]: Auth
 }
 
 /** 内核内部使用的宽化定义：接受任意 auth 配置，不丢失具体应用类型 */
-export type AnyWebAppDefinition = WebAppDefinition<
-  readonly WebClientModule[],
-  readonly WebServiceModule[],
-  WebI18nConfig,
-  readonly WebStoreModule[],
-  WebAppAuthOptions | undefined
+export type AnyAppDefinition = AppDefinition<
+  readonly StoreModule[],
+  readonly ClientModule[],
+  readonly ServiceModule[],
+  I18nConfig,
+  AnyAuthConfig | undefined
 >
 
-/** 内核消费者接收的任意应用；具体应用仍用 `WebApp<...>` 保留类型 */
-export type AnyWebApp<Env extends object = object> = WebApp<
+/** 内核消费者接收的任意应用；具体应用仍用 `App<...>` 保留类型 */
+export type AnyApp<Env extends object = object> = App<
   Env,
-  readonly WebClientModule[],
-  readonly WebServiceModule[],
-  WebI18nConfig,
-  readonly WebStoreModule[],
-  WebAppAuthOptions | undefined
+  readonly StoreModule[],
+  readonly ClientModule[],
+  readonly ServiceModule[],
+  I18nConfig,
+  AnyAuthConfig | undefined
 >
 
 /** `typeof app` 的应用级 env */
-export type WebAppEnv<App extends AnyWebApp> = App[typeof WEB_APP_ENV]
+export type AppEnv<App extends AnyApp> = App[typeof APP_ENV]
 
 /** `typeof app` 登记的 store 模块 */
-export type WebAppStores<App extends AnyWebApp> = App[typeof WEB_APP_STORES]
+export type AppStores<App extends AnyApp> = App[typeof APP_STORES]
 
 /** `typeof app` 登记的 client 模块 */
-export type WebAppClients<App extends AnyWebApp> = App[typeof WEB_APP_CLIENTS]
+export type AppClients<App extends AnyApp> = App[typeof APP_CLIENTS]
 
 /** `typeof app` 登记的 service 模块；页面通过 `core.services` 消费的就是这一组 */
-export type WebAppServices<App extends AnyWebApp> = App[typeof WEB_APP_SERVICES]
+export type AppServices<App extends AnyApp> = App[typeof APP_SERVICES]
 
 /** `typeof app` 的 i18n 配置（带英文语言包推出的 key 联合） */
-export type WebAppI18n<App extends AnyWebApp> = App[typeof WEB_APP_I18N]
+export type AppI18n<App extends AnyApp> = App[typeof APP_I18N]
+
+type AuthServiceOf<Auth> = Auth extends { create(...args: infer _Args): infer Result }
+  ? Awaited<Result>
+  : never
 
 /** `typeof app` 配置的 auth service 实例类型 */
-export type WebAppAuthService<App extends AnyWebApp> =
-  App[typeof WEB_APP_AUTH] extends WebAppAuthOptions<infer Service>
-    ? Service extends WebServiceModule<string, infer Value> ? Value : never
-    : never
+export type AppAuthService<App extends AnyApp> = AuthServiceOf<App[typeof APP_AUTH]>
 
 /** `typeof app` 可用的词条 key；`useI18n<App>()` 用它约束 `t` */
-export type WebAppI18nKeys<App extends AnyWebApp> = WebI18nKeys<WebAppI18n<App>>
+export type AppI18nKeys<App extends AnyApp> = I18nKeys<AppI18n<App>>
 
-function assertGuards(guards: readonly WebGuard[] | undefined): void {
+function assertGuards(guards: readonly Guard[] | undefined): void {
   if (guards === undefined) return
   if (!Array.isArray(guards)) {
-    throw new Error('[web] defineWeb 的 guards 必须是数组（没有守卫就省略）')
+    throw new Error('[web] defineApp 的 guards 必须是数组（没有守卫就省略）')
   }
   for (const guard of guards) resolveGuard(guard)
 }
 
-function assertSlot(slot: string, layer: WebLayer, modules: readonly WebModule[] | undefined): void {
+function assertSlot(slot: string, layer: AppLayer, modules: readonly AppModule[] | undefined): void {
   if (modules === undefined) return
   if (!Array.isArray(modules)) {
-    throw new Error(`[web] defineWeb 的 ${slot} 必须是数组（没有就省略）`)
+    throw new Error(`[web] defineApp 的 ${slot} 必须是数组（没有就省略）`)
   }
   for (const module of modules) {
     if (module?.layer !== layer) {
-      throw new Error(`[web] defineWeb 的 ${slot} 只接受 ${layer} 模块，收到 ${String(module?.layer)} "${String(module?.name)}"`)
+      throw new Error(`[web] defineApp 的 ${slot} 只接受 ${layer} 模块，收到 ${String(module?.layer)} "${String(module?.name)}"`)
     }
   }
 }
@@ -256,10 +217,10 @@ function assertSlot(slot: string, layer: WebLayer, modules: readonly WebModule[]
  *
  * 单条的 path / title / component 已经在 `defineRoute` 里拦过。
  */
-export function routePlanOf(routes: readonly WebAppRoute[] | undefined): readonly WebRoutePlanNode[] {
+export function routePlanOf(routes: readonly AppRoute[] | undefined): readonly RoutePlanNode[] {
   if (routes === undefined) return []
   if (!Array.isArray(routes)) {
-    throw new Error('[web] defineWeb 的 routes 必须是数组（没有路由就省略）')
+    throw new Error('[web] defineApp 的 routes 必须是数组（没有路由就省略）')
   }
   return planRoutes(routes)
 }
@@ -267,52 +228,95 @@ export function routePlanOf(routes: readonly WebAppRoute[] | undefined): readonl
 /**
  * 声明一个 web 应用。
  *
- * 第一个参数是宿主平台（浏览器传 `browserPlatform`，SSR / 测试传 `createMemoryPlatform()`），
- * 第二个参数才是模块槽位与路由表：
+ * 定义只包含应用自身；平台到 `startApp(app, platform, options)` / `mountApp` / `renderApp`
+ * 才注入。
  *
  * ```ts
- * export const app = defineWeb(browserPlatform, {
- *   stores: [drafts],
- *   clients: [http],
- *   services: [todos],
- *   routes: [
- *     defineRoute({ path: '/', title: '任务', component: HomePage }),
- *     defineRoute({ path: '/about', title: '关于', component: lazy(() => import('./about.js')) }),
- *   ],
- *   shell,
+ * export const app = defineApp({
+ *   layers: {
+ *     stores: [drafts],
+ *     clients: [http],
+ *     services: [todos],
+ *     routes: [
+ *       defineRoute({ path: '/', title: '任务', component: HomePage }),
+ *     ],
+ *   },
+ *   config: {
+ *     auth,
+ *     shell: AppShell,
+ *     i18n,
+ *     errors,
+ *   },
  * })
  * ```
+ *
+ * `auth` / `i18n` / `errors` 都由各自职责文件导出普通配置对象，组合根只 import 后登记；
+ * 不要再包一层导出整份 `layers` 或 `config` 的聚合模块。
  *
  * `stores` / `clients` / `services` / `routes` 都是入口；路由组件不进入模块图，运行时通过
  * `useCore()` 取实例。
  */
-export function defineWeb<
-  Clients extends readonly WebClientModule[] = [],
-  Services extends readonly WebServiceModule[] = [],
-  I18n extends WebI18nConfig = WebI18nConfig,
-  Stores extends readonly WebStoreModule[] = [],
-  AuthOptions extends WebAppAuthOptions | undefined = undefined,
->(platform: Platform, definition: WebAppDefinition<Clients, Services, I18n, Stores, AuthOptions>): WebApp<DefinitionEnv<Stores, Clients, Services>, Clients, Services, I18n, Stores, AuthOptions> {
-  if (platform == null) {
-    throw new Error('[web] defineWeb 需要宿主平台：浏览器传 browserPlatform，SSR / 测试传 createMemoryPlatform()')
-  }
+export function defineApp<
+  Stores extends readonly StoreModule[] = [],
+  Clients extends readonly ClientModule[] = [],
+  Services extends readonly ServiceModule[] = [],
+  I18n extends I18nConfig = I18nConfig,
+  Auth extends AnyAuthConfig | undefined = undefined,
+>(definition: AppDefinition<Stores, Clients, Services, I18n, Auth>): App<DefinitionEnv<Stores, Clients, Services, Auth>, Stores, Clients, Services, I18n, Auth> {
   if (definition == null) {
-    throw new Error('[web] defineWeb 需要定义对象')
+    throw new Error('[web] defineApp 需要定义对象')
   }
-  assertSlot('stores', 'store', definition.stores)
-  assertSlot('clients', 'client', definition.clients)
-  assertSlot('services', 'service', definition.services)
-  assertGuards(definition.guards)
-  assertAuth(definition.auth, definition.services)
-  routePlanOf(definition.routes)
-  if (definition.errors !== undefined) {
-    if (typeof definition.errors !== 'object' || definition.errors === null) {
-      throw new Error('[web] defineWeb 的 errors 必须是对象')
+  const layers = definition.layers
+  if (layers == null || typeof layers !== 'object') {
+    throw new Error('[web] defineApp 需要 layers')
+  }
+  assertSlot('stores', 'store', layers.stores)
+  assertSlot('clients', 'client', layers.clients)
+  assertSlot('services', 'service', layers.services)
+  for (const service of layers.services ?? []) {
+    if (getModuleDefinition(service).name === 'auth') {
+      throw new Error('[web] layers.services 不能声明名为 "auth" 的 service：鉴权实现统一写在 config.auth')
     }
-    if (definition.errors.policy !== undefined && typeof definition.errors.policy !== 'function') {
-      throw new Error('[web] defineWeb 的 errors.policy 必须是函数')
+  }
+  assertGuards(layers.guards)
+  routePlanOf(layers.routes)
+  if (definition.config !== undefined && (definition.config === null || typeof definition.config !== 'object')) {
+    throw new Error('[web] defineApp 的 config 必须是对象')
+  }
+  const auth = definition.config?.auth
+  assertAuthConfig(auth)
+  const errors = definition.config?.errors
+  if (errors !== undefined) {
+    if (typeof errors !== 'object' || errors === null) {
+      throw new Error('[web] defineApp 的 errors 必须是对象')
+    }
+    if (errors.policy !== undefined && typeof errors.policy !== 'function') {
+      throw new Error('[web] defineApp 的 errors.policy 必须是函数')
+    }
+  }
+  const i18n = definition.config?.i18n
+  if (i18n !== undefined) {
+    if (i18n === null || typeof i18n !== 'object') {
+      throw new Error('[web] defineApp 的 i18n 必须是对象')
+    }
+    if (typeof i18n.defaultLocale !== 'string' || i18n.defaultLocale === '') {
+      throw new Error('[web] defineApp 的 i18n.defaultLocale 必须是非空字符串')
+    }
+    if (i18n.locales !== undefined && (i18n.locales === null || typeof i18n.locales !== 'object' || Array.isArray(i18n.locales))) {
+      throw new Error('[web] defineApp 的 i18n.locales 必须是 locale → 语言包对象')
+    }
+    for (const [locale, source] of Object.entries(i18n.locales ?? {})) {
+      if (typeof source !== 'function' && (source === null || typeof source !== 'object' || Array.isArray(source))) {
+        throw new Error(`[web] defineApp 的 i18n.locales.${locale} 必须是语言包对象或 loader`)
+      }
+    }
+    if (i18n.fallbackLocale !== undefined && (typeof i18n.fallbackLocale !== 'string' || i18n.fallbackLocale === '')) {
+      throw new Error('[web] defineApp 的 i18n.fallbackLocale 必须是非空字符串')
+    }
+    if (i18n.storageKey !== undefined && i18n.storageKey !== false && (typeof i18n.storageKey !== 'string' || i18n.storageKey === '')) {
+      throw new Error('[web] defineApp 的 i18n.storageKey 必须是非空字符串或 false')
     }
   }
 
-  return { platform, definition } as WebApp<DefinitionEnv<Stores, Clients, Services>, Clients, Services, I18n, Stores, AuthOptions>
+  return { definition } as App<DefinitionEnv<Stores, Clients, Services, Auth>, Stores, Clients, Services, I18n, Auth>
 }

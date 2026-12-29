@@ -3,22 +3,22 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import {
-  WEB_COLOR_THEME_ATTRIBUTE,
-  WebColorThemeProvider,
+  COLOR_THEME_ATTRIBUTE,
+  ColorThemeProvider,
 } from '../core/builtin/theme/color-theme.js'
 import { ColorThemeSwitcher } from './color-theme-switcher.js'
 
 afterEach(() => {
-  document.documentElement.removeAttribute(WEB_COLOR_THEME_ATTRIBUTE)
+  document.documentElement.removeAttribute(COLOR_THEME_ATTRIBUTE)
   window.localStorage.clear()
 })
 
 describe('ColorThemeSwitcher', () => {
   it('uses concise palette names and keeps reset at the bottom', () => {
     render(
-      <WebColorThemeProvider config={{ storageKey: false }}>
+      <ColorThemeProvider config={{ storageKey: false }}>
         <ColorThemeSwitcher />
-      </WebColorThemeProvider>,
+      </ColorThemeProvider>,
     )
 
     fireEvent.click(screen.getByRole('button', { name: '切换主题色' }))

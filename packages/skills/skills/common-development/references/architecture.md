@@ -56,9 +56,17 @@ deployment artifacts       image / chart / job / runtime configuration
 | 职责 | 作用 | 约束 |
 | --- | --- | --- |
 | 定义 | 声明服务、Web 应用、模块、路由、插件和角色 | 纯数据或声明式工厂；不连接数据库、不发网络请求、不读取运行期视图 |
-| 装配 / 入口 | `startServer`、`createTestServer`、`generateOpenApi`、`mountWebApp` 等 | 各入口明确自己的步序；不靠 `mode`、跳过集或入口标记把执行差异泄漏回业务定义 |
+| 装配 / 入口 | `startServer`、`createTestServer`、`generateOpenApi`、`mountApp` 等 | 各入口明确自己的步序；不靠 `mode`、跳过集或入口标记把执行差异泄漏回业务定义 |
 | 执行 | 请求、业务用例、任务、页面渲染与交互 | 生命周期、依赖和错误边界明确；全局副作用受控且可释放 |
 | 契约 | OpenAPI、路由 tree、typed search、生成 SDK 与生成物 | 只有一个源；消费方由源重新生成，不手改生成物，不维护第二份 DTO 或权限表 |
+
+### 组合根只做装配
+
+- `app.ts` / `server.ts` 中的 `defineApp` / `defineServer` 只能逐项 import 已声明对象，再把它们直接登记到 `layers` 与 `config`。原则是**分散声明、集中组装**：职责文件负责声明，组合根只负责接线。
+- 禁止另建 `layers.ts`、`config.ts` 或 `export const appLayers` / `appConfig` 这类聚合模块，再把整份对象转交组合根。store / client / service / route 模块和 auth / i18n / errors / app / roles 等配置项必须由各自职责文件或目录分别导出，组合根显式列出；不得用汇总对象隐藏依赖、顺序和所有权。
+- 禁止在组合根内就地实现业务：不写 service / client / store 的 `create`，不写 auth 的 `create`，不写 route handler、plugin setup、guard run、组件实现或业务辅助函数。
+- 需要实现行为时，把它放到独立模块文件；组合根只引用该文件导出的声明。组合根也不得隐藏状态、副作用或按环境分支。
+- `config` 的每个选项都是独立导出的普通配置值或契约对象，不把 `config` 当模块工厂注册表。auth / i18n / error catalog 等配置直接写对象；框架需要模块图或生命周期时，由框架内部编译，不要求业务调用 `define*Module`。
 
 常见纵贯链路是：
 
@@ -125,6 +133,7 @@ server 定义与 route schema
 - 这项责任属于 base、server、web、应用还是部署，是否放错层？
 - 依赖是否从稳定底层指向上层，是否存在环、未导出源码依赖或隐式全局单例？
 - 定义是否保持纯声明，入口是否各自拥有清晰步序，生成契约是否不依赖运行时数据库和密钥？
+- 组合根是否只做 import 与登记，所有业务实现是否都在独立模块文件中？
 - 应用依赖是否只包含自己直接使用或必须保持唯一的包？
 - 公共能力是否达到晋升门槛，是否绑定了单个项目的领域或部署细节？
 - 破坏性变更是否同步更新生成物、消费者、权限和测试，并删除旧实现？

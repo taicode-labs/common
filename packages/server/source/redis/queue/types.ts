@@ -79,12 +79,12 @@ export type AnyRegistry = Record<string, any>
  * 任务数据类型,支持可选的 id 字段用于幂等性
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- 队列载荷是任意 JSON；改为 unknown 会要求消费方 interface 显式声明索引签名，属破坏性变更
-export type TaskData = { id?: string; [key: string]: any }
+export type RedisQueueTaskData = { id?: string; [key: string]: any }
 
 /**
  * 任务数据结构
  */
-export interface Task<T = TaskData> {
+export interface Task<T = RedisQueueTaskData> {
   id: string
   data: T
   status: Status
@@ -124,7 +124,7 @@ export interface RedisQueueProviderConfig extends RedisQueueCommonConfig {
 /**
  * 队列消费者配置
  */
-export interface RedisQueueConsumerConfig<T extends TaskData = TaskData> extends RedisQueueCommonConfig {
+export interface RedisQueueConsumerConfig<T extends RedisQueueTaskData = RedisQueueTaskData> extends RedisQueueCommonConfig {
   handler: TaskHandler<T> // 任务处理器函数,必填。参数类型根据 queueKey 自动推断
   maxRetries?: number // 最大重试次数,默认 3 次
   concurrency?: number // 并发处理任务数,默认 1
@@ -135,12 +135,12 @@ export interface RedisQueueConsumerConfig<T extends TaskData = TaskData> extends
 /**
  * 任务处理器函数：正常返回即完成；抛错触发重试（返回值不参与判断）。
  */
-export type TaskHandler<T extends TaskData = TaskData> = (data: T) => Promise<unknown>
+export type TaskHandler<T extends RedisQueueTaskData = RedisQueueTaskData> = (data: T) => Promise<unknown>
 
 /**
  * 批量消费者配置
  */
-export interface BatchConsumerConfig<T extends TaskData = TaskData> extends RedisQueueCommonConfig {
+export interface RedisQueueBatchConsumerConfig<T extends RedisQueueTaskData = RedisQueueTaskData> extends RedisQueueCommonConfig {
   handler: BatchTaskHandler<T> // 批量任务处理器函数,必填。参数类型根据 queueKey 自动推断
   batchSize?: number // 每批处理的任务数量,默认 10
   maxRetries?: number // 最大重试次数,默认 3 次
@@ -152,4 +152,4 @@ export interface BatchConsumerConfig<T extends TaskData = TaskData> extends Redi
 /**
  * 批量任务处理器函数：正常返回即整批完成；抛错整批重试（返回值不参与判断）。
  */
-export type BatchTaskHandler<T extends TaskData = TaskData> = (dataList: T[]) => Promise<unknown>
+export type BatchTaskHandler<T extends RedisQueueTaskData = RedisQueueTaskData> = (dataList: T[]) => Promise<unknown>

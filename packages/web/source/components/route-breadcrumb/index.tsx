@@ -4,9 +4,9 @@ import { InfoIcon } from 'lucide-react'
 import { Link } from '../../core/design/router/runtime/navigation.js'
 import { useOptionalI18n } from '../../core/builtin/i18n/index.js'
 import { useRouteMatch } from '../../core/design/router/runtime/context.js'
-import type { WebRouteMatchView } from '../../core/design/router/define.js'
-import type { WebRouteMatchTrailEntry, WebRouteTitleContext } from '../../core/design/router/route.js'
-import type { WebSearchInput } from '../../core/design/router/search.js'
+import type { RouteMatchView } from '../../core/design/router/define.js'
+import type { RouteMatchTrailEntry, RouteTitleContext } from '../../core/design/router/route.js'
+import type { SearchInput } from '../../core/design/router/search.js'
 import { useTranslate } from '../../core/builtin/i18n/use-translate.js'
 import { Popover, PopoverContent, PopoverTrigger } from '../../ui/popover.js'
 import {
@@ -43,17 +43,17 @@ const messages = {
 interface BreadcrumbItem {
   readonly label: string
   readonly to: string
-  readonly search?: WebSearchInput
+  readonly search?: SearchInput
   readonly dynamic: boolean
 }
 
 const dynamicValueClassName = 'rounded-(--radius-ui-sm) bg-(--cf-surface-fill) px-1.5 py-0.5 font-mono text-foreground'
 
-function resolveRouteTitle(entry: WebRouteMatchTrailEntry, match: WebRouteMatchView, translateTitle: (title: string) => string): string | undefined {
+function resolveRouteTitle(entry: RouteMatchTrailEntry, match: RouteMatchView, translateTitle: (title: string) => string): string | undefined {
   const source = entry.title
   if (source === undefined) return undefined
   if (typeof source === 'function') {
-    const resolveTitle = source as (context: WebRouteTitleContext) => string
+    const resolveTitle = source as (context: RouteTitleContext) => string
     const title = resolveTitle({
       params: match.params,
       search: entry.search,
@@ -72,7 +72,7 @@ function resolveRouteTitle(entry: WebRouteMatchTrailEntry, match: WebRouteMatchV
  * 分组、布局与 index 页面不会被合并或跳过。没有 `title` 的节点（例如 locale 根）自然
  * 不生成层级。链接的 query 取该节点自己的 search 解析结果，避免把子页面参数带到祖先。
  */
-function deriveItems(match: WebRouteMatchView | undefined, translateTitle: (title: string) => string): BreadcrumbItem[] {
+function deriveItems(match: RouteMatchView | undefined, translateTitle: (title: string) => string): BreadcrumbItem[] {
   if (match === undefined) return []
 
   return match.trail.flatMap<BreadcrumbItem>((entry) => {
@@ -82,7 +82,7 @@ function deriveItems(match: WebRouteMatchView | undefined, translateTitle: (titl
     return [{
       label,
       to: entry.path,
-      search: canInheritSearch ? (entry.search as WebSearchInput) : undefined,
+      search: canInheritSearch ? (entry.search as SearchInput) : undefined,
       dynamic: typeof entry.title === 'function',
     }]
   })

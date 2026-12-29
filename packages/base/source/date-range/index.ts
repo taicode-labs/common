@@ -12,21 +12,21 @@ export interface DateRangeLimits {
 
 export const DEFAULT_MAX_RANGE_DAYS = 30
 
-export function startOfDay(value: Date): Date {
+export function getStartOfDay(value: Date): Date {
   const next = new Date(value)
   next.setHours(0, 0, 0, 0)
   return next
 }
 
-export function endOfDay(value: Date): Date {
+export function getEndOfDay(value: Date): Date {
   const next = new Date(value)
   next.setHours(23, 59, 59, 999)
   return next
 }
 
 /** 最近 n 个自然日（含今天） */
-export function lastNaturalDays(days: number, now: Date = new Date()): DateRange {
-  const to = startOfDay(now)
+export function getLastNaturalDaysRange(days: number, now: Date = new Date()): DateRange {
+  const to = getStartOfDay(now)
   const from = new Date(to)
   from.setDate(from.getDate() - Math.max(0, days - 1))
   return { from, to }
@@ -36,10 +36,10 @@ export function lastNaturalDays(days: number, now: Date = new Date()): DateRange
 export function clampDateRange(range: DateRange, limits: DateRangeLimits = {}): DateRange {
   const maxDays = limits.maxDays ?? DEFAULT_MAX_RANGE_DAYS
   const now = limits.now ?? new Date()
-  const today = startOfDay(now)
+  const today = getStartOfDay(now)
 
-  let from = startOfDay(range.from)
-  let to = startOfDay(range.to)
+  let from = getStartOfDay(range.from)
+  let to = getStartOfDay(range.to)
   if (from.getTime() > to.getTime()) [from, to] = [to, from]
   if (to.getTime() > today.getTime()) to = today
 

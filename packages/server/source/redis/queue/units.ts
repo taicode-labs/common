@@ -7,7 +7,7 @@ import { RedisQueueConsumer } from './consumer.js'
 import { RedisQueueProvider } from './provider.js'
 
 import type { ClientUnit, ConfigUnit, ServiceContextFor, ServiceUnit, StoreUnit } from '../../core/design/unit/define.js'
-import type { AnyRegistry, BatchConsumerConfig, RedisQueueConsumerConfig, RedisQueueProviderConfig, RedisQueueRegistry, TaskData } from './types.js'
+import type { AnyRegistry, RedisQueueBatchConsumerConfig, RedisQueueConsumerConfig, RedisQueueProviderConfig, RedisQueueRegistry, RedisQueueTaskData } from './types.js'
 import type { RedisClientType } from '../types.js'
 
 /**
@@ -77,7 +77,7 @@ export function defineRedisQueueProvider<const Name extends string, R extends An
  * `uses` 是 handler 额外依赖的单元（service 层可以依赖 service / client / config / store）；
  * `redisStore` 始终自动包含，`ctx.stores.redis` 与 `ctx.log` 无需声明。
  */
-export type RedisQueueConsumerUnitOptions<Name extends string, K extends string, T extends TaskData, Uses extends ServiceUses = readonly []> = Omit<RedisQueueConsumerConfig<T>, 'redisUrl' | 'redisClient' | 'handler'> & {
+export type RedisQueueConsumerUnitOptions<Name extends string, K extends string, T extends RedisQueueTaskData, Uses extends ServiceUses = readonly []> = Omit<RedisQueueConsumerConfig<T>, 'redisUrl' | 'redisClient' | 'handler'> & {
   readonly name: Name
   readonly queue: K
   readonly uses?: Uses
@@ -110,7 +110,7 @@ export function defineRedisQueueConsumer<const Name extends string, R extends An
 }
 
 /** 批量消费者单元入参：`handler` 收到一批载荷 */
-export type RedisQueueBatchConsumerUnitOptions<Name extends string, K extends string, T extends TaskData, Uses extends ServiceUses = readonly []> = Omit<BatchConsumerConfig<T>, 'redisUrl' | 'redisClient' | 'handler'> & {
+export type RedisQueueBatchConsumerUnitOptions<Name extends string, K extends string, T extends RedisQueueTaskData, Uses extends ServiceUses = readonly []> = Omit<RedisQueueBatchConsumerConfig<T>, 'redisUrl' | 'redisClient' | 'handler'> & {
   readonly name: Name
   readonly queue: K
   readonly uses?: Uses

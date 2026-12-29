@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { errorInterceptor, HttpError, isHttpError } from './index.js'
+import { throwOnHttpError, HttpError, isHttpError } from './index.js'
 
 describe('HttpError', () => {
   it('keeps request and response facts', () => {
@@ -30,12 +30,12 @@ describe('HttpError', () => {
   })
 })
 
-describe('errorInterceptor', () => {
+describe('throwOnHttpError', () => {
   it('passes successful responses through', async () => {
     const response = new Response('ok', { status: 200 })
     const request = new Request('http://localhost/test')
 
-    await expect(errorInterceptor(response, request)).resolves.toBe(response)
+    await expect(throwOnHttpError(response, request)).resolves.toBe(response)
   })
 
   it('parses JSON business codes', async () => {
@@ -48,7 +48,7 @@ describe('errorInterceptor', () => {
     })
     const request = new Request('http://localhost/test')
 
-    await expect(errorInterceptor(response, request)).rejects.toMatchObject({
+    await expect(throwOnHttpError(response, request)).rejects.toMatchObject({
       status: 401,
       code: 'SESSION_EXPIRED',
       message: '会话已失效',
@@ -59,7 +59,7 @@ describe('errorInterceptor', () => {
     const response = new Response('gateway unavailable', { status: 503 })
     const request = new Request('http://localhost/test')
 
-    await expect(errorInterceptor(response, request)).rejects.toMatchObject({
+    await expect(throwOnHttpError(response, request)).rejects.toMatchObject({
       status: 503,
       code: undefined,
       body: 'gateway unavailable',

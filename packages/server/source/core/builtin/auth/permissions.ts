@@ -4,7 +4,7 @@ import type { PermissionRoleDefinition } from '../../design/unit/types.js'
  * 服务级角色声明在 `app` 上的存放键（Symbol，**不进公共契约**）。
  *
  * 角色声明是**装配期元数据**，不是运行期依赖：没有任何单元应该按角色集合分支。
- * 唯一需要它的是内置 `auth` 能力（权限目录自注册），与身份块同一形状：
+ * 唯一需要它的是内置 `config.auth`（权限目录自注册），与身份块同一形状：
  * Symbol 键、不参与 `Object.keys`、不进类型增强、也不暴露给业务 ctx。
  */
 const SERVER_PERMISSIONS = Symbol.for('taicode.server/permissions')

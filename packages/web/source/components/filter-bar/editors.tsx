@@ -18,7 +18,7 @@ import type { DateRangePreset, DateRangeValue } from '../date-range-picker/index
 import { filterBarMessages } from './messages.js'
 
 /** 下拉筛选项；`value` 交给业务状态持有，组件只负责显示与回调 */
-export interface SelectOption<T extends string = string> {
+export interface FilterSelectOption<T extends string = string> {
   value: T
   label: string
   /** chip 上使用的短摘要；缺省时回退到 label，适合名称长、Key 短的业务引用 */
@@ -145,7 +145,7 @@ export function DateRangeFilterEditor(props: DateRangeFilterEditorProps): ReactE
 }
 
 export interface SelectFilterEditorProps<T extends string> {
-  options: readonly SelectOption<T>[]
+  options: readonly FilterSelectOption<T>[]
   value: T | undefined
   onChange(value: T | undefined): void
   close(): void
@@ -174,7 +174,7 @@ function OptionSearch(props: OptionSearchProps): ReactElement {
   )
 }
 
-function matchOptions<T extends string>(options: readonly SelectOption<T>[], query: string): readonly SelectOption<T>[] {
+function matchOptions<T extends string>(options: readonly FilterSelectOption<T>[], query: string): readonly FilterSelectOption<T>[] {
   if (query.trim() === '') return options
   const search = createFuzzySearch(options.flatMap(option => [
     { item: option, text: option.label, weight: 1 },
@@ -213,9 +213,9 @@ function OptionRow(props: OptionRowProps): ReactElement {
 }
 
 interface OptionListProps<T extends string> {
-  options: readonly SelectOption<T>[]
-  isSelected(option: SelectOption<T>): boolean
-  onPick(option: SelectOption<T>): void
+  options: readonly FilterSelectOption<T>[]
+  isSelected(option: FilterSelectOption<T>): boolean
+  onPick(option: FilterSelectOption<T>): void
   emptyText: string
 }
 
@@ -275,7 +275,7 @@ export function SelectFilterEditor<T extends string>(props: SelectFilterEditorPr
 }
 
 export interface MultiSelectFilterEditorProps<T extends string> {
-  options: readonly SelectOption<T>[]
+  options: readonly FilterSelectOption<T>[]
   value: readonly T[]
   onChange(value: readonly T[]): void
   close(): void
@@ -289,7 +289,7 @@ export function MultiSelectFilterEditor<T extends string>(props: MultiSelectFilt
   const [query, setQuery] = useState('')
   const matched = matchOptions(options, query)
 
-  const toggle = (option: SelectOption<T>): void => {
+  const toggle = (option: FilterSelectOption<T>): void => {
     onChange(
       value.includes(option.value)
         ? value.filter((item) => item !== option.value)
@@ -329,20 +329,20 @@ export function MultiSelectFilterEditor<T extends string>(props: MultiSelectFilt
   )
 }
 
-export type SortDirection = 'asc' | 'desc'
+export type FilterSortDirection = 'asc' | 'desc'
 
 /** 排序规则：字段 + 方向；`undefined` 表示沿用数据源顺序 */
-export interface SortValue<T extends string = string> {
+export interface FilterSortValue<T extends string = string> {
   key: T
-  direction: SortDirection
+  direction: FilterSortDirection
 }
 
 export interface SortFilterEditorProps<T extends string> {
-  options: readonly SelectOption<T>[]
-  value: SortValue<T> | undefined
-  onChange(value: SortValue<T> | undefined): void
+  options: readonly FilterSelectOption<T>[]
+  value: FilterSortValue<T> | undefined
+  onChange(value: FilterSortValue<T> | undefined): void
   close(): void
-  defaultDirection?: SortDirection
+  defaultDirection?: FilterSortDirection
 }
 
 /** 排序筛选编辑器：选字段即收起，方向切换留在浮层里便于反复比较 */
@@ -351,7 +351,7 @@ export function SortFilterEditor<T extends string>(props: SortFilterEditorProps<
   const t = useTranslate(filterBarMessages)
   const direction = value?.direction ?? defaultDirection
 
-  const pickDirection = (next: SortDirection): void => {
+  const pickDirection = (next: FilterSortDirection): void => {
     const key = value?.key ?? options[0]?.value
     if (key === undefined) return
     onChange({ key, direction: next })

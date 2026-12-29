@@ -7,43 +7,44 @@ import {
 } from '@tanstack/react-router'
 import { Suspense, createElement, useCallback, useMemo } from 'react'
 
-import { WebErrorBoundary } from './error-boundary.js'
+import { ErrorBoundary } from './error-boundary.js'
 import { markErrorHandled } from '../../../builtin/errors/index.js'
 import { logger } from '../../../builtin/logger/index.js'
 import { useCore } from './context.js'
 import { parseQuery } from '../url.js'
-import { isWebAccessDeniedError } from './access-error.js'
+import { isAccessDeniedError } from './access-error.js'
 import { RouteAccessView } from './access-view.js'
 
-import type { WebGuardTask, WebRequestContext } from '../guard.js'
+import type { GuardTask, RequestContext } from '../guard.js'
+import type { AuthService } from '../../../builtin/auth/index.js'
 import type {
-  WebAppGroupRoute,
-  WebAppPageRoute,
-  WebAppRoute,
-  WebAppTreePageRoute,
-  WebRouteComponentProps,
-  WebRouteComponentRef,
-  WebRouteErrorComponent,
-  WebRoutePageMatch,
-  WebRoutePlanNode,
+  AppGroupRoute,
+  AppPageRoute,
+  AppRoute,
+  AppTreePageRoute,
+  RouteComponentProps,
+  RouteComponentType,
+  RouteErrorComponent,
+  RouteGuardMatch,
+  RoutePlanNode,
 } from '../route.js'
-import type { WebSearchPatch, WebSearchSchema, WebSearchUpdateOptions } from '../search.js'
+import type { SearchPatch, SearchSchema, SearchUpdateOptions } from '../search.js'
 import type { AnyRoute } from '@tanstack/react-router'
 import type { ComponentType, ReactElement, ReactNode } from 'react'
 
 export interface CompiledRouteNode {
-  readonly plan: WebRoutePlanNode
+  readonly plan: RoutePlanNode
   /** 页面节点的组件；分组为空。具体泛型已在路由树里擦除，渲染时按节点数据注入 props */
-  readonly component?: WebRouteComponentRef<string, unknown, unknown>
+  readonly component?: RouteComponentType<string, unknown, unknown>
   /** 本节点自己声明的 search；不继承父级 */
-  readonly search?: WebSearchSchema<unknown>
+  readonly search?: SearchSchema<unknown>
   /**
    * 有效错误组件：本节点 `error` ?? 链上最近的 `error`。
    *
    * 编译期就算好，只有非空时才挂 `errorComponent`；没有声明的节点交给引擎上冒，
    * 最终由根路由的应用级兜底接管。渲染错误组件时直接用它，不再只读本节点。
    */
-  readonly error?: WebRouteErrorComponent
+  readonly error?: RouteErrorComponent
 }
 
 export interface RouteStaticData {
@@ -94,7 +95,7 @@ export function allParams(
   return result
 }
 
-export function parseSearch(schema: WebSearchSchema<unknown> | undefined, searchStr: string): unknown {
+export function parseSearch(schema: SearchSchema<unknown> | undefined, searchStr: string): unknown {
   if (schema === undefined) return {}
   return schema.parse(new URLSearchParams(searchStr))
 }
@@ -111,7 +112,7 @@ function searchParamsOf(search: Readonly<Record<string, unknown>>): URLSearchPar
   return params
 }
 
-function nearestSearchSchema(chain: readonly { readonly search?: WebSearchSchema<unknown> }[]): WebSearchSchema<unknown> | undefined {
+function nearestSearchSchema(chain: readonly { readonly search?: SearchSchema<unknown> }[]): SearchSchema<unknown> | undefined {
   for (let index = chain.length - 1; index >= 0; index -= 1) {
     const schema = chain[index]?.search
     if (schema !== undefined) return schema
@@ -121,8 +122,8 @@ function nearestSearchSchema(chain: readonly { readonly search?: WebSearchSchema
 
 /** 链上最近的声明（从叶子往上找）；`chain` 是路由本身，含本节点 */
 function nearestOnChain<T>(
-  chain: readonly WebAppRoute[],
-  pick: (route: WebAppRoute) => T | undefined,
+  chain: readonly AppRoute[],
+  pick: (route: AppRoute) => T | undefined,
 ): T | undefined {
   for (let index = chain.length - 1; index >= 0; index -= 1) {
     const route = chain[index]
@@ -168,8 +169,8 @@ function RouteNodeView(): ReactElement {
   // 同一 searchStr 下 props.search 保持引用稳定；解析失败照旧抛给本节点的错误边界
   const search = useMemo(() => parseSearch(compiled.search, searchStr), [compiled.search, searchStr])
   const updateSearch = useCallback((
-    patch: WebSearchPatch<unknown> | ((current: unknown) => WebSearchPatch<unknown>),
-    options?: WebSearchUpdateOptions,
+    patch: SearchPatch<unknown> | ((current: unknown) => SearchPatch<unknown>),
+    options?: SearchUpdateOptions,
   ) => {
     const current = parseSearch(compiled.search, searchStr)
     const nextPatch = typeof patch === 'function' ? patch(current) : patch
@@ -184,7 +185,7 @@ function RouteNodeView(): ReactElement {
     throw new Error(`[web] 页面路由 "${compiled.plan.fullPath}" 没有绑定组件`)
   }
   // 节点自己声明的 loading 优先，没有时用内核内置加载态
-  const fallback = (compiled.plan.route as WebAppPageRoute).loading ?? DEFAULT_LOADING
+  const fallback = (compiled.plan.route as AppPageRoute).loading ?? DEFAULT_LOADING
   const hasChildren = compiled.plan.children.length > 0
   const props = {
     params: pickParams(match.params, compiled.plan.ownParamKeys),
@@ -192,11 +193,11 @@ function RouteNodeView(): ReactElement {
     updateSearch,
     data: match.data,
     ...(hasChildren ? { children: createElement(Outlet) } : {}),
-  } as WebRouteComponentProps<string, unknown, unknown>
+  } as RouteComponentProps<string, unknown, unknown>
 
   const content = (
     <Suspense fallback={fallback}>
-      {createElement(Component as ComponentType<WebRouteComponentProps<string, unknown, unknown>>, props)}
+      {createElement(Component as ComponentType<RouteComponentProps<string, unknown, unknown>>, props)}
     </Suspense>
   )
   // 内核给节点自动挂错误边界：有效组件在编译期算好（本节点 ?? 链上最近），渲染错误
@@ -204,12 +205,12 @@ function RouteNodeView(): ReactElement {
   const errorComponent = compiled.error
   if (errorComponent === undefined) return content
   return (
-    <WebErrorBoundary
+    <ErrorBoundary
       onError={(error) => { logger.error(`页面渲染失败：${compiled.plan.fullPath}`, error) }}
       fallback={(error, reset) => createElement(errorComponent, { error, reset })}
     >
       {content}
-    </WebErrorBoundary>
+    </ErrorBoundary>
   )
 }
 
@@ -223,7 +224,7 @@ export function RouteErrorView(props: { readonly error: unknown; readonly reset?
   markErrorHandled(props.error)
   const compiled = useNode()
   // 守卫拒绝（未登录 / 无权限）：渲染内核内置说明页，不落到业务的渲染错误组件
-  if (isWebAccessDeniedError(props.error)) {
+  if (isAccessDeniedError(props.error)) {
     return <RouteAccessView kind={props.error.kind} />
   }
   const Component = compiled.error
@@ -253,21 +254,21 @@ function useNode(): CompiledRouteNode {
 /* -------------------------------------------------------------------------- */
 
 export function compileList(
-  plan: readonly WebRoutePlanNode[],
+  plan: readonly RoutePlanNode[],
   services: Readonly<Record<string, unknown>>,
   parent: AnyRoute,
   guardRunner: GuardRunner | undefined,
-  request: WebRequestContext | undefined,
+  request: RequestContext | undefined,
 ): AnyRoute[] {
   return plan.map((node) => compileNode(node, services, parent, guardRunner, request))
 }
 
 function compileNode(
-  node: WebRoutePlanNode,
+  node: RoutePlanNode,
   services: Readonly<Record<string, unknown>>,
   parent: AnyRoute,
   guardRunner: GuardRunner | undefined,
-  request: WebRequestContext | undefined,
+  request: RequestContext | undefined,
 ): AnyRoute {
   const route = node.route
   // 错误边界按「叶子 → 链上最近 → 根兜底」回退：先算本节点的有效组件，没有就不挂
@@ -283,11 +284,11 @@ function compileNode(
   }
 
   if (node.kind === 'page') {
-    const page = route as WebAppPageRoute
+    const page = route as AppPageRoute
     const compiled: CompiledRouteNode = {
       plan: node,
-      component: page.component as unknown as WebRouteComponentRef<string, unknown, unknown>,
-      search: page.search as WebSearchSchema<unknown> | undefined,
+      component: page.component as unknown as RouteComponentType<string, unknown, unknown>,
+      search: page.search as SearchSchema<unknown> | undefined,
       ...(error === undefined ? {} : { error }),
     }
     options.staticData = { node: compiled } satisfies RouteStaticData
@@ -306,7 +307,7 @@ function compileNode(
   }
 
   if (node.kind === 'group') {
-    const group = route as WebAppGroupRoute
+    const group = route as AppGroupRoute
     options.staticData = {
       node: { plan: node, ...(error === undefined ? {} : { error }) } satisfies CompiledRouteNode,
     } satisfies RouteStaticData
@@ -333,7 +334,9 @@ function compileNode(
     const redirect = route as { readonly redirect: string | ((match: unknown) => string) }
     const target = typeof redirect.redirect === 'function'
       ? redirect.redirect({
+          path: context.location.pathname,
           params: pickParams(context.params, node.ownParamKeys),
+          rawSearch: parseQuery(context.location.searchStr),
           search: parseSearch(nearestSearchSchema(node.chain), context.location.searchStr),
           hash: context.location.hash,
         })
@@ -343,8 +346,8 @@ function compileNode(
   return createRoute(options as never) as unknown as AnyRoute
 }
 
-function ownSearchOf(node: WebRoutePlanNode): WebSearchSchema<unknown> | undefined {
-  return (node.route as { readonly search?: WebSearchSchema<unknown> }).search
+function ownSearchOf(node: RoutePlanNode): SearchSchema<unknown> | undefined {
+  return (node.route as { readonly search?: SearchSchema<unknown> }).search
 }
 
 /**
@@ -356,10 +359,10 @@ function ownSearchOf(node: WebRoutePlanNode): WebSearchSchema<unknown> | undefin
  */
 function applyLoader(
   options: Record<string, unknown>,
-  node: WebRoutePlanNode,
-  source: NonNullable<WebAppPageRoute['loader']>,
+  node: RoutePlanNode,
+  source: NonNullable<AppPageRoute['loader']>,
   services: Readonly<Record<string, unknown>>,
-  request: WebRequestContext | undefined,
+  request: RequestContext | undefined,
 ): void {
   options.loader = createLoader(node, source, services, request)
   const schema = ownSearchOf(node)
@@ -371,10 +374,10 @@ function applyLoader(
 }
 
 function createLoader(
-  node: WebRoutePlanNode,
-  source: NonNullable<WebAppPageRoute['loader']>,
+  node: RoutePlanNode,
+  source: NonNullable<AppPageRoute['loader']>,
   services: Readonly<Record<string, unknown>>,
-  request: WebRequestContext | undefined,
+  request: RequestContext | undefined,
 ): (context: {
   readonly params: Readonly<Record<string, unknown>>
   readonly abortController: AbortController
@@ -411,7 +414,7 @@ interface GuardBeforeLoadContext {
 }
 
 export type GuardRunner = (
-  node: WebRoutePlanNode,
+  node: RoutePlanNode,
   compiled: CompiledRouteNode,
   context: GuardBeforeLoadContext,
 ) => Promise<void>
@@ -434,10 +437,11 @@ export type GuardRunner = (
  * 非鉴权逻辑，客户端 hydration 后会补跑）。
  */
 export function createGuardRunner(
-  guards: readonly WebGuardTask[],
+  guards: readonly GuardTask[],
   services: Readonly<Record<string, unknown>>,
   isServer: boolean,
-  request: WebRequestContext | undefined,
+  request: RequestContext | undefined,
+  auth: AuthService | undefined,
 ): GuardRunner {
   let passed: { readonly compiled: CompiledRouteNode; readonly location: string } | undefined
   let inFlight: { readonly compiled: CompiledRouteNode; readonly location: string; readonly task: Promise<void> } | undefined
@@ -467,11 +471,11 @@ export function createGuardRunner(
         // search 解析失败交给页面渲染时的错误边界，守卫拿不到解析结果
         search = undefined
       }
-      const match: WebRoutePageMatch = {
+      const match: RouteGuardMatch = {
         kind: 'page',
         path: context.location.pathname,
         chain: node.chain,
-        leaf: node.route as WebAppTreePageRoute,
+        leaf: node.route as AppTreePageRoute,
         meta: node.meta,
         ...(node.access === undefined ? {} : { access: node.access }),
         params,
@@ -487,6 +491,7 @@ export function createGuardRunner(
         const result = await guard.run({
           match,
           services: servicesFor(guard, services),
+          ...(auth === undefined ? {} : { auth }),
           ...(request === undefined ? {} : { request }),
           signal,
         } as never)

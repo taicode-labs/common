@@ -8,8 +8,26 @@ interface ThrottleOptions {
   trailing?: boolean // 是否在结束时执行最后一次，默认 true
 }
 
-// 通用节流函数
-export function throttleFn<A extends unknown[], R>(fn: (...args: A) => R, wait: number, options: ThrottleOptions = {}): (...args: A) => R {
+type LeadingThrottleOptions = ThrottleOptions & { leading?: true }
+type NonLeadingThrottleOptions = ThrottleOptions & { leading: false }
+
+/** 把任意函数包装成节流函数。 */
+export function throttle<A extends unknown[], R>(
+  fn: (...args: A) => R,
+  wait: number,
+  options?: LeadingThrottleOptions,
+): (...args: A) => R
+export function throttle<A extends unknown[], R>(
+  fn: (...args: A) => R,
+  wait: number,
+  options: NonLeadingThrottleOptions,
+): (...args: A) => R | undefined
+export function throttle<A extends unknown[], R>(
+  fn: (...args: A) => R,
+  wait: number,
+  options: ThrottleOptions,
+): (...args: A) => R | undefined
+export function throttle<A extends unknown[], R>(fn: (...args: A) => R, wait: number, options: ThrottleOptions = {}): (...args: A) => R | undefined {
   const { leading = true, trailing = true } = options
   let timeout: ReturnType<typeof setTimeout> | null = null
   let lastCallTime: number = 0
@@ -48,11 +66,11 @@ export function throttleFn<A extends unknown[], R>(fn: (...args: A) => R, wait: 
     return result
   }
 
-  return throttled as unknown as (...args: A) => R
+  return throttled
 }
 
-// TC39 Stage 3 装饰器实现
-export function throttle<T extends (...args: never[]) => unknown>(wait: number, options?: ThrottleOptions) {
+/** TC39 Stage 3 方法装饰器；每个实例拥有独立的节流计时器。 */
+export function throttleMethod<T extends (...args: never[]) => unknown>(wait: number, options?: LeadingThrottleOptions) {
   return function (originalMethod: T, context: ClassMethodDecoratorContext): T {
     const methodKey = context.name
     context.addInitializer(function (this: unknown) {
@@ -60,7 +78,7 @@ export function throttle<T extends (...args: never[]) => unknown>(wait: number, 
       // 只 patch 原型上的原始方法，避免多层嵌套
       const descriptor = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(self), methodKey)
       const method = (descriptor?.value ?? originalMethod) as (...args: never[]) => unknown
-      const throttledMethod = throttleFn(method.bind(self), wait, options)
+      const throttledMethod = throttle(method.bind(self), wait, options)
       self[methodKey] = throttledMethod
     })
     return originalMethod

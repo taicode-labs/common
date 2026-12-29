@@ -3,7 +3,7 @@ export interface HttpErrorRequest {
   readonly url: string
 }
 
-export interface HttpErrorInit {
+export interface HttpErrorOptions {
   readonly status: number
   readonly code: string | undefined
   readonly body: unknown
@@ -14,7 +14,7 @@ export interface HttpErrorInit {
  * Structured transport failure shared by generated HTTP clients.
  *
  * The error keeps response facts only. Navigation, session recovery and localized copy
- * are application policy and belong to `defineWeb.errors.policy`.
+ * are application policy and belong to `defineApp.errors.policy`.
  */
 export class HttpError extends Error {
   readonly status: number
@@ -22,7 +22,7 @@ export class HttpError extends Error {
   readonly body: unknown
   readonly request: HttpErrorRequest
 
-  constructor(init: HttpErrorInit) {
+  constructor(init: HttpErrorOptions) {
     super(messageOf(init))
     this.name = 'HttpError'
     this.status = init.status
@@ -42,7 +42,7 @@ export function isHttpError(error: unknown): error is HttpError {
  * The interceptor deliberately does not navigate, toast or localize. Those rules are
  * cross-page policy and live at the application composition root.
  */
-export async function errorInterceptor(response: Response, request: Request): Promise<Response> {
+export async function throwOnHttpError(response: Response, request: Request): Promise<Response> {
   if (response.ok) return response
 
   const body = await readBody(response)
@@ -69,7 +69,7 @@ function codeOf(body: unknown): string | undefined {
   return typeof code === 'string' ? code : undefined
 }
 
-function messageOf(init: HttpErrorInit): string {
+function messageOf(init: HttpErrorOptions): string {
   const message = (init.body as { message?: unknown } | null | undefined)?.message
   if (typeof message === 'string' && message !== '') return message
   return `HTTP ${init.status}`

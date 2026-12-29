@@ -6,7 +6,7 @@ import { SideCache } from '../side-cache/index.js'
 type ApiFunc<P extends unknown[], R = unknown> = (...args: P) => Promise<R>
 
 /** 供 `useServiceState` 订阅的只读状态 */
-export type CacheApiState<R> = {
+export type CachedApiState<R> = {
   readonly loading: boolean
   readonly empty: boolean
   readonly value: R | undefined
@@ -19,7 +19,7 @@ export type CacheApiState<R> = {
  * 继承 `StatefulService`：需要响应式更新时交给 `useServiceState`，也可以被 service 用
  * `follow()` 并进更大的状态里，不依赖状态库。
  */
-export class CacheApi<P extends unknown[], R> extends StatefulService<CacheApiState<R>> {
+export class CachedApi<P extends unknown[], R> extends StatefulService<CachedApiState<R>> {
 
   private readonly cache = new SideCache<R>()
 
@@ -34,7 +34,7 @@ export class CacheApi<P extends unknown[], R> extends StatefulService<CacheApiSt
   }
 
   /** 快照由缓存与在途请求折出；值不变时 `commit` 不会作废它 */
-  protected build(): CacheApiState<R> {
+  protected build(): CachedApiState<R> {
     return {
       loading: this.pending.size > 0,
       empty: this.cache.empty,

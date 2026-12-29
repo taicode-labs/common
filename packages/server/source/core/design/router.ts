@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
-import { createSuccessResponse, responseEnvelopeSchema } from '../builtin/response/index.js'
-import { routerSchema, type RouterRoleKey } from '../builtin/schema/index.js'
+import { createSuccessEnvelope, responseEnvelopeSchema } from '../builtin/response/index.js'
+import { createRouterSchema, type RouterRoleKey } from '../builtin/schema/index.js'
 
 import type { AuthCookieOptions } from '../builtin/cookie/index.js'
 import type { AccessControl, RateLimitRule } from './unit/type-augment.js'
@@ -44,27 +44,15 @@ export type RouterAccess =
   | { readonly securityCode: true; readonly roles?: readonly RouterRoleKey[] }
   | { readonly ignorePermission: true; readonly roles?: readonly RouterRoleKey[] }
 
-/** `created(data)` 的返回值：以 201 发送 */
-const CREATED: unique symbol = Symbol.for('taicode.server/created')
-
-export interface Created<T> {
-  readonly [CREATED]: T
-}
-
-/** `raw(...)` 的返回值：直接操作 reply（不套信封） */
+/** `withRawResponse(...)` 的返回值：直接操作 reply（不套信封） */
 const RAW: unique symbol = Symbol.for('taicode.server/raw')
 
 export interface RawResponse {
   readonly [RAW]: (reply: FastifyReply) => void | Promise<void>
 }
 
-/** 声明 201 返回 */
-export function created<Response>(data: Response): Created<Response> {
-  return { [CREATED]: data }
-}
-
-/** 接管响应（文档下载、SSE 等）：`raw` 里自己 `reply.send`，框架不再套信封 */
-export function raw(respond: (reply: FastifyReply) => void | Promise<void>): RawResponse {
+/** 接管响应（文档下载、SSE 等）：回调里自己 `reply.send`，框架不再套信封 */
+export function withRawResponse(respond: (reply: FastifyReply) => void | Promise<void>): RawResponse {
   return { [RAW]: respond }
 }
 
@@ -98,12 +86,12 @@ export interface RouteContext<Uses extends RouteUses = []> {
   readonly requestId: string
   readonly user: unknown
   readonly token: string | undefined
-  readonly authContext: import('../builtin/auth/index.js').AuthVerificationContext
+  readonly authContext: import('../builtin/auth/index.js').AuthVerifyContext
   setCookie(name: string, value: string, options?: AuthCookieOptions): void
   header(name: string, value: string): void
 }
 
-export type HandlerReturn<Response> = Response | Created<Response> | RawResponse | Promise<Response | Created<Response> | RawResponse>
+export type HandlerReturn<Response> = Response | RawResponse | Promise<Response | RawResponse>
 
 export interface RouterDefinition<Request extends RequestSchemas, ResponseSchema extends z.ZodType, Uses extends RouteUses = []> {
   readonly method: HttpMethod
@@ -116,7 +104,7 @@ export interface RouterDefinition<Request extends RequestSchemas, ResponseSchema
   readonly uses?: Uses
   readonly request?: Request
   readonly response: ResponseSchema
-  /** 成功状态码（默认 200） */
+  /** 成功状态码（默认 200），同时决定运行期响应码与 OpenAPI 文档 */
   readonly status?: 200 | 201
   /** 限流规则；`false` = 显式关闭（与省略同义，仅为可读性保留） */
   readonly rateLimit?: RateLimitRule | false
@@ -238,7 +226,7 @@ export function compileRouterSchema(router: AnyRouter): FastifySchema {
     ...(request.body === undefined ? {} : { body: request.body }),
   }
 
-  return routerSchema({
+  return createRouterSchema({
     operationId: definition.operationId,
     summary: definition.summary,
     description: definition.description ?? definition.summary,
@@ -282,13 +270,16 @@ export function compileRouter(router: AnyRouter, views: CompiledViews): Compiled
       await result[RAW](reply)
       return reply
     }
-    if (isCreated(result)) {
-      return reply.code(201).send(result[CREATED])
+    const successStatus = definition.status ?? 200
+    // `null` 和字符串都是合法业务数据，但 Fastify 不会对它们执行 preSerialization：
+    // 前者被当作「没有载荷」，后者直接按文本发送。这里由路由层显式构造成统一信封。
+    if (result === null || typeof result === 'string') {
+      return successStatus === 200
+        ? createSuccessEnvelope(result)
+        : reply.code(successStatus).send(createSuccessEnvelope(result))
     }
-    // `null` 是合法业务数据（如「没有可用更新」）：信封必须由路由层显式构造。
-    // 交给 preSerialization 会被当作「没有载荷」原样透传，随后与响应 schema 冲突。
-    if (result === null) {
-      return createSuccessResponse(null)
+    if (successStatus !== 200) {
+      return reply.code(successStatus).send(result)
     }
     return result
   }
@@ -350,10 +341,6 @@ function createRouteContext(request: FastifyRequest, reply: FastifyReply, views:
       reply.header(name, value)
     },
   } as RouteContext
-}
-
-function isCreated(value: unknown): value is Created<unknown> {
-  return typeof value === 'object' && value !== null && CREATED in value
 }
 
 function isRawResponse(value: unknown): value is RawResponse {

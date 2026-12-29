@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 import { responseEnvelopeSchema } from '../response/index.js'
-import { routerSchema } from '../schema/index.js'
+import { createRouterSchema } from '../schema/index.js'
 
 import type { HttpMethod } from '../../design/router.js'
 import type { AccessControl } from '../../design/unit/type-augment.js'
@@ -14,7 +14,7 @@ import type { RouterSchema } from '../schema/index.js'
  * 所以系统路由与业务路由在文档里是同一套投影，不存在「运行期有、文档没有」的端点。
  */
 
-export const RootSchema = routerSchema({
+export const RootSchema = createRouterSchema({
   operationId: 'getRoot',
   summary: '根路由',
   tags: ['系统'],
@@ -23,7 +23,7 @@ export const RootSchema = routerSchema({
   response: responseEnvelopeSchema(z.string()),
 })
 
-export const HealthCheckSchema = routerSchema({
+export const HealthCheckSchema = createRouterSchema({
   operationId: 'checkHealth',
   summary: '健康检查',
   tags: ['系统'],
@@ -32,7 +32,7 @@ export const HealthCheckSchema = routerSchema({
   response: responseEnvelopeSchema(z.object({ healthy: z.boolean().describe('服务是否健康') })),
 })
 
-export const SystemHealthCheckSchema = routerSchema({
+export const SystemHealthCheckSchema = createRouterSchema({
   operationId: 'checkSystemHealth',
   summary: '健康检查（API）',
   tags: ['系统'],
@@ -41,7 +41,7 @@ export const SystemHealthCheckSchema = routerSchema({
   response: responseEnvelopeSchema(z.object({ healthy: z.boolean().describe('服务是否健康') })),
 })
 
-export const SystemInfoSchema = routerSchema({
+export const SystemInfoSchema = createRouterSchema({
   operationId: 'getSystemInfo',
   summary: '获取系统信息',
   tags: ['系统'],
@@ -70,7 +70,7 @@ export const SystemInfoSchema = routerSchema({
   ),
 })
 
-export const OpenApiSpecSchema = routerSchema({
+export const OpenApiSpecSchema = createRouterSchema({
   operationId: 'getOpenApiDocument',
   summary: '获取 OpenAPI 文档',
   tags: ['系统'],

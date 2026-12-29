@@ -2,15 +2,15 @@ import { UserError } from '@taicode/common-base'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { z } from 'zod'
 
-import { auth } from '../../builtin/auth/index.js'
 import { createTestServer } from '../../test-support/test-server.js'
 import { generateOpenApi, refreshConfig, startServer } from './entries.js'
-import { created, defineRouter, raw } from '../router.js'
+import { defineRouter, withRawResponse } from '../router.js'
 import { definePlugin, defineServer } from './define.js'
 import { defineClient, defineConfig, defineService, defineStore } from '../unit/define.js'
 import { defineStoreSeed } from '../unit/store-seed.js'
 
 import type { AuthVerifyPayload } from '../../builtin/auth/index.js'
+import type { AuthConfig } from './auth.js'
 
 const ORIGINAL_ENV = { ...process.env }
 
@@ -96,15 +96,13 @@ function createDemo() {
     },
   })
 
-  // 测试里的登录路由需要一份可用的 auth 实现：用 override 接管能力，顺带覆盖能力接线
-  const demoAuth = defineService({
-    name: 'demoAuth',
-    override: auth,
+  // 测试里的登录路由需要一份可用的 auth 实现：实现放在独立配置对象中，由 config.auth 登记
+  const demoAuth = {
     create: () => ({
       verify: async (payload: AuthVerifyPayload) => ({ user: { id: 'tester' }, token: payload.token }),
       registerOpenApi: async () => {},
     }),
-  })
+  } satisfies AuthConfig
 
   const userService = defineService({
     name: 'user',
@@ -161,7 +159,7 @@ function createDemo() {
     status: 201,
     request: { body: z.object({ name: z.string() }) },
     response: z.object({ id: z.string() }),
-    handler: ({ body }) => created({ id: `w-${body.name}` }),
+    handler: ({ body }) => ({ id: `w-${body.name}` }),
   })
 
   const rawRouter = defineRouter({
@@ -172,7 +170,7 @@ function createDemo() {
     access: 'public',
     response: z.object({}),
     handler: () =>
-      raw((reply) => {
+      withRawResponse((reply) => {
         reply.type('text/plain')
         reply.send('pong')
       }),
@@ -200,13 +198,18 @@ function createDemo() {
   })
 
   const server = defineServer({
-    app: { service: 'demo', title: 'Demo', version: '1.0.0' },
-    stores: [database],
-    configs: [settings],
-    clients: [webhook],
-    services: [userService, demoAuth],
-    routes: [helloRouter, createWidgetRouter, rawRouter, boomRouter],
-    plugins: [readyPlugin],
+    layers: {
+      stores: [database],
+      configs: [settings],
+      clients: [webhook],
+      services: [userService],
+      routes: [helloRouter, createWidgetRouter, rawRouter, boomRouter],
+      plugins: [readyPlugin],
+    },
+    config: {
+      app: { service: 'demo', title: 'Demo', version: '1.0.0' },
+      auth: demoAuth,
+    },
   })
 
   return { server, state }
@@ -218,11 +221,15 @@ describe('generateOpenApi', () => {
     const database = defineStore({ name: 'database', create: () => { storeCreated = true; return {} } })
     const { server } = createDemo()
     const withExplodingStore = defineServer({
-      app: server.definition.app,
-      stores: [database],
-      configs: [],
-      services: [],
-      routes: server.definition.routes,
+      layers: {
+        stores: [database],
+        configs: [],
+        services: [],
+        routes: server.definition.layers.routes,
+      },
+      config: {
+        app: server.definition.config.app,
+      },
     })
 
     const document = await generateOpenApi(withExplodingStore)
@@ -296,7 +303,7 @@ describe('createTestServer', () => {
     }
   })
 
-  it('created() → 201；错误走统一错误信封', async () => {
+  it('status: 201 同时决定运行期响应码；错误走统一错误信封', async () => {
     const { server } = createDemo()
     const ts = await createTestServer(server)
 
@@ -313,7 +320,7 @@ describe('createTestServer', () => {
     }
   })
 
-  it('raw() 接管响应：不套信封', async () => {
+  it('withRawResponse() 接管响应：不套信封', async () => {
     const { server } = createDemo()
     const ts = await createTestServer(server)
 
@@ -421,7 +428,18 @@ describe('plugins', () => {
     const first = definePlugin({ name: 'first', setup: () => { order.push('first') } })
     const second = definePlugin({ name: 'second', setup: () => { order.push('second') } })
 
-    const server = defineServer({ app: identity, stores: [], configs: [], services: [], routes: [], plugins: [first, second] })
+    const server = defineServer({
+      layers: {
+        stores: [],
+        configs: [],
+        services: [],
+        routes: [],
+        plugins: [first, second],
+      },
+      config: {
+        app: identity,
+      },
+    })
     const ts = await createTestServer(server)
 
     try {
@@ -435,7 +453,18 @@ describe('plugins', () => {
     const a = definePlugin({ name: 'dup', setup: () => {} })
     const b = definePlugin({ name: 'dup', setup: () => {} })
 
-    const server = defineServer({ app: identity, stores: [], configs: [], services: [], routes: [], plugins: [a, b] })
+    const server = defineServer({
+      layers: {
+        stores: [],
+        configs: [],
+        services: [],
+        routes: [],
+        plugins: [a, b],
+      },
+      config: {
+        app: identity,
+      },
+    })
 
     await expect(createTestServer(server)).rejects.toThrow(/重复的 name/)
   })
@@ -453,7 +482,18 @@ describe('plugins', () => {
       },
     })
 
-    const server = defineServer({ app: identity, stores: [], configs: [settings], services: [], routes: [], plugins: [scoped] })
+    const server = defineServer({
+      layers: {
+        stores: [],
+        configs: [settings],
+        services: [],
+        routes: [],
+        plugins: [scoped],
+      },
+      config: {
+        app: identity,
+      },
+    })
     const ts = await createTestServer(server)
 
     try {
@@ -467,7 +507,18 @@ describe('plugins', () => {
     const settings = defineConfig({ name: 'settings', create: () => ({}) })
     const orphan = definePlugin({ name: 'orphan', uses: [settings] as const, setup: () => {} })
 
-    const server = defineServer({ app: identity, stores: [], configs: [], services: [], routes: [], plugins: [orphan] })
+    const server = defineServer({
+      layers: {
+        stores: [],
+        configs: [],
+        services: [],
+        routes: [],
+        plugins: [orphan],
+      },
+      config: {
+        app: identity,
+      },
+    })
 
     await expect(createTestServer(server)).rejects.toThrow(/不在本次定义里/)
   })
@@ -477,7 +528,18 @@ describe('plugins', () => {
     // 编译期已禁止；这里绕过类型确认运行期同样兜底
     const bad = definePlugin({ name: 'bad', uses: [database] as never, setup: () => {} })
 
-    const server = defineServer({ app: identity, stores: [database], configs: [], services: [], routes: [], plugins: [bad] })
+    const server = defineServer({
+      layers: {
+        stores: [database],
+        configs: [],
+        services: [],
+        routes: [],
+        plugins: [bad],
+      },
+      config: {
+        app: identity,
+      },
+    })
 
     await expect(createTestServer(server)).rejects.toThrow(/不能引用 store/)
   })
@@ -493,33 +555,37 @@ describe('plugins', () => {
     })
 
     const server = defineServer({
-      app: identity,
-      stores: [database],
-      configs: [],
-      services: [],
-      routes: [],
-      lifecycles: [
-        {
-          name: 'warmup',
-          direction: 'setup',
-          layers: ['store'],
-          run: (node, value) => {
-            if (node.name === 'database') {
-              seen.push(`setup:${node.kind}:${(value as { marker: string }).marker}`)
-            }
+      layers: {
+        stores: [database],
+        configs: [],
+        services: [],
+        routes: [],
+        lifecycles: [
+          {
+            name: 'warmup',
+            direction: 'setup',
+            layers: ['store'],
+            run: (node, value) => {
+              if (node.name === 'database') {
+                seen.push(`setup:${node.kind}:${(value as { marker: string }).marker}`)
+              }
+            },
           },
-        },
-        {
-          name: 'stop',
-          direction: 'teardown',
-          layers: ['store'],
-          run: (node) => {
-            if (node.name === 'database') {
-              seen.push(`stop:${node.kind}`)
-            }
+          {
+            name: 'stop',
+            direction: 'teardown',
+            layers: ['store'],
+            run: (node) => {
+              if (node.name === 'database') {
+                seen.push(`stop:${node.kind}`)
+              }
+            },
           },
-        },
-      ],
+        ],
+      },
+      config: {
+        app: identity,
+      },
     })
 
     const ts = await createTestServer(server)

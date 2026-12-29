@@ -2,5 +2,5 @@
 export * from './use-debounced-callback/index.js'
 export * from './use-copy-to-clipboard/index.js'
 export * from './use-loading/index.js'
-export * from './use-mobile/index.js'
+export * from './use-is-mobile/index.js'
 export * from './use-offline/index.js'

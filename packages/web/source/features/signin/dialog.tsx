@@ -15,22 +15,22 @@ import { Button } from '../../ui/button.js'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../../ui/tooltip.js'
 import { openExternal } from '../../core/builtin/platform/host.js'
 import { useServiceState } from '../../core/builtin/state/use-service-state.js'
-import { useTranslate, type Translate } from '../../core/builtin/i18n/use-translate.js'
+import { useTranslate, type Translator } from '../../core/builtin/i18n/use-translate.js'
 
 import type {
-  WebAuthService,
-  WebSigninDialogStatus,
-  WebSigninService,
+  AuthService,
+  SigninDialogStatus,
+  SigninService,
 } from '../../core/builtin/auth/index.js'
 
-function requireSignin(auth: WebAuthService): WebSigninService {
+function requireSignin(auth: AuthService): SigninService {
   if (auth.signin === undefined || auth.signin === null) {
     throw new Error('登录组件需要 auth service 配置 signin 能力')
   }
   return auth.signin
 }
 
-function useSigninService(): WebSigninService {
+function useSigninService(): SigninService {
   return requireSignin(useAuth())
 }
 
@@ -142,7 +142,7 @@ const messages = {
 } as const
 
 type SigninMessageKey = keyof typeof messages['zh-CN']
-type SigninTranslate = Translate<SigninMessageKey>
+type SigninTranslate = Translator<SigninMessageKey>
 
 function createDefaultTexts(t: SigninTranslate): Required<SigninDialogTexts> {
   return {
@@ -178,8 +178,8 @@ export interface SigninDialogProps {
   texts?: Partial<SigninDialogTexts>
 }
 
-function SigninStateIcon({ status }: { status: WebSigninDialogStatus }): React.ReactElement {
-  const styles: Record<WebSigninDialogStatus, string> = {
+function SigninStateIcon({ status }: { status: SigninDialogStatus }): React.ReactElement {
+  const styles: Record<SigninDialogStatus, string> = {
     idle: 'bg-muted text-muted-foreground',
     opening: 'bg-brand-soft text-brand',
     waiting: 'bg-brand-soft text-brand',

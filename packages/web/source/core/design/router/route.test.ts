@@ -4,7 +4,7 @@ import { defineRoute, planRoutes } from './route.js'
 import { defineSearch, searchField } from './search.js'
 import { defineService, defineStore } from '../unit/define.js'
 
-import type { DefaultSearch, RouteParams, RouteSearchOf, WebAppRoute } from './route.js'
+import type { SearchRecord, RouteParams, RouteSearchOf, AppRoute } from './route.js'
 import type { ReactNode } from 'react'
 
 function expectType<T>(value: T): void { void value }
@@ -39,7 +39,7 @@ describe('defineRoute 形状', () => {
     expect(group.component).toBeUndefined()
     expect(Object.isFrozen(group)).toBe(true)
     expect(Object.isFrozen(group.children)).toBe(true)
-    expectType<readonly WebAppRoute[]>(group.children)
+    expectType<readonly AppRoute[]>(group.children)
   })
 
   it('带 children 的页面节点就是布局，组件会收到 children', () => {
@@ -106,7 +106,7 @@ describe('defineRoute 组件 props 推导', () => {
       path: '/plain',
       title: '普通',
       component: ({ search, data }) => {
-        expectType<DefaultSearch>(search)
+        expectType<SearchRecord>(search)
         expectType<undefined>(data)
         return null
       },
@@ -162,7 +162,7 @@ describe('defineRoute 校验', () => {
     expect(() => defineRoute({ path: '/x', title: 'X', component: Page, loader: { uses: 'bad', load: () => null } } as never))
       .toThrow('loader.uses 必须是数组')
     expect(() => defineRoute({ path: '/x', title: 'X', component: Page, search: {} } as never))
-      .toThrow('search 必须是 WebSearchSchema')
+      .toThrow('search 必须是 SearchSchema')
     expect(() => defineRoute({ path: '/x', title: 'X', component: Page, meta: [] } as never))
       .toThrow('meta 必须是对象')
   })

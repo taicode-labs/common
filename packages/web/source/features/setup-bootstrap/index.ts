@@ -1,7 +1,7 @@
-export { BootstrapSetupPage } from './bootstrap-setup-page.js'
+export { SetupBootstrapPage } from './bootstrap-setup-page.js'
 export type {
-  BootstrapSetupPageProps,
-  BootstrapSetupValues,
+  SetupBootstrapPageProps,
+  SetupBootstrapValues,
 } from './bootstrap-setup-page.js'
 
 export { SetupBootstrapLayout } from './layout.js'
@@ -20,4 +20,4 @@ export type {
   SetupBootstrapTextFieldProps,
 } from './fields.js'
 
-export type { BootstrapSetupTexts } from './messages.js'
+export type { SetupBootstrapTexts } from './messages.js'

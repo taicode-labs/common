@@ -70,11 +70,16 @@ export const sendEmailRoute = defineRouter({
 })
 
 export const server = defineServer({
-  app: { service: 'mailer', title: 'Mailer', version: '1.0.0' },
-  stores: [redisStore],
-  clients: [emailProvider],
-  services: [mailService, emailConsumer],
-  routes: [sendEmailRoute],
+  layers: {
+    stores: [redisStore],
+    configs: [],
+    clients: [emailProvider],
+    services: [mailService, emailConsumer],
+    routes: [sendEmailRoute],
+  },
+  config: {
+    app: { service: 'mailer', title: 'Mailer', version: '1.0.0' },
+  },
 })
 ```
 

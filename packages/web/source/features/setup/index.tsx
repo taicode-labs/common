@@ -8,4 +8,4 @@ export { useSetupCheck } from './use-setup-check.js'
 export type { SetupCheckStatus, UseSetupCheckOptions, UseSetupCheckResult } from './use-setup-check.js'
 
 export { describeSetupIssue } from './issue-text.js'
-export type { SetupTranslate } from './issue-text.js'
+export type { SetupTranslator } from './issue-text.js'

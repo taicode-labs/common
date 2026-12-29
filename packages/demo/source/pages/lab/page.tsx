@@ -4,7 +4,7 @@ import { labLeafPath, labRoutePath } from './model.js'
 
 import type { DemoApp } from '../../app.js'
 import type { LabLeafData, LabLeafPath, LabLeafParams, LabLeafSearch, LabPath, LabProbeData } from './model.js'
-import type { DefaultSearch, WebRouteComponentProps } from '@taicode/common-web/core'
+import type { SearchRecord, RouteComponentProps } from '@taicode/common-web/core'
 import type { ReactElement, ReactNode } from 'react'
 
 function timeOf(value: number): string {
@@ -31,7 +31,7 @@ export function LabPage({
   params,
   data,
   children,
-}: WebRouteComponentProps<LabPath, DefaultSearch, LabProbeData>): ReactElement {
+}: RouteComponentProps<LabPath, SearchRecord, LabProbeData>): ReactElement {
   const core = useCore<DemoApp>()
   const live = useServiceState(core.services.labReady)
   const stats = useServiceState(core.services.todosStats)
@@ -261,7 +261,7 @@ export function LabLeafPage({
   params,
   search,
   data,
-}: WebRouteComponentProps<LabLeafPath, LabLeafSearch, LabLeafData>): ReactElement {
+}: RouteComponentProps<LabLeafPath, LabLeafSearch, LabLeafData>): ReactElement {
   const match = useRouteMatch()
   const path = useRoutePath()
   const scope = match?.path.split('/')[2]
@@ -289,7 +289,7 @@ export function LabLeafPage({
               <dd>{'scope' in params ? String((params as unknown as Record<string, unknown>).scope) : '拿不到，类型里也没有'}</dd>
             </div>
           </dl>
-          <p className="muted">WebRouteComponentProps.params 只含本节点自己的参数。</p>
+          <p className="muted">RouteComponentProps.params 只含本节点自己的参数。</p>
         </article>
 
         <article className="ref-card">

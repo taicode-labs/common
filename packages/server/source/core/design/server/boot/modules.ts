@@ -1,6 +1,6 @@
-import { planModules, runModules } from '@taicode/common-base/module'
+import { planModules, runModules } from '@taicode/common-base/internal/module'
 
-import { auth } from '../../../builtin/auth/index.js'
+import { defaultAuthService } from '../../../builtin/auth/index.js'
 import { createAuthPlugin } from '../../../builtin/auth/plugin.js'
 import { withFailureUnit } from '../../../builtin/logging/stage.js'
 import { createRateLimitPlugin, rateLimit } from '../../../builtin/rate-limit/index.js'
@@ -10,17 +10,19 @@ import { resolveSeedOrder } from '../../unit/store-seed.js'
 import { getModuleDefinition } from '../../unit/define.js'
 import { createConfigAccess, createConfigRefreshChannel, provideConfig, registerConfigRefresh, scheduleConfigRefresh } from '../../config/index.js'
 import { serverLayers } from './layers.js'
+import { authServiceOf } from '../auth.js'
 
 import type { ConfigAccess, ConfigRefreshChannel } from '../../config/index.js'
 import type { ConfigEnv } from '../../env/index.js'
-import type { CapabilityUnit, ModuleKind, ModuleUnit } from '../../unit/define.js'
+import type { CapabilityUnit, ModuleKind, ModuleUnit, ServiceUnit } from '../../unit/define.js'
 import type { AnyRouter, CompiledViews, HttpMethod, RouterAccess } from '../../router.js'
 import type { AppInstance, AppEnv, LoggerLike } from '../../unit/types.js'
 import type { AnyPlugin, PluginContext, ServerDefinition, ServerLifecyclePhase } from '../define.js'
+import type { AuthService } from '../../../builtin/auth/index.js'
 import type { RateLimitStore } from '../../../builtin/rate-limit/index.js'
 
 import type { FastifyInstance } from 'fastify'
-import type { LifecyclePhase, ModuleNode, ModulePlan } from '@taicode/common-base/module'
+import type { LifecyclePhase, ModuleNode, ModulePlan } from '@taicode/common-base/internal/module'
 
 /**
  * 装配器（设计 §3.2 / §7）——把单元数组变成**一份可运行的实例**。
@@ -30,9 +32,9 @@ import type { LifecyclePhase, ModuleNode, ModulePlan } from '@taicode/common-bas
  *
  * ## 能力单元在装配期被归一成「槽位」
  *
- * `auth` / `rateLimit` 不是普通单元：它们由框架注入（或在服务仓被 `override` 接管），
- * 视图键固定为能力名。归一后的 `LayerSlot` 同时给出**视图键**（`key`）与**实现来源**
- * （`implementedBy`），构造 / 释放 / 日志都只认槽位，不再各自猜 `unit.name`。
+ * `rateLimit` 是可覆盖能力单元；`auth` 由 `config.auth` 在内部编译成固定键的隐藏 service。
+ * 归一后的 `LayerSlot` 同时给出视图键（`key`）与实现来源（`implementedBy`），构造 / 释放 /
+ * 日志都只认槽位，不再各自猜 `unit.name`。
  */
 
 /** 层顺序固定：声明序即依赖序 */
@@ -43,7 +45,7 @@ const CAPABILITY_UNITS: Record<ModuleKind, readonly CapabilityUnit[]> = {
   store: [rateLimit],
   config: [],
   client: [],
-  service: [auth],
+  service: [],
 }
 
 /** 把 `process.env` 直通与框架固定约定值合成装配期快照 */
@@ -209,21 +211,21 @@ function normalizeLayer(kind: ModuleKind, units: readonly ModuleUnit[]): readonl
   return slots
 }
 
-function normalizePlugins(definition: ModuleSlots, configAccess: ConfigAccess<Record<string, unknown>>, stores: Record<string, unknown>): readonly PluginSlot[] {
-  // 内置能力插件拿不到 `uses` 之外的视图：auth 靠 `uses: [auth]` 读实现，rateLimit 的
-  // store 由框架直接注入（插件不能 `uses` store，设计 §4.2 唯一破例）
+function normalizePlugins(definition: ModuleSlots, configAccess: ConfigAccess<Record<string, unknown>>, stores: Record<string, unknown>, authService: ServiceUnit<'auth', AuthService>): readonly PluginSlot[] {
+  // 内置插件拿不到 `uses` 之外的视图：auth 插件只消费内部 auth service，rateLimit 的 store
+  // 由框架直接注入（插件不能 `uses` store，设计 §4.2 唯一破例）。
   const builtin: readonly PluginSlot[] = [
     {
-      plugin: createAuthPlugin(),
+      plugin: createAuthPlugin(authService),
       source: 'builtin',
     },
     {
-      plugin: createRateLimitPlugin({ getStore: () => stores.rateLimit as RateLimitStore, service: definition.app.service }),
+      plugin: createRateLimitPlugin({ getStore: () => stores.rateLimit as RateLimitStore, service: definition.config.app.service }),
       source: 'builtin',
     },
   ]
 
-  return [...builtin, ...(definition.plugins ?? []).map((plugin): PluginSlot => ({ plugin, source: 'user' }))]
+  return [...builtin, ...(definition.layers.plugins ?? []).map((plugin): PluginSlot => ({ plugin, source: 'user' }))]
 }
 
 /**
@@ -290,7 +292,7 @@ function createDependencyResolver(nodes: readonly SlotNode[]): (reference: Modul
 /**
  * 校验并归一化定义图：**失败点越早越好**。
  *
- * 单元图交给 `@taicode/common-base/module` 内核：层间规则、同层声明序、目标存在性与释放顺序
+ * 单元图交给 `@taicode/common-base/internal/module` 内核：层间规则、同层声明序、目标存在性与释放顺序
  * 都从 `serverLayers` 这一份策略推出，装配器不再自己维护第二张表。这里只兜底内核管不到的：
  *
  * 1. 覆盖单元不能作为 `uses` 目标（它不产生视图键）；
@@ -333,7 +335,7 @@ export function validateDefinition(definition: ModuleSlots, normalized: Normaliz
     }
   }
 
-  resolveSeedOrder(definition)
+  resolveSeedOrder(definition.layers)
 
   return plan
 }
@@ -349,15 +351,16 @@ export function createUnitRegistry<Env>(server: UnitSource, env: AppEnv<Env>, lo
   const configs: Record<string, unknown> = {}
   const clients: Record<string, unknown> = {}
   const services: Record<string, unknown> = {}
+  const authService = authServiceOf(definition.config.auth) ?? defaultAuthService
 
   const normalized: NormalizedDefinition = {
     layers: {
-      store: normalizeLayer('store', definition.stores),
-      config: normalizeLayer('config', definition.configs),
-      client: normalizeLayer('client', definition.clients ?? []),
-      service: normalizeLayer('service', definition.services),
+      store: normalizeLayer('store', definition.layers.stores),
+      config: normalizeLayer('config', definition.layers.configs),
+      client: normalizeLayer('client', definition.layers.clients ?? []),
+      service: normalizeLayer('service', [...definition.layers.services, authService]),
     },
-    plugins: normalizePlugins(definition, configAccess, stores),
+    plugins: normalizePlugins(definition, configAccess, stores, authService),
   }
 
   const plan = validateDefinition(definition, normalized)
@@ -368,11 +371,11 @@ export function createUnitRegistry<Env>(server: UnitSource, env: AppEnv<Env>, lo
     definition,
     layers: normalized.layers,
     plan,
-    lifecycles: definition.lifecycles ?? [],
+    lifecycles: definition.layers.lifecycles ?? [],
     plugins: normalized.plugins,
     env,
     log,
-    service: definition.app.service,
+    service: definition.config.app.service,
     stores,
     configs,
     clients,
@@ -400,14 +403,14 @@ export function createUnitRegistry<Env>(server: UnitSource, env: AppEnv<Env>, lo
   // `service` / `env` 由 logger base 提供，这里不重复传
   log.info(
     {
-      version: definition.app.version,
+      version: definition.config.app.version,
       stage: 'structure',
       stores: describeLayer(normalized.layers.store),
       configs: describeLayer(normalized.layers.config),
       clients: describeLayer(normalized.layers.client),
       services: describeLayer(normalized.layers.service),
       plugins: normalized.plugins.map((slot) => ({ name: getPluginDefinition(slot.plugin).name, source: slot.source })),
-      routes: definition.routes.map((router) => ({
+      routes: definition.layers.routes.map((router) => ({
         method: router.definition.method,
         path: router.definition.path,
         operationId: router.definition.operationId,
@@ -426,9 +429,8 @@ export function createUnitRegistry<Env>(server: UnitSource, env: AppEnv<Env>, lo
  * `rateLimit` 的默认实现是进程内存储，标签写成 `default/memory`；被接管时就是接管单元名。
  */
 export function describeCapabilities(registry: UnitRegistry): Record<string, string> {
-  const auth = registry.layers.service.find((slot) => slot.capability === 'auth')?.implementedBy ?? 'default'
   const rateLimit = registry.layers.store.find((slot) => slot.capability === 'rateLimit')?.implementedBy ?? 'default'
-  return { auth, rateLimit: rateLimit === 'default' ? 'default/memory' : rateLimit }
+  return { auth: registry.definition.config.auth === undefined ? 'default' : 'config.auth', rateLimit: rateLimit === 'default' ? 'default/memory' : rateLimit }
 }
 
 function describeLayer(slots: readonly LayerSlot[]): readonly Record<string, unknown>[] {

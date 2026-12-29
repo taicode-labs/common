@@ -6,7 +6,7 @@ export type {
   FlowQueueOptions,
   FlowQueueProcessor,
   FlowQueueRetryStrategy,
-  FlowQueueRetryConfig,
-  FlowQueueDelayConfig,
-  FlowQueueOnGenerate
+  FlowQueueRetryOptions,
+  FlowQueueDelayOptions,
+  FlowQueueGenerateListener
 } from './flow-queue.js'

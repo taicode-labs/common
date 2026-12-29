@@ -1,4 +1,4 @@
-import { defineLayerPolicy } from '@taicode/common-base/module'
+import { defineLayerPolicy } from '@taicode/common-base/internal/module'
 
 /**
  * web 的分层策略：**层顺序即依赖顺序**。
@@ -29,7 +29,7 @@ import { defineLayerPolicy } from '@taicode/common-base/module'
  * `fetch` 是 `platform.fetch` 的快捷输入，只给 client 层：client 是业务的请求边界，
  * 生成 SDK / 第三方 client 一律用它构造，避免回落到 `globalThis.fetch`。
  */
-export const webLayers = defineLayerPolicy({
+export const layers = defineLayerPolicy({
   store: { uses: [], inputs: ['env', 'platform'] },
   client: { uses: ['store'], inputs: ['env', 'toaster', 'platform', 'fetch'] },
   service: { uses: ['store', 'client', 'service'], inputs: ['env', 'toaster', 'platform'] },
@@ -37,4 +37,4 @@ export const webLayers = defineLayerPolicy({
   'react:app': { uses: ['react:router', 'service'], inputs: [] },
 })
 
-export type WebLayer = keyof typeof webLayers
+export type AppLayer = keyof typeof layers

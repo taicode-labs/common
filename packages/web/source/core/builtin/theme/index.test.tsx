@@ -1,14 +1,14 @@
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { WebThemeProvider, useTheme } from './index.js'
+import { ThemeProvider, useTheme } from './index.js'
 
-import type { WebThemeConfig } from './index.js'
+import type { ThemeConfig } from './index.js'
 import type { ReactNode } from 'react'
 
-function wrapperOf(config?: WebThemeConfig) {
+function wrapperOf(config?: ThemeConfig) {
   return function Wrapper({ children }: { readonly children: ReactNode }): ReactNode {
-    return <WebThemeProvider config={config}>{children}</WebThemeProvider>
+    return <ThemeProvider config={config}>{children}</ThemeProvider>
   }
 }
 
@@ -22,7 +22,7 @@ afterEach(() => {
   window.localStorage.clear()
 })
 
-describe('WebThemeProvider', () => {
+describe('ThemeProvider', () => {
   it('system 主题解析成实际主题并写到 <html>', () => {
     const { result } = renderHook(() => useTheme(), { wrapper: wrapperOf({ storageKey: 'theme-test-system' }) })
 

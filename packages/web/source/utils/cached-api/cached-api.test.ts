@@ -1,13 +1,13 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { CacheApi } from './cache-api.js'
+import { CachedApi } from './cached-api.js'
 
-describe('CacheApi', () => {
+describe('CachedApi', () => {
   let mockApiFunc: ReturnType<typeof vi.fn<(param: string, ...rest: unknown[]) => Promise<unknown>>>
-  let cacheApi: CacheApi<[string, ...unknown[]], unknown>
+  let cacheApi: CachedApi<[string, ...unknown[]], unknown>
 
   beforeEach(() => {
     mockApiFunc = vi.fn()
-    cacheApi = new CacheApi(mockApiFunc)
+    cacheApi = new CachedApi(mockApiFunc)
   })
 
   afterEach(() => {
@@ -15,8 +15,8 @@ describe('CacheApi', () => {
   })
 
   describe('构造函数', () => {
-    it('应该正确初始化 CacheApi 实例', () => {
-      expect(cacheApi).toBeInstanceOf(CacheApi)
+    it('应该正确初始化 CachedApi 实例', () => {
+      expect(cacheApi).toBeInstanceOf(CachedApi)
       expect(cacheApi.value).toBeUndefined()
     })
 
@@ -231,8 +231,8 @@ describe('CacheApi', () => {
       const complexMockFunc = vi.fn<(param: typeof complexParam) => Promise<string>>()
       complexMockFunc.mockResolvedValue('complex-result')
 
-      // 创建一个接受复杂参数的 CacheApi
-      const complexCacheApi = new CacheApi<[typeof complexParam], string>(complexMockFunc)
+      // 创建一个接受复杂参数的 CachedApi
+      const complexCacheApi = new CachedApi<[typeof complexParam], string>(complexMockFunc)
 
       const result = await complexCacheApi.call(complexParam)
       expect(result).toBe('complex-result')
@@ -240,7 +240,7 @@ describe('CacheApi', () => {
     })
 
     it('should handle no parameters', async () => {
-      const noParamApi = new CacheApi<[], string>(() => Promise.resolve('no-param-result'))
+      const noParamApi = new CachedApi<[], string>(() => Promise.resolve('no-param-result'))
 
       const result = await noParamApi.call()
       expect(result).toBe('no-param-result')
@@ -272,7 +272,7 @@ describe('CacheApi', () => {
       // 这个测试主要是在编译时进行类型检查
       // 如果类型不匹配，TypeScript 编译器会报错
 
-      const typedApi = new CacheApi<[string, number, boolean], { result: string }>((str, num, bool) => {
+      const typedApi = new CachedApi<[string, number, boolean], { result: string }>((str, num, bool) => {
         return Promise.resolve({ result: `${str}-${num}-${bool}` })
       })
 
@@ -527,7 +527,7 @@ describe('CacheApi', () => {
       const complexMockFunc = vi.fn<(param: typeof complexParam) => Promise<string>>()
       complexMockFunc.mockResolvedValue('complex-result')
 
-      const complexCacheApi = new CacheApi<[typeof complexParam], string>(complexMockFunc)
+      const complexCacheApi = new CachedApi<[typeof complexParam], string>(complexMockFunc)
 
       await complexCacheApi.call(complexParam)
       await complexCacheApi.refresh()
@@ -540,7 +540,7 @@ describe('CacheApi', () => {
       const noParamMockFunc = vi.fn<() => Promise<string>>()
       noParamMockFunc.mockResolvedValue('no-param-result')
 
-      const noParamCacheApi = new CacheApi<[], string>(noParamMockFunc)
+      const noParamCacheApi = new CachedApi<[], string>(noParamMockFunc)
 
       await noParamCacheApi.call()
       await noParamCacheApi.refresh()

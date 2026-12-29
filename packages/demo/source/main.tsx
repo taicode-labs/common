@@ -1,4 +1,4 @@
-import { mountWebApp } from '@taicode/common-web/core'
+import { browserPlatform, mountApp } from '@taicode/common-web/core'
 
 import { app } from './app.js'
 import { readEnv } from './env.js'
@@ -14,7 +14,7 @@ function describe(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause)
 }
 
-void mountWebApp(app, { container, env: readEnv() })
+void mountApp(app, browserPlatform, { container, env: readEnv() })
   .then((mount) => {
     console.info('[demo] 模块装配完成')
 

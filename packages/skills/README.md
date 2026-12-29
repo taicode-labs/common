@@ -5,7 +5,7 @@
 ## 当前 Skills
 
 - [`server-development`](./skills/server-development/)：`defineServer`、单元与生命周期、数据库设计、网关与韧性、OpenAPI、权限、后端测试和交付。
-- [`web-development`](./skills/web-development/)：`defineWeb` 模块内核、路由与 search、状态、认证权限、视觉语言、API client 和浏览器验收。
+- [`web-development`](./skills/web-development/)：`defineApp` 模块内核、路由与 search、状态、认证权限、视觉语言、API client 和浏览器验收。
 - [`common-development`](./skills/common-development/)：包职责、依赖归属、定义与契约边界、公共抽象晋升、跨项目架构决策，以及经验复盘和 Skill 维护流程。
 - [`deployment-development`](./skills/deployment-development/)：制品、运行时、健康检查、版本阶段与迁移、发布授权和回滚设计。
 

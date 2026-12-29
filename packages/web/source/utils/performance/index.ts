@@ -14,7 +14,7 @@ export interface PerformanceMetrics {
 /**
  * 性能监控配置
  */
-export interface PerformanceMonitorConfig {
+export interface PerformanceMonitorOptions {
   /**
    * 是否启用性能监控
    */
@@ -36,7 +36,7 @@ export interface PerformanceMonitorConfig {
 /**
  * 默认配置
  */
-const defaultConfig: PerformanceMonitorConfig = {
+const defaultConfig: PerformanceMonitorOptions = {
   enabled: true,
   logToConsole: true,
 }
@@ -45,11 +45,11 @@ const defaultConfig: PerformanceMonitorConfig = {
  * 性能监控器类
  */
 export class PerformanceMonitor {
-  private config: PerformanceMonitorConfig
+  private config: PerformanceMonitorOptions
   private metrics: PerformanceMetrics = {}
   private isInitialized = false
 
-  constructor(config?: Partial<PerformanceMonitorConfig>) {
+  constructor(config?: Partial<PerformanceMonitorOptions>) {
     this.config = { ...defaultConfig, ...config }
   }
 
@@ -176,7 +176,7 @@ let monitorInstance: PerformanceMonitor | null = null
 /**
  * 获取性能监控器单例
  */
-export function getPerformanceMonitor(config?: Partial<PerformanceMonitorConfig>): PerformanceMonitor {
+export function getPerformanceMonitor(config?: Partial<PerformanceMonitorOptions>): PerformanceMonitor {
   if (!monitorInstance) {
     monitorInstance = new PerformanceMonitor(config)
   }
@@ -186,7 +186,7 @@ export function getPerformanceMonitor(config?: Partial<PerformanceMonitorConfig>
 /**
  * 初始化性能监控（便捷函数）
  */
-export function initPerformanceMonitoring(config?: Partial<PerformanceMonitorConfig>): void {
+export function initPerformanceMonitoring(config?: Partial<PerformanceMonitorOptions>): void {
   const monitor = getPerformanceMonitor(config)
   monitor.init()
 }

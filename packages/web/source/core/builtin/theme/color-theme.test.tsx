@@ -2,39 +2,39 @@ import { act, renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import {
-  DEFAULT_WEB_COLOR_THEME,
-  WEB_COLOR_THEME_ATTRIBUTE,
-  WebColorThemeProvider,
+  DEFAULT_COLOR_THEME,
+  COLOR_THEME_ATTRIBUTE,
+  ColorThemeProvider,
   useColorTheme,
 } from './color-theme.js'
 
-import type { WebColorThemeConfig } from './color-theme.js'
+import type { ColorThemeConfig } from './color-theme.js'
 import type { ReactNode } from 'react'
 
 interface WrapperProps {
   readonly children: ReactNode
 }
 
-function wrapperOf(config?: WebColorThemeConfig) {
+function wrapperOf(config?: ColorThemeConfig) {
   return function Wrapper(props: WrapperProps): ReactNode {
     const { children } = props
-    return <WebColorThemeProvider config={config}>{children}</WebColorThemeProvider>
+    return <ColorThemeProvider config={config}>{children}</ColorThemeProvider>
   }
 }
 
 afterEach(() => {
-  document.documentElement.removeAttribute(WEB_COLOR_THEME_ATTRIBUTE)
+  document.documentElement.removeAttribute(COLOR_THEME_ATTRIBUTE)
   window.localStorage.clear()
 })
 
-describe('WebColorThemeProvider', () => {
+describe('ColorThemeProvider', () => {
   it('applies the default palette and syncs the root attribute', () => {
     const { result } = renderHook(() => useColorTheme(), {
       wrapper: wrapperOf({ storageKey: 'color-theme-test-default' }),
     })
 
-    expect(result.current.colorTheme).toBe(DEFAULT_WEB_COLOR_THEME)
-    expect(document.documentElement.getAttribute(WEB_COLOR_THEME_ATTRIBUTE)).toBe(DEFAULT_WEB_COLOR_THEME)
+    expect(result.current.colorTheme).toBe(DEFAULT_COLOR_THEME)
+    expect(document.documentElement.getAttribute(COLOR_THEME_ATTRIBUTE)).toBe(DEFAULT_COLOR_THEME)
   })
 
   it('persists the selected palette', () => {
@@ -44,7 +44,7 @@ describe('WebColorThemeProvider', () => {
 
     act(() => { result.current.setColorTheme('cloudflare') })
     expect(result.current.colorTheme).toBe('cloudflare')
-    expect(document.documentElement.getAttribute(WEB_COLOR_THEME_ATTRIBUTE)).toBe('cloudflare')
+    expect(document.documentElement.getAttribute(COLOR_THEME_ATTRIBUTE)).toBe('cloudflare')
     expect(window.localStorage.getItem('color-theme-test-persist')).toBe('cloudflare')
   })
 
@@ -59,7 +59,7 @@ describe('WebColorThemeProvider', () => {
     const invalid = renderHook(() => useColorTheme(), {
       wrapper: wrapperOf({ storageKey: 'color-theme-test-invalid' }),
     })
-    expect(invalid.result.current.colorTheme).toBe(DEFAULT_WEB_COLOR_THEME)
+    expect(invalid.result.current.colorTheme).toBe(DEFAULT_COLOR_THEME)
   })
 
   it('resets to the configured default and removes the stored value', () => {
@@ -70,7 +70,7 @@ describe('WebColorThemeProvider', () => {
 
     act(() => { result.current.resetColorTheme() })
     expect(result.current.colorTheme).toBe('neutral')
-    expect(document.documentElement.getAttribute(WEB_COLOR_THEME_ATTRIBUTE)).toBe('neutral')
+    expect(document.documentElement.getAttribute(COLOR_THEME_ATTRIBUTE)).toBe('neutral')
     expect(window.localStorage.getItem('color-theme-test-reset')).toBeNull()
   })
 

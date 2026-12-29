@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-import { created, defineRouter } from '../../output/index.js'
+import { defineRouter } from '../../output/index.js'
 
 import { todoService } from './service.ts'
 
@@ -58,7 +58,7 @@ export const createTodoRoute = defineRouter({
   operationId: 'createTodo',
   summary: '创建待办（201）',
   tags: ['todos'],
-  // 角色只写 key：元数据在 defineServer({ roles }) 里声明一次
+  // 角色只写 key：元数据在 defineServer({ config: { roles } }) 里声明一次
   access: { roles: ['todo-demo/user'] },
   uses: [todoService] as const,
   request: {
@@ -66,7 +66,7 @@ export const createTodoRoute = defineRouter({
     body: z.object({ title: z.string().max(80) }),
   },
   response: todoSchema,
-  handler: (request, ctx) => created(ctx.services.todo.add(request.body.title)),
+  handler: (request, ctx) => ctx.services.todo.add(request.body.title),
 })
 
 export const completeTodoRoute = defineRouter({

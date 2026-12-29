@@ -1,9 +1,9 @@
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { WebI18nProvider, defineI18n, useI18n } from './index.js'
+import { I18nProvider, useI18n } from './index.js'
 
-import type { WebI18nConfig, WebI18nKeys } from './index.js'
+import type { I18nConfig, I18nKeys } from './index.js'
 import type { ReactNode } from 'react'
 
 const english = {
@@ -11,13 +11,13 @@ const english = {
   onlyEnglish: 'English only',
 } as const
 
-function wrapperOf(config?: WebI18nConfig) {
+function wrapperOf(config?: I18nConfig) {
   return function Wrapper({ children }: { readonly children: ReactNode }): ReactNode {
-    return <WebI18nProvider config={config}>{children}</WebI18nProvider>
+    return <I18nProvider config={config}>{children}</I18nProvider>
   }
 }
 
-const config: WebI18nConfig = {
+const config: I18nConfig = {
   defaultLocale: 'zh-CN',
   storageKey: 'locale-test',
   locales: {
@@ -30,7 +30,7 @@ afterEach(() => {
   document.documentElement.lang = ''
 })
 
-describe('WebI18nProvider', () => {
+describe('I18nProvider', () => {
   it('默认语言直接用 t 的兜底文案，并替换 {name}', () => {
     const { result } = renderHook(() => useI18n(), { wrapper: wrapperOf(config) })
 
@@ -132,14 +132,14 @@ describe('WebI18nProvider', () => {
   })
 })
 
-describe('defineI18n 类型推断', () => {
+describe('i18n 配置类型推断', () => {
   it('t 的 key 来自英文语言包', () => {
-    const i18n = defineI18n<typeof english>({
+    const i18n = {
       defaultLocale: 'zh-CN',
       locales: { en: async () => english },
-    })
+    } satisfies I18nConfig
     expect(i18n).toBeDefined()
-    type Keys = WebI18nKeys<typeof i18n>
+    type Keys = I18nKeys<typeof i18n>
 
     const valid: Keys = 'greet'
     // @ts-expect-error 不在英文语言包里的 key

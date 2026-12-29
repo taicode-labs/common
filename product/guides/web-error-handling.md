@@ -2,7 +2,7 @@
 
 > 对应规范：[`web-module-kernel.md`](../specs/web-module-kernel.md) 的“标准错误运行时”和“标准操作边界”。
 >
-> 本文只演示当前 API，不保留旧 `defineWeb({ onError })` 写法。
+> 本文只演示当前 API，不保留旧 `defineApp({ onError })` 写法。
 
 ## 1. 责任边界
 
@@ -53,11 +53,9 @@ export type AppErrorCode =
 目录只被框架读取，不会把错误转换成新对象。
 
 ```ts
-import { defineErrorCatalog } from '@taicode/common-web/core'
+import type { ErrorCatalog } from '@taicode/common-web/core'
 
-import type { AppErrorCode } from './errors.js'
-
-export const appErrorCatalog = defineErrorCatalog<AppErrorCode>({
+export const appErrorCatalog = {
   default: {
     'zh-CN': '请求失败，请稍后重试',
     'en-US': 'The request failed. Please try again.',
@@ -99,7 +97,7 @@ export const appErrorCatalog = defineErrorCatalog<AppErrorCode>({
       },
     },
   },
-})
+} satisfies ErrorCatalog
 ```
 
 ## 3. 在应用组合根配置 policy
@@ -108,7 +106,7 @@ policy 只写跨页面例外，不要把每个错误码都写成 `if`。
 
 ```ts
 import { SystemError, UserError } from '@taicode/common-base'
-import { browserPlatform, defineWeb } from '@taicode/common-web/core'
+import { defineApp } from '@taicode/common-web/core'
 import { isHttpError } from '@taicode/common-web/utils/http-error'
 
 import { account, session } from './services.js'
@@ -116,36 +114,40 @@ import { routes } from './routes.js'
 import { i18n } from './i18n.js'
 import { appErrorCatalog } from './errors.js'
 
-export const app = defineWeb(browserPlatform, {
-  services: [account, session],
-  routes,
-  i18n,
-  errors: {
-    catalog: appErrorCatalog,
-    policy: ({ error, source }) => {
-      // SSR 宿主读取 handle.errorStatus；浏览器不消费这个状态码。
-      if (source === 'startup' && SystemError.is(error)) {
-        return { type: 'status', status: 503 }
-      }
-
-      // 会话失效只声明目标；跳转由内核 runtime 执行。
-      const authFailed = (
-        UserError.is(error)
-        && error.type === 'AUTH_FAILED'
-      ) || (
-        isHttpError(error)
-        && error.code === 'AUTH_FAILED'
-      )
-      if (authFailed) {
-        return {
-          type: 'navigate',
-          path: '/sign-in',
-          options: { replace: true },
+export const app = defineApp({
+  layers: {
+    services: [account, session],
+    routes,
+  },
+  config: {
+    i18n,
+    errors: {
+      catalog: appErrorCatalog,
+      policy: ({ error, source }) => {
+        // SSR 宿主读取 handle.errorStatus；浏览器不消费这个状态码。
+        if (source === 'startup' && SystemError.is(error)) {
+          return { type: 'status', status: 503 }
         }
-      }
 
-      // 返回 void：继续走框架默认消费。
-      // global → 自动 toast；inline / route / silent → 不自动 toast。
+        // 会话失效只声明目标；跳转由内核 runtime 执行。
+        const authFailed = (
+          UserError.is(error)
+          && error.type === 'AUTH_FAILED'
+        ) || (
+          isHttpError(error)
+          && error.code === 'AUTH_FAILED'
+        )
+        if (authFailed) {
+          return {
+            type: 'navigate',
+            path: '/sign-in',
+            options: { replace: true },
+          }
+        }
+
+        // 返回 void：继续走框架默认消费。
+        // global → 自动 toast；inline / route / silent → 不自动 toast。
+      },
     },
   },
 })
@@ -398,9 +400,9 @@ export const userDetailRoute = defineRoute({
 import { ErrorDetails } from '@taicode/common-web/components/error-details'
 import { Button } from '@taicode/common-web/ui'
 
-import type { WebRouteErrorComponent } from '@taicode/common-web/core'
+import type { RouteErrorComponent } from '@taicode/common-web/core'
 
-export const UserDetailError: WebRouteErrorComponent<'/users/:id'> = ({
+export const UserDetailError: RouteErrorComponent<'/users/:id'> = ({
   error,
   reset,
 }) => (
@@ -444,7 +446,7 @@ onClick={() => {
 
 ## 12. 启动失败和 ready 降级
 
-模块 `create` / `init` 失败时，`startWebApp` 仍会拒绝，但 policy 已经收到 `source: 'startup'`：
+模块 `create` / `init` 失败时，`startApp` 仍会拒绝，但 policy 已经收到 `source: 'startup'`：
 
 ```ts
 const profile = defineService({
@@ -514,7 +516,7 @@ if (source === 'startup' && SystemError.is(error)) {
 }
 ```
 
-`status` 写入 `handle.errorStatus`，`renderWeb` 再把它作为返回值交给 SSR 宿主。
+`status` 写入 `handle.errorStatus`，`renderApp` 再把它作为返回值交给 SSR 宿主。
 
 ### 跳转
 
@@ -631,7 +633,7 @@ it('TOO_MANY_REQUESTS 使用目录文案', () => {
 组件测试中验证框架默认 toast：
 
 ```tsx
-const mount = await mountWebApp(app, {
+const mount = await mountApp(app, browserPlatform, {
   container,
   env: {},
 })
@@ -657,4 +659,4 @@ await mount.unmount()
 - [ ] 表单使用 `presentation: 'inline'`，通过 `ErrorDetails` 或 `useErrorText` 展示。
 - [ ] 页面渲染错误由路由 `error` 或内核错误边界展示。
 - [ ] 取消请求保留 `AbortError` 语义，不转成普通错误。
-- [ ] 不再出现 `getErrorMessage`、逐页面错误码翻译或 `defineWeb({ onError })`。
+- [ ] 不再出现 `getErrorMessage`、逐页面错误码翻译或 `defineApp({ onError })`。

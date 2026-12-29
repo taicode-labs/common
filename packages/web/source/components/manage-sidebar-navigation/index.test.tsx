@@ -4,16 +4,16 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { forwardRef } from 'react'
 import type { ReactNode } from 'react'
 
-import { AuthService } from '../../core/builtin/auth/service.js'
+import { DefaultAuthService } from '../../core/builtin/auth/service.js'
 import { browserPlatform } from '../../core/builtin/platform/index.js'
 import { toaster } from '../../core/builtin/toast/index.js'
-import { WebCoreContext } from '../../core/design/router/runtime/context.js'
+import { CoreContext } from '../../core/design/router/runtime/context.js'
 import { SidebarProvider } from '../../ui/sidebar.js'
 import { ManageSidebarNavigation } from './index.js'
 import type { NavigationGroup, NavigationItem } from './index.js'
 import type { NavigationLinkProps } from '../navigation-link/index.js'
 import type { RuntimeCore } from '../../core/design/router/runtime/context.js'
-import type { WebAuthService } from '../../core/builtin/auth/index.js'
+import type { AuthService } from '../../core/builtin/auth/index.js'
 
 const items: readonly NavigationItem[] = [
   { title: '概览', url: '/' },
@@ -27,7 +27,7 @@ const groups: readonly NavigationGroup[] = [
 ]
 
 /** 侧栏原语依赖侧栏上下文，测试里补一层 provider */
-function renderNavigation(node: ReactNode, auth?: WebAuthService) {
+function renderNavigation(node: ReactNode, auth?: AuthService) {
   const core: RuntimeCore | null = auth === undefined
     ? null
     : {
@@ -40,7 +40,7 @@ function renderNavigation(node: ReactNode, auth?: WebAuthService) {
       }
   const content = core === null
     ? node
-    : <WebCoreContext.Provider value={core}>{node}</WebCoreContext.Provider>
+    : <CoreContext.Provider value={core}>{node}</CoreContext.Provider>
   return render(<SidebarProvider>{content}</SidebarProvider>)
 }
 
@@ -114,7 +114,7 @@ describe('ManageSidebarNavigation', () => {
   })
 
   it('配置 auth 后按 access 自动过滤菜单', async () => {
-    const auth = new AuthService({
+    const auth = new DefaultAuthService({
       loader: async () => ({
         user: { id: 'user-1' },
         permissions: [
