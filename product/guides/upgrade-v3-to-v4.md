@@ -530,10 +530,13 @@ export const requestTiming = definePlugin({
 4.x 中 auth 是应用级配置，rateLimit 仍是可覆盖能力：
 
 ```ts
-export const auth = {
+export const auth = defineAuth({
   uses: [accountClient],
-  create: ({ clients }) => createAuthService(clients.account),
-} satisfies AuthConfig<[typeof accountClient]>
+  provider: {
+    loadSession: ({ clients }) => clients.account.loadSession(),
+    revokeSession: ({ clients }) => clients.account.revokeSession(),
+  },
+})
 
 export const redisRateLimit = defineStore({
   name: 'redisRateLimit',
@@ -923,7 +926,7 @@ if (permissions.allows('notice:sendNotice')) {
 
 - 删除 `AccessControl`、`AccessControlProvider`、`useAccessControl`；
 - 删除独立的权限 service 和 `Can` 组件；
-- auth 必须写成独立导出的 `AuthConfig` 对象，由 `defineApp({ modules: { auth } })` 登记；不要写进 `modules.services`；
+- auth 必须写成独立导出的 `defineAuth({ uses?, provider })` 配置，由 `defineApp({ modules: { auth } })` 登记；不要写进 `modules.services`；
 - 路由守卫、菜单和按钮都使用同一个 `Access` 表达式；
 - 管理入口使用 `auth.hasManagePermission`，不要在业务里重新拼一套判断；
 - 前端权限只负责界面可用性，服务端仍然必须拦截。
@@ -971,7 +974,7 @@ if (permissions.allows('notice:sendNotice')) {
 | `components` | `ui` / `components` / `features` | 按职责拆分 |
 | `components/can` | `core` 的 `PermissionGuard` | 改权限表达式 |
 | `services/service` | `core` 的 `defineApp` / `defineService` | 删除 Provider 和注册表 |
-| `services/access-control` | `core` 的 auth hooks | 使用 `AuthConfig` 并登记到 `modules.auth` |
+| `services/access-control` | `core` 的 auth hooks | 使用 `defineAuth` 并登记到 `modules.auth` |
 | `hooks/use-observer` | `core` 的 `useServiceState` | service 实现订阅契约 |
 | `services/cache-api` | `utils/cached-api` | 改路径 |
 | `services/side-cache` | `utils/side-cache` | 改路径 |
@@ -1127,7 +1130,7 @@ interface StateSource<State> {
 - [ ] service 实现可订阅状态契约；
 - [ ] 页面通过 `useCore` 和 `useServiceState` 获取数据；
 - [ ] 路由使用 `defineRoute`，搜索参数使用 `defineSearch`；
-- [ ] 权限统一到 `modules.auth` 与 `AuthConfig`；
+- [ ] 权限统一到 `modules.auth` 与 `defineAuth({ uses?, provider })`；
 - [ ] 按钮使用 `PermissionGuard` 或 `usePermissions`；
 - [ ] 路由 `access` 与菜单权限使用同一表达式；
 - [ ] 业务没有重复挂 Toaster、主题、i18n、AccessControl Provider；

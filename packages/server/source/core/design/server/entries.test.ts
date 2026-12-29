@@ -98,10 +98,10 @@ function createDemo() {
 
   // 测试里的登录路由需要一份可用的 auth 实现：实现放在独立配置对象中，由 modules.auth 登记
   const demoAuth = {
-    create: () => ({
-      verify: async (payload: AuthVerifyPayload) => ({ user: { id: 'tester' }, token: payload.token }),
+    provider: {
+      verify: async (_ctx, payload: AuthVerifyPayload) => ({ user: { id: 'tester' }, token: payload.token }),
       registerOpenApi: async () => {},
-    }),
+    },
   } satisfies AuthConfig
 
   const userService = defineService({

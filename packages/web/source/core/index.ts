@@ -23,6 +23,7 @@ export type {
   AuthEffect,
   AuthPermission,
   AuthService,
+  AuthSnapshot,
   AuthState,
   Access,
   Operation,
@@ -35,7 +36,6 @@ export type {
   SigninTicket,
 } from './builtin/auth/index.js'
 export {
-  DefaultAuthService,
   createAuthKey,
   PermissionGuard,
   useAuth,
@@ -43,14 +43,9 @@ export {
   usePermissions,
 } from './builtin/auth/index.js'
 export type {
-  AuthSnapshot,
-  AuthSnapshotLoader,
-  AuthSigninOptions,
-  DefaultAuthServiceOptions,
   OptionalPermissions,
   Permissions,
   PermissionGuardProps,
-  SigninApiError,
   UsePermissionsOptions,
   AuthDecision,
 } from './builtin/auth/index.js'
@@ -144,13 +139,8 @@ export type {
 } from './builtin/action/index.js'
 
 export { defineApp } from './design/app/define.js'
-export { createAuthGuard } from './design/app/auth.js'
-export type {
-  AuthConfig,
-  AuthServiceBinding,
-  AuthDeniedContext,
-  AuthDeniedHandler,
-} from './design/app/auth.js'
+export { createAuthGuard, defineAuth } from './design/app/auth.js'
+export type { AuthConfig, AuthProvider } from './design/app/auth.js'
 export { startApp } from './design/app/boot/assemble.js'
 export type {
   App,

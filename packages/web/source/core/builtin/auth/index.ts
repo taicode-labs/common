@@ -45,6 +45,12 @@ export interface AuthPermission extends Operation {
   readonly effect: AuthEffect
 }
 
+/** 一次会话快照：当前用户与接口权限必须来自同一时刻。 */
+export interface AuthSnapshot<User = unknown> {
+  readonly user: User | null
+  readonly permissions: readonly AuthPermission[]
+}
+
 /** 供 `useServiceState` 订阅的只读快照 */
 export interface AuthState<User = unknown> {
   /** 是否已完成过一次加载；匿名结果同样算已就绪 */
@@ -123,6 +129,8 @@ export interface AuthService<User = unknown> extends StateSource<AuthState<User>
   refresh(): Promise<void>
   /** 清空当前用户与权限；登录用户切换或退出时调用 */
   reset(): void
+  /** 撤销远端会话并清空本地快照；由内核统一编排 */
+  signOut(): Promise<void>
   /** 同步判断权限表达式；快照未就绪时只有 `'public'` 为真 */
   allows(access: Access): boolean
   /** 是否拥有任意一个规范化操作键（`service:operationId`） */
@@ -138,19 +146,7 @@ export interface AuthService<User = unknown> extends StateSource<AuthState<User>
 
 export type AuthDecision = 'allowed' | 'unauthenticated' | 'denied'
 
-export { DefaultAuthService, createAuthKey } from './service.js'
-export type {
-  AuthSnapshot,
-  AuthSnapshotLoader,
-  DefaultAuthServiceOptions,
-} from './service.js'
-
-export type {
-  AuthSigninOptions,
-  SigninApi,
-  SigninApiError,
-  SigninServiceOptions,
-} from './signin.js'
+export { createAuthKey } from './service.js'
 
 export { useAuth, useOptionalAuth } from './context.js'
 export { useOptionalPermissions, usePermissions } from './use-permission.js'

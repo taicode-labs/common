@@ -32,8 +32,8 @@ interface AuthState {
 /** auth 实现只作为 config 数据传入，不声明成业务 service。 */
 function createAuthConfig(state: AuthState) {
   return {
-    create: () => ({
-      async verify(payload: AuthVerifyPayload): Promise<AuthVerifyResult> {
+    provider: {
+      async verify(_ctx, payload: AuthVerifyPayload): Promise<AuthVerifyResult> {
         state.calls.push(payload)
         const subject = payload.token ?? payload.apiKey
         if (subject === 'bad') {
@@ -44,10 +44,10 @@ function createAuthConfig(state: AuthState) {
         }
         return { user: { id: `user-${subject}` }, token: `rotated-${subject}` }
       },
-      async registerOpenApi(payload: RegisterOpenApiPayload): Promise<void> {
+      async registerOpenApi(_ctx, payload: RegisterOpenApiPayload): Promise<void> {
         state.registrations.push(payload)
       },
-    }),
+    },
   } satisfies AuthConfig
 }
 
@@ -428,7 +428,7 @@ describe('auth 配置', () => {
   it('service credential 从认证结果写入路由上下文，不能由请求 body 伪造', async () => {
     const server = defineServer({
       modules: { auth: {
-          create: () => ({
+          provider: {
             async verify(): Promise<AuthVerifyResult> {
               return {
                 user: { id: 'service-user' },
@@ -436,7 +436,7 @@ describe('auth 配置', () => {
               }
             },
             async registerOpenApi(): Promise<void> {},
-          }),
+          },
         } satisfies AuthConfig,
         stores: [],
         configs: [],

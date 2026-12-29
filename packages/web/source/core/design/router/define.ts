@@ -129,9 +129,6 @@ export interface RouterOptions {
 
 export interface AuthRuntime {
   readonly service: AuthService
-  readonly preload?: boolean
-  /** 命中内置「需要登录」页时是否自动拉起登录弹窗；默认开启 */
-  readonly autoSignin?: boolean
 }
 
 export interface RouterRuntime {

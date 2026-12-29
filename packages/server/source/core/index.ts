@@ -10,7 +10,8 @@
 // `definePlugin` 产出的插件与单元同一形状（`kind` + `name`），列进 `plugins` 数组即可；
 // 插件的依赖用 `uses` 声明，`ctx` 只出现声明过的单元（与路由同一道边界）。
 export { definePlugin, defineServer } from './design/server/define.js'
-export type { AuthConfig } from './design/server/auth.js'
+export { defineAuth } from './design/server/auth.js'
+export type { AuthConfig, AuthProvider } from './design/server/auth.js'
 export type {
   ModuleSlot,
   PluginContext,
@@ -76,7 +77,6 @@ export type {
   PermissionOpenApiValidationOptions,
 } from './builtin/auth/api-contract.js'
 export type {
-  AuthService,
   ServiceCredential,
   AuthVerifyContext,
   AuthVerifyMetadata,

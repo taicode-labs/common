@@ -4,6 +4,7 @@ import { resolveGuard } from '../router/guard.js'
 import { getModuleDefinition } from '../unit/define.js'
 
 import type { AnyAuthConfig, AuthConfig } from './auth.js'
+import type { AuthService } from '../../builtin/auth/index.js'
 import type { ErrorOptions } from '../../builtin/errors/index.js'
 import type { I18nConfig, I18nKeys } from '../../builtin/i18n/index.js'
 import type { Guard } from '../router/guard.js'
@@ -122,7 +123,8 @@ type DefinitionEnv<
   ? object
   : UnionToIntersection<ModuleEnv<Stores[number] | Clients[number] | Services[number]> | AuthEnvOf<Auth>> & object
 
-type AuthEnvOf<Auth> = Auth extends AuthConfig<infer _Uses, infer Env> ? Env : never
+type AuthEnvOf<Auth> = Auth extends AuthConfig<infer _Uses, infer Env, infer _User> ? Env : never
+type AuthUserOf<Auth> = Auth extends AuthConfig<infer _Uses, infer _Env, infer User> ? User : never
 
 /** `defineApp()` 的产物：不可变、无状态，可被多次装配。 */
 export interface App<
@@ -168,12 +170,8 @@ export type AppClients<App extends AnyApp> = App[typeof APP_CLIENTS]
 export type AppServices<App extends AnyApp> = App[typeof APP_SERVICES]
 export type AppI18n<App extends AnyApp> = App[typeof APP_I18N]
 
-type AuthServiceOf<Auth> = Auth extends { create(...args: infer _Args): infer Result }
-  ? Awaited<Result>
-  : never
-
 /** `typeof app` 的 auth service 实例类型 */
-export type AppAuthService<App extends AnyApp> = AuthServiceOf<App[typeof APP_AUTH]>
+export type AppAuthService<App extends AnyApp> = AuthService<AuthUserOf<App[typeof APP_AUTH]>>
 
 /** `typeof app` 可用的词条 key */
 export type AppI18nKeys<App extends AnyApp> = I18nKeys<AppI18n<App>>

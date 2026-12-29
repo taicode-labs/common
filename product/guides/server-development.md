@@ -17,7 +17,7 @@
 ```
 packages/server/
   server.ts        # export const server = defineServer({ ... })
-  config/auth.ts   # 普通 AuthConfig 配置项
+  services/auth.ts # defineAuth 配置项（uses + provider）
   config/identity.ts
   config/roles.ts
   index.ts         # startServer(server)
@@ -170,7 +170,7 @@ export const createTodoRoute = defineRouter({
 
 | 旧自建实现（notice） | 4.0 公共实现 | 备注 |
 | --- | --- | --- |
-| `plugins/auth.ts`：解析 Bearer/cookie、`request.token`、`getAuthUser()` | 内置 auth 插件 + `ctx.user` / `ctx.token` | 应用在独立配置中声明 `create` 返回 `AuthService`，再登记到 `modules.auth` |
+| `plugins/auth.ts`：解析 Bearer/cookie、`request.token`、`getAuthUser()` | 内置 auth 插件 + `ctx.user` / `ctx.token` | 应用在独立配置中用 `defineAuth({ uses?, provider })` 声明 `verify` / `registerOpenApi`，再登记到 `modules.auth` |
 | 手写 `request.cookies.token`、cookie 名硬编码 | 内置 cookie 插件读 `server.cookieNames` | cookie 名是 config 契约，注册 cookie 时也自动带上 |
 | `reply.setAuthCookie(...)` 手写 | 内置 `reply.setAuthCookie(name, value, opts)` | `domain` 惰性读 `server.domain`，`secure` 按 `ENV` 决定 |
 | `plugins/cors.ts` | 内置 CORS（读 `cors.enabled/origins`） | 配置名必须是 `cors` |
@@ -187,27 +187,25 @@ export const createTodoRoute = defineRouter({
 ## 5. 服务配置：auth
 
 默认 auth 的 `verify` 直接抛 `AUTH_NOT_CONFIGURED`，所以「忘记配置」= 所有受保护路由打不通
-（不会静默放行）。auth 不是 `defineService` 产物，而是普通 `AuthConfig` 配置对象；框架只在
-内部把它编译成隐藏 service。
+（不会静默放行）。auth 不是 `defineService` 产物，而是 `defineAuth` 声明的普通配置对象；
+框架只在内部把它编译成隐藏 service，初始化、生命周期与编排均由内核负责。
 
 ```ts
-// config/auth.ts —— 普通配置项，不是 service 模块
-import type { AuthConfig } from '@taicode/common-server'
+// services/account-auth.ts —— 普通配置项，不是 service 模块
+import { defineAuth } from '@taicode/common-server'
 
-export const accountAuth = {
+export const accountAuth = defineAuth({
   uses: [accountClient] as const,
-  create(ctx) {
-    return {
-      async verify(payload) {
-        // payload: { token?, apiKey?, service, operationId?, resource?, accessControls?, metadata? }
-        // 返回 { user?, token? }；抛 UserError / SystemError 即可，框架负责信封
-      },
-      async registerOpenApi(payload) {
-        // payload: { openapi, roles }；service/version 从 openapi 的 x-service / info.version 读取
-      },
-    }
+  provider: {
+    async verify(ctx, payload) {
+      // payload: { token?, apiKey?, service, operationId?, resource?, accessControls?, metadata? }
+      // 返回 { user?, token? }；抛 UserError / SystemError 即可，框架负责信封
+    },
+    async registerOpenApi(ctx, payload) {
+      // payload: { openapi, roles }；service/version 从 openapi 的 x-service / info.version 读取
+    },
   },
-} satisfies AuthConfig<[typeof accountClient]>
+})
 
 // server.ts —— 组合根只登记配置，不在调用处实现 auth
 export const server = defineServer({
@@ -571,7 +569,7 @@ await writeOpenApi(spec)
 2. **env / store / seeds**：把连接串解析搬进 store，只读 `ctx.env`；`dispose` 断连；初始化数据与清库写进 `defineStoreSeed`。
 3. **配置源改 config 单元**：每个配置段一个单元，名字对齐 core（`server` / `cors`）；删除轮询与订阅。
 4. **外部客户端改 client 单元**：per-call baseUrl，删除单例拦截器。
-5. **auth 配置**：把旧 auth 插件翻译成独立模块导出的 `AuthConfig`，逐条对齐错误映射与文案，再由组合根登记到 `modules.auth`。
+5. **auth 配置**：把旧 auth 插件翻译成独立模块导出的 `defineAuth({ uses?, provider })`，逐条对齐错误映射与文案，再由组合根登记到 `modules.auth`。
 6. **服务改 service 单元**：先用 `create(ctx){ return createOldFactory(ctx.stores.x) }` 包一层，行为零变化；再把跨模块编排从路由搬进 service。
 7. **路由改 `defineRouter`**：按模块迁移，schema 去信封；对照 accessControls 打 `access`。
 8. **删旧装配**：`app.ts`、自建插件（response/openapi/cors/auth）、全局配置、旧 router。

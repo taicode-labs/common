@@ -5,7 +5,6 @@ import { defineApp } from '../app/define.js'
 import { defineService } from '../unit/define.js'
 import { defineGuard } from './guard.js'
 import { mountApp } from '../app/mount.js'
-import { DefaultAuthService } from '../../builtin/auth/index.js'
 import { browserPlatform } from '../../builtin/platform/index.js'
 import { defineRoute } from './route.js'
 
@@ -107,12 +106,12 @@ describe('defineApp guards', () => {
   it('把 modules.auth 的同一实例交给业务守卫', async () => {
     let seenUser: unknown
     const auth = {
-      create: () => new DefaultAuthService({
-        loader: async () => ({
+      provider: {
+        loadSession: async () => ({
           user: { id: 'alice' },
           permissions: [],
         }),
-      }),
+      },
     }
     const readSession = defineGuard({
       run: async ({ auth }) => {

@@ -28,7 +28,7 @@ defineServer({
 
 `manifest` 只放服务稳定声明（身份与角色目录）；`modules` 承载 auth / store / config / client / service 与 plugins / routes，槽位既接受单个模块，也接受有序数组。定义本身不持有宿主或执行期状态。
 
-组合根只做装配，原则是**分散声明、集中组装**：`server.ts` 逐项 import store / config / client / service / plugin / route 模块以及 identity / roles / auth 配置项，再直接填入 `manifest` / `modules`。不就地写 service / client / store / auth 的 `create`，不写 route handler、plugin setup 或业务辅助函数，也不另建 `modules.ts` / `manifest.ts` 或导出整份 `modules` / `manifest` 的聚合模块。实现放独立模块文件；`auth` 的实现独立导出为普通 `AuthConfig` 对象。
+组合根只做装配，原则是**分散声明、集中组装**：`server.ts` 逐项 import store / config / client / service / plugin / route 模块以及 identity / roles / auth 配置项，再直接填入 `manifest` / `modules`。不就地写 service / client / store / auth 的 `create`，不写 route handler、plugin setup 或业务辅助函数，也不另建 `modules.ts` / `manifest.ts` 或导出整份 `modules` / `manifest` 的聚合模块。实现放独立模块文件；`auth` 的实现独立导出为 `defineAuth({ uses?, provider })` 配置。
 
 | 入口 | 用途 | 必须保持的边界 |
 | --- | --- | --- |
@@ -128,7 +128,7 @@ store 的 `seeds` 是初始化数据和测试基线的唯一来源，不把业�
 
 框架固定认证与限流的调用点和语义，业务服务提供可替换实现：
 
-- 鉴权写成独立模块导出的 `AuthConfig`（`uses` / `create` / `init` / `dispose`），由 `defineServer({ modules: { auth } })` 登记；框架内部编译成隐藏 service。默认实现必须 fail closed，不能静默放行。
+- 鉴权写成独立模块导出的 `defineAuth({ uses?, provider })`，provider 只提供 `verify` / 可选 `registerOpenApi`，由 `defineServer({ modules: { auth } })` 登记；框架内部编译成隐藏 service 并负责生命周期。默认实现必须 fail closed，不能静默放行。
 - 分布式限流使用 `override` 提供可替换的 `RateLimitStore`；默认进程内实现只适合单副本或明确接受近似限流的场景。
 - 操作权限的唯一声明面是路由 `access`，经 schema 编译到 OpenAPI；角色元数据在 `defineServer({ manifest: { roles } })` 声明一次，不逐路由复制。
 - 服务级角色遵循命名空间约束，不把不同服务的同名角色混成同一个全局 key。

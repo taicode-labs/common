@@ -11,11 +11,10 @@ import type { AccessDeniedKind } from './access-error.js'
 /**
  * 路由级无权限说明页。
  *
- * 保持在命中位置渲染（包在布局出口里），外壳与侧栏不会被替换掉；业务可通过
- * `defineApp({ modules: { auth: { onUnauthenticated / onDenied } } })` 换成自定义跳转或页面。
+ * 保持在命中位置渲染（包在布局出口里），外壳与侧栏不会被替换掉。
  *
- * 未登录时，如果应用配置了票据登录（`auth.signin`）且没有关闭 `autoSignin`，
- * 页面出现即自动打开登录页；登录成功后路由会自动重试被拦截的目标页面。
+ * 未登录时，如果应用配置了票据登录（`auth.signin`），页面出现即自动打开登录页；
+ * 登录成功后路由会自动重试被拦截的目标页面。
  */
 export interface RouteAccessViewProps {
   readonly kind: AccessDeniedKind
@@ -37,15 +36,14 @@ export function RouteAccessView(props: RouteAccessViewProps): ReactElement {
   const core = useOptionalRuntimeCore()
   const unauthenticated = props.kind === 'unauthenticated'
   const signin = unauthenticated ? core?.auth?.signin ?? null : null
-  const autoSignin = signin !== null && (core?.authAutoSignin ?? true)
   const started = useRef(false)
 
   // 每个拦截实例只自动触发一次：用户取消或关闭弹窗后不会反复弹出，仍可手动重试
   useEffect(() => {
-    if (!autoSignin || signin === null || started.current) return
+    if (signin === null || started.current) return
     started.current = true
     beginSignin(signin)
-  }, [autoSignin, signin])
+  }, [signin])
 
   return (
     <div className="flex min-h-[50vh] items-center justify-center p-6">

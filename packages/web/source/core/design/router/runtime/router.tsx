@@ -483,7 +483,7 @@ export function createRouterRuntime(options: RouterOptions): RouterRuntime {
   const start = (): Promise<void> => {
     started ??= Promise.resolve()
       .then(async () => {
-        if (options.auth === undefined || options.auth.preload === false) return
+        if (options.auth === undefined) return
         try {
           await options.auth.service.load()
         } catch (error) {
@@ -540,7 +540,7 @@ export function createRouterRuntime(options: RouterOptions): RouterRuntime {
     services: options.services,
     ...(options.auth === undefined
       ? {}
-      : { auth: options.auth.service, authAutoSignin: options.auth.autoSignin ?? true }),
+      : { auth: options.auth.service }),
     toaster,
     errors,
     platform,

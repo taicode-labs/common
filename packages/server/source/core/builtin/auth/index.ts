@@ -98,7 +98,7 @@ export const defaultAuthService = defineService({
   name: 'auth',
   create: (ctx): AuthService => ({
     async verify(): Promise<AuthVerifyResult> {
-      throw new SystemError('AUTH_NOT_CONFIGURED', undefined, '未配置 auth：请在 defineServer 的 modules.auth 声明 create')
+      throw new SystemError('AUTH_NOT_CONFIGURED', undefined, '未配置 auth：请在 defineServer 的 modules.auth 提供 provider')
     },
     async registerOpenApi(): Promise<void> {
       ctx.log.warn({ stage: 'ready', capability: 'auth' }, '[auth] 使用默认实现：跳过权限目录自注册')

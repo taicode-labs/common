@@ -100,8 +100,6 @@ export function createRootModule(options: RootModuleOptions): RootModule<'app', 
         : {
             auth: {
               service: services[authModule.name] as AuthService,
-              preload: authConfig.preload,
-              autoSignin: authConfig.autoSignin,
             },
           }),
       ...(definition.runtime?.i18n === undefined ? {} : { i18n: definition.runtime.i18n }),

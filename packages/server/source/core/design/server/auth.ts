@@ -1,6 +1,11 @@
 import { defineService } from '../unit/define.js'
 
-import type { AuthService } from '../../builtin/auth/index.js'
+import type {
+  AuthService,
+  AuthVerifyPayload,
+  AuthVerifyResult,
+  RegisterOpenApiPayload,
+} from '../../builtin/auth/index.js'
 import type {
   ClientUnit,
   ConfigUnit,
@@ -14,21 +19,39 @@ type AuthUse = StoreUnit | ConfigUnit | ClientUnit | ServiceUnit
 type AuthUses = readonly AuthUse[]
 
 /**
- * 服务级 auth 配置。
+ * 服务级 auth 适配器。
  *
- * 它是组合根里的普通配置，不是 `defineService` 的产物。框架只在内部把它编译成固定名为
- * `auth` 的隐藏 service，交给内置鉴权插件消费；业务实现应留在独立模块文件。
+ * 只提供两个协议动作：校验凭证、上报权限目录。初始化、缓存、生命周期和请求编排全部
+ * 由内核负责；需要资源状态的实现把依赖登记在 `uses` 中。
  */
+export interface AuthProvider<Uses extends AuthUses = []> {
+  verify(
+    ctx: ServiceContextFor<Uses>,
+    payload: AuthVerifyPayload,
+  ): Promise<AuthVerifyResult>
+  registerOpenApi?(
+    ctx: ServiceContextFor<Uses>,
+    payload: RegisterOpenApiPayload,
+  ): Promise<void>
+}
+
+/** 服务级 auth 配置：依赖声明 + 最小协议适配器。 */
 export interface AuthConfig<Uses extends AuthUses = []> {
   readonly uses?: Uses
-  create(ctx: ServiceContextFor<Uses>): AuthService | Promise<AuthService>
-  init?(service: AuthService): void | Promise<void>
-  dispose?(service: AuthService): void | Promise<void>
+  readonly provider: AuthProvider<Uses>
 }
 
 export type AnyAuthConfig = AuthConfig<AuthUses>
 
 const authServices = new WeakMap<object, ServiceUnit<'auth', AuthService>>()
+
+/** 声明一份 auth 配置；在定义期完成形状校验。 */
+export function defineAuth<const Uses extends AuthUses = []>(
+  config: AuthConfig<Uses>,
+): AuthConfig<Uses> {
+  assertAuthConfig(config)
+  return config
+}
 
 /** 把公开配置编译成内部 service；缓存保证重复装配时模块身份稳定。 */
 export function authServiceOf(config: AnyAuthConfig | undefined): ServiceUnit<'auth', AuthService> | undefined {
@@ -36,16 +59,24 @@ export function authServiceOf(config: AnyAuthConfig | undefined): ServiceUnit<'a
   const existing = authServices.get(config)
   if (existing !== undefined) return existing
 
+  const provider = config.provider as AuthProvider<AuthUses>
   const service = defineService<'auth', AuthService, AuthUses>({
     name: 'auth',
     uses: config.uses ?? [],
-    create: config.create as (ctx: unknown) => AuthService | Promise<AuthService>,
-    ...(config.init === undefined
-      ? {}
-      : { init: config.init as (value: unknown) => void | Promise<void> }),
-    ...(config.dispose === undefined
-      ? {}
-      : { dispose: config.dispose as (value: unknown) => void | Promise<void> }),
+    create: (ctx): AuthService => {
+      const context = ctx as ServiceContextFor<AuthUses>
+      return {
+        verify: payload => provider.verify(context, payload),
+        registerOpenApi: provider.registerOpenApi === undefined
+          ? async () => {
+              ctx.log.warn(
+                { stage: 'ready', capability: 'auth' },
+                '[auth] 未声明 provider.registerOpenApi：跳过权限目录自注册',
+              )
+            }
+          : payload => provider.registerOpenApi!(context, payload),
+      }
+    },
   }) as ServiceUnit<'auth', AuthService>
   authServices.set(config, service)
   return service
@@ -58,18 +89,19 @@ export function assertAuthConfig(config: AnyAuthConfig | undefined): void {
     throw new Error('[server] defineServer 的 modules.auth 必须是对象')
   }
   if ('name' in config || 'kind' in config) {
-    throw new Error('[server] defineServer 的 modules.auth 不接受 defineService 产物：请直接声明 uses + create')
+    throw new Error('[server] defineServer 的 modules.auth 不接受模块产物：请使用 uses + provider')
   }
-  if (typeof config.create !== 'function') {
-    throw new Error('[server] defineServer 的 modules.auth 缺少 create 函数')
+  const provider = config.provider
+  if (provider === null || typeof provider !== 'object') {
+    throw new Error('[server] defineServer 的 modules.auth 缺少 provider 对象')
+  }
+  if (typeof provider.verify !== 'function') {
+    throw new Error('[server] defineServer 的 modules.auth.provider 缺少 verify 函数')
   }
   if (config.uses !== undefined && !Array.isArray(config.uses)) {
     throw new Error('[server] defineServer 的 modules.auth.uses 必须是数组（没有依赖就省略）')
   }
-  if (config.init !== undefined && typeof config.init !== 'function') {
-    throw new Error('[server] defineServer 的 modules.auth.init 必须是函数')
-  }
-  if (config.dispose !== undefined && typeof config.dispose !== 'function') {
-    throw new Error('[server] defineServer 的 modules.auth.dispose 必须是函数')
+  if (provider.registerOpenApi !== undefined && typeof provider.registerOpenApi !== 'function') {
+    throw new Error('[server] defineServer 的 modules.auth.provider.registerOpenApi 必须是函数')
   }
 }

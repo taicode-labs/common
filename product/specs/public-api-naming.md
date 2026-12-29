@@ -17,8 +17,7 @@
 ### 2. 名字先表达职责，再表达实现
 
 - 接口或能力契约使用能力名：`AuthService`、`SigninService`、`Guard`、`Router`。
-- 框架提供的默认实现使用 `Default*`：`DefaultAuthService`、`DefaultSigninService`、
-  `DefaultLogFormatter`。
+- 框架提供的默认实现使用 `Default*`：`DefaultLogFormatter`。
 - 区分不同实现策略时使用具体语义，不用 `Simple*`、`Basic*`、`Impl`：
   `LocalStore`、`SessionStore`、`CookieStore`、`MemoryLogTransport`。
 - 状态服务基类使用领域明确的名词，`StatefulService`、`InitializableService`；
@@ -78,8 +77,8 @@
 同一包内不能让接口和默认类共享一个名字。例如：
 
 ```ts
-interface AuthService {}
-class DefaultAuthService implements AuthService {}
+interface LogFormatter {}
+class DefaultLogFormatter implements LogFormatter {}
 ```
 
 这样可以明确区分「业务可以实现的契约」和「框架提供的可选实现」。包名负责区分服务端与

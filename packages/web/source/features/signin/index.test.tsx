@@ -11,12 +11,11 @@ import { SigninDialog, useSignin } from './dialog.js'
 
 import type { ReactNode } from 'react'
 import type {
-  SigninApi,
-  SigninApiError,
   AuthService,
   SigninCheckResult,
   SigninTicket,
 } from '../../core/builtin/auth/index.js'
+import type { SigninApi, SigninApiError } from '../../core/builtin/auth/signin.js'
 import type { RuntimeCore } from '../../core/design/router/runtime/context.js'
 
 vi.mock('../../core/builtin/platform/host.js', async (importOriginal) => {

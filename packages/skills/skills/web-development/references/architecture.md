@@ -17,7 +17,7 @@
 
 组合根只做装配，原则是**分散声明、集中组装**：`app.ts` 逐项 import 职责文件或目录导出的 auth / client / service / route / guard 与 i18n / error，再把它们直接填进 `modules` / `runtime`。禁止内联实现，也禁止让另一个模块统一导出整份 `modules` 或 `runtime` 再整体转交；否则依赖、顺序和所有权都会被藏在聚合层后面。
 
-`modules` 放可组合的应用组成：`auth` 是框架固定认领的槽位，直接写 `{ uses?, create, init?, dispose? }`，不能写成名为 `auth` 的普通 service；store / client / service 槽位既接受单个模块，也接受有序数组；`routes` / `guards` 同样支持单值或数组。`runtime` 只放内核消费的跨模块设施：`i18n` 直接是语言配置，`error`（单数）直接是错误目录与策略。不要恢复 `defineAuthService` / `defineI18n` / `defineErrorCatalog` 工厂。
+`modules` 放可组合的应用组成：`auth` 是框架固定认领的槽位，用 `defineAuth({ uses?, provider })` 声明最小协议（`loadSession`、可选 `revokeSession`、成对 `requestTicket` / `inspectTicket`），不能写成名为 `auth` 的普通 service；store / client / service 槽位既接受单个模块，也接受有序数组；`routes` / `guards` 同样支持单值或数组。`runtime` 只放内核消费的跨模块设施：`i18n` 直接是语言配置，`error`（单数）直接是错误目录与策略。不要恢复 `defineAuthService` / `defineI18n` / `defineErrorCatalog` 工厂。
 
 ## 模块分层
 
@@ -88,13 +88,13 @@ guard 是**应用级**声明，在 `defineApp({ modules: { guards } })` 注册�
 - guard 只处理导航级轻逻辑；需要页面数据的检查留给 loader 或 service，不能把业务取数堆进 guard。
 - 新导航会中止上一次 guard 的 `signal`；旧结果不能提交。同一位置重复回调由内核去重。
 - `access` 是权限的一等字段，支持 `public`、`authenticated`、`service:operationId`、AND 数组和 `{ anyOf }`。父子链按 AND 叠加，子路由不能关闭父级限制。
-- 登录态、当前用户和权限快照统一由 `defineApp({ modules: { auth } })` 声明、内部编译的 `AuthService` 持有；实现经 `uses` 声明依赖，guard、菜单、`PermissionGuard` 和按钮都调用同一个 `authorize()` / `allows()`。
-- 未认证进入配置的登录恢复或内核登录页；无权限进入拒绝页。loader 不应在权限拒绝前执行。
+- 登录态、当前用户和权限快照统一由 `defineApp({ modules: { auth } })` 声明、内部编译的 `AuthService` 持有；provider 只提供会话加载、撤销和票据协议，缓存、并发、轮询与退出清理由内核负责。guard、菜单、`PermissionGuard` 和按钮都调用同一个 `authorize()` / `allows()`。
+- 未认证进入应用级 guard 的登录跳转或内核登录页；无权限进入应用级 guard 的拒绝去向或内核拒绝页。loader 不应在权限拒绝前执行。
 - auth 初始化完成前不能重定向为未登录，也不能闪现受保护 UI。登出、身份或租户切换时清空用户、权限与范围缓存。
 - SSR 时鉴权会读取 `request` 和 cookie；`server: 'skip'` 只适用于纯浏览器逻辑，不能承担鉴权。
 - 权限键必须是 `service:operationId`。`hasManagePermission` 只决定是否显示管理入口，不替代具体操作权限。
 
-登录弹窗和票据流程属于 auth 域。根运行时在配置 `auth.signin` 时自动挂载唯一登录弹窗，业务外壳不重复渲染或再包 Provider。
+登录弹窗和票据流程属于 auth 域。provider 声明 `requestTicket` / `inspectTicket` 后，根运行时自动挂载唯一登录弹窗，业务外壳不重复渲染或再包 Provider。
 
 ## Service、状态与生命周期
 

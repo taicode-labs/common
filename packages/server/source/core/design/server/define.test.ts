@@ -28,7 +28,7 @@ describe('defineServer', () => {
     expect(() => defineServer({
       manifest: { identity },
       modules: { auth: {} as never },
-    })).toThrow(/modules\.auth 缺少 create/)
+    })).toThrow(/modules\.auth 缺少 provider/)
 
     const oldAuthService = defineService({
       name: 'auth',
@@ -40,7 +40,7 @@ describe('defineServer', () => {
     expect(() => defineServer({
       manifest: { identity },
       modules: { auth: oldAuthService as never },
-    })).toThrow(/不接受 defineService 产物/)
+    })).toThrow(/不接受模块产物/)
     expect(() => defineServer({
       manifest: { identity },
       modules: {
@@ -52,10 +52,10 @@ describe('defineServer', () => {
       manifest: { identity },
       modules: {
         auth: {
-          create: () => ({
+          provider: {
             verify: async () => ({}),
             registerOpenApi: async () => {},
-          }),
+          },
         },
       },
     })).not.toThrow()

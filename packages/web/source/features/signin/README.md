@@ -5,31 +5,25 @@
 
 ## 设计
 
-- `DefaultAuthService.signin` 持有票据流程：申请登录地址、轮询结果、弹窗状态与页面刷新恢复。
+- 内核持有的 `auth.signin` 负责票据流程：申请登录地址、轮询结果、弹窗状态与页面刷新恢复。
 - 根运行时在 `auth.signin` 存在时自动挂载唯一的登录弹窗，业务外壳和页面不再渲染 `SigninDialog`。
 - 登录弹窗直接读取 `useAuth()`，渲染 `auth.signin` 的状态；弹窗实现不是公开 API。
 - `useSignin()` 直接调用 `auth.signin.start()`，不依赖额外的 Provider 或 API 配置。
-- 登录成功后，`DefaultAuthService` 强制刷新用户与权限快照，路由、菜单和按钮立即读取同一份新状态。
+- 登录成功后，内核强制刷新用户与权限快照，路由、菜单和按钮立即读取同一份新状态。
 - 会话已认证时会自动关闭登录弹窗，包括页面刷新后恢复出的「等待登录」状态，避免成功登录后再次闪出弹窗。
 - 前端只负责交互与界面显隐，最终接口拦截仍由服务端 auth 完成。
 
 ## 接入
 
-在创建 auth service 时配置票据接口：
+在 `defineAuth` 的 provider 里声明会话与票据协议：
 
 ```tsx
-import { catchIt } from '@taicode/common-base'
-import { DefaultAuthService } from '@taicode/common-web/core'
+import { defineAuth } from '@taicode/common-web/core'
 
-import type { AuthConfig } from '@taicode/common-web/core'
-
-export const auth = {
+export const auth = defineAuth({
   uses: [accountClient] as const,
-  onUnauthenticated: () => '/sign-in',
-  onDenied: () => '/forbidden',
-  autoSignin: true,
-  create: ({ clients }) => new DefaultAuthService({
-    loader: async () => {
+  provider: {
+    async loadSession({ clients }) {
       const [profile, permissions] = await Promise.all([
         getSelfUserProfile({ client: clients.account }),
         getSelfUserPermissionApi({ client: clients.account }),
@@ -39,24 +33,24 @@ export const auth = {
         permissions: permissions.data?.data?.apis ?? [],
       }
     },
-    signin: {
-      // 两个请求由业务适配为 SigninTicket / SigninCheckResult
-      applySignin: () => requestSigninTicket({ client: clients.account }),
-      checkStatus: ticket => requestSigninStatus({
+    async requestTicket({ clients }) {
+      // 业务适配为 SigninTicket
+      return requestSigninTicket({ client: clients.account })
+    },
+    async inspectTicket({ clients }, ticket) {
+      // 业务适配为 SigninCheckResult；Finished 时先把 token 写入会话再返回
+      return requestSigninStatus({
         client: clients.account,
         path: { ticketId: ticket },
-      }),
-      onSuccess: async token => {
-        // 令牌写入 cookie 后再刷新 auth 快照
-        setAuthToken(token)
-      },
+      })
     },
-  }),
-} satisfies AuthConfig<[typeof accountClient]>
+  },
+})
 ```
 
 适配层负责把后端状态映射成 `Pending` / `Finished` / `Expired` / `Cancelled`，
-并保证申请结果包含 `ticket`、`signinUrl` 和 `expiredTime`。
+并保证申请结果包含 `ticket`、`signinUrl` 和 `expiredTime`。返回 `Finished` 前由 provider
+把令牌写入 cookie 或本地存储，内核随后调用 `loadSession` 刷新快照。
 
 应用把同一份配置登记到 `modules.auth`：
 
@@ -69,7 +63,7 @@ export const app = defineApp({
 })
 ```
 
-登录弹窗由 common 根运行时统一挂载：配置了 `auth.signin` 就自动创建，业务外壳、登录页和
+登录弹窗由 common 根运行时统一挂载：provider 声明了票据协议就自动创建，业务外壳、登录页和
 `defineApp` 调用处都不需要再渲染 `SigninDialog` 或包一层 Provider。这样页面刷新后的票据
 恢复、自动登录页和手动 `useSignin()` 始终共用同一个弹窗实例。
 
@@ -88,28 +82,14 @@ export function LoginButton() {
 
 ## 自动登录页
 
-配置了票据登录后，内置「需要登录」页默认会自动拉起登录流程：
+provider 声明了 `requestTicket` / `inspectTicket` 后，内置「需要登录」页会自动拉起登录流程：
 
-- `modules.auth.autoSignin` 默认开启，可显式设为 `false`。
-- 只有内核内置的「需要登录」页会触发；配置了 `onUnauthenticated` 的业务跳转不受影响。
+- 票据登录能力由 provider 是否成对声明 `requestTicket` / `inspectTicket` 决定，没有额外开关。
+- 只有内核内置的「需要登录」页会触发；应用级 guard 自己处理跳转时不受影响。
 - 如果已有未过期的 `signinUrl`，直接重新打开该地址；否则先调用 `start()` 申请票据。
 - 每个被拦截的路由实例只自动触发一次。用户取消或关闭弹窗后不会反复弹出，仍可点页面上的
   「立即登录」手动重试。
 - 登录成功后 auth 快照刷新，内核会自动重试原目标路由，不需要业务再写回跳逻辑。
-
-```tsx
-export const auth = {
-  autoSignin: false,
-  create: ({ clients }) => createAuthService(clients),
-} satisfies AuthConfig
-
-export const app = defineApp({
-  modules: {
-    auth,
-    routes,
-  },
-})
-```
 
 ## 状态
 

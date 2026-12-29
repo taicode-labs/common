@@ -8,7 +8,7 @@ import { defineServer } from '../define.js'
 import { defineClient, defineConfig, defineService, defineStore } from '../../unit/define.js'
 
 import type { AuthConfig } from '../auth.js'
-import type { AuthService, AuthVerifyResult } from '../../../builtin/auth/index.js'
+import type { AuthVerifyResult } from '../../../builtin/auth/index.js'
 
 const ORIGINAL_ENV = { ...process.env }
 
@@ -26,7 +26,7 @@ afterEach(() => {
 const identity = { service: 'demo', title: 'Demo', version: '1.0.0' }
 
 describe('modules.auth 装配', () => {
-  it('modules.auth 编译成内部 service，完整经过 create / init / dispose，并消费声明的 uses', async () => {
+  it('modules.auth 编译成内部 service，provider 消费声明的 uses，生命周期由内核持有', async () => {
     const events: string[] = []
     const settings = defineConfig({
       name: 'settings',
@@ -39,20 +39,13 @@ describe('modules.auth 装配', () => {
     })
     const auth = {
       uses: [settings, profile] as const,
-      create: ({ configs, clients }): AuthService => {
-        events.push(`create:${configs.settings.subject}:${clients.profile.subject}`)
-        return {
-          async verify(): Promise<AuthVerifyResult> {
-            return { user: { id: configs.settings.subject } }
-          },
-          async registerOpenApi(): Promise<void> {},
-        }
-      },
-      init: async () => {
-        events.push('init')
-      },
-      dispose: async () => {
-        events.push('dispose')
+      provider: {
+        async verify(ctx): Promise<AuthVerifyResult> {
+          const { configs, clients } = ctx
+          events.push(`verify:${configs.settings.subject}:${clients.profile.subject}`)
+          return { user: { id: configs.settings.subject } }
+        },
+        async registerOpenApi(): Promise<void> {},
       },
     } satisfies AuthConfig<[typeof settings, typeof profile]>
     const route = defineRouter({
@@ -92,11 +85,7 @@ describe('modules.auth 装配', () => {
       await ts.app.close()
     }
 
-    expect(events).toEqual([
-      'create:configured-user:configured-user',
-      'init',
-      'dispose',
-    ])
+    expect(events).toEqual(['verify:configured-user:configured-user'])
   })
 
   it('默认 auth 保持 fail-closed，且只能有一个 modules.auth', async () => {

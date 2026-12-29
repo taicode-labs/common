@@ -14,8 +14,6 @@ export interface RuntimeCore {
   readonly router: Router
   readonly services: Readonly<Record<string, unknown>>
   readonly auth?: AuthService
-  /** 命中未登录受保护页时是否自动拉起登录弹窗；默认 true */
-  readonly authAutoSignin?: boolean
   readonly toaster: ToastController
   /** 标准错误运行时；直接构造测试 core 时可以省略。 */
   readonly errors?: ErrorRuntime
@@ -41,7 +39,7 @@ export function useCore<App extends AnyApp = AnyApp>(): Core<App> {
   return core as unknown as Core<App>
 }
 
-/** 内核专用：读取包含 errors / authAutoSignin 的完整运行态，不从公共入口导出。 */
+/** 内核专用：读取包含 errors / auth 的完整运行态，不从公共入口导出。 */
 export function useOptionalRuntimeCore(): RuntimeCore | null {
   return useContext(CoreContext)
 }

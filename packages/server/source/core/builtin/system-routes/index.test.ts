@@ -24,12 +24,12 @@ const identity = { service: 'demo', title: 'Demo', version: '2.3.4' }
 
 /** 任何凭证都通过：系统路由本身不关心鉴权，这里只是让 `GET /system/health` 有身份 */
 const anyUserAuth = {
-  create: () => ({
+  provider: {
     async verify(): Promise<AuthVerifyResult> {
       return { user: { id: 'tester' }, token: 'test-token' }
     },
     async registerOpenApi(): Promise<void> {},
-  }),
+  },
 } satisfies AuthConfig
 
 const serverConfig = defineConfig({

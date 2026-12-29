@@ -2,8 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 
 import { DefaultAuthService, createAuthKey } from './service.js'
 
-import type { AuthEffect } from './index.js'
-import type { AuthSnapshot } from './service.js'
+import type { AuthEffect, AuthSnapshot } from './index.js'
 
 type Item = [service: string, operationId: string, effect: AuthEffect]
 

@@ -874,16 +874,11 @@ const validateLocale = defineGuard({
   },
 })
 
-// auth/config.ts：普通配置对象，不经过 defineService
-export const auth = {
+// auth/config.ts：最小协议适配器，不经过 defineService
+export const auth = defineAuth({
   uses: [accountClient] as const,
-  onUnauthenticated: ({ match }) => ({
-    to: '/sign-in',
-    search: { redirect: match.path },
-  }),
-  onDenied: () => ({ to: '/forbidden' }),
-  create: ({ clients }) => new DefaultAuthService({
-    loader: async () => {
+  provider: {
+    async loadSession({ clients }) {
       const [profile, permissions] = await Promise.all([
         getSelfUserProfile({ client: clients.account }),
         getSelfUserPermissionApi({ client: clients.account }),
@@ -893,28 +888,25 @@ export const auth = {
         permissions: permissions.data?.data?.apis ?? [],
       }
     },
-    signin: {
-      // 业务适配器把 account 的响应折成 auth 需要的票据结构
-      applySignin: () => catchIt(async () => {
-        const response = await applyCrossAuth({ client: clients.account })
-        if (response.data === undefined) throw new Error('申请登录票据失败')
-        return response.data.data
-      }),
-      checkStatus: ticket => catchIt(async () => {
-        const response = await checkCrossAuth({
-          client: clients.account,
-          path: { ticketId: ticket },
-        })
-        if (response.data === undefined) throw new Error('查询登录票据失败')
-        const { status, token } = response.data.data
-        return {
-          status: status === 'Applied' ? 'Pending' : status,
-          token,
-        }
-      }),
+    async requestTicket({ clients }) {
+      const response = await applyCrossAuth({ client: clients.account })
+      if (response.data === undefined) throw new Error('申请登录票据失败')
+      return response.data.data
     },
-  }),
-} satisfies AuthConfig<[typeof accountClient]>
+    async inspectTicket({ clients }, ticket) {
+      const response = await checkCrossAuth({
+        client: clients.account,
+        path: { ticketId: ticket },
+      })
+      if (response.data === undefined) throw new Error('查询登录票据失败')
+      const { status, token } = response.data.data
+      return {
+        status: status === 'Applied' ? 'Pending' : status,
+        token,
+      }
+    },
+  },
+})
 
 export const app = defineApp({
   modules: {
@@ -949,12 +941,13 @@ export const app = defineApp({
 })
 ```
 
-`modules.auth` 是一份声明 `uses` / `create` / `init` / `dispose` 的普通配置，不接受
-`defineService` 产物；内核只在内部把它编译成固定名为 `auth` 的隐藏 service，把登录态、
+`modules.auth` 是一份 `defineAuth({ uses?, provider })` 声明的最小协议配置，不接受
+`defineService` 产物；provider 只提供 `loadSession`、可选 `revokeSession`，以及成对的
+`requestTicket` / `inspectTicket`。内核只在内部把它编译成固定名为 `auth` 的隐藏 service，
+负责缓存、并发加载、权限索引、登录轮询、持久化、预加载、退出清理和生命周期，把登录态、
 当前用户和接口权限一起提升为应用级上下文。内核启动时执行 `load()`，随后通过
 `useAuth<typeof app>()` 注入布局、页面与全部后代组件；`useCore()` 不暴露 auth / error
 这类内核运行态，组件只通过对应的标准 hook 消费。
-缓存、并发合并、`refresh()` 和切换用户时的 `reset()` 都由同一个 auth service 负责。
 
 Web 端沿用服务端的边界：登录、当前用户和权限不拆成几个 store，也不在路由或组件里
 各存一份；它们统一由 auth service 提供，形成应用内唯一事实来源。路由守卫、侧栏菜单
@@ -978,28 +971,23 @@ href 或业务菜单配置。
 接口、路由和按钮的精确授权仍使用 `allows()` / `authorize()` / `PermissionGuard` 与明确
 的操作键。
 
-common 的 `DefaultAuthService<User>` 是可选实现，业务也可以直接实现 `AuthService`。
-具体应用可以继承 `DefaultAuthService<User>` 增加 `signIn`、`signOut`、LDAP、OAuth 等方法；
-`useAuth<typeof app>()` 会保留这些业务扩展方法，不会退化成通用契约。
+common 内部使用统一的 `DefaultAuthService<User>` 实现上述内核状态；它不从公开入口导出。
+具体应用的登录、注册、资料更新等业务动作放在普通 service 中，页面在动作成功后调用
+`auth.refresh()`；会话状态本身只由 `useAuth<typeof app>()` 暴露。
 
 业务守卫按声明顺序先执行，内核随后自动处理路由 `access`：
 
-- 登录态与权限统一交给 `auth.authorize()`，守卫只负责映射导航结果
-- `'authenticated'` 返回 `unauthenticated` 时：配置了 `onUnauthenticated` 就用它跳转，
-  省略时在命中位置渲染内核内置「需要登录」页
-- 权限键或组合表达式返回 `denied` 时：配置了 `onDenied` 就用它跳转，省略时渲染内置
-  「无权限」页
-- `onUnauthenticated` / `onDenied` 只接收 `{ match, reason }`；需要 service 时在
-  auth service 内部完成，回调只决定跳转，不拿 router、request 或完整守卫上下文
+- 登录态与权限统一交给 `auth.authorize()`；应用级 guard 可以在自动 access 守卫之前
+  消费同一份结果并自行映射导航，业务不重复解释权限快照
+- 没有应用级 guard 接管时，`unauthenticated` 在命中位置渲染内核内置「需要登录」页，
+  `denied` 渲染内置「无权限」页
 - 内置页在布局出口内渲染，外壳与侧栏保留；被拦截页面的 loader 不会执行
-- 内置「需要登录」页在配置了 `auth.signin` 时自动拉起票据登录（
-  `modules.auth.autoSignin: false` 可关闭），登录成功后内核自动重试被拦截的
-  路由；用户取消后不会反复弹出
+- provider 声明票据协议时，内置「需要登录」页自动拉起票据登录，登录成功后内核自动
+  重试被拦截的路由；用户取消后不会反复弹出。没有额外开关
 - 未声明 `access` 或 `access: 'public'` 视为不要求登录与权限
 - 路由链上的 `access` 按 AND 叠加：父级声明对全部子路由生效，没有关闭父级权限的逃生口
 
-默认复用启动时的快照。需要后续每次判定都强制更新时可配置 `strategy: 'refresh'`；
-首次判定仍复用启动预加载的快照，避免同一次启动重复请求。
+默认复用启动时的快照与 TTL 缓存；需要强制更新时显式调用 `auth.refresh()`。
 
 组件侧直接使用 core 里的同一实例：
 
@@ -1043,9 +1031,9 @@ function AdminEntry() {
 无权时默认隐藏（`mode="hide"`，可渲染 `fallback`），`mode="disable"` 时给单一子元素
 注入 `disabled`；路由、菜单、组件都读取同一个 auth service，不存在第二套缓存或权限事实。
 
-SSR 时守卫仍可从 `request` 读 cookie 与 header；客户端为 `undefined`。登录回跳的
-`onUnauthenticated` 回调只接收 `{ match, reason }`，路径、query 与 hash 都从同一份
-`match` 读取，因此同一份规则在客户端和 SSR 上保持一致。
+SSR 时守卫仍可从 `request` 读 cookie 与 header；客户端为 `undefined`。登录回跳若由
+应用级 guard 处理，路径、query 与 hash 都从同一份 `match` 读取，因此同一份规则在客户端
+和 SSR 上保持一致。
 
 语义：
 
@@ -3044,7 +3032,7 @@ head、启动错误与可选 HTTP 状态码，不负责序列化 service 数据�
 ### 10.1 目标形态
 
 ```tsx
-// auth 由独立 AuthConfig 声明，组合根只登记 modules.auth
+// auth 由独立 defineAuth 配置声明，组合根只登记 modules.auth
 export const app = defineApp({
   modules: {
     auth,

@@ -10,6 +10,7 @@ import type {
   AuthEffect,
   AuthPermission,
   AuthService,
+  AuthSnapshot,
   AuthState,
   OperationKey,
   SigninService,
@@ -25,15 +26,12 @@ import type {
  * 前端权限只决定界面显示，真正的接口拦截仍由服务端 auth 完成。
  */
 
-export interface AuthSnapshot<User = unknown> {
-  readonly user: User | null
-  readonly permissions: readonly AuthPermission[]
-}
-
 export type AuthSnapshotLoader<User = unknown> = () => Promise<AuthSnapshot<User>>
 
 export type DefaultAuthServiceOptions<User = unknown> = {
   readonly loader: AuthSnapshotLoader<User>
+  /** 只撤销远端会话；本地状态清理由 signOut 的 finally 统一完成 */
+  readonly revokeSession?: () => Promise<void>
   /** 快照有效期，默认 5 分钟 */
   readonly ttlMs?: number
   /** 可选登录流程；成功后 auth 会强制刷新用户与权限快照 */
@@ -66,6 +64,8 @@ export class DefaultAuthService<User = unknown> extends StatefulService<AuthStat
 
   private readonly loader: AuthSnapshotLoader<User>
 
+  private readonly revokeSession: (() => Promise<void>) | undefined
+
   private readonly ttlMs: number
 
   private readonly signinService: DefaultSigninService | null
@@ -88,6 +88,7 @@ export class DefaultAuthService<User = unknown> extends StatefulService<AuthStat
   constructor(options: DefaultAuthServiceOptions<User>) {
     super()
     this.loader = options.loader
+    this.revokeSession = options.revokeSession
     this.ttlMs = options.ttlMs ?? DEFAULT_TTL_MS
     this.signinService = options.signin === undefined
       ? null
@@ -203,6 +204,14 @@ export class DefaultAuthService<User = unknown> extends StatefulService<AuthStat
     this.expiresAt = 0
     this.signinService?.reset()
     this.commit(initialAuthState())
+  }
+
+  public async signOut(): Promise<void> {
+    try {
+      await this.revokeSession?.()
+    } finally {
+      this.reset()
+    }
   }
 
   public override dispose(): void {
