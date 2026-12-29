@@ -47,23 +47,6 @@ if (result.isError()) {
 `catchIt` 返回 `{ value, error, isError() }`，不是 `[value, error]` 元组；同步函数与
 Promise 都可以直接传入。
 
-### setup 契约
-
-`setup` 模块为初始化 / 配置页提供跨端共用的类型和纯函数：
-
-```typescript
-import {
-  canonicalizeSetupValues,
-  hasBlockingIssues,
-} from '@taicode/common-base/setup'
-```
-
-- `SetupCheckRequest` / `SetupCheckResult` / `SetupIssue` 定义检查和问题定位形状。
-- `canonicalizeSetupValues` 生成稳定指纹，用于“检查后又改过字段”的失效判断。
-- 初始化表单由业务页面用静态 JSX 持有，common 不再下发字段 schema。
-- Web 端的 `@taicode/common-web/features/setup` 和 server 端的
-  `@taicode/common-server/schema` 共用这些类型，并通过 `satisfies` 在编译期锁定契约。
-
 ### 其他工具
 
 更多工具和详细用法请查看各模块的类型定义或源码。

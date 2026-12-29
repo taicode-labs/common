@@ -638,11 +638,178 @@ html.dark[data-palette="neutral"] {
     }
   }
 
+  /*
+   * E10 卡片堆叠。结构由 CardStack 的命名子组件给出，这里只处理
+   * 层叠几何、单卡自动收敛和进入动画，不依赖 setup 或业务参数。
+   */
+  .card-stack {
+    display: flex;
+    width: 100%;
+    flex-direction: column;
+  }
+
+  [data-slot="card-stack-previous"],
+  [data-slot="card-stack-next"] {
+    position: relative;
+    z-index: 0;
+    width: calc(100% - 2rem);
+    margin-inline: auto;
+    padding: 0.5rem 0.875rem;
+    border: 1px solid var(--cf-line);
+    color: var(--cf-ink-muted);
+    font: inherit;
+    font-size: var(--type-ui-xs);
+    line-height: var(--type-ui-xs--line-height);
+    appearance: none;
+    animation: card-stack-summary-enter 180ms var(--ease-standard) both;
+  }
+
+  [data-slot="card-stack-previous"] {
+    margin-bottom: -1px;
+    border-bottom: 0;
+    border-radius: var(--radius-ui-lg) var(--radius-ui-lg) 0 0;
+    background: var(--cf-surface-recessed);
+  }
+
+  [data-slot="card-stack-next"] {
+    margin-top: -1px;
+    border-top: 0;
+    border-radius: 0 0 var(--radius-ui-lg) var(--radius-ui-lg);
+    background: var(--cf-surface-elevated);
+  }
+
+  [data-slot="card-stack-previous"][data-tone="danger"] {
+    border-color: color-mix(in oklab, var(--cf-danger) 28%, var(--cf-line));
+    background: color-mix(in oklab, var(--cf-danger-soft) 72%, var(--cf-surface));
+    color: var(--cf-danger);
+  }
+
+  [data-slot="card-stack-previous"]:is(button, a),
+  [data-slot="card-stack-next"]:is(button, a) {
+    cursor: pointer;
+    transition:
+      background-color 140ms var(--ease-standard),
+      color 140ms var(--ease-standard);
+  }
+
+  [data-slot="card-stack-previous"]:is(button, a):hover,
+  [data-slot="card-stack-next"]:is(button, a):hover {
+    background: var(--cf-surface-recessed);
+    color: var(--cf-ink);
+  }
+
+  [data-slot="card-stack-previous"]:is(button, a):focus-visible,
+  [data-slot="card-stack-next"]:is(button, a):focus-visible {
+    z-index: 2;
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  [data-slot="card-stack-current"] {
+    position: relative;
+    z-index: 1;
+    overflow: hidden;
+    border: 1px solid var(--cf-line);
+    border-radius: var(--radius-ui-lg);
+    background: var(--cf-surface);
+    box-shadow: 0 3px 10px rgb(0 0 0 / 6%);
+    animation: card-stack-enter-forward 180ms var(--ease-standard) both;
+  }
+
+  .dark [data-slot="card-stack-current"] {
+    box-shadow: 0 3px 10px rgb(0 0 0 / 28%);
+  }
+
+  [data-slot="card-stack-current"][data-direction="backward"] {
+    animation-name: card-stack-enter-backward;
+  }
+
+  .card-stack[data-direction="backward"] [data-slot="card-stack-current"] {
+    animation-name: card-stack-enter-backward;
+  }
+
+  .card-stack[data-motion="none"] [data-slot^="card-stack-"],
+  [data-slot="card-stack-current"][data-motion="none"],
+  [data-slot="card-stack-previous"][data-motion="none"],
+  [data-slot="card-stack-next"][data-motion="none"] {
+    animation: none;
+  }
+
+  [data-slot="card-stack-body"] {
+    padding: 1.25rem;
+  }
+
+  [data-slot="card-stack-footer"] {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    border-top: 1px solid var(--cf-line);
+    background: var(--cf-surface-recessed);
+    padding: 0.75rem 1.25rem;
+  }
+
+  @media (min-width: 640px) {
+    [data-slot="card-stack-body"] {
+      padding: 1.75rem;
+    }
+
+    [data-slot="card-stack-footer"] {
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0.75rem 1.75rem;
+    }
+  }
+
+  @keyframes card-stack-enter-forward {
+    from {
+      transform: translateX(8px) scale(0.995);
+      opacity: 0.65;
+    }
+
+    to {
+      transform: none;
+      opacity: 1;
+    }
+  }
+
+  @keyframes card-stack-enter-backward {
+    from {
+      transform: translateX(-8px) scale(0.995);
+      opacity: 0.65;
+    }
+
+    to {
+      transform: none;
+      opacity: 1;
+    }
+  }
+
+  @keyframes card-stack-summary-enter {
+    from {
+      opacity: 0;
+    }
+
+    to {
+      opacity: 1;
+    }
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .ui-poll-track::after {
       width: 100%;
       background: var(--brand);
       opacity: 0.45;
+      animation: none;
+    }
+
+    [data-slot="card-stack-current"],
+    [data-slot="card-stack-previous"],
+    [data-slot="card-stack-next"] {
+      animation: none;
+    }
+
+    .card-stack [data-slot^="card-stack-"] {
       animation: none;
     }
   }

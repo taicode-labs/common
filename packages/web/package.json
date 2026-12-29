@@ -1,6 +1,6 @@
 {
   "name": "@taicode/common-web",
-  "version": "4.0.0-beta.155",
+  "version": "4.0.0-beta.156",
   "author": "Alain",
   "license": "ISC",
   "description": "",
@@ -30,6 +30,10 @@
     "./components/code-block": {
       "types": "./output/components/code-block/index.d.ts",
       "default": "./output/components/code-block/index.js"
+    },
+    "./components/card-stack": {
+      "types": "./output/components/card-stack/index.d.ts",
+      "default": "./output/components/card-stack/index.js"
     },
     "./components/command-palette": {
       "types": "./output/components/command-palette/index.d.ts",
@@ -206,14 +210,6 @@
     "./features/input-confirm": {
       "types": "./output/features/input-confirm/index.d.ts",
       "default": "./output/features/input-confirm/index.js"
-    },
-    "./features/setup": {
-      "types": "./output/features/setup/index.d.ts",
-      "default": "./output/features/setup/index.js"
-    },
-    "./features/setup-bootstrap": {
-      "types": "./output/features/setup-bootstrap/index.d.ts",
-      "default": "./output/features/setup-bootstrap/index.js"
     },
     "./features/signin": {
       "types": "./output/features/signin/index.d.ts",

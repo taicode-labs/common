@@ -149,9 +149,9 @@ route input -> query/cache state -> view model -> UI state -> user action -> mut
 - 提交按钮在请求期间必须防重复提交，并在失败后保留可修正输入；危险操作需要确认和清晰的影响范围。
 - 乐观更新只用于可回滚且冲突可识别的状态；资金、权限、删除和不可逆动作默认等待服务端确认。
 - 长列表使用稳定 key、明确分页/虚拟化边界和可访问的加载反馈；不要在渲染中隐式触发无限请求。
-- 初始化 / 配置页使用 `features/setup` 的 `SetupTemplate`、`SetupField` 与 `useSetupCheck`，按
-  业务自己的静态 JSX 渲染字段；common 不提供整页页面组件，也不由服务端下发字段 schema。
-  检查通过后改字段会回到 `stale`，提交闸门依赖服务端 `canSubmit` 和规范化指纹。
+- 初始化 / 配置页由业务页面自己持有字段、检查状态机和提交载荷；需要多步骤卡片布局时，
+  只组合 `@taicode/common-web/components/card-stack` 的 `CardStack` 命名部件和通用 `ui`
+  原语。common 不提供 `SetupXxx` 组件、hook 或 setup 契约，也不由服务端下发字段 schema。
 
 ## UI 反馈边界
 

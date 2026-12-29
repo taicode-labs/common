@@ -45,11 +45,3 @@ export { createResponseSchema } from './response.js'
 
 export type { QueryParamsSchemaOptions } from './query.js'
 
-export {
-  resolveCanSubmit,
-  setupCheckRequestSchema,
-  setupCheckResultSchema,
-  setupCheckSummarySchema,
-  setupIssueSchema,
-  setupIssueSeveritySchema,
-} from './setup.js'

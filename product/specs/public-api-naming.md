@@ -35,7 +35,7 @@
 | 高阶函数包装器 | 直接用动作名 | `debounce`、`throttle` |
 | 方法装饰器 | 动作加 `Method` | `debounceMethod`、`throttleMethod` |
 | React 组件 | PascalCase 名词 | `DataTable`、`EntityHeader`、`PermissionGuard` |
-| 布尔判断 | `is*`、`has*`、`can*` | `isHttpError`、`hasBlockingIssues`、`canSubmit` |
+| 布尔判断 | `is*`、`has*`、`can*` | `isHttpError`、`hasPermission`、`canSubmit` |
 
 ### 4. 类型后缀必须表达真实职责
 
@@ -65,7 +65,7 @@
   `createQueryParamsSchema`、`createResponseSchema`、`createRouterSchema`，不把工厂写成
   难以区分常量还是函数的 `queryParamsSchema`。
 - `common-base` 的结果值函数使用明确动作，例如 `createRandomString`、`getStartOfDay`、
-  `getSetupIssuePathKey`；单一能力和默认实现继续通过 `LogFormatter` /
+  `shortId`；单一能力和默认实现继续通过 `LogFormatter` /
   `DefaultLogFormatter` 区分。
 - `common-server` 的 Redis 队列仍用 `RedisQueue*`，因为 `Redis` 是具体基础设施域，
   不是包名；日志格式化同理使用 `LogFormatter*`。

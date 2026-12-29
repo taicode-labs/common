@@ -1,6 +1,6 @@
 {
   "name": "@taicode/common-base",
-  "version": "4.0.0-beta.155",
+  "version": "4.0.0-beta.156",
   "author": "Alain",
   "license": "ISC",
   "description": "",
@@ -91,10 +91,6 @@
     "./service": {
       "types": "./output/service/index.d.ts",
       "default": "./output/service/index.js"
-    },
-    "./setup": {
-      "types": "./output/setup/index.d.ts",
-      "default": "./output/setup/index.js"
     },
     "./short-id": {
       "types": "./output/short-id/index.d.ts",
