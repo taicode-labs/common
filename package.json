@@ -4,6 +4,10 @@
   "description": "Taicode common base, web, and server packages",
   "type": "module",
   "private": true,
+  "engines": {
+    "node": ">=22.21.1",
+    "pnpm": ">=12.14.0"
+  },
   "packageManager": "pnpm@12.14.0",
   "scripts": {
     "build": "turbo run build",

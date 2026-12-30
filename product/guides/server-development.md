@@ -692,7 +692,7 @@ release 的形态与 notice 不同（无后台 worker、按产品/版本/归档�
    radix / visx 带进运行镜像；迁移 Job 需要 prisma CLI，这份体积是必要成本。判据换成控制台独有包
    （release 用 `easymde`，notice 用 `monaco-editor`）。
 3. **基础镜像用 `NODE_IMAGE` build arg 兜底**。构建机连不上 Docker Hub 时，
-   `--build-arg NODE_IMAGE=<mirror>/library/node:22-alpine` 即可，Dockerfile 默认值保持不变，
+   `--build-arg NODE_IMAGE=<mirror>/library/node:22.21.1-alpine` 即可，Dockerfile 默认值保持不变，
    CI 仍走官方镜像。
 
 部署前冒烟顺序：本机 `docker run` 起容器 → `/api/`、`/api/health`、`/api/system/openapi`、`/`

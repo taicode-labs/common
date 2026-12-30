@@ -367,8 +367,8 @@ pnpm add @taicode/common-web@beta @taicode/common-server@beta @taicode/common-ba
 
 ### 环境要求
 
-- Node.js >= 20（`@taicode/common-server` 的 `engines`；base / web 为 >= 16）
-- pnpm 12.x（见根 `package.json` 的 `packageManager`）
+- 开发基线 Node.js 22.21.1、pnpm 12.14.0（与 dev-container 一致）
+- 发布兼容范围：`@taicode/common-server` Node.js >= 20；base / web Node.js >= 16
 
 ### 克隆仓库
 
