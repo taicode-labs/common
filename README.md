@@ -3,7 +3,7 @@
 一个基于 TypeScript 的现代化工具库集合，采用 Monorepo 架构管理，为不同运行环境提供开箱即用的工具函数和组件。
 
 > **📣 4.x 正在 beta**：4.x 发布在 npm 的 `beta` dist-tag 上；`latest` 仍然是稳定版 `3.8.0`。
-> 安装 4.x 请显式写版本或 `@beta`（见[安装](#安装)）。4.0 是不兼容大版本，迁移看[从 3.x 迁移到 4.x](#-从-3x-迁移到-4x)。
+> 安装 4.x 请显式写版本或 `@beta`（见[安装](#安装)）。4.0 是不兼容大版本，迁移看[从 3.x 迁移到 4.x](#-从-3x-迁移到-4x)。beta 只表达成熟度；已发布的同一大版本仍遵守[版本与接口兼容规范](./product/specs/versioning-and-compatibility.md)。
 
 ## 🎯 项目定位
 
@@ -18,7 +18,7 @@
 - ✅ **共享业务逻辑与内核** - 业务项目不复制实现，只做适配
 - ✅ **声明式装配** - web 与 server 各有一套同构的 `define*` 单元内核（server 的单元是 store / config / client / service，web 是 store / client / service，再各自加路由），装配顺序、依赖校验、释放顺序都由框架负责
 - ✅ **视觉与交互规范由 common 拥有** - `ui` 是 shadcn 原语，`components` / `features` / `layout` 基于它组合
-- 🧪 **beta 阶段** - 4.x 尚未成为 `latest`，API 仍可能调整，生产项目请继续使用 3.8.0
+- 🧪 **beta 阶段** - 4.x 尚未成为 `latest`，生产项目需评估预发布成熟度；同一 `MAJOR` 内的兼容边界不变
 
 ## 📦 包结构
 
@@ -26,10 +26,10 @@
 
 | 包名 | 描述 | 适用环境 | 主要功能 | 版本 |
 |------|------|----------|----------|------|
-| [@taicode/common-base](./packages/base) | 基础工具库 | 浏览器 / Node.js | 防抖/节流、缓存、错误处理、日志、事件、模块图内核、setup 契约等 | `4.0.0-beta.154` |
-| [@taicode/common-web](./packages/web) | Web 专用工具库 | 浏览器 | 模块内核、shadcn 原语、业务组件、Hooks、Web API 封装 | `4.0.0-beta.154` |
-| [@taicode/common-server](./packages/server) | 服务端框架 | Node.js | 单元装配、路由与 OpenAPI、Redis 队列、Schema 约定 | `4.0.0-beta.154` |
-| [@taicode/skills](./packages/skills) | Agent Skills 规范包 | 开发者 / Agent | server、web、common、deployment 开发规范 | `4.0.0-beta.154` |
+| [@taicode/common-base](./packages/base) | 基础工具库 | 浏览器 / Node.js | 防抖/节流、缓存、错误处理、日志、事件、模块图内核、setup 契约等 | `4.0.0-beta.156` |
+| [@taicode/common-web](./packages/web) | Web 专用工具库 | 浏览器 | 模块内核、shadcn 原语、业务组件、Hooks、Web API 封装 | `4.0.0-beta.156` |
+| [@taicode/common-server](./packages/server) | 服务端框架 | Node.js | 单元装配、路由与 OpenAPI、Redis 队列、Schema 约定 | `4.0.0-beta.156` |
+| [@taicode/skills](./packages/skills) | Agent Skills 规范包 | 开发者 / Agent | server、web、common、deployment 开发规范 | `4.0.0-beta.156` |
 
 开发态各包版本以各自的 `package.json` 为准，可能不一致；创建 GitHub Release 前必须把四个公开包对齐到同一版本，并由一个 Release 一起发布。npm 上的稳定版 `latest` 目前是 `3.8.0`。
 
@@ -105,7 +105,7 @@ Node.js 服务端框架，核心是「声明有哪些单元 + 路由」，再由
 pnpm add @taicode/common-base@beta @taicode/common-server@beta @taicode/common-web@beta
 
 # 或锁定仓库当前 web 版本（base / server 以各自 package.json 为准）
-npm install @taicode/common-web@4.0.0-beta.154
+npm install @taicode/common-web@4.0.0-beta.156
 ```
 
 `@taicode/common-base` 是 web / server 的 peer 依赖，用 web 或 server 时要一起装。
@@ -485,16 +485,16 @@ pnpm run demo        # 先 build，再用 node 直接跑 demo/main.ts
 
 ## 📝 版本管理
 
-四个公开包通过一个 GitHub Release 一起发布，因此 Release 前必须对齐版本号；日常开发中的各包版本分别以 `packages/{base,web,server,skills}/package.json` 为准。
+完整规则见[版本与接口兼容规范](./product/specs/versioning-and-compatibility.md)。四个公开包是同一个版本列车，通过一个 GitHub Release 一起发布；Release 前必须对齐版本号，任一包出现破坏性公共 API 变化时四个包一起升 `MAJOR`。
 
 ### 当前版本
 
 | 包 | 仓库当前版本 | 稳定版 `latest` |
 |---|------|------|
-| common-base | `4.0.0-beta.154` | `3.8.0` |
-| common-web | `4.0.0-beta.154` | `3.8.0` |
-| common-server | `4.0.0-beta.154` | `3.8.0` |
-| skills | `4.0.0-beta.154` | - |
+| common-base | `4.0.0-beta.156` | `3.8.0` |
+| common-web | `4.0.0-beta.156` | `3.8.0` |
+| common-server | `4.0.0-beta.156` | `3.8.0` |
+| skills | `4.0.0-beta.156` | - |
 
 ### 发布流程
 
@@ -525,12 +525,14 @@ gh release create v4.1.0 --target main --title "Common 4.1.0" --generate-notes
 
 ### 版本号规范
 
-遵循 [语义化版本](https://semver.org/lang/zh-CN/) 规范：
+遵循 [Semantic Versioning 2.0.0](https://semver.org/lang/zh-CN/) 和组织兼容规则：
 
-- **MAJOR**: 不兼容的 API 修改（4.0 换了 server 装配方式与 web 路由 / 模块内核）
-- **MINOR**: 向下兼容的功能性新增
-- **PATCH**: 向下兼容的问题修正
-- **预发布**: `X.Y.Z-beta.N`，发到 `beta` dist-tag
+- **MAJOR**：删除、改名或收紧接口、权限、配置、导出及可观察语义，或改变响应值域；旧调用方不再能安全工作。
+- **MINOR**：向后兼容地增加接口、可选输入、可忽略响应字段、配置或公开能力。
+- **PATCH**：不改变公共兼容面的修复、内部重构、性能与安全改进。
+- **预发布**：`X.Y.Z-beta.N` / `X.Y.Z-rc.N`，只表达成熟度，仍须遵守目标 `MAJOR` 的兼容边界，并发布到对应预发布 dist-tag。
+
+服务制品同时发布不可变的精确版本、`MAJOR.MINOR` 和 `MAJOR` 通道。部署默认使用 `MAJOR` 大版本同位锁定，例如 `account:4`；回滚固定到精确版本或 digest，生产不以 `latest` 作为依赖。服务间使用新 minor 能力时，消费方必须声明并验证最低生产者版本。
 
 ### GitHub Actions 自动化
 
@@ -555,6 +557,7 @@ gh release create v4.1.0 --target main --title "Common 4.1.0" --generate-notes
 | 包边界 | [`product/specs/package-boundaries.md`](./product/specs/package-boundaries.md) |
 | Server 框架设计 | [`product/specs/server-framework.md`](./product/specs/server-framework.md) |
 | operationId 规范 | [`product/specs/operation-id.md`](./product/specs/operation-id.md) |
+| 版本与接口兼容 | [`product/specs/versioning-and-compatibility.md`](./product/specs/versioning-and-compatibility.md) |
 | Web 模块内核 | [`product/specs/web-module-kernel.md`](./product/specs/web-module-kernel.md) |
 | Web 路由架构 | [`product/specs/web-route-architecture.md`](./product/specs/web-route-architecture.md) |
 | Web 设计语言 | [`product/specs/web-design-language.md`](./product/specs/web-design-language.md) |
@@ -634,4 +637,4 @@ ISC
 ---
 
 **更新时间**: 2026-12-24
-**当前版本**: common-base `4.0.0-beta.154`｜common-web `4.0.0-beta.154`｜common-server `4.0.0-beta.154`｜skills `4.0.0-beta.154`｜稳定版 `3.8.0`（`latest`）
+**当前版本**: common-base `4.0.0-beta.156`｜common-web `4.0.0-beta.156`｜common-server `4.0.0-beta.156`｜skills `4.0.0-beta.156`｜稳定版 `3.8.0`（`latest`）

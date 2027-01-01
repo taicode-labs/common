@@ -2,6 +2,8 @@
 
 > 状态：现行规范。Common 的 OpenAPI 结构校验已实现；业务语义仍由项目级契约测试验收。本文定义 `@taicode/common-server` 服务的接口形状、OpenAPI 验收链路和 common / 项目的职责边界。动作命名与授权范围见 [`operation-id.md`](./operation-id.md)，源码是机械规则的最终依据。
 
+接口变更的 `MAJOR` / `MINOR` / `PATCH` 判定、同大版本双向兼容要求和服务发布通道见[版本与接口兼容规范](./versioning-and-compatibility.md)。
+
 ## 1. OpenAPI 是唯一接口契约
 
 服务端通过 `defineRouter` 声明的路由，经 `generateOpenApi(server)` 生成完整 OpenAPI。OpenAPI 同时是：

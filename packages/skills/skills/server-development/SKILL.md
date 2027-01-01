@@ -65,7 +65,7 @@ pnpm run build:server
 核心协作原则：
 
 - 服务端先定义资源、权限和 schema，再决定 service 与 repository 责任。
-- API 变化必须同步更新 OpenAPI/contract、生成 client、前端调用方和权限判断；不保留长期兼容路由。
+- API 变化先判定 `MAJOR` / `MINOR` / `PATCH`，再同步更新 OpenAPI/contract、生成 client、前端调用方和权限判断；同一 `MAJOR` 内保持双向兼容，不保留长期兼容路由。
 - 共享依赖优先使用项目已有的 `@taicode/common-base`、`@taicode/common-server`、`@taicode/auth-sdk` 等公共包，不创建重复的“业务工具箱”。
 - 数据库、运行时配置和迁移必须通过项目实际脚本执行，生产环境决不能将 destructive reset 作为普通启动流程。
 

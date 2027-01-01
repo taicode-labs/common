@@ -12,6 +12,12 @@ server router/schema -> OpenAPI -> web/build/openapi.json -> web/source/clients/
 
 产品 API 默认使用 POST，包括读取、列表和查询。前端不能因为操作是只读就绕过生成 client 改用 GET，也不能自行把 path 参数、query 或 body 重新编码；服务根信息、健康探针、OAuth/邀请跳转等特殊 GET 入口按后端契约或浏览器导航方式调用。
 
+## 版本兼容
+
+API 契约变化按服务版本管理：删除或改名接口、`operationId`、权限键和字段，新增必填输入，改变响应类型/值域/错误 code/行为语义都属于 `MAJOR`；新增可选输入、可忽略响应字段或兼容能力属于 `MINOR`；不改变契约的修复属于 `PATCH`。前端不能把服务端破坏性变化当成普通 client 再生成。
+
+同一 `MAJOR` 内的生成 client 必须忽略未知响应字段，并为未知错误 code 使用集中兜底，不依赖错误 `message`。只有后端 schema 明确声明为开放枚举时，才能把新增值视为兼容；closed enum 的响应新增值会破坏穷举调用方，必须按 `MAJOR` 处理。使用生产者新 minor 的接口或字段时，部署必须保证生产者版本满足最低要求，不能只凭 `:MAJOR` 通道存在就默认新能力已上线。
+
 ## 调用边界
 
 - API client 层负责 base URL、认证头、序列化、反序列化和通用错误转换；页面组件不拼接 URL、不读取原始 token，也不解析自然语言错误。
@@ -24,4 +30,4 @@ server router/schema -> OpenAPI -> web/build/openapi.json -> web/source/clients/
 
 ## 生成链路检查
 
-契约变更后按顺序检查：OpenAPI diff、client 生成 diff、调用方编译、权限/审计标识、缓存 key、错误映射和关键页面。若 operationId 改名，搜索旧方法名和旧能力码；若字段改名或 nullable 改变，搜索所有解构、表单默认值和空状态分支。
+契约变更后按顺序检查：兼容级别、OpenAPI diff、client 生成 diff、调用方编译、权限/审计标识、缓存 key、错误映射和关键页面。若 operationId 改名，搜索旧方法名和旧能力码；若字段改名或 nullable 改变，搜索所有解构、表单默认值和空状态分支。

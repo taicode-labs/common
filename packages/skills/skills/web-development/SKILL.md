@@ -43,7 +43,7 @@ description: 'Web architecture and development standards for defineApp, React, T
 - service/client 传播结构化错误，不直接调用 UI 反馈；应用级错误策略与组件按交互场景决定 toast、导航、状态码或局部恢复。
 - 复用 common-web 的视觉 token、表面、控件、布局和通用组件；缺组件先在 common 评估通用抽象，不在业务仓复制一套设计系统。
 - 路由、search 与链接使用内核 schema 和类型化 API；浏览器 path 表达稳定信息架构，业务实体 ID 和筛选进入 typed search。
-- API 契约变更同步更新 `operationId`/path、生成 client、类型使用、权限键、缓存、文案和测试；不能只改 UI 表单。
+- API 契约变更先判定服务版本影响，再同步更新 `operationId`/path、生成 client、类型使用、权限键、缓存、文案和测试；不能把破坏性变化当成普通 client 再生成，也不能只改 UI 表单。
 
 ## 编码细节优先级
 

@@ -16,8 +16,17 @@ description: 'Cross-project architecture, common package standards, and shared S
 1. 先读取目标仓库和相关包的 `package.json`、exports、source 入口与真实消费者。
 2. 设计或评审项目分层、包职责、依赖归属、契约边界和公共抽象时加载 [`architecture.md`](./references/architecture.md)。
 3. 实现、升级或迁移 `@taicode/common-*` 能力时加载 [`common-library.md`](./references/common-library.md)。
-4. server 的单元装配加载 `server-development`；Web 模块内核、路由和界面原则加载 `web-development`；部署边界加载 `deployment-development`。
-5. 保留用户纠正、总结开发经验、判断是否沉淀或维护任何 Skill 时，加载 [`skill-maintenance.md`](./references/skill-maintenance.md)。
+4. 修改服务接口、公共导出、事件、配置、版本号、发布通道或跨服务依赖时，加载 [`versioning.md`](./references/versioning.md)。
+5. server 的单元装配加载 `server-development`；Web 模块内核、路由和界面原则加载 `web-development`；部署边界加载 `deployment-development`。
+6. 保留用户纠正、总结开发经验、判断是否沉淀或维护任何 Skill 时，加载 [`skill-maintenance.md`](./references/skill-maintenance.md)。
+
+## 强制规则：版本号表达兼容边界
+
+- 在修改公共契约前先判定 `MAJOR` / `MINOR` / `PATCH`；无法证明兼容时按 `MAJOR` 处理。
+- 同一 `MAJOR` 内必须同时接受旧请求并让旧调用方安全消费新响应；预发布不豁免该规则。
+- 破坏性变化同步升级生产者、生成物、调用方和测试后删除旧实现，不用长期兼容别名掩盖新的 `MAJOR`。
+- `common` 四个公开包始终同一版本；服务制品的精确版本不可变，`MAJOR` 通道用于大版本同位锁定，回滚固定精确版本或 digest。
+- 消费方使用新 minor 能力时必须声明最低生产者版本并在部署前验证，不能只凭 `:MAJOR` 可达推断兼容。
 
 ## 强制规则：保留经验候选并提醒用户确认
 
@@ -32,6 +41,7 @@ description: 'Cross-project architecture, common package standards, and shared S
 2. 确定责任所有者：定义、装配、执行、契约、视觉与交互、持久化分别归谁，避免一个模块同时承担全部角色。
 3. 从 exports 和消费者确认公开 API；未导出源码、框架内部形状和传递依赖都不是可依赖的契约。
 4. 用 `architecture.md` 的晋升门槛评估是否进入 common，并用“依赖跟着 import 走”核对依赖归属。
-5. 破坏性变更在同一工作项中同步公共包、生成物和全部内部消费者；完成后删除旧 API、别名和临时适配。
-6. 在公共包自身和至少一个真实消费者上验证类型、测试、构建、打包出口和运行时副作用，确认没有环依赖或隐式全局行为。
-7. 任务结束前检查经验候选，主动向用户列出值得固化的组织原则和推荐落点，确认后再回写 Skill。
+5. 按 `versioning.md` 判定版本影响、跨服务最低版本和发布通道。
+6. 破坏性变更在同一工作项中同步公共包、生成物和全部内部消费者；完成后删除旧 API、别名和临时适配。
+7. 在公共包自身和至少一个真实消费者上验证类型、测试、构建、打包出口和运行时副作用，确认没有环依赖或隐式全局行为。
+8. 任务结束前检查经验候选，主动向用户列出值得固化的组织原则和推荐落点，确认后再回写 Skill。

@@ -33,6 +33,8 @@
 
 **Release Tag 格式：** `vX.Y.Z` 或带预发布后缀的 `vX.Y.Z-<prerelease>`，例如 `v4.0.0-beta.N`
 
+版本号必须按[版本与接口兼容规范](../../product/specs/versioning-and-compatibility.md)判定：破坏任一公开包的兼容面升 `MAJOR`，兼容新增升 `MINOR`，不改变公共契约的修复升 `PATCH`。四个公开包始终一起发布同一版本；预发布只表达成熟度，不豁免目标 `MAJOR` 的兼容边界。
+
 **工作流程：**
 
 1. 安装依赖
