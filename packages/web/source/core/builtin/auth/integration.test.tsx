@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineAuth } from '../../design/app/auth.js'
 import { defineApp } from '../../design/app/define.js'
 import { mountApp } from '../../design/app/mount.js'
+import { RouteAccessView } from '../../design/router/runtime/access-view.js'
 import { defineRoute } from '../../design/router/route.js'
 import { defineClient } from '../../design/unit/define.js'
 import { browserPlatform } from '../platform/index.js'
@@ -238,6 +239,87 @@ describe('应用级 auth provider', () => {
     expect(open).toHaveBeenCalledWith(signinUrl, '_blank')
     expect(requestTicket).toHaveBeenCalledTimes(1)
     expect(loadSession).toHaveBeenCalledTimes(2)
+
+    open.mockRestore()
+    await act(async () => { await mount.unmount() })
+  })
+
+  it('已有登录快照时，残留的未登录视图不会重新申请票据', async () => {
+    const requestTicket = vi.fn(async () => ({
+      ticket: 'ticket-stale',
+      signinUrl: 'https://account.taicode.dev/sign-in/ticket-stale',
+      expiredTime: new Date(Date.now() + 60_000).toISOString(),
+    }))
+    const inspectTicket = vi.fn(async () => ({ status: 'Pending' as const }))
+    const auth = defineAuth({
+      provider: {
+        loadSession: async () => ({ user: { id: 'user-1' }, permissions: [] }),
+        requestTicket,
+        inspectTicket,
+      },
+    })
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+
+    const container = document.createElement('div')
+    const mount = await act(async () => mountApp(defineApp({
+      modules: {
+        routes: [defineRoute({
+          path: '/',
+          title: '首页',
+          component: () => <RouteAccessView kind="unauthenticated" />,
+        })],
+        auth,
+      },
+    }), browserPlatform, { container, env: {} }))
+
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 150)) })
+    expect(requestTicket).not.toHaveBeenCalled()
+    expect(inspectTicket).not.toHaveBeenCalled()
+    expect(open).not.toHaveBeenCalled()
+
+    open.mockRestore()
+    await act(async () => { await mount.unmount() })
+  })
+
+  it('多个未登录视图共享一张票据时只自动打开一次登录窗口', async () => {
+    const signinUrl = 'https://account.taicode.dev/sign-in/ticket-shared'
+    const requestTicket = vi.fn(async () => ({
+      ticket: 'ticket-shared',
+      signinUrl,
+      expiredTime: new Date(Date.now() + 60_000).toISOString(),
+    }))
+    const inspectTicket = vi.fn(async () => ({ status: 'Pending' as const }))
+    const auth = defineAuth({
+      provider: {
+        loadSession: async () => ({ user: null, permissions: [] }),
+        requestTicket,
+        inspectTicket,
+      },
+    })
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+
+    const container = document.createElement('div')
+    const mount = await act(async () => mountApp(defineApp({
+      modules: {
+        routes: [defineRoute({
+          path: '/',
+          title: '首页',
+          component: () => (
+            <>
+              <RouteAccessView kind="unauthenticated" />
+              <RouteAccessView kind="unauthenticated" />
+              <RouteAccessView kind="unauthenticated" />
+            </>
+          ),
+        })],
+        auth,
+      },
+    }), browserPlatform, { container, env: {} }))
+
+    await waitFor(() => { expect(open).toHaveBeenCalledWith(signinUrl, '_blank') })
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 150)) })
+    expect(requestTicket).toHaveBeenCalledTimes(1)
+    expect(open).toHaveBeenCalledTimes(1)
 
     open.mockRestore()
     await act(async () => { await mount.unmount() })
