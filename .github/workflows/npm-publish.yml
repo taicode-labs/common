@@ -68,7 +68,15 @@ jobs:
         run: pnpm turbo run build --filter=@taicode/common-base --filter=@taicode/common-core --filter=@taicode/common-web --filter=@taicode/common-server --filter=@taicode/common-command --filter=@taicode/skills
 
       - name: Publish to NPM
+        env:
+          # 新包首次发布必须使用有 @taicode scope 创建权限的 token；
+          # 已配置 trusted publisher 的现有包可在未设置该 secret 时继续走 OIDC。
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
+          if [[ -n "${NPM_TOKEN:-}" ]]; then
+            export NODE_AUTH_TOKEN="$NPM_TOKEN"
+          fi
+
           for PACKAGE in base core web server command skills; do
             if [[ "$PACKAGE" == "skills" ]]; then
               PACKAGE_DIR="skills"
@@ -80,6 +88,12 @@ jobs:
             TARBALL_NAME=${PACKAGE_NAME#@}
             TARBALL_NAME=${TARBALL_NAME//\//-}
             TARBALL="$RUNNER_TEMP/$TARBALL_NAME-$PACKAGE_VERSION.tgz"
+
+            if npm view "$PACKAGE_NAME@$PACKAGE_VERSION" version >/dev/null 2>&1; then
+              echo "$PACKAGE_NAME@$PACKAGE_VERSION is already published; skipping"
+              continue
+            fi
+
             pnpm --dir "./$PACKAGE_DIR" pack --pack-destination "$RUNNER_TEMP" >/dev/null
 
             # 预发布版本必须发到独立 dist-tag：默认的 latest 会被 `npm install` 直接装到，
@@ -91,5 +105,11 @@ jobs:
               DIST_TAG="latest"
             fi
             echo "Publishing $PACKAGE_NAME@$PACKAGE_VERSION with dist-tag '$DIST_TAG'"
-            npm publish "$TARBALL" --access public --tag "$DIST_TAG"
+            if ! npm publish "$TARBALL" --access public --tag "$DIST_TAG"; then
+              if npm view "$PACKAGE_NAME@$PACKAGE_VERSION" version >/dev/null 2>&1; then
+                echo "$PACKAGE_NAME@$PACKAGE_VERSION appeared after publish retry; treating as success"
+              else
+                exit 1
+              fi
+            fi
           done
