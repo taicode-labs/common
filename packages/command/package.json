@@ -1,0 +1,56 @@
+{
+  "name": "@taicode/common-command",
+  "version": "4.0.0-beta.158",
+  "author": "Alain",
+  "license": "ISC",
+  "description": "Typed command-line application runtime for taicode-labs services",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/taicode-labs/common.git",
+    "directory": "packages/command"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "main": "./output/index.js",
+  "types": "./output/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./output/index.d.ts",
+      "default": "./output/index.js"
+    }
+  },
+  "files": [
+    "output"
+  ],
+  "scripts": {
+    "test": "vitest run",
+    "test:ci": "vitest run",
+    "lint": "eslint && tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "build": "node -e \"require('node:fs').rmSync('output',{recursive:true,force:true})\" && tsc -p tsconfig.build.json",
+    "prepublishOnly": "npm run build",
+    "dev": "tsc -p tsconfig.json --watch"
+  },
+  "dependencies": {
+    "@clack/prompts": "^1.0.0",
+    "@taicode/common-base": "workspace:^",
+    "@taicode/common-core": "workspace:^",
+    "commander": "^14.0.2",
+    "fast-string-width": "^3.0.2",
+    "fast-wrap-ansi": "^0.2.0",
+    "sisteransi": "^2.0.0",
+    "zod": "^4.3.6"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.3",
+    "@types/node": "^22.19.13",
+    "@yinxulai/eslint-plugin-peculiar": "^1.0.6",
+    "eslint": "^9.39.3",
+    "eslint-plugin-import": "^2.32.0",
+    "globals": "^16.5.0",
+    "typescript-eslint": "^8.56.1",
+    "vitest": "^3.2.4"
+  }
+}

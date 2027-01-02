@@ -19,9 +19,10 @@ product/
 
 | 文档 | 内容 |
 | --- | --- |
-| [`specs/package-boundaries.md`](./specs/package-boundaries.md) | base、server、web、skills 各包的职责与不负责的内容 |
+| [`specs/package-boundaries.md`](./specs/package-boundaries.md) | base、core、server、command、web、skills 的依赖方向、职责与不负责内容 |
 | [`specs/public-api-naming.md`](./specs/public-api-naming.md) | 公共导出、接口命名、默认实现与子路径命名规则 |
 | [`specs/server-framework.md`](./specs/server-framework.md) | `defineServer` 单元模型、装配、生命周期与决策记录 |
+| [`specs/command-architecture.md`](./specs/command-architecture.md) | 项目 CLI 的定位、准入边界、安全、退出码与组合部署规则 |
 | [`specs/api-contract.md`](./specs/api-contract.md) | OpenAPI 契约、接口形状、构建阻断与项目级契约测试 |
 | [`specs/operation-id.md`](./specs/operation-id.md) | operationId 格式、动作家族、校验范围与未决问题 |
 | [`specs/versioning-and-compatibility.md`](./specs/versioning-and-compatibility.md) | 服务与公共包版本号、接口兼容面、变更分类、预发布和制品通道 |
@@ -36,7 +37,7 @@ product/
 | --- | --- |
 | [`guides/upgrade-v3-to-v4.md`](./guides/upgrade-v3-to-v4.md) | 3.x 到 4.x 的架构变化、迁移顺序、API 对照与验收 |
 | [`guides/web-error-handling.md`](./guides/web-error-handling.md) | `common-web` 标准错误运行时、目录、policy、action 与各场景演示 |
-| [`guides/server-development.md`](./guides/server-development.md) | `defineServer` 应用开发、常见坑与仓迁移实录 |
+| [`guides/server-development.md`](./guides/server-development.md) | `defineServer` 应用开发、迁移顺序与常见坑 |
 | [`guides/app-dependencies.md`](./guides/app-dependencies.md) | 应用侧依赖归属：哪些必须自装、哪些由 common 承担 |
 
 ## 维护规则

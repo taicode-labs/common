@@ -12,7 +12,7 @@ import { installRouteSchemaGuard, registerSchemaCompilers } from '../../builtin/
 
 import type { CorsConfig } from '../../builtin/cors/index.js'
 import type { AnyRouter } from '../router.js'
-import type { ConfigEnv } from '../env/index.js'
+import type { ConfigEnv } from '@taicode/common-core'
 import type { AppIdentity, LoggerLike, PermissionRoleDefinition } from '../unit/types.js'
 import type { FastifyInstance } from 'fastify'
 

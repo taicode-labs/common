@@ -1,0 +1,33 @@
+{
+  "name": "demo-service",
+  "version": "4.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node ./output/index.js",
+    "dev": "tsx watch ./source/index.ts",
+    "smoke": "tsx ./source/smoke.ts",
+    "build": "pnpm run build:server && pnpm run build:openapi",
+    "build:server": "vite build --config vite.config.server.ts",
+    "build:openapi": "tsx build/openapi-gen.ts",
+    "lint": "tsc --noEmit",
+    "test": "vitest run",
+    "test:ci": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@taicode/common-core": "workspace:^",
+    "@taicode/common-server": "workspace:^",
+    "@taicode/demo-core": "workspace:^",
+    "fastify": "^5.11.0",
+    "zod": "^4.3.6"
+  },
+  "devDependencies": {
+    "@types/node": "^22.19.13",
+    "tsx": "^4.21.0",
+    "typescript": "^5.9.3",
+    "vite": "^6.4.3",
+    "vite-tsconfig-paths": "^5.1.4",
+    "vitest": "^3.2.4"
+  }
+}

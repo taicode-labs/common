@@ -1,0 +1,68 @@
+{
+  "name": "@taicode/common-core",
+  "version": "4.0.0-beta.158",
+  "author": "Alain",
+  "license": "ISC",
+  "description": "Business kernel and runtime infrastructure for taicode-labs services",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/taicode-labs/common.git",
+    "directory": "packages/core"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "main": "./output/index.js",
+  "types": "./output/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./output/index.d.ts",
+      "default": "./output/index.js"
+    },
+    "./redis": {
+      "types": "./output/redis/index.d.ts",
+      "default": "./output/redis/index.js"
+    },
+    "./redis-queue": {
+      "types": "./output/redis/queue/index.d.ts",
+      "default": "./output/redis/queue/index.js"
+    },
+    "./redis-queue/testing": {
+      "types": "./output/redis/queue/test-helpers.d.ts",
+      "default": "./output/redis/queue/test-helpers.js"
+    },
+    "./runtime": {
+      "types": "./output/runtime.d.ts",
+      "default": "./output/runtime.js"
+    }
+  },
+  "files": ["output"],
+  "scripts": {
+    "test": "vitest run",
+    "test:ci": "vitest run",
+    "lint": "eslint && tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "build": "node -e \"require('node:fs').rmSync('output',{recursive:true,force:true})\" && tsc -p tsconfig.build.json",
+    "prepublishOnly": "npm run build",
+    "dev": "tsc -p tsconfig.json --watch"
+  },
+  "dependencies": {
+    "@taicode/common-base": "workspace:^",
+    "dotenv": "^17.3.1",
+    "redis": "^5.12.1",
+    "zod": "^4.3.6"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.3",
+    "@taicode/common-base": "workspace:^",
+    "@types/node": "^22.19.13",
+    "@yinxulai/eslint-plugin-peculiar": "^1.0.6",
+    "eslint": "^9.39.3",
+    "eslint-import-resolver-typescript": "^4.4.4",
+    "eslint-plugin-import": "^2.32.0",
+    "globals": "^16.5.0",
+    "typescript-eslint": "^8.56.1",
+    "vitest": "^3.2.4"
+  }
+}

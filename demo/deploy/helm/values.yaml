@@ -1,0 +1,94 @@
+replicaCount: 2
+
+image:
+  repository: registry.example.com/taicode/demo
+  pullPolicy: IfNotPresent
+  # 默认按 common 的大版本同位锁定；部署记录应保存实际 digest。
+  tag: "4"
+
+imagePullSecrets: []
+
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  create: true
+  automount: false
+  annotations: {}
+  name: ""
+
+podAnnotations: {}
+podLabels: {}
+
+podSecurityContext: {}
+securityContext: {}
+
+service:
+  type: ClusterIP
+  port: 8080
+  targetPort: http
+  protocol: TCP
+  name: http
+
+env:
+  ENV: production
+  API_PORT: "3100"
+  LOG_LEVEL: info
+  APP_GREETING: 你好
+  APP_PAGE_SIZE: "10"
+  PROFILE_SERVICE_URL: mem://profile
+  RUN_MIGRATIONS: "false"
+  API_PREFIX: /api
+
+migrations:
+  enabled: false
+  backoffLimit: 1
+  activeDeadlineSeconds: 600
+
+envFrom: []
+
+httpRoute:
+  enabled: false
+  gateway:
+    name: public
+    namespace: kube-system
+  hostnames:
+    - demo.example.com
+
+resources:
+  limits:
+    cpu: 500m
+    memory: 512Mi
+  requests:
+    cpu: 100m
+    memory: 128Mi
+
+livenessProbe:
+  httpGet:
+    path: /api/health
+    port: http
+  initialDelaySeconds: 10
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 6
+
+readinessProbe:
+  httpGet:
+    path: /api/health
+    port: http
+  initialDelaySeconds: 5
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 6
+
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 4
+  targetCPUUtilizationPercentage: 80
+
+volumes: []
+volumeMounts: []
+nodeSelector: {}
+tolerations: []
+affinity: {}

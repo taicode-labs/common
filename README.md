@@ -16,7 +16,7 @@
 **4.x 定位**：
 
 - ✅ **共享业务逻辑与内核** - 业务项目不复制实现，只做适配
-- ✅ **声明式装配** - web 与 server 各有一套同构的 `define*` 单元内核（server 的单元是 store / config / client / service，web 是 store / client / service，再各自加路由），装配顺序、依赖校验、释放顺序都由框架负责
+- ✅ **业务单元与运行时分离** - `common-core` 提供与 HTTP、Fastify、Commander 无关的业务单元与运行时；`common-server` 与 `common-command` 各自按需组合正式单元，不复制领域逻辑
 - ✅ **视觉与交互规范由 common 拥有** - `ui` 是 shadcn 原语，`components` / `features` / `layout` 基于它组合
 - 🧪 **beta 阶段** - 4.x 尚未成为 `latest`，生产项目需评估预发布成熟度；同一 `MAJOR` 内的兼容边界不变
 
@@ -26,16 +26,21 @@
 
 | 包名 | 描述 | 适用环境 | 主要功能 | 版本 |
 |------|------|----------|----------|------|
-| [@taicode/common-base](./packages/base) | 基础工具库 | 浏览器 / Node.js | 防抖/节流、缓存、错误处理、日志、事件、模块图内核、setup 契约等 | `4.0.0-beta.156` |
-| [@taicode/common-web](./packages/web) | Web 专用工具库 | 浏览器 | 模块内核、shadcn 原语、业务组件、Hooks、Web API 封装 | `4.0.0-beta.156` |
-| [@taicode/common-server](./packages/server) | 服务端框架 | Node.js | 单元装配、路由与 OpenAPI、Redis 队列、Schema 约定 | `4.0.0-beta.156` |
-| [@taicode/skills](./packages/skills) | Agent Skills 规范包 | 开发者 / Agent | server、web、common、deployment 开发规范 | `4.0.0-beta.156` |
+| [@taicode/common-base](./packages/base) | 基础工具库 | 浏览器 / Node.js | 防抖/节流、缓存、错误处理、日志、事件、模块图内核等 | `4.0.0-beta.158` |
+| [@taicode/common-core](./packages/core) | 业务单元与运行时 | Node.js | store/config/client/service、`createCoreContext`、env、schema、权限契约、Redis store/cache、Redis 队列 | `4.0.0-beta.158` |
+| [@taicode/common-web](./packages/web) | Web 专用工具库 | 浏览器 | 模块内核、shadcn 原语、业务组件、Hooks、Web API 封装 | `4.0.0-beta.158` |
+| [@taicode/common-server](./packages/server) | HTTP 传输层 | Node.js | Fastify、`defineServer` / `defineRouter` / `defineAuth`、OpenAPI | `4.0.0-beta.158` |
+| [@taicode/common-command](./packages/command) | CLI 运行时 | Node.js | 命令声明、输入与 secret、确认、稳定输出、直接组合业务单元 | `4.0.0-beta.158` |
+| [@taicode/skills](./skills) | Agent Skills 规范包 | 开发者 / Agent | server、web、command、common、deployment 开发规范 | `4.0.0-beta.158` |
 
-开发态各包版本以各自的 `package.json` 为准，可能不一致；创建 GitHub Release 前必须把四个公开包对齐到同一版本，并由一个 Release 一起发布。npm 上的稳定版 `latest` 目前是 `3.8.0`。
+六个公开包始终处于同一版本列车；创建 GitHub Release 前必须全部对齐并由一个 Release 一起发布。npm 上的稳定版 `latest` 目前是 `3.8.0`。
 
-工作区里还有：
+工作区里还有与真实项目同构的 `demo/`：
 
-- `packages/demo` - 消费 `@taicode/common-web` 的 Vite 演示应用
+- `demo/packages/core` - `@taicode/demo-core`，演示项目共享的业务单元目录
+- `demo/packages/server` - `demo-service`，HTTP 与 OpenAPI 适配器
+- `demo/packages/command` - `@taicode/demo-command`，安装为 `demo` CLI
+- `demo/packages/console` - `@taicode/demo-web`，消费生成式 API client
 
 ### 包详细说明
 
@@ -55,9 +60,23 @@
 | `batching-buffer` | 批处理缓冲区（`BatchingBuffer`） |
 | `flow-queue` | 流程队列（`FlowQueue`） |
 | `catch` | 错误捕获（`catchIt`，返回 `{ value, error, isError() }`） |
-| `internal/module` | 跨包共享的模块图内核：分层策略 + 依赖解析 + 生命周期顺序（`defineLayerPolicy` / `planModules` / `runModules`），web 与 server 内核共用同一份口径 |
-| `setup` | setup / 配置检查的跨端契约：manifest、检查结果、问题路径与规范化指纹纯函数，web 与 server 共用 |
+| `module` | 跨包共享的模块图内核：分层策略 + 依赖解析 + 生命周期顺序（`defineLayerPolicy` / `planModules` / `runModules`），web 与 server 内核共用同一份口径 |
 | `color` / `number` / `object` / `string` | 辅助函数 |
+
+#### @taicode/common-core
+
+`@taicode/common-core` 提供 server 与 command 可共同使用的业务单元和运行时，同时拥有 Node 运行时的 Redis 基础设施：
+
+| 能力 | 入口 |
+|------|------|
+| 模块单元 | `defineStore` / `defineConfig`（含 `defineConfig.from`）/ `defineClient` / `defineService` |
+| 生命周期 | `createCoreContext(definition)`、seeds、env、配置热刷新 |
+| 接口形状 | 查询 / 列表 / 分页 / 响应 / setup schema 工厂 |
+| 权限契约 | OpenAPI 权限目录提取与校验、角色 key 校验 |
+| Redis | `@taicode/common-core/redis` 的 `redisStore`、`RedisCache`、`createRedisClient` |
+| Redis 队列 | `@taicode/common-core/redis-queue`（`RedisQueueProvider` / `RedisQueueConsumer` / `RedisQueueBatchConsumer` 及对应 `defineRedisQueue*`） |
+
+`common-core` 不依赖 Fastify、`common-server` 或 Commander。业务项目在自己的 `packages/core` 中维护可复用单元，server 与 command 各自按需要组合，不先构造全局 Core 根对象。
 
 #### @taicode/common-web
 
@@ -80,19 +99,29 @@
 
 #### @taicode/common-server
 
-Node.js 服务端框架，核心是「声明有哪些单元 + 路由」，再由入口消费同一份定义：
+Node.js HTTP 传输层，只负责把 `common-core` 的领域单元接到 Fastify。它不拥有业务单元工厂、schema 工厂、env、Redis cache 或队列：
 
 | 能力 | 入口 |
 |------|------|
-| 服务声明 | `defineServer` / `definePlugin` |
-| 单元定义 | `defineStore` / `defineConfig`（含 `defineConfig.from`）/ `defineClient` / `defineService` |
-| 路由 | `defineRouter`（配 `status` / `withRawResponse`） |
-| 进程入口 | `startServer`、`generateOpenApi`、`refreshConfig` |
+| 服务声明 | `defineServer` / `definePlugin` / `defineAuth` |
+| HTTP 路由 | `defineRouter`（配 `status` / `withRawResponse`）、`createRouterSchema` |
+| 服务入口 | `startServer`、`generateOpenApi`、`refreshConfig` |
 | 测试 | `createTestServer`、`silentLogger` |
-| 接口形状约定 | `@taicode/common-server/schema`（纯 zod 工厂：分页 / 排序 / 列表 / 区间 / 统计 / 模糊查询、`createResponseSchema`、setup check / manifest schema） |
-| Redis | `@taicode/common-server/redis`（`redisStore`、`RedisCache`、`createRedisClient`）、`@taicode/common-server/redis-queue`（`RedisQueueProvider` / `RedisQueueConsumer` / `RedisQueueBatchConsumer` 及对应 `defineRedisQueue*`） |
-
 完整写法见 [`defineServer` 应用开发与迁移指南](./product/guides/server-development.md)。
+
+#### @taicode/common-command
+
+项目 CLI 的公共运行时。项目在 `packages/command` 中直接组合需要的 store / config / client / service，声明同名可执行命令，并通过 `createCoreContext(definition)` 运行，不依赖或启动 server。
+
+| 能力 | 入口 |
+|------|------|
+| 命令声明 | `defineCommand` / `defineOperation` |
+| 执行入口 | `runCommand` |
+| 输入与 secret | Zod input、stdin / 文件 / 交互式 secret、重复选项 |
+| 自动化 | `--json`、`--yes`、`--non-interactive`、`--verbose`、`--cwd`、受控 `--dry-run` |
+| 稳定退出码 | 成功 `0`、运行失败 `1`、输入错误 `2`、前置条件失败 `3`、取消 `4` |
+
+完整规范见 [Command 架构规范](./product/specs/command-architecture.md)。
 
 ## 🚀 快速开始
 
@@ -102,13 +131,13 @@ Node.js 服务端框架，核心是「声明有哪些单元 + 路由」，再由
 
 ```bash
 # 跟着 beta dist-tag 走
-pnpm add @taicode/common-base@beta @taicode/common-server@beta @taicode/common-web@beta
+pnpm add @taicode/common-base@beta @taicode/common-core@beta @taicode/common-server@beta @taicode/common-command@beta @taicode/common-web@beta
 
-# 或锁定仓库当前 web 版本（base / server 以各自 package.json 为准）
-npm install @taicode/common-web@4.0.0-beta.156
+# 或锁定仓库当前 web 版本
+npm install @taicode/common-web@4.0.0-beta.158
 ```
 
-`@taicode/common-base` 是 web / server 的 peer 依赖，用 web 或 server 时要一起装。
+`@taicode/common-base` 与 `@taicode/common-core` 是共享的底层包；server、command 和业务项目通过公开入口消费它们。
 `@taicode/common-server` 要求 Node.js >= 20。`@taicode/common-web` / `@taicode/common-server`
 的内部实现依赖由共享包自己安装，应用不需要重复安装 Radix、`clsx`、`tailwind-merge`
 等包；规则见[应用依赖治理](./product/guides/app-dependencies.md)。
@@ -233,14 +262,14 @@ void mountApp(app, browserPlatform, { container, env: {} })
 - 路由组件不是模块，不进模块图：本节点数据由 props 注入（`params` / `search` / `data`），完整 core 用 `useCore()`
 - 地址策略固定为 history，宿主需要提供 SPA fallback
 - Toaster 由内核在根上挂一次，业务调 `useCore().toaster`（或模块 `create` 里的 `ctx.toaster`），不要自己在布局里再渲染
-- 样式需要引入 `@taicode/common-web/styles.css`（Tailwind v4，`@source` 指向 `packages/web/source`）；可直接照 `packages/demo/source/styles.css` 抄
+- 样式需要引入 `@taicode/common-web/styles.css`（Tailwind v4，`@source` 指向 `packages/web/source`）；可直接照 `demo/packages/console/source/styles.css` 抄
 - 示例沿用仓库内部的导入风格（相对导入带 `.js` 后缀）；你的宿主用 bundler 解析时写不写后缀都可以
 
 #### 服务端工具库 (@taicode/common-server)
 
 ```typescript
 // todo/service.ts
-import { defineService } from '@taicode/common-server'
+import { defineService } from '@taicode/common-core'
 
 export const todo = defineService({
   name: 'todo',
@@ -290,7 +319,7 @@ export const createTodoRoute = defineRouter({
 
 ```typescript
 // config/identity.ts —— 独立配置项
-import type { AppIdentity } from '@taicode/common-server'
+import type { AppIdentity } from '@taicode/common-core'
 
 export const appIdentity = {
   service: 'todo-demo',
@@ -344,8 +373,9 @@ const document = await generateOpenApi(server)
 
 ## 🔄 从 3.x 迁移到 4.x
 
-4.0 是**不兼容大版本**，web 与 server 都换了装配方式：
+4.0 是**不兼容大版本**，运行时边界按业务内核与进程入口彻底拆分：
 
+- **core**：业务单元、env、schema、权限契约和 Redis cache/store 集中在 `@taicode/common-core`；server 与 command 不再承载或转发这些能力
 - **server**：从「Fastify 插件 / 自建 app.ts」改为 `defineServer` 声明单元 + `defineRouter` 声明路由，内置 auth / CORS / cookie / 信封 / OpenAPI
 - **web**：从扁平路由与 Provider 改为模块内核（`defineApp` / `defineStore` / `defineClient` / `defineService`）+ 路由 v2（`defineRoute` / `defineGuard` / `defineSearch`），顶层导出按能力域拆分、`exports` 逐条显式化
 
@@ -360,7 +390,7 @@ const document = await generateOpenApi(server)
 安装 beta（发布版本以 npm 的 `beta` dist-tag 为准）：
 
 ```bash
-pnpm add @taicode/common-web@beta @taicode/common-server@beta @taicode/common-base@beta
+pnpm add @taicode/common-web@beta @taicode/common-server@beta @taicode/common-core@beta @taicode/common-base@beta
 ```
 
 ## 🛠️ 开发
@@ -391,7 +421,7 @@ pnpm install
 
 ```bash
 pnpm build      # 构建全部包
-pnpm lint       # ESLint（base / server 的 lint 含 tsc --noEmit）
+pnpm lint       # 公共 API 守卫 + 全工作区 lint
 pnpm typecheck  # 类型检查
 pnpm test       # 跑全部单测（turbo run test:ci）
 ```
@@ -410,7 +440,7 @@ pnpm --filter @taicode/common-web build
 ```
 
 - 构建产物输出到各包的 `output/` 目录
-- CI 的单测作业带 `redis:7-alpine` 服务容器（server 的队列测试要用，见 `.github/workflows/dev-check.yml`）
+- CI 的单测作业带 `redis:7-alpine` 服务容器（`common-core` 的队列测试要用，见 `.github/workflows/dev-check.yml`）
 - web 的 `pnpm test` 是 vitest 监听模式，一次跑完用 `pnpm test:run` 或根目录的 `pnpm test`
 
 ### 发布（本地）
@@ -428,10 +458,24 @@ pnpm pack:local   # 产物写到仓库根的 .local-packages/
 
 ```text
 common/
+├── demo/                     # 与真实项目目录对齐的示例项目
+│   ├── package.json          # 项目级脚本
+│   ├── turbo.json            # 项目任务依赖
+│   ├── packages/
+│   │   ├── core/             # @taicode/demo-core
+│   │   ├── server/           # demo-service
+│   │   ├── command/          # @taicode/demo-command
+│   │   └── console/          # @taicode/demo-web
+│   ├── deploy/               # Dockerfile / entrypoint / Helm
+│   └── scripts/              # 本地初始化脚本
 ├── packages/
 │   ├── base/                 # 基础工具库
 │   │   ├── source/           # 源代码
 │   │   ├── output/           # 构建产物
+│   │   └── package.json
+│   ├── core/                 # 业务内核与 Node 运行时基础设施
+│   │   ├── source/           # 单元 / createCoreContext / env / schema / Redis / 队列
+│   │   ├── output/
 │   │   └── package.json
 │   ├── web/                  # Web 工具库
 │   │   ├── source/           # core / ui / components / features / services / hooks / utils / layout
@@ -439,12 +483,14 @@ common/
 │   │   ├── output/
 │   │   └── package.json
 │   ├── server/               # 服务端框架
-│   │   ├── source/           # core / http/schema / redis
-│   │   ├── demo/             # 可运行的最小服务端样例
+│   │   ├── source/           # Fastify / HTTP / OpenAPI
 │   │   ├── output/
 │   │   └── package.json
-│   ├── demo/                 # Vite 演示应用（消费 common-web）
-│   └── skills/               # Agent Skills npm 包
+│   ├── command/              # 项目 CLI 公共运行时
+│   │   ├── source/
+│   │   ├── output/
+│   │   └── package.json
+├── skills/                   # Agent Skills npm 包
 ├── product/                  # 产品与设计文档
 │   ├── specs/                # 现行规范（server / web / 包边界 / operationId）
 │   ├── guides/               # 开发与升级指南
@@ -465,42 +511,61 @@ common/
 - **测试框架**: Vitest
 - **包管理**: pnpm workspaces + Turborepo
 - **Web 路由引擎**: TanStack Router（`~` 锁定 minor，由内核封装）
-- **Schema**: zod（server 的 `defineRouter` / `schema` 出口）
+- **Schema**: zod（`common-core` 的形状工厂与 `common-server` 的路由校验）
 
 ## 🎮 Demo
 
-本仓库有两个可运行的样例，用来本地验证各包的能力：
+`demo/` 是一个与真实项目目录、包边界、构建链路和部署脚本对齐的可运行项目。它通过 `workspace:^` 直接消费当前 common 源码：
 
 ```bash
-# Web：Vite 演示应用（含 mock /api/todos 接口）
-cd packages/demo
-pnpm dev
+cd demo
+pnpm setup
+pnpm build
 
-# 服务端：启动 → 打一圈请求 → 刷新配置 → 出 OpenAPI → 关停
-cd packages/server
-pnpm run demo        # 先 build，再用 node 直接跑 demo/main.ts
+# 同时启动 demo-service（3100）与 demo-web（8428）
+pnpm dev
 ```
 
-`packages/demo` 展示了完整用法：`defineApp` 组合根、`defineService` + `StatefulService`、路由 v2（可选参数 / search / loader / 嵌套布局）、根布局路由、i18n、HMR 原地重装配。`packages/server/demo` 展示了 `defineServer` + `defineRouter` + `modules.auth` 装配 + 配置热更新 + `generateOpenApi`。
+构建链路与真实项目一致：`demo-core` → `demo-service` → `openapi.json` → 生成式 API client → `demo-web`；`demo-command` 与 server 各自从 `demo-core` 组合需要的单元，构建后安装为 `demo` CLI。
+
+```bash
+cd demo
+
+# 服务端 smoke：启动 → 请求 → 配置刷新 → OpenAPI → 关停
+pnpm smoke
+
+# 通过 CLI 按需组合同一批业务单元
+pnpm --filter @taicode/demo-command cli list --json
+pnpm --filter @taicode/demo-command cli create "写 demo 文档" --json
+pnpm --filter @taicode/demo-command cli remove seed-milk --yes --json
+
+# 容器与 Helm 制品预检（不会发布或部署）
+pnpm docker:build
+pnpm helm:template
+```
+
+`demo/packages/console` 展示完整 Web 用法：`defineApp` 组合根、`defineService` + `StatefulService`、路由、布局、i18n、HMR 以及 OpenAPI 生成 client。部署骨架包含 nginx + Node 单镜像、非 root 用户、健康检查、Helm HPA/HTTPRoute 和可选的初始化 Job。
 
 ## 📝 版本管理
 
-完整规则见[版本与接口兼容规范](./product/specs/versioning-and-compatibility.md)。四个公开包是同一个版本列车，通过一个 GitHub Release 一起发布；Release 前必须对齐版本号，任一包出现破坏性公共 API 变化时四个包一起升 `MAJOR`。
+完整规则见[版本与接口兼容规范](./product/specs/versioning-and-compatibility.md)。六个公开包是同一个版本列车，通过一个 GitHub Release 一起发布；Release 前必须对齐版本号，任一包出现破坏性公共 API 变化时六个包一起升 `MAJOR`。
 
 ### 当前版本
 
 | 包 | 仓库当前版本 | 稳定版 `latest` |
 |---|------|------|
-| common-base | `4.0.0-beta.156` | `3.8.0` |
-| common-web | `4.0.0-beta.156` | `3.8.0` |
-| common-server | `4.0.0-beta.156` | `3.8.0` |
-| skills | `4.0.0-beta.156` | - |
+| common-base | `4.0.0-beta.158` | `3.8.0` |
+| common-core | `4.0.0-beta.158` | - |
+| common-web | `4.0.0-beta.158` | `3.8.0` |
+| common-server | `4.0.0-beta.158` | `3.8.0` |
+| common-command | `4.0.0-beta.158` | - |
+| skills | `4.0.0-beta.158` | - |
 
 ### 发布流程
 
 发布由 GitHub Release 触发，**不要手动 `npm publish`**：
 
-1. 把 `packages/{base,server,web,skills}/package.json` 四处 `version` 对齐（Release 必须一致）
+1. 把 `packages/{base,core,server,command,web}/package.json` 与 `skills/package.json` 六处 `version` 对齐（Release 必须一致）
 2. 提交到 `main` 并推送
 3. 创建 GitHub Release：
 
@@ -512,10 +577,10 @@ gh release create v4.0.0-beta.N --prerelease --target main --title "Common 4.0.0
 gh release create v4.1.0 --target main --title "Common 4.1.0" --generate-notes
 ```
 
-4. `.github/workflows/npm-publish.yml` 被 `release: published` 触发：校验 tag 与四个包的 `package.json` 版本一致 → 构建 → 按包发布
+4. `.github/workflows/npm-publish.yml` 被 `release: published` 触发：校验 tag 与六个包的 `package.json` 版本一致 → 构建 → 按包发布
 5. dist-tag 由版本号推导：带预发布后缀（例如 `4.0.0-beta.N`）→ `--tag beta`；不带后缀 → `latest`
 
-第 3 步可以用仓库脚本代劳，它要求当前分支是 `main`、工作区干净、HEAD 与 `origin/main` 一致，并校验四个包版本、tag 不存在，预发布版本还会自动加 `--prerelease`：
+第 3 步可以用仓库脚本代劳，它要求当前分支是 `main`、工作区干净、HEAD 与 `origin/main` 一致，并校验六个包版本、tag 不存在，预发布版本还会自动加 `--prerelease`：
 
 ```bash
 ./scripts/release.sh 4.0.0-beta.N
@@ -539,7 +604,7 @@ gh release create v4.1.0 --target main --title "Common 4.1.0" --generate-notes
 本项目使用 GitHub Actions 实现 CI/CD：
 
 - **Lint & Test**（`dev-check.yml`）：每次 push / PR 跑 ESLint、类型检查、单测（带 Redis 服务容器）、构建检查
-- **自动发布**（`npm-publish.yml`）：发布 GitHub Release 后校验版本一致性并发布三个 NPM 包
+- **自动发布**（`npm-publish.yml`）：发布 GitHub Release 后校验版本一致性并发布六个 NPM 包
 
 详细说明请参考 [GitHub Actions 工作流文档](./.github/workflows/README.md)。
 
@@ -556,6 +621,7 @@ gh release create v4.1.0 --target main --title "Common 4.1.0" --generate-notes
 |------|------|
 | 包边界 | [`product/specs/package-boundaries.md`](./product/specs/package-boundaries.md) |
 | Server 框架设计 | [`product/specs/server-framework.md`](./product/specs/server-framework.md) |
+| Command 架构 | [`product/specs/command-architecture.md`](./product/specs/command-architecture.md) |
 | operationId 规范 | [`product/specs/operation-id.md`](./product/specs/operation-id.md) |
 | 版本与接口兼容 | [`product/specs/versioning-and-compatibility.md`](./product/specs/versioning-and-compatibility.md) |
 | Web 模块内核 | [`product/specs/web-module-kernel.md`](./product/specs/web-module-kernel.md) |
@@ -573,7 +639,7 @@ gh release create v4.1.0 --target main --title "Common 4.1.0" --generate-notes
 ### 子包文档
 
 - [common-base 文档](./packages/base/README.md) - 基础工具的安装与使用
-- common-web / common-server 目前没有独立 README，最新用法以 `core` / `defineServer` 的源码注释与上述正式指南、技术文档为准
+- `common-core`、`common-command`、`common-server`、`common-web` 不维护独立 README，最新用法以上述现行规范、开发指南和公开导出为准
 
 ## 🤝 贡献
 
@@ -617,7 +683,7 @@ gh release create v4.1.0 --target main --title "Common 4.1.0" --generate-notes
 - `test`: 添加或修改测试
 - `chore`: 构建过程或辅助工具的变动
 
-**子包**：`base`、`web`、`server` 或 `*`（表示所有包）
+**子包**：`base`、`core`、`command`、`web`、`server`、`skills`、`demo` 或 `*`（表示所有包）
 
 **示例**：
 
@@ -637,4 +703,4 @@ ISC
 ---
 
 **更新时间**: 2026-12-24
-**当前版本**: common-base `4.0.0-beta.156`｜common-web `4.0.0-beta.156`｜common-server `4.0.0-beta.156`｜skills `4.0.0-beta.156`｜稳定版 `3.8.0`（`latest`）
+**当前版本**: common-base `4.0.0-beta.158`｜common-core `4.0.0-beta.158`｜common-web `4.0.0-beta.158`｜common-server `4.0.0-beta.158`｜common-command `4.0.0-beta.158`｜skills `4.0.0-beta.158`｜稳定版 `3.8.0`（`latest`）

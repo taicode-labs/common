@@ -1,5 +1,5 @@
+import { getConfigRefresh, readConfigKey , loadEnvironment } from '@taicode/common-core'
 import { createFastify, registerCore } from './assemble.js'
-import { getConfigRefresh, readConfigKey } from '../config/index.js'
 import {
   attachRegistry,
   buildClients,
@@ -16,13 +16,14 @@ import {
 import { runSeeds } from './boot/seeds.js'
 import { attachSignalHandlers } from './boot/signal.js'
 import { runBootStage } from '../../builtin/logging/stage.js'
-import { loadEnvironment } from '../env/index.js'
+
 import { buildOpenApi } from '../../builtin/openapi/index.js'
 import { registerSystemRoutes } from '../../builtin/system-routes/index.js'
 
-import type { ClientUnit, ConfigUnit, ServiceUnit, StoreUnit } from '../unit/define.js'
-import type { ConfigEnv } from '../env/index.js'
-import type { AppInstance, LoggerLike, OpenApiDocument } from '../unit/types.js'
+import type { ClientUnit, ConfigUnit, ServiceUnit, StoreUnit , ConfigEnv , LoggerLike, OpenApiDocument } from '@taicode/common-core'
+
+
+import type { AppInstance } from '../unit/types.js'
 import type { Server } from './define.js'
 import type { FastifyInstance } from 'fastify'
 

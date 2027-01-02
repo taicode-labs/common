@@ -1,6 +1,7 @@
 # Common 公共 API 命名规范
 
-本规范约束 `@taicode/common-base`、`@taicode/common-server`、`@taicode/common-web`
+本规范约束 `@taicode/common-base`、`@taicode/common-core`、`@taicode/common-server`、
+`@taicode/common-command`、`@taicode/common-web`
 通过 `package.json#exports` 暴露的全部符号和子路径。目标不是追求统一前缀，而是让调用方
 只看名字就能判断它承担什么职责、是契约还是默认实现。包名和模块路径已经提供领域上下文，
 能力、入口和辅助类型不再重复 `Web`、`Server` 这类容器名。
@@ -30,7 +31,7 @@
 | 普通函数 | 动词开头，描述结果或动作；修改入参时在名字里体现 | `mergeObjectsInto`、`formatDateTime`、`resolveSafeRedirect` |
 | 返回函数、实例或构造结果值的工厂 | `create*` | `createColorGenerator`、`createFuzzySearch`、`createQueryParamsSchema` |
 | 在已有值上附加标记或配置后返回 | `with*` | `withRawResponse` |
-| 声明式构造器 | `define*` | `defineRoute`、`defineServer`、`defineApp` |
+| 声明式构造器 | `define*` | `defineStore`、`defineRoute`、`defineServer`、`defineCommand`、`defineApp` |
 | React Hook | `use*` | `useAuth`、`useRoutePath`、`useServiceState` |
 | 高阶函数包装器 | 直接用动作名 | `debounce`、`throttle` |
 | 方法装饰器 | 动作加 `Method` | `debounceMethod`、`throttleMethod` |
@@ -59,15 +60,17 @@
 - `common-web` 的常量使用 `COLOR_THEMES`、`DEFAULT_COLOR_THEME`，不把包名写进
   `WEB_COLOR_THEMES`。
 - `common-server` 的根领域对象保留 `Server` / `ServerDefinition`，因为它们就是框架定义的
-  实体；其余派生类型使用职责名，例如 `ViewOf`、`EnvOf`、`StoresOf`、
-  `RouterRoleDefinition`，不使用 `ServerViewOf`、`ServerEnv`、`ServerRoleDefinition`。
-- `common-server` 的 schema 工厂统一使用 `create*Schema`，例如
-  `createQueryParamsSchema`、`createResponseSchema`、`createRouterSchema`，不把工厂写成
-  难以区分常量还是函数的 `queryParamsSchema`。
+  实体；HTTP 派生类型使用职责名，例如 `RouterRoleDefinition`，不使用
+  `ServerRoleDefinition`。
+- `common-core` 用 `ViewOf`、`EnvOf`、`StoresOf`、`ConfigsOf`、`ClientsOf`、
+  `ServicesOf` 描述 core 及其单元视图，不再复制带 `Server` 前缀的同义类型。
+- `common-core` 的纯数据 schema 工厂统一使用 `create*Schema`，例如
+  `createQueryParamsSchema`、`createResponseSchema`；`common-server` 的 HTTP schema
+  装配工厂使用 `createRouterSchema`。不把工厂写成难以区分常量还是函数的 `queryParamsSchema`。
 - `common-base` 的结果值函数使用明确动作，例如 `createRandomString`、`getStartOfDay`、
   `shortId`；单一能力和默认实现继续通过 `LogFormatter` /
   `DefaultLogFormatter` 区分。
-- `common-server` 的 Redis 队列仍用 `RedisQueue*`，因为 `Redis` 是具体基础设施域，
+- `common-core` 的 Redis 队列仍用 `RedisQueue*`，因为 `Redis` 是具体基础设施域，
   不是包名；日志格式化同理使用 `LogFormatter*`。
 - 不同包按各自边界命名能力契约：server 对外提供 `AuthProvider`（内核内部再编译为
   `AuthService`），web 对外提供 `AuthService`。调用方通过 `@taicode/common-server` 或
@@ -112,10 +115,13 @@ class DefaultLogFormatter implements LogFormatter {}
 `pnpm run check:exports` 会检查：
 
 - 显式导出、源码映射、测试出口隔离和 barrel 重复导出；
-- 已删除的旧名称和旧子路径不能回流，包括三个包中已经完成的那批破坏性重命名；
+- 已删除的旧名称和旧子路径不能回流，包括 `common-server/core`、`common-server/schema`、
+  `common-server/redis` 和已经完成的那批破坏性重命名；
 - 公共符号不能使用 `Fn`、`Def`、`Ctx`、`Init` 缩写后缀；
 - `common-web` 的公共导出不得包含 `Web` 或 `WEB` 字样，包名已经提供领域上下文；
 - 除核心领域对象 `Server` / `ServerDefinition` 外，`common-server` 不得再新增
   `Server*` 公共名称。
+- `common-core` 不得导入 Fastify、`common-server` 或 Commander；`common-command`
+  不得导入 Fastify 或 `common-server`。
 
 规则与源码冲突时，先修正规范或实现，不允许在脚本里添加无说明的例外。

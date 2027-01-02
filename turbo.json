@@ -5,6 +5,14 @@
       "dependsOn": ["^build"],
       "outputs": ["output/**"]
     },
+    "demo-service#build": {
+      "dependsOn": ["^build"],
+      "outputs": ["output/**"]
+    },
+    "@taicode/demo-web#build": {
+      "dependsOn": ["^build", "demo-service#build"],
+      "outputs": ["output/**"]
+    },
     "typecheck": {
       "dependsOn": ["^build"],
       "outputs": []

@@ -7,7 +7,7 @@ import type { Platform } from '../../../builtin/platform/index.js'
 import type { AnyAppDefinition } from '../define.js'
 import type { AppModule } from '../../unit/define.js'
 import type { AppLayer } from '../../unit/layers.js'
-import type { ModuleNode } from '@taicode/common-base/internal/module'
+import type { ModuleNode } from '@taicode/common-base/module'
 
 export interface GraphNode extends ModuleNode<AppLayer, AppModule> {
   readonly module: AppModule

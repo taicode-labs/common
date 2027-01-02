@@ -42,9 +42,8 @@ jobs:
       - name: Run ESLint
         run: pnpm turbo run lint
 
-      # base / server 的 lint 脚本是 `eslint && tsc --noEmit`，本身已经包含类型检查；
-      # web 的 lint 脚本只跑 `eslint .`（对齐 console 约定），所以这里只补跑 web 的 tsc。
-      # 这样既能覆盖全部包的 typecheck，又不会把 base / server 的 tsc 跑两遍。
+      # 公共包的 lint 脚本覆盖 ESLint 与各自源码的类型检查；web 的 lint 只跑 ESLint，
+      # 因此这里补跑 web 的 tsc，避免把同一套类型检查在其他包重复执行。
       - name: Run TypeScript type check (web)
         run: pnpm turbo run typecheck --filter=@taicode/common-web
 
@@ -64,12 +63,20 @@ jobs:
     strategy:
       matrix:
         include:
-          - package: base
-            script: test
-          - package: web
-            script: test:run
-          - package: server
-            script: test
+          - name: base
+            filter: '@taicode/common-base'
+          - name: core
+            filter: '@taicode/common-core'
+          - name: web
+            filter: '@taicode/common-web'
+          - name: server
+            filter: '@taicode/common-server'
+          - name: command
+            filter: '@taicode/common-command'
+          - name: demo-command
+            filter: '@taicode/demo-command'
+          - name: demo-server
+            filter: '@taicode/demo-server'
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -90,12 +97,12 @@ jobs:
         uses: actions/cache@v6
         with:
           path: .turbo
-          key: turbo-${{ runner.os }}-${{ github.job }}-${{ matrix.package }}-${{ github.sha }}
+          key: turbo-${{ runner.os }}-${{ github.job }}-${{ matrix.name }}-${{ github.sha }}
           restore-keys: |
-            turbo-${{ runner.os }}-${{ github.job }}-${{ matrix.package }}-
+            turbo-${{ runner.os }}-${{ github.job }}-${{ matrix.name }}-
 
-      - name: Run tests - ${{ matrix.package }}
-        run: pnpm turbo run test:ci --filter=@taicode/common-${{ matrix.package }}
+      - name: Run tests - ${{ matrix.name }}
+        run: pnpm turbo run test:ci --filter=${{ matrix.filter }}
 
   build:
     name: Build Check
@@ -103,7 +110,23 @@ jobs:
     needs: [lint, test]
     strategy:
       matrix:
-        package: [base, web, server, skills]
+        include:
+          - name: base
+            filter: '@taicode/common-base'
+          - name: core
+            filter: '@taicode/common-core'
+          - name: web
+            filter: '@taicode/common-web'
+          - name: server
+            filter: '@taicode/common-server'
+          - name: command
+            filter: '@taicode/common-command'
+          - name: skills
+            filter: '@taicode/skills'
+          - name: demo-core
+            filter: '@taicode/demo-core'
+          - name: demo-console
+            filter: '@taicode/demo-console'
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -124,9 +147,9 @@ jobs:
         uses: actions/cache@v6
         with:
           path: .turbo
-          key: turbo-${{ runner.os }}-${{ github.job }}-${{ matrix.package }}-${{ github.sha }}
+          key: turbo-${{ runner.os }}-${{ github.job }}-${{ matrix.name }}-${{ github.sha }}
           restore-keys: |
-            turbo-${{ runner.os }}-${{ github.job }}-${{ matrix.package }}-
+            turbo-${{ runner.os }}-${{ github.job }}-${{ matrix.name }}-
 
-      - name: Build - ${{ matrix.package }}
-        run: pnpm turbo run build --filter=@taicode/${{ matrix.package == 'skills' && 'skills' || format('common-{0}', matrix.package) }}
+      - name: Build - ${{ matrix.name }}
+        run: pnpm turbo run build --filter=${{ matrix.filter }}

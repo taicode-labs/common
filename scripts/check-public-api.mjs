@@ -5,7 +5,7 @@ import ts from 'typescript'
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const errors = []
-const packages = ['base', 'server', 'web']
+const packages = ['base', 'core', 'server', 'command', 'web']
 const sourceExtensions = ['.ts', '.tsx']
 const checkerCache = new Map()
 
@@ -53,14 +53,14 @@ for (const packageName of packages) {
 }
 
 const forbiddenExportKeys = {
-  base: ['./module'],
-  server: ['./redis-queue/test'],
+  base: ['./internal/module'],
+  server: ['./core', './schema', './redis', './redis-queue', './redis-queue/test', './redis-queue/testing'],
   web: ['./hooks/use-mobile', './utils/cache-api'],
 }
 
 for (const packageName of packages) {
   const { manifest } = readPackage(packageName)
-  for (const exportKey of forbiddenExportKeys[packageName]) {
+  for (const exportKey of forbiddenExportKeys[packageName] ?? []) {
     if (exportKey in manifest.exports) {
       fail(`@taicode/common-${packageName} keeps removed export "${exportKey}"`)
     }
@@ -97,6 +97,67 @@ function createChecker(packageName) {
   const context = { program, checker: program.getTypeChecker() }
   checkerCache.set(packageName, context)
   return context
+}
+
+function collectModuleSpecifiers(packageName) {
+  const { program } = createChecker(packageName)
+  const specifiers = new Set()
+
+  const visit = node => {
+    if (
+      (ts.isImportDeclaration(node) || ts.isExportDeclaration(node))
+      && node.moduleSpecifier
+      && ts.isStringLiteral(node.moduleSpecifier)
+    ) {
+      specifiers.add(node.moduleSpecifier.text)
+    } else if (
+      ts.isCallExpression(node)
+      && node.expression.kind === ts.SyntaxKind.ImportKeyword
+      && node.arguments.length === 1
+      && ts.isStringLiteral(node.arguments[0])
+    ) {
+      specifiers.add(node.arguments[0].text)
+    } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) {
+      const literal = node.argument.literal
+      if (ts.isStringLiteral(literal)) specifiers.add(literal.text)
+    }
+    ts.forEachChild(node, visit)
+  }
+
+  for (const sourceFile of program.getSourceFiles()) {
+    if (!sourceFile.fileName.startsWith(path.join(repoRoot, 'packages', packageName, 'source'))) continue
+    visit(sourceFile)
+  }
+
+  return specifiers
+}
+
+function isForbiddenModule(specifier, forbidden) {
+  return forbidden.some(prefix => specifier === prefix || specifier.startsWith(`${prefix}/`))
+}
+
+const forbiddenModules = {
+  core: ['@taicode/common-server', 'commander', 'fastify'],
+  command: ['@taicode/common-server', 'fastify'],
+}
+
+for (const [packageName, forbidden] of Object.entries(forbiddenModules)) {
+  const { manifest } = readPackage(packageName)
+  const declared = [
+    ...Object.keys(manifest.dependencies ?? {}),
+    ...Object.keys(manifest.peerDependencies ?? {}),
+    ...Object.keys(manifest.optionalDependencies ?? {}),
+  ]
+  for (const dependency of declared) {
+    if (isForbiddenModule(dependency, forbidden)) {
+      fail(`@taicode/common-${packageName} declares forbidden dependency "${dependency}"`)
+    }
+  }
+  for (const specifier of collectModuleSpecifiers(packageName)) {
+    if (isForbiddenModule(specifier, forbidden)) {
+      fail(`@taicode/common-${packageName} imports forbidden module "${specifier}"`)
+    }
+  }
 }
 
 function exportsOf({ program, checker }, filePath) {
@@ -162,6 +223,27 @@ const legacyPublicNames = {
     'EventListener',
     'FlowQueueRetryConfig',
     'FlowQueueDelayConfig',
+  ],
+  core: [
+    'AnyCore',
+    'ClientsOf',
+    'ConfigsOf',
+    'Core',
+    'CoreDefinition',
+    'CoreModules',
+    'EnvOf',
+    'NormalizedCoreDefinition',
+    'ServicesOf',
+    'StoresOf',
+    'defineCore',
+  ],
+  command: [
+    'CommandApp',
+    'defineCommandApp',
+    'defineCommandsFor',
+    'runCommandApp',
+    'RunCommandAppOptions',
+    'RunCommandAppOptionsFor',
   ],
   server: [
     'auth',
@@ -288,7 +370,7 @@ const serverDomainNames = new Set(['Server', 'ServerDefinition'])
 
 for (const packageName of packages) {
   const { names } = collectPublicExports(packageName)
-  const forbidden = new Set(legacyPublicNames[packageName])
+  const forbidden = new Set(legacyPublicNames[packageName] ?? [])
 
   for (const name of names) {
     if (forbidden.has(name)) {
@@ -313,7 +395,21 @@ assertNoExports(
 )
 assertNoExports(
   'server',
-  path.join(repoRoot, 'packages', 'server', 'source', 'redis', 'queue', 'index.ts'),
+  path.join(repoRoot, 'packages', 'server', 'source', 'index.ts'),
+  [
+    'defineCore',
+    'createCoreContext',
+    'defineStore',
+    'defineConfig',
+    'defineClient',
+    'defineService',
+    'defineStoreSeed',
+    'loadEnvironment',
+  ],
+)
+assertNoExports(
+  'core',
+  path.join(repoRoot, 'packages', 'core', 'source', 'redis', 'queue', 'index.ts'),
   ['test'],
 )
 const webContext = assertNoExports(

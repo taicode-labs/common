@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 import { registerCookie } from './index.js'
 
-import type { ConfigEnv } from '../../design/env/index.js'
+import type { ConfigEnv } from '@taicode/common-core'
 import type { AuthCookieOptions } from './index.js'
 import type { FastifyInstance, FastifyReply } from 'fastify'
 

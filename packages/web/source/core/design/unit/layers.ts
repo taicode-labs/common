@@ -1,4 +1,4 @@
-import { defineLayerPolicy } from '@taicode/common-base/internal/module'
+import { defineLayerPolicy } from '@taicode/common-base/module'
 
 /**
  * web 的分层策略：**层顺序即依赖顺序**。

@@ -1468,7 +1468,7 @@ defineRoute({ path: '/boss', component: Boss, loading: <RoutePending />, error: 
 
 开发期可视化（宿主侧能力，不属于内核语义）：demo 入口在 `vite:beforeUpdate` 到提交
 结束之间观察容器上的 DOM 改动，改动安静下来后在改动区域的公共祖先上盖一层黄色遮罩
-闪一下（`packages/demo/source/hmr-flash.ts`）。没有 DOM 改动的热更新（例如只改
+闪一下（`demo/packages/console/source/hmr-flash.ts`）。没有 DOM 改动的热更新（例如只改
 service）不闪；整屏级别的改动只勾边不铺满。
 
 ### 5.11 契约稳定性边界

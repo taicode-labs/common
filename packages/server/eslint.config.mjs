@@ -26,8 +26,7 @@ export default [
     ignores: [
       'node_modules/**',
       'coverage/**',
-      'output/**',
-      'old/**'
+      'output/**'
     ]
   }
 ]

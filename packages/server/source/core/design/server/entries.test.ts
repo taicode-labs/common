@@ -2,12 +2,12 @@ import { UserError } from '@taicode/common-base'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { z } from 'zod'
 
+import { defineClient, defineConfig, defineService, defineStore , defineStoreSeed } from '@taicode/common-core'
 import { createTestServer } from '../../test-support/test-server.js'
 import { generateOpenApi, refreshConfig, startServer } from './entries.js'
 import { defineRouter, withRawResponse } from '../router.js'
 import { definePlugin, defineServer } from './define.js'
-import { defineClient, defineConfig, defineService, defineStore } from '../unit/define.js'
-import { defineStoreSeed } from '../unit/store-seed.js'
+
 
 import type { AuthVerifyPayload } from '../../builtin/auth/index.js'
 import type { AuthConfig } from './auth.js'

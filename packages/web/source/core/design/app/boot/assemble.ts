@@ -1,4 +1,4 @@
-import { planModules } from '@taicode/common-base/internal/module'
+import { planModules } from '@taicode/common-base/module'
 
 import { createErrorRuntime, isErrorHandled } from '../../../builtin/errors/index.js'
 import { subscribeGlobalErrors } from '../../../builtin/platform/host.js'
@@ -19,7 +19,7 @@ import type { RequestContext } from '../../router/guard.js'
 import type {
   RouterRuntime,
 } from '../../router/define.js'
-import type { ModulePlan } from '@taicode/common-base/internal/module'
+import type { ModulePlan } from '@taicode/common-base/module'
 import type { ReactElement } from 'react'
 import type { GraphNode } from './graph.js'
 import type { RuntimeState } from './root.js'

@@ -1,11 +1,22 @@
-import { assertRoleKey } from '../../builtin/schema/index.js'
+import { assertRoleKey, getModuleDefinition } from '@taicode/common-core'
 import { toRoleKeys } from '../router.js'
-import { getModuleDefinition } from '../unit/define.js'
 import { assertAuthConfig } from './auth.js'
 
 import type { RouterRoleKey } from '../../builtin/schema/index.js'
-import type { AppIdentity, AppInstance, LoggerLike, PermissionRoleDefinition } from '../unit/types.js'
-import type { ClientUnit, ConfigUnit, ModuleKind, ModuleUnit, RouteUses, ServiceUnit, StoreUnit, ViewOf } from '../unit/define.js'
+import type {
+  AppIdentity,
+  ClientUnit,
+  ConfigUnit,
+  LoggerLike,
+  ModuleKind,
+  ModuleUnit,
+  PermissionRoleDefinition,
+  RouteUses,
+  ServiceUnit,
+  StoreUnit,
+  ViewOf,
+} from '@taicode/common-core'
+import type { AppInstance } from '../unit/types.js'
 import type { AnyRouter } from '../router.js'
 import type { AnyAuthConfig } from './auth.js'
 

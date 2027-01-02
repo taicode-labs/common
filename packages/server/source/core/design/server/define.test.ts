@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 
+import { assertRoleKey, defineConfig, defineService, defineStore } from '@taicode/common-core'
 import { definePlugin, defineServer } from './define.js'
 import { defineRouter } from '../router.js'
-import { defineConfig, defineService, defineStore } from '../unit/define.js'
-import { assertRoleKey } from '../../builtin/schema/index.js'
 
 import type { EnvOf } from './define.js'
 

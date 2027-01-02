@@ -1,4 +1,4 @@
-import type { LoggerLike } from '../design/unit/types.js'
+import type { LoggerLike } from '@taicode/common-core'
 
 /**
  * 静默日志：直连工厂的单测用它顶替 `ctx.log`，避免业务单测被日志噪音淹没。

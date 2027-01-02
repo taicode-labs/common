@@ -1,4 +1,4 @@
-import { defineService } from '../unit/define.js'
+import { defineService } from '@taicode/common-core'
 
 import type {
   AuthService,
@@ -12,7 +12,7 @@ import type {
   ServiceContextFor,
   ServiceUnit,
   StoreUnit,
-} from '../unit/define.js'
+} from '@taicode/common-core'
 
 /** auth 可以依赖的层；由模块图按声明序校验，隐藏 service 排在业务 service 之后。 */
 type AuthUse = StoreUnit | ConfigUnit | ClientUnit | ServiceUnit

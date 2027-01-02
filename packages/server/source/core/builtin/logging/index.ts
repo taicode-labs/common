@@ -2,9 +2,9 @@ import { hostname } from 'node:os'
 
 import pretty from 'pino-pretty'
 
-import { DEFAULT_LOG_LEVEL } from '../../design/env/index.js'
+import { DEFAULT_LOG_LEVEL } from '@taicode/common-core'
 
-import type { ConfigEnv } from '../../design/env/index.js'
+import type { ConfigEnv } from '@taicode/common-core'
 import type { FastifyServerOptions } from 'fastify'
 
 /** 默认 `redact` 路径 */

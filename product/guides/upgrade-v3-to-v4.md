@@ -2,9 +2,9 @@
 
 > 状态：正式升级指南。
 >
-> 适用范围：`@taicode/common-*` 3.8.0 升级到当前 4.x beta。`common-base`、`common-server`、`common-web` 的开发版本可能不同步，具体版本以各包 `package.json` 为准。
+> 适用范围：`@taicode/common-*` 3.8.0 升级到当前 4.x beta。六个公开包始终使用同一版本，具体版本以各包 `package.json` 为准。
 >
-> 本文回答三个问题：4.x 为什么这样设计、3.x 的代码应该迁到哪里、迁移完成后如何验收。实现细节以 `packages/base`、`packages/server`、`packages/web` 的源码为准；本文与源码冲突时以源码为准，并同步修正本文。
+> 本文回答三个问题：4.x 为什么这样设计、3.x 的代码应该迁到哪里、迁移完成后如何验收。实现细节以 `packages/*`、`demo/*` 的源码为准；本文与源码冲突时以源码为准，并同步修正本文。
 
 ## 0. 先看结论
 
@@ -369,7 +369,7 @@ export const settings = defineConfig.from({
 4.x 由业务仓声明 store：
 
 ```ts
-import { defineStore } from '@taicode/common-server'
+import { defineStore } from '@taicode/common-core'
 import { PrismaClient } from './generated/prisma/client.js'
 
 export const database = defineStore({
@@ -384,8 +384,8 @@ export const database = defineStore({
 Redis 同理：
 
 ```ts
-import { defineStore } from '@taicode/common-server'
-import { createRedisClient } from '@taicode/common-server/redis'
+import { defineStore } from '@taicode/common-core'
+import { createRedisClient } from '@taicode/common-core/redis'
 
 export const redis = defineStore({
   name: 'redis',
@@ -628,8 +628,8 @@ const document = await generateOpenApi(server)
 | `assembleModules` / `MODULE_NAMES` / `STEP_ORDER` | 删除 | 这些是旧装配实现 |
 | `registerRouters` | `defineRouter` | 路由成为声明 |
 | `extraPlugins` | `definePlugin` + `plugins` | 插件有名字和 `uses` |
-| `@taicode/common-server/redis-cache` | `@taicode/common-server/redis` | Redis 能力统一出口 |
-| `@taicode/common-server/redis-queue` | 同路径 + `defineRedisQueue*` | 类继续可用，另提供单元工厂 |
+| `@taicode/common-server/redis-cache` | `@taicode/common-core/redis` | Redis store / cache / client 属业务内核 |
+| `@taicode/common-server/redis-queue` | `@taicode/common-core/redis-queue` | 队列属于内核基础设施，同时提供单元工厂 |
 | `@taicode/common-server/rate-limiter` | 路由 `rateLimit` + `override: rateLimit` | 限流成为能力单元 |
 | `@taicode/common-server/context` | 删除 | 路由上下文由框架提供 |
 | `mode: 'openapi-build'` | `generateOpenApi(server)` | 文档成为纯投影 |
@@ -1170,7 +1170,7 @@ pnpm test
 
 - [Server 应用开发与迁移手册](./server-development.md)
 - [Server 设计规范](../specs/server-framework.md)
-- [Web Module Kernel 设计与 notice 迁移记录](../specs/web-module-kernel.md)
+- [Web Module Kernel 设计](../specs/web-module-kernel.md)
 - [Web 路由架构](../specs/web-route-architecture.md)
 - [包边界](../specs/package-boundaries.md)
 - [operationId 规范](../specs/operation-id.md)

@@ -1,7 +1,7 @@
 {
   "name": "@taicode/common",
   "version": "0.0.0",
-  "description": "Taicode common base, web, and server packages",
+  "description": "Taicode shared runtime packages, agent skills and reference demo",
   "type": "module",
   "private": true,
   "engines": {
@@ -10,29 +10,18 @@
   },
   "packageManager": "pnpm@12.14.0",
   "scripts": {
-    "build": "turbo run build",
+    "build": "turbo run build --filter=!demo",
     "check:exports": "node scripts/check-public-api.mjs",
-    "lint": "pnpm run check:exports && turbo run lint",
-    "typecheck": "turbo run typecheck",
-    "test": "turbo run test:ci",
+    "lint": "pnpm run check:exports && turbo run lint --filter=!demo",
+    "typecheck": "turbo run typecheck --filter=!demo",
+    "test": "turbo run test:ci --filter=!demo",
     "release": "./scripts/release.sh",
-    "test:packages": "turbo run test:ci",
     "prepare": "skills sync -y"
   },
   "devDependencies": {
-    "@taicode/skills": "4.0.0-beta.148",
-    "diff-sequences": "^29.6.3",
-    "eslint": "^9.0.0",
+    "@taicode/skills": "workspace:^",
     "skills": "^1.12.2",
     "turbo": "^2.10.9",
-    "typescript": "^5.9.3",
-    "yocto-queue": "^1.2.2"
-  },
-  "workspaces": [
-    "packages/web",
-    "packages/base",
-    "packages/server",
-    "packages/skills",
-    "packages/demo"
-  ]
+    "typescript": "^5.9.3"
+  }
 }

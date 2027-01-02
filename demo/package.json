@@ -1,0 +1,27 @@
+{
+  "name": "demo",
+  "version": "4.0.0",
+  "description": "Executable reference project for taicode-labs common",
+  "private": true,
+  "scripts": {
+    "setup": "pnpm --dir .. install && node scripts/setup.js",
+    "dev": "pnpm --dir .. exec turbo run dev --parallel --root-turbo-json=demo/turbo.json --filter=demo-service --filter=@taicode/demo-web",
+    "dev:server": "pnpm --dir .. exec turbo run dev --root-turbo-json=demo/turbo.json --filter=demo-service",
+    "dev:web": "pnpm --dir .. exec turbo run dev --root-turbo-json=demo/turbo.json --filter=@taicode/demo-web",
+    "build": "pnpm --dir .. exec turbo run build --root-turbo-json=demo/turbo.json --filter=@taicode/demo-core --filter=demo-service --filter=@taicode/demo-command --filter=@taicode/demo-web",
+    "build:core": "pnpm --dir .. exec turbo run build --root-turbo-json=demo/turbo.json --filter=@taicode/demo-core",
+    "build:server": "pnpm --dir .. exec turbo run build --root-turbo-json=demo/turbo.json --filter=demo-service",
+    "build:command": "pnpm --dir .. exec turbo run build --root-turbo-json=demo/turbo.json --filter=@taicode/demo-command",
+    "build:web": "pnpm --dir .. exec turbo run build --root-turbo-json=demo/turbo.json --filter=@taicode/demo-web",
+    "lint": "pnpm --dir .. exec turbo run lint --root-turbo-json=demo/turbo.json --filter=@taicode/demo-core --filter=demo-service --filter=@taicode/demo-command --filter=@taicode/demo-web",
+    "typecheck": "pnpm --dir .. exec turbo run typecheck --root-turbo-json=demo/turbo.json --filter=@taicode/demo-core --filter=demo-service --filter=@taicode/demo-command --filter=@taicode/demo-web",
+    "test": "pnpm --dir .. exec turbo run test:ci --root-turbo-json=demo/turbo.json --filter=demo-service --filter=@taicode/demo-command",
+    "smoke": "pnpm --dir .. exec turbo run smoke --root-turbo-json=demo/turbo.json --filter=demo-service",
+    "docker:build": "docker build -f deploy/Dockerfile -t taicode-demo:local ..",
+    "helm:template": "helm template demo deploy/helm"
+  },
+  "engines": {
+    "node": ">=22.21.1",
+    "pnpm": ">=12.14.0"
+  }
+}

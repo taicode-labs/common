@@ -1,9 +1,9 @@
 import { SystemError } from '@taicode/common-base'
 
-import { defineService } from '../../design/unit/define.js'
+import { defineService } from '@taicode/common-core'
 
 import type { AccessControl } from '../../design/unit/type-augment.js'
-import type { OpenApiDocument, PermissionRoleDefinition } from '../../design/unit/types.js'
+import type { OpenApiDocument, PermissionRoleDefinition } from '@taicode/common-core'
 
 /**
  * 承载登录凭证的 Cookie 名。
@@ -91,7 +91,7 @@ export type {
   PermissionApiRequestBody,
   PermissionApiResponse,
   PermissionApiVariable,
-} from './permission-apis.js'
+} from '@taicode/common-core'
 
 /** 默认 auth service：任何凭证都拒绝，避免未配置鉴权时静默放行。 */
 export const defaultAuthService = defineService({

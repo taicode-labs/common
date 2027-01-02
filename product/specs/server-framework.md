@@ -1,30 +1,18 @@
-# 服务框架设计：定义 / 启动 / 出文档，三件事分开
+# 服务 HTTP 传输层设计：业务内核、HTTP 定义与进程入口分离
 
-> 本文是**当前有效设计**，对应 `packages/server/source/core/` 的**单元模型**（`4.0.0-beta` 系列）。本文是唯一现行规格；已采用的方案直接写成本文，历史方案与未采用的候选由 git 保存，不在此处以活规格形式保留。
+> 本文是**当前有效设计**，对应 `packages/core/` 与 `packages/server/` 的职责边界（`4.0.0-beta.158`）。业务内核、env、schema、Redis 与队列归 `@taicode/common-core`；`@taicode/common-server` 只负责 Fastify、HTTP 路由、鉴权适配与 OpenAPI。
 >
 > **落地标记**（全文有效）：
 > **✅ 已实现** —— 代码里就是这个行为，可以用测试验证；
 > **🚧 目标** —— 已定案、尚未实现（旧实现见历史提交）；
 >
-> **语义基准**：`defineServer` 产出一份**纯定义**（`manifest` 承载身份与角色目录，`modules` 承载 `auth / stores / configs / clients / services` 与 `plugins / routes`）；`startServer` / `generateOpenApi` / `createTestServer` 三个入口消费同一份定义。单元的依赖用 `uses` 显式声明，**声明序即依赖序**。组合根逐项 import 各职责文件导出的声明后直接组装，不内联业务、不转交整份 `manifest` / `modules` 聚合对象。
->
-> 四个业务仓（`account` / `expense` / `notice` / `release`）+ `observai` **全程只读**。
+> **语义基准**：业务项目在 `packages/core` 中分别声明 store / config / client / service 单元；`defineServer` 按自身需要直接组合这些单元，再追加 HTTP 专属的 `auth / routes / plugins`。不存在必须先构造的全局 Core 根对象。`startServer` / `generateOpenApi` / `createTestServer` 消费同一个 `Server`。单元依赖用 `uses` 显式声明，**声明序即依赖序**。
 
 ---
 
 ## 1. 目标与要解决的问题
 
-**目标**：把 5 个服务仓重复的 Fastify 启动骨架、横切能力、配置加载抽进 `@taicode/common-server`，让每个服务**声明一个服务**，而不是**组装一个服务器**。
-
-**关键实测证据**（详见引用目录；此处只列最关键的 5 条）：
-
-1. `account/packages/server/source/app.ts`（293 行）里约 70 行是纯「联邦税」：`modules: { cors: false, auth: false, schema: false, context: false, openapi: false, response: false, 'rate-limit': false }` + `setupCompilers` + `extraPlugins` —— 框架的施工进度被写进了调用方配置。
-2. `response` / `openapi` / `cors` / `schema` 四个插件在 5 仓各有一份近同构实现（约 195 / 50 / 9 / 11 行 × 5）；`release` 的 404 破坏信封、错误响应 schema 过期都是这类漂移的产物。
-3. 配置加载未固化：各仓手写 `config/global-config.ts`（294～415 行/仓）与 `config/config.ts`；`load-env.ts` 三仓 md5 相同、`expense` 缺失；`channelPrefix` 写死 `'account'`。
-4. hook 上下文碎片化：`createServices({database,redis,globalConfig})` / `initServices({services})` / `backgroundWorkers({database,redis,services,disposer})` / `afterInit({database,redis,globalConfig,services})` 四处签名各不相同 —— 加一个依赖就是破坏性变更。
-5. 关闭序不齐：`expense` 把 `redis.disconnect()` 排在 queue consumer 之前（consumer 共享同一 client）；`account` 的 `onClose` 漏 `ldapServerService.stop()`（LDAP 资源泄漏）。
-
-**根因**：把「框架自身如何组织」和「服务如何配置」混在同一个 API 里。`modules` / `mode` / `extraPlugins` 都是这一混淆的产物。本设计要把前者彻底收进框架内部。
+**目标**：业务项目用独立单元声明 store / config / client / service；`packages/server` 组合自己需要的单元并追加 HTTP 专属的 auth / routes / plugins，`packages/command` 组合自己需要的单元并追加命令。入口各自装配、共享正式业务单元，不复制领域实现，也不构造一个全局 Core 根对象。
 
 ---
 
@@ -39,7 +27,7 @@
 | **D5** | 命名不用缩写 | 标识符全拼（`requestId` / `database` / `configuration` / `stores`）；HTTP header 用 kebab-case 全拼（`x-request-id`）。仅第三方既定名（`pino` / `jsonc`）例外 |
 | **D6** | 公共契约不接触框架内部 | 公共 ctx 只提供 `AppInstance`、`LoggerLike` 与**单元视图**；插件的注册函数签名是 `(app, ctx) => …`，不暴露框架内部钩子名 |
 | **D7** | 错误契约强制，翻译责任在单元 | 错误类型**复用 `@taicode/common-base` 的 `UserError` / `SystemError`**（业务从 base 导入），框架只做状态码映射与信封。**框架不做集中错误分类**：每个单元负责把自己的依赖错误（Prisma、Redis、下游 HTTP）翻译成框架错误 |
-| **D8** | core 锁定，其余可替换 | core（schema / response / cookie / cors / openapi / requestId / logging）既不能替换也不能修改；auth 的调用语义锁定、实现由 `modules.auth` 提供；rateLimit 的语义锁定、实现由 `override: rateLimit` 接管（§5.2）；store / config / client / service / plugin / route 全部由服务仓声明 |
+| **D8** | HTTP 机制锁定，业务实现可替换 | schema / response / cookie / cors / openapi / requestId / logging 由 server 固定负责；auth 的调用语义锁定、实现由 `modules.auth` 提供；rateLimit 的语义锁定、实现由 `override: rateLimit` 接管；store / config / client / service 由项目单元声明并进入各入口 `modules`，plugin / route 由 server 声明 |
 | **D9** | 一份定义，三个入口 | `startServer`（跑起来）、`generateOpenApi`（只出 spec）、`createTestServer`（测试装配）消费同一个 `Server`；三者步序各自写在自己的入口里，共享的是**单步实现** |
 
 一句话：**旧设计让每个服务「组装一个服务器」；本设计让每个服务「声明一个服务」。**
@@ -61,7 +49,7 @@
 
 **`database` / `redis` / `cache` 不在 core 里**：框架不持有它们，也不提供 Prisma 工厂；各仓在 store 单元里自行构造（§4.3）。**外部服务客户端也不在 core 里**：由各仓在 client 单元里构造（它们需要配置单元才能拿到地址 / 凭证，§4.5）。
 
-**「框架提供的工厂」不等于 core**：core 的判据是「框架替你**强制**、你**不能**替换」，不是「框架写了这段代码」。查询 / 列表 / 信封这些 zod 工厂虽然由框架提供（`source/http/schema/`），却**不在 core**——业务完全可以不用它们，不会有任何机制失效。
+**「框架提供的工厂」不等于 HTTP**：查询 / 列表 / 信封等 zod 工厂位于 `packages/core/source/schema/`，业务完全可以按自己的契约使用或组合；`common-server` 只负责把 schema 接入 Fastify 与 OpenAPI。
 
 ---
 
@@ -69,28 +57,38 @@
 
 ### 3.1 导出面 ✅
 
-包根 `packages/server/source/index.ts` 导出 **core + schema**：`export * from './core/index.js'` 与 `export * from './http/schema/index.js'`（沿用「只产出新的 `define*` 设计，不兼容旧导出」的约定）。`core/index.ts` **逐项列举**，不写 `export *`。`redis` / `redis-queue` 带 redis 依赖，走子路径 `@taicode/common-server/redis` / `@taicode/common-server/redis-queue`，**不进根出口**：
+依赖方向固定：
+
+```text
+@taicode/common-base -> @taicode/common-core -> @taicode/common-server
+                                             \-> @taicode/common-command
+```
+
+两个运行时适配器互不依赖。`common-core` 不依赖 Fastify、`common-server` 或 Commander；`common-command` 不依赖 Fastify 或 `common-server`。
 
 | 子路径 | 导出 |
 |---|---|
-| `@taicode/common-server/schema` | `createResponseSchema` + 查询 / 列表 / 分页 zod 工厂（纯函数，无副作用） |
-| `@taicode/common-server/redis` | `redisStore` / `RedisCache` / `createRedisClient` 及相关类型 |
-| `@taicode/common-server/redis-queue` | `defineRedisQueueProvider` / `defineRedisQueueConsumer` / `defineRedisQueueBatchConsumer`、三个队列类、`RedisQueueRegistry` 等类型 |
-| `@taicode/common-server/redis-queue/testing` | `dispatchQueueTask` / `waitQueueCompletion` / `clearQueue` / `getQueueTasks`；仅供测试使用，不进入生产队列入口 |
+| `@taicode/common-core` | `createCoreContext`、`defineStore` / `defineConfig` / `defineClient` / `defineService`、`defineStoreSeed`、env、纯数据 schema、权限契约与角色校验 |
+| `@taicode/common-core/redis` | `redisStore` / `RedisCache` / `createRedisClient` 及相关类型 |
+| `@taicode/common-core/runtime` | server 适配器复用的模块图、层序与生命周期原语，不是业务 API |
+| `@taicode/common-server` | Fastify、`defineServer`、`definePlugin`、`defineAuth`、`defineRouter`、`withRawResponse`、`startServer`、`generateOpenApi`、`createTestServer`、`refreshConfig`、`createRouterSchema` 及 HTTP 类型 |
+| `@taicode/common-core/redis-queue` | `defineRedisQueueProvider` / `defineRedisQueueConsumer` / `defineRedisQueueBatchConsumer`、队列类和类型 |
+| `@taicode/common-core/redis-queue/testing` | 仅供测试使用的队列调度与检查辅助 |
 
-| 类别 | 导出 |
+`@taicode/common-server/core`、`@taicode/common-server/schema`、`@taicode/common-server/redis`、
+`@taicode/common-server/redis-queue` 已永久删除，不得恢复为兼容转发入口。
+
+| 类别 | `common-server` 导出 |
 |---|---|
-| 定义 | `defineServer` / `defineAuth` / `defineStore` / `defineConfig` / `defineConfig.from` / `defineClient` / `defineService` / `definePlugin` / `defineRouter` / `defineStoreSeed` |
-| 入口 | `startServer` / `generateOpenApi` / `createTestServer` / `refreshConfig` / `loadRuntimeEnvironment` |
-| 路由工具 | `withRawResponse` / `createRouterSchema` |
-| 响应行为 | 成功信封由框架统一包裹；路由的 `status` 同时决定运行期响应码与 OpenAPI 文档 |
-| 定义类型 | `Server` / `ServerDefinition` / `EnvOf` / `StoresOf` / `ConfigsOf` / `ClientsOf` / `ServicesOf` / `PluginUnit` / `PluginDefinition` / `PluginSetup` / `PluginContext` / `StoreUnit` / `ConfigUnit` / `ConfigLoaderDefinition` / `ClientUnit` / `ServiceUnit` / `ModuleUnit` / `ModuleDefinition` / `ModuleKind` / `ModuleUses` / `ModuleContext` / `StoreContext` / `ConfigContextFor` / `ClientContextFor` / `ServiceContextFor` / `RouteUses` / `ViewOf` / `StoreDefinition` / `ConfigDefinition` / `ClientDefinition` / `ServiceDefinition` / `StoreSeedUnit` / `StoreSeedDefinition` / `StoreSeedContext` |
-| 路由类型 | `Router` / `RouterDefinition` / `RouterAccess` / `RouteContext` / `RouteRequest` / `RequestSchemas` / `HttpMethod` / `HandlerReturn` / `RawResponse` |
-| 测试类型 | `TestServer` |
-| 框架类型 | `AppEnv` / `AppIdentity` / `AppInstance` / `LoggerLike` / `OpenApiDocument` / `PermissionRoleDefinition` / `PermissionsConfig` |
-| 角色 / schema | `BuiltInRoleKey` / `BUILT_IN_ROLE_KEYS` / `isBuiltInRoleKey` / `RouterRoleKey` / `RouterRoles` / `RouterSchemaTypeRegistry` / `ServiceScopedRoleKey` / `isServiceScopedRoleKey` / `isRoleKeyForService` / `assertRoleKey` |
-| 内置能力类型 | `AuthVerifyPayload` / `AuthVerifyResult` / `RegisterOpenApiPayload` / `RateLimitStore` |
-| 内置能力与配置 | `AuthConfig` / `AuthProvider`（`modules.auth`，内核编译成隐藏 service）；`rateLimit`（唯一导出的 store 能力单元，可 `override`） |
+| 定义 | `defineServer` / `defineAuth` / `definePlugin` / `defineRouter` |
+| 入口 | `startServer` / `generateOpenApi` / `createTestServer` / `refreshConfig` |
+| HTTP 工具 | `withRawResponse` / `createRouterSchema` / `silentLogger` |
+| 服务类型 | `Server` / `ServerDefinition` / `Router` / `RouterDefinition` / `TestServer` / `AuthConfig` / `AuthProvider` |
+| HTTP 能力 | `AUTH_COOKIE_NAME` / `rateLimit` / `RateLimitStore` |
+
+业务项目在自己的 `packages/core` 中分别声明可复用的 store / config / client / service；
+`server.ts` 按自身需要组合这些单元，再追加 `auth / routes / plugins`。`command.ts` 独立组合
+自己需要的单元并追加 `commands`，CLI 不依赖 server，也不需要先构造一个全局 Core 根对象。
 
 约定与边界：
 
@@ -99,8 +97,7 @@
 - **框架内部形状不导出**：`ConfigAccess` / `ConfigRefreshChannel` / `CompiledModuleDefinition` / `CompiledStoreSeedDefinition` / `createModuleContext` / `runSeeds` / `cleanSeeds` 都留在内部。`RouteInfo` 同样不从包根导出，只作为 `TestServer.routes` 的元素类型出现。
 - **`LoggerLike` 只是结构类型**：logger 由框架内部创建（§7.5），没有创建函数、没有配置面；业务只用 `ctx.log` / `request.log`，需要标注类型时才用 `LoggerLike`。
 - **barrel 只再导出被业务实际用到的符号**：`SERVER_BRAND` / `isServer` / `DEFAULT_LOG_LEVEL` / `REQUEST_ID_HEADER` / `DOC_SPEC_ROUTE` / `signServiceToken` 等**不从包根导出**。
-- **`source/` 的模块组织规则**：顶层目录是**能力域**（一个外部系统、一类协议或框架的一层机制），不是「一个导出子路径一个目录」。`core/` 之外，`http/` 是 HTTP 契约域（`http/schema/` 提供查询 / 响应 zod 工厂，随根导出 + `./schema`）；`redis/` 是 Redis 域（域根提供 store / cache / client，`redis/queue/` 提供队列，走 `./redis-queue`）。域根放基础能力，子目录放派生能力；依赖只能 `子能力 → 域根 → core`，域与域之间不得互相依赖，`core/` 不得反向依赖任何域。导出名以能力为准，不要求与目录逐字一致（`./redis-queue` → `redis/queue/`，`./schema` → `http/schema/`）。是否进根出口只由依赖决定——不把新的运行时依赖带进根入口的域可随根导出（`http`），否则只走子路径（`redis`）。顶层按**功能域**归档，不按 `modules/` / `capabilities/` 这类类型分桶。
-- **`core/` 先分「核心设计组件」与「内置模块」两层**：`design/` 放机制本身——`unit/`（单元模型与定义：`define.ts` / `store-seed.ts` / `types.ts` / `type-augment.ts`）、`server/`（`defineServer` + 装配 + 启动 + `boot/`）、`router.ts`（路由声明）、`env/` / `config/`（配置层）；`builtin/` 放框架自带、随装配自动挂载的模块与能力——§5.1 的内置装配（`logging/` / `cookie/` / `cors/` / `request-id/` / `response/` / `schema/` / `openapi/` / `system-routes/`）与 §5.2 的内置能力（`auth/` / `rate-limit/`）。`test-support/` 与 `index.ts` 留在 `core/` 根。`design/unit` 是其余一切的地基，`design/server` 需要列举并装配 `builtin/` 里的模块，因此目录层面 `design/server ↔ builtin` 有双向引用，但文件之间不成环。
+- **源码归属**：业务单元、env、配置刷新、seed、纯数据 schema、Redis 与队列在 `packages/core/source`；Fastify、路由、鉴权适配、响应信封与 OpenAPI 在 `packages/server/source`。`packages/server/source/core` 只表示 server 内部装配领域，不得形成公开 `./core` 出口。
 - **域内文件角色**：`index.ts` 只转出（不写实现）、`define.ts` / `units.ts` 放定义工厂、`types.ts` 放公开类型、`test-helpers.ts` 放测试辅助；其余一概念一文件，文件名不重复模块名（`provider.ts` 而不是 `redis-queue-provider.ts`）。测试与被测文件同目录。
 - `cors` 已归 core（零输入，§5.1）；auth 由 `modules.auth` 声明，rateLimit 是可 `override` 的内置能力（§5.2），**不导出 `createXxxPlugin` 工厂**。
 
@@ -222,7 +219,7 @@ export interface ServerDefinition<Stores, Configs, Clients, Services> {
 
 | 层 | 内容 | 谁用 |
 |---|---|---|
-| **L1** | `defineServer({ manifest: { identity, roles? }, modules: { auth?, stores?, configs?, clients?, services?, routes?, plugins? } })` + `startServer(server)`；需要「写完配置立刻生效」时 `refreshConfig(app)` | 所有服务 |
+| **L1** | `defineServer({ manifest: { identity, roles? }, modules: { auth?, stores?, configs?, clients?, services?, routes?, plugins? } })` + `startServer(server)`；按自身需要直接组合业务单元，需要「写完配置立刻生效」时 `refreshConfig(app)` | 所有服务 |
 | **L2** | `modules.auth` 用 `defineAuth({ uses?, provider })` 声明 `verify` / `registerOpenApi`；`defineStore({ name: 'redisRateLimit', override: rateLimit, … })` 接管限流存储 | 需要自定义鉴权 / 分布式限流的服务 |
 | **L3** | `createTestServer(server)` | 测试入口（不 listen，用 `inject`；`reset()` / `reprovision()`） |
 
@@ -336,7 +333,7 @@ const database = defineStore({
 - **`clean` 分两层**：store 的 `clean` 在 `reset()` / `reprovision()` 里**优先**整体清空它拥有的全部数据；没有 `store.clean` 的 store 才退回它的 `seed.clean` 精确回滚。两者都只在可清理环境、由测试入口调用，生产路径不调用（§4.8 / §7.3）。
 - **`dispose` 在最后执行**：service 关闭时若还要落库，连接仍然在（§7.2）。
 - **store 之间不能依赖**：跨 store 的协调放到 service 层。
-- **框架自带的参考 store**：`redisStore`（`@taicode/common-server/redis`）是 Redis 连接的唯一持有者——`env.REDIS_URL` 只在这里读，`init` 里发起建连（不阻塞启动，连不上时自动重连），`createCache()` 复用同一条连接；没有 `REDIS_URL` 时客户端为 `null`，缓存降级为纯进程内 L1。
+- **框架自带的参考 store**：`redisStore`（`@taicode/common-core/redis`）是 Redis 连接的唯一持有者——`env.REDIS_URL` 只在这里读，`init` 里发起建连（不阻塞启动，连不上时自动重连），`createCache()` 复用同一条连接；没有 `REDIS_URL` 时客户端为 `null`，缓存降级为纯进程内 L1。
 
 ### 4.4 configs ✅
 
@@ -405,7 +402,7 @@ const profileClient = defineClient({
 - **语义分界**：store = 我们拥有的基础设施（连接串来自 env）；client = 我们调用的外部服务（地址 / 凭证来自 config）。
 - **没有 `clean`**：client 不持有要复位的数据；内部缓存 / 连接池属于装配态，清它们用 `reprovision()`。
 - **`dispose` 在 services 之后**：service 的 `dispose` 可能还要发一次外部调用。
-- **依赖 store 的 client 是常态**：`@taicode/common-server/redis-queue` 的 producer 工厂是 client，`uses: [redisStore]` 拿共享连接——client 视图里没有 env，装配期拿不到连接就直接报错（队列不提供「降级成进程内」的语义）。consumer 不是 client：它是 service（§4.6），但同样 `uses` `redisStore`。
+- **依赖 store 的 client 是常态**：`@taicode/common-core/redis-queue` 的 producer 工厂是 client，`uses: [redisStore]` 拿共享连接——client 视图里没有 env，装配期拿不到连接就直接报错（队列不提供「降级成进程内」的语义）。consumer 不是 client：它是 service（§4.6），但同样 `uses` `redisStore`。
 
 ### 4.6 services ✅
 
@@ -429,7 +426,7 @@ const todoService = defineService({
 - **同层可以被依赖**（这是与旧设计的关键差异）：编排类 service 直接 `uses` 更细粒度的 service，顺序写在数组里。仍然不允许环（同层只能向前），因此 CQRS / 领域服务分层不需要额外机制。
 - **错误翻译归自己**（D7）：service 捕获 Prisma / Redis / 下游错误，翻译成 `UserError` / `SystemError`，框架不做集中分类。
 - **`init` 用于有副作用的启动**（consumer、cron、预热），`dispose` 与之成对；两者都只在运行期入口执行。
-- **后台循环是 service，不是 client**：queue consumer / cron 这类「一直跑到关闭」的业务过程写在 service 单元里——`init` 启动、`dispose` 停止。它们是 service 而不是 client 的实际理由有两条：① handler 是业务逻辑，需要 `uses` 别的 service，而 client 的 `uses` 只能到 store / config；② service 先于 clients 关闭，后台循环停掉时出站句柄和连接都还在，收尾动作能完整做完。`@taicode/common-server/redis-queue` 的 `defineRedisQueueConsumer` / `defineRedisQueueBatchConsumer` 就是这种 service，handler 的第二个参数直接是本单元的 `ctx`。
+- **后台循环是 service，不是 client**：queue consumer / cron 这类「一直跑到关闭」的业务过程写在 service 单元里——`init` 启动、`dispose` 停止。它们是 service 而不是 client 的实际理由有两条：① handler 是业务逻辑，需要 `uses` 别的 service，而 client 的 `uses` 只能到 store / config；② service 先于 clients 关闭，后台循环停掉时出站句柄和连接都还在，收尾动作能完整做完。`@taicode/common-core/redis-queue` 的 `defineRedisQueueConsumer` / `defineRedisQueueBatchConsumer` 就是这种 service，handler 的第二个参数直接是本单元的 `ctx`。
 - **没有 `clean`**：service 在 store 之后执行，代管不了（也不该代管）store 的数据；`init` 里建立的内存态归 `reprovision()`。
 
 ### 4.7 plugins ✅
@@ -958,25 +955,6 @@ loadEnvironment({ mode: 'test' })        // .env.dev < .env < .env.local < .env.
 
 ---
 
-## 9. 迁移要点
-
-一步到位，**不保留兼容层**（旧的 `modules` / `PENDING_MODULES` / `extraPlugins` 不做别名）。
-
-- **通用改造**：每仓写 `server.ts`（`defineServer`：`manifest` + `modules`）+ `index.ts`（`startServer`）+ `build/openapi-gen.ts`（`generateOpenApi`）。删除 `plugins/{response,openapi,cors,schema,cookie,auth}.ts` 与 `config/{config,load-env,global-config}.ts`。
-- **数据库 / Redis 句柄 → store 单元**：原来 `resources` 里构造的 Prisma / Redis / cache 客户端搬进 store 单元（`ctx.env` 读连接串，`init` 建连，`dispose` 断开）；数据初始化与清理搬进 seeds。
-- **`globalConfig` → config 单元**：每份配置一个 `defineConfig({ name, create })`；消费方从 `ctx.config` 改成 `ctx.configs.<name>`。
-- **外链客户端 → client 单元**：地址 / 凭证来自配置的客户端收进 client 单元（无则省略 `clients`）。
-- **`services` 对象 → service 单元**：每个 service 一个 `defineService`；原来的 `init()` / `dispose()` 方法保留为单元的同名钩子。
-- **功能中间件 → plugin / 配置 / 内置能力**：`cors` 收进 core；auth 写成独立模块导出的 `defineAuth({ uses?, provider })` 并登记到 `modules.auth`；rateLimit 用 `override: rateLimit` 接管 store（§5.2），**不再有 `createAuthPlugin` / `createRateLimitPlugin`**。其余 `app.use(...)` / `addHook(...)` 的注册逻辑搬进 `definePlugin({ name, setup })`，顺序由 `plugins` 数组决定。
-- **路由 → `defineRouter`**：每条路由一个 `defineRouter({ method, path, operationId, summary, access, uses?, request?, response, handler })`；`access` 取代旧的 `accessControls` 字符串数组，角色写 `roles` key。
-- **权限契约自注册收归框架（§5.2）**：删除各仓自写的权限提取与对 account SDK 的注册调用，改由框架在 `onReady` 无条件调用 `AuthService.registerOpenApi`。
-- **鉴权提供方实现改由业务注入**：各仓在独立文件导出 `defineAuth({ uses?, provider })`，用 `uses` 声明 account client / 权限 service 等依赖，provider 提供 `verify` / 可选 `registerOpenApi`，再由组合根登记到 `modules.auth`；`account` 自身走进程内实现。
-- **后台资源仓**：queue consumer / cron 经 service 的 `init()` / `dispose()` 承接。
-- **测试数据改走 store `seeds`**（§4.8）：把散落在 `test/prisma.ts` / `helpers/database/reset.ts` / `beforeEach` 里的清库与灌样本逻辑搬成 seed 模块，列进所属 store 的 `seeds`。文件级装配一次，用例靠唯一数据隔离。
-- **必须同步改造的调用点**：`prisma.config.ts`、`test/global-setup.ts`、`test/prisma.ts`、`scripts/seed-*.ts` 改调 `loadRuntimeEnvironment()`；`vitest.config.ts` 不再做 env / 数据库结算，只保留 `API_PORT=0`。
-- **迁移注意（行为变更）**：① 日志**始终开启且输出口径固定**（结构行 + 阶段行，§7.5）：`development` / `test` 自动 pino-pretty，其余输出 JSON Lines；需注入 `LOG_LEVEL`，业务仓不接 logger；② `cors` 开始读配置，迁移前核对各环境 `cors` 行；③ 配置**不再是启动期快照**（Proxy 活视图 + 节拍刷新），管理端写完配置要立刻生效时调 `refreshConfig(app)`；④ 同层 service 可以互相依赖，但**只能向前**。
-- **落点顺序**：`M0`（common 落地）→ `M1`（`release` + `notice`）→ `M2`（`expense` + `observai`）→ `M3`（`account`）。每仓独立 PR，不跨仓合批。
-
 ---
 
 ## 10. 决策记录
@@ -1006,28 +984,10 @@ loadEnvironment({ mode: 'test' })        // .env.dev < .env < .env.local < .env.
 21. **logger 是框架内部对象，日志分「结构 / 过程」两个面，格式按 `ENV` 自动选择**（2026-11-20）：与 env 同级，由 `createFastify(env, service)` 建好（`LOG_LEVEL` 是唯一旋钮），没有 logging 单元 / 配置键 / 插件 / 开关；业务只用 `ctx.log` / `request.log`。`development` / `test` 自动用 `pino-pretty`（同进程流，不额外配置）；其余环境输出 pino 默认 NDJSON（单行、无 pretty / transport），保留 `level` / `time` / `pid` / `hostname`，`service` / `env` 作为每条日志的 base 字段，错误只走 `err`——这套格式直接供 Loki + Grafana 面板采集，因此字段名与形状不得按环境或按仓变化，**只有渲染方式随 `ENV` 变**。装配开始打一条 `[boot] structure`（层序、`uses`、能力实现来源、插件执行序、路由与 `access`，只读声明），此后每步一条 `[boot] <stage>`（`info`，带 `elapsedMs` 与计数），单元明细留 `debug`；失败由入口记一次 `[boot] failed`（带 `stage` / `unit`）后回滚并原样抛出。
 22. **`operationId` 使用固定顺序并阻断不合规目录**：格式为 `<ActionFamily><SelectScope?><OwnerType?><ResourceSingular><Qualifier?>`；`SelectScope` 只能是 `Self` / `Any` / `Shared` / `Inherited`，`OwnerType` 只能是 `User` / `Organization` / `System`，资源名必须单数。标准动作优先；语义更准确的领域动作允许使用，但 action 必须与 path 最后一个静态段一致，不能为了标准化改成含义更宽的动作。`User` / `Organization` 归属必须显式带 `SelectScope`；指定某一个主体使用 `Any`，具体目标由 pathParams 表达。`All` 容易被理解为一次操作全部资源，统一使用 `Any` 表示授权边界内任意匹配的资源。`Target` / `All` / `Delegated` / `SharedOut` 以及旧 `CurrentUser` / `SpecifyUser` / `SpecifiedUser` / `ForUser` / `Me` 不再使用。权限目录注册前执行 common 校验，命名不合规或重复直接阻断启动；完整规范见 `product/specs/operation-id.md` 与 `product/specs/api-contract.md`。
 
-### 10.2 已被取代的裁定（只作历史，不得照着实现）
-
-| 原决策 | 原口径 | 为何不再成立 |
-|---|---|---|
-| 旧 3 | `services` 禁止相互依赖 | 现行允许同层向前依赖（§4.2 / 10.1-15） |
-| 旧 7 / 17 / 18 / 28 | `resources` 统一引导 + `ConfigContext<R>` + 七槽位恒定 + `clients` 槽位 | 被四层单元取代（§4 / 10.1-14） |
-| 旧 7 / 8 / 19 / 23 / 28 的附带项 | `ctx.disposer` / `registerClassifyError` / `Awaited<R>` 归一 / 关闭八步 | ctx 视图由 `uses` 生成，错误翻译归单元，关闭改为逐层逆序 dispose |
-| 旧 9 | `configure(app)` 逃生口 | 需要挂第三方插件时写进 plugin 的 `setup` |
-| 旧 10 / 12 | 中间件对象 / 数组、`MiddlewareUnit`、`middleware[i]` 日志名 | 改成 `plugins` 数组 + `[plugin] setup` 日志 |
-| 旧 11 / 24 / 25 | `createAuthMiddleware` / `createCorsMiddleware` / `createRateLimitMiddleware` | `cors` 归 core；auth 归 `modules.auth`；rateLimit 保留可覆盖 store 能力（§5.2），中间件形态不再保留 |
-| 旧 16 | 装配期依赖守卫 + 专用错误码 | 由 `validateDefinition` 的五条不变量取代 |
-| 旧口径的「单元生命周期 `cleanup()`」 | 把用例复位挂到单元上 | 复位 = `seed.clean()`（软）/ `store.clean()`（硬）+ 重放 seed（§7.3） |
-| 旧 `permissions` 形状 | `permissions: { roles, grants }` 对象 | `manifest.roles` + 角色 key 数组（§5.3） |
-
 ---
 
 ## 11. 文档维护约定
 
-> 面向本文本身的维护规则，防止「已否决方案」以活规格形式残留、误导落地。
-
-1. **本文是唯一活规格**。方案一旦被否决或取代，直接删除对应内容（类型定义、字段表、代码块、步骤清单、报错文案都不留）；仍然有效的结论改写成现行口径，历史由 git 保存，不在仓库里保留历史提案目录或存根。
-2. **已删除概念不得以活规格出现**。凡属已裁定删除者（槽位模型 `resources` / `middlewares` / `routers`、`defineResource` / `ResourceUnit` / `ResourcesView` / `ClientsView` / `Live<T>` / `ServicesShape` / `MiddlewareUnit` / `MiddlewareEntry` / `ServerConfig<R, C, CL, S, E>` / 分阶段 `ResourcesContext` / `MiddlewareContext` / `RouterContext` / `ServiceContext<R, C, CL>` / `TestServer.config` / `TestServer.resources` / `ctx.disposer` / `registerClassifyError` / 关闭八步 / `createTestServiceContext` / `ServerModule` / `ModuleAssembly` / `CoreOptions` / `DEFAULT_VERSION` / `messages` / `mapStatus` / `configure(app)` / `defaultMiddlewares` / 公共 `readConfig` / `configRefresh` 旋钮 / `dependsOn` / `cleanup()` / `createProviderAuthMiddleware` / `AccountClient` / `createPrismaDatabaseModule` / `auth` 的 `verify` / `skip` / `mapError` / `registerPermissions` / 自建路由注册表 / `createRouterSchema` 默认 `tags` / `@taicode/common-server/app` 子路径 / `bootServer` / `phase` / `attachServerEntry` / 旧 `permissions: { roles, grants }` 形状，等），只能以「已删除 / 已否决 / 不得声明」的**陈述**出现，**不得**出现在代码块、类型签名或表格的规格列中。
-3. **结论变更要改口径，不要双份并存**。若某结论被推翻，**直接改结论本身**并注明现行做法，不得让同一文件里旧结论与新注记并存、自相矛盾。§10.2 是唯一的「被取代」清单，只写一句话结论与指向。
-4. **落地状态必须标**。新增或改写章节时按 ✅ / 🚧 标注；🚧 的能力不得写成现在时。未定案的方向只在对应章节用一句话「未来目标」带过，不得写成规格或验收依据。
-5. **本文的修改单独提交并推送**（不区分分支；改完即 push，其它机器要能读到）。
+1. **只写现行口径**。规范文档不保存迁移过程、项目实录、被否决方案或实现排期，历史由 git 保存。
+2. **状态必须准确**。未实现的能力明确标记为未来目标，不得写成当前规格或验收依据。
+3. **源码是最终事实来源**。修改框架行为时同步修改本文；不能为了文档保留已经删除的内部结构或旧名称。

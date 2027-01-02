@@ -50,26 +50,36 @@ jobs:
           fi
           TAG_VERSION=${TAG_NAME#v}
 
-          for PACKAGE in base web server skills; do
-            PACKAGE_VERSION=$(node -p "require('./packages/$PACKAGE/package.json').version")
+          for PACKAGE in base core web server command skills; do
+            if [[ "$PACKAGE" == "skills" ]]; then
+              PACKAGE_DIR="skills"
+            else
+              PACKAGE_DIR="packages/$PACKAGE"
+            fi
+            PACKAGE_VERSION=$(node -p "require('./$PACKAGE_DIR/package.json').version")
             if [[ "$TAG_VERSION" != "$PACKAGE_VERSION" ]]; then
-              echo "Error: Tag version ($TAG_VERSION) does not match packages/$PACKAGE/package.json ($PACKAGE_VERSION)"
+              echo "Error: Tag version ($TAG_VERSION) does not match $PACKAGE_DIR/package.json ($PACKAGE_VERSION)"
               exit 1
             fi
           done
 
       - name: Build packages
-        run: pnpm turbo run build --filter=@taicode/common-base --filter=@taicode/common-web --filter=@taicode/common-server --filter=@taicode/skills
+        run: pnpm turbo run build --filter=@taicode/common-base --filter=@taicode/common-core --filter=@taicode/common-web --filter=@taicode/common-server --filter=@taicode/common-command --filter=@taicode/skills
 
       - name: Publish to NPM
         run: |
-          for PACKAGE in base web server skills; do
-            PACKAGE_VERSION=$(node -p "require('./packages/$PACKAGE/package.json').version")
-            PACKAGE_NAME=$(node -p "require('./packages/$PACKAGE/package.json').name")
+          for PACKAGE in base core web server command skills; do
+            if [[ "$PACKAGE" == "skills" ]]; then
+              PACKAGE_DIR="skills"
+            else
+              PACKAGE_DIR="packages/$PACKAGE"
+            fi
+            PACKAGE_VERSION=$(node -p "require('./$PACKAGE_DIR/package.json').version")
+            PACKAGE_NAME=$(node -p "require('./$PACKAGE_DIR/package.json').name")
             TARBALL_NAME=${PACKAGE_NAME#@}
             TARBALL_NAME=${TARBALL_NAME//\//-}
             TARBALL="$RUNNER_TEMP/$TARBALL_NAME-$PACKAGE_VERSION.tgz"
-            pnpm --dir "./packages/$PACKAGE" pack --pack-destination "$RUNNER_TEMP" >/dev/null
+            pnpm --dir "./$PACKAGE_DIR" pack --pack-destination "$RUNNER_TEMP" >/dev/null
 
             # 预发布版本必须发到独立 dist-tag：默认的 latest 会被 `npm install` 直接装到，
             # 那样 beta 就会污染下游稳定依赖。4.0.0-beta.1 → --tag beta。

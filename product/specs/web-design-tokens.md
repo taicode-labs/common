@@ -243,35 +243,11 @@ VERSION="$(node -p "require('./package.json').version")"
 TGZ="taicode-common-web-${VERSION}.tgz"
 npm run typecheck
 pnpm pack:local
-
-cd ../../../notice
-cp "../common/.local-packages/${TGZ}" "vendor/${TGZ}"
-pnpm --dir packages/console add --save-exact --force \
-  "@taicode/common-web@file:../../vendor/${TGZ}"
-pnpm --dir packages/console build
 ```
 
 The Vite build is mandatory for token changes because TypeScript does not compile
 Tailwind utilities. A successful CSS output should contain the generated
 `text-ui-*` utilities and the `--type-ui-*` foundation variables.
-
-### Same-version replacement
-
-`pnpm add` may not overwrite an already-installed same-version folder, even with
-`--force`. Read the actual version from `package.json`, replace the directory
-explicitly, and clear Vite’s prebundled dependency cache; otherwise the browser
-keeps executing the previous component classes:
-
-```bash
-cd notice
-VERSION="$(node -p "require('../common/packages/web/package.json').version")"
-TGZ="taicode-common-web-${VERSION}.tgz"
-mv node_modules/@taicode/common-web /tmp/common-web-$(date +%s)
-mkdir -p node_modules/@taicode/common-web
-tar -xzf "vendor/${TGZ}" \
-  -C node_modules/@taicode/common-web --strip-components=1
-mv packages/console/node_modules/.vite /tmp/console-vite-$(date +%s)
-```
 
 ## Measured Cloudflare recipes (2026-11-30)
 

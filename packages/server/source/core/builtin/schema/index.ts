@@ -1,6 +1,7 @@
 import { serializerCompiler, validatorCompiler } from 'fastify-type-provider-zod'
 
 import type { FastifyInstance, FastifySchema } from 'fastify'
+import type { BuiltInRoleKey, ServiceScopedRoleKey } from '@taicode/common-core'
 
 /**
  * schema 契约：zod 的 validator / serializer compiler + 路由 schema 守卫 + `createRouterSchema` 工厂。
@@ -25,61 +26,6 @@ export interface RouterSchema extends FastifySchema {
  */
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type
 export interface RouterSchemaTypeRegistry {}
-
-/**
- * 平台内置角色 key：**跨服务通用**，任何服务都可以直接引用，不带服务命名空间。
- *
- * - `super-admin`：全权限（权限中心维护内置角色 `超级管理员`，注册操作时自动绑定全量目录）；
- * - `public`：所有已登录用户（全局角色）；
- * - `service`：服务间调用；
- * - `banned`：账号被封禁；
- * - `frozen`：账号欠费。
- *
- * 服务自己的角色必须使用 `<service>/<role>` 形式（见 `assertRoleKey`），
- * 否则 notice 的 `admin` 与 release 的 `admin` 会落到同一个角色上。
- */
-export const BUILT_IN_ROLE_KEYS = ['super-admin', 'public', 'service', 'banned', 'frozen'] as const
-
-export type BuiltInRoleKey = (typeof BUILT_IN_ROLE_KEYS)[number]
-
-/** 服务私有角色 key：`<service>/<role>`，service 必须与 `defineServer({ manifest: { identity: { service } } })` 一致 */
-export type ServiceScopedRoleKey<Service extends string = string> = `${Service}/${string}`
-
-const SERVICE_ROLE_KEY_PATTERN = /^[a-z0-9][a-z0-9-]*\/[a-z0-9][a-z0-9._-]*$/
-
-export function isBuiltInRoleKey(key: string): key is BuiltInRoleKey {
-  return (BUILT_IN_ROLE_KEYS as readonly string[]).includes(key)
-}
-
-export function isServiceScopedRoleKey(key: string): key is ServiceScopedRoleKey {
-  return SERVICE_ROLE_KEY_PATTERN.test(key)
-}
-
-/**
- * 角色 key 的唯一校验点：内置 key 或**本服务命名空间**下的 `<service>/<role>`。
- *
- * 校验发生在 `defineServer`（`manifest.roles` 与路由 `access.roles` 两处），所以写错的 key
- * 在启动/导入阶段就报错，而不是被权限中心静默跳过后只剩 super-admin 能访问。
- */
-export function isRoleKeyForService(service: string, key: string): boolean {
-  if (isBuiltInRoleKey(key)) {
-    return true
-  }
-
-  const prefix = `${service}/`
-  return isServiceScopedRoleKey(key) && key.startsWith(prefix) && key.length > prefix.length
-}
-
-export function assertRoleKey(service: string, key: string, source: string): void {
-  if (isRoleKeyForService(service, key)) {
-    return
-  }
-
-  throw new Error(
-    `[roles] ${source} 的角色 key "${key}" 不合法：` +
-      `必须是平台内置 key（${BUILT_IN_ROLE_KEYS.join(' / ')}）或本服务命名空间 "${service}/<role>"`,
-  )
-}
 
 type ExtendedRoleKey = RouterSchemaTypeRegistry extends { roles: infer Role extends string }
   ? Role extends ServiceScopedRoleKey

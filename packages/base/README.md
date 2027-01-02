@@ -89,7 +89,8 @@ import { catchIt } from '@taicode/common-base/catch/catch'  // ❌
 }
 ```
 
-`internal/*` 只服务 common 包自身的装配内核，不是面向业务的稳定 API。
+模块图内核通过 `@taicode/common-base/module` 正式导出，供 common 的 server / web
+内核共用；未登记在 `exports` 中的源码目录不属于公共 API。
 
 ## 🏗️ 开发
 

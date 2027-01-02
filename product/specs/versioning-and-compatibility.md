@@ -102,16 +102,16 @@ OpenAPI 的 `info.version` 和 `/system/info` 返回的服务版本必须来自�
 
 ## 5. `common` 公共包
 
-`@taicode/common-base`、`@taicode/common-web`、`@taicode/common-server`、`@taicode/skills` 是同一个版本列车，必须始终发布完全相同的版本号。
+`@taicode/common-base`、`@taicode/common-core`、`@taicode/common-web`、`@taicode/common-server`、`@taicode/common-command`、`@taicode/skills` 是同一个版本列车，必须始终发布完全相同的版本号。
 
-- 任一包的公开 API 有破坏性变化，四个包一起升 `MAJOR`。
-- 任一包增加兼容能力，四个包一起升 `MINOR`。
-- 只有不改变公开兼容面的修复，四个包一起升 `PATCH`。
+- 任一包的公开 API 有破坏性变化，六个包一起升 `MAJOR`。
+- 任一包增加兼容能力，六个包一起升 `MINOR`。
+- 只有不改变公开兼容面的修复，六个包一起升 `PATCH`。
 - 预发布统一使用 `X.Y.Z-beta.N` 或 `X.Y.Z-rc.N`；稳定版发布不改变兼容边界。
-- 四个包中只要有变化，就使用同一个目标版本发布；不单独维护各包的独立版本序列。
+- 六个包中只要有变化，就使用同一个目标版本发布；不单独维护各包的独立版本序列。
 - 应用依赖必须声明兼容大版本范围，并在锁文件中固定实际安装版本。预发布依赖应显式包含预发布标识，不能靠 `latest` 意外获得。
 
-GitHub Release 标签使用 `vX.Y.Z[-PRERELEASE]`，且必须与四个包的 `package.json` 版本完全一致。已发布的精确 npm 版本和 Git tag 不可覆盖、不可移动。
+GitHub Release 标签使用 `vX.Y.Z[-PRERELEASE]`，且必须与六个包的 `package.json` 版本完全一致。已发布的精确 npm 版本和 Git tag 不可覆盖、不可移动。
 
 发布到 npm 时：
 

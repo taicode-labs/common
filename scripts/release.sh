@@ -23,10 +23,15 @@ if [[ -n "$(git status --short)" ]]; then
 fi
 
 # 所有公开包必须与 Release 使用同一版本。
-for package_name in base web server skills; do
-  package_version=$(node -p "require('./packages/$package_name/package.json').version")
+for package_name in base core web server command skills; do
+  if [[ "$package_name" == "skills" ]]; then
+    package_dir="skills"
+  else
+    package_dir="packages/$package_name"
+  fi
+  package_version=$(node -p "require('./$package_dir/package.json').version")
   if [[ "$package_version" != "$version" ]]; then
-    echo "Error: packages/$package_name/package.json is $package_version, expected $version"
+    echo "Error: $package_dir/package.json is $package_version, expected $version"
     exit 1
   fi
 done

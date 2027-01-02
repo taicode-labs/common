@@ -140,7 +140,7 @@ OpenAPI 生成脚本必须先生成、再校验、最后写文件：
 
 ```ts
 import { generateOpenApi } from '@taicode/common-server'
-import { assertPermissionOpenApi } from '@taicode/common-server/core'
+import { assertPermissionOpenApi } from '@taicode/common-core'
 
 const spec = await generateOpenApi(server)
 assertPermissionOpenApi(spec)
@@ -155,7 +155,7 @@ await writeOpenApi(spec)
 
 ```ts
 import { generateOpenApi } from '@taicode/common-server'
-import { validatePermissionOpenApi } from '@taicode/common-server/core'
+import { validatePermissionOpenApi } from '@taicode/common-core'
 
 beforeAll(async () => {
   spec = await generateOpenApi(server)

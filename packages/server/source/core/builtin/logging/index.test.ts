@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { createLoggerOptions } from './index.js'
 
-import type { ConfigEnv } from '../../design/env/index.js'
+import type { ConfigEnv } from '@taicode/common-core'
 
 function envOf(overrides: Partial<ConfigEnv> = {}): ConfigEnv {
   return {

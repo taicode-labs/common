@@ -1,3 +1,4 @@
+import { assertCleanableEnvironment, loadEnvironment } from '@taicode/common-core'
 import { createFastify, registerCore } from '../design/server/assemble.js'
 import {
   attachRegistry,
@@ -15,13 +16,12 @@ import {
 } from '../design/server/boot/modules.js'
 import { cleanSeeds, runSeeds } from '../design/server/boot/seeds.js'
 import { runBootStage } from '../builtin/logging/stage.js'
-import { assertCleanableEnvironment, loadEnvironment } from '../design/env/index.js'
 import { registerSystemRoutes } from '../builtin/system-routes/index.js'
 
 import type { RouteInfo } from '../design/server/boot/modules.js'
 import type { Server } from '../design/server/define.js'
-import type { AppEnv, AppInstance, LoggerLike } from '../design/unit/types.js'
-import type { ClientUnit, ConfigUnit, ServiceUnit, StoreUnit, ViewOf } from '../design/unit/define.js'
+import type { AppEnv, LoggerLike, ClientUnit, ConfigUnit, ServiceUnit, StoreUnit, ViewOf } from '@taicode/common-core'
+import type { AppInstance } from '../design/unit/types.js'
 
 /**
  * `createTestServer()` ——**测试对象的唯一构造方式**（设计 §8.1）。

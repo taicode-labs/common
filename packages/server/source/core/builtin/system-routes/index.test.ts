@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
+import { defineConfig, defineService } from '@taicode/common-core'
 import { defineServer } from '../../design/server/define.js'
 import { createTestServer } from '../../test-support/test-server.js'
-import { defineConfig, defineService } from '../../design/unit/define.js'
 
 import type { AuthConfig } from '../../design/server/auth.js'
 import type { AuthVerifyResult } from '../auth/index.js'

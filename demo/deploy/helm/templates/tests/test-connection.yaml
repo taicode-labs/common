@@ -1,0 +1,18 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: "{{ include "demo.fullname" . }}-test-connection"
+  labels:
+    {{- include "demo.labels" . | nindent 4 }}
+  annotations:
+    "helm.sh/hook": test
+spec:
+  containers:
+    - name: connectivity-check
+      image: busybox
+      command: ['sh', '-ec']
+      args:
+        - >-
+          wget -qO- http://{{ include "demo.fullname" . }}:{{ .Values.service.port }}/ >/dev/null &&
+          wget -qO- http://{{ include "demo.fullname" . }}:{{ .Values.service.port }}/api/health >/dev/null
+  restartPolicy: Never

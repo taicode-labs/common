@@ -1,0 +1,38 @@
+{
+  "$schema": "https://turborepo.com/schema.json",
+  "tasks": {
+    "dev": {
+      "cache": false,
+      "persistent": true
+    },
+    "build": {
+      "dependsOn": ["^build"],
+      "outputs": ["output/**"]
+    },
+    "demo-service#build": {
+      "dependsOn": ["^build"],
+      "outputs": ["output/**"]
+    },
+    "@taicode/demo-web#build": {
+      "dependsOn": ["^build", "demo-service#build"],
+      "outputs": ["output/**"]
+    },
+    "lint": {
+      "dependsOn": ["^build"],
+      "outputs": []
+    },
+    "typecheck": {
+      "dependsOn": ["^build"],
+      "outputs": []
+    },
+    "test:ci": {
+      "dependsOn": ["^build"],
+      "outputs": []
+    },
+    "smoke": {
+      "dependsOn": ["^build"],
+      "cache": false,
+      "outputs": []
+    }
+  }
+}

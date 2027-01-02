@@ -1,0 +1,10 @@
+Demo chart rendered successfully.
+
+{{- if .Values.httpRoute.enabled }}
+Application hosts:
+{{- range .Values.httpRoute.hostnames }}
+  https://{{ . }}
+{{- end }}
+{{- else }}
+HTTPRoute is disabled. Port-forward the Service to access the application.
+{{- end }}

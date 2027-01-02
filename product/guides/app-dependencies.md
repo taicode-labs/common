@@ -18,7 +18,7 @@
 
 | 依赖 | 谁声明 | 应用处理方式 |
 | --- | --- | --- |
-| `@taicode/common-base`、`@taicode/common-web`、`@taicode/common-server` | 应用 | 安装 |
+| `@taicode/common-base`、`@taicode/common-core`、`@taicode/common-web`、`@taicode/common-server` | 应用 | 安装 |
 | `react`、`react-dom`、`@types/react` | 应用（peer） | 安装 |
 | `fastify` | 应用（`common-server` 的 peer） | 服务端安装 |
 | `@fastify/cookie` | 应用 | 只有路由源码需要 `FastifyRequest.cookies` 类型增强时才声明；运行时插件由框架注册 |

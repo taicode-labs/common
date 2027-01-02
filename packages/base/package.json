@@ -1,6 +1,6 @@
 {
   "name": "@taicode/common-base",
-  "version": "4.0.0-beta.156",
+  "version": "4.0.0-beta.158",
   "author": "Alain",
   "license": "ISC",
   "description": "",
@@ -108,7 +108,7 @@
       "types": "./output/ttl-cache/index.d.ts",
       "default": "./output/ttl-cache/index.js"
     },
-    "./internal/module": {
+    "./module": {
       "types": "./output/module/index.d.ts",
       "default": "./output/module/index.js"
     }

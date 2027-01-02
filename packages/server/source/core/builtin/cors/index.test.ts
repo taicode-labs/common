@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
+import { defineConfig } from '@taicode/common-core'
 import { defineServer } from '../../design/server/define.js'
 import { createTestServer } from '../../test-support/test-server.js'
-import { defineConfig } from '../../design/unit/define.js'
 
 const ORIGINAL_ENV = { ...process.env }
 

@@ -1,6 +1,6 @@
 # defineServer 应用开发与迁移指南
 
-> 状态：**随 notice-service 迁移同步维护中**。每一节都来自已落地的代码；新增/修改约定时请同步改本文与 [`server-framework.md`](../specs/server-framework.md)。
+> 状态：**现行开发指南**。每一节都来自已落地的代码；新增/修改约定时请同步改本文与 [`server-framework.md`](../specs/server-framework.md)。
 >
 > 与 [`server-framework.md`](../specs/server-framework.md) 的关系：规范文档回答为什么这样设计、边界在哪，本文是操作手册，回答怎么写、怎么迁、坑在哪。两者冲突时以规范为准，并回来修正本文。
 
@@ -8,7 +8,7 @@
 
 - 新建应用：直接按 §1–§4 写，不读迁移章节。
 - 存量应用迁移：先读 §12 的迁移顺序，再按 §5–§11 逐项替换。
-- 已完成迁移的参考实现：`packages/server/demo/`（最小样例）、notice-service（真实规模：17 个服务、100+ 路由、DB 配置、能力接管、后台任务）。
+- 参考实现：`demo/packages/core` 与 `demo/packages/server`（最小但完整的 core / HTTP 装配）。
 
 ---
 
@@ -27,14 +27,16 @@ packages/server/
 ```ts
 // server.ts —— 只 import 与接线：不连接、不 listen、不读库
 import { defineServer } from '@taicode/common-server'
+import {
+  appIdentity,
+  memoryStore,
+  profileClient,
+  settings,
+  todoService,
+} from '@taicode/demo-core'
 
 import { auth } from './config/auth.js'
-import { appIdentity } from './config/identity.js'
 import { roles } from './config/roles.js'
-import { profileClient } from './profile/client.js'
-import { settings } from './settings/config.js'
-import { memoryStore } from './todo/store.js'
-import { todoService } from './todo/service.js'
 import { requestTimingPlugin } from './request-timing/plugin.js'
 import { healthRoute, listTodosRoute, createTodoRoute } from './todo/routes.js'
 
@@ -55,7 +57,7 @@ export const server = defineServer({
 })
 ```
 
-身份与角色由各自职责文件独立导出后填入 `manifest`，auth 与各单元填入 `modules`。
+身份与角色由各自职责文件独立导出后填入 `manifest`；server 在自己的 `modules` 中直接组合需要的业务单元，再追加 HTTP 专属模块。
 不要另建导出整份 `manifest` 或 `modules` 的聚合模块。
 
 ```ts
@@ -162,13 +164,13 @@ export const createTodoRoute = defineRouter({
 | GET | `/system/info` | 版本 + 运行时信息 |
 | GET | `/system/health` | API 版健康检查（需登录） |
 
-**`/system/*` 是框架的命名空间**：除上表五条外，应用不要再往 `/system/*` 下挂端点——框架后续新增系统路由会撞名（重复注册直接启动失败）。应用自有端点另开顶级前缀，并继续遵守 action-last 路由，例如 release 的 `/settings/setup`、`/settings/config/list`、`/settings/public/list`、`/settings/config/update`、`/settings/config/toggle`。notice 为兼容旧客户端保留的历史路径属于迁移债，不应复制到新接口。同理，`GET /system/info` 已经提供 `{ version, runtime }`，应用的「公开配置」接口不要再重复暴露 `serverUrl` / 版本这类运行时字段——一份信息只有一个出口。
+**`/system/*` 是框架的命名空间**：除上表五条外，应用不要再往 `/system/*` 下挂端点——框架后续新增系统路由会撞名（重复注册直接启动失败）。应用自有端点另开顶级前缀，并继续遵守 action-last 路由。`GET /system/info` 已经提供 `{ version, runtime }`，应用的「公开配置」接口不要再重复暴露 `serverUrl` / 版本这类运行时字段——一份信息只有一个出口。
 
 响应契约：`UserError` → 400、`SystemError` → 500、zod → 400 `INVALID_INPUT`、序列化 → 500、未知 → 500 `UNKNOWN_ERROR`；404 → `NOT_IMPLEMENTED`。**框架不做错误分类**——见 §8。
 
 迁移时先做这张对照表，**旧实现整段删掉**，不要「搬过去改一改」：
 
-| 旧自建实现（notice） | 4.0 公共实现 | 备注 |
+| 旧自建实现 | 4.0 公共实现 | 备注 |
 | --- | --- | --- |
 | `plugins/auth.ts`：解析 Bearer/cookie、`request.token`、`getAuthUser()` | 内置 auth 插件 + `ctx.user` / `ctx.token` | 应用在独立配置中用 `defineAuth({ uses?, provider })` 声明 `verify` / `registerOpenApi`，再登记到 `modules.auth` |
 | 手写 `request.cookies.token`、cookie 名硬编码 | 内置 cookie 插件读 `server.cookieNames` | cookie 名是 config 契约，注册 cookie 时也自动带上 |
@@ -177,10 +179,10 @@ export const createTodoRoute = defineRouter({
 | `plugins/response.ts` + `helpers/response` | 内置信封与错误映射 | 业务不再构造成功信封，旧的 `createSuccessResponse` 写法全部删除 |
 | `plugins/openapi.ts` + Scalar `/reference` | `generateOpenApi(server)` + `GET /system/openapi` | 不再需要构建期启动应用 |
 | `GET /`、`GET /health` 自建 | 内置系统路由 | 应用同名路由会让 Fastify 启动失败 |
-| `helpers/schema` 里的 `queryBodySchema` / `createQueryResultSchema` / `listResponseSchema` / `createPagingSchema` / `createSortSchema` | `@taicode/common-server` 的 `createQueryParamsSchema` / `createQueryResultSchema` / `createListResultSchema` / `createPagingSchema` / `createSortSchema` / `rangeQuery*` / `statisticQuery*` / `fuzzyQuery*` | 公共层**只有 zod、没有 Fastify**；用不上就自己写，不会破坏任何机制 |
+| `helpers/schema` 里的 `queryBodySchema` / `createQueryResultSchema` / `listResponseSchema` / `createPagingSchema` / `createSortSchema` | `@taicode/common-core` 的 `createQueryParamsSchema` / `createQueryResultSchema` / `createListResultSchema` / `createPagingSchema` / `createSortSchema` / `rangeQuery*` / `statisticQuery*` / `fuzzyQuery*` | 公共层**只有 zod、没有 Fastify**；用不上就自己写，不会破坏任何机制 |
 | `helpers/schema.createRouterSchema` / `createResponseSchema` | `defineRouter` 的 `request` / `response` | `response` 直接给 data schema，不要再包信封 |
 
-复用判据：**框架需要强制的机制**（schema 守卫、validator/serializer、权限目录、信封、错误映射）在 `core`，应用不得重写；**只是「大家都这么写」的形状约定**（分页/排序/列表）从 `@taicode/common-server` 的 `schema` 出口拿，拿不到再自己写。
+复用判据：**HTTP 强制机制**（schema 守卫、validator/serializer、信封、错误映射）在 `common-server`，权限契约与纯数据 schema 在 `common-core`；应用不得重写这些机制，业务单元直接消费 core。
 
 ---
 
@@ -334,10 +336,10 @@ export const accountClient = defineClient({
 
 - 用 per-call `baseUrl` / `headers`，不要再用模块级单例 + `setConfig` + 拦截器。
 - **client 的 `create` 只跑一次**，所以配置必须每次调用时现读（经 Proxy），不能在 `create` 时解构。
-- 服务间签名头（`@taicode/auth-sdk` 的 `signToken`）放在 client 里统一加；token 含 `createdTime`，必须**每次调用重签**（notice 实证：放进启动期只会过期）。
+- 服务间签名头（`@taicode/auth-sdk` 的 `signToken`）放在 client 里统一加；带时间戳的 token 必须**每次调用重签**，不能缓存到启动期。
 - 生成的 hey-api `Options` 类型没有声明 `headers`（运行时支持 `...options` 透传），传签名头时用一次断言收口：
   `verifyGateway({ body, ...requestOptions() } as Options<VerifyGatewayData>)`。
-- **不要给文件名起 `client.ts`**：生成器同目录下有 `client/` 子目录，`client.ts` 会让生成代码里的 `import './client'` 解析到你这份文件（notice 的 `clients/account/account.client.ts` 就是为此改名）。
+- **不要给文件名起 `client.ts`**：生成器同目录下有 `client/` 子目录，`client.ts` 会让生成代码里的 `import './client'` 解析到自定义包装文件；自定义包装层使用 `<service>.client.ts`。
 
 ---
 
@@ -347,7 +349,7 @@ export const accountClient = defineClient({
 
 - 每个服务在 `source/errors.ts` 用 `UserError.define` / `SystemError.define` 建立稳定错误目录。错误码使用全大写稳定标识，上下文只放定位与排障所需字段；不要在各层临时拼字符串错误码。
 - service、store、client 的对外边界禁止裸抛普通 `Error`。底层库、网络、文件系统异常必须先翻译；遗漏翻译会丢失业务语义并退化成 `UNKNOWN_ERROR`。
-- 数据库：在 store 里统一翻译最省事——notice 的 `database` store 用 Prisma `$extends({ query: { $allOperations } })` 把五类 Prisma 错误包成 `SystemError('DATABASE_ERROR')`。
+- 数据库：在 store 里用 Prisma `$extends({ query: { $allOperations } })` 统一把已知 Prisma 错误包成稳定的 `SystemError`，避免每个 service 重复翻译。
   扩展后的客户端**不能**赋值给 `PrismaClient`（扩展类型缺 `$on` 等成员），所以不要写 `as unknown as PrismaClient` 抹平类型：
   把 store 的句柄类型定义成 `Database = ReturnType<typeof createDatabaseClient>`，service 工厂一律收 `Database`；测试里的 `testApp.db` 就是同一个工厂的产物。
   这样单测覆盖到的就是生产那条错误翻译链路，工厂签名也不再依赖 Prisma 的具体实现。
@@ -421,7 +423,7 @@ export const defaultEventCategorySeed = defineStoreSeed<Database>({
 - 默认清单里只放「应用本身需要的数据」；生产基础数据、开发演示数据、测试夹具必须拆成独立 seed 模块，分别声明 `production` / `development` / `test`，禁止在同一个模块里按 env 混装。用例专属数据留在用例里直接写库，不要为了统一塞进 seeds。
 - 装载条件与顺序：启动时只执行 `environments` 包含当前 `ENV` 的 seed；顺序 = store 里 seeds 数组顺序，`deps` 可跨 seed 提优先级。
 - **幂等是硬要求**：dev 重启与每次 `reset()` 都会重放，用 `upsert` 或「先查后建」。
-- **清理分两层写**：`store.clean` 按 store 声明序整体清空，是 `reset()` / `reprovision()` 的第一道；notice 的 `database` store 在这里调用唯一的 `cleanDatabase(db)`。所属 store 已声明 `clean` 时，它的 seed `clean` 不再执行；只有 store 无法整体清理时，才写 `seed.clean` 按标记逆序精确回滚。
+- **清理分两层写**：`store.clean` 按 store 声明序整体清空，是 `reset()` / `reprovision()` 的第一道。所属 store 已声明 `clean` 时，它的 seed `clean` 不再执行；只有 store 无法整体清理时，才写 `seed.clean` 按标记逆序精确回滚。
 - **生产初始化数据也走 seed**：生产启动会执行声明了 `production` 的基础 seed。部署链路不再维护第二份迁移脚本；`clean` 仍只由测试入口在可清理环境调用，生产启动绝不执行清理。
 - **setup 事务、懒创建默认数据不属于 seed**（它们是业务写入），保持 service 调用。
 
@@ -501,12 +503,12 @@ export type TestInject = (options: InjectOptions) => Promise<LightMyRequestRespo
 - `reset()` 回到的是**基线**（默认 seeds），不是空库：断言数量时把基线算进去。
 - **不要给 service 单测另造取库函数**（`createTestDb` / `resetTestDatabase` 这类「测试专用口子」）：它们只会在生产装配之外漂移。拿 `testApp.db` 写用例数据、拿 `testApp.testServer.services.*` 断言业务，`routes: []` 就是唯一差别。**清表实现只有一份**（`stores/<store>/seeds/clean.ts`，由 store 的 `clean` 调用）。
 - 共享基线数据放 `stores/<store>/seeds/<feature>/`；只服务单个用例的 insert 留在用例里（用例特有数据不是 fixture，不要为了「统一」而抽出去）。
-- **测试里改配置走生产路径**：服务依赖的配置（如 release 的 storage）在路由测试里写成 `SystemConfig` 记录，再调 `testApp.refresh()`——和 `POST /settings/config/update` 之后的行为完全一致。不要在 harness 里再加一个「测试配置入口」，也不要给 config 单元塞 mock。
+- **测试里改配置走生产路径**：服务依赖的配置在路由测试里写入正式配置存储，再调 `testApp.refresh()`——和在线更新配置之后的行为完全一致。不要在 harness 里再加一个「测试配置入口」，也不要给 config 单元塞 mock。
 - `source/test/` 只放**装配 harness**（`app.ts`）。env 分层、测试库结算、建表这些进程级准备属于工具进程，交给 `scripts/`，不要写 `globalSetup`：
 
 ```js
 // scripts/test.js：先准备测试库，再跑 vitest
-import { loadEnvironment } from '@taicode/common-server'
+import { loadEnvironment } from '@taicode/common-core'
 
 const env = loadEnvironment({ mode: 'test' })
 const childEnv = { ...process.env, DATABASE_URL: env.DATABASE_URL }
@@ -530,7 +532,7 @@ env 文件**只在工作目录查找**：每个包的 env 留在自己的包里�
 
 ```ts
 import { generateOpenApi } from '@taicode/common-server'
-import { validatePermissionOpenApi } from '@taicode/common-server/core'
+import { validatePermissionOpenApi } from '@taicode/common-core'
 
 let spec
 beforeAll(async () => {
@@ -545,7 +547,7 @@ it('满足 common OpenAPI 契约', () => {
 构建脚本必须再调用一次阻断式校验，确保坏契约无法产出 OpenAPI：
 
 ```ts
-import { assertPermissionOpenApi } from '@taicode/common-server/core'
+import { assertPermissionOpenApi } from '@taicode/common-core'
 
 const spec = await generateOpenApi(server)
 assertPermissionOpenApi(spec)
@@ -564,9 +566,9 @@ await writeOpenApi(spec)
 
 ---
 
-## 12. 迁移顺序（notice 实证）
+## 12. 迁移顺序
 
-1. **先立骨架**：`server.ts`（空数组）+ `index.ts`。旧装配先留着，等新链路能跑再删。
+1. **先立骨架**：`core` 组合根、`server.ts`（空路由）+ `index.ts`。
 2. **env / store / seeds**：把连接串解析搬进 store，只读 `ctx.env`；`dispose` 断连；初始化数据与清库写进 `defineStoreSeed`。
 3. **配置源改 config 单元**：每个配置段一个单元，名字对齐 core（`server` / `cors`）；删除轮询与订阅。
 4. **外部客户端改 client 单元**：per-call baseUrl，删除单例拦截器。
@@ -582,7 +584,7 @@ await writeOpenApi(spec)
 
 ## 13. 常见坑
 
-1. **路径冲突**：应用自己的 `GET /`、`GET /health`、`GET /system/info`、`GET /system/health`、`GET /system/openapi` 与内置系统路由重复 → Fastify 启动即报错。迁移时先删同名路由；内置 `/system/info` 已经返回 `{ version, runtime }`，应用不要再定义一份（release 实测：旧 `/system/info` 被内置路由遮蔽，spec 里只剩框架版本）。
+1. **路径冲突**：应用自己的 `GET /`、`GET /health`、`GET /system/info`、`GET /system/health`、`GET /system/openapi` 与内置系统路由重复 → Fastify 启动即报错。迁移时先删同名路由；内置 `/system/info` 已经返回 `{ version, runtime }`，应用不要再定义一份。
 2. **config 返回 `null`**：core 直接读 `server.cookieNames`，`null` 会在启动后面的阶段炸。默认值必须在 config 单元里。
 3. **`status: 201` 漏写**：运行期响应码和 OpenAPI 文档都会按默认 200 生成。
 4. **`uses` 顺序**：service 引用同层 service 时，被引用者必须声明在数组更前面。
@@ -592,7 +594,7 @@ await writeOpenApi(spec)
 8. **`createTestServer` 不能注入 mock**：替换能力就写替代单元；测试间的共享状态用 `reset()`。
 9. **`/reference` 不存在了**：文档在 `GET /system/openapi`；控制台的 openapi 产物改由 `generateOpenApi` 写出。
 10. **插件拿不到 `stores` / `env`**：需要数据就经过 service，需要 env 就放到 config 单元。
-11. **生成客户端的目录名撞车**：`clients/account/client/` 是生成器产物，自己再写 `clients/account/client.ts` 会让 `import './client'` 指错文件（全套生成代码报「no exported member」）。自定义包装层换个名字，如 `account.client.ts`。
+11. **生成客户端的目录名撞车**：`clients/<service>/client/` 是生成器产物，自定义包装层不要再命名为 `client.ts`；使用 `<service>.client.ts`。
 12. **两份删表清单**：测试的 `cleanupTestData` 与 store 的 `clean` 各写一遍，加表时必漏一个。把唯一实现放进 `stores/<store>/seeds/clean.ts`，在 store 的 `clean` 里调用；不要在 seed 的 `clean` 里再写一遍整体清空（seed 只回滚自己的标记）。
 13. **把用例数据塞进默认 seeds**：默认清单会被开发库执行，且每个用例都要为它买单。只把「应用本身需要的数据」放进默认清单；用例数据留在用例里直接写 `testApp.db`，多处复用的在测试文件里写成辅助函数。
 14. **service 的 `uses` 不含间接依赖**：`ctx` 只映射**自己 `uses` 里写过**的单元。即使 client 内部声明了 `uses: [accountConfig]`，service 里想读 `ctx.configs.account` 也必须自己写 `uses: [accountConfig, accountClient]`。
@@ -601,100 +603,6 @@ await writeOpenApi(spec)
     做法：定义 `jsonSchema`（读取/输出，类型取 `Prisma.JsonValue`）与 `jsonObjectSchema`（写入侧，`Record<string, JsonValue>`），
     两者都能直接交给 Prisma；写入侧不接受顶层 `null`（顶层 null 在 Prisma 里要用 `Prisma.JsonNull` 表达）。
 16. **返回 `null` 的成功响应**：handler 返回 `null`（例如「没有可用更新」）必须由路由层包成信封；`preSerialization` 只处理非空载荷，裸 `null` 会与响应 schema 冲突并变成 500。框架已在 `compileRouter` 里统一处理（`response` 声明 `.nullable()` 即可），业务路由不要再手写信封或 `withRawResponse()`。
-17. **错误码未声明**：`UserError.define` / `SystemError.define` 之外的类型会在抛出的那一刻才炸。迁移旧代码时先把用到的码补进 `source/errors.ts`（release 补了 `EXTERNAL_SERVICE_ERROR`、`SECURITY_CODE_REQUIRED`、`SYSTEM_NOT_INITIALIZED`）。
+17. **错误码未声明**：`UserError.define` / `SystemError.define` 之外的类型会在抛出的那一刻才炸。迁移旧代码时先把用到的稳定码补进 `source/errors.ts`。
 18. **`SystemConfig` 没进基线 seed 的 `clean`**：`reset()` 会保留上一个用例写的配置，后续用例拿到的不是默认值。基线的 `clean` 要删 `systemConfig`，让 config 单元的 loader 重新读到「未配置」，从而回到默认值（loader 必须返回完整对象，见坑 2）。
 19. **在脚本里自己实现 env**：框架在**首次 import** 时快照 `process.env` 作为「外部注入」，且这是唯一能压过 `.env.local` 的通道。脚本里写 `process.env.ENV ??= 'test'` 再「晚一点」import 框架，等于绕过分层、把顺序变成隐式约定；写静态 import 又会被 `.env.local` 的 `ENV=development` 抢先，`.env.test*` 根本不加载。正确做法只有一个：测试入口调 `loadEnvironment({ mode: 'test' })`，运行期调 `loadRuntimeEnvironment()`，`ENV` 与层名都不出现在业务代码里。
-
----
-
-## 14. notice-service 迁移检查清单
-
-- [ ] `server.ts` 定义 + `startServer` 入口
-- [ ] `database` store（`ctx.env` 建连、`dispose`、Prisma 错误翻译）+ `databaseBaselineSeed`（load / clean）
-- [ ] `server` / `cors` / `account` / `emailProviderFailover` 四个 config 单元（带默认值）
-- [ ] `account` client（活 baseUrl + 服务签名）
-- [ ] `accountAuth`（`modules.auth`）：gateway 校验、错误映射、`SYSTEM_NOT_INITIALIZED`、权限目录上报
-- [ ] 17 个 service 单元 + `eventDispatch`（跨模块编排从路由搬出）
-- [ ] 100+ 路由全部 `defineRouter`，`access` 对齐旧 `accessControls`
-- [ ] 删除 `app.ts` / `plugins/*` / `config/*` / 本地 `createRouterSchema`、`createResponseSchema`
-- [ ] `email-processor` 改为 plugin（`onReady` 启动 / `onClose` 停止）
-- [ ] `prisma.config.ts` 改用 `loadRuntimeEnvironment()`；`scripts/dev.js` / `test.js` / `start.js` 分走 env、测试库结算与 `prisma db push`（不再有 globalSetup）
-- [ ] `source/test/` 只剩装配 harness；**不存在**测试专用的取库 / 清库函数
-- [ ] 路由测试与 service 单测都走 `createTestApp`（单测传 `routes: []`），从装配后的实例取 service
-- [ ] `build/openapi-gen.ts` 在写文件前调用 `assertPermissionOpenApi`
-- [ ] 存在读取 `generateOpenApi(server)` 的项目级 `api-contract.test.ts`
-- [ ] `generateOpenApi` 产出 `packages/console/build/openapi.json`
-- [x] `http-callback/processor` 及其 send-record 服务、单测已删除（历史上从未接线，无任何消费方；表结构暂留，未做迁移）
-
----
-
-## 15. release-service 迁移实录（第二个项目）
-
-release 的形态与 notice 不同（无后台 worker、按产品/版本/归档组织、控制台消费 OpenAPI），迁移中补充了以下实证：
-
-| 场景 | 结论 |
-| --- | --- |
-| 旧 `GET /`、`GET /health`、`GET /system/info` | 全部由框架内置取代，应用侧删除；控制台读取内置 `/system/info` 的 `{ version, runtime }`，不再依赖自定义 `adminUsernames` |
-| 服务需要管理员配置（storage） | `defineConfig.from({ loader })` 读 `SystemConfig`，未配置/解析失败时返回完整默认值；路由测试写 `SystemConfig` 后 `refresh()`，与生产写后生效同路径 |
-| `update` 路由返回 `null` | `response: BaseReleaseSchema.nullable()`；框架 `compileRouter` 负责把 `null` 包成信封（见坑 16） |
-| `systemSetup` 重复初始化 | `UserError('SYSTEM_ALREADY_INITIALIZED')` → 400；不再是 500 |
-| 归档文件名上限 | schema 上限 255 与数据库一致，超长直接 `INVALID_INPUT`；测试期望 400 |
-| 控制台客户端 | `build:api` 显式读 `packages/server/output/openapi.json`；account 客户端仍从 account 网关拉取；两者分 target 生成 |
-| 测试库 | `.env.test` 由 `.env.test.example` 生成、**不入库**（含口令，`ENV=test` + `schema=release_test`）；`scripts/test.js` 先 `prisma db push` 再跑 vitest |
-
-验证口径：`tsc --noEmit`、`eslint`、`build:openapi`（32 个端点，含 5 个内置系统端点）、`vitest run` 14 个文件 / 180 个用例全部通过。
-
-## 16. 交付物：镜像 / Helm / CI（release 实证）
-
-应用跑通只是第一步；「可上线」还要求交付物与框架的约定一致。以下是 release 与 notice
-统一后的标准形态，新项目直接照抄，不要维护第二套：
-
-### 16.1 单镜像（nginx + node）
-
-| 约定 | 原因 |
-| --- | --- |
-| `vendor/*.tgz` 随仓库提交，Dockerfile 先 `COPY vendor` 再 `pnpm install` | CI / Docker 只看得到本仓库，不能依赖 `file:../common` |
-| 构建阶段跑 `build`（Prisma generate → Vite SSR → OpenAPI），**不跑客户端生成** | 客户端生成要联网、会改源码，是显式同步动作 |
-| 构建末尾重装一次 `--prod`，并临时移出 console 的 `package.json` | 运行镜像不带前端依赖；`prisma` CLI 留在 `dependencies` 供迁移 Job 使用 |
-| 运行阶段不装 pnpm，`node output/index.js` 由 supervisord 托管 | 产物是单个 ESM 文件，运行时不需要包管理器 |
-| 入口**不自动迁移**；`RUN_MIGRATIONS=true` 仅用于单机调试 | 多副本滚动发布时同时迁移既慢又危险；k8s 交给 Helm Job |
-| `sed -i 's/\r$//'` 兜底 entrypoint/supervisord，仓库 `.gitattributes` 统一 LF | Windows 工作区会产出 CRLF，shebang 带 `\r` 直接启动失败 |
-| `HEALTHCHECK` 指向 `${API_PREFIX}/health` | 走 nginx → node，验证整条链路 |
-
-### 16.2 Helm Chart
-
-- 迁移：`templates/migration-job.yaml` 以 `pre-install,pre-upgrade` hook 执行
-  `node /app/node_modules/prisma/build/index.js migrate deploy`，失败即中止发布；
-- 探针分层：startup/readiness 用 `/api/health`（触库），liveness 用 `/`（不触库），
-  数据库抖动不会放大成重启；
-- 发布策略：`maxUnavailable: 0`、`terminationGracePeriodSeconds: 45`、
-  `minReadySeconds`、PDB（单副本环境关闭）、`runAsNonRoot` + drop ALL；
-- `DATABASE_URL` **不出现在 values 文件**，由流水线 `--set-string` 从 secrets 注入。
-
-### 16.3 CI
-
-| 作业 | 内容 |
-| --- | --- |
-| lint | `build:prisma` 后 `git diff --exit-code`（生成物漂移）、server `eslint && tsc --noEmit`、console lint |
-| test | `postgres:17-alpine` 服务容器 + `psql` 建 `*_test` schema，`scripts/test.js` 自行 `db push` |
-| build | 构建两端 + 只重新生成本地客户端（`build:api:release`）并检查 diff |
-| image | 构建镜像（不推送）+ Helm v4 lint/render 两份 values |
-
-部署流水线统一 `--rollback-on-failure --wait`；Helm v4 已无 `--atomic`。
-
-### 16.4 生产依赖安装：三个实测坑
-
-1. **不要在已有依赖树上原地 `pnpm install --prod`**。`node-linker=hoisted` 下裁剪会触发
-   `ERR_PNPM_EEXIST … esbuild_tmp_N`（rename 临时目录冲突）。安装前先
-   `rm -rf node_modules packages/*/node_modules`，全新目录不走裁剪路径；版本仍由 lockfile 决定
-   （`--no-frozen-lockfile` 只为「console 清单被临时移走」这一次解析，装完还原原文件）。
-2. **不要断言 `react` 不存在**。`prisma` CLI 依赖 `@prisma/studio-core`，会把 react / react-dom /
-   radix / visx 带进运行镜像；迁移 Job 需要 prisma CLI，这份体积是必要成本。判据换成控制台独有包
-   （release 用 `easymde`，notice 用 `monaco-editor`）。
-3. **基础镜像用 `NODE_IMAGE` build arg 兜底**。构建机连不上 Docker Hub 时，
-   `--build-arg NODE_IMAGE=<mirror>/library/node:22.21.1-alpine` 即可，Dockerfile 默认值保持不变，
-   CI 仍走官方镜像。
-
-部署前冒烟顺序：本机 `docker run` 起容器 → `/api/`、`/api/health`、`/api/system/openapi`、`/`
-全部 200 → `docker save | ctr -n k8s.io images import -` → `helm upgrade --wait`（迁移 Job 先跑）。
-release 在 dev 集群（revision 10、`release.taicode.dev`）按此链路实测通过。

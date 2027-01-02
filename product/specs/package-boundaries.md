@@ -17,23 +17,65 @@
 ## 依赖归属
 
 **依赖跟着 import 走。** 应用只声明自己源码、构建配置直接使用的包，以及
-`react` / `react-dom` / `fastify` 这类必须由宿主提供的 peer。`common-web` /
-`common-server` 的内部实现依赖（Radix、`clsx`、`tailwind-merge`、`sonner`、
-`cmdk` 等）由共享包自己声明，业务应用不重复安装；应用确实直接 import 某个包时，
-再在应用里单独声明。
+`react` / `react-dom` / `fastify` 这类必须由宿主提供的 peer。共享包的内部实现依赖
+由共享包自己声明，业务应用不重复安装；应用确实直接 import 某个包时，再单独声明。
 
 完整判定规则、归属表和迁移步骤见
 [应用依赖治理](../guides/app-dependencies.md)。
+
+运行时依赖方向固定：
+
+```text
+@taicode/common-base
+   ↑                  ↑
+@taicode/common-core  @taicode/common-web
+   ↑          ↑
+common-server  common-command
+   ↑          ↑
+server       command
+```
+
+`common-core` 提供公共业务单元与运行时；`common-server` 与 `common-command` 是并列适配器，
+互不依赖。业务项目的 `packages/core` 保存可复用的 store / config / client / service 单元声明，
+server 与 command 按自身需要直接组合，不先把它们包成一个全局 Core 根对象。
+
+## 工作区结构
+
+```text
+packages/         运行时公共包（base / core / server / command / web）
+skills/           开发规范资产，独立于运行时依赖图
+demo/packages/    与真实项目对齐的示例项目（core / server / command / console）
+```
+
+分包只按真实依赖边界判断：只有使用方、安装依赖或运行环境确实需要独立时才拆包。
+同一个 Web 运行时与视觉体系保持在 `common-web`，不按目录概念拆成多个包。
 
 ## Base
 
 `@taicode/common-base` 提供缓存、错误处理、日志、事件和流程控制等跨运行环境工具，
 不依赖 React、Fastify 或具体业务服务。
 
+## Core
+
+`@taicode/common-core` 提供与 HTTP、CLI、Web 框架无关的业务单元与运行时：store /
+config / client / service、`createCoreContext`、seed、env、配置刷新、接口形状 schema、权限契约、角色校验，
+以及依赖 Node 运行时的 Redis store / cache / client 与 Redis 队列。它不依赖 Fastify、
+`common-server`、Commander 或 Web。
+
+HTTP、CLI、Worker 等进程入口都必须复用正式业务单元，并按自身需要组合；不先构造一个全局 Core 根对象，也不复制领域实现。
+
 ## Server
 
-`@taicode/common-server` 提供 Redis 队列、Schema 校验和 Fastify 集成能力。它不拥有
-业务数据模型，业务规则应留在调用方服务中。
+`@taicode/common-server` 只提供 HTTP 传输层：Fastify、`defineServer`、`defineRouter`、
+`definePlugin`、`defineAuth`、响应信封、OpenAPI、进程与测试入口。它依赖 `common-core`，
+不得再公开或转发 core 工厂、schema、env、权限契约、Redis cache 或 Redis 队列。
+
+## Command
+
+`@taicode/common-command` 提供项目 CLI 的声明、输入校验、secret、确认、输出、退出码
+和 `createCoreContext(definition)` 机制。它直接依赖 `common-core`，不依赖 `common-server`、
+Fastify 或 HTTP；项目在 `packages/command` 中调用自己的领域 service，并遵守
+[Command 架构规范](./command-architecture.md)。
 
 ## Web
 
@@ -48,7 +90,7 @@
 | `components/` | 带通用业务语义、但不绑定领域模型 | `CardStack`、`DataTable`（含 `DataTableSelection`）、`FilterBar`、`Pagination`、`IdCell`、`EntityReference`、`UserSearch`、`SurfaceCard` / `CollapsibleSurface`、`UserMenu` |
 | `features/` | 完整业务流程；内置 Provider / Dialog 由根运行时或布局组装 | `ConfirmDialog`、`useInputConfirm`、`useSignin`、`SystemConfigContent` / `SystemConfigCard` / `useSystemConfigCatalog` / `useConfigEditor` |
 | `layout/` | 应用外壳 | `workspace`、`manage` |
-| `utils/` | 纯函数 | `datetime`、`date-range`、`short-id` |
+| `utils/` | 浏览器相关工具 | `avatar`、`cached-api`、`http-error`、`redirect` |
 
 系统配置页的公共层只统一目录加载、卡片、编辑弹窗与草稿状态；配置键、字段、
 默认值、校验和提交载荷仍由业务持有。用法见
@@ -56,4 +98,4 @@
 
 ## Skills
 
-`packages/skills` 是供开发代理和团队复用的知识资产，与发布到运行时的包保持分离。
+`skills/` 是供开发代理和团队复用的知识资产，与发布到运行时的包保持分离。

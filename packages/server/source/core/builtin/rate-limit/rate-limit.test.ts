@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { z } from 'zod'
 
+import { defineStore } from '@taicode/common-core'
 import { defineRouter } from '../../design/router.js'
 import { defineServer } from '../../design/server/define.js'
 import { createTestServer } from '../../test-support/test-server.js'
-import { defineStore } from '../../design/unit/define.js'
 import { rateLimit } from './index.js'
 
 const ORIGINAL_ENV = { ...process.env }

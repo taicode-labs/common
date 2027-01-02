@@ -1,16 +1,14 @@
 import { catchIt, SystemError, UserError } from '@taicode/common-base'
+import { assertPermissionOpenApi, extractPermissionCatalog } from '@taicode/common-core'
 
 import { definePlugin } from '../../design/server/define.js'
 import { readOpenApiDocument } from '../openapi/index.js'
-import { assertPermissionOpenApi } from './api-contract.js'
 import { readServerIdentity } from './identity.js'
-import { extractPermissionCatalog } from './permission-apis.js'
 import { readServerPermissions } from './permissions.js'
 import { AUTH_COOKIE_NAME } from './index.js'
 
-import type { AuthService, AuthVerifyPayload, AuthVerifyResult, PermissionApi } from './index.js'
-import type { AppIdentity, LoggerLike, PermissionRoleDefinition } from '../../design/unit/types.js'
-import type { ServiceUnit } from '../../design/unit/define.js'
+import type { AuthService, AuthVerifyPayload, AuthVerifyResult } from './index.js'
+import type { AppIdentity, LoggerLike, PermissionApi, PermissionRoleDefinition, ServiceUnit } from '@taicode/common-core'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 
 const COOKIE_NAMES: readonly string[] = [AUTH_COOKIE_NAME]

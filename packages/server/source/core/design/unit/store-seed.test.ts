@@ -1,12 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
+import { defineConfig, defineStore, defineStoreSeed, getStoreSeedDefinition } from '@taicode/common-core'
 import { startServer } from '../server/entries.js'
 import { defineServer } from '../server/define.js'
-import { defineStoreSeed, getStoreSeedDefinition } from './store-seed.js'
 import { createTestServer } from '../../test-support/test-server.js'
-import { defineConfig, defineStore } from './define.js'
 
-import type { SeedEnvironment, StoreSeedContext } from './store-seed.js'
+import type { SeedEnvironment, StoreSeedContext } from '@taicode/common-core'
 
 const ORIGINAL_ENV = { ...process.env }
 

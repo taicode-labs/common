@@ -1,10 +1,10 @@
 import { UserError } from '@taicode/common-base'
 
+import { defineCapabilityUnit } from '@taicode/common-core'
 import { definePlugin } from '../../design/server/define.js'
-import { defineCapabilityUnit } from '../../design/unit/define.js'
 
 import type { RateLimitKey, RateLimitRule } from '../../design/unit/type-augment.js'
-import type { CapabilityUnit } from '../../design/unit/define.js'
+import type { CapabilityUnit } from '@taicode/common-core'
 import type { FastifyRequest } from 'fastify'
 
 /**

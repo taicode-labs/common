@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 
+import { defineClient, defineConfig, defineService, defineStore } from '@taicode/common-core'
 import { rateLimit } from '../../../builtin/rate-limit/index.js'
 import { createTestServer } from '../../../test-support/test-server.js'
 import { defineRouter } from '../../router.js'
 import { defineServer } from '../define.js'
-import { defineClient, defineConfig, defineService, defineStore } from '../../unit/define.js'
 
 import type { AuthConfig } from '../auth.js'
 import type { AuthVerifyResult } from '../../../builtin/auth/index.js'
@@ -206,7 +206,7 @@ describe('可覆盖能力与保留名', () => {
         identity: identity,
       },
     })
-    await expect(createTestServer(withImpostor)).rejects.toThrow(/保留的能力键/)
+    await expect(createTestServer(withImpostor)).rejects.toThrow(/保留能力键/)
   })
 
   it('同一能力只能有一个接管实现', async () => {

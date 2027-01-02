@@ -6,7 +6,7 @@ import { createRouterSchema, type RouterRoleKey } from '../builtin/schema/index.
 import type { AuthCookieOptions } from '../builtin/cookie/index.js'
 import type { AccessControl, RateLimitRule } from './unit/type-augment.js'
 import type { LoggerLike } from './unit/types.js'
-import type { ViewOf, RouteUses } from './unit/define.js'
+import type { ViewOf, RouteUses } from '@taicode/common-core'
 import type { FastifyReply, FastifyRequest, FastifySchema } from 'fastify'
 
 /**
