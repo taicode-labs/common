@@ -37,7 +37,8 @@ jobs:
             turbo-${{ runner.os }}-publish-
 
       - name: Update npm
-        run: npm install --global npm@latest
+        # npm 12 要求 Node >=22.22.2，当前开发基线固定在 22.21.1；发布使用兼容的 npm 11。
+        run: npm install --global npm@11.21.3
 
       - name: Check version consistency
         run: |
