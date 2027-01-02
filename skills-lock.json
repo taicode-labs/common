@@ -1,14 +1,14 @@
 {
   "skills": {
     "command-development": {
-      "computedHash": "64dc760b184b5cb317db2cd512e88f26e980b1154c2dda8d93922cb1557bcbcf",
+      "computedHash": "80e80e93e4de6dc29394c2a4028d97e9722def999884e7ad584397d44734c6ab",
       "skillPath": "skills/command-development/SKILL.md",
       "source": "@taicode/skills",
       "sourceType": "node_modules",
       "version": "4.0.0-beta.158"
     },
     "common-development": {
-      "computedHash": "5fffe3f25c49b7489121ed2bfec23e8fe08285c7eb0b76eec9c4d92b1f273367",
+      "computedHash": "87e6fb3c4b5b913697df85648488c2bf5e1b2a1ba1557adf98ba6990ff81bc2b",
       "skillPath": "skills/common-development/SKILL.md",
       "source": "@taicode/skills",
       "sourceType": "node_modules",
@@ -22,7 +22,7 @@
       "version": "4.0.0-beta.158"
     },
     "server-development": {
-      "computedHash": "bed0d10eb54c3c65dc8f8b6f1d722e7a394c2149f1ed0a20501ac5ab960db15a",
+      "computedHash": "e70bf956ed36a2de6c0cd356bbda77ab348780254d540e513a070ee42551a504",
       "skillPath": "skills/server-development/SKILL.md",
       "source": "@taicode/skills",
       "sourceType": "node_modules",
